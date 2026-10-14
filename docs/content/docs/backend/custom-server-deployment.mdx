@@ -7,7 +7,7 @@ description: v1.6.8.3-custom.1 的源码部署入口、旧库迁移、隔离演�
 
 本分发版基于官方 `v1.6.8.3`，版本身份见 `SOURCE_RELEASE.json`。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，旧服务名为 `mt-backend/mt-web` 时使用 `docker-compose.server.legacy.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
 
-生产配置和升级工具已按实际旧站检查结果适配。本轮通过只读 SSH 核对实际容器、连接身份、迁移账本、旧功能使用计数、密钥权限和代理，没有修改线上部署。本机没有 Docker Engine，Linux 镜像构建、备份恢复及容器启动仍需服务器隔离验收。旧数据库结构兼容不代表旧站所有功能已迁入，不能直接覆盖整站上线。
+生产配置和升级工具已按实际旧站检查结果适配。本轮通过只读 SSH 核对实际容器、连接身份、迁移账本、旧功能使用计数、密钥权限和代理，没有修改线上部署。用户已确认公网 HTTPS 部署在腾讯云，沿用现有云端入口及 HTTP 回源，无需在源站新增证书；源站只监听 HTTP 不能据此判断公网缺少 HTTPS。本机没有 Docker Engine，Linux 镜像构建、备份恢复及容器启动仍需服务器隔离验收。旧数据库结构兼容不代表旧站所有功能已迁入，不能直接覆盖整站上线。
 
 ## 旧线上项目的兼容结论
 
@@ -61,7 +61,7 @@ bash scripts/server-source.sh ps \
   --project mirror-new --env-file /etc/mirror-canvas/server.env
 ```
 
-Compose 包含 PostgreSQL、Redis、migrate、yingce-agent、backend、web 六个服务。只有 web 发布宿主机端口，默认绑定 `127.0.0.1:3000`。由现有 HTTPS 代理转发到此地址；容器代理可接入项目网络并使用 `web:3000`。代理必须传递正确的 Host、请求协议和真实客户端信息，并按现有 Nginx 合同处理 SSE。
+Compose 包含 PostgreSQL、Redis、migrate、yingce-agent、backend、web 六个服务。只有 web 发布宿主机端口，默认绑定 `127.0.0.1:3000`。公网 HTTPS 可由腾讯云等外部入口终止，再以 HTTP 回源到宿主机 Nginx，由其转发到此地址；源站无需新增证书。容器代理可接入项目网络并使用 `web:3000`。`CANVAS_PUBLIC_BASE_URL` 与 `CANVAS_CORS_ORIGINS` 仍填写浏览器实际使用的 HTTPS 域名。代理必须传递正确的 Host、请求协议和真实客户端信息，并按现有 Nginx 合同处理 SSE。
 
 backend 以普通应用用户运行，迁移与 backend 共用 `/data`。自动迁移关闭，先迁移并验证再启动业务。镜像包含 ffmpeg/ffprobe；前端发布保留前一版本静态资源，避免已打开页面加载旧分块失败。容器日志限制大小和数量。私有 `.env` 权限接受 `0600` 或 `0400`，HTTPS 地址与 CORS 必须匹配，公开注册默认关闭。构建必须来自干净的二开 Git 提交或逐文件校验通过的源码包；三个镜像的版本和 revision 必须与实际二开提交一致，不能仅以官方提交号标识。
 
