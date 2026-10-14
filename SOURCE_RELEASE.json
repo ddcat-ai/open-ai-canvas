@@ -27,12 +27,14 @@
     "requiresFeatureReview": true,
     "unportedModules": [
       "legacy-github-login-and-account-binding",
-      "inspiration-publication-and-review",
-      "legacy-inspiration-linked-canvas-readonly-and-sync",
-      "legacy-canvas-drawing-server-copies",
       "operations-overview",
       "legacy-display-name-edit-and-daily-limit",
       "legacy-brand-default-and-theme-storage-key"
+    ],
+    "upstreamReplacementModules": [
+      "inspiration-publication-and-review",
+      "legacy-inspiration-linked-canvas-readonly-and-sync",
+      "legacy-canvas-drawing-server-copies"
     ]
   }
 }

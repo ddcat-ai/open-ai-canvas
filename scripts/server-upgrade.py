@@ -32,11 +32,61 @@ DATA_VOLUMES = {
     "redis-data": ("CANVAS_REDIS_DATA_PATH", "CANVAS_REDIS_VOLUME_NAME"),
     "web-data": ("CANVAS_WEB_DATA_PATH", "CANVAS_WEB_VOLUME_NAME"),
 }
+UPSTREAM_REPLACEMENT_MODULES = {
+    "inspiration-publication-and-review",
+    "legacy-inspiration-linked-canvas-readonly-and-sync",
+    "legacy-canvas-drawing-server-copies",
+}
 
 
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def legacy_feature_review(compatibility, policy):
+    raw_review = compatibility.get("legacyFeatureReviewRequired")
+    require(type(raw_review) is bool, "Legacy feature review activation must be a boolean")
+    replacements = policy.get("upstreamReplacementModules", [])
+    require(
+        isinstance(replacements, list) and all(isinstance(item, str) for item in replacements)
+        and set(replacements) <= UPSTREAM_REPLACEMENT_MODULES,
+        "Only the approved inspiration and drawing modules may use upstream replacements",
+    )
+    counts = {
+        "inspiration-publication-and-review": "legacyInspirationCount",
+        "legacy-inspiration-linked-canvas-readonly-and-sync": "legacyLinkedCanvasCount",
+        "legacy-canvas-drawing-server-copies": "legacyCanvasDrawingDocumentCount",
+        "legacy-github-login-and-account-binding": "legacyGithubIdentityCount",
+    }
+    detected = []
+    complete = True
+    for module, field in counts.items():
+        if field not in compatibility:
+            complete = False
+            continue
+        value = compatibility[field]
+        require(type(value) is int and value >= 0, "Legacy feature counts must be nonnegative integers")
+        if value:
+            detected.append(module)
+    enabled = compatibility.get("legacyGithubEnabled")
+    if enabled is None:
+        complete = False
+    else:
+        require(type(enabled) is bool, "Legacy GitHub activation must be a boolean")
+        if enabled and "legacy-github-login-and-account-binding" not in detected:
+            detected.append("legacy-github-login-and-account-binding")
+    required = [module for module in detected if module not in replacements]
+    # Keep unknown or incomplete preflight warnings instead of treating them as consent.
+    unclassified = not complete or raw_review != bool(detected)
+    return {
+        "upstreamReplacementModules": replacements,
+        "detectedLegacyModules": detected,
+        "modulesRequiringCompatibility": required,
+        "unclassifiedLegacyReviewRequired": unclassified,
+        "legacyFeatureReviewRequired": bool(required) or unclassified,
+        "pendingPreservationModules": policy.get("unportedModules", []),
+    }
 
 
 def run(command, *, input_data=None, stdout_file=None, environment=None):
@@ -617,8 +667,17 @@ def rehearse(args):
         report["originalBusinessTableCount"] = len(previous["database"]["businessDigests"])
         report["smsConversion"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "migrate-sms-settings"))
         report["compatibility"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "check"))
-        if report["compatibility"].get("legacyFeatureReviewRequired"):
-            report["blockingChecks"].append("Existing GitHub, community inspiration, linked read-only canvas or server drawing features require compatibility implementation and acceptance")
+        policy = json.loads((SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8")).get("legacyUpgrade", {})
+        report["featureReview"] = legacy_feature_review(report["compatibility"], policy)
+        for module in report["featureReview"]["modulesRequiringCompatibility"]:
+            report["blockingChecks"].append("Existing legacy feature requires compatibility implementation and acceptance: " + module)
+        if report["featureReview"]["unclassifiedLegacyReviewRequired"]:
+            report["blockingChecks"].append("Unclassified or incomplete legacy feature checks require compatibility review")
+        if report["featureReview"]["pendingPreservationModules"]:
+            report["remainingChecks"].append(
+                "Preserve and accept the remaining legacy modules: "
+                + ", ".join(report["featureReview"]["pendingPreservationModules"])
+            )
         report["databaseRehearsalPassed"] = True
         report["success"] = True
         return report

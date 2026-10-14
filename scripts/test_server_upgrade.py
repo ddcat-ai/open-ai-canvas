@@ -5,6 +5,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import itertools
 import json
 from pathlib import Path
 import shutil
@@ -24,6 +25,41 @@ SPEC.loader.exec_module(UPGRADE)
 SECRET = "synthetic-private-value-must-not-appear-in-reports"
 REHEARSAL_PROJECT = "mirror-rehearsal-111111111111"
 SOURCE_COMMIT = "a" * 40
+UPSTREAM_REPLACEMENTS = [
+    "inspiration-publication-and-review",
+    "legacy-inspiration-linked-canvas-readonly-and-sync",
+    "legacy-canvas-drawing-server-copies",
+]
+GITHUB_MODULE = "legacy-github-login-and-account-binding"
+PRESERVATION_MODULES = [
+    GITHUB_MODULE,
+    "operations-overview",
+    "legacy-display-name-edit-and-daily-limit",
+    "legacy-brand-default-and-theme-storage-key",
+]
+
+
+def legacy_preflight_fixture(**values):
+    report = {
+        "legacyInspirationCount": 0, "legacyLinkedCanvasCount": 0,
+        "legacyCanvasDrawingDocumentCount": 0, "legacyGithubIdentityCount": 0,
+        "legacyGithubEnabled": False, "legacyFeatureReviewRequired": False,
+    }
+    report.update(values)
+    if "legacyFeatureReviewRequired" not in values:
+        report["legacyFeatureReviewRequired"] = any([
+            report["legacyInspirationCount"], report["legacyLinkedCanvasCount"],
+            report["legacyCanvasDrawingDocumentCount"], report["legacyGithubIdentityCount"],
+            report["legacyGithubEnabled"],
+        ])
+    return report
+
+
+def replacement_policy_fixture():
+    return {
+        "upstreamReplacementModules": list(UPSTREAM_REPLACEMENTS),
+        "unportedModules": list(PRESERVATION_MODULES),
+    }
 
 
 def environment_fixture():
@@ -167,6 +203,162 @@ def make_data_archive(path, *, key=True, unsafe=False):
             archive.addfile(member)
 
 
+class LegacyFeatureReviewTest(unittest.TestCase):
+    def test_each_approved_module_and_combination_is_reported_without_feature_blockers(self):
+        for inspiration, linked, drawing in itertools.product((0, 1), repeat=3):
+            if not any((inspiration, linked, drawing)):
+                continue
+            with self.subTest(inspiration=inspiration, linked=linked, drawing=drawing):
+                compatibility = legacy_preflight_fixture(
+                    legacyInspirationCount=inspiration, legacyLinkedCanvasCount=linked,
+                    legacyCanvasDrawingDocumentCount=drawing,
+                )
+                policy = replacement_policy_fixture()
+                original_report = copy.deepcopy(compatibility)
+                original_policy = copy.deepcopy(policy)
+                review = UPGRADE.legacy_feature_review(compatibility, policy)
+                expected = [
+                    module for module, present in zip(UPSTREAM_REPLACEMENTS, (inspiration, linked, drawing))
+                    if present
+                ]
+                self.assertTrue(compatibility["legacyFeatureReviewRequired"])
+                self.assertEqual(review["detectedLegacyModules"], expected)
+                self.assertEqual(review["modulesRequiringCompatibility"], [])
+                self.assertFalse(review["unclassifiedLegacyReviewRequired"])
+                self.assertFalse(review["legacyFeatureReviewRequired"])
+                self.assertEqual(review["pendingPreservationModules"], PRESERVATION_MODULES)
+                self.assertEqual(compatibility, original_report)
+                self.assertEqual(policy, original_policy)
+
+    def test_replacement_authorization_is_per_module(self):
+        compatibility = legacy_preflight_fixture(
+            legacyInspirationCount=1, legacyLinkedCanvasCount=1,
+            legacyCanvasDrawingDocumentCount=1,
+        )
+        for accepted in UPSTREAM_REPLACEMENTS:
+            with self.subTest(accepted=accepted):
+                policy = {"upstreamReplacementModules": [accepted]}
+                review = UPGRADE.legacy_feature_review(compatibility, policy)
+                self.assertTrue(review["legacyFeatureReviewRequired"])
+                self.assertEqual(
+                    review["modulesRequiringCompatibility"],
+                    [module for module in UPSTREAM_REPLACEMENTS if module != accepted],
+                )
+                self.assertFalse(review["unclassifiedLegacyReviewRequired"])
+
+    def test_missing_or_empty_authorization_keeps_all_legacy_modules_protected(self):
+        compatibility = legacy_preflight_fixture(
+            legacyInspirationCount=1, legacyLinkedCanvasCount=1,
+            legacyCanvasDrawingDocumentCount=1,
+        )
+        for policy in ({}, {"upstreamReplacementModules": []}):
+            with self.subTest(policy=policy):
+                review = UPGRADE.legacy_feature_review(compatibility, policy)
+                self.assertTrue(review["legacyFeatureReviewRequired"])
+                self.assertEqual(review["modulesRequiringCompatibility"], UPSTREAM_REPLACEMENTS)
+
+    def test_github_identity_or_enabled_remains_protected_with_any_approved_data(self):
+        for github in ({"legacyGithubIdentityCount": 1}, {"legacyGithubEnabled": True}):
+            for inspiration, linked, drawing in itertools.product((0, 1), repeat=3):
+                with self.subTest(github=github, inspiration=inspiration, linked=linked, drawing=drawing):
+                    compatibility = legacy_preflight_fixture(
+                        legacyInspirationCount=inspiration, legacyLinkedCanvasCount=linked,
+                        legacyCanvasDrawingDocumentCount=drawing, **github,
+                    )
+                    review = UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+                    self.assertTrue(review["legacyFeatureReviewRequired"])
+                    self.assertEqual(review["modulesRequiringCompatibility"], [GITHUB_MODULE])
+                    self.assertIn(GITHUB_MODULE, review["detectedLegacyModules"])
+                    self.assertFalse(review["unclassifiedLegacyReviewRequired"])
+
+    def test_unclassified_raw_warning_remains_blocking(self):
+        compatibility = legacy_preflight_fixture(legacyFeatureReviewRequired=True)
+        review = UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+        self.assertEqual(review["detectedLegacyModules"], [])
+        self.assertTrue(review["unclassifiedLegacyReviewRequired"])
+        self.assertTrue(review["legacyFeatureReviewRequired"])
+
+    def test_missing_count_or_github_activation_blocks_with_either_raw_flag(self):
+        fields = (
+            "legacyInspirationCount", "legacyLinkedCanvasCount", "legacyCanvasDrawingDocumentCount",
+            "legacyGithubIdentityCount", "legacyGithubEnabled",
+        )
+        for field in fields:
+            for raw in (False, True):
+                with self.subTest(field=field, raw=raw):
+                    compatibility = legacy_preflight_fixture(legacyFeatureReviewRequired=raw)
+                    compatibility.pop(field)
+                    review = UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+                    self.assertTrue(review["unclassifiedLegacyReviewRequired"])
+                    self.assertTrue(review["legacyFeatureReviewRequired"])
+        compatibility = legacy_preflight_fixture(legacyInspirationCount=1)
+        compatibility.pop("legacyGithubEnabled")
+        review = UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+        self.assertTrue(review["unclassifiedLegacyReviewRequired"])
+        self.assertTrue(review["legacyFeatureReviewRequired"])
+
+    def test_missing_or_malformed_raw_flag_is_rejected(self):
+        compatibility = legacy_preflight_fixture()
+        compatibility.pop("legacyFeatureReviewRequired")
+        with self.assertRaises(RuntimeError):
+            UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+        for raw in (None, 0, 1, "false", "true", [], {}):
+            with self.subTest(raw=raw):
+                compatibility = legacy_preflight_fixture(legacyFeatureReviewRequired=raw)
+                with self.assertRaises(RuntimeError):
+                    UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+
+    def test_raw_false_cannot_hide_detected_legacy_data(self):
+        for field in ("legacyInspirationCount", "legacyGithubIdentityCount", "legacyGithubEnabled"):
+            with self.subTest(field=field):
+                compatibility = legacy_preflight_fixture(
+                    legacyFeatureReviewRequired=False,
+                    **{field: True if field == "legacyGithubEnabled" else 1},
+                )
+                review = UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+                self.assertTrue(review["unclassifiedLegacyReviewRequired"])
+                self.assertTrue(review["legacyFeatureReviewRequired"])
+                if field != "legacyInspirationCount":
+                    self.assertEqual(review["modulesRequiringCompatibility"], [GITHUB_MODULE])
+
+    def test_invalid_counts_are_rejected_without_bool_or_string_coercion(self):
+        for field in (
+            "legacyInspirationCount", "legacyLinkedCanvasCount",
+            "legacyCanvasDrawingDocumentCount", "legacyGithubIdentityCount",
+        ):
+            for value in (-1, True, False, 1.0, "1", None):
+                with self.subTest(field=field, value=value):
+                    compatibility = legacy_preflight_fixture(**{field: value})
+                    with self.assertRaises(RuntimeError):
+                        UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+
+    def test_github_activation_accepts_only_explicit_booleans(self):
+        for value in (0, 1, "true", [], {}):
+            with self.subTest(value=value):
+                compatibility = legacy_preflight_fixture(legacyGithubEnabled=value)
+                with self.assertRaises(RuntimeError):
+                    UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+        compatibility = legacy_preflight_fixture(legacyGithubEnabled=None)
+        review = UPGRADE.legacy_feature_review(compatibility, replacement_policy_fixture())
+        self.assertTrue(review["unclassifiedLegacyReviewRequired"])
+        self.assertTrue(review["legacyFeatureReviewRequired"])
+
+    def test_github_other_preserved_modules_and_unknown_modules_cannot_be_waived(self):
+        for module in PRESERVATION_MODULES + ["unknown-legacy-feature"]:
+            with self.subTest(module=module):
+                policy = {"upstreamReplacementModules": [*UPSTREAM_REPLACEMENTS, module]}
+                with self.assertRaises(RuntimeError):
+                    UPGRADE.legacy_feature_review(legacy_preflight_fixture(), policy)
+
+    def test_malformed_replacement_lists_are_rejected(self):
+        for replacements in (None, "inspiration-publication-and-review", {}, [None], [True]):
+            with self.subTest(replacements=replacements):
+                with self.assertRaises(RuntimeError):
+                    UPGRADE.legacy_feature_review(
+                        legacy_preflight_fixture(), {"upstreamReplacementModules": replacements},
+                    )
+
+
 class UpgradeTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="canvas-upgrade-test-")
@@ -258,8 +450,24 @@ class UpgradeTest(unittest.TestCase):
             report = UPGRADE.backup_project(args)
         return Path(args.destination), inventory, report
 
-    def rehearsal(self, *, mode="success", major=16, legacy=True):
-        backup, previous, _ = self.backup(inventory=self.prepared_inventory(major=major, legacy=legacy))
+    def rehearsal(self, *, mode="success", major=16, legacy=True, compatibility=None):
+        inventory = self.prepared_inventory(major=major, legacy=legacy)
+        if compatibility is not None:
+            inventory["database"]["businessDigests"].update({
+                "inspirations": {
+                    "columns": ["id", "review_status"], "count": compatibility.get("legacyInspirationCount", 0),
+                    "hash": "preserved-legacy-inspirations",
+                },
+                "canvas_projects": {
+                    "columns": ["id", "linked_inspiration_id", "canvas_read_only"],
+                    "count": compatibility.get("legacyLinkedCanvasCount", 0), "hash": "preserved-linked-canvases",
+                },
+                "canvas_drawing_documents": {
+                    "columns": ["id", "document"], "count": compatibility.get("legacyCanvasDrawingDocumentCount", 0),
+                    "hash": "preserved-server-drawing-documents",
+                },
+            })
+        backup, previous, _ = self.backup(inventory=inventory)
         self.calls.clear()
         private_env = self.base / "custom.env"
         private_env.write_text(
@@ -283,10 +491,15 @@ class UpgradeTest(unittest.TestCase):
             before["businessDigests"]["users"]["hash"] = "changed"
         if mode == "business-changed":
             after["businessDigests"]["fork_only_business"]["hash"] = "changed"
+        if mode == "replacement-data-changed":
+            after["businessDigests"]["canvas_drawing_documents"]["hash"] = "changed"
         if mode == "ledger-changed":
             after["ledger"][0]["checksum"] = "changed"
         restores = []
         expected_version = json.loads((UPGRADE.SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))["version"]
+        compatibility = compatibility if compatibility is not None else legacy_preflight_fixture(
+            legacyFeatureReviewRequired=mode == "legacy-features",
+        )
         check_count = 0
 
         def fake_run(command, *, environment=None, **kwargs):
@@ -314,7 +527,7 @@ class UpgradeTest(unittest.TestCase):
                     return json.dumps({
                         "current": 40 if check_count == 1 else 62, "expected": 62,
                         "ready": check_count > 1, "lineage": "mirror-v2.6.0",
-                        "legacyFeatureReviewRequired": mode == "legacy-features",
+                        **copy.deepcopy(compatibility),
                     }).encode()
                 if arguments[-1] == "verify":
                     return json.dumps({
@@ -504,6 +717,72 @@ class UpgradeTest(unittest.TestCase):
         self.assertTrue(report["databaseRehearsalPassed"])
         self.assertFalse(report["productionSwitchAllowed"])
         self.assertTrue(report["blockingChecks"])
+
+    def test_approved_replacements_preserve_raw_report_data_and_remaining_module_checks(self):
+        compatibility = legacy_preflight_fixture(
+            legacyInspirationCount=2, legacyLinkedCanvasCount=3, legacyCanvasDrawingDocumentCount=4,
+        )
+        report, restores = self.rehearsal(compatibility=compatibility)
+        self.assertTrue(report["databaseRehearsalPassed"])
+        self.assertTrue(report["businessDataPreserved"])
+        self.assertEqual(report["originalBusinessTableCount"], 6)
+        self.assertTrue(report["compatibility"]["legacyFeatureReviewRequired"])
+        self.assertEqual(
+            report["compatibility"],
+            {"current": 62, "expected": 62, "ready": True, "lineage": "mirror-v2.6.0", **compatibility},
+        )
+        self.assertFalse(report["featureReview"]["legacyFeatureReviewRequired"])
+        self.assertEqual(report["featureReview"]["detectedLegacyModules"], UPSTREAM_REPLACEMENTS)
+        self.assertEqual(report["featureReview"]["upstreamReplacementModules"], UPSTREAM_REPLACEMENTS)
+        self.assertEqual(report["blockingChecks"], [])
+        self.assertEqual(report["featureReview"]["pendingPreservationModules"], PRESERVATION_MODULES)
+        for module in PRESERVATION_MODULES:
+            self.assertTrue(any(module in check for check in report["remainingChecks"]))
+        self.assertFalse(report["productionSwitchAllowed"])
+        self.assertFalse(report["liveServerChanged"])
+        self.assertFalse(report["workersStarted"])
+        self.assertFalse(report["externalServicesCalled"])
+        self.assertTrue(report["rehearsalStopped"])
+        self.assertEqual(len(restores), 1)
+        self.assertFalse(any("down" in command or "--remove-orphans" in command for command in self.calls))
+        saved = json.loads((self.backups / "snapshot" / "rehearsal.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved, report)
+        self.assertNotIn(SECRET, json.dumps(report))
+
+    def test_github_remains_blocking_after_rehearsal_with_approved_replacement_data(self):
+        compatibility = legacy_preflight_fixture(
+            legacyInspirationCount=1, legacyLinkedCanvasCount=1, legacyCanvasDrawingDocumentCount=1,
+            legacyGithubIdentityCount=1, legacyGithubEnabled=True,
+        )
+        report, restores = self.rehearsal(compatibility=compatibility)
+        self.assertTrue(report["databaseRehearsalPassed"])
+        self.assertTrue(report["businessDataPreserved"])
+        self.assertEqual(report["featureReview"]["modulesRequiringCompatibility"], [GITHUB_MODULE])
+        self.assertEqual(len(report["blockingChecks"]), 1)
+        self.assertIn(GITHUB_MODULE, report["blockingChecks"][0])
+        self.assertEqual(report["compatibility"]["legacyGithubIdentityCount"], 1)
+        self.assertTrue(report["compatibility"]["legacyGithubEnabled"])
+        self.assertFalse(report["productionSwitchAllowed"])
+        self.assertFalse(report["liveServerChanged"])
+        self.assertEqual(len(restores), 1)
+
+    def test_incomplete_preflight_still_blocks_after_successful_data_rehearsal(self):
+        compatibility = legacy_preflight_fixture()
+        compatibility.pop("legacyGithubEnabled")
+        report, _ = self.rehearsal(compatibility=compatibility)
+        self.assertTrue(report["databaseRehearsalPassed"])
+        self.assertTrue(report["featureReview"]["legacyFeatureReviewRequired"])
+        self.assertTrue(report["featureReview"]["unclassifiedLegacyReviewRequired"])
+        self.assertTrue(report["blockingChecks"])
+        self.assertFalse(report["productionSwitchAllowed"])
+
+    def test_replacement_authorization_never_allows_original_drawing_data_to_change(self):
+        compatibility = legacy_preflight_fixture(legacyCanvasDrawingDocumentCount=1)
+        report, _ = self.rehearsal(mode="replacement-data-changed", compatibility=compatibility)
+        self.assertFalse(report["databaseRehearsalPassed"])
+        self.assertFalse(report["productionSwitchAllowed"])
+        self.assertFalse(report["liveServerChanged"])
+        self.assertFalse(any(command[-1] == "migrate-sms-settings" for command in self.calls))
 
     def test_pg16_to_pg17_rejected_before_start_or_restore(self):
         report, restores = self.rehearsal(mode="different-major")
