@@ -50,7 +50,69 @@ func PublicHTTPSStorageEndpoint(endpoint string) bool {
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" {
 		return false
 	}
-	return outbound.ValidateOutboundHost(parsed.Hostname()) == nil && !outbound.AllowedPrivateUpstreamHost(parsed.Hostname())
+	// Tencent COS public endpoints are safe browser destinations when they
+	// match the provider-owned hostname shape. Some Tencent Cloud resolvers
+	// return a link-local address for these names from the server network;
+	// this function only decides whether the browser may use the signed URL,
+	// so do not let that server-side DNS result misclassify a public COS host.
+	host := parsed.Hostname()
+	if privateTencentCOSHost(host) {
+		return false
+	}
+	if publicTencentCOSHost(host) {
+		return true
+	}
+	return outbound.ValidateOutboundHost(host) == nil && !outbound.AllowedPrivateUpstreamHost(host)
+}
+
+func publicTencentCOSHost(rawHost string) bool {
+	label, ok := tencentCOSServiceLabel(rawHost)
+	return ok && (label == "cos" || label == "cos-website")
+}
+
+func privateTencentCOSHost(rawHost string) bool {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+	if host == "" {
+		return false
+	}
+	for _, suffix := range []string{".myqcloud.com", ".tencentcos.cn"} {
+		if !strings.HasSuffix(host, suffix) {
+			continue
+		}
+		prefix := strings.TrimSuffix(host, suffix)
+		labels := strings.Split(prefix, ".")
+		for index, label := range labels {
+			if index <= 1 && (label == "cos-internal" || label == "cos-website-internal" || strings.HasPrefix(label, "cos-internal-")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func tencentCOSServiceLabel(rawHost string) (string, bool) {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+	if host == "" {
+		return "", false
+	}
+	for _, suffix := range []string{".myqcloud.com", ".tencentcos.cn"} {
+		if !strings.HasSuffix(host, suffix) {
+			continue
+		}
+		prefix := strings.TrimSuffix(host, suffix)
+		labels := strings.Split(prefix, ".")
+		for index, label := range labels {
+			// The service label must be the first label (service endpoint) or
+			// immediately follow one bucket label (bucket endpoint), and it
+			// must be followed by exactly one non-empty region label.
+			if index > 1 || len(labels)-index != 2 || label == "" || labels[index+1] == "" {
+				continue
+			}
+			return label, true
+		}
+		return "", false
+	}
+	return "", false
 }
 
 func NewS3Client(setting Settings, timeout time.Duration) (*awss3.S3, error) {

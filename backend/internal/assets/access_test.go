@@ -172,6 +172,32 @@ func TestResolveDownloadRejectsPrivateOriginInsteadOfProxyingMediaBytes(t *testi
 	}
 }
 
+func TestResolveAccessUsesPublicTencentCOSOriginWhenServerDNSIsLinkLocal(t *testing.T) {
+	outboundtest.DNS(t, [4]byte{169, 254, 0, 47}, "cos.ap-guangzhou.myqcloud.com")
+	setting := storage.Settings{
+		Provider:        "tencent",
+		Endpoint:        "https://cos.ap-guangzhou.myqcloud.com",
+		Bucket:          "bucket-1250000000",
+		AccessKeyID:     "access-id",
+		AccessKeySecret: "secret-value",
+	}
+	access, err := ResolveAccess(testReadyResource("tencent"), setting, AccessOptions{Purpose: PurposeDisplay},
+		time.Now().UTC(), testPlatformURL(&[]ResourceVariant{}))
+	if err != nil {
+		t.Fatalf("ResolveAccess() error = %v", err)
+	}
+	if access.Delivery != DeliveryOrigin {
+		t.Fatalf("ResolveAccess() delivery = %q, want %q", access.Delivery, DeliveryOrigin)
+	}
+	parsed, err := url.Parse(access.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Host != "bucket-1250000000.cos.ap-guangzhou.myqcloud.com" {
+		t.Fatalf("ResolveAccess() URL host = %q", parsed.Host)
+	}
+}
+
 func TestResolveAccessRejectsPendingResource(t *testing.T) {
 	resource := testReadyResource("local")
 	resource.Status = model.ResourceStatusPending
