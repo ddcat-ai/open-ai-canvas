@@ -1,11 +1,11 @@
 ---
 title: 二开版本服务器部署与旧站升级
-description: v1.6.8.1-custom.1 的源码部署入口、旧库迁移、隔离演练和回退边界
+description: v1.6.8.2-custom.1 的源码部署入口、旧库迁移、隔离演练和回退边界
 ---
 
 # 二开版本服务器部署与旧站升级
 
-本分发版基于官方 `v1.6.8.1`，版本身份见 `SOURCE_RELEASE.json`。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
+本分发版基于官方 `v1.6.8.2`，版本身份见 `SOURCE_RELEASE.json`。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
 
 生产配置和升级工具已实施，但本轮没有连接实际服务器，也没有 Docker Engine 供 Linux 镜像构建或容器启动验收。旧数据库结构兼容不代表旧站所有功能已迁入；当前版本不能直接覆盖整站上线。
 
@@ -37,11 +37,11 @@ description: v1.6.8.1-custom.1 的源码部署入口、旧库迁移、隔离演�
 在归档所在目录执行摘要校验，替换实际文件名，再解压：
 
 ```bash
-sha256sum -c mirror-canvas-custom-1.6.8.1-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
-mkdir -p /opt/mirror-canvas/releases/1.6.8.1-custom.1
-tar -xzf mirror-canvas-custom-1.6.8.1-custom.1-YYYYMMDD-HHMMSS.tar.gz \
-  -C /opt/mirror-canvas/releases/1.6.8.1-custom.1
-cd /opt/mirror-canvas/releases/1.6.8.1-custom.1
+sha256sum -c mirror-canvas-custom-1.6.8.2-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
+mkdir -p /opt/mirror-canvas/releases/1.6.8.2-custom.1
+tar -xzf mirror-canvas-custom-1.6.8.2-custom.1-YYYYMMDD-HHMMSS.tar.gz \
+  -C /opt/mirror-canvas/releases/1.6.8.2-custom.1
+cd /opt/mirror-canvas/releases/1.6.8.2-custom.1
 install -d -m 700 /etc/mirror-canvas
 ```
 
@@ -83,7 +83,7 @@ bash scripts/server-upgrade.sh inspect \
 ```bash
 bash scripts/server-upgrade.sh backup \
   --project mirror-live --env-file /private/legacy.env \
-  --destination /private/backups/before-custom-1.6.8.1
+  --destination /private/backups/before-custom-1.6.8.2
 ```
 
 备份包含数据库 dump、backend 完整数据及原密钥、Redis 数据、原环境文件、原 Compose 和旧 backend/web 镜像，记录文件摘要。目的目录必须为不存在的绝对路径，父目录已存在。数据库含加密内容却缺失原密钥时拒绝继续，不生成替代密钥。
@@ -98,7 +98,7 @@ bash scripts/server-source.sh check \
 bash scripts/server-source.sh build \
   --project mirror-live --env-file /private/custom-server.env
 bash scripts/server-upgrade.sh rehearse \
-  --backup /private/backups/before-custom-1.6.8.1 \
+  --backup /private/backups/before-custom-1.6.8.2 \
   --env-file /private/custom-server.env
 ```
 

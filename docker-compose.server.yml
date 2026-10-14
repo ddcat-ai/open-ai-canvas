@@ -44,7 +44,7 @@ services:
     logging: *container-logging
 
   migrate:
-    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.1}
+    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.2}
     build: *backend-build
     entrypoint: ["migrate-schema"]
     command: ["up"]
@@ -62,7 +62,7 @@ services:
     logging: *container-logging
 
   yingce-agent:
-    image: ${CANVAS_CUSTOM_AGENT_IMAGE:-mirror-canvas-yingce-agent:custom-1.6.8.1}
+    image: ${CANVAS_CUSTOM_AGENT_IMAGE:-mirror-canvas-yingce-agent:custom-1.6.8.2}
     build:
       context: .
       dockerfile: yingce-agent/Dockerfile
@@ -84,7 +84,7 @@ services:
     logging: *container-logging
 
   backend:
-    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.1}
+    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.2}
     build: *backend-build
     environment:
       CANVAS_BACKEND_ADDR: ":8080"
@@ -128,7 +128,7 @@ services:
     logging: *container-logging
 
   web:
-    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:custom-1.6.8.1}
+    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:custom-1.6.8.2}
     build:
       context: .
       dockerfile: Dockerfile
