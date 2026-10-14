@@ -24,7 +24,7 @@ func (s *Service) AccountFileStorageUsage(userID string) (*AccountFileStorageUsa
 	}
 	return &AccountFileStorageUsage{
 		UsedBytes:  usedBytes,
-		TotalBytes: gigabytes(policy.Resource.StoredFileGB),
+		TotalBytes: s.userStorageLimitBytes(userID, policy.Resource),
 	}, nil
 }
 
@@ -90,11 +90,28 @@ func validateStructuredReplacementQuotaWithPolicy(usage repository.UserStorageUs
 	return validateStructuredStorageQuotaWithPolicy(usage, kind, false, deltaBytes, policy)
 }
 
+type taskAdmissionLimits struct {
+	activeTaskLimit int
+	planDirective *repository.PlanQuotaDirective
+}
+
+func (s *Service) taskAdmissionLimitsFor(userID string, policy RuntimePolicySetting, order *model.BillingOrder) taskAdmissionLimits {
+	limits := taskAdmissionLimits{activeTaskLimit: policy.Task.ActiveTaskLimit}
+	if resolved, err := s.resolveSubscriptionBenefits(userID); err == nil && resolved != nil && resolved.MaxConcurrentTasks > 0 {
+		limits.activeTaskLimit = resolved.MaxConcurrentTasks
+	}
+	if order != nil {
+		limits.planDirective = s.planQuotaDirectiveForTask(userID, order.ChannelID, order.ChannelModelID)
+	}
+	return limits
+}
+
 func (s *Service) createTaskWithinStorageQuota(task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
+	limits := s.taskAdmissionLimitsFor(task.UserID, policy, billingOrder)
 	s.storageMu.Lock()
 	err := func() error {
 		defer s.storageMu.Unlock()
-		return createTaskWithStorageQuotaRepository(s.repo, task, billingOrder, policy)
+		return createTaskWithStorageQuotaRepository(s.repo, task, billingOrder, policy, limits)
 	}()
 	if err == nil {
 		s.wakeTaskDispatcher()
@@ -102,7 +119,11 @@ func (s *Service) createTaskWithinStorageQuota(task *model.Task, billingOrder *m
 	return err
 }
 
-func createTaskWithStorageQuotaRepository(repo *repository.Repository, task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
+func createTaskWithStorageQuotaRepository(repo *repository.Repository, task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting, admission ...taskAdmissionLimits) error {
+	limits := taskAdmissionLimits{activeTaskLimit: policy.Task.ActiveTaskLimit}
+	if len(admission) > 0 {
+		limits = admission[0]
+	}
 	usage, err := repo.UserStorageUsage(task.UserID)
 	if err != nil {
 		return err
@@ -112,9 +133,9 @@ func createTaskWithStorageQuotaRepository(repo *repository.Repository, task *mod
 		return err
 	}
 	if billingOrder != nil {
-		return repo.CreateTaskWithCreditReservation(task, billingOrder, policy.Task.ActiveTaskLimit)
+		return repo.CreateTaskWithCreditReservation(task, billingOrder, limits.activeTaskLimit, limits.planDirective)
 	}
-	return repo.CreateTaskWithActiveLimit(task, policy.Task.ActiveTaskLimit)
+	return repo.CreateTaskWithActiveLimit(task, limits.activeTaskLimit)
 }
 
 // 任务完成会同时扩张任务历史和画布操作数据，必须在同一临界区核算并原子写入。

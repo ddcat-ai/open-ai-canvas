@@ -22,7 +22,7 @@ const CreditScale int64 = 1_000_000
 
 type WalletSummary struct {
 	Account model.CreditAccount       `json:"account"`
-	Entries []model.CreditLedgerEntry `json:"entries"`
+	Entries []repository.WalletHistoryEntry `json:"entries"`
 	Total   int64                     `json:"total"`
 	Page    int                       `json:"page"`
 	Limit   int                       `json:"pageSize"`
@@ -34,6 +34,7 @@ type RedeemBatchPage struct {
 	Total   int64               `json:"total"`
 	Page    int                 `json:"page"`
 	Limit   int                 `json:"pageSize"`
+	PlanNames map[string]string `json:"planNames,omitempty"`
 }
 
 type AdminRedeemCodeDetail struct {
@@ -71,6 +72,9 @@ type CreateRedeemBatchRequest struct {
 	Count              int        `json:"count"`
 	Note               string     `json:"note"`
 	ExpiresAt          *time.Time `json:"expiresAt"`
+	PrizeType          string `json:"prizeType,omitempty"`
+	PlanID             string `json:"planId,omitempty"`
+	SpecID             string `json:"specId,omitempty"`
 }
 
 type CreateRedeemBatchResult struct {
@@ -128,7 +132,7 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	if err != nil {
 		return nil, err
 	}
-	entries, total, err := s.repo.CreditLedger(user.ID, strings.TrimSpace(entryType), limit, (page-1)*limit)
+	entries, total, err := s.repo.WalletHistory(user.ID, strings.TrimSpace(entryType), limit, (page-1)*limit)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +143,7 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	return &WalletSummary{Account: *account, Entries: entries, Total: total, Page: page, Limit: limit, Policy: policy}, nil
 }
 
-func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string) (*model.CreditAccount, error) {
+func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string) (*RedeemOutcomeView, error) {
 	if user == nil {
 		return nil, Unauthorized("请先登录")
 	}
@@ -150,19 +154,74 @@ func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string
 	if len(code) != 32 {
 		return nil, BadAuthRequest("兑换码无效或已使用")
 	}
-	account, err := s.repo.RedeemCode(user.ID, hashRedeemCode(code), truncateRunes(strings.TrimSpace(redeemedIP), 64))
+	outcome, err := s.repo.RedeemCode(user.ID, hashRedeemCode(code), truncateRunes(strings.TrimSpace(redeemedIP), 64))
 	if errors.Is(err, repository.ErrRedeemCodeInvalid) {
 		return nil, BadAuthRequest("兑换码无效或已使用")
 	}
-	return account, err
+	if errors.Is(err, repository.ErrRedeemPlanUnavailable) {
+		return nil, BadAuthRequest("兑换码指向的套餐已下架，请联系管理员")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if outcome.Subscription != nil {
+		s.invalidateSubscriptionBenefitsCache(user.ID)
+		return &RedeemOutcomeView{
+			Subscription: &SubscriptionView{
+				ID: outcome.Subscription.ID, PlanID: outcome.Subscription.PlanID, PlanName: outcome.PlanName,
+				Status: string(outcome.Subscription.Status), Source: string(outcome.Subscription.Source),
+				StartAt: outcome.Subscription.StartAt, ExpireAt: outcome.Subscription.ExpireAt,
+			},
+			GrantAction: outcome.Grant.Action, PlanName: outcome.PlanName,
+		}, nil
+	}
+	return &RedeemOutcomeView{Account: outcome.Account}, nil
+}
+
+type RedeemOutcomeView struct {
+	Account      *model.CreditAccount `json:"account,omitempty"`
+	Subscription *SubscriptionView `json:"subscription,omitempty"`
+	GrantAction  string `json:"grantAction,omitempty"`
+	PlanName     string `json:"planName,omitempty"`
 }
 
 func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatchRequest) (*CreateRedeemBatchResult, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
-	if req.AmountMicrocredits <= 0 {
-		return nil, BadAuthRequest("兑换码积分必须大于 0")
+	prizeType := model.RedeemPrizeType(strings.TrimSpace(req.PrizeType))
+	if prizeType == "" {
+		prizeType = model.RedeemPrizeTypeCredits
+	}
+	planID, specID, planSummary := "", "", ""
+	amount := req.AmountMicrocredits
+	switch prizeType {
+	case model.RedeemPrizeTypeCredits:
+		if amount <= 0 {
+			return nil, BadAuthRequest("兑换码积分必须大于 0")
+		}
+	case model.RedeemPrizeTypePlan:
+		planID, specID = strings.TrimSpace(req.PlanID), strings.TrimSpace(req.SpecID)
+		if planID == "" || specID == "" {
+			return nil, BadAuthRequest("套餐兑换码必须选择套餐与规格")
+		}
+		plan, err := s.repo.SubscriptionPlanByID(planID)
+		if err != nil {
+			return nil, BadAuthRequest("兑换码指向的套餐不存在")
+		}
+		spec, err := s.repo.SubscriptionSpecByID(specID)
+		if err != nil {
+			return nil, BadAuthRequest("兑换码指向的套餐规格不存在")
+		}
+		if spec.PlanID != plan.ID {
+			return nil, BadAuthRequest("兑换码规格与套餐不匹配")
+		}
+		if plan.Status != SubscriptionStatusOpen || spec.Status != SubscriptionStatusOpen {
+			return nil, BadAuthRequest("兑换码指向的套餐或规格已下架")
+		}
+		amount, planSummary = 0, plan.Name+" · "+spec.Name
+	default:
+		return nil, BadAuthRequest("奖品类型不合法")
 	}
 	if req.Count <= 0 || req.Count > 5000 {
 		return nil, BadAuthRequest("单批兑换码数量需为 1-5000")
@@ -170,7 +229,7 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 	if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now()) {
 		return nil, BadAuthRequest("兑换码过期时间必须晚于当前时间")
 	}
-	batch := model.RedeemBatch{ID: newID(), AmountMicrocredits: req.AmountMicrocredits, Count: req.Count, Note: truncateRunes(strings.TrimSpace(req.Note), 500), CreatedBy: actor.ID, ExpiresAt: req.ExpiresAt}
+	batch := model.RedeemBatch{ID: newID(), PrizeType: prizeType, AmountMicrocredits: amount, PlanID: planID, SpecID: specID, Count: req.Count, Note: truncateRunes(strings.TrimSpace(req.Note), 500), CreatedBy: actor.ID, ExpiresAt: req.ExpiresAt}
 	codes := make([]string, 0, req.Count)
 	items := make([]model.RedeemCode, 0, req.Count)
 	for range req.Count {
@@ -181,7 +240,7 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 		codes = append(codes, plain)
 		items = append(items, model.RedeemCode{
 			ID: newID(), BatchID: batch.ID, CodeHash: hashRedeemCode(plain), CodeSuffix: plain[len(plain)-4:],
-			AmountMicrocredits: req.AmountMicrocredits, Status: model.RedeemCodeUnused, ExpiresAt: req.ExpiresAt,
+			AmountMicrocredits: amount, Status: model.RedeemCodeUnused, ExpiresAt: req.ExpiresAt,
 		})
 	}
 	encodedCodes, err := json.Marshal(codes)
@@ -198,7 +257,7 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 	if err := s.repo.CreateRedeemBatch(&batch, items); err != nil {
 		return nil, err
 	}
-	if err := s.appendAdminAudit(actor, "redeem_batch.create", "redeem_batch", batch.ID, "创建兑换码批次", map[string]any{"count": batch.Count, "amountMicrocredits": batch.AmountMicrocredits}); err != nil {
+	if err := s.appendAdminAudit(actor, "redeem_batch.create", "redeem_batch", batch.ID, "创建兑换码批次", map[string]any{"count": batch.Count, "prizeType": prizeType, "amountMicrocredits": amount, "planSummary": planSummary}); err != nil {
 		return nil, err
 	}
 	return &CreateRedeemBatchResult{Batch: batch, Codes: codes}, nil
@@ -239,6 +298,7 @@ func (s *Service) AdminRedeemCodePage(actor *model.User, batchID string, status 
 		})
 	}
 	batch.CodesCipher = ""
+	s.decorateRedeemBatchPlan(batch)
 	return &AdminRedeemCodePage{Batch: *batch, Codes: details, PlaintextAvailable: len(plainCodes) > 0, Total: total, Page: page, Limit: limit}, nil
 }
 
@@ -266,7 +326,47 @@ func (s *Service) AdminRedeemBatchPage(actor *model.User, query AdminListQuery) 
 	if err != nil {
 		return nil, err
 	}
-	return &RedeemBatchPage{Batches: items, Total: total, Page: page, Limit: limit}, nil
+	result := &RedeemBatchPage{Batches: items, Total: total, Page: page, Limit: limit, PlanNames: map[string]string{}}
+	planIDs := make([]string, 0, len(items))
+	for _, batch := range items {
+		if batch.PrizeType == model.RedeemPrizeTypePlan && batch.PlanID != "" {
+			planIDs = append(planIDs, batch.PlanID)
+		}
+	}
+	plans, err := s.repo.SubscriptionPlansByIDs(planIDs)
+	if err != nil {
+		return nil, err
+	}
+	for index, batch := range items {
+		if batch.PrizeType != model.RedeemPrizeTypePlan || batch.PlanID == "" {
+			continue
+		}
+		name := batch.PlanID
+		if plan, ok := plans[batch.PlanID]; ok {
+			name = plan.Name
+			result.Batches[index].PlanName = plan.Name
+		}
+		if batch.SpecID != "" {
+			if spec, err := s.repo.SubscriptionSpecByID(batch.SpecID); err == nil {
+				name += " · " + spec.Name
+				result.Batches[index].SpecName = spec.Name
+			}
+		}
+		result.PlanNames[batch.ID] = name
+	}
+	return result, nil
+}
+
+func (s *Service) decorateRedeemBatchPlan(batch *model.RedeemBatch) {
+	if batch.PrizeType != model.RedeemPrizeTypePlan {
+		return
+	}
+	if plan, err := s.repo.SubscriptionPlanByID(batch.PlanID); err == nil {
+		batch.PlanName = plan.Name
+	}
+	if spec, err := s.repo.SubscriptionSpecByID(batch.SpecID); err == nil {
+		batch.SpecName = spec.Name
+	}
 }
 
 func (s *Service) AdminAdjustCredits(actor *model.User, userID string, req AdminCreditAdjustmentRequest) (*model.CreditAccount, error) {

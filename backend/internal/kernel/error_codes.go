@@ -16,32 +16,50 @@ const (
 	CodeUnavailable     = 503
 	CodeTimeout         = 504
 
-	CodeQuotaExceeded          = 40301
-	CodeIdempotencyConflict    = 40901
-	CodeCanvasResourcesMissing = 40902
-	CodeRateLimited            = 42901
+	CodeQuotaExceeded            = 40301
+	CodeIdempotencyConflict      = 40901
+	CodeCanvasResourcesMissing   = 40902
+	CodePlanMigrationRequired    = 40903
+	CodePlanPurchaseLimitReached = 40302
+	CodeRateLimited              = 42901
 )
 
 // ErrorReason 是稳定机器可读原因，前端应判断 reason 而不是解析 msg。
 type ErrorReason string
 
 const (
-	ReasonInvalidArgument        ErrorReason = "invalid_argument"
-	ReasonUnauthorized           ErrorReason = "unauthorized"
-	ReasonForbidden              ErrorReason = "forbidden"
-	ReasonNotFound               ErrorReason = "not_found"
-	ReasonConflict               ErrorReason = "conflict"
-	ReasonProjectNameConflict    ErrorReason = "project_name_conflict"
-	ReasonCanvasResourcesMissing ErrorReason = "canvas_history_resources_missing"
-	ReasonFailedPrecondition     ErrorReason = "failed_precondition"
-	ReasonQuotaExceeded          ErrorReason = "quota_exceeded"
-	ReasonRateLimited            ErrorReason = "rate_limited"
-	ReasonUnavailable            ErrorReason = "unavailable"
-	ReasonTimeout                ErrorReason = "timeout"
-	ReasonInternal               ErrorReason = "internal"
-	ReasonBadGateway             ErrorReason = "bad_gateway"
-	ReasonUpstreamDNSFailed      ErrorReason = "upstream_dns_failed"
+	ReasonInvalidArgument          ErrorReason = "invalid_argument"
+	ReasonUnauthorized             ErrorReason = "unauthorized"
+	ReasonForbidden                ErrorReason = "forbidden"
+	ReasonNotFound                 ErrorReason = "not_found"
+	ReasonConflict                 ErrorReason = "conflict"
+	ReasonProjectNameConflict      ErrorReason = "project_name_conflict"
+	ReasonCanvasResourcesMissing   ErrorReason = "canvas_history_resources_missing"
+	ReasonFailedPrecondition       ErrorReason = "failed_precondition"
+	ReasonQuotaExceeded            ErrorReason = "quota_exceeded"
+	ReasonRateLimited              ErrorReason = "rate_limited"
+	ReasonUnavailable              ErrorReason = "unavailable"
+	ReasonTimeout                  ErrorReason = "timeout"
+	ReasonInternal                 ErrorReason = "internal"
+	ReasonBadGateway               ErrorReason = "bad_gateway"
+	ReasonUpstreamDNSFailed        ErrorReason = "upstream_dns_failed"
+	ReasonPlanMigrationRequired    ErrorReason = "plan_migration_required"
+	ReasonPlanPurchaseLimitReached ErrorReason = "plan_purchase_limit_reached"
+	ReasonPlanNotPurchasable       ErrorReason = "plan_not_purchasable"
+	ReasonModelEarlyAccess         ErrorReason = "model_early_access"
 )
+
+func PlanMigrationRequired(message string) *AppError {
+	return &AppError{Status: CodeConflict, Code: CodePlanMigrationRequired, Reason: ReasonPlanMigrationRequired, Message: message}
+}
+
+func PlanPurchaseLimitReached(message string) *AppError {
+	return &AppError{Status: CodeForbidden, Code: CodePlanPurchaseLimitReached, Reason: ReasonPlanPurchaseLimitReached, Message: message}
+}
+
+func PlanNotPurchasable(message string) *AppError {
+	return &AppError{Status: CodeInvalidArgument, Code: CodeInvalidArgument, Reason: ReasonPlanNotPurchasable, Message: message}
+}
 
 func ReasonForStatus(status int) ErrorReason {
 	switch status {

@@ -9,6 +9,8 @@ import { ApiError } from "@/services/api/request";
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { emptyVerification, methodLabels, verificationMethods, type VerificationMethod } from "@/services/api/verification";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { getInvitePolicy } from "@/services/api/invite";
+import { AgreementLinks } from "./agreement-consent";
 
 type AuthSettings = Awaited<ReturnType<typeof getAuthSettings>>;
 
@@ -27,6 +29,8 @@ export default function RegisterPage() {
     const [confirmPassword, setConfirmPassword] = useState("");
     const [agreementAccepted, setAgreementAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
+    const [inviteEnabled, setInviteEnabled] = useState(false);
+    const [inviteCode, setInviteCode] = useState(() => (params.get("invite") || "").trim().toUpperCase().slice(0, 16));
     const [settingsFailed, setSettingsFailed] = useState(false);
     const [settingsReloadKey, setSettingsReloadKey] = useState(0);
     const [submitting, setSubmitting] = useState(false);
@@ -41,6 +45,14 @@ export default function RegisterPage() {
     const agreementTitle = ((settings?.agreementTitle || "").trim() || `${brandName}服务协议`).replace(/^《|》$/g, "");
     const agreementContent = (settings?.agreementContent || "").trim();
     const agreementParagraphs = agreementContent ? agreementContent.split(/\n\s*\n/) : [];
+
+    useEffect(() => {
+        const controller = new AbortController();
+        void getInvitePolicy(controller.signal)
+            .then(({ policy }) => { if (!controller.signal.aborted) setInviteEnabled(policy.enabled); })
+            .catch(() => { if (!controller.signal.aborted) setInviteEnabled(false); });
+        return () => controller.abort();
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -74,7 +86,7 @@ export default function RegisterPage() {
         setSubmitting(true);
         try {
             if (!settings?.firstUser && !verification.ticket) throw new Error("请先获取本次注册验证码");
-            await register({ username, ...(settings?.firstUser ? { email } : verification), displayName, password, acceptedTerms: agreementAccepted });
+            await register({ username, ...(settings?.firstUser ? { email } : verification), displayName, password, acceptedTerms: agreementAccepted, agreeToTerms: agreementAccepted, inviteCode: inviteEnabled ? inviteCode.trim().toUpperCase() || undefined : undefined });
             const { applyUserSession } = await import("@/lib/user-session");
             await applyUserSession(await getAuthSession());
             if (!settings?.firstUser) window.sessionStorage.setItem("yingce:model-setup-guide", "1");
@@ -170,6 +182,12 @@ export default function RegisterPage() {
                 </AuthField>
             </div>
 
+            {inviteEnabled ? (
+                <AuthField label="邀请码（选填）">
+                    <Input size="large" value={inviteCode} maxLength={16} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} placeholder="好友分享的邀请码" disabled={disabled} />
+                </AuthField>
+            ) : null}
+
             {settingsFailed ? (
                 <Notice icon={<TriangleAlert className="size-3.5" />} tone="amber">
                     <span>
@@ -189,6 +207,7 @@ export default function RegisterPage() {
                     <button type="button" className="auth-agreement-link" onClick={() => setAgreementOpen(true)}>
                         《{agreementTitle}》
                     </button>
+                    {settings.agreementConsentRequired ? <AgreementLinks /> : null}
                 </div>
             ) : null}
 
@@ -200,7 +219,7 @@ export default function RegisterPage() {
                     <Divider plain className="auth-scene-divider">
                         或
                     </Divider>
-                    <Button size="large" block disabled={!agreementAccepted} icon={<LinuxDOIcon />} href={agreementAccepted ? linuxDOLoginURL(next, true) : undefined}>
+                    <Button size="large" block disabled={!agreementAccepted} icon={<LinuxDOIcon />} href={agreementAccepted ? linuxDOLoginURL(next, true, { agreeToTerms: agreementAccepted, inviteCode: inviteEnabled ? inviteCode.trim().toUpperCase() || undefined : undefined }) : undefined}>
                         使用 Linux.do 注册 / 登录
                     </Button>
                 </>

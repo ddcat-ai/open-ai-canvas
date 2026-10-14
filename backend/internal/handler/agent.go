@@ -122,7 +122,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
@@ -154,7 +154,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
 			return
 		}
 		if _, err = svc.CloudAgentRun(user.ID, c.Param("id")); err != nil {

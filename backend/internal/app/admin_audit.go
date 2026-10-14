@@ -109,7 +109,7 @@ func (s *Service) AdminUserLedger(actor *model.User, userID string, entryType st
 	if err != nil {
 		return nil, err
 	}
-	entries, total, err := s.repo.CreditLedger(userID, entryType, limit, (page-1)*limit)
+	entries, total, err := s.repo.WalletHistory(userID, entryType, limit, (page-1)*limit)
 	if err != nil {
 		return nil, err
 	}

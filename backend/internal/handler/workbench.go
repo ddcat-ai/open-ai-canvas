@@ -51,7 +51,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)

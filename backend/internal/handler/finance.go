@@ -44,12 +44,12 @@ func RegisterFinanceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		account, err := svc.RedeemCredits(user, req.Code, c.ClientIP())
+		outcome, err := svc.RedeemCredits(user, req.Code, c.ClientIP())
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"account": account})
+		ok(c, outcome)
 	})
 	r.POST("/wallet/checkin", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

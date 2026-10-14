@@ -21,6 +21,7 @@ type Task struct {
 	ProjectID                    string                   `json:"projectId" gorm:"index;size:80;index:idx_tasks_user_project_created,priority:2"`
 	Type                         string                   `json:"type" gorm:"index;size:64"`
 	Status                       TaskStatus               `json:"status" gorm:"index;size:24;index:idx_tasks_status_created,priority:1;index:idx_tasks_claim,priority:1;index:idx_tasks_provider_cancel,priority:1"`
+	Priority                     int                      `json:"priority" gorm:"not null;default:1;index"`
 	Stage                        string                   `json:"stage" gorm:"size:80"`
 	Progress                     int                      `json:"progress"`
 	Prompt                       string                   `json:"prompt"`

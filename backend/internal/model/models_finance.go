@@ -54,6 +54,9 @@ type BillingOrder struct {
 	Quantity                   int64  `json:"quantity"`
 	AmountMicrocredits         int64  `json:"amountMicrocredits"`
 	ReservedAmountMicrocredits int64  `json:"reservedAmountMicrocredits"`
+	PlanSubscriptionID       string `json:"planSubscriptionId,omitempty" gorm:"index;size:36"`
+	PlanReservedMicrocredits int64  `json:"planReservedMicrocredits" gorm:"not null;default:0"`
+	PlanConsumedMicrocredits int64  `json:"planConsumedMicrocredits" gorm:"not null;default:0"`
 	// ChargeLimitSet distinguishes an authorized zero price from an uncapped order.
 	// All Agent prices remain capped across route changes and settlement.
 	ChargeLimitSet               bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
@@ -84,7 +87,12 @@ type BillingOrder struct {
 
 type RedeemBatch struct {
 	ID                 string     `json:"id" gorm:"primaryKey;size:36"`
+	PrizeType          RedeemPrizeType `json:"prizeType" gorm:"size:16;not null;default:credits"`
 	AmountMicrocredits int64      `json:"amountMicrocredits"`
+	PlanID             string `json:"planId,omitempty" gorm:"index;size:36"`
+	SpecID             string `json:"specId,omitempty" gorm:"size:36"`
+	PlanName           string `json:"planName,omitempty" gorm:"-"`
+	SpecName           string `json:"specName,omitempty" gorm:"-"`
 	Count              int        `json:"count"`
 	Note               string     `json:"note" gorm:"size:500"`
 	CreatedBy          string     `json:"createdBy" gorm:"index;size:36"`

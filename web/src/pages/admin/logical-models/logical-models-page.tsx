@@ -49,6 +49,7 @@ type LogicalModelFormValues = {
     description: string;
     capability: CapabilityKind;
     enabled: boolean;
+    earlyAccess?: boolean;
     sortOrder: number;
     pricePolicy: LogicalModelMutation["pricePolicy"];
     billingMode: LogicalModelMutation["billingMode"];
@@ -433,6 +434,9 @@ export default function LogicalModelsPage() {
                                     <Form.Item name="sortOrder" label="前台排序">
                                         <InputNumber className="w-full" precision={0} />
                                     </Form.Item>
+                                    <Form.Item name="earlyAccess" label="会员尝鲜" valuePropName="checked" extra="仅拥有新模型尝鲜权益的生效订阅可使用此模型。">
+                                        <Switch />
+                                    </Form.Item>
                                 </EditorSection>
                             </>
                         ),
@@ -707,6 +711,7 @@ function logicalModelToForm(item: AdminLogicalModel): LogicalModelFormValues {
         description: item.description,
         capability: item.capability,
         enabled: item.enabled,
+        earlyAccess: Boolean(item.earlyAccess),
         sortOrder: item.sortOrder,
         pricePolicy: "channel",
         billingMode: "fixed_request",
@@ -729,6 +734,7 @@ function logicalModelPayload(values: LogicalModelFormValues, sourceSpecs: Capabi
         description: values.description?.trim() || "",
         capability: values.capability,
         enabled: values.enabled,
+        earlyAccess: Boolean(values.earlyAccess),
         sortOrder: values.sortOrder || 0,
         pricePolicy: "channel",
         billingMode: "fixed_request",

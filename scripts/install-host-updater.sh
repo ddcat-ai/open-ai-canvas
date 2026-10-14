@@ -114,6 +114,11 @@ install_service() {
 }
 
 main() {
+    local script_source
+    script_source="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+    if [[ -f "$script_source/SOURCE_RELEASE.json" || -f "$INSTALL_DIR/SOURCE_RELEASE.json" ]]; then
+        fail "二开自有发布包禁用官方 Host Updater；请使用 scripts/server-upgrade.sh 保留自有代码和原数据"
+    fi
     require_root
     read_image_tag
     install_binary

@@ -1,11 +1,16 @@
 import { App, Button, Input, Skeleton } from "antd";
-import { Check, ChevronLeft, ChevronRight, CircleAlert, Coins, CreditCard, History, RefreshCw, TicketCheck, WalletCards } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Coins, CreditCard, Gem, History, ReceiptText, RefreshCw, TicketCheck, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { PaymentCheckoutCode } from "@/components/payment-checkout-code";
+import { SubscriptionPlansTab } from "./workspace-wallet-plans-tab";
+import { WorkspaceWalletOrdersTab } from "./workspace-wallet-orders-tab";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatCredits } from "@/constant/credits";
+import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-subscription-quota";
+import { orderedQuotaWindows } from "@/lib/subscription-display";
+import { fetchPublicAgreementsCached } from "@/services/api/agreements";
 import { closePaymentOrder, createPaymentOrder, getPaymentOrder, listPaymentProviders, listTopupProducts, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider, type TopupProduct } from "@/services/api/payments";
 import { getWallet, redeemCredits, type CreditLedgerEntry, type WalletSummary } from "@/services/api/wallet";
 import { cn } from "@/lib/utils";
@@ -13,7 +18,7 @@ import { openWorkspaceWallet, WORKSPACE_WALLET_OPEN_EVENT, type WorkspaceWalletO
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useUserStore } from "@/stores/use-user-store";
 
-type WalletModalTab = "topup" | "redeem" | "history";
+type WalletModalTab = NonNullable<WorkspaceWalletOpenDetail["tab"]>;
 
 export function WorkspaceWalletHost() {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
@@ -22,11 +27,13 @@ export function WorkspaceWalletHost() {
     const [open, setOpen] = useState(false);
     const [pendingPaymentOrderId, setPendingPaymentOrderId] = useState("");
     const [paymentInvalid, setPaymentInvalid] = useState(false);
+    const [initialTab, setInitialTab] = useState<WalletModalTab>("topup");
 
     const applyOpen = (detail: WorkspaceWalletOpenDetail = {}) => {
         if (!useUserStore.getState().features.creditsEnabled) return;
         setPendingPaymentOrderId(detail.paymentOrderId || "");
         setPaymentInvalid(Boolean(detail.paymentInvalid));
+        setInitialTab(detail.tab || "topup");
         setOpen(true);
     };
 
@@ -54,6 +61,7 @@ export function WorkspaceWalletHost() {
             open={open}
             pendingPaymentOrderId={pendingPaymentOrderId}
             paymentInvalid={paymentInvalid}
+            initialTab={initialTab}
             onClose={() => {
                 setOpen(false);
                 setPendingPaymentOrderId("");
@@ -63,8 +71,11 @@ export function WorkspaceWalletHost() {
     );
 }
 
-export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean }) {
+export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup" }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab }) {
     const { message } = App.useApp();
+    const user = useUserStore((state) => state.user);
+    const subscriptionsEnabled = useUserStore((state) => state.features.subscriptionsEnabled);
+    const { subscription: activeSubscription, quota: activeQuota } = useSubscriptionQuota(user?.id, Boolean(user) && subscriptionsEnabled && open);
     const redeemPurchaseUrl = useAppearanceStore((state) => state.appearance.redeemPurchaseUrl);
     const [tab, setTab] = useState<WalletModalTab>("topup");
     const [wallet, setWallet] = useState<WalletSummary | null>(null);
@@ -83,12 +94,23 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
     const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
     const [paymentOpen, setPaymentOpen] = useState(false);
     const [clock, setClock] = useState(Date.now());
+    const [creditsAgreementPublished, setCreditsAgreementPublished] = useState(false);
     const idempotencyKey = useRef("");
     const completedOrderId = useRef("");
     const requestSequence = useRef(0);
 
     const selectedProduct = useMemo(() => products.find((item) => item.id === selectedProductId), [products, selectedProductId]);
     const selectedProvider = useMemo(() => providers.find((item) => item.id === selectedProviderId), [providers, selectedProviderId]);
+
+    useEffect(() => {
+        if (!open) return;
+        setTab(initialTab === "plans" && !subscriptionsEnabled ? "topup" : initialTab);
+        let cancelled = false;
+        fetchPublicAgreementsCached()
+            .then((docs) => { if (!cancelled) setCreditsAgreementPublished(Boolean(docs.credits.content.trim())); })
+            .catch(() => { if (!cancelled) setCreditsAgreementPublished(false); });
+        return () => { cancelled = true; };
+    }, [open, initialTab, subscriptionsEnabled]);
 
     const reloadWallet = async (targetPage = page) => {
         const sequence = ++requestSequence.current;
@@ -149,6 +171,7 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
         setPage(1);
         await reloadWallet(1);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
+        announceSubscriptionUpdated();
     };
 
     useEffect(() => {
@@ -170,10 +193,10 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
         }
         setRedeeming(true);
         try {
-            await redeemCredits(normalized);
+            const result = await redeemCredits(normalized);
             setCode("");
             await announceWalletUpdated();
-            message.success("兑换成功，积分已到账");
+            message.success(result.subscription ? `兑换成功，已获得套餐「${result.planName}」${result.grantAction === "renewed" ? "，有效期已顺延" : ""}` : "兑换成功，积分已到账");
         } catch (error) {
             message.error(error instanceof Error ? error.message : "兑换失败");
         } finally {
@@ -217,7 +240,7 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
             setPaymentOrder(result.order);
             if (result.order.status === "credited") {
                 await announceWalletUpdated(result.order.id);
-                if (!silent) message.success("支付已确认，积分已到账");
+                if (!silent) message.success(result.order.orderKind === "plan" ? "支付已确认，订阅已生效" : "支付已确认，积分已到账");
             } else if (!silent && result.order.status === "closed") message.warning("订单已关闭，未产生积分充值");
             else if (!silent) message.info("渠道尚未确认支付，请稍后再试");
         } catch (error) {
@@ -272,10 +295,30 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                             <h2>充值、兑换与消费记录</h2>
                             <p>为下一次创作补充积分，随时查看每一笔收支。</p>
                         </div>
-                        <div className="workspace-wallet-balance">
-                            <span>可用积分</span>
-                            <strong>{wallet ? formatCredits(available, 6) : "--"}</strong>
-                            <small>冻结 {wallet ? formatCredits(wallet.account.reservedMicrocredits, 6) : "--"}</small>
+                        <div className="workspace-wallet-balance-row">
+                            {subscriptionsEnabled && activeSubscription ? (
+                                <button type="button" className="workspace-wallet-subscription" onClick={() => setTab("plans")} aria-label={`当前订阅 ${activeSubscription.planName}，点击查看套餐详情`}>
+                                    <span className="workspace-wallet-subscription-head">
+                                        <span className="workspace-wallet-subscription-name">{activeSubscription.planName}</span>
+                                        <span className="workspace-wallet-subscription-expire">有效期至 {new Date(activeSubscription.expireAt).toLocaleDateString("zh-CN")}</span>
+                                    </span>
+                                    <span className="workspace-wallet-subscription-windows">
+                                        {orderedQuotaWindows(activeQuota).map((window) => (
+                                            <span key={window.periodType} className="workspace-wallet-subscription-window">
+                                                <span className="workspace-wallet-subscription-window-copy"><span>{window.label}</span><span className="workspace-wallet-subscription-window-usage">{window.usedLabel} / {window.grantedLabel}</span></span>
+                                                <span className={cn("workspace-wallet-subscription-track", window.tone === "warn" && "is-warn", window.tone === "critical" && "is-critical")} role="progressbar" aria-label={`${window.label}额度使用进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(window.percent)} aria-valuetext={`${window.label}已用 ${window.usedLabel} / ${window.grantedLabel}`}>
+                                                    <span style={{ width: `${window.percent}%` }} />
+                                                </span>
+                                            </span>
+                                        ))}
+                                    </span>
+                                </button>
+                            ) : null}
+                            <div className="workspace-wallet-balance">
+                                <span>账户积分</span>
+                                <strong>{wallet ? formatCredits(available, 6) : "--"}</strong>
+                                <small>冻结 {wallet ? formatCredits(wallet.account.reservedMicrocredits, 6) : "--"}</small>
+                            </div>
                         </div>
                     </header>
 
@@ -288,13 +331,19 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                             <TicketCheck />
                             兑换
                         </button>
+                        {subscriptionsEnabled ? <button type="button" role="tab" aria-selected={tab === "plans"} onClick={() => setTab("plans")}><Gem />订阅套餐</button> : null}
+                        <button type="button" role="tab" aria-selected={tab === "orders"} onClick={() => setTab("orders")}><ReceiptText />我的订单</button>
                         <button type="button" role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>
                             <History />
                             积分消耗历史
                         </button>
                     </div>
 
-                    {tab === "topup" ? (
+                    {tab === "plans" && subscriptionsEnabled ? (
+                        <SubscriptionPlansTab providers={providers} providersLoading={paymentsLoading} />
+                    ) : tab === "orders" ? (
+                        <WorkspaceWalletOrdersTab />
+                    ) : tab === "topup" ? (
                         <div className="workspace-wallet-content is-topup">
                             <section className="workspace-wallet-section">
                                 <div className="workspace-wallet-section-heading">
@@ -404,7 +453,7 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                             <div className="workspace-wallet-history-toolbar">
                                 <div>
                                     <h3>积分消耗历史</h3>
-                                    <p>包含充值、兑换、生成消费、冻结与退款。</p>
+                                    <p>包含充值、兑换、套餐与账户积分消费及退款。</p>
                                 </div>
                                 <Button type="text" icon={<RefreshCw />} loading={walletLoading} onClick={() => void reloadWallet(page)}>
                                     刷新
@@ -467,12 +516,18 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                             </div>
                         </div>
                     )}
+                    {creditsAgreementPublished && (tab === "topup" || tab === "redeem" || tab === "plans") ? (
+                        <p className="workspace-wallet-agreement">
+                            购买、兑换与消费前请阅读
+                            <Link to="/agreement/credits" target="_blank" rel="noopener noreferrer">《积分协议》</Link>
+                        </p>
+                    ) : null}
                 </div>
             </AppModal>
 
             <AppModal
                 open={paymentOpen}
-                title={paymentOrder?.status === "credited" ? "充值完成" : paymentOrder?.checkout.mode === "qr_code" ? "扫码支付" : "确认支付结果"}
+                title={paymentOrder?.status === "credited" ? (paymentOrder.orderKind === "plan" ? "订阅已生效" : "充值完成") : paymentOrder?.checkout.mode === "qr_code" ? "扫码支付" : "确认支付结果"}
                 centered
                 width={430}
                 onCancel={() => setPaymentOpen(false)}
@@ -485,7 +540,7 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                         </span>
                         <strong>¥ {(paymentOrder.amountFen / 100).toFixed(2)}</strong>
                         <p>
-                            {paymentOrder.productName} · {formatCredits(paymentOrder.creditsMicrocredits, 6)} 积分
+                            {paymentOrder.productName}{paymentOrder.orderKind === "plan" ? "" : ` · ${formatCredits(paymentOrder.creditsMicrocredits, 6)} 积分`}
                         </p>
                         {paymentOrder.status === "pending" && paymentOrder.checkout.mode === "qr_code" && paymentOrder.checkout.value ? (
                             <>
@@ -504,12 +559,15 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
 function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
     const positive = entry.amountMicrocredits > 0;
     const title = entry.type === "consume" ? "模型调用" : entry.type === "refund" ? "消费退款" : entry.type === "payment_topup" ? "在线充值" : entry.type === "redeem" ? "兑换码充值" : entry.note || "积分调整";
+    const source = entry.planAmountMicrocredits > 0
+        ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits, 6)}${entry.accountAmountMicrocredits > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits, 6)}` : ""}`
+        : "";
     return (
         <article className="workspace-wallet-ledger-row">
             <span className={cn("workspace-wallet-ledger-icon", positive ? "is-income" : "is-consume")}>{positive ? <Coins /> : <CreditCard />}</span>
             <div>
                 <strong>{title}</strong>
-                <span>{[entry.scene, entry.model, entry.note].filter(Boolean).join(" · ") || "积分账户变动"}</span>
+                <span>{[entry.scene, entry.model, source, entry.note].filter(Boolean).join(" · ") || "积分账户变动"}</span>
             </div>
             <time>{new Date(entry.createdAt).toLocaleString("zh-CN", { hour12: false })}</time>
             <b className={positive ? "is-income" : "is-consume"}>
@@ -521,8 +579,8 @@ function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
 }
 
 function PaymentStatus({ order, now }: { order: PaymentOrder; now: number }) {
-    if (order.status === "credited") return <div className="workspace-wallet-payment-status is-success">支付已确认，积分已经到账</div>;
-    if (order.status === "closed") return <div className="workspace-wallet-payment-status">订单已关闭，未产生积分充值</div>;
+    if (order.status === "credited") return <div className="workspace-wallet-payment-status is-success">{order.orderKind === "plan" ? "支付已确认，订阅已生效" : "支付已确认，积分已经到账"}</div>;
+    if (order.status === "closed") return <div className="workspace-wallet-payment-status">{order.orderKind === "plan" ? "订单已关闭，未开通订阅" : "订单已关闭，未产生积分充值"}</div>;
     if (order.status === "create_failed") return <div className="workspace-wallet-payment-status is-error">支付入口创建失败，请重新生成支付入口。</div>;
     const remaining = Math.max(0, Math.floor((new Date(order.expiresAt).getTime() - now) / 1000));
     const hours = Math.floor(remaining / 3600);

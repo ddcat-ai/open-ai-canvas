@@ -135,6 +135,7 @@ cd web && bun run dev
 
 ## 7. 本地开发、部署和数据目录
 
+- 本分发版存在 `SOURCE_RELEASE.json` 时，保留二开内容优先：使用 `scripts/server-source.sh`、`docker-compose.server.yml` 和自有镜像，关闭官方 Host Updater。旧站仅先做 `server-upgrade.sh` 检查、备份及隔离演练；数据库兼容不代表 GitHub、社区灵感、关联画布只读等旧功能已迁入，未满足功能门禁不能切换。详见 [二开服务器部署与旧站升级](docs/content/docs/backend/custom-server-deployment.mdx)。下方官方 Release 默认规则适用于纯官方分发。
 - 先阅读 `.env.example` 和对应 Compose 文件。宿主机后端开发必须使用 Git 忽略的 `.local/project-workbench-debug`，通过 `CANVAS_BACKEND_DATA_DIR` 显式指定；不要把 `backend/data` 当作开发账号数据库。
 - 本地缓存放 `.local/cache`；不要提交数据库、上传文件、`.env`、真实密钥、构建产物或编辑器配置。
 - 宿主机开发：`backend/` 运行 `CANVAS_BACKEND_DATA_DIR=../.local/project-workbench-debug go run ./cmd/server`，`web/` 使用 Bun 和 Vite；不要用 pnpm/npm 覆盖同一套 `node_modules`，也不要提交 `pnpm-lock.yaml` 或 `package-lock.json`。Docker 热更新使用 `docker-compose.dev.yml`；本地构建运行使用 `docker-compose.local.yml`。

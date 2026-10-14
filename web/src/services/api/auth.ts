@@ -404,14 +404,18 @@ export function getAuthSettings() {
             emailBindingAvailable: boolean;
             agreementTitle?: string;
             agreementContent?: string;
+            agreementConsentRequired: boolean;
         }
     >("/auth/settings");
 }
 
-export function linuxDOLoginURL(next: string, acceptedTerms?: boolean) {
+export function linuxDOLoginURL(next: string, acceptedTerms?: boolean, options?: { agreeToTerms?: boolean; inviteCode?: string }) {
     const base = String(apiBaseURL).replace(/\/$/, "");
-    const termsQuery = acceptedTerms === undefined ? "" : `&acceptedTerms=${acceptedTerms ? "true" : "false"}`;
-    return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}`;
+    const params = new URLSearchParams({ next });
+    if (acceptedTerms !== undefined) params.set("acceptedTerms", String(acceptedTerms));
+    if (options?.agreeToTerms !== undefined) params.set("agreeToTerms", String(options.agreeToTerms));
+    if (options?.inviteCode) params.set("inviteCode", options.inviteCode);
+    return `${base}/auth/linuxdo/start?${params}`;
 }
 
 export function getAuthSession() {
@@ -443,12 +447,12 @@ export function getAdminFeatureAvailability() {
 }
 
 export function updateAdminFeatureAvailability(
-    features: Partial<Pick<FeatureAvailability, "welcomeEnabled" | "shortDramaEnabled" | "taskCenterEnabled" | "creditsEnabled" | "customChannelsEnabled" | "frontendModelsEnabled" | "pluginCenterEnabled" | "systemPluginsVisibleToUsers" | "inspirationSourcesVisible" | "imageWorkbenchEnabled" | "videoWorkbenchEnabled">>,
+    features: Partial<Pick<FeatureAvailability, "welcomeEnabled" | "shortDramaEnabled" | "taskCenterEnabled" | "creditsEnabled" | "subscriptionsEnabled" | "customChannelsEnabled" | "frontendModelsEnabled" | "pluginCenterEnabled" | "systemPluginsVisibleToUsers" | "inspirationSourcesVisible" | "imageWorkbenchEnabled" | "videoWorkbenchEnabled">>,
 ) {
     return http.patch<{ features: FeatureAvailability }>("/admin/settings/features", features);
 }
 
-export async function login(input: { username: string; password: string }) {
+export async function login(input: { username: string; password: string; agreeToTerms?: boolean }) {
     const result = await http.post<{ user: LocalUser }>("/auth/login", input);
     // 登录会改变服务端会话身份，不能让登录前缓存的游客 session 污染后续恢复。
     invalidateAuthSessionCache();
@@ -467,7 +471,7 @@ export function resetPassword(input: { email: string; emailCode: string; passwor
     return http.post<{ reset: boolean }>("/auth/password-reset", input);
 }
 
-export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean }) {
+export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean; agreeToTerms?: boolean; inviteCode?: string }) {
     const result = await http.post<{ user: LocalUser }>("/auth/register", input);
     invalidateAuthSessionCache();
     return result;

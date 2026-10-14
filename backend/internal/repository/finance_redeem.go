@@ -83,7 +83,7 @@ func (r *Repository) AdminRedeemBatches(keyword string, validity string, limit i
 		return nil, 0, err
 	}
 	now := time.Now()
-	listQuery := query.Select(`redeem_batches.id, redeem_batches.amount_microcredits, redeem_batches.count,
+	listQuery := query.Select(`redeem_batches.id, redeem_batches.prize_type, redeem_batches.plan_id, redeem_batches.spec_id, redeem_batches.amount_microcredits, redeem_batches.count,
 		redeem_batches.note, redeem_batches.created_by, redeem_batches.expires_at, redeem_batches.created_at,
 		(SELECT COUNT(*) FROM redeem_codes rc WHERE rc.batch_id = redeem_batches.id AND rc.status = 'unused' AND (rc.expires_at IS NULL OR rc.expires_at > ?)) AS available_count,
 		(SELECT COUNT(*) FROM redeem_codes rc WHERE rc.batch_id = redeem_batches.id AND rc.status = 'redeemed') AS redeemed_count,
@@ -133,8 +133,16 @@ func (r *Repository) AdminRedeemCodes(batchID string, status string, limit int, 
 	return items, total, err
 }
 
-func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP string) (*model.CreditAccount, error) {
+type RedeemCodeResult struct {
+	Account      *model.CreditAccount
+	Grant        *GrantSubscriptionResult
+	Subscription *model.UserSubscription
+	PlanName     string
+}
+
+func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP string) (*RedeemCodeResult, error) {
 	var account model.CreditAccount
+	var result RedeemCodeResult
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		var code model.RedeemCode
 		if err := tx.First(&code, "code_hash = ?", codeHash).Error; err != nil {
@@ -144,6 +152,10 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			return err
 		}
 		now := time.Now()
+		var batch model.RedeemBatch
+		if err := tx.First(&batch, "id = ?", code.BatchID).Error; err != nil {
+			return err
+		}
 		query := tx.Model(&model.RedeemCode{}).Where("id = ? AND status = ?", code.ID, model.RedeemCodeUnused)
 		if code.ExpiresAt != nil {
 			query = query.Where("expires_at > ?", now)
@@ -154,6 +166,33 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 		}
 		if updated.RowsAffected != 1 {
 			return ErrRedeemCodeInvalid
+		}
+		if batch.PrizeType == model.RedeemPrizeTypePlan {
+			var spec model.SubscriptionPlanSpec
+			if err := tx.Where("id = ? AND plan_id = ? AND status = ?", batch.SpecID, batch.PlanID, 0).First(&spec).Error; err != nil {
+				return ErrRedeemPlanUnavailable
+			}
+			var plan model.SubscriptionPlan
+			if err := tx.Where("id = ? AND deleted_at IS NULL AND status = ?", batch.PlanID, 0).First(&plan).Error; err != nil {
+				return ErrRedeemPlanUnavailable
+			}
+			snapshot, err := plan.SnapshotJSON(&spec)
+			if err != nil {
+				return err
+			}
+			validityDays := spec.ValidityDays
+			if validityDays <= 0 {
+				validityDays = 30
+			}
+			grant, sub, err := grantUserSubscriptionTx(tx, userID, SubscriptionGrantRequest{
+				PlanID: plan.ID, SpecID: spec.ID, Source: model.SubscriptionSourceRedeem,
+				ValidityDays: validityDays, RedeemCodeID: code.ID, PlanSnapshotJSON: snapshot,
+			})
+			if err != nil {
+				return err
+			}
+			result.Grant, result.Subscription, result.PlanName = grant, sub, plan.Name
+			return nil
 		}
 		account = model.CreditAccount{UserID: userID}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
@@ -169,6 +208,7 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
+		result.Account = &account
 		return tx.Create(&model.CreditLedgerEntry{
 			ID:                         newRepositoryID(),
 			UserID:                     userID,
@@ -181,5 +221,8 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			Note:                       "兑换码充值",
 		}).Error
 	})
-	return &account, err
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
 }

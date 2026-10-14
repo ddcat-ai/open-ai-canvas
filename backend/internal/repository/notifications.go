@@ -24,10 +24,11 @@ func (r *Repository) AttemptLegacyEmailVerification(id string) error {
 }
 
 type NotificationLimit struct {
-	Key       string
-	Limit     int
-	Cooldown  time.Duration
-	ExpiresAt time.Time
+	Key          string
+	Limit        int
+	Cooldown     time.Duration
+	ExpiresAt    time.Time
+	CooldownOnly bool
 }
 
 func reserveNotificationLimits(tx *gorm.DB, limits []NotificationLimit, now time.Time) error {
@@ -36,8 +37,15 @@ func reserveNotificationLimits(tx *gorm.DB, limits []NotificationLimit, now time
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 			return err
 		}
-		result := tx.Model(&model.NotificationQuota{}).Where("key = ? AND count < ? AND next_at <= ?", limit.Key, limit.Limit, now).
-			Updates(map[string]any{"count": gorm.Expr("count + 1"), "next_at": now.Add(limit.Cooldown)})
+		query := tx.Model(&model.NotificationQuota{}).Where("key = ? AND next_at <= ?", limit.Key, now)
+		updates := map[string]any{"next_at": now.Add(limit.Cooldown)}
+		if limit.CooldownOnly {
+			updates["expires_at"] = limit.ExpiresAt
+		} else {
+			query = query.Where("count < ?", limit.Limit)
+			updates["count"] = gorm.Expr("count + 1")
+		}
+		result := query.Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -75,8 +83,14 @@ func (r *Repository) AuthVerification(id string) (*model.AuthVerification, error
 func (r *Repository) SetAuthVerificationReady(id string) error {
 	return r.db.Model(&model.AuthVerification{}).Where("id = ?", id).Update("ready", true).Error
 }
-func (r *Repository) AttemptAuthVerification(id string, now time.Time) error {
-	result := r.db.Model(&model.AuthVerification{}).Where("id = ? AND ready = ? AND used_at IS NULL AND expires_at > ? AND attempts < 5", id, true, now).Update("attempts", gorm.Expr("attempts + 1"))
+func verificationAttemptLimit(limits []int) int {
+	if len(limits) == 1 && limits[0] >= 1 && limits[0] <= 10 {
+		return limits[0]
+	}
+	return 5
+}
+func (r *Repository) AttemptAuthVerification(id string, now time.Time, limits ...int) error {
+	result := r.db.Model(&model.AuthVerification{}).Where("id = ? AND ready = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?", id, true, now, verificationAttemptLimit(limits)).Update("attempts", gorm.Expr("attempts + 1"))
 	if result.Error != nil {
 		return result.Error
 	}
@@ -85,8 +99,8 @@ func (r *Repository) AttemptAuthVerification(id string, now time.Time) error {
 	}
 	return nil
 }
-func consumeVerification(tx *gorm.DB, id string, now time.Time) error {
-	result := tx.Model(&model.AuthVerification{}).Where("id = ? AND ready = ? AND used_at IS NULL AND expires_at > ? AND attempts <= 5", id, true, now).Update("used_at", now)
+func consumeVerification(tx *gorm.DB, id string, now time.Time, limits ...int) error {
+	result := tx.Model(&model.AuthVerification{}).Where("id = ? AND ready = ? AND used_at IS NULL AND expires_at > ? AND attempts <= ?", id, true, now, verificationAttemptLimit(limits)).Update("used_at", now)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -95,7 +109,7 @@ func consumeVerification(tx *gorm.DB, id string, now time.Time) error {
 	}
 	return nil
 }
-func (r *Repository) CreateUserWithVerification(user *model.User, id string) error {
+func (r *Repository) CreateUserWithVerification(user *model.User, id string, limits ...int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockRegistrationEmail(tx, user.Email); err != nil {
 			return err
@@ -103,13 +117,13 @@ func (r *Repository) CreateUserWithVerification(user *model.User, id string) err
 		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
 			return err
 		}
-		if err := consumeVerification(tx, id, time.Now()); err != nil {
+		if err := consumeVerification(tx, id, time.Now(), limits...); err != nil {
 			return err
 		}
 		return tx.Create(user).Error
 	})
 }
-func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bool) (*model.User, error) {
+func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bool, limits ...int) (*model.User, error) {
 	var user model.User
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		if bind && v.Email != "" {
@@ -121,7 +135,7 @@ func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bo
 			}
 		}
 		now := time.Now()
-		if err := consumeVerification(tx, v.ID, now); err != nil {
+		if err := consumeVerification(tx, v.ID, now, limits...); err != nil {
 			return err
 		}
 		query := tx.Model(&model.User{}).Where("id = ? AND status = ?", v.UserID, model.UserStatusActive)

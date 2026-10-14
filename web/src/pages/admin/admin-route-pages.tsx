@@ -1,10 +1,12 @@
-import { Button } from "antd";
+import { Button, Tabs } from "antd";
 import { Plus, Settings2, UserRoundCog } from "lucide-react";
 import { lazy, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { useAdminContext } from "./admin-context";
 import { AdminPageFrame } from "./components/admin-shell";
 import { readAnnouncementPendingReview } from "./components/admin-announcement-safety";
+import "./components/sms-settings.css";
 
 const AnalyticsPanel = lazy(() => import("./components/analytics-panel"));
 const AdminAnnouncementsPanel = lazy(() => import("./components/admin-announcements-panel"));
@@ -12,6 +14,7 @@ const AdminBannerAnnouncementsPanel = lazy(() => import("./components/admin-bann
 const CreditOperationsPanel = lazy(() => import("./components/credit-operations-panel"));
 const AccessSettingsPanel = lazy(() => import("./components/access-settings-panel"));
 const EmailSettingsPanel = lazy(() => import("./components/email-settings-panel"));
+const SmsSettingsPanel = lazy(() => import("./components/sms-settings-panel"));
 const FeatureAvailabilityPanel = lazy(() => import("./components/feature-availability-panel"));
 const StorageResourcesPanel = lazy(() => import("./components/storage-resources-panel"));
 const AgentLessonsPanel = lazy(() => import("./components/agent-lessons-panel"));
@@ -107,9 +110,24 @@ export function AccessSettingsPage() {
 }
 
 export function EmailSettingsPage() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const activeTab = searchParams.get("tab") === "sms" ? "sms" : "email";
     return (
-        <AdminPageFrame title="邮件服务" description="先决定是否发送注册验证码，再配置 SMTP" scroll>
-            <EmailSettingsPanel />
+        <AdminPageFrame title="邮件与短信服务" description="SMTP 邮件与阿里云/腾讯云短信配置；验证码入口独立保存" scroll>
+            <Tabs
+                className="admin-messaging-tabs"
+                activeKey={activeTab}
+                onChange={(tab) => {
+                    const next = new URLSearchParams(searchParams);
+                    if (tab === "sms") next.set("tab", "sms");
+                    else next.delete("tab");
+                    setSearchParams(next);
+                }}
+                items={[
+                    { key: "email", label: "邮件", children: activeTab === "email" ? <EmailSettingsPanel /> : null },
+                    { key: "sms", label: "短信", children: activeTab === "sms" ? <SmsSettingsPanel /> : null },
+                ]}
+            />
         </AdminPageFrame>
     );
 }

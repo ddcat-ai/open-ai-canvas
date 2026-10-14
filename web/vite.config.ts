@@ -35,6 +35,8 @@ export default defineConfig({
         },
     },
     resolve: {
+        // Modal and Drawer must share the same focus-lock registry.
+        dedupe: ["@rc-component/util"],
         alias: {
             "@": resolve(webDir, "src"),
         },

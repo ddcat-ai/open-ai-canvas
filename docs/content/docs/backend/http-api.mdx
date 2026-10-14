@@ -5,6 +5,64 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 短信配置
+
+以下配置和测试接口要求管理员，匿名返回 401、普通用户返回 403；均使用项目业务信封。
+
+| API（均以 `/api` 开头） | 合同 |
+| --- | --- |
+| `GET /admin/settings/sms` | 返回 `{setting}`，包括 `enabled/provider/aliyun/tencent/risk` 和更新时间；仅返回密钥存在标志 |
+| `PATCH /admin/settings/sms` | 整体保存开关、`provider=aliyun|tencent`、双供应商配置与三项风控，返回 `{setting}` |
+| `POST /admin/settings/sms/test` | 提交草稿 `{phone,provider,aliyun,tencent}`，密钥留空沿用同家已保存值；返回 `{record}`，成功 `state=accepted` 只表示服务商受理 |
+| `GET/PUT /admin/settings/auth-policy` | 独立读取或保存五个认证方式布尔字段：`smsLogin/emailLogin/smsRegistration/emailRegistration/smsAndEmailRegistration` |
+
+阿里云字段为 `accessKeyId/accessKeySecret/signName/templateCode`；腾讯云为 `secretId/secretKey/sdkAppId/signName/templateId`。读取只包含 `hasAccessKeySecret/hasSecretKey`，密钥不回显；凭据 ID 不变时密钥留空表示保留，更换 ID 必须提交对应新密钥。阿里模板使用 `${code}`，腾讯模板使用第一个验证码参数；同一模板绑定登录、注册与绑定场景。
+
+风控 `maxVerifyAttempts` 范围 1–10，`sendIntervalSeconds` 范围 30–600，`dailySendLimit` 范围 1–100，必须提交整数；手机号还保留每小时最多 5 次的限制。发送间隔独立于 UTC 日额度，跨午夜仍受上次发送时间约束。发送预占额度，失败或受理未知仍计入频控；验证码仅在全部必要投递成功后可用。联合短信/邮件注册的 `retryAfter` 取短信配置间隔与邮件 60 秒间隔的较大值，两项验证码分别输入和提交。未保存短信设置时保留原生渠道及上游默认 5 次尝试、60 秒间隔、每日 20 次，首次读取不写入开关。
+
+保存仅启用对应官方短信插件、同步本页托管渠道和安全审计，不删除其他原生渠道，也不自动修改认证策略。全局发送开关关闭时所有短信验证码投递不可用。托管渠道通过本配置修改，原生渠道接口拒绝直接编辑/删除托管渠道，避免两处配置漂移。双重验证注册与单一短信/邮件注册互斥；启用方式时校验对应服务和模板，新用户注册还受原注册总开关控制。
+
+试发不保存配置、不产生可用于登录/注册的验证码凭据，每位管理员最多 5 次/小时；失败与未知明确报错，无自动重发。短信记录只包含脱敏手机号、服务商、安全错误分类及受理标识，不保存验证码或密钥。
+
+## 订阅套餐
+
+| API（均以 `/api` 开头） | 权限与合同 |
+| --- | --- |
+| `GET /subscription-plans` | 公开返回 `{plans}`，仅包含启用套餐与可购规格；订阅功能关闭时返回空列表 |
+| `GET /subscriptions/me` | 登录态返回 `{subscription,quota,benefits,planCredits}`；无套餐时 `subscription=null`，额度为空数组 |
+| `POST /subscription-orders` | 登录态提交 `{planSpecId,idempotencyKey,providerId?}`；免费规格直接开通，付费规格返回订单及支付参数 |
+| `GET/POST /admin/subscription-plans` | 管理员分页查询或创建套餐，查询支持 `status/keyword/page/pageSize` |
+| `GET/PATCH/DELETE /admin/subscription-plans/:id` | 管理员读取、整体保存或删除；保存包含额度、权益、模型范围、继承与规格数组 |
+| `POST /admin/subscription-plans/:id/migrate` | 管理员提交 `{targetPlanId,compensateUnused}` 迁移生效订阅；空目标或 `none` 表示无套餐 |
+| `GET /admin/subscription-plans/:id/subscribers` | 管理员分页查看订阅者 |
+| `GET /payments/me/orders` | 仅当前用户的充值/套餐支付订单，支持 `status=all|paid|pending|closed|failed` 与分页，返回 `{records,total,page,pageSize}` |
+
+套餐编辑涉及生效订阅且未给出迁移决策时返回 HTTP 409、`code=40903`、`reason=plan_migration_required`，并提供生效订阅数量。限购返回 HTTP 403、`code=40302`、`reason=plan_purchase_limit_reached`。客户端按 `reason` 分流，不能与画布资源缺失的 `40902` 混用。套餐兑换复用 `/wallet/redeem`；管理兑换批次新增 `prizeType=credits|plan`、`planId/specId`。
+
+免费开通与付费下单都在事务内锁定购买人和套餐，限购包含已购及有效待付款订单；同一幂等键重试不再次发放，跨规格复用返回幂等冲突。存在待付款订单时，不能删除套餐或对应规格，也不能修改对应价格、有效期、额度、权益、继承和模型范围；文案、排序及销售状态仍可编辑。管理员迁移前与保存事务内均检查此限制。支付通知、查单及对账补发使用同一入账入口，套餐发放与邀请奖励同事务提交，重复确认不续期或重复奖励。
+
+## 邀请与提现
+
+公开 `GET /invites/policy` 返回 `{policy}`。以下 `/invites/me` 路径必须登录且只操作本人数据：
+
+| API | 合同 |
+| --- | --- |
+| `GET /invites/me/overview` | 邀请码、邀请来源/人数、奖励账户及今日收入 |
+| `GET /invites/me/records` | 邀请记录，支持 `page/pageSize` |
+| `GET/POST /invites/me/withdrawals` | 分页申请记录；创建提交 `{amountFen,method,account,saveAccount}` |
+| `GET/PUT /invites/me/withdraw-account` | 读取或保存本人的常用收款方式和信息 |
+| `GET/POST /invites/me/transfers` | 分页划转记录；创建提交 `{amountFen}`，返回 `{record,account}` |
+
+管理员通过 `GET/PATCH /admin/settings/invite` 维护策略；`GET /admin/invites` 查询邀请，`GET/PATCH/DELETE /admin/invites/:userId` 查看、调整上下级或解除关系，`POST .../:userId/approve|freeze` 审核/冻结。提现使用 `GET /admin/withdrawals`、`GET /admin/withdrawals/:id` 和 `POST .../:id/approve|reject`；驳回提交非空 `{reason}`，最多 200 字。管理员权限在 service 校验，匿名返回 401、普通用户返回 403。
+
+`amountFen` 是整数分，奖励账本响应是微元；收款方式为 `wechat|alipay|bank`。列表不返回收款信息密文，提现详情只向管理员解密。提现状态 `0=审核中、1=驳回、2=成功`；“通过”用于管理员完成线下打款后确认，不接入自动代付网关。邀请审核与提现审核不等同，失败或重复操作不得重复奖励、扣款或退款。
+
+## 站点协议
+
+`GET /public/agreements` 无需登录，返回 `{agreements:{user,privacy,credits}}`，每篇包含 `content` 和可选 `updatedAt`，不公开操作人；响应不缓存。管理员 `GET /admin/settings/agreements` 返回 `{setting}`，`PUT` 提交三篇正文 `{user,privacy,credits}`，每篇最多 80000 字；全部清空即关闭该协议功能。
+
+`GET /auth/settings` 新增 `agreementConsentRequired`。用户、隐私协议均非空时，密码登录、验证码登录及注册须提交 `agreeToTerms:true`；注册还须保留原 `acceptedTerms:true`，可选 `inviteCode`。Linux.do 发起请求中的 `agreeToTerms=true/inviteCode` 固定在一次性 OAuth state，回调不重新信任 URL 参数；个人资料重新核验不受站点协议门槛影响。邀请码只在新建账号时绑定。
+
 ## 用户登录日志
 
 菜单“用户与运营 → 用户登录日志”，页面 `/admin/login-logs`。查询在 service 校验管理员权限：匿名 401、普通用户 403。

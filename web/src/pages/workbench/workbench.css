@@ -39,6 +39,7 @@
 }
 .workbench-tool-bar {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 12px;
     min-width: 0;
@@ -2419,6 +2420,7 @@
 
     .workbench-flow-step {
         font-size: 10px;
+        flex-shrink: 0;
     }
 
     .workbench-flow-line {

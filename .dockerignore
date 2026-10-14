@@ -27,3 +27,14 @@ web/out
 .settings-key
 .env*
 !.env.example
+!.env.server.example
+backups
+postgres-data
+redis-data
+web-data
+**/node_modules
+**/.local
+**/*.key
+**/*.pem
+**/__pycache__
+**/*.pyc

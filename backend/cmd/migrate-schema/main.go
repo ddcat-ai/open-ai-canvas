@@ -9,6 +9,8 @@ import (
 
 	"yingce/backend/internal/canvas"
 	"yingce/backend/internal/database"
+	"yingce/backend/internal/repository"
+	"yingce/backend/internal/service"
 )
 
 func main() {
@@ -26,6 +28,9 @@ func main() {
 	}
 	if command == "repair-canvas-resources" && strings.TrimSpace(os.Getenv("CANVAS_BACKEND_DATA_DIR")) == "" && strings.TrimSpace(os.Getenv("DATABASE_URL")) == "" {
 		log.Fatal("资源修复必须显式设置 CANVAS_BACKEND_DATA_DIR 或 DATABASE_URL；拒绝使用默认数据库")
+	}
+	if command == "migrate-sms-settings" && strings.TrimSpace(os.Getenv("CANVAS_BACKEND_DATA_DIR")) == "" {
+		log.Fatal("短信配置转换必须显式设置 CANVAS_BACKEND_DATA_DIR 并保留原 .settings-key")
 	}
 	db, err := database.Open(database.Config{
 		Driver:  env("CANVAS_DATABASE_DRIVER", "sqlite"),
@@ -45,6 +50,36 @@ func main() {
 	defer sqlDB.Close()
 
 	switch command {
+	case "migrate-sms-settings":
+		if err := database.RequireSchemaVersion(db); err != nil {
+			log.Fatal(err)
+		}
+		status, err := database.ReadSchemaStatus(db)
+		if err != nil {
+			log.Fatal(err)
+		}
+		svc := service.New(repository.New(db), os.Getenv("CANVAS_BACKEND_DATA_DIR"))
+		report, migrationErr := svc.MigrateLegacySMSSetting(status.Lineage == database.MirrorSchemaLineage)
+		encoded, err := json.Marshal(report)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(string(encoded))
+		if migrationErr != nil {
+			log.Fatal(migrationErr)
+		}
+		return
+	case "check":
+		report, checkErr := database.CheckSchemaUpgrade(db)
+		if checkErr != nil {
+			log.Fatal(checkErr)
+		}
+		encoded, err := json.Marshal(report)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(string(encoded))
+		return
 	case "repair-canvas-resources":
 		if err := database.RequireSchemaVersion(db); err != nil {
 			log.Fatal(err)
@@ -86,7 +121,7 @@ func main() {
 			log.Fatal(err)
 		}
 	default:
-		log.Fatalf("未知命令 %q；可用命令：up、status、verify、repair-asset-bytes、repair-canvas-resources", command)
+		log.Fatalf("未知命令 %q；可用命令：up、check、status、verify、migrate-sms-settings、repair-asset-bytes、repair-canvas-resources", command)
 	}
 	status, err := database.ReadSchemaStatus(db)
 	if err != nil {

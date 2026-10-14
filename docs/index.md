@@ -4,8 +4,9 @@
 
 ## 部署与更新入口
 
-用户要求部署服务器时，默认使用官方 Release 镜像、`docker-compose.deploy.yml` 和 Host Updater。本地 SQLite 构建与自定义 Compose 不属于后台在线更新管理范围。
+纯官方版本默认使用官方 Release 镜像、`docker-compose.deploy.yml` 和 Host Updater。本分发版包含 `SOURCE_RELEASE.json`，为保留二开内容，使用自有源码镜像、`docker-compose.server.yml` 和独立部署入口；不可用官方更新器覆盖。
 
+- [二开服务器部署与旧站升级](content/docs/backend/custom-server-deployment.mdx)：本分发版本的部署、旧 schema 40 兼容、未迁入功能、隔离演练和完整回退。
 - [Docker 部署](content/docs/overview/docker.mdx)：默认服务器方案、Compose 选择与已有部署核对。
 - [在线更新与安全回退](content/docs/backend/system-update.mdx)：受管部署条件、安装、备份、迁移和回退。
 - [本地开发](content/docs/backend/local-development.mdx)：宿主机与热更新开发环境。

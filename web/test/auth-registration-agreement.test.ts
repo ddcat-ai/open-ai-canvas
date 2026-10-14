@@ -18,17 +18,21 @@ describe("注册服务协议", () => {
         expect(source).toContain("disabled={!agreementAccepted}");
     });
 
-    test("普通注册与 Linux.do 注册传递同意状态，登录入口保留原合同", () => {
+    test("普通注册与 Linux.do 注册传递两种协议确认，未发布站点协议时保留原登录入口", () => {
         const page = readFileSync(resolve(import.meta.dir, "../src/pages/auth/register.tsx"), "utf8");
         const login = readFileSync(resolve(import.meta.dir, "../src/pages/auth/login.tsx"), "utf8");
         const api = readFileSync(resolve(import.meta.dir, "../src/services/api/auth.ts"), "utf8");
 
         expect(page).toContain("acceptedTerms: agreementAccepted");
-        expect(page).toContain("agreementAccepted ? linuxDOLoginURL(next, true) : undefined");
+        expect(page).toContain("agreementAccepted ? linuxDOLoginURL(next, true, { agreeToTerms: agreementAccepted");
+        expect(page).toContain("agreeToTerms: agreementAccepted");
+        expect(page).toContain("inviteCode: inviteEnabled ?");
         expect(page).toContain("message.warning(`请先同意${agreementTitle}`)");
         expect(login).toContain("linuxDOLoginURL(next)");
         expect(api).toContain("acceptedTerms: boolean");
         expect(api).toContain("acceptedTerms?: boolean");
+        expect(api).toContain('params.set("agreeToTerms", String(options.agreeToTerms))');
+        expect(api).toContain('params.set("inviteCode", options.inviteCode)');
     });
 
     test("协议标题与条款来自后台配置而不是硬编码常量", () => {

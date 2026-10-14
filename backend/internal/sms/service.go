@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	sender "github.com/casdoor/go-sms-sender"
@@ -73,10 +74,14 @@ type Service struct {
 	host          Host
 	pluginEnabled func(string) (bool, error)
 	send          SendFunc
+	settingsMu    sync.Mutex
 }
 
 func New(repo *repository.Repository, host Host, pluginEnabled func(string) (bool, error)) *Service {
 	return &Service{repo: repo, host: host, pluginEnabled: pluginEnabled, send: sendAggregate}
+}
+func (s *Service) WithRepository(repo *repository.Repository, host Host) *Service {
+	return &Service{repo: repo, host: host, pluginEnabled: s.pluginEnabled, send: s.send}
 }
 func PluginID(provider string) string {
 	if provider == Aliyun {
@@ -136,6 +141,11 @@ func (s *Service) Channels(actor *model.User) ([]ChannelView, error) {
 func (s *Service) SaveChannel(actor *model.User, id string, req ChannelRequest) (*ChannelView, error) {
 	if err := s.host.RequireAdmin(actor); err != nil {
 		return nil, err
+	}
+	if managed, err := s.isManagedChannel(id); err != nil {
+		return nil, err
+	} else if managed {
+		return nil, kernel.BadAuthRequest("请在短信服务配置中修改此托管渠道")
 	}
 	req.Name, req.SignName, req.AppID = strings.TrimSpace(req.Name), strings.TrimSpace(req.SignName), strings.TrimSpace(req.AppID)
 	if PluginID(req.Provider) == "" || req.Name == "" || len(req.Name) > 240 || req.SignName == "" || len(req.SignName) > 240 || len(req.AppID) > 80 || req.Priority < 0 || req.Priority > 1000 || req.DailyLimit < 1 || req.DailyLimit > 100000 {
@@ -227,6 +237,11 @@ func (s *Service) DeleteChannel(actor *model.User, id string) error {
 	if err := s.host.RequireAdmin(actor); err != nil {
 		return err
 	}
+	if managed, err := s.isManagedChannel(id); err != nil {
+		return err
+	} else if managed {
+		return kernel.BadAuthRequest("请在短信服务配置中停用此托管渠道")
+	}
 	row, err := s.repo.SMSChannel(id)
 	if err != nil {
 		return kernel.NotFound("短信渠道不存在")
@@ -237,6 +252,13 @@ func (s *Service) DeleteChannel(actor *model.User, id string) error {
 	return s.repo.DeleteSMSChannel(id)
 }
 func (s *Service) selectChannel(purpose, id string) (*model.SMSChannel, *Template, error) {
+	policy, err := ReadPolicy(s.repo)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !policy.Enabled {
+		return nil, nil, kernel.NewAppError(503, "短信服务已停用")
+	}
 	rows, err := s.repo.SMSChannels()
 	if err != nil {
 		return nil, nil, err
@@ -285,6 +307,9 @@ func (s *Service) sendCode(ctx context.Context, purpose, phone, code, channelID 
 	if err != nil {
 		return nil, err
 	}
+	return s.deliver(ctx, row, t, phone, code, test)
+}
+func (s *Service) deliver(ctx context.Context, row *model.SMSChannel, t *Template, phone, code string, test bool) (*model.SMSRecord, error) {
 	raw, err := s.host.DecryptSecret(row.Credentials)
 	if err != nil {
 		return nil, err
@@ -312,9 +337,9 @@ func (s *Service) sendCode(ctx context.Context, purpose, phone, code, channelID 
 		return nil, err
 	}
 	// Persist unknown before the network call: a crash can never be called success.
-	record := &model.SMSRecord{ID: kernel.NewID(), ChannelID: row.ID, ChannelName: row.Name, Provider: row.Provider, Purpose: purpose, MaskedPhone: phone[:6] + "****" + phone[len(phone)-4:], TargetHash: target, State: "unknown", ErrorCode: "acceptance_unknown", CreatedAt: now, UpdatedAt: now}
+	record := &model.SMSRecord{ID: kernel.NewID(), ChannelID: row.ID, ChannelName: row.Name, Provider: row.Provider, Purpose: t.Purpose, MaskedPhone: phone[:6] + "****" + phone[len(phone)-4:], TargetHash: target, State: "unknown", ErrorCode: "acceptance_unknown", CreatedAt: now, UpdatedAt: now}
 	if test {
-		record.Purpose = "test:" + purpose
+		record.Purpose = "test:" + t.Purpose
 	}
 	if err := s.repo.Create(record); err != nil {
 		return nil, err

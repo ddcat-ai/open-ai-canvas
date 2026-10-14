@@ -1,0 +1,35 @@
+{
+  "distribution": "mirror-canvas-custom",
+  "version": "1.6.8-custom.1",
+  "upstreamTag": "v1.6.8",
+  "upstreamCommit": "7ce07a4c047ee6b3ea36181916b051ca4b5f948d",
+  "deployment": {
+    "compose": "docker-compose.server.yml",
+    "entrypoint": "scripts/server-source.sh",
+    "officialHostUpdater": false,
+    "database": "postgres",
+    "services": ["postgres", "redis", "migrate", "yingce-agent", "backend", "web"]
+  },
+  "preservedBusinessModules": [
+    "subscription-plans-and-period-quotas",
+    "invite-rewards-and-withdrawals",
+    "site-agreements",
+    "sms-settings-and-auth-risk-policy"
+  ],
+  "legacyUpgrade": {
+    "sourceVersion": "2.6.0",
+    "sourceUpstreamTag": "v1.5.7",
+    "sourceSchema": 40,
+    "requiresDatabaseRehearsal": true,
+    "requiresFeatureReview": true,
+    "unportedModules": [
+      "legacy-github-login-and-account-binding",
+      "inspiration-publication-and-review",
+      "legacy-inspiration-linked-canvas-readonly-and-sync",
+      "legacy-canvas-drawing-server-copies",
+      "operations-overview",
+      "legacy-display-name-edit-and-daily-limit",
+      "legacy-brand-default-and-theme-storage-key"
+    ]
+  }
+}

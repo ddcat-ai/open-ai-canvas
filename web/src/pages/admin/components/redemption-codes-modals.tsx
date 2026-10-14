@@ -1,6 +1,7 @@
 // 兑换码批次的创建抽屉、生成结果与批次明细弹窗。
 
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Space } from "antd";
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Space } from "antd";
+import type { PublicSubscriptionPlan } from "@/services/api/subscriptions";
 import { Ban, Copy, KeyRound, TicketCheck } from "lucide-react";
 import { formatCredits } from "@/constant/credits";
 import { type AdminRedeemCode, disableAdminRedeemCode, listAdminRedeemBatchCodes, type RedeemBatch } from "@/services/api/wallet";
@@ -17,6 +18,7 @@ import {
     MICRO_CREDITS_PER_CREDIT,
     type PendingRedeemBatch,
     type RedeemFormValues,
+    type RedeemPrizeType,
     emptyBatchSummary,
     formatTime,
     isMutationResultUncertain,
@@ -31,6 +33,10 @@ export function CreateRedeemBatchDrawer({
     watchedAmount,
     watchedCount,
     draftTotal,
+    prizePlans,
+    prizePlansLoading,
+    watchedPrizeType,
+    selectedPrizePlan,
     onClose,
     onPreview,
     onPendingChange,
@@ -43,11 +49,18 @@ export function CreateRedeemBatchDrawer({
     watchedAmount?: number | null;
     watchedCount?: number | null;
     draftTotal: number | null;
+    prizePlans: PublicSubscriptionPlan[];
+    prizePlansLoading: boolean;
+    watchedPrizeType: RedeemPrizeType;
+    selectedPrizePlan: PublicSubscriptionPlan | null;
     onClose: () => void;
     onPreview: (values: RedeemFormValues) => void;
     onPendingChange: (values: PendingRedeemBatch | null) => void;
     onConfirm: () => void;
 }) {
+    const isPlanMode = watchedPrizeType === "plan";
+    const watchedSpecId = Form.useWatch("specId", form);
+    const selectedPrizeSpec = selectedPrizePlan?.specs.find((spec) => spec.id === watchedSpecId);
     return (
         <>
             <Drawer
@@ -84,16 +97,28 @@ export function CreateRedeemBatchDrawer({
                     <section className="admin-redemption-drawer-section">
                         <div className="admin-redemption-drawer-section-heading">
                             <h3>批次参数</h3>
-                            <p>积分最多保留 6 位小数；单批最多生成 5,000 个兑换码。</p>
+                            <p>{isPlanMode ? "每个兑换码兑换一份所选套餐规格；兑换时按套餐规则发放。" : "积分最多保留 6 位小数；单批最多生成 5,000 个兑换码。"}</p>
                         </div>
+                        <Form.Item name="prizeType" label="奖品类型">
+                            <Segmented block options={[{ label: "积分", value: "credits" }, { label: "套餐", value: "plan" }]} />
+                        </Form.Item>
+                        {isPlanMode ? <>
+                            <Form.Item name="planId" label="套餐" rules={[{ required: true, message: "请选择套餐" }]}>
+                                <Select aria-label="选择兑换码对应的套餐" loading={prizePlansLoading} placeholder="选择开启中的套餐" options={prizePlans.map((plan) => ({ value: plan.id, label: plan.name }))} onChange={() => form.setFieldsValue({ specId: undefined })} />
+                            </Form.Item>
+                            <Form.Item name="specId" label="套餐规格" rules={[{ required: true, message: "请选择套餐规格" }]}>
+                                <Select aria-label="选择兑换码对应的套餐规格" disabled={!selectedPrizePlan} placeholder={selectedPrizePlan ? "选择套餐规格" : "请先选择套餐"} options={(selectedPrizePlan?.specs ?? []).map((spec) => ({ value: spec.id, label: `${spec.name} · ${spec.validityDays} 天` }))} />
+                            </Form.Item>
+                        </> : null}
                         <div className="admin-redemption-form-grid">
                             <Form.Item
                                 name="amount"
                                 label="每个兑换码的积分"
                                 rules={[
-                                    { required: true, message: "请填写积分面额" },
+                                    { required: !isPlanMode, message: "请填写积分面额" },
                                     {
                                         validator: (_, value) => {
+                                            if (isPlanMode) return Promise.resolve();
                                             const numberValue = Number(value);
                                             const microcredits = Math.round(numberValue * MICRO_CREDITS_PER_CREDIT);
                                             return Number.isFinite(numberValue) && numberValue > 0 && Number.isSafeInteger(microcredits) && microcredits > 0 ? Promise.resolve() : Promise.reject(new Error("请输入可安全处理且大于 0 的积分"));
@@ -101,7 +126,7 @@ export function CreateRedeemBatchDrawer({
                                     },
                                 ]}
                             >
-                                <InputNumber className="w-full" min={0.000001} precision={6} placeholder="例如 10" />
+                                <InputNumber className="w-full" min={0.000001} precision={6} disabled={isPlanMode} placeholder="例如 10" />
                             </Form.Item>
                             <Form.Item
                                 name="count"
@@ -137,8 +162,8 @@ export function CreateRedeemBatchDrawer({
                         </Form.Item>
                         <dl className="admin-redemption-live-summary" aria-label="待生成批次摘要">
                             <div>
-                                <dt>单码积分</dt>
-                                <dd>{Number(watchedAmount) > 0 ? formatCredits(Math.round(Number(watchedAmount) * MICRO_CREDITS_PER_CREDIT)) : "--"}</dd>
+                                <dt>单码内容</dt>
+                                <dd>{isPlanMode ? `${selectedPrizePlan?.name || "未选套餐"} · ${selectedPrizeSpec?.name || "未选规格"}` : Number(watchedAmount) > 0 ? `${formatCredits(Math.round(Number(watchedAmount) * MICRO_CREDITS_PER_CREDIT))} 积分` : "--"}</dd>
                             </div>
                             <div>
                                 <dt>生成数量</dt>
@@ -146,7 +171,7 @@ export function CreateRedeemBatchDrawer({
                             </div>
                             <div className="is-emphasis">
                                 <dt>批次总面值</dt>
-                                <dd>{draftTotal !== null ? formatCredits(draftTotal) : "--"}</dd>
+                                <dd>{isPlanMode ? "按所选规格" : draftTotal !== null ? formatCredits(draftTotal) : "--"}</dd>
                             </div>
                         </dl>
                     </section>
@@ -174,8 +199,8 @@ export function CreateRedeemBatchDrawer({
                         <p className="admin-operation-confirmation-copy">请核对本批次的总发放额度和有效期。确认后会立即生成，不能撤销整批记录。</p>
                         <dl className="admin-operation-confirmation-grid">
                             <div>
-                                <dt>单码积分</dt>
-                                <dd>{formatCredits(pending.amountMicrocredits)}</dd>
+                                <dt>单码内容</dt>
+                                <dd>{pending.prizeType === "plan" ? [pending.planName, pending.specName].filter(Boolean).join(" · ") : `${formatCredits(pending.amountMicrocredits)} 积分`}</dd>
                             </div>
                             <div>
                                 <dt>生成数量</dt>
@@ -183,7 +208,7 @@ export function CreateRedeemBatchDrawer({
                             </div>
                             <div>
                                 <dt>批次总面值</dt>
-                                <dd className="is-positive">{formatCredits(pending.totalMicrocredits)}</dd>
+                                <dd className="is-positive">{pending.prizeType === "plan" ? "按所选规格" : formatCredits(pending.totalMicrocredits)}</dd>
                             </div>
                             <div>
                                 <dt>过期时间</dt>

@@ -69,13 +69,18 @@ func quoteFromOrder(logicalModelID string, order *model.BillingOrder, estimate t
 	return quote
 }
 
-func (s *Service) QuoteLogicalModel(logicalModelID string, intent ModelRequestIntent) (*LogicalModelQuote, error) {
+func (s *Service) QuoteLogicalModel(logicalModelID string, intent ModelRequestIntent, userIDs ...string) (*LogicalModelQuote, error) {
 	if err := validateQuoteIntent(intent); err != nil {
 		return nil, err
 	}
 	routed, err := s.ResolveLogicalModel(logicalModelID, intent)
 	if err != nil {
 		return nil, err
+	}
+	if len(userIDs) > 0 {
+		if err := s.requireEarlyAccessBenefit(userIDs[0], &routed.LogicalModel); err != nil {
+			return nil, err
+		}
 	}
 	capability := normalizeCapability(intent.Capability)
 	if capability == "" {

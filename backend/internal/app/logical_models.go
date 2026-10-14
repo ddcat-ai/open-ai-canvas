@@ -23,6 +23,7 @@ type LogicalModelRequest struct {
 	Description             string `json:"description"`
 	Capability              string `json:"capability"`
 	Enabled                 bool   `json:"enabled"`
+	EarlyAccess             bool   `json:"earlyAccess"`
 	SortOrder               int    `json:"sortOrder"`
 	PricePolicy             string `json:"pricePolicy"`
 	BillingMode             string `json:"billingMode"`
@@ -54,6 +55,7 @@ type PublicLogicalModel struct {
 	Icon                    string                        `json:"icon"`
 	Description             string                        `json:"description"`
 	Capability              string                        `json:"capability"`
+	EarlyAccess             bool                          `json:"earlyAccess"`
 	SortOrder               int                           `json:"sortOrder"`
 	PricePolicy             string                        `json:"pricePolicy"`
 	PricingMode             string                        `json:"pricingMode"`
@@ -463,6 +465,7 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 		item.SourceChannelModelID = sourceChannelModelID
 	}
 	item.Enabled, item.SortOrder, item.PricePolicy, item.BillingMode = req.Enabled, req.SortOrder, pricePolicy, billingMode
+	item.EarlyAccess = req.EarlyAccess
 	item.UnitPriceMicrocredits, item.InputPriceMicrocredits, item.OutputPriceMicrocredits, item.CachedPriceMicrocredits = req.UnitPriceMicrocredits, req.InputPriceMicrocredits, req.OutputPriceMicrocredits, req.CachedPriceMicrocredits
 	if req.LegacyModelIDs != nil {
 		legacyJSON, marshalErr := json.Marshal(normalizeLegacyModelIDs(req.LegacyModelIDs))

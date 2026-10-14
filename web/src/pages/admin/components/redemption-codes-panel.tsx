@@ -6,25 +6,32 @@ import { Ban, Eye, RefreshCw, Search, TicketCheck } from "lucide-react";
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { formatCredits } from "@/constant/credits";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { listSubscriptionPlans, type PublicSubscriptionPlan } from "@/services/api/subscriptions";
 import { ApiError } from "@/services/api/request";
 import { createAdminRedeemBatch, disableAdminRedeemBatch, listAdminRedeemBatches, type AdminRedeemCode, type RedeemBatch } from "@/services/api/wallet";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, type AdminStatusTone } from "./admin-ui";
 import { Select } from "@/components/ui/base/select";
 import { BatchStatusDistribution, CreateRedeemBatchDrawer, GeneratedCodesModal, RedeemBatchCodesModal } from "./redemption-codes-modals";
 
-export type RedeemFormValues = { amount?: number | null; count?: number | null; note?: string; expiresAt?: string };
+export type RedeemPrizeType = "credits" | "plan";
+export type RedeemFormValues = { prizeType?: RedeemPrizeType; amount?: number | null; count?: number | null; note?: string; expiresAt?: string; planId?: string; specId?: string };
 export type PendingRedeemBatch = {
+    prizeType: RedeemPrizeType;
     amountMicrocredits: number;
     count: number;
     totalMicrocredits: number;
     note?: string;
     expiresAt?: string;
+    planId?: string;
+    specId?: string;
+    planName?: string;
+    specName?: string;
 };
 type BatchValidity = "all" | "active" | "expired";
 export type DetailStatus = "all" | "available" | "redeemed" | "expired" | "disabled";
 
 export const MICRO_CREDITS_PER_CREDIT = 1_000_000;
-export const DEFAULT_CREATE_VALUES: RedeemFormValues = { amount: 10, count: 10 };
+export const DEFAULT_CREATE_VALUES: RedeemFormValues = { prizeType: "credits", amount: 10, count: 10 };
 export const GENERATED_PREVIEW_LIMIT = 200;
 export const DETAIL_STATUS_LABELS: Record<DetailStatus, string> = {
     all: "全部状态",
@@ -58,6 +65,22 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
     const batchMutationsRef = useRef(new Set<string>());
     const watchedAmount = Form.useWatch("amount", form);
     const watchedCount = Form.useWatch("count", form);
+    const watchedPrizeType: RedeemPrizeType = Form.useWatch("prizeType", form) === "plan" ? "plan" : "credits";
+    const watchedPlanId = Form.useWatch("planId", form);
+    const [prizePlans, setPrizePlans] = useState<PublicSubscriptionPlan[]>([]);
+    const [prizePlansLoading, setPrizePlansLoading] = useState(false);
+    const selectedPrizePlan = prizePlans.find((plan) => plan.id === watchedPlanId) ?? null;
+
+    useEffect(() => {
+        if (!createOpen) return;
+        const controller = new AbortController();
+        setPrizePlansLoading(true);
+        listSubscriptionPlans(controller.signal)
+            .then(({ plans }) => { if (!controller.signal.aborted) setPrizePlans(plans); })
+            .catch((error) => { if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "读取订阅套餐失败"); })
+            .finally(() => { if (!controller.signal.aborted) setPrizePlansLoading(false); });
+        return () => controller.abort();
+    }, [createOpen, message]);
 
     const draftTotal = useMemo(() => {
         const amount = Number(watchedAmount);
@@ -119,12 +142,9 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
     };
 
     const previewCreate = (values: RedeemFormValues) => {
-        const amount = Number(values.amount);
         const count = Number(values.count);
-        const amountMicrocredits = Math.round(amount * MICRO_CREDITS_PER_CREDIT);
-        const totalMicrocredits = amountMicrocredits * count;
-        if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(amountMicrocredits) || amountMicrocredits <= 0 || !Number.isInteger(count) || count < 1 || count > 5000 || !Number.isSafeInteger(totalMicrocredits)) {
-            message.error("积分面额或生成数量超出可安全处理的范围");
+        if (!Number.isInteger(count) || count < 1 || count > 5000) {
+            message.error("生成数量须为 1–5000 的整数");
             return;
         }
         let expiresAt: string | undefined;
@@ -136,7 +156,25 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
             }
             expiresAt = timestamp.toISOString();
         }
-        setPendingCreate({ amountMicrocredits, count, totalMicrocredits, note: values.note?.trim() || undefined, expiresAt });
+        const note = values.note?.trim() || undefined;
+        if (values.prizeType === "plan") {
+            const plan = prizePlans.find((item) => item.id === values.planId);
+            const spec = plan?.specs.find((item) => item.id === values.specId);
+            if (!plan || !spec) {
+                message.error("请选择可用的套餐和规格");
+                return;
+            }
+            setPendingCreate({ prizeType: "plan", amountMicrocredits: 0, count, totalMicrocredits: 0, note, expiresAt, planId: plan.id, specId: spec.id, planName: plan.name, specName: spec.name });
+            return;
+        }
+        const amount = Number(values.amount);
+        const amountMicrocredits = Math.round(amount * MICRO_CREDITS_PER_CREDIT);
+        const totalMicrocredits = amountMicrocredits * count;
+        if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(amountMicrocredits) || amountMicrocredits <= 0 || !Number.isSafeInteger(totalMicrocredits)) {
+            message.error("积分面额或生成数量超出可安全处理的范围");
+            return;
+        }
+        setPendingCreate({ prizeType: "credits", amountMicrocredits, count, totalMicrocredits, note, expiresAt });
     };
 
     const createBatch = async () => {
@@ -149,6 +187,9 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 count: pendingCreate.count,
                 note: pendingCreate.note,
                 expiresAt: pendingCreate.expiresAt,
+                prizeType: pendingCreate.prizeType,
+                planId: pendingCreate.planId,
+                specId: pendingCreate.specId,
             });
             setPendingCreate(null);
             form.resetFields();
@@ -214,7 +255,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 </div>
             ),
         },
-        { title: "单码积分", dataIndex: "amountMicrocredits", width: 120, align: "center", render: (value) => <span className="font-medium tabular-nums">{formatCredits(value)}</span> },
+        { title: "单码内容", width: 150, align: "center", render: (_, batch) => batch.prizeType === "plan" ? <span className="text-xs">{[batch.planName, batch.specName].filter(Boolean).join(" · ") || "订阅套餐"}</span> : <span className="font-medium tabular-nums">{formatCredits(batch.amountMicrocredits)} 积分</span> },
         { title: "总数", dataIndex: "count", width: 80, align: "center", render: (value) => <span className="tabular-nums">{value}</span> },
         { title: "状态分布", width: 300, align: "center", render: (_, batch) => <BatchStatusDistribution batch={batch} /> },
         { title: "过期时间", dataIndex: "expiresAt", width: 180, align: "center", render: (value) => (value ? formatTime(value) : <AdminStatusBadge label="永久有效" tone="info" />) },
@@ -361,6 +402,10 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 creating={creating}
                 pending={pendingCreate}
                 form={form}
+                prizePlans={prizePlans}
+                prizePlansLoading={prizePlansLoading}
+                watchedPrizeType={watchedPrizeType}
+                selectedPrizePlan={selectedPrizePlan}
                 watchedAmount={watchedAmount}
                 watchedCount={watchedCount}
                 draftTotal={draftTotal}

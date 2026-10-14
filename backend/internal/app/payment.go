@@ -69,6 +69,7 @@ type TopupProductRequest struct {
 
 type CreatePaymentOrderRequest struct {
 	ProductID      string `json:"productId"`
+	PlanSpecID     string `json:"planSpecId,omitempty"`
 	ProviderID     string `json:"providerId"`
 	IdempotencyKey string `json:"idempotencyKey"`
 }
@@ -86,6 +87,8 @@ type PaymentOrderView struct {
 	MerchantOrderNo     string                   `json:"merchantOrderNo"`
 	ProductID           string                   `json:"productId"`
 	ProductName         string                   `json:"productName"`
+	OrderKind           model.PaymentOrderKind   `json:"orderKind"`
+	PlanSpecID          string                   `json:"planSpecId,omitempty"`
 	ProviderID          string                   `json:"providerId"`
 	AmountFen           int64                    `json:"amountFen"`
 	Currency            string                   `json:"currency"`
@@ -135,10 +138,16 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	if len(idempotencyKey) > 120 {
 		return nil, BadAuthRequest("支付幂等标识过长")
 	}
+	if planSpecID := strings.TrimSpace(request.PlanSpecID); planSpecID != "" {
+		if err := s.RequireFeature(FeatureSubscriptions); err != nil {
+			return nil, err
+		}
+		return s.createPlanPaymentOrder(ctx, actor, planSpecID, request.ProviderID, idempotencyKey)
+	}
 	productID := strings.TrimSpace(request.ProductID)
 	providerID := strings.TrimSpace(request.ProviderID)
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.ProductID != productID || existing.ProviderID != providerID {
+		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != productID || existing.ProviderID != providerID {
 			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
 		}
 		result := paymentOrderView(*existing)
@@ -501,10 +510,17 @@ func (s *Service) applyPaymentResult(providerID string, result payment.Result) (
 		if result.AmountFen != order.AmountFen || result.Currency != order.Currency {
 			return nil, repository.ErrPaymentEvidenceMismatch
 		}
-		completed, _, err := s.repo.CompletePaymentOrder(providerID, result.MerchantOrderNo, repository.PaymentEvidence{
+		rewards, err := s.inviteRewardInstructionForOrder(order)
+		if err != nil {
+			return nil, err
+		}
+		completed, granted, err := s.repo.CompletePaymentOrder(providerID, result.MerchantOrderNo, repository.PaymentEvidence{
 			ProviderTradeNo: result.ProviderTradeNo, ProviderStatus: result.ProviderStatus,
 			AmountFen: result.AmountFen, Currency: result.Currency, PaidAt: result.PaidAt,
-		})
+		}, rewards)
+		if err == nil && granted && completed != nil && completed.OrderKind == model.PaymentOrderKindPlan {
+			s.invalidateSubscriptionBenefitsCache(completed.UserID)
+		}
 		return completed, err
 	}
 	if result.Closed {
@@ -555,6 +571,7 @@ func paymentOrderView(order model.PaymentOrder) PaymentOrderView {
 		ProviderTradeNo: providerTradeNo, Checkout: checkout, ExpiresAt: order.ExpiresAt,
 		ProviderPaidAt: order.ProviderPaidAt, CreditedAt: order.CreditedAt, ClosedAt: order.ClosedAt,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
+		OrderKind: order.OrderKind, PlanSpecID: order.PlanSpecID,
 	}
 }
 

@@ -56,6 +56,7 @@ const (
 	ErrCodeModelCatalogMismatch ModelErrorCode = "model_catalog_mismatch"
 	// ErrCodeInvalidModelSelection 无效的模型选择
 	ErrCodeInvalidModelSelection ModelErrorCode = "invalid_model_selection"
+	ErrCodeModelEarlyAccess ModelErrorCode = "model_early_access"
 )
 
 // ModelError 为模型选择、路由和供应商调用提供稳定的机器可读错误码。
@@ -136,6 +137,15 @@ func InvalidModelSelection(message string) error {
 		message = "无效的模型选择"
 	}
 	return NewModelError(ErrCodeInvalidModelSelection, message)
+}
+
+func ModelEarlyAccess(message string) error {
+	if message == "" {
+		message = "该模型处于会员尝鲜期，请开通对应套餐后使用"
+	}
+	err := NewAppError(403, message)
+	err.Reason = kernel.ReasonModelEarlyAccess
+	return &ModelError{AppError: err, ErrorCode: ErrCodeModelEarlyAccess, Details: make(map[string]any)}
 }
 
 // IsModelError 判断是否为模型错误

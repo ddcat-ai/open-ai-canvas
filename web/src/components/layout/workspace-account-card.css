@@ -15,6 +15,12 @@
 .workspace-account-card svg { width: 17px; height: 17px; flex-shrink: 0; stroke-width: 1.7; }
 .workspace-account-card-avatar svg { width: 100%; height: 100%; }
 .workspace-account-card-actions { display: grid; gap: 4px; }
+.workspace-account-card-plan { display: flex; align-items: center; width: 100%; gap: 10px; padding: 10px; margin-bottom: 8px; border: 1px solid var(--user-border); border-radius: 8px; color: var(--user-ink); background: transparent; text-align: left; }
+.workspace-account-card-plan > span { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.workspace-account-card-plan strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.workspace-account-card-plan small { font-size: 11px; color: var(--user-ink-muted); overflow-wrap: anywhere; }
+.workspace-account-card-plan:hover { background: var(--user-surface-muted); }
+.workspace-account-card-plan:focus-visible { outline: 2px solid var(--control-focus-ring); outline-offset: 2px; }
 .workspace-account-card-actions > a, .workspace-account-card-actions > button { display: flex; align-items: center; gap: 10px; min-height: 40px; height: auto; width: 100%; padding: 10px; border: 0; border-radius: 12px; font-size: 13px; text-align: left; justify-content: flex-start; transition: background var(--user-motion), transform var(--user-motion); }
 .workspace-account-card-actions > a { color: var(--user-ink); }
 .workspace-account-card-actions > a > span { flex: 1; }

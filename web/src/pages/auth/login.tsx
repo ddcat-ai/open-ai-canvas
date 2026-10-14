@@ -8,6 +8,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { LinuxDOIcon } from "./auth-scene";
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { emptyVerification, loginVerification, methodLabels, verificationMethods, type VerificationMethod } from "@/services/api/verification";
+import { AgreementConsentRow, AGREEMENT_NOT_ACCEPTED_MESSAGE } from "./agreement-consent";
 
 export default function LoginPage() {
     const navigate = useNavigate();
@@ -17,6 +18,8 @@ export default function LoginPage() {
     const [password, setPassword] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [linuxdoEnabled, setLinuxdoEnabled] = useState(false);
+    const [agreementRequired, setAgreementRequired] = useState(false);
+    const [agreementAccepted, setAgreementAccepted] = useState(false);
     const [methods, setMethods] = useState<VerificationMethod[]>([]);
     const [method, setMethod] = useState<"password" | VerificationMethod>("password");
     const [verification, setVerification] = useState({ ...emptyVerification });
@@ -34,7 +37,7 @@ export default function LoginPage() {
 
     useEffect(() => {
         void getAuthSettings()
-            .then((settings) => { setLinuxdoEnabled(settings.linuxdoEnabled); setMethods(verificationMethods(settings, "login")); })
+            .then((settings) => { setLinuxdoEnabled(settings.linuxdoEnabled); setMethods(verificationMethods(settings, "login")); setAgreementRequired(settings.agreementConsentRequired); })
             .catch((error) => {
                 // 这是登录页的展示配置读取：失败时明确隐藏第三方入口，
                 // 账号密码登录仍可用；不能无痕地把配置读取失败当成成功。
@@ -46,12 +49,16 @@ export default function LoginPage() {
 
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (agreementRequired && !agreementAccepted) {
+            message.warning(AGREEMENT_NOT_ACCEPTED_MESSAGE);
+            return;
+        }
         setSubmitting(true);
         try {
-            if (method === "password") await login({ username, password });
+            if (method === "password") await login({ username, password, agreeToTerms: agreementAccepted });
             else {
                 if (!verification.ticket) throw new Error("请先获取本次登录验证码");
-                await loginVerification(verification);
+                await loginVerification({ ...verification, agreeToTerms: agreementAccepted });
             }
             const { applyUserSession } = await import("@/lib/user-session");
             await applyUserSession(await getAuthSession());
@@ -95,7 +102,8 @@ export default function LoginPage() {
                 />
             </AuthField>
             </>}
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} icon={<ArrowRight className="size-4" />} iconPlacement="end">
+            {agreementRequired ? <AgreementConsentRow accepted={agreementAccepted} onChange={setAgreementAccepted} /> : null}
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={agreementRequired && !agreementAccepted} icon={<ArrowRight className="size-4" />} iconPlacement="end">
                 登录
             </Button>
             {linuxdoEnabled ? (
@@ -103,7 +111,7 @@ export default function LoginPage() {
                     <Divider plain className="auth-scene-divider">
                         或
                     </Divider>
-                    <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next)}>
+                    <Button size="large" block disabled={agreementRequired && !agreementAccepted} icon={<LinuxDOIcon />} href={agreementRequired ? (agreementAccepted ? linuxDOLoginURL(next, true, { agreeToTerms: true }) : undefined) : linuxDOLoginURL(next)}>
                         使用 Linux.do 登录
                     </Button>
                 </>

@@ -96,6 +96,45 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Next()
 	})
 	actor := func(c *gin.Context) *model.User { return c.MustGet("notificationActor").(*model.User) }
+	admin.GET("/settings/sms", func(c *gin.Context) {
+		result, err := svc.AdminSmsSetting(actor(c))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"setting": result})
+	})
+	admin.PATCH("/settings/sms", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+		var req service.SmsSettingRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			fail(c, 400, err)
+			return
+		}
+		result, err := svc.UpdateSmsSetting(actor(c), req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"setting": result})
+	})
+	admin.POST("/settings/sms/test", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+		var req service.SmsTestRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			fail(c, 400, err)
+			return
+		}
+		if !enforceRateLimit(c, "sms-test:"+actor(c).ID, 5, time.Hour) {
+			return
+		}
+		result, err := svc.TestSmsSetting(actor(c), c.Request.Context(), req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"record": result})
+	})
 	admin.GET("/settings/auth-policy", func(c *gin.Context) {
 		result, err := svc.AdminVerificationPolicy(actor(c))
 		if err != nil {

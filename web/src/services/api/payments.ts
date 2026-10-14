@@ -45,6 +45,8 @@ export type PaymentOrder = {
     merchantOrderNo: string;
     productId: string;
     productName: string;
+    orderKind?: "credits" | "plan";
+    planSpecId?: string;
     providerId: string;
     amountFen: number;
     currency: "CNY" | string;
@@ -112,6 +114,33 @@ export function closePaymentOrder(id: string) {
 
 export function refreshPaymentCheckout(id: string) {
     return http.post<{ order: PaymentOrder }>(`/payments/orders/${encodeURIComponent(id)}/checkout/refresh`);
+}
+
+export type MyPaymentOrderStatus = PaymentOrderStatus;
+
+export type MyPaymentOrder = {
+    id: string;
+    orderKind: "credits" | "plan";
+    productName: string;
+    amountFen: number;
+    creditsMicrocredits: number;
+    status: MyPaymentOrderStatus;
+    createdAt: string;
+    creditedAt?: string;
+};
+
+export type MyPaymentOrdersPage = {
+    records: MyPaymentOrder[];
+    total: number;
+    page: number;
+    pageSize: number;
+};
+
+export function listMyPaymentOrders(params: { status?: string; page: number; pageSize: number; signal?: AbortSignal }) {
+    return http.get<MyPaymentOrdersPage>("/payments/me/orders", {
+        params: compactApiParams({ status: params.status && params.status !== "all" ? params.status : undefined, page: params.page, pageSize: params.pageSize }),
+        signal: params.signal,
+    });
 }
 
 export function listAdminPaymentProviders() {

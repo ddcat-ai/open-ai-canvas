@@ -303,6 +303,9 @@ func (s *Service) AdminPluginStates(actor *model.User) (map[string]AdminPluginSt
 }
 
 func (s *Service) SetPluginPlatformAvailability(actor *model.User, pluginID string, available bool) (AdminPluginStateView, error) {
+	if isSystemSMSPluginID(pluginID) {
+		return s.setSMSPluginPlatformAvailability(actor, pluginID, available)
+	}
 	if err := s.RequireAdmin(actor); err != nil {
 		return AdminPluginStateView{}, err
 	}

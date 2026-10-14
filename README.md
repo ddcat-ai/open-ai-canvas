@@ -157,6 +157,10 @@ docker compose -f docker-compose.local.yml up -d --build
 
 ## 服务器部署
 
+### 当前二开分发版
+
+本目录包含 `SOURCE_RELEASE.json`，版本为 `1.6.8-custom.1`。服务器请使用 `scripts/server-source.sh` 和 `docker-compose.server.yml` 构建自有镜像；不要运行下方纯官方安装或在线更新来覆盖二开代码。旧站数据库有专用迁移路径，但 GitHub 登录、社区灵感及关联画布等旧功能尚未全部迁入，不能直接整站替换。部署、检查、备份、演练与回退步骤见[二开服务器部署与旧站升级](docs/content/docs/backend/custom-server-deployment.mdx)。
+
 ### 官方 Release 镜像（推荐，支持后台在线更新）
 
 适用于使用 systemd 的 Linux 服务器。先从 [GitHub Releases](https://github.com/ddcat-ai/open-ai-canvas/releases) 选择包含镜像、Host Updater 二进制和 `SHA256SUMS` 的已发布版本，将下方 `vX.Y.Z` 替换为该版本：

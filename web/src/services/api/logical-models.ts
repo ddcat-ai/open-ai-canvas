@@ -35,6 +35,7 @@ export type PublicLogicalModel = {
     description: string;
     capability: CapabilitySpec["capability"];
     sortOrder: number;
+    earlyAccess?: boolean;
     pricePolicy: "channel" | "unified";
     billingMode: "fixed_request" | "per_second" | "token";
     unitPriceMicrocredits: number;
@@ -105,6 +106,7 @@ export type LogicalModelMutation = {
     description: string;
     capability: CapabilitySpec["capability"];
     enabled: boolean;
+    earlyAccess?: boolean;
     sortOrder: number;
     pricePolicy: PublicLogicalModel["pricePolicy"];
     billingMode: PublicLogicalModel["billingMode"];

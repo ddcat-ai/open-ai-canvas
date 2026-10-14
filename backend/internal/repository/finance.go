@@ -110,7 +110,7 @@ func (r *Repository) CreditLedgerReferenceExists(referenceKey string) (bool, err
 	return count > 0, err
 }
 
-func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *model.BillingOrder, activeTaskLimit int) error {
+func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *model.BillingOrder, activeTaskLimit int, planDirectives ...*PlanQuotaDirective) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := r.requireActiveLogicalModelForTask(tx, task); err != nil {
 			return err
@@ -118,7 +118,7 @@ func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *mo
 		if err := enforceActiveTaskLimit(tx, task.UserID, activeTaskLimit); err != nil {
 			return err
 		}
-		if err := reserveBillingOrder(tx, order); err != nil {
+		if err := reserveBillingOrder(tx, order, planDirectives...); err != nil {
 			return err
 		}
 		return tx.Create(task).Error
@@ -137,7 +137,7 @@ func (r *Repository) CreateTaskWithActiveLimit(task *model.Task, activeTaskLimit
 	})
 }
 
-func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, order *model.BillingOrder, activeTaskLimit int) (*model.Task, error) {
+func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, order *model.BillingOrder, activeTaskLimit int, planDirectives ...*PlanQuotaDirective) (*model.Task, error) {
 	var task model.Task
 	taskID := prepared.ID
 	err := r.db.Transaction(func(tx *gorm.DB) error {
@@ -145,7 +145,7 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 			return err
 		}
 		if order != nil {
-			if err := reserveBillingOrder(tx, order); err != nil {
+			if err := reserveBillingOrder(tx, order, planDirectives...); err != nil {
 				return err
 			}
 		}
@@ -160,6 +160,7 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 			"logical_model_revision_id": prepared.LogicalModelRevisionID, "route_id": prepared.RouteID,
 			"channel_model_id": prepared.ChannelModelID, "input_json": prepared.InputJSON,
 			"model": prepared.Model, "provider": prepared.Provider,
+			"priority": prepared.Priority,
 			"lease_owner": "", "lease_expires_at": nil, "updated_at": time.Now(),
 		}
 		if order != nil {

@@ -27,7 +27,519 @@ tags:
   - name: admin
   - name: skills
   - name: workbench
+  - name: subscriptions
+  - name: invites
+  - name: agreements
 paths:
+  /subscription-plans:
+    get:
+      tags: [subscriptions]
+      security: []
+      summary: 公开启用的套餐与可购买规格
+      responses:
+        "200": {description: "成功信封 data={plans}；功能关闭返回空数组"}
+        "500": {$ref: "#/components/responses/Error"}
+  /subscriptions/me:
+    get:
+      tags: [subscriptions]
+      summary: 当前用户的订阅、周期额度与权益
+      description: planCredits 取生效周期剩余额度的最小值；无套餐时 subscription=null。
+      responses:
+        "200": {description: "成功信封 data={subscription,quota,benefits,planCredits}"}
+        "401": {$ref: "#/components/responses/Error"}
+  /subscription-orders:
+    post:
+      tags: [subscriptions]
+      summary: 购买套餐规格或直接领取免费规格
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planSpecId, idempotencyKey]
+              properties:
+                planSpecId: {type: string}
+                providerId: {type: string, description: 付费规格必须指定支付渠道}
+                idempotencyKey: {type: string}
+      responses:
+        "200": {description: "成功信封 data.orderKind=free 时返回 subscription；payment 时返回 order"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {description: "限购 code=40302, reason=plan_purchase_limit_reached"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /payments/me/orders:
+    get:
+      tags: [subscriptions]
+      summary: 当前用户的充值与套餐支付订单
+      parameters:
+        - {in: query, name: status, schema: {type: string, enum: [all, paid, pending, closed, failed]}}
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={records,total,page,pageSize}；不包含其他用户或支付凭据"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+  /admin/subscription-plans:
+    get:
+      tags: [admin, subscriptions]
+      summary: 管理员分页查询套餐和统计
+      parameters:
+        - {in: query, name: status, schema: {type: string, enum: ["all", "0", "1", "2"]}}
+        - {in: query, name: keyword, schema: {type: string}}
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={plans,total,page,pageSize,stats}"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [admin, subscriptions]
+      summary: 管理员创建套餐
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SubscriptionPlanWrite"}
+      responses:
+        "200": {description: 成功信封 data.plan}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/subscription-plans/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/BusinessID"}
+    get:
+      tags: [admin, subscriptions]
+      summary: 管理员读取套餐
+      responses:
+        "200": {description: 成功信封 data.plan}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [admin, subscriptions]
+      summary: 管理员整体保存套餐与规格
+      description: 有生效订阅且必须迁移时要求 migration；不修改历史套餐展示快照。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/SubscriptionPlanWrite"}
+                - type: object
+                  properties:
+                    migration: {$ref: "#/components/schemas/PlanMigration"}
+      responses:
+        "200": {description: 成功信封 data.plan}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {description: "需要迁移时 code=40903, reason=plan_migration_required，details.activeSubscribers"}
+    delete:
+      tags: [admin, subscriptions]
+      summary: 管理员删除套餐
+      description: 有生效订阅时先迁移，套餐软删除，历史订单保留。
+      responses:
+        "200": {description: "成功信封 data={ok:true}"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /admin/subscription-plans/{id}/migrate:
+    parameters:
+      - {$ref: "#/components/parameters/BusinessID"}
+    post:
+      tags: [admin, subscriptions]
+      summary: 迁移生效订阅并可补偿未消费额度
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlanMigration"}
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/subscription-plans/{id}/subscribers:
+    parameters:
+      - {$ref: "#/components/parameters/BusinessID"}
+    get:
+      tags: [admin, subscriptions]
+      summary: 管理员分页查看套餐订阅者
+      parameters:
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={subscribers,total,page,pageSize}"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /public/agreements:
+    get:
+      tags: [agreements]
+      security: []
+      summary: 公开用户、隐私与积分协议
+      description: "data.agreements 三篇各包含 content 与可选 updatedAt，不公开 updatedBy；Cache-Control:no-store。"
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "500": {$ref: "#/components/responses/Error"}
+  /admin/settings/agreements:
+    get:
+      tags: [admin, agreements]
+      summary: 管理员读取三篇站点协议及更新时间
+      responses:
+        "200": {description: 成功信封 data.setting}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    put:
+      tags: [admin, agreements]
+      summary: 管理员保存三篇站点协议
+      description: 全部清空即关闭站点协议确认；总请求体最大 256 KiB。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user: {type: string, maxLength: 80000}
+                privacy: {type: string, maxLength: 80000}
+                credits: {type: string, maxLength: 80000}
+      responses:
+        "200": {description: 成功信封 data.setting}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /invites/policy:
+    get:
+      tags: [invites]
+      security: []
+      summary: 公开邀请奖励、提现与划转策略
+      responses:
+        "200": {description: 成功信封 data.policy}
+  /invites/me/overview:
+    get:
+      tags: [invites]
+      summary: 当前用户的邀请码、奖励余额与邀请人数
+      description: 奖励账户以微元返回；1 元等于 1000000 微元。
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Error"}
+  /invites/me/records:
+    get:
+      tags: [invites]
+      summary: 当前用户的邀请记录
+      parameters:
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={records,total,page,pageSize}"}
+        "401": {$ref: "#/components/responses/Error"}
+  /invites/me/withdrawals:
+    get:
+      tags: [invites]
+      summary: 当前用户的提现记录
+      parameters:
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={records,total,page,pageSize}；不返回收款信息密文"}
+        "401": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [invites]
+      summary: 提交提现并冻结对应奖励余额
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountFen, method, account]
+              properties:
+                amountFen: {type: integer, format: int64, minimum: 1}
+                method: {type: string, enum: [wechat, alipay, bank]}
+                account: {$ref: "#/components/schemas/WithdrawAccountInfo"}
+                saveAccount: {type: boolean}
+      responses:
+        "200": {description: "成功信封 data.request；状态 0=审核中，1=驳回，2=成功"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /invites/me/withdraw-account:
+    get:
+      tags: [invites]
+      summary: 当前用户常用收款信息
+      responses:
+        "200": {description: "成功信封 data.account={method,info}，未保存时为 null"}
+        "401": {$ref: "#/components/responses/Error"}
+    put:
+      tags: [invites]
+      summary: 加密保存本人常用收款信息
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method: {type: string, enum: [wechat, alipay, bank]}
+                info: {$ref: "#/components/schemas/WithdrawAccountInfo"}
+      responses:
+        "200": {description: "成功信封 data={saved:true}"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+  /invites/me/transfers:
+    get:
+      tags: [invites]
+      summary: 当前用户的奖励划转记录
+      parameters:
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={records,total,page,pageSize}"}
+        "401": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [invites]
+      summary: 将奖励余额划转为积分
+      description: 扣奖励与积分入账在同一事务中执行。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountFen]
+              properties:
+                amountFen: {type: integer, format: int64, minimum: 1}
+      responses:
+        "200": {description: "成功信封 data={record,account}"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/settings/invite:
+    get:
+      tags: [admin, invites]
+      summary: 管理员读取邀请策略
+      responses:
+        "200": {description: 成功信封 data.setting}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [admin, invites]
+      summary: 管理员整体保存邀请、提现与划转策略
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InvitePolicyWrite"}
+      responses:
+        "200": {description: 成功信封 data.setting}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/settings/sms:
+    get:
+      tags: [admin]
+      summary: 管理员读取短信配置与风控
+      description: |
+        返回两家服务商的非敏感配置和密钥是否已配置，不回显密钥。
+        首次读取不写入总开关，保留既有原生渠道行为；默认风控为 5 次尝试、60 秒间隔、UTC 日 20 条。
+      responses:
+        "200":
+          description: 成功信封 data.setting
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SmsSettingEnvelope"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [admin]
+      summary: 管理员保存短信总开关、服务商与风控
+      description: |
+        整体保存表单。密钥为空或省略时保留同一服务商已保存密钥；更换凭据 ID 必须同时填写新密钥。
+        启用前要求所选服务商配置完整，并启用对应官方插件；不改变登录、注册验证策略。
+        只管理本入口创建的 login/register/bind 渠道，保留其他渠道。关闭后拦截所有场景的后续短信发送。
+        风控按手机号跨场景共享；另保留每手机号每小时 5 次的原生限制。发送失败或受理未知不退回已预留额度。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SmsSettingWrite"}
+      responses:
+        "200":
+          description: 成功信封 data.setting；设置、托管渠道与审计原子保存
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SmsSettingEnvelope"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /admin/settings/sms/test:
+    post:
+      tags: [admin]
+      summary: 管理员使用当前草稿发送测试短信
+      description: |
+        使用草稿凭据、签名和验证码模板；密钥为空时沿用同服务商同凭据 ID 的已保存密钥。
+        不保存草稿、不启用插件、不生成可登录或注册的验证码票据。此管理员命令可在总开关关闭时执行。
+        测试不占用户验证码日额度，受每管理员每小时 5 次测试上限和独立渠道日额度限制，并可能产生服务商费用。
+        服务商受理只表示 accepted，不表示送达。rejected/unknown 返回 503 并保留脱敏发送记录，不自动重试。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SmsTestWrite"}
+      responses:
+        "200":
+          description: 成功信封 data.record.state=accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: integer, enum: [0]}
+                  msg: {type: string}
+                  data:
+                    type: object
+                    required: [record]
+                    properties:
+                      record: {$ref: "#/components/schemas/SmsRecord"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /admin/invites:
+    get:
+      tags: [admin, invites]
+      summary: 管理员分页查询邀请记录
+      parameters:
+        - {in: query, name: status, schema: {type: string, enum: [pending, approved, frozen]}}
+        - {in: query, name: keyword, schema: {type: string}}
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={records,total,page,pageSize}"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/invites/{userId}:
+    parameters:
+      - {in: path, name: userId, required: true, schema: {type: string}}
+    get:
+      tags: [admin, invites]
+      summary: 管理员读取邀请及关联奖励详情
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [admin, invites]
+      summary: 管理员调整上下级邀请人
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                l1InviterId: {type: string}
+                l2InviterId: {type: string}
+      responses:
+        "200": {description: 成功信封 data.record}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [admin, invites]
+      summary: 管理员解除邀请关系
+      responses:
+        "200": {description: "成功信封 data={deleted:true}"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/invites/{userId}/approve:
+    parameters:
+      - {in: path, name: userId, required: true, schema: {type: string}}
+    post:
+      tags: [admin, invites]
+      summary: 审核通过邀请并释放待审核奖励
+      responses:
+        "200": {description: 成功信封 data.record}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/invites/{userId}/freeze:
+    parameters:
+      - {in: path, name: userId, required: true, schema: {type: string}}
+    post:
+      tags: [admin, invites]
+      summary: 冻结邀请关系并作废待审核奖励
+      responses:
+        "200": {description: 成功信封 data.record}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/withdrawals:
+    get:
+      tags: [admin, invites]
+      summary: 管理员分页查询提现申请
+      parameters:
+        - {in: query, name: status, schema: {type: integer, enum: [0, 1, 2]}}
+        - {in: query, name: method, schema: {type: string, enum: [wechat, alipay, bank]}}
+        - {in: query, name: keyword, schema: {type: string}}
+        - {in: query, name: from, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+        - {$ref: "#/components/parameters/BusinessPage"}
+        - {$ref: "#/components/parameters/BusinessPageSize"}
+      responses:
+        "200": {description: "成功信封 data={records,total,page,pageSize}"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/withdrawals/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/BusinessID"}
+    get:
+      tags: [admin, invites]
+      summary: 管理员读取提现详情与解密收款信息
+      responses:
+        "200": {description: "成功信封 data={record,account}"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/withdrawals/{id}/approve:
+    parameters:
+      - {$ref: "#/components/parameters/BusinessID"}
+    post:
+      tags: [admin, invites]
+      summary: 管理员线下打款后确认提现成功
+      description: 不调用代付网关；冻结余额转已用，重复提交不得重复扣款。
+      responses:
+        "200": {description: 成功信封 data.request}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /admin/withdrawals/{id}/reject:
+    parameters:
+      - {$ref: "#/components/parameters/BusinessID"}
+    post:
+      tags: [admin, invites]
+      summary: 驳回提现并退还冻结余额
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 200}
+      responses:
+        "200": {description: 成功信封 data.request}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /admin/login-logs:
     get:
       tags: [admin]
@@ -1660,6 +2172,19 @@ paths:
           $ref: "#/components/responses/Error"
 components:
   parameters:
+    BusinessID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+    BusinessPage:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1}
+    BusinessPageSize:
+      name: pageSize
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100}
     AgentRunID:
       name: id
       in: path
@@ -1672,6 +2197,192 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    SmsRisk:
+      type: object
+      required: [maxVerifyAttempts, sendIntervalSeconds, dailySendLimit]
+      properties:
+        maxVerifyAttempts: {type: integer, minimum: 1, maximum: 10}
+        sendIntervalSeconds: {type: integer, minimum: 30, maximum: 600}
+        dailySendLimit: {type: integer, minimum: 1, maximum: 100, description: 按手机号跨场景共享的 UTC 自然日上限}
+    SmsAliyunWrite:
+      type: object
+      properties:
+        accessKeyId: {type: string, maxLength: 512}
+        accessKeySecret: {type: string, maxLength: 512, writeOnly: true, description: 留空保留；更换 ID 时必填}
+        signName: {type: string, maxLength: 80}
+        templateCode: {type: string, maxLength: 100, description: 审批通过且包含 code 参数的模板}
+    SmsTencentWrite:
+      type: object
+      properties:
+        secretId: {type: string, maxLength: 512}
+        secretKey: {type: string, maxLength: 512, writeOnly: true, description: 留空保留；更换 ID 时必填}
+        sdkAppId: {type: string, maxLength: 80}
+        signName: {type: string, maxLength: 80}
+        templateId: {type: string, maxLength: 100, description: 审批通过且包含第一个验证码参数的模板}
+    SmsSettingWrite:
+      type: object
+      required: [enabled, provider, risk]
+      properties:
+        enabled: {type: boolean}
+        provider: {type: string, enum: [aliyun, tencent]}
+        aliyun: {$ref: "#/components/schemas/SmsAliyunWrite"}
+        tencent: {$ref: "#/components/schemas/SmsTencentWrite"}
+        risk: {$ref: "#/components/schemas/SmsRisk"}
+    SmsTestWrite:
+      type: object
+      required: [phone, provider]
+      properties:
+        phone: {type: string, pattern: '^(\+86)?1[3-9][0-9]{9}$'}
+        provider: {type: string, enum: [aliyun, tencent]}
+        aliyun: {$ref: "#/components/schemas/SmsAliyunWrite"}
+        tencent: {$ref: "#/components/schemas/SmsTencentWrite"}
+    SmsSettingPublic:
+      type: object
+      required: [enabled, provider, aliyun, tencent, risk, updatedBy, createdAt, updatedAt]
+      properties:
+        enabled: {type: boolean}
+        provider: {type: string, enum: [aliyun, tencent]}
+        aliyun:
+          type: object
+          required: [accessKeyId, hasAccessKeySecret, signName, templateCode]
+          properties:
+            accessKeyId: {type: string}
+            hasAccessKeySecret: {type: boolean}
+            signName: {type: string}
+            templateCode: {type: string}
+        tencent:
+          type: object
+          required: [secretId, hasSecretKey, sdkAppId, signName, templateId]
+          properties:
+            secretId: {type: string}
+            hasSecretKey: {type: boolean}
+            sdkAppId: {type: string}
+            signName: {type: string}
+            templateId: {type: string}
+        risk: {$ref: "#/components/schemas/SmsRisk"}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    SmsSettingEnvelope:
+      type: object
+      required: [code, data, msg]
+      properties:
+        code: {type: integer, enum: [0]}
+        msg: {type: string}
+        data:
+          type: object
+          required: [setting]
+          properties:
+            setting: {$ref: "#/components/schemas/SmsSettingPublic"}
+    SmsRecord:
+      type: object
+      required: [id, channelId, channelName, provider, purpose, maskedPhone, state, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        channelId: {type: string}
+        channelName: {type: string}
+        provider: {type: string, enum: [aliyun, tencent]}
+        purpose: {type: string}
+        maskedPhone: {type: string}
+        state: {type: string, enum: [accepted, rejected, unknown]}
+        requestId: {type: string}
+        messageId: {type: string}
+        errorCode: {type: string}
+        durationMs: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    PlanMigration:
+      type: object
+      properties:
+        targetPlanId: {type: string, description: 空或 none 表示迁移为无套餐}
+        compensateUnused: {type: boolean}
+    SubscriptionPlanWrite:
+      type: object
+      required: [name, quota, specs]
+      properties:
+        name: {type: string, maxLength: 64}
+        description: {type: string, maxLength: 256}
+        status: {type: integer, enum: [0, 1, 2], description: 启用/下架/隐藏}
+        sortOrder: {type: integer}
+        inheritsPlanId: {type: string}
+        tags: {type: array, maxItems: 4, items: {type: object}}
+        quota:
+          type: object
+          description: 日/周/月为同时生效的上限，一次性与周期额度互斥。
+          properties:
+            daily: {$ref: "#/components/schemas/PlanQuotaPeriod"}
+            weekly: {$ref: "#/components/schemas/PlanQuotaPeriod"}
+            monthly: {$ref: "#/components/schemas/PlanQuotaPeriod"}
+            oneTime: {$ref: "#/components/schemas/PlanQuotaPeriod"}
+        benefits:
+          type: object
+          properties:
+            priorityLevel: {type: integer, minimum: 0, maximum: 99}
+            maxConcurrentTasks: {type: integer, minimum: 0}
+            requestsPerMinute: {type: integer, minimum: 0}
+            storageBytes: {type: integer, format: int64, minimum: 0}
+            newModelEarlyAccess: {type: boolean}
+        allowedScope:
+          type: object
+          properties:
+            channelIds: {type: array, items: {type: string}}
+            channelModelIds: {type: array, items: {type: string}}
+        specs:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              name: {type: string, maxLength: 64}
+              priceFen: {type: integer, format: int64, minimum: 0}
+              originalPriceFen: {type: integer, format: int64, minimum: 0}
+              validityDays: {type: integer, minimum: 1}
+              status: {type: integer, enum: [0, 1]}
+              sortOrder: {type: integer}
+              purchaseLimitType: {type: string, enum: [none, daily, monthly, yearly, total]}
+              purchaseLimitCount: {type: integer, minimum: 0}
+    PlanQuotaPeriod:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        amountMicrocredits: {type: integer, format: int64, minimum: 0}
+    WithdrawAccountInfo:
+      type: object
+      properties:
+        account: {type: string}
+        realName: {type: string}
+        qrCodeUrl: {type: string}
+        bankName: {type: string}
+        cardNumber: {type: string}
+        holderName: {type: string}
+    InvitePolicyWrite:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        level: {type: integer, enum: [1, 2]}
+        rewardScopes: {type: array, items: {type: string, enum: [product, plan]}}
+        l1RateBp: {type: integer, minimum: 0, maximum: 10000}
+        l2RateBp: {type: integer, minimum: 0, maximum: 10000}
+        rewardCountLimit: {type: integer, format: int64, minimum: 0}
+        inviteeCountLimit: {type: integer, format: int64, minimum: 0}
+        auditEnabled: {type: boolean}
+        withdrawEnabled: {type: boolean}
+        withdrawMinFen: {type: integer, format: int64, minimum: 1}
+        withdrawDailyLimit: {type: integer, format: int64, minimum: 0}
+        withdrawFeeBp: {type: integer, minimum: 0, maximum: 10000}
+        withdrawMethods: {type: array, items: {type: string, enum: [wechat, alipay, bank]}}
+        transferEnabled: {type: boolean}
+        transferRateMilli: {type: integer, format: int64, minimum: 1}
+        transferMinFen: {type: integer, format: int64, minimum: 1}
+        planRates: {type: object, additionalProperties: {$ref: "#/components/schemas/InviteItemRate"}}
+        productRates: {type: object, additionalProperties: {$ref: "#/components/schemas/InviteItemRate"}}
+    InviteItemRate:
+      type: object
+      properties:
+        l1RateBp: {type: integer, minimum: 0, maximum: 10000}
+        l2RateBp: {type: integer, minimum: 0, maximum: 10000}
     LoginLog:
       type: object
       properties:

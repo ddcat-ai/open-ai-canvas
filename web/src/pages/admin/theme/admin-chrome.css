@@ -1086,10 +1086,25 @@
     background: var(--admin-surface) !important;
 }
 
+@media (max-width: 720px) {
+    body.admin-overlays .ant-picker-dropdown .ant-picker-panel-container {
+        max-width: calc(100vw - 24px);
+        /* Leave room for either placement when the trigger is near mid-screen. */
+        max-height: calc(50dvh - 24px);
+        overflow: auto;
+    }
+
+    body.admin-overlays .ant-picker-dropdown .ant-picker-panels,
+    body.admin-overlays .ant-picker-dropdown .ant-picker-datetime-panel {
+        flex-direction: column;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     [data-admin-root] *,
     body.admin-overlays * {
-        transition-duration: 0.01ms !important;
+        /* Popup coordinates must update synchronously during rc-trigger measurements. */
+        transition-duration: 0ms !important;
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
     }

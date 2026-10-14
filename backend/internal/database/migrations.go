@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 54
+const CurrentSchemaVersion int64 = 57
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -36,9 +36,10 @@ const legacyWorkbenchToolsMigrationChecksum = "sha256:workbench-tools-presets-v5
 const postgresSchemaMigrationLockID int64 = 73123910420260830
 
 type SchemaStatus struct {
-	Current  int64 `json:"current"`
-	Expected int64 `json:"expected"`
-	Ready    bool  `json:"ready"`
+	Current  int64  `json:"current"`
+	Expected int64  `json:"expected"`
+	Ready    bool   `json:"ready"`
+	Lineage  string `json:"lineage,omitempty"`
 }
 
 type schemaMigration struct {
@@ -184,6 +185,9 @@ var schemaMigrations = []migration{
 	{version: 54, name: workbenchToolsMigrationName, checksum: workbenchToolsMigrationChecksum, apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.WorkbenchTool{}, &model.WorkbenchPreset{}, &model.Task{})
 	}},
+	{version: 55, name: "mirror_subscription_plans", checksum: "sha256:mirror-subscription-plans-v55", apply: migrateSubscriptionPlans},
+	{version: 56, name: "mirror_invite_rewards_and_agreement_consent", checksum: "sha256:mirror-invite-rewards-and-agreement-consent-v56", apply: migrateInviteRewards},
+	{version: 57, name: "mirror_subscription_quota_caps", checksum: "sha256:mirror-subscription-quota-caps-v57", apply: migrateSubscriptionQuotaCaps},
 }
 
 func migratePrefixedIDSequenceReconcile(tx *gorm.DB) error {
@@ -328,6 +332,9 @@ func migrateChannelPresentation(tx *gorm.DB) error {
 }
 
 func migrationsForDatabase(db *gorm.DB) ([]migration, error) {
+	if plan, legacy, err := mirrorMigrationsForDatabase(db); legacy || err != nil {
+		return plan, err
+	}
 	var applied schemaMigration
 	err := db.First(&applied, "version = ?", 6).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -571,6 +578,9 @@ func MigrateSchema(db *gorm.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := validateAppliedMigrationSubset(tx, plan); err != nil {
+			return err
+		}
 		for _, item := range plan {
 			var applied schemaMigration
 			err := tx.First(&applied, "version = ?", item.version).Error
@@ -600,6 +610,14 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 	if !db.Migrator().HasTable(&schemaMigration{}) {
 		return status, nil
 	}
+	plan, err := migrationsForDatabase(db)
+	if err != nil {
+		return status, err
+	}
+	if len(plan) > 0 && plan[len(plan)-1].name == mirrorCompatibilityMigrationName {
+		status.Expected = MirrorSchemaVersion
+		status.Lineage = MirrorSchemaLineage
+	}
 	if err := db.Model(&schemaMigration{}).Select("COALESCE(MAX(version), 0)").Scan(&status.Current).Error; err != nil {
 		return status, fmt.Errorf("读取数据库结构版本：%w", err)
 	}
@@ -616,6 +634,9 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 func validateMigrationRecords(db *gorm.DB) error {
 	plan, err := migrationsForDatabase(db)
 	if err != nil {
+		return err
+	}
+	if err := validateAppliedMigrationSubset(db, plan); err != nil {
 		return err
 	}
 	for _, item := range plan {

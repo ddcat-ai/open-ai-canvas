@@ -1,1 +1,3 @@
 plugin-packages/*.sh text eol=lf
+scripts/*.sh text eol=lf
+docker/*.sh text eol=lf

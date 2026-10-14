@@ -13,6 +13,12 @@ COPY backend/agent-runtime/pi/agent-runtime.mjs /app/agent-runtime/agent-runtime
 COPY yingce-agent/server.mjs /app/server.mjs
 
 ENV NODE_ENV=production
+ARG BUILD_VERSION
+ARG BUILD_COMMIT=unknown
+ARG BUILD_TIME=unknown
+LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BUILD_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_TIME}"
 USER app
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget -qO- http://127.0.0.1:8081/healthz >/dev/null || exit 1

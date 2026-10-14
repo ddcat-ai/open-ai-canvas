@@ -224,6 +224,11 @@ print_result() {
 }
 
 main() {
+    local script_source
+    script_source="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+    if [[ -f "$script_source/SOURCE_RELEASE.json" || -f "$INSTALL_DIR/SOURCE_RELEASE.json" ]]; then
+        fail "此目录是二开自有发布包；请使用 scripts/server-source.sh 或 scripts/server-upgrade.sh，官方镜像会覆盖二开"
+    fi
     require_root
     step "安装服务器基础工具"
     install_packages

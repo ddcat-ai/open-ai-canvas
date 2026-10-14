@@ -34,6 +34,7 @@ type VerificationConfirm struct {
 	Ticket       string       `json:"ticket"`
 	EmailCode    string       `json:"emailCode"`
 	SMSCode      string       `json:"smsCode"`
+	AgreeToTerms bool         `json:"agreeToTerms"`
 }
 
 func (s *Service) verificationHash(value string) (string, error) {
@@ -72,6 +73,7 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		return nil, err
 	}
 	email, phone := "", ""
+	smsRisk := sms.DefaultRisk()
 	if req.Method == "email" || req.Method == "sms_email" {
 		email = NormalizeEmail(req.Email)
 		if err := ValidateEmail(email); err != nil {
@@ -102,6 +104,11 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		if !enabled {
 			return nil, kernel.NewAppError(503, "此场景短信服务未启用")
 		}
+		smsPolicy, err := sms.ReadPolicy(s.repo)
+		if err != nil {
+			return nil, err
+		}
+		smsRisk = smsPolicy.Risk
 	}
 	userID := ""
 	if req.Purpose == "bind" {
@@ -161,6 +168,10 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 			return nil, err
 		}
 	}
+	retryAfter := smsRisk.SendIntervalSeconds
+	if email != "" {
+		retryAfter = max(retryAfter, 60)
+	}
 	limits := []repository.NotificationLimit{}
 	for _, target := range []string{email, phone} {
 		if target == "" {
@@ -170,16 +181,20 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		if err != nil {
 			return nil, err
 		}
-		// Daily shared key also enforces a sliding 60-second cooldown across scenes.
-		limits = append(limits, repository.NotificationLimit{Key: "auth-day:" + hash + ":" + now.UTC().Format("2006-01-02"), Limit: 20, Cooldown: 60 * time.Second, ExpiresAt: now.Add(48 * time.Hour)}, repository.NotificationLimit{Key: "auth-hour:" + hash + ":" + now.UTC().Format("2006-01-02T15"), Limit: 5, ExpiresAt: now.Add(2 * time.Hour)})
+		dailyLimit, interval := 20, 60*time.Second
+		if target == phone {
+			dailyLimit, interval = smsRisk.DailySendLimit, 0
+			limits = append(limits, repository.NotificationLimit{Key: "auth-sms-cooldown:" + hash, CooldownOnly: true, Cooldown: time.Duration(smsRisk.SendIntervalSeconds) * time.Second, ExpiresAt: now.Add(48 * time.Hour)})
+		}
+		limits = append(limits, repository.NotificationLimit{Key: "auth-day:" + hash + ":" + now.UTC().Format("2006-01-02"), Limit: dailyLimit, Cooldown: interval, ExpiresAt: now.Add(48 * time.Hour)}, repository.NotificationLimit{Key: "auth-hour:" + hash + ":" + now.UTC().Format("2006-01-02T15"), Limit: 5, ExpiresAt: now.Add(2 * time.Hour)})
 	}
 	if err := s.repo.CreateAuthVerification(v, limits); err != nil {
 		if errors.Is(err, repository.ErrNotificationLimit) {
-			return nil, kernel.RateLimited("发送过于频繁，请至少等待 60 秒后重试（每小时最多 5 次）")
+			return nil, kernel.RateLimited(fmt.Sprintf("发送过于频繁，请至少等待 %d 秒后重试，并检查每日额度（每小时最多 5 次）", retryAfter))
 		}
 		return nil, err
 	}
-	ticket := &VerificationTicket{Ticket: v.ID + "." + hex.EncodeToString(secret), ExpiresIn: 600, RetryAfter: 60}
+	ticket := &VerificationTicket{Ticket: v.ID + "." + hex.EncodeToString(secret), ExpiresIn: 600, RetryAfter: retryAfter}
 	if req.Purpose == "login" && userID == "" {
 		return ticket, nil
 	}
@@ -233,6 +248,16 @@ func (s *Service) contactAvailable(email, phone, ownID string) error {
 func invalidVerification() error {
 	return kernel.BadAuthRequest("验证码错误、已失效或验证次数已用尽，请重新获取")
 }
+func (s *Service) verificationAttemptLimit(v *model.AuthVerification) (int, error) {
+	if v.Phone == "" {
+		return 5, nil
+	}
+	policy, err := sms.ReadPolicy(s.repo)
+	if err != nil {
+		return 0, err
+	}
+	return policy.Risk.MaxVerifyAttempts, nil
+}
 func (s *Service) verifyTicket(purpose string, req VerificationConfirm) (*model.AuthVerification, error) {
 	id, secret, ok := strings.Cut(req.Ticket, ".")
 	if !ok || len(secret) != 64 || len(id) > 36 {
@@ -258,7 +283,11 @@ func (s *Service) verifyTicket(purpose string, req VerificationConfirm) (*model.
 	if p.hash() != v.PolicyHash {
 		return nil, kernel.BadAuthRequest("验证策略已更新，请重新获取验证码")
 	}
-	if err := s.repo.AttemptAuthVerification(v.ID, time.Now()); err != nil {
+	attemptLimit, err := s.verificationAttemptLimit(v)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.AttemptAuthVerification(v.ID, time.Now(), attemptLimit); err != nil {
 		if errors.Is(err, repository.ErrVerificationInvalid) {
 			return nil, invalidVerification()
 		}
@@ -291,6 +320,9 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
+	if err := s.requireAgreementConsent(req.AgreeToTerms); err != nil {
+		return nil, err
+	}
 	if id, secret, ok := strings.Cut(req.Ticket, "."); ok && len(id) <= 36 && len(secret) == 64 {
 		candidate, lookupErr := s.repo.AuthVerification(id)
 		if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
@@ -312,7 +344,11 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 	if err != nil {
 		return nil, err
 	}
-	user, err := s.repo.CompleteAuthVerification(v, false)
+	attemptLimit, err := s.verificationAttemptLimit(v)
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.repo.CompleteAuthVerification(v, false, attemptLimit)
 	if err != nil {
 		if errors.Is(err, repository.ErrVerificationInvalid) {
 			return nil, invalidVerification()
@@ -339,7 +375,11 @@ func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (
 	if err := s.contactAvailable(v.Email, v.Phone, actor.ID); err != nil {
 		return nil, err
 	}
-	user, err := s.repo.CompleteAuthVerification(v, true)
+	attemptLimit, err := s.verificationAttemptLimit(v)
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.repo.CompleteAuthVerification(v, true, attemptLimit)
 	if err != nil {
 		return nil, invalidVerification()
 	}

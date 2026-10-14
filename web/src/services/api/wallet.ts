@@ -16,8 +16,10 @@ export type CreditLedgerEntry = {
     userId: string;
     type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus";
     amountMicrocredits: number;
-    availableAfterMicrocredits: number;
-    reservedAfterMicrocredits: number;
+    planAmountMicrocredits: number;
+    accountAmountMicrocredits: number;
+    availableAfterMicrocredits: number | null;
+    reservedAfterMicrocredits: number | null;
     billingOrderId?: string;
     paymentOrderId?: string;
     model?: string;
@@ -174,6 +176,11 @@ export type EmailSetting = {
 
 export type RedeemBatch = {
     id: string;
+    prizeType?: "credits" | "plan";
+    planId?: string;
+    planName?: string;
+    specId?: string;
+    specName?: string;
     amountMicrocredits: number;
     count: number;
     note?: string;
@@ -249,8 +256,15 @@ export function getWallet(page = 1, pageSize = 30, type = "all") {
 }
 
 export function redeemCredits(code: string) {
-    return http.post<{ account: CreditAccount }>("/wallet/redeem", { code });
+    return http.post<RedeemCreditsResult>("/wallet/redeem", { code });
 }
+
+export type RedeemCreditsResult = {
+    account: CreditAccount | null;
+    subscription: import("./subscriptions").SubscriptionView | null;
+    grantAction: string;
+    planName: string;
+};
 
 export function checkinCredits() {
     return http.post<{ account: CreditAccount; granted: boolean }>("/wallet/checkin");
@@ -342,7 +356,7 @@ export function listAdminRedeemBatches(params: AdminFinanceListParams = {}) {
     return http.get<{ batches: RedeemBatch[]; total: number; page: number; pageSize: number }>("/admin/redeem-batches", { params });
 }
 
-export function createAdminRedeemBatch(input: { amountMicrocredits: number; count: number; note?: string; expiresAt?: string }) {
+export function createAdminRedeemBatch(input: { amountMicrocredits: number; count: number; note?: string; expiresAt?: string; prizeType?: "credits" | "plan"; planId?: string; specId?: string }) {
     return http.post<{ batch: RedeemBatch; codes: string[] }>("/admin/redeem-batches", input, { timeout: 30_000 });
 }
 

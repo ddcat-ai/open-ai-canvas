@@ -293,7 +293,7 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			return nil
 		}
 		var order model.BillingOrder
-		if err := tx.First(&order, "id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).Error; err != nil {
 			return err
 		}
 		now := time.Now()
@@ -306,6 +306,10 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		updates["cost_billing_mode"] = cost.CostBillingMode
 		updates["cost_quantity"] = cost.CostQuantity
 		updates["cost_video_formula_tokens"] = cost.CostVideoFormulaTokens
+		if replacement == nil && order.PlanReservedMicrocredits > 0 {
+			samePrice := order
+			replacement = &samePrice
+		}
 		if replacement != nil {
 			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.AmountMicrocredits <= 0 {
 				return ErrBillingStateConflict
@@ -319,7 +323,12 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			if reserved <= 0 {
 				reserved = order.AmountMicrocredits
 			}
-			delta := replacement.AmountMicrocredits - reserved
+			delta, err := replacePlanBillingReservation(tx, &order, replacement.AmountMicrocredits, channelID, channelModelID)
+			if err != nil {
+				return err
+			}
+			updates["plan_subscription_id"] = order.PlanSubscriptionID
+			updates["plan_reserved_microcredits"] = order.PlanReservedMicrocredits
 			accountUpdates := map[string]any{"version": gorm.Expr("version + 1"), "updated_at": now}
 			accountQuery := tx.Model(&model.CreditAccount{}).Where("user_id = ?", order.UserID)
 			if delta > 0 {
@@ -333,6 +342,9 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				accountUpdates["reserved_microcredits"] = gorm.Expr("reserved_microcredits - ?", release)
 			}
 			if delta != 0 {
+				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.CreditAccount{UserID: order.UserID}).Error; err != nil {
+					return err
+				}
 				accountUpdated := accountQuery.Updates(accountUpdates)
 				if accountUpdated.Error != nil {
 					return accountUpdated.Error
@@ -401,6 +413,7 @@ func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *
 				"description":               item.Description,
 				"capability":                item.Capability,
 				"enabled":                   item.Enabled,
+				"early_access":              item.EarlyAccess,
 				"sort_order":                item.SortOrder,
 				"source_channel_model_id":   item.SourceChannelModelID,
 				"price_policy":              item.PricePolicy,

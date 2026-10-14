@@ -6,12 +6,19 @@ services:
       dockerfile: backend/Dockerfile
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-unknown}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
 
   yingce-agent:
     image: open-ai-canvas-yingce-agent:server
     build:
       context: .
       dockerfile: yingce-agent/Dockerfile
+      args:
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-unknown}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
 
   backend:
     image: open-ai-canvas-backend:server
@@ -20,6 +27,9 @@ services:
       dockerfile: backend/Dockerfile
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-unknown}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
 
   web:
     image: open-ai-canvas-web:server
@@ -28,3 +38,6 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_TLDRAW_LICENSE_KEY: ${VITE_TLDRAW_LICENSE_KEY:-}
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-unknown}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}

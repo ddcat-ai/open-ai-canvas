@@ -18,6 +18,7 @@ type LogicalModel struct {
 	Description string `json:"description" gorm:"size:500"`
 	Capability  string `json:"capability" gorm:"size:32;index"`
 	Enabled     bool   `json:"enabled" gorm:"index"`
+	EarlyAccess bool   `json:"earlyAccess" gorm:"not null;default:false;index"`
 	SortOrder   int    `json:"sortOrder" gorm:"index"`
 	// RevisionSequence 记录已经分配的 revision 版本号，由数据库原子递增。
 	RevisionSequence int    `json:"-" gorm:"not null;default:0"`

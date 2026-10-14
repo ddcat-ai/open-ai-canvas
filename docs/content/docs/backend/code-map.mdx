@@ -5,6 +5,22 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 短信配置与认证场景
+
+- 短信域：`internal/sms/settings.go` 管理双服务商配置、全局投递开关、风控与草稿试发；`sms/service.go` 复用原生渠道路由、受控出站和脱敏发送记录。
+- 管理编排：`app/sms_settings.go` 管理官方插件启用/失败恢复；`handler/notifications.go` 暴露配置与试发，`service/aliases_notifications.go` 保留稳定导入面。
+- 持久化：`repository/sms_settings.go` 在同一事务保存配置、托管渠道与管理员审计；`repository/notifications.go` 执行发送限额及验证码尝试/消费；复用已有表，无新 schema。
+- 认证：`auth/verification.go` 使用实际短信风控；`auth/verification_policy.go` 保留独立认证方式策略。
+- 前端：`services/api/sms.ts`、`pages/admin/components/sms-settings-panel.tsx`、`sms-auth-policy-panel.tsx`、`sms-settings-form.ts`；`admin-route-pages.tsx` 管理邮件/短信 URL 页签；`components/auth/verification-fields.tsx` 分别输入双通道验证码。
+
+## 订阅、邀请提现与协议
+
+- 订阅：`model/models_subscription.go`、`repository/subscription*.go` 保存套餐、订阅与多周期额度；`app/subscription*.go` 组合套餐管理、权益、购买与额度；`handler/subscription.go` 接入 API。既有 finance/payment/task admission 路径负责实际预留、结算、退款和任务权益。
+- 邀请提现：`internal/invite/` 管理策略与邀请码，`auth/invite.go` 绑定注册关系，`repository/invite.go` 执行奖励、提现与划转事务；`app/invite*.go`、`handler/invite.go` 校验用户/管理员访问；支付入账路径同事务产生邀请奖励。
+- 站点协议：`app/agreements.go` 管理配置及公开投影，`auth/agreements.go` 校验认证确认，`handler/agreements.go` 接入管理/公开 API。
+- 迁移：`database/migrations_business.go`、`migrations_subscription_quota.go` 追加 55–57；`service/aliases_business.go` 为 handler 保留稳定导入面。
+- 前端：`services/api/subscriptions.ts`、`invite.ts`、`agreements.ts`；用户 `pages/invite/`、`pages/agreement/` 与积分中心 plans/orders 页签；后台 `pages/admin/subscriptions/`、`invites/`、`withdrawals/` 和设置页协议编辑器。
+
 ## 用户登录日志
 
 - 持久化：`backend/internal/model/models_login_log.go`、`repository/login_logs.go`；会话与日志原子提交在 `repository/account.go`，schema v53 在 `database/migrations.go`。

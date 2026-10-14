@@ -12,6 +12,7 @@
     "task-runtime-stability",
     "newapi-channel-2",
     "system-update",
+    "custom-server-deployment",
     "protocol-plugins",
     "canvas-data-structure",
     "canvas-operations-sync"

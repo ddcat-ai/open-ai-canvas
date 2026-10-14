@@ -5,6 +5,36 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 旧线上二开 schema 40 兼容
+
+当前迁移器识别两套账本：官方融合库保持 57；基于官方 v1.5.7 的旧二开 v2.6.0 完整 schema 40 走独立路径至 62。旧 33–40 的迁移身份必须精确匹配；原 1–40 的名称、校验和及应用时间保留。官方 33–54 的结构操作追加在旧库的 41–61，62 补齐新版字段与索引，不重跑旧套餐额度转换，不替历史联系方式伪造已验证状态。未知、部分、混合或手工修改的账本拒绝升级。
+
+`migrate-schema check` 只读输出迁移身份、待迁移数量及旧短信、GitHub、社区灵感、关联/只读画布和服务器绘图文档风险，不输出业务行或配置正文。`migrate-sms-settings` 是显式维护命令，要求当前结构已就绪、原数据目录与密钥、原有效管理员；转换托管渠道而不发送短信，保留已有注册策略。旧二开缺少认证策略时保留验证码注册门槛，不开放免验证注册，不修改用户验证时间。
+
+旧业务表、列和数据保留不等于全部旧功能可用。只读规则、GitHub、社区灵感和绘图副本目前尚未迁入；有相关数据时预检提示必须进行功能兼容。仅支持同驱动内升级，现有 SQLite → PostgreSQL 工具会拒绝旧二开额外表。部署、真实备份演练和回退见[二开服务器部署与旧站升级](./custom-server-deployment.mdx)。下方官方版本号 33–57 属于官方融合库，不对应旧二开账本的同号记录。
+
+## 订阅、邀请奖励与站点协议
+
+在上游 v1.6.7 的结构版本 54 之后追加 55–57，不改写 1–54 的名称、校验和或应用时间。升级只新增业务结构及回填现有用户的邀请码，保留账号、积分账户、历史账单、积分流水、个人头像和画布。
+
+| 迁移 | 持久化范围 | 状态边界 |
+| --- | --- | --- |
+| 55 `mirror_subscription_plans` | `subscription_plans`、`subscription_plan_specs`、`user_subscriptions`、`subscription_quota_grants`；账单套餐预留、兑换码套餐类型、支付订单套餐规格、任务优先级、模型抢先体验字段 | 套餐启用/下架/隐藏与用户订阅状态分离；订单与兑换发放在事务中执行，历史展示保留快照 |
+| 56 `mirror_invite_rewards_and_agreement_consent` | `invite_records`、`reward_accounts`、`invite_reward_records`、`withdraw_requests`、`withdraw_accounts`、`transfer_records`；`users.invite_code` 与 OAuth 的邀请码/站点协议确认标志 | 邀请码非空唯一；支付订单和邀请层级的奖励引用唯一；收款信息使用已有 settings-key 加密 |
+| 57 `mirror_subscription_quota_caps` | `subscription_quota_allocations` 与 `billing_orders.plan_consumed_microcredits` | 每张账单固定其占用的全部周期窗口，重复结算或退款不重复消费/释放；迁移重建只处理既有套餐账单 |
+
+日/周/月额度同时启用时属于并行上限，可用额度取各窗口剩余额度的最小值；一次性额度与周期额度互斥。命中模型范围时优先预留套餐额度，余额不足部分走账户积分；结算、退款和执行线路变化继续遵守既有计费快照、收费上限及幂等边界。
+
+邀请奖励以微元保存（1 元 = 1,000,000 微元），积分继续以微积分保存，两者不可混用。奖励账户满足 `total = available + frozen + used`。待审核邀请的奖励进入冻结余额；提现提交冻结申请金额，驳回返还，确认成功转入已用。余额划转同时扣除奖励并写入积分账户和 `invite_transfer` 流水。支付回调重复到达不会重复奖励。
+
+站点协议复用 `system_settings` 的 `agreements` JSON，保存用户、隐私、积分协议正文及各篇更新时间、操作人。邀请策略保存于 `invite_policy`；功能开关 `subscriptionsEnabled` 位于既有 `feature_availability` JSON。协议默认留空；用户和隐私协议都发布后才启用站点协议确认。原注册服务协议的 `acceptedTerms` 校验继续生效。OAuth 确认标志只用于该次认证流程，不是长期签署凭证。
+
+短信配置复用 `system_settings` 的 `sms` JSON，保存发送总开关、所选服务商、阿里云/腾讯云非敏感配置、分别加密的密钥、风控和托管渠道 ID；配置、托管 `sms_channels` 与安全管理员审计在同一事务保存。沿用既有短信渠道、发送记录、验证码与限额表，不增加 schema 版本。其他原生渠道保留，托管渠道使用版本条件更新；`auth_verification_policy` 继续独立保存认证方式，短信保存不改此策略。读取投影不包含密钥明文或加密值，`.settings-key` 必须与数据库一同备份。
+
+短信保存与官方短信插件平台开关共用配置锁，包含运行时刷新、激活与失败补偿；SQLite 使用进程内互斥锁，PostgreSQL 在固定连接上使用 advisory lock，避免失败保存覆盖成功操作。短信冷却使用独立、稳定的手机号限额键，并在每次发送后更新过期时间；日额度仍按 UTC 自然日，跨日不会清除发送冷却。
+
+升级前使用一致性数据库备份并保存 `.settings-key`，先在副本执行 `migrate-schema up` / `verify`，再更新实际部署。旧 v1.6.7 二进制不能读取结构版本 57，回退必须恢复匹配的数据库备份及加密密钥。
+
 ## 用户登录日志
 
 Schema 53 新增 `login_logs`，新库初始化、既有库升级和 SQLite → PostgreSQL 迁移共用此表。字段：`id`、可空 `user_id`、用户快照 `username/display_name/account`、`event`（login/logout）、`method`（password/email/sms/linuxdo/verification/unknown）、`source`（login/registration/logout）、`result`（success/failed）、`ip`、`user_agent`、`session_ref`、`reason/message`、`created_at`。用户、事件、方式、结果、IP、关联会话和时间有查询索引。
@@ -45,7 +75,7 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 `auth_sessions.reauthenticated_at` 记录当前会话的 Linux.do 重新核验时间，有效 5 分钟；`o_auth_states.reauth_user_id/reauth_session_id` 绑定发起重新核验的账号及会话。重新核验只允许原绑定的第三方身份，不创建账号或新登录会话。`auth_verifications.session_id/credential_hash` 将 `profile_email` 用途的验证码绑定到当前用户、当前会话和密码状态。密码、邮箱修改及旧会话撤销在同一事务提交；登录会话签发同时检查账号凭据，阻止并发旧密码登录在撤销之后再创建会话。升级执行 `migrate-schema up` / `verify`，禁止手工修改既有迁移记录。
 
-当前结构版本为 54；版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
+当前结构版本为 57；版本 55–57 详见本页“订阅、邀请奖励与站点协议”。版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 等共享分类。版本 38 `prefixed_id_sequence_reconcile` 校准业务 ID 序列，不回退已有序列或重写业务 ID。版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束限定为 `(user_id, cache_key)`。版本 35 `auth_notifications` 补齐认证通知表与身份验证字段；版本 34 增加任务媒体恢复字段；版本 33 为 OAuth state 增加默认 `false` 的 `accepted_terms`，不替历史流程补造同意记录。
 
 版本 54 `workbench_tools_and_presets` 新增 `workbench_tools` 与 `workbench_presets`：工具记录生图/视频类型、分类、名称、说明、资源 ID、排序、能力/指南 JSON、启用状态、版本和操作人；预设记录工具外键、名称、说明、提示词模板、默认参数 JSON、排序、启用状态、版本和操作人。普通用户目录只返回启用工具与预设；管理写入均做管理员校验和审计。工具图标/封面必须引用管理员名下就绪图片资源，发布后的引用进入资源删除保护；用户目录通过服务端授权的短期 display 资源地址展示，不放宽资源所有者访问边界。工作台任务使用专属 DTO，由服务端确认工具/预设仍启用、参考资源归属与媒体类型，并从逻辑模型目录解析执行配置后复用现有任务 admission、计费和队列。`imageWorkbenchEnabled` 与 `videoWorkbenchEnabled` 位于 `feature_availability` JSON，默认关闭；分别保护目录读取和新任务提交。版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
 

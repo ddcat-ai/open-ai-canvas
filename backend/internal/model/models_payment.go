@@ -83,6 +83,8 @@ type PaymentProviderConfig struct {
 
 type PaymentOrder struct {
 	ID                    string             `json:"id" gorm:"primaryKey;size:36"`
+	OrderKind             PaymentOrderKind   `json:"orderKind" gorm:"size:16;not null;default:credits"`
+	PlanSpecID            string             `json:"planSpecId,omitempty" gorm:"index;size:36"`
 	UserID                string             `json:"userId" gorm:"size:36;index;uniqueIndex:idx_payment_user_idempotency,priority:1"`
 	IdempotencyKey        string             `json:"idempotencyKey" gorm:"size:120;uniqueIndex:idx_payment_user_idempotency,priority:2"`
 	MerchantOrderNo       string             `json:"merchantOrderNo" gorm:"size:32;uniqueIndex"`

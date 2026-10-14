@@ -1,79 +1,119 @@
+# Self-contained production deployment for this custom source release.
+# Always pass --project-name and --env-file; keep the old project name on upgrades.
+x-backend-build: &backend-build
+  context: .
+  dockerfile: backend/Dockerfile
+  args:
+    GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+    BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-custom-source}
+    BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
+
 services:
   postgres:
-    container_name: open-ai-canvas-postgres
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-open_ai_canvas}
       POSTGRES_USER: ${POSTGRES_USER:-open_ai_canvas}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?必须配置 PostgreSQL 密码}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the private server env file}
     volumes:
-      - ${CANVAS_POSTGRES_DATA_PATH:-./postgres-data}:/var/lib/postgresql/data
+      - ${CANVAS_POSTGRES_DATA_PATH:-postgres-data}:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
-      retries: 20
+      retries: 10
     restart: unless-stopped
+    logging: &container-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   redis:
-    container_name: open-ai-canvas-redis
     image: redis:7.4-alpine
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
-      - ${CANVAS_REDIS_DATA_PATH:-./redis-data}:/data
+      - ${CANVAS_REDIS_DATA_PATH:-redis-data}:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
-      retries: 20
+      retries: 10
     restart: unless-stopped
+    logging: *container-logging
 
   migrate:
-    container_name: open-ai-canvas-migrate
-    image: open-ai-canvas-backend:server
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-      args:
-        GOPROXY: ${GOPROXY:-https://goproxy.cn,direct}
+    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8}
+    build: *backend-build
     entrypoint: ["migrate-schema"]
     command: ["up"]
     environment:
       CANVAS_BACKEND_DATA_DIR: /data
       CANVAS_DATABASE_DRIVER: postgres
-      DATABASE_URL: ${DATABASE_URL:?必须配置 PostgreSQL 数据库连接}
+      DATABASE_URL: ${DATABASE_URL:?Set the existing PostgreSQL DATABASE_URL in the private server env file}
+    volumes:
+      - ${CANVAS_DATA_PATH:-backend-data}:/data
+    healthcheck:
+      disable: true
     depends_on:
       postgres:
         condition: service_healthy
+    logging: *container-logging
 
-  backend:
-    container_name: open-ai-canvas-backend
-    image: open-ai-canvas-backend:server
+  yingce-agent:
+    image: ${CANVAS_CUSTOM_AGENT_IMAGE:-mirror-canvas-yingce-agent:custom-1.6.8}
     build:
       context: .
-      dockerfile: backend/Dockerfile
+      dockerfile: yingce-agent/Dockerfile
       args:
-        GOPROXY: ${GOPROXY:-https://goproxy.cn,direct}
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-custom-source}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
+    environment:
+      YINGCE_AGENT_TOKEN: ${YINGCE_AGENT_TOKEN:?Set an independent random YINGCE_AGENT_TOKEN of at least 32 characters}
+      MAX_CONCURRENT_SESSIONS: ${YINGCE_AGENT_MAX_SESSIONS:-30}
+      NODE_MAX_OLD_SPACE_SIZE: ${YINGCE_AGENT_NODE_MEMORY_MB:-512}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    logging: *container-logging
+
+  backend:
+    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8}
+    build: *backend-build
     environment:
       CANVAS_BACKEND_ADDR: ":8080"
       CANVAS_BACKEND_DATA_DIR: /data
       CANVAS_AUTO_MIGRATE: "false"
       CANVAS_SHUTDOWN_TIMEOUT: ${CANVAS_SHUTDOWN_TIMEOUT:-10m}
       CANVAS_DATABASE_DRIVER: postgres
-      DATABASE_URL: ${DATABASE_URL:?必须配置 PostgreSQL 数据库连接}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: ${DATABASE_URL:?Set the existing PostgreSQL DATABASE_URL in the private server env file}
+      REDIS_URL: redis://redis:6379/0
       CANVAS_WORKER_CONCURRENCY: ${CANVAS_WORKER_CONCURRENCY:-3}
       CANVAS_CHANNEL_CONCURRENCY: ${CANVAS_CHANNEL_CONCURRENCY:-3}
       CANVAS_REGISTRATION_ENABLED: ${CANVAS_REGISTRATION_ENABLED:-false}
-      CANVAS_ALLOW_PRIVATE_UPSTREAMS: ${CANVAS_ALLOW_PRIVATE_UPSTREAMS:-false}
+      CANVAS_ALLOW_PRIVATE_UPSTREAMS: "false"
       CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS: ${CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS:-}
-      CANVAS_CORS_ORIGINS: ${CANVAS_CORS_ORIGINS:-*}
-      CANVAS_PUBLIC_BASE_URL: ${CANVAS_PUBLIC_BASE_URL:-}
+      CANVAS_CORS_ORIGINS: ${CANVAS_CORS_ORIGINS:?Set explicit HTTPS browser origins}
+      CANVAS_PUBLIC_BASE_URL: ${CANVAS_PUBLIC_BASE_URL:?Set the HTTPS public site URL}
+      CANVAS_UPDATER_TOKEN: ""
+      CANVAS_UPDATER_SOCKET: ""
+      YINGCE_AGENT_URL: http://yingce-agent:8081
+      YINGCE_AGENT_TOKEN: ${YINGCE_AGENT_TOKEN:?Set an independent random YINGCE_AGENT_TOKEN of at least 32 characters}
+      YINGCE_AGENT_BRIDGE_HOST: backend
+      CANVAS_WHISPER_BASE_URL: ${CANVAS_WHISPER_BASE_URL:-}
+      CANVAS_FFMPEG_PATH: /usr/bin/ffmpeg
+      ENABLE_PROVIDER_PLUGINS: ${ENABLE_PROVIDER_PLUGINS:-false}
       CANVAS_LOG_LEVEL: ${CANVAS_LOG_LEVEL:-info}
       CANVAS_LOG_FORMAT: ${CANVAS_LOG_FORMAT:-text}
       GIN_MODE: release
     volumes:
-      - ${CANVAS_DATA_PATH:-./data}:/data
+      - ${CANVAS_DATA_PATH:-backend-data}:/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -81,18 +121,34 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      yingce-agent:
+        condition: service_healthy
     restart: unless-stopped
     stop_grace_period: ${CANVAS_SHUTDOWN_TIMEOUT:-10m}
+    logging: *container-logging
 
   web:
-    container_name: open-ai-canvas-web
-    image: open-ai-canvas-web:server
+    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:custom-1.6.8}
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_TLDRAW_LICENSE_KEY: ${VITE_TLDRAW_LICENSE_KEY:-}
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-custom-source}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
     ports:
-      - "127.0.0.1:5173:3000"
+      - "${CANVAS_HTTP_BIND:-127.0.0.1}:${CANVAS_HTTP_PORT:-3000}:3000"
+    volumes:
+      - ${CANVAS_WEB_DATA_PATH:-web-data}:/usr/share/nginx/html
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    logging: *container-logging
+
+volumes:
+  backend-data:
+  postgres-data:
+  redis-data:
+  web-data:

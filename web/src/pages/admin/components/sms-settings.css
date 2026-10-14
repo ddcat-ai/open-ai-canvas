@@ -1,0 +1,78 @@
+[data-admin-root] .admin-messaging-tabs {
+    min-width: 0;
+}
+
+[data-admin-root] .admin-messaging-tabs > .ant-tabs-nav {
+    margin-bottom: calc(var(--admin-space) * 2);
+}
+
+[data-admin-root] .admin-sms-settings .admin-sms-test-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+[data-admin-root] .admin-sms-settings .admin-sms-test-action .ant-form-item-control-input-content {
+    display: flex;
+    align-items: flex-start;
+}
+
+[data-admin-root] .admin-sms-policy-group {
+    padding-bottom: calc(var(--admin-space) * 2);
+}
+
+[data-admin-root] .admin-sms-policy-group + .admin-sms-policy-group {
+    padding-top: calc(var(--admin-space) * 2);
+    border-top: 1px solid var(--admin-divider);
+}
+
+[data-admin-root] .admin-sms-policy-group h3 {
+    margin-bottom: var(--admin-space);
+    color: var(--admin-text);
+    font-size: inherit;
+    font-weight: 600;
+}
+
+[data-admin-root] .admin-sms-policy-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: calc(var(--admin-space) * 3);
+}
+
+[data-admin-root] .admin-sms-policy-control {
+    display: flex;
+    min-width: 0;
+    min-height: calc(var(--admin-space) * 6);
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--admin-space) * 2);
+    color: var(--admin-text-secondary);
+}
+
+[data-admin-root] .admin-sms-policy-control .admin-switch {
+    flex: 0 0 auto;
+}
+
+[data-admin-root] .admin-sms-auth-policy .admin-email-inline-alert {
+    margin-bottom: calc(var(--admin-space) * 2);
+}
+
+[data-admin-root] .admin-sms-auth-policy .admin-email-footer-note {
+    margin-bottom: var(--admin-space);
+    flex-wrap: wrap;
+}
+
+[data-admin-root] .admin-sms-auth-policy .admin-email-footer-note a {
+    color: var(--admin-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+    [data-admin-root] .admin-sms-settings .admin-email-form-grid,
+    [data-admin-root] .admin-sms-policy-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    [data-admin-root] .admin-sms-settings .admin-sms-test-action .ant-form-item-label {
+        display: none;
+    }
+}

@@ -39,25 +39,29 @@ type RegisterRequest struct {
 	DisplayName   string       `json:"displayName"`
 	Password      string       `json:"password"`
 	AcceptedTerms bool         `json:"acceptedTerms"`
+	AgreeToTerms  bool         `json:"agreeToTerms"`
+	InviteCode    string       `json:"inviteCode"`
 }
 
 type LoginRequest struct {
 	LoginContext LoginContext `json:"-"`
 	Username     string       `json:"username"`
 	Password     string       `json:"password"`
+	AgreeToTerms bool         `json:"agreeToTerms"`
 }
 
 type PublicAuthSettings struct {
 	VerificationPolicy
-	SMSBindingAvailable   bool   `json:"smsBindingAvailable"`
-	EmailBindingAvailable bool   `json:"emailBindingAvailable"`
-	FirstUser             bool   `json:"firstUser"`
-	RegistrationEnabled   bool   `json:"registrationEnabled"`
-	LinuxDOEnabled        bool   `json:"linuxdoEnabled"`
-	EmailEnabled          bool   `json:"emailEnabled"`
-	EmailCodeRequired     bool   `json:"emailCodeRequired"`
-	AgreementTitle        string `json:"agreementTitle,omitempty"`
-	AgreementContent      string `json:"agreementContent,omitempty"`
+	SMSBindingAvailable      bool   `json:"smsBindingAvailable"`
+	EmailBindingAvailable    bool   `json:"emailBindingAvailable"`
+	FirstUser                bool   `json:"firstUser"`
+	RegistrationEnabled      bool   `json:"registrationEnabled"`
+	LinuxDOEnabled           bool   `json:"linuxdoEnabled"`
+	EmailEnabled             bool   `json:"emailEnabled"`
+	EmailCodeRequired        bool   `json:"emailCodeRequired"`
+	AgreementTitle           string `json:"agreementTitle,omitempty"`
+	AgreementContent         string `json:"agreementContent,omitempty"`
+	AgreementConsentRequired bool   `json:"agreementConsentRequired"`
 }
 
 type AuthSessionResult struct {
@@ -75,6 +79,10 @@ type AuthUser struct {
 }
 
 func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
+	consentRequired, err := s.agreementConsentRequired()
+	if err != nil {
+		return nil, err
+	}
 	count, err := s.repo.UserCount()
 	if err != nil {
 		return nil, err
@@ -82,7 +90,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	if count == 0 {
 		// 首个管理员同样要看到服务协议，不能因为跳过注册校验就丢失协议字段。
 		agreementTitle, agreementContent := s.RegistrationAgreement()
-		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent}, nil
+		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, AgreementConsentRequired: consentRequired}, nil
 	}
 	registrationEnabled, err := s.RegistrationEnabled()
 	if err != nil {
@@ -115,22 +123,26 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	p.SMSAndEmailRegistration = p.SMSAndEmailRegistration && smsRegister && emailEnabled
 	agreementTitle, agreementContent := s.RegistrationAgreement()
 	return &PublicAuthSettings{
-		VerificationPolicy:    p,
-		SMSBindingAvailable:   smsBind,
-		EmailBindingAvailable: emailEnabled,
-		FirstUser:             false,
-		RegistrationEnabled:   registrationEnabled,
-		LinuxDOEnabled:        s.LinuxDOEnabled(),
-		EmailEnabled:          emailEnabled,
-		EmailCodeRequired:     p.EmailRegistration || p.SMSAndEmailRegistration,
-		AgreementTitle:        agreementTitle,
-		AgreementContent:      agreementContent,
+		VerificationPolicy:       p,
+		SMSBindingAvailable:      smsBind,
+		EmailBindingAvailable:    emailEnabled,
+		FirstUser:                false,
+		RegistrationEnabled:      registrationEnabled,
+		LinuxDOEnabled:           s.LinuxDOEnabled(),
+		EmailEnabled:             emailEnabled,
+		EmailCodeRequired:        p.EmailRegistration || p.SMSAndEmailRegistration,
+		AgreementTitle:           agreementTitle,
+		AgreementContent:         agreementContent,
+		AgreementConsentRequired: consentRequired,
 	}, nil
 }
 
 func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if !req.AcceptedTerms {
 		return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
+	}
+	if err := s.requireAgreementConsent(req.AgreeToTerms); err != nil {
+		return nil, err
 	}
 	username := NormalizeUsername(req.Username)
 	email := NormalizeEmail(req.Email)
@@ -232,7 +244,11 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 		if phone != "" {
 			user.PhoneVerifiedAt = &now
 		}
-		if err := s.repo.CreateUserWithVerification(&user, verification.ID); err != nil {
+		attemptLimit, err := s.verificationAttemptLimit(verification)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.repo.CreateUserWithVerification(&user, verification.ID, attemptLimit); err != nil {
 			if errors.Is(err, repository.ErrVerificationInvalid) {
 				return nil, invalidVerification()
 			}
@@ -249,6 +265,8 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if err := s.host.EnsureSignupBonus(user.ID); err != nil {
 		return nil, err
 	}
+	s.ensureInviteCode(&user)
+	s.attachInviteRecord(user.ID, req.InviteCode)
 	event := NewLoginLog("password", "registration", req.LoginContext)
 	result, err := s.createAuthSession(&user, event)
 	if err != nil {
@@ -278,6 +296,9 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
+	if err := s.requireAgreementConsent(req.AgreeToTerms); err != nil {
+		return nil, err
+	}
 	account := strings.TrimSpace(req.Username)
 	user, err := s.repo.UserByAccount(account)
 	if err != nil {

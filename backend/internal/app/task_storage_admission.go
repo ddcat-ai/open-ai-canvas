@@ -32,7 +32,7 @@ func (s *Service) requireStoredFileCapacityWhileLocked(userID string, taskType s
 	if !taskTypeProducesStoredFile(taskType) {
 		return nil
 	}
-	storedLimit := gigabytes(policy.Resource.StoredFileGB)
+	storedLimit := s.userStorageLimitBytes(userID, policy.Resource)
 	if storedLimit <= 0 {
 		return nil
 	}

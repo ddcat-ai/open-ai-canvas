@@ -78,14 +78,14 @@ export function VerificationFields({ purpose, method, value, onChange, disabled 
     return <div className="space-y-4">
         {sms && <label className="block space-y-2"><span className="auth-scene-label text-xs font-medium">手机号</span><Input size="large" value={value.phone} onChange={(e) => changeTarget("phone", e.target.value)} autoComplete="tel" inputMode="tel" placeholder="中国大陆手机号，支持 +86" required disabled={disabled || sending} /></label>}
         {email && <label className="block space-y-2"><span className="auth-scene-label text-xs font-medium">邮箱</span><Input size="large" type="email" value={value.email} onChange={(e) => changeTarget("email", e.target.value)} autoComplete="email" placeholder="请输入邮箱" required disabled={disabled || sending} /></label>}
-        {/* 双通道（sms_email）一次请求同时下发两种验证码，此时按钮文案不区分通道。 */}
+        {/* 双通道共用一次投递请求，但每个联系方式收到独立验证码。 */}
         {(sms || email) && (
             <CodeField
-                label={method === "sms_email" ? "验证码" : sms ? "短信验证码" : "邮件验证码"}
-                value={method === "sms_email" ? value.smsCode : sms ? value.smsCode : value.emailCode}
+                label={sms ? "短信验证码" : "邮件验证码"}
+                value={sms ? value.smsCode : value.emailCode}
                 onChange={(next) => {
                     const code = next.replace(/\D/g, "").slice(0, 6);
-                    if (method === "sms_email" || sms) onChange({ ...value, smsCode: code, ...(method === "sms_email" ? { emailCode: code } : {}) });
+                    if (sms) onChange({ ...value, smsCode: code });
                     else onChange({ ...value, emailCode: code });
                 }}
                 onSend={() => void send()}
@@ -99,6 +99,20 @@ export function VerificationFields({ purpose, method, value, onChange, disabled 
                 inputMode="numeric"
                 sendLabel={sendLabel}
             />
+        )}
+        {method === "sms_email" && (
+            <label className="block space-y-2">
+                <span className="auth-scene-label text-xs font-medium">邮件验证码</span>
+                <Input
+                    size="large"
+                    value={value.emailCode}
+                    onChange={(event) => onChange({ ...value, emailCode: event.target.value.replace(/\D/g, "").slice(0, 6) })}
+                    placeholder="6 位数字邮件验证码"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    disabled={disabled || sending}
+                />
+            </label>
         )}
         {method === "sms_email" && <p className="auth-scene-muted m-0 text-xs leading-5">两项验证必须在本次注册中同时通过；修改联系方式后需要重新获取。</p>}
     </div>;
