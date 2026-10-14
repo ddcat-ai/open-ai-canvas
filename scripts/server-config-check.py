@@ -3,8 +3,9 @@
 
 import argparse
 import json
+import re
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 
 class ConfigError(ValueError):
@@ -14,6 +15,14 @@ class ConfigError(ValueError):
 def require(condition, message):
     if not condition:
         raise ConfigError(message)
+
+
+def compose_environment(service):
+    # Compose config serializes literal dollars as $$ for a second parsing pass.
+    return {
+        key: value.replace("$$", "$") if isinstance(value, str) else value
+        for key, value in service.get("environment", {}).items()
+    }
 
 
 def https_origin(value, name):
@@ -45,17 +54,20 @@ def https_origin(value, name):
 def validate_config(config, project):
     require(config.get("name") == project, "Compose project differs from the explicitly supplied project")
     services = config.get("services", {})
+    service_names = {name: name for name in ("postgres", "redis", "migrate", "yingce-agent", "backend", "web")}
+    if "mt-backend" in services or "mt-web" in services:
+        service_names.update(backend="mt-backend", web="mt-web")
     require(
-        set(services) == {"postgres", "redis", "migrate", "yingce-agent", "backend", "web"},
+        set(services) == set(service_names.values()),
         "Custom production Compose must contain exactly the six required services",
     )
-    backend = services["backend"]
+    backend = services[service_names["backend"]]
     migrate = services["migrate"]
     agent = services["yingce-agent"]
-    web = services["web"]
-    environment = backend.get("environment", {})
+    web = services[service_names["web"]]
+    environment = compose_environment(backend)
     require(backend.get("image") == migrate.get("image"), "Backend and migrate images must match")
-    images = {name: services[name].get("image", "") for name in ("backend", "web", "yingce-agent")}
+    images = {name: services[service_names[name]].get("image", "") for name in ("backend", "web", "yingce-agent")}
     require(len(set(images.values())) == 3, "Backend, web and Agent need distinct custom images")
     for name, image in images.items():
         require(image and ":" in image, name + " needs a fixed custom image tag")
@@ -64,10 +76,19 @@ def validate_config(config, project):
             and not image.startswith("ghcr.io/ddcat-ai/open-ai-canvas"),
             name + " must use a custom release image instead of an official updater image",
         )
-    require(services["postgres"].get("image") == "postgres:17-alpine", "This deployment requires PostgreSQL 17")
-    require(services["redis"].get("image") == "redis:7.4-alpine", "This deployment requires Redis 7.4")
+    postgres_image = services["postgres"].get("image", "")
+    postgres_match = re.fullmatch(
+        r"postgres:(16|17)(?:\.\d+){0,2}(?:-alpine(?:\d+(?:\.\d+)?)?)?(?:@sha256:[a-f0-9]{64})?",
+        postgres_image,
+    )
+    require(postgres_match is not None, "Use an explicit PostgreSQL 16 or 17 tag and keep the existing database major")
+    require(
+        re.fullmatch(r"redis:7(?:\.\d+){0,2}(?:-alpine(?:\d+(?:\.\d+)?)?)?(?:@sha256:[a-f0-9]{64})?",
+                     services["redis"].get("image", "")) is not None,
+        "Use an explicit Redis 7 tag",
+    )
     for name, service in services.items():
-        require(name == "web" or not service.get("ports"), name + " must not publish ports")
+        require(name == service_names["web"] or not service.get("ports"), name + " must not publish ports")
     ports = web.get("ports", [])
     require(len(ports) == 1, "Web must have exactly one loopback port mapping")
     require(
@@ -92,8 +113,15 @@ def validate_config(config, project):
         "DATABASE_URL must address the PostgreSQL service in this project",
     )
     require(
-        migrate.get("environment", {}).get("DATABASE_URL") == dsn,
+        compose_environment(migrate).get("DATABASE_URL") == dsn,
         "Migrate and backend must use the same database connection",
+    )
+    postgres_environment = compose_environment(services["postgres"])
+    require(
+        unquote(database_url.username) == postgres_environment.get("POSTGRES_USER")
+        and unquote(database_url.password) == postgres_environment.get("POSTGRES_PASSWORD")
+        and unquote(database_url.path[1:]) == postgres_environment.get("POSTGRES_DB"),
+        "DATABASE_URL identity must match the PostgreSQL service environment",
     )
     require(environment.get("CANVAS_AUTO_MIGRATE") == "false", "Backend automatic migrations must be disabled")
     require(environment.get("CANVAS_ALLOW_PRIVATE_UPSTREAMS") == "false", "Broad private upstream bypass must be disabled")
@@ -108,17 +136,49 @@ def validate_config(config, project):
         isinstance(token, str) and len(token) >= 32 and not any(char.isspace() for char in token),
         "YINGCE_AGENT_TOKEN must contain at least 32 non-whitespace characters",
     )
-    require(token == agent.get("environment", {}).get("YINGCE_AGENT_TOKEN"), "Backend and Agent tokens must match")
+    require(token == compose_environment(agent).get("YINGCE_AGENT_TOKEN"), "Backend and Agent tokens must match")
     mount_sources = {}
+    resolved_mount_sources = {}
     for name, target in (("backend", "/data"), ("migrate", "/data"), ("postgres", "/var/lib/postgresql/data"), ("redis", "/data"), ("web", "/usr/share/nginx/html")):
-        mounts = services[name].get("volumes", [])
+        mounts = services[service_names[name]].get("volumes", [])
         mount = [item for item in mounts if item.get("target") == target]
         require(len(mount) == 1 and mount[0].get("source"), name + " needs a persistent data mount")
         require(len(mounts) == 1, name + " must not mount a Host Updater socket or an unrelated host path")
         mount_sources[name] = mount[0]["source"]
+        require(not mount[0].get("read_only"), name + " data mount must be writable")
+        if mount[0].get("type") == "volume":
+            declared = config.get("volumes", {}).get(mount[0]["source"], {})
+            require(declared.get("name"), name + " volume must have an explicit resolved name")
+            resolved_mount_sources[name] = declared["name"]
+        else:
+            require(mount[0].get("type") == "bind" and mount[0]["source"].startswith("/"),
+                    name + " bind data path must be absolute on the Linux server")
+            resolved_mount_sources[name] = mount[0]["source"]
     require(mount_sources["backend"] == mount_sources["migrate"], "Migrate and backend data mounts must match")
+    require(
+        len({resolved_mount_sources[name] for name in ("backend", "postgres", "redis", "web")}) == 4,
+        "Backend, PostgreSQL, Redis and web must use distinct data sources",
+    )
     require(migrate.get("healthcheck", {}).get("disable") is True, "The one-shot migration service must not inherit a backend healthcheck")
-    return {"valid": True, "project": project, "images": images, "publicUrl": public_url, "mountSources": mount_sources, "officialHostUpdater": False}
+    dependencies = backend.get("depends_on", {})
+    require(dependencies.get("migrate", {}).get("condition") == "service_completed_successfully",
+            "Backend must wait for the explicit migration service")
+    require(dependencies.get("yingce-agent", {}).get("condition") == "service_healthy",
+            "Backend must wait for the independent Agent")
+    require(web.get("depends_on", {}).get(service_names["backend"], {}).get("condition") == "service_healthy",
+            "Web must wait for the mapped backend service")
+    if service_names["backend"] != "backend":
+        aliases = [
+            alias for network in backend.get("networks", {}).values()
+            for alias in (network or {}).get("aliases", [])
+        ]
+        require("backend" in aliases, "Legacy backend must retain the backend network alias for nginx and Agent")
+    return {
+        "valid": True, "project": project, "images": images, "publicUrl": public_url,
+        "serviceNames": service_names, "postgresMajor": int(postgres_match.group(1)),
+        "mountSources": mount_sources, "resolvedMountSources": resolved_mount_sources,
+        "officialHostUpdater": False,
+    }
 
 
 def validate_schema_status(status):
@@ -134,9 +194,26 @@ def validate_schema_status(status):
     return {"state": "ready", "current": current, "expected": expected, "lineage": status.get("lineage", "official")}
 
 
+def new_install_volumes(config, project):
+    result = validate_config(config, project)
+    names = []
+    for role, key in (("backend", "backend-data"), ("postgres", "postgres-data"),
+                      ("redis", "redis-data"), ("web", "web-data")):
+        mounts = config["services"][result["serviceNames"][role]]["volumes"]
+        volume = config.get("volumes", {}).get(key, {})
+        expected = project + "_" + key
+        require(
+            mounts[0].get("type") == "volume" and mounts[0].get("source") == key
+            and volume.get("name") == expected and not volume.get("external"),
+            "New-install commands require project-owned default volumes; existing mounts use the upgrade workflow",
+        )
+        names.append((expected, key))
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("config", "images", "schema", "url"))
+    parser.add_argument("mode", choices=("config", "images", "build-services", "new-volume-names", "schema", "url"))
     parser.add_argument("--project")
     parser.add_argument("--url")
     args = parser.parse_args()
@@ -146,7 +223,7 @@ def main():
             return
         report = json.load(sys.stdin)
         require(isinstance(report, dict), "Expected a JSON object")
-        if args.mode in ("config", "images"):
+        if args.mode in ("config", "images", "build-services", "new-volume-names"):
             require(args.project, "An explicit project name is required")
             result = validate_config(report, args.project)
         else:
@@ -154,6 +231,14 @@ def main():
         if args.mode == "images":
             for image in result["images"].values():
                 print(image)
+            return
+        if args.mode == "build-services":
+            for name in ("backend", "web", "yingce-agent"):
+                print(result["serviceNames"][name])
+            return
+        if args.mode == "new-volume-names":
+            for name, key in new_install_volumes(report, args.project):
+                print(name + " " + key)
             return
         print(json.dumps(result, ensure_ascii=True, sort_keys=True))
     except ConfigError as error:

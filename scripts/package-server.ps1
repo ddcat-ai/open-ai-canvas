@@ -14,6 +14,10 @@ if ($outputRoot.StartsWith($sourceRoot + [System.IO.Path]::DirectorySeparatorCha
     throw 'Inside the project, package output must stay under .local.'
 }
 $release = Get-Content -LiteralPath (Join-Path $sourceRoot 'SOURCE_RELEASE.json') -Raw | ConvertFrom-Json
+$identityJson = & $PythonExecutable (Join-Path $PSScriptRoot 'server-release-info.py') identity
+if ($LASTEXITCODE -ne 0) { throw 'A release package requires reviewed committed source.' }
+$sourceIdentity = $identityJson | ConvertFrom-Json
+if ($sourceIdentity.sourceKind -ne 'git') { throw 'Create release packages from the clean Git worktree.' }
 $packageName = "$($release.distribution)-$($release.version)"
 $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stageRoot = Join-Path $outputRoot "$packageName-$timestamp"
@@ -30,10 +34,11 @@ $sourceDirectories = @('assets', 'backend', 'docker', 'docs', 'plugin-packages',
 $rootFiles = @('.dockerignore', '.env.example', '.env.server.example', '.gitattributes', '.gitignore', 'AGENTS.md',
     'CHANGELOG.md', 'CODE_OF_CONDUCT.md', 'CONTEXT.md', 'CONTRIBUTING.md', 'docker-compose.build.yml',
     'docker-compose.deploy.yml', 'docker-compose.dev.yml', 'docker-compose.local.yml', 'docker-compose.server.yml',
+    'docker-compose.server.legacy.yml',
     'docker-compose.yml', 'Dockerfile', 'LICENSE', 'nginx.conf', 'NOTICE', 'README.md', 'SECURITY.md',
     'SOURCE_RELEASE.json', 'VERSION')
 $excludeSegments = @('.git', '.local', '.codex', '.agents', '.aws', 'node_modules', '.next',
-    'backups', 'postgres-data', 'redis-data', 'backend-data', 'web-data')
+    '__pycache__', 'backups', 'postgres-data', 'redis-data', 'backend-data', 'web-data')
 $entries = [System.Collections.Generic.List[object]]::new()
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $strictUtf8 = [System.Text.UTF8Encoding]::new($false, $true)
@@ -107,6 +112,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $stageRoot 'scripts/server-source.sh
 }
 $manifest = [ordered]@{
     release = $release
+    sourceCommit = $sourceIdentity.sourceCommit
+    sourceWorktreeClean = $true
     sourceFiles = $entries.Count
     shellLineEndings = 'LF'
     textNormalization = [ordered]@{
@@ -118,6 +125,13 @@ $manifest = [ordered]@{
     }
     paymentProviders = 'rebuilt-from-source-by-backend-Dockerfile'
     files = $entries
+}
+$finalIdentityJson = & $PythonExecutable (Join-Path $PSScriptRoot 'server-release-info.py') identity
+if ($LASTEXITCODE -ne 0) { throw 'Source changed while staging the release.' }
+$finalIdentity = $finalIdentityJson | ConvertFrom-Json
+if ($finalIdentity.sourceCommit -ne $sourceIdentity.sourceCommit -or
+    $finalIdentity.version -ne $sourceIdentity.version) {
+    throw 'Source identity changed while staging the release.'
 }
 [System.IO.File]::WriteAllText(
     (Join-Path $stageRoot 'SOURCE_FILES.json'),
@@ -136,4 +150,5 @@ $digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowe
     files = $entries.Count
     bytes = (Get-Item -LiteralPath $archivePath).Length
     staging = $stageRoot
+    sourceCommit = $sourceIdentity.sourceCommit
 } | ConvertTo-Json

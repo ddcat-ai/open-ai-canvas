@@ -11,7 +11,7 @@ x-backend-build: &backend-build
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: ${CANVAS_POSTGRES_IMAGE:-postgres:17-alpine}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-open_ai_canvas}
       POSTGRES_USER: ${POSTGRES_USER:-open_ai_canvas}
@@ -31,7 +31,7 @@ services:
         max-file: "5"
 
   redis:
-    image: redis:7.4-alpine
+    image: ${CANVAS_REDIS_IMAGE:-redis:7.4-alpine}
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - ${CANVAS_REDIS_DATA_PATH:-redis-data}:/data
@@ -44,7 +44,7 @@ services:
     logging: *container-logging
 
   migrate:
-    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.2}
+    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.3}
     build: *backend-build
     entrypoint: ["migrate-schema"]
     command: ["up"]
@@ -62,7 +62,7 @@ services:
     logging: *container-logging
 
   yingce-agent:
-    image: ${CANVAS_CUSTOM_AGENT_IMAGE:-mirror-canvas-yingce-agent:custom-1.6.8.2}
+    image: ${CANVAS_CUSTOM_AGENT_IMAGE:-mirror-canvas-yingce-agent:custom-1.6.8.3}
     build:
       context: .
       dockerfile: yingce-agent/Dockerfile
@@ -84,7 +84,7 @@ services:
     logging: *container-logging
 
   backend:
-    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.2}
+    image: ${CANVAS_CUSTOM_BACKEND_IMAGE:-mirror-canvas-backend:custom-1.6.8.3}
     build: *backend-build
     environment:
       CANVAS_BACKEND_ADDR: ":8080"
@@ -128,7 +128,7 @@ services:
     logging: *container-logging
 
   web:
-    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:custom-1.6.8.2}
+    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:custom-1.6.8.3}
     build:
       context: .
       dockerfile: Dockerfile
@@ -149,6 +149,10 @@ services:
 
 volumes:
   backend-data:
+    name: ${CANVAS_BACKEND_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_backend-data}
   postgres-data:
+    name: ${CANVAS_POSTGRES_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_postgres-data}
   redis-data:
+    name: ${CANVAS_REDIS_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_redis-data}
   web-data:
+    name: ${CANVAS_WEB_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_web-data}

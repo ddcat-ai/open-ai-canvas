@@ -1,0 +1,67 @@
+# Preserve mt-backend/mt-web service identities when upgrading a legacy site.
+# Use this file alone, with the original project name and verified volume names.
+services:
+  postgres:
+    extends:
+      file: docker-compose.server.yml
+      service: postgres
+
+  redis:
+    extends:
+      file: docker-compose.server.yml
+      service: redis
+
+  migrate:
+    extends:
+      file: docker-compose.server.yml
+      service: migrate
+
+  yingce-agent:
+    extends:
+      file: docker-compose.server.yml
+      service: yingce-agent
+
+  mt-backend:
+    extends:
+      file: docker-compose.server.yml
+      service: backend
+    networks:
+      default:
+        aliases: [backend]
+
+  mt-web:
+    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:custom-1.6.8.3}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_TLDRAW_LICENSE_KEY: ${VITE_TLDRAW_LICENSE_KEY:-}
+        BUILD_VERSION: ${CANVAS_BUILD_VERSION:-}
+        BUILD_COMMIT: ${CANVAS_BUILD_COMMIT:-custom-source}
+        BUILD_TIME: ${CANVAS_BUILD_TIME:-unknown}
+    ports:
+      - "${CANVAS_HTTP_BIND:-127.0.0.1}:${CANVAS_HTTP_PORT:-3000}:3000"
+    volumes:
+      - ${CANVAS_WEB_DATA_PATH:-web-data}:/usr/share/nginx/html
+    depends_on:
+      mt-backend:
+        condition: service_healthy
+    networks:
+      default:
+        aliases: [web]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  backend-data:
+    name: ${CANVAS_BACKEND_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_backend-data}
+  postgres-data:
+    name: ${CANVAS_POSTGRES_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_postgres-data}
+  redis-data:
+    name: ${CANVAS_REDIS_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_redis-data}
+  web-data:
+    name: ${CANVAS_WEB_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_web-data}
