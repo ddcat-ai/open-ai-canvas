@@ -1,6 +1,6 @@
 ---
 title: 二开版本服务器部署与旧站升级
-description: v1.6.8.3-custom.1 的源码部署入口、旧库迁移、隔离演练和回退边界
+description: v1.6.8.3-custom.2 的源码部署入口、旧库迁移、隔离演练和回退边界
 ---
 
 # 二开版本服务器部署与旧站升级
@@ -39,11 +39,11 @@ description: v1.6.8.3-custom.1 的源码部署入口、旧库迁移、隔离演�
 在归档所在目录执行摘要校验，替换实际文件名，再解压：
 
 ```bash
-sha256sum -c mirror-canvas-custom-1.6.8.3-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
-mkdir -p /opt/mirror-canvas/releases/1.6.8.3-custom.1
-tar -xzf mirror-canvas-custom-1.6.8.3-custom.1-YYYYMMDD-HHMMSS.tar.gz \
-  -C /opt/mirror-canvas/releases/1.6.8.3-custom.1
-cd /opt/mirror-canvas/releases/1.6.8.3-custom.1
+sha256sum -c mirror-canvas-custom-1.6.8.3-custom.2-YYYYMMDD-HHMMSS.tar.gz.sha256
+mkdir -p /opt/mirror-canvas/releases/1.6.8.3-custom.2
+tar -xzf mirror-canvas-custom-1.6.8.3-custom.2-YYYYMMDD-HHMMSS.tar.gz \
+  -C /opt/mirror-canvas/releases/1.6.8.3-custom.2
+cd /opt/mirror-canvas/releases/1.6.8.3-custom.2
 install -d -m 700 /etc/mirror-canvas
 ```
 

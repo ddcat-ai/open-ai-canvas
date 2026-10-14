@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { canvasNodeRenderPadding } from "../src/lib/canvas/canvas-render-budget";
+import { hasCanvasImageContent } from "../src/lib/canvas/canvas-image-source";
 import { videoMetadata } from "../src/lib/canvas/canvas-generation-task-sync";
 import { canvasNodeVideoPreviewReference, canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "../src/lib/canvas/canvas-media-preview";
 import { collectImageStorageKeys } from "../src/services/image-storage";
@@ -42,6 +43,14 @@ describe("canvas dimension header rendering", () => {
 });
 
 describe("large canvas media rendering", () => {
+    test("recognizes legacy images that only retain a storage key", () => {
+        const remoteImage = node("remote-image", CanvasNodeType.Image);
+        remoteImage.metadata = { storageKey: "resource:legacy-image" };
+        expect(hasCanvasImageContent(remoteImage)).toBe(true);
+        expect(canvasNodeContentSource).toContain("hasCanvasImageContent");
+        expect(canvasNodeSource).toContain("hasCanvasImageContent(data)");
+    });
+
     test("keeps rendered nodes mounted longer than newly entering nodes", () => {
         expect(canvasNodeRenderPadding(false)).toBe(192);
         expect(canvasNodeRenderPadding(true)).toBe(384);

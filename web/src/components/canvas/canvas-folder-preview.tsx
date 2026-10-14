@@ -3,7 +3,9 @@ import { Dropdown } from "antd";
 import { FileAudio, FileText, MoreHorizontal, Pencil, Plus, SlidersHorizontal, Sparkles, Video } from "lucide-react";
 
 import { CanvasVideoPreviewImage } from "@/components/canvas/canvas-video-preview-image";
+import { CachedResourceImage } from "@/components/cached-resource-image";
 import { CANVAS_FOLDER_THEME_OPTIONS, resolveCanvasFolderTheme, resolveCanvasFolderThemeCover } from "@/lib/canvas/canvas-folder-theme";
+import { hasCanvasImageContent } from "@/lib/canvas/canvas-image-source";
 import type { CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData } from "@/types/canvas";
 import { CanvasNodeType } from "@/types/canvas";
 
@@ -187,8 +189,8 @@ function FolderThemeMedia({ source }: { source: string }) {
 }
 
 function FolderNodeMedia({ node }: { node?: CanvasNodeData }) {
-    if (node?.type === CanvasNodeType.Image && node.metadata?.content) {
-        return <img src={node.metadata.content} alt="" loading="lazy" decoding="async" draggable={false} />;
+    if (node?.type === CanvasNodeType.Image && hasCanvasImageContent(node)) {
+        return <CachedResourceImage storageKey={node.metadata?.storageKey} src={node.metadata?.previewContent || node.metadata?.content} variant="thumbnail" alt="" loading="lazy" decoding="async" draggable={false} fallback={<span className="canvas-folder-file-sheet" />} />;
     }
     if (node?.type === CanvasNodeType.Video) return <CanvasVideoPreviewImage node={node} alt="" loading="lazy" decoding="async" draggable={false} fallback={<Video className="canvas-folder-file-icon" />} />;
     if (node?.type === CanvasNodeType.Drawing && (node.metadata?.drawingPreviewUrl || node.metadata?.content)) {

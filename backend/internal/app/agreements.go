@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -18,8 +19,9 @@ import (
 // 全部协议存 system_settings 单键 JSON，不引入新表。
 
 const (
-	agreementsSettingKey = "agreements"
-	agreementsSchemaVer  = 1
+	agreementsSettingKey   = "agreements"
+	registrationSettingKey = "registration"
+	agreementsSchemaVer    = 1
 	// 协议是纯文本 Markdown；8 万字符远超正常篇幅，主要用于拦截误粘贴的
 	// 二进制或日志等超长内容，避免单键 JSON 无限膨胀。
 	agreementContentMaxRunes = 80_000
@@ -74,14 +76,13 @@ type PublicAgreements struct {
 func (s *Service) readAgreements() (*model.SystemSetting, AgreementsSetting, error) {
 	setting, err := s.repo.SystemSetting(agreementsSettingKey)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, AgreementsSetting{SchemaVersion: agreementsSchemaVer}, nil
-	}
-	if err != nil {
+		setting = nil
+	} else if err != nil {
 		return nil, AgreementsSetting{}, err
 	}
 	value := AgreementsSetting{SchemaVersion: agreementsSchemaVer}
-	if strings.TrimSpace(setting.ValueJSON) != "" {
-		if err := json.Unmarshal([]byte(setting.ValueJSON), &value); err != nil {
+	if setting != nil && strings.TrimSpace(setting.ValueJSON) != "" {
+		if err := decodeAgreementsSetting(setting.ValueJSON, &value); err != nil {
 			return nil, AgreementsSetting{}, errors.New("站点协议配置格式无效")
 		}
 	}
@@ -89,7 +90,84 @@ func (s *Service) readAgreements() (*model.SystemSetting, AgreementsSetting, err
 	value.User.Content = normalizeAgreementContent(value.User.Content)
 	value.Privacy.Content = normalizeAgreementContent(value.Privacy.Content)
 	value.Credits.Content = normalizeAgreementContent(value.Credits.Content)
+	if value.User.Content == "" {
+		legacyContent, err := s.readLegacyRegistrationAgreement()
+		if err != nil {
+			return nil, AgreementsSetting{}, err
+		}
+		value.User.Content = normalizeAgreementContent(legacyContent)
+	}
 	return setting, value, nil
+}
+
+func (s *Service) readLegacyRegistrationAgreement() (string, error) {
+	setting, err := s.repo.SystemSetting(registrationSettingKey)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(setting.ValueJSON) == "" {
+		return "", nil
+	}
+	var value struct {
+		AgreementContent string `json:"agreementContent"`
+	}
+	if err := json.Unmarshal([]byte(setting.ValueJSON), &value); err != nil {
+		return "", errors.New("用户注册配置格式无效")
+	}
+	return value.AgreementContent, nil
+}
+
+// decodeAgreementsSetting reads the current nested format and the flat format
+// used by older deployments. The migration is intentionally read-only: the
+// next administrator save rewrites the setting in the current format.
+func decodeAgreementsSetting(raw string, value *AgreementsSetting) error {
+	var wire struct {
+		SchemaVersion  int             `json:"schemaVersion"`
+		User           json.RawMessage `json:"user"`
+		Privacy        json.RawMessage `json:"privacy"`
+		Credits        json.RawMessage `json:"credits"`
+		PrivacyPolicy  string          `json:"privacyPolicy"`
+		TermsOfService string          `json:"termsOfService"`
+	}
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+		return err
+	}
+	value.SchemaVersion = wire.SchemaVersion
+	if err := decodeAgreementDoc(wire.User, &value.User); err != nil {
+		return err
+	}
+	if err := decodeAgreementDoc(wire.Privacy, &value.Privacy); err != nil {
+		return err
+	}
+	if err := decodeAgreementDoc(wire.Credits, &value.Credits); err != nil {
+		return err
+	}
+	if strings.TrimSpace(value.User.Content) == "" {
+		value.User.Content = wire.TermsOfService
+	}
+	if strings.TrimSpace(value.Privacy.Content) == "" {
+		value.Privacy.Content = wire.PrivacyPolicy
+	}
+	return nil
+}
+
+func decodeAgreementDoc(raw json.RawMessage, value *AgreementDoc) error {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil
+	}
+	if raw[0] == '"' {
+		var content string
+		if err := json.Unmarshal(raw, &content); err != nil {
+			return err
+		}
+		value.Content = content
+		return nil
+	}
+	return json.Unmarshal(raw, value)
 }
 
 // normalizeAgreementContent 统一换行并去掉首尾空行；Markdown 语义对结尾换行不敏感。
@@ -164,6 +242,9 @@ func (s *Service) UpdateAgreements(actor *model.User, req AgreementsUpdateReques
 				return nil, err
 			}
 		}
+		if err := s.clearLegacyRegistrationAgreement(); err != nil {
+			return nil, err
+		}
 	} else {
 		encoded, err := json.Marshal(next)
 		if err != nil {
@@ -184,6 +265,43 @@ func (s *Service) UpdateAgreements(actor *model.User, req AgreementsUpdateReques
 		return nil, err
 	}
 	return s.AdminAgreements(actor)
+}
+
+func (s *Service) clearLegacyRegistrationAgreement() error {
+	setting, err := s.repo.SystemSetting(registrationSettingKey)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(setting.ValueJSON) == "" {
+		return nil
+	}
+	var value struct {
+		AgreementTitle   string `json:"agreementTitle,omitempty"`
+		AgreementContent string `json:"agreementContent,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(setting.ValueJSON), &value); err != nil {
+		return errors.New("用户注册配置格式无效")
+	}
+	if value.AgreementTitle == "" && value.AgreementContent == "" {
+		return nil
+	}
+	// Keep registration enabled/disabled and any future fields intact while
+	// removing only the legacy agreement that the new editor explicitly cleared.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(setting.ValueJSON), &raw); err != nil {
+		return errors.New("用户注册配置格式无效")
+	}
+	delete(raw, "agreementTitle")
+	delete(raw, "agreementContent")
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	setting.ValueJSON = string(encoded)
+	return s.repo.SaveSystemSetting(setting)
 }
 
 // stampAgreementDoc 只在内容变化时刷新署名，未改动的协议保留原更新时间。

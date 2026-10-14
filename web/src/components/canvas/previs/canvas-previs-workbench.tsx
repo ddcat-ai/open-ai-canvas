@@ -26,6 +26,8 @@ import { uploadMediaFile } from "@/services/file-storage";
 import { saveRemoteUserDataNow, localSavedRemotePendingMessage } from "@/services/user-data-sync";
 import { Camera, Lightbulb, LampDesk, UserRound, Box, Circle, Cuboid, Square, FileUp, X, Undo2, Redo2, Video, Save, Plus, WandSparkles, BoxSelect, Image as ImageIcon, Users, Route, Search } from "lucide-react";
 import { PrevisCanvasDock } from "./previs-canvas-dock";
+import { CachedResourceImage } from "@/components/cached-resource-image";
+import { hasCanvasImageContent } from "@/lib/canvas/canvas-image-source";
 import { Dropdown } from "antd";
 import { nanoid } from "nanoid";
 import { type PrevisShortcutAction, resolvePrevisShortcut, blocksPrevisShortcut, releasePrevisFocusAfterPointer } from "@/lib/canvas/previs/previs-shortcuts";
@@ -593,7 +595,7 @@ export function CanvasPrevisWorkbench({
         message.success(`已添加背板：${node.title || "图片"}`);
     };
     const setPanoramaEnvironment = (node: CanvasNodeData) => {
-        const url = node.metadata?.content;
+        const url = node.metadata?.content || node.metadata?.storageKey;
         if (!url) return;
         commit((current) => ({ ...current, environment: { mode: "panorama", url, storageKey: node.metadata?.storageKey, sourceNodeId: node.id, rotationY: 0, opacity: 1, exposure: 0, useAsLighting: false, lightingIntensity: 0.2 } }));
         message.success("已设为 360° 背景；请确认图片是 2:1 全景图");
@@ -1501,7 +1503,7 @@ export function CanvasPrevisWorkbench({
                                                 onClick={() => (linked ? selectSceneObject(linked.id) : void addBillboard(node))}
                                                 title={node.title || "画布图片"}
                                             >
-                                                {node.metadata?.content ? <img src={node.metadata.content} alt="" className="pv-bg-row__img" /> : <ImageIcon className="size-3.5 opacity-50" />}
+                                                {hasCanvasImageContent(node) ? <CachedResourceImage storageKey={node.metadata?.storageKey} src={node.metadata?.previewContent || node.metadata?.content} variant="thumbnail" alt="" className="pv-bg-row__img" loading="lazy" decoding="async" draggable={false} fallback={<ImageIcon className="size-3.5 opacity-50" />} /> : <ImageIcon className="size-3.5 opacity-50" />}
                                                 <span className="pv-bg-row__name">{node.title || "图片"}</span>
                                             </button>
                                             <div className="pv-bg-row__btns">

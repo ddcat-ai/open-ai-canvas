@@ -28,6 +28,42 @@ func TestAgreementsDefaultEmptyAndNotConfigured(t *testing.T) {
 	}
 }
 
+func TestAgreementsReadLegacyFlatFields(t *testing.T) {
+	svc, db, _, _ := newAppearanceTestService(t)
+	if err := db.Create(&model.SystemSetting{
+		Key:       agreementsSettingKey,
+		ValueJSON: `{"privacyPolicy":"Fixture policy","termsOfService":"Fixture terms"}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	docs, err := svc.PublicAgreements()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if docs.User.Content != "Fixture terms" || docs.Privacy.Content != "Fixture policy" {
+		t.Fatalf("legacy agreements = %#v", docs)
+	}
+}
+
+func TestAgreementsReadLegacyRegistrationContent(t *testing.T) {
+	svc, db, _, _ := newAppearanceTestService(t)
+	if err := db.Create(&model.SystemSetting{
+		Key:       registrationSettingKey,
+		ValueJSON: `{"enabled":true,"agreementTitle":"旧服务协议","agreementContent":"Legacy terms"}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	docs, err := svc.PublicAgreements()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if docs.User.Content != "Legacy terms" || docs.Privacy.Content != "" || docs.Credits.Content != "" {
+		t.Fatalf("legacy registration agreement = %#v", docs)
+	}
+}
+
 func sameAgreementTime(a *time.Time, b *time.Time) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -117,6 +153,12 @@ func TestAgreementsUpdateRejectsOversizeContent(t *testing.T) {
 func TestAgreementsClearAllDeletesSetting(t *testing.T) {
 	svc, db, _, admin := newAppearanceTestService(t)
 
+	if err := db.Create(&model.SystemSetting{
+		Key:       registrationSettingKey,
+		ValueJSON: `{"enabled":true,"agreementTitle":"旧服务协议","agreementContent":"Legacy terms"}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.UpdateAgreements(admin, AgreementsUpdateRequest{User: "# 用户协议"}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,5 +186,12 @@ func TestAgreementsClearAllDeletesSetting(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("agreements setting rows = %d, want 0", count)
+	}
+	var legacy model.SystemSetting
+	if err := db.Where("key = ?", registrationSettingKey).First(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(legacy.ValueJSON, "agreementContent") || strings.Contains(legacy.ValueJSON, "agreementTitle") {
+		t.Fatalf("legacy registration agreement was not cleared: %s", legacy.ValueJSON)
 	}
 }

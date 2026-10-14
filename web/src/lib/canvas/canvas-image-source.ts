@@ -1,10 +1,15 @@
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
+/** 旧画布可能只保留远程资源键，不能只用 inline content 判断图片是否存在。 */
+export function hasCanvasImageContent(node: CanvasNodeData | null | undefined): boolean {
+    return node?.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey);
+}
+
 /** 已有媒体但没有生成配置的图片是输入素材，不提供原地生成入口。 */
 export function isCanvasImageSourceNode(node: CanvasNodeData | null | undefined): boolean {
     if (node?.type === CanvasNodeType.Image && node.metadata?.fileUpload) return true;
     return node?.type === CanvasNodeType.Image
-        && Boolean(node.metadata?.content)
+        && hasCanvasImageContent(node)
         && !node.metadata?.generationType
         && !node.metadata?.taskId
         && !node.metadata?.generationResultPlacement
@@ -28,6 +33,7 @@ export function createPortraitTextureNode(source: CanvasNodeData, id: string): C
         },
     };
 }
+
 export function createNineGridNode(source: CanvasNodeData, id: string, toolId: number, label: string, type: string, icon: string): CanvasNodeData {
     return {
         id,

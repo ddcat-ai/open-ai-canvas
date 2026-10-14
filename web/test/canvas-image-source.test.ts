@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createPortraitTextureNode, isCanvasImageSourceNode } from "../src/lib/canvas/canvas-image-source";
+import { createPortraitTextureNode, hasCanvasImageContent, isCanvasImageSourceNode } from "../src/lib/canvas/canvas-image-source";
 import { canGenerateImageInPlace } from "../src/lib/canvas/canvas-generation-layout";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 import { moduleGroupSource } from "./helpers/module-group-source";
@@ -20,6 +20,12 @@ const read = (path: string) => readFileSync(resolve(import.meta.dir, "../src", p
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
 describe("上传图片是输入素材", () => {
+    test("旧画布只保留 storageKey 时仍识别为可预览图片", () => {
+        expect(hasCanvasImageContent({ ...source, metadata: { storageKey: "resource:legacy-image" } })).toBe(true);
+        expect(hasCanvasImageContent({ ...source, metadata: {} })).toBe(false);
+        expect(hasCanvasImageContent({ ...source, type: CanvasNodeType.Video })).toBe(false);
+    });
+
     test("上传与导入图片没有生成框，空节点与生成结果仍可配置", () => {
         expect(isCanvasImageSourceNode(source)).toBe(true);
         expect(isCanvasImageSourceNode({ ...source, metadata: {} })).toBe(false);
