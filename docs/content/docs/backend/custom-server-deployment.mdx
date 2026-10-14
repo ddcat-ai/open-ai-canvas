@@ -1,0 +1,123 @@
+---
+title: 二开版本服务器部署与旧站升级
+description: v1.6.8.1-custom.1 的源码部署入口、旧库迁移、隔离演练和回退边界
+---
+
+# 二开版本服务器部署与旧站升级
+
+本分发版基于官方 `v1.6.8.1`，版本身份见 `SOURCE_RELEASE.json`。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
+
+生产配置和升级工具已实施，但本轮没有连接实际服务器，也没有 Docker Engine 供 Linux 镜像构建或容器启动验收。旧数据库结构兼容不代表旧站所有功能已迁入；当前版本不能直接覆盖整站上线。
+
+## 旧线上项目的兼容结论
+
+旧源码副本是自有 `2.6.0`，基于官方 `v1.5.7`，数据库为 schema 40。它从版本 33 开始使用与官方不同的迁移名称和校验和。不得删除、改名或手工改写旧账本，也不得直接运行纯官方版本的迁移器。
+
+| 范围 | 当前结果 | 升级要求 |
+| --- | --- | --- |
+| 订阅、额度、邀请、奖励、提现、协议 | 已迁入新版，兼容旧业务表 | 在真实备份副本核对套餐、订单、余额和审核状态 |
+| 旧数据库结构 | 增加专用 schema 40 → 62 路径 | 完整匹配原账本和结构；未知、部分或混合账本拒绝迁移 |
+| 当前已融合的官方库 | 沿用 schema 57 | 不进入旧二开路径，不改写历史迁移记录 |
+| 旧短信配置 | 提供显式离线转换 | 沿用原密钥和有效管理员，不发送短信；核对认证策略 |
+| GitHub 登录、绑定和解绑 | 尚未迁入 | 原登录身份或启用配置存在时先补兼容；GitHub-only 用户可能失去登录入口 |
+| 社区灵感、发布、审核、点赞、导入和同步 | 尚未迁入 | 新版静态灵感目录不能替代旧社区业务 |
+| 灵感关联画布与只读规则 | 尚未迁入 | 有旧只读或关联画布时阻止切换，避免原只读内容变为可写 |
+| 服务器绘图文档副本 | 尚未迁入 | 数据表保留，但新版浏览器存储不能读取旧服务器副本 |
+| 运营统计、昵称修改及每日限制 | 尚未迁入 | 昵称限制原为北京时间每天一次；实现需要保留的行为后再上线 |
+| 品牌和浏览器主题偏好 | 默认值和存储键不同 | 两版默认均为浅色；品牌由“映画”变为“影策”，原主题偏好键需要单独兼容 |
+
+隔离 SQLite 和 PostgreSQL 17.11 的旧库演练保留了 110 张旧表的全部原列和测试记录、535 个索引及 40 条历史迁移记录，重复执行通过。测试使用旧源码迁移器生成的结构及隔离业务样本，没有读取线上数据库。
+
+仅支持相同数据库驱动内升级。当前 SQLite → PostgreSQL 工具会拒绝旧二开额外表，不能替代完整跨库方案。服务器升级工具仅支持经过核对的 PostgreSQL 17、Redis、backend 和 web Compose 部署；远程数据库、其他主版本、SQLite、非标准连接和多副本部署须另行制定方案。
+
+## 新服务器部署
+
+要求 Linux、Docker Engine、Compose v2、Python 3.9+，初始化还需要 OpenSSL。使用可访问 Docker 且可读写私有配置的运维账号执行。源码包不含数据库、密钥、真实 `.env`、备份、依赖目录或本地可执行文件；服务器构建仍需要访问基础镜像和依赖仓库。
+
+在归档所在目录执行摘要校验，替换实际文件名，再解压：
+
+```bash
+sha256sum -c mirror-canvas-custom-1.6.8.1-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
+mkdir -p /opt/mirror-canvas/releases/1.6.8.1-custom.1
+tar -xzf mirror-canvas-custom-1.6.8.1-custom.1-YYYYMMDD-HHMMSS.tar.gz \
+  -C /opt/mirror-canvas/releases/1.6.8.1-custom.1
+cd /opt/mirror-canvas/releases/1.6.8.1-custom.1
+install -d -m 700 /etc/mirror-canvas
+```
+
+替换域名和项目名。`init` 只接受新项目、全新私有配置文件和不存在的数据卷，生成随机数据库密码与独立 Agent Token，不打印凭据：
+
+```bash
+bash scripts/server-source.sh init \
+  --project mirror-new --env-file /etc/mirror-canvas/server.env \
+  --public-url https://your-real-domain
+bash scripts/server-source.sh check \
+  --project mirror-new --env-file /etc/mirror-canvas/server.env
+bash scripts/server-source.sh build \
+  --project mirror-new --env-file /etc/mirror-canvas/server.env
+bash scripts/server-source.sh up \
+  --project mirror-new --env-file /etc/mirror-canvas/server.env
+bash scripts/server-source.sh ps \
+  --project mirror-new --env-file /etc/mirror-canvas/server.env
+```
+
+Compose 包含 PostgreSQL、Redis、migrate、yingce-agent、backend、web 六个服务。只有 web 发布宿主机端口，默认绑定 `127.0.0.1:3000`。由现有 HTTPS 代理转发到此地址；容器代理可接入项目网络并使用 `web:3000`。代理必须传递正确的 Host、请求协议和真实客户端信息，并按现有 Nginx 合同处理 SSE。
+
+backend 以普通应用用户运行，迁移与 backend 共用 `/data`。自动迁移关闭，先迁移并验证再启动业务。镜像包含 ffmpeg/ffprobe；前端发布保留前一版本静态资源，避免已打开页面加载旧分块失败。容器日志限制大小和数量。私有 `.env` 权限接受 `0600` 或 `0400`，HTTPS 地址与 CORS 必须匹配，公开注册默认关闭。
+
+无用户时仍有管理员初始化入口：先限制入口到运维人员，创建自己的管理员后再开放访问。真实转写另行提供受管 Whisper 服务。完成 HTTPS 登录、上传下载、Agent/SSE、套餐与资金页面验收后，再验收真实短信、支付和模型渠道。
+
+## 旧服务器检查、备份与演练
+
+先确认实际项目名、完整 Compose 参数、私有环境文件、数据库、镜像、网络、挂载和更新器。解压新版到独立目录，保留旧源码。以下检查不改变部署；私有输出父目录需已存在，文件路径必须全新：
+
+```bash
+bash scripts/server-upgrade.sh inspect \
+  --project mirror-live --output /private/new-inspection.json
+```
+
+输出仅含部署元信息、迁移账本、行数和数据库内生成的业务摘要，不返回账户、凭据或业务行。工具核对 backend 实际连接与本项目 PostgreSQL 身份，防止备份了未被应用使用的空库。
+
+在约定维护窗口，使用旧部署的完整原参数停止 web、backend、独立 Agent 及所有 worker，再停止 Redis；PostgreSQL 保持运行。工具不会自行停止生产服务。确认无其他进程写入后执行：
+
+```bash
+bash scripts/server-upgrade.sh backup \
+  --project mirror-live --env-file /private/legacy.env \
+  --destination /private/backups/before-custom-1.6.8.1
+```
+
+备份包含数据库 dump、backend 完整数据及原密钥、Redis 数据、原环境文件、原 Compose 和旧 backend/web 镜像，记录文件摘要。目的目录必须为不存在的绝对路径，父目录已存在。数据库含加密内容却缺失原密钥时拒绝继续，不生成替代密钥。
+
+按 `.env.server.example` 准备新版私有配置，保持原数据库连接、密码、项目名、数据路径和挂载身份。命名卷默认键为 `backend-data`、`postgres-data`、`redis-data`、`web-data`，但必须以原部署检查为准。更换源码目录会改变相对绑定路径，须改为经核对的原绝对路径；不要对旧数据卷执行 `init`。
+
+备份完成后可以按原参数恢复旧站，再对完整备份做独立演练。先检查并构建新版镜像，构建失败不能迁移线上库：
+
+```bash
+bash scripts/server-source.sh check \
+  --project mirror-live --env-file /private/custom-server.env
+bash scripts/server-source.sh build \
+  --project mirror-live --env-file /private/custom-server.env
+bash scripts/server-upgrade.sh rehearse \
+  --backup /private/backups/before-custom-1.6.8.1 \
+  --env-file /private/custom-server.env
+```
+
+演练随机创建独立项目及四个全新卷，拒绝已有卷、外部卷、生产容器身份和损坏备份。只启动隔离 PostgreSQL/Redis 和迁移命令，不启动业务 worker，不请求短信、支付或模型。先核对恢复摘要，再迁移并比较原账本与核心业务摘要，最后显式转换短信并重新预检。原密钥保持；已有认证策略不覆盖，仅旧二开缺少策略时恢复验证码注册门槛，不标记旧联系人为已验证。
+
+结果保存在备份目录的 `rehearsal.json`。隔离容器会停止，卷保留供核查。`success=true` 只证明数据库演练通过；`compatibility.legacyFeatureReviewRequired=true` 或缺失旧功能仍被使用时不能切换生产。不要用 `down -v` 删除原项目数据。
+
+## 生产切换与回退
+
+工具没有线上 `apply` 命令。`server-source.sh up` 仅接受 `init` 创建的新安装标记，不能用于旧站覆盖。补齐实际使用的旧功能并验收真实服务器后，才制定该服务器的切换操作：关闭旧 Host Updater、停全部写入、取得最新一致性备份、复验、执行迁移与短信转换、核对挂载和密钥权限，再启动对应业务镜像。
+
+旧 OAuth 流程及手机号验证码不做格式伪造，用户可能需要重新登录或重新获取验证码。通过实际域名检查旧账号、画布及绘图、只读权限、资源、SSE/任务、套餐、订单、邀请奖励、提现和协议；健康检查不能代替业务验收。
+
+没有数据库降级迁移。回退必须在停写后恢复同一时间点的数据库、原 `/data` 和密钥、原 Redis、配置及匹配旧镜像，再校验启动。保留失败现场，不能覆盖唯一备份；在独立卷恢复并验证后再切换挂载。上线后有新支付、提现或任务写入时，先制定对账与数据保全方案，不可直接丢弃新增业务。
+
+## 打包与验证边界
+
+开发机执行 `scripts/package-server.ps1 -OutputDirectory <发布目录>`，生成源码 `tar.gz`、归档 SHA-256 和逐文件 `SOURCE_FILES.json`。Shell 为 LF/`0755`，目录 `0755`，其他源码 `0644`；必需的 `backend/internal/agent/runtime` 随包保留。五个支付插件的旧预编译 provider 及其打包产物不随源码分发，Docker 为目标 Linux 平台从 `backend/cmd/payment-*` 重新构建、打包并验证。
+
+从 Windows 打包时，显式列入规则的 UTF-8 源码在暂存目录统一为无 BOM/LF，避免 Python 技能摘要及按行读取的前端测试受 CRLF 影响；工作树文件不修改，插件包、WASM、图片等二进制保持原字节。`SOURCE_FILES.json` 记录归一化扩展名、根文件和数量；归档须核对这些规则、逐文件摘要、未归一化文件的原始字节及影视工坊 32 个 Python 文件的官方树摘要。
+
+数据库迁移、资金并发及短信转换有隔离 SQLite/PostgreSQL 测试证据；Compose 使用真实 CLI 验证配置。Docker 备份/恢复行为使用模拟测试，不代表实际容器备份恢复通过。Linux 镜像构建、容器运行、实际 HTTPS 代理和外部短信/支付/模型/转写仍待验收。后端全量测试的四处已知基线失败仍未全部解决，不能将专项通过写成全量通过。

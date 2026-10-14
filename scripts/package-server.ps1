@@ -36,6 +36,13 @@ $excludeSegments = @('.git', '.local', '.codex', '.agents', '.aws', 'node_module
     'backups', 'postgres-data', 'redis-data', 'backend-data', 'web-data')
 $entries = [System.Collections.Generic.List[object]]::new()
 $utf8 = [System.Text.UTF8Encoding]::new($false)
+$strictUtf8 = [System.Text.UTF8Encoding]::new($false, $true)
+$textExtensions = @('.sh', '.py', '.go', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+    '.json', '.jsonc', '.md', '.mdx', '.css', '.html', '.yml', '.yaml', '.toml',
+    '.conf', '.mod', '.sum', '.lock', '.svg')
+$textRootFiles = @('.dockerignore', '.env.example', '.env.server.example', '.gitattributes',
+    '.gitignore', 'Dockerfile', 'LICENSE', 'NOTICE', 'VERSION')
+$normalizedTextFiles = 0
 New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
 
 # Git supplies the source allowlist; runtime data and credentials have a second exclusion gate.
@@ -78,9 +85,14 @@ foreach ($relative in ($paths | Sort-Object -Unique)) {
     }
     $destination = Join-Path $stageRoot $relative
     New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
-    if ($relative.EndsWith('.sh')) {
-        $text = [System.IO.File]::ReadAllText($sourcePath).Replace("`r`n", "`n")
+    $normalizeText = $textExtensions -contains [System.IO.Path]::GetExtension($relative).ToLowerInvariant() -or
+        $textRootFiles -contains $relative
+    if ($normalizeText) {
+        # Normalize only staged UTF-8 source; plugin packages and other binary files retain their bytes.
+        $text = [System.IO.File]::ReadAllText($sourcePath, $strictUtf8).Replace("`r`n", "`n")
+        if ($text.Contains([char]0)) { throw "A text source contains binary data: $relative" }
         [System.IO.File]::WriteAllText($destination, $text, $utf8)
+        $normalizedTextFiles++
     } else {
         Copy-Item -LiteralPath $sourcePath -Destination $destination
     }
@@ -97,12 +109,19 @@ $manifest = [ordered]@{
     release = $release
     sourceFiles = $entries.Count
     shellLineEndings = 'LF'
+    textNormalization = [ordered]@{
+        encoding = 'UTF-8-without-BOM'
+        lineEndings = 'LF'
+        extensions = $textExtensions
+        rootFiles = $textRootFiles
+        files = $normalizedTextFiles
+    }
     paymentProviders = 'rebuilt-from-source-by-backend-Dockerfile'
     files = $entries
 }
 [System.IO.File]::WriteAllText(
     (Join-Path $stageRoot 'SOURCE_FILES.json'),
-    ($manifest | ConvertTo-Json -Depth 12) + "`n",
+    ($manifest | ConvertTo-Json -Depth 12).Replace("`r`n", "`n") + "`n",
     $utf8
 )
 & $PythonExecutable (Join-Path $PSScriptRoot 'package-server-archive.py') --staging $stageRoot --output $archivePath
