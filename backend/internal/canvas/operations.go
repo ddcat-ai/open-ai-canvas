@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 )
 
 var canvasOperationFields = []string{"title", "projectId", "chatSessions", "activeChatId", "starterMode", "appearance", "backgroundMode", "showImageInfo", "previsScenes", "timeline"}
@@ -289,6 +290,10 @@ func applyCanvasOperations(payload map[string]json.RawMessage, operations []Canv
 				if path == "id" {
 					return fmt.Errorf("节点 ID 不可修改")
 				}
+				// Node timestamps are derived metadata shared by unrelated edits.
+				if path == "updatedAt" {
+					continue
+				}
 				actual, exists := canvasPathValue(nodes[index], path)
 				if !canvasExpectedValueMatches(actual, exists, expected) {
 					return canvasOperationConflict("节点 %q 的字段 %q 已被其他写入修改", op.ID, path)
@@ -299,10 +304,29 @@ func applyCanvasOperations(payload map[string]json.RawMessage, operations []Canv
 				if key == "id" {
 					return fmt.Errorf("节点 ID 不可修改")
 				}
+				if key != "updatedAt" && !json.Valid(op.Before[key]) {
+					return fmt.Errorf("节点补丁缺少有效字段基线: 字段 %q", key)
+				}
 				keys = append(keys, key)
 			}
 			sort.Strings(keys)
 			for _, path := range keys {
+				if path == "updatedAt" {
+					var timestamp string
+					if json.Unmarshal(op.Patch[path], &timestamp) != nil {
+						continue
+					}
+					incoming, err := time.Parse(time.RFC3339Nano, timestamp)
+					if err != nil {
+						continue
+					}
+					// Replay the original request without letting a delayed edit
+					// erase or move the stored timestamp backwards.
+					current, err := time.Parse(time.RFC3339Nano, canvasString(nodes[index][path]))
+					if err == nil && !incoming.After(current) {
+						continue
+					}
+				}
 				if err := setCanvasPath(nodes[index], path, op.Patch[path]); err != nil {
 					return err
 				}

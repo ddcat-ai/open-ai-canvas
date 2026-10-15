@@ -977,6 +977,8 @@ paths:
         请求只提交对象级或字段级 operations，不提交整批画布快照。
         mutationId 是一次请求的幂等身份；响应丢失、断网、刷新或后台重试时必须复用同一个 mutationId 与原始 operations。
         更新、删除和连接操作要求目标存在并通过对象基线校验；同一字段冲突不会覆盖远端修改。
+        patch_node 的每个业务字段必须提供同名 before，缺省旧值使用 JSON null。
+        节点根 updatedAt 属于派生元信息，不参与字段冲突判断，只合并有效且更晚的 RFC3339 时间；嵌套字段与删除 expected 仍严格校验。
       requestBody:
         required: true
         content:

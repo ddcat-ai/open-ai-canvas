@@ -176,7 +176,7 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 画布 operations 应用前校验当前文档中的资源引用；引用须属于当前用户且处于 `ready`。引用收集器递归遍历受支持的资源字段，因此 `nodes[节点 ID].metadata.videoPreview.storageKey` 等嵌套派生封面也会参与检查。维护写入会保留必要的损坏文档审计信息；若资源在事务期间缺失或状态变化，事务回滚，画布 revision 不递增。
 
-HTTP 409 不能一概解释为并发冲突：对象或字段基线冲突使用 `reason: conflict`；资源完整性失败使用 `reason: canvas_history_resources_missing`，并在 `details` 中返回 `resourceIds` 和 `missingResources`（含资源 ID、JSON 路径、节点 ID、引用类型及 `source`）。客户端应按 `reason` 分流，不解析 `msg` 猜测原因。普通 operations 不会绕过资源校验或 revision 语义，维护修复也不能把缺失主媒体写回为有效画布。
+HTTP 409 不能一概解释为并发冲突：对象或字段基线冲突使用 `reason: canvas_field_conflict`；资源完整性失败使用 `reason: canvas_history_resources_missing`，并在 `details` 中返回 `resourceIds` 和 `missingResources`（含资源 ID、JSON 路径、节点 ID、引用类型及 `source`）。客户端应按 `reason` 分流，不解析 `msg` 猜测原因。普通 operations 不会绕过资源校验或 revision 语义，维护修复也不能把缺失主媒体写回为有效画布。
 
 运维扫描/修复仅处理当前画布中可安全清除的失效 `videoPreview`；不删除主媒体、不扫描并改写所有维护记录，也不替代备份。使用目标数据库对应的新版本二进制，先在维护窗口备份并执行只读扫描：
 
@@ -318,6 +318,8 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。参考
 
 画布写入统一使用 `PATCH /canvas-projects/:id/operations`。请求只携带对象级或字段级变更，不提交整批画布快照；`mutationId` 是一次写入的幂等身份，客户端在响应丢失、断网、刷新或后台重试时必须复用同一个 ID 和原始 `operations`。`baseRevision` 记录生成请求时的已确认基线版本，用于诊断和响应；字段/对象的 `before`、`expected`、`beforeValue` 是实际并发校验，允许不同字段合并，拒绝同字段覆盖和缺失对象更新。可选顶层字段缺失时必须显式编码为 JSON `null`；服务端仅对早期客户端省略这些可选字段的 `value` 或 `beforeValue` 按 `null` 兼容处理，并继续执行基线校验。
 
+`patch_node` 的每个业务字段必须有同名且为有效 JSON 的 `before`，不存在的旧值用显式 `null`。节点根 `updatedAt` 是不同编辑共同更新的派生元信息，不作为字段冲突门禁；服务端只接受有效的 RFC3339 时间并保留较晚值，相同时保留原表示，不允许迟到请求清空或倒退时间。`metadata.updatedAt` 等嵌套字段、真实业务字段及删除操作的完整 `expected` 继续严格校验。业务字段冲突返回 HTTP 409、`reason: canvas_field_conflict`，整批回滚，不写成功回执。
+
 | 接口 | 行为 |
 | --- | --- |
 | `GET /canvas-projects/:id` | 返回当前完整画布及权威 `revision`；响应包含基于数据库版本的弱 `ETag` 和 `Cache-Control: private, no-cache`。请求可用 `If-None-Match` 做条件读取，版本未变化时返回 `304`。 |
@@ -326,7 +328,13 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。参考
 
 `create_node`、`create_connection` 和 `create_canvas` 是唯一的创建语义；更新、删除和连接操作都要求目标存在并通过对象基线校验。节点删除会同步移除关联连接，迟到媒体回写或编辑更新返回结构化冲突，不会复活已删除节点。请求摘要与确定性结果写入 `canvas_mutation_receipts`，画布内容、版本递增和 receipt 在同一数据库事务完成；同一 `mutationId` 和相同摘要返回原结果，摘要不同返回 `canvas_mutation_id_reused`。
 
-前端先把未确认请求和请求基线写入账号隔离的本地 journal，再发 HTTP 请求。journal 保存已确认基线、原始请求、请求生成时的本地投影和创建时间；刷新后只重放原请求，随后把请求之后的新编辑按新的基线生成下一批 operations。服务端返回完整画布时，客户端只合并仍未确认的本地 mutations，视口仍属于本地视图状态，不进入远端 operations。
+前端先把未确认请求和请求基线写入账号隔离的本地 journal，再发 HTTP 请求。journal 保存已确认基线、原始请求、请求生成时的本地投影和创建时间；同一画布可以保留多条未确认请求，刷新后按队列重放各自的原请求，随后把请求之后的新编辑按新的基线生成下一批 operations。写入和确认在账号级跨标签页锁内按 `mutationId` 更新，只移除当前已确认请求，不能用单个标签页的内存快照覆盖整个 journal。服务端返回完整画布时，客户端只合并仍未确认的本地 mutations，视口仍属于本地视图状态，不进入远端 operations。
+
+收到成功回执后，journal 仍保留到完整画布回读、后续编辑三方合并和本地持久化成功；失败时继续使用原请求恢复，不能重新生成摘要。合并以提交时快照为基线，只重放之后发生的本地编辑，保留云端其他字段；已有资源的 CDN/blob 显示地址按同一资源身份比较，未知新媒体和文本正文不被替换。真实内容冲突保留本地内容和原请求，并显示冲突状态。
+
+浏览器共享画布缓存发生真实冲突时，不把冲突草稿覆盖到其他标签页的已保存内容，也不提前确认恢复记录。当前标签页继续显示草稿，保留原始基线供刷新恢复；同账号其他画布仍可保存。恢复优先保留已知的后续本地编辑，共享缓存已被其他标签页的已确认结果替换时使用未确认请求的原始投影恢复。恢复记录写入失败或超过快速恢复大小上限时显示本地错误，不能声称草稿已安全保存。
+
+Agent 发送消息和通过审批前，仅同步所属画布及其当前、待确认快照引用的素材；无关画布或素材的冲突不阻断当前操作。多个保存调用仍串行执行，每个调用等待并确认自己的范围，当前画布保存失败继续阻止 Agent 请求。后台自动同步仍负责其余待确认数据。
 
 云端 Agent、媒体生成终态回写、预演台、创作提交以及 LibTV/TapNow 导入都复用同一 operations 服务。Agent 事件中的 `canvasPatch` 只是一种有界通知；过大、删除或无法完整表达的变更使用 `requiresRefresh: true`，客户端重新读取后按未确认请求继续重放。用户界面不提供版本记录、加载云端版、覆盖云端或手动重试入口，失败请求由后台自动重放并在同步状态中显示当前状态。
 

@@ -10,6 +10,7 @@ import { normalizeCanvasNodeTimestamps } from "@/lib/canvas/canvas-node-timestam
 import { hydrateAssistantImages, resetInterruptedGeneration } from "@/lib/canvas/canvas-project-generation";
 import { listAddedSkills, type Skill } from "@/services/api/skills";
 import { createCanvasProjectWithRemoteSync, deleteCanvasProjectsWithRemoteSync, loadCanvasProjectForEditing, saveRemoteUserDataNow, subscribeAgentCanvasRefresh } from "@/services/user-data-sync";
+import { normalizeKnownResourceReferences } from "@/services/user-data-sync-media";
 import { flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
 import { useSyncProgressStore } from "@/stores/use-sync-progress-store";
@@ -94,6 +95,8 @@ export function useCanvasProjectLifecycle({
 
     const observedContentRef = useRef<CanvasHistorySnapshot | null>(null);
     const editorReadyRef = useRef(false);
+    const editorSettingsRef = useRef({ canvasAppearance, backgroundMode, showImageInfo });
+    editorSettingsRef.current = { canvasAppearance, backgroundMode, showImageInfo };
 
     useEffect(() => {
         if (!hydrated || !sessionHydrated) return;
@@ -128,6 +131,7 @@ export function useCanvasProjectLifecycle({
                 showImageInfo: targetProject.showImageInfo || false,
             };
             observedContentRef.current = snapshot;
+            editorSettingsRef.current = snapshot;
             chatSessionsRef.current = snapshot.chatSessions;
             activeChatIdRef.current = snapshot.activeChatId;
             nodesRef.current = snapshot.nodes;
@@ -207,24 +211,63 @@ export function useCanvasProjectLifecycle({
 
     useEffect(() => subscribeAgentCanvasRefresh((project, previous) => {
         if (!projectLoaded || project.id !== projectId) return;
-        // Merge only server-changed fields so dragging/editing other nodes can
-        // continue while Agent media tasks complete. Same-field conflicts fail.
-        const merged = previous ? mergeAgentCanvasEditor(previous, project, nodesRef.current, connectionsRef.current) : project;
-        if (observedContentRef.current) {
-            const observed = observedContentRef.current;
-            // Advance only the observed server fields; edits in live refs still
-            // differ from this baseline and must be persisted by the effect below.
-            const baseline = previous ? mergeAgentCanvasEditor(previous, project, observed.nodes, observed.connections) : project;
-            observedContentRef.current = { ...observed, nodes: baseline.nodes, connections: baseline.connections };
-        }
+        const editor: CanvasHistorySnapshot = {
+            nodes: nodesRef.current,
+            connections: connectionsRef.current,
+            chatSessions: chatSessionsRef.current,
+            activeChatId: activeChatIdRef.current,
+            ...editorSettingsRef.current,
+        };
+        const mergeSnapshot = (snapshot: CanvasHistorySnapshot): CanvasHistorySnapshot => {
+            const live = {
+                ...(previous || project),
+                nodes: snapshot.nodes,
+                connections: snapshot.connections,
+                chatSessions: snapshot.chatSessions,
+                activeChatId: snapshot.activeChatId,
+                appearance: snapshot.canvasAppearance,
+                backgroundMode: snapshot.backgroundMode,
+                showImageInfo: snapshot.showImageInfo,
+            };
+            const merged = previous ? mergeCanvasEditorRefresh(previous, project, live) : project;
+            return {
+                nodes: merged.nodes,
+                connections: merged.connections,
+                chatSessions: merged.chatSessions || [],
+                activeChatId: merged.activeChatId || null,
+                canvasAppearance: merged.appearance === snapshot.canvasAppearance || !merged.appearance
+                    ? snapshot.canvasAppearance
+                    : normalizeCanvasAppearance(merged.appearance, useCanvasThemeStore.getState().theme),
+                backgroundMode: merged.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,
+                showImageInfo: merged.showImageInfo || false,
+            };
+        };
+        // Compute both projections before mutating refs. Uncommitted local edits
+        // remain different from the observed baseline and still need persistence.
+        const merged = mergeSnapshot(editor);
+        const observed = observedContentRef.current;
+        const baseline = observed ? sameCanvasHistorySnapshot(observed, editor) ? merged : mergeSnapshot(observed) : null;
+        observedContentRef.current = baseline;
+        editorSettingsRef.current = merged;
         nodesRef.current = merged.nodes;
         connectionsRef.current = merged.connections;
+        chatSessionsRef.current = merged.chatSessions;
+        activeChatIdRef.current = merged.activeChatId;
         setNodes(merged.nodes);
         setConnections(merged.connections);
+        setChatSessions(merged.chatSessions);
+        setActiveChatId(merged.activeChatId);
+        setCanvasAppearance(merged.canvasAppearance);
+        if (merged.canvasAppearance !== editor.canvasAppearance) {
+            const fallbackTheme = useCanvasThemeStore.getState().theme;
+            useCanvasThemeStore.getState().setTheme(canvasAppearanceBaseTheme(merged.canvasAppearance, fallbackTheme));
+        }
+        setBackgroundMode(merged.backgroundMode);
+        setShowImageInfo(merged.showImageInfo);
         const previousIds = new Set(previous?.nodes.map((node) => node.id));
         const created = project.nodes.filter((node) => !previousIds.has(node.id));
         if (created.length) setAgentCreatedNodes({ projectId: project.id, nodes: created });
-    }), [projectId, projectLoaded, nodesRef, connectionsRef, setNodes, setConnections]);
+    }), [projectId, projectLoaded, nodesRef, connectionsRef, chatSessionsRef, activeChatIdRef, setNodes, setConnections, setChatSessions, setActiveChatId, setCanvasAppearance, setBackgroundMode, setShowImageInfo]);
 
     useEffect(() => {
         if (!projectLoaded || historyPausedRef.current) return;
@@ -344,6 +387,19 @@ export function useCanvasProjectLifecycle({
         saveCanvasProject,
         updateProject,
     };
+}
+
+function mergeCanvasEditorRefresh(previous: CanvasProject, incoming: CanvasProject, editor: CanvasProject) {
+    try {
+        return mergeAgentCanvasEditor(previous, incoming, editor.nodes, editor.connections, editor);
+    } catch {
+        // Media hydration may change only a resource's display URL. Retry using
+        // known identities; genuine content or resource changes still conflict.
+        const before = normalizeKnownResourceReferences(previous);
+        const after = normalizeKnownResourceReferences(incoming);
+        const current = normalizeKnownResourceReferences(editor);
+        return mergeAgentCanvasEditor(before, after, current.nodes, current.connections, current);
+    }
 }
 
 

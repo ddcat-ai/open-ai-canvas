@@ -95,9 +95,13 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
         if (!inline) return next as T;
         const identity = await inlineMediaUploadIdentity(inline);
         const cached = uploaded.get(identity);
-        if (cached) return applyResourceReference(next, cached, currentPreserveTextContent) as T;
+        if (cached) {
+            uploaded.set(inline, cached);
+            return applyResourceReference(next, cached, currentPreserveTextContent) as T;
+        }
         const resourceStorage = await uploadInlineDataUrl(inline, identity);
         uploaded.set(identity, resourceStorage);
+        uploaded.set(inline, resourceStorage);
         onUploaded?.();
         return applyResourceReference(next, resourceStorage, currentPreserveTextContent) as T;
     }
@@ -108,6 +112,20 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
     uploaded.set(storageKey, resourceStorage);
     onUploaded?.();
     return applyResourceReference(next, resourceStorage, currentPreserveTextContent) as T;
+}
+
+// Compare live snapshots using known resource identities without uploading newer media.
+export function normalizeKnownResourceReferences<T>(value: T, uploaded: ReadonlyMap<string, string> = new Map(), preserveTextContent = false): T {
+    if (!value || typeof value !== "object") return value;
+    const preserveText = preserveTextContent || (value as { type?: unknown }).type === "text";
+    if (Array.isArray(value)) return value.map((item) => normalizeKnownResourceReferences(item, uploaded, preserveText)) as T;
+    const next: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value)) {
+        next[key] = normalizeKnownResourceReferences(child, uploaded, preserveText);
+    }
+    const storageKey = typeof next.storageKey === "string" ? next.storageKey : "";
+    const knownStorageKey = resourceIdFromStorageKey(storageKey) ? storageKey : uploaded.get(storageKey) || uploaded.get(inlineMediaDataUrl(next));
+    return (knownStorageKey ? applyResourceReference(next, knownStorageKey, preserveText) : next) as T;
 }
 
 export function applyResourceReference(payload: Record<string, unknown>, storageKey: string, preserveTextContent = false) {
