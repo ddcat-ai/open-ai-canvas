@@ -1,9 +1,11 @@
 ---
 title: 二开版本服务器部署与旧站升级
-description: v1.6.8.3-custom.4 的源码部署入口、旧库迁移、隔离演练和回退边界
+description: v1.6.8.3-custom.5 的源码部署入口、旧库迁移、隔离演练和回退边界
 ---
 
 # 二开版本服务器部署与旧站升级
+
+`1.6.8.3-custom.5` 在 `custom.4` 基础上仅修复插件上传的错误分类和相同内置非支付包的重复上传，保留首页更新日志隐藏及既有二开功能。本次不改数据库 schema，不包含工作区中另行验证的画布同步修复。既有部署仅替换 backend/web 镜像，保留原项目、环境文件、数据挂载和 Agent、PostgreSQL、Redis 版本；发布前备份现有镜像、配置及数据，失败时回退应用镜像，不自动回灌数据库。
 
 本分发版基于官方 `v1.6.8.3`，版本身份见 `SOURCE_RELEASE.json`。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，旧服务名为 `mt-backend/mt-web` 时使用 `docker-compose.server.legacy.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
 
@@ -39,11 +41,11 @@ description: v1.6.8.3-custom.4 的源码部署入口、旧库迁移、隔离演�
 在归档所在目录执行摘要校验，替换实际文件名，再解压：
 
 ```bash
-sha256sum -c mirror-canvas-custom-1.6.8.3-custom.4-YYYYMMDD-HHMMSS.tar.gz.sha256
-mkdir -p /opt/mirror-canvas/releases/1.6.8.3-custom.4
-tar -xzf mirror-canvas-custom-1.6.8.3-custom.4-YYYYMMDD-HHMMSS.tar.gz \
-  -C /opt/mirror-canvas/releases/1.6.8.3-custom.4
-cd /opt/mirror-canvas/releases/1.6.8.3-custom.4
+sha256sum -c mirror-canvas-custom-1.6.8.3-custom.5-YYYYMMDD-HHMMSS.tar.gz.sha256
+mkdir -p /opt/mirror-canvas/releases/1.6.8.3-custom.5
+tar -xzf mirror-canvas-custom-1.6.8.3-custom.5-YYYYMMDD-HHMMSS.tar.gz \
+  -C /opt/mirror-canvas/releases/1.6.8.3-custom.5
+cd /opt/mirror-canvas/releases/1.6.8.3-custom.5
 install -d -m 700 /etc/mirror-canvas
 ```
 

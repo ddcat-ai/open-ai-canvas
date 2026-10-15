@@ -91,9 +91,13 @@ export default function AdminPluginsPage() {
 
     const upload = async (file: File) => {
         try {
-            await uploadPlugin(file);
+            const plugin = await uploadPlugin(file);
             setUploadOpen(false);
-            message.success("自定义插件已安装");
+            if (plugin.alreadyInstalled) {
+                message.info(`${plugin.manifest.name} 当前版本已安装`);
+            } else {
+                message.success("自定义插件已安装");
+            }
             await reload();
         } catch (error) {
             message.error(error instanceof Error ? error.message : "安装插件失败");

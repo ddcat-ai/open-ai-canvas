@@ -10,6 +10,7 @@ export type BackendPlugin = {
     installedAt: string;
     updatedAt: string;
     status: "enabled" | "disabled" | "invalid" | string;
+    alreadyInstalled?: boolean;
     error?: string;
     management: PluginManagement;
 };

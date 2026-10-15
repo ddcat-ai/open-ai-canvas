@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,16 +29,17 @@ const (
 // plugin center. Protocol-specific runtime data is nested under Protocol so
 // the public plugin contract can grow without adding another center API.
 type PluginView struct {
-	Manifest    PluginManifestView   `json:"manifest"`
-	Source      string               `json:"source"`
-	FileName    string               `json:"fileName"`
-	Package     string               `json:"package"`
-	SHA256      string               `json:"sha256"`
-	InstalledAt time.Time            `json:"installedAt"`
-	UpdatedAt   time.Time            `json:"updatedAt"`
-	Status      string               `json:"status"`
-	Error       string               `json:"error,omitempty"`
-	Management  PluginManagementView `json:"management"`
+	Manifest         PluginManifestView   `json:"manifest"`
+	Source           string               `json:"source"`
+	FileName         string               `json:"fileName"`
+	Package          string               `json:"package"`
+	SHA256           string               `json:"sha256"`
+	InstalledAt      time.Time            `json:"installedAt"`
+	UpdatedAt        time.Time            `json:"updatedAt"`
+	Status           string               `json:"status"`
+	Error            string               `json:"error,omitempty"`
+	Management       PluginManagementView `json:"management"`
+	AlreadyInstalled bool                 `json:"alreadyInstalled,omitempty"`
 }
 
 type PluginManifestView struct {
@@ -720,33 +722,44 @@ func (c *pluginRuntime) install(data []byte, fileName string) (PluginView, error
 	c.mutationMu.Lock()
 	defer c.mutationMu.Unlock()
 	if len(data) == 0 || len(data) > protocol.PluginPackageMaxBytes {
-		return PluginView{}, fmt.Errorf("plugin package must be between 1 and %d bytes", protocol.PluginPackageMaxBytes)
+		return PluginView{}, NewAppError(http.StatusBadRequest, fmt.Sprintf("plugin package must be between 1 and %d bytes", protocol.PluginPackageMaxBytes))
 	}
 	pkg, err := protocol.ParsePluginPackage(data)
 	if err != nil {
-		return PluginView{}, err
+		return PluginView{}, WrapAppError(http.StatusBadRequest, "插件包校验失败："+err.Error(), err)
 	}
 	manifest := pkg.Manifest
 	if strings.HasPrefix(strings.TrimSpace(manifest.Runtime.Backend), "host:") {
-		return PluginView{}, errors.New("上传插件不能使用宿主内置执行器")
+		return PluginView{}, NewAppError(http.StatusBadRequest, "上传插件不能使用宿主内置执行器")
 	}
 	if len(manifest.Contributes.PaymentProviders) == 0 {
 		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
-			return PluginView{}, err
+			return PluginView{}, WrapAppError(http.StatusBadRequest, "插件运行声明校验失败："+err.Error(), err)
 		}
 	}
 	c.mu.RLock()
 	existing, exists := c.plugins[manifest.Metadata.ID]
 	c.mu.RUnlock()
+	hash := pluginHash(data)
 	if exists && isBuiltInPluginSource(existing.Source) && !isPaymentPluginManifest(manifest) {
-		return PluginView{}, fmt.Errorf("内置插件 %q 不能通过上传覆盖", manifest.Metadata.ID)
+		// 重复上传只确认已安装，缓存损坏时仍须失败，不修复文件或改变启用状态。
+		if len(manifest.Contributes.PaymentProviders) == 0 && (existing.Status == "enabled" || existing.Status == "disabled") && existing.PackagePath != "" && existing.PackageSHA256 == hash {
+			cached, err := os.ReadFile(filepath.Join(c.packageDir, filepath.Base(existing.PackagePath)))
+			if err != nil {
+				return PluginView{}, fmt.Errorf("读取已安装插件包失败：%w", err)
+			}
+			if pluginHash(cached) != hash {
+				return PluginView{}, errors.New("已安装插件包完整性校验失败")
+			}
+			return PluginView{Manifest: pluginManifestView(existing.Raw, existing.Metadata, existing.Source), Source: existing.Source, FileName: existing.FileName, Package: protocol.PluginPackageFormat, SHA256: existing.SHA256, InstalledAt: existing.InstalledAt, UpdatedAt: existing.UpdatedAt, Status: existing.Status, Error: existing.Error, AlreadyInstalled: true}, nil
+		}
+		return PluginView{}, NewAppError(http.StatusConflict, fmt.Sprintf("内置插件 %q 不能通过上传覆盖", manifest.Metadata.ID))
 	}
 	manifest.Metadata.Enabled = !exists || existing.Metadata.Enabled
 	manifestData, err := json.Marshal(manifest)
 	if err != nil {
 		return PluginView{}, err
 	}
-	hash := pluginHash(data)
 	packageName := filepath.Base(strings.TrimSpace(fileName))
 	if packageName == "." || packageName == "" || packageName == string(filepath.Separator) {
 		packageName = manifest.Metadata.ID + ".yingce-plugin"
