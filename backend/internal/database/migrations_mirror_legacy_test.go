@@ -208,7 +208,7 @@ func assertMirrorFixtureUpgrade(t *testing.T, db *gorm.DB) {
 		before[table.Name] = snapshotMirrorTable(t, db, table.Name, nil, "")
 	}
 	report, err := CheckSchemaUpgrade(db)
-	if err != nil || report.Current != 40 || report.Expected != MirrorSchemaVersion || report.PendingMigrations != 22 || report.Lineage != MirrorSchemaLineage || !report.LegacySMSResave || !report.LegacyFeatureReview || report.LegacyLinkedCanvases != 1 || report.LegacyInspirations != 1 || report.LegacyCanvasDrawings != 1 || report.LegacyGitHubIDs != 1 || !report.LegacyGitHubEnabled {
+	if err != nil || report.Current != 40 || report.Expected != MirrorSchemaVersion || report.PendingMigrations != 24 || report.Lineage != MirrorSchemaLineage || !report.LegacySMSResave || !report.LegacyFeatureReview || report.LegacyLinkedCanvases != 1 || report.LegacyInspirations != 1 || report.LegacyCanvasDrawings != 1 || report.LegacyGitHubIDs != 1 || !report.LegacyGitHubEnabled {
 		t.Fatalf("unexpected legacy preflight: %+v error=%v", report, err)
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -296,7 +296,7 @@ func TestMirrorSchema40RejectsPartialUnknownAndMixedLedger(t *testing.T) {
 	}
 }
 
-func TestOfficialSchema57RemainsUnchangedByMirrorSupport(t *testing.T) {
+func TestCurrentFusedSchemaRemainsUnchangedByMirrorSupport(t *testing.T) {
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
 	if err != nil {
 		t.Fatal(err)
@@ -313,7 +313,7 @@ func TestOfficialSchema57RemainsUnchangedByMirrorSupport(t *testing.T) {
 			t.Fatal(err)
 		}
 		report, err := CheckSchemaUpgrade(db)
-		if err != nil || !report.Ready || report.Expected != CurrentSchemaVersion || report.Current != 57 || report.Lineage != "" || report.PendingMigrations != 0 {
+		if err != nil || !report.Ready || report.Expected != CurrentSchemaVersion || report.Current != CurrentSchemaVersion || report.Lineage != "" || report.PendingMigrations != 0 {
 			t.Fatalf("official lineage changed: %+v %v", report, err)
 		}
 		if after := snapshotMirrorTable(t, db, "schema_migrations", before.Columns, ""); !reflect.DeepEqual(before, after) {

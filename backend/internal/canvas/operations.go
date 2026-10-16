@@ -204,6 +204,10 @@ func setCanvasPath(target map[string]any, path string, raw json.RawMessage) erro
 	return nil
 }
 
+// canvasNodeBookkeepingFields are root metadata fields excluded from conflict checks.
+// updatedAt only accepts valid increasing timestamps when applying the patch.
+var canvasNodeBookkeepingFields = map[string]struct{}{"updatedAt": {}}
+
 func canvasOperationConflict(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrCanvasOperationConflict, fmt.Sprintf(format, args...))
 }
@@ -290,8 +294,8 @@ func applyCanvasOperations(payload map[string]json.RawMessage, operations []Canv
 				if path == "id" {
 					return fmt.Errorf("节点 ID 不可修改")
 				}
-				// Node timestamps are derived metadata shared by unrelated edits.
-				if path == "updatedAt" {
+				// Bookkeeping is shared by unrelated user and server edits.
+				if _, bookkeeping := canvasNodeBookkeepingFields[path]; bookkeeping {
 					continue
 				}
 				actual, exists := canvasPathValue(nodes[index], path)

@@ -9,6 +9,7 @@ import { WorkspaceWalletOrdersTab } from "./workspace-wallet-orders-tab";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatCredits } from "@/constant/credits";
 import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-subscription-quota";
+import { generationErrorMessage, sanitizeUserVisibleError } from "@/lib/generation-error";
 import { orderedQuotaWindows } from "@/lib/subscription-display";
 import { fetchPublicAgreementsCached } from "@/services/api/agreements";
 import { closePaymentOrder, createPaymentOrder, getPaymentOrder, listPaymentProviders, listTopupProducts, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider, type TopupProduct } from "@/services/api/payments";
@@ -556,9 +557,10 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
     );
 }
 
-function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
+export function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
     const positive = entry.amountMicrocredits > 0;
-    const title = entry.type === "consume" ? "模型调用" : entry.type === "refund" ? "消费退款" : entry.type === "payment_topup" ? "在线充值" : entry.type === "redeem" ? "兑换码充值" : entry.note || "积分调整";
+    const note = entry.note ? (entry.type === "refund" ? generationErrorMessage(entry.note) : sanitizeUserVisibleError(entry.note)) : "";
+    const title = entry.type === "consume" ? "模型调用" : entry.type === "refund" ? "消费退款" : entry.type === "payment_topup" ? "在线充值" : entry.type === "redeem" ? "兑换码充值" : note || "积分调整";
     const source = entry.planAmountMicrocredits > 0
         ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits, 6)}${entry.accountAmountMicrocredits > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits, 6)}` : ""}`
         : "";
@@ -567,7 +569,7 @@ function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
             <span className={cn("workspace-wallet-ledger-icon", positive ? "is-income" : "is-consume")}>{positive ? <Coins /> : <CreditCard />}</span>
             <div>
                 <strong>{title}</strong>
-                <span>{[entry.scene, entry.model, source, entry.note].filter(Boolean).join(" · ") || "积分账户变动"}</span>
+                <span>{[entry.scene, entry.model, source, note].filter(Boolean).join(" · ") || "积分账户变动"}</span>
             </div>
             <time>{new Date(entry.createdAt).toLocaleString("zh-CN", { hour12: false })}</time>
             <b className={positive ? "is-income" : "is-consume"}>

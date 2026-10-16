@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 57
+const CurrentSchemaVersion int64 = 59
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -188,6 +188,26 @@ var schemaMigrations = []migration{
 	{version: 55, name: "mirror_subscription_plans", checksum: "sha256:mirror-subscription-plans-v55", apply: migrateSubscriptionPlans},
 	{version: 56, name: "mirror_invite_rewards_and_agreement_consent", checksum: "sha256:mirror-invite-rewards-and-agreement-consent-v56", apply: migrateInviteRewards},
 	{version: 57, name: "mirror_subscription_quota_caps", checksum: "sha256:mirror-subscription-quota-caps-v57", apply: migrateSubscriptionQuotaCaps},
+	{version: 58, name: "provider_catalog_source", checksum: "sha256:provider-catalog-source-v55", apply: migrateProviderCatalogSource},
+	{version: 59, name: "sql_perf_indexes", checksum: "sha256:sql-perf-indexes-v56-20261016", apply: migrateSQLPerformanceIndexes},
+}
+
+func migrateProviderCatalogSource(tx *gorm.DB) error {
+	for _, item := range []struct {
+		entity any
+		field  string
+	}{{&model.ModelChannel{}, "CatalogProviderID"}, {&model.ChannelModel{}, "CatalogModelKey"}} {
+		if !tx.Migrator().HasColumn(item.entity, item.field) {
+			if err := tx.Migrator().AddColumn(item.entity, item.field); err != nil {
+				return err
+			}
+		}
+	}
+	const providerIndex = "idx_model_channels_catalog_provider_id"
+	if !tx.Migrator().HasIndex(&model.ModelChannel{}, providerIndex) {
+		return tx.Migrator().CreateIndex(&model.ModelChannel{}, providerIndex)
+	}
+	return nil
 }
 
 func migratePrefixedIDSequenceReconcile(tx *gorm.DB) error {
@@ -561,6 +581,21 @@ func normalizeLegacyWorkbenchMigration(tx *gorm.DB) error {
 
 const workbenchToolsMigrationVersion int64 = 54
 
+func migrateSQLPerformanceIndexes(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&model.ApiCallLog{}, &model.Task{}, &model.CreditLedgerEntry{}); err != nil {
+		return fmt.Errorf("迁移 SQL 性能索引：%w", err)
+	}
+	if tx.Dialector.Name() == "sqlite" {
+		if err := tx.Exec("UPDATE api_call_logs SET created_at_epoch = unixepoch(created_at) WHERE created_at_epoch = 0 OR created_at_epoch IS NULL").Error; err != nil {
+			return fmt.Errorf("回填 api_call_logs 时间戳：%w", err)
+		}
+		if err := tx.Exec("UPDATE tasks SET created_at_epoch = unixepoch(created_at) WHERE created_at_epoch = 0 OR created_at_epoch IS NULL").Error; err != nil {
+			return fmt.Errorf("回填 tasks 时间戳：%w", err)
+		}
+	}
+	return nil
+}
+
 func MigrateSchema(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
@@ -614,9 +649,12 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 	if err != nil {
 		return status, err
 	}
-	if len(plan) > 0 && plan[len(plan)-1].name == mirrorCompatibilityMigrationName {
-		status.Expected = MirrorSchemaVersion
-		status.Lineage = MirrorSchemaLineage
+	for _, item := range plan {
+		if item.version == mirrorCompatibilityMigrationVersion && item.name == mirrorCompatibilityMigrationName {
+			status.Expected = MirrorSchemaVersion
+			status.Lineage = MirrorSchemaLineage
+			break
+		}
 	}
 	if err := db.Model(&schemaMigration{}).Select("COALESCE(MAX(version), 0)").Scan(&status.Current).Error; err != nil {
 		return status, fmt.Errorf("读取数据库结构版本：%w", err)

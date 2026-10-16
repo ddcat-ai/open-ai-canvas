@@ -10,8 +10,9 @@ import (
 	"gorm.io/gorm"
 )
 
-const MirrorSchemaVersion int64 = 62
+const MirrorSchemaVersion int64 = 64
 const MirrorSchemaLineage = "mirror-v2.6.0"
+const mirrorCompatibilityMigrationVersion int64 = 62
 const mirrorCompatibilityMigrationName = "mirror_legacy_compatibility"
 
 // These are published identities from the schema-40 fork, not aliases for
@@ -46,11 +47,22 @@ func mirrorMigrationPlan() []migration {
 		plan = append(plan, item)
 		nextVersion++
 	}
-	return append(plan, migration{
-		version: MirrorSchemaVersion, name: mirrorCompatibilityMigrationName,
+	plan = append(plan, migration{
+		version: mirrorCompatibilityMigrationVersion, name: mirrorCompatibilityMigrationName,
 		checksum: "sha256:mirror-legacy-compatibility-v62",
 		apply:    migrateMirrorCompatibility,
 	})
+	nextVersion = mirrorCompatibilityMigrationVersion + 1
+	for _, item := range schemaMigrations {
+		// The fork's subscription and reward operations already ran in 33-40.
+		if item.version < 58 {
+			continue
+		}
+		item.version = nextVersion
+		plan = append(plan, item)
+		nextVersion++
+	}
+	return plan
 }
 
 func mirrorMigrationsForDatabase(db *gorm.DB) ([]migration, bool, error) {

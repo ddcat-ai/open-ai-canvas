@@ -136,11 +136,27 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	if err != nil {
 		return nil, err
 	}
+	for index := range entries {
+		entries[index].Note = userFacingWalletNote(entries[index].Type, entries[index].Note)
+	}
 	policy, err := s.publicCreditPolicy(user.ID)
 	if err != nil {
 		return nil, err
 	}
 	return &WalletSummary{Account: *account, Entries: entries, Total: total, Page: page, Limit: limit, Policy: policy}, nil
+}
+
+func userFacingWalletNote(entryType model.CreditLedgerType, note string) string {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return ""
+	}
+	if entryType == model.CreditLedgerRefund {
+		return userFacingTaskError(note)
+	}
+	// Product names and manual adjustments can contain numbers such as 500.
+	prefix, _, _ := strings.Cut(note, "；上游：")
+	return strings.TrimSpace(sanitizeUserVisibleError(prefix))
 }
 
 func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string) (*RedeemOutcomeView, error) {
