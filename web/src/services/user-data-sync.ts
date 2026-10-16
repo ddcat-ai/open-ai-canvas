@@ -4,10 +4,12 @@ import { deleteRemoteAssets, deleteRemoteCanvasProject, applyRemoteCanvasOperati
 import type { CanvasOperation, CanvasOperationsRequest } from "@/services/api/user-data";
 import { ApiError } from "@/services/api/request";
 import { canvasContentHash, sameCanvasContent } from "@/lib/canvas/canvas-content";
+import { fenceRejectedTaskTimestampMutation } from "@/lib/canvas/canvas-task-mutation";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { appQueryClient } from "@/lib/query-client";
 import { parseAssetRecordList } from "@/lib/asset-record";
+import { rebaseAssetSnapshot } from "@/lib/asset-storage-revision";
 import { assetForRemoteSync } from "@/lib/asset-remote-sync";
 import type { Asset } from "@/stores/use-asset-store";
 import { flushAssetStorePersistence, getGenerationAssetDefaults, useAssetStore } from "@/stores/use-asset-store";
@@ -31,6 +33,7 @@ let syncTimer: number | null = null;
 let syncPromise: Promise<void> | null = null;
 let syncQueued = false;
 let syncAllProjectsQueued = false;
+let autoSyncQueued = false;
 let syncRetryAttempt = 0;
 let remoteOperationTail: Promise<void> = Promise.resolve();
 let subscriptionsInstalled = false;
@@ -93,6 +96,19 @@ function rememberPendingCanvasMutation(entry: PendingCanvasMutation) {
     const index = queue.findIndex((candidate) => candidate.request.mutationId === entry.request.mutationId);
     if (index < 0) queue.push(entry);
     else queue[index] = entry;
+    pendingCanvasMutations.set(entry.projectId, queue);
+}
+
+async function replacePendingCanvasMutation(entry: PendingCanvasMutation, replacement: PendingCanvasMutation) {
+    const scope = pendingJournalScope;
+    const epoch = sessionEpoch;
+    requirePendingJournalSession(scope, epoch);
+    await canvasMutationJournal.replace(scope, entry.request.mutationId, replacement);
+    requirePendingJournalSession(scope, epoch);
+    const queue = pendingCanvasMutations.get(entry.projectId) || [];
+    const index = queue.findIndex((candidate) => candidate.request.mutationId === entry.request.mutationId);
+    if (index < 0) throw new Error("未确认的画布操作已被其他页面改变，已保留当前内容");
+    queue[index] = replacement;
     pendingCanvasMutations.set(entry.projectId, queue);
 }
 
@@ -446,15 +462,28 @@ export async function loadAssetLibraryPage(options: Parameters<typeof listRemote
     return { ...result, assets: parseAssetRecordList(result.assets) };
 }
 
-function acceptRemoteAssets(remoteAssets: Asset[]) {
+function acceptRemoteAssets(remoteAssets: Asset[], refresh = false) {
     const assets = parseAssetRecordList(remoteAssets);
     const current = new Map(useAssetStore.getState().assets.map((asset) => [asset.id, asset]));
     for (const asset of assets) {
         const local = current.get(asset.id);
-        if (local && !sameEntitySnapshot(acknowledgedAssets.get(asset.id), local)) continue;
+        const baseline = acknowledgedAssets.get(asset.id);
+        const dirty = local && !sameEntitySnapshot(baseline, local);
+        if (dirty && !refresh) continue;
+        const next =
+            dirty && local
+                ? parseAssetRecordList(
+                      rebaseAssetSnapshot({
+                          document: { state: { assets: [asset] }, version: 0, storageRevision: 0, tombstones: { assets: {} } },
+                          baseAssets: baseline ? [baseline] : [],
+                          localAssets: [local],
+                          baseRevision: 0,
+                      }).state.assets,
+                  )[0]
+                : asset;
         acknowledgedAssets.set(asset.id, asset);
         verifiedAssets.add(asset.id);
-        current.set(asset.id, asset);
+        current.set(asset.id, next);
     }
     useAssetStore.setState({ assets: [...current.values()] });
 }
@@ -468,21 +497,24 @@ function collectAssetIds(value: unknown, ids = new Set<string>()): Set<string> {
     return ids;
 }
 
-async function loadReferencedAssets(ids: Iterable<string>) {
+async function loadReferencedAssets(ids: Iterable<string>, refresh = false) {
+    const epoch = sessionEpoch;
     const loadedIds = new Set(useAssetStore.getState().assets.map((asset) => asset.id));
-    const pending = [...new Set(ids)].filter((id) => !loadedIds.has(id) || !verifiedAssets.has(id));
+    const pending = [...new Set(ids)].filter((id) => refresh || !loadedIds.has(id) || !verifiedAssets.has(id));
     for (let offset = 0; offset < pending.length; offset += 100) {
         const { assets } = await getRemoteAssetsByIds(pending.slice(offset, offset + 100));
-        acceptRemoteAssets(assets);
+        if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新读取素材");
+        acceptRemoteAssets(assets, refresh);
     }
 }
 
-export async function loadAssetsForUse(ids: Iterable<string>) {
+export async function loadAssetsForUse(ids: Iterable<string>, options?: { refresh?: boolean }) {
     const epoch = sessionEpoch;
     const requestedIds = [...new Set(ids)];
     await withRemoteUserDataSyncExclusive(async () => {
         if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新读取素材");
-        if (activeRemoteUserId) await loadReferencedAssets(requestedIds);
+        if (options?.refresh && !activeRemoteUserId) throw new Error("请登录后刷新素材");
+        if (activeRemoteUserId) await loadReferencedAssets(requestedIds, options?.refresh);
         const available = new Set(useAssetStore.getState().assets.map((asset) => asset.id));
         if (requestedIds.some((id) => !available.has(id) || (activeRemoteUserId && !verifiedAssets.has(id)))) throw new Error("部分素材不存在或无权访问，请重新选择素材");
     });
@@ -638,6 +670,7 @@ export function resetRemoteUserDataSync() {
     syncRetryAttempt = 0;
     syncQueued = false;
     syncAllProjectsQueued = false;
+    autoSyncQueued = false;
     useSyncProgressStore.getState().clearAll();
 }
 
@@ -670,8 +703,10 @@ export function scheduleRemoteUserDataSync() {
     if (syncPromise) {
         syncQueued = true;
         syncAllProjectsQueued = true;
+        autoSyncQueued = true;
         return;
     }
+    autoSyncQueued = false;
     if (syncTimer) window.clearTimeout(syncTimer);
     syncTimer = window.setTimeout(() => {
         syncTimer = null;
@@ -916,27 +951,29 @@ export async function saveRemoteUserDataNow(input?: string | readonly string[]) 
         }
         if (epoch !== sessionEpoch) throw new Error("账号已切换，已停止旧会话保存");
     }
-    syncPromise = withRemoteUserDataSyncExclusive(async () => {
+    const operation = withRemoteUserDataSyncExclusive(async () => {
         requireRemoteUserDataBaseline();
         if (epoch !== sessionEpoch) throw new Error("账号已切换，已停止旧会话保存");
         await drainRemoteUserDataChanges({ projectId });
     });
+    syncPromise = operation;
     let syncFailed = false;
     let syncError: unknown;
     try {
-        await syncPromise;
-        syncRetryAttempt = 0;
+        await operation;
+        if (epoch === sessionEpoch) syncRetryAttempt = 0;
     } catch (error) {
         syncFailed = true;
         syncError = error;
     } finally {
         syncPromise = null;
-        const scheduleAll = syncQueued || syncAllProjectsQueued;
+        const scheduleAll = syncQueued || syncAllProjectsQueued || autoSyncQueued;
         syncAllProjectsQueued = false;
+        autoSyncQueued = false;
         if (scheduleAll) scheduleRemoteUserDataSync();
     }
     if (syncFailed) {
-        scheduleRemoteUserDataRetry(syncError);
+        if (epoch === sessionEpoch) scheduleRemoteUserDataRetry(syncError);
         throw syncError;
     }
 }
@@ -1005,7 +1042,14 @@ export function buildCanvasOperations(base: CanvasProject | undefined, next: Can
             continue;
         }
         const diff = diffCanvasObject(previous as unknown as Record<string, unknown>, node as unknown as Record<string, unknown>);
-        if (Object.keys(diff.patch).length) operations.push({ type: "patch_node", id: node.id, patch: diff.patch, before: diff.previous });
+        if (Object.keys(diff.patch).length) {
+            const taskTime = diff.patch["metadata.taskUpdatedAt"];
+            const taskId = previous.metadata?.taskId;
+            if (typeof taskTime === "string" && taskTime.trim() && typeof taskId === "string" && taskId.trim() && taskId === node.metadata?.taskId && !Object.hasOwn(diff.previous, "metadata.taskId")) {
+                diff.previous["metadata.taskId"] = taskId;
+            }
+            operations.push({ type: "patch_node", id: node.id, patch: diff.patch, before: diff.previous });
+        }
     }
     for (const node of base?.nodes || []) {
         if (!nextNodes.has(node.id)) operations.push({ type: "remove_node", id: node.id, expected: node });
@@ -1032,6 +1076,33 @@ export function buildCanvasOperations(base: CanvasProject | undefined, next: Can
         if (!canvasOperationValueEqual(base[field], next[field])) operations.push({ type: "set_field", field, value: canvasOperationValue(next[field]), beforeValue: canvasOperationValue(base[field]) });
     }
     return operations;
+}
+
+async function submitPendingCanvasMutation(entry: PendingCanvasMutation) {
+    const epoch = sessionEpoch;
+    const scope = pendingJournalScope;
+    const assertSession = () => {
+        requirePendingJournalSession(scope, epoch);
+    };
+    // Make sure a failed journal write is surfaced before sending anything.
+    await persistPendingCanvasMutation(entry);
+    assertSession();
+    try {
+        return await applyRemoteCanvasOperations(entry.projectId, entry.request);
+    } catch (error) {
+        assertSession();
+        // A field-conflict response proves this transaction rolled back. A lost
+        // response does not: ambiguous writes must retain their exact ID/body.
+        if (!(error instanceof ApiError) || error.status !== 409 || error.reason !== "canvas_field_conflict") throw error;
+        const fenced = fenceRejectedTaskTimestampMutation(entry.request, entry.baseline, entry.prepared);
+        if (!fenced) throw error;
+        const replacement = { ...entry, request: { ...fenced, mutationId: newCanvasMutationId() } };
+        await replacePendingCanvasMutation(entry, replacement);
+        assertSession();
+        // The new request already carries its fence, so future retries cannot
+        // upgrade it again. All original business-field preconditions remain.
+        return applyRemoteCanvasOperations(entry.projectId, replacement.request);
+    }
 }
 
 async function drainRemoteUserDataChanges(options: { projectId?: string | readonly string[] } = {}) {
@@ -1065,7 +1136,9 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
         const selected = selectedProjectIds === undefined || selectedProjectIds.has(project.id);
         return selected && dirty;
     });
-    const selectedAssetIds = selectedProjectIds === undefined ? undefined : new Set<string>();
+    // An empty project selection is used by asset-only saves: keep canvas writes
+    // scoped to none while still flushing all dirty assets.
+    const selectedAssetIds = selectedProjectIds === undefined || selectedProjectIds.size === 0 ? undefined : new Set<string>();
     if (selectedAssetIds) {
         for (const project of currentProjects) {
             if (!selectedProjectIds?.has(project.id)) continue;
@@ -1074,8 +1147,12 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
         }
     }
     const dirtyAssets = currentAssets.filter((asset) => {
-        const selected = selectedAssetIds === undefined || selectedAssetIds.has(asset.id);
-        return selected && !sameEntitySnapshot(acknowledgedAssets.get(asset.id), asset);
+        const dirty = !sameEntitySnapshot(acknowledgedAssets.get(asset.id), asset);
+        const selected =
+            selectedAssetIds === undefined
+                || selectedAssetIds.has(asset.id)
+                || (typeof asset.metadata?.canvasId === "string" && selectedProjectIds?.has(asset.metadata.canvasId));
+        return selected && dirty;
     });
     if (!dirtyProjects.length && !dirtyAssets.length) return;
 
@@ -1238,8 +1315,9 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                 useSyncProgressStore.getState().setProjectProgress(source.id, { phase: "saving", message: "正在重放未确认的画布操作" });
                 // 旧队列可能只记录了 undefined 与缺省值之间的无效变化，没有需要发送的修改。
                 if (pendingJournal.request.operations.length) {
-                    const response = await applyRemoteCanvasOperations(source.id, pendingJournal.request);
+                    const response = await submitPendingCanvasMutation(pendingJournal);
                     requireSaveSession();
+                    submittedMutationId = firstPendingCanvasMutation(source.id)?.request.mutationId || submittedMutationId;
                     savedRevision = Number(response.project.revision);
                 } else {
                     savedRevision = Number(current.revision);
@@ -1261,8 +1339,9 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                     await persistPendingCanvasMutation(pending);
                     submittedMutationId = request.mutationId;
                     useSyncProgressStore.getState().setProjectProgress(source.id, { phase: "saving", message: base ? "正在提交画布操作" : "正在创建画布" });
-                    const response = await applyRemoteCanvasOperations(source.id, request);
+                    const response = await submitPendingCanvasMutation(pending);
                     requireSaveSession();
+                    submittedMutationId = firstPendingCanvasMutation(source.id)?.request.mutationId || submittedMutationId;
                     savedRevision = Number(response.project.revision);
                 }
             }

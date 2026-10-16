@@ -52,5 +52,16 @@ export function createCanvasMutationJournal(dependencies: JournalDependencies) {
         });
     }
 
-    return { readAll, upsert, acknowledge };
+    async function replace(scope: string, mutationId: string, entry: PendingCanvasMutation) {
+        await dependencies.withLock(scope, async () => {
+            const entries = await readAll(scope);
+            const index = entries.findIndex((candidate) => candidate.request.mutationId === mutationId);
+            if (index < 0) throw new Error("未确认的画布操作已被其他页面改变，已保留当前内容");
+            if (entries[index].projectId !== entry.projectId) throw new Error("画布操作标识冲突，已保留未确认内容");
+            entries[index] = entry;
+            await dependencies.storageForScope(scope).setItem(JOURNAL_KEY, JSON.stringify(entries));
+        });
+    }
+
+    return { readAll, upsert, acknowledge, replace };
 }
