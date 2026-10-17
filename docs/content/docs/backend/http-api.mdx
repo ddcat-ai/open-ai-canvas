@@ -74,7 +74,22 @@ description: 信封、错误码与 OpenAPI
 `GET /public/agreements` 无需登录，返回 `{agreements:{user,privacy,credits}}`，每篇包含 `content` 和可选 `updatedAt`，不公开操作人；响应不缓存。管理员 `GET /admin/settings/agreements` 返回 `{setting}`，`PUT` 提交三篇正文 `{user,privacy,credits}`，每篇最多 80000 字；全部清空即关闭该协议功能。
 
 `GET /auth/settings` 新增 `agreementConsentRequired`。用户、隐私协议均非空时，密码登录、验证码登录及注册须提交 `agreeToTerms:true`；注册还须保留原 `acceptedTerms:true`，可选 `inviteCode`。Linux.do 发起请求中的 `agreeToTerms=true/inviteCode` 固定在一次性 OAuth state，回调不重新信任 URL 参数；个人资料重新核验不受站点协议门槛影响。邀请码只在新建账号时绑定。
+## 画布多端编辑状态
 
+登录用户使用 `GET /api/canvas-projects/:id/sync-status` 读取本人画布的 revision、有效节点租约和 Agent 占用摘要；不返回租约凭据或对话正文。`POST /api/canvas-projects/:id/edit-lease` 管理实际文字输入租约，operations 可携带对应 `editProofs`。租约与写入在同一事务内校验，凭据刷新不改变已提交请求的幂等身份。权限、冲突恢复和请求合同见[画布 operations 同步协议](./canvas-operations-sync.mdx)。
+
+## 视频工作台的生成模式
+
+`POST /api/workbench/tasks` 的视频任务根据已校验的 `references` 推导操作类型，客户端不需要提交泛化的 `video` 操作：
+
+| 输入 | 操作 |
+| --- | --- |
+| 无媒体素材 | `text_to_video` |
+| 仅首帧或尾帧图片，可附带音频 | `image_to_video` |
+| 普通参考图、参考视频，或包含普通参考图的组合 | `reference_to_video` |
+| 仅音频 | `audio_to_video` |
+
+图片的 `role=first_frame/last_frame` 表示帧约束；`reference` 或未指定角色表示普通参考，不能静默改成首帧。模式、素材数量和参数共同参与模型能力校验及价格档选择；不支持的组合在创建任务和计费前拒绝。执行输入的 `metadata.videoEditOperation` 与任务操作保持一致，并保留帧素材标识。浏览器自定义渠道的工作台任务使用同一模式规则，其他入口沿用各自的意图解析。
 ## 用户登录日志
 
 菜单“用户与运营 → 用户登录日志”，页面 `/admin/login-logs`。查询在 service 校验管理员权限：匿名 401、普通用户 403。
@@ -197,6 +212,12 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 请求明细保留上游生成与结果下载的独立状态，新增 `upload`、`local_save`、`register` 内部非计费明细；列表和详情通过 `mediaStage` 展示交付摘要。`recordType=request` 排除这些保存明细和下载，`all` 查看全部阶段，`download` 仍仅查看下载。视频下载失败不会再覆盖生成请求的成功记录。
 
 此恢复能力接入声明式媒体协议返回 URL/data URL 的任务路径；旧协议自行下载、协议二进制下载端点以及无恢复记录的历史失败任务不自动补录。历史任务需先核实上游结果可用性、资源归属及原账单，再单独制定修复动作。
+
+## 素材读取合同
+
+素材详情、批量读取、分页列表和用户数据快照统一返回完整素材记录。`id`、`kind`、`title`、分类、状态和主版本以素材表列为准；媒体内容保留在 `data` 中。项目上传资源转换为素材时即写入该合同，媒体大小使用 `data.bytes`；只有存储键的媒体仍返回字符串类型的 `url`（图片为 `dataUrl`），可以为空，由 `storageKey` 定位资源。
+
+已有项目上传素材的资源元数据在读取时组装为同一合同，真实大小从已记录的 `size` 映射为 `bytes`。该过程不创建新素材 ID，也不为缺少资源定位或真实文件大小的素材伪造有效数据。
 
 ## 素材彻底删除
 
@@ -335,6 +356,8 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。参考
 浏览器共享画布缓存发生真实冲突时，不把冲突草稿覆盖到其他标签页的已保存内容，也不提前确认恢复记录。当前标签页继续显示草稿，保留原始基线供刷新恢复；同账号其他画布仍可保存。恢复优先保留已知的后续本地编辑，共享缓存已被其他标签页的已确认结果替换时使用未确认请求的原始投影恢复。恢复记录写入失败或超过快速恢复大小上限时显示本地错误，不能声称草稿已安全保存。
 
 Agent 发送消息和通过审批前，仅同步所属画布及其当前、待确认快照引用的素材；无关画布或素材的冲突不阻断当前操作。多个保存调用仍串行执行，每个调用等待并确认自己的范围，当前画布保存失败继续阻止 Agent 请求。后台自动同步仍负责其余待确认数据。
+
+打开画布时，旧浏览器缓存与云端更新按会话原基线三方合并，再同时更新编辑器与缓存。不能先把最新云端版本设为基线、再直接提交旧缓存，否则其他设备或 Agent 新增而缓存中没有的节点会被误判为删除。已落盘的明确删除请求仍按原 journal 重放；同字段冲突停止合并。对于没有可验证内容哈希、又与云端不同的旧缓存，合并前在当前账号的 localforage 中保存最多三份恢复副本（`yingce:canvas-unverified-recovery:<canvasId>`）；副本落盘失败时不替换本地内容、不发送推导删除。
 
 云端 Agent、媒体生成终态回写、预演台、创作提交以及 LibTV/TapNow 导入都复用同一 operations 服务。Agent 事件中的 `canvasPatch` 只是一种有界通知；过大、删除或无法完整表达的变更使用 `requiresRefresh: true`，客户端重新读取后按未确认请求继续重放。用户界面不提供版本记录、加载云端版、覆盖云端或手动重试入口，失败请求由后台自动重放并在同步状态中显示当前状态。
 

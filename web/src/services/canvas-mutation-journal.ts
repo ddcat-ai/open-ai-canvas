@@ -7,6 +7,9 @@ export type PendingCanvasMutation = {
     request: CanvasOperationsRequest;
     baseline?: CanvasProject;
     prepared: CanvasProject;
+    localPrepared?: CanvasProject;
+    editVersions?: Record<string, number>;
+    editSession?: string;
     createdAt: string;
 };
 

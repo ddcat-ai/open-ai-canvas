@@ -9,14 +9,16 @@ const dir = mkdtempSync(join(tmpdir(), "canvas-editor-refresh-"));
 const root = new URL("../src/", import.meta.url);
 const dependencies = join(dir, "dependencies.ts");
 const paths: Record<string, string> = {
+    "json-canonicalize": import.meta.resolve("json-canonicalize"),
     "@/lib/canvas/agent-canvas-patch": join(dir, "patch.ts"),
     "@/lib/canvas/canvas-appearance": join(dir, "appearance.ts"),
     "@/lib/canvas-theme": join(dir, "theme.ts"),
+    "@/lib/canvas/canvas-persistent-nodes": join(dir, "persistent-nodes.ts"),
     "@/services/user-data-sync-media": join(dir, "media.ts"),
 };
 function copySource(source: string, name: string) {
     const code = readFileSync(new URL(source, root), "utf8");
-    const imports = code.replace(/"(@\/[^"]+|react|antd|react-router)"/g, (_, specifier: string) => JSON.stringify(paths[specifier] ?? dependencies));
+    const imports = code.replace(/"(@\/[^"]+|react|antd|react-router|json-canonicalize)"/g, (_, specifier: string) => JSON.stringify(paths[specifier] ?? dependencies));
     writeFileSync(join(dir, name), "const setTimeout = () => 1; const clearTimeout = () => {};\n" + imports);
 }
 writeFileSync(dependencies, `
@@ -37,6 +39,11 @@ export function useCallback(callback, deps) {
     const state = slot("callback", () => ({}));
     if (!sameDeps(state.deps, deps)) { state.deps = deps; state.callback = callback; }
     return state.callback;
+}
+export function useMemo(create, deps) {
+    const state = slot("memo", () => ({}));
+    if (!sameDeps(state.deps, deps)) { state.deps = deps; state.value = create(); }
+    return state.value;
 }
 export function useEffect(effect, deps) {
     const state = slot("effect", () => ({}));
@@ -75,6 +82,16 @@ export const hydrateAssistantImages = () => new Promise(() => {});
 export const listAddedSkills = async () => ({ skills: [] });
 export const flushCanvasStorePersistence = async () => {};
 export const saveRemoteUserDataNow = async () => {};
+export const prepareCanvasForCloudAction = async () => ({ source: "saved" });
+export const refreshCanvasAfterAgent = async () => {};
+export const getCanvasSyncStatus = async () => ({ leases: [], revision: fixture.project.revision });
+export const canvasEditLeases = { tick: async () => {}, statusToken: () => undefined, status: () => {} };
+export const startCanvasSyncPolling = () => () => {};
+export const getActiveUserScope = () => "editor-test-user";
+export const waitForCanvasSync = promise => promise;
+export class CanvasSyncPendingError extends Error {
+    constructor(message) { super(message); this.name = "CanvasSyncPendingError"; }
+}
 export const createCanvasProjectWithRemoteSync = async () => ({ id: "new" });
 export const deleteCanvasProjectsWithRemoteSync = async () => {};
 export const removeCanvasDrawing = async () => {};
@@ -88,6 +105,7 @@ export const getResourceBlob = unexpected, isResourceUrl = unexpected, uploadRes
 copySource("lib/canvas/agent-canvas-patch.ts", "patch.ts");
 copySource("lib/canvas/canvas-appearance.ts", "appearance.ts");
 copySource("lib/canvas-theme.ts", "theme.ts");
+copySource("lib/canvas/canvas-persistent-nodes.ts", "persistent-nodes.ts");
 copySource("services/user-data-sync-media.ts", "media.ts");
 copySource("pages/canvas/use-canvas-project-lifecycle.ts", "lifecycle.ts");
 const { fixture, flushEffects, dispose } = await import(dependencies);
@@ -142,9 +160,9 @@ function mount(project = base()) {
     fixture.updates = [];
     fixture.resets = 0;
     fixture.themeChanges = [];
-    const refresh = (incoming: CanvasProject, previous = fixture.project) => {
+    const refresh = (incoming: CanvasProject, previous = fixture.project, source?: "sync" | "agent" | "recovery") => {
         fixture.project = incoming;
-        for (const listener of fixture.listeners) listener(incoming, previous);
+        for (const listener of fixture.listeners) listener(incoming, previous, source);
     };
     return { options, render, refresh };
 }
@@ -264,4 +282,50 @@ test("changing the resource identity on both sides still fails without updating 
     expect(options.nodesRef.current).toBe(local);
     expect(options.chatSessionsRef.current).toBe(before.chatSessions);
     expect(options.canvasAppearance.mode).toBe("dark");
+});
+
+test("a backed-up cloud recovery replaces all editor fields and resets history once", () => {
+    const before = base();
+    const { options, refresh, render } = mount(before);
+    options.nodesRef.current = [{ ...before.nodes[0], title: "Local conflicting title" }];
+    options.nodes = options.nodesRef.current;
+    render();
+    expect(fixture.project.nodes[0].title).toBe("Local conflicting title");
+    fixture.updates = [];
+    const incoming = remoteRoot(before);
+    refresh(incoming, before, "recovery");
+    expect(options.nodesRef.current).toBe(incoming.nodes);
+    expect(options.connectionsRef.current).toBe(incoming.connections);
+    expect(options.chatSessionsRef.current).toBe(incoming.chatSessions);
+    expect(options.activeChatIdRef.current).toBe("remote-chat");
+    expect(options.canvasAppearance.mode).toBe("light");
+    expect(options.backgroundMode).toBe("lines");
+    expect(options.showImageInfo).toBe(true);
+    expect(options.viewportRef.current).toBe(before.viewport);
+    expect(fixture.resets).toBe(1);
+    expect(fixture.themeChanges).toEqual(["light"]);
+    render();
+    expect(fixture.updates).toEqual([]);
+});
+
+test("cloud recovery waits for unpersisted editor changes before replacing the backed-up draft", () => {
+    const before = base();
+    const { options, refresh, render } = mount(before);
+    const latest = [{ ...before.nodes[0], title: "Latest editor title" }];
+    options.nodesRef.current = latest;
+    options.nodes = latest;
+    render(false);
+    const incoming = remoteRoot(before);
+
+    expect(() => refresh(incoming, before, "recovery")).toThrow("最新编辑正在保存到本地");
+    expect(options.nodesRef.current).toBe(latest);
+    expect(options.connectionsRef.current).toBe(before.connections);
+    expect(fixture.resets).toBe(0);
+    expect(fixture.themeChanges).toEqual([]);
+
+    render();
+    expect(fixture.project.nodes[0].title).toBe("Latest editor title");
+    expect(() => refresh(incoming, fixture.project, "recovery")).not.toThrow();
+    expect(options.nodesRef.current).toBe(incoming.nodes);
+    expect(fixture.resets).toBe(1);
 });

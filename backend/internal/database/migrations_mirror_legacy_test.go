@@ -208,7 +208,7 @@ func assertMirrorFixtureUpgrade(t *testing.T, db *gorm.DB) {
 		before[table.Name] = snapshotMirrorTable(t, db, table.Name, nil, "")
 	}
 	report, err := CheckSchemaUpgrade(db)
-	if err != nil || report.Current != 40 || report.Expected != MirrorSchemaVersion || report.PendingMigrations != 24 || report.Lineage != MirrorSchemaLineage || !report.LegacySMSResave || !report.LegacyFeatureReview || report.LegacyLinkedCanvases != 1 || report.LegacyInspirations != 1 || report.LegacyCanvasDrawings != 1 || report.LegacyGitHubIDs != 1 || !report.LegacyGitHubEnabled {
+	if err != nil || report.Current != 40 || report.Expected != MirrorSchemaVersion || report.PendingMigrations != len(mirrorMigrationPlan())-40 || report.Lineage != MirrorSchemaLineage || !report.LegacySMSResave || !report.LegacyFeatureReview || report.LegacyLinkedCanvases != 1 || report.LegacyInspirations != 1 || report.LegacyCanvasDrawings != 1 || report.LegacyGitHubIDs != 1 || !report.LegacyGitHubEnabled {
 		t.Fatalf("unexpected legacy preflight: %+v error=%v", report, err)
 	}
 	for attempt := 0; attempt < 2; attempt++ {

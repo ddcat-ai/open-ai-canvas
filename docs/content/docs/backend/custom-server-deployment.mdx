@@ -1,21 +1,21 @@
 ---
 title: 二开版本服务器部署与旧站升级
-description: v1.6.8.6-custom.1 的源码部署入口、旧库迁移、隔离演练和回退边界
+description: v1.6.8.9-custom.1 的源码部署入口、旧库迁移、隔离演练和回退边界
 ---
 
 # 二开版本服务器部署与旧站升级
 
-`1.6.8.6-custom.1` 在此前二开版本基础上合并官方 `v1.6.8.6`，包含服务商目录与秘塔一键接入、Agent 媒体审批与任务恢复、素材跨页批量操作、音频配置、错误脱敏、数据库查询优化、分镜资产与剪辑工作台更新。保留画布时间戳单调递增、不同字段并发保存、失败重试、跨标签页草稿恢复、插件上传错误分类及重复安装状态、旧协议与画布图片兼容、腾讯 COS 访问和首页更新日志隐藏。
+`1.6.8.9-custom.1` 在此前二开版本基础上合并官方 `v1.6.8.9`，包含画布多端同步、输入租约、Agent 单画布排他、冲突草稿恢复、生成结果素材绑定及视频工作台模式与计价修复。保留画布时间戳单调递增、不同字段并发保存、失败重试、跨标签页原子草稿队列、工作台参考素材拖拽上传、插件上传错误分类及重复安装状态、旧协议与画布图片兼容、腾讯 COS 访问和首页更新日志隐藏。
 
 融合时修正了两处新版回归：普通积分流水备注只做脱敏，避免将“500 积分充值包”识别为 HTTP 错误；账户首次创建与奖励入账并发时，插入冲突后重新读取实际余额。两项均保留原持久账本与现有计费事务。
 
-本次新增数据库迁移：已融合库从 57 到 59，旧二开 lineage 从 62 到 64；纯官方的 55/56 对应本分发版的 58/59 或 63/64，不能直接使用官方迁移器。既有迁移名称、校验和及应用时间保持原值，只在末尾追加服务商来源字段与 SQL 性能索引操作。SQLite 需要回填既有任务及调用日志的 epoch 时间戳，大库须预留迁移时间；PostgreSQL 同样需要新增字段和索引。先在一致性备份副本执行 `migrate-schema check`、`up`、`verify`，核对资金、订阅和资源数据后再安排实际切换。
+本次新增数据库迁移：已融合库从 59 到 60，旧二开 lineage 从 64 到 65；纯官方的 57 对应本分发版的 60 或 65，不能直接使用官方迁移器。既有迁移名称、校验和及应用时间保持原值，只在末尾追加画布输入租约、Agent 执行就绪标记与活动索引。标记仅按任务 ID 和用户归属回填；大库须预留迁移时间。先在一致性备份副本执行 `migrate-schema check`、`up`、`verify`，核对资金、订阅和资源数据后再安排实际切换。
 
-这次需同时更新 backend、web 和 yingce-agent 的自有镜像；Agent 的运行时工具协议也有上游改动。保留原项目、环境文件、数据挂载及 PostgreSQL、Redis 主版本。完成迁移后，旧应用不支持新 schema，不能仅切回旧镜像；回退须停写并恢复同一时间点的数据库、原密钥、数据及匹配镜像。应用上线后的新增支付、提现和任务需要先做数据保全与对账，不能直接回灌旧备份。
+这次需同步发布 backend、web 和 yingce-agent 的自有镜像，前后端必须识别同一租约和画布恢复协议。保留原项目、环境文件、数据挂载及 PostgreSQL、Redis 主版本。完成迁移后，旧应用不支持新 schema，不能仅切回旧镜像；回退须停写并恢复同一时间点的数据库、原密钥、数据及匹配镜像。应用上线后的新增支付、提现和任务需要先做数据保全与对账，不能直接回灌旧备份。
 
-本分发版基于官方 `v1.6.8.6`，版本身份见 `SOURCE_RELEASE.json`。相对 `v1.6.8.5` 无新增数据库结构迁移，仍需沿用二开数据库迁移链并先备份。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，旧服务名为 `mt-backend/mt-web` 时使用 `docker-compose.server.legacy.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
+本分发版基于官方 `v1.6.8.9`，版本身份见 `SOURCE_RELEASE.json`，沿用二开数据库迁移链并先备份。保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控。服务器使用自有源码镜像和 `docker-compose.server.yml`，旧服务名为 `mt-backend/mt-web` 时使用 `docker-compose.server.legacy.yml`，不安装官方 Host Updater。官方在线更新会用官方镜像替换二开代码；三个官方安装入口检测到本分发清单时拒绝覆盖。
 
-生产配置和升级工具已按此前实际旧站检查结果适配。此前通过只读 SSH 核对了实际容器、连接身份、迁移账本、旧功能使用计数、密钥权限和代理；本次 v1.6.8.6 融合先在本地隔离环境完成合并，线上切换仍需按升级脚本先备份再执行。用户已确认公网 HTTPS 部署在腾讯云，沿用现有云端入口及 HTTP 回源，无需在源站新增证书；源站只监听 HTTP 不能据此判断公网缺少 HTTPS。用户也已确认社区灵感发布/审核/点赞/导入/同步、灵感关联画布及只读规则、服务器绘图文档副本采用官方新版，不再移植对应旧业务实现，详见 `SOURCE_RELEASE.json` 的 `upstreamReplacementModules`。本机没有 Docker Engine，Linux 镜像构建、备份恢复及容器启动仍需服务器隔离验收。旧数据库结构兼容不代表保留范围内的旧功能已迁入，不能直接覆盖整站上线。
+生产配置和升级工具已按此前实际旧站检查结果适配。此前通过只读 SSH 核对了实际容器、连接身份、迁移账本、旧功能使用计数、密钥权限和代理；本次 v1.6.8.9 融合先在本地隔离环境完成合并，线上切换仍需按升级脚本先备份再执行。用户已确认公网 HTTPS 部署在腾讯云，沿用现有云端入口及 HTTP 回源，无需在源站新增证书；源站只监听 HTTP 不能据此判断公网缺少 HTTPS。用户也已确认社区灵感发布/审核/点赞/导入/同步、灵感关联画布及只读规则、服务器绘图文档副本采用官方新版，不再移植对应旧业务实现，详见 `SOURCE_RELEASE.json` 的 `upstreamReplacementModules`。本机没有 Docker Engine，Linux 镜像构建、备份恢复及容器启动仍需服务器隔离验收。旧数据库结构兼容不代表保留范围内的旧功能已迁入，不能直接覆盖整站上线。
 
 ## 旧线上项目的兼容结论
 
@@ -24,8 +24,8 @@ description: v1.6.8.6-custom.1 的源码部署入口、旧库迁移、隔离演�
 | 范围 | 当前结果 | 升级要求 |
 | --- | --- | --- |
 | 订阅、额度、邀请、奖励、提现、协议 | 已迁入新版，兼容旧业务表 | 在真实备份副本核对套餐、订单、余额和审核状态 |
-| 旧数据库结构 | 专用 schema 40 → 62 → 64 路径 | 保留 1–62 身份并追加 63/64；未知、部分或混合账本拒绝迁移 |
-| 当前已融合的官方库 | schema 57 → 59 | 保留 1–57 身份并追加 58/59，不改写历史迁移记录 |
+| 旧数据库结构 | 专用 schema 40 → 62 → 64 → 65 路径 | 保留 1–64 身份并追加 65；未知、部分或混合账本拒绝迁移 |
+| 当前已融合的官方库 | schema 57 → 59 → 60 | 保留 1–59 身份并追加 60，不改写历史迁移记录 |
 | 旧短信配置 | 提供显式离线转换 | 沿用原密钥和有效管理员，不发送短信；核对认证策略 |
 | GitHub 登录、绑定和解绑 | 尚未迁入 | 原登录身份或启用配置存在时先补兼容；GitHub-only 用户可能失去登录入口 |
 | 社区灵感、发布、审核、点赞、导入和同步 | 用户确认改用官方新版 | 不再移植旧社区流程；以新版实际提供的灵感功能为准 |
@@ -47,11 +47,11 @@ description: v1.6.8.6-custom.1 的源码部署入口、旧库迁移、隔离演�
 在归档所在目录执行摘要校验，替换实际文件名，再解压：
 
 ```bash
-sha256sum -c mirror-canvas-custom-1.6.8.6-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
-mkdir -p /opt/mirror-canvas/releases/1.6.8.6-custom.1
-tar -xzf mirror-canvas-custom-1.6.8.6-custom.1-YYYYMMDD-HHMMSS.tar.gz \
-  -C /opt/mirror-canvas/releases/1.6.8.6-custom.1
-cd /opt/mirror-canvas/releases/1.6.8.6-custom.1
+sha256sum -c mirror-canvas-custom-1.6.8.9-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
+mkdir -p /opt/mirror-canvas/releases/1.6.8.9-custom.1
+tar -xzf mirror-canvas-custom-1.6.8.9-custom.1-YYYYMMDD-HHMMSS.tar.gz \
+  -C /opt/mirror-canvas/releases/1.6.8.9-custom.1
+cd /opt/mirror-canvas/releases/1.6.8.9-custom.1
 install -d -m 700 /etc/mirror-canvas
 ```
 
@@ -95,7 +95,7 @@ bash scripts/server-upgrade.sh inspect \
 ```bash
 bash scripts/server-upgrade.sh backup \
   --project mirror-live --env-file /private/legacy.env \
-  --destination /private/backups/before-custom-1.6.8.6
+  --destination /private/backups/before-custom-1.6.8.9
 ```
 
 原 Compose 把凭据直接写在服务配置中、确实没有 env 文件时使用 `--no-env-file`，工具禁止隐式加载其他 `.env`，并与实际容器环境核对。不要临时编造一套新数据库凭据。
@@ -130,7 +130,7 @@ bash scripts/server-source.sh build \
   --project mirror-live --env-file /private/custom-server.env \
   --compose-file docker-compose.server.legacy.yml
 bash scripts/server-upgrade.sh rehearse \
-  --backup /private/backups/before-custom-1.6.8.6 \
+  --backup /private/backups/before-custom-1.6.8.9 \
   --env-file /private/custom-server.env \
   --compose-file docker-compose.server.legacy.yml
 ```

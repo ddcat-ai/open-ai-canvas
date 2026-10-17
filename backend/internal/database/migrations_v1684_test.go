@@ -27,6 +27,31 @@ var v1684Indexes = []struct {
 
 func applyPublishedMigrationBoundary(t *testing.T, db *gorm.DB, plan []migration, boundary int64) {
 	t.Helper()
+	applyPublishedMigrationPlan(t, db, plan, boundary)
+	// Historical AutoMigrate operations use today's models; restore the actual
+	// pre-v1.6.8.4 columns and indexes before exercising the appended migrations.
+	for _, item := range v1684Indexes {
+		if err := db.Exec(`DROP INDEX IF EXISTS "` + item.name + `"`).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range []struct {
+		entity any
+		field  string
+	}{
+		{&model.ModelChannel{}, "CatalogProviderID"},
+		{&model.ChannelModel{}, "CatalogModelKey"},
+		{&model.ApiCallLog{}, "CreatedAtEpoch"},
+		{&model.Task{}, "CreatedAtEpoch"},
+	} {
+		if err := db.Migrator().DropColumn(item.entity, item.field); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func applyPublishedMigrationPlan(t *testing.T, db *gorm.DB, plan []migration, boundary int64) {
+	t.Helper()
 	if err := db.AutoMigrate(&schemaMigration{}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,26 +74,6 @@ func applyPublishedMigrationBoundary(t *testing.T, db *gorm.DB, plan []migration
 			Version: item.version, Name: item.name, Checksum: item.checksum,
 			AppliedAt: appliedAt.Add(time.Duration(item.version) * time.Minute),
 		}).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Historical AutoMigrate operations use today's models; restore the actual
-	// pre-v1.6.8.4 columns and indexes before exercising the appended migrations.
-	for _, item := range v1684Indexes {
-		if err := db.Exec(`DROP INDEX IF EXISTS "` + item.name + `"`).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, item := range []struct {
-		entity any
-		field  string
-	}{
-		{&model.ModelChannel{}, "CatalogProviderID"},
-		{&model.ChannelModel{}, "CatalogModelKey"},
-		{&model.ApiCallLog{}, "CreatedAtEpoch"},
-		{&model.Task{}, "CreatedAtEpoch"},
-	} {
-		if err := db.Migrator().DropColumn(item.entity, item.field); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -220,7 +225,7 @@ func TestV1684UpgradePreservesPublishedCustomDatabases(t *testing.T) {
 			}
 			ledger := snapshotMirrorTable(t, db, "schema_migrations", nil, "")
 			report, err := CheckSchemaUpgrade(db)
-			if err != nil || report.Current != boundary || report.Expected != expected || report.Lineage != wantLineage || report.PendingMigrations != 2 || report.Ready {
+			if err != nil || report.Current != boundary || report.Expected != expected || report.Lineage != wantLineage || report.PendingMigrations != int(expected-boundary) || report.Ready {
 				t.Fatalf("unexpected published preflight: %+v error=%v", report, err)
 			}
 			var upgradedLedger mirrorTableSnapshot
@@ -315,7 +320,11 @@ func TestV1684MigrationPlansFreezePublishedBusinessIdentities(t *testing.T) {
 		{schemaMigrations, 55, "mirror_subscription_plans", "sha256:mirror-subscription-plans-v55"},
 		{schemaMigrations, 56, "mirror_invite_rewards_and_agreement_consent", "sha256:mirror-invite-rewards-and-agreement-consent-v56"},
 		{schemaMigrations, 57, "mirror_subscription_quota_caps", "sha256:mirror-subscription-quota-caps-v57"},
+		{schemaMigrations, 58, "provider_catalog_source", "sha256:provider-catalog-source-v55"},
+		{schemaMigrations, 59, "sql_perf_indexes", "sha256:sql-perf-indexes-v56-20261016"},
 		{mirrorMigrationPlan(), 62, "mirror_legacy_compatibility", "sha256:mirror-legacy-compatibility-v62"},
+		{mirrorMigrationPlan(), 63, "provider_catalog_source", "sha256:provider-catalog-source-v55"},
+		{mirrorMigrationPlan(), 64, "sql_perf_indexes", "sha256:sql-perf-indexes-v56-20261016"},
 	} {
 		found := false
 		for _, migration := range item.plan {

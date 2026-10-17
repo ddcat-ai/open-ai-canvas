@@ -70,20 +70,25 @@ async function readRemoteTextResource(storageKey: string) {
     }
 }
 
-export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new Map<string, string>(), onUploaded?: () => void, preserveTextContent = false): Promise<T> {
+export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new Map<string, string>(), onUploaded?: () => void, preserveTextContent = false, assertSession?: () => void): Promise<T> {
+    assertSession?.();
     if (!value || typeof value !== "object") return value;
     // 文本节点也会携带 file 资源的 storageKey。这个 key 用于素材归属和
     // Agent 读取文件，不能因此把节点正文替换成 /api/resources/.../file。
     const currentPreserveTextContent = preserveTextContent || (typeof (value as { type?: unknown }).type === "string" && (value as unknown as { type: string }).type === "text");
     if (Array.isArray(value)) {
         const result: unknown[] = [];
-        for (const item of value) result.push(await ensureRemoteResourceReferences(item, uploaded, onUploaded, currentPreserveTextContent));
+        for (const item of value) {
+            result.push(await ensureRemoteResourceReferences(item, uploaded, onUploaded, currentPreserveTextContent, assertSession));
+            assertSession?.();
+        }
         return result as T;
     }
 
     const next: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value)) {
-        next[key] = await ensureRemoteResourceReferences(child, uploaded, onUploaded, currentPreserveTextContent);
+        next[key] = await ensureRemoteResourceReferences(child, uploaded, onUploaded, currentPreserveTextContent, assertSession);
+        assertSession?.();
     }
 
     const storageKey = typeof next.storageKey === "string" ? next.storageKey : "";
@@ -94,12 +99,14 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
         const inline = inlineMediaDataUrl(next);
         if (!inline) return next as T;
         const identity = await inlineMediaUploadIdentity(inline);
+        assertSession?.();
         const cached = uploaded.get(identity);
         if (cached) {
             uploaded.set(inline, cached);
             return applyResourceReference(next, cached, currentPreserveTextContent) as T;
         }
-        const resourceStorage = await uploadInlineDataUrl(inline, identity);
+        const resourceStorage = await uploadInlineDataUrl(inline, identity, assertSession);
+        assertSession?.();
         uploaded.set(identity, resourceStorage);
         uploaded.set(inline, resourceStorage);
         onUploaded?.();
@@ -108,7 +115,8 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
 
     const cached = uploaded.get(storageKey);
     if (cached) return applyResourceReference(next, cached, currentPreserveTextContent) as T;
-    const resourceStorage = await uploadLocalStorageKey(storageKey, next);
+    const resourceStorage = await uploadLocalStorageKey(storageKey, next, assertSession);
+    assertSession?.();
     uploaded.set(storageKey, resourceStorage);
     onUploaded?.();
     return applyResourceReference(next, resourceStorage, currentPreserveTextContent) as T;
@@ -149,12 +157,16 @@ export function inlineMediaDataUrl(payload: Record<string, unknown>) {
     return "";
 }
 
-export async function uploadInlineDataUrl(dataUrl: string, identity: string) {
+export async function uploadInlineDataUrl(dataUrl: string, identity: string, assertSession?: () => void) {
+    assertSession?.();
     const response = await fetch(dataUrl);
+    assertSession?.();
     if (!response.ok) throw new Error("内嵌媒体读取失败");
     const blob = await response.blob();
+    assertSession?.();
     const kind: "image" | "video" | "audio" | "file" = blob.type.startsWith("image/") ? "image" : blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
     const resource = await uploadResourceFile(blob, kind, { idempotencyKey: identity });
+    assertSession?.();
     return resourceStorageKey(resource.id);
 }
 
@@ -163,8 +175,10 @@ export async function inlineMediaUploadIdentity(dataUrl: string) {
     return `inline:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export async function uploadLocalStorageKey(storageKey: string, payload: Record<string, unknown>) {
+export async function uploadLocalStorageKey(storageKey: string, payload: Record<string, unknown>, assertSession?: () => void) {
+    assertSession?.();
     const blob = storageKey.startsWith("image:") ? await getImageBlob(storageKey) : await getMediaBlob(storageKey);
+    assertSession?.();
     if (!blob) throw new Error(`本地媒体不存在，无法同步：${storageKey}`);
     const kind = blob.type.startsWith("image/") ? "image" : blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
     const resource = await uploadResourceFile(blob, kind, {
@@ -173,6 +187,7 @@ export async function uploadLocalStorageKey(storageKey: string, payload: Record<
         durationMs: numberValue(payload.durationMs),
         idempotencyKey: storageKey,
     });
+    assertSession?.();
     return resourceStorageKey(resource.id);
 }
 
