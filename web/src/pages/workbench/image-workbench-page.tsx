@@ -1,6 +1,6 @@
 import { App, Button, Input, InputNumber, Modal, Progress, Segmented, Select, Spin, Switch, Tooltip } from "antd";
 import { Check, Camera, ChevronDown, Clapperboard, Expand, FileImage, History, ImagePlus, Images, LoaderCircle, Mic, Palette, Plus, RotateCcw, Search, ShoppingBag, Sparkles, Upload, UserRound, Video, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useSearchParams } from "react-router";
 
 import { ImageSizePicker } from "@/components/image-size-picker";
@@ -136,6 +136,10 @@ function revokeReferencePreview(reference: WorkbenchReference) {
     if (reference.previewUrl.startsWith("blob:")) URL.revokeObjectURL(reference.previewUrl);
 }
 
+export function hasFileTransfer(dataTransfer: DataTransfer) {
+    return Array.from(dataTransfer.items || []).some((item) => item.kind === "file") || Array.from(dataTransfer.types || []).includes("Files") || dataTransfer.files.length > 0;
+}
+
 // 当后台工具副标题看起来像模型 ID（前后端配置错误遗留），回退到工具描述或留空，避免泄露原始模型标识。
 function isModelIdLike(value: string | undefined) {
     if (!value) return true;
@@ -204,6 +208,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     const [estimateTone, setEstimateTone] = useState<"quote" | "local" | "usage" | "loading" | "unavailable">("unavailable");
     const fileRef = useRef<HTMLInputElement>(null);
     const [uploadSlotKey, setUploadSlotKey] = useState<string | undefined>();
+    const [draggingReferenceTarget, setDraggingReferenceTarget] = useState<string | null>(null);
     const preferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberImageSettings = useCreationPreferencesStore((state) => state.rememberImageSettings);
     const rememberVideoSettings = useCreationPreferencesStore((state) => state.rememberVideoSettings);
@@ -515,13 +520,13 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         }
     };
 
-    const addFiles = async (files: FileList | File[], targetSlotKey = uploadSlotKey) => {
+    const addFiles = async (files: FileList | File[], targetSlotKey?: string) => {
         const list = Array.from(files);
         const slot = tool?.inputContract?.slots.find((item) => item.key === targetSlotKey);
         const allowedTypes = slot?.mediaTypes || (kind === "image" ? ["image"] : ["image", "video", "audio"]);
         const accepted = list.filter((file) => allowedTypes.some((type) => file.type.startsWith(`${type}/`)));
         if (accepted.length !== list.length) message.warning(`该输入槽位仅支持${allowedTypes.map((type) => (type === "image" ? "图片" : type === "video" ? "视频" : "音频")).join("、")}`);
-        const currentCount = references.filter((reference) => reference.slotKey === targetSlotKey).length;
+        const currentCount = referencesRef.current.filter((reference) => reference.slotKey === targetSlotKey).length;
         const maxCount = slot?.maxCount || (kind === "image" ? imageProfile?.references.maxImages || 0 : (videoProfile?.references.maxImages || 0) + (videoProfile?.references.maxVideos || 0) + (videoProfile?.references.maxAudios || 0));
         const picked = accepted.slice(0, Math.max(0, maxCount - currentCount));
         if (picked.length < accepted.length) message.warning("部分素材超过当前输入槽位数量上限，未添加");
@@ -549,6 +554,33 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 }
             }),
         );
+    };
+
+    const referenceDropTarget = (slotKey?: string) => slotKey || "__all__";
+    const isReferenceDropActive = (slotKey?: string) => draggingReferenceTarget === referenceDropTarget(slotKey);
+    const handleReferenceDragEnter = (event: DragEvent<HTMLElement>, slotKey?: string) => {
+        if (!hasFileTransfer(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDraggingReferenceTarget(referenceDropTarget(slotKey));
+    };
+    const handleReferenceDragOver = (event: DragEvent<HTMLElement>, slotKey?: string) => {
+        if (!hasFileTransfer(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "copy";
+        setDraggingReferenceTarget(referenceDropTarget(slotKey));
+    };
+    const handleReferenceDragLeave = (event: DragEvent<HTMLElement>, slotKey?: string) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        if (isReferenceDropActive(slotKey)) setDraggingReferenceTarget(null);
+    };
+    const handleReferenceDrop = (event: DragEvent<HTMLElement>, slotKey?: string) => {
+        if (!hasFileTransfer(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDraggingReferenceTarget(null);
+        if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files, slotKey);
     };
 
     const removeReference = (reference: WorkbenchReference) => {
@@ -1086,7 +1118,14 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     </span>
                                     <div className="workbench-toolbar-actions">
                                         <Tooltip title="添加参考素材">
-                                            <button type="button" aria-label="添加参考素材" onClick={() => fileRef.current?.click()}>
+                                            <button
+                                                type="button"
+                                                aria-label="添加参考素材"
+                                                onClick={() => {
+                                                    setUploadSlotKey(undefined);
+                                                    fileRef.current?.click();
+                                                }}
+                                            >
                                                 <Upload />
                                             </button>
                                         </Tooltip>
@@ -1107,7 +1146,14 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                                 fileRef.current?.click();
                                             };
                                             return (
-                                                <section className="workbench-reference-slot" key={slot.key}>
+                                                <section
+                                                    className={`workbench-reference-slot workbench-reference-dropzone${isReferenceDropActive(slot.key) ? " is-dragging" : ""}`}
+                                                    key={slot.key}
+                                                    onDragEnter={(event) => handleReferenceDragEnter(event, slot.key)}
+                                                    onDragOver={(event) => handleReferenceDragOver(event, slot.key)}
+                                                    onDragLeave={(event) => handleReferenceDragLeave(event, slot.key)}
+                                                    onDrop={(event) => handleReferenceDrop(event, slot.key)}
+                                                >
                                                     <div className="workbench-reference-slot-heading">
                                                         <div className="workbench-reference-slot-copy">
                                                             <div className="workbench-reference-slot-title">
@@ -1154,7 +1200,13 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                         })}
                                     </div>
                                 ) : (
-                                    <div className="workbench-reference-grid">
+                                    <div
+                                        className={`workbench-reference-grid workbench-reference-dropzone${isReferenceDropActive() ? " is-dragging" : ""}`}
+                                        onDragEnter={(event) => handleReferenceDragEnter(event)}
+                                        onDragOver={(event) => handleReferenceDragOver(event)}
+                                        onDragLeave={(event) => handleReferenceDragLeave(event)}
+                                        onDrop={(event) => handleReferenceDrop(event)}
+                                    >
                                         {references.map((reference) => (
                                             <ReferenceCard
                                                 key={reference.id}
@@ -1196,6 +1248,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     multiple
                                     onChange={(event) => {
                                         if (event.target.files) void addFiles(event.target.files, uploadSlotKey);
+                                        setUploadSlotKey(undefined);
                                         event.currentTarget.value = "";
                                     }}
                                 />

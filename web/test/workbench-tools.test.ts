@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { filterWorkbenchTools, workbenchTaskSnapshot } from "../src/pages/workbench/image-workbench-page";
+import { filterWorkbenchTools, hasFileTransfer, workbenchTaskSnapshot } from "../src/pages/workbench/image-workbench-page";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { WorkbenchTool } from "@/services/api/workbench";
 
@@ -50,5 +50,16 @@ describe("filterWorkbenchTools", () => {
     test("searches tool description and returns all tools for blank query", () => {
         expect(filterWorkbenchTools(tools, "all", "电商").map((tool) => tool.id)).toEqual(["product"]);
         expect(filterWorkbenchTools(tools, "all", "  ")).toHaveLength(2);
+    });
+});
+
+describe("hasFileTransfer", () => {
+    test("recognizes OS file drags before files are exposed", () => {
+        expect(hasFileTransfer({ items: [], types: ["Files"], files: [] } as unknown as DataTransfer)).toBe(true);
+        expect(hasFileTransfer({ items: [{ kind: "file" }], types: [], files: [] } as unknown as DataTransfer)).toBe(true);
+    });
+
+    test("ignores text-only drags", () => {
+        expect(hasFileTransfer({ items: [{ kind: "string" }], types: ["text/plain"], files: [] } as unknown as DataTransfer)).toBe(false);
     });
 });
