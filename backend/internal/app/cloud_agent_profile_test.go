@@ -395,9 +395,28 @@ func TestCloudAgentToolsWithoutReadToolsKeepsWrites(t *testing.T) {
 		{"function": map[string]interface{}{"name": "canvas_apply_ops"}},
 		{"function": map[string]interface{}{"name": "ask_user"}},
 	}
-	filtered := cloudAgentToolsWithoutReadTools(tools)
+	filtered := cloudAgentToolsWithoutReadTools(tools, "")
 	if len(filtered) != 2 || stringValue(filtered[0]["function"].(map[string]interface{})["name"]) != "canvas_apply_ops" || stringValue(filtered[1]["function"].(map[string]interface{})["name"]) != "ask_user" {
 		t.Fatalf("soft read guard removed non-read tools: %#v", filtered)
+	}
+}
+
+func TestCloudAgentToolsWithoutReadToolsCanFilterOnlyRepeatedRead(t *testing.T) {
+	tools := []map[string]interface{}{
+		{"function": map[string]interface{}{"name": "canvas_get_state"}},
+		{"function": map[string]interface{}{"name": "canvas_read_storyboard"}},
+		{"function": map[string]interface{}{"name": "canvas_read_text"}},
+		{"function": map[string]interface{}{"name": "canvas_apply_ops"}},
+		{"function": map[string]interface{}{"name": "ask_user"}},
+	}
+	filtered := cloudAgentToolsWithoutReadTools(tools, "canvas_get_state")
+	names := map[string]bool{}
+	for _, tool := range filtered {
+		function, _ := tool["function"].(map[string]interface{})
+		names[stringValue(function["name"])] = true
+	}
+	if names["canvas_get_state"] || !names["canvas_read_storyboard"] || !names["canvas_read_text"] || !names["canvas_apply_ops"] || !names["ask_user"] {
+		t.Fatalf("specific read guard removed required tools: %#v", names)
 	}
 }
 

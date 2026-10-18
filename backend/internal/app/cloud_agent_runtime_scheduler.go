@@ -417,8 +417,8 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 		return s.failCloudAgent(run, &state, cloudAgentContextBudgetMessage(contextBudget))
 	}
 	if softReadGuard {
-		// 只对紧接着的一次模型请求暂时收起只读工具。运行仍保持 running，
-		// 下一步模型可以回复、提问或执行有实际变化的写操作。
+		// 只对紧接着的一次模型请求暂时收起触发重复的只读工具。运行仍保持
+		// running，下一步模型可以读取其它对象、回复、提问或执行写操作。
 		state.ReadLoopNudge = false
 		state.ReadLoopToolName = ""
 		state.ReadLoopCount = 0

@@ -85,20 +85,24 @@ func TestCloudAgentPiReadLoopGuardOnlyFiltersNextConversationRequest(t *testing.
 			t.Fatal(err)
 		}
 		canonical := input.AgentRequests.Canonical
-		hasRead, hasAsk := false, false
+		hasBlockedRead, hasStoryboardRead, hasAsk := false, false, false
 		for _, tool := range canonical.Tools {
 			fn, _ := tool["function"].(map[string]any)
 			name := stringValue(fn["name"])
-			hasRead = hasRead || cloudAgentReadToolReadOnly(name) || name == "canvas_inspect_image"
+			hasBlockedRead = hasBlockedRead || name == "canvas_get_state"
+			hasStoryboardRead = hasStoryboardRead || name == "canvas_read_storyboard"
 			hasAsk = hasAsk || name == "ask_user"
 		}
-		if hasRead || !hasAsk {
-			t.Fatalf("step %d tool availability: read=%v ask=%v", step, hasRead, hasAsk)
+		if hasBlockedRead || !hasStoryboardRead || !hasAsk {
+			t.Fatalf("step %d tool availability: blocked_get_state=%v storyboard_read=%v ask=%v", step, hasBlockedRead, hasStoryboardRead, hasAsk)
 		}
 		nudges := 0
 		for _, message := range canonical.Messages {
 			if strings.Contains(stringField(message, "content"), `"kind":"read_loop"`) {
 				nudges++
+				if !strings.Contains(stringField(message, "content"), "其它只读工具仍可继续使用") {
+					t.Fatalf("step %d read-loop nudge does not describe the scoped guard: %s", step, stringField(message, "content"))
+				}
 			}
 		}
 		wantNudges := 1

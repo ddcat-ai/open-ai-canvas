@@ -33,8 +33,9 @@ func cloudAgentWrite(name string) bool {
 // 该上限高于正常画布分页读取所需次数，但足以在异常循环继续消耗模型额度前止损。
 const cloudAgentMaxReadToolCallsPerRun = 32
 
-// 同一份缓存结果连续回放达到这个次数时只触发一次软收敛：下一步暂时收起只读工具，
-// 让模型使用已有事实继续回复。这里不直接结束运行，也不把 run 标为 failed。
+// 同一份缓存结果连续回放达到这个次数时只触发一次软收敛：下一步暂时收起重复的
+// 只读工具，让模型使用已有事实继续回复或读取其它对象。这里不直接结束运行，
+// 也不把 run 标为 failed。
 const cloudAgentMaxReadReplaysBeforeNudge = 4
 
 func cloudAgentReadToolCacheable(name string) bool {
@@ -59,11 +60,19 @@ func cloudAgentReadToolReadOnly(name string) bool {
 	}
 }
 
-func cloudAgentToolsWithoutReadTools(tools []map[string]interface{}) []map[string]interface{} {
+// cloudAgentToolsWithoutReadTools removes read tools from a temporary model
+// request. When blockedName is provided, only that exact tool is removed so a
+// repeated canvas_get_state cannot also hide canvas_read_storyboard and other
+// reads the model still needs to make progress. An empty name preserves the
+// legacy fail-closed behavior and removes all read tools.
+func cloudAgentToolsWithoutReadTools(tools []map[string]interface{}, blockedName string) []map[string]interface{} {
+	blockedName = strings.TrimSpace(blockedName)
 	filtered := make([]map[string]interface{}, 0, len(tools))
 	for _, tool := range tools {
 		function, _ := tool["function"].(map[string]interface{})
-		if name := stringValue(function["name"]); cloudAgentReadToolReadOnly(name) || name == "canvas_inspect_image" {
+		name := stringValue(function["name"])
+		isReadTool := cloudAgentReadToolReadOnly(name) || name == "canvas_inspect_image"
+		if (blockedName == "" && isReadTool) || (blockedName != "" && name == blockedName) {
 			continue
 		}
 		filtered = append(filtered, tool)

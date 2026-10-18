@@ -197,8 +197,9 @@ type cloudAgentRuntime struct {
 	// ReadToolCalls 记录本轮会读取运行时只读快照的工具调用次数。除了同参缓存护栏，
 	// 还需要一个跨参数的总上限，防止模型通过不断变化 offset/nodeIds 绕过重复读取保护。
 	ReadToolCalls int `json:"readToolCalls,omitempty"`
-	// ReadLoopNudge 是一次性的软收敛信号：下一步模型请求暂时不提供只读工具，
-	// 让 Agent 使用已有结果回复、提问或执行有实际变化的写操作。它不结束运行。
+	// ReadLoopNudge 是一次性的软收敛信号：下一步模型请求暂时收起触发重复的
+	// 只读工具，让 Agent 使用已有结果、读取其它对象或执行有实际变化的写操作。
+	// 它不结束运行。
 	ReadLoopNudge    bool   `json:"readLoopNudge,omitempty"`
 	ReadLoopToolName string `json:"readLoopToolName,omitempty"`
 	ReadLoopCount    int    `json:"readLoopCount,omitempty"`

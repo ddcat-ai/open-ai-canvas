@@ -186,11 +186,15 @@ func cloudAgentApplyReadLoopNudge(canonical *canonicalAgentRequest, state *cloud
 	if toolName == "" {
 		toolName = "只读工具"
 	}
-	canonical.Tools = cloudAgentToolsWithoutReadTools(canonical.Tools)
+	canonical.Tools = cloudAgentToolsWithoutReadTools(canonical.Tools, state.ReadLoopToolName)
 	// 提示只进入下一次模型输入，避免插入尚未收齐结果的工具批次或堆积历史。
+	detail := fmt.Sprintf("%s 触发读取收敛（读取或回放计数 %d）；本次模型请求暂时不提供重复的 %s，其它只读工具仍可继续使用，请直接复用已有结果或读取其它对象。", toolName, max(1, state.ReadLoopCount), toolName)
+	if strings.TrimSpace(state.ReadLoopToolName) == "" {
+		detail = fmt.Sprintf("%s 触发读取收敛（读取或回放计数 %d）；本次模型请求暂时不提供只读工具，运行状态仍为 running。", toolName, max(1, state.ReadLoopCount))
+	}
 	canonical.Messages = append(append([]map[string]any(nil), canonical.Messages...), cloudAgentRuntimeMessage(cloudAgentRuntimeContext{
 		Kind:   cloudAgentContextReadLoop,
-		Detail: fmt.Sprintf("%s 触发读取收敛（读取或回放计数 %d）；本次模型请求暂时不提供只读工具，运行状态仍为 running。", toolName, max(1, state.ReadLoopCount)),
+		Detail: detail,
 	}))
 }
 
