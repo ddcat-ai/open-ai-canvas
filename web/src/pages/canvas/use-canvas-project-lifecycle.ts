@@ -1,4 +1,5 @@
 import { mergeAgentCanvasEditor } from "@/lib/canvas/agent-canvas-patch";
+import { rebaseCanvasLocalEdits } from "@/lib/canvas/canvas-sync-rebase";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { App } from "antd";
 import { useNavigate } from "react-router";
@@ -15,6 +16,7 @@ import { createCanvasProjectWithRemoteSync, deleteCanvasProjectsWithRemoteSync, 
 import { getCanvasSyncStatus } from "@/services/api/user-data";
 import { canvasEditLeases } from "@/services/canvas-edit-leases";
 import { startCanvasSyncPolling } from "@/services/canvas-sync-polling";
+import { subscribeCanvasRealtime } from "@/services/canvas-realtime";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { CanvasSyncPendingError, waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import { flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
@@ -196,11 +198,11 @@ export function useCanvasProjectLifecycle({
             })
             .catch((error) => {
                 if (cancelled) return;
-                useSyncProgressStore.getState().setProjectProgress(projectId, { phase: "pending", errorKind: "network", message: "正在后台恢复云端连接，可继续编辑或导出草稿" });
+                useSyncProgressStore.getState().setProjectProgress(projectId, { phase: "pending", errorKind: "network", message: error instanceof Error ? `画布同步失败：${error.message}` : "画布同步失败" });
                 // A cached editor may have become ready during this very load.
                 // Do not cover it with the cold-start error screen.
                 if (editorReadyRef.current) setLoadError("");
-                else setLoadError(error instanceof Error ? error.message : "云端暂不可达，可返回创建本地画布");
+                else setLoadError(error instanceof Error ? error.message : "画布加载失败");
             });
         return () => {
             cancelled = true;
@@ -279,7 +281,9 @@ export function useCanvasProjectLifecycle({
                 backgroundMode: snapshot.backgroundMode,
                 showImageInfo: snapshot.showImageInfo,
             };
-            const merged = previous ? mergeCanvasEditorRefresh(previous, project, live) : project;
+            const merged = previous ? source === "sync"
+                ? rebaseCanvasLocalEdits(normalizeKnownResourceReferences(previous), normalizeKnownResourceReferences(project), normalizeKnownResourceReferences(live))
+                : mergeCanvasEditorRefresh(previous, project, live) : project;
             return {
                 nodes: merged.nodes,
                 connections: merged.connections,
@@ -322,17 +326,35 @@ export function useCanvasProjectLifecycle({
     useEffect(() => {
         if (!projectLoaded || !sessionHydrated) return;
         const scope = getActiveUserScope();
-        return startCanvasSyncPolling(async (signal) => {
+        let connected = false;
+        let agentActive = false;
+        // Lease maintenance must continue independently of remote notifications.
+        let ticking = false;
+        const tick = async () => {
+            if (ticking || scope !== getActiveUserScope() || navigator.onLine === false) return;
+            ticking = true;
+            try { await canvasEditLeases.tick(projectId); } finally { ticking = false; }
+        };
+        const leaseTimer = setInterval(() => { void tick(); }, 2000);
+        void tick();
+        const stop = startCanvasSyncPolling(async (signal) => {
             if (scope !== getActiveUserScope()) return;
-            await canvasEditLeases.tick(projectId);
-            if (signal.aborted || scope !== getActiveUserScope()) return;
             const token = canvasEditLeases.statusToken(projectId);
             const status = await getCanvasSyncStatus(projectId, signal);
             if (signal.aborted || scope !== getActiveUserScope()) return;
+            agentActive = Boolean(status.agent);
             canvasEditLeases.status(projectId, status, token);
             const current = useCanvasStore.getState().openProject(projectId);
             if (current && status.revision !== current.revision) await refreshCanvasAfterAgent(projectId, "sync");
+        }, undefined, {
+            interval: () => connected && !agentActive ? 30000 : 2000,
+            listen: (wake) => subscribeCanvasRealtime(projectId, (state, event) => {
+                const disconnected = connected && !state.connected;
+                connected = state.connected;
+                if (event === "invalidate" || disconnected) wake();
+            }),
         });
+        return () => { stop(); clearInterval(leaseTimer); };
     }, [projectId, projectLoaded, sessionHydrated, userId]);
 
     useEffect(() => {
@@ -367,7 +389,7 @@ export function useCanvasProjectLifecycle({
 
     const createAndOpenProject = useCallback(() => {
         void createCanvasProjectWithRemoteSync(`自由画布 ${useCanvasStore.getState().projects.length + 1}`).then(({ id, syncError }) => {
-            if (syncError) message.warning(syncError instanceof Error ? `画布已在本地创建，云端同步失败：${syncError.message}` : "画布已在本地创建，云端同步失败");
+            if (syncError) console.warn("新画布等待后台同步", syncError);
             navigate(`/canvas/${id}`);
         });
     }, [message, navigate]);
@@ -418,26 +440,23 @@ export function useCanvasProjectLifecycle({
     }, [activeChatId, backgroundMode, canvasAppearance, chatSessions, connectionsRef, nodesRef, projectId, showImageInfo, updateProject, viewportRef]);
 
     const saveCanvasProject = useCallback(async (options: { requireRemote?: boolean } = {}): Promise<boolean> => {
-        let localPersisted = false;
         try {
             await persistLocalEdits();
-            localPersisted = true;
-        } catch {
-            message.warning("本地存储暂不可用，当前编辑仍在页面中，请从同步菜单导出草稿");
+        } catch (error) {
+            console.warn("画布本地持久化暂未完成", error);
         }
         try {
             if (options.requireRemote === false) {
                 await saveRemoteUserDataNow(projectId);
                 message.success("画布已保存到云端");
             } else {
-                const result = await prepareCanvasForCloudAction(projectId);
-                if (result.source === "cloud") message.info("接下来的操作使用云端已保存版本；本地修改仍待同步，可继续编辑或导出");
-                else message.success("画布已保存到云端");
+                await prepareCanvasForCloudAction(projectId);
+                message.success("画布已保存到云端");
             }
             return true;
-        } catch {
-            message.info("云端暂不可达，当前画布可继续编辑、导出或另存新画布");
-            return options.requireRemote === false && localPersisted;
+        } catch (error) {
+            console.warn("画布等待后台同步", error);
+            return false;
         }
     }, [message, persistLocalEdits, projectId]);
 

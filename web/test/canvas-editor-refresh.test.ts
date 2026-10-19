@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 
 // Run the production lifecycle and merge logic, isolating React's scheduler and IO.
@@ -11,6 +12,8 @@ const dependencies = join(dir, "dependencies.ts");
 const paths: Record<string, string> = {
     "json-canonicalize": import.meta.resolve("json-canonicalize"),
     "@/lib/canvas/agent-canvas-patch": join(dir, "patch.ts"),
+    "@/lib/canvas/canvas-sync-rebase": join(dir, "rebase.ts"),
+    "@/lib/canvas/canvas-text-merge": fileURLToPath(new URL("../src/lib/canvas/canvas-text-merge.ts", import.meta.url)),
     "@/lib/canvas/canvas-appearance": join(dir, "appearance.ts"),
     "@/lib/canvas-theme": join(dir, "theme.ts"),
     "@/lib/canvas/canvas-persistent-nodes": join(dir, "persistent-nodes.ts"),
@@ -87,6 +90,7 @@ export const refreshCanvasAfterAgent = async () => {};
 export const getCanvasSyncStatus = async () => ({ leases: [], revision: fixture.project.revision });
 export const canvasEditLeases = { tick: async () => {}, statusToken: () => undefined, status: () => {} };
 export const startCanvasSyncPolling = () => () => {};
+export const subscribeCanvasRealtime = () => () => {};
 export const getActiveUserScope = () => "editor-test-user";
 export const waitForCanvasSync = promise => promise;
 export class CanvasSyncPendingError extends Error {
@@ -103,6 +107,7 @@ const unexpected = () => { throw new Error("unexpected media IO"); };
 export const getResourceBlob = unexpected, isResourceUrl = unexpected, uploadResourceFile = unexpected, getImageBlob = unexpected, getMediaBlob = unexpected;
 `);
 copySource("lib/canvas/agent-canvas-patch.ts", "patch.ts");
+copySource("lib/canvas/canvas-sync-rebase.ts", "rebase.ts");
 copySource("lib/canvas/canvas-appearance.ts", "appearance.ts");
 copySource("lib/canvas-theme.ts", "theme.ts");
 copySource("lib/canvas/canvas-persistent-nodes.ts", "persistent-nodes.ts");
@@ -328,4 +333,22 @@ test("cloud recovery waits for unpersisted editor changes before replacing the b
     expect(() => refresh(incoming, fixture.project, "recovery")).not.toThrow();
     expect(options.nodesRef.current).toBe(incoming.nodes);
     expect(fixture.resets).toBe(1);
+});
+
+test("sync refresh merges concurrent authored text while preserving unpersisted editor input", () => {
+    const before = base();
+    before.nodes[0]!.title = "场景：";
+    const { options, refresh, render } = mount(before);
+    const latest = [{ ...before.nodes[0]!, title: "场景：乙" }];
+    options.nodesRef.current = latest;
+    options.nodes = latest;
+    render(false);
+    const incoming = { ...before, revision: 3, nodes: [{ ...before.nodes[0]!, title: "场景：甲" }] };
+
+    refresh(incoming, before, "sync");
+
+    expect(options.nodesRef.current[0]!.title).toBe("场景：甲乙");
+    expect(fixture.resets).toBe(0);
+    render();
+    expect(fixture.project.nodes[0]!.title).toBe("场景：甲乙");
 });

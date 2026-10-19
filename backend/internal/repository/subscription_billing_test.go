@@ -116,6 +116,83 @@ func TestReserveBillingOrderPrefersPlanQuota(t *testing.T) {
 	}
 }
 
+func TestTaskPlanReservationNotifiesCanvasAfterOuterCommit(t *testing.T) {
+	for _, rollback := range []bool{false, true} {
+		name := "commit"
+		if rollback {
+			name = "rollback"
+		}
+		t.Run(name, func(t *testing.T) {
+			repo, db := newSubscriptionBillingRepository(t)
+			if err := db.AutoMigrate(&model.CanvasProject{}, &model.CloudAgentExecution{}); err != nil {
+				t.Fatal(err)
+			}
+			_, sub := seedPlanWithQuota(t, db)
+			canvas := model.CanvasProject{ID: "canvas-1", UserID: sub.UserID, PayloadJSON: "{}"}
+			if err := db.Create(&canvas).Error; err != nil {
+				t.Fatal(err)
+			}
+			task := model.Task{
+				ID: "task-plan-agent", UserID: sub.UserID, ProjectID: canvas.ID,
+				Operation: "cloud_agent", Status: model.TaskStatusQueued,
+			}
+			order := model.BillingOrder{
+				ID: "order-plan-agent", UserID: sub.UserID, IdempotencyKey: "task:plan-agent",
+				AmountMicrocredits: 4_000_000, Status: model.BillingStatusReserved,
+			}
+			notified := 0
+			repo = repo.WithCanvasChangeNotifier(func(userID, canvasID string) {
+				notified++
+				if userID != sub.UserID || canvasID != canvas.ID {
+					t.Fatalf("unexpected canvas notification: %s/%s", userID, canvasID)
+				}
+				var savedTask model.Task
+				if err := db.First(&savedTask, "id = ?", task.ID).Error; err != nil {
+					t.Fatalf("notification preceded task commit: %v", err)
+				}
+				var savedOrder model.BillingOrder
+				if err := db.First(&savedOrder, "id = ?", order.ID).Error; err != nil {
+					t.Fatalf("notification preceded billing commit: %v", err)
+				}
+				if savedOrder.PlanSubscriptionID != sub.ID || savedOrder.PlanReservedMicrocredits != 4_000_000 {
+					t.Fatalf("subscription reservation lost: %+v", savedOrder)
+				}
+			})
+			abort := errors.New("abort outer transaction")
+			err := repo.Transaction(func(tx *Repository) error {
+				if err := tx.CreateTaskWithCreditReservation(&task, &order, 5, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
+					return err
+				}
+				if notified != 0 {
+					t.Fatal("task reservation notified before outer commit")
+				}
+				if rollback {
+					return abort
+				}
+				return nil
+			})
+			if rollback {
+				if !errors.Is(err, abort) || notified != 0 {
+					t.Fatalf("rollback err=%v notifications=%d", err, notified)
+				}
+				for _, item := range []any{&model.Task{}, &model.BillingOrder{}, &model.SubscriptionQuotaGrant{}} {
+					var count int64
+					if err := db.Model(item).Count(&count).Error; err != nil || count != 0 {
+						t.Fatalf("rollback left %T count=%d err=%v", item, count, err)
+					}
+				}
+				return
+			}
+			if err != nil || notified != 1 {
+				t.Fatalf("commit err=%v notifications=%d", err, notified)
+			}
+			if used := grantUsedFor(t, db, sub.ID, model.QuotaPeriodTypeDaily); used != 4_000_000 {
+				t.Fatalf("daily quota reservation=%d", used)
+			}
+		})
+	}
+}
+
 // 套餐不足：套餐预留到余量上限，剩余部分走账户预留。
 func TestReserveBillingOrderSplitsBetweenPlanAndAccount(t *testing.T) {
 	repo, db := newSubscriptionBillingRepository(t)
