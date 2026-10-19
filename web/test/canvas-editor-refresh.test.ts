@@ -17,6 +17,7 @@ const paths: Record<string, string> = {
     "@/lib/canvas/canvas-appearance": join(dir, "appearance.ts"),
     "@/lib/canvas-theme": join(dir, "theme.ts"),
     "@/lib/canvas/canvas-persistent-nodes": join(dir, "persistent-nodes.ts"),
+    "@/lib/canvas/canvas-batch-input-signature": fileURLToPath(new URL("lib/canvas/canvas-batch-input-signature.ts", root)),
     "@/services/user-data-sync-media": join(dir, "media.ts"),
 };
 function copySource(source: string, name: string) {

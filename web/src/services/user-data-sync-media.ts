@@ -5,6 +5,7 @@
 import { getResourceBlob, isResourceUrl, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { getImageBlob } from "@/services/image-storage";
 import { getMediaBlob } from "@/services/file-storage";
+import { rebaseCanvasBatchInputSignatures } from "@/lib/canvas/canvas-batch-input-signature";
 
 export function numberValue(value: unknown) {
     const number = Number(value);
@@ -72,6 +73,13 @@ async function readRemoteTextResource(storageKey: string) {
 
 export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new Map<string, string>(), onUploaded?: () => void, preserveTextContent = false, assertSession?: () => void): Promise<T> {
     assertSession?.();
+    const prepared = await ensureRemoteResourceReferencesValue(value, uploaded, onUploaded, preserveTextContent, assertSession);
+    assertSession?.();
+    return rebaseCanvasBatchInputSignatures(value, prepared, uploaded);
+}
+
+async function ensureRemoteResourceReferencesValue<T>(value: T, uploaded: Map<string, string>, onUploaded?: () => void, preserveTextContent = false, assertSession?: () => void): Promise<T> {
+    assertSession?.();
     if (!value || typeof value !== "object") return value;
     // 文本节点也会携带 file 资源的 storageKey。这个 key 用于素材归属和
     // Agent 读取文件，不能因此把节点正文替换成 /api/resources/.../file。
@@ -79,7 +87,7 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
     if (Array.isArray(value)) {
         const result: unknown[] = [];
         for (const item of value) {
-            result.push(await ensureRemoteResourceReferences(item, uploaded, onUploaded, currentPreserveTextContent, assertSession));
+            result.push(await ensureRemoteResourceReferencesValue(item, uploaded, onUploaded, currentPreserveTextContent, assertSession));
             assertSession?.();
         }
         return result as T;
@@ -87,7 +95,7 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
 
     const next: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value)) {
-        next[key] = await ensureRemoteResourceReferences(child, uploaded, onUploaded, currentPreserveTextContent, assertSession);
+        next[key] = await ensureRemoteResourceReferencesValue(child, uploaded, onUploaded, currentPreserveTextContent, assertSession);
         assertSession?.();
     }
 
@@ -124,12 +132,17 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
 
 // Compare live snapshots using known resource identities without uploading newer media.
 export function normalizeKnownResourceReferences<T>(value: T, uploaded: ReadonlyMap<string, string> = new Map(), preserveTextContent = false): T {
+    const prepared = normalizeKnownResourceReferencesValue(value, uploaded, preserveTextContent);
+    return rebaseCanvasBatchInputSignatures(value, prepared, uploaded);
+}
+
+function normalizeKnownResourceReferencesValue<T>(value: T, uploaded: ReadonlyMap<string, string>, preserveTextContent: boolean): T {
     if (!value || typeof value !== "object") return value;
     const preserveText = preserveTextContent || (value as { type?: unknown }).type === "text";
-    if (Array.isArray(value)) return value.map((item) => normalizeKnownResourceReferences(item, uploaded, preserveText)) as T;
+    if (Array.isArray(value)) return value.map((item) => normalizeKnownResourceReferencesValue(item, uploaded, preserveText)) as T;
     const next: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value)) {
-        next[key] = normalizeKnownResourceReferences(child, uploaded, preserveText);
+        next[key] = normalizeKnownResourceReferencesValue(child, uploaded, preserveText);
     }
     const storageKey = typeof next.storageKey === "string" ? next.storageKey : "";
     const knownStorageKey = resourceIdFromStorageKey(storageKey) ? storageKey : uploaded.get(storageKey) || uploaded.get(inlineMediaDataUrl(next));
