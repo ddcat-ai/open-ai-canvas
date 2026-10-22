@@ -93,9 +93,9 @@ export const ConnectionPath = React.memo(function ConnectionPath({
 
 // LibTV 风格流光：白/冷白细线上跑一段蓝色光带，头部更亮，尾部渐细。
 // 路径统一归一化到 300 单位，三条光带共用同一个周期，只有头部相位领先。
-export const GLINT_PERIOD = 146;
-export const GLINT_TAIL_LENGTH = 26;
-export const GLINT_HEAD_LENGTH = 9;
+export const GLINT_PERIOD = 300;
+export const GLINT_TAIL_LENGTH = 40;
+export const GLINT_HEAD_LENGTH = 14;
 export const GLINT_HEAD_LEAD = GLINT_TAIL_LENGTH - GLINT_HEAD_LENGTH;
 export const GLINT_TAIL_COLOR = "#3f9bff";
 export const GLINT_HEAD_COLOR = "#eaf8ff";
@@ -113,9 +113,9 @@ export function CanvasConnectionGlint({ pathD, dual = false, delay = 0 }: { path
         {passes.map((pass) => {
             const style = { animationDelay: `${-(delay + pass * 2.4)}s` } as CSSProperties;
             return <React.Fragment key={pass}>
-                <path className="canvas-connection-glint-halo" data-glint-layer="halo" d={pathD} pathLength={300} stroke={GLINT_TAIL_COLOR} strokeWidth={5.5} strokeOpacity={0.14} strokeDasharray={`${GLINT_TAIL_LENGTH} ${GLINT_PERIOD - GLINT_TAIL_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
-                <path className="canvas-connection-glint-tail" data-glint-layer="tail" d={pathD} pathLength={300} stroke={GLINT_TAIL_COLOR} strokeWidth={2} strokeOpacity={0.6} strokeDasharray={`${GLINT_TAIL_LENGTH} ${GLINT_PERIOD - GLINT_TAIL_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
-                <path className="canvas-connection-glint-head" data-glint-layer="head" d={pathD} pathLength={300} stroke={GLINT_HEAD_COLOR} strokeWidth={1.4} strokeOpacity={0.95} strokeDasharray={`${GLINT_HEAD_LENGTH} ${GLINT_PERIOD - GLINT_HEAD_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
+                <path className="canvas-connection-glint-halo" data-glint-layer="halo" d={pathD} pathLength={300} stroke={GLINT_TAIL_COLOR} strokeWidth={8} strokeOpacity={0.22} strokeDasharray={`${GLINT_TAIL_LENGTH} ${GLINT_PERIOD - GLINT_TAIL_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
+                <path className="canvas-connection-glint-tail" data-glint-layer="tail" d={pathD} pathLength={300} stroke={GLINT_TAIL_COLOR} strokeWidth={2.4} strokeOpacity={0.78} strokeDasharray={`${GLINT_TAIL_LENGTH} ${GLINT_PERIOD - GLINT_TAIL_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
+                <path className="canvas-connection-glint-head" data-glint-layer="head" d={pathD} pathLength={300} stroke={GLINT_HEAD_COLOR} strokeWidth={1.8} strokeOpacity={1} strokeDasharray={`${GLINT_HEAD_LENGTH} ${GLINT_PERIOD - GLINT_HEAD_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
             </React.Fragment>;
         })}
     </g>;
@@ -153,14 +153,40 @@ export function CanvasConnectionBeam({ pathD, color }: { pathD: string; color: s
 export function canvasConnectionPath(connection: CanvasConnection, from: CanvasNodeData, to: CanvasNodeData, fromScrollTop = 0, toScrollTop = 0, fromBatchScroll?: BatchScroll, toBatchScroll?: BatchScroll) {
     const fromCell = batchCellAnchor(from, connection.fromHandleId, fromBatchScroll);
     const toCell = batchCellAnchor(to, connection.toHandleId, toBatchScroll);
-    if ((parseBatchCellHandle(connection.fromHandleId) && !fromCell) || (parseBatchCellHandle(connection.toHandleId) && !toCell)) return { pathD: "", startX: 0, startY: 0, endX: 0, endY: 0 };
+    if ((parseBatchCellHandle(connection.fromHandleId) && !fromCell) || (parseBatchCellHandle(connection.toHandleId) && !toCell)) return { pathD: "", length: 0, startX: 0, startY: 0, endX: 0, endY: 0 };
     const startX = fromCell?.x ?? from.position.x + from.width;
     const startY = fromCell?.y ?? connectionHandleY(from, connection.fromHandleId, fromScrollTop);
     const endX = toCell?.x ?? to.position.x;
     const endY = toCell?.y ?? connectionHandleY(to, connection.toHandleId, toScrollTop);
     const dx = Math.abs(endX - startX);
     const curvature = Math.max(dx * 0.5, 50);
-    return { pathD: `M ${startX} ${startY} C ${startX + curvature} ${startY}, ${endX - curvature} ${endY}, ${endX} ${endY}`, startX, startY, endX, endY };
+    const control1 = { x: startX + curvature, y: startY };
+    const control2 = { x: endX - curvature, y: endY };
+    return {
+        pathD: `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`,
+        length: cubicBezierLength({ x: startX, y: startY }, control1, control2, { x: endX, y: endY }),
+        startX,
+        startY,
+        endX,
+        endY,
+    };
+}
+
+// 流光要沿曲线匀速跑，需要按真实弧长推进；20 段折线近似足够（误差 < 0.5%）。
+export function cubicBezierLength(p0: Position, p1: Position, p2: Position, p3: Position, samples = 20) {
+    let length = 0;
+    let previousX = p0.x;
+    let previousY = p0.y;
+    for (let index = 1; index <= samples; index += 1) {
+        const t = index / samples;
+        const mt = 1 - t;
+        const x = mt ** 3 * p0.x + 3 * mt ** 2 * t * p1.x + 3 * mt * t ** 2 * p2.x + t ** 3 * p3.x;
+        const y = mt ** 3 * p0.y + 3 * mt ** 2 * t * p1.y + 3 * mt * t ** 2 * p2.y + t ** 3 * p3.y;
+        length += Math.hypot(x - previousX, y - previousY);
+        previousX = x;
+        previousY = y;
+    }
+    return Math.round(length);
 }
 
 export function activeConnectionPath(node: CanvasNodeData | undefined, handle: ConnectionHandle, mouseWorld: Position, nodeScrollTop = 0, nodeBatchScroll?: BatchScroll) {

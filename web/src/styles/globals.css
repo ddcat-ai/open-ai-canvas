@@ -10494,7 +10494,7 @@ html:not(.dark) .canvas-generation-settings-trigger.ant-btn[aria-expanded="true"
         }
     }
 
-    /* LibTV 风格流光：26 实 / 120 空，一个周期 146；头部相位领先 17。 */
+    /* LibTV 风格流光：40 实 / 260 空，路径归一化 300；头部相位领先 26。 */
     .canvas-connection-glint-halo,
     .canvas-connection-glint-tail {
         animation: canvas-connection-glint 2.4s var(--motion-ease-linear) infinite;
@@ -10506,12 +10506,12 @@ html:not(.dark) .canvas-generation-settings-trigger.ant-btn[aria-expanded="true"
 
     @keyframes canvas-connection-glint {
         from { stroke-dashoffset: 0; }
-        to { stroke-dashoffset: -146; }
+        to { stroke-dashoffset: -300; }
     }
 
     @keyframes canvas-connection-glint-head {
-        from { stroke-dashoffset: -17; }
-        to { stroke-dashoffset: -163; }
+        from { stroke-dashoffset: -26; }
+        to { stroke-dashoffset: -326; }
     }
 
 

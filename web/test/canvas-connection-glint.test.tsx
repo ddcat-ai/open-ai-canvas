@@ -21,10 +21,10 @@ test("普通连线只渲染一组光带，强调态渲染双流光", () => {
     expect(dual).toContain("pointer-events:none");
 });
 
-test("光带由 26 实 + 120 空的尾部与 9 实的亮头组成", () => {
+test("光带整条路径只有一段，尾部 40 实、亮头 14 实", () => {
     const markup = glintMarkup(false);
-    expect(markup).toContain(`stroke-dasharray="26 ${GLINT_PERIOD - 26}"`);
-    expect(markup).toContain(`stroke-dasharray="9 ${GLINT_PERIOD - 9}"`);
+    expect(markup).toContain(`stroke-dasharray="40 ${GLINT_PERIOD - 40}"`);
+    expect(markup).toContain(`stroke-dasharray="14 ${GLINT_PERIOD - 14}"`);
 });
 
 test("同一连线的延迟稳定，不同连线错开相位", () => {
