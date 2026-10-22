@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const MirrorSchemaVersion int64 = 66
+const MirrorSchemaVersion int64 = 67
 const MirrorSchemaLineage = "mirror-v2.6.0"
 const mirrorCompatibilityMigrationVersion int64 = 62
 const mirrorCompatibilityMigrationName = "mirror_legacy_compatibility"

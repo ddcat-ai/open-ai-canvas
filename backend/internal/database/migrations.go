@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 61
+const CurrentSchemaVersion int64 = 62
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -194,6 +194,7 @@ var schemaMigrations = []migration{
 	{version: 61, name: "agent_memory_proposals", checksum: "sha256:agent-memory-proposals-v58", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.AgentLesson{}, &model.AgentMemorySetting{}, &model.AgentMemoryProposal{}, &model.AgentMemoryRevision{})
 	}},
+	{version: 62, name: "channel_model_protocol_length", checksum: "sha256:channel-model-protocol-length-v59", apply: migrateChannelModelProtocolLength},
 }
 
 func migrateProviderCatalogSource(tx *gorm.DB) error {
@@ -210,6 +211,43 @@ func migrateProviderCatalogSource(tx *gorm.DB) error {
 	const providerIndex = "idx_model_channels_catalog_provider_id"
 	if !tx.Migrator().HasIndex(&model.ModelChannel{}, providerIndex) {
 		return tx.Migrator().CreateIndex(&model.ModelChannel{}, providerIndex)
+	}
+	return nil
+}
+
+// 上游 v1.6.9.1 新增：渠道模型协议标识扩展到 64 字符，避免新增协议名被截断。
+func migrateChannelModelProtocolLength(tx *gorm.DB) error {
+	if tx.Dialector.Name() == "postgres" {
+		return tx.Exec("ALTER TABLE channel_models ALTER COLUMN protocol TYPE varchar(64)").Error
+	}
+	// SQLite 通过重建表实现 ALTER COLUMN，驱动不会恢复模型里的部分唯一索引
+	// （idx_channel_model_key_active）。旧二开账本升级必须保留原索引，这里按当前
+	// 模型定义补建缺失索引，既有索引不动。
+	statement := &gorm.Statement{DB: tx}
+	if err := statement.Parse(&model.ChannelModel{}); err != nil {
+		return err
+	}
+	if err := tx.Migrator().AlterColumn(&model.ChannelModel{}, "Protocol"); err != nil {
+		return err
+	}
+	for _, index := range statement.Schema.ParseIndexes() {
+		if tx.Migrator().HasIndex(&model.ChannelModel{}, index.Name) {
+			continue
+		}
+		// 精简的历史表可能还没有索引所需列（如只有 id/protocol）；此时补建没有意义。
+		complete := true
+		for _, part := range index.Fields {
+			if part.Field == nil || !tx.Migrator().HasColumn(&model.ChannelModel{}, part.Field.DBName) {
+				complete = false
+				break
+			}
+		}
+		if !complete {
+			continue
+		}
+		if err := tx.Migrator().CreateIndex(&model.ChannelModel{}, index.Name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
