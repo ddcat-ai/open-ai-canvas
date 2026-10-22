@@ -299,7 +299,7 @@ export function useCanvasRenderModel({
         () =>
             [...selectedNodeIds]
                 .map((nodeId) => nodeById.get(nodeId))
-                .filter((node): node is CanvasNodeData => Boolean(node && node.type === CanvasNodeType.Video && node.metadata?.content && !renderHiddenNodeIds.has(node.id)))
+                .filter((node): node is CanvasNodeData => Boolean(node && node.type === CanvasNodeType.Video && (node.metadata?.content || node.metadata?.storageKey) && !renderHiddenNodeIds.has(node.id)))
                 .sort((a, b) => {
                     const shotA = a.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
                     const shotB = b.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;

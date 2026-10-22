@@ -532,7 +532,7 @@ export function useCanvasMediaTools({
         if (mergeVideoRunningRef.current) return;
         const requestedIds = new Set(videoNodeIds);
         const videos = nodesRef.current
-            .filter((node) => requestedIds.has(node.id) && node.type === CanvasNodeType.Video && Boolean(node.metadata?.content))
+            .filter((node) => requestedIds.has(node.id) && node.type === CanvasNodeType.Video && Boolean(node.metadata?.content || node.metadata?.storageKey))
             .sort((left, right) => {
                 const leftShot = left.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
                 const rightShot = right.metadata?.shotIndex ?? Number.MAX_SAFE_INTEGER;
