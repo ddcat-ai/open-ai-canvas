@@ -104,7 +104,10 @@ func TestCanvasCollaborationUpgradePreservesPublishedCustomDatabases(t *testing.
 			}
 			ledger := snapshotMirrorTable(t, db, "schema_migrations", nil, "")
 			report, err := CheckSchemaUpgrade(db)
-			if err != nil || report.Current != boundary || report.Expected != expected || report.Lineage != wantLineage || report.PendingMigrations != 1 || report.Ready {
+			// The fork publishes the collaboration migration after upstream's last
+			// one, so every remaining migration in the plan is still pending here
+			// (collaboration and the agent memory proposal added in v1.6.9).
+			if err != nil || report.Current != boundary || report.Expected != expected || report.Lineage != wantLineage || report.PendingMigrations != int(expected-boundary) || report.Ready {
 				t.Fatalf("unexpected pre-upgrade status: %+v %v", report, err)
 			}
 			var upgradedLedger mirrorTableSnapshot
@@ -146,8 +149,10 @@ func TestCanvasCollaborationUpgradePreservesPublishedCustomDatabases(t *testing.
 					t.Fatalf("unexpected upgraded status: %+v %v", status, err)
 				}
 			}
+			// The collaboration migration is the first unpublished one; later
+			// upstream migrations (v1.6.9 agent memory) may follow it.
 			var appended schemaMigration
-			if err := db.First(&appended, "version = ?", expected).Error; err != nil {
+			if err := db.First(&appended, "version = ?", boundary+1).Error; err != nil {
 				t.Fatal(err)
 			}
 			if appended.Name != "canvas_multi_session_sync" || appended.Checksum != "sha256:canvas-multi-session-sync-v57" {
@@ -193,5 +198,18 @@ func assertCanvasCollaborationSchema(t *testing.T, db *gorm.DB) {
 	}
 	if err := db.Delete(&task).Error; err != nil {
 		t.Fatal(err)
+	}
+	status, err := ReadSchemaStatus(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same helper runs on the fused and the legacy mirror lineage, which
+	// publish different version numbers for the same migration set.
+	wantVersion := CurrentSchemaVersion
+	if status.Lineage == MirrorSchemaLineage {
+		wantVersion = MirrorSchemaVersion
+	}
+	if !status.Ready || status.Current != wantVersion {
+		t.Fatalf("unexpected schema status: %+v %v", status, err)
 	}
 }
