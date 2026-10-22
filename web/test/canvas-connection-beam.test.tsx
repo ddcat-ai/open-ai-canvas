@@ -12,14 +12,14 @@ function render(active: boolean, hideVisual = false) {
     return renderToStaticMarkup(<ConnectionPath connection={connection} from={from} to={to} active={active} hideVisual={hideVisual} visualMode="hover-only" onSelect={() => {}} />);
 }
 
-test("focusing a node displays beams even without hovering the connection", () => {
-    expect(render(true)).toContain("data-connection-beam");
-    expect(render(false)).not.toContain("data-connection-beam");
+test("focusing a node displays glints even without hovering the connection", () => {
+    expect(render(true)).toContain("data-connection-glint");
+    expect(render(false)).not.toContain("data-connection-glint");
 });
 
-test("dragging hides static beams while preserving the connection hit target", () => {
+test("dragging hides static glints while preserving the connection hit target", () => {
     const markup = render(true, true);
-    expect(markup).not.toContain("data-connection-beam");
+    expect(markup).not.toContain("data-connection-glint");
     expect(markup).toContain('data-connection-id="edge"');
     expect(markup).toContain('stroke-width="16"');
 });

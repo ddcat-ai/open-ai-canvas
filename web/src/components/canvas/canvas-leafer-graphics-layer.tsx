@@ -29,6 +29,7 @@ type CanvasLeaferGraphicsLayerProps = {
     selectionBox: SelectionBox | null;
     selectedNodeBounds: NodeBounds;
     alignmentGuides: { vertical?: number; horizontal?: number };
+    emphasizedConnectionIds?: ReadonlySet<string>;
 };
 
 type LeaferScene = {
@@ -49,11 +50,28 @@ type UnderlayScene = LeaferScene & {
 type ConnectionSceneEntry = {
     resizeMotion: CanvasNodeResizeMotion | null;
     path: Path;
+    glow: Path;
+    tail: Path;
+    head: Path;
+    dual: Path[];
+    phase: number;
+    emphasized: boolean;
+    pathD: string;
     connection: CanvasDisplayConnection["connection"];
     from: CanvasNodeData;
     to: CanvasNodeData;
     signature: string;
 };
+
+// LibTV 风格流光：白/冷白细线上跑一段蓝色光带。单位是世界坐标，
+// 光带长度不随缩放变化，缩放时只改变它在屏幕上的视觉长度。
+const GLINT_TAIL_LENGTH = 26;
+const GLINT_GAP = 120;
+const GLINT_PERIOD = GLINT_TAIL_LENGTH + GLINT_GAP;
+const GLINT_HEAD_LENGTH = 9;
+const GLINT_TAIL_COLOR = "#3f9bff";
+const GLINT_SPEED = 96;
+const GLINT_MAX_PER_FRAME = 90;
 
 type OverlayScene = LeaferScene & {
     selection: Rect;
@@ -135,8 +153,10 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
             }
         });
         resize();
+        const stopGlints = startConnectionGlints(underlay, container);
 
         return () => {
+            stopGlints();
             unsubscribe();
             unsubscribeSelection();
             unsubscribeNodeDrag();
@@ -155,6 +175,12 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
         if (!underlay) return;
         rebuildConnections(underlay, props);
     }, [props.displayConnections, props.scriptScrollTopById, props.batchScrollById, props.theme]);
+
+    useLayoutEffect(() => {
+        const underlay = underlayRef.current;
+        if (!underlay) return;
+        syncConnectionEmphasis(underlay, props);
+    }, [props.emphasizedConnectionIds, props.displayConnections, props.theme]);
 
     useLayoutEffect(() => {
         const overlay = overlayRef.current;
@@ -235,8 +261,14 @@ function rebuildConnections(scene: UnderlayScene, props: CanvasLeaferGraphicsLay
         let entry = scene.connectionEntries.get(connection.id);
         if (!entry) {
             const path = new Path({ hittable: false });
+            const glow = new Path(glintInput({ width: 5.5, opacity: 0.14 }));
+            const tail = new Path(glintInput({ width: 2, opacity: 0.6 }));
+            const head = new Path(glintInput({ width: 1.4, opacity: 0.95, color: props.theme.connection.beam, pattern: [GLINT_HEAD_LENGTH, GLINT_PERIOD - GLINT_HEAD_LENGTH], lead: GLINT_TAIL_LENGTH - GLINT_HEAD_LENGTH }));
             scene.connections.add(path);
-            entry = { path, connection, from, to, resizeMotion: scene.resizeMotion, signature: "" };
+            scene.connections.add(glow);
+            scene.connections.add(tail);
+            scene.connections.add(head);
+            entry = { path, glow, tail, head, dual: [], phase: connectionGlintPhase(connection.id), emphasized: false, pathD: "", connection, from, to, resizeMotion: scene.resizeMotion, signature: "" };
             scene.connectionEntries.set(connection.id, entry);
         }
         entry.connection = connection;
@@ -254,6 +286,7 @@ function rebuildConnections(scene: UnderlayScene, props: CanvasLeaferGraphicsLay
     }
 
     scene.dragPreviewConnectionIds = collectPreviewConnectionIds(scene, scene.dragPreview);
+    syncConnectionEmphasis(scene, props);
 }
 
 function connectionSceneSignature(connection: CanvasDisplayConnection["connection"], from: CanvasNodeData, to: CanvasNodeData, props: CanvasLeaferGraphicsLayerProps) {
@@ -288,8 +321,10 @@ function connectionSceneSignature(connection: CanvasDisplayConnection["connectio
 function syncConnectionPath(entry: ConnectionSceneEntry, props: CanvasLeaferGraphicsLayerProps, preview: CanvasNodeDragPreview | null, previewIds: ReadonlySet<string> | null = preview?.nodeIds || null) {
     const from = translatePreviewNode(entry.resizeMotion?.resolveNode(entry.from) || entry.from, previewIds, preview);
     const to = translatePreviewNode(entry.resizeMotion?.resolveNode(entry.to) || entry.to, previewIds, preview);
+    const pathD = canvasConnectionPath(entry.connection, from, to, props.scriptScrollTopById[entry.from.id] || 0, props.scriptScrollTopById[entry.to.id] || 0, props.batchScrollById?.[entry.from.id], props.batchScrollById?.[entry.to.id]).pathD;
+    entry.pathD = pathD;
     entry.path.set({
-        path: canvasConnectionPath(entry.connection, from, to, props.scriptScrollTopById[entry.from.id] || 0, props.scriptScrollTopById[entry.to.id] || 0, props.batchScrollById?.[entry.from.id], props.batchScrollById?.[entry.to.id]).pathD,
+        path: pathD,
         stroke: props.theme.connection.stroke,
         strokeWidth: CANVAS_CONNECTION_STROKE_WIDTH,
         strokeScaleFixed: true,
@@ -297,6 +332,98 @@ function syncConnectionPath(entry: ConnectionSceneEntry, props: CanvasLeaferGrap
         opacity: 0.8,
         hittable: false,
     });
+    entry.glow.set({ path: pathD });
+    entry.tail.set({ path: pathD });
+    entry.head.set({ path: pathD, stroke: props.theme.connection.beam });
+    entry.dual.forEach((path, index) => path.set({ path: pathD, stroke: index === entry.dual.length - 1 ? props.theme.connection.beam : GLINT_TAIL_COLOR }));
+}
+
+function connectionGlintPhase(connectionId: string) {
+    let hash = 0;
+    for (let index = 0; index < connectionId.length; index += 1) hash = (hash * 31 + connectionId.charCodeAt(index)) | 0;
+    return Math.abs(hash) % GLINT_PERIOD;
+}
+
+type GlintInput = {
+    width: number;
+    opacity: number;
+    color?: string;
+    pattern?: [number, number];
+    lead?: number;
+};
+
+function glintInput({ width, opacity, color = GLINT_TAIL_COLOR, pattern = [GLINT_TAIL_LENGTH, GLINT_GAP], lead = 0 }: GlintInput) {
+    return {
+        hittable: false,
+        stroke: color,
+        strokeWidth: width,
+        strokeCap: "round" as const,
+        strokeScaleFixed: true,
+        opacity,
+        dashPattern: pattern,
+        dashOffset: -lead,
+        visible: true,
+    };
+}
+
+function syncConnectionEmphasis(scene: UnderlayScene, props: CanvasLeaferGraphicsLayerProps) {
+    const emphasized = props.emphasizedConnectionIds;
+    for (const [connectionId, entry] of scene.connectionEntries) {
+        setConnectionEmphasis(scene, entry, Boolean(emphasized?.has(connectionId)));
+    }
+}
+
+function setConnectionEmphasis(scene: UnderlayScene, entry: ConnectionSceneEntry, emphasized: boolean) {
+    if (entry.emphasized === emphasized) return;
+    entry.emphasized = emphasized;
+    if (emphasized && entry.dual.length === 0) {
+        const tail = new Path(glintInput({ width: 2, opacity: 0.48, pattern: [GLINT_TAIL_LENGTH, GLINT_GAP], lead: GLINT_PERIOD / 2 }));
+        const head = new Path(glintInput({ width: 1.4, opacity: 0.85, pattern: [GLINT_HEAD_LENGTH, GLINT_PERIOD - GLINT_HEAD_LENGTH], lead: GLINT_PERIOD / 2 + GLINT_TAIL_LENGTH - GLINT_HEAD_LENGTH }));
+        scene.connections.add(tail);
+        scene.connections.add(head);
+        entry.dual.push(tail, head);
+        if (entry.pathD) {
+            tail.set({ path: entry.pathD });
+            head.set({ path: entry.pathD });
+        }
+    }
+    entry.dual.forEach((path) => path.set({ visible: emphasized }));
+}
+
+function applyConnectionGlint(entry: ConnectionSceneEntry, advanceBase: number) {
+    const advance = (advanceBase + entry.phase) % GLINT_PERIOD;
+    entry.glow.dashOffset = -advance;
+    entry.tail.dashOffset = -advance;
+    entry.head.dashOffset = -(advance + GLINT_TAIL_LENGTH - GLINT_HEAD_LENGTH);
+    for (let index = 0; index < entry.dual.length; index += 2) {
+        const dualAdvance = (advance + GLINT_PERIOD / 2) % GLINT_PERIOD;
+        entry.dual[index].dashOffset = -dualAdvance;
+        entry.dual[index + 1].dashOffset = -(dualAdvance + GLINT_TAIL_LENGTH - GLINT_HEAD_LENGTH);
+    }
+}
+
+function startConnectionGlints(scene: UnderlayScene, container: HTMLElement) {
+    if (typeof window === "undefined") return () => undefined;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    let last = 0;
+    let elapsed = 0;
+    let tick = 0;
+    const step = (now: number) => {
+        frame = requestAnimationFrame(step);
+        if (!last) last = now;
+        const delta = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (document.hidden || reduce?.matches || container.closest('[data-canvas-viewport-interacting="true"]')) return;
+        // 连线很多时降到 30fps，避免整层重绘把交互拖慢。
+        tick += 1;
+        if (scene.connectionEntries.size > GLINT_MAX_PER_FRAME && tick % 2 === 0) return;
+        elapsed += delta;
+        const advanceBase = elapsed * GLINT_SPEED;
+        for (const entry of scene.connectionEntries.values()) applyConnectionGlint(entry, advanceBase);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
 }
 
 function translatePreviewNode(node: CanvasNodeData, previewIds: ReadonlySet<string> | null, preview: CanvasNodeDragPreview | null) {

@@ -1534,6 +1534,12 @@ function CanvasViewportPage() {
             ),
         [activeNodeId, batchScrollById, displayConnections, hideNodeConnections, hoveredNodeId, selectedConnectionId, selectedNodeIds],
     );
+    // 选中连线与焦点节点相关连线用双流光，普通连线保持单流光。
+    const emphasizedConnectionIds = useMemo(() => {
+        const ids = new Set(relatedHighlight.connectionIds);
+        if (selectedConnectionId) ids.add(selectedConnectionId);
+        return ids;
+    }, [relatedHighlight.connectionIds, selectedConnectionId]);
     useEffect(() => {
         setNodes((current) => {
             let changed = false;
@@ -2806,6 +2812,7 @@ function CanvasViewportPage() {
                                                 viewport={viewport}
                                                 theme={theme}
                                                 displayConnections={visibleDisplayConnections}
+                                                emphasizedConnectionIds={emphasizedConnectionIds}
                                                 scriptScrollTopById={scriptScrollTopById}
                                                 batchScrollById={batchScrollById}
                                                 connectingParams={connectingParams}

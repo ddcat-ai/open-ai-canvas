@@ -86,10 +86,40 @@ export const ConnectionPath = React.memo(function ConnectionPath({
                 <circle cx={startX} cy={startY} r={2.5} fill={emphasized ? theme.connection.beam : theme.connection.stroke} fillOpacity={0.8} vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />
                 <circle cx={endX} cy={endY} r={2.5} fill={emphasized ? theme.connection.beam : theme.connection.stroke} fillOpacity={0.8} vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />
             </> : null}
-            {showEmphasis ? <CanvasConnectionBeam pathD={pathD} color={theme.connection.beam} /> : null}
+            {showEmphasis ? <CanvasConnectionGlint pathD={pathD} dual delay={connectionGlintDelay(connection.id)} /> : null}
         </g>
     );
 }, (previous, next) => previous.connection === next.connection && previous.from === next.from && previous.to === next.to && previous.active === next.active && previous.visualMode === next.visualMode && previous.hideVisual === next.hideVisual && previous.fromScrollTop === next.fromScrollTop && previous.toScrollTop === next.toScrollTop && previous.fromBatchScroll?.top === next.fromBatchScroll?.top && previous.fromBatchScroll?.left === next.fromBatchScroll?.left && previous.toBatchScroll?.top === next.toBatchScroll?.top && previous.toBatchScroll?.left === next.toBatchScroll?.left);
+
+// LibTV 风格流光：白/冷白细线上跑一段蓝色光带，头部更亮，尾部渐细。
+// 路径统一归一化到 300 单位，三条光带共用同一个周期，只有头部相位领先。
+export const GLINT_PERIOD = 146;
+export const GLINT_TAIL_LENGTH = 26;
+export const GLINT_HEAD_LENGTH = 9;
+export const GLINT_HEAD_LEAD = GLINT_TAIL_LENGTH - GLINT_HEAD_LENGTH;
+export const GLINT_TAIL_COLOR = "#3f9bff";
+export const GLINT_HEAD_COLOR = "#eaf8ff";
+
+export function connectionGlintDelay(connectionId: string) {
+    let hash = 0;
+    for (let index = 0; index < connectionId.length; index += 1) hash = (hash * 31 + connectionId.charCodeAt(index)) | 0;
+    return (Math.abs(hash) % 24) / 10;
+}
+
+export function CanvasConnectionGlint({ pathD, dual = false, delay = 0 }: { pathD: string; dual?: boolean; delay?: number }) {
+    // 两条相位差半个周期：普通连线单光点，选中/悬停升级成双光点。
+    const passes = dual ? [0, 1] : [0];
+    return <g data-connection-glint aria-hidden="true" style={{ pointerEvents: "none" }}>
+        {passes.map((pass) => {
+            const style = { animationDelay: `${-(delay + pass * 2.4)}s` } as CSSProperties;
+            return <React.Fragment key={pass}>
+                <path className="canvas-connection-glint-halo" data-glint-layer="halo" d={pathD} pathLength={300} stroke={GLINT_TAIL_COLOR} strokeWidth={5.5} strokeOpacity={0.14} strokeDasharray={`${GLINT_TAIL_LENGTH} ${GLINT_PERIOD - GLINT_TAIL_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
+                <path className="canvas-connection-glint-tail" data-glint-layer="tail" d={pathD} pathLength={300} stroke={GLINT_TAIL_COLOR} strokeWidth={2} strokeOpacity={0.6} strokeDasharray={`${GLINT_TAIL_LENGTH} ${GLINT_PERIOD - GLINT_TAIL_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
+                <path className="canvas-connection-glint-head" data-glint-layer="head" d={pathD} pathLength={300} stroke={GLINT_HEAD_COLOR} strokeWidth={1.4} strokeOpacity={0.95} strokeDasharray={`${GLINT_HEAD_LENGTH} ${GLINT_PERIOD - GLINT_HEAD_LENGTH}`} strokeLinecap="round" fill="none" style={style} />
+            </React.Fragment>;
+        })}
+    </g>;
+}
 
 const BEAM_LAYERS = [0.35, 0.6, 0.9, 1.2, CANVAS_CONNECTION_STROKE_WIDTH, 1.65, 1.9, 2.1].map((width, index) => ({
     length: 36 - index * 4,
