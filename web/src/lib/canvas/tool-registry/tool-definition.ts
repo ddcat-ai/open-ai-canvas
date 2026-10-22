@@ -69,6 +69,7 @@ export type ToolbarHandlers = {
     onCreateReferenceGroup: () => void;
     onBatchConnect: () => void;
     onMergeVideos: () => void;
+    onDownloadSelection: () => void;
     onSendSelectionToAgent: () => void;
     // 节点悬停工具栏——节点操作（均接收当前节点）
     onNodeInfo: (node: CanvasNodeData) => void;
@@ -114,6 +115,8 @@ export type ToolContext = {
     selectedCount: number;
     selectedNodeTypes: Set<CanvasNodeTypeId>;
     selectedVideoCount: number;
+    /** 可下载的图片/视频/音频数量（多选工具栏用） */
+    selectedDownloadableCount: number;
     canvasTool: CanvasToolMode;
     workspaceMode: CanvasWorkspaceMode;
     isProjectLinked: boolean;
@@ -131,6 +134,8 @@ export type ToolContext = {
     rotatingImage?: boolean;
     /** 合并视频中（多选工具栏用） */
     mergingVideos: boolean;
+    /** 批量下载中（多选工具栏用） */
+    downloadingSelection: boolean;
     /** 主工具栏面板开关状态（仅主工具栏使用） */
     addPanelOpen: boolean;
     appearancePanelOpen: boolean;

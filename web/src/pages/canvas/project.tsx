@@ -73,12 +73,14 @@ import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
 import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { AssetPickerModal } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
+import { downloadBrowserMedia } from "@/services/browser-download";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { CanvasShareModal } from "@/components/canvas/canvas-share-modal";
 import { CanvasScriptEditor, CanvasScriptNodeContent } from "@/components/canvas/canvas-script-node";
 import { StoryboardAssetPickerModal } from "@/components/canvas/storyboard-asset-picker-modal";
 import { bindingForConnectedNode, replaceStoryboardRowAssets, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
 import { normalizeStoryboardAssetBindings } from "@/lib/canvas/canvas-storyboard-assets";
+import { canvasBatchDownloadTargets } from "@/lib/canvas/canvas-batch-download";
 import { normalizeAssetCategory } from "@/lib/asset-category";
 import { CanvasBatchTableNodeContent } from "@/components/canvas/canvas-batch-table-node";
 import { BatchGenerationSettingsDialog } from "@/components/canvas/batch-generation-settings-dialog";
@@ -442,8 +444,10 @@ function CanvasViewportPage() {
         [agentMentionReferences, openAgent],
     );
 
-    const sendImageToPrevisAgent = useCallback(
-        (node: CanvasNodeData) => {
+    const [batchDownloading, setBatchDownloading] = useState(false);
+    const batchDownloadingRef = useRef(false);
+
+    const sendImageToPrevisAgent = useCallback(        (node: CanvasNodeData) => {
             if (node.type !== CanvasNodeType.Image) return;
             const reference = agentMentionReferences.find((item) => item.nodeId === node.id && item.kind === "image");
             if (!reference) {
@@ -1437,6 +1441,7 @@ function CanvasViewportPage() {
         relatedHighlight,
         resourceReferenceByNodeId,
         selectedNodeBounds,
+        selectedDownloadableNodes,
         selectedVideoNodes,
         skillMentionReferences,
         superResolveNode,
@@ -1472,6 +1477,47 @@ function CanvasViewportPage() {
         scriptEditorNodeId,
         dialogNodeId,
     });
+
+    /**
+     * Hand each selected asset to the browser in canvas reading order.
+     * Downloads stay one-per-file on purpose: streaming a multi-gigabyte video
+     * set through a browser-side zip would double memory use for no benefit.
+     */
+    const downloadSelectedMedia = useCallback(async () => {
+        if (batchDownloadingRef.current) return;
+        const targets = canvasBatchDownloadTargets(currentProject?.title || "未命名画布", selectedDownloadableNodes);
+        if (!targets.length) {
+            message.warning("选中的节点里没有可下载的图片、视频或音频");
+            return;
+        }
+        batchDownloadingRef.current = true;
+        setBatchDownloading(true);
+        const failed: string[] = [];
+        try {
+            for (const [index, target] of targets.entries()) {
+                try {
+                    await downloadBrowserMedia({
+                        fileName: target.fileName,
+                        storageKey: target.node.metadata?.storageKey?.trim(),
+                        url: target.node.metadata?.content?.trim(),
+                    });
+                } catch {
+                    failed.push(target.node.title || `第 ${index + 1} 个素材`);
+                }
+                // Browsers collapse same-tick anchor clicks; spacing them keeps one
+                // request per file and lets the download prompt settle between files.
+                if (index < targets.length - 1) await new Promise((resolve) => window.setTimeout(resolve, 300));
+            }
+        } finally {
+            batchDownloadingRef.current = false;
+            setBatchDownloading(false);
+        }
+        if (failed.length) {
+            message.warning(`已开始下载 ${targets.length - failed.length} 个素材，${failed.length} 个失败：${failed.slice(0, 3).join("、")}`);
+        } else {
+            message.success(`已开始下载 ${targets.length} 个素材`);
+        }
+    }, [currentProject?.title, message, selectedDownloadableNodes]);
 
     const handleSelectedImageWheel = useCanvasImageWheelResize({ projectId, nodesRef, selectedNodeIdsRef, historyPausedRef, setNodes, onResize: handleNodeResize });
     const visibleDisplayConnections = useMemo(
@@ -3039,13 +3085,16 @@ function CanvasViewportPage() {
                                     containerRef={containerRef}
                                     count={selectedNodeBounds.count}
                                     selectedVideoCount={selectedVideoNodes.length}
+                                    selectedDownloadableCount={selectedDownloadableNodes.length}
                                     mergingVideos={Boolean(mergeVideoProgress)}
+                                    downloadingSelection={batchDownloading}
                                     onAlign={alignSelectedNodes}
                                     onArrange={arrangeSelectedNodes}
                                     onCreateStoryboard={createStoryboardGroup}
                                     onCreateReferenceGroup={createReferenceGroup}
                                     onBatchConnect={() => beginBatchConnectionMode(Array.from(selectedNodeIds))}
                                     onMergeVideos={() => void mergeSelectedVideos()}
+                                    onDownloadSelection={() => void downloadSelectedMedia()}
                                     onSendSelectionToAgent={() => sendSelectionToAgent()}
                                 />
                             ) : null}
