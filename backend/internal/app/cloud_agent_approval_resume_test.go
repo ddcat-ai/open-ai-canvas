@@ -38,6 +38,50 @@ func TestCloudAgentApprovalResumePromptCarriesReceipt(t *testing.T) {
 	}
 }
 
+// 回归（线上 run agba6ca1）：连续审批时，上一次的审批回执提示词没有被消费，
+// 下一次审批恢复直接复用它——模型拿到的是上一次 plan_update 的结果，看不到
+// generate_media 的真实回执，于是反复重发同一条生成，产生重复资产。
+func TestCloudAgentApprovalResumeRebuildsStaleApprovalPrompt(t *testing.T) {
+	stale := cloudAgentApprovalResumePrefix + "，已执行完成，结果如下：\n" +
+		`{"items":[{"id":"1","status":"doing","title":"查询图生视频可用模型与配置"}],"pendingTitles":["查询图生视频可用模型与配置"]}` +
+		"\n该操作不要重复调用。"
+	fresh := `{"nodeId":"video-node-sh14","snapshotHash":"c4f1d0b9","assetId":"asset-01"}`
+	state := &cloudAgentRuntime{PiResumePrompt: stale}
+	state.Canonical.Messages = []map[string]any{
+		{"role": "tool", "tool_call_id": "call_gen", "content": fresh},
+	}
+
+	prompt := cloudAgentApprovalResumePendingPrompt(state)
+	if strings.Contains(prompt, "查询图生视频可用模型与配置") {
+		t.Fatalf("过期的审批回执必须重建，不能再次投递：\n%s", prompt)
+	}
+	for _, needle := range []string{"video-node-sh14", "c4f1d0b9", "不要重复调用"} {
+		if !strings.Contains(prompt, needle) {
+			t.Fatalf("重建后的提示词应携带本次执行回执 %q：\n%s", needle, prompt)
+		}
+	}
+}
+
+// 用户插话、媒体失败说明、节点生成被取代等显式提示词不能被审批回执覆盖。
+func TestCloudAgentApprovalResumeKeepsExplicitPrompt(t *testing.T) {
+	explicit := "【用户插话】先把 SH14 补上，再整理画布"
+	state := &cloudAgentRuntime{PiResumePrompt: explicit}
+	state.Canonical.Messages = []map[string]any{
+		{"role": "tool", "tool_call_id": "call_gen", "content": `{"nodeId":"other"}`},
+	}
+	if prompt := cloudAgentApprovalResumePendingPrompt(state); prompt != explicit {
+		t.Fatalf("显式提示词不应被覆盖：got %q", prompt)
+	}
+
+	empty := &cloudAgentRuntime{}
+	empty.Canonical.Messages = []map[string]any{
+		{"role": "tool", "tool_call_id": "call_gen", "content": `{"nodeId":"video-node"}`},
+	}
+	if prompt := cloudAgentApprovalResumePendingPrompt(empty); !strings.Contains(prompt, "video-node") {
+		t.Fatalf("没有遗留提示词时应按回执构造：\n%s", prompt)
+	}
+}
+
 // 尾部结果是失败（含 error 字段）或没有工具结果时，回退到不携带结果的通用提示，
 // 让模型从 canonical 历史里自己的工具结果获取事实。
 func TestCloudAgentApprovalResumePromptFallsBackWithoutReceipt(t *testing.T) {

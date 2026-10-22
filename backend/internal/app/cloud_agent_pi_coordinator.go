@@ -362,6 +362,7 @@ func (s *Service) runCloudAgentPiSession(ctx context.Context, userID, runID stri
 		paused := pausedForApproval.Load() || s.cloudAgentRunPausedForInput(userID, runID)
 		if paused {
 			log.Printf("[Agent] session error after durable pause ignored run=%s: %v", runID, err)
+			s.clearCloudAgentConsumedApprovalPrompt(userID, runID, &runtimeState)
 			return nil
 		}
 		return err
@@ -370,6 +371,7 @@ func (s *Service) runCloudAgentPiSession(ctx context.Context, userID, runID stri
 	// The same durable check covers a clean runtime exit after an asynchronous
 	// abort, when the local atomic flag was not observed by this coordinator.
 	if pausedForApproval.Load() || s.cloudAgentRunPausedForInput(userID, runID) {
+		s.clearCloudAgentConsumedApprovalPrompt(userID, runID, &runtimeState)
 		return nil
 	}
 

@@ -691,10 +691,43 @@ func cloudAgentReceiptClip(content string) string {
 	return truncateRunes(content, cloudAgentReceiptTotalLimit) + "…（已截断；完整状态请用读取工具获取）"
 }
 
-func (s *Service) resumeCloudAgentAfterApproval(userID, id string, state *cloudAgentRuntime) error {
-	if state.PiResumePrompt == "" {
-		state.PiResumePrompt = cloudAgentApprovalResumePrompt(state)
+// cloudAgentApprovalResumePrefix 标记「审批执行结果」续跑提示词。
+//
+// 连续审批时这类提示词只能代表上一次放行的操作；下一次审批必须用新的回执重建，
+// 否则模型会把旧结果当成这次执行的结果，看不到新节点/新资产而重复提交生成。
+const cloudAgentApprovalResumePrefix = "用户已批准刚才等待审批的操作"
+
+// cloudAgentApprovalResumePendingPrompt 决定审批恢复时真正下发的提示词。
+//
+// 显式写入的提示词（用户插话、媒体任务失败说明、节点生成被取代等）必须保留；
+// 只有上次留下的审批回执会在同一运行里过期，按当前尾部工具结果重建。
+func cloudAgentApprovalResumePendingPrompt(state *cloudAgentRuntime) string {
+	if state == nil {
+		return ""
 	}
+	if prompt := strings.TrimSpace(state.PiResumePrompt); prompt != "" && !strings.HasPrefix(prompt, cloudAgentApprovalResumePrefix) {
+		return prompt
+	}
+	return cloudAgentApprovalResumePrompt(state)
+}
+
+// clearCloudAgentConsumedApprovalPrompt 在运行因下一次审批而暂停时清掉已消费的回执提示词。
+//
+// 恢复提示词在启动回合时作为用户消息投递给运行时；回合以暂停结束时它已经送达，
+// 留着只会让下一次审批恢复重复投递同一段旧结果。
+func (s *Service) clearCloudAgentConsumedApprovalPrompt(userID, runID string, state *cloudAgentRuntime) {
+	if state == nil || !strings.HasPrefix(strings.TrimSpace(state.PiResumePrompt), cloudAgentApprovalResumePrefix) {
+		return
+	}
+	if err := s.saveCloudAgentPiResumePrompt(userID, runID, ""); err != nil {
+		log.Printf("[Agent] 清理已消费的审批续跑提示词失败 run=%s: %v", runID, err)
+		return
+	}
+	state.PiResumePrompt = ""
+}
+
+func (s *Service) resumeCloudAgentAfterApproval(userID, id string, state *cloudAgentRuntime) error {
+	state.PiResumePrompt = cloudAgentApprovalResumePendingPrompt(state)
 	if err := s.saveCloudAgentPiResumePrompt(userID, id, state.PiResumePrompt); err != nil {
 		return err
 	}
