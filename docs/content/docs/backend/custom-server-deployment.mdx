@@ -1,11 +1,11 @@
 ---
 title: 二开版本服务器部署与旧站升级
-description: v1.6.9.1-custom.1 的源码部署入口、融合升级、旧库迁移和回退边界
+description: v1.6.9.2-custom.1 的源码部署入口、融合升级、旧库迁移和回退边界
 ---
 
 # 二开版本服务器部署与旧站升级
 
-`1.6.9.1-custom.1` 在已上线的 `1.6.9-custom.1`（backend/agent）与 `1.6.9-custom.2`（web）基础上合并官方 `v1.6.9.1`。本轮同步构建 backend、web 和 yingce-agent，接入画布连线动态倾斜与连接加号收敛、上游 5xx 失败文案区分、Pi 待办催办与审批恢复修复、视频轮询连接重置重试、画布快照哈希忽略节点时间戳、素材库批量上传、MaxForAI 与 Cheaper Inference 协议插件、渠道模型协议标识扩至 64 字符；保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控、旧画布图片与腾讯 COS、插件安装保护、画布并发保存与 Agent 读取保护。融合库 schema 升至 62，旧二开线上 lineage 升至 67。
+`1.6.9.2-custom.1` 在已上线的 `1.6.9.1-custom.1`（backend/web）与 `1.6.9-custom.1`（agent）基础上合并官方 `v1.6.9.2`。本轮同步构建 backend、web 和 yingce-agent，接入画布连线动态倾斜与连接加号收敛、上游 5xx 失败文案区分、Pi 待办催办与审批恢复修复、视频轮询连接重置重试、画布快照哈希忽略节点时间戳、素材库批量上传、MaxForAI 与 Cheaper Inference 协议插件、渠道模型协议标识扩至 64 字符；保留订阅套餐、周期额度、邀请奖励与提现、站点协议、短信配置及认证风控、旧画布图片与腾讯 COS、插件安装保护、画布并发保存与 Agent 读取保护。融合库 schema 升至 63，旧二开线上 lineage 升至 68。
 
 发布前按真实混合基线核对：backend/Agent 为 `1.6.8.11-custom.1`，web 为 `1.6.8.11-custom.2`，原 web 镜像覆盖文件必须一并纳入备份与回退。保留四个生产卷、原始 `2.6.0` 回退镜像与前一版静态分块；失败时恢复匹配的应用镜像和配置，已接收合法新写入的数据库或 Redis 不直接回灌。
 
@@ -53,11 +53,11 @@ description: v1.6.9.1-custom.1 的源码部署入口、融合升级、旧库迁�
 在归档所在目录执行摘要校验，替换实际文件名，再解压：
 
 ```bash
-sha256sum -c mirror-canvas-custom-1.6.9.1-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
-mkdir -p /opt/mirror-canvas/releases/1.6.9.1-custom.1
-tar -xzf mirror-canvas-custom-1.6.9.1-custom.1-YYYYMMDD-HHMMSS.tar.gz \
-  -C /opt/mirror-canvas/releases/1.6.9.1-custom.1
-cd /opt/mirror-canvas/releases/1.6.9.1-custom.1
+sha256sum -c mirror-canvas-custom-1.6.9.2-custom.1-YYYYMMDD-HHMMSS.tar.gz.sha256
+mkdir -p /opt/mirror-canvas/releases/1.6.9.2-custom.1
+tar -xzf mirror-canvas-custom-1.6.9.2-custom.1-YYYYMMDD-HHMMSS.tar.gz \
+  -C /opt/mirror-canvas/releases/1.6.9.2-custom.1
+cd /opt/mirror-canvas/releases/1.6.9.2-custom.1
 install -d -m 700 /etc/mirror-canvas
 ```
 
