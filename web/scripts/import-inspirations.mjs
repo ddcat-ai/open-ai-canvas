@@ -32,6 +32,13 @@ const YOUMIND_REPOS = [
     { repo: "YouMind-OpenLab/awesome-gpt-image-2", slug: "gpt-image-2" },
 ];
 
+/** Banana Prompt Quicker：站点直接暴露 prompts.json，提示词以中文为主。 */
+const BANANA_QUICKER_PAGE = "https://glidea.github.io/banana-prompt-quicker/";
+const BANANA_QUICKER_REPO = "glidea/banana-prompt-quicker";
+/** 两个 GPT Image 2 案例库：数据文件在仓库里，封面按 raw 地址取。 */
+const FREESTYLE_GPT_IMAGE_REPO = "freestylefly/awesome-gpt-image-2";
+const DAVID_GPT_IMAGE_REPO = "davidwuw0811-boop/awesome-gpt-image2-prompts";
+
 /** 卡片描述最多两行，完整正文仍在 prompt 里。 */
 const DESCRIPTION_LIMIT = 44;
 
@@ -361,6 +368,85 @@ async function loadYoumind() {
     return { revision: revisions.join(" + "), entries: unique, categories };
 }
 
+async function loadBananaQuicker() {
+    const revision = await resolveRepoRevision(BANANA_QUICKER_REPO).catch(() => "");
+    const raw = JSON.parse(await fetchText(`${BANANA_QUICKER_PAGE}prompts.json`));
+    if (!Array.isArray(raw)) throw new Error("Banana Prompt Quicker 的 prompts.json 不是数组");
+    const categories = {};
+    const entries = [];
+    raw.forEach((item, index) => {
+        const title = String(item.title ?? "").trim();
+        const prompt = String(item.prompt ?? "").trim();
+        const image = String(item.preview ?? "").trim();
+        if (!title || !prompt || !image) return;
+        const category = String(item.sub_category || item.category || "").trim();
+        if (category) categories[category] = category;
+        entries.push({
+            id: `banana-quicker:${index + 1}`,
+            title,
+            description: clip(category || prompt, DESCRIPTION_LIMIT),
+            image,
+            mode: "image",
+            prompt,
+            ...(category ? { category } : {}),
+            sourceId: "banana-quicker",
+            ...(item.author ? { credit: String(item.author).trim() } : {}),
+        });
+    });
+    if (!entries.length) throw new Error("Banana Prompt Quicker 没有解析出任何条目");
+    return { revision: revision || "main", entries, categories };
+}
+
+async function loadFreestyleGptImage() {
+    const revision = (await resolveRepoRevision(FREESTYLE_GPT_IMAGE_REPO).catch(() => "")) || "main";
+    const payload = JSON.parse(await fetchText(`https://raw.githubusercontent.com/${FREESTYLE_GPT_IMAGE_REPO}/${revision}/data/cases.json`));
+    const items = Array.isArray(payload.cases) ? payload.cases : [];
+    if (!items.length) throw new Error("awesome-gpt-image-2 没有解析出任何条目");
+    const categories = Object.fromEntries((payload.categories ?? []).filter((value) => typeof value === "string").map((value) => [value, value]));
+    const entries = items.map((item) => {
+        const imagePath = String(item.image ?? "").trim();
+        return {
+            id: `gpt-image2-freestyle:${item.id}`,
+            title: String(item.title ?? "").trim(),
+            description: clip(String(item.imageAlt || item.prompt || ""), DESCRIPTION_LIMIT),
+            image: imagePath ? `https://raw.githubusercontent.com/${FREESTYLE_GPT_IMAGE_REPO}/${revision}/data${imagePath}` : "",
+            mode: "image",
+            prompt: String(item.prompt ?? "").trim(),
+            ...(item.category ? { category: String(item.category).trim() } : {}),
+            sourceId: "gpt-image2-freestyle",
+            ...(item.sourceLabel ? { credit: String(item.sourceLabel).trim() } : {}),
+            ...(item.sourceUrl ? { sourceUrl: String(item.sourceUrl).trim() } : {}),
+        };
+    }).filter((entry) => entry.title && entry.prompt && entry.image);
+    return { revision: revision === "main" ? "main" : revision, entries, categories };
+}
+
+async function loadDavidGptImage() {
+    const revision = (await resolveRepoRevision(DAVID_GPT_IMAGE_REPO).catch(() => "")) || "main";
+    const items = JSON.parse(await fetchText(`https://raw.githubusercontent.com/${DAVID_GPT_IMAGE_REPO}/${revision}/prompts.json`));
+    if (!Array.isArray(items)) throw new Error("awesome-gpt-image2-prompts 的 prompts.json 不是数组");
+    const categories = {};
+    const entries = items.map((item) => {
+        const imagePath = String(item.image ?? "").trim();
+        const category = String(item.category ?? "").trim();
+        const label = String(item.category_cn || category).trim();
+        if (category) categories[category] = label;
+        return {
+            id: `gpt-image2-david:${item.id}`,
+            title: String(item.title_cn || item.title_en || "").trim(),
+            description: clip(label || String(item.prompt ?? ""), DESCRIPTION_LIMIT),
+            image: imagePath ? `https://raw.githubusercontent.com/${DAVID_GPT_IMAGE_REPO}/${revision}/${imagePath}` : "",
+            mode: "image",
+            prompt: String(item.prompt ?? "").trim(),
+            ...(category ? { category } : {}),
+            sourceId: "gpt-image2-david",
+            ...(item.author ? { credit: String(item.author).trim() } : {}),
+        };
+    }).filter((entry) => entry.title && entry.prompt && entry.image);
+    if (!entries.length) throw new Error("awesome-gpt-image2-prompts 没有解析出任何条目");
+    return { revision: revision === "main" ? "main" : revision, entries, categories };
+}
+
 // ── 产物 ────────────────────────────────────────────────────────────────────
 
 /** 目录里只留跨源共用的字段，heat/updated 这类排序辅助不落库。 */
@@ -375,7 +461,7 @@ function renderSourceRevisions(revisions) {
 
 export const HIGHLIGHT_REVISIONS = {
 ${Object.entries(revisions)
-    .map(([name, value]) => `    ${name}: ${JSON.stringify(value)},`)
+    .map(([name, value]) => `    ${JSON.stringify(name)}: ${JSON.stringify(value)},`)
     .join("\n")}
 };
 `;
@@ -462,6 +548,40 @@ const SOURCE_PIPELINES = [
             return { revision, note: "两个姊妹库", entries, categories };
         },
     },
+    {
+        name: "banana-quicker",
+        file: "banana-quicker.json",
+        deferThumbs: true,
+        coverName: (entry) => sanitizeFileName(entry.id.replace(/^banana-quicker:/, "")),
+        // 上游提示词本身就是中文，跳过翻译表校验。
+        localize: false,
+        load: async () => {
+            const { revision, entries, categories } = await loadBananaQuicker();
+            return { revision, note: "站点 prompts.json", entries, categories };
+        },
+    },
+    {
+        name: "gpt-image2-freestyle",
+        file: "gpt-image2-freestyle.json",
+        deferThumbs: true,
+        coverName: (entry) => sanitizeFileName(entry.id.replace(/^gpt-image2-freestyle:/, "")),
+        localize: false,
+        load: async () => {
+            const { revision, entries, categories } = await loadFreestyleGptImage();
+            return { revision, note: "data/cases.json", entries, categories };
+        },
+    },
+    {
+        name: "gpt-image2-david",
+        file: "gpt-image2-david.json",
+        deferThumbs: true,
+        coverName: (entry) => sanitizeFileName(entry.id.replace(/^gpt-image2-david:/, "")),
+        localize: false,
+        load: async () => {
+            const { revision, entries, categories } = await loadDavidGptImage();
+            return { revision, note: "prompts.json", entries, categories };
+        },
+    },
 ];
 
 /**
@@ -493,7 +613,8 @@ async function main() {
     // 先检查所有选中来源的中文覆盖，再下载封面或写目录，避免半批更新后才发现缺译。
     for (const pipeline of selected) {
         const loaded = await pipeline.load(options);
-        localizedSources.set(pipeline.name, { ...loaded, entries: localizeInspirationEntries(loaded.entries, translations) });
+        const entries = pipeline.localize === false ? loaded.entries : localizeInspirationEntries(loaded.entries, translations);
+        localizedSources.set(pipeline.name, { ...loaded, entries });
     }
 
     mkdirSync(PUBLIC_DIR, { recursive: true });
@@ -528,7 +649,7 @@ async function main() {
         // 其余继续引用上游 CDN，由灵感页按需拉取。
         const thumbed = [];
         const thumbNames = new Set();
-        for (const entry of strideSample(entries, options.thumbs)) {
+        for (const entry of pipeline.deferThumbs ? [] : strideSample(entries, options.thumbs)) {
             const name = pipeline.coverName(entry);
             const result = await buildThumb(pipeline.name, entry, name, options.force);
             if (result.skipped) {

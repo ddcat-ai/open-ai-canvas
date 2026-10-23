@@ -1,7 +1,7 @@
 import type { CreationMode } from "@/lib/creation-mode";
 import { HIGHLIGHT_REVISIONS } from "./source-revisions";
 
-export type InspirationSourceId = "original" | "chatgpt-prompts" | "seedance" | "haohaoxue" | "youmind";
+export type InspirationSourceId = "original" | "chatgpt-prompts" | "seedance" | "haohaoxue" | "youmind" | "banana-quicker" | "gpt-image2-freestyle" | "gpt-image2-david";
 
 export type InspirationSourceInfo = {
     /** 卡片来源行上的短标签。 */
@@ -41,6 +41,30 @@ export const inspirationSources: Record<InspirationSourceId, InspirationSourceIn
         revision: HIGHLIGHT_REVISIONS.haohaoxue,
         license: "站点公开数据 · robots.txt 允许抓取",
         notice: "图片提示词中文正文与封面来自好好学 AI 提示词库（haohaoxue.com），该站 robots.txt 明确允许包括 ClaudeBot 在内的抓取。作者署名取数据内置的 author 字段。封面为原提示词示例图，不代表本平台生成结果。",
+    },
+    "banana-quicker": {
+        label: "Banana Prompt Quicker · MIT",
+        name: "Banana Prompt Quicker",
+        repository: "https://github.com/glidea/banana-prompt-quicker",
+        revision: HIGHLIGHT_REVISIONS["banana-quicker"],
+        license: "MIT",
+        notice: "提示词与预览图来自开源 Chrome 扩展 Banana Prompt Quicker（glidea/banana-prompt-quicker）。预览图经 jsDelivr 缓存，按 MIT 许可署名使用；预览图不代表本平台生成结果。",
+    },
+    "gpt-image2-freestyle": {
+        label: "GPT Image 2 案例库 · MIT",
+        name: "awesome-gpt-image-2",
+        repository: "https://github.com/freestylefly/awesome-gpt-image-2",
+        revision: HIGHLIGHT_REVISIONS["gpt-image2-freestyle"],
+        license: "MIT",
+        notice: "案例提示词与封面来自 freestylefly/awesome-gpt-image-2（MIT）。提示词保留英文原文；作者署名取案例的 sourceLabel，原帖链接见详情；封面为原案例画面，不代表本平台生成结果。",
+    },
+    "gpt-image2-david": {
+        label: "GPT Image 2 案例库 · 未声明许可",
+        name: "awesome-gpt-image2-prompts",
+        repository: "https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts",
+        revision: HIGHLIGHT_REVISIONS["gpt-image2-david"],
+        license: "仓库未声明开源许可",
+        notice: "提示词与封面来自 davidwuw0811-boop/awesome-gpt-image2-prompts；该仓库未声明开源许可，按原帖作者署名引用，权利人要求时可下架。提示词保留英文原文，封面不代表本平台生成结果。",
     },
     youmind: {
         label: "YouMind 提示词库 · CC BY 4.0",
