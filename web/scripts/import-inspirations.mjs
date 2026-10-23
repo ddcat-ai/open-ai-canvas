@@ -37,7 +37,6 @@ const BANANA_QUICKER_PAGE = "https://glidea.github.io/banana-prompt-quicker/";
 const BANANA_QUICKER_REPO = "glidea/banana-prompt-quicker";
 /** 两个 GPT Image 2 案例库：数据文件在仓库里，封面按 raw 地址取。 */
 const FREESTYLE_GPT_IMAGE_REPO = "freestylefly/awesome-gpt-image-2";
-const DAVID_GPT_IMAGE_REPO = "davidwuw0811-boop/awesome-gpt-image2-prompts";
 
 /** 卡片描述最多两行，完整正文仍在 prompt 里。 */
 const DESCRIPTION_LIMIT = 44;
@@ -421,32 +420,6 @@ async function loadFreestyleGptImage() {
     return { revision: revision === "main" ? "main" : revision, entries, categories };
 }
 
-async function loadDavidGptImage() {
-    const revision = (await resolveRepoRevision(DAVID_GPT_IMAGE_REPO).catch(() => "")) || "main";
-    const items = JSON.parse(await fetchText(`https://raw.githubusercontent.com/${DAVID_GPT_IMAGE_REPO}/${revision}/prompts.json`));
-    if (!Array.isArray(items)) throw new Error("awesome-gpt-image2-prompts 的 prompts.json 不是数组");
-    const categories = {};
-    const entries = items.map((item) => {
-        const imagePath = String(item.image ?? "").trim();
-        const category = String(item.category ?? "").trim();
-        const label = String(item.category_cn || category).trim();
-        if (category) categories[category] = label;
-        return {
-            id: `gpt-image2-david:${item.id}`,
-            title: String(item.title_cn || item.title_en || "").trim(),
-            description: clip(label || String(item.prompt ?? ""), DESCRIPTION_LIMIT),
-            image: imagePath ? `https://raw.githubusercontent.com/${DAVID_GPT_IMAGE_REPO}/${revision}/${imagePath}` : "",
-            mode: "image",
-            prompt: String(item.prompt ?? "").trim(),
-            ...(category ? { category } : {}),
-            sourceId: "gpt-image2-david",
-            ...(item.author ? { credit: String(item.author).trim() } : {}),
-        };
-    }).filter((entry) => entry.title && entry.prompt && entry.image);
-    if (!entries.length) throw new Error("awesome-gpt-image2-prompts 没有解析出任何条目");
-    return { revision: revision === "main" ? "main" : revision, entries, categories };
-}
-
 // ── 产物 ────────────────────────────────────────────────────────────────────
 
 /** 目录里只留跨源共用的字段，heat/updated 这类排序辅助不落库。 */
@@ -569,17 +542,6 @@ const SOURCE_PIPELINES = [
         load: async () => {
             const { revision, entries, categories } = await loadFreestyleGptImage();
             return { revision, note: "data/cases.json", entries, categories };
-        },
-    },
-    {
-        name: "gpt-image2-david",
-        file: "gpt-image2-david.json",
-        deferThumbs: true,
-        coverName: (entry) => sanitizeFileName(entry.id.replace(/^gpt-image2-david:/, "")),
-        localize: false,
-        load: async () => {
-            const { revision, entries, categories } = await loadDavidGptImage();
-            return { revision, note: "prompts.json", entries, categories };
         },
     },
 ];

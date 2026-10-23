@@ -20,7 +20,7 @@ from PIL import Image
 WEB_DIR = Path(__file__).resolve().parent.parent
 PUBLIC = WEB_DIR / "public" / "inspirations"
 THUMB_ROOT = WEB_DIR / "public" / "inspiration-thumbs"
-SOURCES = ("banana-quicker", "gpt-image2-freestyle", "gpt-image2-david")
+SOURCES = ("banana-quicker", "gpt-image2-freestyle")
 THUMB_WIDTH = 560
 THUMB_QUALITY = 72
 MIN_BYTES = 4000

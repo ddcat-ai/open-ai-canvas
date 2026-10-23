@@ -146,50 +146,6 @@
         "Scenes & Storytelling": "Scenes & Storytelling",
         "UI & Interfaces": "UI & Interfaces"
       }
-    },
-    "gpt-image2-david": {
-      "revision": "228edb6341d978aa2572911adf7e7e147ebf95d3",
-      "count": 491,
-      "categories": {
-        "advertising": "视频模板 - 广告/品牌",
-        "portrait": "图像模板 - 头像肖像",
-        "3d_cute": "3D/手办/潮玩",
-        "scene": "场景/叙事",
-        "3d_render": "3D渲染/材质",
-        "creative": "创意转换",
-        "product": "产品展示图",
-        "illustration": "插画/艺术",
-        "text_render": "文字渲染",
-        "poster": "海报设计",
-        "card": "AI卡牌",
-        "food": "食物摄影",
-        "logo": "Logo设计",
-        "ui": "UI与界面",
-        "architecture": "建筑/空间",
-        "infographic": "图像模板 - 信息图表",
-        "character": "人像/角色",
-        "photography": "摄影",
-        "other": "其他",
-        "ancient": "古风/历史",
-        "3d": "3D/手办/潮玩",
-        "document": "文档设计",
-        "anime": "动漫/插画",
-        "anime_illustration": "图像模板 - 动漫插画",
-        "product_poster": "图像模板 - 产品海报",
-        "game_ui": "图像模板 - 游戏截图/UI",
-        "illustration_map": "图像模板 - 插画地图",
-        "social_poster": "图像模板 - 社交媒体海报",
-        "animation": "视频模板 - 动画",
-        "wuxia_history": "视频模板 - 武侠/历史",
-        "dance_action": "视频模板 - 舞蹈/动作",
-        "short_video": "视频模板 - 短视频/影像",
-        "cinematic": "视频模板 - 电影叙事",
-        "game_scifi": "视频模板 - 游戏/科幻",
-        "vfx_fantasy": "视频模板 - 特效/奇幻",
-        "anime_adaptation": "视频模板 - 动漫改编",
-        "social_dance": "视频模板 - 社交/舞蹈",
-        "character-portrait": "角色肖像"
-      }
     }
   }
 }

@@ -1,7 +1,7 @@
 import type { CreationMode } from "@/lib/creation-mode";
 import { HIGHLIGHT_REVISIONS } from "./source-revisions";
 
-export type InspirationSourceId = "original" | "chatgpt-prompts" | "seedance" | "haohaoxue" | "youmind" | "banana-quicker" | "gpt-image2-freestyle" | "gpt-image2-david";
+export type InspirationSourceId = "original" | "chatgpt-prompts" | "seedance" | "haohaoxue" | "youmind" | "banana-quicker" | "gpt-image2-freestyle";
 
 export type InspirationSourceInfo = {
     /** 卡片来源行上的短标签。 */
@@ -57,14 +57,6 @@ export const inspirationSources: Record<InspirationSourceId, InspirationSourceIn
         revision: HIGHLIGHT_REVISIONS["gpt-image2-freestyle"],
         license: "MIT",
         notice: "案例提示词与封面来自 freestylefly/awesome-gpt-image-2（MIT）。提示词保留英文原文；作者署名取案例的 sourceLabel，原帖链接见详情；封面为原案例画面，不代表本平台生成结果。",
-    },
-    "gpt-image2-david": {
-        label: "GPT Image 2 案例库 · 未声明许可",
-        name: "awesome-gpt-image2-prompts",
-        repository: "https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts",
-        revision: HIGHLIGHT_REVISIONS["gpt-image2-david"],
-        license: "仓库未声明开源许可",
-        notice: "提示词与封面来自 davidwuw0811-boop/awesome-gpt-image2-prompts；该仓库未声明开源许可，按原帖作者署名引用，权利人要求时可下架。提示词保留英文原文，封面不代表本平台生成结果。",
     },
     youmind: {
         label: "YouMind 提示词库 · CC BY 4.0",

@@ -32,7 +32,6 @@ const CATALOG_SOURCES: { key: InspirationSourceId; file: string }[] = [
     { key: "youmind", file: "/inspirations/youmind.json" },
     { key: "banana-quicker", file: "/inspirations/banana-quicker.json" },
     { key: "gpt-image2-freestyle", file: "/inspirations/gpt-image2-freestyle.json" },
-    { key: "gpt-image2-david", file: "/inspirations/gpt-image2-david.json" },
 ];
 
 let pending: Promise<InspirationCatalog> | null = null;

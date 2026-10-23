@@ -7,5 +7,4 @@ export const HIGHLIGHT_REVISIONS = {
     "youmind": "nano-banana@99bf4689 + gpt-image-2@3cc3f596",
     "banana-quicker": "93c7997d11ad95b2280c0137adfc336850a501ca",
     "gpt-image2-freestyle": "63e6176fa01be51c000108dacd72716d3e46784b",
-    "gpt-image2-david": "228edb6341d978aa2572911adf7e7e147ebf95d3",
 };

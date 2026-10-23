@@ -7,10 +7,10 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 ## 灵感大厅新增三个素材来源
 
-- 已实现：新增 Banana Prompt Quicker（323 条，中文）、awesome-gpt-image-2（541 条，英文原文）、awesome-gpt-image2-prompts（491 条，英文原文）；每条来源抽样 120 张封面压缩为本地 WebP，其余引用远端图。
-- 来源署名：`web/src/lib/inspirations/catalog.ts` 登记仓库链接与许可；两个 GPT Image 2 案例库分别标注 MIT / 未声明许可，详情页可回到原帖。
-- 已验证：`bun scripts/import-inspirations.mjs --only <source>` 导入通过，`scripts/build-inspiration-thumbs.py` 生成封面（freestyle/david 各 120 张，banana 85 张，其余远端兜底）；前端 `tsc`、生产构建通过。
-- [ ] 真实浏览器打开灵感大厅：按来源筛选应出现三个新来源，封面与标题正常，详情能复制提示词并回到原帖；中英文混排下卡片高度不跳变。
+- 已实现：新增 Banana Prompt Quicker（323 条，中文）与 awesome-gpt-image-2（541 条，英文原文）；每条来源抽样 120 张封面压缩为本地 WebP，其余引用远端图。
+- 来源署名：`web/src/lib/inspirations/catalog.ts` 登记仓库链接与许可；awesome-gpt-image-2 为 MIT，详情页可回到原帖。
+- 已验证：`bun scripts/import-inspirations.mjs --only <source>` 导入通过，`scripts/build-inspiration-thumbs.py` 生成封面（freestyle 120 张、banana 85 张，其余远端兜底）；前端 `tsc`、生产构建通过。
+- [ ] 真实浏览器打开灵感大厅：按来源筛选应出现两个新来源，封面与标题正常，详情能复制提示词并回到原帖；中英文混排下卡片高度不跳变。
 - [ ] 如权利人要求，删除对应来源 JSON、缩略图目录并移除 `catalog.ts` 登记后再发版。
 
 ## v1.6.9.2 上游融合

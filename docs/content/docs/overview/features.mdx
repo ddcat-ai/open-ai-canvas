@@ -552,9 +552,9 @@ SEO 标题、描述、可选关键词会投影到浏览器 metadata、Open Graph
 
 灵感大厅合并到创作首页下方，不再提供独立灵感导航或 `/inspirations` 页面路由。类型与搜索常驻，来源、分类、收藏/隐藏和排序收拢在更多筛选中；默认每页 12 条。新建、编辑、隐藏/恢复、收藏与 JSON 导入导出继续保留，本地改动按账号 scope 持久化。使用灵感会关闭详情、回填首页提示词并返回输入区，不自动生成。
 
-内置提示词统一提供中文正文，详情阅读、复制、编辑和回填创作使用同一份中文内容。已有中文来源直接采用中文版本，其余外文正文翻译后随静态目录发布；模型名、引用标记和模板参数保留原有用途。来源及原页链接显示遵循后台来源展示开关。新增的 Banana Prompt Quicker 本身是中文提示词；`awesome-gpt-image-2` 与 `awesome-gpt-image2-prompts` 两个案例库按 `localize: false` 保留英文原文（不机翻），卡片标题与描述仍为中文。
+内置提示词统一提供中文正文，详情阅读、复制、编辑和回填创作使用同一份中文内容。已有中文来源直接采用中文版本，其余外文正文翻译后随静态目录发布；模型名、引用标记和模板参数保留原有用途。来源及原页链接显示遵循后台来源展示开关。新增的 Banana Prompt Quicker 本身是中文提示词；`awesome-gpt-image-2` 案例库按 `localize: false` 保留英文原文（不机翻），卡片标题与描述仍为中文。
 
-译文维护在 `web/scripts/data/inspiration-prompts-zh.json`，记录原文 SHA-256；导入脚本写入目录前校验原文版本，缺译会停止导入。标记 `localize: false` 的来源（Banana Prompt Quicker、两个 GPT Image 2 案例库）不走译文校验，直接使用上游正文。
+译文维护在 `web/scripts/data/inspiration-prompts-zh.json`，记录原文 SHA-256；导入脚本写入目录前校验原文版本，缺译会停止导入。标记 `localize: false` 的来源（Banana Prompt Quicker、awesome-gpt-image-2）不走译文校验，直接使用上游正文。
 
 外部提示词由 `web/scripts/import-inspirations.mjs` 同步。`web/public/inspirations/*.json` 继续提供静态目录数据，灵感大厅进入可视区域附近后才按需加载全量目录，浏览器缓存与会话内缓存避免重复请求；封面保持稳定比例，加载失败显示占位内容。本地 Bun 缺少 `Bun.Image` 时，新增来源的封面先按远端地址入库，再用 `web/scripts/build-inspiration-thumbs.py` 下载并压缩成本地 WebP；每条来源默认抽样 120 张。
 
