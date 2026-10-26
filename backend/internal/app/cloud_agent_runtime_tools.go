@@ -121,17 +121,18 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 	} else {
 		payload["text"] = "工具执行成功"
 	}
-	if inspection, ok := result.(cloudAgentImageInspection); ok && err == nil {
-		receipt, _ := json.Marshal(inspection.Receipt)
-		payload["result"] = inspection.Receipt
+	if receipt, inspections, ok := cloudAgentImageInspectionResult(result); ok && err == nil {
+		rawReceipt, _ := json.Marshal(receipt)
+		payload["result"] = receipt
 		state.event(runID, kind, payload)
 		// tool 角色只接受字符串内容（四种上游图式都是纯文本），因此工具回执照常入历史，
 		// 图片另起一条 user 消息携带，并显式标注为数据而非指令。
 		state.Canonical.Messages = append(state.Canonical.Messages,
-			map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(receipt)})
-		// 重复查看时只回执文字（ImageURL 为空），不再附图。
-		if strings.TrimSpace(inspection.ImageURL) != "" {
-			cloudAgentStageImageInspection(state, inspection)
+			map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(rawReceipt)})
+		for _, inspection := range inspections {
+			if strings.TrimSpace(inspection.ImageURL) != "" {
+				cloudAgentStageImageInspection(state, inspection)
+			}
 		}
 		// 一批里可能有多个调用（模型一次发起 parallel tool calls），上游要求
 		// assistant(tool_calls) 之后紧跟每一个 tool_call_id 的 tool 消息，所以图片
@@ -635,16 +636,15 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 		case binding.Handler.Pipeline == cloudAgentToolVision:
 			result, toolErr = inspectionResult, inspectionErr
 			if toolErr == nil && inspectionResult != nil {
-				if inspection, ok := inspectionResult.(cloudAgentImageInspection); ok {
-					state.markCanvasImageInspection(stringValue(inspection.Receipt["nodeId"]), strings.TrimSpace(inspection.ImageURL) != "")
-					if inspection.CacheKey != "" {
-						if state.ImageInspectionReads == nil {
-							state.ImageInspectionReads = map[string]int{}
+				if _, inspections, ok := cloudAgentImageInspectionResult(inspectionResult); ok {
+					for _, inspection := range inspections {
+						state.markCanvasImageInspection(stringValue(inspection.Receipt["nodeId"]), strings.TrimSpace(inspection.ImageURL) != "")
+						if inspection.CacheKey != "" {
+							if state.ImageInspectionReads == nil {
+								state.ImageInspectionReads = map[string]int{}
+							}
+							state.ImageInspectionReads[inspection.CacheKey]++
 						}
-						state.ImageInspectionReads[inspection.CacheKey]++
-					}
-					if inspection.Receipt["repeat"] == true {
-						cloudAgentMarkReadLoopNudge(state, call, state.ImageInspectionReads[inspection.CacheKey])
 					}
 				}
 			}

@@ -33,9 +33,8 @@ func TestAgentMemoryProposalMigrationPreservesExistingMemories(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The fork renumbers upstream 58 to 61; drop that ledger row to re-run the
-	// memory proposal migration over existing memories.
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 61").Error; err != nil {
+	// 融合谱系 58 是官方 agent_memory_proposals；删除记录以在已有记忆上重跑。
+	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 58").Error; err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

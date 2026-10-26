@@ -153,7 +153,7 @@ func TestMigrateSQLPerformanceIndexesAfterProviderCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	var catalogMigration schemaMigration
-	if err := db.First(&catalogMigration, "version = ?", 58).Error; err != nil {
+	if err := db.First(&catalogMigration, "version = ?", 55).Error; err != nil {
 		t.Fatal(err)
 	}
 	if catalogMigration.Name != "provider_catalog_source" || catalogMigration.Checksum != "sha256:provider-catalog-source-v55" {
@@ -178,7 +178,7 @@ func TestMigrateSQLPerformanceIndexesAfterProviderCatalog(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Where("version = ?", 59).Delete(&schemaMigration{}).Error; err != nil {
+	if err := db.Where("version = ?", 56).Delete(&schemaMigration{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	createdAt := time.Date(2026, 10, 15, 12, 30, 0, 0, time.UTC)
@@ -188,7 +188,7 @@ func TestMigrateSQLPerformanceIndexesAfterProviderCatalog(t *testing.T) {
 		}
 	}
 	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from provider catalog v58: %v", err)
+		t.Fatalf("upgrade from provider catalog v55: %v", err)
 	}
 	for _, table := range []string{"api_call_logs", "tasks"} {
 		var epoch int64
@@ -212,7 +212,7 @@ func TestMigrateSQLPerformanceIndexesAfterProviderCatalog(t *testing.T) {
 		}
 	}
 	var after schemaMigration
-	if err := db.First(&after, "version = ?", 58).Error; err != nil {
+	if err := db.First(&after, "version = ?", 55).Error; err != nil {
 		t.Fatal(err)
 	}
 	if after != catalogMigration {

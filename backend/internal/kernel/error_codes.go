@@ -20,8 +20,9 @@ const (
 	CodeIdempotencyConflict      = 40901
 	CodeCanvasResourcesMissing   = 40902
 	CodePlanMigrationRequired    = 40903
-	CodePlanPurchaseLimitReached = 40302
+	CodePlanPurchaseLimitReached = 40303
 	CodeRateLimited              = 42901
+	CodeStorageReadOnly          = 40302
 )
 
 // ErrorReason 是稳定机器可读原因，前端应判断 reason 而不是解析 msg。
@@ -47,6 +48,9 @@ const (
 	ReasonPlanPurchaseLimitReached ErrorReason = "plan_purchase_limit_reached"
 	ReasonPlanNotPurchasable       ErrorReason = "plan_not_purchasable"
 	ReasonModelEarlyAccess         ErrorReason = "model_early_access"
+	ReasonSkillVersionConflict     ErrorReason = "skill_version_conflict"
+	ReasonStorageCapacityExceeded  ErrorReason = "storage_capacity_exceeded"
+	ReasonStorageReadOnly          ErrorReason = "storage_read_only"
 )
 
 func PlanMigrationRequired(message string) *AppError {

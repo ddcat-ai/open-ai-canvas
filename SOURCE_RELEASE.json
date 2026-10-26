@@ -1,28 +1,41 @@
 {
   "distribution": "mirror-canvas-custom",
-  "version": "1.6.9.2-custom.1",
-  "upstreamTag": "v1.6.9.2",
-  "upstreamCommit": "19eec9bc4e71cbb5941b9dc4139fd6487fc91015",
+  "version": "1.7.0-custom.1",
+  "upstreamTag": "v1.7.0",
+  "upstreamCommit": "6f7f7769bd98deede73c9eb1d4e3fec9c8e26ada",
   "deployment": {
     "compose": "docker-compose.server.yml",
     "legacyCompose": "docker-compose.server.legacy.yml",
     "entrypoint": "scripts/server-source.sh",
     "officialHostUpdater": false,
     "database": "postgres",
-    "postgresMajors": [16, 17],
+    "postgresMajors": [
+      16,
+      17
+    ],
     "databaseMajorUpgrade": false,
-    "services": ["postgres", "redis", "migrate", "yingce-agent", "backend", "web"]
+    "services": [
+      "postgres",
+      "redis",
+      "migrate",
+      "yingce-agent",
+      "backend",
+      "web"
+    ]
   },
   "preservedBusinessModules": [
-    "subscription-plans-and-period-quotas",
+    "inspiration-catalog-gpt-image2-and-banana",
     "invite-rewards-and-withdrawals",
+    "payment-rpc-business-errors",
     "site-agreements",
-    "sms-settings-and-auth-risk-policy"
+    "sms-settings-and-auth-risk-policy",
+    "subscription-plans-and-period-quotas",
+    "user-feedbacks"
   ],
   "legacyUpgrade": {
     "sourceVersion": "2.6.0",
     "sourceUpstreamTag": "v1.5.7",
-    "sourceSchema": 40,
+    "sourceSchema": 68,
     "requiresDatabaseRehearsal": true,
     "requiresFeatureReview": true,
     "unportedModules": [
@@ -35,6 +48,13 @@
       "inspiration-publication-and-review",
       "legacy-inspiration-linked-canvas-readonly-and-sync",
       "legacy-canvas-drawing-server-copies"
-    ]
+    ],
+    "requiresLedgerConversion": true,
+    "conversionCommand": "migrate-schema convert-legacy-ledger --apply"
+  },
+  "schemaLineage": {
+    "lineage": "fused",
+    "version": 74,
+    "mirrorRemoved": true
   }
 }

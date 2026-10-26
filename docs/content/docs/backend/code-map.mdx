@@ -5,21 +5,15 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
-## 短信配置与认证场景
+## 短剧自动制作
 
-- 短信域：`internal/sms/settings.go` 管理双服务商配置、全局投递开关、风控与草稿试发；`sms/service.go` 复用原生渠道路由、受控出站和脱敏发送记录。
-- 管理编排：`app/sms_settings.go` 管理官方插件启用/失败恢复；`handler/notifications.go` 暴露配置与试发，`service/aliases_notifications.go` 保留稳定导入面。
-- 持久化：`repository/sms_settings.go` 在同一事务保存配置、托管渠道与管理员审计；`repository/notifications.go` 执行发送限额及验证码尝试/消费；复用已有表，无新 schema。
-- 认证：`auth/verification.go` 使用实际短信风控；`auth/verification_policy.go` 保留独立认证方式策略。
-- 前端：`services/api/sms.ts`、`pages/admin/components/sms-settings-panel.tsx`、`sms-auth-policy-panel.tsx`、`sms-settings-form.ts`；`admin-route-pages.tsx` 管理邮件/短信 URL 页签；`components/auth/verification-fields.tsx` 分别输入双通道验证码。
-
-## 订阅、邀请提现与协议
-
-- 订阅：`model/models_subscription.go`、`repository/subscription*.go` 保存套餐、订阅与多周期额度；`app/subscription*.go` 组合套餐管理、权益、购买与额度；`handler/subscription.go` 接入 API。既有 finance/payment/task admission 路径负责实际预留、结算、退款和任务权益。
-- 邀请提现：`internal/invite/` 管理策略与邀请码，`auth/invite.go` 绑定注册关系，`repository/invite.go` 执行奖励、提现与划转事务；`app/invite*.go`、`handler/invite.go` 校验用户/管理员访问；支付入账路径同事务产生邀请奖励。
-- 站点协议：`app/agreements.go` 管理配置及公开投影，`auth/agreements.go` 校验认证确认，`handler/agreements.go` 接入管理/公开 API。
-- 迁移：`database/migrations_business.go`、`migrations_subscription_quota.go` 追加 55–57；`service/aliases_business.go` 为 handler 保留稳定导入面。
-- 前端：`services/api/subscriptions.ts`、`invite.ts`、`agreements.ts`；用户 `pages/invite/`、`pages/agreement/` 与积分中心 plans/orders 页签；后台 `pages/admin/subscriptions/`、`invites/`、`withdrawals/` 和设置页协议编辑器。
+- 纯逻辑：`backend/internal/production/`（作品圣经、分集与剧本提示词 `prompts.go`，模型输出解析 `parse.go`，分镜规则与时长 `storyboard.go` / `timing.go`，按视频模型上限切剧情段 `SegmentShotsForVideo`，段提示词素材稿 `segment_prompt.go` 与撰写要求 `segment_writer.go`，参考图方案 `assets.go`）。
+- 调度循环：`backend/internal/app/drama_orchestrator.go`（同步任务结果 → 推导工作 → 按优先级派发，租约保证单项目单循环；成片时间线由各段视频拼接）；剧情段视频请求的组装、提交、回写与最后一帧抽取在 `drama_segment_video.go`（`prepareDramaSegment` 同时供预览与提交使用）。
+- 服务与用户操作：`app/drama_service.go`（创建、摘要、单集详情与剧情段视图）、`drama_actions.go`（审阅、镜头编辑、段提示词与段视频、设定重做、放行）、`drama_models.go`（模型目录、视频能力 `dramaVideoProfile`、报价预估）；类型在 `drama_types.go`。
+- 持久化：`model/models_drama.go`、`repository/repository_drama.go`（调度与用户写入均为列级条件更新）；迁移 v61–v67 在 `database/migrations.go`。HTTP：`handler/drama_routes.go`。
+- 渲染：`app/timeline_render_plan.go` / `task_render.go` 用 ffmpeg 合成，保留段视频自带的声音。
+- 前端：`web/src/services/api/drama.ts`；`pages/projects/index.tsx`（作品列表）、`create.tsx`（上传与预估）、`detail.tsx`（制作台）。制作台子组件在 `pages/projects/studio/`：`storyboard.tsx`（剧情段卡片）、`segment-dialog.tsx`（剧情段弹窗：段视频、生成依据、镜头脚本与完整视频提示词）、`segment-parts.tsx`（状态、视频与生成依据共用组件）、`panels.tsx`（设定、待处理、制作设置）、`final-view.tsx`、`script-view.tsx`、`job-detail.tsx`；样式 `drama.css`。模型选择复用通用 `ModelPicker`（`drama-model-picker.tsx`、`lib/drama/model-choice.ts`）。
+- 回归：`internal/production/production_test.go`、`app/drama_orchestrator_test.go`、`app/drama_storyboard_test.go`、`app/drama_assets_test.go`、`web/src/lib/drama/*.test.ts`。
 
 ## 画布实时会话
 
@@ -99,6 +93,7 @@ description: 从产品功能快速定位主要代码入口
 | 系统渠道规格利润率与批量调价 | `web/src/pages/admin/components/channel-model-manager.tsx`、`channel-model-reprice-dialog.tsx` | 弹窗按模型分组展示多规格、重新计算与逐项编辑；`channel-model-cost-summary.tsx` 展示价格，`channel-model-pricing.ts` 精确四舍五入并组装最终售价；后端 `handler/finance.go` 接收批量请求，`app/channel_model_pricing.go` 校验权限、最终价格及快照版本，`repository/channel_model_pricing.go` 事务保存及版本冲突检测 |
 | 我的素材 | `web/src/pages/assets/` | `stores/use-asset-store.ts`、`services/image-storage.ts` |
 | 技能库 | `web/src/pages/skills/` | `services/api/skills.ts`、`services/skill-runtime.ts`、`components/skills/skill-runtime-picker.tsx` |
+| 技能工作台（`/skills/:skillId/edit`） | `web/src/pages/skills/workbench/` | `index.tsx` 管工作副本、保存与离开保护；`skill-workbench-explorer.tsx` 文件树与键盘导航；`skill-code-editor.tsx` 单 EditorView + 每标签 EditorState；`skill-quick-open.tsx`；样式 `skill-workbench.css`；纯函数 `lib/skills/skill-workbench-model.ts`（文件树、路径校验、批量操作折叠） |
 | 画布列表 | `web/src/pages/canvas/index.tsx` | `stores/canvas/use-canvas-store.ts` |
 | 画布编辑器 | `web/src/pages/canvas/project.tsx` | `pages/canvas/canvas-project-*`、`pages/canvas/use-canvas-*`、`components/canvas/`、`lib/canvas/`、`stores/canvas/` |
 | 公开分享 | `web/src/pages/canvas/shared.tsx` | `components/canvas/canvas-viewport.tsx`、`services/api/canvas-share.ts` |
@@ -205,12 +200,13 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | 管理后台批量操作 | `handler/auth.go` | `internal/app/admin.go`、`repository/admin_audit.go`、`repository/analytics.go` |
 | 管理后台存储资源 | `handler/admin_storage.go` | `internal/app/admin_storage.go`、`repository/admin_storage.go` |
 | 资源与请求策略 | `handler/auth.go`、`handler/security.go` | `internal/platform`、`internal/app/upload_quota.go`、`storage_quota.go`、`coordination.go` |
+| 存储空间套餐与只读 | `handler/storage_guard.go`、`handler/storage_grants.go` | `internal/app/storage_capacity.go`（有效容量、宽限期与只读、扩容赠送/撤销）、`payment_products.go`（商品类型）、`repository/storage_grants.go`、`repository/payment.go`（`grantPaymentStorage`） |
 | 模型响应拦截 | `handler/response_interception.go`、`handler/custom_proxy.go` | `internal/app/response_interception.go`、`repository/repository.go` |
 | 异步任务、文本 SSE 与 Agent | `handler/routes.go` | `internal/app` 组合根（`provider_*` 仍在此）+ `internal/generation` + `internal/outbound` + `task_text_stream.go`、`text_replay.go` |
 | 用户画布与素材 | `handler/user_data.go` | `internal/canvas` |
 | 文件和 OSS | `handler/routes.go` | `internal/app/resource.go`、`settings.go` |
 | 画布分享 | `handler/canvas_share.go` | `internal/canvas` |
-| 技能库 | `handler/skills.go` | `internal/skills`、`repository/skills.go` |
+| 技能库 | `handler/skills.go` | `internal/skills`、`repository/skills.go`；在线编辑在 `skills/skill_packages_edit.go`，乐观锁写入在 `repository/skill_packages.go` 的 `AddSkillVersionIfCurrent` |
 | 提示词模板 | `handler/auth.go`、`handler/user_data.go` | `internal/prompts` |
 | 用户风格库 | `handler/style_profile.go` | `internal/prompts`、`repository/style_profile.go` |
 | 用量分析 | `handler/admin_analytics.go` | `internal/app/analytics.go`、`repository/analytics.go` |
@@ -257,3 +253,10 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 ## 画布外观
 
 `web/src/lib/canvas/canvas-appearance.ts` 管理预设快照、浅深记忆与默认偏好；`web/src/components/canvas/canvas-appearance-controls.tsx` 管理展开与微调；`web/src/components/canvas/canvas-toolbar.tsx` 限制外观和添加节点浮层尺寸。`web/src/stores/canvas/use-canvas-store.ts` 在创建时写入实际外观与线网格默认值，后续沿用画布持久化。
+
+## 二开业务模块
+
+- 订阅与邀请：`backend/internal/app/subscription*.go`、`invite*.go`、`wallet*.go`，迁移在融合谱系 72–74；订单同时保留 `orderKind/planSpecId` 与官方 `productKind`。
+- 用户反馈：`backend/internal/app/feedback*.go`、`backend/internal/handler/feedback_routes.go`，融合谱系 60。
+- 灵感目录：`web/scripts/import-inspirations.mjs`、`web/scripts/build-inspiration-thumbs.py`、`web/src/lib/inspirations/catalog.ts`，数据在 `web/public/inspirations/`。
+- 支付 RPC 业务错误：`backend/payment-sdk/types.go`、`backend/payment-plugins/rpc_runner.go`、`backend/internal/payment/rpc.go`（官方 v1.7.0 尚未包含）。

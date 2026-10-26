@@ -10,26 +10,6 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-type AccountFileStorageUsage struct {
-	UsedBytes  int64 `json:"usedBytes"`
-	TotalBytes int64 `json:"totalBytes"`
-}
-
-func (s *Service) AccountFileStorageUsage(userID string) (*AccountFileStorageUsage, error) {
-	policy, err := s.RuntimePolicy()
-	if err != nil {
-		return nil, err
-	}
-	usedBytes, err := s.repo.UserStoredFileBytes(userID)
-	if err != nil {
-		return nil, err
-	}
-	return &AccountFileStorageUsage{
-		UsedBytes:  usedBytes,
-		TotalBytes: s.userStorageLimitBytes(userID, policy.Resource),
-	}, nil
-}
-
 func structuredBytes(usage repository.UserStorageUsage) int64 {
 	return usage.AssetBytes + usage.CanvasBytes
 }
@@ -90,22 +70,6 @@ func validateStructuredReplacementQuotaWithPolicy(usage repository.UserStorageUs
 		deltaBytes -= usage.CanvasBytes
 	}
 	return validateStructuredStorageQuotaWithPolicy(usage, kind, false, deltaBytes, policy)
-}
-
-type taskAdmissionLimits struct {
-	activeTaskLimit int
-	planDirective *repository.PlanQuotaDirective
-}
-
-func (s *Service) taskAdmissionLimitsFor(userID string, policy RuntimePolicySetting, order *model.BillingOrder) taskAdmissionLimits {
-	limits := taskAdmissionLimits{activeTaskLimit: policy.Task.ActiveTaskLimit}
-	if resolved, err := s.resolveSubscriptionBenefits(userID); err == nil && resolved != nil && resolved.MaxConcurrentTasks > 0 {
-		limits.activeTaskLimit = resolved.MaxConcurrentTasks
-	}
-	if order != nil {
-		limits.planDirective = s.planQuotaDirectiveForTask(userID, order.ChannelID, order.ChannelModelID)
-	}
-	return limits
 }
 
 func (s *Service) createTaskWithinStorageQuota(task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
