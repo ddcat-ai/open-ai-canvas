@@ -11,6 +11,7 @@ import { benefitSummaryQuotaLabels, formatPlanPrice, planBenefitItems, planHasDi
 import { cn } from "@/lib/utils";
 import { closePaymentOrder, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider } from "@/services/api/payments";
 import { createSubscriptionOrder, listSubscriptionPlans, type PlanQuotaConfig, type PublicSubscriptionPlan, type PublicSubscriptionPlanSpec } from "@/services/api/subscriptions";
+import { useBillingCopy } from "@/hooks/use-billing-copy";
 import { useUserStore } from "@/stores/use-user-store";
 
 // 积分中心"订阅套餐"标签页：套餐卡片网格（规格选择 + 购买）。
@@ -18,6 +19,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 export function SubscriptionPlansTab({ providers, providersLoading }: { providers: PaymentProvider[]; providersLoading: boolean }) {
     const { message } = App.useApp();
+    const { data: billingCopy } = useBillingCopy();
     const user = useUserStore((state) => state.user);
     const { summary, refresh } = useSubscriptionQuota(user?.id, Boolean(user));
     const [plans, setPlans] = useState<PublicSubscriptionPlan[]>([]);
@@ -171,49 +173,101 @@ export function SubscriptionPlansTab({ providers, providersLoading }: { provider
         }
     };
 
+    const copies = billingCopy;
+    const planLabel = selectedPlan ? `${selectedPlan.name}${selectedSpec ? ` · ${selectedSpec.name}` : ""}` : "请选择套餐";
+    const creditLabel = selectedPlan ? benefitSummaryQuotaLabels(selectedPlan.quota)[0] || "" : "";
+    const discountFen = selectedSpec ? Math.max(0, selectedSpec.originalPriceFen - selectedSpec.priceFen) : 0;
+
     return (
         <div className="workspace-wallet-content is-plans">
-            <div className="workspace-wallet-history-toolbar">
+            <div className="wallet-billing-c-head">
                 <div>
-                    <h3>订阅套餐</h3>
-                    <p>{summary?.subscription ? `当前订阅「${summary.subscription.planName}」，有效期至 ${new Date(summary.subscription.expireAt).toLocaleDateString("zh-CN")}。同套餐续购自动顺延。` : "开通套餐获得额度与权益；更换套餐会替换当前订阅（未用完额度不作补偿）。"}</p>
+                    <h3>{copies?.plansTitle || "订阅套餐"}</h3>
+                    <p>{copies?.plansSubtitle || "选择适合你的套餐，支付前会确认金额、到账积分与有效期"}</p>
+                    {summary?.subscription ? <p className="wallet-billing-c-current">当前订阅「{summary.subscription.planName}」，有效期至 {new Date(summary.subscription.expireAt).toLocaleDateString("zh-CN")}；同套餐续购自动顺延。</p> : null}
                 </div>
                 <Button type="text" icon={<RefreshCw />} loading={plansLoading} onClick={() => { void reloadPlans(); void refresh(); }}>刷新</Button>
             </div>
-            <div className="workspace-wallet-plans-scroll">
-                {plansError ? (
-                    <div className="workspace-wallet-inline-state is-error"><CircleAlert /><div><strong>套餐加载失败</strong><span>{plansError}</span></div></div>
-                ) : plansLoading && plans.length === 0 ? (
-                    <Skeleton active paragraph={{ rows: 4 }} />
-                ) : plans.length === 0 ? (
-                    <div className="workspace-wallet-empty"><Gem /><strong>暂无可购买的套餐</strong><span>管理员尚未发布订阅套餐，请稍后再来。</span></div>
-                ) : (
-                    <div className="workspace-wallet-plan-grid">
-                        {plans.map((plan) => (
-                            <PlanCard
-                                key={plan.id}
-                                plan={plan}
-                                selectedSpecId={selectedSpecId}
-                                onSelectSpec={setSelectedSpecId}
-                                activePlanId={summary?.subscription?.planId || ""}
-                            />
-                        ))}
-                    </div>
-                )}
-            </div>
-            {plans.length > 0 ? (
-                <div className="workspace-wallet-provider-row">
-                    <div className="workspace-wallet-providers" role="radiogroup" aria-label="支付方式">
-                        {providersLoading ? <span className="workspace-wallet-providers-loading">支付方式读取中…</span> : providers.map((provider) => (
-                            <button key={provider.id} type="button" role="radio" aria-checked={selectedProviderId === provider.id} className={selectedProviderId === provider.id ? "is-selected" : ""} onClick={() => setSelectedProviderId(provider.id)}><CreditCard />{provider.name}</button>
-                        ))}
-                    </div>
-                    <Button type="primary" size="large" loading={buying} disabled={!selectedSpec || (Boolean(selectedSpec && selectedSpec.priceFen > 0) && !selectedProvider)} onClick={() => void buy()}>
-                        {/* 选中的是当前订阅套餐时展示"续费"（服务端同套餐续购自动顺延）。 */}
-                        {selectedSpec && selectedSpec.priceFen === 0 ? "免费开通" : selectedPlan && selectedPlan.id === activePlanId ? "续费" : "立即购买"}
-                    </Button>
+
+            <div className="wallet-billing-c-grid">
+                <div className="wallet-billing-c-left">
+                    {plansError ? (
+                        <div className="workspace-wallet-inline-state is-error"><CircleAlert /><div><strong>套餐加载失败</strong><span>{plansError}</span></div></div>
+                    ) : plansLoading && plans.length === 0 ? (
+                        <Skeleton active paragraph={{ rows: 4 }} />
+                    ) : plans.length === 0 ? (
+                        <div className="workspace-wallet-empty"><Gem /><strong>暂无可购买的套餐</strong><span>管理员尚未发布订阅套餐，请稍后再来。</span></div>
+                    ) : (
+                        <div className="wallet-plan-options" role="radiogroup" aria-label="订阅套餐">
+                            {plans.flatMap((plan) => plan.specs.map((spec) => {
+                                const isSelected = selectedSpecId === spec.id;
+                                const hasDiscount = spec.originalPriceFen > spec.priceFen;
+                                return (
+                                    <button
+                                        key={spec.id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={isSelected}
+                                        className={cn("wallet-plan-option", isSelected && "is-selected")}
+                                        onClick={() => setSelectedSpecId(spec.id)}
+                                    >
+                                        <span className="wallet-plan-radio" aria-hidden="true" />
+                                        <span className="wallet-plan-copy">
+                                            <strong>{plan.name}</strong>
+                                            <small>{spec.name}{plan.description ? ` · ${plan.description}` : ""}</small>
+                                        </span>
+                                        <span className="wallet-plan-price">
+                                            <b>{formatPlanPrice(spec.priceFen)}</b>
+                                            {hasDiscount ? <del>{formatPlanPrice(spec.originalPriceFen)}</del> : <em>{spec.validityDays} 天</em>}
+                                        </span>
+                                        {plan.tags.slice(0, 1).map((tag) => (
+                                            <span key={tag.text} className="wallet-plan-flag">{tag.text}</span>
+                                        ))}
+                                    </button>
+                                );
+                            }))}
+                        </div>
+                    )}
+
+                    <ul className="wallet-billing-c-notes">
+                        {(copies?.noteLines || []).map((line) => <li key={line}>{line}</li>)}
+                    </ul>
                 </div>
-            ) : null}
+
+                <aside className="wallet-plan-summary">
+                    <span className="wallet-plan-summary-kicker">{copies?.summarySelected || "已选套餐"}</span>
+                    <h4>{planLabel}</h4>
+                    {selectedSpec ? (
+                        <>
+                            <div className="wallet-plan-summary-row"><span>{copies?.summaryOriginal || "套餐价格"}</span><b>{formatPlanPrice(selectedSpec.originalPriceFen)}</b></div>
+                            {discountFen > 0 ? <div className="wallet-plan-summary-row is-discount"><span>{copies?.summaryDiscount || "首充立享"}</span><b>− {formatPlanPrice(discountFen)}</b></div> : null}
+                            <div className="wallet-plan-summary-row"><span>{copies?.summaryCredits || "到账积分"}</span><b>{creditLabel || "—"}</b></div>
+                            <div className="wallet-plan-summary-row"><span>{copies?.summaryValidity || "有效期"}</span><b>{selectedSpec.validityDays} 天</b></div>
+                            <div className="wallet-plan-summary-total"><span>{copies?.summaryPayable || "应付"}</span><b>{formatPlanPrice(selectedSpec.priceFen)}</b></div>
+                            <div className="wallet-plan-summary-providers" role="radiogroup" aria-label="支付方式">
+                                {providersLoading ? <span className="workspace-wallet-providers-loading">支付方式读取中…</span> : providers.map((provider) => (
+                                    <button key={provider.id} type="button" role="radio" aria-checked={selectedProviderId === provider.id} className={selectedProviderId === provider.id ? "is-selected" : ""} onClick={() => setSelectedProviderId(provider.id)}>
+                                        <CreditCard />{provider.name}
+                                    </button>
+                                ))}
+                            </div>
+                            <Button type="primary" size="large" block loading={buying} disabled={!selectedSpec || (selectedSpec.priceFen > 0 && !selectedProvider)} onClick={() => void buy()}>
+                                {selectedSpec.priceFen === 0 ? "免费开通" : copies?.payButton || "确认支付"}
+                            </Button>
+                            <p className="wallet-plan-summary-safe">{copies?.securityNote || "微信 / 支付宝安全支付"}</p>
+                            {copies?.highlightNote ? <div className="wallet-plan-summary-highlight">{copies.highlightNote}</div> : null}
+                            {copies?.planFeatures?.length ? (
+                                <ul className="wallet-plan-summary-features">
+                                    {copies.planFeatures.map((line) => <li key={line}><Check />{line}</li>)}
+                                </ul>
+                            ) : null}
+                        </>
+                    ) : (
+                        <p className="wallet-plan-summary-empty">请选择左侧套餐</p>
+                    )}
+                </aside>
+            </div>
+            {copies?.footerNotes?.length ? <div className="wallet-billing-c-footer">{copies.footerNotes.map((line) => <span key={line}>{line}</span>)}</div> : null}
 
             <AppModal
                 open={paymentOpen}

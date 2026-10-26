@@ -10,6 +10,7 @@ import { WorkspaceWalletOrdersTab } from "./workspace-wallet-orders-tab";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatCredits } from "@/constant/credits";
 import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-subscription-quota";
+import { useBillingCopy } from "@/hooks/use-billing-copy";
 import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
 import { accountStorageMeter, formatStorageCapacity, formatStorageDuration } from "@/lib/account-storage-usage";
 import { generationErrorMessage, sanitizeUserVisibleError } from "@/lib/generation-error";
@@ -77,6 +78,7 @@ export function WorkspaceWalletHost() {
 
 export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup" }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab }) {
     const { message } = App.useApp();
+    const { data: billingCopy } = useBillingCopy();
     const user = useUserStore((state) => state.user);
     const subscriptionsEnabled = useUserStore((state) => state.features.subscriptionsEnabled);
     const { subscription: activeSubscription, quota: activeQuota } = useSubscriptionQuota(user?.id, Boolean(user) && subscriptionsEnabled && open);
@@ -300,8 +302,8 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                                 <Coins />
                                 积分中心
                             </span>
-                            <h2>充值、兑换与消费记录</h2>
-                            <p>为下一次创作补充积分，随时查看每一笔收支。</p>
+                            <h2>{billingCopy?.walletTitle || "充值、兑换与消费记录"}</h2>
+                            <p>{billingCopy?.walletSubtitle || "为下一次创作补充积分，随时查看每一笔收支。"}</p>
                         </div>
                         <div className="workspace-wallet-balance-row">
                             {subscriptionsEnabled && activeSubscription ? (
@@ -436,8 +438,8 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                             <section className="workspace-wallet-section">
                                 <div className="workspace-wallet-section-heading">
                                     <div>
-                                        <h3>在线充值</h3>
-                                        <p>选择积分套餐和支付方式。</p>
+                                        <h3>{billingCopy?.topupTitle || "在线充值"}</h3>
+                                        <p>{billingCopy?.topupSubtitle || "选择积分套餐和支付方式。"}</p>
                                     </div>
                                     <CreditCard />
                                 </div>

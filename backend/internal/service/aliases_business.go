@@ -16,6 +16,7 @@ const (
 
 type (
 	ResolvedSubscriptionBenefits = app.ResolvedSubscriptionBenefits
+	BillingCopy                  = app.BillingCopy
 	SubscriptionPlanRequest      = app.SubscriptionPlanRequest
 	SubscriptionSpecRequest      = app.SubscriptionSpecRequest
 	PlanMigrationRequest         = app.PlanMigrationRequest

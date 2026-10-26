@@ -23,6 +23,48 @@ func queryInt(c *gin.Context, name string, fallback int) int {
 // RegisterSubscriptionRoutes 注册订阅套餐的用户端与管理端路由。
 // 管理端鉴权在 service 层 RequireAdmin 校验；用户端为登录态（公开列表除外）。
 func RegisterSubscriptionRoutes(r *gin.RouterGroup, svc *service.Service) {
+	r.GET("/billing/copy", func(c *gin.Context) {
+		value, err := svc.BillingCopy()
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, value)
+	})
+
+	r.GET("/admin/billing-copy", func(c *gin.Context) {
+		actor, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		value, err := svc.AdminBillingCopy(actor)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, value)
+	})
+
+	r.PUT("/admin/billing-copy", func(c *gin.Context) {
+		actor, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.BillingCopy
+		if err := c.ShouldBindJSON(&req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		value, err := svc.UpdateBillingCopy(actor, req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, value)
+	})
+
 	// 公开套餐列表：/prices 落地页与积分中心共用；功能关闭时返回空列表。
 	r.GET("/subscription-plans", func(c *gin.Context) {
 		plans, err := svc.PublicSubscriptionPlans()
