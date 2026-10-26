@@ -1,6 +1,6 @@
 {
   "distribution": "mirror-canvas-custom",
-  "version": "1.7.1-custom.1",
+  "version": "1.7.1-custom.2",
   "upstreamTag": "v1.7.1",
   "upstreamCommit": "89fcb53fd65969cb58ae1eba5d18381db51819d1",
   "deployment": {
