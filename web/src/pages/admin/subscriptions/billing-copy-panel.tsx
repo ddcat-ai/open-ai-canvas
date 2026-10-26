@@ -1,5 +1,5 @@
 import { App, Button, Input } from "antd";
-import { Save } from "lucide-react";
+import { Save, ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { getAdminBillingCopy, updateAdminBillingCopy, type BillingCopy } from "@/services/api/billing-copy";
@@ -38,6 +38,7 @@ export function BillingCopyPanel() {
     const [value, setValue] = useState<BillingCopy>(EMPTY);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [expanded, setExpanded] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -72,8 +73,13 @@ export function BillingCopyPanel() {
                     <strong className="text-sm">积分中心文案</strong>
                     <p className="mt-1 text-xs text-foreground/55">订阅套餐、充值与结算面板的展示字样；留空使用默认文案。</p>
                 </div>
-                <Button icon={<Save className="size-4" />} loading={saving || loading} onClick={() => void save()}>保存文案</Button>
+                <div className="flex shrink-0 items-center gap-2">
+                    <Button icon={expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />} onClick={() => setExpanded((current) => !current)}>{expanded ? "收起" : "展开编辑"}</Button>
+                    <Button type="primary" icon={<Save className="size-4" />} loading={saving || loading} onClick={() => void save()}>保存文案</Button>
+                </div>
             </div>
+            {expanded ? (
+            <>
             <div className="grid gap-3 md:grid-cols-2">
                 <label className="grid gap-1 text-xs">钱包标题<Input value={value.walletTitle} onChange={set("walletTitle")} maxLength={40} /></label>
                 <label className="grid gap-1 text-xs">钱包副标题<Input value={value.walletSubtitle} onChange={set("walletSubtitle")} maxLength={120} /></label>
@@ -102,6 +108,8 @@ export function BillingCopyPanel() {
                     <Input.TextArea rows={5} value={lines(value.footerNotes)} onChange={(event) => setValue((current) => ({ ...current, footerNotes: splitLines(event.target.value) }))} />
                 </label>
             </div>
+            </>
+            ) : null}
         </section>
     );
 }

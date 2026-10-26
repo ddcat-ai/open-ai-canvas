@@ -13,7 +13,7 @@ export default function SubscriptionsPage() {
     const [editingPlan, setEditingPlan] = useState<SubscriptionPlanView | null>(null);
 
     return (
-        <AdminPageFrame title="订阅套餐" description="套餐规格、额度、权益与可用范围运营">
+        <AdminPageFrame title="订阅套餐" description="套餐规格、额度、权益与可用范围运营" scroll>
             <BillingCopyPanel />
             <Suspense fallback={<div className="py-16 text-center text-sm text-foreground/50">正在读取订阅套餐...</div>}>
                 <SubscriptionsPanel

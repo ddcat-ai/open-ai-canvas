@@ -19320,3 +19320,5 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     background: color-mix(in srgb, var(--popover-foreground) 10%, var(--popover)) !important;
     color: var(--popover-foreground) !important;
 }
+
+[data-admin-root] .admin-page-root.admin-page-root-scrollable { overflow-y: auto; overscroll-behavior: contain; }
