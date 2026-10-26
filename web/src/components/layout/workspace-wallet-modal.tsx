@@ -651,12 +651,14 @@ export function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
     const source = entry.planAmountMicrocredits > 0
         ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits, 6)}${entry.accountAmountMicrocredits > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits, 6)}` : ""}`
         : "";
+    // 场景名和模型 ID 属于内部标识，不展示给终端用户；保留退款/失败原因与套餐拆分。
+    const detail = [source, note].filter(Boolean).join(" · ");
     return (
         <article className="workspace-wallet-ledger-row">
             <span className={cn("workspace-wallet-ledger-icon", positive ? "is-income" : "is-consume")}>{positive ? <Coins /> : <CreditCard />}</span>
             <div>
                 <strong>{title}</strong>
-                <span>{[entry.scene, entry.model, source, note].filter(Boolean).join(" · ") || "积分账户变动"}</span>
+                {detail ? <span>{detail}</span> : null}
             </div>
             <time>{new Date(entry.createdAt).toLocaleString("zh-CN", { hour12: false })}</time>
             <b className={positive ? "is-income" : "is-consume"}>
