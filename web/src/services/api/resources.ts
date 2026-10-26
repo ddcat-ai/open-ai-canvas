@@ -263,20 +263,12 @@ const CHUNK_UPLOAD_THRESHOLD = 50 << 20;
 const CHUNK_UPLOAD_RETRIES = 2;
 
 export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "audio" | "file", meta?: ResourceUploadMeta, onProgress?: (uploadedBytes: number, totalBytes: number) => void): Promise<RemoteResource> {
-    const generation = accessGeneration;
-    const scope = getActiveUserScope();
-    const assertCurrent = () => assertResourceRequestCurrent(generation, scope);
-    const reportProgress = onProgress ? (uploadedBytes: number, totalBytes: number) => {
-        if (generation === accessGeneration && scope === getActiveUserScope()) onProgress(uploadedBytes, totalBytes);
-    } : undefined;
     const name = meta?.fileName || (file instanceof File ? file.name : `${kind}.${extensionFromMime(file.type, kind)}`);
     // 分片与 multipart 两条路径的失败都要归一成 ResourceUploadError，
     // 否则调用方只能靠文案猜测该重试还是该报错。
     try {
-        assertCurrent();
         if (file.size > CHUNK_UPLOAD_THRESHOLD) {
-            const resource = await uploadFileInChunks(file, name, kind, meta, reportProgress, assertCurrent);
-            assertCurrent();
+            const resource = await uploadFileInChunks(file, name, kind, meta, onProgress);
             resourceCache.set(resourceCacheKey(resource.id), resource);
             return resource;
         }
@@ -287,64 +279,54 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
         if (meta?.height) formData.append("height", String(Math.round(meta.height)));
         if (meta?.durationMs) formData.append("durationMs", String(Math.round(meta.durationMs)));
         const data = await http.post<{ resource: RemoteResource }>("/resources", formData, {
-            ...uploadRequestConfig(meta?.idempotencyKey),
-            onUploadProgress: reportProgress
+            ...uploadRequestConfig(meta?.idempotencyKey, file.size),
+            onUploadProgress: onProgress
                 ? ({ loaded, total }) => {
-                      if (total && total > 0) reportProgress(Math.min(file.size, (file.size * loaded) / total), file.size);
+                      if (total && total > 0) onProgress(Math.min(file.size, (file.size * loaded) / total), file.size);
                   }
                 : undefined,
         });
-        assertCurrent();
         resourceCache.set(resourceCacheKey(data.resource.id), data.resource);
         return data.resource;
     } catch (error) {
-        assertCurrent();
         throw normalizeUploadError(error);
     }
 }
 
 // 分片上传：POST 开始会话 → 逐片 PUT 原始二进制（每片 8MB）→ POST 合并落库。
 // 单请求体积小、可断点续传/失败重试；单文件不再受 50MB 限制（仅日/总量配额约束）。
-async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress: ((uploadedBytes: number, totalBytes: number) => void) | undefined, assertCurrent: () => void) {
+async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress?: (uploadedBytes: number, totalBytes: number) => void) {
     // 片级失败通常意味着会话过期/网络抖动：整体重开一次会话重传（整传重试）。
     for (let attempt = 0; attempt < CHUNK_UPLOAD_RETRIES; attempt++) {
-        assertCurrent();
         try {
-            return await runChunkedUpload(file, name, kind, meta, onProgress, assertCurrent);
+            return await runChunkedUpload(file, name, kind, meta, onProgress);
         } catch (error) {
-            assertCurrent();
             if (attempt === CHUNK_UPLOAD_RETRIES - 1) throw error;
         }
     }
     throw new Error("上传失败");
 }
 
-async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress: ((uploadedBytes: number, totalBytes: number) => void) | undefined, assertCurrent: () => void) {
-    assertCurrent();
+async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress?: (uploadedBytes: number, totalBytes: number) => void) {
     const session = await http.post<{ uploadId: string; chunkSize: number; chunkCount: number }>(
         "/resources/uploads",
         { fileName: name, kind, size: file.size, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs },
         uploadRequestConfig(meta?.idempotencyKey),
     );
-    assertCurrent();
     for (let index = 0; index < session.chunkCount; index++) {
-        assertCurrent();
         const start = index * session.chunkSize;
         const end = Math.min(file.size, start + session.chunkSize);
         const blob = file.slice(start, end);
-        const data = new FormData();
-        data.append("chunk", blob);
-        // raw 二进制直传，与后端按裸 body 逐片落盘对齐（勿设手动 Content-Type，让 axios 处理）。
+        // raw 二进制直传，与后端按裸 body 逐片落盘对齐。
         await http.put<{ index: number }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/chunks/${index}`, blob, {
-            timeout: 60_000,
+            timeout: uploadTimeoutMs(blob.size),
             headers: { "Content-Type": "application/octet-stream" },
             onUploadProgress: onProgress ? ({ loaded }) => onProgress(start + Math.min(loaded, blob.size), file.size) : undefined,
         });
-        assertCurrent();
         onProgress?.(Math.min(end, file.size), file.size);
     }
-    const complete = await http.post<{ resource: RemoteResource }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/complete`, undefined, { timeout: 60_000 });
-    assertCurrent();
+    // 合并时后端要把整份文件写入存储（对象存储为同步上传），超时按整份大小计算。
+    const complete = await http.post<{ resource: RemoteResource }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/complete`, undefined, { timeout: uploadTimeoutMs(file.size) });
     return complete.resource;
 }
 
@@ -375,9 +357,20 @@ export async function importResourceFromUrl(url: string, kind: "image" | "video"
     return data.resource;
 }
 
-function uploadRequestConfig(idempotencyKey?: string) {
+const UPLOAD_TIMEOUT_FLOOR_MS = 60_000;
+const UPLOAD_TIMEOUT_CEIL_MS = 15 * 60_000;
+// 按 256KB/s 的保守上行带宽估算传输时间，再加一分钟留给服务端保存。
+// 固定 60s 会让慢网下的大文件必然超时，退回本机后在同步时再完整重传一遍。
+const UPLOAD_MIN_BYTES_PER_SECOND = 256 * 1024;
+
+export function uploadTimeoutMs(bytes = 0) {
+    const transferMs = Math.ceil(Math.max(0, bytes) / UPLOAD_MIN_BYTES_PER_SECOND) * 1000;
+    return Math.min(UPLOAD_TIMEOUT_CEIL_MS, UPLOAD_TIMEOUT_FLOOR_MS + transferMs);
+}
+
+function uploadRequestConfig(idempotencyKey?: string, bytes?: number) {
     const value = idempotencyKey?.trim();
-    return { timeout: 60_000, ...(value ? { headers: { "X-Idempotency-Key": value } } : {}) };
+    return { timeout: uploadTimeoutMs(bytes), ...(value ? { headers: { "X-Idempotency-Key": value } } : {}) };
 }
 
 export function getResource(id: string): Promise<RemoteResource> {

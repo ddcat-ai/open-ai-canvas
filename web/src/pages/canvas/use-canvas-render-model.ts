@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 
+import { canDownloadCanvasNodeMedia } from "@/lib/canvas/canvas-media-download";
+
 import { buildNodeGenerationInputs, type NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
-import { downloadableCanvasMediaNodes } from "@/lib/canvas/canvas-batch-download";
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
 import { hasCanvasImageContent } from "@/lib/canvas/canvas-image-source";
 import { sameNodeSemanticData } from "@/lib/canvas/canvas-project-domain";
@@ -273,11 +274,10 @@ export function useCanvasRenderModel({
     );
     const selectedDownloadableNodes = useMemo(
         () =>
-            downloadableCanvasMediaNodes(
-                [...selectedNodeIds]
-                    .map((nodeId) => nodeById.get(nodeId))
-                    .filter((node): node is CanvasNodeData => Boolean(node && !renderHiddenNodeIds.has(node.id))),
-            ),
+            [...selectedNodeIds]
+                .map((nodeId) => nodeById.get(nodeId))
+                .filter((node): node is CanvasNodeData => Boolean(node && !renderHiddenNodeIds.has(node.id)))
+                .filter(canDownloadCanvasNodeMedia),
         [nodeById, renderHiddenNodeIds, selectedNodeIds],
     );
     const relatedHighlight = useMemo(() => {

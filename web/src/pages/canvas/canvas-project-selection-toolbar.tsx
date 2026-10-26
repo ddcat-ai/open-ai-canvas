@@ -13,31 +13,27 @@ type CanvasProjectSelectionToolbarProps = {
     containerRef: RefObject<HTMLDivElement | null>;
     count: number;
     selectedVideoCount: number;
-    selectedDownloadableCount: number;
     mergingVideos: boolean;
-    downloadingSelection: boolean;
     onAlign: (mode: CanvasAlignmentMode) => void;
     onArrange: (mode: "row" | "column" | "grid" | "flow") => void;
     onCreateStoryboard: () => void;
     onCreateReferenceGroup: () => void;
     onBatchConnect: () => void;
     onMergeVideos: () => void;
-    onDownloadSelection: () => void;
     onSendSelectionToAgent: () => void;
 };
 
-export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedVideoCount, selectedDownloadableCount, mergingVideos, downloadingSelection, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onDownloadSelection, onSendSelectionToAgent }: CanvasProjectSelectionToolbarProps) {
+export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedVideoCount, mergingVideos, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onSendSelectionToAgent }: CanvasProjectSelectionToolbarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
 
     const handlers = {
-        onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onDownloadSelection, onSendSelectionToAgent,
+        onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onSendSelectionToAgent,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 
     const ctx: ToolContext = {
         selectedCount: count,
         selectedNodeTypes: new Set(),
         selectedVideoCount,
-        selectedDownloadableCount,
         canvasTool: "move",
         workspaceMode: "professional",
         isProjectLinked: false,
@@ -47,7 +43,6 @@ export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, 
         extractingAudio: false,
         trimmingVideo: false,
         mergingVideos,
-        downloadingSelection,
         addPanelOpen: false,
         appearancePanelOpen: false,
         settingsPanelOpen: false,
