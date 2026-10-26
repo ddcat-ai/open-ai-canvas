@@ -3,7 +3,7 @@ export const WORKSPACE_WALLET_OPEN_EVENT = "wallet:open";
 export type WorkspaceWalletOpenDetail = {
     paymentOrderId?: string;
     paymentInvalid?: boolean;
-    tab?: "topup" | "redeem" | "history" | "plans" | "orders";
+    tab?: "topup" | "storage" | "redeem" | "history" | "plans" | "orders";
     /** 充值页的商品分类，默认“全部”。 */
     category?: "all" | "credits" | "storage";
 };

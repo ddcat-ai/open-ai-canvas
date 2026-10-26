@@ -17432,6 +17432,14 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     color: var(--user-accent);
 }
 
+.workspace-wallet-storage-meter { display: grid; gap: 8px; padding: 14px; margin-bottom: 12px; border: 1px solid var(--user-border); border-radius: 12px; background: var(--user-surface-muted); }
+.workspace-wallet-storage-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.workspace-wallet-storage-copy strong { font-size: 15px; }
+.workspace-wallet-storage-copy span, .workspace-wallet-storage-meter small { font-size: 11px; color: var(--user-ink-muted); }
+.workspace-wallet-storage-track { height: 6px; overflow: hidden; border-radius: 999px; background: var(--user-border); }
+.workspace-wallet-storage-track > span { display: block; height: 100%; border-radius: inherit; background: var(--user-accent); transition: width .3s ease; }
+.workspace-wallet-storage-meter.is-warn .workspace-wallet-storage-track > span { background: #d97706; }
+.workspace-wallet-storage-meter.is-critical .workspace-wallet-storage-track > span { background: #dc2626; }
 .workspace-wallet-products {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
