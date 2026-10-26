@@ -527,13 +527,21 @@ export function normalizeSkinDefinition(value: unknown, fallback: SkinDefinition
     const modes = candidate.tokens;
     const light = normalizeSkinMode(modes?.light, fallback.tokens.light);
     const dark = normalizeSkinMode(modes?.dark, fallback.tokens.dark);
-    if (!modes || !light || !dark || !isSkinComponents(modes.components)) return cloneSkinDefinition(fallback);
+    // 旧版本皮肤可能缺少后来新增的组件 token：先按当前默认值补齐，
+    // 避免整条主题回退成 classic 后与内置主题 ID 重复。
+    const components = modes?.components && typeof modes.components === "object"
+        ? { ...fallback.tokens.components, ...(modes.components as Partial<SkinComponentTokens>) }
+        : null;
+    if (components && !["none", "soft", "strong"].includes(String(components.shadowStyle))) {
+        components.shadowStyle = fallback.tokens.components.shadowStyle;
+    }
+    if (!modes || !light || !dark || !components || !isSkinComponents(components)) return cloneSkinDefinition(fallback);
     return {
         id,
         name: typeof candidate.name === "string" && candidate.name.trim() ? candidate.name.trim().slice(0, 40) : fallback.name,
         description: typeof candidate.description === "string" ? candidate.description.trim().slice(0, 100) : fallback.description,
         locked: id === "classic",
-        tokens: { light, dark, components: { ...modes.components }, buttons: {
+        tokens: { light, dark, components, buttons: {
             light: normalizeButtonFill(modes.buttons?.light, id),
             dark: normalizeButtonFill(modes.buttons?.dark, id),
         } },

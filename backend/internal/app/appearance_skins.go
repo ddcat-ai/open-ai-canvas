@@ -293,6 +293,13 @@ func normalizeAppearanceSkinThemes(themes []AppearanceSkinTheme) []AppearanceSki
 		normalizeAppearanceSkinModeColors(&result[index].Tokens.Light)
 		normalizeAppearanceSkinModeColors(&result[index].Tokens.Dark)
 		result[index].Tokens.Components.ShadowStyle = strings.ToLower(strings.TrimSpace(result[index].Tokens.Components.ShadowStyle))
+		// 旧主题可能保存了已下线的阴影样式；保存时按默认值收敛，
+		// 避免整次外观保存被历史数据卡住。
+		switch result[index].Tokens.Components.ShadowStyle {
+		case "none", "soft", "strong":
+		default:
+			result[index].Tokens.Components.ShadowStyle = "soft"
+		}
 	}
 	if !replacedClassic {
 		if len(result) >= maxAppearanceSkinThemes {
