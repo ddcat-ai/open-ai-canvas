@@ -373,6 +373,86 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
 
                     {tab === "storage" ? (
                         <div className="workspace-wallet-content is-topup">
+                            <section className="workspace-wallet-section">
+                                <div className="workspace-wallet-section-heading">
+                                    <div>
+                                        <h3>存储空间</h3>
+                                        <p>账号画布、素材和上传文件共用一个容量池；扩容后立即生效。</p>
+                                    </div>
+                                    <HardDrive />
+                                </div>
+                                <div className={`workspace-wallet-storage-meter is-${storageMeter.tone}`}>
+                                    <div className="workspace-wallet-storage-copy">
+                                        <strong>{storageUsage.isLoading ? "加载中…" : `${storageMeter.usedLabel} / ${storageMeter.totalLabel}`}</strong>
+                                        <span>{storageMeter.percentLabel}{storageMeter.state === "read_only" ? " · 已超出宽限期，仅可读取、删除与扩容" : storageMeter.state === "grace" ? ` · 已超额，宽限期内仅可删除与扩容（${storageMeter.readOnlyAtLabel} 后转只读）` : " · 容量充足"}</span>
+                                    </div>
+                                    <div className="workspace-wallet-storage-track" role="progressbar" aria-valuenow={Math.round(storageMeter.percent)} aria-valuemin={0} aria-valuemax={100}>
+                                        <span style={{ width: `${Math.max(2, storageMeter.percent)}%` }} />
+                                    </div>
+                                    <small>基础容量 {storageMeter.baseLabel} · 已购扩容 {storageMeter.purchasedLabel} · 剩余 {storageMeter.remainingLabel}</small>
+                                </div>
+                                {paymentsLoading ? (
+                                    <Skeleton active paragraph={{ rows: 4 }} />
+                                ) : storageProducts.length && providers.length ? (
+                                    <>
+                                        <div className="workspace-wallet-products">
+                                            {storageProducts.map((product) => (
+                                                <button
+                                                    key={product.id}
+                                                    type="button"
+                                                    className={cn("workspace-wallet-product", selectedProductId === product.id && "is-selected")}
+                                                    aria-pressed={selectedProductId === product.id}
+                                                    disabled={!product.canPurchase}
+                                                    onClick={() => setSelectedProductId(product.id)}
+                                                >
+                                                    <span>{product.name}</span>
+                                                    <strong>+{formatStorageCapacity(product.storageBytes)}</strong>
+                                                    <small>
+                                                        ¥ {(product.amountFen / 100).toFixed(2)} · {formatStorageDuration(product.storageDurationDays)}
+                                                        {product.description ? ` · ${product.description}` : ""}
+                                                    </small>
+                                                    {selectedProductId === product.id ? <Check /> : null}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="workspace-wallet-provider-row">
+                                            <div className="workspace-wallet-providers" role="radiogroup" aria-label="支付方式">
+                                                {providers.map((provider) => (
+                                                    <button
+                                                        key={provider.id}
+                                                        type="button"
+                                                        role="radio"
+                                                        aria-checked={selectedProviderId === provider.id}
+                                                        className={selectedProviderId === provider.id ? "is-selected" : ""}
+                                                        onClick={() => setSelectedProviderId(provider.id)}
+                                                    >
+                                                        <CreditCard />
+                                                        {provider.name}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <Button type="primary" size="large" loading={paymentCreating} disabled={!selectedProduct || !selectedProvider} onClick={() => void startPayment()}>
+                                                扩容
+                                            </Button>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="workspace-wallet-inline-state">
+                                        <CircleAlert />
+                                        <div>
+                                            <strong>暂无可购买的存储扩容</strong>
+                                            <span>请先在后台启用存储商品并配置支付渠道。</span>
+                                        </div>
+                                    </div>
+                                )}
+                            </section>
+                        </div>
+                    ) : tab === "plans" && subscriptionsEnabled ? (
+                        <SubscriptionPlansTab providers={providers} providersLoading={paymentsLoading} />
+                    ) : tab === "orders" ? (
+                        <WorkspaceWalletOrdersTab />
+                    ) : tab === "topup" ? (
+                        <div className="workspace-wallet-content is-topup">
                             <div className="wallet-billing-c-head">
                                 <div>
                                     <h3>{billingCopy?.topupTitle || "在线充值"}</h3>
