@@ -19,6 +19,7 @@ import { fetchPublicAgreementsCached } from "@/services/api/agreements";
 import { closePaymentOrder, createPaymentOrder, getPaymentOrder, listPaymentProviders, listTopupProducts, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider, type TopupProduct } from "@/services/api/payments";
 import { getWallet, redeemCredits, type CreditLedgerEntry, type WalletSummary } from "@/services/api/wallet";
 import { cn } from "@/lib/utils";
+import { paymentProviderLabel } from "@/lib/payment-provider-label";
 import { openWorkspaceWallet, WORKSPACE_WALLET_OPEN_EVENT, type WorkspaceWalletOpenDetail } from "@/lib/workspace-wallet";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -497,7 +498,7 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                                         <div className="wallet-plan-summary-providers" role="radiogroup" aria-label="支付方式">
                                             {providers.map((provider) => (
                                                 <button key={provider.id} type="button" role="radio" aria-checked={selectedProviderId === provider.id} className={selectedProviderId === provider.id ? "is-selected" : ""} onClick={() => setSelectedProviderId(provider.id)}>
-                                                    <CreditCard />{provider.name.replace(/\s+(Native|Page Pay|QR Code|H5|JSAPI)$/i, "")}
+                                                    <CreditCard />{paymentProviderLabel(provider.name)}
                                                 </button>
                                             ))}
                                         </div>

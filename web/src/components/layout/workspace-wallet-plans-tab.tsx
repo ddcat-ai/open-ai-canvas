@@ -9,6 +9,7 @@ import { formatCredits } from "@/constant/credits";
 import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-subscription-quota";
 import { benefitSummaryQuotaLabels, formatPlanPrice, planBenefitItems, planHasDiscount, planTagTone, type BenefitSummaryItem } from "@/lib/subscription-display";
 import { cn } from "@/lib/utils";
+import { paymentProviderLabel } from "@/lib/payment-provider-label";
 import { closePaymentOrder, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider } from "@/services/api/payments";
 import { createSubscriptionOrder, listSubscriptionPlans, type PlanQuotaConfig, type PublicSubscriptionPlan, type PublicSubscriptionPlanSpec } from "@/services/api/subscriptions";
 import { useBillingCopy } from "@/hooks/use-billing-copy";
@@ -247,7 +248,7 @@ export function SubscriptionPlansTab({ providers, providersLoading }: { provider
                             <div className="wallet-plan-summary-providers" role="radiogroup" aria-label="支付方式">
                                 {providersLoading ? <span className="workspace-wallet-providers-loading">支付方式读取中…</span> : providers.map((provider) => (
                                     <button key={provider.id} type="button" role="radio" aria-checked={selectedProviderId === provider.id} className={selectedProviderId === provider.id ? "is-selected" : ""} onClick={() => setSelectedProviderId(provider.id)}>
-                                        <CreditCard />{provider.name}
+                                        <CreditCard />{paymentProviderLabel(provider.name)}
                                     </button>
                                 ))}
                             </div>

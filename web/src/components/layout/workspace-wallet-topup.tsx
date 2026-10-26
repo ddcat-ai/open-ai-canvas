@@ -5,6 +5,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { formatCredits } from "@/constant/credits";
 import { accountStorageMeter, accountStorageStateMessage, formatStorageCapacity, formatStorageDate, formatStorageDuration } from "@/lib/account-storage-usage";
 import { cn } from "@/lib/utils";
+import { paymentProviderLabel } from "@/lib/payment-provider-label";
 import type { PaymentProvider, TopupProduct, TopupProductKind } from "@/services/api/payments";
 import type { AccountFileStorageUsage } from "@/services/api/resources";
 import { storageGrantActive, type UserStorageGrant } from "@/services/api/storage-grants";
@@ -235,7 +236,7 @@ export function WalletTopupPanel({
                             {providers.map((provider) => (
                                 <button key={provider.id} type="button" role="radio" aria-checked={selectedProviderId === provider.id} className={selectedProviderId === provider.id ? "is-selected" : ""} onClick={() => onSelectProvider(provider.id)}>
                                     <CreditCard />
-                                    {provider.name}
+                                    {paymentProviderLabel(provider.name)}
                                 </button>
                             ))}
                         </div>
