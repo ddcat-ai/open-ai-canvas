@@ -32,3 +32,23 @@ export function getAdminBillingCopy() {
 export function updateAdminBillingCopy(value: BillingCopy) {
     return http.put<BillingCopy>("/admin/billing-copy", value);
 }
+
+export type CustomTopupTier = { minCredits: number; discountPermille: number };
+export type CustomTopupConfig = {
+    enabled: boolean;
+    minCredits: number;
+    maxCredits: number;
+    tiers: CustomTopupTier[];
+};
+
+export function getCustomTopupConfig() {
+    return http.get<CustomTopupConfig>("/billing/custom-topup");
+}
+
+export function getAdminCustomTopupConfig() {
+    return http.get<CustomTopupConfig>("/admin/custom-topup");
+}
+
+export function updateAdminCustomTopupConfig(value: CustomTopupConfig) {
+    return http.put<CustomTopupConfig>("/admin/custom-topup", value);
+}

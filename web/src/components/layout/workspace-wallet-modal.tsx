@@ -10,7 +10,7 @@ import { WorkspaceWalletOrdersTab } from "./workspace-wallet-orders-tab";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatCredits } from "@/constant/credits";
 import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-subscription-quota";
-import { useBillingCopy } from "@/hooks/use-billing-copy";
+import { useBillingCopy, useCustomTopupConfig } from "@/hooks/use-billing-copy";
 import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
 import { accountStorageMeter, formatStorageCapacity, formatStorageDuration } from "@/lib/account-storage-usage";
 import { generationErrorMessage, sanitizeUserVisibleError } from "@/lib/generation-error";
@@ -79,6 +79,7 @@ export function WorkspaceWalletHost() {
 export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup" }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab }) {
     const { message } = App.useApp();
     const { data: billingCopy } = useBillingCopy();
+    const { data: customTopup } = useCustomTopupConfig();
     const user = useUserStore((state) => state.user);
     const subscriptionsEnabled = useUserStore((state) => state.features.subscriptionsEnabled);
     const { subscription: activeSubscription, quota: activeQuota } = useSubscriptionQuota(user?.id, Boolean(user) && subscriptionsEnabled && open);
@@ -93,6 +94,8 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
     const [paymentsLoading, setPaymentsLoading] = useState(false);
     const [selectedProductId, setSelectedProductId] = useState("");
     const [selectedProviderId, setSelectedProviderId] = useState("");
+    const [customSelected, setCustomSelected] = useState(false);
+    const [customCredits, setCustomCredits] = useState("200");
     const [code, setCode] = useState("");
     const [redeeming, setRedeeming] = useState(false);
     const [paymentCreating, setPaymentCreating] = useState(false);
@@ -214,19 +217,34 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
         }
     };
 
+    const customCreditsNumber = Math.max(0, Math.floor(Number(customCredits) || 0));
+    const customTier = [...(customTopup?.tiers || [])].reverse().find((tier) => customCreditsNumber >= tier.minCredits);
+    const customAmountFen = customCreditsNumber > 0 ? Math.round((customCreditsNumber * 100 * (customTier?.discountPermille || 1000)) / 1000) : 0;
+    const customValid = Boolean(customTopup?.enabled) && customCreditsNumber >= (customTopup?.minCredits || 10) && customCreditsNumber <= (customTopup?.maxCredits || 100000);
+
     const startPayment = async () => {
-        if (!selectedProduct || !selectedProvider) {
-            message.error("请选择充值商品和支付方式");
+        if (!selectedProvider) {
+            message.error("请选择支付方式");
             return;
         }
-        if (!selectedProduct.canPurchase) {
+        if (customSelected && !customValid) {
+            message.error(`自定义积分需在 ${customTopup?.minCredits || 10} 到 ${customTopup?.maxCredits || 100000} 之间`);
+            return;
+        }
+        if (!customSelected && !selectedProduct) {
+            message.error("请选择充值商品");
+            return;
+        }
+        if (!customSelected && selectedProduct && !selectedProduct.canPurchase) {
             message.error("该充值商品当前不可购买，请刷新后重试");
             return;
         }
         setPaymentCreating(true);
         try {
             if (!idempotencyKey.current) idempotencyKey.current = createClientUUID();
-            const result = await createPaymentOrder({ productId: selectedProduct.id, providerId: selectedProvider.id, idempotencyKey: idempotencyKey.current });
+            const result = await createPaymentOrder(customSelected
+                ? { customCredits: customCreditsNumber, providerId: selectedProvider.id, idempotencyKey: idempotencyKey.current }
+                : { productId: selectedProduct!.id, providerId: selectedProvider.id, idempotencyKey: idempotencyKey.current });
             idempotencyKey.current = "";
             setPaymentOrder(result.order);
             if (result.order.status === "credited") await announceWalletUpdated(result.order.id);
@@ -355,163 +373,65 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
 
                     {tab === "storage" ? (
                         <div className="workspace-wallet-content is-topup">
-                            <section className="workspace-wallet-section">
-                                <div className="workspace-wallet-section-heading">
-                                    <div>
-                                        <h3>存储空间</h3>
-                                        <p>账号画布、素材和上传文件共用一个容量池；扩容后立即生效。</p>
-                                    </div>
-                                    <HardDrive />
+                            <div className="wallet-billing-c-head">
+                                <div>
+                                    <h3>{billingCopy?.topupTitle || "在线充值"}</h3>
+                                    <p>{billingCopy?.topupSubtitle || "选择积分套餐和支付方式。"}</p>
                                 </div>
-                                <div className={`workspace-wallet-storage-meter is-${storageMeter.tone}`}>
-                                    <div className="workspace-wallet-storage-copy">
-                                        <strong>{storageUsage.isLoading ? "加载中…" : `${storageMeter.usedLabel} / ${storageMeter.totalLabel}`}</strong>
-                                        <span>{storageMeter.percentLabel}{storageMeter.state === "read_only" ? " · 已超出宽限期，仅可读取、删除与扩容" : storageMeter.state === "grace" ? ` · 已超额，宽限期内仅可删除与扩容（${storageMeter.readOnlyAtLabel} 后转只读）` : " · 容量充足"}</span>
-                                    </div>
-                                    <div className="workspace-wallet-storage-track" role="progressbar" aria-valuenow={Math.round(storageMeter.percent)} aria-valuemin={0} aria-valuemax={100}>
-                                        <span style={{ width: `${Math.max(2, storageMeter.percent)}%` }} />
-                                    </div>
-                                    <small>基础容量 {storageMeter.baseLabel} · 已购扩容 {storageMeter.purchasedLabel} · 剩余 {storageMeter.remainingLabel}</small>
-                                </div>
-                                {paymentsLoading ? (
-                                    <Skeleton active paragraph={{ rows: 4 }} />
-                                ) : storageProducts.length && providers.length ? (
-                                    <>
-                                        <div className="workspace-wallet-products">
-                                            {storageProducts.map((product) => (
-                                                <button
-                                                    key={product.id}
-                                                    type="button"
-                                                    className={cn("workspace-wallet-product", selectedProductId === product.id && "is-selected")}
-                                                    aria-pressed={selectedProductId === product.id}
-                                                    disabled={!product.canPurchase}
-                                                    onClick={() => setSelectedProductId(product.id)}
-                                                >
-                                                    <span>{product.name}</span>
-                                                    <strong>+{formatStorageCapacity(product.storageBytes)}</strong>
-                                                    <small>
-                                                        ¥ {(product.amountFen / 100).toFixed(2)} · {formatStorageDuration(product.storageDurationDays)}
-                                                        {product.description ? ` · ${product.description}` : ""}
-                                                    </small>
-                                                    {selectedProductId === product.id ? <Check /> : null}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        <div className="workspace-wallet-provider-row">
-                                            <div className="workspace-wallet-providers" role="radiogroup" aria-label="支付方式">
-                                                {providers.map((provider) => (
-                                                    <button
-                                                        key={provider.id}
-                                                        type="button"
-                                                        role="radio"
-                                                        aria-checked={selectedProviderId === provider.id}
-                                                        className={selectedProviderId === provider.id ? "is-selected" : ""}
-                                                        onClick={() => setSelectedProviderId(provider.id)}
-                                                    >
-                                                        <CreditCard />
-                                                        {provider.name}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                            <Button type="primary" size="large" loading={paymentCreating} disabled={!selectedProduct || !selectedProvider} onClick={() => void startPayment()}>
-                                                扩容
-                                            </Button>
-                                        </div>
-                                    </>
-                                ) : (
-                                    <div className="workspace-wallet-inline-state">
-                                        <CircleAlert />
-                                        <div>
-                                            <strong>暂无可购买的存储扩容</strong>
-                                            <span>请先在后台启用存储商品并配置支付渠道。</span>
-                                        </div>
-                                    </div>
-                                )}
-                            </section>
-                        </div>
-                    ) : tab === "plans" && subscriptionsEnabled ? (
-                        <SubscriptionPlansTab providers={providers} providersLoading={paymentsLoading} />
-                    ) : tab === "orders" ? (
-                        <WorkspaceWalletOrdersTab />
-                    ) : tab === "topup" ? (
-                        <div className="workspace-wallet-content is-topup">
-                            <section className="workspace-wallet-section">
-                                <div className="workspace-wallet-section-heading">
-                                    <div>
-                                        <h3>{billingCopy?.topupTitle || "在线充值"}</h3>
-                                        <p>{billingCopy?.topupSubtitle || "选择积分套餐和支付方式。"}</p>
-                                    </div>
-                                    <CreditCard />
-                                </div>
-                                {paymentsLoading ? (
-                                    <Skeleton active paragraph={{ rows: 4 }} />
-                                ) : products.length && providers.length ? (
-                                    <>
-                                        <div className="workspace-wallet-products">
+                                <CreditCard />
+                            </div>
+                            {paymentsLoading ? (
+                                <Skeleton active paragraph={{ rows: 4 }} />
+                            ) : providers.length && (creditProducts.length || customTopup?.enabled) ? (
+                                <div className="wallet-billing-c-grid">
+                                    <div className="wallet-billing-c-left">
+                                        <div className="wallet-plan-options" role="radiogroup" aria-label="充值档位">
                                             {creditProducts.map((product) => {
-                                                const unavailableLabel =
-                                                    product.saleStatus === "upcoming"
-                                                        ? `发售时间：${product.saleStartAt ? new Date(product.saleStartAt).toLocaleString("zh-CN", { hour12: false }) : "待定"}`
-                                                        : product.saleStatus === "ended"
-                                                          ? "已结束"
-                                                          : product.saleStatus === "sold_out"
-                                                            ? `已售罄（库存 ${product.stockRemaining ?? 0}）`
-                                                            : product.saleStrategy === "inventory"
-                                                              ? `库存 ${product.stockRemaining ?? 0}`
-                                                              : product.saleStrategy === "periodic"
-                                                                ? `每 ${product.periodDays} 天限购 ${product.periodPurchaseLimit} 次`
-                                                                : "不限量";
+                                                const unavailable = !product.canPurchase;
                                                 return (
-                                                    <button
-                                                        key={product.id}
-                                                        type="button"
-                                                        className={cn("workspace-wallet-product", selectedProductId === product.id && "is-selected")}
-                                                        aria-pressed={selectedProductId === product.id}
-                                                        disabled={!product.canPurchase}
-                                                        onClick={() => setSelectedProductId(product.id)}
-                                                    >
-                                                        <span>{product.name}</span>
-                                                        <strong>{formatCredits(product.creditsMicrocredits, 6)} 积分</strong>
-                                                        <small>
-                                                            ¥ {(product.amountFen / 100).toFixed(2)} · {unavailableLabel}
-                                                            {product.description ? ` · ${product.description}` : ""}
-                                                        </small>
-                                                        {selectedProductId === product.id ? <Check /> : null}
+                                                    <button key={product.id} type="button" role="radio" aria-checked={!customSelected && selectedProductId === product.id} className={cn("wallet-plan-option", !customSelected && selectedProductId === product.id && "is-selected")} disabled={unavailable} onClick={() => { setCustomSelected(false); setSelectedProductId(product.id); }}>
+                                                        <span className="wallet-plan-radio" aria-hidden="true" />
+                                                        <span className="wallet-plan-copy"><strong>{product.name}</strong><small>{product.description || `${formatCredits(product.creditsMicrocredits, 6)} 积分 · 不限购`}</small></span>
+                                                        <span className="wallet-plan-price"><b>¥{(product.amountFen / 100).toFixed(2)}</b><em>{product.canPurchase ? "不限量" : "暂不可购"}</em></span>
                                                     </button>
                                                 );
                                             })}
-                                        </div>
-                                        <div className="workspace-wallet-provider-row">
-                                            <div className="workspace-wallet-providers" role="radiogroup" aria-label="支付方式">
-                                                {providers.map((provider) => (
-                                                    <button
-                                                        key={provider.id}
-                                                        type="button"
-                                                        role="radio"
-                                                        aria-checked={selectedProviderId === provider.id}
-                                                        className={selectedProviderId === provider.id ? "is-selected" : ""}
-                                                        onClick={() => setSelectedProviderId(provider.id)}
-                                                    >
-                                                        <CreditCard />
-                                                        {provider.name}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                            <Button type="primary" size="large" loading={paymentCreating} disabled={!selectedProduct || !selectedProvider} onClick={() => void startPayment()}>
-                                                立即充值
-                                            </Button>
-                                        </div>
-                                    </>
-                                ) : (
-                                    <div className="workspace-wallet-inline-state">
-                                        <CircleAlert />
-                                        <div>
-                                            <strong>在线充值暂不可用</strong>
-                                            <span>当前没有已启用的充值商品或支付渠道，请使用兑换码或联系管理员。</span>
+                                            {customTopup?.enabled ? (
+                                                <div className={cn("wallet-plan-option wallet-custom-topup", customSelected && "is-selected")} role="radio" aria-checked={customSelected} onClick={() => setCustomSelected(true)}>
+                                                    <span className="wallet-plan-radio" aria-hidden="true" />
+                                                    <span className="wallet-plan-copy"><strong>自定义充值</strong><small>¥1 = 1 积分 · 阶梯折扣 · {customTopup.minCredits} – {customTopup.maxCredits.toLocaleString("zh-CN")} 积分</small></span>
+                                                    <span className="wallet-custom-input" onClick={(event) => event.stopPropagation()}>
+                                                        <Input value={customCredits} onChange={(event) => { setCustomSelected(true); setCustomCredits(event.target.value.replace(/[^0-9]/g, "")); }} suffix="积分" aria-label="自定义积分" />
+                                                        <small>{customAmountFen > 0 ? `= ¥${(customAmountFen / 100).toFixed(2)}` : "输入积分数量"}</small>
+                                                    </span>
+                                                </div>
+                                            ) : null}
                                         </div>
                                     </div>
-                                )}
-                            </section>
+                                    <aside className="wallet-plan-summary">
+                                        <span className="wallet-plan-summary-kicker">已选充值</span>
+                                        <h4>{customSelected ? `自定义 · ${customCreditsNumber.toLocaleString("zh-CN")} 积分` : selectedProduct?.name || "请选择档位"}</h4>
+                                        <div className="wallet-plan-summary-row"><span>到账积分</span><b>{customSelected ? customCreditsNumber.toLocaleString("zh-CN") : selectedProduct ? formatCredits(selectedProduct.creditsMicrocredits, 6) : "—"}</b></div>
+                                        <div className="wallet-plan-summary-row"><span>有效期</span><b>365 天</b></div>
+                                        <div className="wallet-plan-summary-total"><span>应付</span><b>¥{customSelected ? (customAmountFen / 100).toFixed(2) : selectedProduct ? (selectedProduct.amountFen / 100).toFixed(2) : "0.00"}</b></div>
+                                        <div className="wallet-plan-summary-providers" role="radiogroup" aria-label="支付方式">
+                                            {providers.map((provider) => (
+                                                <button key={provider.id} type="button" role="radio" aria-checked={selectedProviderId === provider.id} className={selectedProviderId === provider.id ? "is-selected" : ""} onClick={() => setSelectedProviderId(provider.id)}>
+                                                    <CreditCard />{provider.name.replace(/\s+(Native|Page Pay|QR Code|H5|JSAPI)$/i, "")}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <Button type="primary" size="large" block loading={paymentCreating} disabled={!selectedProvider || (customSelected ? !customValid : !selectedProduct?.canPurchase)} onClick={() => void startPayment()}>立即充值</Button>
+                                        <p className="wallet-plan-summary-safe">{billingCopy?.securityNote || "微信 / 支付宝安全支付"}</p>
+                                        {billingCopy?.highlightNote ? <div className="wallet-plan-summary-highlight">{billingCopy.highlightNote}</div> : null}
+                                    </aside>
+                                </div>
+                            ) : (
+                                <div className="workspace-wallet-inline-state">
+                                    <CircleAlert />
+                                    <div><strong>在线充值暂不可用</strong><span>当前没有已启用的充值商品或支付渠道。</span></div>
+                                </div>
+                            )}
                         </div>
                     ) : tab === "redeem" ? (
                         <div className="workspace-wallet-content is-redeem">

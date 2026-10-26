@@ -17440,6 +17440,10 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
 .workspace-wallet-storage-track > span { display: block; height: 100%; border-radius: inherit; background: var(--user-accent); transition: width .3s ease; }
 .workspace-wallet-storage-meter.is-warn .workspace-wallet-storage-track > span { background: #d97706; }
 .workspace-wallet-storage-meter.is-critical .workspace-wallet-storage-track > span { background: #dc2626; }
+.wallet-custom-topup { cursor: pointer; }
+.wallet-custom-input { display: grid; gap: 4px; width: 150px; }
+.wallet-custom-input small { font-size: 10.5px; color: var(--user-ink-muted); text-align: right; }
+.wallet-custom-input .ant-input-affix-wrapper { width: 100%; }
 .wallet-billing-c-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .wallet-billing-c-head h3 { margin: 0; font-size: 16px; }
 .wallet-billing-c-head p { margin: 4px 0 0; font-size: 12px; color: var(--user-ink-muted); }

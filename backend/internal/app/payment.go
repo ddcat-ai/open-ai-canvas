@@ -73,6 +73,7 @@ type TopupProductRequest struct {
 type CreatePaymentOrderRequest struct {
 	ProductID      string `json:"productId"`
 	PlanSpecID     string `json:"planSpecId,omitempty"`
+	CustomCredits  int64  `json:"customCredits,omitempty"`
 	ProviderID     string `json:"providerId"`
 	IdempotencyKey string `json:"idempotencyKey"`
 }
@@ -146,6 +147,9 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 			return nil, err
 		}
 		return s.createPlanPaymentOrder(ctx, actor, planSpecID, request.ProviderID, idempotencyKey)
+	}
+	if request.CustomCredits > 0 {
+		return s.createCustomPaymentOrder(ctx, actor, request.CustomCredits, request.ProviderID, idempotencyKey)
 	}
 	productID := strings.TrimSpace(request.ProductID)
 	providerID := strings.TrimSpace(request.ProviderID)

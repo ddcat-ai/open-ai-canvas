@@ -17,6 +17,8 @@ const (
 type (
 	ResolvedSubscriptionBenefits = app.ResolvedSubscriptionBenefits
 	BillingCopy                  = app.BillingCopy
+	CustomTopupConfig            = app.CustomTopupConfig
+	CustomTopupTier              = app.CustomTopupTier
 	SubscriptionPlanRequest      = app.SubscriptionPlanRequest
 	SubscriptionSpecRequest      = app.SubscriptionSpecRequest
 	PlanMigrationRequest         = app.PlanMigrationRequest

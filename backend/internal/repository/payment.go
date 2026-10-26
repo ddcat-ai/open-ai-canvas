@@ -101,6 +101,37 @@ func (r *Repository) PaymentProviderConfig(id string) (*model.PaymentProviderCon
 	return &config, r.db.First(&config, "id = ?", strings.TrimSpace(id)).Error
 }
 
+// CreatePaymentOrderDirect 用于自定义充值等没有商品行的订单，只做幂等落库。
+func (r *Repository) CreatePaymentOrderDirect(order *model.PaymentOrder) (*model.PaymentOrder, bool, error) {
+	var existing model.PaymentOrder
+	created := false
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		err := tx.First(&existing, "user_id = ? AND idempotency_key = ?", order.UserID, order.IdempotencyKey).Error
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}, {Name: "idempotency_key"}}, DoNothing: true}).Create(order)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 1 {
+			created = true
+			return nil
+		}
+		return tx.First(&existing, "user_id = ? AND idempotency_key = ?", order.UserID, order.IdempotencyKey).Error
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if created {
+		return order, true, nil
+	}
+	return &existing, false, nil
+}
+
 // CreatePaymentOrderWithProductReservation claims the user's idempotency key and,
 // for inventory products, reserves one unit in the same transaction.
 func (r *Repository) CreatePaymentOrderWithProductReservation(order *model.PaymentOrder) (*model.PaymentOrder, bool, error) {
