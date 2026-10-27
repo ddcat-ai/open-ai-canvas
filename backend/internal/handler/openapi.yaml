@@ -2472,6 +2472,7 @@ paths:
     get:
       tags: [auth]
       summary: 当前登录会话
+      description: 登录时 data 包含 user、runtimeLimits、drawingEngine和 features。
       responses:
         "200":
           $ref: "#/components/responses/Envelope"

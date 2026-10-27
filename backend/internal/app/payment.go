@@ -538,6 +538,9 @@ func (s *Service) applyPaymentResult(providerID string, result payment.Result) (
 				s.invalidateSubscriptionBenefitsCache(completed.UserID)
 			}
 		}
+		if err == nil {
+			// 不只看 granted：已入账订单的重复通知也会补发此前失败的返佣，唯一约束保证不重复。
+		}
 		return completed, err
 	}
 	if result.Closed {

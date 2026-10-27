@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 74
+const CurrentSchemaVersion int64 = 76
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -251,6 +251,19 @@ var schemaMigrations = []migration{
 	{version: 72, name: "subscription_plans", checksum: "sha256:mirror-subscription-plans-v55", apply: migrateSubscriptionPlans},
 	{version: 73, name: "invite_rewards_and_agreement_consent", checksum: "sha256:mirror-invite-rewards-and-agreement-consent-v56", apply: migrateInviteRewards},
 	{version: 74, name: "subscription_quota_caps", checksum: "sha256:mirror-subscription-quota-caps-v57", apply: migrateSubscriptionQuotaCaps},
+	// v1.7.2 短剧字段接在二开版本之后，保留融合谱系连续编号。
+	{version: 75, name: "drama_episode_source_format", checksum: "sha256:custom-drama-episode-source-format-v75-20261027", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "SourceFormat") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "SourceFormat")
+	}},
+	{version: 76, name: "drama_segment_references", checksum: "sha256:custom-drama-segment-references-v76-20261027", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaSegment{}, "ReferenceCastIDsJSON") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaSegment{}, "ReferenceCastIDsJSON")
+	}},
 }
 
 // migrateDramaSegmentMode 把旧的剧情段目标秒数改写为新的切段模式：大于 0 的是用户指定的固定时长，0 表示按模型上限，即智能。

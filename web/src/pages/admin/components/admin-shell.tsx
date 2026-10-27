@@ -35,6 +35,7 @@ import {
     ShieldCheck,
     Sun,
     TicketCheck,
+    Gift,
     ToggleLeft,
     WandSparkles,
     UsersRound,
