@@ -802,6 +802,7 @@ export function skinCSSVariables(skin: SkinDefinition, mode: SkinThemeMode): Rec
         "--auth-card-bg": color.authCard,
         "--auth-accent": color.authAccent,
         "--auth-muted": color.authMuted,
+        "--auth-foreground": authForegroundFor(color.authBackground),
         "--palette-status-success": color.success,
         "--palette-status-error": color.danger,
         "--palette-status-loading": color.info,
@@ -830,6 +831,18 @@ export function skinCSSVariables(skin: SkinDefinition, mode: SkinThemeMode): Rec
         "--motion-state": `${component.motionNormal}ms`,
         ...shadows,
     };
+}
+
+// 登录页背景可独立于站点明暗（例如深色登录卡）；按背景亮度选前景色，
+// 避免自定义皮肤出现深色背景 + 深色文字。
+function authForegroundFor(background: string) {
+    const hex = background.replace("#", "").slice(0, 6);
+    if (hex.length !== 6) return "#16181d";
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.62 ? "#16181d" : "#f7f8fa";
 }
 
 function skinShadowVariables(style: SkinShadowStyle, mode: SkinThemeMode) {

@@ -383,8 +383,21 @@
 }
 
 .auth-scene {
+    --foreground: var(--auth-foreground, #16181d);
+    --card-foreground: var(--auth-foreground, #16181d);
+    --popover-foreground: var(--auth-foreground, #16181d);
+    --muted-foreground: var(--auth-muted);
     background: var(--auth-page-bg);
-    color: var(--foreground);
+    color: var(--auth-foreground, #16181d);
+}
+
+.auth-scene .ant-input,
+.auth-scene .ant-input-affix-wrapper > input.ant-input {
+    color: var(--auth-foreground);
+}
+
+.auth-scene .ant-input::placeholder {
+    color: var(--auth-muted);
 }
 
 .auth-scene-hero {
