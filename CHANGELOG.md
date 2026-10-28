@@ -1,3 +1,7 @@
+## 1.7.3-custom.3
+
+- Agent 视频拆解校验模型协议，Claude API 明确提示切换到支持视频的模型，并暴露上游错误。
+
 ## 1.7.3-custom.2
 
 - Agent 新增 canvas_analyze_video：用原生视频模型拆解画布视频（需 maxVideos>0）。
