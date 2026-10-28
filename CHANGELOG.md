@@ -1,3 +1,7 @@
+## 1.7.3-custom.2
+
+- Agent 新增 canvas_analyze_video：用原生视频模型拆解画布视频（需 maxVideos>0）。
+
 ## 1.7.3-custom.1
 
 - 合并官方 v1.7.3：用户分组/多币种、Agent 记忆文件、短剧精修与并行出片、全站按钮与生成进度。
