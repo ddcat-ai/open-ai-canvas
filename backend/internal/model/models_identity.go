@@ -15,11 +15,13 @@ type User struct {
 	AvatarVersion   string     `json:"-" gorm:"size:36"`
 	Role            UserRole   `json:"role" gorm:"index;size:24"`
 	Status          UserStatus `json:"status" gorm:"index;size:24"`
-	PasswordHash    string     `json:"-"`
-	InviteCode      string     `json:"inviteCode" gorm:"size:16;default:''"`
-	LastLoginAt     *time.Time `json:"lastLoginAt"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
+	// UserGroup 是用户分组编码；空串归入 default 分组。
+	UserGroup    string     `json:"userGroup" gorm:"size:40;not null;default:'';index"`
+	PasswordHash string     `json:"-"`
+	InviteCode   string     `json:"inviteCode" gorm:"size:16;default:''"`
+	LastLoginAt  *time.Time `json:"lastLoginAt"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
 }
 
 type AuthSession struct {
@@ -53,7 +55,7 @@ type OAuthState struct {
 	NextPath        string     `json:"nextPath"`
 	AcceptedTerms   bool       `json:"acceptedTerms" gorm:"not null;default:false"`
 	AgreeToTerms    bool       `json:"agreeToTerms" gorm:"not null;default:false"`
-	InviteCode      string     `json:"-" gorm:"size:16;default:''"`
+	InviteCode      string     `json:"inviteCode,omitempty" gorm:"size:16;default:''"`
 	ExpiresAt       time.Time  `json:"expiresAt" gorm:"index"`
 	UsedAt          *time.Time `json:"usedAt" gorm:"index"`
 	CreatedAt       time.Time  `json:"createdAt"`

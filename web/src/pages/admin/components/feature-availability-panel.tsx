@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { App, Button, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, Clapperboard, Coins, Gem, ListChecks, MonitorCog, PlugZap, RadioTower, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, Clapperboard, Coins, ListChecks, MonitorCog, PlugZap, RadioTower, RefreshCw, ShieldCheck, Boxes, ImageIcon, Quote } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/auth";
@@ -9,7 +9,7 @@ import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store"
 import { AdminStatusBadge } from "./admin-ui";
 
 type FeatureKey =
-    "shortDramaEnabled" | "taskCenterEnabled" | "creditsEnabled" | "subscriptionsEnabled" | "customChannelsEnabled" | "inspirationSourcesVisible" | "frontendModelsEnabled" | "pluginCenterEnabled" | "systemPluginsVisibleToUsers" | "imageWorkbenchEnabled" | "videoWorkbenchEnabled";
+    "shortDramaEnabled" | "taskCenterEnabled" | "creditsEnabled" | "customChannelsEnabled" | "inspirationSourcesVisible" | "frontendModelsEnabled" | "pluginCenterEnabled" | "systemPluginsVisibleToUsers" | "imageWorkbenchEnabled" | "videoWorkbenchEnabled";
 type FeatureRow = {
     key: FeatureKey;
     title: string;
@@ -22,7 +22,6 @@ const editableFeatureKeys: FeatureKey[] = [
     "shortDramaEnabled",
     "taskCenterEnabled",
     "creditsEnabled",
-    "subscriptionsEnabled",
     "customChannelsEnabled",
     "inspirationSourcesVisible",
     "imageWorkbenchEnabled",
@@ -52,13 +51,6 @@ const workspaceFeatureRows: FeatureRow[] = [
         icon: <Coins className="size-4" aria-hidden="true" />,
     },
     {
-        key: "subscriptionsEnabled",
-        title: "订阅套餐",
-        description: "开放套餐购买、额度和权益。关闭后保留已生效订阅与账务记录。",
-        icon: <Gem className="size-4" aria-hidden="true" />,
-        dependsOn: "creditsEnabled",
-    },
-    {
         key: "customChannelsEnabled",
         title: "自定义渠道",
         description: "允许用户配置并使用自己的模型渠道。",
@@ -68,13 +60,13 @@ const workspaceFeatureRows: FeatureRow[] = [
         key: "inspirationSourcesVisible",
         title: "素材来源署名",
         description: "显示创作首页的素材来源说明；关闭后隐藏该面板。",
-        icon: <Sparkles className="size-4" aria-hidden="true" />,
+        icon: <Quote className="size-4" aria-hidden="true" />,
     },
     {
         key: "imageWorkbenchEnabled",
         title: "图片生成",
         description: "开放生图入口并允许创建新的工作台图片任务；关闭不删除结果和历史。",
-        icon: <Sparkles className="size-4" aria-hidden="true" />,
+        icon: <ImageIcon className="size-4" aria-hidden="true" />,
     },
     {
         key: "videoWorkbenchEnabled",
@@ -105,7 +97,7 @@ const modelFeatureRows: FeatureRow[] = [
         key: "frontendModelsEnabled",
         title: "前台模型目录",
         description: "选择前台模型目录，或直接使用系统渠道中的模型。",
-        icon: <Sparkles className="size-4" aria-hidden="true" />,
+        icon: <Boxes className="size-4" aria-hidden="true" />,
     },
 ];
 
@@ -303,7 +295,7 @@ export default function FeatureAvailabilityPanel() {
                 <FeatureDomainPanel
                     title="3. 用户模型来源"
                     description="决定用户选模型时读取前台目录还是系统渠道"
-                    icon={<Sparkles className="size-4" aria-hidden="true" />}
+                    icon={<Boxes className="size-4" aria-hidden="true" />}
                     status={<AdminStatusBadge label={draftFeatures.frontendModelsEnabled ? "前台模型目录" : "系统渠道"} tone="info" />}
                 >
                     <FeatureSourceRow row={modelFeatureRows[0]} saved={savedFeatures} draft={draftFeatures} saving={saving} onChange={requestFeatureChange} />
@@ -388,7 +380,6 @@ function toEditablePayload(features: FeatureAvailability) {
         shortDramaEnabled: features.shortDramaEnabled,
         taskCenterEnabled: features.taskCenterEnabled,
         creditsEnabled: features.creditsEnabled,
-        subscriptionsEnabled: features.subscriptionsEnabled,
         customChannelsEnabled: features.customChannelsEnabled,
         inspirationSourcesVisible: features.inspirationSourcesVisible,
         imageWorkbenchEnabled: features.imageWorkbenchEnabled,
@@ -411,10 +402,10 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
     }
     return {
         welcomeEnabled: record.welcomeEnabled as boolean,
+        subscriptionsEnabled: typeof record.subscriptionsEnabled === "boolean" ? record.subscriptionsEnabled : true,
         shortDramaEnabled: record.shortDramaEnabled as boolean,
         taskCenterEnabled: record.taskCenterEnabled as boolean,
         creditsEnabled: record.creditsEnabled as boolean,
-        subscriptionsEnabled: record.subscriptionsEnabled as boolean,
         customChannelsEnabled: record.customChannelsEnabled as boolean,
         inspirationSourcesVisible: record.inspirationSourcesVisible as boolean,
         imageWorkbenchEnabled: record.imageWorkbenchEnabled as boolean,

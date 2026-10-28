@@ -1,13 +1,12 @@
-import { Button, Tabs } from "antd";
+import { Button } from "antd";
 import { Plus, Settings2, UserRoundCog } from "lucide-react";
 import { lazy, useState } from "react";
-import { useSearchParams } from "react-router";
 
 import { useAdminContext } from "./admin-context";
 import { AdminPageFrame } from "./components/admin-shell";
 import { readAnnouncementPendingReview } from "./components/admin-announcement-safety";
 import { BillingAutoRefundToggle } from "./components/billing-auto-refund-toggle";
-import "./components/sms-settings.css";
+import { AdminSegmented } from "./ui/controls";
 
 const AnalyticsPanel = lazy(() => import("./components/analytics-panel"));
 const AdminAnnouncementsPanel = lazy(() => import("./components/admin-announcements-panel"));
@@ -15,10 +14,10 @@ const AdminBannerAnnouncementsPanel = lazy(() => import("./components/admin-bann
 const CreditOperationsPanel = lazy(() => import("./components/credit-operations-panel"));
 const AccessSettingsPanel = lazy(() => import("./components/access-settings-panel"));
 const EmailSettingsPanel = lazy(() => import("./components/email-settings-panel"));
-const SmsSettingsPanel = lazy(() => import("./components/sms-settings-panel"));
 const FeatureAvailabilityPanel = lazy(() => import("./components/feature-availability-panel"));
 const StorageResourcesPanel = lazy(() => import("./components/storage-resources-panel"));
 const AgentLessonsPanel = lazy(() => import("./components/agent-lessons-panel"));
+const AgentMemoryDocumentsPanel = lazy(() => import("./components/agent-memory-documents-panel"));
 
 export function AnalyticsPage() {
     const { references } = useAdminContext();
@@ -112,24 +111,9 @@ export function AccessSettingsPage() {
 }
 
 export function EmailSettingsPage() {
-    const [searchParams, setSearchParams] = useSearchParams();
-    const activeTab = searchParams.get("tab") === "sms" ? "sms" : "email";
     return (
-        <AdminPageFrame title="邮件与短信服务" description="SMTP 邮件与阿里云/腾讯云短信配置；验证码入口独立保存" scroll>
-            <Tabs
-                className="admin-messaging-tabs"
-                activeKey={activeTab}
-                onChange={(tab) => {
-                    const next = new URLSearchParams(searchParams);
-                    if (tab === "sms") next.set("tab", "sms");
-                    else next.delete("tab");
-                    setSearchParams(next);
-                }}
-                items={[
-                    { key: "email", label: "邮件", children: activeTab === "email" ? <EmailSettingsPanel /> : null },
-                    { key: "sms", label: "短信", children: activeTab === "sms" ? <SmsSettingsPanel /> : null },
-                ]}
-            />
+        <AdminPageFrame title="邮件服务" description="先决定是否发送注册验证码，再配置 SMTP" scroll>
+            <EmailSettingsPanel />
         </AdminPageFrame>
     );
 }
@@ -151,9 +135,25 @@ export function StorageResourcesPage() {
 }
 
 export function AgentLessonsPage() {
+    const [view, setView] = useState<"documents" | "lessons">("documents");
     return (
-        <AdminPageFrame title="Agent 记忆" description="按用户查看个人记忆；批准仍由用户自己处理" scroll>
-            <AgentLessonsPanel />
+        <AdminPageFrame
+            title="Agent 记忆"
+            description="按用户只读查看记忆文件；编辑、撤销和确认由用户本人处理"
+            actions={
+                <AdminSegmented<"documents" | "lessons">
+                    ariaLabel="记忆视图"
+                    value={view}
+                    onChange={setView}
+                    options={[
+                        { value: "documents", label: "记忆文件" },
+                        { value: "lessons", label: "旧版经验" },
+                    ]}
+                />
+            }
+            scroll
+        >
+            {view === "documents" ? <AgentMemoryDocumentsPanel /> : <AgentLessonsPanel />}
         </AdminPageFrame>
     );
 }

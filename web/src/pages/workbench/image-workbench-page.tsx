@@ -1,8 +1,8 @@
 import { createClientUUID } from "@/lib/client-id";
 import { App, Button, Input, InputNumber, Modal, Progress, Segmented, Select, Spin, Switch } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
-import { Check, Camera, ChevronDown, ChevronUp, Clapperboard, Download, Expand, FileImage, History, ImagePlus, Images, LoaderCircle, Mic, Palette, Plus, RotateCcw, Search, ShoppingBag, Sparkles, Upload, UserRound, Video, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { Check, Camera, ChevronDown, ChevronUp, Clapperboard, Expand, FileImage, History, ImagePlus, Images, LoaderCircle, Mic, Palette, Plus, RotateCcw, Search, ShoppingBag, Upload, UserRound, Video, X, ArrowUp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { ImageSizePicker } from "@/components/image-size-picker";
@@ -21,8 +21,7 @@ import { quoteModel } from "@/services/api/logical-models";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
 import { createGenerationTask, cancelGenerationTask, queryGenerationTask, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { capabilitySupportedModes, createWorkbenchTask, listWorkbenchTasks, listWorkbenchTools, normalizeWorkbenchGuide, resolveWorkbenchResourceURL, type WorkbenchKind, type WorkbenchPromptPreset, type WorkbenchTool } from "@/services/api/workbench";
-import { resourceIdFromStorageKey, resourceStorageKey, resolveResourceUrl, uploadResourceFile } from "@/services/api/resources";
-import { downloadBrowserMedia, type BrowserMediaDownload } from "@/services/browser-download";
+import { resourceStorageKey, resolveResourceUrl, uploadResourceFile } from "@/services/api/resources";
 import { formatCredits, requestCreditCost } from "@/constant/credits";
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
@@ -109,47 +108,14 @@ export function workbenchTaskSnapshot(task: GenerationTask): WorkbenchTaskSnapsh
     };
 }
 
-export function taskPreview(task: GenerationTask, kind: WorkbenchKind) {
+function taskPreview(task: GenerationTask) {
     if (task.previewUrl) return task.previewUrl;
     try {
         const result = task.resultJson ? (JSON.parse(task.resultJson) as { images?: Array<{ url?: string; dataUrl?: string }>; video?: { url?: string; dataUrl?: string } }) : null;
-        return task.previewKind === "video" || kind === "video" ? result?.video?.url || result?.video?.dataUrl || "" : result?.images?.[0]?.url || result?.images?.[0]?.dataUrl || "";
+        return task.previewKind === "video" ? result?.video?.url || result?.video?.dataUrl || "" : result?.images?.[0]?.url || result?.images?.[0]?.dataUrl || "";
     } catch {
         return "";
     }
-}
-
-export function workbenchTaskDownload(task: GenerationTask, kind: WorkbenchKind): BrowserMediaDownload | null {
-    if (task.status !== "succeeded") return null;
-    const result = parseInput(task.resultJson);
-    const mediaKind = task.previewKind === "video" || kind === "video" ? "video" : "image";
-    const media: unknown = mediaKind === "video" ? result?.video : Array.isArray(result?.images) ? result.images[0] : undefined;
-    if (!media || typeof media !== "object" || Array.isArray(media)) return null;
-    const item = media as Record<string, unknown>;
-    const storageKey = typeof item.storageKey === "string" ? item.storageKey.trim() : "";
-    const url = (typeof item.dataUrl === "string" ? item.dataUrl.trim() : "") || (typeof item.url === "string" ? item.url.trim() : "");
-    if (!resourceIdFromStorageKey(storageKey) && !url) return null;
-    const extensions: Record<string, string> = {
-        "image/png": "png",
-        "image/jpeg": "jpg",
-        "image/webp": "webp",
-        "image/gif": "gif",
-        "image/avif": "avif",
-        "image/svg+xml": "svg",
-        "video/mp4": "mp4",
-        "video/webm": "webm",
-        "video/quicktime": "mov",
-        "video/x-matroska": "mkv",
-    };
-    const mimeType = typeof item.mimeType === "string" ? item.mimeType.split(";", 1)[0].trim().toLowerCase() : "";
-    const dataMimeType = url.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase() || "";
-    const rawUrlExtension = url.split(/[?#]/, 1)[0].match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
-    const urlExtension = rawUrlExtension === "jpeg" ? "jpg" : rawUrlExtension;
-    const extension = extensions[mimeType] || extensions[dataMimeType]
-        || (urlExtension && Object.values(extensions).includes(urlExtension) ? urlExtension : "")
-        || (mediaKind === "video" ? "mp4" : "png");
-    const taskName = task.id.replace(/[^a-z0-9_-]/gi, "_").slice(0, 80) || "task";
-    return { storageKey, url, fileName: `${mediaKind === "video" ? "生成视频" : "生成图片"}_${taskName}.${extension}`, variant: "original" };
 }
 
 function elapsedLabel(task: GenerationTask) {
@@ -172,10 +138,6 @@ function revokeReferencePreview(reference: WorkbenchReference) {
     if (reference.previewUrl.startsWith("blob:")) URL.revokeObjectURL(reference.previewUrl);
 }
 
-export function hasFileTransfer(dataTransfer: DataTransfer) {
-    return Array.from(dataTransfer.items || []).some((item) => item.kind === "file") || Array.from(dataTransfer.types || []).includes("Files") || dataTransfer.files.length > 0;
-}
-
 // 当后台工具副标题看起来像模型 ID（前后端配置错误遗留），回退到工具描述或留空，避免泄露原始模型标识。
 function isModelIdLike(value: string | undefined) {
     if (!value) return true;
@@ -192,7 +154,7 @@ function toolVisual(tool: WorkbenchTool, kind: WorkbenchKind) {
     if (text.includes("场景") || text.includes("氛围") || text.includes("背景")) return { icon: <Images />, tone: "scene", label: "场景与氛围" };
     if (text.includes("风格") || text.includes("海报") || text.includes("视觉")) return { icon: <Palette />, tone: "style", label: "风格与视觉" };
     if (text.includes("主图") || text.includes("商品") || text.includes("电商") || text.includes("白底")) return { icon: <ShoppingBag />, tone: "product", label: "商品出品" };
-    return { icon: kind === "image" ? <Camera /> : <Sparkles />, tone: "creative", label: "创意生成" };
+    return { icon: kind === "image" ? <Camera /> : <Clapperboard />, tone: "creative", label: "创意生成" };
 }
 
 function flowStepState(step: string, values: { tool: WorkbenchTool | null; references: WorkbenchReference[]; prompt: string; selectedModel: string }) {
@@ -231,10 +193,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     const [tasksLoading, setTasksLoading] = useState(true);
     const [detailTask, setDetailTask] = useState<GenerationTask | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
-    const [detailLoadFailed, setDetailLoadFailed] = useState(false);
     const detailRequestRef = useRef(0);
-    const [downloadBusy, setDownloadBusy] = useState(false);
-    const downloadInFlightRef = useRef(false);
     const [preset, setPreset] = useState<WorkbenchPromptPreset | null>(null);
     const [presetPending, setPresetPending] = useState<WorkbenchPromptPreset | null>(null);
     const [busy, setBusy] = useState(false);
@@ -247,7 +206,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     const [estimateTone, setEstimateTone] = useState<"quote" | "local" | "usage" | "loading" | "unavailable">("unavailable");
     const fileRef = useRef<HTMLInputElement>(null);
     const [uploadSlotKey, setUploadSlotKey] = useState<string | undefined>();
-    const [draggingReferenceTarget, setDraggingReferenceTarget] = useState<string | null>(null);
     const preferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberImageSettings = useCreationPreferencesStore((state) => state.rememberImageSettings);
     const rememberVideoSettings = useCreationPreferencesStore((state) => state.rememberVideoSettings);
@@ -464,7 +422,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 const latest = result.find((item) => item.id === activeTask.id);
                 if (latest) {
                     setActiveTask(latest);
-                    if (latest.status !== activeTask.status && (latest.status === "succeeded" || latest.status === "failed" || latest.status === "cancelled")) setMobileTab("result");
+                    if (latest.status === "succeeded" || latest.status === "failed" || latest.status === "cancelled") setMobileTab("result");
                 }
             }
             timer = window.setTimeout(() => void poll(), result.some((task) => task.status === "queued" || task.status === "running") ? 5000 : 30000);
@@ -482,7 +440,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
             window.clearTimeout(timer);
             document.removeEventListener("visibilitychange", onVisible);
         };
-    }, [activeTask?.id, activeTask?.status, loadTasks]);
+    }, [activeTask?.id, loadTasks]);
 
     const resetWorkbench = () => {
         workbenchRevisionRef.current += 1;
@@ -497,7 +455,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         setResultHidden(true);
         detailRequestRef.current += 1;
         setDetailLoading(false);
-        setDetailLoadFailed(false);
         setDetailTask(null);
         setMobileTab("generate");
         setCount("1");
@@ -579,13 +536,13 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         }
     };
 
-    const addFiles = async (files: FileList | File[], targetSlotKey?: string) => {
+    const addFiles = async (files: FileList | File[], targetSlotKey = uploadSlotKey) => {
         const list = Array.from(files);
         const slot = tool?.inputContract?.slots.find((item) => item.key === targetSlotKey);
         const allowedTypes = slot?.mediaTypes || (kind === "image" ? ["image"] : ["image", "video", "audio"]);
         const accepted = list.filter((file) => allowedTypes.some((type) => file.type.startsWith(`${type}/`)));
         if (accepted.length !== list.length) message.warning(`该输入槽位仅支持${allowedTypes.map((type) => (type === "image" ? "图片" : type === "video" ? "视频" : "音频")).join("、")}`);
-        const currentCount = referencesRef.current.filter((reference) => reference.slotKey === targetSlotKey).length;
+        const currentCount = references.filter((reference) => reference.slotKey === targetSlotKey).length;
         const maxCount = slot?.maxCount || (kind === "image" ? imageProfile?.references.maxImages || 0 : (videoProfile?.references.maxImages || 0) + (videoProfile?.references.maxVideos || 0) + (videoProfile?.references.maxAudios || 0));
         const picked = accepted.slice(0, Math.max(0, maxCount - currentCount));
         if (picked.length < accepted.length) message.warning("部分素材超过当前输入槽位数量上限，未添加");
@@ -613,33 +570,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 }
             }),
         );
-    };
-
-    const referenceDropTarget = (slotKey?: string) => slotKey || "__all__";
-    const isReferenceDropActive = (slotKey?: string) => draggingReferenceTarget === referenceDropTarget(slotKey);
-    const handleReferenceDragEnter = (event: DragEvent<HTMLElement>, slotKey?: string) => {
-        if (!hasFileTransfer(event.dataTransfer)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setDraggingReferenceTarget(referenceDropTarget(slotKey));
-    };
-    const handleReferenceDragOver = (event: DragEvent<HTMLElement>, slotKey?: string) => {
-        if (!hasFileTransfer(event.dataTransfer)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.dataTransfer.dropEffect = "copy";
-        setDraggingReferenceTarget(referenceDropTarget(slotKey));
-    };
-    const handleReferenceDragLeave = (event: DragEvent<HTMLElement>, slotKey?: string) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        if (isReferenceDropActive(slotKey)) setDraggingReferenceTarget(null);
-    };
-    const handleReferenceDrop = (event: DragEvent<HTMLElement>, slotKey?: string) => {
-        if (!hasFileTransfer(event.dataTransfer)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setDraggingReferenceTarget(null);
-        if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files, slotKey);
     };
 
     const removeReference = (reference: WorkbenchReference) => {
@@ -891,32 +821,13 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         const requestId = ++detailRequestRef.current;
         setDetailTask(task);
         setDetailLoading(true);
-        setDetailLoadFailed(false);
         try {
             const detail = await queryGenerationTask(task.id);
             if (requestId === detailRequestRef.current) setDetailTask(detail);
         } catch (error) {
-            if (requestId === detailRequestRef.current) {
-                setDetailLoadFailed(true);
-                message.error(error instanceof Error ? error.message : "任务详情加载失败");
-            }
+            if (requestId === detailRequestRef.current) message.error(error instanceof Error ? error.message : "任务详情加载失败");
         } finally {
             if (requestId === detailRequestRef.current) setDetailLoading(false);
-        }
-    };
-
-    const downloadTaskResult = async (task: GenerationTask) => {
-        const download = workbenchTaskDownload(task, kind);
-        if (!download || downloadInFlightRef.current) return;
-        downloadInFlightRef.current = true;
-        setDownloadBusy(true);
-        try {
-            await downloadBrowserMedia(download);
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "下载失败，请重试");
-        } finally {
-            downloadInFlightRef.current = false;
-            setDownloadBusy(false);
         }
     };
 
@@ -937,8 +848,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         return isModelIdLike(display) ? "生成模型" : display;
     };
     const resultTask = resultHidden ? null : activeTask || tasks.find((task) => task.status === "succeeded") || null;
-    const resultUrl = resultTask ? taskPreview(resultTask, kind) : "";
-    const detailSnapshot = detailTask ? workbenchTaskSnapshot(detailTask) : null;
+    const resultUrl = resultTask ? taskPreview(resultTask) : "";
     const settingsPanel =
         kind === "image" && imageProfile ? (
             <div className="workbench-settings-content">
@@ -1204,14 +1114,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     </span>
                                     <div className="workbench-toolbar-actions">
                                         <Tooltip title="添加参考素材">
-                                            <button
-                                                type="button"
-                                                aria-label="添加参考素材"
-                                                onClick={() => {
-                                                    setUploadSlotKey(undefined);
-                                                    fileRef.current?.click();
-                                                }}
-                                            >
+                                            <button type="button" aria-label="添加参考素材" onClick={() => fileRef.current?.click()}>
                                                 <Upload />
                                             </button>
                                         </Tooltip>
@@ -1232,14 +1135,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                                 fileRef.current?.click();
                                             };
                                             return (
-                                                <section
-                                                    className={`workbench-reference-slot workbench-reference-dropzone${isReferenceDropActive(slot.key) ? " is-dragging" : ""}`}
-                                                    key={slot.key}
-                                                    onDragEnter={(event) => handleReferenceDragEnter(event, slot.key)}
-                                                    onDragOver={(event) => handleReferenceDragOver(event, slot.key)}
-                                                    onDragLeave={(event) => handleReferenceDragLeave(event, slot.key)}
-                                                    onDrop={(event) => handleReferenceDrop(event, slot.key)}
-                                                >
+                                                <section className="workbench-reference-slot" key={slot.key}>
                                                     <div className="workbench-reference-slot-heading">
                                                         <div className="workbench-reference-slot-copy">
                                                             <div className="workbench-reference-slot-title">
@@ -1286,13 +1182,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                         })}
                                     </div>
                                 ) : (
-                                    <div
-                                        className={`workbench-reference-grid workbench-reference-dropzone${isReferenceDropActive() ? " is-dragging" : ""}`}
-                                        onDragEnter={(event) => handleReferenceDragEnter(event)}
-                                        onDragOver={(event) => handleReferenceDragOver(event)}
-                                        onDragLeave={(event) => handleReferenceDragLeave(event)}
-                                        onDrop={(event) => handleReferenceDrop(event)}
-                                    >
+                                    <div className="workbench-reference-grid">
                                         {references.map((reference) => (
                                             <ReferenceCard
                                                 key={reference.id}
@@ -1334,7 +1224,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     multiple
                                     onChange={(event) => {
                                         if (event.target.files) void addFiles(event.target.files, uploadSlotKey);
-                                        setUploadSlotKey(undefined);
                                         event.currentTarget.value = "";
                                     }}
                                 />
@@ -1397,7 +1286,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     disabled={(promptRequired && !prompt.trim()) || Boolean(missingInput) || !selectedModel || references.some((reference) => reference.uploading || Boolean(reference.error))}
                                     onClick={() => void submit()}
                                 >
-                                    <Sparkles />
+                                    <ArrowUp />
                                     <span>{kind === "image" ? "生成图片" : "生成视频"}</span>
                                 </Button>
                             </div>
@@ -1441,7 +1330,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     )}
                                     <div className="workbench-result-caption">
                                         <span>{taskModelLabel(resultTask)}</span>
-                                        <Button size="small" icon={<Expand className="size-3.5" />} onClick={() => void openDetail(resultTask)}>
+                                        <Button size="small" icon={<Expand className="size-3.5" />} onClick={() => setDetailTask(resultTask)}>
                                             查看详情
                                         </Button>
                                     </div>
@@ -1449,7 +1338,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                             ) : (
                                 <div className="workbench-result-error">
                                     <span>{displayTaskState(resultTask)}</span>
-                                    <Button onClick={() => void openDetail(resultTask)}>查看任务详情</Button>
+                                    <Button onClick={() => setDetailTask(resultTask)}>查看任务详情</Button>
                                 </div>
                             )}
                         </div>
@@ -1559,7 +1448,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 onCancel={() => {
                     detailRequestRef.current += 1;
                     setDetailLoading(false);
-                    setDetailLoadFailed(false);
                     setDetailTask(null);
                 }}
                 footer={null}
@@ -1569,11 +1457,11 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 {detailTask ? (
                     <div className="workbench-detail-grid">
                         <div className="workbench-detail-media">
-                            {taskPreview(detailTask, kind) ? (
+                            {taskPreview(detailTask) ? (
                                 detailTask.previewKind === "video" || kind === "video" ? (
-                                    <video src={taskPreview(detailTask, kind)} controls playsInline />
+                                    <video src={taskPreview(detailTask)} controls playsInline />
                                 ) : (
-                                    <MediaPreview src={taskPreview(detailTask, kind)} kind="image" alt="生成结果" className="size-full object-contain" />
+                                    <MediaPreview src={taskPreview(detailTask)} kind="image" alt="生成结果" className="size-full object-contain" />
                                 )
                             ) : (
                                 <div className="workbench-guide-empty">{displayTaskState(detailTask)}</div>
@@ -1585,7 +1473,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                             <label>提示词</label>
                             <p className="workbench-detail-prompt">{detailTask.prompt}</p>
                             <label>参数</label>
-                            <pre>{detailLoading ? "正在加载任务参数…" : detailLoadFailed ? "任务参数加载失败" : JSON.stringify(detailSnapshot?.parameters || {}, null, 2)}</pre>
+                            <pre>{detailLoading ? "正在加载任务参数…" : JSON.stringify(workbenchTaskSnapshot(detailTask)?.parameters || {}, null, 2)}</pre>
                             <dl>
                                 <div>
                                     <dt>耗时</dt>
@@ -1601,17 +1489,9 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                 </div>
                             </dl>
                             <div className="workbench-detail-actions">
-                                <Button icon={<Download className="size-4" />} loading={downloadBusy} disabled={detailLoading || !workbenchTaskDownload(detailTask, kind)} onClick={() => void downloadTaskResult(detailTask)}>
-                                    {detailTask.previewKind === "video" || kind === "video" ? "下载视频" : "下载原图"}
-                                </Button>
-                                <Button disabled={detailLoading || detailLoadFailed || detailSnapshot?.kind !== kind} onClick={() => void restoreTaskToComposer(detailTask)}>
+                                <Button disabled={detailLoading} onClick={() => void restoreTaskToComposer(detailTask)}>
                                     载入到编辑器
                                 </Button>
-                                {detailLoadFailed ? (
-                                    <Button icon={<RotateCcw className="size-4" />} onClick={() => void openDetail(detailTask)}>
-                                        重新加载
-                                    </Button>
-                                ) : null}
                                 {detailTask.status === "failed" || detailTask.status === "cancelled" ? (
                                     <Button type="primary" loading={taskBusyId === detailTask.id} disabled={detailLoading} onClick={() => void retryTask(detailTask)}>
                                         重新生成
@@ -1868,7 +1748,7 @@ function ReferenceCard({ reference, kind, onRemove, onRoleChange }: { reference:
 }
 
 function TaskRow({ task, kind, modelLabel, busy, onOpen, onCancel, onRetry }: { task: GenerationTask; kind: WorkbenchKind; modelLabel: string; busy: boolean; onOpen: () => void; onCancel?: () => void; onRetry?: () => void }) {
-    const url = taskPreview(task, kind);
+    const url = taskPreview(task);
     return (
         <article className="workbench-task-row">
             <button type="button" className="workbench-task-main" onClick={onOpen}>

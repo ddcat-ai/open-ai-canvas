@@ -51,6 +51,8 @@ const (
 	ReasonSkillVersionConflict     ErrorReason = "skill_version_conflict"
 	ReasonStorageCapacityExceeded  ErrorReason = "storage_capacity_exceeded"
 	ReasonStorageReadOnly          ErrorReason = "storage_read_only"
+	ReasonDramaBudgetExhausted     ErrorReason = "drama_budget_exhausted"
+	ReasonDramaSegmentChanged      ErrorReason = "drama_segment_changed"
 )
 
 func PlanMigrationRequired(message string) *AppError {
