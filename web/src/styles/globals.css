@@ -397,7 +397,26 @@
 }
 
 .auth-scene .ant-input::placeholder {
+    color: var(--auth-muted) !important;
+    opacity: 1;
+}
+
+.auth-scene .ant-btn:disabled {
+    color: var(--auth-muted) !important;
+    background: color-mix(in srgb, var(--auth-foreground) 8%, transparent) !important;
+    border-color: color-mix(in srgb, var(--auth-foreground) 16%, transparent) !important;
+}
+
+.auth-scene .auth-card-tabs .ant-tabs-tab {
     color: var(--auth-muted);
+}
+
+.auth-scene .auth-card-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+    color: var(--auth-foreground);
+}
+
+.auth-scene .auth-card-tabs .ant-tabs-ink-bar {
+    background: var(--auth-accent);
 }
 
 .auth-scene-hero {
