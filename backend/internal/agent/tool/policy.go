@@ -123,6 +123,7 @@ const (
 	SkillRecommend         = "skill_recommend"
 	TaskGet                = "task_get"
 	CanvasInspectImage     = "canvas_inspect_image"
+	CanvasAnalyzeVideo     = "canvas_analyze_video"
 	MemoryUpdate           = "memory_update"
 	ImageLayerSplit        = "image_layer_split"
 	ModelList              = "model_list"
@@ -176,6 +177,7 @@ func policies() []Policy {
 		{Name: SkillRecommend, Kind: KindControl},
 		{Name: TaskGet, Kind: KindRead},
 		{Name: CanvasInspectImage, Kind: KindPrepare, Vision: true, RequiresCanvas: true},
+		{Name: CanvasAnalyzeVideo, Kind: KindRead, RequiresCanvas: true, OutsideTransaction: true},
 		{Name: MemoryUpdate, Kind: KindControl, RequiresWriteMode: true, RequiresMemory: true, OutsideTransaction: true},
 		{Name: ImageLayerSplit, Kind: KindMedia, RequiresCanvas: true},
 		{Name: ModelList, Kind: KindRead, Cacheable: true, RequiresCanvas: true, RequiresWriteMode: true, OutsideTransaction: true},

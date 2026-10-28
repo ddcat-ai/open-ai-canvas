@@ -185,6 +185,11 @@ func cloudAgentAllToolSchemas() []map[string]any {
 		"nodeIds": map[string]any{"type": "array", "minItems": 1, "maxItems": cloudAgentMaxImagesPerInspection, "items": str("真实图片节点ID；一次准备需要共同分析的图片")},
 		"purpose": map[string]any{"type": "string", "minLength": 1, "maxLength": 500, "description": "本次观察或核实目的"},
 	}, "nodeIds", "purpose")
+	add("canvas_analyze_video", "用当前模型原生视频能力拆解画布视频；模型须支持 maxVideos>0。返回结构化的总览、节奏、逐镜表与复刻建议。", map[string]any{
+		"nodeId": str("真实视频节点 ID"),
+		"prompt": map[string]any{"type": "string", "maxLength": 2000, "description": "可选：拆解重点"},
+	}, "nodeId")
+
 	add("memory_update",
 		"维护跨会话长期记忆。用户纠正你、说明偏好或要求记住，或你确认了可复用做法时调用；按顺序执行、按整批结果查容量，相近条目用 replace 合并。不记一次性细节、ID、链接。",
 		map[string]any{

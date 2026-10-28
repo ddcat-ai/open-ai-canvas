@@ -72,7 +72,8 @@ func TestCloudAgentToolSchemaStaysCompact(t *testing.T) {
 	// recall_lessons）并新增 skill_market_search、skill_recommend 后为 30 个工具、37,277 字节，
 	// 预算不变。新增工具或字段时请重新测量并有意识地
 	// 调整这个数字，而不是让 schema 悄悄膨胀（它每一步都要发、还在前缀最前面）。
-	if len(raw) > 37500 {
-		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 37500：请压缩描述或显式调整预算", len(raw))
+	// v1.7.3 新增原生视频拆解工具后为 31 个工具、37,753 字节，显式上调到 38,000。
+	if len(raw) > 38000 {
+		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 38000：请压缩描述或显式调整预算", len(raw))
 	}
 }

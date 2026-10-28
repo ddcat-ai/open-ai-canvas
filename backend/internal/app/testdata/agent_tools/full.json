@@ -1098,6 +1098,31 @@
   },
   {
     "function": {
+      "description": "用当前模型原生视频能力拆解画布视频；模型须支持 maxVideos\u003e0。返回结构化的总览、节奏、逐镜表与复刻建议。",
+      "name": "canvas_analyze_video",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "nodeId": {
+            "description": "真实视频节点 ID",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "可选：拆解重点",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeId"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "维护跨会话长期记忆。用户纠正你、说明偏好或要求记住，或你确认了可复用做法时调用；按顺序执行、按整批结果查容量，相近条目用 replace 合并。不记一次性细节、ID、链接。",
       "name": "memory_update",
       "parameters": {
