@@ -4,9 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
 
@@ -186,3 +190,82 @@ func cloudAgentIntValue(value any) int {
 	}
 }
 
+func (s *Service) cloudAgentAnalyzeVideoByFrames(userID string, reference map[string]any, providerCfg providerConfig, capability *ModelCapabilityConfig, extra string) (string, error) {
+	resourceID := strings.TrimPrefix(stringValue(reference["storageKey"]), "resource:")
+	if resourceID == "" {
+		return "", BadAuthRequest("视频资源缺少资源 ID")
+	}
+	ffmpegBin, err := renderFfmpegBinary()
+	if err != nil {
+		return "", err
+	}
+	var text string
+	err = s.withDramaVideoFile(userID, resourceID, func(resource *model.Resource, input string) error {
+		durationMs := probeMediaDurationMs(input)
+		if durationMs <= 0 {
+			durationMs = int64(cloudAgentIntValue(reference["durationMs"]))
+		}
+		if durationMs <= 0 {
+			durationMs = 15000
+		}
+		width, height := cloudAgentIntValue(reference["width"]), cloudAgentIntValue(reference["height"])
+		if width <= 0 {
+			width = resource.Width
+		}
+		if height <= 0 {
+			height = resource.Height
+		}
+		fractions := []float64{0.08, 0.28, 0.5, 0.72, 0.92}
+		refs := make([]providerMedia, 0, len(fractions))
+		stamps := make([]string, 0, len(fractions))
+		dir, err := os.MkdirTemp("", "yingce-agent-video-frames-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		for index, fraction := range fractions {
+			seconds := float64(durationMs) / 1000 * fraction
+			output := filepath.Join(dir, fmt.Sprintf("frame-%d.jpg", index))
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			cmd := exec.CommandContext(ctx, ffmpegBin, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", seconds), "-i", input, "-frames:v", "1", "-q:v", "2", "-y", output)
+			out, runErr := cmd.CombinedOutput()
+			cancel()
+			if runErr != nil {
+				return fmt.Errorf("抽取第 %d 帧失败：%s", index+1, clipText(strings.TrimSpace(string(out)), 200))
+			}
+			file, err := os.Open(output)
+			if err != nil {
+				return err
+			}
+			info, statErr := file.Stat()
+			if statErr != nil {
+				file.Close()
+				return statErr
+			}
+			saved, uploadErr := s.UploadResourceFile(userID, fmt.Sprintf("video-frame-%d.jpg", index+1), info.Size(), "image", width, height, 0, file, fmt.Sprintf("video-frame:%s:%d", resourceID, index))
+			file.Close()
+			if uploadErr != nil {
+				return uploadErr
+			}
+			refs = append(refs, providerMedia{ID: stringValue(reference["id"]), Name: fmt.Sprintf("关键帧 %d", index+1), MimeType: "image/jpeg", StorageKey: "resource:" + saved.ID, Width: width, Height: height})
+			stamps = append(stamps, fmt.Sprintf("第 %d 帧 %.2fs", index+1, seconds))
+		}
+		prompt := cloudAgentVideoAnalysisPrompt(extra) + "\n注意：当前模型不支持原生视频输入，以下是按时间抽取的关键帧（" + strings.Join(stamps, "、") + "）。请明确说明这是关键帧分析，不要声称看到了连续动作或听到了声音；台词/旁白无法确认时标注不确定。\n"
+		frameInput := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: providerCfg, Metadata: map[string]any{}, ReferenceImages: refs}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+		defer cancel()
+		if err := s.hydrateGenerationMedia(userID, &frameInput, providerMediaHydrationPolicyFor(ctx, frameInput)); err != nil {
+			return err
+		}
+		result, err := runTextTask(ctx, frameInput)
+		if err != nil {
+			return err
+		}
+		text = strings.TrimSpace(stringValue(result["text"]))
+		if text == "" {
+			return BadAuthRequest("关键帧分析没有返回内容")
+		}
+		return nil
+	})
+	return text, err
+}
