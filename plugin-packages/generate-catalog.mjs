@@ -34,6 +34,8 @@ const mediaWithRoles = (path, roles) => filter(sorted(ref(path)), "media", { $in
 const firstMediaWithRoles = (path, roles) => first(mediaWithRoles(path, roles));
 const firstMediaFieldWithRoles = (path, roles, field) => first(map(mediaWithRoles(path, roles), "media", ref(`media.${field}`)));
 
+const geminiMediaParts = (path) => map(ref(path), "media", conditional(ref("media.dataUrl"), { inlineData: { mimeType: { $dataMime: ref("media.dataUrl") }, data: { $dataPayload: ref("media.dataUrl") } } }, { fileData: { mimeType: omit(ref("media.mimeType")), fileUri: ref("media.url") } }));
+
 const textParams = [
   ["model", "string", true, "model", "上游模型 ID。"],
   ["messages", "message[]", true, "provider message container", "包含历史消息和当前用户输入。"],
@@ -180,7 +182,11 @@ add({
   create: jsonCreate("/v1beta/models/{{model}}:generateContent", {
     contents: map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
       role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
-      parts: [{ text: ref("message.content") }]
+      parts: { $concatArrays: [
+        [{ text: ref("message.content") }],
+        geminiMediaParts("request.images"),
+        geminiMediaParts("request.videos")
+      ] }
     }),
     systemInstruction: conditional(ref("request.instructions"), { parts: [{ text: ref("request.instructions") }] }),
     generationConfig: omit(ref("request.providerOptions.gemini-generate-content.generationConfig")),
