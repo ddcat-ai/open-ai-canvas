@@ -1,3 +1,7 @@
+## 1.7.3-custom.13
+
+- 修复 Gemini/WagaAI 协议 text 字段数组导致的请求与响应解析失败。
+
 ## 1.7.3-custom.12
 
 - 修复 WagaAI Gemini Agent 请求体为空。
