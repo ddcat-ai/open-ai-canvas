@@ -109,26 +109,34 @@ func cloudAgentAnalyzeVideo(repo *repository.Repository, userID string, state *c
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
+	ctx = withProtocolRegistry(ctx, s.protocolRegistry())
 	if err := s.hydrateGenerationMedia(userID, &input, providerMediaHydrationPolicyFor(ctx, input)); err != nil {
 		return nil, err
 	}
 	result, err := runTextTask(ctx, input)
+	analysisMode := "native-video"
 	if err != nil {
-		slog.Warn("cloud agent video analysis failed", "nodeId", nodeID, "channel", providerCfg.ChannelID, "model", providerCfg.ChannelModelKey, "error", err)
-		return nil, WrapAppError(502, "原生视频拆解失败："+truncateRunes(err.Error(), 240), err)
+		slog.Warn("cloud agent native video analysis failed, fallback to frames", "nodeId", nodeID, "channel", providerCfg.ChannelID, "model", providerCfg.ChannelModelKey, "error", err)
+		fallbackText, fallbackErr := s.cloudAgentAnalyzeVideoByFrames(userID, reference, providerCfg, capability, args.Prompt)
+		if fallbackErr != nil {
+			return nil, WrapAppError(502, "视频拆解失败："+truncateRunes(fmt.Sprintf("%v；关键帧回退也失败：%v", err, fallbackErr), 300), fallbackErr)
+		}
+		result = map[string]any{"text": fallbackText}
+		analysisMode = "frames"
 	}
 	text := strings.TrimSpace(stringValue(result["text"]))
 	if text == "" {
 		return nil, BadAuthRequest("视频模型没有返回拆解内容")
 	}
 	return map[string]any{
-		"nodeId":     nodeID,
-		"title":      stringValue(node["title"]),
-		"mimeType":   mimeType,
-		"durationMs": cloudAgentIntValue(reference["durationMs"]),
-		"model":      providerCfg.ChannelModelKey,
-		"analysis":   text,
-		"note":       "这是原生视频模型对整段视频画面与原声的拆解结果；时间码以模型输出为准，引用前请结合原视频核对。",
+		"nodeId":       nodeID,
+		"title":        stringValue(node["title"]),
+		"mimeType":     mimeType,
+		"durationMs":   cloudAgentIntValue(reference["durationMs"]),
+		"model":        providerCfg.ChannelModelKey,
+		"analysisMode": analysisMode,
+		"analysis":     text,
+		"note":         "这是视频拆解结果；analysisMode=frames 表示使用关键帧分析，无法确认台词、连续动作与声音。时间码以模型输出为准，引用前请结合原视频核对。",
 	}, nil
 }
 
@@ -254,6 +262,7 @@ func (s *Service) cloudAgentAnalyzeVideoByFrames(userID string, reference map[st
 		frameInput := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: providerCfg, Metadata: map[string]any{}, ReferenceImages: refs}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		defer cancel()
+		ctx = withProtocolRegistry(ctx, s.protocolRegistry())
 		if err := s.hydrateGenerationMedia(userID, &frameInput, providerMediaHydrationPolicyFor(ctx, frameInput)); err != nil {
 			return err
 		}
