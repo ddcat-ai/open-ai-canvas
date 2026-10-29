@@ -1,3 +1,7 @@
+## 1.7.3-custom.9
+
+- Gemini generateContent 插件支持图片/视频媒体 parts，gemini-3.8-flash 可原生视频拆解。
+
 ## 1.7.3-custom.8
 
 - 修复视频拆解失败后 Agent 编造脚本：启用关键帧回退，拆解失败必须停止并报告。
