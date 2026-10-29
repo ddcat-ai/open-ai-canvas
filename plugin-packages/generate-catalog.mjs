@@ -201,6 +201,47 @@ add({
 });
 
 add({
+  id: "wagaga-gemini", providerId: "wagaga-gemini", name: "WagaAI Gemini generateContent", vendor: "WagaAI", capability: "text",
+  baseUrl: "https://api.lk888.ai", auth: { type: "google-api-key", field: "apiKey" }, params: textParams,
+  create: jsonCreate("/v1beta/models/{{model}}:generateContent", {
+    contents: map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
+      role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
+      parts: { $concatArrays: [
+        [{ text: ref("message.content") }],
+        geminiMediaParts("request.images"),
+        geminiMediaParts("request.videos"),
+        geminiMediaParts("request.audios")
+      ] }
+    }),
+    systemInstruction: conditional(ref("request.instructions"), { parts: [{ text: ref("request.instructions") }] }),
+    generationConfig: {
+      temperature: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.temperature")),
+      topP: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.topP")),
+      topK: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.topK")),
+      candidateCount: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.candidateCount")),
+      maxOutputTokens: omit(coalesce(ref("request.extra.max_tokens"), ref("request.providerOptions.wagaga-gemini.generationConfig.maxOutputTokens"))),
+      stopSequences: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.stopSequences")),
+      presencePenalty: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.presencePenalty")),
+      frequencyPenalty: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.frequencyPenalty")),
+      seed: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.seed")),
+      responseMimeType: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.responseMimeType")),
+      responseSchema: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.responseSchema")),
+      thinkingConfig: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.thinkingConfig")),
+      mediaResolution: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.mediaResolution"))
+    },
+    safetySettings: omit(ref("request.providerOptions.wagaga-gemini.safetySettings")),
+    tools: omit(ref("request.providerOptions.wagaga-gemini.tools")),
+    toolConfig: omit(ref("request.providerOptions.wagaga-gemini.toolConfig")),
+    cachedContent: omit(ref("request.providerOptions.wagaga-gemini.cachedContent")),
+    labels: omit(ref("request.providerOptions.wagaga-gemini.labels"))
+  }),
+  agent: jsonCreate("/v1beta/models/{{model}}:generateContent", ref("request.extra.agent.wagagaGemini")),
+  agentResponse: { textPaths: ["candidates.0.content.parts.0.text"], toolCallsPath: "candidates.0.content.parts", toolCallIdPaths: ["functionCall.id"], toolCallNamePaths: ["functionCall.name"], toolCallArgumentsPaths: ["functionCall.args"], toolCallThoughtSignaturePaths: ["thoughtSignature", "thought_signature"] },
+  response: { status: "succeeded", text: map(ref("response.candidates.0.content.parts"), "part", omit(ref("part.text"))), usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"] },
+  notes: "WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 inlineData/fileData 与完整 generationConfig、safetySettings、tools、cachedContent、labels；流式 streamGenerateContent 和 Files/cachedContents 管理接口未由声明式插件覆盖。"
+});
+
+add({
   id: "cohere-chat-v2", providerId: "cohere-chat-v2", name: "Cohere Chat v2", vendor: "Cohere", capability: "text",
   baseUrl: "https://api.cohere.com", auth: bearer, params: textParams,
   create: jsonCreate("/v2/chat", {

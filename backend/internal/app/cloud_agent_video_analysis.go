@@ -155,7 +155,7 @@ func (s *Service) cloudAgentVideoReferences(req CloudAgentRequest) (TextReferenc
 		return TextReferenceConfig{}, BadAuthRequest("当前模型未声明视频输入能力；请切换到支持视频的文本模型（maxVideos > 0）")
 	}
 	switch strings.TrimSpace(string(channelModel.Protocol)) {
-	case "chat-completion", "openai-response", "gemini-generate-content":
+	case "chat-completion", "openai-response", "gemini-generate-content", "wagaga-gemini":
 	default:
 		return TextReferenceConfig{}, BadAuthRequest(fmt.Sprintf("当前模型协议 %s 不支持原生视频输入；请切换到 gem-3.8-flash 等支持视频的模型", strings.TrimSpace(string(channelModel.Protocol))))
 	}
