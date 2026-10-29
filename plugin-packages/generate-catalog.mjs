@@ -235,7 +235,7 @@ add({
     cachedContent: omit(ref("request.providerOptions.wagaga-gemini.cachedContent")),
     labels: omit(ref("request.providerOptions.wagaga-gemini.labels"))
   }),
-  agent: jsonCreate("/v1beta/models/{{model}}:generateContent", ref("request.extra.agent.wagagaGemini")),
+  agent: jsonCreate("/v1beta/models/{{model}}:generateContent", ref("request.extra.agent.gemini")),
   agentResponse: { textPaths: ["candidates.0.content.parts.0.text"], toolCallsPath: "candidates.0.content.parts", toolCallIdPaths: ["functionCall.id"], toolCallNamePaths: ["functionCall.name"], toolCallArgumentsPaths: ["functionCall.args"], toolCallThoughtSignaturePaths: ["thoughtSignature", "thought_signature"] },
   response: { status: "succeeded", text: map(ref("response.candidates.0.content.parts"), "part", omit(ref("part.text"))), usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"] },
   notes: "WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 inlineData/fileData 与完整 generationConfig、safetySettings、tools、cachedContent、labels；流式 streamGenerateContent 和 Files/cachedContents 管理接口未由声明式插件覆盖。"

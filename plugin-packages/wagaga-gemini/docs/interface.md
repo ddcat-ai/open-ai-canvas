@@ -64,7 +64,7 @@
 | `agent.method` | `"POST"` |
 | `agent.path` | `"/v1beta/models/{{model}}:generateContent"` |
 | `agent.contentType` | `"application/json"` |
-| `agent.body` | `{"$ref":"request.extra.agent.wagagaGemini"}` |
+| `agent.body` | `{"$ref":"request.extra.agent.gemini"}` |
 
 ## Provider 扩展键
 
@@ -534,7 +534,7 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
           "path": "/v1beta/models/{{model}}:generateContent",
           "contentType": "application/json",
           "body": {
-            "$ref": "request.extra.agent.wagagaGemini"
+            "$ref": "request.extra.agent.gemini"
           }
         },
         "response": {
