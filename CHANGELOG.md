@@ -1,3 +1,7 @@
+## 1.7.3-custom.10
+
+- 视频拆解增加 90 秒超时和耗时日志，避免 Agent 工具调用无限挂起。
+
 ## 1.7.3-custom.9
 
 - Gemini generateContent 插件支持图片/视频媒体 parts，gemini-3.8-flash 可原生视频拆解。
