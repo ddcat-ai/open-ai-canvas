@@ -227,6 +227,8 @@ export function ModelPicker({
                                         onClick={() => {
                                             if (!model) return;
                                             onChange(model);
+                                            setOpen(false);
+                                            triggerRef.current?.focus({ preventScroll: true });
                                         }}
                                     >
                                         <span className="canvas-model-picker-compact-icon"><ModelIcon config={config} model={displayModel} /></span>
@@ -310,6 +312,8 @@ export function ModelPicker({
                                         onClick={() => {
                                             if (!model) return;
                                             onChange(model);
+                                            setOpen(false);
+                                            triggerRef.current?.focus({ preventScroll: true });
                                         }}
                                     >
                                         <ModelLabel
