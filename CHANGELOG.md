@@ -1,3 +1,7 @@
+## 1.7.3-custom.11
+
+- 新增 WagaAI Gemini generateContent 协议，支持文本/图片/视频/音频与完整生成配置。
+
 ## 1.7.3-custom.10
 
 - 视频拆解增加 90 秒超时和耗时日志，避免 Agent 工具调用无限挂起。
