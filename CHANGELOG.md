@@ -1,3 +1,7 @@
+## 1.7.3-custom.12
+
+- 修复 WagaAI Gemini Agent 请求体为空。
+
 ## 1.7.3-custom.11
 
 - 新增 WagaAI Gemini generateContent 协议，支持文本/图片/视频/音频与完整生成配置。
