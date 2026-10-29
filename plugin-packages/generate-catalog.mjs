@@ -34,6 +34,7 @@ const mediaWithRoles = (path, roles) => filter(sorted(ref(path)), "media", { $in
 const firstMediaWithRoles = (path, roles) => first(mediaWithRoles(path, roles));
 const firstMediaFieldWithRoles = (path, roles, field) => first(map(mediaWithRoles(path, roles), "media", ref(`media.${field}`)));
 
+const geminiTextParts = conditional(eq(ref("message.content.0.type"), "text"), map(filter(ref("message.content"), "part", eq(ref("part.type"), "text")), "part", { text: ref("part.text") }), [{ text: ref("message.content") }]);
 const geminiMediaParts = (path) => map(ref(path), "media", conditional(ref("media.dataUrl"), { inlineData: { mimeType: { $dataMime: ref("media.dataUrl") }, data: { $dataPayload: ref("media.dataUrl") } } }, { fileData: { mimeType: omit(ref("media.mimeType")), fileUri: ref("media.url") } }));
 
 const textParams = [
@@ -183,7 +184,7 @@ add({
     contents: map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
       role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
       parts: { $concatArrays: [
-        [{ text: ref("message.content") }],
+        geminiTextParts,
         geminiMediaParts("request.images"),
         geminiMediaParts("request.videos")
       ] }
@@ -197,7 +198,7 @@ add({
   }),
   agent: jsonCreate("/v1beta/models/{{model}}:generateContent", ref("request.extra.agent.gemini")),
   agentResponse: { textPaths: ["candidates.0.content.parts.0.text"], toolCallsPath: "candidates.0.content.parts", toolCallIdPaths: ["functionCall.id"], toolCallNamePaths: ["functionCall.name"], toolCallArgumentsPaths: ["functionCall.args"], toolCallThoughtSignaturePaths: ["thoughtSignature", "thought_signature"] },
-  response: { status: "succeeded", text: map(ref("response.candidates.0.content.parts"), "part", omit(ref("part.text"))), usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"] }
+  response: { status: "succeeded", text: ref("response.candidates.0.content.parts.0.text"), usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"] }
 });
 
 add({
@@ -207,7 +208,7 @@ add({
     contents: map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
       role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
       parts: { $concatArrays: [
-        [{ text: ref("message.content") }],
+        geminiTextParts,
         geminiMediaParts("request.images"),
         geminiMediaParts("request.videos"),
         geminiMediaParts("request.audios")
@@ -237,7 +238,7 @@ add({
   }),
   agent: jsonCreate("/v1beta/models/{{model}}:generateContent", ref("request.extra.agent.gemini")),
   agentResponse: { textPaths: ["candidates.0.content.parts.0.text"], toolCallsPath: "candidates.0.content.parts", toolCallIdPaths: ["functionCall.id"], toolCallNamePaths: ["functionCall.name"], toolCallArgumentsPaths: ["functionCall.args"], toolCallThoughtSignaturePaths: ["thoughtSignature", "thought_signature"] },
-  response: { status: "succeeded", text: map(ref("response.candidates.0.content.parts"), "part", omit(ref("part.text"))), usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"] },
+  response: { status: "succeeded", text: ref("response.candidates.0.content.parts.0.text"), usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"] },
   notes: "WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 inlineData/fileData 与完整 generationConfig、safetySettings、tools、cachedContent、labels；流式 streamGenerateContent 和 Files/cachedContents 管理接口未由声明式插件覆盖。"
 });
 

@@ -41,7 +41,7 @@
 | `create.method` | `"POST"` |
 | `create.path` | `"/v1beta/models/{{model}}:generateContent"` |
 | `create.contentType` | `"application/json"` |
-| `create.body.contents` | `{"$map":{"from":{"$filter":{"from":{"$ref":"request.messages"},"as":"message","where":{"$ne":[{"$ref":"message.role"},"system"]}}},"as":"message","in":{"role":{"$if":{"condition":{"$eq":[{"$ref":"message.role"},"assistant"]},"then":"model","else":"user"}},"parts":{"$concatArrays":[[{"text":{"$ref":"message.content"}}],{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.videos"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.audios"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}}}}` |
+| `create.body.contents` | `{"$map":{"from":{"$filter":{"from":{"$ref":"request.messages"},"as":"message","where":{"$ne":[{"$ref":"message.role"},"system"]}}},"as":"message","in":{"role":{"$if":{"condition":{"$eq":[{"$ref":"message.role"},"assistant"]},"then":"model","else":"user"}},"parts":{"$concatArrays":[{"$if":{"condition":{"$eq":[{"$ref":"message.content.0.type"},"text"]},"then":{"$map":{"from":{"$filter":{"from":{"$ref":"message.content"},"as":"part","where":{"$eq":[{"$ref":"part.type"},"text"]}}},"as":"part","in":{"text":{"$ref":"part.text"}}}},"else":[{"text":{"$ref":"message.content"}}]}},{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.videos"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.audios"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}}}}` |
 | `create.body.systemInstruction` | `{"$if":{"condition":{"$ref":"request.instructions"},"then":{"parts":[{"text":{"$ref":"request.instructions"}}]},"else":null}}` |
 | `create.body.generationConfig.temperature` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.temperature"}}` |
 | `create.body.generationConfig.topP` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.topP"}}` |
@@ -94,7 +94,7 @@
 | 映射位置 | 上游路径或转换表达式 |
 | --- | --- |
 | `response.status` | `"succeeded"` |
-| `response.text` | `{"$map":{"from":{"$ref":"response.candidates.0.content.parts"},"as":"part","in":{"$omitEmpty":{"$ref":"part.text"}}}}` |
+| `response.text` | `{"$ref":"response.candidates.0.content.parts.0.text"}` |
 | `response.usage` | `{"$ref":"response.usageMetadata"}` |
 | `response.errorPaths[0]` | `"error.code"` |
 | `response.messagePaths[0]` | `"error.message"` |
@@ -276,13 +276,51 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
                   },
                   "parts": {
                     "$concatArrays": [
-                      [
-                        {
-                          "text": {
-                            "$ref": "message.content"
-                          }
+                      {
+                        "$if": {
+                          "condition": {
+                            "$eq": [
+                              {
+                                "$ref": "message.content.0.type"
+                              },
+                              "text"
+                            ]
+                          },
+                          "then": {
+                            "$map": {
+                              "from": {
+                                "$filter": {
+                                  "from": {
+                                    "$ref": "message.content"
+                                  },
+                                  "as": "part",
+                                  "where": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "part.type"
+                                      },
+                                      "text"
+                                    ]
+                                  }
+                                }
+                              },
+                              "as": "part",
+                              "in": {
+                                "text": {
+                                  "$ref": "part.text"
+                                }
+                              }
+                            }
+                          },
+                          "else": [
+                            {
+                              "text": {
+                                "$ref": "message.content"
+                              }
+                            }
+                          ]
                         }
-                      ],
+                      },
                       {
                         "$map": {
                           "from": {
@@ -540,17 +578,7 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
         "response": {
           "status": "succeeded",
           "text": {
-            "$map": {
-              "from": {
-                "$ref": "response.candidates.0.content.parts"
-              },
-              "as": "part",
-              "in": {
-                "$omitEmpty": {
-                  "$ref": "part.text"
-                }
-              }
-            }
+            "$ref": "response.candidates.0.content.parts.0.text"
           },
           "usage": {
             "$ref": "response.usageMetadata"
