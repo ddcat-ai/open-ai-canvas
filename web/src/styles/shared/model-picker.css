@@ -946,7 +946,7 @@ html:not(.dark) .creation-home .creation-chat-composer .creation-model-picker.ca
 
 /* Canvas creation model menus: compact list matching the reference. */
 .canvas-model-picker-compact {
-    width: 360px;
+    width: 380px;
     max-width: calc(100vw - 24px);
     padding: 6px 8px 8px;
 }
@@ -1031,3 +1031,30 @@ html:not(.dark) .canvas-model-picker-compact-time { background: rgba(15,23,42,.0
 .creation-model-picker.canvas-composer-model-picker.is-compact .canvas-model-picker-label {
     gap: 8px;
 }
+
+.creation-model-picker-surface:has(.canvas-model-picker-compact) {
+    width: 396px !important;
+    max-width: calc(100vw - 24px) !important;
+}
+.canvas-model-picker-compact-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+}
+.canvas-model-picker-compact-health {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    color: #77808b;
+}
+.canvas-model-picker-compact-health .model-picker-availability-track {
+    gap: 3px;
+}
+.canvas-model-picker-compact-health .model-picker-availability-pill {
+    width: 4px;
+    height: 4px;
+    flex-basis: 4px;
+}
+html:not(.dark) .canvas-model-picker-compact-health { color: #7d8590; }

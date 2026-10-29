@@ -84,7 +84,7 @@ export function ModelPicker({
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | undefined>();
     const creationVariant = variant === "creation";
-    const compactCreation = creationVariant && (capability === "image" || capability === "video");
+    const compactCreation = true;
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
 
@@ -213,7 +213,6 @@ export function ModelPicker({
                         <div className="canvas-model-picker-compact-title">全部模型</div>
                         <div className="canvas-model-picker-compact-list">
                             {compactRows.map(({ group, modelGroup, model, displayModel, disabledReason, selected }) => {
-                                const meta = modelMenuMeta(displayModel, capability);
                                 return (
                                     <button
                                         key={modelGroup.key}
@@ -224,14 +223,19 @@ export function ModelPicker({
                                         aria-disabled={Boolean(disabledReason)}
                                         disabled={Boolean(disabledReason)}
                                         className={cn("canvas-model-picker-compact-option", selected && "is-active")}
+                                        title={compactModelDescription(config, displayModel, capability)}
                                         onClick={() => {
                                             if (!model) return;
                                             onChange(model);
                                         }}
                                     >
                                         <span className="canvas-model-picker-compact-icon"><ModelIcon config={config} model={displayModel} /></span>
-                                        <span className="canvas-model-picker-compact-name">{labelForCompactModel(config, displayModel, group.kind, modelGroup.label, showConfiguredModelName)}</span>
-                                        {meta.time ? <span className="canvas-model-picker-compact-time">{meta.time}</span> : null}
+                                        <span className="canvas-model-picker-compact-copy">
+                                            <span className="canvas-model-picker-compact-name">{labelForCompactModel(config, displayModel, group.kind, modelGroup.label, showConfiguredModelName)}</span>
+                                            <span className="canvas-model-picker-compact-health" title={availabilitySummary(config, displayModel)}>
+                                                <ModelRecentHealthTrack availability={modelAvailability(config, displayModel)} />
+                                            </span>
+                                        </span>
                                     </button>
                                 );
                             })}
@@ -408,6 +412,20 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     const label = capability === "image" ? "生图" : capability === "video" ? "视频" : capability === "text" ? "文本" : capability === "audio" ? "音频" : "";
     if (capability && config.models.length) return `暂无支持当前输入的${label}模型`;
     return config.models.length ? `暂无匹配的${label}模型` : "当前没有可用模型，请联系管理员或检查模型配置";
+}
+
+function compactModelDescription(config: AiConfig, model: string, capability?: ModelCapability) {
+    const channel = resolveModelChannel(config, model);
+    const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(model));
+    return cost?.description?.trim() || modelMenuMeta(model, capability).description;
+}
+
+function availabilitySummary(config: AiConfig, model: string) {
+    const availability = modelAvailability(config, model);
+    const recent = availability?.recentResults ?? [];
+    if (!recent.length) return availability?.rate24h != null ? `近24小时成功率 ${Math.round(availability.rate24h * 100)}%` : "近期暂无调用记录";
+    const success = recent.filter(Boolean).length;
+    return `最近 ${recent.length} 次调用：${success} 成功，${recent.length - success} 失败`;
 }
 
 function labelForCompactModel(config: AiConfig, model: string, groupKind: string, groupLabel: string, showConfiguredModelName: boolean) {
