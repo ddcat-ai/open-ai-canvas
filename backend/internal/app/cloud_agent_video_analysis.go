@@ -107,7 +107,7 @@ func cloudAgentAnalyzeVideo(repo *repository.Repository, userID string, state *c
 			DurationMs: int64(cloudAgentIntValue(reference["durationMs"])),
 		}},
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	ctx = withProtocolRegistry(ctx, s.protocolRegistry())
 	if err := s.hydrateGenerationMedia(userID, &input, providerMediaHydrationPolicyFor(ctx, input)); err != nil {
@@ -262,7 +262,7 @@ func (s *Service) cloudAgentAnalyzeVideoByFrames(userID string, reference map[st
 		}
 		prompt := cloudAgentVideoAnalysisPrompt(extra) + "\n注意：当前模型不支持原生视频输入，以下是按时间抽取的关键帧（" + strings.Join(stamps, "、") + "）。请明确说明这是关键帧分析，不要声称看到了连续动作或听到了声音；台词/旁白无法确认时标注不确定。\n"
 		frameInput := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: providerCfg, Metadata: map[string]any{}, ReferenceImages: refs}
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		ctx = withProtocolRegistry(ctx, s.protocolRegistry())
 		if err := s.hydrateGenerationMedia(userID, &frameInput, providerMediaHydrationPolicyFor(ctx, frameInput)); err != nil {
