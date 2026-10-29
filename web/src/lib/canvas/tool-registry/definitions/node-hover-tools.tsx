@@ -1,4 +1,4 @@
-import { AudioLines, Captions, CircleCheckBig, Clapperboard, Download, FolderPlus, History, Images, Image as ImageIcon, Info, LoaderCircle, Lock, Maximize2, MessageSquare, Minus, Music2, Plus, RefreshCw, RotateCcw, RotateCw, Scissors, Settings2, Trash2, Unlock, Upload, UserRound, Video, ImageUpscale } from "lucide-react";
+import { AudioLines, Captions, CircleCheckBig, Clapperboard, Download, FolderPlus, History, Images, Image as ImageIcon, Info, LoaderCircle, Lock, Maximize2, MessageSquare, Minus, Music2, Plus, RefreshCw, RotateCcw, RotateCw, Scissors, Settings2, Trash2, Unlock, Upload, UserRound, Video, ImageUpscale, FileText, Flame } from "lucide-react";
 
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { registerToolbarTools, type ToolContext, type ToolDefinition } from "@/lib/canvas/tool-registry";
@@ -135,6 +135,32 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
         disabled: (ctx) => ctx.extractingAudio || ctx.trimmingVideo,
         run: (ctx) => ctx.handlers.onNodeExtractAudioFromVideo(ctx.node!),
+    },
+    {
+        id: "videoScriptBreakdown",
+        toolbar: "node-hover",
+        category: "node-state",
+        label: "脚本拆解并进入视频裂变",
+        displayLabel: "脚本拆解",
+        icon: <FileText className="size-3.5" />,
+        defaultVisible: true,
+        defaultOrder: 43,
+        nodeToolbar: { group: "process", order: 30, section: "拆解分析", description: "整段视频与原声交给模型，产出逐镜脚本并进入裂变" },
+        applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
+        run: (ctx) => ctx.handlers.onNodeVideoBreakdown(ctx.node!, "script"),
+    },
+    {
+        id: "videoViralBreakdown",
+        toolbar: "node-hover",
+        category: "node-state",
+        label: "爆款拆解",
+        displayLabel: "爆款拆解",
+        icon: <Flame className="size-3.5" />,
+        defaultVisible: true,
+        defaultOrder: 44,
+        nodeToolbar: { group: "process", order: 31, section: "拆解分析", description: "抽关键帧归纳爆款机制与可复用模板" },
+        applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
+        run: (ctx) => ctx.handlers.onNodeVideoBreakdown(ctx.node!, "viral"),
     },
     {
         id: "trimRegenerate",

@@ -439,6 +439,28 @@ function CanvasViewportPage() {
         openAssistant();
     }, [openAssistant]);
 
+    const sendVideoBreakdownToAgent = useCallback(
+        (node: CanvasNodeData, kind: "script" | "viral") => {
+            const reference = agentMentionReferences.find((item) => item.nodeId === node.id && item.kind === "video");
+            if (!reference) {
+                message.warning("这个视频暂时没有可供 Agent 引用的画布资源，请先上传或保存视频素材");
+                return;
+            }
+            if (!selectedNodeIdsRef.current.has(node.id)) {
+                const selection = new Set([node.id]);
+                selectedNodeIdsRef.current = selection;
+                setSelectedNodeIds(selection);
+            }
+            const token = canvasResourceMentionToken(reference);
+            const text = kind === "viral"
+                ? `${token} 请对这条视频做爆款拆解：归纳开场钩子、节奏、镜头机制和可复用模板；只做分析，不创建裂变分支。`
+                : `${token} 请按视频裂变工作流处理：先用 canvas_analyze_video 做脚本拆解，再创建基础分镜；然后用 ask_user 一次性问我裂变数量（默认 3）、裂变维度、出片方式和资产阶段，等我确认后再创建 N 条分支并继续资产与视频。`;
+            setAgentPrefillRequest((current) => ({ id: (current?.id ?? 0) + 1, text, autoSubmit: true }));
+            openAgent();
+        },
+        [agentMentionReferences, message, openAgent],
+    );
+
     const sendSelectionToAgent = useCallback(
         (nodeId?: string) => {
             const ids = nodeId ? [nodeId] : Array.from(selectedNodeIdsRef.current);
@@ -3241,6 +3263,7 @@ function CanvasViewportPage() {
                                 onPrevis={sendImageToPrevisAgent}
                                 onViewImage={(node) => setPreviewNodeId(node.id)}
                                 onExtractVideoFrames={openVideoFrameExtractor}
+                                onVideoBreakdown={sendVideoBreakdownToAgent}
                                 onExtractAudioFromVideo={(node) => void extractAudioFromVideo(node)}
                                 onTrimVideoSegments={openVideoSegmentExtractor}
                                 onEnhanceVideo={hasVideoEnhanceModels ? openVideoEnhance : undefined}
