@@ -942,3 +942,92 @@ html:not(.dark) .creation-home .creation-chat-composer .creation-model-picker.ca
 .creation-model-picker-surface .canvas-model-picker-option > span:first-child > span:first-child { width: 24px; height: 24px; border-radius: 0; background: transparent !important; color: currentColor; }
 .creation-model-picker-surface .canvas-model-picker-option > span:first-child > span:first-child svg { color: currentColor !important; opacity: 1 !important; }
 .creation-model-picker-surface .canvas-model-picker-option .model-picker-price { font-size: var(--fs-tiny); }
+
+
+/* Canvas creation model menus: compact list matching the reference. */
+.canvas-model-picker-compact {
+    width: 360px;
+    max-width: calc(100vw - 24px);
+    padding: 6px 8px 8px;
+}
+.canvas-model-picker-compact-title {
+    padding: 6px 10px 8px;
+    color: #8d949e;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+}
+.canvas-model-picker-compact-list {
+    display: grid;
+    gap: 2px;
+    max-height: min(520px, var(--canvas-model-picker-available-height, 520px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.canvas-model-picker-compact-option {
+    display: flex;
+    width: 100%;
+    min-height: 58px;
+    align-items: center;
+    gap: 12px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #eef0f3;
+    padding: 0 10px;
+    text-align: left;
+    transition: background .12s ease;
+}
+.canvas-model-picker-compact-option:hover:not(:disabled) { background: rgba(255,255,255,.055); }
+.canvas-model-picker-compact-option.is-active { background: #343840; }
+.canvas-model-picker-compact-option:disabled { cursor: not-allowed; opacity: .45; }
+.canvas-model-picker-compact-icon {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    place-items: center;
+    border-radius: 10px;
+    background: rgba(255,255,255,.06);
+}
+.canvas-model-picker-compact-icon svg,
+.canvas-model-picker-compact-icon img { width: 20px; height: 20px; }
+.canvas-model-picker-compact-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.canvas-model-picker-compact-time {
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: rgba(255,255,255,.075);
+    color: #a7aeb8;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+html:not(.dark) .canvas-model-picker-compact-title { color: #737b86; }
+html:not(.dark) .canvas-model-picker-compact-option { color: #22262c; }
+html:not(.dark) .canvas-model-picker-compact-option:hover:not(:disabled) { background: rgba(15,23,42,.05); }
+html:not(.dark) .canvas-model-picker-compact-option.is-active { background: #e8ebef; }
+html:not(.dark) .canvas-model-picker-compact-icon { background: rgba(15,23,42,.055); }
+html:not(.dark) .canvas-model-picker-compact-time { background: rgba(15,23,42,.06); color: #68707b; }
+
+.creation-model-picker.canvas-composer-model-picker.is-compact {
+    width: auto;
+    min-width: 170px;
+    max-width: 260px;
+    height: 40px;
+    padding: 0 10px;
+    border-radius: 10px;
+}
+.creation-model-picker.canvas-composer-model-picker.is-compact .canvas-model-picker-label {
+    gap: 8px;
+}

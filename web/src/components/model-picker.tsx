@@ -84,6 +84,7 @@ export function ModelPicker({
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | undefined>();
     const creationVariant = variant === "creation";
+    const compactCreation = creationVariant && (capability === "image" || capability === "video");
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
 
@@ -180,6 +181,17 @@ export function ModelPicker({
         const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowUp" ? Math.max(0, activeIndex - 1) : Math.min(buttons.length - 1, activeIndex + 1);
         focusPickerOption(buttons[nextIndex]);
     };
+    const compactRows = compactCreation
+        ? optionGroups.flatMap((group) => group.models.map((modelGroup) => {
+            const selected = modelGroup.models.includes(current);
+            const usable = modelDisabledReason ? modelGroup.models.filter((item) => !modelDisabledReason(item)) : modelGroup.models;
+            const model = usable.length ? compatibleModelInGroup(config, usable, selectionRequirements, selected ? current : undefined) : undefined;
+            const displayModel = model || (selected ? current : modelGroup.models[0]);
+            const disabledReason = model ? "" : usable.length ? modelCompatibilityError(config, usable[0], selectionRequirements) || "当前输入不符合该模型能力" : modelDisabledReason?.(modelGroup.models[0]) || "该模型不可用";
+            return { group, modelGroup, model, displayModel, disabledReason, selected };
+        }))
+        : [];
+
     const content = (
         <div
             ref={menuRef}
@@ -196,7 +208,36 @@ export function ModelPicker({
             onPointerDown={(event) => event.stopPropagation()}
         >
             {optionGroups.length ? (
-                activeGroupKey === null ? (
+                compactCreation ? (
+                    <div className="canvas-model-picker-compact">
+                        <div className="canvas-model-picker-compact-title">全部模型</div>
+                        <div className="canvas-model-picker-compact-list">
+                            {compactRows.map(({ group, modelGroup, model, displayModel, disabledReason, selected }) => {
+                                const meta = modelMenuMeta(displayModel, capability);
+                                return (
+                                    <button
+                                        key={modelGroup.key}
+                                        type="button"
+                                        data-model-picker-item
+                                        role="option"
+                                        aria-selected={selected}
+                                        aria-disabled={Boolean(disabledReason)}
+                                        disabled={Boolean(disabledReason)}
+                                        className={cn("canvas-model-picker-compact-option", selected && "is-active")}
+                                        onClick={() => {
+                                            if (!model) return;
+                                            onChange(model);
+                                        }}
+                                    >
+                                        <span className="canvas-model-picker-compact-icon"><ModelIcon config={config} model={displayModel} /></span>
+                                        <span className="canvas-model-picker-compact-name">{labelForCompactModel(config, displayModel, group.kind, modelGroup.label, showConfiguredModelName)}</span>
+                                        {meta.time ? <span className="canvas-model-picker-compact-time">{meta.time}</span> : null}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                ) : activeGroupKey === null ? (
                     <div className="canvas-model-picker-brands" aria-label="选择产品模型">
                         {optionGroups.map((group) => {
                             const groupCurrent = group.models.find((item) => item.models.includes(current));
@@ -324,7 +365,7 @@ export function ModelPicker({
                 <button
                     ref={triggerRef}
                     type="button"
-                    className={cn("canvas-composer-model-picker", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
+                    className={cn("canvas-composer-model-picker", compactCreation && "is-compact", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
                     aria-haspopup="listbox"
                     aria-expanded={open}
                     aria-label={placeholder}
@@ -341,7 +382,7 @@ export function ModelPicker({
                                 个人
                             </span>
                         ) : null}
-                        {showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote} compact /> : null}
+                        {!compactCreation && showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote} compact /> : null}
                     </span>
                     <ChevronDown className={cn("canvas-model-picker-chevron", open && "is-open")} aria-hidden="true" />
                 </button>
@@ -367,6 +408,11 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     const label = capability === "image" ? "生图" : capability === "video" ? "视频" : capability === "text" ? "文本" : capability === "audio" ? "音频" : "";
     if (capability && config.models.length) return `暂无支持当前输入的${label}模型`;
     return config.models.length ? `暂无匹配的${label}模型` : "当前没有可用模型，请联系管理员或检查模型配置";
+}
+
+function labelForCompactModel(config: AiConfig, model: string, groupKind: string, groupLabel: string, showConfiguredModelName: boolean) {
+    if (groupKind === "product") return groupLabel;
+    return pickerModelDisplayName(config, model, showConfiguredModelName);
 }
 
 export function ModelLabel({
