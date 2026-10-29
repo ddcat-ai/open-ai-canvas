@@ -1,8 +1,8 @@
 {
   "distribution": "mirror-canvas-custom",
-  "version": "1.7.3-custom.14",
-  "upstreamTag": "v1.7.3",
-  "upstreamCommit": "24b5c274100c089625e5afa0cc872ac563cf4ef2",
+  "version": "1.7.3.2-custom.1",
+  "upstreamTag": "v1.7.3.2",
+  "upstreamCommit": "a9ec0b44c4770b6284ea4e5260209cbefef5ecf9",
   "deployment": {
     "compose": "docker-compose.server.yml",
     "legacyCompose": "docker-compose.server.legacy.yml",
