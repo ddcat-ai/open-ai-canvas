@@ -351,7 +351,7 @@ export function useCanvasStoryboard({
         if (!scriptNode || !rows.length) return;
         const videoSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Video];
         const startLeft = scriptNode.position.x + scriptNode.width + 120;
-        const videoModel = buildGenerationConfig(effectiveConfig, undefined, "video").model;
+        const videoModel = scriptNode.metadata?.storyboardVideoModel || buildGenerationConfig(effectiveConfig, scriptNode, "video").model;
         const nextNodes = [...nodesRef.current];
         let nextConnections = [...connectionsRef.current];
         const videoNodeByRowId = new Map<string, string>();
@@ -397,7 +397,8 @@ export function useCanvasStoryboard({
     }, [connectionsRef, effectiveConfig, message, nodesRef, setConnections, setNodes]);
 
     const createAndGenerateScriptVideos = useCallback(async (nodeId: string, rowIds?: string[]) => {
-        const videoModel = effectiveConfig.videoModel || effectiveConfig.model;
+        const initialScriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
+        const videoModel = initialScriptNode?.metadata?.storyboardVideoModel || buildGenerationConfig(effectiveConfig, initialScriptNode, "video").model;
         if (!isAiConfigReady(effectiveConfig, videoModel)) {
             navigateToSettings({ continueCreation: true });
             return;

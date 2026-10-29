@@ -99,6 +99,7 @@ export function CanvasScriptNodeContent({
     onPromptChange,
     onGenerateScript,
     onModelChange,
+    onVideoModelChange,
     onShotDurationChange,
     onShotCountChange,
     onComposerHeightChange,
@@ -130,6 +131,7 @@ export function CanvasScriptNodeContent({
     onPromptChange: (prompt: string) => boolean | void;
     onGenerateScript: (prompt: string) => void;
     onModelChange: (model: string) => void;
+    onVideoModelChange: (model: string) => void;
     onShotDurationChange: (duration: StoryboardShotDuration) => void;
     onShotCountChange: (count: StoryboardShotCount) => void;
     onComposerHeightChange: (height: number) => void;
@@ -140,6 +142,8 @@ export function CanvasScriptNodeContent({
     const theme = canvasThemes[useActiveTheme()];
     const effectiveConfig = useEffectiveConfig();
     const generationConfig = buildGenerationConfig(effectiveConfig, node, "text");
+    const videoGenerationConfig = buildGenerationConfig(effectiveConfig, node, "video");
+    const videoModel = node.metadata?.storyboardVideoModel || videoGenerationConfig.model;
     const simpleMode = workspaceMode === "simple";
     const rows = node.metadata?.storyboard?.rows || [];
     const prompt = node.metadata?.composerContent || "";
@@ -428,6 +432,23 @@ export function CanvasScriptNodeContent({
                             />
                         </div>
                     </Tooltip>
+                    {simpleMode ? null : (
+                        <Tooltip title="生成镜头视频时使用的模型，可逐镜头再调整" placement="topLeft">
+                            <div className="min-w-28 max-w-40 flex-1">
+                                <ModelPicker
+                                    className="!h-7 !w-full !min-w-0 !text-[var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
+                                    fullWidth
+                                    config={videoGenerationConfig}
+                                    value={videoModel}
+                                    capability="video"
+                                    placeholder="视频模型"
+                                    showSelectedPrice={false}
+                                    onChange={onVideoModelChange}
+                                    onMissingConfig={() => navigateToSettings({ continueCreation: true })}
+                                />
+                            </div>
+                        </Tooltip>
+                    )}
                     {simpleMode ? (
                         <span className="text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
                             自动拆分 · 时长自动
