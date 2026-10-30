@@ -1058,3 +1058,29 @@ html:not(.dark) .canvas-model-picker-compact-time { background: rgba(15,23,42,.0
     flex-basis: 4px;
 }
 html:not(.dark) .canvas-model-picker-compact-health { color: #7d8590; }
+
+/* Compact model menu uses one scroll container so every model is reachable. */
+.creation-model-picker-menu:has(.canvas-model-picker-compact) {
+    max-height: min(560px, calc(100dvh - 48px)) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, .22) transparent;
+}
+.creation-model-picker-menu:has(.canvas-model-picker-compact)::-webkit-scrollbar {
+    width: 6px;
+}
+.creation-model-picker-menu:has(.canvas-model-picker-compact)::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .22);
+}
+html:not(.dark) .creation-model-picker-menu:has(.canvas-model-picker-compact) {
+    scrollbar-color: rgba(15, 23, 42, .22) transparent;
+}
+html:not(.dark) .creation-model-picker-menu:has(.canvas-model-picker-compact)::-webkit-scrollbar-thumb {
+    background: rgba(15, 23, 42, .22);
+}
+.canvas-model-picker-compact-list {
+    max-height: none;
+    overflow: visible;
+}
