@@ -3157,3 +3157,15 @@ summary.agent-tool-step:hover {
         touch-action: auto;
     }
 }
+
+.agent-panel-title {
+    margin: 0;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.agent-panel-title:hover { opacity: .78; }

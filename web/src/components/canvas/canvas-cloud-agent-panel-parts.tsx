@@ -243,10 +243,16 @@ export function AgentHeader({
         <header data-agent-drag-handle className="agent-panel-header flex shrink-0 items-center gap-3">
             <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="agent-panel-title">
+                    <button
+                        type="button"
+                        className="agent-panel-title"
+                        onClick={onNew}
+                        aria-label="新建对话"
+                        title="新建对话"
+                    >
                         {agentCopy(appearance.panelTitle, appearance.agentName)}
                         {hasMessages ? "" : " · 新对话"}
-                    </span>
+                    </button>
                     <span className="agent-panel-status flex items-center gap-1" style={{ color: statusColor }}>
                         <CircleDot className="size-3" />
                         {statusLabel}
