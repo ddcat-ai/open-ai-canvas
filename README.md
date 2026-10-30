@@ -21,8 +21,7 @@
 
 <p align="center">
   <a href="https://yingce.tv"><strong>在线演示 yingce.tv</strong></a>（账号/密码：test/test123456） ·
-  <a href="#快速开始">本地启动</a> ·
-  <a href="#服务器部署">服务器部署</a>
+  <a href="#快速开始">本地启动</a>
 </p>
 
 > 项目仍在快速开发，数据结构和外部接口可能调整。默认适合个人、本地或可信环境部署；未经安全配置，不要直接作为公网多人服务使用。
@@ -182,7 +181,7 @@ GitHub 用户：[@TripsCoder](https://github.com/TripsCoder) · [@sugtex](https:
 
 - [Bun](https://bun.sh/)：前端和文档站
 - [Go 1.25](https://go.dev/)：后端
-- Docker Compose：仅在使用容器开发或部署时需要
+- Docker Compose：仅在使用容器开发时需要
 
 ### 宿主机启动
 
@@ -217,7 +216,7 @@ Windows PowerShell 用户可在仓库根目录执行：
 
 ### Docker 开发与本地构建
 
-以下命令用于本地开发或试运行。部署服务器并使用后台在线更新，请使用下文的官方 Release 镜像部署。
+以下命令用于本地开发或试运行。
 
 源码热更新：
 
@@ -232,7 +231,7 @@ LOCAL_UID=$(id -u) LOCAL_GID=$(id -g) \
 docker compose -f docker-compose.local.yml up -d --build
 ```
 
-热更新开发默认前端端口为 `3000`、后端端口为 `8080`；端口冲突时可通过 `CANVAS_WEB_HOST_PORT` 和 `CANVAS_BACKEND_HOST_PORT` 覆盖。本地构建编排只暴露 web 的 `3000`，后端留在容器网络内，不安装 Host Updater。
+热更新开发默认前端端口为 `3000`、后端端口为 `8080`；端口冲突时可通过 `CANVAS_WEB_HOST_PORT` 和 `CANVAS_BACKEND_HOST_PORT` 覆盖。本地构建编排只暴露 web 的 `3000`，后端留在容器网络内。
 
 更多本地开发说明（包括时间线字幕转写）见[本地开发文档](docs/content/docs/backend/local-development.mdx)。
 
