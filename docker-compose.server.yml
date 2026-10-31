@@ -112,6 +112,10 @@ services:
       CANVAS_LOG_LEVEL: ${CANVAS_LOG_LEVEL:-info}
       CANVAS_LOG_FORMAT: ${CANVAS_LOG_FORMAT:-text}
       GIN_MODE: release
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
       - ${CANVAS_DATA_PATH:-backend-data}:/data
     depends_on:
