@@ -238,6 +238,11 @@ export function ModelPicker({
                                                 <ModelRecentHealthTrack availability={modelAvailability(config, displayModel)} />
                                             </span>
                                         </span>
+                                        {showOptionPrices && creditsEnabled ? (
+                                            <span className="canvas-model-picker-compact-price">
+                                                <ModelPrice price={modelMenuPrice(config, displayModel, capability, true, requirements)} compact />
+                                            </span>
+                                        ) : null}
                                     </button>
                                 );
                             })}
@@ -390,7 +395,7 @@ export function ModelPicker({
                                 个人
                             </span>
                         ) : null}
-                        {!compactCreation && showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote} compact /> : null}
+                        {showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote} compact /> : null}
                     </span>
                     <ChevronDown className={cn("canvas-model-picker-chevron", open && "is-open")} aria-hidden="true" />
                 </button>

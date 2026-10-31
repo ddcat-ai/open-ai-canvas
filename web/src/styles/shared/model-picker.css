@@ -1084,3 +1084,17 @@ html:not(.dark) .creation-model-picker-menu:has(.canvas-model-picker-compact)::-
     max-height: none;
     overflow: visible;
 }
+
+.canvas-model-picker-compact-price {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    color: #aeb5bf;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+html:not(.dark) .canvas-model-picker-compact-price { color: #68707a; }
+.creation-model-picker.canvas-composer-model-picker.is-compact {
+    max-width: 320px;
+}
