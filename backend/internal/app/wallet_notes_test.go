@@ -44,7 +44,7 @@ func TestWalletLedgerNotesPreserveBusinessTextAndHideDiagnostics(t *testing.T) {
 		{"topup-429", model.CreditLedgerPaymentTopup, "429 积分充值包", "429 积分充值包"},
 		{"admin-grant", model.CreditLedgerAdminGrant, "管理员补发 503 积分", "管理员补发 503 积分"},
 		{"redacted", model.CreditLedgerAdminGrant, "活动奖励 https://private.test/v1?token=secret task_private123；上游：request_id=private", "活动奖励 [链接已隐藏] [任务标识已隐藏]"},
-		{"refund", model.CreditLedgerRefund, "HTTP 503", taskErrorNetworkMessage},
+		{"refund", model.CreditLedgerRefund, "HTTP 503", taskErrorUnavailableMessage},
 		{"refund-diagnostics", model.CreditLedgerRefund, "任务失败（task_private123）；上游：https://private.test", "任务失败（[任务标识已隐藏]）"},
 		{"refund-difference", model.CreditLedgerRefund, "Token 预授权差额退回", "Token 预授权差额退回"},
 		{"empty", model.CreditLedgerConsume, "", ""},
