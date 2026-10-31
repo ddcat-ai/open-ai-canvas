@@ -41,7 +41,7 @@
 | `create.method` | `"POST"` |
 | `create.path` | `"/v1beta/models/{{model}}:generateContent"` |
 | `create.contentType` | `"application/json"` |
-| `create.body.contents` | `{"$map":{"from":{"$filter":{"from":{"$ref":"request.messages"},"as":"message","where":{"$ne":[{"$ref":"message.role"},"system"]}}},"as":"message","in":{"role":{"$if":{"condition":{"$eq":[{"$ref":"message.role"},"assistant"]},"then":"model","else":"user"}},"parts":{"$concatArrays":[{"$if":{"condition":{"$eq":[{"$ref":"message.content.0.type"},"text"]},"then":{"$map":{"from":{"$filter":{"from":{"$ref":"message.content"},"as":"part","where":{"$eq":[{"$ref":"part.type"},"text"]}}},"as":"part","in":{"text":{"$ref":"part.text"}}}},"else":[{"text":{"$ref":"message.content"}}]}},{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.videos"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.audios"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}}}}` |
+| `create.body.contents` | `{"$concatArrays":[{"$map":{"from":{"$filter":{"from":{"$ref":"request.messages"},"as":"message","where":{"$ne":[{"$ref":"message.role"},"system"]}}},"as":"message","in":{"role":{"$if":{"condition":{"$eq":[{"$ref":"message.role"},"assistant"]},"then":"model","else":"user"}},"parts":{"$if":{"condition":{"$eq":[{"$ref":"message.content.0.type"},"text"]},"then":{"$map":{"from":{"$filter":{"from":{"$ref":"message.content"},"as":"part","where":{"$eq":[{"$ref":"part.type"},"text"]}}},"as":"part","in":{"text":{"$ref":"part.text"}}}},"else":[{"text":{"$ref":"message.content"}}]}}}}},{"$if":{"condition":{"$gt":[{"$add":[{"$len":{"$ref":"request.images"}},{"$len":{"$ref":"request.videos"}},{"$len":{"$ref":"request.audios"}}]},0]},"then":[{"role":"user","parts":{"$concatArrays":[{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.videos"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.audios"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}}],"else":[]}}]}` |
 | `create.body.systemInstruction` | `{"$if":{"condition":{"$ref":"request.instructions"},"then":{"parts":[{"text":{"$ref":"request.instructions"}}]},"else":null}}` |
 | `create.body.generationConfig.temperature` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.temperature"}}` |
 | `create.body.generationConfig.topP` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.topP"}}` |
@@ -241,42 +241,42 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
           "contentType": "application/json",
           "body": {
             "contents": {
-              "$map": {
-                "from": {
-                  "$filter": {
+              "$concatArrays": [
+                {
+                  "$map": {
                     "from": {
-                      "$ref": "request.messages"
+                      "$filter": {
+                        "from": {
+                          "$ref": "request.messages"
+                        },
+                        "as": "message",
+                        "where": {
+                          "$ne": [
+                            {
+                              "$ref": "message.role"
+                            },
+                            "system"
+                          ]
+                        }
+                      }
                     },
                     "as": "message",
-                    "where": {
-                      "$ne": [
-                        {
-                          "$ref": "message.role"
-                        },
-                        "system"
-                      ]
-                    }
-                  }
-                },
-                "as": "message",
-                "in": {
-                  "role": {
-                    "$if": {
-                      "condition": {
-                        "$eq": [
-                          {
-                            "$ref": "message.role"
+                    "in": {
+                      "role": {
+                        "$if": {
+                          "condition": {
+                            "$eq": [
+                              {
+                                "$ref": "message.role"
+                              },
+                              "assistant"
+                            ]
                           },
-                          "assistant"
-                        ]
+                          "then": "model",
+                          "else": "user"
+                        }
                       },
-                      "then": "model",
-                      "else": "user"
-                    }
-                  },
-                  "parts": {
-                    "$concatArrays": [
-                      {
+                      "parts": {
                         "$if": {
                           "condition": {
                             "$eq": [
@@ -320,134 +320,172 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
                             }
                           ]
                         }
-                      },
+                      }
+                    }
+                  }
+                },
+                {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$add": [
+                            {
+                              "$len": {
+                                "$ref": "request.images"
+                              }
+                            },
+                            {
+                              "$len": {
+                                "$ref": "request.videos"
+                              }
+                            },
+                            {
+                              "$len": {
+                                "$ref": "request.audios"
+                              }
+                            }
+                          ]
+                        },
+                        0
+                      ]
+                    },
+                    "then": [
                       {
-                        "$map": {
-                          "from": {
-                            "$ref": "request.images"
-                          },
-                          "as": "media",
-                          "in": {
-                            "$if": {
-                              "condition": {
-                                "$ref": "media.dataUrl"
-                              },
-                              "then": {
-                                "inlineData": {
-                                  "mimeType": {
-                                    "$dataMime": {
+                        "role": "user",
+                        "parts": {
+                          "$concatArrays": [
+                            {
+                              "$map": {
+                                "from": {
+                                  "$ref": "request.images"
+                                },
+                                "as": "media",
+                                "in": {
+                                  "$if": {
+                                    "condition": {
                                       "$ref": "media.dataUrl"
-                                    }
-                                  },
-                                  "data": {
-                                    "$dataPayload": {
-                                      "$ref": "media.dataUrl"
+                                    },
+                                    "then": {
+                                      "inlineData": {
+                                        "mimeType": {
+                                          "$dataMime": {
+                                            "$ref": "media.dataUrl"
+                                          }
+                                        },
+                                        "data": {
+                                          "$dataPayload": {
+                                            "$ref": "media.dataUrl"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "else": {
+                                      "fileData": {
+                                        "mimeType": {
+                                          "$omitEmpty": {
+                                            "$ref": "media.mimeType"
+                                          }
+                                        },
+                                        "fileUri": {
+                                          "$ref": "media.url"
+                                        }
+                                      }
                                     }
                                   }
                                 }
-                              },
-                              "else": {
-                                "fileData": {
-                                  "mimeType": {
-                                    "$omitEmpty": {
-                                      "$ref": "media.mimeType"
+                              }
+                            },
+                            {
+                              "$map": {
+                                "from": {
+                                  "$ref": "request.videos"
+                                },
+                                "as": "media",
+                                "in": {
+                                  "$if": {
+                                    "condition": {
+                                      "$ref": "media.dataUrl"
+                                    },
+                                    "then": {
+                                      "inlineData": {
+                                        "mimeType": {
+                                          "$dataMime": {
+                                            "$ref": "media.dataUrl"
+                                          }
+                                        },
+                                        "data": {
+                                          "$dataPayload": {
+                                            "$ref": "media.dataUrl"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "else": {
+                                      "fileData": {
+                                        "mimeType": {
+                                          "$omitEmpty": {
+                                            "$ref": "media.mimeType"
+                                          }
+                                        },
+                                        "fileUri": {
+                                          "$ref": "media.url"
+                                        }
+                                      }
                                     }
-                                  },
-                                  "fileUri": {
-                                    "$ref": "media.url"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "$map": {
+                                "from": {
+                                  "$ref": "request.audios"
+                                },
+                                "as": "media",
+                                "in": {
+                                  "$if": {
+                                    "condition": {
+                                      "$ref": "media.dataUrl"
+                                    },
+                                    "then": {
+                                      "inlineData": {
+                                        "mimeType": {
+                                          "$dataMime": {
+                                            "$ref": "media.dataUrl"
+                                          }
+                                        },
+                                        "data": {
+                                          "$dataPayload": {
+                                            "$ref": "media.dataUrl"
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "else": {
+                                      "fileData": {
+                                        "mimeType": {
+                                          "$omitEmpty": {
+                                            "$ref": "media.mimeType"
+                                          }
+                                        },
+                                        "fileUri": {
+                                          "$ref": "media.url"
+                                        }
+                                      }
+                                    }
                                   }
                                 }
                               }
                             }
-                          }
-                        }
-                      },
-                      {
-                        "$map": {
-                          "from": {
-                            "$ref": "request.videos"
-                          },
-                          "as": "media",
-                          "in": {
-                            "$if": {
-                              "condition": {
-                                "$ref": "media.dataUrl"
-                              },
-                              "then": {
-                                "inlineData": {
-                                  "mimeType": {
-                                    "$dataMime": {
-                                      "$ref": "media.dataUrl"
-                                    }
-                                  },
-                                  "data": {
-                                    "$dataPayload": {
-                                      "$ref": "media.dataUrl"
-                                    }
-                                  }
-                                }
-                              },
-                              "else": {
-                                "fileData": {
-                                  "mimeType": {
-                                    "$omitEmpty": {
-                                      "$ref": "media.mimeType"
-                                    }
-                                  },
-                                  "fileUri": {
-                                    "$ref": "media.url"
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      {
-                        "$map": {
-                          "from": {
-                            "$ref": "request.audios"
-                          },
-                          "as": "media",
-                          "in": {
-                            "$if": {
-                              "condition": {
-                                "$ref": "media.dataUrl"
-                              },
-                              "then": {
-                                "inlineData": {
-                                  "mimeType": {
-                                    "$dataMime": {
-                                      "$ref": "media.dataUrl"
-                                    }
-                                  },
-                                  "data": {
-                                    "$dataPayload": {
-                                      "$ref": "media.dataUrl"
-                                    }
-                                  }
-                                }
-                              },
-                              "else": {
-                                "fileData": {
-                                  "mimeType": {
-                                    "$omitEmpty": {
-                                      "$ref": "media.mimeType"
-                                    }
-                                  },
-                                  "fileUri": {
-                                    "$ref": "media.url"
-                                  }
-                                }
-                              }
-                            }
-                          }
+                          ]
                         }
                       }
-                    ]
+                    ],
+                    "else": []
                   }
                 }
-              }
+              ]
             },
             "systemInstruction": {
               "$if": {

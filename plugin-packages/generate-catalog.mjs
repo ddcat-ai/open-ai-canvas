@@ -34,6 +34,23 @@ const mediaWithRoles = (path, roles) => filter(sorted(ref(path)), "media", { $in
 const firstMediaWithRoles = (path, roles) => first(mediaWithRoles(path, roles));
 const firstMediaFieldWithRoles = (path, roles, field) => first(map(mediaWithRoles(path, roles), "media", ref(`media.${field}`)));
 
+const geminiContents = (mediaPaths) => ({
+  $concatArrays: [
+    map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
+      role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
+      parts: geminiTextParts
+    }),
+    conditional(
+      gt(addNumbers(...mediaPaths.map((path) => len(ref(path)))), 0),
+      [{
+        role: "user",
+        parts: { $concatArrays: mediaPaths.map(geminiMediaParts) }
+      }],
+      []
+    )
+  ]
+});
+
 const geminiTextParts = conditional(eq(ref("message.content.0.type"), "text"), map(filter(ref("message.content"), "part", eq(ref("part.type"), "text")), "part", { text: ref("part.text") }), [{ text: ref("message.content") }]);
 const geminiMediaParts = (path) => map(ref(path), "media", conditional(ref("media.dataUrl"), { inlineData: { mimeType: { $dataMime: ref("media.dataUrl") }, data: { $dataPayload: ref("media.dataUrl") } } }, { fileData: { mimeType: omit(ref("media.mimeType")), fileUri: ref("media.url") } }));
 
@@ -181,14 +198,7 @@ add({
   id: "google-gemini-generate-content", providerId: "gemini-generate-content", name: "Google Gemini generateContent", vendor: "Google", capability: "text",
   baseUrl: "https://generativelanguage.googleapis.com", auth: { type: "google-api-key", field: "apiKey" }, params: textParams,
   create: jsonCreate("/v1beta/models/{{model}}:generateContent", {
-    contents: map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
-      role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
-      parts: { $concatArrays: [
-        geminiTextParts,
-        geminiMediaParts("request.images"),
-        geminiMediaParts("request.videos")
-      ] }
-    }),
+    contents: geminiContents(["request.images", "request.videos"]),
     systemInstruction: conditional(ref("request.instructions"), { parts: [{ text: ref("request.instructions") }] }),
     generationConfig: omit(ref("request.providerOptions.gemini-generate-content.generationConfig")),
     safetySettings: omit(ref("request.providerOptions.gemini-generate-content.safetySettings")),
@@ -205,15 +215,7 @@ add({
   id: "wagaga-gemini", providerId: "wagaga-gemini", name: "WagaAI Gemini generateContent", vendor: "WagaAI", capability: "text",
   baseUrl: "https://api.lk888.ai", auth: { type: "google-api-key", field: "apiKey" }, params: textParams,
   create: jsonCreate("/v1beta/models/{{model}}:generateContent", {
-    contents: map(filter(ref("request.messages"), "message", ne(ref("message.role"), "system")), "message", {
-      role: conditional(eq(ref("message.role"), "assistant"), "model", "user"),
-      parts: { $concatArrays: [
-        geminiTextParts,
-        geminiMediaParts("request.images"),
-        geminiMediaParts("request.videos"),
-        geminiMediaParts("request.audios")
-      ] }
-    }),
+    contents: geminiContents(["request.images", "request.videos", "request.audios"]),
     systemInstruction: conditional(ref("request.instructions"), { parts: [{ text: ref("request.instructions") }] }),
     generationConfig: {
       temperature: omit(ref("request.providerOptions.wagaga-gemini.generationConfig.temperature")),
