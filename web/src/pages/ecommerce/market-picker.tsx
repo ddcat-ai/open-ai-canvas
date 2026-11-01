@@ -5,12 +5,12 @@ import { createPortal } from "react-dom";
 import { commercePlatformGroups, labelOf, languageVisuals, languages, platforms } from "./catalog";
 
 export function PlatformMark({ platform }: { platform: string }) {
-    return <img className="commerce-platform-logo" data-monochrome={["amazon", "tiktok", "douyin", "ozon", "dewu"].includes(platform)} src={`/commerce/platforms/${platform}.svg`} alt="" width={28} height={28} />;
+    return <img className="commerce-platform-logo" data-monochrome={["amazon", "tiktok", "douyin", "ozon", "dewu"].includes(platform)} src={`/commerce/platforms/${platform}.svg?v=20261102`} alt="" width={28} height={28} />;
 }
 
 export function LanguageFlag({ language }: { language: string }) {
     const flag = languageVisuals[language]?.flag;
-    return flag ? <img className="commerce-language-flag" src={`/commerce/flags/${flag}.svg`} alt="" width={28} height={21} /> : <GlobeIcon size={22} />;
+    return flag ? <img className="commerce-language-flag" src={`/commerce/flags/${flag}.svg?v=20261102`} alt="" width={28} height={21} /> : <GlobeIcon size={22} />;
 }
 
 export function CommerceMarketPicker({

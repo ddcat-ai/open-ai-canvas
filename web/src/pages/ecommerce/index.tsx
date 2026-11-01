@@ -2217,7 +2217,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                     tabIndex={workspaceCollapsed ? 0 : -1}
                     onClick={() => setWorkspaceCollapsed(false)}
                 >
-                    <img src="/commerce/agent-mark.svg" alt="" />
+                    <img src="/commerce/agent-mark.svg?v=20261102" alt="" />
                     <PanelExpandIcon size={17} />
                 </button>
                 <section className={`flylep-workspace${workspaceCollapsed ? " is-collapsed" : ""}`} aria-label="电商 Agent 生成工作区" aria-hidden={workspaceCollapsed} inert={workspaceCollapsed} data-canvas-no-zoom>
@@ -2339,7 +2339,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                             </button>
                         ) : !plan && !chosenDirection ? (
                             <div className="commerce-assistant-intro">
-                                <img src="/yoru/yoru-body.png" alt="小夜全身形象" />
+                                <img src="/yoru/yoru-body.png?v=20261102" alt="小夜全身形象" />
                                 <div>
                                     <strong>Hi, {nickname}~</strong>
                                     <b>我能帮你什么呢？</b>
@@ -2350,7 +2350,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                         {restoring || planningPending || directionsStatus === "loading" ? (
                             <div className="commerce-assistant-progress" role="status">
                                 <span className="commerce-thinking-orbit" aria-hidden="true">
-                                    <img src="/yoru/yoru-body.png" alt="" />
+                                    <img src="/yoru/yoru-body.png?v=20261102" alt="" />
                                 </span>
                                 <span>{restoring ? "正在恢复项目…" : directionsStatus === "loading" ? "小夜正在分析商品并推荐视觉风格…" : "小夜正在完成视觉策划…"}</span>
                             </div>
@@ -2785,7 +2785,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                                             </button>
                                         </CommerceHint>
                                         <div className="commerce-example-preview" role="note">
-                                            <img src="/commerce/examples/diffuser-white-v1.png" alt="白底商品图案例" />
+                                            <img src="/commerce/examples/diffuser-white-v1.png?v=20261102" alt="白底商品图案例" />
                                             <div>
                                                 <strong>白底商品图</strong>
                                                 <span>示例商品仅供预览；生成时以你的产品图为准。</span>
