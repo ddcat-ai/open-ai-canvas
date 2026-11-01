@@ -426,7 +426,7 @@ export function CanvasScriptNodeContent({
                                 value={generationConfig.model}
                                 capability="text"
                                 placeholder="选择文本模型"
-                                showSelectedPrice={false}
+                                showSelectedPrice
                                 onChange={onModelChange}
                                 onMissingConfig={() => navigateToSettings({ continueCreation: true })}
                             />
@@ -442,7 +442,7 @@ export function CanvasScriptNodeContent({
                                     value={videoModel}
                                     capability="video"
                                     placeholder="视频模型"
-                                    showSelectedPrice={false}
+                                    showSelectedPrice
                                     onChange={onVideoModelChange}
                                     onMissingConfig={() => navigateToSettings({ continueCreation: true })}
                                 />
