@@ -61,7 +61,7 @@ export default function LoginPage() {
                 await loginVerification({ ...verification, agreeToTerms: agreementAccepted });
             }
             const { applyUserSession } = await import("@/lib/user-session");
-            await applyUserSession(await getAuthSession());
+            await applyUserSession(await getAuthSession({ force: true }));
             message.success("登录成功");
             navigate(next, { replace: true });
         } catch (error) {

@@ -88,7 +88,7 @@ export default function RegisterPage() {
             if (!settings?.firstUser && !verification.ticket) throw new Error("请先获取本次注册验证码");
             await register({ username, ...(settings?.firstUser ? { email } : verification), displayName, password, acceptedTerms: agreementAccepted, agreeToTerms: agreementAccepted, inviteCode: inviteEnabled ? inviteCode.trim().toUpperCase() || undefined : undefined });
             const { applyUserSession } = await import("@/lib/user-session");
-            await applyUserSession(await getAuthSession());
+            await applyUserSession(await getAuthSession({ force: true }));
             if (!settings?.firstUser) window.sessionStorage.setItem("yingce:model-setup-guide", "1");
             message.success(settings?.firstUser ? "管理员账号已创建" : "注册成功");
             navigate(next, { replace: true });

@@ -11,9 +11,15 @@ import type { AccountFileStorageUsage } from "@/services/api/resources";
 
 let authSessionRequest: Promise<AuthSessionPayload> | null = null;
 let authSessionCache: { payload: AuthSessionPayload; expiresAt: number } | null = null;
+let authSessionGeneration = 0;
 
 export function invalidateAuthSessionCache() {
+    // A login/logout changes the server-side identity.  Invalidate both the
+    // short-lived cache and an in-flight guest request; otherwise the guest
+    // response can be applied after the successful login response.
+    authSessionGeneration += 1;
     authSessionCache = null;
+    authSessionRequest = null;
 }
 
 export type LocalUser = {
@@ -430,20 +436,22 @@ export function linuxDOLoginURL(next: string, acceptedTerms?: boolean, options?:
     return `${base}/auth/linuxdo/start?${params}`;
 }
 
-export function getAuthSession() {
+export function getAuthSession(options: { force?: boolean } = {}) {
     const now = Date.now();
-    if (authSessionCache && authSessionCache.expiresAt > now) return Promise.resolve(authSessionCache.payload);
-    if (authSessionRequest) return authSessionRequest;
-    authSessionRequest = http
+    if (!options.force && authSessionCache && authSessionCache.expiresAt > now) return Promise.resolve(authSessionCache.payload);
+    if (!options.force && authSessionRequest) return authSessionRequest;
+    const generation = authSessionGeneration;
+    const request = http
         .get<AuthSessionPayload>("/auth/session")
         .then((payload) => {
-            authSessionCache = { payload, expiresAt: Date.now() + 5_000 };
+            if (generation === authSessionGeneration) authSessionCache = { payload, expiresAt: Date.now() + 5_000 };
             return payload;
         })
         .finally(() => {
-            authSessionRequest = null;
+            if (authSessionRequest === request) authSessionRequest = null;
         });
-    return authSessionRequest;
+    authSessionRequest = request;
+    return request;
 }
 
 export function getSystemChannels() {

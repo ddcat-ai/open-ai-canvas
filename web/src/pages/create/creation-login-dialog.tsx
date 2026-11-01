@@ -27,7 +27,7 @@ export function CreationLoginDialog({ open, onClose }: { open: boolean; onClose:
         try {
             await login({ username: username.trim(), password });
             const { applyUserSession } = await import("@/lib/user-session");
-            await applyUserSession(await getAuthSession());
+            await applyUserSession(await getAuthSession({ force: true }));
             message.success("登录成功，可以继续创作了");
             onClose();
         } catch (error) {

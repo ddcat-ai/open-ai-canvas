@@ -25,6 +25,10 @@ export function AuthSessionHydrator({ children }: { children: ReactNode }) {
                     durationMs: performance.now() - startedAt,
                 });
                 if (!payload.user) {
+                    // A login can finish while the initial /auth/session request
+                    // is still in flight. Do not overwrite the newly logged-in
+                    // workspace with the stale anonymous response.
+                    if (useUserStore.getState().user) return;
                     await applyAnonymousSession(payload);
                     recordDiagnosticEvent({
                         category: "navigation",
