@@ -95,7 +95,7 @@ GET /tasks/{task_id}
   "apiVersion": "yingce.plugin/v2",
   "id": "youkou-wan3-video",
   "name": "Youkou 阿里云 Wan 3.0 视频",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Youkou API / 影策",
   "description": "Youkou API 的阿里云 Wan 3.0 视频生成协议：上传参考素材后创建异步视频任务，轮询原任务并读取 content。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -423,7 +423,9 @@ GET /tasks/{task_id}
             },
             "resolution": {
               "$omitEmpty": {
-                "$ref": "request.resolution"
+                "$upper": {
+                  "$ref": "request.resolution"
+                }
               }
             },
             "aspect_ratio": {

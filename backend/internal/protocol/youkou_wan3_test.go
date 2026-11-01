@@ -62,7 +62,7 @@ func TestYoukouWan3VideoContract(t *testing.T) {
 		Videos:      []MediaReference{video},
 		Audios:      []MediaReference{audio},
 		Duration:    8,
-		Resolution:  "720P",
+		Resolution:  "720p",
 		AspectRatio: "16:9",
 		Extra:       map[string]any{"idempotencyKey": "youkou-task-key-1"},
 	}
