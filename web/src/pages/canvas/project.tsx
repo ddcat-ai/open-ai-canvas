@@ -455,7 +455,7 @@ function CanvasViewportPage() {
             const token = canvasResourceMentionToken(reference);
             const text = kind === "viral"
                 ? `${token} 请对这条视频做爆款拆解：归纳开场钩子、节奏、镜头机制和可复用模板；只做分析，不创建裂变分支。`
-                : `${token} 请按视频裂变工作流处理：先用 canvas_analyze_video 做脚本拆解，再创建基础分镜；然后用 ask_user 一次性问我裂变数量（默认 3）、裂变维度、出片方式和资产阶段，等我确认后再创建 N 条分支并继续资产与视频。`;
+                : `${token} 请按视频裂变工作流处理：先用 canvas_analyze_video 做脚本拆解，再创建基础分镜；每个镜头必须填写 imageGenerationPrompt 和 videoMotionPrompt（简体中文、可直接生成，不能只写剧情或台词）；然后用 ask_user 一次性问我裂变数量（默认 3）、裂变维度、出片方式和资产阶段，等我确认后再创建 N 条分支并继续资产与视频。`;
             setAgentPrefillRequest((current) => ({ id: (current?.id ?? 0) + 1, text, autoSubmit: true }));
             openAgent();
         },
