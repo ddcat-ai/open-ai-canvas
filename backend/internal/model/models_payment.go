@@ -114,6 +114,10 @@ type PaymentOrder struct {
 	ProviderConfigID      string             `json:"providerConfigId" gorm:"size:36;index"`
 	ProviderConfigVersion int64              `json:"providerConfigVersion"`
 	AmountFen             int64              `json:"amountFen"`
+	ChargeAmountFen       int64              `json:"chargeAmountFen" gorm:"not null;default:0"`
+	ChargeCurrency        string             `json:"chargeCurrency" gorm:"size:8;not null;default:''"`
+	ExchangeRateMicros    int64              `json:"exchangeRateMicros" gorm:"not null;default:0"`
+	PaymentMethod         string             `json:"paymentMethod" gorm:"size:40;not null;default:''"`
 	Currency              string             `json:"currency" gorm:"size:8"`
 	CreditsMicrocredits   int64              `json:"creditsMicrocredits"`
 	Status                PaymentOrderStatus `json:"status" gorm:"size:24;index;index:idx_payment_order_status_expiry,priority:1"`

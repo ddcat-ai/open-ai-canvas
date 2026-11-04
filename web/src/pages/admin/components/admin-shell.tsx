@@ -7,6 +7,7 @@ import {
     BellRing,
     Banknote,
     BookMarked,
+    Bot,
     ChevronDown,
     CloudUpload,
     Coins,
@@ -122,7 +123,14 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/plugins", label: "插件管理", shortLabel: "插件", icon: <PlugZap className="size-4" /> },
             { path: "/admin/skill-curation", label: "技能分类", shortLabel: "技能", icon: <Sparkles className="size-4" /> },
             { path: "/admin/resources", label: "存储资源", shortLabel: "资源", icon: <Database className="size-4" /> },
-            { path: "/admin/ecommerce-knowledge", label: "电商知识库", shortLabel: "电商", icon: <Database className="size-4" /> },
+        ],
+    },
+    {
+        key: "ecommerce-agent",
+        label: "电商 Agent",
+        items: [
+            { path: "/admin/ecommerce/agent", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" /> },
+            { path: "/admin/ecommerce/library", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" /> },
         ],
     },
     {

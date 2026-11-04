@@ -53,6 +53,9 @@ const (
 	ReasonStorageReadOnly          ErrorReason = "storage_read_only"
 	ReasonDramaBudgetExhausted     ErrorReason = "drama_budget_exhausted"
 	ReasonDramaSegmentChanged      ErrorReason = "drama_segment_changed"
+	ReasonAgentInterjectionRunFinished ErrorReason = "agent_interjection_run_finished"
+	ReasonAgentInterjectionDelivered   ErrorReason = "agent_interjection_already_delivered"
+	ReasonAgentRunStateBusy            ErrorReason = "agent_run_state_busy"
 )
 
 func PlanMigrationRequired(message string) *AppError {

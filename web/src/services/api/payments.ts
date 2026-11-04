@@ -10,6 +10,8 @@ export type PaymentProvider = {
     pluginEnabled: boolean;
     configured: boolean;
     closeAfterMinutes: number;
+    settlementCurrency: string;
+    methods: { id: string; name: string; icon?: string }[];
 };
 
 export type TopupSaleStrategy = "unlimited" | "periodic" | "inventory" | "timed";
@@ -58,6 +60,10 @@ export type PaymentOrder = {
     productKind: TopupProductKind;
     providerId: string;
     amountFen: number;
+    chargeAmountFen: number;
+    chargeCurrency: string;
+    exchangeRate: number;
+    paymentMethod: string;
     currency: "CNY" | string;
     creditsMicrocredits: number;
     storageBytes?: number;
@@ -87,6 +93,7 @@ export type PaymentConfigField = {
     secret?: boolean;
     default?: unknown;
     description?: string;
+    values?: string[];
 };
 
 export type AdminPaymentProvider = PaymentProvider & {
@@ -107,7 +114,7 @@ export function listTopupProducts() {
     return http.get<{ products: TopupProduct[] }>("/payments/products");
 }
 
-export function createPaymentOrder(input: { productId?: string; customCredits?: number; providerId: string; idempotencyKey: string }) {
+export function createPaymentOrder(input: { productId?: string; customCredits?: number; providerId: string; method?: string; idempotencyKey: string }) {
     return http.post<{ order: PaymentOrder }>("/payments/orders", input);
 }
 
@@ -163,7 +170,7 @@ export function updateAdminPaymentProvider(id: string, input: { enabled: boolean
 }
 
 export type PaymentCurrency = "CNY" | "USD";
-export type PaymentSettings = { defaultCurrency: PaymentCurrency };
+export type PaymentSettings = { defaultCurrency: PaymentCurrency; usdCnyRate: string };
 
 export function getPaymentSettings() {
     return http.get<{ settings: PaymentSettings }>("/payments/settings");

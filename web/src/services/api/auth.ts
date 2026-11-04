@@ -329,6 +329,9 @@ export type AdminArkPrivateAssetSetting = {
     enabled: boolean;
     region: string;
     projectName: string;
+    site: string;
+    portraitEnabled: boolean;
+    callbackBaseUrl: string;
     accessKeyId: string;
     accessKeySecret?: string;
     hasAccessKeySecret: boolean;

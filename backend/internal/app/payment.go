@@ -33,6 +33,14 @@ type PaymentProviderView struct {
 	PluginEnabled     bool   `json:"pluginEnabled"`
 	Configured        bool   `json:"configured"`
 	CloseAfterMinutes int    `json:"closeAfterMinutes"`
+	SettlementCurrency string              `json:"settlementCurrency,omitempty"`
+	Methods            []PaymentMethodView `json:"methods,omitempty"`
+}
+
+type PaymentMethodView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Icon string `json:"icon,omitempty"`
 }
 
 type AdminPaymentProviderView struct {
