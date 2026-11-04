@@ -77,6 +77,7 @@ import { parsePlannerOutput, assertCommercePlanCurrent, assertCommerceClaimsGrou
 import {
     commerceGenerationRatio,
     commerceImageParameters,
+    commerceImageApiParameters,
     commerceImagePrompt,
     commercePlanningModels,
     prepareCommercePlanningPayload,
@@ -1388,7 +1389,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                                   prompt: commerceImagePrompt(selectedDraft, image, selectedPlan.productSummary, selectedPlan.visualStrategy, parameters),
                                   model: modelOptionName(image.imageModel),
                                   ...(logicalModelId ? { logicalModelId } : { channelId: channel.id }),
-                                  parameters,
+                                  parameters: commerceImageApiParameters(parameters),
                                   references: refs.map((ref) => ({ resourceId: ref.resourceId, kind: "image" as const, role: "reference" as const })),
                               });
                           },
@@ -1509,7 +1510,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                       prompt: `${commerceImagePrompt(source, generated, originalImage.sourceDraft ? source.productName : plan.productSummary, originalImage.sourceDraft ? originalImage.prompt : plan.visualStrategy, parameters)}${variation}`,
                       model: modelOptionName(edited.imageModel),
                       ...(logicalModelId ? { logicalModelId } : { channelId: resolveModelChannel(config, edited.imageModel).id }),
-                      parameters,
+                      parameters: commerceImageApiParameters(parameters),
                       references: refs.map((ref) => ({ resourceId: ref.resourceId, kind: "image" as const, role: "reference" as const })),
                   });
             receipt.taskId = task.id;
