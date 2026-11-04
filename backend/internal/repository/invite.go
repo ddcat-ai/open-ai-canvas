@@ -11,7 +11,6 @@ import (
 	"yingce/backend/internal/model"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -150,8 +149,7 @@ func inviteCodeCollision(err error) bool {
 	if errors.As(err, &pgErr) {
 		return pgErr.Code == "23505"
 	}
-	var sqliteErr sqlite3.Error
-	return errors.As(err, &sqliteErr) && sqliteErr.ExtendedCode == sqlite3.ErrConstraintUnique
+	return strings.Contains(strings.ToLower(err.Error()), "unique constraint")
 }
 
 // CountDownline 统计某用户的下游被邀请人数（一级 + 二级）。
