@@ -35,6 +35,9 @@ const (
 	FeatureImageWorkbench        = platform.FeatureImageWorkbench
 	FeatureVideoWorkbench        = platform.FeatureVideoWorkbench
 	FeatureSubscriptions         = platform.FeatureSubscriptions
+	FeatureEcommerce             = platform.FeatureEcommerce
+	FeatureEcommerceVideo        = platform.FeatureEcommerceVideo
+	FeatureSiteAssistant         = platform.FeatureSiteAssistant
 )
 
 type platformHost struct {

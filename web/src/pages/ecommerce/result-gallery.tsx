@@ -320,7 +320,7 @@ export function EcommerceResultGallery({
                                 ) : (
                                     <div className="ecommerce-result-placeholder commerce-branded-placeholder" style={{ aspectRatio: commerceCanvasAspect(image.ratio) }} role="status">
                                         <div className="commerce-placeholder-brand">
-                                            <img src="/commerce/agent-mark.svg?v=20261102" alt="" />
+                                            <img src="/commerce/agent-mark.svg" alt="" />
                                             <span>电商 Agent</span>
                                         </div>
                                         {working ? <CommerceGeneratingArtwork queued={!image.taskId || task?.status === "queued"} label={`${String(index + 1).padStart(2, "0")} · ${labelOf(imageTypes, image.imageType)}`} /> : <Images size={27} />}
@@ -399,7 +399,17 @@ export function EcommerceResultGallery({
                                             trigger="click"
                                             placement="leftTop"
                                             destroyOnHidden
-                                            content={<SingleImageEditor key={`${image.id}:${image.taskId}`} config={config} draft={draft} image={image} imageModels={imageModels} onClose={() => setEditing(undefined)} onGenerate={onRegenerate} />}
+                                            content={
+                                                <SingleImageEditor
+                                                    key={`${image.id}:${image.taskId}`}
+                                                    config={config}
+                                                    draft={image.sourceDraft || draft}
+                                                    image={image}
+                                                    imageModels={imageModels}
+                                                    onClose={() => setEditing(undefined)}
+                                                    onGenerate={onRegenerate}
+                                                />
+                                            }
                                         >
                                             <button type="button" onClick={() => setEditing(image.id)}>
                                                 <RotateCcw size={15} />
@@ -417,7 +427,7 @@ export function EcommerceResultGallery({
                             ) : null}
                             {displaySrc && working ? (
                                 <div className="ecommerce-result-regenerating" role="status">
-                                    <img src="/commerce/agent-mark.svg?v=20261102" alt="" />
+                                    <img src="/commerce/agent-mark.svg" alt="" />
                                     <strong>电商 Agent 正在生成中</strong>
                                     <span>新图片完成后自动更新</span>
                                 </div>

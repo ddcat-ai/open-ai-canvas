@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 80
+const CurrentSchemaVersion int64 = 81
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -268,6 +268,7 @@ var schemaMigrations = []migration{
 	{version: 78, name: "agent_memory_document_skill_discovery", checksum: "sha256:agent-memory-document-skill-discovery-v76-20261028", apply: migrateAgentMemoryDocumentSkillDiscovery},
 	{version: 79, name: "agent_memory_document_columns", checksum: "sha256:agent-memory-document-columns-v77-20261028", apply: migrateAgentMemoryDocumentColumns},
 	{version: 80, name: "ecommerce_agent_and_knowledge", checksum: "sha256:ecommerce-agent-and-knowledge-v80-20261101", apply: migrateEcommerceFeature},
+	{version: 81, name: "ecommerce_upstream_replacement", checksum: "sha256:ecommerce-upstream-replacement-v81-20261105", apply: migrateEcommerceUpstreamReplacement},
 }
 
 // migrateAgentMemoryDocumentColumns 补齐记忆文件的条目序号与修订的工具调用 ID。
@@ -1009,4 +1010,22 @@ func migrateDramaSegmentRevision(tx *gorm.DB) error {
 		return err
 	}
 	return tx.Model(&model.DramaJob{}).Where("status IN ?", []string{"queued", "running"}).Updates(map[string]any{"status": "canceled", "error": "任务合同升级，原任务保留，需人工核对", "finished_at": time.Now()}).Error
+}
+
+// migrateEcommerceUpstreamReplacement 在保留二开其他数据的前提下，把二开电商表替换为上游电商结构。
+// 电商知识库和 Agent 的旧数据由上游初始化流程重新建立。
+func migrateEcommerceUpstreamReplacement(tx *gorm.DB) error {
+	if err := tx.Migrator().DropTable(
+		&model.EcommerceProject{},
+		&model.EcommerceKnowledgeSource{},
+		&model.EcommerceKnowledgeEntry{},
+		&model.EcommerceCreativeRecommendation{},
+		&model.EcommerceAgentAnalysis{},
+		&model.EcommerceAgentRun{},
+		&model.EcommerceAgentPage{},
+		&model.EcommerceAgentCanvasVersion{},
+	); err != nil {
+		return err
+	}
+	return migrateEcommerceFeature(tx)
 }

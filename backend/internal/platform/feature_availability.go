@@ -27,6 +27,9 @@ const (
 	FeatureImageWorkbench        = "imageWorkbench"
 	FeatureVideoWorkbench        = "videoWorkbench"
 	FeatureSubscriptions         = "subscriptions"
+	FeatureEcommerce             = "ecommerce"
+	FeatureEcommerceVideo        = "ecommerceVideo"
+	FeatureSiteAssistant         = "siteAssistant"
 )
 
 type FeatureAvailability struct {
@@ -43,6 +46,9 @@ type FeatureAvailability struct {
 	ImageWorkbenchEnabled        bool `json:"imageWorkbenchEnabled"`
 	VideoWorkbenchEnabled        bool `json:"videoWorkbenchEnabled"`
 	SubscriptionsEnabled         bool `json:"subscriptionsEnabled"`
+	EcommerceEnabled             bool `json:"ecommerceEnabled"`
+	EcommerceVideoEnabled        bool `json:"ecommerceVideoEnabled"`
+	SiteAssistantEnabled         bool `json:"siteAssistantEnabled"`
 }
 
 type PublicFeatureAvailability struct {
@@ -68,6 +74,9 @@ func DefaultFeatureAvailability() FeatureAvailability {
 		ImageWorkbenchEnabled:        false,
 		VideoWorkbenchEnabled:        false,
 		SubscriptionsEnabled:         true,
+		EcommerceEnabled:             false,
+		EcommerceVideoEnabled:        false,
+		SiteAssistantEnabled:         false,
 	}
 }
 
@@ -141,6 +150,12 @@ func (s *Service) FeatureEnabled(feature string) (bool, error) {
 		return value.VideoWorkbenchEnabled, nil
 	case FeatureSubscriptions:
 		return value.SubscriptionsEnabled, nil
+	case FeatureEcommerce:
+		return value.EcommerceEnabled, nil
+	case FeatureEcommerceVideo:
+		return value.EcommerceVideoEnabled, nil
+	case FeatureSiteAssistant:
+		return value.SiteAssistantEnabled, nil
 	default:
 		return false, errors.New("未知功能开放配置")
 	}

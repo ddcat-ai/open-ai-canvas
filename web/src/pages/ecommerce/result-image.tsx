@@ -8,7 +8,7 @@ export function CommerceProgressArtwork({ title, detail }: { title: string; deta
                 <i />
                 <i />
                 <i />
-                <img src="/commerce/agent-mark.svg?v=20261102" alt="" />
+                <img src="/commerce/agent-mark.svg" alt="" />
             </span>
             <strong>{title}</strong>
             <small>{detail}</small>
