@@ -18,13 +18,6 @@ func (s *Service) mediaTaskProject(task *model.Task) (string, error) {
 	if id == "" {
 		return "", nil
 	}
-	// 电商任务用 ecommerce_projects 的 ID 作为 ProjectID，不是画布项目。
-	// 电商作品无需挂到画布项目，登记素材后由电商任务自身关联。
-	if _, err := s.repo.EcommerceProject(task.UserID, id); err == nil {
-		return "", nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", err
-	}
 	canvas, err := s.repo.CanvasProjectForUser(task.UserID, id)
 	if err == nil {
 		id = canvas.ProjectID

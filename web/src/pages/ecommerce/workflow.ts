@@ -415,9 +415,3 @@ export async function submitCommerceImages(config: Config, draft: EcommerceDraft
     if (failure) throw failure.error;
     return { project: current, plan: nextPlan };
 }
-
-/** canvasSize 只用于拼提示词，不是工作台任务字段；提交时不透传给后端。 */
-export function commerceImageApiParameters(parameters: CommerceImageParameters) {
-    const { canvasSize: _canvasSize, ...rest } = parameters;
-    return rest;
-}
