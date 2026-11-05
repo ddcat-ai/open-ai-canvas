@@ -35,3 +35,15 @@
     color: var(--auth-muted) !important;
     opacity: 1;
 }
+
+.auth-form-field {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.auth-form-field .auth-scene-label {
+    color: var(--auth-muted);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    line-height: 1.4;
+}
