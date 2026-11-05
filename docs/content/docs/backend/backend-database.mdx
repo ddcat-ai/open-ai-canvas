@@ -5,6 +5,82 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 灵感上新（Schema 87）
+
+版本 87 `inspiration_feed` 只建一张新表 `inspiration_feed_entries`，不改写既有数据。表中是后端定时从 GitHub 上的 YouMind 提示词库和 awesome-seedance 同步的灵感条目，只收正文已是中文的条目。
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 主键，形如 `youmind:<站内 ID>`、`seedance:<slug>`，与前端静态目录同形，前端按它去重 |
+| `source_id` / `mode` / `title` / `description` / `image` / `prompt` / `category` / `tags` / `credit` / `source_url` | 展示字段；`tags` 为 JSON 文本；`image` 只接受 https，`source_url` 只接受 http/https |
+| `content_hash` | 内容摘要；同步时内容不变就不改写 |
+| `published_at` | 上游发布时间，可为空 |
+| `first_seen_at` | 本站首次收录时间，只在新增时写入；前台据此标记「新」和排序 |
+
+开关与同步记录存在 `system_settings`：`inspiration_feed` 为 `{enabled}`（缺省为开启），`inspiration_feed_sync` 为最近一次同步的时间、触发方式、各来源结果和上游分类名。两者分成两个键，后台同步写记录时不会覆盖管理员刚改的开关。上游删掉的条目不删除；关闭上新后公开接口不再返回任何条目。
+
+## 方舟素材组（Schema 86）
+
+版本 86 `ark_asset_groups` 在迁移 81 的方舟真人素材表上扩展出三类素材组、平台授权、授权期限与按组收费：
+
+| 表 | 新增字段 | 说明 |
+| --- | --- | --- |
+| `ark_portrait_groups` | `kind`（`real` / `virtual` / `ip`，默认 `real`，带索引）、`scope`（`user` / `platform`，默认 `user`，带索引）、`description`、`grant_all`、`authorized_at`、`expires_at`、`billing_order_id` | `scope=platform` 为管理员创建的平台素材组；真人组到期时间 = 认证时间 + `realAuthorizationDays`，管理员可修改 |
+| `ark_portrait_sessions` | `scope`、`description`、`billing_order_id` | 状态增加 `cancelled`；用户发起时冻结建组费用 |
+| `ark_portrait_assets` | `library_asset_id`（带索引）、`reviewed_by`、`reviewed_at` | 状态增加 `pending_review`、`rejected`；`library_asset_id` 指向提交认证的素材库素材 |
+| `ark_portrait_group_grants`（新表） | `group_id`、`user_id`、`created_at`，`(group_id, user_id)` 唯一 | 平台素材组授权给指定用户；`grant_all` 时不写行 |
+
+迁移把设置项 `portraitEnabled` 改名为 `realEnabled`；旧版「加入素材库」写入的真人图片（`metadata.source=ark-portrait` 且带 `arkAssetId`）转为 `ark` 分类并写入 `arkCertification`，同时删除已废弃的手动 `portraitCertified` 标记。旧素材组均视为用户自建的真人组，旧素材不进入审核。素材业务分类新增 `ark`「方舟认证」，只由服务端写入。收费订单使用 `billing_orders`，场景 `ark_asset_group`，幂等键 `ark-group:session:<id>`（真人）或 `ark-group:group:<id>`（虚拟）。
+
+## 站点姿势库（Schema 85）
+
+版本 85 `pose_library` 只建两张新表，不改写既有数据。代码仓库和镜像不携带姿势图片，图片由管理员同步到数据目录 `pose-library/<条目ID>/`（`image.*` 原图、`thumb.*` 缩略图），不进入 `resources` 表，也不计入任何账号的上传额度和文件容量。导入与同步流程见 [姿势库](/docs/canvas/pose-library)。
+
+| 表 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `pose_library_sources` | 导入来源及署名（`key` 主键、名称、署名、主页、同步用的 `base_url`） | 同一来源重复导入只更新署名和地址；来源下没有条目时随最后一次删除一起移除 |
+| `pose_library_items` | 每行是一个姿势的一个视角：`source_key + external_key` 唯一，`group_key` 把同一姿势的多视角归为一组；`system / category / name / angle / code` 为展示与筛选字段，`search_text` 为小写检索文本 | `status` 为 `pending`（待同步）/ `ready`（文件已落盘）/ `failed`（`error` 记录原因）；用户只看到 `enabled = true` 且 `ready` 的条目。`remote_thumb / remote_image` 是导入时拼好的下载地址，`image_file / thumb_file` 是相对 `pose-library/` 的落盘路径，`image_sha256` 用于用户选用时的上传幂等键 |
+
+重新导入只更新元数据和下载地址，已同步的文件不动，`failed` 条目回到 `pending`。删除条目先删记录再清理图片目录；用户已插入画布的姿势图是选用时复制出的用户资源（`resources` 行，按普通上传计入该用户额度），不受删除影响。
+
+## 分时与上下文 Token 价格（Schema 84）
+
+版本 84 `token_price_rules` 只补列，旧价格档规则为空且关闭，旧订单快照为空串，结算结果不变：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_model_price_tiers.token_price_rules_enabled` | 价格档是否启用分时与上下文价格 | `NOT NULL DEFAULT false`；关闭时规则保留但不参与报价与结算 |
+| `channel_model_price_tiers.token_price_rules` | 规则 JSON 数组，每条含 `enabled`、`weekdays`（1 周一 … 7 周日）、`start`（HH:MM，含）、`end`（HH:MM，不含，可为 24:00）、`minInputTokens`（含）、`maxInputTokens`（不含，0 不限）与四项 Token 单价（输入 / 输出 / 缓存读取 / 缓存写入，单位同价格档售价） | `NOT NULL DEFAULT '[]'`；只允许文本 Token 档，最多 48 条；开始必须早于结束，跨零点拆成两条；单价上限与基础 Token 单价相同 |
+| `billing_orders.token_price_rules_json` | 下单时所在时段（东八区）启用的候选规则快照，单价已按分组与计价货币换算为微积分 | `NOT NULL DEFAULT ''`；空串表示只按基础单价结算；快照损坏时结算报错，不静默回退基础价 |
+| `billing_orders.token_price_rule` | 结算命中的规则序号（从 1 起），0 表示按基础 Token 单价 | `NOT NULL DEFAULT 0`；命中规则时消费流水备注写明第几条 |
+
+时段在创建任务（含重试，重试会新建订单）时按东八区时间锁定，前台模型换供应线路时沿用原订单创建时的时段；结算按上游返回的真实 `input_tokens`（含缓存命中与缓存写入）在候选规则中取第一条区间命中的，全部未命中时使用订单的基础 Token 单价。预授权按估算输入 Token 选档，实际命中更贵的档位时按 Token 结算规则补扣。前台模型「统一价」策略不读取这些规则；「跟随渠道」策略与系统渠道直连共用同一套下单逻辑。批量调价只改基础售价，不改规则单价。
+
+## 技能管理员修改记录（Schema 83）
+
+版本 83 `skill_admin_edits` 为 `skills` 增加两个可空时间列，旧技能均为空，同步行为不变：
+
+| 列 | 含义 |
+| --- | --- |
+| `admin_info_edited_at` | 管理员最近一次修改基本信息的时间。非空时内置技能启动同步不覆盖名称、简介、分类、`markdown_url`、`showcase_media_json`、`extra_info`；GitHub 同步保留名称和简介 |
+| `admin_content_edited_at` | 管理员最近一次在后台保存文件并生成新版本的时间。非空时内置技能启动同步不再用内置文件包生成新版本，也不覆盖 `instruction` |
+
+`skills.status` 为 `1` 表示上架、`0` 表示下架，只由后台上下架接口修改；内置技能启动同步和整行保存都不写该列。
+
+## 文本 Token 缓存写入价（Schema 82）
+
+版本 82 `token_cache_write_price` 只补列，全部为 `NOT NULL DEFAULT 0`，旧价格档和旧账单的结算结果不变：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_models.cache_write_token_price_microcredits` / `channel_model_price_tiers.cache_write_token_price_microcredits` | 文本 Token 售价的缓存写入单价（每百万 Token 微积分） | 默认 0 表示缓存写入不单独收费；视频 Token 必须为 0；上限与其他 Token 单价相同 |
+| `channel_model_price_tiers.cost_cache_write_token_price_microcredits` | 管理员成本价的缓存写入单价 | 只用于成本核算，不进入用户目录 |
+| `logical_models.cache_write_price_microcredits` | 统一定价前台模型的缓存写入单价 | 跟随渠道价格时为 0 |
+| `billing_orders.cache_write_token_price_microcredits` / `cost_cache_write_token_price_microcredits` | 下单时的售价与成本价快照 | 结算只读快照，不反查当前价格 |
+| `billing_orders.cache_write_tokens` / `api_call_logs.cache_write_tokens` | 本次写入提示词缓存的输入 Token | 已计入 `input_tokens`；结算时普通输入 = `input_tokens - cached_tokens - cache_write_tokens` |
+
+调用日志把各协议 usage 归一为同一口径：`input_tokens` 含缓存命中和缓存写入。Anthropic 原生 usage 的 `input_tokens` 不含 `cache_read_input_tokens` 与 `cache_creation_input_tokens`，写日志时补齐为总输入；百炼与 OpenRouter 的缓存写入分别读 `prompt_tokens_details.cache_creation_input_tokens` 和 `cache_write_tokens`。Token 预授权按输入价与缓存写入价中较高者估算全部输入 Token。
+
 ## Agent 记忆文件列补齐（Schema 77）
 
 版本 77 `agent_memory_document_columns` 只做补列：确保 `agent_memory_documents.next_entry_seq` 与 `agent_memory_document_revisions.call_id` 存在，并把空值回填为 `0` / 空串。开发期的早期构建执行 v76 时这两列还没加入模型，v76 已记为完成、校验和不能再改，缺列会让创建 Agent 轮次时读取记忆文件失败（`no column named next_entry_seq`）。新库由 v76 一次建全，v77 是空操作；不改写既有记忆内容。
@@ -46,6 +122,8 @@ description: 影策后端核心持久化表与状态边界
 版本 73 `drama_episode_source_format` 为 `drama_episodes` 增加 `source_format`（最长 16 字）：`novel` 小说原文需改编，`script` 用户写好的剧本只拆镜、台词逐字保留，`storyboard` 用户做好的分镜按原镜头转录。旧集为空串，按 `novel` 处理。分镜原文是 JSON（`{"shots":[…]}` 或镜头数组）或带表头的 Markdown 表格 / 制表符文本时，剧本阶段直接解析入库，不调用文本模型。
 
 逐集追加（`POST /dramas/:id/episodes`）在同一事务内写入一行 `project_units`（`kind=chapter`，`position` 为末尾）和一行 `drama_episodes`（`number` 为当前最大值 + 1），并把 `drama_productions.plan_cursor` 推过这一章、保持 `plan_done=true`，调度循环不会再把这一章交给分集规划；`plan_done=false` 时拒绝追加。
+
+插到某一集前后（同一接口带 `anchorEpisodeId` / `position`）不改表结构，在同一事务内完成：新集的 `number` 取锚点集号（之前）或锚点集号 + 1（之后），这个号及之后的集整体 + 1；新章节的 `position` 取锚点集章节的最小值（之前）或最大值 + 1（之后），这个位置及之后的章节（含预留章节）整体 + 1，`drama_casts.look_from_chapter` / `look_to_chapter` 中不小于新章节号的值同步 + 1。删除一集（`DELETE /dramas/:id/episodes/:episodeId`）在同一事务内删除本集的 `drama_takes`（段视频与成片版本）、`drama_jobs`、`drama_segments`、`drama_shots` 与 `drama_episodes` 行，之后的集号整体 − 1；只属于这一集的章节改为 `status=reserved`，`plan_cursor` 重算为已加入制作的章节数。`(project_id, number)` 唯一，集号平移先把受影响行写成负数再写回目标值，避免逐行加减时撞号；`title` 仍是“第 N 集”的集与 `drama_jobs.label` 开头的“第 N 集”随新集号改写（标签改写不更新 `updated_at`）。删除后不再被引用的段视频、尾帧与成片资源按孤儿资源规则清理。
 
 导入长篇时只选部分章节：没选中的章节同样写入 `project_units`，`status=reserved`（预留，未加入制作）。资产提取、分集规划与规划游标 `plan_cursor` 只看 `status<>reserved` 的章节；加入制作（`POST /dramas/:id/chapters/produce`）在同一事务内把章节改为 `ready`、追加对应的 `drama_episodes`，并把 `plan_cursor` 设为已加入制作的章节数，只在 `plan_done=true` 时允许。
 
@@ -134,7 +212,7 @@ description: 影策后端核心持久化表与状态边界
 
 剧情段按连续场景切分，并保证每段总时长不超过所选视频模型的单次上限；单个镜头超过上限时改编失败并提示调整分镜规则。第 2 段起的视频请求以上一段视频的最后一帧作为首帧（`image_to_video`），上一段未生成时本段排队等待；开场段使用参考图（`reference_to_video`），模型不支持时退回 `text_to_video`。参考图按“角色 → 道具 → 场景”编号，与提示词里的“参考图N”一致，提交时在提示词开头追加对应说明。最后一帧由后端用 ffmpeg 抽取，镜像需包含 ffmpeg。
 
-作品设置 `settings_json` 保存画幅、单集时长 `episodeSeconds`（30–1200 秒）、风格、对白语言、审阅方式 `reviewMode`（sample 先完整做出第 1 集样片 / every 每集确认提示词 / auto）、生成节奏 `mediaMode`（manual 新作品默认，先只跑文本 / auto）、参考图方案 `assets`、分镜规则 `storyboard`（剧情段切法 `segmentMode`：auto 智能，在场景切换处断开、单段不超过视频模型单次上限；fixed 固定，每段 `segmentSeconds` 秒、只按时长装箱；range 范围，每段 `segmentMinSeconds`–`segmentMaxSeconds` 秒，达到下限后在场景切换处断开。秒数 4–60，三种模式的数值都保存，任何模式实际都不超过视频模型单次上限；`pacing` rapid/fast/standard/relaxed/slow 决定单镜 1.5–3 / 1.5–4 / 2–6 / 2.5–8 / 3–10 秒（缺省 fast）；`dialogue` dense/standard/sparse 约每 3 / 4.5 / 7 秒一句台词或旁白；`transition`、`transitionMs`（150–1500 毫秒，缺省 150））、视频提示词技能 `promptSkill`（`skillId`、`skillName`、`path`，撰写段提示词时把该技能文件全文交给文本模型；保存与撰写时都校验当前用户可读，不可读直接报错）、并发与 text/image/video 三类模型。旧版分镜规则字段 `durationMode`、`fixedSeconds`、`minSeconds`、`maxSeconds` 已删除，读取时忽略，下次保存设置即从 JSON 中去掉。
+作品设置 `settings_json` 保存画幅、单集时长 `episodeSeconds`（30–1200 秒）、风格、对白语言、审阅方式 `reviewMode`（sample 先完整做出第 1 集样片 / every 每集确认提示词 / auto）、生成节奏 `mediaMode`（manual 新作品默认，先只跑文本 / auto）、参考图方案 `assets`、分镜规则 `storyboard`（剧情段切法 `segmentMode`：auto 智能，在场景切换处断开、单段不超过视频模型单次上限；fixed 固定，每段 `segmentSeconds` 秒、只按时长装箱；range 范围，每段 `segmentMinSeconds`–`segmentMaxSeconds` 秒，达到下限后在场景切换处断开。秒数 4–60，三种模式的数值都保存，任何模式实际都不超过视频模型单次上限；`pacing` rapid/fast/standard/relaxed/slow 决定单镜 1.5–3 / 1.5–4 / 2–6 / 2.5–8 / 3–10 秒（缺省 fast）；`dialogue` dense/standard/sparse 约每 3 / 4.5 / 7 秒一句台词或旁白，单句 12 / 16 / 20 字、气口 0.3 / 0.5 / 0.5 秒，语速统一每秒 4.5 字；custom 时按 `speechRate`（语速 2–8 字/秒）、`lineSeconds`（每句间隔 1.5–20 秒）、`lineMaxRunes`（单句 4–40 字）、`linePauseMs`（气口 100–2000 毫秒）计算镜头时长并写进剧本与段视频提示词，缺项按标准档补齐，切回预设档时保留这四项；`transition`、`transitionMs`（150–1500 毫秒，缺省 150））、视频提示词技能 `promptSkill`（`skillId`、`skillName`、`path`，撰写段提示词时把该技能文件全文交给文本模型；保存与撰写时都校验当前用户可读，不可读直接报错）、并发与 text/image/video 三类模型。旧版分镜规则字段 `durationMode`、`fixedSeconds`、`minSeconds`、`maxSeconds` 已删除，读取时忽略，下次保存设置即从 JSON 中去掉。
 
 `settings_json` 另有以下可选键，不改表结构，旧作品缺省时按括号里的默认处理：`videoResolution`（剧情段视频分辨率，取自视频模型声明的档位；空为模型默认）、`bibleSkill` / `scriptSkill`（资产提取、分镜拆分的写作技能，格式同 `promptSkill`；空为内置规则）、`storyboard.performance` 与 `storyboard.cameraMotion`（1–10 整数，缺省或 0 按 5）、`assets.propResolution` / `assets.sceneResolution`（道具、场景参考图分辨率；`assets.resolution` 只用于角色参考图，旧作品的道具、场景改为按模型默认档位）、`models.bibleText` / `scriptText` / `promptText` / `characterImage` / `propImage` / `sceneImage`（按步骤或参考图类型单独指定的模型，空为沿用 `models.text` / `models.image`）。剧情段工作的 `payload_json` 增加 `maxChars`（撰写时的正文字符上限）与 `condensed`（本次已自动精简次数），只在调度内部使用。
 
@@ -179,6 +257,10 @@ Schema 53 新增 `login_logs`，新库初始化、既有库升级和 SQLite → 
 
 失败登录保留逐条事件，识别不了用户时 `user_id=null`；邮件/手机号尝试账号脱敏，内部错误只记固定分类。密码、验证码、OAuth state/code、Cookie、Token 不进入日志。请求校验/频控拒绝也尝试记录失败，记录失败会输出明确的服务端诊断；原请求仍维持失败状态。不把刷新、重新核验个人身份或自然过期当作登录/主动退出，不补造历史，不自动删除日志。
 
+
+## 注册与登录配置
+`system_settings` 的 `registration` 键保存注册开关与服务协议：`enabled`、`agreementTitle`、`agreementContent`，以及登录注册打开方式 `loginMode`（`modal` 弹窗 / `page` 独立页面）。`loginMode` 缺失时按 `modal` 读取，旧记录无需迁移；不新增结构迁移，不改变全局 schema 版本。
+
 ## 分片上传预留
 
 Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`expires_at`。创建会话时在数据库事务内检查并行会话数、现有资源容量、未到期预留和每日上传用量，更新既有 `user_daily_upload_usages` 后插入预留。SQLite 先取得写锁，PostgreSQL 使用账号级事务 advisory lock。
@@ -205,6 +287,8 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 短剧表直接持有的资源不在任何 JSON 文档里，单独查询并记为 `短剧` 引用：`drama_casts.image_resource_id`、`drama_segments.video_resource_id` / `tail_frame_resource_id`、`drama_episodes.final_resource_id` 与 `drama_takes.resource_id`（只看当前用户的作品）。素材“彻底删除”和 24 小时孤儿资源清理都保留这些资源；此前它们未纳入引用快照，上传的参考图与段视频尾帧可能被误清理。
 
+反馈附件只记录在 `user_feedbacks.attachments` JSON 中，引用快照按提交者读取并记为 `用户反馈` 文档引用；孤儿清理在删除事务内也会再次检查该字段，管理员删除资源时显示为阻塞引用。此前附件未纳入快照，提交 24 小时后会被当作孤儿删除。已上传但未提交反馈的附件仍按孤儿规则清理。
+
 ## 结构迁移与版本
 
 版本 52 `user_avatar_presets` 为 `users` 新增 `avatar_preset`，保存系统头像的稳定标识：`person`、`director`、`camera`、`cat`、`rabbit`、`robot`、`rocket`、`sparkles`。系统头像由前端共享组件渲染；选择时原子更新 default 模式、预设标识并清除上传图片。上传个人头像保留上次系统头像偏好，后续可以再次选择；未知标识被拒绝，不保存客户端提供的任意图片地址。
@@ -213,7 +297,7 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 `auth_sessions.reauthenticated_at` 记录当前会话的 Linux.do 重新核验时间，有效 5 分钟；`o_auth_states.reauth_user_id/reauth_session_id` 绑定发起重新核验的账号及会话。重新核验只允许原绑定的第三方身份，不创建账号或新登录会话。`auth_verifications.session_id/credential_hash` 将 `profile_email` 用途的验证码绑定到当前用户、当前会话和密码状态。密码、邮箱修改及旧会话撤销在同一事务提交；登录会话签发同时检查账号凭据，阻止并发旧密码登录在撤销之后再创建会话。升级执行 `migrate-schema up` / `verify`，禁止手工修改既有迁移记录。
 
-当前结构版本为 77，版本 77 的记忆文件列补齐、版本 76 的 Agent 记忆文件与技能自动发现、版本 75 的用户分组与多币种计价、版本 74 的剧情段参考图指定、版本 73 的短剧单集素材类型与版本 72 的推广中心表见本页首节；版本 61–67 的短剧自动制作表与版本 70 的作品补传表见本页首节；版本 59 `channel_model_protocol_length` 将 `channel_models.protocol` 从 `varchar(32)` 扩为 `varchar(64)`，保留既有记录并允许存储 33 字符的 MediaKit 协议 ID。版本 58 的记忆提案与恢复结构见本页首节。版本 56 `sql_perf_indexes` 为 `api_call_logs` 与 `tasks` 增加 `created_at_epoch`（Unix 秒），回填既有 `created_at` 并分别创建 `idx_api_logs_created_epoch`、`idx_tasks_created_epoch`，SQLite 时间范围查询使用裸列以命中索引；新记录通过 `BeforeCreate` 从 `created_at` 派生该值。另增加 `api_call_logs(request_kind, status, created_at)` 与 `credit_ledger_entries(user_id, type)` 复合索引。版本 55 `provider_catalog_source` 为 `model_channels` 增加 `catalog_provider_id`（最长 64 字、非空、默认空字符串、带索引），为 `channel_models` 增加 `catalog_model_key`（最长 120 字、非空、默认空字符串），记录一键接入的目录服务商与推荐模型，仅用于来源展示和“已接入”计数，不参与路由、启停或计费。版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
+当前结构版本为 87，版本 87 的灵感上新、版本 86 的方舟素材组与版本 85 的站点姿势库见本页首节；版本 77 的记忆文件列补齐、版本 76 的 Agent 记忆文件与技能自动发现、版本 75 的用户分组与多币种计价、版本 74 的剧情段参考图指定、版本 73 的短剧单集素材类型与版本 72 的推广中心表见本页首节；版本 61–67 的短剧自动制作表与版本 70 的作品补传表见本页首节；版本 59 `channel_model_protocol_length` 将 `channel_models.protocol` 从 `varchar(32)` 扩为 `varchar(64)`，保留既有记录并允许存储 33 字符的 MediaKit 协议 ID。版本 58 的记忆提案与恢复结构见本页首节。版本 56 `sql_perf_indexes` 为 `api_call_logs` 与 `tasks` 增加 `created_at_epoch`（Unix 秒），回填既有 `created_at` 并分别创建 `idx_api_logs_created_epoch`、`idx_tasks_created_epoch`，SQLite 时间范围查询使用裸列以命中索引；新记录通过 `BeforeCreate` 从 `created_at` 派生该值。另增加 `api_call_logs(request_kind, status, created_at)` 与 `credit_ledger_entries(user_id, type)` 复合索引。版本 55 `provider_catalog_source` 为 `model_channels` 增加 `catalog_provider_id`（最长 64 字、非空、默认空字符串、带索引），为 `channel_models` 增加 `catalog_model_key`（最长 120 字、非空、默认空字符串），记录一键接入的目录服务商与推荐模型，仅用于来源展示和“已接入”计数，不参与路由、启停或计费。版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
 
 版本 54 `workbench_tools_and_presets` 新增 `workbench_tools` 与 `workbench_presets`：工具记录生图/视频类型、分类、名称、说明、资源 ID、排序、能力/指南 JSON、启用状态、版本和操作人；预设记录工具外键、名称、说明、提示词模板、默认参数 JSON、排序、启用状态、版本和操作人。普通用户目录只返回启用工具与预设；管理写入均做管理员校验和审计。工具图标/封面必须引用管理员名下就绪图片资源，发布后的引用进入资源删除保护；用户目录通过服务端授权的短期 display 资源地址展示，不放宽资源所有者访问边界。工作台任务使用专属 DTO，由服务端确认工具/预设仍启用、参考资源归属与媒体类型，并从逻辑模型目录解析执行配置后复用现有任务 admission、计费和队列。`imageWorkbenchEnabled` 与 `videoWorkbenchEnabled` 位于 `feature_availability` JSON，默认关闭；分别保护目录读取和新任务提交。版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
 
@@ -244,7 +328,7 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 历史迁移说明：版本 2 为 `schema_migrations.applied_at` 增加 `idx_schema_migrations_applied_at` 索引；版本 3 `asset_taxonomy_candidate_identity` 为资产候选增加规范化名称和来源，收敛资产分类，并为待确认候选建立项目内部分唯一索引；版本 4 `resource_upload_key` 为资源上传幂等补充 `resources.upload_key` 列和用户维度唯一索引；版本 5 `payment_topup` 创建积分充值、支付通知和对账所需结构；版本 6 `resource_playback_variant` 增加资源播放副本状态；版本 7 `asset_library_folders` 增加用户素材自定义分类及 `assets.folder_id`；版本 8 `logical_model_active_code` 将前台模型 code 的唯一约束限定为未归档记录；版本 9 `channel_presentation` 为渠道添加 `public_alias`（默认空字符串）与 `sort_order`（默认 0），为渠道模型添加 `sort_order`（默认 0），不重写既有凭据、价格或能力配置；版本 10 `creation_runtime` 创建创作运行与提交表，并为任务增加可空且唯一的 `creation_submission_id`，旧任务无需伪造提交标识即可继续使用；版本 11 `cloud_agent_runtime` 创建 `cloud_agent_executions`；版本 12 `agent_token_charge_limit` 为账单增加 Agent Token 收费上限；版本 13 `cloud_agent_canvas_mutation` 持久化 Agent 画布变更；版本 14 `cloud_agent_recovery_control` 增加运行恢复控制字段和旧运行回填；版本 15 `agent_profiles` 创建常驻偏好表；版本 16 `agent_lessons` 创建用户记忆表（含分类、路线 JSON、注入/查阅计数）；版本 17 `agent_lessons_owner_index` 为 `(author_user_id, status)` 增加复合索引；版本 18 `agent_memory_settings` 创建按用户隔离的压缩周期与最近一次压缩任务状态；版本 19 `payment_plugin_version` 为已有 `payment_provider_configs` 和 `payment_orders` 补上 `plugin_version`，用于把配置和订单钉在具体插件版本上；版本 20 `banner_announcements` 创建首页常驻滚动通知表；版本 21 `banner_announcement_title_runs` 为通知标题增加样式分段；版本 22 `banner_announcement_notice_type` 增加通知类型底色；版本 23 `canvas_revision_history` 为既有画布回填 `revision = 1` 并新增历史快照与资源引用表。版本 24 `channel_model_label` 为渠道模型增加 `channel_label`（最长 80 字、非空、默认空字符串），不重写模型标识、上游 ID、价格或能力；版本 25 `video_token_formula_snapshot` 为账单增加视频公式用量及用量来源快照。版本 26 `channel_model_description` 为渠道模型增加 `description`（最长 500 字、非空、默认空字符串），供二级选项展示使用说明，不重写身份或价格。版本 27 `channel_credit_cost` 为价格档添加管理员积分成本，并在账单保存执行线路的成本快照；成本不进入普通用户 API。已发布版本的实现和校验和不得修改。
 
-渠道模型的文本能力 JSON 还可声明 `contextWindowTokens` 与 `maxOutputTokens`。这两个字段是模型能力合同，不是数据库或 Agent checkpoint 的容量配置；旧记录读取时补 128K / 16K 默认值。运行状态、journal 和 transcript 的持久化边界仍由既有 runtime 表及其 512KB checkpoint 校验负责，本阶段没有通过扩大 checkpoint 绕过模型上下文限制。
+渠道模型的文本能力 JSON 还可声明 `contextWindowTokens` 与 `maxOutputTokens`。这两个字段是模型能力合同，不是数据库或 Agent checkpoint 的容量配置；旧记录读取时补 128K / 16K 默认值。运行状态、journal 和 transcript 的持久化边界仍由既有 runtime 表及其 512KB checkpoint 校验负责，本阶段没有通过扩大 checkpoint 绕过模型上下文限制。文本能力的 `references.maxImages` 是最多识别图片数（0 = 不支持识图），`references.maxVideos` 是最多识别视频数：后台「支持视频识别」勾选框只读写这个值（不勾选 = 0，默认关闭），不另存布尔字段，也不需要 SQL 迁移；模型下拉据此显示「图×N · 视×N」。
 
 历史发布曾使用版本 51 `workbench_tools_and_presets`，后续版本将个人资料安全、头像预设和登录日志依次固定为 51–53，并将工作台迁移规范为 54。迁移器仅在版本 51 的名称为 `workbench_tools_and_presets` 且校验和精确为 `sha256:workbench-tools-presets-v51-20261014`、不存在更高迁移记录、且工作台表完整时，将该已成功应用记录在同一事务中归一到规范版本 54，然后继续应用 51–53；既有应用时间保留。其他未知名称、校验和或部分迁移状态仍拒绝启动，不通过删除、改名或伪造记录绕过检查。
 
@@ -339,7 +423,7 @@ docker compose -f docker-compose.deploy.yml up -d backend web
 | `skill_library_categories` | 保存个人技能库分类和管理员创建的平台分类 | personal 分类按用户隔离；platform 分类对所有用户可见；分类名在用户可见范围内唯一，删除分类只清除归类引用 |
 | `user_skill_states` | 保存用户的加入、收藏、安装版本、自动更新选择、该用户对技能的技能库分类，以及 Agent 使用方式和读取次数 | `library_category_id` 属于用户技能库元数据，不修改 `skills.tag` 等技能广场共享分类；`agent_mode`、`agent_use_count`、`agent_last_used_at` 见 Schema 76；技能正文读取仍经过公开性和归属校验 |
 
-技能库分类由 schema migration 39 创建/扩展；内置技能删除记录由 schema migration 40 创建。删除分类时在事务内清空对应 `user_skill_states.library_category_id` 后删除分类记录，不会级联删除任何技能。删除内置技能时写入 tombstone，后续启动同步会跳过该技能。
+技能库分类由 schema migration 39 创建/扩展；内置技能删除记录由 schema migration 40 创建。删除分类时在事务内清空对应 `user_skill_states.library_category_id` 后删除分类记录，不会级联删除任何技能。删除内置技能时写入 tombstone，后续启动同步会跳过该技能。管理员修改记录与上架状态见 Schema 83。
 
 规范化技能包保存在后端数据目录的 `skill-packages/<skill-id>/<version-id>.zip`，数据库只保存索引和版本指针。上传 ZIP 时强制校验 `SKILL.md`、路径越界、软链接、重复路径、文件数量和解压大小；GitHub 技能保存公开仓库、分支、子目录和提交 SHA，后台每 6 小时检查一次开启自动更新的技能，并记录最近检查、同步时间及失败状态。
 
@@ -500,7 +584,7 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 
 迁移 80 `payment_order_charge_method` 为 `payment_orders` 增加 `charge_amount_fen`、`charge_currency`（渠道实收金额与结算货币）、`exchange_rate_micros`（跨币种下单时的 1 USD 兑 CNY × 10⁶ 快照，同币种为 0）和 `payment_method`（渠道内支付方式，如易支付 `alipay` / `wxpay`），并把旧订单的实收金额与货币回填为商品金额与货币。回调、查单与对账按实收快照校验，修改汇率不影响已创建订单。
 
-迁移 81 `ark_portrait_assets` 新增三张表：`ark_portrait_sessions`（一次 H5 真人认证：发起人、一次性回调 `state` 唯一索引、加密的 `byted_token_cipher`、站点 / Region / ProjectName 快照、状态 `pending|verified|failed|expired`、`result_code`、`group_id`、30 分钟过期时间），`ark_portrait_groups`（用户名下的 LivenessFace 素材组，`(project_name, group_id)` 唯一，`source` 为 `liveness` 或管理员登记的 `manual`），`ark_portrait_assets`（组内素材：本地资源 ID、方舟 `ark_asset_id`、`asset_type`、审核状态与错误）。删除组或素材时先删方舟侧再删本地记录；删除本地资源不影响方舟侧已入库的素材。
+迁移 81 `ark_portrait_assets` 新增三张表（Schema 86 的扩展见本页首部「方舟素材组」）：`ark_portrait_sessions`（一次 H5 真人认证：发起人、一次性回调 `state` 唯一索引、加密的 `byted_token_cipher`、站点 / Region / ProjectName 快照、状态 `pending|verified|failed|expired`、`result_code`、`group_id`、30 分钟过期时间），`ark_portrait_groups`（用户名下的 LivenessFace 素材组，`(project_name, group_id)` 唯一，`source` 为 `liveness` 或管理员登记的 `manual`），`ark_portrait_assets`（组内素材：本地资源 ID、方舟 `ark_asset_id`、`asset_type`、审核状态与错误）。删除组或素材时先删方舟侧再删本地记录；删除本地资源不影响方舟侧已入库的素材。
 
 电商 Agent 的迁移 79 新增八张电商项目、知识与 Agent 执行表及知识域索引，详见 [电商 Agent 与知识库](./ecommerce-agent)。上游既有迁移编号与校验值保持不变。
 
