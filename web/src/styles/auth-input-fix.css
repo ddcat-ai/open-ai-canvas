@@ -24,6 +24,19 @@
     color: var(--auth-foreground, #16181d);
 }
 
+/* 上游登录弹窗是“左侧深色品牌舞台 + 右侧浅色表单”的双色结构。
+   自定义皮肤会把 authCard 在浅色模式下也定义成深色，导致右侧跟着变黑；
+   表单区域改用当前页面主题的 surface/ink，不再沿用皮肤 authCard。 */
+.auth-dialog-form {
+    --foreground: var(--text-primary, #16181d);
+    --card-foreground: var(--text-primary, #16181d);
+    --popover-foreground: var(--text-primary, #16181d);
+    --auth-foreground: var(--text-primary, #16181d);
+    --auth-muted: var(--muted-foreground, #5f6774);
+    background: var(--background, var(--auth-card-bg));
+    color: var(--text-primary, #16181d);
+}
+
 .auth-dialog .ant-input,
 .auth-dialog .ant-input-affix-wrapper > input.ant-input,
 .auth-dialog .ant-input-affix-wrapper textarea.ant-input {
