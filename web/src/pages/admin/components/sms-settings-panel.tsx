@@ -9,6 +9,7 @@ import { getAdminSmsSetting, testAdminSms, updateAdminSmsSetting, type SmsSettin
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "./admin-ui";
 import SmsAuthPolicyPanel, { type SmsPolicyPanelState } from "./sms-auth-policy-panel";
+import "./sms-settings.css";
 import {
     hasSmsChanges,
     isDraftProviderReady,
