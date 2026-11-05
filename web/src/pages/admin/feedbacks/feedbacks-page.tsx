@@ -1,11 +1,12 @@
 import { useEffect, useState, useCallback } from "react";
-import { App, Button, Input, Popconfirm, Select, Space, Table, Tag, Image as AntImage, Segmented } from "antd";
+import { App, Button, Input, Popconfirm, Select, Space, Switch, Table, Tag, Image as AntImage, Segmented } from "antd";
 import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
 import type { ColumnsType } from "antd/es/table";
 import { AlertCircle, Archive, ArchiveRestore, Bug, CheckCircle2, Clock, FileText, Inbox, Lightbulb, MessageSquare, Paperclip, Play, RefreshCw, Search, Send, UserRound, Clock3 } from "lucide-react";
 
 import { getAdminFeedbacks, updateAdminFeedback, archiveAdminFeedback, type FeedbackItem, type FeedbackType, type FeedbackStatus, type FeedbackAttachment } from "@/services/api/feedback";
 import { adminResourceFileUrl } from "@/services/api/admin-storage";
+import { fetchAdminPlugins, setPluginPlatformAvailability } from "@/services/api/plugins";
 import { AdminPageFrame } from "../components/admin-shell";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +14,8 @@ export default function AdminFeedbacksPage() {
     const { message } = App.useApp();
 
     const [loading, setLoading] = useState(false);
+    const [feedbackEnabled, setFeedbackEnabled] = useState(true);
+    const [feedbackSwitchSaving, setFeedbackSwitchSaving] = useState(false);
     const [list, setList] = useState<FeedbackItem[]>([]);
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
@@ -53,6 +56,35 @@ export default function AdminFeedbacksPage() {
             setLoading(false);
         }
     }, [typeFilter, statusFilter, archivedTab, keyword, page, limit, message]);
+
+    useEffect(() => {
+        let live = true;
+        void fetchAdminPlugins()
+            .then(({ states }) => {
+                if (live) setFeedbackEnabled(states["user-feedback"]?.platformAvailable ?? true);
+            })
+            .catch(() => {
+                if (live) setFeedbackEnabled(true);
+            });
+        return () => {
+            live = false;
+        };
+    }, []);
+
+    const toggleFeedback = async (checked: boolean) => {
+        setFeedbackSwitchSaving(true);
+        const previous = feedbackEnabled;
+        setFeedbackEnabled(checked);
+        try {
+            await setPluginPlatformAvailability("user-feedback", checked);
+            message.success(checked ? "用户反馈入口已开放" : "用户反馈入口已关闭");
+        } catch (error) {
+            setFeedbackEnabled(previous);
+            message.error(error instanceof Error ? error.message : "更新用户反馈开关失败");
+        } finally {
+            setFeedbackSwitchSaving(false);
+        }
+    };
 
     useEffect(() => {
         void loadData();
@@ -257,6 +289,13 @@ export default function AdminFeedbacksPage() {
     return (
         <AdminPageFrame title="用户反馈收件箱" description="集中查阅全站用户提交的 Bug 缺陷、功能提议与体验建议，支持收件箱式答复与历史归档管理" scroll>
             <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-4 py-3">
+                    <div>
+                        <p className="text-sm font-medium text-foreground">前台用户反馈入口</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">关闭后隐藏工作台的反馈按钮，不影响历史反馈和后台查看。</p>
+                    </div>
+                    <Switch checked={feedbackEnabled} loading={feedbackSwitchSaving} onChange={(checked) => void toggleFeedback(checked)} checkedChildren="开放" unCheckedChildren="关闭" />
+                </div>
                 {/* Metrics Cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="rounded-xl border border-border/70 bg-card p-4 flex items-center justify-between">
