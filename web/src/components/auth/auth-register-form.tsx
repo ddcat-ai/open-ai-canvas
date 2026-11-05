@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { clearInviteCode, readInviteCode } from "@/lib/auth-entry";
-import { getInvitePolicy } from "@/services/api/invite";
 import { getAuthSession, linuxDOLoginURL, register } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { emptyVerification, verificationMethods, type VerificationMethod } from "@/services/api/verification";
@@ -30,21 +29,7 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const registering = useRef(false);
     // 二开邀请码由登录路由从 ?invite= 写入会话缓存；弹窗与独立页面都从这里读取。
     const [inviteCode, setInviteCode] = useState(readInviteCode);
-    const [inviteEnabled, setInviteEnabled] = useState(false);
     const agreement = useAuthAgreement(settings);
-    useEffect(() => {
-        let live = true;
-        void getInvitePolicy()
-            .then(({ policy }) => {
-                if (live) setInviteEnabled(policy.enabled);
-            })
-            .catch(() => {
-                if (live) setInviteEnabled(false);
-            });
-        return () => {
-            live = false;
-        };
-    }, []);
     const agreementTitle = agreement.title;
 
     const registrationClosed = settings?.registrationEnabled === false;
@@ -139,7 +124,6 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
                     />
                     <Input size="large" value={displayName} onChange={(event) => setDisplayName(event.target.value)} aria-label={t("auth.register.displayName")} placeholder={t("auth.register.displayNamePlaceholder")} disabled={disabled} />
                 </div>
-                {inviteEnabled ? (
                     <Input
                         size="large"
                         value={inviteCode}
@@ -150,7 +134,6 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
                         autoComplete="off"
                         disabled={disabled}
                     />
-                ) : null}
                 {settings?.firstUser ? (
                     <Input
                         size="large"
