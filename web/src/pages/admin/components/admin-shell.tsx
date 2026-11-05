@@ -133,15 +133,9 @@ const adminNavigation: AdminNavigationGroup[] = [
     },
     {
         key: "ecommerce-agent",
-        label: "电商 Agent 配置",
+        label: "电商 Agent",
         items: [
-            { path: "/admin/ecommerce/agent", label: "开放状态、阶段模型与创作助手", shortLabel: "配置", icon: <Bot className="size-4" /> },
-        ],
-    },
-    {
-        key: "ecommerce-knowledge",
-        label: "知识与技能",
-        items: [
+            { path: "/admin/ecommerce/agent", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" /> },
             { path: "/admin/ecommerce/library", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" /> },
         ],
     },
