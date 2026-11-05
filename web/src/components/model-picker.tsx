@@ -471,9 +471,11 @@ export function ModelLabel({
     const channel = resolveModelChannel(config, model);
     const logicalCost = channel.modelCosts?.find((item) => item.model === modelOptionName(model));
     const logicalSpec = logicalCost?.logicalCapabilitySpec;
-    const videoProfile = capability === "video" ? modelCapabilityConfigFor(config, model).video : undefined;
-    const videoSummary = videoProfile ? [videoProfile.durationSupported === false ? "" : formatDurationSummary(videoProfile), videoProfile.resolutions.map((item) => item.toUpperCase()).join("/")].filter(Boolean).join(" · ") : "";
-    const capabilityTag = referenceCapabilityTag(videoProfile?.references);
+    const profile = modelCapabilityConfigFor(config, model);
+    const videoProfile = capability === "video" ? profile.video : undefined;
+    const videoSummary = videoProfile ? [videoProfile.durationSupported === false ? "" : formatDurationSummary(videoProfile), videoProfile.resolutions.map((item) => item.toUpperCase()).join("/")].filter(Boolean).join(" 路 ") : "";
+    const referenceProfile = capability === "video" ? profile.video?.references : capability === "text" ? profile.text?.references : undefined;
+    const capabilityTag = referenceCapabilityTag(referenceProfile);
     const modelTags = capabilityTag ? [capabilityTag, ...(logicalCost?.tags || [])] : logicalCost?.tags;
     const capabilitySummary =
         disabledReason ||
