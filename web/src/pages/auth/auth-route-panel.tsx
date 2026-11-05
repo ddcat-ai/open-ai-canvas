@@ -3,7 +3,7 @@ import { App } from "antd";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { AuthPanel } from "@/components/auth/auth-panel";
-import { authPageURL, rememberReferralCode, safeAuthNext, type AuthView } from "@/lib/auth-entry";
+import { authPageURL, rememberInviteCode, safeAuthNext, type AuthView } from "@/lib/auth-entry";
 import { useUserStore } from "@/stores/use-user-store";
 
 /** 独立登录页：视图切换与登录成功都通过路由完成，next 沿用地址栏参数。 */
@@ -15,7 +15,7 @@ export function AuthRoutePanel({ view }: { view: AuthView }) {
     const hydrated = useUserStore((state) => state.hydrated);
     const next = safeAuthNext(params.get("next"));
     // 首次渲染即写入推广码，注册表单在同一轮渲染里读取。
-    useState(() => rememberReferralCode(params.get("ref")));
+    useState(() => rememberInviteCode(params.get("invite") || params.get("ref")));
 
     // 已登录用户直接进入目标页面。
     useEffect(() => {

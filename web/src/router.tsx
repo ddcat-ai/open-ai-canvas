@@ -71,13 +71,11 @@ const ProjectsPage = workspaceRoutePages.projects;
 const ProjectDetailPage = workspaceRoutePages.projectDetail;
 const ProjectCreatePage = workspaceRoutePages.projectCreate;
 const SettingsPage = workspaceRoutePages.settings;
-const ReferralPage = workspaceRoutePages.referral;
 const SubscriptionsAdminPage = lazyAdminPage(() => import("@/pages/admin/subscriptions/subscriptions-page"));
 const AdminInvitesPage = lazyAdminPage(() => import("@/pages/admin/invites/invites-page"));
 const AdminWithdrawalsPage = lazyAdminPage(() => import("@/pages/admin/withdrawals/withdrawals-page"));
 const InviteSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/invite-settings-page"));
 const InvitePage = lazy(() => import("@/pages/invite"));
-const AdminReferralPage = lazyAdminPage(() => import("@/pages/admin/referral/referral-admin-page"));
 const TestVoiceRecording = lazy(() => import("@/pages/test-voice-recording"));
 const UserLayout = lazy(() => import("@/layouts/user-layout"));
 
@@ -191,7 +189,6 @@ export const router = createBrowserRouter([
             },
             { path: "/settings", element: <RequireAuth>{deferred(<SettingsPage />)}</RequireAuth> },
             { path: "/invite", element: <RequireAuth>{deferred(<InvitePage />)}</RequireAuth> },
-            { path: "/referral", element: <RequireAuth>{deferred(<ReferralPage />)}</RequireAuth> },
             { path: "/test-voice-recording", element: <RequireAuth>{deferred(<TestVoiceRecording />)}</RequireAuth> },
             {
                 path: "/projects",
@@ -277,7 +274,6 @@ export const router = createBrowserRouter([
                     { path: "invites", element: <AdminInvitesPage /> },
                     { path: "withdrawals", element: <AdminWithdrawalsPage /> },
                     { path: "settings/invite", element: <InviteSettingsPage /> },
-                    { path: "referral", element: <AdminReferralPage /> },
                     { path: "logs", element: <LogsPage /> },
                     { path: "settings", element: <Navigate to="runtime-policy" replace /> },
                     { path: "settings/appearance", element: <AppearanceSettingsPage /> },

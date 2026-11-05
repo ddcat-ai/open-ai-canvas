@@ -12,7 +12,7 @@ import { SiteComplianceFooter } from "@/components/layout/site-compliance-footer
 import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { useAuthLoginMode } from "@/hooks/use-auth-entry";
 import { aceternityMotion } from "@/lib/aceternity-motion";
-import { authDialogLanding, authViewFromPath, rememberReferralCode, safeAuthNext } from "@/lib/auth-entry";
+import { authDialogLanding, authViewFromPath, rememberInviteCode, safeAuthNext } from "@/lib/auth-entry";
 import { useAuthDialogStore } from "@/stores/use-auth-dialog-store";
 import { brandStudioLabel, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -40,7 +40,7 @@ function AuthDialogRedirect() {
     useEffect(() => {
         if (handled.current || signedIn) return;
         handled.current = true;
-        rememberReferralCode(params.get("ref"));
+        rememberInviteCode(params.get("invite") || params.get("ref"));
         const oauthError = params.get("oauth_error");
         if (oauthError) message.error(oauthError);
         useAuthDialogStore.getState().openDialog(authViewFromPath(location.pathname) ?? "login", next);

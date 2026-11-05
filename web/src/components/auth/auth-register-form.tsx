@@ -4,7 +4,7 @@ import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
-import { clearReferralCode, readReferralCode } from "@/lib/auth-entry";
+import { clearInviteCode, readInviteCode } from "@/lib/auth-entry";
 import { getAuthSession, linuxDOLoginURL, register } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { emptyVerification, verificationMethods, type VerificationMethod } from "@/services/api/verification";
@@ -27,8 +27,8 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const [submitting, setSubmitting] = useState(false);
     const [registerCountdown, setRegisterCountdown] = useState(0);
     const registering = useRef(false);
-    // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
-    const [referralCode] = useState(readReferralCode);
+    // 二开邀请码由登录路由从 ?invite= 写入会话缓存；弹窗与独立页面都从这里读取。
+    const [inviteCode] = useState(readInviteCode);
     const agreement = useAuthAgreement(settings);
     const agreementTitle = agreement.title;
 
@@ -59,8 +59,8 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
         setSubmitting(true);
         try {
             if (!settings?.firstUser && !verification.ticket) throw new Error(t("auth.register.needCode"));
-            await register({ username, ...(settings?.firstUser ? { email } : verification), displayName, password, acceptedTerms: agreementAccepted, ...(referralCode ? { referralCode } : {}) });
-            clearReferralCode();
+            await register({ username, ...(settings?.firstUser ? { email } : verification), displayName, password, acceptedTerms: agreementAccepted, ...(inviteCode ? { inviteCode } : {}) });
+            clearInviteCode();
             const { applyUserSession } = await import("@/lib/user-session");
             await applyUserSession(await getAuthSession());
             if (!settings?.firstUser) window.sessionStorage.setItem("yingce:model-setup-guide", "1");

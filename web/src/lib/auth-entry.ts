@@ -11,6 +11,7 @@ const AUTH_VIEW_PATHS: Record<AuthView, string> = {
 };
 
 const REFERRAL_CODE_STORAGE_KEY = "yingce:referral-code";
+const INVITE_CODE_STORAGE_KEY = "yingce:invite-code";
 
 export function authViewFromPath(pathname: string): AuthView | null {
     const entry = (Object.entries(AUTH_VIEW_PATHS) as Array<[AuthView, string]>).find(([, path]) => path === pathname);
@@ -61,4 +62,18 @@ export function readReferralCode() {
 
 export function clearReferralCode() {
     window.sessionStorage.removeItem(REFERRAL_CODE_STORAGE_KEY);
+}
+
+/** 二开邀请码只存在会话缓存；从 /invite 分享链接进入注册时自动带入。 */
+export function rememberInviteCode(value: string | null | undefined) {
+    const code = (value || "").trim().toUpperCase();
+    if (code) window.sessionStorage.setItem(INVITE_CODE_STORAGE_KEY, code);
+}
+
+export function readInviteCode() {
+    return window.sessionStorage.getItem(INVITE_CODE_STORAGE_KEY) || "";
+}
+
+export function clearInviteCode() {
+    window.sessionStorage.removeItem(INVITE_CODE_STORAGE_KEY);
 }
