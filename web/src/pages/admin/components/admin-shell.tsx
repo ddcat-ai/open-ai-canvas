@@ -100,6 +100,7 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/redemption-codes", label: "兑换码", shortLabel: "兑换", icon: <TicketCheck className="size-4" /> },
             { path: "/admin/subscriptions", label: "订阅套餐", shortLabel: "订阅", icon: <Gem className="size-4" /> },
             { path: "/admin/invites", label: "邀请记录", shortLabel: "邀请", icon: <UsersRound className="size-4" /> },
+            { path: "/admin/settings/invite", label: "邀请设置", shortLabel: "邀请设置", icon: <Settings2 className="size-4" /> },
             { path: "/admin/withdrawals", label: "提现审核", shortLabel: "提现", icon: <Banknote className="size-4" /> },
             { path: "/admin/announcements", label: "系统公告", shortLabel: "公告", icon: <BellRing className="size-4" /> },
             { path: "/admin/banner-announcements", label: "常驻通知", shortLabel: "通知", icon: <Megaphone className="size-4" /> },
