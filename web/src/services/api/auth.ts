@@ -2,24 +2,18 @@ import type { ModelChannel } from "@/stores/use-config-store";
 import type { BillingOrder, CreditLedgerEntry } from "@/services/api/wallet";
 import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
 import type { CanvasDrawingEngineSetting } from "@/lib/canvas/canvas-drawing-engine";
-import type { PublicUserGroup } from "@/services/api/user-groups";
 import type { FeatureAvailability } from "@/stores/use-user-store";
 import { http, apiBaseURL } from "@/services/api/request";
 import type { OSSConnectionTestInput, OSSConnectionTestResult, OSSProvider, S3Preset } from "@/lib/oss-settings";
 import type { VerificationPolicy } from "./verification";
 import type { AccountFileStorageUsage } from "@/services/api/resources";
+import type { PublicUserGroup } from "@/services/api/user-groups";
 
 let authSessionRequest: Promise<AuthSessionPayload> | null = null;
 let authSessionCache: { payload: AuthSessionPayload; expiresAt: number } | null = null;
-let authSessionGeneration = 0;
 
 export function invalidateAuthSessionCache() {
-    // A login/logout changes the server-side identity.  Invalidate both the
-    // short-lived cache and an in-flight guest request; otherwise the guest
-    // response can be applied after the successful login response.
-    authSessionGeneration += 1;
     authSessionCache = null;
-    authSessionRequest = null;
 }
 
 export type LocalUser = {
@@ -38,6 +32,8 @@ export type LocalUser = {
     identityUsername?: string;
     role: "admin" | "user";
     status: "active" | "disabled";
+    isPromoter?: boolean;
+    /** 分组编码；空串属于 default 分组。 */
     userGroup?: string;
     lastLoginAt?: string;
     createdAt: string;
@@ -57,6 +53,9 @@ export type AuthSessionPayload = {
     runtimeLimits?: RuntimeLimits;
     drawingEngine?: CanvasDrawingEngineSetting;
     features?: FeatureAvailability;
+    /** 当前账号能否进入推广中心；由后台推广设置和推广人标记共同决定。 */
+    referralAvailable?: boolean;
+    /** 当前账号所属分组的展示信息；分组配置缺失时为空。 */
     userGroup?: PublicUserGroup | null;
 };
 
@@ -101,6 +100,7 @@ export type ApiCallLog = {
     inputTokens: number;
     outputTokens: number;
     cachedTokens: number;
+    cacheWriteTokens?: number;
     usageAvailable: boolean;
     mediaCount: number;
     mediaPreviewUrl?: string;
@@ -326,12 +326,26 @@ export type AdminOSSSetting = {
 };
 
 export type AdminArkPrivateAssetSetting = {
+    /** Seedance 可信参考素材自动同步。 */
     enabled: boolean;
+    /** 开放用户自建真人 / 虚拟素材组，与可信素材自动同步相互独立。 */
+    realEnabled: boolean;
+    virtualEnabled: boolean;
+    realGroupLimit: number;
+    virtualGroupLimit: number;
+    /** 按组一次性收费；平台积分功能关闭时不生效。 */
+    billingEnabled: boolean;
+    realGroupPriceMicrocredits: number;
+    virtualGroupPriceMicrocredits: number;
+    realReviewRequired: boolean;
+    virtualReviewRequired: boolean;
+    realAuthorizationDays: number;
+    /** 方舟站点：火山引擎或 BytePlus 海外站，决定控制面域名。 */
+    site: "volcengine" | "byteplus";
+    /** 真人认证回调使用的站点公网根地址；为空时后端使用 CANVAS_PUBLIC_BASE_URL。 */
+    callbackBaseUrl: string;
     region: string;
     projectName: string;
-    site: string;
-    portraitEnabled: boolean;
-    callbackBaseUrl: string;
     accessKeyId: string;
     accessKeySecret?: string;
     hasAccessKeySecret: boolean;
@@ -413,48 +427,46 @@ export type RuntimePolicySetting = {
     updatedAt?: string;
 };
 
+/** 登录注册打开方式：modal 在当前页面弹窗，page 跳转独立的 /login 页面。 */
+export type AuthLoginMode = "modal" | "page";
+
+export type AuthSettings = VerificationPolicy & {
+    firstUser: boolean;
+    registrationEnabled: boolean;
+    linuxdoEnabled: boolean;
+    emailEnabled: boolean;
+    emailCodeRequired: boolean;
+    smsBindingAvailable: boolean;
+    emailBindingAvailable: boolean;
+    agreementTitle?: string;
+    agreementContent?: string;
+    loginMode: AuthLoginMode;
+};
+
 export function getAuthSettings() {
-    return http.get<
-        VerificationPolicy & {
-            firstUser: boolean;
-            registrationEnabled: boolean;
-            linuxdoEnabled: boolean;
-            emailEnabled: boolean;
-            emailCodeRequired: boolean;
-            smsBindingAvailable: boolean;
-            emailBindingAvailable: boolean;
-            agreementTitle?: string;
-            agreementContent?: string;
-            agreementConsentRequired: boolean;
-        }
-    >("/auth/settings");
+    return http.get<AuthSettings>("/auth/settings");
 }
 
-export function linuxDOLoginURL(next: string, acceptedTerms?: boolean, options?: { agreeToTerms?: boolean; inviteCode?: string }) {
+export function linuxDOLoginURL(next: string, acceptedTerms?: boolean) {
     const base = String(apiBaseURL).replace(/\/$/, "");
-    const params = new URLSearchParams({ next });
-    if (acceptedTerms !== undefined) params.set("acceptedTerms", String(acceptedTerms));
-    if (options?.agreeToTerms !== undefined) params.set("agreeToTerms", String(options.agreeToTerms));
-    if (options?.inviteCode) params.set("inviteCode", options.inviteCode);
-    return `${base}/auth/linuxdo/start?${params}`;
+    const termsQuery = acceptedTerms === undefined ? "" : `&acceptedTerms=${acceptedTerms ? "true" : "false"}`;
+    return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}`;
 }
 
-export function getAuthSession(options: { force?: boolean } = {}) {
+export function getAuthSession() {
     const now = Date.now();
-    if (!options.force && authSessionCache && authSessionCache.expiresAt > now) return Promise.resolve(authSessionCache.payload);
-    if (!options.force && authSessionRequest) return authSessionRequest;
-    const generation = authSessionGeneration;
-    const request = http
+    if (authSessionCache && authSessionCache.expiresAt > now) return Promise.resolve(authSessionCache.payload);
+    if (authSessionRequest) return authSessionRequest;
+    authSessionRequest = http
         .get<AuthSessionPayload>("/auth/session")
         .then((payload) => {
-            if (generation === authSessionGeneration) authSessionCache = { payload, expiresAt: Date.now() + 5_000 };
+            authSessionCache = { payload, expiresAt: Date.now() + 5_000 };
             return payload;
         })
         .finally(() => {
-            if (authSessionRequest === request) authSessionRequest = null;
+            authSessionRequest = null;
         });
-    authSessionRequest = request;
-    return request;
+    return authSessionRequest;
 }
 
 export function getSystemChannels() {
@@ -470,12 +482,29 @@ export function getAdminFeatureAvailability() {
 }
 
 export function updateAdminFeatureAvailability(
-    features: Partial<Pick<FeatureAvailability, "welcomeEnabled" | "shortDramaEnabled" | "taskCenterEnabled" | "creditsEnabled" | "subscriptionsEnabled" | "customChannelsEnabled" | "frontendModelsEnabled" | "pluginCenterEnabled" | "systemPluginsVisibleToUsers" | "inspirationSourcesVisible" | "imageWorkbenchEnabled" | "videoWorkbenchEnabled">>,
+    features: Partial<
+        Pick<
+            FeatureAvailability,
+            | "welcomeEnabled"
+            | "shortDramaEnabled"
+            | "taskCenterEnabled"
+            | "creditsEnabled"
+            | "customChannelsEnabled"
+            | "frontendModelsEnabled"
+            | "pluginCenterEnabled"
+            | "systemPluginsVisibleToUsers"
+            | "inspirationSourcesVisible"
+            | "imageWorkbenchEnabled"
+            | "videoWorkbenchEnabled"
+            | "ecommerceEnabled"
+            | "ecommerceVideoEnabled"
+        >
+    >,
 ) {
     return http.patch<{ features: FeatureAvailability }>("/admin/settings/features", features);
 }
 
-export async function login(input: { username: string; password: string; agreeToTerms?: boolean }) {
+export async function login(input: { username: string; password: string }) {
     const result = await http.post<{ user: LocalUser }>("/auth/login", input);
     // 登录会改变服务端会话身份，不能让登录前缓存的游客 session 污染后续恢复。
     invalidateAuthSessionCache();
@@ -494,7 +523,7 @@ export function resetPassword(input: { email: string; emailCode: string; passwor
     return http.post<{ reset: boolean }>("/auth/password-reset", input);
 }
 
-export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean; agreeToTerms?: boolean; inviteCode?: string }) {
+export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean; referralCode?: string }) {
     const result = await http.post<{ user: LocalUser }>("/auth/register", input);
     invalidateAuthSessionCache();
     return result;
@@ -536,7 +565,7 @@ export function listAdminUserAuditEvents(id: string, params: { page?: number; pa
     return http.get<{ events: AdminAuditEvent[]; total: number; page: number; pageSize: number }>(`/admin/users/${encodeURIComponent(id)}/audit-events`, { params });
 }
 
-export function updateAdminUser(id: string, input: Partial<Pick<LocalUser, "displayName" | "email" | "role" | "status" | "userGroup">> & { password?: string }) {
+export function updateAdminUser(id: string, input: Partial<Pick<LocalUser, "displayName" | "email" | "role" | "status" | "isPromoter" | "userGroup">> & { password?: string }) {
     return http.patch<{ user: LocalUser }>(`/admin/users/${encodeURIComponent(id)}`, input);
 }
 
@@ -652,8 +681,7 @@ export function updateAdminDrawingEngineSetting(input: Pick<CanvasDrawingEngineS
     return http.patch<{ setting: CanvasDrawingEngineSetting }>("/admin/settings/drawing-engine", input);
 }
 
-export type AdminApiLogParams = AdminListParams &
-    Pick<AnalyticsFilters, "from" | "to" | "userId" | "model" | "channelId"> & { recordType?: "request" | "download" | "all"; capability?: "text" | "image" | "video" | "audio" };
+export type AdminApiLogParams = AdminListParams & Pick<AnalyticsFilters, "from" | "to" | "userId" | "model" | "channelId"> & { recordType?: "request" | "download" | "all"; capability?: "text" | "image" | "video" | "audio" };
 
 export function listAdminApiLogs(params: AdminApiLogParams = {}) {
     return http.get<{ logs: ApiCallLog[]; total: number; page: number; pageSize: number }>("/admin/api-logs", { params });

@@ -121,6 +121,7 @@ const (
 	CreditLedgerSignupBonus  CreditLedgerType = "signup_bonus"
 	CreditLedgerCheckinBonus CreditLedgerType = "checkin_bonus"
 	CreditLedgerPaymentTopup CreditLedgerType = "payment_topup"
+	CreditLedgerReferral     CreditLedgerType = "referral_commission"
 
 	RedeemCodeUnused   RedeemCodeStatus = "unused"
 	RedeemCodeRedeemed RedeemCodeStatus = "redeemed"
@@ -152,6 +153,8 @@ const (
 	AssetCategoryProp        AssetCategory = "prop"
 	AssetCategoryMaterial    AssetCategory = "material"
 	AssetCategoryOther       AssetCategory = "other"
+	// AssetCategoryArk 是方舟认证素材：方舟素材组审核通过后由服务端移入，用户不能手动选择。
+	AssetCategoryArk AssetCategory = "ark"
 
 	AssetVersionStatusDraft     AssetVersionStatus = "draft"
 	AssetVersionStatusReview    AssetVersionStatus = "review"

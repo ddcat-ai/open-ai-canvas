@@ -13,10 +13,12 @@ import (
 
 	"yingce/backend/internal/auth"
 	"yingce/backend/internal/canvas"
+	"yingce/backend/internal/inspirations"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/payment"
 	"yingce/backend/internal/platform"
+	"yingce/backend/internal/poselibrary"
 	"yingce/backend/internal/prompts"
 	"yingce/backend/internal/providercatalog"
 	"yingce/backend/internal/repository"
@@ -27,69 +29,71 @@ import (
 )
 
 type Service struct {
-	repo                      *repository.Repository
-	dataDir                   string
-	cancelMu                  sync.Mutex
-	registrationMu            sync.Mutex
-	emailCodeMu               sync.Mutex
-	redeemBatchMu             sync.Mutex
+	repo                     *repository.Repository
+	dataDir                  string
+	cancelMu                 sync.Mutex
+	registrationMu           sync.Mutex
+	emailCodeMu              sync.Mutex
+	redeemBatchMu            sync.Mutex
 	subscriptionBenefitsMu    sync.Mutex
 	subscriptionBenefitsCache map[string]subscriptionBenefitsCacheEntry
-	storageMu                 sync.Mutex
-	storageTestMu             sync.Mutex
-	workerRuntimeMu           sync.Mutex
-	agentSchedulerMu          sync.Mutex
-	agentSchedulerWake        chan struct{}
-	taskDispatcherWake        chan struct{}
-	geminiCacheLockMu         sync.Mutex
-	agentSchedulerCursor      string
-	agentConflictStreak       map[string]int
-	activeStorageTests        map[string]bool
-	characterTaskMu           sync.Mutex
-	activeCancels             map[string]context.CancelFunc
-	pendingStorage            map[string]int64
+	storageMu                sync.Mutex
+	storageTestMu            sync.Mutex
+	workerRuntimeMu          sync.Mutex
+	agentSchedulerMu         sync.Mutex
+	agentSchedulerWake       chan struct{}
+	taskDispatcherWake       chan struct{}
+	geminiCacheLockMu        sync.Mutex
+	agentSchedulerCursor     string
+	agentConflictStreak      map[string]int
+	activeStorageTests       map[string]bool
+	characterTaskMu          sync.Mutex
+	activeCancels            map[string]context.CancelFunc
+	pendingStorage           map[string]int64
 	storageStatusMu          sync.Mutex
 	storageStatusCache       map[string]storageStatusEntry
-	coordinator               *platform.Coordinator
-	platform                  *platform.Service
-	taskBillingCoordinator    *taskBillingCoordinator
-	taskTerminalCoordinator   *taskTerminalCoordinator
-	taskRouteExecutor         *taskRouteExecutor
-	taskWorkerCoordinator     *taskWorkerCoordinator
-	taskLifecycleCoordinator  *taskLifecycleCoordinator
-	runtimeErr                error
-	pluginRuntime             *pluginRuntime
-	pluginRuntimeErr          error
-	paymentRegistry           *payment.Registry
-	workerID                  string
-	routeCatalogMu            sync.RWMutex
-	routeCatalogRefreshMu     sync.Mutex
-	routeCatalog              *routeCatalogSnapshot
-	routeCatalogTTL           time.Duration
-	routeCatalogMaxStale      time.Duration
-	routeCatalogVersion       int64
-	routeHealthMu             sync.Mutex
-	routeHealthBlocked        map[string]time.Time
-	workers                   *platform.Worker
-	updateManager             UpdateManager
-	readCachesOnce            sync.Once
-	concurrencyReadCache      *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
-	textReplayReadCache       *platform.BoundedReadCache[textReplayCacheKey, *TextReplayResult]
-	routeVersionReadCache     *platform.BoundedReadCache[string, int64]
-	geminiCacheLocks          map[string]*geminiCacheKeyLock
-	routeCatalogRetryAt       time.Time
-	routeCatalogRefreshError  error
-	skills                    *skills.Service
-	tools                     *tools.Service
-	prompts                   *prompts.Service
-	auth                      *auth.Service
-	sms                       *sms.Service
-	canvas                    *canvas.Service
-	canvasRealtime            *canvas.RealtimeHub
-	workbench                 *workbench.Service
-	piRunnerMu                sync.Mutex
-	piRunnerWg                sync.WaitGroup
-	piRunners                 map[string]context.CancelFunc
+	coordinator              *platform.Coordinator
+	platform                 *platform.Service
+	taskBillingCoordinator   *taskBillingCoordinator
+	taskTerminalCoordinator  *taskTerminalCoordinator
+	taskRouteExecutor        *taskRouteExecutor
+	taskWorkerCoordinator    *taskWorkerCoordinator
+	taskLifecycleCoordinator *taskLifecycleCoordinator
+	runtimeErr               error
+	pluginRuntime            *pluginRuntime
+	pluginRuntimeErr         error
+	paymentRegistry          *payment.Registry
+	workerID                 string
+	routeCatalogMu           sync.RWMutex
+	routeCatalogRefreshMu    sync.Mutex
+	routeCatalog             *routeCatalogSnapshot
+	routeCatalogTTL          time.Duration
+	routeCatalogMaxStale     time.Duration
+	routeCatalogVersion      int64
+	routeHealthMu            sync.Mutex
+	routeHealthBlocked       map[string]time.Time
+	workers                  *platform.Worker
+	updateManager            UpdateManager
+	readCachesOnce           sync.Once
+	concurrencyReadCache     *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
+	textReplayReadCache      *platform.BoundedReadCache[textReplayCacheKey, *TextReplayResult]
+	routeVersionReadCache    *platform.BoundedReadCache[string, int64]
+	geminiCacheLocks         map[string]*geminiCacheKeyLock
+	routeCatalogRetryAt      time.Time
+	routeCatalogRefreshError error
+	skills                   *skills.Service
+	tools                    *tools.Service
+	prompts                  *prompts.Service
+	auth                     *auth.Service
+	sms                      *sms.Service
+	canvas                   *canvas.Service
+	canvasRealtime           *canvas.RealtimeHub
+	workbench                *workbench.Service
+	poseLibrary              *poselibrary.Service
+	inspirationFeed          *inspirations.Service
+	piRunnerMu               sync.Mutex
+	piRunnerWg               sync.WaitGroup
+	piRunners                map[string]context.CancelFunc
 	// piRunnerRestarts 记录审批恢复时旧会话仍在收尾的运行，旧会话退出后再启动一次。
 	piRunnerRestarts map[string]struct{}
 	piRunnersClosed  bool
@@ -103,6 +107,10 @@ type Service struct {
 	approvedMediaWg          sync.WaitGroup
 	approvedMediaWaiters     map[string]context.CancelFunc
 	approvedMediaClosed      bool
+	approvalFollowUpMu       sync.Mutex
+	approvalFollowUpWg       sync.WaitGroup
+	approvalFollowUps        map[string]struct{} // 正在执行批准后收尾的审批（runID:approvalID），见 cloud_agent_approval_followup.go
+	approvalFollowUpClosed   bool
 	providerCatalogOnce      sync.Once
 	providerCatalog          *providercatalog.Source
 	userGroups               userGroupState
@@ -114,6 +122,9 @@ type Service struct {
 	// dramaTaskHook 只在测试中替换短剧调度的任务提交，生产路径始终走 CreateTask 准入。
 	dramaTailFrameHook func(userID, resourceID string) (string, error)
 	dramaTaskHook      func(userID string, req CreateTaskRequest, timeline *renderProject) (*model.Task, error)
+	// dramaTails 跟踪调度循环之外的尾帧抽取；dramaBackgroundRunner 为空时用后台 worker，测试替换为同步执行。
+	dramaTails            dramaTailWorker
+	dramaBackgroundRunner func(fn func()) bool
 }
 
 const taskWorkerConcurrency = 3
@@ -175,6 +186,8 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 	service.canvas = canvas.New(service.repo, canvasHost{svc: service})
 	service.canvasRealtime = canvasRealtime
 	service.workbench = workbench.New(service.repo, workbenchAdminGate{svc: service}, workbenchAdminGate{svc: service})
+	service.poseLibrary = poselibrary.New(service.repo, service.dataDir, poseLibraryAdminGate{svc: service})
+	service.inspirationFeed = inspirations.New(service.repo, inspirationFeedAdminGate{svc: service}, service.inspirationFeedLock, service.runWorkerLoop)
 	service.platform = platform.New(service.repo, coordinator, platformHost{svc: service})
 	return service
 }
@@ -200,7 +213,9 @@ func (s *Service) StartWorker() {
 	s.startEcommerceSkillSyncWorker(ctx)
 	s.startPaymentWorker(ctx)
 	s.startBillingAutoRefundWorker()
+	s.startArkPortraitWorker()
 	s.startDramaScheduler()
+	s.startInspirationFeedWorker()
 	go s.syncAgentSessionLimit()
 	s.runWorkerLoop(func(ctx context.Context) {
 		ticker := time.NewTicker(3 * time.Second)

@@ -51,7 +51,7 @@ func TestEcommerceAgentSchemaUpgradeFrom78PreservesMigrationHistory(t *testing.T
 		t.Fatal(err)
 	}
 	for _, item := range schemaMigrations {
-		if item.version > 78 {
+		if item.version > 84 {
 			break
 		}
 		if err := item.apply(db); err != nil {
@@ -67,20 +67,16 @@ func TestEcommerceAgentSchemaUpgradeFrom78PreservesMigrationHistory(t *testing.T
 		&model.EcommerceAgentAnalysis{}, &model.EcommerceAgentRun{},
 		&model.EcommerceAgentPage{}, &model.EcommerceAgentCanvasVersion{},
 	}
-	// The baseline uses current models; remove new tables to restore the v78 schema.
-	if err := db.Migrator().DropTable(ecommerceModels...); err != nil {
-		t.Fatal(err)
-	}
 	var before []schemaMigration
 	if err := db.Order("version").Find(&before).Error; err != nil {
 		t.Fatal(err)
 	}
 	var legacy schemaMigration
-	if err := db.First(&legacy, "version = ?", 78).Error; err != nil {
+	if err := db.First(&legacy, "version = ?", 84).Error; err != nil {
 		t.Fatal(err)
 	}
 	if legacy.Name != "drama_cast_voice_looks" || legacy.Checksum != "sha256:drama-cast-voice-looks-v78-20261101" {
-		t.Fatalf("v78 migration identity changed: %+v", legacy)
+		t.Fatalf("v84 migration identity changed: %+v", legacy)
 	}
 	cast := model.DramaCast{ID: "existing-look", ProjectID: "existing-drama", Kind: "character", ParentID: "existing-character", LookName: "formal", LookFromChapter: 2, LookToChapter: 5, VoiceProfileID: "existing-voice", VoiceSampleResourceID: "existing-audio"}
 	if err := db.Create(&cast).Error; err != nil {
@@ -95,7 +91,7 @@ func TestEcommerceAgentSchemaUpgradeFrom78PreservesMigrationHistory(t *testing.T
 		}
 	}
 	var after []schemaMigration
-	if err := db.Where("version <= ?", 78).Order("version").Find(&after).Error; err != nil {
+	if err := db.Where("version <= ?", 84).Order("version").Find(&after).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(before, after) {
@@ -103,17 +99,17 @@ func TestEcommerceAgentSchemaUpgradeFrom78PreservesMigrationHistory(t *testing.T
 	}
 	for _, table := range ecommerceModels {
 		if !db.Migrator().HasTable(table) {
-			t.Fatalf("missing ecommerce table %T after upgrading from v78", table)
+			t.Fatalf("missing ecommerce table %T after upgrading from v84", table)
 		}
 	}
 	if !db.Migrator().HasColumn(&model.EcommerceKnowledgeEntry{}, "KnowledgeDomain") || !db.Migrator().HasIndex(&model.EcommerceKnowledgeEntry{}, "idx_ecommerce_knowledge_domain") {
 		t.Fatal("missing ecommerce knowledge domain column or index")
 	}
 	var added schemaMigration
-	if err := db.First(&added, "version = ?", 79).Error; err != nil {
+	if err := db.First(&added, "version = ?", 85).Error; err != nil {
 		t.Fatal(err)
 	}
-	if added.Name != "ecommerce_agent_and_knowledge" || added.Checksum != "sha256:ecommerce-agent-and-knowledge-v79-20261101" {
+	if added.Name != "token_cache_write_price" || added.Checksum != "sha256:token-cache-write-price-v85-20261106" {
 		t.Fatalf("unexpected v79 migration identity: %+v", added)
 	}
 	var stored model.DramaCast

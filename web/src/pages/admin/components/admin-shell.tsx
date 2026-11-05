@@ -31,6 +31,7 @@ import {
     Palette,
     PanelLeftClose,
     PanelLeftOpen,
+    PersonStanding,
     PlugZap,
     RadioTower,
     RefreshCw,
@@ -39,11 +40,13 @@ import {
     Shapes,
     ShieldAlert,
     ShieldCheck,
+    Share2,
     Sparkles,
     Sun,
     TicketCheck,
     ToggleLeft,
     UsersRound,
+    Wand2,
 } from "lucide-react";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
@@ -96,6 +99,7 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/credit-operations", label: "积分运营", shortLabel: "积分", icon: <Coins className="size-4" /> },
             { path: "/admin/payments", label: "支付充值", shortLabel: "支付", icon: <CreditCard className="size-4" /> },
             { path: "/admin/redemption-codes", label: "兑换码", shortLabel: "兑换", icon: <TicketCheck className="size-4" /> },
+            { path: "/admin/referral", label: "推广中心", shortLabel: "推广", icon: <Share2 className="size-4" /> },
             { path: "/admin/subscriptions", label: "订阅套餐", shortLabel: "订阅", icon: <Gem className="size-4" /> },
             { path: "/admin/invites", label: "邀请记录", shortLabel: "邀请", icon: <UsersRound className="size-4" /> },
             { path: "/admin/withdrawals", label: "提现审核", shortLabel: "提现", icon: <Banknote className="size-4" /> },
@@ -119,9 +123,11 @@ const adminNavigation: AdminNavigationGroup[] = [
         items: [
             { path: "/admin/workbench-tools", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" /> },
             { path: "/admin/prompt-templates", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
+            { path: "/admin/pose-library", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },
             { path: "/admin/settings/drawing-engine", label: "绘图工具", shortLabel: "绘图", icon: <Paintbrush className="size-4" /> },
             { path: "/admin/plugins", label: "插件管理", shortLabel: "插件", icon: <PlugZap className="size-4" /> },
-            { path: "/admin/skill-curation", label: "技能分类", shortLabel: "技能", icon: <Sparkles className="size-4" /> },
+            { path: "/admin/skills", label: "技能管理", shortLabel: "技能", icon: <Wand2 className="size-4" /> },
+            { path: "/admin/skill-curation", label: "技能分类", shortLabel: "分类", icon: <Sparkles className="size-4" /> },
             { path: "/admin/resources", label: "存储资源", shortLabel: "资源", icon: <Database className="size-4" /> },
         ],
     },

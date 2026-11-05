@@ -181,6 +181,8 @@ type BillingUsage struct {
 	InputTokens  int64
 	OutputTokens int64
 	CachedTokens int64
+	// CacheWriteTokens 已计入 InputTokens。
+	CacheWriteTokens int64
 }
 
 func (r *Repository) BillingUsage(orderID string) (*BillingUsage, error) {
@@ -199,7 +201,7 @@ func billingUsage(db *gorm.DB, orderID string) (*BillingUsage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &BillingUsage{InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens}, nil
+	return &BillingUsage{InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil
 }
 
 const (
@@ -311,7 +313,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			if reserved <= 0 {
 				reserved = order.AmountMicrocredits
 			}
-			actual, err := tokenUsageAmount(order, usage)
+			actual, priceRule, err := tokenUsageAmount(order, usage)
 			if err != nil {
 				return err
 			}
@@ -329,7 +331,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			now := time.Now()
 			updates := map[string]any{"status": model.BillingStatusSettled, "settled_at": &now, "updated_at": now,
 				"actual_amount_microcredits": actual, "plan_consumed_microcredits": funds.PlanConsumed, "refunded_amount_microcredits": max(reserved-actual, int64(0)),
-				"input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "cached_tokens": usage.CachedTokens,
+				"input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "cached_tokens": usage.CachedTokens, "cache_write_tokens": usage.CacheWriteTokens, "token_price_rule": priceRule,
 				"usage_available": usageSource == billingUsageSourceProvider, "usage_source": usageSource}
 			if providerRequestID != "" {
 				updates["provider_request_id"] = providerRequestID
@@ -536,7 +538,7 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 				if err != nil {
 					return err
 				}
-				actual, err = tokenUsageAmount(order, usage)
+				actual, _, err = tokenUsageAmount(order, usage)
 				if err != nil {
 					return err
 				}
@@ -682,30 +684,34 @@ func (r *Repository) RefundBillingOrder(id string, errorText string) error {
 	})
 }
 
-func tokenUsageAmount(order model.BillingOrder, usage *BillingUsage) (int64, error) {
+func tokenUsageAmount(order model.BillingOrder, usage *BillingUsage) (int64, int, error) {
 	if usage == nil {
-		return 0, ErrBillingUsageUnavailable
+		return 0, 0, ErrBillingUsageUnavailable
 	}
-	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CachedTokens < 0 {
-		return 0, errors.New("invalid token usage amount")
+	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CachedTokens < 0 || usage.CacheWriteTokens < 0 {
+		return 0, 0, errors.New("invalid token usage amount")
 	}
 	if order.Capability == "video" && usage.OutputTokens <= 0 {
-		return 0, ErrBillingUsageUnavailable
+		return 0, 0, ErrBillingUsageUnavailable
+	}
+	prices, rule, err := order.TokenPrices(usage.InputTokens)
+	if err != nil {
+		return 0, 0, err
 	}
 	terms := []kernel.TokenBillingTerm{
-		{Tokens: usage.OutputTokens, PriceMicrocredits: order.OutputTokenPriceMicrocredits},
+		{Tokens: usage.OutputTokens, PriceMicrocredits: prices.Output},
 	}
-	// 视频 Token 总用量已由供应商 completion_tokens 表达，不再叠加文本输入和缓存费用。
 	if order.Capability != "video" {
-		input := max(usage.InputTokens-usage.CachedTokens, 0)
+		input := max(usage.InputTokens-usage.CachedTokens-usage.CacheWriteTokens, 0)
 		terms = append(terms,
-			kernel.TokenBillingTerm{Tokens: input, PriceMicrocredits: order.InputTokenPriceMicrocredits},
-			kernel.TokenBillingTerm{Tokens: usage.CachedTokens, PriceMicrocredits: order.CachedTokenPriceMicrocredits},
+			kernel.TokenBillingTerm{Tokens: input, PriceMicrocredits: prices.Input},
+			kernel.TokenBillingTerm{Tokens: usage.CachedTokens, PriceMicrocredits: prices.Cached},
+			kernel.TokenBillingTerm{Tokens: usage.CacheWriteTokens, PriceMicrocredits: prices.CacheWrite},
 		)
 	}
 	amount, err := kernel.TokenBillingAmount(order.MultiplierBasisPoints, terms...)
 	if err != nil {
-		return 0, errors.New("invalid token usage amount")
+		return 0, 0, errors.New("invalid token usage amount")
 	}
-	return amount, nil
+	return amount, rule, nil
 }
