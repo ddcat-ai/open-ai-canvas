@@ -9,3 +9,29 @@
         box-shadow: none !important;
     }
 }
+
+
+/* 暗色皮肤会把 authPanel/authCard 固定为深色；登录弹窗不在 .auth-scene 作用域内，
+   必须显式把文字与输入框前景切到按 authBackground 计算出的 --auth-foreground。 */
+.auth-dialog {
+    --foreground: var(--auth-foreground, #16181d);
+    --card-foreground: var(--auth-foreground, #16181d);
+    --popover-foreground: var(--auth-foreground, #16181d);
+    color: var(--auth-foreground, #16181d);
+}
+
+.auth-dialog .auth-panel {
+    color: var(--auth-foreground, #16181d);
+}
+
+.auth-dialog .ant-input,
+.auth-dialog .ant-input-affix-wrapper > input.ant-input,
+.auth-dialog .ant-input-affix-wrapper textarea.ant-input {
+    color: var(--auth-foreground, #16181d) !important;
+    -webkit-text-fill-color: var(--auth-foreground, #16181d);
+}
+
+.auth-dialog .ant-input::placeholder {
+    color: var(--auth-muted) !important;
+    opacity: 1;
+}
