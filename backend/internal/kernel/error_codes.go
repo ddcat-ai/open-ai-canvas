@@ -23,6 +23,7 @@ const (
 	CodeRateLimited            = 42901
 	CodePlanPurchaseLimitReached = 40303
 	CodePlanMigrationRequired    = 40903
+	CodeAccountNotRegistered     = 40401
 )
 
 // ErrorReason 是稳定机器可读原因，前端应判断 reason 而不是解析 msg。
@@ -55,16 +56,17 @@ const (
 	ReasonAgentInterjectionDelivered ErrorReason = "agent_interjection_already_delivered"
 	// Agent 运行状态被并发写入，多次重读重试仍冲突；可稍后原样重试。
 	ReasonAgentRunStateBusy ErrorReason = "agent_run_state_busy"
-	ReasonRateLimited       ErrorReason = "rate_limited"
-	ReasonUnavailable       ErrorReason = "unavailable"
-	ReasonTimeout           ErrorReason = "timeout"
-	ReasonInternal          ErrorReason = "internal"
-	ReasonBadGateway        ErrorReason = "bad_gateway"
-	ReasonUpstreamDNSFailed ErrorReason = "upstream_dns_failed"
-	ReasonModelEarlyAccess         ErrorReason = "model_early_access"
-	ReasonPlanMigrationRequired    ErrorReason = "plan_migration_required"
-	ReasonPlanPurchaseLimitReached ErrorReason = "plan_purchase_limit_reached"
-	ReasonPlanNotPurchasable       ErrorReason = "plan_not_purchasable"
+	ReasonRateLimited               ErrorReason = "rate_limited"
+	ReasonUnavailable               ErrorReason = "unavailable"
+	ReasonTimeout                   ErrorReason = "timeout"
+	ReasonInternal                  ErrorReason = "internal"
+	ReasonBadGateway                ErrorReason = "bad_gateway"
+	ReasonUpstreamDNSFailed         ErrorReason = "upstream_dns_failed"
+	ReasonModelEarlyAccess          ErrorReason = "model_early_access"
+	ReasonPlanMigrationRequired     ErrorReason = "plan_migration_required"
+	ReasonPlanPurchaseLimitReached  ErrorReason = "plan_purchase_limit_reached"
+	ReasonPlanNotPurchasable        ErrorReason = "plan_not_purchasable"
+	ReasonAccountNotRegistered      ErrorReason = "account_not_registered"
 )
 
 func ReasonForStatus(status int) ErrorReason {
