@@ -5,6 +5,188 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 视频参考视频计费（Schema 88）
+
+版本 88 `reference_video_billing` 给视频模型加一个“参考视频计费”开关、给价格档加“带参考视频”的价格、给账单加参考视频快照。新列都是 `NOT NULL DEFAULT 0/false`：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_models.reference_video_billing` | 视频模型是否对参考视频另外计费 | 默认关闭；非视频模型保存时强制关闭。关闭时按秒只计生成秒数，Token 只按生成时长的公式计用量 |
+| `channel_model_price_tiers.reference_video_unit_price_microcredits` | 按秒档在挂参考视频时的每秒价格 | 开关开启且请求挂参考视频时，数量 = 生成秒数 + 后端 ffprobe 实测的参考视频秒数（向上取整），测不出来拒绝提交 |
+| `channel_model_price_tiers.reference_video_output_token_price_microcredits` | Token 档在挂参考视频时的输出 Token 价格 | 用量口径不变（含参考视频时长）；开关开启时收费档必须配置，否则保存和下单都会拒绝 |
+| `billing_orders.reference_video_count` / `reference_video_millis` / `reference_video_billed` | 下单时的参考视频数量、计入或记录的总毫秒数、是否按带参考视频价格计费 | 账单流水备注据此写“参考视频 N 秒已计费 / 未计费”；旧订单为 0/false |
+
+迁移回填：只有全部价格档都按 Token 计费的视频模型会开启开关，同时把这些 Token 档的带参考视频价格设为当前输出 Token 价，所以扣费结果和迁移前一致。含按秒档的视频模型保持关闭，不会因为计入参考视频秒数而涨价；这类同时有 Token 档的模型，挂参考视频的 Token 请求从此不再计入参考视频用量。新接入的模型默认关闭。
+
+版本 89 `reference_video_cost_price` 给价格档成本和账单成本快照增加 `cost_reference_video_unit_price_microcredits` / `cost_reference_video_output_token_price_microcredits`（`NOT NULL DEFAULT 0`）。开关开启、价格档配置了成本且基础成本价大于 0 时，必须填写带参考视频成本价。挂参考视频并按带参考视频价格计费的订单，成本快照使用带参考视频成本价，按秒成本数量与售价相同（含参考视频秒数）；开关关闭时沿用基础成本价，视频 Token 成本用量仍按上游口径（含参考视频）。版本 88 自动开启开关的全 Token 视频模型，其 Token 档的带参考视频成本价在版本 89 回填为现有成本价，升级后这类订单的成本与升级前一致，不会记成 0。
+
+## 灵感上新（Schema 87）
+
+版本 87 `inspiration_feed` 只建一张新表 `inspiration_feed_entries`，不改写既有数据。表中是后端定时从 GitHub 上的 YouMind 提示词库和 awesome-seedance 同步的灵感条目，只收正文已是中文的条目。
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 主键，形如 `youmind:<站内 ID>`、`seedance:<slug>`，与前端静态目录同形，前端按它去重 |
+| `source_id` / `mode` / `title` / `description` / `image` / `prompt` / `category` / `tags` / `credit` / `source_url` | 展示字段；`tags` 为 JSON 文本；`image` 只接受 https，`source_url` 只接受 http/https |
+| `content_hash` | 内容摘要；同步时内容不变就不改写 |
+| `published_at` | 上游发布时间，可为空 |
+| `first_seen_at` | 本站首次收录时间，只在新增时写入；前台据此标记「新」和排序 |
+
+开关与同步记录存在 `system_settings`：`inspiration_feed` 为 `{enabled}`（缺省为开启），`inspiration_feed_sync` 为最近一次同步的时间、触发方式、各来源结果和上游分类名。两者分成两个键，后台同步写记录时不会覆盖管理员刚改的开关。上游删掉的条目不删除；关闭上新后公开接口不再返回任何条目。
+
+## 方舟素材组（Schema 86）
+
+版本 86 `ark_asset_groups` 在迁移 81 的方舟真人素材表上扩展出三类素材组、平台授权、授权期限与按组收费：
+
+| 表 | 新增字段 | 说明 |
+| --- | --- | --- |
+| `ark_portrait_groups` | `kind`（`real` / `virtual` / `ip`，默认 `real`，带索引）、`scope`（`user` / `platform`，默认 `user`，带索引）、`description`、`grant_all`、`authorized_at`、`expires_at`、`billing_order_id` | `scope=platform` 为管理员创建的平台素材组；真人组到期时间 = 认证时间 + `realAuthorizationDays`，管理员可修改 |
+| `ark_portrait_sessions` | `scope`、`description`、`billing_order_id` | 状态增加 `cancelled`；用户发起时冻结建组费用 |
+| `ark_portrait_assets` | `library_asset_id`（带索引）、`reviewed_by`、`reviewed_at` | 状态增加 `pending_review`、`rejected`；`library_asset_id` 指向提交认证的素材库素材 |
+| `ark_portrait_group_grants`（新表） | `group_id`、`user_id`、`created_at`，`(group_id, user_id)` 唯一 | 平台素材组授权给指定用户；`grant_all` 时不写行 |
+
+迁移把设置项 `portraitEnabled` 改名为 `realEnabled`；旧版「加入素材库」写入的真人图片（`metadata.source=ark-portrait` 且带 `arkAssetId`）转为 `ark` 分类并写入 `arkCertification`，同时删除已废弃的手动 `portraitCertified` 标记。旧素材组均视为用户自建的真人组，旧素材不进入审核。素材业务分类新增 `ark`「方舟认证」，只由服务端写入。收费订单使用 `billing_orders`，场景 `ark_asset_group`，幂等键 `ark-group:session:<id>`（真人）或 `ark-group:group:<id>`（虚拟）。
+
+## 站点姿势库（Schema 85）
+
+版本 85 `pose_library` 只建两张新表，不改写既有数据。代码仓库和镜像不携带姿势图片，图片由管理员同步到数据目录 `pose-library/<条目ID>/`（`image.*` 原图、`thumb.*` 缩略图），不进入 `resources` 表，也不计入任何账号的上传额度和文件容量。导入与同步流程见 [姿势库](/docs/canvas/pose-library)。
+
+| 表 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `pose_library_sources` | 导入来源及署名（`key` 主键、名称、署名、主页、同步用的 `base_url`） | 同一来源重复导入只更新署名和地址；来源下没有条目时随最后一次删除一起移除 |
+| `pose_library_items` | 每行是一个姿势的一个视角：`source_key + external_key` 唯一，`group_key` 把同一姿势的多视角归为一组；`system / category / name / angle / code` 为展示与筛选字段，`search_text` 为小写检索文本 | `status` 为 `pending`（待同步）/ `ready`（文件已落盘）/ `failed`（`error` 记录原因）；用户只看到 `enabled = true` 且 `ready` 的条目。`remote_thumb / remote_image` 是导入时拼好的下载地址，`image_file / thumb_file` 是相对 `pose-library/` 的落盘路径，`image_sha256` 用于用户选用时的上传幂等键 |
+
+重新导入只更新元数据和下载地址，已同步的文件不动，`failed` 条目回到 `pending`。删除条目先删记录再清理图片目录；用户已插入画布的姿势图是选用时复制出的用户资源（`resources` 行，按普通上传计入该用户额度），不受删除影响。
+
+## 分时与上下文 Token 价格（Schema 84）
+
+版本 84 `token_price_rules` 只补列，旧价格档规则为空且关闭，旧订单快照为空串，结算结果不变：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_model_price_tiers.token_price_rules_enabled` | 价格档是否启用分时与上下文价格 | `NOT NULL DEFAULT false`；关闭时规则保留但不参与报价与结算 |
+| `channel_model_price_tiers.token_price_rules` | 规则 JSON 数组，每条含 `enabled`、`weekdays`（1 周一 … 7 周日）、`start`（HH:MM，含）、`end`（HH:MM，不含，可为 24:00）、`minInputTokens`（含）、`maxInputTokens`（不含，0 不限）与四项 Token 单价（输入 / 输出 / 缓存读取 / 缓存写入，单位同价格档售价） | `NOT NULL DEFAULT '[]'`；只允许文本 Token 档，最多 48 条；开始必须早于结束，跨零点拆成两条；单价上限与基础 Token 单价相同 |
+| `billing_orders.token_price_rules_json` | 下单时所在时段（东八区）启用的候选规则快照，单价已按分组与计价货币换算为微积分 | `NOT NULL DEFAULT ''`；空串表示只按基础单价结算；快照损坏时结算报错，不静默回退基础价 |
+| `billing_orders.token_price_rule` | 结算命中的规则序号（从 1 起），0 表示按基础 Token 单价 | `NOT NULL DEFAULT 0`；命中规则时消费流水备注写明第几条 |
+
+时段在创建任务（含重试，重试会新建订单）时按东八区时间锁定，前台模型换供应线路时沿用原订单创建时的时段；结算按上游返回的真实 `input_tokens`（含缓存命中与缓存写入）在候选规则中取第一条区间命中的，全部未命中时使用订单的基础 Token 单价。预授权按估算输入 Token 选档，实际命中更贵的档位时按 Token 结算规则补扣。前台模型「统一价」策略不读取这些规则；「跟随渠道」策略与系统渠道直连共用同一套下单逻辑。批量调价只改基础售价，不改规则单价。
+
+## 技能管理员修改记录（Schema 83）
+
+版本 83 `skill_admin_edits` 为 `skills` 增加两个可空时间列，旧技能均为空，同步行为不变：
+
+| 列 | 含义 |
+| --- | --- |
+| `admin_info_edited_at` | 管理员最近一次修改基本信息的时间。非空时内置技能启动同步不覆盖名称、简介、分类、`markdown_url`、`showcase_media_json`、`extra_info`；GitHub 同步保留名称和简介 |
+| `admin_content_edited_at` | 管理员最近一次在后台保存文件并生成新版本的时间。非空时内置技能启动同步不再用内置文件包生成新版本，也不覆盖 `instruction` |
+
+`skills.status` 为 `1` 表示上架、`0` 表示下架，只由后台上下架接口修改；内置技能启动同步和整行保存都不写该列。
+
+## 文本 Token 缓存写入价（Schema 82）
+
+版本 82 `token_cache_write_price` 只补列，全部为 `NOT NULL DEFAULT 0`，旧价格档和旧账单的结算结果不变：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_models.cache_write_token_price_microcredits` / `channel_model_price_tiers.cache_write_token_price_microcredits` | 文本 Token 售价的缓存写入单价（每百万 Token 微积分） | 默认 0 表示缓存写入不单独收费；视频 Token 必须为 0；上限与其他 Token 单价相同 |
+| `channel_model_price_tiers.cost_cache_write_token_price_microcredits` | 管理员成本价的缓存写入单价 | 只用于成本核算，不进入用户目录 |
+| `logical_models.cache_write_price_microcredits` | 统一定价前台模型的缓存写入单价 | 跟随渠道价格时为 0 |
+| `billing_orders.cache_write_token_price_microcredits` / `cost_cache_write_token_price_microcredits` | 下单时的售价与成本价快照 | 结算只读快照，不反查当前价格 |
+| `billing_orders.cache_write_tokens` / `api_call_logs.cache_write_tokens` | 本次写入提示词缓存的输入 Token | 已计入 `input_tokens`；结算时普通输入 = `input_tokens - cached_tokens - cache_write_tokens` |
+
+调用日志把各协议 usage 归一为同一口径：`input_tokens` 含缓存命中和缓存写入。Anthropic 原生 usage 的 `input_tokens` 不含 `cache_read_input_tokens` 与 `cache_creation_input_tokens`，写日志时补齐为总输入；百炼与 OpenRouter 的缓存写入分别读 `prompt_tokens_details.cache_creation_input_tokens` 和 `cache_write_tokens`。Token 预授权按输入价与缓存写入价中较高者估算全部输入 Token。
+
+## 视频参考视频计费（Schema 88）
+
+版本 88 `reference_video_billing` 给视频模型加一个“参考视频计费”开关、给价格档加“带参考视频”的价格、给账单加参考视频快照。新列都是 `NOT NULL DEFAULT 0/false`：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_models.reference_video_billing` | 视频模型是否对参考视频另外计费 | 默认关闭；非视频模型保存时强制关闭。关闭时按秒只计生成秒数，Token 只按生成时长的公式计用量 |
+| `channel_model_price_tiers.reference_video_unit_price_microcredits` | 按秒档在挂参考视频时的每秒价格 | 开关开启且请求挂参考视频时，数量 = 生成秒数 + 后端 ffprobe 实测的参考视频秒数（向上取整），测不出来拒绝提交 |
+| `channel_model_price_tiers.reference_video_output_token_price_microcredits` | Token 档在挂参考视频时的输出 Token 价格 | 用量口径不变（含参考视频时长）；开关开启时收费档必须配置，否则保存和下单都会拒绝 |
+| `billing_orders.reference_video_count` / `reference_video_millis` / `reference_video_billed` | 下单时的参考视频数量、计入或记录的总毫秒数、是否按带参考视频价格计费 | 账单流水备注据此写“参考视频 N 秒已计费 / 未计费”；旧订单为 0/false |
+
+迁移回填：只有全部价格档都按 Token 计费的视频模型会开启开关，同时把这些 Token 档的带参考视频价格设为当前输出 Token 价，所以扣费结果和迁移前一致。含按秒档的视频模型保持关闭，不会因为计入参考视频秒数而涨价；这类同时有 Token 档的模型，挂参考视频的 Token 请求从此不再计入参考视频用量。新接入的模型默认关闭。
+
+版本 89 `reference_video_cost_price` 给价格档成本和账单成本快照增加 `cost_reference_video_unit_price_microcredits` / `cost_reference_video_output_token_price_microcredits`（`NOT NULL DEFAULT 0`）。开关开启、价格档配置了成本且基础成本价大于 0 时，必须填写带参考视频成本价。挂参考视频并按带参考视频价格计费的订单，成本快照使用带参考视频成本价，按秒成本数量与售价相同（含参考视频秒数）；开关关闭时沿用基础成本价，视频 Token 成本用量仍按上游口径（含参考视频）。版本 88 自动开启开关的全 Token 视频模型，其 Token 档的带参考视频成本价在版本 89 回填为现有成本价，升级后这类订单的成本与升级前一致，不会记成 0。
+
+## 灵感上新（Schema 87）
+
+版本 87 `inspiration_feed` 只建一张新表 `inspiration_feed_entries`，不改写既有数据。表中是后端定时从 GitHub 上的 YouMind 提示词库和 awesome-seedance 同步的灵感条目，只收正文已是中文的条目。
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 主键，形如 `youmind:<站内 ID>`、`seedance:<slug>`，与前端静态目录同形，前端按它去重 |
+| `source_id` / `mode` / `title` / `description` / `image` / `prompt` / `category` / `tags` / `credit` / `source_url` | 展示字段；`tags` 为 JSON 文本；`image` 只接受 https，`source_url` 只接受 http/https |
+| `content_hash` | 内容摘要；同步时内容不变就不改写 |
+| `published_at` | 上游发布时间，可为空 |
+| `first_seen_at` | 本站首次收录时间，只在新增时写入；前台据此标记「新」和排序 |
+
+开关与同步记录存在 `system_settings`：`inspiration_feed` 为 `{enabled}`（缺省为开启），`inspiration_feed_sync` 为最近一次同步的时间、触发方式、各来源结果和上游分类名。两者分成两个键，后台同步写记录时不会覆盖管理员刚改的开关。上游删掉的条目不删除；关闭上新后公开接口不再返回任何条目。
+
+## 方舟素材组（Schema 86）
+
+版本 86 `ark_asset_groups` 在迁移 81 的方舟真人素材表上扩展出三类素材组、平台授权、授权期限与按组收费：
+
+| 表 | 新增字段 | 说明 |
+| --- | --- | --- |
+| `ark_portrait_groups` | `kind`（`real` / `virtual` / `ip`，默认 `real`，带索引）、`scope`（`user` / `platform`，默认 `user`，带索引）、`description`、`grant_all`、`authorized_at`、`expires_at`、`billing_order_id` | `scope=platform` 为管理员创建的平台素材组；真人组到期时间 = 认证时间 + `realAuthorizationDays`，管理员可修改 |
+| `ark_portrait_sessions` | `scope`、`description`、`billing_order_id` | 状态增加 `cancelled`；用户发起时冻结建组费用 |
+| `ark_portrait_assets` | `library_asset_id`（带索引）、`reviewed_by`、`reviewed_at` | 状态增加 `pending_review`、`rejected`；`library_asset_id` 指向提交认证的素材库素材 |
+| `ark_portrait_group_grants`（新表） | `group_id`、`user_id`、`created_at`，`(group_id, user_id)` 唯一 | 平台素材组授权给指定用户；`grant_all` 时不写行 |
+
+迁移把设置项 `portraitEnabled` 改名为 `realEnabled`；旧版「加入素材库」写入的真人图片（`metadata.source=ark-portrait` 且带 `arkAssetId`）转为 `ark` 分类并写入 `arkCertification`，同时删除已废弃的手动 `portraitCertified` 标记。旧素材组均视为用户自建的真人组，旧素材不进入审核。素材业务分类新增 `ark`「方舟认证」，只由服务端写入。收费订单使用 `billing_orders`，场景 `ark_asset_group`，幂等键 `ark-group:session:<id>`（真人）或 `ark-group:group:<id>`（虚拟）。
+
+## 站点姿势库（Schema 85）
+
+版本 85 `pose_library` 只建两张新表，不改写既有数据。代码仓库和镜像不携带姿势图片，图片由管理员同步到数据目录 `pose-library/<条目ID>/`（`image.*` 原图、`thumb.*` 缩略图），不进入 `resources` 表，也不计入任何账号的上传额度和文件容量。导入与同步流程见 [姿势库](/docs/canvas/pose-library)。
+
+| 表 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `pose_library_sources` | 导入来源及署名（`key` 主键、名称、署名、主页、同步用的 `base_url`） | 同一来源重复导入只更新署名和地址；来源下没有条目时随最后一次删除一起移除 |
+| `pose_library_items` | 每行是一个姿势的一个视角：`source_key + external_key` 唯一，`group_key` 把同一姿势的多视角归为一组；`system / category / name / angle / code` 为展示与筛选字段，`search_text` 为小写检索文本 | `status` 为 `pending`（待同步）/ `ready`（文件已落盘）/ `failed`（`error` 记录原因）；用户只看到 `enabled = true` 且 `ready` 的条目。`remote_thumb / remote_image` 是导入时拼好的下载地址，`image_file / thumb_file` 是相对 `pose-library/` 的落盘路径，`image_sha256` 用于用户选用时的上传幂等键 |
+
+重新导入只更新元数据和下载地址，已同步的文件不动，`failed` 条目回到 `pending`。删除条目先删记录再清理图片目录；用户已插入画布的姿势图是选用时复制出的用户资源（`resources` 行，按普通上传计入该用户额度），不受删除影响。
+
+## 分时与上下文 Token 价格（Schema 84）
+
+版本 84 `token_price_rules` 只补列，旧价格档规则为空且关闭，旧订单快照为空串，结算结果不变：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_model_price_tiers.token_price_rules_enabled` | 价格档是否启用分时与上下文价格 | `NOT NULL DEFAULT false`；关闭时规则保留但不参与报价与结算 |
+| `channel_model_price_tiers.token_price_rules` | 规则 JSON 数组，每条含 `enabled`、`weekdays`（1 周一 … 7 周日）、`start`（HH:MM，含）、`end`（HH:MM，不含，可为 24:00）、`minInputTokens`（含）、`maxInputTokens`（不含，0 不限）与四项 Token 单价（输入 / 输出 / 缓存读取 / 缓存写入，单位同价格档售价） | `NOT NULL DEFAULT '[]'`；只允许文本 Token 档，最多 48 条；开始必须早于结束，跨零点拆成两条；单价上限与基础 Token 单价相同 |
+| `billing_orders.token_price_rules_json` | 下单时所在时段（东八区）启用的候选规则快照，单价已按分组与计价货币换算为微积分 | `NOT NULL DEFAULT ''`；空串表示只按基础单价结算；快照损坏时结算报错，不静默回退基础价 |
+| `billing_orders.token_price_rule` | 结算命中的规则序号（从 1 起），0 表示按基础 Token 单价 | `NOT NULL DEFAULT 0`；命中规则时消费流水备注写明第几条 |
+
+时段在创建任务（含重试，重试会新建订单）时按东八区时间锁定，前台模型换供应线路时沿用原订单创建时的时段；结算按上游返回的真实 `input_tokens`（含缓存命中与缓存写入）在候选规则中取第一条区间命中的，全部未命中时使用订单的基础 Token 单价。预授权按估算输入 Token 选档，实际命中更贵的档位时按 Token 结算规则补扣。前台模型「统一价」策略不读取这些规则；「跟随渠道」策略与系统渠道直连共用同一套下单逻辑。批量调价只改基础售价，不改规则单价。
+
+## 技能管理员修改记录（Schema 83）
+
+版本 83 `skill_admin_edits` 为 `skills` 增加两个可空时间列，旧技能均为空，同步行为不变：
+
+| 列 | 含义 |
+| --- | --- |
+| `admin_info_edited_at` | 管理员最近一次修改基本信息的时间。非空时内置技能启动同步不覆盖名称、简介、分类、`markdown_url`、`showcase_media_json`、`extra_info`；GitHub 同步保留名称和简介 |
+| `admin_content_edited_at` | 管理员最近一次在后台保存文件并生成新版本的时间。非空时内置技能启动同步不再用内置文件包生成新版本，也不覆盖 `instruction` |
+
+`skills.status` 为 `1` 表示上架、`0` 表示下架，只由后台上下架接口修改；内置技能启动同步和整行保存都不写该列。
+
+## 文本 Token 缓存写入价（Schema 82）
+
+版本 82 `token_cache_write_price` 只补列，全部为 `NOT NULL DEFAULT 0`，旧价格档和旧账单的结算结果不变：
+
+| 表 / 列 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `channel_models.cache_write_token_price_microcredits` / `channel_model_price_tiers.cache_write_token_price_microcredits` | 文本 Token 售价的缓存写入单价（每百万 Token 微积分） | 默认 0 表示缓存写入不单独收费；视频 Token 必须为 0；上限与其他 Token 单价相同 |
+| `channel_model_price_tiers.cost_cache_write_token_price_microcredits` | 管理员成本价的缓存写入单价 | 只用于成本核算，不进入用户目录 |
+| `logical_models.cache_write_price_microcredits` | 统一定价前台模型的缓存写入单价 | 跟随渠道价格时为 0 |
+| `billing_orders.cache_write_token_price_microcredits` / `cost_cache_write_token_price_microcredits` | 下单时的售价与成本价快照 | 结算只读快照，不反查当前价格 |
+| `billing_orders.cache_write_tokens` / `api_call_logs.cache_write_tokens` | 本次写入提示词缓存的输入 Token | 已计入 `input_tokens`；结算时普通输入 = `input_tokens - cached_tokens - cache_write_tokens` |
+
+调用日志把各协议 usage 归一为同一口径：`input_tokens` 含缓存命中和缓存写入。Anthropic 原生 usage 的 `input_tokens` 不含 `cache_read_input_tokens` 与 `cache_creation_input_tokens`，写日志时补齐为总输入；百炼与 OpenRouter 的缓存写入分别读 `prompt_tokens_details.cache_creation_input_tokens` 和 `cache_write_tokens`。Token 预授权按输入价与缓存写入价中较高者估算全部输入 Token。
+
 ## Agent 记忆文件列补齐（Schema 77）
 
 版本 79 `agent_memory_document_columns` 只做补列：确保 `agent_memory_documents.next_entry_seq` 与 `agent_memory_document_revisions.call_id` 存在，并把空值回填为 `0` / 空串。开发期的早期构建执行 v76 时这两列还没加入模型，v76 已记为完成、校验和不能再改，缺列会让创建 Agent 轮次时读取记忆文件失败（`no column named next_entry_seq`）。新库由 v76 一次建全，v77 是空操作；不改写既有记忆内容。
