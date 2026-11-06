@@ -1,3 +1,10 @@
+## 1.8.0-custom.2
+
+- P0：补齐 `/agreement/:kind` 页面路由；HTTP/8080 强制跳转 HTTPS；备份目录与 dump 收紧权限；Go 1.26.10 与 x/net/x/image/x/crypto 升级。
+- P0：升级 Axios、React Router、Tiptap、DOMPurify、Mermaid、ProseMirror 等关键前端依赖，前端漏洞由 147 降至 84（0 critical）。
+- P1：新增 HSTS、CSP Report-Only、X-Frame-Options、X-Content-Type-Options、Permissions-Policy；补齐字体 OFL 声明；清理未使用的 analytics/model-pricing 路由、旧钱包/旧电商死代码和废弃依赖。
+- P1：短信设置面板接回后台入口；补充部署用边缘 Nginx 配置。
+
 ## 1.8.0-custom.1
 
 - 合并上游 v1.8.0：方舟素材库、姿势库、短剧插集/导入导出、画布 Agent 批量生成与审批、生成完成提醒、Token 价格档、插件宿主和灵感大厅等官方能力。

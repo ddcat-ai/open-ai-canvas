@@ -233,22 +233,6 @@ export type AdminAnalytics = {
     failures: Array<{ type: string; model: string; count: number; lastError?: string; lastSeenAt: string }>;
 };
 
-export type ModelPricing = {
-    id: string;
-    channelId?: string;
-    model: string;
-    capability: "text" | "image" | "video" | "audio";
-    currency: string;
-    inputPerMillionMicros: number;
-    outputPerMillionMicros: number;
-    cachedPerMillionMicros: number;
-    perRequestMicros: number;
-    perMediaMicros: number;
-    perVideoSecondMicros: number;
-    createdAt: string;
-    updatedAt: string;
-};
-
 export type PromptTemplate = {
     id: string;
     operation: string;
@@ -717,20 +701,4 @@ export function getAdminAnalytics(params: AnalyticsFilters) {
 export async function exportAdminAnalytics(params: AnalyticsFilters) {
     const response = await http.raw<Blob>({ method: "get", url: "/admin/analytics/export.csv", params, responseType: "blob" });
     return response.data;
-}
-
-export function listAdminModelPricings() {
-    return http.get<{ pricings: ModelPricing[] }>("/admin/model-pricings");
-}
-
-export function createAdminModelPricing(input: Omit<ModelPricing, "id" | "createdAt" | "updatedAt">) {
-    return http.post<{ pricing: ModelPricing }>("/admin/model-pricings", input);
-}
-
-export function updateAdminModelPricing(id: string, input: Omit<ModelPricing, "id" | "createdAt" | "updatedAt">) {
-    return http.patch<{ pricing: ModelPricing }>(`/admin/model-pricings/${encodeURIComponent(id)}`, input);
-}
-
-export function deleteAdminModelPricing(id: string) {
-    return http.delete<{ ok: boolean }>(`/admin/model-pricings/${encodeURIComponent(id)}`);
 }

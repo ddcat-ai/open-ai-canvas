@@ -36,6 +36,7 @@ const LoginLogsPage = lazyAdminPage(() => import("@/pages/admin/login-logs/login
 const RedemptionCodesPage = lazyAdminPage(() => import("@/pages/admin/redemption-codes/redemption-codes-page"));
 const RuntimePolicySettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/runtime-policy-settings-page"));
 const AppearanceSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/appearance-settings-page"));
+const SmsSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/sms-settings-page"));
 const DrawingEngineSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/drawing-engine-settings-page"));
 const StorageSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/storage-settings-page"));
 const ArkPrivateAssetsSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/ark-private-assets-settings-page"));
@@ -76,6 +77,7 @@ const AdminInvitesPage = lazyAdminPage(() => import("@/pages/admin/invites/invit
 const AdminWithdrawalsPage = lazyAdminPage(() => import("@/pages/admin/withdrawals/withdrawals-page"));
 const InviteSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/invite-settings-page"));
 const InvitePage = lazy(() => import("@/pages/invite"));
+const AgreementPage = lazy(() => import("@/pages/agreement"));
 const TestVoiceRecording = lazy(() => import("@/pages/test-voice-recording"));
 const UserLayout = lazy(() => import("@/layouts/user-layout"));
 
@@ -130,6 +132,8 @@ export const router = createBrowserRouter([
         ],
     },
     { path: "/share/canvas/:token", element: fullScreenDeferred(<SharedCanvasPage />), errorElement: <RouteErrorPage /> },
+    // 站点协议可被登录页、钱包和页脚直接打开，不要求登录。
+    { path: "/agreement/:kind", element: fullScreenDeferred(<AgreementPage />), errorElement: <RouteErrorPage /> },
     // H5 真人认证回跳页：多在未登录的手机上打开，不进入工作区登录守卫。
     { path: "/ark-portrait/result", element: fullScreenDeferred(<ArkPortraitResultPage />), errorElement: <RouteErrorPage /> },
     ...(import.meta.env.DEV ? devRoutes() : []),
@@ -274,6 +278,7 @@ export const router = createBrowserRouter([
                     { path: "invites", element: <AdminInvitesPage /> },
                     { path: "withdrawals", element: <AdminWithdrawalsPage /> },
                     { path: "settings/invite", element: <InviteSettingsPage /> },
+                    { path: "settings/sms", element: <SmsSettingsPage /> },
                     { path: "logs", element: <LogsPage /> },
                     { path: "settings", element: <Navigate to="runtime-policy" replace /> },
                     { path: "settings/appearance", element: <AppearanceSettingsPage /> },

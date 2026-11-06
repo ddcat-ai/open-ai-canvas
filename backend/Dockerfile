@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1.7
+﻿# syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS payment-package-build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS payment-package-build
 
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=$GOPROXY
@@ -8,7 +8,7 @@ ENV GOPROXY=$GOPROXY
 RUN apk add --no-cache nodejs unzip zip
 
 WORKDIR /src
-# 插件只下载实际依赖，不为四个小程序预取整个业务后端的模块图。
+# 鎻掍欢鍙笅杞藉疄闄呬緷璧栵紝涓嶄负鍥涗釜灏忕▼搴忛鍙栨暣涓笟鍔″悗绔殑妯″潡鍥俱€?
 COPY backend ./backend
 COPY plugin-packages ./plugin-packages
 ARG TARGETOS
@@ -31,7 +31,7 @@ COPY --from=payment-package-build /src/plugin-packages /app/plugin-packages
 RUN PAYMENT_PLUGIN_SMOKE_TEST=1 \
     sh /app/plugin-packages/verify-payment-packages.sh "$TARGETOS" "$TARGETARCH"
 
-FROM golang:1.25-alpine AS backend-build
+FROM golang:1.26-alpine AS backend-build
 
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=$GOPROXY
@@ -40,12 +40,12 @@ RUN apk add --no-cache build-base
 
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
-# go.mod 含本地 replace（github.com/casdoor/go-sms-sender => ./third_party/go-sms-sender）。
-# go mod download 解析依赖时就需要读到该目录的 go.mod，而这行执行时完整源码尚未复制，
-# 缺了它会报 "reading third_party/go-sms-sender/go.mod: no such file or directory"。
-# 后面 COPY backend ./ 会覆盖为完整源码，这里只为让依赖解析通过。
+# go.mod 鍚湰鍦?replace锛坓ithub.com/casdoor/go-sms-sender => ./third_party/go-sms-sender锛夈€?
+# go mod download 瑙ｆ瀽渚濊禆鏃跺氨闇€瑕佽鍒拌鐩綍鐨?go.mod锛岃€岃繖琛屾墽琛屾椂瀹屾暣婧愮爜灏氭湭澶嶅埗锛?
+# 缂轰簡瀹冧細鎶?"reading third_party/go-sms-sender/go.mod: no such file or directory"銆?
+# 鍚庨潰 COPY backend ./ 浼氳鐩栦负瀹屾暣婧愮爜锛岃繖閲屽彧涓鸿渚濊禆瑙ｆ瀽閫氳繃銆?
 COPY backend/third_party ./third_party
-# 模块保留在普通镜像层中，供后续编译及跨 Runner 的 GHA 层缓存复用。
+# 妯″潡淇濈暀鍦ㄦ櫘閫氶暅鍍忓眰涓紝渚涘悗缁紪璇戝強璺?Runner 鐨?GHA 灞傜紦瀛樺鐢ㄣ€?
 RUN go mod download
 COPY backend ./
 COPY VERSION /src/VERSION
@@ -67,7 +67,7 @@ RUN npm ci --omit=dev --ignore-scripts
 
 FROM node:22.19-alpine
 
-# ffmpeg/ffprobe：短剧抽取剧情段视频最后一帧、时间线合成成片与视频播放转码。
+# ffmpeg/ffprobe锛氱煭鍓ф娊鍙栧墽鎯呮瑙嗛鏈€鍚庝竴甯с€佹椂闂寸嚎鍚堟垚鎴愮墖涓庤棰戞挱鏀捐浆鐮併€?
 RUN apk add --no-cache ca-certificates tzdata wget ffmpeg \
     && addgroup -S app \
     && adduser -S app -G app
@@ -90,3 +90,4 @@ USER app
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget -qO- http://127.0.0.1:8080/api/health/ready >/dev/null || exit 1
 CMD ["yingce-backend"]
+
