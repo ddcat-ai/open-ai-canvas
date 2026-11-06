@@ -37,6 +37,17 @@
     color: var(--text-primary, #16181d);
 }
 
+/* 独立登录页同样保持“左侧品牌舞台 + 右侧主题表单”，不跟随皮肤 authCard。 */
+.auth-scene .auth-panel.is-page {
+    --foreground: var(--text-primary, #16181d);
+    --card-foreground: var(--text-primary, #16181d);
+    --popover-foreground: var(--text-primary, #16181d);
+    --auth-foreground: var(--text-primary, #16181d);
+    --auth-muted: var(--muted-foreground, #5f6774);
+    background: var(--background, var(--auth-card-bg));
+    color: var(--text-primary, #16181d);
+}
+
 .auth-dialog .ant-input,
 .auth-dialog .ant-input-affix-wrapper > input.ant-input,
 .auth-dialog .ant-input-affix-wrapper textarea.ant-input {

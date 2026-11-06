@@ -73,7 +73,7 @@ description: 信封、错误码与 OpenAPI
 
 `GET /public/agreements` 无需登录，返回 `{agreements:{user,privacy,credits}}`，每篇包含 `content` 和可选 `updatedAt`，不公开操作人；响应不缓存。管理员 `GET /admin/settings/agreements` 返回 `{setting}`，`PUT` 提交三篇正文 `{user,privacy,credits}`，每篇最多 80000 字；全部清空即关闭该协议功能。
 
-`GET /auth/settings` 新增 `agreementConsentRequired`。用户、隐私协议均非空时，密码登录、验证码登录及注册须提交 `agreeToTerms:true`；注册还须保留原 `acceptedTerms:true`，可选 `inviteCode`。Linux.do 发起请求中的 `agreeToTerms=true/inviteCode` 固定在一次性 OAuth state，回调不重新信任 URL 参数；个人资料重新核验不受站点协议门槛影响。邀请码只在新建账号时绑定。
+`GET /auth/settings` 新增 `agreementConsentRequired`。用户、隐私协议均非空时，密码登录、验证码登录及注册须提交 `agreeToTerms:true`；注册还须保留原 `acceptedTerms:true`，可选 `inviteCode`。Linux.do 发起请求中的 `agreeToTerms=true/inviteCode` 固定在一次性 OAuth state，回调不重新信任 URL 参数；个人资料重新核验不受站点协议门槛影响。邀请码只在新建账号时绑定。该接口同时返回 `loginMode`（`modal` 或 `page`），前台据此决定当前页弹窗或跳转独立登录页；管理员通过 `PATCH /admin/settings/registration` 修改。
 ## 画布多端编辑状态
 
 登录用户使用 `GET /api/canvas-projects/:id/sync-status` 读取本人画布的 revision、有效节点租约和 Agent 占用摘要；不返回租约凭据或对话正文。`POST /api/canvas-projects/:id/edit-lease` 管理实际文字输入租约，operations 可携带对应 `editProofs`。租约与写入在同一事务内校验，凭据刷新不改变已提交请求的幂等身份。权限、冲突恢复和请求合同见[画布 operations 同步协议](./canvas-operations-sync.mdx)。
