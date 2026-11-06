@@ -26,8 +26,10 @@ describe("注册服务协议", () => {
         expect(login).toContain("acceptedTerms: agreementAccepted");
         expect(login).toContain('reason === "account_not_registered"');
         expect(login).toContain("autoRegister: canRegister");
-        // 未勾选协议时不携带同意标志，Linux.do 只能登录已绑定账号。
-        expect(login).toContain("linuxDOLoginURL(next, agreementAccepted || undefined)");
+        // 未勾选协议时不携带同意标志，Linux.do 只能登录已绑定账号；站点协议也必须一并传递。
+        expect(login).toContain("linuxDOLoginURL(next, agreementAccepted || undefined, siteConsentRequired ? siteAgreementAccepted : undefined)");
+        expect(login).toContain("SiteAgreementConsent");
+        expect(login).toContain("agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined");
         expect(login).toContain('message.warning(t("auth.register.agreeFirst", { title: agreement.title }))');
         expect(api).toContain("acceptedTerms: boolean");
         expect(api).toContain("acceptedTerms?: boolean");

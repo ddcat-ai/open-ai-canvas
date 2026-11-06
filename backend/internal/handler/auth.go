@@ -149,7 +149,8 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		acceptedTerms := c.Query("acceptedTerms") == "true"
-		target, err := svc.BeginLinuxDOLogin(c.Query("next"), acceptedTerms)
+		agreeToTerms := c.Query("agreeToTerms") == "true"
+		target, err := svc.BeginLinuxDOLogin(c.Query("next"), acceptedTerms, service.LinuxDOLoginOptions{AgreeToTerms: agreeToTerms})
 		if err != nil {
 			failService(c, err)
 			return

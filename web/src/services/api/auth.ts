@@ -426,6 +426,8 @@ export type AuthSettings = VerificationPolicy & {
     emailBindingAvailable: boolean;
     agreementTitle?: string;
     agreementContent?: string;
+    /** 用户协议和隐私协议均已发布：登录/注册必须显式勾选。 */
+    agreementConsentRequired?: boolean;
     loginMode: AuthLoginMode;
 };
 
@@ -433,10 +435,11 @@ export function getAuthSettings() {
     return http.get<AuthSettings>("/auth/settings");
 }
 
-export function linuxDOLoginURL(next: string, acceptedTerms?: boolean) {
+export function linuxDOLoginURL(next: string, acceptedTerms?: boolean, agreeToTerms?: boolean) {
     const base = String(apiBaseURL).replace(/\/$/, "");
     const termsQuery = acceptedTerms === undefined ? "" : `&acceptedTerms=${acceptedTerms ? "true" : "false"}`;
-    return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}`;
+    const siteConsentQuery = agreeToTerms === undefined ? "" : `&agreeToTerms=${agreeToTerms ? "true" : "false"}`;
+    return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}${siteConsentQuery}`;
 }
 
 export function getAuthSession() {
@@ -491,7 +494,7 @@ export function updateAdminFeatureAvailability(
 }
 
 /** autoRegister：一体表单在账号不存在且允许注册时收到 reason=account_not_registered，而不是“密码不正确”。 */
-export async function login(input: { username: string; password: string; autoRegister?: boolean }) {
+export async function login(input: { username: string; password: string; autoRegister?: boolean; agreeToTerms?: boolean }) {
     const result = await http.post<{ user: LocalUser }>("/auth/login", input);
     // 登录会改变服务端会话身份，不能让登录前缓存的游客 session 污染后续恢复。
     invalidateAuthSessionCache();
@@ -510,7 +513,7 @@ export function resetPassword(input: { email: string; emailCode: string; passwor
     return http.post<{ reset: boolean }>("/auth/password-reset", input);
 }
 
-export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean; inviteCode?: string }) {
+export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean; agreeToTerms?: boolean; inviteCode?: string }) {
     const result = await http.post<{ user: LocalUser }>("/auth/register", input);
     invalidateAuthSessionCache();
     return result;

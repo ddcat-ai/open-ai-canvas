@@ -8,7 +8,7 @@ import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-e
 import { getAuthSession, linuxDOLoginURL, login, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
-import { AuthAgreementDialog, AuthNotice, AuthTabs, LinuxDOIcon, authTabId, authTabPanelId, useAuthAgreement } from "./auth-form-parts";
+import { AuthAgreementDialog, AuthNotice, AuthTabs, LinuxDOIcon, SiteAgreementConsent, authTabId, authTabPanelId, useAuthAgreement } from "./auth-form-parts";
 
 type LoginMethod = "password" | VerificationMethod;
 
@@ -42,6 +42,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [chosenRegisterMethod, setChosenRegisterMethod] = useState<VerificationMethod | null>(null);
     const [pending, setPending] = useState<PendingRegistration | null>(null);
     const [agreementAccepted, setAgreementAccepted] = useState(false);
+    const [siteAgreementAccepted, setSiteAgreementAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const [retryCountdown, setRetryCountdown] = useState(0);
     // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
@@ -52,6 +53,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const methods: LoginMethod[] = [...(settings ? verificationMethods(settings, "login") : []), "password"];
     const method = pending ? "password" : chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
     const canRegister = Boolean(settings && (settings.firstUser || settings.registrationEnabled));
+    const siteConsentRequired = Boolean(settings?.agreementConsentRequired);
     const verificationRequired = Boolean(settings && registrationVerificationRequired(settings));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
@@ -91,10 +93,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
 
     const submitLogin = async () => {
         try {
-            if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister });
+            if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister, agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined });
             else {
                 if (!verification.ticket) throw new Error(t("auth.login.needCode"));
-                await loginVerification(verification);
+                await loginVerification({ ...verification, agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined });
             }
             await finish(t("auth.login.success"));
         } catch (error) {
@@ -107,6 +109,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     };
 
     const submitRegistration = async (current: PendingRegistration) => {
+        if (siteConsentRequired && !siteAgreementAccepted) {
+            message.warning(t("auth.register.agreeFirst", { title: "《用户协议》与《隐私协议》" }));
+            return;
+        }
         if (!agreementAccepted) {
             message.warning(t("auth.register.agreeFirst", { title: agreement.title }));
             return;
@@ -123,6 +129,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 ...contact,
                 password,
                 acceptedTerms: agreementAccepted,
+                agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined,
                 ...(referralCode ? { referralCode } : {}),
             });
         } catch (error) {
@@ -288,7 +295,8 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     </button>
                 </div>
             ) : null}
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (Boolean(pending) && !agreementAccepted)}>
+            <SiteAgreementConsent required={siteConsentRequired} accepted={siteAgreementAccepted} disabled={submitting} onChange={setSiteAgreementAccepted} />
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (Boolean(pending) && !agreementAccepted) || (siteConsentRequired && !siteAgreementAccepted)}>
                 {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
@@ -298,7 +306,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                         {t("common.or")}
                     </Divider>
                     {/* 新 Linux.do 账号同样需要同意协议：勾选后才携带同意标志，否则只能登录已绑定账号。 */}
-                    <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, agreementAccepted || undefined)}>
+                    <Button size="large" block disabled={siteConsentRequired && !siteAgreementAccepted} icon={<LinuxDOIcon />} href={siteConsentRequired && !siteAgreementAccepted ? undefined : linuxDOLoginURL(next, agreementAccepted || undefined, siteConsentRequired ? siteAgreementAccepted : undefined)}>
                         {t("auth.login.linuxdo")}
                     </Button>
                 </>

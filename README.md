@@ -232,7 +232,7 @@ docker compose -f docker-compose.local.yml up -d --build
 
 ### 当前二开分发版
 
-本目录包含 `SOURCE_RELEASE.json`，版本为 `1.8.2-custom.1`，基于官方 `v1.8.2`，保留此前二开的业务功能与修复。服务器请使用 `scripts/server-source.sh` 和 `docker-compose.server.yml` 构建自有镜像；不要运行下方纯官方安装或在线更新来覆盖二开代码。当前数据库 Schema 为 95，升级前必须在备份副本确认迁移与回退数据库，并保留匹配的回退镜像。旧站数据库有专用迁移路径，尚未迁入的 GitHub 等功能仍需按实际使用情况审查。部署、检查、备份、演练与回退步骤见[二开服务器部署与旧站升级](docs/content/docs/backend/custom-server-deployment.mdx)。
+本目录包含 `SOURCE_RELEASE.json`，版本为 `1.8.2-custom.2`，基于官方 `v1.8.2`，保留此前二开的业务功能与修复。服务器请使用 `scripts/server-source.sh` 和 `docker-compose.server.yml` 构建自有镜像；不要运行下方纯官方安装或在线更新来覆盖二开代码。当前数据库 Schema 为 95，升级前必须在备份副本确认迁移与回退数据库，并保留匹配的回退镜像。旧站数据库有专用迁移路径，尚未迁入的 GitHub 等功能仍需按实际使用情况审查。部署、检查、备份、演练与回退步骤见[二开服务器部署与旧站升级](docs/content/docs/backend/custom-server-deployment.mdx)。
 
 ### 官方 Release 镜像（推荐，支持后台在线更新）
 
