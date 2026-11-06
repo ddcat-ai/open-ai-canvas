@@ -2065,7 +2065,7 @@ summary.agent-tool-step:hover {
 }
 
 .agent-composer-selection > .w-full {
-    min-width: 0;
+    min-width: 7.5rem;
     max-width: 13rem;
     flex: 1 1 13rem;
 }
@@ -4005,6 +4005,19 @@ summary.agent-tool-step:hover {
 .agent-permission-trigger:focus-visible {
     outline: 2px solid var(--agent-focus-ring);
     outline-offset: 2px;
+}
+
+/* 面板窄时先收起权限和技能文字，避免模型名被固定按钮挤成空白。 */
+@container (max-width: 620px) {
+    .agent-permission-trigger {
+        width: 28px;
+        justify-content: center;
+        padding: 0;
+    }
+    .agent-permission-label,
+    .agent-skills-label {
+        display: none;
+    }
 }
 
 /* 面板窄于 420px 时权限只留图标，文字在悬停提示里。 */

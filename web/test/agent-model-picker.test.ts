@@ -20,6 +20,9 @@ test("Agent 对话和设置复用创作页模型选择器，并且只展示文�
 
     expect(css).toContain(".agent-model-picker-popover");
     expect(css).toContain("z-index: calc(var(--z-modal-overlay) + 1000)");
+    // 模型名不能被权限/技能固定宽度挤成空白；窄面板先收起它们的文字。
+    expect(css).toContain("min-width: 7.5rem");
+    expect(css).toContain("@container (max-width: 620px)");
 
     const twoPane = pickerCss.match(/\.creation-model-picker-menu\.is-model-list \.canvas-model-picker-two-pane \{[^}]+\}/)?.[0] || "";
     expect(twoPane).toContain("min-height: 0");
