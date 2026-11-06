@@ -159,6 +159,7 @@ export const enUS: Messages = {
             needCode: "Request a verification code first",
             noAccount: "Don't have an account?",
             toRegister: "Sign up",
+            smsOnlyRegistered: "Only registered phone numbers can receive sign-in codes. New users, please sign up first.",
             agreementPrefix: "By signing in, you agree to",
         },
         register: {

@@ -89,7 +89,19 @@ export function AuthLoginForm({ settings, next, onAuthenticated, onViewChange }:
                         </div>
                     </>
                 ) : (
-                    <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} />
+                    <>
+                        <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} />
+                        {method === "sms" ? (
+                            <p className="auth-form-phone-hint">
+                                {t("auth.login.smsOnlyRegistered")}
+                                {canRegister ? (
+                                    <a className="auth-form-link is-strong" href={`/register?next=${encodeURIComponent(next)}`}>
+                                        {t("auth.login.toRegister")}
+                                    </a>
+                                ) : null}
+                            </p>
+                        ) : null}
+                    </>
                 )}
             </div>
             <Button type="primary" htmlType="submit" size="large" block loading={submitting}>

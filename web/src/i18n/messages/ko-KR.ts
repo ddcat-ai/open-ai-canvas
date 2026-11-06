@@ -160,6 +160,7 @@ export const koKR: Messages = {
             needCode: "먼저 인증번호를 받으세요",
             noAccount: "계정이 없으신가요?",
             toRegister: "회원가입",
+            smsOnlyRegistered: "등록된 휴대폰 번호만 로그인 인증번호를 받을 수 있습니다. 신규 사용자는 먼저 가입해 주세요.",
             agreementPrefix: "로그인하면 다음 약관에 동의하는 것으로 간주됩니다:",
         },
         register: {

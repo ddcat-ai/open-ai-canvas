@@ -161,6 +161,7 @@ export const zhCN = {
             needCode: "请先获取本次登录验证码",
             noAccount: "还没有账号？",
             toRegister: "立即注册",
+            smsOnlyRegistered: "仅已注册手机号可接收登录验证码；新用户请先注册。",
             agreementPrefix: "登录即表示你已阅读并同意",
         },
         register: {

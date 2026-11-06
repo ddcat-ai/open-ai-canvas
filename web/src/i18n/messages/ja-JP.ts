@@ -160,6 +160,7 @@ export const jaJP: Messages = {
             needCode: "先に認証コードを取得してください",
             noAccount: "アカウントをお持ちでない場合",
             toRegister: "新規登録",
+            smsOnlyRegistered: "登録済みの電話番号のみログイン用コードを受け取れます。新規の方は先に登録してください。",
             agreementPrefix: "ログインすると、次の規約に同意したことになります：",
         },
         register: {

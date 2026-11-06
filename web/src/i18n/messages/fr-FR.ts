@@ -160,6 +160,7 @@ export const frFR: Messages = {
             needCode: "Demandez d'abord un code de vérification",
             noAccount: "Pas encore de compte ?",
             toRegister: "S'inscrire",
+            smsOnlyRegistered: "Seuls les numéros enregistrés peuvent recevoir un code de connexion. Nouveaux utilisateurs, inscrivez-vous d'abord.",
             agreementPrefix: "En vous connectant, vous acceptez",
         },
         register: {
