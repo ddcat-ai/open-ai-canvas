@@ -78,7 +78,7 @@ function buildNav(features: FeatureAvailability, t: TFunction): { groups: Worksp
         },
         {
             heading: t("nav.sidebar.headingAssets"),
-            items: [{ ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") }, { id: "invite", title: "推广中心", icon: Gift, to: "/invite" }, ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: ImageIcon, to: "/tasks" }] : [])],
+            items: [{ ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") }, { id: "invite", title: t("nav.sidebar.invite"), icon: Gift, to: "/invite" }, ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: ImageIcon, to: "/tasks" }] : [])],
         },
     ];
 

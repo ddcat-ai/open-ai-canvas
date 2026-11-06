@@ -62,6 +62,7 @@ type PublicAuthSettings struct {
 	AgreementTitle           string `json:"agreementTitle,omitempty"`
 	AgreementContent         string `json:"agreementContent,omitempty"`
 	AgreementConsentRequired bool   `json:"agreementConsentRequired"`
+	LoginMode                string `json:"loginMode"`
 }
 
 type AuthSessionResult struct {
@@ -87,10 +88,15 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	if err != nil {
 		return nil, err
 	}
+	_, registration, err := s.readRegistrationSetting()
+	if err != nil {
+		return nil, err
+	}
+	loginMode := normalizeLoginMode(registration.LoginMode)
 	if count == 0 {
 		// 首个管理员同样要看到服务协议，不能因为跳过注册校验就丢失协议字段。
 		agreementTitle, agreementContent := s.RegistrationAgreement()
-		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, AgreementConsentRequired: consentRequired}, nil
+		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, AgreementConsentRequired: consentRequired, LoginMode: loginMode}, nil
 	}
 	registrationEnabled, err := s.RegistrationEnabled()
 	if err != nil {
@@ -134,6 +140,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		AgreementTitle:           agreementTitle,
 		AgreementContent:         agreementContent,
 		AgreementConsentRequired: consentRequired,
+		LoginMode:                loginMode,
 	}, nil
 }
 

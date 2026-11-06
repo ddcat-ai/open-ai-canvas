@@ -1,8 +1,8 @@
 {
   "distribution": "mirror-canvas-custom",
-  "version": "1.7.3.3-custom.5",
-  "upstreamTag": "v1.7.3.3",
-  "upstreamCommit": "44a0e2076f27417d2cfd80593043ed90470d9ea3",
+  "version": "1.8.0-custom.1",
+  "upstreamTag": "v1.8.0",
+  "upstreamCommit": "6f7e13ed1fd4489bf179758d1302dee822b85700",
   "deployment": {
     "compose": "docker-compose.server.yml",
     "legacyCompose": "docker-compose.server.legacy.yml",
@@ -24,11 +24,14 @@
     ]
   },
   "preservedBusinessModules": [
+    "canvas-video-analysis",
+    "custom-topup-and-billing-copy",
     "inspiration-catalog-gpt-image2-and-banana",
     "invite-rewards-and-withdrawals",
     "payment-rpc-business-errors",
     "site-agreements",
     "sms-settings-and-auth-risk-policy",
+    "subscription-benefits-and-early-access",
     "subscription-plans-and-period-quotas",
     "user-feedbacks"
   ],
@@ -54,7 +57,7 @@
   },
   "schemaLineage": {
     "lineage": "fused",
-    "version": 74,
+    "version": 91,
     "mirrorRemoved": true
   }
 }

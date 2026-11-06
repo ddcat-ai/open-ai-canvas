@@ -125,15 +125,15 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
                     <Input size="large" value={displayName} onChange={(event) => setDisplayName(event.target.value)} aria-label={t("auth.register.displayName")} placeholder={t("auth.register.displayNamePlaceholder")} disabled={disabled} />
                 </div>
                 <div className="auth-form-field">
-                    <label htmlFor="register-invite-code" className="auth-scene-label">邀请码（选填）</label>
+                    <label htmlFor="register-invite-code" className="auth-scene-label">{t("auth.register.inviteCode")}</label>
                     <Input
                         id="register-invite-code"
                         size="large"
                         value={inviteCode}
                         maxLength={16}
                         onChange={(event) => setInviteCode(event.target.value.toUpperCase())}
-                        aria-label="邀请码"
-                        placeholder="好友分享的邀请码"
+                        aria-label={t("auth.register.inviteCode")}
+                        placeholder={t("auth.register.inviteCodePlaceholder")}
                         autoComplete="off"
                         disabled={disabled}
                     />
