@@ -211,4 +211,11 @@ describe("commerce creative controls reach every execution path", () => {
         result.images[0].copy = "蓝牙5.3";
         expect(() => assertCommerceClaimsGrounded(result, excludedOnly)).toThrow();
     });
+
+    test("array verifiedClaims from an OpenAI-compatible model is normalized before validation", () => {
+        const result = planned();
+        (result.images[0] as unknown as Record<string, unknown>).verifiedClaims = ["材质：记忆棉", "颜色：黑色"];
+        const parsed = parsePlannerOutput(JSON.stringify(result), draft);
+        expect(parsed.images[0].verifiedClaims).toBe("");
+    });
 });

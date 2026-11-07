@@ -490,6 +490,18 @@ export function plannerPrompt(draft: EcommerceDraft, skillPrompt = "", random: (
     }；imageModel 固定为 ${draft.imageModel}，ratio 固定为 ${draft.ratio}，resolution 固定为 ${draft.resolution}，platform 固定为 ${draft.platform}，language 固定为 ${draft.language}。${detailReference ? "id 从 image-1 起按原屏顺序递增。" : `id 使用 image-1 至 image-${draft.count}。`}如无文字，copy 填空字符串。不得生成 taskId、manualPrompt 或 referenceScreen.resourceId，这些执行状态与裁图资源只由程序写入。`;
 }
 
+function plannerTextField(value: unknown, separator: string): string {
+    if (typeof value === "string") return value;
+    if (Array.isArray(value)) {
+        return value
+            .filter((part): part is string => typeof part === "string")
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .join(separator);
+    }
+    return "";
+}
+
 export function parsePlannerOutput(text: string, draft: EcommerceDraft): EcommercePlan {
     draft = normalizeReferenceDraft(draft);
     const detailReference = draft.referenceMode === "detail";
@@ -521,6 +533,11 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
         else if (image.referenceScreen && typeof image.referenceScreen === "object") delete image.referenceScreen.resourceId;
         const required: Array<keyof EcommercePlanImage> = ["imageType", "platform", "language", "fidelity", "imageModel", "ratio", "resolution"];
         for (const key of required) if (typeof image[key] !== "string" || !image[key]?.trim()) throw new Error(`第${index + 1}张图片缺少${key}`);
+        // Some OpenAI-compatible models return these multi-value fields as arrays despite the string schema.
+        // Normalize before validation; verifiedClaims is rebuilt from the user's verified draft below.
+        for (const key of ["copy", "verifiedClaims", "performanceAngle", "informationComponent", "lighting", "negativePrompt"] as const) {
+            (image as unknown as Record<string, unknown>)[key] = plannerTextField(image[key], key === "copy" ? "\n" : "；");
+        }
         for (const key of ["copy", "verifiedClaims", "performanceAngle", "informationComponent", "lighting", "negativePrompt"] as const) if (image[key] != null && typeof image[key] !== "string") throw new Error(`第${index + 1}张图片的${key}格式错误`);
         const normalizedType = imageTypes.find(([id, label]) => image.imageType === id || image.imageType === label)?.[0];
         if (!normalizedType || (draft.imageType === "set" && normalizedType === "set") || (draft.imageType !== "set" && normalizedType !== draft.imageType)) {
