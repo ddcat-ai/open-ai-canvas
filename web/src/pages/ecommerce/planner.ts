@@ -502,6 +502,12 @@ function plannerTextField(value: unknown, separator: string): string {
     return "";
 }
 
+/** A detail page explicitly marked as no-text is allowed to omit consumer copy. */
+function imageAllowsConsumerCopy(draft: EcommerceDraft, image: EcommercePlanImage): boolean {
+    if (!commerceAllowsText(draft, image.imageType)) return false;
+    return !/^无文字陈列(?:[｜:：]|$)/.test((image.informationComponent || "").trim());
+}
+
 export function parsePlannerOutput(text: string, draft: EcommerceDraft): EcommercePlan {
     draft = normalizeReferenceDraft(draft);
     const detailReference = draft.referenceMode === "detail";
@@ -556,10 +562,10 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
         image.resolution = draft.resolution;
         image.platform = draft.platform;
         image.language = draft.language;
-        if (!commerceAllowsText(draft, image.imageType)) image.copy = "";
+        if (!imageAllowsConsumerCopy(draft, image)) image.copy = "";
         else if (!(image.copy || "").trim()) throw new Error(`第${index + 1}张缺少可直接上图的文案，请重新策划；不能用内部画面说明代替文案`);
-        if (commerceAllowsText(draft, image.imageType)) assertCommerceConsumerCopy(image.copy || "");
-        if (commerceAllowsText(draft, image.imageType) && commerceRestrictedPhrase(image.copy || "")) throw new Error(`第${index + 1}张含高风险宣传词，请修改文案后重新策划`);
+        if (imageAllowsConsumerCopy(draft, image)) assertCommerceConsumerCopy(image.copy || "");
+        if (imageAllowsConsumerCopy(draft, image) && commerceRestrictedPhrase(image.copy || "")) throw new Error(`第${index + 1}张含高风险宣传词，请修改文案后重新策划`);
         image.verifiedClaims = [draft.claims, draft.skus.find((sku) => sku.id === image.skuId)?.claims].filter(Boolean).join("；");
         image.performanceAngle = (image.performanceAngle || "").trim();
         if (draft.imageType === "detail" && !image.performanceAngle) throw new Error(`第${index + 1}张缺少 Agent 策划的性能/体验角度，请重新策划`);
@@ -572,8 +578,8 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
         if (draft.imageType === "detail" && !componentMatch) throw new Error(`第${index + 1}张缺少具体的信息组件与版式设计，请重新策划`);
         // A no-text choice wins over whatever layout the model proposed: the
         // page keeps only the product display instead of forcing a paid re-plan.
-        if (draft.imageType === "detail" && !commerceAllowsText(draft, image.imageType) && componentMatch?.[1] !== "无文字陈列") image.informationComponent = "无文字陈列｜用户选择无文字，本页只保留商品与画面陈列，不放置标题、标签或说明";
-        else if (draft.imageType === "detail" && commerceAllowsText(draft, image.imageType) && componentMatch?.[1] === "无文字陈列") throw new Error(`第${index + 1}张的信息组件与文字模式不匹配，请重新策划`);
+        if (draft.imageType === "detail" && !imageAllowsConsumerCopy(draft, image) && componentMatch?.[1] !== "无文字陈列") image.informationComponent = "无文字陈列｜用户选择无文字，本页只保留商品与画面陈列，不放置标题、标签或说明";
+        else if (draft.imageType === "detail" && imageAllowsConsumerCopy(draft, image) && componentMatch?.[1] === "无文字陈列") throw new Error(`第${index + 1}张的信息组件与文字模式不匹配，请重新策划`);
         image.lighting ||= "";
         image.negativePrompt ||= "";
     }

@@ -5,6 +5,7 @@
 - 重排 Agent 输入区窄面板工具条：模型优先、执行权限保留图标、发送键收成图标并隐藏低频上下文环，避免控件被裁切。
 - 新增 WagaAI GLM-5.3-Flash 协议包 `wagaga-glm-chat`：OpenAI Chat Completions、文本/图像/视频输入（公网 URL）、流式、工具调用和 usage 映射。
 - 修复电商 Agent 策划在模型把 `verifiedClaims` 等多值字段返回为数组时校验失败的问题，解析时统一归一化。
+- 允许明确标注“无文字陈列”的详情页不填写 copy，避免把合理的纯图页面误判为缺少文案。
 - 保留二开与 P0/P1 安全修复；数据库 Schema 仍为 95。
 
 ## 1.8.2-custom.1

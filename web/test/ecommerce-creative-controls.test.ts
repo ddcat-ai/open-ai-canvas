@@ -218,4 +218,14 @@ describe("commerce creative controls reach every execution path", () => {
         const parsed = parsePlannerOutput(JSON.stringify(result), draft);
         expect(parsed.images[0].verifiedClaims).toBe("");
     });
+
+    test("an explicitly no-text detail page may omit copy", () => {
+        const result = planned();
+        const image = result.images.at(-1)!;
+        image.informationComponent = "无文字陈列｜保留干净画面，只放极简品牌标志，不添加文字";
+        image.copy = "";
+        const parsed = parsePlannerOutput(JSON.stringify(result), draft);
+        expect(parsed.images.at(-1)?.copy).toBe("");
+        expect(parsed.images.at(-1)?.informationComponent).toContain("无文字陈列");
+    });
 });
