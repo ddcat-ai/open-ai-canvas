@@ -161,6 +161,7 @@ export const enUS: Messages = {
             toRegister: "Sign up",
             smsOnlyRegistered: "Only registered phone numbers can receive sign-in codes. New users, please sign up first.",
             agreementPrefix: "By signing in, you agree to",
+            siteAgreementPrefix: "By continuing, you agree to",
             submitOrRegister: "Sign in / Sign up",
             autoRegisterHint: "New accounts are created after you confirm the password",
             newAccount: "This account isn't registered yet. Confirm your password to create it and sign in.",

@@ -162,6 +162,7 @@ export const deDE: Messages = {
             toRegister: "Registrieren",
             smsOnlyRegistered: "Nur registrierte Telefonnummern können Anmeldecodes erhalten. Neue Nutzer bitte zuerst registrieren.",
             agreementPrefix: "Mit der Anmeldung akzeptierst du",
+            siteAgreementPrefix: "Mit dem Fortfahren akzeptierst du",
             submitOrRegister: "Anmelden / Registrieren",
             autoRegisterHint: "Neue Konten werden nach Bestätigung des Passworts erstellt",
             newAccount: "Dieses Konto ist noch nicht registriert. Bestätige dein Passwort, um es zu erstellen und dich anzumelden.",

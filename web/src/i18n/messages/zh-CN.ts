@@ -163,6 +163,7 @@ export const zhCN = {
             toRegister: "立即注册",
             smsOnlyRegistered: "仅已注册手机号可接收登录验证码；新用户请先注册。",
             agreementPrefix: "登录即表示你已阅读并同意",
+            siteAgreementPrefix: "继续即表示您同意",
             submitOrRegister: "登录 / 注册",
             autoRegisterHint: "未注册的账号会在确认密码后自动创建",
             newAccount: "该账号尚未注册，确认密码后即可创建并登录。",

@@ -162,6 +162,7 @@ export const jaJP: Messages = {
             toRegister: "新規登録",
             smsOnlyRegistered: "登録済みの電話番号のみログイン用コードを受け取れます。新規の方は先に登録してください。",
             agreementPrefix: "ログインすると、次の規約に同意したことになります：",
+            siteAgreementPrefix: "続行すると、次の規約に同意したものとみなされます：",
             submitOrRegister: "ログイン / 登録",
             autoRegisterHint: "未登録のアカウントはパスワード確認後に自動で作成されます",
             newAccount: "このアカウントはまだ登録されていません。パスワードを確認すると作成してログインします。",

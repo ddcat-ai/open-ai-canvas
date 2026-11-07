@@ -162,6 +162,7 @@ export const frFR: Messages = {
             toRegister: "S'inscrire",
             smsOnlyRegistered: "Seuls les numéros enregistrés peuvent recevoir un code de connexion. Nouveaux utilisateurs, inscrivez-vous d'abord.",
             agreementPrefix: "En vous connectant, vous acceptez",
+            siteAgreementPrefix: "En continuant, vous acceptez",
             submitOrRegister: "Se connecter / S'inscrire",
             autoRegisterHint: "Les nouveaux comptes sont créés après confirmation du mot de passe",
             newAccount: "Ce compte n'existe pas encore. Confirmez le mot de passe pour le créer et vous connecter.",

@@ -162,6 +162,7 @@ export const koKR: Messages = {
             toRegister: "회원가입",
             smsOnlyRegistered: "등록된 휴대폰 번호만 로그인 인증번호를 받을 수 있습니다. 신규 사용자는 먼저 가입해 주세요.",
             agreementPrefix: "로그인하면 다음 약관에 동의하는 것으로 간주됩니다:",
+            siteAgreementPrefix: "계속하면 다음 약관에 동의하는 것으로 간주됩니다:",
             submitOrRegister: "로그인 / 가입",
             autoRegisterHint: "가입되지 않은 계정은 비밀번호 확인 후 자동으로 생성됩니다",
             newAccount: "아직 가입되지 않은 계정입니다. 비밀번호를 확인하면 계정을 만들고 로그인합니다.",

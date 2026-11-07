@@ -1,5 +1,4 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Checkbox } from "antd";
 import { FileText, LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -90,25 +89,13 @@ export function AuthSwitchPrompt({ prompt, action, onClick }: { prompt: string; 
     );
 }
 
-/** 站点协议（用户协议 + 隐私协议）的登录勾选；只有两份协议都发布时才出现。 */
-export function SiteAgreementConsent({
-    required,
-    accepted,
-    disabled,
-    onChange,
-}: {
-    required: boolean;
-    accepted: boolean;
-    disabled?: boolean;
-    onChange: (accepted: boolean) => void;
-}) {
+/** 站点协议（用户协议 + 隐私协议）的登录提示；只有两份协议都发布时才出现。继续登录/注册即表示同意。 */
+export function SiteAgreementConsent({ required }: { required: boolean }) {
     const { t } = useTranslation();
     if (!required) return null;
     return (
-        <div className="auth-agreement-row" data-accepted={accepted ? "true" : "false"}>
-            <Checkbox checked={accepted} disabled={disabled} onChange={(event) => onChange(event.target.checked)}>
-                <span className="auth-agreement-label">{t("auth.register.agree")}</span>
-            </Checkbox>
+        <div className="auth-agreement-row" data-accepted="true">
+            <span className="auth-agreement-label">{t("auth.login.siteAgreementPrefix")}</span>
             <span className="flex flex-wrap items-center gap-1">
                 <a className="auth-agreement-link" href="/agreement/user" target="_blank" rel="noopener noreferrer">
                     《{AGREEMENT_TITLES.user}》

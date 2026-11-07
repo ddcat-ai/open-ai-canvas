@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
-import { App, Button, Checkbox, Divider, Input } from "antd";
+import { App, Button, Divider, Input } from "antd";
 import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -8,7 +8,7 @@ import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-e
 import { getAuthSession, linuxDOLoginURL, login, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
-import { AuthAgreementDialog, AuthNotice, AuthTabs, LinuxDOIcon, SiteAgreementConsent, authTabId, authTabPanelId, useAuthAgreement } from "./auth-form-parts";
+import { AuthNotice, AuthTabs, LinuxDOIcon, SiteAgreementConsent, authTabId, authTabPanelId } from "./auth-form-parts";
 
 type LoginMethod = "password" | VerificationMethod;
 
@@ -41,13 +41,9 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [registerVerification, setRegisterVerification] = useState({ ...emptyVerification });
     const [chosenRegisterMethod, setChosenRegisterMethod] = useState<VerificationMethod | null>(null);
     const [pending, setPending] = useState<PendingRegistration | null>(null);
-    const [agreementAccepted, setAgreementAccepted] = useState(false);
-    const [siteAgreementAccepted, setSiteAgreementAccepted] = useState(false);
-    const [agreementOpen, setAgreementOpen] = useState(false);
     const [retryCountdown, setRetryCountdown] = useState(0);
     // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
     const [referralCode] = useState(readReferralCode);
-    const agreement = useAuthAgreement(settings);
 
     // 验证码登录排在密码登录之前；配置读取失败时只保留密码登录。
     const methods: LoginMethod[] = [...(settings ? verificationMethods(settings, "login") : []), "password"];
@@ -93,10 +89,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
 
     const submitLogin = async () => {
         try {
-            if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister, agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined });
+            if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister, agreeToTerms: siteConsentRequired ? true : undefined });
             else {
                 if (!verification.ticket) throw new Error(t("auth.login.needCode"));
-                await loginVerification({ ...verification, agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined });
+                await loginVerification({ ...verification, agreeToTerms: siteConsentRequired ? true : undefined });
             }
             await finish(t("auth.login.success"));
         } catch (error) {
@@ -109,14 +105,6 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     };
 
     const submitRegistration = async (current: PendingRegistration) => {
-        if (siteConsentRequired && !siteAgreementAccepted) {
-            message.warning(t("auth.register.agreeFirst", { title: "《用户协议》与《隐私协议》" }));
-            return;
-        }
-        if (!agreementAccepted) {
-            message.warning(t("auth.register.agreeFirst", { title: agreement.title }));
-            return;
-        }
         if (password !== confirmPassword) throw new Error(t("auth.register.mismatch"));
         if (verificationRequired && !registerVerification.ticket) throw new Error(t("auth.register.needCode"));
         const account = username.trim();
@@ -128,8 +116,8 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 username: current.accountKind === "username" ? account : "",
                 ...contact,
                 password,
-                acceptedTerms: agreementAccepted,
-                agreeToTerms: siteConsentRequired ? siteAgreementAccepted : undefined,
+                acceptedTerms: true,
+                agreeToTerms: siteConsentRequired ? true : undefined,
                 ...(referralCode ? { referralCode } : {}),
             });
         } catch (error) {
@@ -285,18 +273,8 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     </>
                 )}
             </div>
-            {settings && (pending || canRegister) ? (
-                <div className="auth-agreement-row" data-accepted={agreementAccepted ? "true" : "false"}>
-                    <Checkbox checked={agreementAccepted} onChange={(event) => setAgreementAccepted(event.target.checked)}>
-                        <span className="auth-agreement-label">{pending ? t("auth.register.agree") : t("auth.login.agreeForSignup")}</span>
-                    </Checkbox>
-                    <button type="button" className="auth-agreement-link" onClick={() => setAgreementOpen(true)}>
-                        《{agreement.title}》
-                    </button>
-                </div>
-            ) : null}
-            <SiteAgreementConsent required={siteConsentRequired} accepted={siteAgreementAccepted} disabled={submitting} onChange={setSiteAgreementAccepted} />
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (Boolean(pending) && !agreementAccepted) || (siteConsentRequired && !siteAgreementAccepted)}>
+            <SiteAgreementConsent required={siteConsentRequired} />
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0}>
                 {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
@@ -305,21 +283,12 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
                     </Divider>
-                    {/* 新 Linux.do 账号同样需要同意协议：勾选后才携带同意标志，否则只能登录已绑定账号。 */}
-                    <Button size="large" block disabled={siteConsentRequired && !siteAgreementAccepted} icon={<LinuxDOIcon />} href={siteConsentRequired && !siteAgreementAccepted ? undefined : linuxDOLoginURL(next, agreementAccepted || undefined, siteConsentRequired ? siteAgreementAccepted : undefined)}>
+                    {/* 新 Linux.do 账号同样按“继续即表示同意”携带站点协议同意标志。 */}
+                    <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, true, siteConsentRequired ? true : undefined)}>
                         {t("auth.login.linuxdo")}
                     </Button>
                 </>
             ) : null}
-            {settings && !canRegister ? (
-                <p className="auth-form-legal">
-                    {t("auth.login.agreementPrefix")}
-                    <button type="button" className="auth-form-link is-strong" onClick={() => setAgreementOpen(true)}>
-                        《{agreement.title}》
-                    </button>
-                </p>
-            ) : null}
-            <AuthAgreementDialog open={agreementOpen} title={agreement.title} paragraphs={agreement.paragraphs} onClose={() => setAgreementOpen(false)} />
         </form>
     );
 }
