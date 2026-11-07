@@ -4020,6 +4020,33 @@ summary.agent-tool-step:hover {
     }
 }
 
+/* 窄面板重排为“模型优先”的单行工具条：模型名保留，发送键收成图标，隐藏低频上下文环。 */
+@container (max-width: 520px) {
+    .agent-composer-toolbar {
+        gap: 4px;
+    }
+    .agent-composer-selection {
+        gap: 2px;
+    }
+    .agent-composer-selection > .w-full {
+        min-width: 5.5rem;
+        max-width: 10rem;
+        flex-basis: 9rem;
+    }
+    .agent-composer-submit {
+        gap: 4px;
+    }
+    .agent-composer-submit .agent-context-ring {
+        display: none;
+    }
+    .agent-composer-send {
+        width: 28px;
+    }
+    .agent-composer-send-content span {
+        display: none;
+    }
+}
+
 /* 面板窄于 420px 时权限只留图标，文字在悬停提示里。 */
 @container (max-width: 419px) {
     .agent-permission-trigger {
