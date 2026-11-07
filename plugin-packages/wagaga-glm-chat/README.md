@@ -7,6 +7,6 @@
 - 模型：`glm-5.3-flash`（也支持同端点上的 `glm-5.3`、`glm-5.3-flashx`）
 - 创建：`POST /v1/chat/completions`
 - 鉴权：`Authorization: Bearer <API_KEY>`
-- 支持：文本对话、图像输入（`image_url`）、流式 SSE、工具调用、结构化输出
+- 支持：文本对话、图像输入（`image_url`，公网 URL）、视频输入（`video_url`，公网 URL）、流式 SSE、工具调用、结构化输出
 
 完整接口见 [docs/interface.md](docs/interface.md)。

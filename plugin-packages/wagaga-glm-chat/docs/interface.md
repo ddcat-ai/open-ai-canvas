@@ -21,7 +21,7 @@
 
 | 模型 ID | 说明 |
 | --- | --- |
-| `glm-5.3-flash` | 推荐；GLM-5.3 Flash，支持文本与图像输入。 |
+| `glm-5.3-flash` | 推荐；GLM-5.3 Flash，支持文本、图像与视频输入。 |
 | `glm-5.3` | 同协议模型。 |
 | `glm-5.3-flashx` | 同协议模型。 |
 
@@ -32,7 +32,7 @@
 | 统一字段 | 类型 | 必填 | 上游映射 | 说明 |
 | --- | --- | --- | --- | --- |
 | `model` | string | 是 | `model` | 上游模型 ID。 |
-| `messages` | message[] | 是 | `messages` | 包含历史消息、当前输入及 `image_url` 多模态内容。 |
+| `messages` | message[] | 是 | `messages` | 包含历史消息、当前输入以及 `image_url` / `video_url` 多模态内容。 |
 | `instructions` | string | 否 | `system/instructions` | 系统指令，会并入 messages 的 system 消息。 |
 | `temperature` | number | 否 | `temperature` | 采样温度。 |
 | `top_p` | number | 否 | `top_p` | 核采样参数。 |
@@ -102,7 +102,7 @@ WagaAI 会在响应头返回 `X-Task-Id`，并可通过 `GET /v1/skills/task-sta
 
 ## 数据边界
 
-本包只实现 WagaAI 的 OpenAI Chat Completions profile。供应商专属字段通过 `providerOptions` 透传；未支持的 OpenAI 字段由模型 capability profile 校验，不在协议层伪造。图像输入使用 `image_url`，支持公开 HTTPS URL 或 Base64 data URL；平台默认不要求素材必须公开可访问。
+本包只实现 WagaAI 的 OpenAI Chat Completions profile。供应商专属字段通过 `providerOptions` 透传；未支持的 OpenAI 字段由模型 capability profile 校验，不在协议层伪造。协议开启 `requiresPublicMediaUrls`，图片通过 `image_url`、视频通过 `video_url` 统一发送上游可访问的公网 URL；上游图片虽接受 Base64，但本包不采用，视频不内联 Base64。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -116,7 +116,7 @@ WagaAI 会在响应头返回 `X-Task-Id`，并可通过 `GET /v1/skills/task-sta
   "name": "WagaAI GLM Chat",
   "version": "1.0.0",
   "author": "WagaAI / 影策",
-  "description": "WagaAI OpenAI Chat Completions 协议适配，支持 GLM-5.3-Flash 文本、图像输入、流式与工具调用。",
+  "description": "WagaAI OpenAI Chat Completions 协议适配，支持 GLM-5.3-Flash 文本、图像与视频输入、流式与工具调用。",
   "permissions": [
     "generation.run",
     "media.read"
@@ -147,7 +147,7 @@ WagaAI 会在响应头返回 `X-Task-Id`，并可通过 `GET /v1/skills/task-sta
           "agent"
         ],
         "baseUrl": "https://api.lk888.ai",
-        "requiresPublicMediaUrls": false,
+        "requiresPublicMediaUrls": true,
         "auth": {
           "type": "bearer",
           "field": "apiKey"

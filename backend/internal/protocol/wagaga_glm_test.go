@@ -17,7 +17,7 @@ func TestOfficialWagagaGLMChatProfile(t *testing.T) {
         t.Fatal(err)
     }
     provider := pkg.Manifest.Contributes.Providers[0]
-    if provider.ID != "wagaga-glm-chat" || provider.BaseURL != "https://api.lk888.ai" || provider.Auth.Type != "bearer" {
+    if provider.ID != "wagaga-glm-chat" || provider.BaseURL != "https://api.lk888.ai" || provider.Auth.Type != "bearer" || !provider.RequiresPublicMediaURLs {
         t.Fatalf("WagaAI GLM provider metadata = %#v", provider)
     }
 
@@ -29,8 +29,9 @@ func TestOfficialWagagaGLMChatProfile(t *testing.T) {
         Messages: []Message{{
             Role: "user",
             Content: []any{
-                map[string]any{"type": "text", "text": "描述这张图"},
+                map[string]any{"type": "text", "text": "描述这张图和视频"},
                 map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://cdn.example/ref.png"}},
+                map[string]any{"type": "video_url", "video_url": map[string]any{"url": "https://cdn.example/ref.mp4"}},
             },
         }},
         ProviderOptions: map[string]map[string]any{
@@ -59,7 +60,7 @@ func TestOfficialWagagaGLMChatProfile(t *testing.T) {
             content, _ = message["content"].([]any)
         }
     }
-    if len(content) != 2 || content[1].(map[string]any)["type"] != "image_url" {
+    if len(content) != 3 || content[1].(map[string]any)["type"] != "image_url" || content[2].(map[string]any)["type"] != "video_url" {
         t.Fatalf("WagaAI multimodal content = %#v", content)
     }
 
