@@ -29,71 +29,72 @@ import (
 )
 
 type Service struct {
-	repo                     *repository.Repository
-	dataDir                  string
-	cancelMu                 sync.Mutex
-	registrationMu           sync.Mutex
-	emailCodeMu              sync.Mutex
-	redeemBatchMu            sync.Mutex
+	repo                      *repository.Repository
+	dataDir                   string
+	cancelMu                  sync.Mutex
+	registrationMu            sync.Mutex
+	emailCodeMu               sync.Mutex
+	redeemBatchMu             sync.Mutex
 	subscriptionBenefitsMu    sync.Mutex
 	subscriptionBenefitsCache map[string]subscriptionBenefitsCacheEntry
-	storageMu                sync.Mutex
-	storageTestMu            sync.Mutex
-	workerRuntimeMu          sync.Mutex
-	agentSchedulerMu         sync.Mutex
-	agentSchedulerWake       chan struct{}
-	taskDispatcherWake       chan struct{}
-	geminiCacheLockMu        sync.Mutex
-	agentSchedulerCursor     string
-	agentConflictStreak      map[string]int
-	activeStorageTests       map[string]bool
-	characterTaskMu          sync.Mutex
-	activeCancels            map[string]context.CancelFunc
-	pendingStorage           map[string]int64
-	storageStatusMu          sync.Mutex
-	storageStatusCache       map[string]storageStatusEntry
-	coordinator              *platform.Coordinator
-	platform                 *platform.Service
-	taskBillingCoordinator   *taskBillingCoordinator
-	taskTerminalCoordinator  *taskTerminalCoordinator
-	taskRouteExecutor        *taskRouteExecutor
-	taskWorkerCoordinator    *taskWorkerCoordinator
-	taskLifecycleCoordinator *taskLifecycleCoordinator
-	runtimeErr               error
-	pluginRuntime            *pluginRuntime
-	pluginRuntimeErr         error
-	paymentRegistry          *payment.Registry
-	workerID                 string
-	routeCatalogMu           sync.RWMutex
-	routeCatalogRefreshMu    sync.Mutex
-	routeCatalog             *routeCatalogSnapshot
-	routeCatalogTTL          time.Duration
-	routeCatalogMaxStale     time.Duration
-	routeCatalogVersion      int64
-	routeHealthMu            sync.Mutex
-	routeHealthBlocked       map[string]time.Time
-	workers                  *platform.Worker
-	updateManager            UpdateManager
-	readCachesOnce           sync.Once
-	concurrencyReadCache     *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
-	textReplayReadCache      *platform.BoundedReadCache[textReplayCacheKey, *TextReplayResult]
-	routeVersionReadCache    *platform.BoundedReadCache[string, int64]
-	geminiCacheLocks         map[string]*geminiCacheKeyLock
-	routeCatalogRetryAt      time.Time
-	routeCatalogRefreshError error
-	skills                   *skills.Service
-	tools                    *tools.Service
-	prompts                  *prompts.Service
-	auth                     *auth.Service
-	sms                      *sms.Service
-	canvas                   *canvas.Service
-	canvasRealtime           *canvas.RealtimeHub
-	workbench                *workbench.Service
-	poseLibrary              *poselibrary.Service
-	inspirationFeed          *inspirations.Service
-	piRunnerMu               sync.Mutex
-	piRunnerWg               sync.WaitGroup
-	piRunners                map[string]context.CancelFunc
+	billingAutoRefund         billingAutoRefundScan
+	storageMu                 sync.Mutex
+	storageTestMu             sync.Mutex
+	workerRuntimeMu           sync.Mutex
+	agentSchedulerMu          sync.Mutex
+	agentSchedulerWake        chan struct{}
+	taskDispatcherWake        chan struct{}
+	geminiCacheLockMu         sync.Mutex
+	agentSchedulerCursor      string
+	agentConflictStreak       map[string]int
+	activeStorageTests        map[string]bool
+	characterTaskMu           sync.Mutex
+	activeCancels             map[string]context.CancelFunc
+	pendingStorage            map[string]int64
+	storageStatusMu           sync.Mutex
+	storageStatusCache        map[string]storageStatusEntry
+	coordinator               *platform.Coordinator
+	platform                  *platform.Service
+	taskBillingCoordinator    *taskBillingCoordinator
+	taskTerminalCoordinator   *taskTerminalCoordinator
+	taskRouteExecutor         *taskRouteExecutor
+	taskWorkerCoordinator     *taskWorkerCoordinator
+	taskLifecycleCoordinator  *taskLifecycleCoordinator
+	runtimeErr                error
+	pluginRuntime             *pluginRuntime
+	pluginRuntimeErr          error
+	paymentRegistry           *payment.Registry
+	workerID                  string
+	routeCatalogMu            sync.RWMutex
+	routeCatalogRefreshMu     sync.Mutex
+	routeCatalog              *routeCatalogSnapshot
+	routeCatalogTTL           time.Duration
+	routeCatalogMaxStale      time.Duration
+	routeCatalogVersion       int64
+	routeHealthMu             sync.Mutex
+	routeHealthBlocked        map[string]time.Time
+	workers                   *platform.Worker
+	updateManager             UpdateManager
+	readCachesOnce            sync.Once
+	concurrencyReadCache      *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
+	textReplayReadCache       *platform.BoundedReadCache[textReplayCacheKey, *TextReplayResult]
+	routeVersionReadCache     *platform.BoundedReadCache[string, int64]
+	geminiCacheLocks          map[string]*geminiCacheKeyLock
+	routeCatalogRetryAt       time.Time
+	routeCatalogRefreshError  error
+	skills                    *skills.Service
+	tools                     *tools.Service
+	prompts                   *prompts.Service
+	auth                      *auth.Service
+	sms                       *sms.Service
+	canvas                    *canvas.Service
+	canvasRealtime            *canvas.RealtimeHub
+	workbench                 *workbench.Service
+	poseLibrary               *poselibrary.Service
+	inspirationFeed           *inspirations.Service
+	piRunnerMu                sync.Mutex
+	piRunnerWg                sync.WaitGroup
+	piRunners                 map[string]context.CancelFunc
 	// piRunnerRestarts 记录审批恢复时旧会话仍在收尾的运行，旧会话退出后再启动一次。
 	piRunnerRestarts map[string]struct{}
 	piRunnersClosed  bool
