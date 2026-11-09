@@ -4,8 +4,10 @@ export type WorkspaceWalletOpenDetail = {
     paymentOrderId?: string;
     paymentInvalid?: boolean;
     tab?: "topup" | "storage" | "redeem" | "history" | "plans" | "orders";
-    /** 积分超市模式：只展示充值与订阅套餐。 */
+    /** 积分超市模式：只展示充值、订阅套餐与存储空间。 */
     market?: boolean;
+    /** 积分余额模式：只展示兑换、订单和积分消耗历史。 */
+    balance?: boolean;
     /** 充值页的商品分类，默认“全部”。 */
     category?: "all" | "credits" | "storage";
 };

@@ -35,7 +35,7 @@ export function CreditsMarketPage() {
             <section className="credits-market-hero" aria-labelledby="credits-market-title">
                 <span className="credits-market-eyebrow">CREDITS MARKET</span>
                 <h1 id="credits-market-title">积分超市</h1>
-                <p>为创作补充积分，或选择适合你的订阅套餐。</p>
+                <p>为创作补充积分，或选择订阅套餐与存储空间。</p>
                 <div className="credits-market-hero-meta">
                     <span><Coins aria-hidden="true" />1 积分 = 1 元</span>
                     <span>积分永久有效，不清零</span>

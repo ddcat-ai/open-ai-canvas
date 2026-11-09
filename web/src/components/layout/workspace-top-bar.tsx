@@ -58,7 +58,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                     </button>
                 ) : null}
                 {showCredits ? (
-                    <button type="button" className="app-workspace-topbar-balance" aria-label={t("shell.openCreditsHistory", { balance })} title={t("shell.openCreditsHistory", { balance })} onClick={() => openWorkspaceWallet({ tab: "history" })}>
+                    <button type="button" className="app-workspace-topbar-balance" aria-label={t("shell.openCreditsHistory", { balance })} title={t("shell.openCreditsHistory", { balance })} onClick={() => openWorkspaceWallet({ tab: "history", balance: true })}>
                         <Zap aria-hidden="true" />
                         <strong>{balance}</strong>
                     </button>
