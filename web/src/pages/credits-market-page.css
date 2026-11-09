@@ -1,3 +1,101 @@
+.credits-market-overlay {
+    position: fixed;
+    z-index: 900;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(0, 0, 0, 0.84);
+    backdrop-filter: blur(4px);
+}
+
+.credits-market-dialog {
+    position: relative;
+    width: min(1100px, 100%);
+    max-height: 90vh;
+    overflow-y: auto;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    background: #0a0a0a;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.credits-market-dialog-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 62px 14px 24px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.credits-market-dialog-head h2 {
+    margin: 0;
+    color: #f5f3ed;
+    font-size: 18px;
+    font-weight: 680;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+}
+
+.credits-market-dialog-head .credits-market-tabs {
+    margin-left: auto;
+}
+
+.credits-market-close {
+    position: absolute;
+    z-index: 4;
+    top: 16px;
+    right: 16px;
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 9px;
+    background: rgba(10, 10, 10, 0.72);
+    color: rgba(245, 243, 237, 0.62);
+    cursor: pointer;
+}
+
+.credits-market-close:hover {
+    color: #f5f3ed;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.credits-market-close svg {
+    width: 16px;
+    height: 16px;
+}
+
+.credits-market-dialog .credits-market-page {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    padding: 0 24px 24px;
+    background: transparent;
+}
+
+.credits-market-dialog .credits-market-hero {
+    min-height: 250px;
+    margin-top: 14px;
+}
+
+.credits-market-dialog .credits-market-hero-copy {
+    width: 100%;
+    padding: 34px 24px;
+    text-align: center;
+}
+
+.credits-market-dialog .credits-market-hero-meta {
+    justify-content: center;
+}
+
+.credits-market-dialog .credits-market-hero h1 {
+    font-size: clamp(32px, 4.4vw, 46px);
+}
+
 .credits-market-page {
     --cm-bg: #090b0e;
     --cm-panel: #101316;
