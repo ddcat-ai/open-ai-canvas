@@ -34,12 +34,14 @@ export function WorkspaceWalletHost() {
     const [pendingPaymentOrderId, setPendingPaymentOrderId] = useState("");
     const [paymentInvalid, setPaymentInvalid] = useState(false);
     const [initialTab, setInitialTab] = useState<WalletModalTab>("topup");
+    const [marketMode, setMarketMode] = useState(false);
 
     const applyOpen = (detail: WorkspaceWalletOpenDetail = {}) => {
         if (!useUserStore.getState().features.creditsEnabled) return;
         setPendingPaymentOrderId(detail.paymentOrderId || "");
         setPaymentInvalid(Boolean(detail.paymentInvalid));
         setInitialTab(detail.tab || "topup");
+        setMarketMode(Boolean(detail.market));
         setOpen(true);
     };
 
@@ -68,16 +70,18 @@ export function WorkspaceWalletHost() {
             pendingPaymentOrderId={pendingPaymentOrderId}
             paymentInvalid={paymentInvalid}
             initialTab={initialTab}
+            marketMode={marketMode}
             onClose={() => {
                 setOpen(false);
                 setPendingPaymentOrderId("");
                 setPaymentInvalid(false);
+                setMarketMode(false);
             }}
         />
     );
 }
 
-export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup" }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab }) {
+export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup", marketMode = false }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab; marketMode?: boolean }) {
     const { message } = App.useApp();
     const { data: billingCopy } = useBillingCopy();
     const { data: customTopup } = useCustomTopupConfig();
@@ -318,11 +322,11 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                     <header className="workspace-wallet-header">
                         <div>
                             <span className="workspace-wallet-kicker">
-                                <Coins />
-                                积分中心
+                                {marketMode ? <Gem /> : <Coins />}
+                                {marketMode ? "积分超市" : "积分中心"}
                             </span>
-                            <h2>{billingCopy?.walletTitle || "充值、兑换与消费记录"}</h2>
-                            <p>{billingCopy?.walletSubtitle || "为下一次创作补充积分，随时查看每一笔收支。"}</p>
+                            <h2>{marketMode ? "积分充值与订阅套餐" : billingCopy?.walletTitle || "充值、兑换与消费记录"}</h2>
+                            <p>{marketMode ? "充值积分或选择订阅套餐" : billingCopy?.walletSubtitle || "为下一次创作补充积分，随时查看每一笔收支。"}</p>
                         </div>
                         <div className="workspace-wallet-balance-row">
                             {subscriptionsEnabled && activeSubscription ? (
@@ -351,25 +355,33 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                         </div>
                     </header>
 
-                    <div className="workspace-wallet-tabs" role="tablist" aria-label="积分中心">
+                    <div className="workspace-wallet-tabs" role="tablist" aria-label={marketMode ? "积分超市" : "积分中心"}>
                         <button type="button" role="tab" aria-selected={tab === "topup"} onClick={() => setTab("topup")}>
                             <WalletCards />
-                            充值
+                            {marketMode ? "积分充值" : "充值"}
                         </button>
-                        <button type="button" role="tab" aria-selected={tab === "storage"} onClick={() => { setTab("storage"); const first = storageProducts.find((item) => item.canPurchase) || storageProducts.find((item) => item.enabled); if (first) setSelectedProductId(first.id); }}>
-                            <HardDrive />
-                            存储空间
-                        </button>
-                        <button type="button" role="tab" aria-selected={tab === "redeem"} onClick={() => setTab("redeem")}>
-                            <TicketCheck />
-                            兑换
-                        </button>
+                        {marketMode ? null : (
+                            <>
+                                <button type="button" role="tab" aria-selected={tab === "storage"} onClick={() => { setTab("storage"); const first = storageProducts.find((item) => item.canPurchase) || storageProducts.find((item) => item.enabled); if (first) setSelectedProductId(first.id); }}>
+                                    <HardDrive />
+                                    存储空间
+                                </button>
+                                <button type="button" role="tab" aria-selected={tab === "redeem"} onClick={() => setTab("redeem")}>
+                                    <TicketCheck />
+                                    兑换
+                                </button>
+                            </>
+                        )}
                         {subscriptionsEnabled ? <button type="button" role="tab" aria-selected={tab === "plans"} onClick={() => setTab("plans")}><Gem />订阅套餐</button> : null}
-                        <button type="button" role="tab" aria-selected={tab === "orders"} onClick={() => setTab("orders")}><ReceiptText />我的订单</button>
-                        <button type="button" role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>
-                            <History />
-                            积分消耗历史
-                        </button>
+                        {marketMode ? null : (
+                            <>
+                                <button type="button" role="tab" aria-selected={tab === "orders"} onClick={() => setTab("orders")}><ReceiptText />我的订单</button>
+                                <button type="button" role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>
+                                    <History />
+                                    积分消耗历史
+                                </button>
+                            </>
+                        )}
                     </div>
 
                     {tab === "storage" ? (

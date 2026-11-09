@@ -50,7 +50,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                 {!user ? <LanguageMenu /> : null}
                 <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} instant={instantThemeSwitch} aria-label={t("shell.toggleTheme")} />
                 {showCredits ? (
-                    <button type="button" className="app-workspace-topbar-market-pill" aria-label={t("shell.openCreditsMarket")} title={t("shell.openCreditsMarket")} onClick={() => openWorkspaceWallet({ tab: "topup", category: "credits" })}>
+                    <button type="button" className="app-workspace-topbar-market-pill" aria-label={t("shell.openCreditsMarket")} title={t("shell.openCreditsMarket")} onClick={() => openWorkspaceWallet({ tab: "topup", category: "credits", market: true })}>
                         <Gem aria-hidden="true" className="app-workspace-topbar-market-icon" />
                         <span>{t("shell.creditsMarket")}</span>
                         {billingCopy?.creditsMarketBadgeEnabled ? <em>{t("shell.creditsMarketBadge")}</em> : null}
