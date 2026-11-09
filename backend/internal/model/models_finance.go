@@ -32,6 +32,18 @@ type CreditLedgerEntry struct {
 	CreatedAt                  time.Time        `json:"createdAt" gorm:"index:idx_credit_ledger_user_created,priority:2"`
 }
 
+// CreditExpiringGrant 记录会过期的积分批次；签到积分消费时按批次先进先出。
+type CreditExpiringGrant struct {
+	ID                    string     `json:"id" gorm:"primaryKey;size:36"`
+	UserID                string     `json:"userId" gorm:"size:36;index;index:idx_credit_expiring_user_expiry,priority:1"`
+	Source                string     `json:"source" gorm:"size:32;index"`
+	AmountMicrocredits    int64      `json:"amountMicrocredits"`
+	RemainingMicrocredits int64      `json:"remainingMicrocredits"`
+	ExpiresAt             time.Time  `json:"expiresAt" gorm:"index;index:idx_credit_expiring_user_expiry,priority:2"`
+	ExpiredAt             *time.Time `json:"expiredAt,omitempty"`
+	CreatedAt             time.Time  `json:"createdAt" gorm:"index"`
+}
+
 type BillingOrder struct {
 	BillingCostSnapshot `json:"-" gorm:"embedded"`
 	ID                  string `json:"id" gorm:"primaryKey;size:36"`
@@ -62,9 +74,9 @@ type BillingOrder struct {
 	Quantity                   int64  `json:"quantity"`
 	AmountMicrocredits         int64  `json:"amountMicrocredits"`
 	ReservedAmountMicrocredits int64  `json:"reservedAmountMicrocredits"`
-	PlanSubscriptionID       string `json:"planSubscriptionId,omitempty" gorm:"index;size:36"`
-	PlanReservedMicrocredits int64  `json:"planReservedMicrocredits" gorm:"not null;default:0"`
-	PlanConsumedMicrocredits int64  `json:"planConsumedMicrocredits" gorm:"not null;default:0"`
+	PlanSubscriptionID         string `json:"planSubscriptionId,omitempty" gorm:"index;size:36"`
+	PlanReservedMicrocredits   int64  `json:"planReservedMicrocredits" gorm:"not null;default:0"`
+	PlanConsumedMicrocredits   int64  `json:"planConsumedMicrocredits" gorm:"not null;default:0"`
 	// ChargeLimitSet distinguishes an authorized zero price from an uncapped order.
 	// All Agent prices remain capped across route changes and settlement.
 	ChargeLimitSet                   bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
@@ -106,23 +118,23 @@ type BillingOrder struct {
 }
 
 type RedeemBatch struct {
-	ID                 string     `json:"id" gorm:"primaryKey;size:36"`
+	ID                 string          `json:"id" gorm:"primaryKey;size:36"`
 	PrizeType          RedeemPrizeType `json:"prizeType" gorm:"size:16;not null;default:credits"`
-	AmountMicrocredits int64      `json:"amountMicrocredits"`
-	PlanID             string `json:"planId,omitempty" gorm:"index;size:36"`
-	SpecID             string `json:"specId,omitempty" gorm:"size:36"`
-	PlanName           string `json:"planName,omitempty" gorm:"-"`
-	SpecName           string `json:"specName,omitempty" gorm:"-"`
-	Count              int        `json:"count"`
-	Note               string     `json:"note" gorm:"size:500"`
-	CreatedBy          string     `json:"createdBy" gorm:"index;size:36"`
-	CodesCipher        string     `json:"-" gorm:"type:text"`
-	ExpiresAt          *time.Time `json:"expiresAt" gorm:"index"`
-	CreatedAt          time.Time  `json:"createdAt" gorm:"index"`
-	AvailableCount     int64      `json:"availableCount" gorm:"->;-:migration"`
-	RedeemedCount      int64      `json:"redeemedCount" gorm:"->;-:migration"`
-	DisabledCount      int64      `json:"disabledCount" gorm:"->;-:migration"`
-	ExpiredCount       int64      `json:"expiredCount" gorm:"->;-:migration"`
+	AmountMicrocredits int64           `json:"amountMicrocredits"`
+	PlanID             string          `json:"planId,omitempty" gorm:"index;size:36"`
+	SpecID             string          `json:"specId,omitempty" gorm:"size:36"`
+	PlanName           string          `json:"planName,omitempty" gorm:"-"`
+	SpecName           string          `json:"specName,omitempty" gorm:"-"`
+	Count              int             `json:"count"`
+	Note               string          `json:"note" gorm:"size:500"`
+	CreatedBy          string          `json:"createdBy" gorm:"index;size:36"`
+	CodesCipher        string          `json:"-" gorm:"type:text"`
+	ExpiresAt          *time.Time      `json:"expiresAt" gorm:"index"`
+	CreatedAt          time.Time       `json:"createdAt" gorm:"index"`
+	AvailableCount     int64           `json:"availableCount" gorm:"->;-:migration"`
+	RedeemedCount      int64           `json:"redeemedCount" gorm:"->;-:migration"`
+	DisabledCount      int64           `json:"disabledCount" gorm:"->;-:migration"`
+	ExpiredCount       int64           `json:"expiredCount" gorm:"->;-:migration"`
 }
 
 type RedeemCode struct {

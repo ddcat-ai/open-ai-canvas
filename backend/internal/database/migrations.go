@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 97
+const CurrentSchemaVersion int64 = 98
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -325,6 +325,9 @@ var schemaMigrations = []migration{
 			return nil
 		}
 		return tx.Migrator().AddColumn(&model.TopupProduct{}, "BonusCreditsMicrocredits")
+	}},
+	{version: 98, name: "credit_expiring_grants", checksum: "sha256:credit-expiring-grants-v98-20261110", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.CreditExpiringGrant{})
 	}},
 }
 

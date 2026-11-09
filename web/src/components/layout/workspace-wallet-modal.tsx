@@ -864,18 +864,20 @@ export function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
                   : entry.type === "signup_bonus"
                     ? "新用户注册赠送"
                     : entry.type === "checkin_bonus"
-                      ? "每日登录奖励（当日有效）"
-                      : entry.type === "admin_grant"
-                        ? "管理员赠送积分"
-                        : entry.type === "admin_adjustment"
-                          ? "积分调整"
-                          : entry.type === "plan_compensation"
-                            ? "套餐补偿积分"
-                            : entry.type === "invite_transfer"
-                              ? "邀请奖励"
-                              : entry.type === "referral_commission"
-                                ? "推广返佣"
-                                : note || "积分变动";
+                      ? "每日签到奖励（限时有效）"
+                      : entry.type === "checkin_expire"
+                        ? "签到积分到期清零"
+                        : entry.type === "admin_grant"
+                          ? "管理员赠送积分"
+                          : entry.type === "admin_adjustment"
+                            ? "积分调整"
+                            : entry.type === "plan_compensation"
+                              ? "套餐补偿积分"
+                              : entry.type === "invite_transfer"
+                                ? "邀请奖励"
+                                : entry.type === "referral_commission"
+                                  ? "推广返佣"
+                                  : note || "积分变动";
     const source = entry.planAmountMicrocredits > 0 ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits, 6)}${entry.accountAmountMicrocredits > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits, 6)}` : ""}` : "";
     const task = entry.taskId ? `任务编号：${entry.taskId}` : "";
     const detail = [source, task, note].filter(Boolean).join(" · ");

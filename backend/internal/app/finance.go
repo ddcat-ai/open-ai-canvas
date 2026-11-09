@@ -22,20 +22,20 @@ import (
 const CreditScale int64 = 1_000_000
 
 type WalletSummary struct {
-	Account model.CreditAccount       `json:"account"`
+	Account model.CreditAccount             `json:"account"`
 	Entries []repository.WalletHistoryEntry `json:"entries"`
-	Total   int64                     `json:"total"`
-	Page    int                       `json:"page"`
-	Limit   int                       `json:"pageSize"`
-	Policy  PublicCreditPolicy        `json:"policy"`
+	Total   int64                           `json:"total"`
+	Page    int                             `json:"page"`
+	Limit   int                             `json:"pageSize"`
+	Policy  PublicCreditPolicy              `json:"policy"`
 }
 
 type RedeemBatchPage struct {
-	Batches []model.RedeemBatch `json:"batches"`
-	Total   int64               `json:"total"`
-	Page    int                 `json:"page"`
-	Limit   int                 `json:"pageSize"`
-	PlanNames map[string]string `json:"planNames,omitempty"`
+	Batches   []model.RedeemBatch `json:"batches"`
+	Total     int64               `json:"total"`
+	Page      int                 `json:"page"`
+	Limit     int                 `json:"pageSize"`
+	PlanNames map[string]string   `json:"planNames,omitempty"`
 }
 
 type AdminRedeemCodeDetail struct {
@@ -73,9 +73,9 @@ type CreateRedeemBatchRequest struct {
 	Count              int        `json:"count"`
 	Note               string     `json:"note"`
 	ExpiresAt          *time.Time `json:"expiresAt"`
-	PrizeType          string `json:"prizeType,omitempty"`
-	PlanID             string `json:"planId,omitempty"`
-	SpecID             string `json:"specId,omitempty"`
+	PrizeType          string     `json:"prizeType,omitempty"`
+	PlanID             string     `json:"planId,omitempty"`
+	SpecID             string     `json:"specId,omitempty"`
 }
 
 type CreateRedeemBatchResult struct {
@@ -130,6 +130,9 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
+	}
+	if _, err := s.repo.SyncExpiringCredits(user.ID, time.Now()); err != nil {
+		return nil, err
 	}
 	account, err := s.repo.CreditAccount(user.ID)
 	if err != nil {
@@ -199,9 +202,9 @@ func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string
 
 type RedeemOutcomeView struct {
 	Account      *model.CreditAccount `json:"account,omitempty"`
-	Subscription *SubscriptionView `json:"subscription,omitempty"`
-	GrantAction  string `json:"grantAction,omitempty"`
-	PlanName     string `json:"planName,omitempty"`
+	Subscription *SubscriptionView    `json:"subscription,omitempty"`
+	GrantAction  string               `json:"grantAction,omitempty"`
+	PlanName     string               `json:"planName,omitempty"`
 }
 
 func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatchRequest) (*CreateRedeemBatchResult, error) {

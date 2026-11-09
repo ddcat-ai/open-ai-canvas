@@ -143,8 +143,12 @@ func (s *Service) CheckinCredits(user *model.User) (*model.CreditAccount, bool, 
 	if policy.CheckinBonusMicrocredits == 0 {
 		return nil, false, BadAuthRequest("当前未开启签到奖励")
 	}
+	if _, err := s.repo.SyncExpiringCredits(user.ID, time.Now()); err != nil {
+		return nil, false, err
+	}
 	day := time.Now().UTC().Format("2006-01-02")
-	return s.repo.GrantCreditsOnce(user.ID, model.CreditLedgerCheckinBonus, policy.CheckinBonusMicrocredits, "checkin:"+user.ID+":"+day, "每日签到奖励")
+	expiresAt := time.Now().Add(time.Duration(policy.CheckinBonusValidityHours) * time.Hour)
+	return s.repo.GrantExpiringCreditsOnce(user.ID, model.CreditLedgerCheckinBonus, policy.CheckinBonusMicrocredits, "checkin:"+user.ID+":"+day, "每日签到奖励", expiresAt)
 }
 
 func (s *Service) publicCreditPolicy(userID string) (PublicCreditPolicy, error) {

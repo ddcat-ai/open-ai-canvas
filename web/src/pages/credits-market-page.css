@@ -5,15 +5,17 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: 12px;
     background: rgba(0, 0, 0, 0.84);
     backdrop-filter: blur(4px);
 }
 
 .credits-market-dialog {
     position: relative;
-    width: min(1100px, 100%);
-    max-height: 90vh;
+    width: 100%;
+    height: calc(100vh - 24px);
+    max-width: none;
+    max-height: calc(100vh - 24px);
     overflow-y: auto;
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 16px;
@@ -75,6 +77,14 @@
     overflow: visible;
     padding: 0 24px 24px;
     background: transparent;
+}
+
+.credits-market-dialog .credits-market-hero,
+.credits-market-dialog .credits-market-content,
+.credits-market-dialog .credits-market-checkin,
+.credits-market-dialog .credits-market-agreement {
+    width: 100%;
+    max-width: none;
 }
 
 .credits-market-dialog .credits-market-hero {
@@ -543,6 +553,14 @@
     text-align: center;
 }
 
+.credits-market-footnote.is-disclaimer {
+    padding: 14px 16px;
+    color: rgba(245, 243, 237, 0.48);
+    font-size: 10px;
+    line-height: 1.75;
+    text-align: left;
+}
+
 .credits-market-agreement {
     width: min(1280px, 100%);
     margin: 18px auto 0;
@@ -621,10 +639,25 @@
     border: 1px solid var(--cm-line);
     border-radius: 14px;
     background: var(--cm-card);
+    cursor: pointer;
+    transition:
+        border-color 0.16s ease,
+        box-shadow 0.16s ease;
+}
+
+.credits-market-plan:hover {
+    border-color: rgba(255, 255, 255, 0.26);
 }
 
 .credits-market-plan.is-featured {
     border-color: var(--cm-accent);
+}
+
+.credits-market-plan.is-selected {
+    border-color: var(--cm-accent);
+    box-shadow:
+        inset 0 0 0 1px var(--cm-accent),
+        0 0 0 3px rgba(159, 245, 236, 0.09);
 }
 
 .credits-market-plan-head {

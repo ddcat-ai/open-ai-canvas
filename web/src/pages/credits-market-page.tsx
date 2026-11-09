@@ -58,6 +58,7 @@ export function CreditsMarketPage() {
     const [loadError, setLoadError] = useState("");
     const [checkoutTarget, setCheckoutTarget] = useState<CreditsCheckoutTarget | null>(null);
     const [claimingCheckin, setClaimingCheckin] = useState(false);
+    const [selectedPlanId, setSelectedPlanId] = useState("");
 
     useEffect(() => {
         if (!creditsEnabled) return;
@@ -83,6 +84,10 @@ export function CreditsMarketPage() {
 
     const creditProducts = useMemo(() => products.filter((product) => product.kind !== "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
     const creditColumns = useMemo(() => Math.max(1, Math.min(3, creditProducts.length)), [creditProducts.length]);
+    useEffect(() => {
+        if (plans.some((plan) => plan.id === selectedPlanId)) return;
+        setSelectedPlanId(plans[1]?.id || plans[0]?.id || "");
+    }, [plans, selectedPlanId]);
     const storageProducts = useMemo(() => products.filter((product) => product.kind === "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
     const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
@@ -234,7 +239,9 @@ export function CreditsMarketPage() {
                                     ) : (
                                         <div className="credits-market-empty">还没有上架积分商品，管理员配置后会显示在这里。</div>
                                     )}
-                                    <div className="credits-market-footnote">充值加赠积分由后台配置，支付成功后与基础积分一起到账。</div>
+                                    <div className="credits-market-footnote is-disclaimer">
+                                        平台基于人工智能模型提供生成服务。受算法与模型能力所限，生成内容可能存在不准确、不完整或与您预期不符的情形，生成内容仅供参考，您应自行判断并审慎使用。积分属于虚拟商品，一经消耗不支持退款
+                                    </div>
                                 </section>
                             ) : null}
 
@@ -265,7 +272,20 @@ export function CreditsMarketPage() {
                                                 const benefits = planBenefitItems(plan).slice(0, 4);
                                                 const quotas = benefitSummaryQuotaLabels(plan.quota);
                                                 return (
-                                                    <article key={plan.id} className={`credits-market-plan${index === 1 ? " is-featured" : ""}`}>
+                                                    <article
+                                                        key={plan.id}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        aria-pressed={selectedPlanId === plan.id}
+                                                        className={`credits-market-plan${index === 1 ? " is-featured" : ""}${selectedPlanId === plan.id ? " is-selected" : ""}`}
+                                                        onClick={() => setSelectedPlanId(plan.id)}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === "Enter" || event.key === " ") {
+                                                                event.preventDefault();
+                                                                setSelectedPlanId(plan.id);
+                                                            }
+                                                        }}
+                                                    >
                                                         <div className="credits-market-plan-head">
                                                             <span>{plan.name}</span>
                                                             {plan.tags?.[0]?.text ? <em>{plan.tags[0].text}</em> : null}
@@ -277,9 +297,13 @@ export function CreditsMarketPage() {
                                                         <p className="credits-market-plan-validity">{spec ? `有效期 ${spec.validityDays} 天` : "套餐规格准备中"}</p>
                                                         <button
                                                             type="button"
-                                                            className="credits-market-buy is-inverse"
+                                                            className="credits-market-buy"
                                                             disabled={!spec}
-                                                            onClick={() => openCheckout({ kind: "plan", id: spec?.id || "", title: `${plan.name}${spec ? ` · ${spec.name}` : ""}`, amountFen: spec?.priceFen || 0 })}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                setSelectedPlanId(plan.id);
+                                                                openCheckout({ kind: "plan", id: spec?.id || "", title: `${plan.name}${spec ? ` · ${spec.name}` : ""}`, amountFen: spec?.priceFen || 0 });
+                                                            }}
                                                         >
                                                             立即订阅
                                                         </button>
@@ -337,25 +361,20 @@ export function CreditsMarketPage() {
                                     {loading ? (
                                         <Skeleton active paragraph={{ rows: 4 }} />
                                     ) : storageProducts.length ? (
-                                        <div className="credits-market-storage-grid">
+                                        <div className="credits-market-card-grid" style={{ "--credit-columns": "3" } as CSSProperties}>
                                             {storageProducts.map((product) => (
-                                                <article key={product.id} className="credits-market-storage-card">
-                                                    <div>
+                                                <article key={product.id} className="credits-market-card">
+                                                    <div className="credits-market-card-amount">
+                                                        <HardDrive aria-hidden="true" />
                                                         <strong>+{formatStorageCapacity(product.storageBytes)}</strong>
-                                                        <p>{product.description || "扩容账号文件存储空间"}</p>
-                                                        <span>{product.storageDurationDays > 0 ? `${product.storageDurationDays} 天有效` : "永久扩容"}</span>
                                                     </div>
-                                                    <div>
-                                                        <b>{money(product.amountFen, product.currency)}</b>
-                                                        <button
-                                                            type="button"
-                                                            className="credits-market-buy"
-                                                            disabled={!product.canPurchase}
-                                                            onClick={() => openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen })}
-                                                        >
-                                                            {product.canPurchase ? "立即扩容" : "暂不可购"}
-                                                        </button>
-                                                    </div>
+                                                    <p className="credits-market-card-desc">{product.description || "扩容账号文件存储空间"}</p>
+                                                    <p className="credits-market-card-bonus">{product.storageDurationDays > 0 ? `${product.storageDurationDays} 天有效` : "永久扩容"}</p>
+                                                    <div className="credits-market-card-price">{money(product.amountFen, product.currency)}</div>
+                                                    <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen })}>
+                                                        {product.canPurchase ? "立即扩容" : "暂不可购"}
+                                                    </button>
+                                                    <span className="credits-market-card-valid">扩容后立即生效</span>
                                                 </article>
                                             ))}
                                         </div>
