@@ -26723,7 +26723,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     font-variant-numeric: tabular-nums;
 }
 .app-user-workspace .app-workspace-topbar {
-    --credits-market-accent: #2ec4b6;
+    --credits-market-accent: var(--user-accent, var(--workspace-accent));
     --credits-market-badge: #ff4d8d;
 }
 .app-user-workspace .app-workspace-topbar-market-pill {

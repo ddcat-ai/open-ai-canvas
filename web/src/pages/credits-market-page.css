@@ -59,7 +59,7 @@
 .credits-market-page-title svg {
     width: 16px;
     height: 16px;
-    color: #2ec4b6;
+    color: var(--user-accent, var(--workspace-accent));
 }
 
 .credits-market-page-balance {
@@ -80,7 +80,7 @@
 .credits-market-page-balance svg {
     width: 14px;
     height: 14px;
-    color: #2ec4b6;
+    color: var(--user-accent, var(--workspace-accent));
     fill: currentColor;
 }
 
@@ -138,7 +138,7 @@
 .credits-market-hero-meta svg {
     width: 13px;
     height: 13px;
-    color: #2ec4b6;
+    color: var(--user-accent, var(--workspace-accent));
 }
 
 .credits-market-body {
