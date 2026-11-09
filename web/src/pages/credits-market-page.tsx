@@ -1,4 +1,4 @@
-import { Skeleton } from "antd";
+import { App, Skeleton } from "antd";
 import { ArrowLeft, Check, Gem, HardDrive, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -9,6 +9,7 @@ import { accountStorageMeter, formatStorageCapacity } from "@/lib/account-storag
 import { benefitSummaryQuotaLabels, formatPlanPrice, planBenefitItems } from "@/lib/subscription-display";
 import { listTopupProducts, type TopupProduct } from "@/services/api/payments";
 import { listSubscriptionPlans, type PublicSubscriptionPlan, type PublicSubscriptionPlanSpec } from "@/services/api/subscriptions";
+import { checkinCredits } from "@/services/api/wallet";
 import { useUserStore } from "@/stores/use-user-store";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { CreditsCheckoutModal, type CreditsCheckoutTarget } from "./credits-checkout-modal";
@@ -41,10 +42,11 @@ function cycleSpec(plan: PublicSubscriptionPlan, cycle: BillingCycle): PublicSub
 
 export function CreditsMarketPage() {
     const navigate = useNavigate();
+    const { message } = App.useApp();
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const subscriptionsEnabled = useUserStore((state) => state.features.subscriptionsEnabled);
-    const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled);
+    const { availableMicrocredits, policy: creditPolicy, refresh: refreshWallet } = useWalletBalance(user?.id, creditsEnabled);
     const storageUsage = useAccountFileStorageUsage(Boolean(user));
     const storageMeter = useMemo(() => accountStorageMeter(storageUsage.data), [storageUsage.data]);
     const [tab, setTab] = useState<MarketTab>("topup");
@@ -54,6 +56,7 @@ export function CreditsMarketPage() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [checkoutTarget, setCheckoutTarget] = useState<CreditsCheckoutTarget | null>(null);
+    const [claimingCheckin, setClaimingCheckin] = useState(false);
 
     useEffect(() => {
         if (!creditsEnabled) return;
@@ -87,6 +90,21 @@ export function CreditsMarketPage() {
         setCheckoutTarget(null);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
     }, []);
+
+    const claimCheckin = async () => {
+        if (!creditPolicy || creditPolicy.checkedInToday || claimingCheckin) return;
+        setClaimingCheckin(true);
+        try {
+            await checkinCredits();
+            window.dispatchEvent(new CustomEvent("wallet:updated"));
+            await refreshWallet();
+            message.success("签到成功，积分已到账");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "签到失败，请稍后再试");
+        } finally {
+            setClaimingCheckin(false);
+        }
+    };
 
     return (
         <main className="credits-market-page">
@@ -132,6 +150,19 @@ export function CreditsMarketPage() {
                     </div>
                 </div>
             </section>
+
+            {creditsEnabled && creditPolicy && creditPolicy.checkinBonusMicrocredits > 0 ? (
+                <div className="credits-market-checkin">
+                    <div>
+                        <span>每日签到</span>
+                        <strong>+{formatCredits(creditPolicy.checkinBonusMicrocredits, 2)} 积分</strong>
+                        <small>签到积分有效期 {creditPolicy.checkinBonusValidityHours || 24} 小时</small>
+                    </div>
+                    <button type="button" disabled={creditPolicy.checkedInToday || claimingCheckin} onClick={() => void claimCheckin()}>
+                        {creditPolicy.checkedInToday ? "今日已签到" : claimingCheckin ? "签到中…" : "立即签到"}
+                    </button>
+                </div>
+            ) : null}
 
             {loadError ? <div className="credits-market-notice is-error">{loadError}</div> : null}
             {!creditsEnabled ? <div className="credits-market-notice">当前账号未开放积分功能。</div> : null}

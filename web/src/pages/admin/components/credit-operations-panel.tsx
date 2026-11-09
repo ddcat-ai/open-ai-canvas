@@ -18,7 +18,7 @@ export type CreditOperation = "policy" | "adjustment" | null;
 type AdjustmentFormValues = { userId: string; amount: number; note: string };
 type ResolutionFormValues = { note: string };
 type PolicyMultiplierRow = { model?: string; multiplier?: number };
-type PolicyFormValues = { signupBonus: number; checkinBonus: number; defaultMultiplier: number; modelMultipliers: PolicyMultiplierRow[] };
+type PolicyFormValues = { signupBonus: number; checkinBonus: number; checkinValidityHours: number; defaultMultiplier: number; modelMultipliers: PolicyMultiplierRow[] };
 type BillingResolutionAction = "settle" | "refund";
 type AdjustmentUser = AdminReferenceData["users"][number] & Partial<Pick<AdminUser, "email" | "availableMicrocredits" | "reservedMicrocredits">>;
 type BillingResolutionTarget = { kind: "single"; order: BillingOrder; action: BillingResolutionAction } | { kind: "batch"; orders: BillingOrder[]; action: BillingResolutionAction };
@@ -181,6 +181,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             const result = await updateAdminCreditPolicy({
                 signupBonusMicrocredits: toMicrocredits(values.signupBonus),
                 checkinBonusMicrocredits: toMicrocredits(values.checkinBonus),
+                checkinBonusValidityHours: Math.round(values.checkinValidityHours || 24),
                 defaultMultiplierBasisPoints: Math.round(values.defaultMultiplier * 10_000),
                 modelMultiplierBasisPoints,
             });
@@ -674,6 +675,17 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                                     <InputNumber className="w-full" min={0} max={100_000} precision={6} />
                                 </Form.Item>
                                 <Form.Item
+                                    name="checkinValidityHours"
+                                    label="签到积分有效期（小时）"
+                                    rules={[
+                                        { required: true, message: "请填写签到积分有效期" },
+                                        { type: "number", min: 1, max: 720, message: "请输入 1–720 小时" },
+                                    ]}
+                                    extra="默认 24 小时；用于签到积分展示与策略说明。"
+                                >
+                                    <InputNumber className="w-full" min={1} max={720} precision={0} />
+                                </Form.Item>
+                                <Form.Item
                                     name="defaultMultiplier"
                                     label="默认计费倍率"
                                     rules={[
@@ -959,6 +971,7 @@ function toPolicyFormValues(policy: CreditPolicy): PolicyFormValues {
     return {
         signupBonus: policy.signupBonusMicrocredits / 1_000_000,
         checkinBonus: policy.checkinBonusMicrocredits / 1_000_000,
+        checkinValidityHours: policy.checkinBonusValidityHours || 24,
         defaultMultiplier: policy.defaultMultiplierBasisPoints / 10_000,
         modelMultipliers: Object.entries(policy.modelMultiplierBasisPoints).map(([model, value]) => ({ model, multiplier: value / 10_000 })),
     };

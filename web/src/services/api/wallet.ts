@@ -39,6 +39,7 @@ export type WalletSummary = {
     policy: {
         signupBonusMicrocredits: number;
         checkinBonusMicrocredits: number;
+        checkinBonusValidityHours: number;
         checkedInToday: boolean;
     };
 };
@@ -46,6 +47,7 @@ export type WalletSummary = {
 export type CreditPolicy = {
     signupBonusMicrocredits: number;
     checkinBonusMicrocredits: number;
+    checkinBonusValidityHours: number;
     defaultMultiplierBasisPoints: number;
     modelMultiplierBasisPoints: Record<string, number>;
 };

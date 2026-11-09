@@ -15,20 +15,22 @@ import (
 const creditPolicySettingKey = "credit_policy"
 
 type CreditPolicy struct {
-	SignupBonusMicrocredits  int64            `json:"signupBonusMicrocredits"`
-	CheckinBonusMicrocredits int64            `json:"checkinBonusMicrocredits"`
-	DefaultMultiplierBPS     int64            `json:"defaultMultiplierBasisPoints"`
-	ModelMultiplierBPS       map[string]int64 `json:"modelMultiplierBasisPoints"`
+	SignupBonusMicrocredits   int64            `json:"signupBonusMicrocredits"`
+	CheckinBonusMicrocredits  int64            `json:"checkinBonusMicrocredits"`
+	CheckinBonusValidityHours int64            `json:"checkinBonusValidityHours"`
+	DefaultMultiplierBPS      int64            `json:"defaultMultiplierBasisPoints"`
+	ModelMultiplierBPS        map[string]int64 `json:"modelMultiplierBasisPoints"`
 }
 
 type PublicCreditPolicy struct {
-	SignupBonusMicrocredits  int64 `json:"signupBonusMicrocredits"`
-	CheckinBonusMicrocredits int64 `json:"checkinBonusMicrocredits"`
-	CheckedInToday           bool  `json:"checkedInToday"`
+	SignupBonusMicrocredits   int64 `json:"signupBonusMicrocredits"`
+	CheckinBonusMicrocredits  int64 `json:"checkinBonusMicrocredits"`
+	CheckinBonusValidityHours int64 `json:"checkinBonusValidityHours"`
+	CheckedInToday            bool  `json:"checkedInToday"`
 }
 
 func defaultCreditPolicy() CreditPolicy {
-	return CreditPolicy{SignupBonusMicrocredits: 0, CheckinBonusMicrocredits: 0, DefaultMultiplierBPS: 10_000, ModelMultiplierBPS: map[string]int64{}}
+	return CreditPolicy{SignupBonusMicrocredits: 0, CheckinBonusMicrocredits: 0, CheckinBonusValidityHours: 24, DefaultMultiplierBPS: 10_000, ModelMultiplierBPS: map[string]int64{}}
 }
 
 func validateCreditPolicy(policy CreditPolicy) error {
@@ -37,6 +39,9 @@ func validateCreditPolicy(policy CreditPolicy) error {
 	}
 	if policy.SignupBonusMicrocredits > 1_000_000*CreditScale || policy.CheckinBonusMicrocredits > 100_000*CreditScale {
 		return BadAuthRequest("积分奖励超出允许范围")
+	}
+	if policy.CheckinBonusValidityHours <= 0 || policy.CheckinBonusValidityHours > 720 {
+		return BadAuthRequest("签到积分有效期必须为 1 至 720 小时")
 	}
 	if policy.DefaultMultiplierBPS <= 0 || policy.DefaultMultiplierBPS > 1_000_000 {
 		return BadAuthRequest("默认模型倍率必须在 0.0001-100 之间")
@@ -64,6 +69,9 @@ func (s *Service) creditPolicy() (CreditPolicy, error) {
 	}
 	if policy.ModelMultiplierBPS == nil {
 		policy.ModelMultiplierBPS = map[string]int64{}
+	}
+	if policy.CheckinBonusValidityHours <= 0 {
+		policy.CheckinBonusValidityHours = 24
 	}
 	if err := validateCreditPolicy(policy); err != nil {
 		return CreditPolicy{}, err
@@ -146,7 +154,7 @@ func (s *Service) publicCreditPolicy(userID string) (PublicCreditPolicy, error) 
 	}
 	reference := "checkin:" + userID + ":" + time.Now().UTC().Format("2006-01-02")
 	checked, err := s.repo.CreditLedgerReferenceExists(reference)
-	return PublicCreditPolicy{SignupBonusMicrocredits: policy.SignupBonusMicrocredits, CheckinBonusMicrocredits: policy.CheckinBonusMicrocredits, CheckedInToday: checked}, err
+	return PublicCreditPolicy{SignupBonusMicrocredits: policy.SignupBonusMicrocredits, CheckinBonusMicrocredits: policy.CheckinBonusMicrocredits, CheckinBonusValidityHours: policy.CheckinBonusValidityHours, CheckedInToday: checked}, err
 }
 
 // 单价、数量和倍率全程使用整数并向上取整，避免浮点误差造成少扣积分。
