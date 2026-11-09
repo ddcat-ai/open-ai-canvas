@@ -1,6 +1,6 @@
 import { App, Skeleton } from "antd";
 import { ArrowLeft, Check, Gem, HardDrive, Zap } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { formatCredits } from "@/constant/credits";
@@ -81,6 +81,7 @@ export function CreditsMarketPage() {
     }, [creditsEnabled, subscriptionsEnabled]);
 
     const creditProducts = useMemo(() => products.filter((product) => product.kind !== "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
+    const creditColumns = useMemo(() => Math.max(1, Math.min(7, creditProducts.length <= 7 ? creditProducts.length : Math.ceil(creditProducts.length / 2))), [creditProducts.length]);
     const storageProducts = useMemo(() => products.filter((product) => product.kind === "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
     const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
@@ -179,11 +180,11 @@ export function CreditsMarketPage() {
                                 <span>积分长期有效 · 多充多赠</span>
                             </div>
                             {loading ? (
-                                <div className="credits-market-card-grid">
+                                <div className="credits-market-card-grid" style={{ "--credit-columns": String(creditColumns) } as CSSProperties}>
                                     <Skeleton active paragraph={{ rows: 4 }} />
                                 </div>
                             ) : creditProducts.length ? (
-                                <div className="credits-market-card-grid">
+                                <div className="credits-market-card-grid" style={{ "--credit-columns": String(creditColumns) } as CSSProperties}>
                                     {creditProducts.map((product, index) => {
                                         const bonus = product.bonusCreditsMicrocredits || 0;
                                         return (

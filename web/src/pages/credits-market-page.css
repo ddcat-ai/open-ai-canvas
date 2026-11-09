@@ -6,7 +6,10 @@
     --cm-ink: #f5f3ed;
     --cm-muted: rgba(245, 243, 237, 0.55);
     --cm-accent: #9ff5ec;
+    height: 100%;
     min-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0 28px 64px;
     background: radial-gradient(52% 24% at 50% 0%, rgba(159, 245, 236, 0.05), transparent 72%), var(--cm-bg);
     color: var(--cm-ink);
@@ -312,7 +315,7 @@
 
 .credits-market-card-grid {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--credit-columns, 5), minmax(0, 1fr));
     gap: 10px;
 }
 
@@ -771,6 +774,17 @@
     .credits-market-plan-grid,
     .credits-market-storage-grid {
         grid-template-columns: 1fr;
+    }
+
+    .credits-market-checkin {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .credits-market-checkin > div {
+        flex-wrap: wrap;
+        gap: 4px 8px;
     }
 
     .credits-market-storage-card > div:last-child {
