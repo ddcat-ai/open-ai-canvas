@@ -137,6 +137,7 @@ describe("workspace wallet entry", () => {
         const canvasTopBar = source("../src/pages/canvas/canvas-project-top-bar.tsx");
         const topBar = source("../src/components/layout/workspace-top-bar.tsx");
         const accountMenu = source("../src/components/layout/workspace-account-menu.tsx");
+        const marketPage = source("../src/pages/credits-market-page.tsx");
         const css = source("../src/styles/globals.css");
 
         expect(router).toContain('path: "/wallet"');
@@ -168,6 +169,10 @@ describe("workspace wallet entry", () => {
         expect(host).toContain("marketMode");
         expect(host).toContain("balanceMode");
         expect(router).toContain('path: "/credits-market"');
+        expect(marketPage).toContain("openWorkspaceWallet");
+        expect(marketPage).not.toContain("WorkspaceWalletModal");
+        expect(marketPage).toContain("bonusCreditsMicrocredits");
+        expect(marketPage).toContain("credits-market-hero");
         expect(accountMenu).toContain("<LanguageMenu");
         expect(accountMenu).toContain("<FeedbackModal");
         expect(css).not.toContain(".wallet-library-page");

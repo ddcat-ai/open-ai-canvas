@@ -28,6 +28,7 @@ export type TopupProduct = {
     amountFen: number;
     currency: PaymentCurrency;
     creditsMicrocredits: number;
+    bonusCreditsMicrocredits: number;
     storageBytes: number;
     storageDurationDays: number;
     enabled: boolean;
@@ -193,6 +194,8 @@ export function listAdminTopupProducts() {
 }
 
 export type TopupProductInput = Pick<TopupProduct, "name" | "kind" | "amountFen" | "currency" | "creditsMicrocredits" | "storageBytes" | "storageDurationDays" | "enabled" | "sortOrder" | "saleStrategy"> & {
+    /** 活动加赠积分；不传按 0 处理。 */
+    bonusCreditsMicrocredits?: number;
     description?: string;
     periodDays?: number;
     periodPurchaseLimit?: number;

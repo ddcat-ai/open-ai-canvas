@@ -61,6 +61,7 @@ type ProductFormValues = {
     /** 售价主单位（元 / 美元），提交时换算为最小单位。 */
     amountYuan: number;
     credits?: number;
+    bonusCredits?: number;
     storageGB?: number;
     storageDurationMode?: "permanent" | "days";
     storageDurationDays?: number;
@@ -298,6 +299,7 @@ export default function AdminPaymentsPage() {
                       currency: product.currency || "CNY",
                       amountYuan: product.amountFen / 100,
                       credits: product.kind === "storage" ? undefined : product.creditsMicrocredits / 1_000_000,
+                      bonusCredits: product.kind === "storage" ? undefined : (product.bonusCreditsMicrocredits || 0) / 1_000_000,
                       storageGB: product.kind === "storage" ? product.storageBytes / 1024 ** 3 : undefined,
                       storageDurationMode: product.storageDurationDays ? "days" : "permanent",
                       storageDurationDays: product.storageDurationDays || undefined,
@@ -310,7 +312,7 @@ export default function AdminPaymentsPage() {
                       saleStartAt: product.saleStartAt ? dayjs(product.saleStartAt) : undefined,
                       saleEndAt: product.saleEndAt ? dayjs(product.saleEndAt) : undefined,
                   }
-                : { kind: "credits", currency: defaultCurrency, enabled: true, sortOrder: products.length * 10, amountYuan: 10, credits: 10, storageGB: 10, storageDurationMode: "days", storageDurationDays: 30, saleStrategy: "unlimited" },
+                : { kind: "credits", currency: defaultCurrency, enabled: true, sortOrder: products.length * 10, amountYuan: 10, credits: 10, bonusCredits: 0, storageGB: 10, storageDurationMode: "days", storageDurationDays: 30, saleStrategy: "unlimited" },
         );
         setProductDrawer(product || null);
     };
@@ -326,6 +328,7 @@ export default function AdminPaymentsPage() {
             amountFen: Math.round(values.amountYuan * 100),
             currency: values.currency || defaultCurrency,
             creditsMicrocredits: storage ? 0 : Math.round((values.credits || 0) * 1_000_000),
+            bonusCreditsMicrocredits: storage ? 0 : Math.round((values.bonusCredits || 0) * 1_000_000),
             storageBytes: storage ? Math.round(values.storageGB || 0) * 1024 ** 3 : 0,
             storageDurationDays: storage && values.storageDurationMode === "days" ? values.storageDurationDays || 0 : 0,
             enabled: values.enabled,
@@ -521,7 +524,11 @@ export default function AdminPaymentsPage() {
             width: 180,
             align: "right",
             render: (_, product) => (
-                <span className="tabular-nums">{product.kind === "storage" ? `+${formatStorageCapacity(product.storageBytes)} · ${formatStorageDuration(product.storageDurationDays)}` : `${formatCredits(product.creditsMicrocredits)} 积分`}</span>
+                <span className="tabular-nums">
+                    {product.kind === "storage"
+                        ? `+${formatStorageCapacity(product.storageBytes)} · ${formatStorageDuration(product.storageDurationDays)}`
+                        : `${formatCredits(product.creditsMicrocredits)} 积分${product.bonusCreditsMicrocredits > 0 ? ` · 加赠 ${formatCredits(product.bonusCreditsMicrocredits)}` : ""}`}
+                </span>
             ),
         },
         { title: "排序", dataIndex: "sortOrder", width: 90, align: "center" },
@@ -1131,6 +1138,24 @@ export default function AdminPaymentsPage() {
                             </Form.Item>
                         )}
                     </div>
+                    {selectedProductKind === "credits" ? (
+                        <Form.Item
+                            name="bonusCredits"
+                            label="活动加赠积分"
+                            extra="支付成功后与基础积分一起入账；不填或填 0 表示不加赠。前端会显示「购买 X + 赠送 Y」。"
+                            rules={[
+                                {
+                                    validator: (_, value) => {
+                                        const bonus = Number(value || 0);
+                                        const microcredits = Math.round(bonus * 1_000_000);
+                                        return Number.isFinite(bonus) && bonus >= 0 && bonus <= 1_000_000_000 && Number.isSafeInteger(microcredits) ? Promise.resolve() : Promise.reject(new Error("请输入 0 至 10 亿之间且可安全处理的加赠积分"));
+                                    },
+                                },
+                            ]}
+                        >
+                            <InputNumber min={0} max={1_000_000_000} precision={6} className="w-full" placeholder="0" />
+                        </Form.Item>
+                    ) : null}
                     {selectedProductKind === "storage" ? (
                         <div className="grid grid-cols-2 gap-3">
                             <Form.Item name="storageDurationMode" label="有效期" rules={[{ required: true }]}>

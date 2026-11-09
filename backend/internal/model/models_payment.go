@@ -59,6 +59,8 @@ type TopupProduct struct {
 	// Currency 是售价货币；AmountFen 统一表示该货币的最小单位（分 / 美分）。
 	Currency            string `json:"currency" gorm:"size:8;not null;default:CNY"`
 	CreditsMicrocredits int64  `json:"creditsMicrocredits"`
+	// BonusCreditsMicrocredits 是活动加赠积分，和 CreditsMicrocredits 一起入账。
+	BonusCreditsMicrocredits int64 `json:"bonusCreditsMicrocredits" gorm:"not null;default:0"`
 	// StorageBytes / StorageDurationDays 只对 storage 商品有效；天数为 0 表示永久扩容。
 	StorageBytes        int64             `json:"storageBytes" gorm:"not null;default:0"`
 	StorageDurationDays int               `json:"storageDurationDays" gorm:"not null;default:0"`

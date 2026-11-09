@@ -1,54 +1,325 @@
-import { ArrowLeft, Coins, Gem, Zap } from "lucide-react";
+import { Skeleton } from "antd";
+import { ArrowLeft, Check, Gem, HardDrive, Zap } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { WorkspaceWalletModal } from "@/components/layout/workspace-wallet-modal";
 import { formatCredits } from "@/constant/credits";
-import { useWalletBalance } from "@/hooks/use-wallet-balance";
+import { useCustomTopupConfig } from "@/hooks/use-billing-copy";
+import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
+import { accountStorageMeter, formatStorageCapacity } from "@/lib/account-storage-usage";
+import { benefitSummaryQuotaLabels, formatPlanPrice, planBenefitItems } from "@/lib/subscription-display";
+import { openWorkspaceWallet } from "@/lib/workspace-wallet";
+import { listTopupProducts, type TopupProduct } from "@/services/api/payments";
+import { listSubscriptionPlans, type PublicSubscriptionPlan, type PublicSubscriptionPlanSpec } from "@/services/api/subscriptions";
 import { useUserStore } from "@/stores/use-user-store";
+import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import "./credits-market-page.css";
 
-/** 独立积分超市页：只有积分充值与订阅套餐两个入口，购买仍复用积分中心收银链路。 */
+type MarketTab = "topup" | "plans" | "storage";
+type BillingCycle = "month" | "year";
+
+const TABS: Array<{ id: MarketTab; label: string; icon: typeof Zap }> = [
+    { id: "topup", label: "积分充值", icon: Zap },
+    { id: "plans", label: "订阅套餐", icon: Gem },
+    { id: "storage", label: "存储空间", icon: HardDrive },
+];
+
+function money(amountFen: number, currency: string) {
+    return `${currency === "USD" ? "$" : "¥"}${(amountFen / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function totalCredits(product: TopupProduct) {
+    return product.creditsMicrocredits + (product.bonusCreditsMicrocredits || 0);
+}
+
+function cycleSpec(plan: PublicSubscriptionPlan, cycle: BillingCycle): PublicSubscriptionPlanSpec | undefined {
+    const specs = [...plan.specs].sort((left, right) => left.priceFen - right.priceFen);
+    if (cycle === "year") {
+        return specs.find((spec) => spec.validityDays >= 300) || specs[specs.length - 1];
+    }
+    return specs.find((spec) => spec.validityDays <= 31) || specs[0];
+}
+
 export function CreditsMarketPage() {
     const navigate = useNavigate();
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
+    const subscriptionsEnabled = useUserStore((state) => state.features.subscriptionsEnabled);
     const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled);
+    const { data: customTopup } = useCustomTopupConfig();
+    const storageUsage = useAccountFileStorageUsage(Boolean(user));
+    const storageMeter = useMemo(() => accountStorageMeter(storageUsage.data), [storageUsage.data]);
+    const [tab, setTab] = useState<MarketTab>("topup");
+    const [cycle, setCycle] = useState<BillingCycle>("month");
+    const [products, setProducts] = useState<TopupProduct[]>([]);
+    const [plans, setPlans] = useState<PublicSubscriptionPlan[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState("");
+
+    useEffect(() => {
+        if (!creditsEnabled) return;
+        let cancelled = false;
+        setLoading(true);
+        setLoadError("");
+        Promise.all([listTopupProducts(), subscriptionsEnabled ? listSubscriptionPlans() : Promise.resolve({ plans: [] as PublicSubscriptionPlan[] })])
+            .then(([productResult, planResult]) => {
+                if (cancelled) return;
+                setProducts(productResult.products.filter((product) => product.enabled));
+                setPlans(planResult.plans);
+            })
+            .catch((error) => {
+                if (!cancelled) setLoadError(error instanceof Error ? error.message : "读取积分超市配置失败");
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [creditsEnabled, subscriptionsEnabled]);
+
+    const creditProducts = useMemo(() => products.filter((product) => product.kind !== "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
+    const storageProducts = useMemo(() => products.filter((product) => product.kind === "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
+    const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
+
+    const openPurchase = (target: MarketTab, productId?: string, planSpecId?: string) => {
+        openWorkspaceWallet({ tab: target, market: true, productId, planSpecId });
+    };
 
     return (
         <main className="credits-market-page">
-            <div className="credits-market-page-bar">
+            <header className="credits-market-header">
                 <button type="button" className="credits-market-back" onClick={() => navigate("/")}>
                     <ArrowLeft aria-hidden="true" />
                     返回
                 </button>
-                <span className="credits-market-page-title">
-                    <Gem aria-hidden="true" />
-                    积分超市
-                </span>
-                <span className="credits-market-page-balance" title={`可用积分 ${balance}`}>
+                <div className="credits-market-brand">
+                    <span className="credits-market-brand-mark">Z</span>
+                    <span>ZYSpace</span>
+                    <span className="credits-market-brand-divider">/</span>
+                    <span>积分超市</span>
+                </div>
+                <nav className="credits-market-tabs" aria-label="积分超市">
+                    {availableTabs.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                            <button key={item.id} type="button" className={tab === item.id ? "is-active" : ""} aria-current={tab === item.id ? "page" : undefined} onClick={() => setTab(item.id)}>
+                                <Icon aria-hidden="true" />
+                                {item.label}
+                            </button>
+                        );
+                    })}
+                </nav>
+                <span className="credits-market-balance" title="可用积分">
                     <Zap aria-hidden="true" />
                     {balance}
                 </span>
-            </div>
+            </header>
 
             <section className="credits-market-hero" aria-labelledby="credits-market-title">
-                <span className="credits-market-eyebrow">CREDITS MARKET</span>
-                <h1 id="credits-market-title">积分超市</h1>
-                <p>为创作补充积分，或选择订阅套餐与存储空间。</p>
-                <div className="credits-market-hero-meta">
-                    <span><Coins aria-hidden="true" />1 积分 = 1 元</span>
-                    <span>积分永久有效，不清零</span>
+                <div className="credits-market-skyline" aria-hidden="true" />
+                <div className="credits-market-hero-copy">
+                    <span className="credits-market-eyebrow">CREDITS / 积分超市</span>
+                    <h1 id="credits-market-title">
+                        让灵感，
+                        <br />
+                        持续发生。
+                    </h1>
+                    <p>从一张图，到一部作品。为每一次创作补充能量。</p>
+                    <div className="credits-market-hero-meta">
+                        <span>影像 · 声音 · 文字</span>
+                        <span>你的创作，自由展开 ✦</span>
+                    </div>
                 </div>
             </section>
 
-            <section className="credits-market-body">
-                {creditsEnabled ? (
-                    <WorkspaceWalletModal open onClose={() => navigate("/")} marketMode standalone initialTab="topup" />
-                ) : (
-                    <div className="credits-market-disabled">当前账号未开放积分功能。</div>
-                )}
-            </section>
+            {loadError ? <div className="credits-market-notice is-error">{loadError}</div> : null}
+            {!creditsEnabled ? <div className="credits-market-notice">当前账号未开放积分功能。</div> : null}
+
+            {creditsEnabled ? (
+                <div className="credits-market-content">
+                    {tab === "topup" ? (
+                        <section className="credits-market-section" aria-labelledby="credits-topup-title">
+                            <div className="credits-market-section-head">
+                                <div>
+                                    <span className="credits-market-section-kicker">RECHARGE</span>
+                                    <h2 id="credits-topup-title">选择积分</h2>
+                                </div>
+                                <span>积分长期有效 · 多充多赠</span>
+                            </div>
+                            {loading ? (
+                                <div className="credits-market-card-grid">
+                                    <Skeleton active paragraph={{ rows: 4 }} />
+                                </div>
+                            ) : creditProducts.length || customTopup?.enabled ? (
+                                <div className="credits-market-card-grid">
+                                    {creditProducts.map((product, index) => {
+                                        const bonus = product.bonusCreditsMicrocredits || 0;
+                                        return (
+                                            <article key={product.id} className={`credits-market-card${index === 0 ? " is-featured" : ""}`}>
+                                                {index === 0 ? <span className="credits-market-card-badge">推荐</span> : null}
+                                                <div className="credits-market-card-amount">
+                                                    <Zap aria-hidden="true" />
+                                                    <strong>{formatCredits(totalCredits(product), 2)}</strong>
+                                                    <small>积分</small>
+                                                </div>
+                                                <p className="credits-market-card-desc">{product.description || (bonus > 0 ? "充值即享加赠积分" : "为下一次创作补充能量")}</p>
+                                                <p className="credits-market-card-bonus">{bonus > 0 ? `购买 ${formatCredits(product.creditsMicrocredits, 0)} + 赠送 ${formatCredits(bonus, 0)}` : "积分长期有效"}</p>
+                                                <div className="credits-market-card-price">{money(product.amountFen, product.currency)}</div>
+                                                <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openPurchase("topup", product.id)}>
+                                                    {product.canPurchase ? "立即购买" : "暂不可购"}
+                                                </button>
+                                                <span className="credits-market-card-valid">积分长期有效</span>
+                                            </article>
+                                        );
+                                    })}
+                                    {customTopup?.enabled ? (
+                                        <article className="credits-market-card">
+                                            <span className="credits-market-card-badge">自由输入</span>
+                                            <div className="credits-market-card-amount">
+                                                <Zap aria-hidden="true" />
+                                                <strong>自定义</strong>
+                                                <small>积分</small>
+                                            </div>
+                                            <p className="credits-market-card-desc">按需输入积分数量，阶梯折扣自动计算</p>
+                                            <p className="credits-market-card-bonus">
+                                                {customTopup.minCredits.toLocaleString("zh-CN")} – {customTopup.maxCredits.toLocaleString("zh-CN")} 积分
+                                            </p>
+                                            <div className="credits-market-card-price">按积分计价</div>
+                                            <button type="button" className="credits-market-buy" onClick={() => openPurchase("topup")}>
+                                                自定义充值
+                                            </button>
+                                            <span className="credits-market-card-valid">¥1 = 1 积分</span>
+                                        </article>
+                                    ) : null}
+                                </div>
+                            ) : (
+                                <div className="credits-market-empty">还没有上架积分商品，管理员配置后会显示在这里。</div>
+                            )}
+                            <div className="credits-market-footnote">充值加赠积分由后台配置，支付成功后与基础积分一起到账。</div>
+                        </section>
+                    ) : null}
+
+                    {tab === "plans" ? (
+                        <section className="credits-market-section" aria-labelledby="credits-plans-title">
+                            <div className="credits-market-plans-head">
+                                <div>
+                                    <span className="credits-market-section-kicker">MEMBERSHIP</span>
+                                    <h2 id="credits-plans-title">升级您的方案</h2>
+                                </div>
+                                <div className="credits-market-cycle" role="group" aria-label="套餐周期">
+                                    <button type="button" className={cycle === "month" ? "is-active" : ""} onClick={() => setCycle("month")}>
+                                        每月
+                                    </button>
+                                    <button type="button" className={cycle === "year" ? "is-active" : ""} onClick={() => setCycle("year")}>
+                                        每年
+                                    </button>
+                                </div>
+                            </div>
+                            {loading ? (
+                                <div className="credits-market-plan-grid">
+                                    <Skeleton active paragraph={{ rows: 6 }} />
+                                </div>
+                            ) : plans.length ? (
+                                <div className="credits-market-plan-grid">
+                                    {plans.map((plan, index) => {
+                                        const spec = cycleSpec(plan, cycle);
+                                        const benefits = planBenefitItems(plan).slice(0, 4);
+                                        const quotas = benefitSummaryQuotaLabels(plan.quota);
+                                        return (
+                                            <article key={plan.id} className={`credits-market-plan${index === 1 ? " is-featured" : ""}`}>
+                                                <div className="credits-market-plan-head">
+                                                    <span>{plan.name}</span>
+                                                    {plan.tags?.[0]?.text ? <em>{plan.tags[0].text}</em> : null}
+                                                </div>
+                                                <div className="credits-market-plan-price">
+                                                    {spec ? formatPlanPrice(spec.priceFen) : "待配置"}
+                                                    <small>{spec ? (spec.validityDays >= 300 ? "/ 年" : spec.validityDays <= 31 ? "/ 月" : ` / ${spec.validityDays} 天`) : ""}</small>
+                                                </div>
+                                                <p className="credits-market-plan-validity">{spec ? `有效期 ${spec.validityDays} 天` : "套餐规格准备中"}</p>
+                                                <button type="button" className="credits-market-buy is-inverse" disabled={!spec} onClick={() => openPurchase("plans", undefined, spec?.id)}>
+                                                    立即订阅
+                                                </button>
+                                                <div className="credits-market-plan-quota">{quotas[0] || "额度以套餐配置为准"}</div>
+                                                <ul>
+                                                    {benefits.map((benefit) => (
+                                                        <li key={benefit.key}>
+                                                            <Check aria-hidden="true" />
+                                                            {benefit.label}
+                                                            {benefit.value ? `：${benefit.value}` : ""}
+                                                        </li>
+                                                    ))}
+                                                    {benefits.length === 0 ? (
+                                                        <li>
+                                                            <Check aria-hidden="true" />
+                                                            全部模型通用
+                                                        </li>
+                                                    ) : null}
+                                                </ul>
+                                            </article>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="credits-market-empty">当前没有可购买的订阅套餐。</div>
+                            )}
+                            <div className="credits-market-footnote">套餐权益与价格以支付确认页为准 · 可随时升级。</div>
+                        </section>
+                    ) : null}
+
+                    {tab === "storage" ? (
+                        <section className="credits-market-section" aria-labelledby="credits-storage-title">
+                            <div className="credits-market-section-head">
+                                <div>
+                                    <span className="credits-market-section-kicker">STORAGE</span>
+                                    <h2 id="credits-storage-title">存储空间</h2>
+                                </div>
+                                <span>素材文件 · Agent 会话附件</span>
+                            </div>
+                            <div className="credits-market-usage">
+                                <div>
+                                    <span>当前已用</span>
+                                    <strong>
+                                        {storageMeter.usedLabel} <small>/ {storageMeter.totalLabel}</small>
+                                    </strong>
+                                </div>
+                                <div className="credits-market-usage-bar">
+                                    <span style={{ width: `${Math.min(100, storageMeter.percent)}%` }} />
+                                </div>
+                                <div className="credits-market-usage-meta">
+                                    <span>已用 {Math.round(storageMeter.percent)}%</span>
+                                    <span>含素材与生成文件</span>
+                                </div>
+                            </div>
+                            {loading ? (
+                                <Skeleton active paragraph={{ rows: 4 }} />
+                            ) : storageProducts.length ? (
+                                <div className="credits-market-storage-grid">
+                                    {storageProducts.map((product) => (
+                                        <article key={product.id} className="credits-market-storage-card">
+                                            <div>
+                                                <strong>+{formatStorageCapacity(product.storageBytes)}</strong>
+                                                <p>{product.description || "扩容账号文件存储空间"}</p>
+                                                <span>{product.storageDurationDays > 0 ? `${product.storageDurationDays} 天有效` : "永久扩容"}</span>
+                                            </div>
+                                            <div>
+                                                <b>{money(product.amountFen, product.currency)}</b>
+                                                <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openPurchase("storage", product.id)}>
+                                                    {product.canPurchase ? "立即扩容" : "暂不可购"}
+                                                </button>
+                                            </div>
+                                        </article>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="credits-market-empty">还没有上架存储空间商品。</div>
+                            )}
+                            <div className="credits-market-footnote">扩容后立即生效 · 到期前可续费 · 具体以支付确认页为准。</div>
+                        </section>
+                    ) : null}
+                </div>
+            ) : null}
         </main>
     );
 }

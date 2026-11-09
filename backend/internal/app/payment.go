@@ -24,15 +24,15 @@ const (
 )
 
 type PaymentProviderView struct {
-	ID                string `json:"id"`
-	PluginID          string `json:"pluginId"`
-	Name              string `json:"name"`
-	Icon              string `json:"icon"`
-	CheckoutMode      string `json:"checkoutMode"`
-	Enabled           bool   `json:"enabled"`
-	PluginEnabled     bool   `json:"pluginEnabled"`
-	Configured        bool   `json:"configured"`
-	CloseAfterMinutes int    `json:"closeAfterMinutes"`
+	ID                 string              `json:"id"`
+	PluginID           string              `json:"pluginId"`
+	Name               string              `json:"name"`
+	Icon               string              `json:"icon"`
+	CheckoutMode       string              `json:"checkoutMode"`
+	Enabled            bool                `json:"enabled"`
+	PluginEnabled      bool                `json:"pluginEnabled"`
+	Configured         bool                `json:"configured"`
+	CloseAfterMinutes  int                 `json:"closeAfterMinutes"`
 	SettlementCurrency string              `json:"settlementCurrency,omitempty"`
 	Methods            []PaymentMethodView `json:"methods,omitempty"`
 }
@@ -66,18 +66,20 @@ type TopupProductRequest struct {
 	Kind        model.TopupProductKind `json:"kind"`
 	AmountFen   int64                  `json:"amountFen"`
 	// Currency 为空时使用后台默认充值货币。
-	Currency            string                  `json:"currency"`
-	CreditsMicrocredits int64                   `json:"creditsMicrocredits"`
-	StorageBytes        int64                   `json:"storageBytes"`
-	StorageDurationDays int                     `json:"storageDurationDays"`
-	Enabled             bool                    `json:"enabled"`
-	SortOrder           int                     `json:"sortOrder"`
-	SaleStrategy        model.TopupSaleStrategy `json:"saleStrategy"`
-	PeriodDays          int                     `json:"periodDays"`
-	PeriodPurchaseLimit int                     `json:"periodPurchaseLimit"`
-	StockTotal          int64                   `json:"stockTotal"`
-	SaleStartAt         *time.Time              `json:"saleStartAt"`
-	SaleEndAt           *time.Time              `json:"saleEndAt"`
+	Currency            string `json:"currency"`
+	CreditsMicrocredits int64  `json:"creditsMicrocredits"`
+	// BonusCreditsMicrocredits 只对 credits 商品有效，支付成功后与基础积分一起入账。
+	BonusCreditsMicrocredits int64                   `json:"bonusCreditsMicrocredits"`
+	StorageBytes             int64                   `json:"storageBytes"`
+	StorageDurationDays      int                     `json:"storageDurationDays"`
+	Enabled                  bool                    `json:"enabled"`
+	SortOrder                int                     `json:"sortOrder"`
+	SaleStrategy             model.TopupSaleStrategy `json:"saleStrategy"`
+	PeriodDays               int                     `json:"periodDays"`
+	PeriodPurchaseLimit      int                     `json:"periodPurchaseLimit"`
+	StockTotal               int64                   `json:"stockTotal"`
+	SaleStartAt              *time.Time              `json:"saleStartAt"`
+	SaleEndAt                *time.Time              `json:"saleEndAt"`
 }
 
 type CreatePaymentOrderRequest struct {
@@ -206,7 +208,7 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		ProductID: product.ID, ProductName: product.Name, ProductKind: topupProductKind(product.Kind),
 		StorageBytes: product.StorageBytes, StorageDurationDays: product.StorageDurationDays, ProviderID: provider.Descriptor().ID,
 		PluginID: provider.Descriptor().PluginID, PluginVersion: provider.Descriptor().PluginVersion, ProviderConfigID: config.ID, ProviderConfigVersion: config.Version,
-		AmountFen: product.AmountFen, Currency: firstNonEmpty(product.Currency, model.PriceCurrencyCNY), CreditsMicrocredits: product.CreditsMicrocredits,
+		AmountFen: product.AmountFen, Currency: firstNonEmpty(product.Currency, model.PriceCurrencyCNY), CreditsMicrocredits: topupProductTotalCredits(product),
 		Status: model.PaymentOrderCreated, CheckoutMode: provider.Descriptor().CheckoutMode,
 		ExpiresAt: now.Add(time.Duration(config.CloseAfterMinutes) * time.Minute),
 	}
@@ -587,6 +589,13 @@ func topupProductKind(kind model.TopupProductKind) model.TopupProductKind {
 		return kind
 	}
 	return model.TopupProductKindCredits
+}
+
+func topupProductTotalCredits(product *model.TopupProduct) int64 {
+	if product == nil {
+		return 0
+	}
+	return product.CreditsMicrocredits + product.BonusCreditsMicrocredits
 }
 
 func paymentOrderView(order model.PaymentOrder) PaymentOrderView {

@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 96
+const CurrentSchemaVersion int64 = 97
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -319,6 +319,12 @@ var schemaMigrations = []migration{
 			}
 		}
 		return nil
+	}},
+	{version: 97, name: "topup_product_bonus", checksum: "sha256:topup-product-bonus-v97-20261109", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.TopupProduct{}) || tx.Migrator().HasColumn(&model.TopupProduct{}, "BonusCreditsMicrocredits") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.TopupProduct{}, "BonusCreditsMicrocredits")
 	}},
 }
 

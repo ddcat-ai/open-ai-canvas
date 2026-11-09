@@ -1,44 +1,52 @@
 .credits-market-page {
+    --cm-bg: #090b0e;
+    --cm-panel: #101316;
+    --cm-card: #121518;
+    --cm-line: rgba(255, 255, 255, 0.09);
+    --cm-ink: #f5f3ed;
+    --cm-muted: rgba(245, 243, 237, 0.55);
+    --cm-accent: #9ff5ec;
     min-height: 100%;
-    padding: 0 24px 56px;
-    background:
-        radial-gradient(50% 32% at 50% 0%, color-mix(in srgb, var(--workspace-accent) 9%, transparent), transparent 72%),
-        var(--background);
-    color: var(--foreground);
+    padding: 0 28px 64px;
+    background: radial-gradient(52% 24% at 50% 0%, rgba(159, 245, 236, 0.05), transparent 72%), var(--cm-bg);
+    color: var(--cm-ink);
 }
 
-.credits-market-page-bar {
+.credits-market-header {
     display: flex;
-    width: min(1120px, 100%);
+    width: min(1280px, 100%);
     min-height: 64px;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     margin: 0 auto;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    border-bottom: 1px solid var(--cm-line);
 }
 
 .credits-market-back {
     display: inline-flex;
-    height: 34px;
+    height: 32px;
     align-items: center;
     gap: 6px;
-    padding: 0 10px;
+    padding: 0 9px;
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: var(--muted-foreground);
-    font-size: 13px;
+    color: var(--cm-muted);
+    font: inherit;
+    font-size: 12px;
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .credits-market-back:hover {
-    background: var(--surface-hover);
-    color: var(--foreground);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--cm-ink);
 }
 
-.credits-market-back:focus-visible {
-    outline: var(--focus-ring-width) solid var(--ring);
+.credits-market-back:focus-visible,
+.credits-market-tabs button:focus-visible,
+.credits-market-buy:focus-visible,
+.credits-market-cycle button:focus-visible {
+    outline: 2px solid var(--cm-accent);
     outline-offset: 2px;
 }
 
@@ -47,159 +55,656 @@
     height: 15px;
 }
 
-.credits-market-page-title {
+.credits-market-brand {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    color: var(--foreground);
-    font-size: 14px;
+    gap: 8px;
+    color: var(--cm-ink);
+    font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
 }
 
-.credits-market-page-title svg {
-    width: 16px;
-    height: 16px;
-    color: var(--user-accent, var(--workspace-accent));
+.credits-market-brand-mark {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--cm-accent);
+    color: #09211f;
+    font-size: 12px;
+    font-weight: 800;
 }
 
-.credits-market-page-balance {
+.credits-market-brand-divider {
+    color: var(--cm-muted);
+    font-weight: 400;
+}
+
+.credits-market-tabs {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+}
+
+.credits-market-tabs button {
+    display: inline-flex;
+    height: 32px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--cm-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.credits-market-tabs button svg {
+    width: 13px;
+    height: 13px;
+}
+
+.credits-market-tabs button:hover {
+    color: var(--cm-ink);
+}
+
+.credits-market-tabs button.is-active {
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--cm-ink);
+}
+
+.credits-market-balance {
     display: inline-flex;
     height: 30px;
     align-items: center;
     gap: 5px;
-    margin-left: auto;
+    margin-left: 4px;
     padding: 0 10px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--cm-line);
     border-radius: 999px;
-    color: var(--foreground);
-    font-size: 12px;
-    font-weight: 600;
+    color: var(--cm-accent);
+    font-size: 11px;
+    font-weight: 650;
     font-variant-numeric: tabular-nums;
 }
 
-.credits-market-page-balance svg {
-    width: 14px;
-    height: 14px;
-    color: var(--user-accent, var(--workspace-accent));
+.credits-market-balance svg {
+    width: 13px;
+    height: 13px;
     fill: currentColor;
 }
 
 .credits-market-hero {
-    width: min(760px, 100%);
-    margin: 0 auto;
-    padding: 54px 0 34px;
-    text-align: center;
+    position: relative;
+    display: flex;
+    width: min(1280px, 100%);
+    min-height: 292px;
+    align-items: center;
+    margin: 14px auto 0;
+    overflow: hidden;
+    border-radius: 18px;
+    background: linear-gradient(180deg, rgba(9, 11, 14, 0.04), rgba(9, 11, 14, 0.42) 64%, #090b0e 100%), radial-gradient(72% 100% at 63% 0%, #f0bf7c 0%, #b55f45 34%, #3a2628 66%, #0b0d10 100%);
 }
 
-.credits-market-eyebrow {
+.credits-market-hero::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 64%;
+    content: "";
+    background: linear-gradient(
+        90deg,
+        transparent 0 4%,
+        rgba(8, 10, 12, 0.86) 4% 6%,
+        transparent 6% 11%,
+        rgba(8, 10, 12, 0.92) 11% 14%,
+        transparent 14% 20%,
+        rgba(8, 10, 12, 0.86) 20% 27%,
+        transparent 27% 31%,
+        rgba(8, 10, 12, 0.9) 31% 36%,
+        transparent 36% 43%,
+        rgba(8, 10, 12, 0.88) 43% 47%,
+        transparent 47% 53%,
+        rgba(8, 10, 12, 0.92) 53% 61%,
+        transparent 61% 65%,
+        rgba(8, 10, 12, 0.88) 65% 71%,
+        transparent 71% 77%,
+        rgba(8, 10, 12, 0.9) 77% 86%,
+        transparent 86% 90%,
+        rgba(8, 10, 12, 0.94) 90% 100%
+    );
+    clip-path: polygon(0 58%, 7% 52%, 11% 22%, 14% 22%, 16% 66%, 25% 66%, 28% 8%, 33% 8%, 35% 56%, 44% 56%, 47% 34%, 52% 34%, 54% 68%, 63% 68%, 66% 44%, 69% 44%, 72% 62%, 80% 62%, 84% 14%, 89% 14%, 91% 54%, 100% 54%, 100% 100%, 0 100%);
+}
+
+.credits-market-hero-copy {
+    position: relative;
+    z-index: 2;
+    padding: 44px 46px 54px;
+}
+
+.credits-market-eyebrow,
+.credits-market-section-kicker {
     display: inline-block;
-    color: var(--muted-foreground);
-    font-size: 10px;
+    color: rgba(255, 247, 234, 0.6);
+    font-size: 9px;
     font-weight: 700;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.2em;
 }
 
 .credits-market-hero h1 {
-    margin: 10px 0 0;
-    color: var(--foreground);
-    font-size: clamp(30px, 5vw, 48px);
-    font-weight: 700;
-    letter-spacing: -0.04em;
-    line-height: 1.08;
+    margin: 15px 0 10px;
+    color: #fff7ea;
+    font-size: clamp(34px, 4.6vw, 54px);
+    font-weight: 650;
+    letter-spacing: -0.055em;
+    line-height: 1.06;
 }
 
 .credits-market-hero p {
-    margin: 12px 0 0;
-    color: var(--muted-foreground);
-    font-size: 14px;
+    margin: 0;
+    color: rgba(255, 238, 216, 0.7);
+    font-size: 13px;
     line-height: 1.6;
 }
 
 .credits-market-hero-meta {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 20px;
+    gap: 30px;
+    margin-top: 34px;
+    color: rgba(255, 244, 226, 0.5);
+    font-size: 9px;
+    letter-spacing: 0.04em;
 }
 
-.credits-market-hero-meta span {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 6px 11px;
-    border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--surface) 74%, transparent);
-    color: var(--muted-foreground);
-    font-size: 11px;
-}
-
-.credits-market-hero-meta svg {
-    width: 13px;
-    height: 13px;
-    color: var(--user-accent, var(--workspace-accent));
-}
-
-.credits-market-body {
-    width: min(1200px, 100%);
+.credits-market-content {
+    width: min(1280px, 100%);
     margin: 0 auto;
 }
 
-.credits-market-body .workspace-wallet-standalone {
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
-    border-radius: 22px;
-    background: var(--card);
-    box-shadow: 0 22px 70px color-mix(in srgb, #000 9%, transparent);
+.credits-market-section-head,
+.credits-market-plans-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 34px 0 16px;
 }
 
-.credits-market-body .workspace-wallet-shell {
-    height: auto;
-    min-height: 0;
-    max-height: none;
+.credits-market-section-head h2,
+.credits-market-plans-head h2 {
+    margin: 6px 0 0;
+    color: var(--cm-ink);
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.04em;
 }
 
-/* 页面已有标题和说明，隐藏弹窗内的重复头部，只保留余额与两个业务标签。 */
-.credits-market-body .workspace-wallet-header {
-    display: none;
+.credits-market-section-kicker {
+    color: var(--cm-muted);
 }
 
-.credits-market-body .workspace-wallet-tabs {
-    padding-top: 16px;
+.credits-market-section-head > span {
+    color: var(--cm-muted);
+    font-size: 10px;
 }
 
-.credits-market-disabled {
-    padding: 64px 24px;
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    color: var(--muted-foreground);
+.credits-market-card-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.credits-market-card {
+    position: relative;
+    min-width: 0;
+    padding: 18px 17px 15px;
+    border: 1px solid var(--cm-line);
+    border-radius: 14px;
+    background: var(--cm-card);
+}
+
+.credits-market-card.is-featured {
+    border-color: var(--cm-accent);
+    box-shadow: inset 0 0 0 1px rgba(159, 245, 236, 0.16);
+}
+
+.credits-market-card-badge {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: rgba(159, 245, 236, 0.12);
+    color: var(--cm-accent);
+    font-size: 8px;
+    font-weight: 650;
+}
+
+.credits-market-card-amount {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    color: var(--cm-ink);
+}
+
+.credits-market-card-amount svg {
+    width: 13px;
+    height: 16px;
+    align-self: center;
+    color: var(--cm-accent);
+    fill: currentColor;
+}
+
+.credits-market-card-amount strong {
+    font-size: 25px;
+    font-weight: 720;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
+}
+
+.credits-market-card-amount small {
+    color: var(--cm-muted);
+    font-size: 9px;
+}
+
+.credits-market-card-desc {
+    min-height: 34px;
+    margin: 8px 0 0;
+    color: var(--cm-muted);
+    font-size: 10px;
+    line-height: 1.6;
+}
+
+.credits-market-card-bonus {
+    min-height: 18px;
+    margin: 5px 0 0;
+    color: var(--cm-accent);
+    font-size: 9px;
+    line-height: 1.5;
+}
+
+.credits-market-card-price {
+    margin-top: 22px;
+    color: var(--cm-ink);
+    font-size: 26px;
+    font-weight: 720;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+}
+
+.credits-market-buy {
+    display: block;
+    width: 100%;
+    height: 36px;
+    margin-top: 12px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--cm-accent);
+    color: #09211f;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 680;
+    cursor: pointer;
+}
+
+.credits-market-buy:hover {
+    filter: brightness(1.08);
+}
+
+.credits-market-buy:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.credits-market-buy.is-inverse {
+    background: var(--cm-ink);
+    color: #0b0d0f;
+}
+
+.credits-market-card-valid {
+    display: block;
+    margin-top: 9px;
+    color: rgba(245, 243, 237, 0.35);
+    font-size: 8px;
     text-align: center;
 }
 
-@media (max-width: 760px) {
-    .credits-market-page {
-        padding: 0 12px 32px;
+.credits-market-footnote {
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px solid var(--cm-line);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.025);
+    color: var(--cm-muted);
+    font-size: 9px;
+    text-align: center;
+}
+
+.credits-market-empty,
+.credits-market-notice {
+    padding: 38px 24px;
+    border: 1px dashed var(--cm-line);
+    border-radius: 12px;
+    color: var(--cm-muted);
+    font-size: 12px;
+    text-align: center;
+}
+
+.credits-market-notice {
+    width: min(1280px, 100%);
+    margin: 14px auto 0;
+}
+
+.credits-market-notice.is-error {
+    border-color: rgba(255, 111, 111, 0.4);
+    color: #ffaaaa;
+}
+
+.credits-market-plans-head {
+    align-items: center;
+    padding-top: 38px;
+}
+
+.credits-market-cycle {
+    display: flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.credits-market-cycle button {
+    padding: 6px 15px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--cm-muted);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.credits-market-cycle button.is-active {
+    background: var(--cm-ink);
+    color: #0b0d0f;
+}
+
+.credits-market-plan-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.credits-market-plan {
+    min-width: 0;
+    padding: 20px 18px 18px;
+    border: 1px solid var(--cm-line);
+    border-radius: 14px;
+    background: var(--cm-card);
+}
+
+.credits-market-plan.is-featured {
+    border-color: var(--cm-accent);
+}
+
+.credits-market-plan-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--cm-ink);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.credits-market-plan-head em {
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: var(--cm-accent);
+    color: #09211f;
+    font-size: 7px;
+    font-style: normal;
+}
+
+.credits-market-plan-price {
+    margin-top: 24px;
+    color: var(--cm-ink);
+    font-size: 28px;
+    font-weight: 720;
+    letter-spacing: -0.055em;
+    font-variant-numeric: tabular-nums;
+}
+
+.credits-market-plan-price small {
+    margin-left: 2px;
+    color: var(--cm-muted);
+    font-size: 9px;
+    font-weight: 400;
+}
+
+.credits-market-plan-validity {
+    margin: 5px 0 0;
+    color: var(--cm-muted);
+    font-size: 9px;
+}
+
+.credits-market-plan-quota {
+    margin-top: 16px;
+    color: var(--cm-ink);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.credits-market-plan ul {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 13px 0 0;
+    border-top: 1px solid var(--cm-line);
+    list-style: none;
+}
+
+.credits-market-plan li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--cm-muted);
+    font-size: 9px;
+    line-height: 1.5;
+}
+
+.credits-market-plan li svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: var(--cm-accent);
+}
+
+.credits-market-usage {
+    margin-bottom: 14px;
+    padding: 17px 19px;
+    border: 1px solid var(--cm-line);
+    border-radius: 12px;
+    background: var(--cm-card);
+}
+
+.credits-market-usage > div:first-child {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.credits-market-usage > div:first-child span {
+    color: var(--cm-muted);
+    font-size: 10px;
+}
+
+.credits-market-usage strong {
+    color: var(--cm-ink);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+}
+
+.credits-market-usage strong small {
+    color: var(--cm-muted);
+    font-size: 10px;
+    font-weight: 400;
+}
+
+.credits-market-usage-bar {
+    height: 5px;
+    margin-top: 12px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.credits-market-usage-bar span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--cm-accent);
+}
+
+.credits-market-usage-meta {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    color: var(--cm-muted);
+    font-size: 8px;
+}
+
+.credits-market-storage-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.credits-market-storage-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 18px;
+    align-items: center;
+    padding: 17px 18px;
+    border: 1px solid var(--cm-line);
+    border-radius: 12px;
+    background: var(--cm-card);
+}
+
+.credits-market-storage-card strong {
+    color: var(--cm-ink);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+}
+
+.credits-market-storage-card p {
+    margin: 5px 0 0;
+    color: var(--cm-muted);
+    font-size: 9px;
+}
+
+.credits-market-storage-card span {
+    display: block;
+    margin-top: 7px;
+    color: rgba(245, 243, 237, 0.38);
+    font-size: 8px;
+}
+
+.credits-market-storage-card > div:last-child {
+    min-width: 120px;
+    text-align: right;
+}
+
+.credits-market-storage-card b {
+    display: block;
+    color: var(--cm-ink);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.credits-market-storage-card .credits-market-buy {
+    margin-top: 7px;
+    height: 29px;
+    font-size: 9px;
+}
+
+@media (max-width: 1180px) {
+    .credits-market-card-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    .credits-market-page-bar {
-        min-height: 54px;
+    .credits-market-plan-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 900px) {
+    .credits-market-header {
+        flex-wrap: wrap;
+        padding: 8px 0;
+    }
+
+    .credits-market-tabs {
+        order: 4;
+        width: 100%;
+        margin-left: 0;
+        overflow-x: auto;
+    }
+
+    .credits-market-balance {
+        margin-left: auto;
     }
 
     .credits-market-hero {
-        padding: 36px 0 24px;
+        min-height: 250px;
     }
 
-    .credits-market-hero p {
-        font-size: 13px;
+    .credits-market-hero-copy {
+        padding: 32px 26px 40px;
+    }
+}
+
+@media (max-width: 700px) {
+    .credits-market-page {
+        padding: 0 12px 40px;
     }
 
-    .credits-market-body .workspace-wallet-standalone {
-        border-radius: 16px;
+    .credits-market-brand-divider,
+    .credits-market-brand > span:last-child {
+        display: none;
     }
 
-    .credits-market-body .workspace-wallet-tabs {
-        display: flex;
-        flex-wrap: wrap;
+    .credits-market-hero {
+        min-height: 220px;
+    }
+
+    .credits-market-hero h1 {
+        font-size: 36px;
+    }
+
+    .credits-market-section-head,
+    .credits-market-plans-head {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 26px;
+    }
+
+    .credits-market-card-grid,
+    .credits-market-plan-grid,
+    .credits-market-storage-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .credits-market-storage-card > div:last-child {
+        min-width: 94px;
     }
 }

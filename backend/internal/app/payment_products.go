@@ -95,7 +95,7 @@ func (s *Service) CreateTopupProduct(actor *model.User, request TopupProductRequ
 	if err := s.repo.CreateTopupProduct(product); err != nil {
 		return nil, err
 	}
-	if err := s.appendAdminAudit(actor, "topup_product.create", "topup_product", product.ID, "创建充值商品", map[string]any{"kind": product.Kind, "amountFen": product.AmountFen, "currency": product.Currency, "creditsMicrocredits": product.CreditsMicrocredits, "storageBytes": product.StorageBytes, "storageDurationDays": product.StorageDurationDays, "saleStrategy": product.SaleStrategy}); err != nil {
+	if err := s.appendAdminAudit(actor, "topup_product.create", "topup_product", product.ID, "创建充值商品", map[string]any{"kind": product.Kind, "amountFen": product.AmountFen, "currency": product.Currency, "creditsMicrocredits": product.CreditsMicrocredits, "bonusCreditsMicrocredits": product.BonusCreditsMicrocredits, "storageBytes": product.StorageBytes, "storageDurationDays": product.StorageDurationDays, "saleStrategy": product.SaleStrategy}); err != nil {
 		return nil, err
 	}
 	return product, nil
@@ -159,8 +159,8 @@ func topupProductFromRequest(id, actorID string, request TopupProductRequest, st
 	}
 	switch kind {
 	case model.TopupProductKindStorage:
-		if request.CreditsMicrocredits != 0 {
-			return nil, BadAuthRequest("存储空间商品不能同时发放积分")
+		if request.CreditsMicrocredits != 0 || request.BonusCreditsMicrocredits != 0 {
+			return nil, BadAuthRequest("存储空间商品不能同时发放积分或加赠积分")
 		}
 		if err := validStorageGrantSize(request.StorageBytes, request.StorageDurationDays); err != nil {
 			return nil, err
@@ -171,6 +171,9 @@ func topupProductFromRequest(id, actorID string, request TopupProductRequest, st
 		}
 		if request.CreditsMicrocredits <= 0 || request.CreditsMicrocredits > maxTopupCreditsMicrocredits {
 			return nil, BadAuthRequest("充值积分必须为 0.000001 至 10 亿积分")
+		}
+		if request.BonusCreditsMicrocredits < 0 || request.BonusCreditsMicrocredits > maxTopupCreditsMicrocredits-request.CreditsMicrocredits {
+			return nil, BadAuthRequest("加赠积分必须为非负数，且基础积分与加赠积分合计不能超过 10 亿")
 		}
 	}
 	strategy := request.SaleStrategy
@@ -202,7 +205,8 @@ func topupProductFromRequest(id, actorID string, request TopupProductRequest, st
 	return &model.TopupProduct{
 		ID: id, Name: name, Description: truncateRunes(strings.TrimSpace(request.Description), 500),
 		Kind: kind, AmountFen: request.AmountFen, Currency: currency, CreditsMicrocredits: request.CreditsMicrocredits,
-		StorageBytes: request.StorageBytes, StorageDurationDays: request.StorageDurationDays,
+		BonusCreditsMicrocredits: request.BonusCreditsMicrocredits,
+		StorageBytes:             request.StorageBytes, StorageDurationDays: request.StorageDurationDays,
 		Enabled: request.Enabled, SortOrder: request.SortOrder, SaleStrategy: strategy,
 		PeriodDays: request.PeriodDays, PeriodPurchaseLimit: request.PeriodPurchaseLimit,
 		StockTotal: request.StockTotal, StockRemaining: stockRemaining,
