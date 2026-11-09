@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { paymentProviderLabel } from "@/lib/payment-provider-label";
 import { openWorkspaceWallet, WORKSPACE_WALLET_OPEN_EVENT, type WorkspaceWalletOpenDetail } from "@/lib/workspace-wallet";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { modelDisplayName, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
 type WalletModalTab = NonNullable<WorkspaceWalletOpenDetail["tab"]>;
@@ -704,10 +705,13 @@ function ledgerModelLabel(model?: string): string {
 }
 
 export function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
+    const config = useEffectiveConfig();
     const positive = entry.amountMicrocredits > 0;
     const negative = entry.amountMicrocredits < 0;
     const note = entry.note ? (entry.type === "refund" ? generationErrorMessage(entry.note) : sanitizeUserVisibleError(entry.note)) : "";
-    const model = ledgerModelLabel(entry.model);
+    const configuredModel = entry.channelId ? `${entry.channelId}::${entry.model}` : entry.model;
+    const displayName = entry.model ? modelDisplayName(config, configuredModel || "") : "";
+    const model = displayName && displayName !== "系统模型" ? displayName : ledgerModelLabel(entry.model);
     const title = entry.type === "consume"
         ? model ? `使用${model}生成内容` : "生成内容"
         : entry.type === "refund"
