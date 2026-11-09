@@ -1,18 +1,17 @@
 import { Skeleton } from "antd";
 import { ArrowLeft, Check, Gem, HardDrive, Zap } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { formatCredits } from "@/constant/credits";
-import { useCustomTopupConfig } from "@/hooks/use-billing-copy";
 import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
 import { accountStorageMeter, formatStorageCapacity } from "@/lib/account-storage-usage";
 import { benefitSummaryQuotaLabels, formatPlanPrice, planBenefitItems } from "@/lib/subscription-display";
-import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { listTopupProducts, type TopupProduct } from "@/services/api/payments";
 import { listSubscriptionPlans, type PublicSubscriptionPlan, type PublicSubscriptionPlanSpec } from "@/services/api/subscriptions";
 import { useUserStore } from "@/stores/use-user-store";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
+import { CreditsCheckoutModal, type CreditsCheckoutTarget } from "./credits-checkout-modal";
 import "./credits-market-page.css";
 
 type MarketTab = "topup" | "plans" | "storage";
@@ -46,7 +45,6 @@ export function CreditsMarketPage() {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const subscriptionsEnabled = useUserStore((state) => state.features.subscriptionsEnabled);
     const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled);
-    const { data: customTopup } = useCustomTopupConfig();
     const storageUsage = useAccountFileStorageUsage(Boolean(user));
     const storageMeter = useMemo(() => accountStorageMeter(storageUsage.data), [storageUsage.data]);
     const [tab, setTab] = useState<MarketTab>("topup");
@@ -55,6 +53,7 @@ export function CreditsMarketPage() {
     const [plans, setPlans] = useState<PublicSubscriptionPlan[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
+    const [checkoutTarget, setCheckoutTarget] = useState<CreditsCheckoutTarget | null>(null);
 
     useEffect(() => {
         if (!creditsEnabled) return;
@@ -83,9 +82,11 @@ export function CreditsMarketPage() {
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
     const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
 
-    const openPurchase = (target: MarketTab, productId?: string, planSpecId?: string, autoCheckout = false) => {
-        openWorkspaceWallet({ tab: target, market: true, productId, planSpecId, autoCheckout });
-    };
+    const openCheckout = (target: CreditsCheckoutTarget) => setCheckoutTarget(target);
+    const handleCheckoutSuccess = useCallback(() => {
+        setCheckoutTarget(null);
+        window.dispatchEvent(new CustomEvent("wallet:updated"));
+    }, []);
 
     return (
         <main className="credits-market-page">
@@ -150,7 +151,7 @@ export function CreditsMarketPage() {
                                 <div className="credits-market-card-grid">
                                     <Skeleton active paragraph={{ rows: 4 }} />
                                 </div>
-                            ) : creditProducts.length || customTopup?.enabled ? (
+                            ) : creditProducts.length ? (
                                 <div className="credits-market-card-grid">
                                     {creditProducts.map((product, index) => {
                                         const bonus = product.bonusCreditsMicrocredits || 0;
@@ -165,32 +166,13 @@ export function CreditsMarketPage() {
                                                 <p className="credits-market-card-desc">{product.description || (bonus > 0 ? "充值即享加赠积分" : "为下一次创作补充能量")}</p>
                                                 <p className="credits-market-card-bonus">{bonus > 0 ? `购买 ${formatCredits(product.creditsMicrocredits, 0)} + 赠送 ${formatCredits(bonus, 0)}` : "积分长期有效"}</p>
                                                 <div className="credits-market-card-price">{money(product.amountFen, product.currency)}</div>
-                                                <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openPurchase("topup", product.id)}>
+                                                <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen })}>
                                                     {product.canPurchase ? "立即购买" : "暂不可购"}
                                                 </button>
                                                 <span className="credits-market-card-valid">积分长期有效</span>
                                             </article>
                                         );
                                     })}
-                                    {customTopup?.enabled ? (
-                                        <article className="credits-market-card">
-                                            <span className="credits-market-card-badge">自由输入</span>
-                                            <div className="credits-market-card-amount">
-                                                <Zap aria-hidden="true" />
-                                                <strong>自定义</strong>
-                                                <small>积分</small>
-                                            </div>
-                                            <p className="credits-market-card-desc">按需输入积分数量，阶梯折扣自动计算</p>
-                                            <p className="credits-market-card-bonus">
-                                                {customTopup.minCredits.toLocaleString("zh-CN")} – {customTopup.maxCredits.toLocaleString("zh-CN")} 积分
-                                            </p>
-                                            <div className="credits-market-card-price">按积分计价</div>
-                                            <button type="button" className="credits-market-buy" onClick={() => openPurchase("topup")}>
-                                                自定义充值
-                                            </button>
-                                            <span className="credits-market-card-valid">¥1 = 1 积分</span>
-                                        </article>
-                                    ) : null}
                                 </div>
                             ) : (
                                 <div className="credits-market-empty">还没有上架积分商品，管理员配置后会显示在这里。</div>
@@ -236,7 +218,12 @@ export function CreditsMarketPage() {
                                                     <small>{spec ? (spec.validityDays >= 300 ? "/ 年" : spec.validityDays <= 31 ? "/ 月" : ` / ${spec.validityDays} 天`) : ""}</small>
                                                 </div>
                                                 <p className="credits-market-plan-validity">{spec ? `有效期 ${spec.validityDays} 天` : "套餐规格准备中"}</p>
-                                                <button type="button" className="credits-market-buy is-inverse" disabled={!spec} onClick={() => openPurchase("plans", undefined, spec?.id, true)}>
+                                                <button
+                                                    type="button"
+                                                    className="credits-market-buy is-inverse"
+                                                    disabled={!spec}
+                                                    onClick={() => openCheckout({ kind: "plan", id: spec?.id || "", title: `${plan.name}${spec ? ` · ${spec.name}` : ""}`, amountFen: spec?.priceFen || 0 })}
+                                                >
                                                     立即订阅
                                                 </button>
                                                 <div className="credits-market-plan-quota">{quotas[0] || "额度以套餐配置为准"}</div>
@@ -303,7 +290,7 @@ export function CreditsMarketPage() {
                                             </div>
                                             <div>
                                                 <b>{money(product.amountFen, product.currency)}</b>
-                                                <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openPurchase("storage", product.id)}>
+                                                <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen })}>
                                                     {product.canPurchase ? "立即扩容" : "暂不可购"}
                                                 </button>
                                             </div>
@@ -324,6 +311,7 @@ export function CreditsMarketPage() {
                     《积分协议》
                 </Link>
             </div>
+            <CreditsCheckoutModal key={checkoutTarget ? `${checkoutTarget.kind}:${checkoutTarget.id}` : "closed"} target={checkoutTarget} onClose={() => setCheckoutTarget(null)} onSuccess={handleCheckoutSuccess} />
         </main>
     );
 }

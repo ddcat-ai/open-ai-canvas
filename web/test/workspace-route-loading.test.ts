@@ -169,8 +169,9 @@ describe("workspace wallet entry", () => {
         expect(host).toContain("marketMode");
         expect(host).toContain("balanceMode");
         expect(router).toContain('path: "/credits-market"');
-        expect(marketPage).toContain("openWorkspaceWallet");
-        expect(marketPage).not.toContain("WorkspaceWalletModal");
+        expect(marketPage).toContain("CreditsCheckoutModal");
+        expect(marketPage).toContain("openCheckout");
+        expect(marketPage).not.toContain("openWorkspaceWallet");
         expect(marketPage).toContain("bonusCreditsMicrocredits");
         expect(marketPage).toContain("credits-market-hero");
         expect(accountMenu).toContain("<LanguageMenu");
