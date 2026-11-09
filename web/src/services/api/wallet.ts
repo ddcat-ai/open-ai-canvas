@@ -14,13 +14,14 @@ export type CreditAccount = {
 export type CreditLedgerEntry = {
     id: string;
     userId: string;
-    type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus";
+    type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "plan_compensation" | "invite_transfer" | "referral_commission";
     amountMicrocredits: number;
     planAmountMicrocredits: number;
     accountAmountMicrocredits: number;
     availableAfterMicrocredits: number | null;
     reservedAfterMicrocredits: number | null;
     billingOrderId?: string;
+    taskId?: string;
     paymentOrderId?: string;
     model?: string;
     channelId?: string;

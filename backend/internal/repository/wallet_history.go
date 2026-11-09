@@ -16,6 +16,7 @@ type WalletHistoryEntry struct {
 	AvailableAfterMicrocredits *int64                 `json:"availableAfterMicrocredits"`
 	ReservedAfterMicrocredits  *int64                 `json:"reservedAfterMicrocredits"`
 	BillingOrderID             string                 `json:"billingOrderId,omitempty"`
+	TaskID                     string                 `json:"taskId,omitempty"`
 	PaymentOrderID             string                 `json:"paymentOrderId,omitempty"`
 	Model                      string                 `json:"model,omitempty"`
 	ChannelID                  string                 `json:"channelId,omitempty"`
@@ -29,8 +30,9 @@ const walletHistorySources = `
 		0 AS plan_amount_microcredits,
 		CASE WHEN l.type = 'consume' THEN -l.amount_microcredits ELSE 0 END AS account_amount_microcredits,
 		l.available_after_microcredits, l.reserved_after_microcredits,
-		l.billing_order_id, l.payment_order_id, l.model, l.channel_id, l.scene, l.note, l.created_at
+		l.billing_order_id, COALESCE(b.task_id, '') AS task_id, l.payment_order_id, l.model, l.channel_id, l.scene, l.note, l.created_at
 	FROM credit_ledger_entries AS l
+	LEFT JOIN billing_orders AS b ON b.id = l.billing_order_id
 	WHERE l.user_id = ? AND l.type <> 'reserve'
 		AND NOT (l.type = 'consume' AND EXISTS (
 			SELECT 1 FROM billing_orders AS settled
@@ -42,7 +44,7 @@ const walletHistorySources = `
 		b.plan_consumed_microcredits AS plan_amount_microcredits,
 		b.actual_amount_microcredits - b.plan_consumed_microcredits AS account_amount_microcredits,
 		NULL AS available_after_microcredits, NULL AS reserved_after_microcredits,
-		b.id AS billing_order_id, '' AS payment_order_id,
+		b.id AS billing_order_id, COALESCE(b.task_id, '') AS task_id, '' AS payment_order_id,
 		b.model, b.channel_id, b.scene, '' AS note, b.settled_at AS created_at
 	FROM billing_orders AS b
 	WHERE b.user_id = ? AND b.status = 'settled' AND b.plan_consumed_microcredits > 0 AND b.settled_at IS NOT NULL
@@ -52,7 +54,7 @@ const walletHistorySources = `
 		b.plan_consumed_microcredits AS plan_amount_microcredits,
 		b.actual_amount_microcredits - b.plan_consumed_microcredits AS account_amount_microcredits,
 		NULL AS available_after_microcredits, NULL AS reserved_after_microcredits,
-		b.id AS billing_order_id, '' AS payment_order_id,
+		b.id AS billing_order_id, COALESCE(b.task_id, '') AS task_id, '' AS payment_order_id,
 		b.model, b.channel_id, b.scene, '' AS note, b.created_at AS created_at
 	FROM billing_orders AS b
 	WHERE b.user_id = ? AND b.status = 'settled' AND b.plan_consumed_microcredits > 0 AND b.settled_at IS NULL`

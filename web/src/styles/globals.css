@@ -25558,6 +25558,11 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     color: #6c6c72;
 }
 
+.workspace-wallet-ledger-icon.is-neutral {
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+}
+
 .workspace-wallet-ledger-icon svg {
     width: 15px;
     height: 15px;
@@ -25595,6 +25600,9 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 }
 .workspace-wallet-ledger-row b.is-consume {
     color: var(--user-ink);
+}
+.workspace-wallet-ledger-row b.is-neutral {
+    color: var(--user-ink-muted);
 }
 
 .workspace-wallet-inline-state,

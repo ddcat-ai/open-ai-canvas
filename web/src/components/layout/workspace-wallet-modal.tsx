@@ -673,24 +673,79 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
     );
 }
 
+const LEDGER_MODEL_TOKENS: Record<string, string> = {
+    gpt: "GPT",
+    ai: "AI",
+    glm: "GLM",
+    h3: "H3",
+    minimax: "MiniMax",
+    deepseek: "DeepSeek",
+    seedance: "Seedance",
+    yingce: "Yingce",
+    kling: "Kling",
+    nano: "Nano",
+    banana: "Banana",
+    wan: "Wan",
+};
+
+/** 流水里只展示用户能理解的模型展示名，不把渠道内部字段直接摊开。 */
+function ledgerModelLabel(model?: string): string {
+    const raw = (model || "").trim();
+    if (!raw) return "";
+    return raw
+        .split(/[-_\s]+/)
+        .filter(Boolean)
+        .map((part) => {
+            const known = LEDGER_MODEL_TOKENS[part.toLowerCase()];
+            if (known) return known;
+            return part === part.toLowerCase() ? `${part.charAt(0).toUpperCase()}${part.slice(1)}` : part;
+        })
+        .join(" ");
+}
+
 export function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
     const positive = entry.amountMicrocredits > 0;
+    const negative = entry.amountMicrocredits < 0;
     const note = entry.note ? (entry.type === "refund" ? generationErrorMessage(entry.note) : sanitizeUserVisibleError(entry.note)) : "";
-    const title = entry.type === "consume" ? "模型调用" : entry.type === "refund" ? "消费退款" : entry.type === "payment_topup" ? "在线充值" : entry.type === "redeem" ? "兑换码充值" : note || "积分调整";
+    const model = ledgerModelLabel(entry.model);
+    const title = entry.type === "consume"
+        ? model ? `使用${model}生成内容` : "生成内容"
+        : entry.type === "refund"
+            ? "任务失败自动退还积分"
+            : entry.type === "payment_topup"
+                ? "充值积分"
+                : entry.type === "redeem"
+                    ? "兑换码充值"
+                    : entry.type === "signup_bonus"
+                        ? "新用户注册赠送"
+                        : entry.type === "checkin_bonus"
+                            ? "每日登录奖励（当日有效）"
+                            : entry.type === "admin_grant"
+                                ? "管理员赠送积分"
+                                : entry.type === "admin_adjustment"
+                                    ? "积分调整"
+                                    : entry.type === "plan_compensation"
+                                        ? "套餐补偿积分"
+                                        : entry.type === "invite_transfer"
+                                            ? "邀请奖励"
+                                            : entry.type === "referral_commission"
+                                                ? "推广返佣"
+                                                : note || "积分变动";
     const source = entry.planAmountMicrocredits > 0
         ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits, 6)}${entry.accountAmountMicrocredits > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits, 6)}` : ""}`
         : "";
-    // 场景名和模型 ID 属于内部标识，不展示给终端用户；保留退款/失败原因与套餐拆分。
-    const detail = [source, note].filter(Boolean).join(" · ");
+    const task = entry.taskId ? `任务编号：${entry.taskId}` : "";
+    const detail = [source, task, note].filter(Boolean).join(" · ");
+    const tone = positive ? "is-income" : negative ? "is-consume" : "is-neutral";
     return (
         <article className="workspace-wallet-ledger-row">
-            <span className={cn("workspace-wallet-ledger-icon", positive ? "is-income" : "is-consume")}>{positive ? <Coins /> : <CreditCard />}</span>
+            <span className={cn("workspace-wallet-ledger-icon", tone)}>{positive ? <Coins /> : <CreditCard />}</span>
             <div>
                 <strong>{title}</strong>
-                {detail ? <span>{detail}</span> : null}
+                {detail ? <span title={detail}>{detail}</span> : null}
             </div>
             <time>{new Date(entry.createdAt).toLocaleString("zh-CN", { hour12: false })}</time>
-            <b className={positive ? "is-income" : "is-consume"}>
+            <b className={tone}>
                 {positive ? "+" : ""}
                 {formatCredits(entry.amountMicrocredits, 6)}
             </b>
