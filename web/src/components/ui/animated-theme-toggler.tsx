@@ -17,6 +17,8 @@ interface AnimatedThemeTogglerProps extends ThemeButtonProps {
     fromCenter?: boolean;
     theme?: ThemeName;
     targetTheme?: ThemeName;
+    /** Skip the full-page View Transition snapshot; useful on content-heavy pages. */
+    instant?: boolean;
     onThemeChange?: (theme: ThemeName) => void;
 }
 
@@ -121,16 +123,20 @@ function paintTheme(next: ThemeName, onThemeChange?: (theme: ThemeName) => void)
     onThemeChange?.(next);
 }
 
-function revealImmediately(next: ThemeName, onThemeChange?: (theme: ThemeName) => void) {
+function revealImmediately(next: ThemeName, onThemeChange?: (theme: ThemeName) => void, synchronous = true) {
     const root = document.documentElement;
     root.dataset.themeSwitching = "true";
-    flushSync(() => paintTheme(next, onThemeChange));
+    if (synchronous) {
+        flushSync(() => paintTheme(next, onThemeChange));
+    } else {
+        paintTheme(next, onThemeChange);
+    }
     requestAnimationFrame(() => {
         delete root.dataset.themeSwitching;
     });
 }
 
-export const AnimatedThemeToggler = ({ children, className, duration = 400, variant = "circle", fromCenter = false, theme, targetTheme, onThemeChange, ...buttonProps }: AnimatedThemeTogglerProps) => {
+export const AnimatedThemeToggler = ({ children, className, duration = 400, variant = "circle", fromCenter = false, theme, targetTheme, instant = false, onThemeChange, ...buttonProps }: AnimatedThemeTogglerProps) => {
     const { t } = useTranslation();
     const [dark, setDark] = useState(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -159,9 +165,9 @@ export const AnimatedThemeToggler = ({ children, className, duration = 400, vari
         const canvasOpen = root.querySelector("[data-canvas-world-layer]") !== null;
         const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         const canReveal = typeof document.startViewTransition === "function";
-        if (canvasOpen || reducedMotion || !canReveal) {
+        if (instant || canvasOpen || reducedMotion || !canReveal) {
             setDark(next === "dark");
-            revealImmediately(next, onThemeChange);
+            revealImmediately(next, onThemeChange, !instant);
             return;
         }
         if (revealLocked) return;
@@ -213,7 +219,7 @@ export const AnimatedThemeToggler = ({ children, className, duration = 400, vari
                 );
             })
             .catch(() => undefined);
-    }, [duration, fromCenter, onThemeChange, targetTheme, variant]);
+    }, [duration, fromCenter, instant, onThemeChange, targetTheme, variant]);
 
     return (
         <button type="button" ref={buttonRef} onClick={changeTheme} className={cn(className)} {...buttonProps}>

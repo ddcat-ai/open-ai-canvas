@@ -15,46 +15,48 @@ const billingCopySettingKey = "billing.copy"
 
 // BillingCopy 是积分中心/订阅套餐的可编辑文案。空字符串或空列表回退默认值。
 type BillingCopy struct {
-	WalletTitle      string   `json:"walletTitle"`
-	WalletSubtitle   string   `json:"walletSubtitle"`
-	PlansTitle       string   `json:"plansTitle"`
-	PlansSubtitle    string   `json:"plansSubtitle"`
-	TopupTitle       string   `json:"topupTitle"`
-	TopupSubtitle    string   `json:"topupSubtitle"`
-	PlanFeatures     []string `json:"planFeatures"`
-	NoteLines        []string `json:"noteLines"`
-	SummarySelected  string   `json:"summarySelected"`
-	SummaryOriginal  string   `json:"summaryOriginal"`
-	SummaryDiscount  string   `json:"summaryDiscount"`
-	SummaryCredits   string   `json:"summaryCredits"`
-	SummaryValidity  string   `json:"summaryValidity"`
-	SummaryPayable   string   `json:"summaryPayable"`
-	PayButton        string   `json:"payButton"`
-	SecurityNote     string   `json:"securityNote"`
-	HighlightNote    string   `json:"highlightNote"`
-	FooterNotes      []string `json:"footerNotes"`
+	WalletTitle               string   `json:"walletTitle"`
+	WalletSubtitle            string   `json:"walletSubtitle"`
+	PlansTitle                string   `json:"plansTitle"`
+	PlansSubtitle             string   `json:"plansSubtitle"`
+	TopupTitle                string   `json:"topupTitle"`
+	TopupSubtitle             string   `json:"topupSubtitle"`
+	PlanFeatures              []string `json:"planFeatures"`
+	NoteLines                 []string `json:"noteLines"`
+	SummarySelected           string   `json:"summarySelected"`
+	SummaryOriginal           string   `json:"summaryOriginal"`
+	SummaryDiscount           string   `json:"summaryDiscount"`
+	SummaryCredits            string   `json:"summaryCredits"`
+	SummaryValidity           string   `json:"summaryValidity"`
+	SummaryPayable            string   `json:"summaryPayable"`
+	PayButton                 string   `json:"payButton"`
+	SecurityNote              string   `json:"securityNote"`
+	HighlightNote             string   `json:"highlightNote"`
+	FooterNotes               []string `json:"footerNotes"`
+	CreditsMarketBadgeEnabled bool     `json:"creditsMarketBadgeEnabled"`
 }
 
 func DefaultBillingCopy() BillingCopy {
 	return BillingCopy{
-		WalletTitle:     "充值、兑换与消费记录",
-		WalletSubtitle:  "订阅套餐、按需充值与积分明细都在这里",
-		PlansTitle:      "订阅套餐",
-		PlansSubtitle:   "选择适合你的套餐，支付前会确认金额、到账积分与有效期",
-		TopupTitle:      "在线充值",
-		TopupSubtitle:   "选择积分套餐和支付方式，到账后 365 天有效",
-		PlanFeatures:    []string{"到账后 365 天有效", "全部图像与视频模型通用", "可用于画布全部付费能力", "支付前会确认金额与到账积分"},
-		NoteLines:       []string{"订阅套餐到期后未用完的限时积分清零；按需购买的积分 365 天内有效，可跨模型使用。", "支付前会再次确认金额、到账积分与有效期。"},
-		SummarySelected: "已选套餐",
-		SummaryOriginal: "套餐价格",
-		SummaryDiscount: "首充立享",
-		SummaryCredits:  "到账积分",
-		SummaryValidity: "有效期",
-		SummaryPayable:  "应付",
-		PayButton:       "确认支付",
-		SecurityNote:    "微信 / 支付宝安全支付",
-		HighlightNote:   "开通后并发生成不限（限时）",
-		FooterNotes:     []string{"套餐价格以支付页为准", "可开具发票", "兑换码可在「兑换」页使用"},
+		WalletTitle:               "充值、兑换与消费记录",
+		WalletSubtitle:            "订阅套餐、按需充值与积分明细都在这里",
+		PlansTitle:                "订阅套餐",
+		PlansSubtitle:             "选择适合你的套餐，支付前会确认金额、到账积分与有效期",
+		TopupTitle:                "在线充值",
+		TopupSubtitle:             "选择积分套餐和支付方式，到账后 365 天有效",
+		PlanFeatures:              []string{"到账后 365 天有效", "全部图像与视频模型通用", "可用于画布全部付费能力", "支付前会确认金额与到账积分"},
+		NoteLines:                 []string{"订阅套餐到期后未用完的限时积分清零；按需购买的积分 365 天内有效，可跨模型使用。", "支付前会再次确认金额、到账积分与有效期。"},
+		SummarySelected:           "已选套餐",
+		SummaryOriginal:           "套餐价格",
+		SummaryDiscount:           "首充立享",
+		SummaryCredits:            "到账积分",
+		SummaryValidity:           "有效期",
+		SummaryPayable:            "应付",
+		PayButton:                 "确认支付",
+		SecurityNote:              "微信 / 支付宝安全支付",
+		HighlightNote:             "开通后并发生成不限（限时）",
+		FooterNotes:               []string{"套餐价格以支付页为准", "可开具发票", "兑换码可在「兑换」页使用"},
+		CreditsMarketBadgeEnabled: true,
 	}
 }
 

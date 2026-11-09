@@ -19,6 +19,7 @@ export type BillingCopy = {
     securityNote: string;
     highlightNote: string;
     footerNotes: string[];
+    creditsMarketBadgeEnabled: boolean;
 };
 
 export function getBillingCopy() {

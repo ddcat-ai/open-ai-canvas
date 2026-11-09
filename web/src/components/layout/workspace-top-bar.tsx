@@ -1,15 +1,13 @@
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Gem, PanelLeftClose, PanelLeftOpen, Zap } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
 
-import { TopbarFeedbackButton } from "@/components/feedback/topbar-feedback-button";
 import { SystemAnnouncementCenter } from "@/components/layout/system-announcement-center";
 import { WorkspaceAccountMenu } from "@/components/layout/workspace-account-menu";
-import { WorkspaceCreditGiftMark } from "@/components/layout/workspace-credit-gift-mark";
 import { WorkspaceTopBarExtensionSlot } from "@/components/layout/workspace-top-bar-extension";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
-import { LanguageMenu } from "@/components/layout/language-menu";
+import { useBillingCopy } from "@/hooks/use-billing-copy";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
@@ -25,10 +23,13 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled);
+    const { data: billingCopy } = useBillingCopy();
     const { pathname } = useLocation();
     const sectionKey = workspacePageTitleKey(pathname);
     const pageTitle = sectionKey ? t(sectionKey) : brandName;
     const balance = availableMicrocredits === null ? "--" : (availableMicrocredits / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 2 });
+    const instantThemeSwitch = !pathname.startsWith("/canvas");
+    const showCredits = Boolean(user && creditsEnabled);
 
     return (
         <header className="app-workspace-topbar">
@@ -44,17 +45,21 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
             </nav>
             <WorkspaceTopBarExtensionSlot />
             <div className="app-workspace-topbar-actions">
-                <LanguageMenu />
-                {user ? <TopbarFeedbackButton /> : null}
-                {creditsEnabled ? (
-                    <button type="button" className="app-workspace-topbar-credit-pill" aria-label={t("shell.openWallet", { balance })} onClick={() => openWorkspaceWallet()}>
-                        <WorkspaceCreditGiftMark />
-                        <span>{t("shell.credits")}</span>
+                {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
+                <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} instant={instantThemeSwitch} aria-label={t("shell.toggleTheme")} />
+                {showCredits ? (
+                    <button type="button" className="app-workspace-topbar-market-pill" aria-label={t("shell.openCreditsMarket")} title={t("shell.openCreditsMarket")} onClick={() => openWorkspaceWallet({ tab: "topup", category: "credits" })}>
+                        <Gem aria-hidden="true" className="app-workspace-topbar-market-icon" />
+                        <span>{t("shell.creditsMarket")}</span>
+                        {billingCopy?.creditsMarketBadgeEnabled ? <em>{t("shell.creditsMarketBadge")}</em> : null}
+                    </button>
+                ) : null}
+                {showCredits ? (
+                    <button type="button" className="app-workspace-topbar-balance" aria-label={t("shell.openCreditsHistory", { balance })} title={t("shell.openCreditsHistory", { balance })} onClick={() => openWorkspaceWallet({ tab: "history" })}>
+                        <Zap aria-hidden="true" />
                         <strong>{balance}</strong>
                     </button>
                 ) : null}
-                {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
-                <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} aria-label={t("shell.toggleTheme")} />
                 <WorkspaceAccountMenu />
             </div>
         </header>

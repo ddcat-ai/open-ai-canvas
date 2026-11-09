@@ -26662,7 +26662,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 }
 /* 顶栏的反馈与积分入口是同一种 34px 次要按钮（docs/ui-design-system.md §3.0）：1px 边缘的实体键，
    悬停只换表面与边缘。积分只靠数字的字重被看见，不用橙色悬停或胶囊外形和别的命令争主次。 */
-.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill) {
+.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill, .app-workspace-topbar-market-pill) {
     display: inline-flex;
     flex-shrink: 0;
     height: var(--button-height);
@@ -26684,16 +26684,16 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
         color var(--button-motion),
         box-shadow var(--button-motion);
 }
-.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill):hover {
+.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill, .app-workspace-topbar-market-pill):hover {
     border-color: var(--button-secondary-hover-border);
     background: var(--button-secondary-hover-bg);
     color: var(--button-secondary-fg);
 }
-.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill):active {
+.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill, .app-workspace-topbar-market-pill):active {
     background: var(--button-secondary-active-bg);
     box-shadow: none;
 }
-.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill):focus-visible {
+.app-user-workspace :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill, .app-workspace-topbar-market-pill):focus-visible {
     outline: var(--focus-ring-width) solid var(--ring);
     outline-offset: 2px;
 }
@@ -26713,6 +26713,140 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     font-weight: 600;
     text-align: right;
     font-variant-numeric: tabular-nums;
+}
+.app-user-workspace .app-workspace-topbar {
+    --credits-market-accent: #2ec4b6;
+    --credits-market-badge: #ff4d8d;
+}
+.app-user-workspace .app-workspace-topbar-market-pill {
+    gap: 7px;
+    padding-inline: 11px;
+}
+.app-user-workspace .app-workspace-topbar-market-icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: var(--credits-market-accent);
+    stroke-width: 1.9;
+}
+.app-user-workspace .app-workspace-topbar-market-pill em {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--credits-market-badge);
+    color: #ffffff;
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+.app-user-workspace .app-workspace-topbar-balance {
+    display: inline-flex;
+    height: var(--button-height);
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--button-radius);
+    background: transparent;
+    color: var(--user-ink);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--button-motion), color var(--button-motion);
+}
+.app-user-workspace .app-workspace-topbar-balance:hover {
+    background: var(--button-ghost-hover-bg);
+    color: var(--button-ghost-hover-fg);
+}
+.app-user-workspace .app-workspace-topbar-balance:active {
+    background: var(--button-ghost-active-bg);
+}
+.app-user-workspace .app-workspace-topbar-balance:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: 2px;
+}
+.app-user-workspace .app-workspace-topbar-balance svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--credits-market-accent);
+    fill: currentColor;
+    stroke-width: 1.8;
+}
+.app-user-workspace .app-workspace-topbar-balance strong {
+    min-width: 20px;
+    text-align: right;
+    font-weight: 600;
+}
+.workspace-topbar-account-utility {
+    display: grid;
+    gap: 2px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+}
+.workspace-topbar-account-row {
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--user-ink-muted);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.workspace-topbar-account-row:hover {
+    background: var(--button-ghost-hover-bg);
+    color: var(--user-ink);
+}
+.workspace-topbar-account-row:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: 2px;
+}
+.workspace-topbar-account-row > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+.workspace-topbar-account-row > span {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.workspace-topbar-account-row .language-menu-chevron {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    opacity: 0.55;
+}
+@media (max-width: 900px) {
+    .app-user-workspace .app-workspace-topbar-market-pill em {
+        display: none;
+    }
+}
+@media (max-width: 700px) {
+    .app-user-workspace .app-workspace-topbar-market-pill {
+        width: var(--button-height);
+        padding: 0;
+        justify-content: center;
+        gap: 0;
+    }
+    .app-user-workspace .app-workspace-topbar-market-pill > span {
+        display: none;
+    }
 }
 @media (max-width: 640px) {
     .app-user-workspace .app-workspace-topbar-feedback-pill {

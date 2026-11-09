@@ -1,4 +1,4 @@
-import { App, Button, Input } from "antd";
+import { App, Button, Input, Switch } from "antd";
 import { Save, ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -23,6 +23,7 @@ const EMPTY: BillingCopy = {
     securityNote: "",
     highlightNote: "",
     footerNotes: [],
+    creditsMarketBadgeEnabled: true,
 };
 
 function lines(value: string[]) {
@@ -96,6 +97,12 @@ export function BillingCopyPanel() {
                 <label className="grid gap-1 text-xs">支付按钮<Input value={value.payButton} onChange={set("payButton")} maxLength={20} /></label>
                 <label className="grid gap-1 text-xs">安全说明<Input value={value.securityNote} onChange={set("securityNote")} maxLength={60} /></label>
                 <label className="grid gap-1 text-xs">高亮说明<Input value={value.highlightNote} onChange={set("highlightNote")} maxLength={60} /></label>
+                <label className="grid gap-1 text-xs">顶栏积分超市
+                    <span className="flex h-[32px] items-center gap-2 text-sm">
+                        <Switch checked={value.creditsMarketBadgeEnabled} onChange={(checked) => setValue((current) => ({ ...current, creditsMarketBadgeEnabled: checked }))} />
+                        <span className="text-xs text-foreground/55">显示「特惠」角标</span>
+                    </span>
+                </label>
             </div>
             <div className="mt-3 grid gap-3 md:grid-cols-3">
                 <label className="grid gap-1 text-xs">套餐权益（每行一条，最多 8 条）

@@ -136,6 +136,7 @@ describe("workspace wallet entry", () => {
         const palette = source("../src/components/layout/workspace-command-palette.tsx");
         const canvasTopBar = source("../src/pages/canvas/canvas-project-top-bar.tsx");
         const topBar = source("../src/components/layout/workspace-top-bar.tsx");
+        const accountMenu = source("../src/components/layout/workspace-account-menu.tsx");
         const css = source("../src/styles/globals.css");
 
         expect(router).toContain('path: "/wallet"');
@@ -149,7 +150,23 @@ describe("workspace wallet entry", () => {
         expect(palette).not.toContain('"/wallet"');
         expect(canvasTopBar).toContain("openWorkspaceWallet()");
         expect(canvasTopBar).not.toContain('to="/wallet"');
-        expect(topBar).toContain("openWorkspaceWallet()");
+        expect(topBar).toContain('openWorkspaceWallet({ tab: "topup"');
+        expect(topBar).toContain('openWorkspaceWallet({ tab: "history"');
+        const notificationAt = topBar.indexOf("<SystemAnnouncementCenter");
+        const themeAt = topBar.indexOf("<AnimatedThemeToggler");
+        const marketAt = topBar.indexOf("app-workspace-topbar-market-pill");
+        const balanceAt = topBar.indexOf("app-workspace-topbar-balance");
+        const accountAt = topBar.indexOf("<WorkspaceAccountMenu");
+        expect(notificationAt).toBeGreaterThan(0);
+        expect(notificationAt).toBeLessThan(themeAt);
+        expect(themeAt).toBeLessThan(marketAt);
+        expect(marketAt).toBeLessThan(balanceAt);
+        expect(balanceAt).toBeLessThan(accountAt);
+        expect(topBar).not.toContain("<LanguageMenu");
+        expect(topBar).not.toContain("<TopbarFeedbackButton");
+        expect(topBar).toContain("creditsMarketBadgeEnabled");
+        expect(accountMenu).toContain("<LanguageMenu");
+        expect(accountMenu).toContain("<FeedbackModal");
         expect(css).not.toContain(".wallet-library-page");
         expect(css).not.toContain(".wallet-market-page");
     });

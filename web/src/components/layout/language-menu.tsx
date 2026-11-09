@@ -13,7 +13,7 @@ import "./language-menu.css";
  * 界面语言入口。trigger 决定外观：topbar 与顶栏反馈按钮同款，auth 与登录页「返回首页」同款。
  * 选项显示各语言自称 + 英文名，切换后整页刷新（见 switchLocale）。
  */
-export function LanguageMenu({ variant = "topbar", className }: { variant?: "topbar" | "auth"; className?: string }) {
+export function LanguageMenu({ variant = "topbar", className }: { variant?: "topbar" | "auth" | "account"; className?: string }) {
     const { t } = useTranslation();
     const locale = useLocaleStore((state) => state.locale);
     const current = SUPPORTED_LOCALES.find((item) => item.code === locale) ?? SUPPORTED_LOCALES[0];
@@ -41,12 +41,12 @@ export function LanguageMenu({ variant = "topbar", className }: { variant?: "top
         >
             <button
                 type="button"
-                className={cn(variant === "topbar" ? "app-workspace-topbar-feedback-pill" : "auth-scene-return language-menu-auth-trigger", "language-menu-trigger", className)}
+                className={cn(variant === "topbar" ? "app-workspace-topbar-feedback-pill" : variant === "account" ? "workspace-topbar-account-row language-menu-trigger" : "auth-scene-return language-menu-auth-trigger", "language-menu-trigger", className)}
                 aria-label={t("language.selectLabel")}
                 title={t("language.selectLabel")}
             >
                 <Languages aria-hidden />
-                <span>{current.short}</span>
+                <span>{variant === "account" ? current.label : current.short}</span>
                 <ChevronDown aria-hidden className="language-menu-chevron" />
             </button>
         </Dropdown>
