@@ -14,6 +14,8 @@ export type WorkspaceWalletOpenDetail = {
     productId?: string;
     /** 打开订阅套餐时优先选中的规格。 */
     planSpecId?: string;
+    /** 选好套餐规格后直接进入支付确认，不再让用户二次点击订阅。 */
+    autoCheckout?: boolean;
 };
 
 /** 工作台任意入口打开积分中心弹窗，不再进入独立钱包页。 */

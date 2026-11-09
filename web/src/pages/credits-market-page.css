@@ -77,11 +77,6 @@
     font-weight: 800;
 }
 
-.credits-market-brand-divider {
-    color: var(--cm-muted);
-    font-weight: 400;
-}
-
 .credits-market-tabs {
     display: flex;
     align-items: center;
@@ -386,6 +381,24 @@
     text-align: center;
 }
 
+.credits-market-agreement {
+    width: min(1280px, 100%);
+    margin: 18px auto 0;
+    color: var(--cm-muted);
+    font-size: 9px;
+    text-align: center;
+}
+
+.credits-market-agreement a {
+    color: var(--cm-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.credits-market-agreement a:hover {
+    color: var(--cm-accent);
+}
+
 .credits-market-empty,
 .credits-market-notice {
     padding: 38px 24px;
@@ -675,11 +688,6 @@
 @media (max-width: 700px) {
     .credits-market-page {
         padding: 0 12px 40px;
-    }
-
-    .credits-market-brand-divider,
-    .credits-market-brand > span:last-child {
-        display: none;
     }
 
     .credits-market-hero {

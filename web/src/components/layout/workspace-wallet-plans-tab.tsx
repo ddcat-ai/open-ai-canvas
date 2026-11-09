@@ -18,7 +18,7 @@ import { useUserStore } from "@/stores/use-user-store";
 // 积分中心"订阅套餐"标签页：套餐卡片网格（规格选择 + 购买）。
 // 0 元规格直接开通；付费规格生成 plan 支付订单并复用现有收银弹窗交互。
 
-export function SubscriptionPlansTab({ providers, providersLoading, initialSpecId = "" }: { providers: PaymentProvider[]; providersLoading: boolean; initialSpecId?: string }) {
+export function SubscriptionPlansTab({ providers, providersLoading, initialSpecId = "", autoCheckout = false }: { providers: PaymentProvider[]; providersLoading: boolean; initialSpecId?: string; autoCheckout?: boolean }) {
     const { message } = App.useApp();
     const { data: billingCopy } = useBillingCopy();
     const user = useUserStore((state) => state.user);
@@ -36,6 +36,7 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
     const completedOrderId = useRef("");
     const plansSequence = useRef(0);
     const purchasePending = useRef(false);
+    const autoCheckoutDone = useRef(false);
     const paymentPending = useRef(false);
     const purchaseRequest = useRef({ specId: "", providerId: "", key: "" });
 
@@ -65,6 +66,10 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
         const firstSpec = plans.find((plan) => plan.specs.length > 0)?.specs[0];
         setSelectedSpecId(firstSpec?.id || "");
     }, [plans, selectedSpecId]);
+
+    useEffect(() => {
+        autoCheckoutDone.current = false;
+    }, [autoCheckout, initialSpecId]);
 
     useEffect(() => {
         if (!initialSpecId) return;
@@ -143,6 +148,13 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
             setBuying(false);
         }
     };
+
+    useEffect(() => {
+        if (!autoCheckout || autoCheckoutDone.current || !selectedSpec) return;
+        if (selectedSpec.priceFen > 0 && !selectedProvider) return;
+        autoCheckoutDone.current = true;
+        void buy();
+    }, [autoCheckout, selectedProvider, selectedSpec]);
 
     async function refreshPlanPayment(orderId = paymentOrder?.id, silent = false) {
         if (!orderId || paymentPending.current) return;

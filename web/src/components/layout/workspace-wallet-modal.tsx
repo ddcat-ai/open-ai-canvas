@@ -39,6 +39,7 @@ export function WorkspaceWalletHost() {
     const [balanceMode, setBalanceMode] = useState(false);
     const [initialProductId, setInitialProductId] = useState("");
     const [initialPlanSpecId, setInitialPlanSpecId] = useState("");
+    const [autoPlanCheckout, setAutoPlanCheckout] = useState(false);
 
     const applyOpen = (detail: WorkspaceWalletOpenDetail = {}) => {
         if (!useUserStore.getState().features.creditsEnabled) return;
@@ -49,6 +50,7 @@ export function WorkspaceWalletHost() {
         setBalanceMode(Boolean(detail.balance));
         setInitialProductId(detail.productId || "");
         setInitialPlanSpecId(detail.planSpecId || "");
+        setAutoPlanCheckout(Boolean(detail.autoCheckout));
         setOpen(true);
     };
 
@@ -81,6 +83,7 @@ export function WorkspaceWalletHost() {
             balanceMode={balanceMode}
             initialProductId={initialProductId}
             initialPlanSpecId={initialPlanSpecId}
+            autoPlanCheckout={autoPlanCheckout}
             onClose={() => {
                 setOpen(false);
                 setPendingPaymentOrderId("");
@@ -89,6 +92,7 @@ export function WorkspaceWalletHost() {
                 setBalanceMode(false);
                 setInitialProductId("");
                 setInitialPlanSpecId("");
+                setAutoPlanCheckout(false);
             }}
         />
     );
@@ -104,6 +108,7 @@ export function WorkspaceWalletModal({
     balanceMode = false,
     initialProductId = "",
     initialPlanSpecId = "",
+    autoPlanCheckout = false,
     standalone = false,
 }: {
     open: boolean;
@@ -115,6 +120,7 @@ export function WorkspaceWalletModal({
     balanceMode?: boolean;
     initialProductId?: string;
     initialPlanSpecId?: string;
+    autoPlanCheckout?: boolean;
     standalone?: boolean;
 }) {
     const { message } = App.useApp();
@@ -540,7 +546,7 @@ export function WorkspaceWalletModal({
                     </section>
                 </div>
             ) : tab === "plans" && subscriptionsEnabled ? (
-                <SubscriptionPlansTab providers={providers} providersLoading={paymentsLoading} initialSpecId={initialPlanSpecId} />
+                <SubscriptionPlansTab providers={providers} providersLoading={paymentsLoading} initialSpecId={initialPlanSpecId} autoCheckout={autoPlanCheckout} />
             ) : tab === "orders" ? (
                 <WorkspaceWalletOrdersTab />
             ) : tab === "topup" ? (

@@ -1,7 +1,7 @@
 import { Skeleton } from "antd";
 import { ArrowLeft, Check, Gem, HardDrive, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { formatCredits } from "@/constant/credits";
 import { useCustomTopupConfig } from "@/hooks/use-billing-copy";
@@ -83,8 +83,8 @@ export function CreditsMarketPage() {
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
     const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
 
-    const openPurchase = (target: MarketTab, productId?: string, planSpecId?: string) => {
-        openWorkspaceWallet({ tab: target, market: true, productId, planSpecId });
+    const openPurchase = (target: MarketTab, productId?: string, planSpecId?: string, autoCheckout = false) => {
+        openWorkspaceWallet({ tab: target, market: true, productId, planSpecId, autoCheckout });
     };
 
     return (
@@ -96,8 +96,6 @@ export function CreditsMarketPage() {
                 </button>
                 <div className="credits-market-brand">
                     <span className="credits-market-brand-mark">Z</span>
-                    <span>ZYSpace</span>
-                    <span className="credits-market-brand-divider">/</span>
                     <span>积分超市</span>
                 </div>
                 <nav className="credits-market-tabs" aria-label="积分超市">
@@ -238,7 +236,7 @@ export function CreditsMarketPage() {
                                                     <small>{spec ? (spec.validityDays >= 300 ? "/ 年" : spec.validityDays <= 31 ? "/ 月" : ` / ${spec.validityDays} 天`) : ""}</small>
                                                 </div>
                                                 <p className="credits-market-plan-validity">{spec ? `有效期 ${spec.validityDays} 天` : "套餐规格准备中"}</p>
-                                                <button type="button" className="credits-market-buy is-inverse" disabled={!spec} onClick={() => openPurchase("plans", undefined, spec?.id)}>
+                                                <button type="button" className="credits-market-buy is-inverse" disabled={!spec} onClick={() => openPurchase("plans", undefined, spec?.id, true)}>
                                                     立即订阅
                                                 </button>
                                                 <div className="credits-market-plan-quota">{quotas[0] || "额度以套餐配置为准"}</div>
@@ -320,6 +318,12 @@ export function CreditsMarketPage() {
                     ) : null}
                 </div>
             ) : null}
+            <div className="credits-market-agreement">
+                购买、兑换与消费前请阅读{" "}
+                <Link to="/agreement/credits" target="_blank" rel="noopener noreferrer">
+                    《积分协议》
+                </Link>
+            </div>
         </main>
     );
 }
