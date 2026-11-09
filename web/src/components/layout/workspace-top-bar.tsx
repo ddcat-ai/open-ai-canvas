@@ -1,5 +1,5 @@
 import { Gem, PanelLeftClose, PanelLeftOpen, Zap } from "lucide-react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
 
@@ -26,6 +26,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
     const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled);
     const { data: billingCopy } = useBillingCopy();
     const { pathname } = useLocation();
+    const navigate = useNavigate();
     const sectionKey = workspacePageTitleKey(pathname);
     const pageTitle = sectionKey ? t(sectionKey) : brandName;
     const balance = availableMicrocredits === null ? "--" : (availableMicrocredits / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 2 });
@@ -50,7 +51,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                 {!user ? <LanguageMenu /> : null}
                 <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} instant={instantThemeSwitch} aria-label={t("shell.toggleTheme")} />
                 {showCredits ? (
-                    <button type="button" className="app-workspace-topbar-market-pill" aria-label={t("shell.openCreditsMarket")} title={t("shell.openCreditsMarket")} onClick={() => openWorkspaceWallet({ tab: "topup", category: "credits", market: true })}>
+                    <button type="button" className="app-workspace-topbar-market-pill" aria-label={t("shell.openCreditsMarket")} title={t("shell.openCreditsMarket")} onClick={() => navigate("/credits-market")}>
                         <Gem aria-hidden="true" className="app-workspace-topbar-market-icon" />
                         <span>{t("shell.creditsMarket")}</span>
                         {billingCopy?.creditsMarketBadgeEnabled ? <em>{t("shell.creditsMarketBadge")}</em> : null}

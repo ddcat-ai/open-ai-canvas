@@ -78,6 +78,7 @@ const AdminInvitesPage = lazyAdminPage(() => import("@/pages/admin/invites/invit
 const AdminWithdrawalsPage = lazyAdminPage(() => import("@/pages/admin/withdrawals/withdrawals-page"));
 const InviteSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/invite-settings-page"));
 const InvitePage = lazy(() => import("@/pages/invite"));
+const CreditsMarketPage = lazy(() => import("@/pages/credits-market-page").then((module) => ({ default: module.CreditsMarketPage })));
 const AgreementPage = lazy(() => import("@/pages/agreement"));
 const TestVoiceRecording = lazy(() => import("@/pages/test-voice-recording"));
 const UserLayout = lazy(() => import("@/layouts/user-layout"));
@@ -194,6 +195,7 @@ export const router = createBrowserRouter([
             },
             { path: "/settings", element: <RequireAuth>{deferred(<SettingsPage />)}</RequireAuth> },
             { path: "/invite", element: <RequireAuth>{deferred(<InvitePage />)}</RequireAuth> },
+            { path: "/credits-market", element: <RequireAuth>{deferred(<CreditsMarketPage />)}</RequireAuth> },
             { path: "/test-voice-recording", element: <RequireAuth>{deferred(<TestVoiceRecording />)}</RequireAuth> },
             {
                 path: "/projects",

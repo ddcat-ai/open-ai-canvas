@@ -1,0 +1,205 @@
+.credits-market-page {
+    min-height: 100%;
+    padding: 0 24px 56px;
+    background:
+        radial-gradient(50% 32% at 50% 0%, color-mix(in srgb, var(--workspace-accent) 9%, transparent), transparent 72%),
+        var(--background);
+    color: var(--foreground);
+}
+
+.credits-market-page-bar {
+    display: flex;
+    width: min(1120px, 100%);
+    min-height: 64px;
+    align-items: center;
+    gap: 12px;
+    margin: 0 auto;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.credits-market-back {
+    display: inline-flex;
+    height: 34px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.credits-market-back:hover {
+    background: var(--surface-hover);
+    color: var(--foreground);
+}
+
+.credits-market-back:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: 2px;
+}
+
+.credits-market-back svg {
+    width: 15px;
+    height: 15px;
+}
+
+.credits-market-page-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--foreground);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.credits-market-page-title svg {
+    width: 16px;
+    height: 16px;
+    color: #2ec4b6;
+}
+
+.credits-market-page-balance {
+    display: inline-flex;
+    height: 30px;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.credits-market-page-balance svg {
+    width: 14px;
+    height: 14px;
+    color: #2ec4b6;
+    fill: currentColor;
+}
+
+.credits-market-hero {
+    width: min(760px, 100%);
+    margin: 0 auto;
+    padding: 54px 0 34px;
+    text-align: center;
+}
+
+.credits-market-eyebrow {
+    display: inline-block;
+    color: var(--muted-foreground);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+}
+
+.credits-market-hero h1 {
+    margin: 10px 0 0;
+    color: var(--foreground);
+    font-size: clamp(30px, 5vw, 48px);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1.08;
+}
+
+.credits-market-hero p {
+    margin: 12px 0 0;
+    color: var(--muted-foreground);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.credits-market-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 20px;
+}
+
+.credits-market-hero-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 74%, transparent);
+    color: var(--muted-foreground);
+    font-size: 11px;
+}
+
+.credits-market-hero-meta svg {
+    width: 13px;
+    height: 13px;
+    color: #2ec4b6;
+}
+
+.credits-market-body {
+    width: min(1200px, 100%);
+    margin: 0 auto;
+}
+
+.credits-market-body .workspace-wallet-standalone {
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+    border-radius: 22px;
+    background: var(--card);
+    box-shadow: 0 22px 70px color-mix(in srgb, #000 9%, transparent);
+}
+
+.credits-market-body .workspace-wallet-shell {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+}
+
+/* 页面已有标题和说明，隐藏弹窗内的重复头部，只保留余额与两个业务标签。 */
+.credits-market-body .workspace-wallet-header {
+    display: none;
+}
+
+.credits-market-body .workspace-wallet-tabs {
+    padding-top: 16px;
+}
+
+.credits-market-disabled {
+    padding: 64px 24px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    color: var(--muted-foreground);
+    text-align: center;
+}
+
+@media (max-width: 760px) {
+    .credits-market-page {
+        padding: 0 12px 32px;
+    }
+
+    .credits-market-page-bar {
+        min-height: 54px;
+    }
+
+    .credits-market-hero {
+        padding: 36px 0 24px;
+    }
+
+    .credits-market-hero p {
+        font-size: 13px;
+    }
+
+    .credits-market-body .workspace-wallet-standalone {
+        border-radius: 16px;
+    }
+
+    .credits-market-body .workspace-wallet-tabs {
+        display: flex;
+        flex-wrap: wrap;
+    }
+}

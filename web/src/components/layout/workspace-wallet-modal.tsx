@@ -81,7 +81,7 @@ export function WorkspaceWalletHost() {
     );
 }
 
-export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup", marketMode = false }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab; marketMode?: boolean }) {
+export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, paymentInvalid, initialTab = "topup", marketMode = false, standalone = false }: { open: boolean; onClose: () => void; pendingPaymentOrderId?: string; paymentInvalid?: boolean; initialTab?: WalletModalTab; marketMode?: boolean; standalone?: boolean }) {
     const { message } = App.useApp();
     const { data: billingCopy } = useBillingCopy();
     const { data: customTopup } = useCustomTopupConfig();
@@ -315,9 +315,7 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
     const available = wallet?.account.availableMicrocredits ?? 0;
     const totalPages = Math.max(1, Math.ceil((wallet?.total || 0) / 20));
 
-    return (
-        <>
-            <AppModal flush open={open} title={null} footer={null} centered width="min(880px, calc(100vw - 28px))" onCancel={onClose} rootClassName="workspace-wallet-modal">
+    const shell = (
                 <div className="workspace-wallet-shell">
                     <header className="workspace-wallet-header">
                         <div>
@@ -626,7 +624,17 @@ export function WorkspaceWalletModal({ open, onClose, pendingPaymentOrderId, pay
                         </p>
                     ) : null}
                 </div>
-            </AppModal>
+    );
+
+    return (
+        <>
+            {standalone ? (
+                <div className="workspace-wallet-standalone">{shell}</div>
+            ) : (
+                <AppModal flush open={open} title={null} footer={null} centered width="min(880px, calc(100vw - 28px))" onCancel={onClose} rootClassName="workspace-wallet-modal">
+                    {shell}
+                </AppModal>
+            )}
 
             <AppModal
                 open={paymentOpen}

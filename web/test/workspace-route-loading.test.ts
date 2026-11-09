@@ -150,7 +150,7 @@ describe("workspace wallet entry", () => {
         expect(palette).not.toContain('"/wallet"');
         expect(canvasTopBar).toContain("openWorkspaceWallet()");
         expect(canvasTopBar).not.toContain('to="/wallet"');
-        expect(topBar).toContain('openWorkspaceWallet({ tab: "topup"');
+        expect(topBar).toContain('navigate("/credits-market")');
         expect(topBar).toContain('openWorkspaceWallet({ tab: "history"');
         const notificationAt = topBar.indexOf("<SystemAnnouncementCenter");
         const themeAt = topBar.indexOf("<AnimatedThemeToggler");
@@ -165,8 +165,8 @@ describe("workspace wallet entry", () => {
         expect(topBar).not.toContain("<TopbarFeedbackButton");
         expect(topBar).toContain("{!user ? <LanguageMenu");
         expect(topBar).toContain("creditsMarketBadgeEnabled");
-        expect(topBar).toContain("market: true");
         expect(host).toContain("marketMode");
+        expect(router).toContain('path: "/credits-market"');
         expect(accountMenu).toContain("<LanguageMenu");
         expect(accountMenu).toContain("<FeedbackModal");
         expect(css).not.toContain(".wallet-library-page");
