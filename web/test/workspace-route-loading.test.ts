@@ -162,8 +162,8 @@ describe("workspace wallet entry", () => {
         expect(themeAt).toBeLessThan(marketAt);
         expect(marketAt).toBeLessThan(balanceAt);
         expect(balanceAt).toBeLessThan(accountAt);
-        expect(topBar).not.toContain("<LanguageMenu");
         expect(topBar).not.toContain("<TopbarFeedbackButton");
+        expect(topBar).toContain("{!user ? <LanguageMenu");
         expect(topBar).toContain("creditsMarketBadgeEnabled");
         expect(accountMenu).toContain("<LanguageMenu");
         expect(accountMenu).toContain("<FeedbackModal");
