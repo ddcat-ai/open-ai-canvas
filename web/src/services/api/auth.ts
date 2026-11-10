@@ -18,6 +18,7 @@ export function invalidateAuthSessionCache() {
 
 export type LocalUser = {
     id: string;
+    uuid: string;
     username: string;
     email?: string;
     phone?: string;
@@ -513,7 +514,19 @@ export function resetPassword(input: { email: string; emailCode: string; passwor
     return http.post<{ reset: boolean }>("/auth/password-reset", input);
 }
 
-export async function register(input: { username: string; email?: string; emailCode?: string; phone?: string; smsCode?: string; ticket?: string; displayName?: string; password: string; acceptedTerms: boolean; agreeToTerms?: boolean; inviteCode?: string }) {
+export async function register(input: {
+    username: string;
+    email?: string;
+    emailCode?: string;
+    phone?: string;
+    smsCode?: string;
+    ticket?: string;
+    displayName?: string;
+    password: string;
+    acceptedTerms: boolean;
+    agreeToTerms?: boolean;
+    inviteCode?: string;
+}) {
     const result = await http.post<{ user: LocalUser }>("/auth/register", input);
     invalidateAuthSessionCache();
     return result;

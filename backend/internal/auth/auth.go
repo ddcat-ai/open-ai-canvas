@@ -49,8 +49,8 @@ type LoginRequest struct {
 	LoginContext LoginContext `json:"-"`
 	Username     string       `json:"username"`
 	Password     string       `json:"password"`
-	AgreeToTerms bool `json:"agreeToTerms"`
-	AutoRegister bool `json:"autoRegister"`
+	AgreeToTerms bool         `json:"agreeToTerms"`
+	AutoRegister bool         `json:"autoRegister"`
 }
 
 type PublicAuthSettings struct {
@@ -156,8 +156,13 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	}
 	username := NormalizeUsername(req.Username)
 	email := NormalizeEmail(req.Email)
+	inviteCode := strings.TrimSpace(req.InviteCode)
+	// 邀请注册不收集用户名和昵称，账号标识由服务端生成；主动注册仍可指定用户名。
+	if inviteCode != "" {
+		username = ""
+	}
 	// 一体表单用邮箱作账号时不提交用户名，加锁后再按邮箱前缀生成。
-	generateUsername := username == "" && email != ""
+	generateUsername := username == "" && (email != "" || inviteCode != "")
 	if !generateUsername {
 		if err := ValidateUsername(username); err != nil {
 			return nil, err
@@ -227,11 +232,17 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 		}
 	}
 	if generateUsername {
-		if username, err = s.usernameFromEmail(email); err != nil {
-			return nil, err
+		if email != "" {
+			if username, err = s.usernameFromEmail(email); err != nil {
+				return nil, err
+			}
+		} else {
+			if username, err = s.randomUsername(); err != nil {
+				return nil, err
+			}
 		}
 	}
-	displayName := NormalizeDisplayName(req.DisplayName, username)
+	displayName := RandomDisplayName()
 	if _, err := s.repo.UserByUsername(username); err == nil {
 		return nil, kernel.BadAuthRequest("用户名已存在")
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -291,7 +302,7 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 		return nil, err
 	}
 	s.ensureInviteCode(&user)
-	s.attachInviteRecord(user.ID, req.InviteCode)
+	s.attachInviteRecord(user.ID, inviteCode)
 	event := NewLoginLog("password", "registration", req.LoginContext)
 	result, err := s.createAuthSession(&user, event)
 	if err != nil {
@@ -403,6 +414,19 @@ func (s *Service) usernameFromEmail(email string) (string, error) {
 		}
 	}
 	return "", kernel.NewAppError(409, "无法生成可用的用户名，请改用用户名注册")
+}
+
+// randomUsername 用于邀请注册不填写用户名的场景；账号仍是唯一可引用的内部标识。
+func (s *Service) randomUsername() (string, error) {
+	for attempt := 0; attempt < 20; attempt++ {
+		candidate := "user_" + RandomToken()[:10]
+		if _, err := s.repo.UserByUsername(candidate); errors.Is(err, gorm.ErrRecordNotFound) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", kernel.NewAppError(409, "无法生成可用的用户名，请稍后重试")
 }
 
 func (s *Service) Logout(cookieValue string, contexts ...LoginContext) (err error) {
@@ -536,6 +560,11 @@ func NormalizeUsername(value string) string {
 
 func NormalizeEmail(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
+}
+
+// RandomDisplayName 生成注册账号的随机昵称；昵称不提供用户修改入口。
+func RandomDisplayName() string {
+	return "创作者" + RandomToken()[:6]
 }
 
 func NormalizeDisplayName(value string, fallback string) string {

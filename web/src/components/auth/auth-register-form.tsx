@@ -19,7 +19,6 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const [email, setEmail] = useState("");
     const [verification, setVerification] = useState({ ...emptyVerification });
     const [chosenMethod, setChosenMethod] = useState<VerificationMethod | null>(null);
-    const [displayName, setDisplayName] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [submitting, setSubmitting] = useState(false);
@@ -27,6 +26,7 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const registering = useRef(false);
     // 二开邀请码由登录路由从 ?invite= 写入会话缓存；弹窗与独立页面都从这里读取。
     const [inviteCode, setInviteCode] = useState(readInviteCode);
+    const inviteRegistration = Boolean(inviteCode.trim());
 
     const registrationClosed = settings?.registrationEnabled === false;
     const siteConsentRequired = Boolean(settings?.agreementConsentRequired);
@@ -52,7 +52,14 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
         setSubmitting(true);
         try {
             if (!settings?.firstUser && !verification.ticket) throw new Error(t("auth.register.needCode"));
-            await register({ username, ...(settings?.firstUser ? { email } : verification), displayName, password, acceptedTerms: true, agreeToTerms: siteConsentRequired ? true : undefined, ...(inviteCode.trim() ? { inviteCode: inviteCode.trim().toUpperCase() } : {}) });
+            await register({
+                username: inviteRegistration ? "" : username,
+                ...(settings?.firstUser ? { email } : verification),
+                password,
+                acceptedTerms: true,
+                agreeToTerms: siteConsentRequired ? true : undefined,
+                ...(inviteCode.trim() ? { inviteCode: inviteCode.trim().toUpperCase() } : {}),
+            });
             clearInviteCode();
             const { applyUserSession } = await import("@/lib/user-session");
             await applyUserSession(await getAuthSession());
@@ -104,21 +111,24 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
             ) : null}
 
             <div {...(!settings?.firstUser && methods.length > 1 ? { role: "tabpanel", id: authTabPanelId(tabsId), "aria-labelledby": authTabId(tabsId, method) } : {})} className="auth-form-fields">
-                <div className="auth-form-pair">
-                    <Input
-                        size="large"
-                        value={username}
-                        onChange={(event) => setUsername(event.target.value)}
-                        aria-label={t("auth.register.username")}
-                        placeholder={t("auth.register.usernamePlaceholder")}
-                        autoComplete="username"
-                        required
-                        disabled={disabled}
-                    />
-                    <Input size="large" value={displayName} onChange={(event) => setDisplayName(event.target.value)} aria-label={t("auth.register.displayName")} placeholder={t("auth.register.displayNamePlaceholder")} disabled={disabled} />
-                </div>
+                {!inviteRegistration ? (
+                    <div className="auth-form-field">
+                        <Input
+                            size="large"
+                            value={username}
+                            onChange={(event) => setUsername(event.target.value)}
+                            aria-label={t("auth.register.username")}
+                            placeholder={t("auth.register.usernamePlaceholder")}
+                            autoComplete="username"
+                            required
+                            disabled={disabled}
+                        />
+                    </div>
+                ) : null}
                 <div className="auth-form-field">
-                    <label htmlFor="register-invite-code" className="auth-scene-label">{t("auth.register.inviteCode")}</label>
+                    <label htmlFor="register-invite-code" className="auth-scene-label">
+                        {t("auth.register.inviteCode")}
+                    </label>
                     <Input
                         id="register-invite-code"
                         size="large"

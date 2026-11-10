@@ -10,10 +10,11 @@ import (
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 98
+const CurrentSchemaVersion int64 = 99
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -328,6 +329,26 @@ var schemaMigrations = []migration{
 	}},
 	{version: 98, name: "credit_expiring_grants", checksum: "sha256:credit-expiring-grants-v98-20261110", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.CreditExpiringGrant{})
+	}},
+	{version: 99, name: "user_uuid", checksum: "sha256:user-uuid-v99-20261110", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.User{}) {
+			return nil
+		}
+		if !tx.Migrator().HasColumn(&model.User{}, "UUID") {
+			if err := tx.Migrator().AddColumn(&model.User{}, "UUID"); err != nil {
+				return err
+			}
+		}
+		var users []model.User
+		if err := tx.Where("uuid IS NULL OR uuid = ''").Find(&users).Error; err != nil {
+			return err
+		}
+		for index := range users {
+			if err := tx.Model(&model.User{}).Where("id = ?", users[index].ID).Update("uuid", uuid.NewString()).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uuid_unique ON users (uuid)").Error
 	}},
 }
 

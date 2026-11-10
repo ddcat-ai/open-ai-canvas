@@ -1,9 +1,16 @@
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
 
 type User struct {
 	ID              string     `json:"id" gorm:"primaryKey;size:36"`
+	UUID            string     `json:"uuid" gorm:"size:36;index"`
 	Username        string     `json:"username" gorm:"uniqueIndex;size:80"`
 	Email           string     `json:"email,omitempty" gorm:"size:160"`
 	Phone           string     `json:"phone,omitempty" gorm:"size:24"`
@@ -23,6 +30,14 @@ type User struct {
 	LastLoginAt  *time.Time `json:"lastLoginAt"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+// BeforeCreate 为所有账号创建路径补上标准 UUID，避免管理端、邀请注册和第三方登录漏填。
+func (u *User) BeforeCreate(_ *gorm.DB) error {
+	if strings.TrimSpace(u.UUID) == "" {
+		u.UUID = uuid.NewString()
+	}
+	return nil
 }
 
 type AuthSession struct {

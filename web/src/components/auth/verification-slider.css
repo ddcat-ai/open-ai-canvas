@@ -1,0 +1,122 @@
+.auth-slider-overlay {
+    position: fixed;
+    z-index: 1200;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(3px);
+}
+
+.auth-slider-dialog {
+    position: relative;
+    width: min(390px, 100%);
+    padding: 24px 22px 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+.auth-slider-dialog > strong {
+    display: block;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+}
+
+.auth-slider-dialog > p {
+    margin: 7px 0 18px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.auth-slider-dialog > small {
+    display: block;
+    margin-top: 12px;
+    color: var(--muted-foreground);
+    font-size: 10px;
+    text-align: center;
+}
+
+.auth-slider-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.auth-slider-close:hover {
+    background: var(--surface-hover);
+    color: var(--foreground);
+}
+
+.auth-slider-track {
+    position: relative;
+    height: 42px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface-muted);
+    user-select: none;
+}
+
+.auth-slider-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: color-mix(in srgb, var(--primary) 20%, transparent);
+    pointer-events: none;
+}
+
+.auth-slider-hint {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    pointer-events: none;
+}
+
+.auth-slider-thumb {
+    position: absolute;
+    top: 3px;
+    display: grid;
+    width: 36px;
+    height: 34px;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--primary);
+    color: var(--primary-foreground, #fff);
+    font-size: 16px;
+    pointer-events: none;
+    transition: left 0.08s linear;
+}
+
+.auth-slider-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: grab;
+    appearance: none;
+}
+
+.auth-slider-input:active {
+    cursor: grabbing;
+}
