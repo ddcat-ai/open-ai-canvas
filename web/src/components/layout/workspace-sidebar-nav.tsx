@@ -1,6 +1,6 @@
 import { Popover } from "antd";
 import { Gift, ShoppingBag } from "lucide-react";
-import { ChevronRight, CircleUserRound, History as HistoryIcon, Image as ImageIcon, PanelLeftClose, PanelLeftOpen, Video } from "lucide-react";
+import { ChevronRight, CircleUserRound, Image as ImageIcon, PanelLeftClose, PanelLeftOpen, Video } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -64,7 +64,6 @@ function buildNav(features: FeatureAvailability, t: TFunction): { groups: Worksp
         {
             items: [
                 { ...toolItem("create", "/", t), id: "home", title: t("nav.sidebar.home") },
-                { ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") },
                 { ...toolItem("canvas", "/canvas", t), title: t("nav.sidebar.canvas") },
                 ...(features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),
                 ...(features.ecommerceEnabled ? [{ id: "ecommerce", title: t("nav.sidebar.ecommerce"), icon: ShoppingBag, to: "/ecommerce" }] : []),
@@ -77,12 +76,15 @@ function buildNav(features: FeatureAvailability, t: TFunction): { groups: Worksp
                 ...(features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
                 { ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") },
                 ...(features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
-                ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: HistoryIcon, to: "/tasks" }] : []),
             ],
         },
         {
             heading: t("nav.sidebar.headingAssets"),
-            items: [{ ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") }, { id: "invite", title: t("nav.sidebar.invite"), icon: Gift, to: "/invite" }, ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: ImageIcon, to: "/tasks" }] : [])],
+            items: [
+                { ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") },
+                { id: "invite", title: t("nav.sidebar.invite"), icon: Gift, to: "/invite" },
+                ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: ImageIcon, to: "/tasks" }] : []),
+            ],
         },
     ];
 
