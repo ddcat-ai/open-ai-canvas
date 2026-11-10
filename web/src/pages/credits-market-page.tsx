@@ -59,6 +59,7 @@ export function CreditsMarketPage() {
     const [checkoutTarget, setCheckoutTarget] = useState<CreditsCheckoutTarget | null>(null);
     const [claimingCheckin, setClaimingCheckin] = useState(false);
     const [selectedPlanId, setSelectedPlanId] = useState("");
+    const [selectedCreditId, setSelectedCreditId] = useState("");
 
     useEffect(() => {
         if (!creditsEnabled) return;
@@ -83,11 +84,15 @@ export function CreditsMarketPage() {
     }, [creditsEnabled, subscriptionsEnabled]);
 
     const creditProducts = useMemo(() => products.filter((product) => product.kind !== "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
-    const creditColumns = useMemo(() => Math.max(1, Math.min(3, creditProducts.length)), [creditProducts.length]);
+    const creditColumns = useMemo(() => Math.max(1, Math.min(5, creditProducts.length)), [creditProducts.length]);
     useEffect(() => {
         if (plans.some((plan) => plan.id === selectedPlanId)) return;
         setSelectedPlanId(plans[1]?.id || plans[0]?.id || "");
     }, [plans, selectedPlanId]);
+    useEffect(() => {
+        if (creditProducts.some((product) => product.id === selectedCreditId)) return;
+        setSelectedCreditId(creditProducts[0]?.id || "");
+    }, [creditProducts, selectedCreditId]);
     const storageProducts = useMemo(() => products.filter((product) => product.kind === "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
     const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
@@ -213,7 +218,20 @@ export function CreditsMarketPage() {
                                             {creditProducts.map((product, index) => {
                                                 const bonus = product.bonusCreditsMicrocredits || 0;
                                                 return (
-                                                    <article key={product.id} className={`credits-market-card${index === 0 ? " is-featured" : ""}`}>
+                                                    <article
+                                                        key={product.id}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        aria-pressed={selectedCreditId === product.id}
+                                                        className={`credits-market-card${selectedCreditId === product.id ? " is-selected" : ""}`}
+                                                        onClick={() => setSelectedCreditId(product.id)}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === "Enter" || event.key === " ") {
+                                                                event.preventDefault();
+                                                                setSelectedCreditId(product.id);
+                                                            }
+                                                        }}
+                                                    >
                                                         {index === 0 ? <span className="credits-market-card-badge">推荐</span> : null}
                                                         <div className="credits-market-card-amount">
                                                             <Zap aria-hidden="true" />
@@ -227,7 +245,11 @@ export function CreditsMarketPage() {
                                                             type="button"
                                                             className="credits-market-buy"
                                                             disabled={!product.canPurchase}
-                                                            onClick={() => openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen })}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                setSelectedCreditId(product.id);
+                                                                openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen });
+                                                            }}
                                                         >
                                                             {product.canPurchase ? "立即购买" : "暂不可购"}
                                                         </button>
@@ -267,9 +289,9 @@ export function CreditsMarketPage() {
                                         </div>
                                     ) : plans.length ? (
                                         <div className="credits-market-plan-grid">
-                                            {plans.map((plan, index) => {
+                                            {plans.map((plan) => {
                                                 const spec = cycleSpec(plan, cycle);
-                                                const benefits = planBenefitItems(plan).slice(0, 4);
+                                                const benefits = planBenefitItems(plan).slice(0, 3);
                                                 const quotas = benefitSummaryQuotaLabels(plan.quota);
                                                 return (
                                                     <article
@@ -277,7 +299,7 @@ export function CreditsMarketPage() {
                                                         role="button"
                                                         tabIndex={0}
                                                         aria-pressed={selectedPlanId === plan.id}
-                                                        className={`credits-market-plan${index === 1 ? " is-featured" : ""}${selectedPlanId === plan.id ? " is-selected" : ""}`}
+                                                        className={`credits-market-plan${selectedPlanId === plan.id ? " is-selected" : ""}`}
                                                         onClick={() => setSelectedPlanId(plan.id)}
                                                         onKeyDown={(event) => {
                                                             if (event.key === "Enter" || event.key === " ") {
@@ -361,7 +383,7 @@ export function CreditsMarketPage() {
                                     {loading ? (
                                         <Skeleton active paragraph={{ rows: 4 }} />
                                     ) : storageProducts.length ? (
-                                        <div className="credits-market-card-grid" style={{ "--credit-columns": "3" } as CSSProperties}>
+                                        <div className="credits-market-card-grid" style={{ "--credit-columns": "4" } as CSSProperties}>
                                             {storageProducts.map((product) => (
                                                 <article key={product.id} className="credits-market-card">
                                                     <div className="credits-market-card-amount">

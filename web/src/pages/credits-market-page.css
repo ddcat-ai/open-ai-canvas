@@ -429,11 +429,27 @@
 
 .credits-market-card {
     position: relative;
+    display: flex;
     min-width: 0;
+    min-height: 250px;
+    flex-direction: column;
     padding: 14px 14px 11px;
     border: 1px solid var(--cm-line);
     border-radius: 14px;
     background: var(--cm-card);
+    cursor: pointer;
+    transition:
+        border-color 0.16s ease,
+        box-shadow 0.16s ease;
+}
+
+.credits-market-card:hover {
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.credits-market-card.is-selected {
+    border-color: var(--cm-accent);
+    box-shadow: inset 0 0 0 1px var(--cm-accent);
 }
 
 .credits-market-card.is-featured {
@@ -527,6 +543,10 @@
 .credits-market-buy:disabled {
     cursor: not-allowed;
     opacity: 0.45;
+}
+
+.credits-market-card .credits-market-buy {
+    margin-top: auto;
 }
 
 .credits-market-buy.is-inverse {
@@ -634,8 +654,11 @@
 }
 
 .credits-market-plan {
+    display: flex;
     min-width: 0;
-    padding: 20px 18px 18px;
+    min-height: 280px;
+    flex-direction: column;
+    padding: 14px;
     border: 1px solid var(--cm-line);
     border-radius: 14px;
     background: var(--cm-card);
@@ -647,10 +670,6 @@
 
 .credits-market-plan:hover {
     border-color: rgba(255, 255, 255, 0.26);
-}
-
-.credits-market-plan.is-featured {
-    border-color: var(--cm-accent);
 }
 
 .credits-market-plan.is-selected {
@@ -679,9 +698,9 @@
 }
 
 .credits-market-plan-price {
-    margin-top: 24px;
+    margin-top: 18px;
     color: var(--cm-ink);
-    font-size: 28px;
+    font-size: 24px;
     font-weight: 720;
     letter-spacing: -0.055em;
     font-variant-numeric: tabular-nums;
@@ -701,17 +720,17 @@
 }
 
 .credits-market-plan-quota {
-    margin-top: 16px;
+    margin-top: 12px;
     color: var(--cm-ink);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
 }
 
 .credits-market-plan ul {
     display: grid;
-    gap: 8px;
-    margin: 14px 0 0;
-    padding: 13px 0 0;
+    gap: 6px;
+    margin: 10px 0 0;
+    padding: 10px 0 0;
     border-top: 1px solid var(--cm-line);
     list-style: none;
 }
@@ -719,10 +738,10 @@
 .credits-market-plan li {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: 5px;
     color: var(--cm-muted);
-    font-size: 9px;
-    line-height: 1.5;
+    font-size: 8.5px;
+    line-height: 1.45;
 }
 
 .credits-market-plan li svg {
