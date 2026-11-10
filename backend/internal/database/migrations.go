@@ -359,7 +359,12 @@ var schemaMigrations = []migration{
 	}},
 	{version: 101, name: "drama_cast_styles_import", checksum: "sha256:drama-cast-styles-import-v94", apply: migrateDramaCastStylesImport},
 	{version: 102, name: "ark_private_asset_binding_identity", checksum: "sha256:ark-private-asset-binding-identity-v95", apply: migrateArkPrivateAssetBindingIdentity},
-	{version: 103, name: "canvas_unified_text_nodes", checksum: canvasNodeModelChecksum, apply: migrateCanvasNodeModel},
+	{version: 103, name: "canvas_unified_text_nodes", checksum: canvasNodeModelChecksum, apply: func(tx *gorm.DB) error {
+		// 二开 production lineage reaches this migration without upstream v96.
+		tolerateLegacyCanvasHashMismatch = true
+		defer func() { tolerateLegacyCanvasHashMismatch = false }()
+		return migrateCanvasNodeModel(tx)
+	}},
 	{version: 104, name: "channel_websites", checksum: "sha256:channel-websites-v97-20261110", apply: migrateChannelWebsites},
 	{version: 105, name: "api_log_generation_content", checksum: "sha256:api-log-generation-content-v98", apply: migrateAPILogGenerationContent},
 }

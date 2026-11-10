@@ -5,6 +5,31 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 二开与上游 v1.8.4 的迁移编号（Schema 105）
+
+当前 `CurrentSchemaVersion = 105`。二开版本已上线并使用 97–99：
+
+| 版本 | 名称 | 二开用途 |
+| --- | --- | --- |
+| 97 | `topup_product_bonus` | 充值商品加赠积分 |
+| 98 | `credit_expiring_grants` | 签到积分过期批次 |
+| 99 | `user_uuid` | 账号标准 UUID |
+
+上游 v1.8.4 的 93–98 迁移在合并时顺延为 100–105，避免覆盖生产已应用的二开版本：
+
+| 版本 | 名称 |
+| --- | --- |
+| 100 | `ecommerce_round_history` |
+| 101 | `drama_cast_styles_import` |
+| 102 | `ark_private_asset_binding_identity` |
+| 103 | `canvas_unified_text_nodes` |
+| 104 | `channel_websites` |
+| 105 | `api_log_generation_content` |
+
+旧版文档中单独出现的 Schema 96–98 是上游原始编号；二开生产库应统一使用上面的 100–105 编号。升级前先备份，执行 `migrate-schema up` 与 `verify`，再启动新后端。
+
+二开旧库中无法证明原始哈希的 Agent 撤销快照在 103 迁移时保留快照内容并标记为 `not_undoable`，不再伪造撤销凭据，也不阻塞其余画布升级。
+
 ## 视频请求生成快照（Schema 98）
 
 版本 98 `api_log_generation_content` 为 `api_call_logs` 增加 `generation_content_json`（text）。只为新视频生成根请求保存脱敏提示词，以及按图片、视频、音频各自顺序编号的原始资源引用、名称和角色。快照不包含请求头、模型配置、密钥、外部 URL、签名 URL 或内嵌媒体，不自动回填无法证明来源的历史素材。

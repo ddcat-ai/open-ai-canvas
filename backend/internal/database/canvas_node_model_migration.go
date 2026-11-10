@@ -15,6 +15,10 @@ import (
 const canvasNodeModelChecksum = "sha256:canvas-unified-text-nodes-v96"
 const canvasMigrationBatch = 100
 
+// 二开旧库可能已有未同步的 Agent 撤销哈希；生产迁移只把这些记录标为不可撤销，
+// 不伪造撤销凭据，也不阻塞其余画布升级。常规/新库仍按上游严格校验。
+var tolerateLegacyCanvasHashMismatch bool
+
 // Shares reference the live canvas row. Only these explicit document columns
 // can restore a canvas; event journals and billed request identities are audit
 // records, and must never be recursively rewritten as arbitrary JSON.
@@ -159,7 +163,16 @@ func migrateCanvasNodeScope(tx *gorm.DB, userID, canvasID string) error {
 				}
 				oldHash := canvasdoc.SnapshotHash(before)
 				if row.BeforeSnapshotHash != oldHash {
-					return fmt.Errorf("Agent 撤销快照 %q 的原始哈希不匹配，未迁移任何内容", row.ID)
+					if !tolerateLegacyCanvasHashMismatch {
+						return fmt.Errorf("Agent 撤销快照 %q 的原始哈希不匹配，未迁移任何内容", row.ID)
+					}
+					changedBefore[row.ID] = true
+					if err := tx.Model(&model.CloudAgentCanvasMutation{}).Where("id = ?", row.ID).UpdateColumns(map[string]any{
+						"before_json": next, "before_snapshot_hash": hashes[oldHash], "status": "not_undoable",
+					}).Error; err != nil {
+						return err
+					}
+					continue
 				}
 				changedBefore[row.ID] = true
 				if err := tx.Model(&model.CloudAgentCanvasMutation{}).Where("id = ?", row.ID).UpdateColumns(map[string]any{"before_json": next, "before_snapshot_hash": hashes[oldHash]}).Error; err != nil {
