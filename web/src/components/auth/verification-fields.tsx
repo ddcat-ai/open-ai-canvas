@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { App, Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
 import { startVerification, type VerificationDraft, type VerificationMethod, type VerificationPurpose } from "@/services/api/verification";
-import "./verification-slider.css";
 
 // 字段不显示可见标签：占位文案说明填写内容，aria-label 提供无障碍名称。
 // 「获取验证码」按钮固定最小宽度并使用等宽数字，倒计时文案变化时输入框不跳动。
@@ -25,9 +24,6 @@ export function VerificationFields({
     const { t } = useTranslation();
     const [sending, setSending] = useState(false);
     const [remaining, setRemaining] = useState(0);
-    const [sliderOpen, setSliderOpen] = useState(false);
-    const [sliderValue, setSliderValue] = useState(0);
-    const sliderCompleted = useRef(false);
     const inFlight = useRef(false);
     const sms = method !== "email",
         email = method !== "sms";
@@ -43,7 +39,6 @@ export function VerificationFields({
             message.warning(t("auth.verification.needTarget"));
             return;
         }
-        sliderCompleted.current = false;
         inFlight.current = true;
         setSending(true);
         // Start cooldown even on ambiguous failures; never encourage instant resends.
@@ -60,26 +55,6 @@ export function VerificationFields({
             setSending(false);
             inFlight.current = false;
         }
-    };
-    const requestSend = () => {
-        if (disabled || sending || remaining > 0) return;
-        if (purpose === "register" && !sliderCompleted.current) {
-            setSliderValue(0);
-            setSliderOpen(true);
-            return;
-        }
-        sliderCompleted.current = false;
-        void send();
-    };
-    const completeSlider = () => {
-        if (sliderCompleted.current) return;
-        sliderCompleted.current = true;
-        setSliderOpen(false);
-        void send();
-    };
-    const closeSlider = () => {
-        setSliderOpen(false);
-        setSliderValue(0);
     };
     const counting = remaining > 0;
     // 按钮在联系方式为空时保持禁用，避免用户点了才发现没填邮箱/手机号。
@@ -136,50 +111,11 @@ export function VerificationFields({
                     placeholder={t("auth.verification.codePlaceholder")}
                     disabled={disabled || sending}
                 />
-                <Button className="auth-code-button" size="large" data-counting={counting ? "true" : "false"} loading={sending} disabled={disabled || sending || counting || !targetReady} onClick={requestSend}>
+                <Button className="auth-code-button" size="large" data-counting={counting ? "true" : "false"} loading={sending} disabled={disabled || sending || counting || !targetReady} onClick={() => void send()}>
                     {counting ? t("auth.verification.resendIn", { seconds: remaining }) : t("auth.verification.send")}
                 </Button>
             </div>
             {method === "sms_email" && <p className="auth-scene-muted m-0 text-xs leading-5">{t("auth.verification.dualHint")}</p>}
-            {sliderOpen ? (
-                <div
-                    className="auth-slider-overlay"
-                    role="presentation"
-                    onMouseDown={(event) => {
-                        if (event.target === event.currentTarget) closeSlider();
-                    }}
-                >
-                    <div className="auth-slider-dialog" role="dialog" aria-modal="true" aria-label="安全验证">
-                        <button type="button" className="auth-slider-close" aria-label="关闭" onClick={closeSlider}>
-                            ×
-                        </button>
-                        <strong>安全验证</strong>
-                        <p>拖动滑块到最右侧，完成验证后发送验证码</p>
-                        <div className="auth-slider-track">
-                            <span className="auth-slider-fill" style={{ width: `${sliderValue}%` }} />
-                            <span className="auth-slider-hint">按住滑块向右拖动</span>
-                            <span className="auth-slider-thumb" style={{ left: `calc(${sliderValue}% - 19px)` }} aria-hidden="true">
-                                →
-                            </span>
-                            <input
-                                className="auth-slider-input"
-                                type="range"
-                                min={0}
-                                max={100}
-                                step={1}
-                                value={sliderValue}
-                                aria-label="拖动滑块完成安全验证"
-                                onChange={(event) => {
-                                    const next = Number(event.target.value);
-                                    setSliderValue(next);
-                                    if (next >= 95) completeSlider();
-                                }}
-                            />
-                        </div>
-                        <small>验证通过后才会发送验证码</small>
-                    </div>
-                </div>
-            ) : null}
         </div>
     );
 }

@@ -8,10 +8,11 @@ import type { AdminUser } from "@/services/api/auth";
 import { UserGroupBadge } from "@/components/layout/user-group-badge";
 import { userGroupCode, type UserGroup } from "@/services/api/user-groups";
 
-export type UserColumnKey = "user" | "email" | "credits" | "recharged" | "consumed" | "role" | "group" | "status" | "lastLoginAt" | "createdAt" | "actions";
+export type UserColumnKey = "user" | "uuid" | "email" | "credits" | "recharged" | "consumed" | "role" | "group" | "status" | "lastLoginAt" | "createdAt" | "actions";
 
 export const userColumnOptions: Array<{ key: UserColumnKey; label: string; locked?: boolean }> = [
     { key: "user", label: "用户", locked: true },
+    { key: "uuid", label: "UUID" },
     { key: "email", label: "邮箱" },
     { key: "credits", label: "可用积分" },
     { key: "recharged", label: "累计充值" },
@@ -59,6 +60,21 @@ export function createUserColumns({
                     <div className="truncate text-xs text-foreground/45">@{user.username}</div>
                 </div>
             ),
+        },
+        {
+            key: "uuid",
+            title: "UUID",
+            dataIndex: "uuid",
+            width: 280,
+            ellipsis: true,
+            render: (uuid?: string) =>
+                uuid ? (
+                    <span className="font-mono text-[11px] text-foreground/65" title={uuid}>
+                        {uuid}
+                    </span>
+                ) : (
+                    <span className="text-foreground/35">—</span>
+                ),
         },
         { key: "email", title: "邮箱", dataIndex: "email", width: 200, ellipsis: true, render: (email) => email || <span className="text-foreground/40">未填写</span> },
         {
