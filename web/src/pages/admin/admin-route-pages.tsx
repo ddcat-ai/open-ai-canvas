@@ -18,6 +18,7 @@ const FeatureAvailabilityPanel = lazy(() => import("./components/feature-availab
 const StorageResourcesPanel = lazy(() => import("./components/storage-resources-panel"));
 const AgentLessonsPanel = lazy(() => import("./components/agent-lessons-panel"));
 const AgentMemoryDocumentsPanel = lazy(() => import("./components/agent-memory-documents-panel"));
+const NativeVideoProtocolsPanel = lazy(() => import("./components/native-video-protocols-panel"));
 
 export function AnalyticsPage() {
     const { references } = useAdminContext();
@@ -118,6 +119,14 @@ export function FeatureAvailabilityPage() {
     return (
         <AdminPageFrame title="功能开放" description="决定前台用户能看到和使用哪些功能" scroll>
             <FeatureAvailabilityPanel />
+        </AdminPageFrame>
+    );
+}
+
+export function NativeVideoProtocolsPage() {
+    return (
+        <AdminPageFrame title="原生视频协议" description="配置允许 Agent 视频拆解直接发送原生视频输入的文本协议" scroll>
+            <NativeVideoProtocolsPanel />
         </AdminPageFrame>
     );
 }

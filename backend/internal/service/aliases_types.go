@@ -292,6 +292,8 @@ type (
 	PublicOSSSetting                       = app.PublicOSSSetting
 	PublicRegistrationSetting              = app.PublicRegistrationSetting
 	PublicRuntimeLimits                    = app.PublicRuntimeLimits
+	NativeVideoProtocolSetting             = app.NativeVideoProtocolSetting
+	NativeVideoProtocolsRequest            = app.NativeVideoProtocolsRequest
 	PublicRuntimePolicySetting             = app.PublicRuntimePolicySetting
 	RedeemBatchPage                        = app.RedeemBatchPage
 	RegisterRequest                        = app.RegisterRequest
