@@ -448,6 +448,10 @@ func applyCanvasOperations(payload map[string]json.RawMessage, operations []Canv
 			if len(op.Expected) == 0 {
 				return fmt.Errorf("删除节点缺少对象基线")
 			}
+			var expectedObject map[string]any
+			if json.Unmarshal(op.Expected, &expectedObject) != nil || len(withoutCanvasBookkeeping(expectedObject)) <= 1 {
+				return canvasOperationConflict("删除节点缺少对象内容基线")
+			}
 			index := indexOfCanvasObject(nodes, op.ID)
 			if index < 0 {
 				continue

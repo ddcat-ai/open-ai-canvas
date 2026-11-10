@@ -209,10 +209,18 @@ func (s *Service) comparePaymentReconciliation(ctx context.Context, provider pay
 		if paidAt.IsZero() {
 			paidAt = billDate.Add(12 * time.Hour)
 		}
+		rewards, rewardErr := s.inviteRewardInstructionForOrder(order)
+		if rewardErr != nil {
+			item.Result = model.PaymentReconciliationCreditFailed
+			item.Detail = "娓犻亾璐﹀崟纭宸叉敮浠橈紝浣嗗鍔辫绠楀け璐ワ細" + safePaymentError(rewardErr)
+			items = append(items, item)
+			failed++
+			continue
+		}
 		recoveredOrder, granted, creditErr := s.repo.CompletePaymentOrder(run.ProviderID, merchantOrderNo, repository.PaymentEvidence{
 			ProviderTradeNo: confirmed.ProviderTradeNo, ProviderStatus: confirmed.ProviderStatus,
 			AmountFen: confirmed.AmountFen, Currency: confirmed.Currency, PaidAt: paidAt,
-		})
+		}, rewards)
 		if creditErr != nil {
 			item.Result = model.PaymentReconciliationCreditFailed
 			item.Detail = "渠道账单确认已支付，但自动补发权益失败：" + safePaymentError(creditErr)
@@ -222,6 +230,9 @@ func (s *Service) comparePaymentReconciliation(ctx context.Context, provider pay
 		}
 		if granted {
 			s.afterStorageOrderGranted(recoveredOrder)
+			if recoveredOrder != nil && recoveredOrder.OrderKind == model.PaymentOrderKindPlan {
+				s.invalidateSubscriptionBenefitsCache(recoveredOrder.UserID)
+			}
 		}
 		item.Result = model.PaymentReconciliationRecovered
 		item.Resolved = true

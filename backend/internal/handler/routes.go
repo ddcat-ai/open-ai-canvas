@@ -34,7 +34,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "tasks:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
@@ -48,52 +48,6 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 		task, err := svc.CreateTask(user.ID, req)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		ok(c, task)
-	})
-	r.POST("/timeline/transcriptions", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-ts:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-		var req service.TimelineTranscriptionCreateRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		task, err := svc.CreateTimelineTranscriptionTask(user.ID, req)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, task)
-	})
-	r.POST("/timeline/renders", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-render:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<20)
-		var req service.TimelineRenderCreateRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		task, err := svc.CreateTimelineRenderTask(user.ID, req)
-		if err != nil {
-			failService(c, err)
 			return
 		}
 		ok(c, task)
@@ -209,7 +163,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "task-media-recovery:"+user.ID, userTaskCreatePerMinute(svc, user.ID, policy.Request.TaskCreatePerMinute), time.Minute) {
+		if !available || !enforceRateLimit(c, "task-media-recovery:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		task, err := svc.RecoverTaskMedia(user.ID, c.Param("id"))

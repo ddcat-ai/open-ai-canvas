@@ -50,7 +50,7 @@ func TestBusinessMigrationPreservesUpstream54DataAndLedger(t *testing.T) {
 	}
 	canvas := model.CanvasProject{
 		ID: "keep-canvas", UserID: users[0].ID, Title: "Keep canvas",
-		PayloadJSON: `{"nodes":{},"connections":[]}`, Revision: 7,
+		PayloadJSON: `{"nodes":[],"connections":[]}`, Revision: 7,
 	}
 	if err := db.Create(&canvas).Error; err != nil {
 		t.Fatal(err)

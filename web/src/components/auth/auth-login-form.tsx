@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
-import { getAuthSession, linuxDOLoginURL, login, register, type AuthSettings } from "@/services/api/auth";
+import { getAuthSession, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
 import { AuthNotice, AuthTabs, LinuxDOIcon, SiteAgreementConsent, authTabId, authTabPanelId } from "./auth-form-parts";
@@ -50,6 +50,8 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const method = pending ? "password" : chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
     const canRegister = Boolean(settings && (settings.firstUser || settings.registrationEnabled));
     const siteConsentRequired = Boolean(settings?.agreementConsentRequired);
+    const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && !pending);
+    const showOIDC = Boolean(settings?.oidcEnabled && !pending);
     const verificationRequired = Boolean(settings && registrationVerificationRequired(settings));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
@@ -278,15 +280,21 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
-            {settings?.linuxdoEnabled && !pending && !settings.smsAndEmailRegistration ? (
+            {showLinuxDO || showOIDC ? (
                 <>
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
                     </Divider>
-                    {/* 新 Linux.do 账号同样按“继续即表示同意”携带站点协议同意标志。 */}
-                    <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, true, siteConsentRequired ? true : undefined)}>
-                        {t("auth.login.linuxdo")}
-                    </Button>
+                    {showLinuxDO ? (
+                        <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, true, siteConsentRequired ? true : undefined)}>
+                            {t("auth.login.linuxdo")}
+                        </Button>
+                    ) : null}
+                    {showOIDC ? (
+                        <Button size="large" block href={oidcLoginURL(next, Boolean(siteConsentRequired))}>
+                            {t("auth.login.oidc")}
+                        </Button>
+                    ) : null}
                 </>
             ) : null}
         </form>

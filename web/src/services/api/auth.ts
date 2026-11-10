@@ -65,6 +65,25 @@ export type RuntimeLimits = {
     recycleBinRetentionDays?: number;
 };
 
+export type ApiLogGenerationReference = {
+    id: string;
+    kind: "image" | "video" | "audio";
+    label: string;
+    name: string;
+    role?: string;
+    available: boolean;
+    unavailableReason?: string;
+    mediaUrl?: string;
+};
+
+export type ApiLogGenerationContent = {
+    prompt: string;
+    references: ApiLogGenerationReference[];
+    source: "snapshot" | "task" | "request";
+    incomplete: boolean;
+    note?: string;
+};
+
 export type ApiCallLog = {
     id: string;
     userId: string;
@@ -118,9 +137,14 @@ export type ApiCallLog = {
     requestContentType?: string;
     requestBody?: string;
     responseBody?: string;
+    generationContent?: ApiLogGenerationContent;
     startedAt?: string;
     createdAt: string;
 };
+
+export function adminApiLogReferenceMediaURL(logId: string, referenceId: string) {
+    return `${String(apiBaseURL).replace(/\/+$/, "")}/admin/api-logs/${encodeURIComponent(logId)}/references/${encodeURIComponent(referenceId)}/media`;
+}
 
 export type AdminProviderTaskQueryResult = {
     task: GenerationTask;
@@ -417,6 +441,7 @@ export type AuthSettings = VerificationPolicy & {
     firstUser: boolean;
     registrationEnabled: boolean;
     linuxdoEnabled: boolean;
+    oidcEnabled?: boolean;
     emailEnabled: boolean;
     emailCodeRequired: boolean;
     /** 注册必须填写邮箱。旧服务端未返回时按选填处理。 */
@@ -441,6 +466,12 @@ export function linuxDOLoginURL(next: string, acceptedTerms?: boolean, agreeToTe
     const termsQuery = acceptedTerms === undefined ? "" : `&acceptedTerms=${acceptedTerms ? "true" : "false"}`;
     const siteConsentQuery = agreeToTerms === undefined ? "" : `&agreeToTerms=${agreeToTerms ? "true" : "false"}`;
     return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}${siteConsentQuery}`;
+}
+
+export function oidcLoginURL(next: string, acceptedTerms: boolean) {
+    const base = String(apiBaseURL).replace(/\/$/, "");
+    const query = new URLSearchParams({ next, acceptedTerms: String(acceptedTerms) });
+    return `${base}/auth/oidc/start?${query}`;
 }
 
 export function getAuthSession() {
@@ -604,7 +635,7 @@ export function importAdminChannels(payload: SystemChannelExport) {
     return http.post<SystemChannelImportResult>("/admin/channels/import", payload);
 }
 
-export function updateAdminChannel(id: string, input: Partial<ModelChannel> & { useGlobalConcurrency?: boolean }) {
+export function updateAdminChannel(id: string, input: Partial<ModelChannel> & { useGlobalConcurrency?: boolean; expectedUpdatedAt?: string }) {
     return http.patch<{ channel: ModelChannel }>(`/admin/channels/${encodeURIComponent(id)}`, input);
 }
 

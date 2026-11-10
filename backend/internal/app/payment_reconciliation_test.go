@@ -79,6 +79,7 @@ func newReconciliationRewardFixture(t *testing.T, kind model.PaymentOrderKind, s
 		OrderKind: kind, MerchantOrderNo: "merchant-1", ProviderID: "provider-1",
 		ProviderConfigID: "config-1", ProviderConfigVersion: 1,
 		ProductID: "product-1", ProductName: "Topup", AmountFen: 10_000,
+		ChargeAmountFen: 10_000, ChargeCurrency: "CNY",
 		Currency: "CNY", CreditsMicrocredits: 100_000_000,
 		Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 	}

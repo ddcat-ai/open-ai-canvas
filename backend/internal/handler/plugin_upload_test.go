@@ -169,7 +169,7 @@ func TestPluginUploadHTTPClassifiesInvalidPackages(t *testing.T) {
 		{"missing manifest", pluginUploadPackage(t, map[string][]byte{"README.md": []byte("No manifest")}), http.StatusBadRequest, "manifest.json"},
 		{"missing web entry", pluginUploadPackage(t, map[string][]byte{"manifest.json": missingEntry}), http.StatusBadRequest, "web/entry.js"},
 		{"host runtime", pluginUploadPackage(t, map[string][]byte{"manifest.json": hostRuntime}), http.StatusBadRequest, "宿主内置执行器"},
-		{"reserved application ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("editor-shell", "1.0.0")}), http.StatusConflict, "editor-shell"},
+		{"reserved application ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("prompt-optimizer", "1.0.0")}), http.StatusConflict, "prompt-optimizer"},
 		{"reserved payment ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("official-payment-wechat-native", "1.0.0")}), http.StatusConflict, "official-payment-wechat-native"},
 		{"official same version with different contents", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest(pluginUploadOfficialID, "1.0.0"), "README.md": []byte("Different package")}), http.StatusConflict, pluginUploadOfficialID},
 		{"official protocol overwrite", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest(pluginUploadOfficialID, "2.0.0")}), http.StatusConflict, pluginUploadOfficialID},

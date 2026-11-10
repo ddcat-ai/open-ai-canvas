@@ -194,6 +194,10 @@ func (s *Service) RequireFeature(feature string) error {
 		return kernel.Forbidden("视频暂未开放")
 	case FeatureSubscriptions:
 		return kernel.Forbidden("订阅套餐暂未开放")
+	case FeatureEcommerce:
+		return kernel.Forbidden("电商创作暂未开放")
+	case FeatureEcommerceVideo:
+		return kernel.Forbidden("电商视频暂未开放")
 	default:
 		return kernel.Forbidden("该功能暂未开放")
 	}
