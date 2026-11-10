@@ -43,6 +43,7 @@ export function VerificationFields({
             message.warning(t("auth.verification.needTarget"));
             return;
         }
+        sliderCompleted.current = false;
         inFlight.current = true;
         setSending(true);
         // Start cooldown even on ambiguous failures; never encourage instant resends.
