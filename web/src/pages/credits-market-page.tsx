@@ -60,6 +60,7 @@ export function CreditsMarketPage() {
     const [claimingCheckin, setClaimingCheckin] = useState(false);
     const [selectedPlanId, setSelectedPlanId] = useState("");
     const [selectedCreditId, setSelectedCreditId] = useState("");
+    const [selectedStorageId, setSelectedStorageId] = useState("");
 
     useEffect(() => {
         if (!creditsEnabled) return;
@@ -94,6 +95,10 @@ export function CreditsMarketPage() {
         setSelectedCreditId(creditProducts[0]?.id || "");
     }, [creditProducts, selectedCreditId]);
     const storageProducts = useMemo(() => products.filter((product) => product.kind === "storage").sort((left, right) => left.sortOrder - right.sortOrder), [products]);
+    useEffect(() => {
+        if (storageProducts.some((product) => product.id === selectedStorageId)) return;
+        setSelectedStorageId(storageProducts[0]?.id || "");
+    }, [storageProducts, selectedStorageId]);
     const balance = availableMicrocredits === null ? "--" : formatCredits(availableMicrocredits, 2);
     const availableTabs = TABS.filter((item) => item.id !== "plans" || subscriptionsEnabled);
 
@@ -385,7 +390,20 @@ export function CreditsMarketPage() {
                                     ) : storageProducts.length ? (
                                         <div className="credits-market-card-grid" style={{ "--credit-columns": "4" } as CSSProperties}>
                                             {storageProducts.map((product) => (
-                                                <article key={product.id} className="credits-market-card">
+                                                <article
+                                                    key={product.id}
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    aria-pressed={selectedStorageId === product.id}
+                                                    className={`credits-market-card${selectedStorageId === product.id ? " is-selected" : ""}`}
+                                                    onClick={() => setSelectedStorageId(product.id)}
+                                                    onKeyDown={(event) => {
+                                                        if (event.key === "Enter" || event.key === " ") {
+                                                            event.preventDefault();
+                                                            setSelectedStorageId(product.id);
+                                                        }
+                                                    }}
+                                                >
                                                     <div className="credits-market-card-amount">
                                                         <HardDrive aria-hidden="true" />
                                                         <strong>+{formatStorageCapacity(product.storageBytes)}</strong>
@@ -393,7 +411,16 @@ export function CreditsMarketPage() {
                                                     <p className="credits-market-card-desc">{product.description || "扩容账号文件存储空间"}</p>
                                                     <p className="credits-market-card-bonus">{product.storageDurationDays > 0 ? `${product.storageDurationDays} 天有效` : "永久扩容"}</p>
                                                     <div className="credits-market-card-price">{money(product.amountFen, product.currency)}</div>
-                                                    <button type="button" className="credits-market-buy" disabled={!product.canPurchase} onClick={() => openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen })}>
+                                                    <button
+                                                        type="button"
+                                                        className="credits-market-buy"
+                                                        disabled={!product.canPurchase}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            setSelectedStorageId(product.id);
+                                                            openCheckout({ kind: "product", id: product.id, title: product.name, amountFen: product.amountFen });
+                                                        }}
+                                                    >
                                                         {product.canPurchase ? "立即扩容" : "暂不可购"}
                                                     </button>
                                                     <span className="credits-market-card-valid">扩容后立即生效</span>
