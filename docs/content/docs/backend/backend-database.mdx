@@ -5,9 +5,9 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-## 二开与上游 v1.8.4 的迁移编号（Schema 105）
+## 二开与上游 v1.8.5 的迁移编号（Schema 107）
 
-当前 `CurrentSchemaVersion = 105`。二开版本已上线并使用 97–99：
+当前 `CurrentSchemaVersion = 107`。二开版本已上线并使用 97–99：
 
 | 版本 | 名称 | 二开用途 |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ description: 影策后端核心持久化表与状态边界
 | 98 | `credit_expiring_grants` | 签到积分过期批次 |
 | 99 | `user_uuid` | 账号标准 UUID |
 
-上游 v1.8.4 的 93–98 迁移在合并时顺延为 100–105，避免覆盖生产已应用的二开版本：
+上游 v1.8.4/v1.8.5 的迁移在合并时顺延为 100–107，避免覆盖生产已应用的二开版本：
 
 | 版本 | 名称 |
 | --- | --- |
@@ -25,10 +25,43 @@ description: 影策后端核心持久化表与状态边界
 | 103 | `canvas_unified_text_nodes` |
 | 104 | `channel_websites` |
 | 105 | `api_log_generation_content` |
+| 106 | `site_traffic_events` |
+| 107 | `agent_mcp_connections` |
 
-旧版文档中单独出现的 Schema 96–98 是上游原始编号；二开生产库应统一使用上面的 100–105 编号。升级前先备份，执行 `migrate-schema up` 与 `verify`，再启动新后端。
+旧版文档中单独出现的 Schema 96–98 是上游原始编号；二开生产库应统一使用上面的 100–107 编号。升级前先备份，执行 `migrate-schema up` 与 `verify`，再启动新后端。
 
 二开旧库中无法证明原始哈希的 Agent 撤销快照在 103 迁移时保留快照内容并标记为 `not_undoable`，不再伪造撤销凭据，也不阻塞其余画布升级。
+
+## Agent MCP（Schema 107）
+
+版本 107 `agent_mcp_connections` 只新增三张表及 GitHub、飞书两个市场配置模板，不改写既有业务数据。模板不代表连接已配置、检测通过或工具已授权。
+
+| 表 | 作用与边界 |
+| --- | --- |
+| `mcp_server_templates` | 平台管理的市场名称、说明、传输方式、地址、请求头参数模板和发布状态；不得存放实际凭据 |
+| `mcp_connections` | `user_id` / `scope` 隔离个人与平台连接；全部参数加密保存在 `parameters_ciphertext`，已发现工具与授权清单分开保存；`revision` CAS 防止检测结果覆盖并发配置，参数变化清除检测与授权 |
+| `mcp_tool_executions` | 按用户、Agent 运行和工具调用身份记录参数指纹及 `running/completed/uncertain` 回执；不存调用参数原文；确定成功可重放回执，结果不确定不自动重发外部操作 |
+
+市场模板修改会停用关联连接并撤销工具授权，重新检测后才能启用。参数加密复用数据目录的 `.settings-key`，备份数据库时须一起备份该密钥；响应只包含非密钥参数和已配置密钥的名称。平台管理变更与不含凭据的管理员审计同事务保存。
+
+升级由现有迁移入口执行，迁移幂等。旧版本会拒绝结构版本更高的数据库；回滚须恢复升级前的数据库与密钥备份，不能直接删迁移记录绕过版本保护。现有跨会话工作回忆读取 `cloud_agent_executions` 与事件记录，不新增记忆表或向量存储。
+
+
+## 网站访问统计（Schema 106）
+
+版本 106 `site_traffic_events` 新建匿名事件表，保留 1–105 的迁移名称及校验和，不回填历史访问。模型清单及 SQLite → PostgreSQL 复制清单均登记此表。
+
+| 列 | 含义 |
+| --- | --- |
+| `id` | 随机 UUIDv4 事件主键；重试按此键幂等 |
+| `visitor_hash`、`session_hash` | 浏览器随机访客、会话 UUID 的 SHA-256；不关联账号 |
+| `received_at_epoch` | 服务端接收秒，同一批次使用同一时间 |
+| `type`、`page`、`action` | 固定白名单的事件类型、页面和操作键 |
+
+表仅包含以上七列，建立 `idx_site_traffic_received_at` 与 `idx_site_traffic_type_received_at` 索引，不保存 IP、完整 URL、提示词或客户端时间。IP 只临时用于匿名写入限流的固定散列桶，不写入事件表。匿名哈希仍属于可关联的浏览器标识，不能视为真实人数或账号统计。
+
+按 `Asia/Shanghai` 保留含今日的 365 个自然日。Worker 启动时及每小时通过独立单槽租约清理过期事件，分批删除；查询同时限定保留窗口，清理延迟不会扩展可查范围。无历史迁写或旧工具事件拆分。升级前按部署流程备份并执行 schema 迁移与校验；旧版后端可能拒绝更高 schema，回滚应恢复匹配版本的备份，不能直接改写迁移账本。
+
 
 ## 视频请求生成快照（Schema 98）
 
