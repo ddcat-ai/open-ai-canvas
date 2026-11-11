@@ -4,6 +4,7 @@ import { ChevronRight, LogIn, LogOut, Moon, ShieldCheck, Sun } from "lucide-reac
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
+import { AuthLoginLink } from "@/components/auth/auth-login-link";
 import { IdentityProviderBadge } from "@/components/layout/identity-provider-badge";
 import { UserAvatar } from "@/components/layout/user-avatar";
 import { UserGroupBadge } from "@/components/layout/user-group-badge";
@@ -45,7 +46,7 @@ export function WorkspaceSidebarFooter({ expandedClassName, collapsedClassName, 
             await applyUserSession({ user: null });
             setMenuOpen(false);
             message.success("已退出登录");
-            navigate("/login", { replace: true });
+            navigate("/", { replace: true });
         } catch (error) {
             message.error(error instanceof Error ? error.message : "退出失败");
         }
@@ -105,9 +106,9 @@ export function WorkspaceSidebarFooter({ expandedClassName, collapsedClassName, 
                     </button>
                 </Popover>
             ) : (
-                <Link to="/login" className={cn("flex h-10 items-center rounded-md text-xs text-foreground/65 hover:bg-surface-hover hover:text-foreground", collapsedClassName)} title={t("shell.login")}>
+                <AuthLoginLink className={cn("flex h-10 items-center rounded-md text-xs text-foreground/65 hover:bg-surface-hover hover:text-foreground", collapsedClassName)} title={t("shell.login")}>
                     <LogIn className="size-4 shrink-0" /><span className={expandedClassName}>{t("shell.login")}</span>
-                </Link>
+                </AuthLoginLink>
             )}
         </div>
     );

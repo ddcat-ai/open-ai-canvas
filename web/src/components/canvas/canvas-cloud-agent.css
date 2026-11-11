@@ -2152,9 +2152,9 @@ summary.agent-tool-step:hover {
 }
 
 .agent-composer-selection > .w-full {
-    min-width: 0;
-    max-width: 18rem;
-    flex: 1 1 18rem;
+    min-width: 7.5rem;
+    max-width: 13rem;
+    flex: 1 1 13rem;
 }
 
 .agent-composer-selection .agent-composer-model-trigger,
