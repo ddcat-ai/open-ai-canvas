@@ -25,10 +25,13 @@ import (
 	"yingce/backend/internal/skills"
 	"yingce/backend/internal/sms"
 	"yingce/backend/internal/tools"
+	"yingce/backend/internal/videoparser"
 	"yingce/backend/internal/workbench"
 )
 
 type Service struct {
+	videoLinkParserOnce       sync.Once
+	videoLinkParserSvc        *videoparser.Service
 	repo                      *repository.Repository
 	dataDir                   string
 	cancelMu                  sync.Mutex
@@ -133,8 +136,10 @@ const taskLogPayloadLimit = 4000
 
 type CreateTaskRequest struct {
 	creationPrepare *creationTaskPreparation
-	admission       *taskAdmission
-	workbenchKind   string
+	// 内部调用方的剩余预算；nil 沿用普通任务行为，非 nil 的 0 明确禁止付费。
+	billingChargeLimitMicrocredits *int64 `json:"-"`
+	admission                      *taskAdmission
+	workbenchKind                  string
 	// callerHoldsStorageMu 只给已经持有 Service.storageMu 的内部调用设置。
 	// 文件容量检查不能再锁一次，否则审批改参数会自锁。
 	callerHoldsStorageMu bool
@@ -214,6 +219,8 @@ func (s *Service) StartWorker() {
 	s.startEcommerceSkillSyncWorker(ctx)
 	s.startPaymentWorker(ctx)
 	s.startBillingAutoRefundWorker()
+	s.startVideoReplicationCostRecovery(ctx)
+	s.startVideoReplicationSyncWorker()
 	s.startArkPortraitWorker()
 	s.startDramaScheduler()
 	s.startInspirationFeedWorker()
@@ -365,6 +372,19 @@ func (s *Service) refreshTaskProviderState(task *model.Task) error {
 }
 
 func (s *Service) RetryTask(userID string, id string) (*model.Task, error) {
+	task, err := s.repo.TaskForUser(userID, id)
+	if err != nil {
+		return nil, err
+	}
+	var input struct {
+		Metadata struct {
+			ProjectID string `json:"videoReplicationProjectId"`
+			RunID     string `json:"videoReplicationRunId"`
+		} `json:"metadata"`
+	}
+	if json.Unmarshal([]byte(task.InputJSON), &input) == nil && (input.Metadata.ProjectID != "" || input.Metadata.RunID != "") {
+		return nil, BadAuthRequest("商品视频重试需要重新校验项目预算，请回到商品视频项目重新生成")
+	}
 	return s.taskLifecycle().retryTask(userID, id)
 }
 

@@ -84,6 +84,7 @@ const InvitePage = lazy(() => import("@/pages/invite"));
 const CreditsMarketPage = lazy(() => import("@/pages/credits-market-page").then((module) => ({ default: module.CreditsMarketPage })));
 const AgreementPage = lazy(() => import("@/pages/agreement"));
 const TestVoiceRecording = lazy(() => import("@/pages/test-voice-recording"));
+const VideoReplicationAdminPage = lazyAdminPage(() => import("@/pages/admin/video-replication-page"));
 const UserLayout = lazy(() => import("@/layouts/user-layout"));
 
 function deferred(element: ReactNode) {
@@ -260,6 +261,9 @@ export const router = createBrowserRouter([
                     { path: "models", element: <LogicalModelsPage /> },
                     { path: "ecommerce", element: <Navigate to="/admin/ecommerce/agent" replace /> },
                     { path: "ecommerce/agent", element: <EcommerceAgentConfigPage /> },
+                    { path: "video-agent", element: <Navigate to="/admin/video-agent/overview" replace /> },
+                    { path: "video-agent/:section", element: <VideoReplicationAdminPage /> },
+                    { path: "ecommerce/video", element: <Navigate to="/admin/video-agent/overview" replace /> },
                     { path: "ecommerce/library", element: <EcommerceManagementPage /> },
                     { path: "ecommerce/library/skills", element: <EcommerceManagementPage /> },
                     { path: "ecommerce/library/categories", element: <EcommerceManagementPage /> },

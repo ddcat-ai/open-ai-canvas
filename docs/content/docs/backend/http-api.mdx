@@ -5,6 +5,27 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 电商商品视频
+
+用户接口前缀为 `/api/video-replication/projects`，沿用登录 Cookie 和统一 JSON 信封，service 校验功能开关、项目及素材归属。分析和生成是显式写操作，生成需要有效方案确认和幂等键。
+
+| 方法及路径 | 用途 |
+| --- | --- |
+| `GET/POST /api/video-replication/projects` | 列表或创建项目 |
+| `GET/PATCH/DELETE /api/video-replication/projects/:id` | 读取、更新、删除当前用户项目 |
+| `POST /:id/assets`、`PUT /:id/assets/order`、`DELETE /:id/assets/:assetId` | 关联、排序、移除项目素材（路径沿用上述项目接口前缀） |
+| `POST /:id/link`、`POST /:id/link/stream` | 导入分享链接；stream 使用事件流汇报解析进度 |
+| `POST /:id/analyze`、`POST /:id/start`、`PUT /:id/storyboard` | 分析、启动流程、保存分镜修订 |
+| `POST /:id/plan`、`POST /:id/generate`、`POST /:id/compose` | 确认方案、提交分镜、合成成片 |
+| `POST /:id/cancel`、`POST /:id/runs/:runId/select` | 取消或选择镜头版本 |
+| `POST /:id/outputs/:outputId/comparison-download` | 返回对比视频文件，非 JSON 信封 |
+| `GET /api/video-replication/config` | 前台可用模型及功能配置 |
+| `GET/PUT /api/admin/video-replication` | 管理员读取、更新功能与模型配置 |
+| `GET /api/admin/video-replication/overview`、`/projects`、`/projects/:id` | 管理员运行总览与任务查看 |
+| `GET /api/video-parser/platforms`、`GET /api/admin/video-parser/health` | 支持的平台及管理员解析依赖诊断 |
+
+完整端点定义以 `handler/video_replication.go` 为准。后台凭据沿用渠道加密配置，不由项目入参传入；分享链接出站复用 SSRF 校验。Schema 108 及资源引用关系见[后端数据库](/docs/backend/backend-database)。
+
 ## Agent MCP
 
 所有接口使用登录 Cookie、统一业务信封和严格 JSON 入参。个人连接归属、平台管理员权限、连接启用状态和工具授权均在 service 层校验。

@@ -118,6 +118,11 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 				snapshot.Direct = append(snapshot.Direct, dramaReferences...)
 			}
 			if snapshotErr == nil {
+				var videoReferences []repository.ResourceDirectReference
+				videoReferences, snapshotErr = s.repo.VideoReplicationResourceReferences(userID, ownedIDs)
+				snapshot.Direct = append(snapshot.Direct, videoReferences...)
+			}
+			if snapshotErr == nil {
 				var logReferences []repository.ResourceDirectReference
 				logReferences, snapshotErr = s.repo.APICallLogResourceReferences(userID, ownedIDs)
 				snapshot.Direct = append(snapshot.Direct, logReferences...)
@@ -135,7 +140,7 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 					sharedAssetResourceIDs[reference.ResourceID] = struct{}{}
 					continue
 				}
-				if reference.Kind == "素材" || reference.Kind == repository.DramaResourceReferenceKind {
+				if reference.Kind == "素材" || reference.Kind == repository.DramaResourceReferenceKind || reference.Kind == repository.VideoReplicationResourceReferenceKind {
 					sharedAssetResourceIDs[reference.ResourceID] = struct{}{}
 					continue
 				}

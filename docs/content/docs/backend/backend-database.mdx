@@ -5,9 +5,9 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-## 二开与上游 v1.8.5 的迁移编号（Schema 107）
+## 二开与上游 v1.8.5 的迁移编号（Schema 108）
 
-当前 `CurrentSchemaVersion = 107`。二开版本已上线并使用 97–99：
+当前 `CurrentSchemaVersion = 108`。二开版本已上线并使用 97–99：
 
 | 版本 | 名称 | 二开用途 |
 | --- | --- | --- |
@@ -31,6 +31,19 @@ description: 影策后端核心持久化表与状态边界
 旧版文档中单独出现的 Schema 96–98 是上游原始编号；二开生产库应统一使用上面的 100–107 编号。升级前先备份，执行 `migrate-schema up` 与 `verify`，再启动新后端。
 
 二开旧库中无法证明原始哈希的 Agent 撤销快照在 103 迁移时保留快照内容并标记为 `not_undoable`，不再伪造撤销凭据，也不阻塞其余画布升级。
+
+## 商品视频替换（Schema 108）
+
+版本 108 `ecommerce_video_replication` 追加在已上线的 107 之后，保留 1–107 的名称与校验和，只新增四张表，不改写已有业务数据。功能包中的原始版本 99 不适用于二开数据库，不得覆盖现有 `user_uuid` 迁移。
+
+| 表 | 用途 |
+| --- | --- |
+| `video_replication_projects` | 按用户隔离的参考视频、分析、分镜、方案确认、预算与进度 |
+| `video_replication_assets` | 项目素材及其资源 ID、角色和媒体信息 |
+| `video_replication_shot_runs` | 分镜生成版本、任务、结果资源和提交幂等键 |
+| `video_replication_outputs` | 成片历史、合成任务、资源与输出幂等键 |
+
+素材与成片资源必须参与引用检查与孤儿清理保护。生成任务复用现有任务队列与账务；项目分析单独记录平台成本。SQLite → PostgreSQL 复制清单同时登记四张表。上线前备份数据库与 `.settings-key`，执行 `migrate-schema up` 和 `verify`；回滚后端应同时恢复匹配版本的数据库备份。
 
 ## Agent MCP（Schema 107）
 

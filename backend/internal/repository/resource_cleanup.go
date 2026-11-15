@@ -67,6 +67,13 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 				}
 			}
 		}
+		videoReferences, err := New(tx).VideoReplicationResourceReferences("", resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(videoReferences) > 0 {
+			return ErrResourceCleanupStillReferenced
+		}
 		logReferences, err := New(tx).APICallLogResourceReferences("", resourceIDs)
 		if err != nil {
 			return err

@@ -232,6 +232,18 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err != nil {
 		return nil, err
 	}
+	if req.billingChargeLimitMicrocredits != nil {
+		limit := *req.billingChargeLimitMicrocredits
+		if limit < 0 || (billingOrder != nil && billingOrder.AmountMicrocredits > limit) {
+			return nil, &AppError{Status: 400, Code: 400, Message: "模型调用报价超过已确认预算，尚未创建任务或扣费", Cause: repository.ErrBillingChargeLimit}
+		}
+		if billingOrder != nil {
+			// 每个任务只授权本次服务端报价，避免 Token 结算或线路切换占用其他片段的预算。
+			billingOrder.ChargeLimitSet = true
+			billingOrder.ChargeLimitMicrocredits = billingOrder.AmountMicrocredits
+			task.AuthorizedChargeMicrocredits = billingOrder.AmountMicrocredits
+		}
+	}
 	if req.admission != nil && billingOrder != nil {
 		if billingOrder.AmountMicrocredits > req.admission.MaxCharge {
 			return nil, BadAuthRequest("模型调用报价超过本轮 Agent 积分上限，尚未创建任务或扣费")

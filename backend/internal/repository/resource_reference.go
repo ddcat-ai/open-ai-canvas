@@ -127,6 +127,113 @@ func (r *Repository) ResourceStorageReferenceCount(resource *model.Resource, exc
 	return count, err
 }
 
+const VideoReplicationResourceReferenceKind = "商品视频"
+
+// VideoReplicationResourceReferences includes persisted inputs, derived media and historical outputs.
+// An empty user scope is reserved for cleanup's transaction-wide reference check.
+func (r *Repository) VideoReplicationResourceReferences(userID string, resourceIDs []string) ([]ResourceDirectReference, error) {
+	references := []ResourceDirectReference{}
+	if len(resourceIDs) == 0 {
+		return references, nil
+	}
+	wanted := make(map[string]bool, len(resourceIDs))
+	for _, id := range resourceIDs {
+		wanted[id] = true
+	}
+	scope := func() *gorm.DB {
+		query := r.db
+		if userID != "" {
+			query = query.Where("user_id = ?", userID)
+		}
+		return query
+	}
+	add := func(id, title, resourceID string) {
+		if resourceID != "" && wanted[resourceID] {
+			references = append(references, ResourceDirectReference{Kind: VideoReplicationResourceReferenceKind, ID: id, Title: title, ResourceID: resourceID})
+		}
+	}
+	// These documents store bare IDs in fields such as keyframeResourceId,
+	// instrumentalResourceId and sourceVoiceResourceId, beyond the canvas schema.
+	var walk func(any, string, string)
+	walk = func(value any, id, title string) {
+		switch value := value.(type) {
+		case map[string]any:
+			for key, child := range value {
+				key = strings.ToLower(key)
+				if strings.HasSuffix(key, "resourceid") {
+					if text, ok := child.(string); ok {
+						add(id, title, text)
+					}
+				} else if strings.HasSuffix(key, "resourceids") {
+					if items, ok := child.([]any); ok {
+						for _, item := range items {
+							if text, ok := item.(string); ok {
+								add(id, title, text)
+							}
+						}
+					}
+				} else {
+					walk(child, id, title)
+				}
+			}
+		case []any:
+			for _, child := range value {
+				walk(child, id, title)
+			}
+		}
+	}
+	document := func(id, title, raw string) error {
+		if strings.TrimSpace(raw) == "" {
+			return nil
+		}
+		var value any
+		if err := json.Unmarshal([]byte(raw), &value); err != nil {
+			return err
+		}
+		walk(value, id, title)
+		return nil
+	}
+	var projects []model.VideoReplicationProject
+	if err := scope().Select("id", "title", "analysis_json", "storyboard_json", "plan_json", "voice_cast_json").Find(&projects).Error; err != nil {
+		return nil, err
+	}
+	for _, project := range projects {
+		for _, raw := range []string{project.AnalysisJSON, project.StoryboardJSON, project.PlanJSON, project.VoiceCastJSON} {
+			if err := document(project.ID, project.Title, raw); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var inputs []model.VideoReplicationAsset
+	if err := scope().Select("id", "name", "resource_id", "profile_json").Find(&inputs).Error; err != nil {
+		return nil, err
+	}
+	for _, input := range inputs {
+		add(input.ID, input.Name, input.ResourceID)
+		if err := document(input.ID, input.Name, input.ProfileJSON); err != nil {
+			return nil, err
+		}
+	}
+	var runs []model.VideoReplicationShotRun
+	if err := scope().Select("id", "output_resource_id", "parameters_json").Find(&runs).Error; err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		add(run.ID, "镜头版本", run.OutputResourceID)
+		if err := document(run.ID, "镜头版本", run.ParametersJSON); err != nil {
+			return nil, err
+		}
+	}
+	var outputs []model.VideoReplicationOutput
+	if err := scope().Select("id", "resource_id").Find(&outputs).Error; err != nil {
+		return nil, err
+	}
+	for _, output := range outputs {
+		add(output.ID, "成片版本", output.ResourceID)
+	}
+	return references, nil
+}
+
 func (r *Repository) ResourceReferenceSnapshot(userID string, excludingAssetID string, resourceIDs []string) (ResourceReferenceSnapshot, error) {
 	return r.ResourceReferenceSnapshotExcludingAssets(userID, []string{excludingAssetID}, resourceIDs)
 }
@@ -146,6 +253,11 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		return snapshot, err
 	}
 	snapshot.Direct = append(snapshot.Direct, dramaReferences...)
+	videoReferences, err := r.VideoReplicationResourceReferences(userID, resourceIDs)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Direct = append(snapshot.Direct, videoReferences...)
 	logReferences, err := r.APICallLogResourceReferences(userID, resourceIDs)
 	if err != nil {
 		return snapshot, err
@@ -479,6 +591,13 @@ func (r *Repository) DeleteAssetAndResources(userID string, assetID string, reso
 
 func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, resourceIDs []string, deletionJobs []model.ResourceDeletionJob, deleteReferencedResources bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		videoReferences, err := New(tx).VideoReplicationResourceReferences(userID, resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(videoReferences) > 0 {
+			return ErrAdminResourceStillReferenced
+		}
 		logReferences, err := New(tx).APICallLogResourceReferences(userID, resourceIDs)
 		if err != nil {
 			return err

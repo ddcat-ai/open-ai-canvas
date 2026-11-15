@@ -52,6 +52,13 @@ func (r *Repository) DeleteAdminResources(resources []model.Resource, deletionJo
 		if err := New(tx).RequireNoCanvasHistoryReferences(resourceIDs); err != nil {
 			return err
 		}
+		videoReferences, err := New(tx).VideoReplicationResourceReferences("", resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(videoReferences) > 0 {
+			return ErrAdminResourceStillReferenced
+		}
 		logReferences, err := New(tx).APICallLogResourceReferences("", resourceIDs)
 		if err != nil {
 			return err
