@@ -58,8 +58,8 @@ func TestOfficialTextMultimodalCompatibleProfiles(t *testing.T) {
 			})
 		}
 	}
-	if count != 25 {
-		t.Fatalf("compatible text profiles covered = %d, want 25 including custom a6api-chat (Azure covered separately)", count)
+	if count != 26 {
+		t.Fatalf("compatible text profiles covered = %d, want 26 including Qwen Omni and custom a6api-chat (Azure covered separately)", count)
 	}
 }
 

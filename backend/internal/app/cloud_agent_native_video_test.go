@@ -2,9 +2,9 @@ package app
 
 import "testing"
 
-func TestNativeVideoProtocolDefaultsIncludeA6API(t *testing.T) {
+func TestNativeVideoProtocolDefaultsIncludeMultimodalProviders(t *testing.T) {
 	protocols := cloneNativeVideoDefaults()
-	for _, want := range []string{"chat-completion", "openai-response", "gemini-generate-content", "wagaga-gemini", "a6api-chat"} {
+	for _, want := range []string{"km-kemei-qwen-omni", "chat-completion", "openai-response", "gemini-generate-content", "wagaga-gemini", "a6api-chat"} {
 		if !nativeVideoProtocolAllowed(want, protocols) {
 			t.Fatalf("default native video protocols missing %q: %v", want, protocols)
 		}

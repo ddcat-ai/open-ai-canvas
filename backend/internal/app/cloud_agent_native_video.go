@@ -17,6 +17,7 @@ import (
 const nativeVideoProtocolsSettingKey = "cloud_agent_native_video_protocols"
 
 var defaultNativeVideoProtocols = []string{
+	"km-kemei-qwen-omni",
 	"chat-completion",
 	"openai-response",
 	"gemini-generate-content",
