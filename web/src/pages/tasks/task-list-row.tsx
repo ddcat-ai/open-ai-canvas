@@ -52,8 +52,8 @@ export function TaskListRow({
         <article className="task-center-row" data-tone={taskTone(task)} onClick={openFromRow}>
             <TaskPreviewThumbnail task={task} onOpen={onPreview} />
             <div className="task-center-row-main">
-                <button type="button" className="task-center-row-title" title={task.prompt} onClick={onOpen}>
-                    {task.prompt || t("library.tasks.row.untitled")}
+                <button type="button" className="task-center-row-title" title={task.promptHidden ? undefined : task.prompt} onClick={onOpen}>
+                    {(task.promptHidden ? formatTaskKind(task) : task.prompt) || t("library.tasks.row.untitled")}
                 </button>
                 <div className="task-center-row-meta">
                     <TaskStatusPill task={task} />

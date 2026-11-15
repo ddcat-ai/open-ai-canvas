@@ -250,6 +250,7 @@ export type WorkbenchTaskSnapshot = {
 
 /** 从任务详情的安全输入里恢复工作台参数；列表摘要没有 inputJson，返回 null。 */
 export function workbenchTaskSnapshot(task: GenerationTask): WorkbenchTaskSnapshot | null {
+    if (task.promptHidden) return null;
     const input = parseWorkbenchInput(task.inputJson);
     if (!input) return null;
     const metadata = input.metadata && typeof input.metadata === "object" ? (input.metadata as Record<string, any>) : {};

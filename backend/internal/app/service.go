@@ -294,6 +294,9 @@ func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]Ta
 	if err != nil {
 		return nil, err
 	}
+	if err := s.applyTasksPromptVisibility(userID, tasks); err != nil {
+		return nil, err
+	}
 	orders, err := s.repo.BillingOrdersByTaskIDs(userID, taskBillingTaskIDs(tasks))
 	if err != nil {
 		return nil, err
@@ -326,6 +329,9 @@ func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]Ta
 func (s *Service) Task(userID string, id string) (*model.Task, error) {
 	task, err := s.repo.TaskForUser(userID, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.applyTaskPromptVisibility(task); err != nil {
 		return nil, err
 	}
 	s.hydrateTaskProviderRequestID(task)
@@ -372,8 +378,14 @@ func (s *Service) refreshTaskProviderState(task *model.Task) error {
 }
 
 func (s *Service) RetryTask(userID string, id string) (*model.Task, error) {
+	if s.IsDraining() {
+		return nil, &AppError{Status: 503, Code: 503, Message: "服务正在维护，暂不接受任务重试", Retryable: true}
+	}
 	task, err := s.repo.TaskForUser(userID, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.applyTaskPromptVisibility(task); err != nil {
 		return nil, err
 	}
 	var input struct {
@@ -385,15 +397,49 @@ func (s *Service) RetryTask(userID string, id string) (*model.Task, error) {
 	if json.Unmarshal([]byte(task.InputJSON), &input) == nil && (input.Metadata.ProjectID != "" || input.Metadata.RunID != "") {
 		return nil, BadAuthRequest("商品视频重试需要重新校验项目预算，请回到商品视频项目重新生成")
 	}
-	return s.taskLifecycle().retryTask(userID, id)
+	retried, err := s.taskLifecycle().retryTask(userID, id)
+	if err != nil {
+		return nil, err
+	}
+	retried.PromptHidden = retried.PromptHidden || task.PromptHidden
+	return taskForOutput(*retried), nil
 }
 
 func (s *Service) CancelTask(ctx context.Context, userID string, id string) (*model.Task, error) {
-	return s.taskLifecycle().cancelTask(ctx, userID, id)
+	original, err := s.repo.TaskForUser(userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.applyTaskPromptVisibility(original); err != nil {
+		return nil, err
+	}
+	task, err := s.taskLifecycle().cancelTask(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	task.PromptHidden = task.PromptHidden || original.PromptHidden
+	return taskForOutput(*task), nil
 }
 
 func (s *Service) TaskLogs(userID string, id string) ([]model.TaskLog, error) {
-	return s.repo.TaskLogs(userID, id)
+	task, err := s.repo.TaskForUser(userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.applyTaskPromptVisibility(task); err != nil {
+		return nil, err
+	}
+	logs, err := s.repo.TaskLogs(userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if taskPromptIsHidden(*task) {
+		for index := range logs {
+			logs[index].Message = "任务执行日志"
+			logs[index].Payload = ""
+		}
+	}
+	return logs, nil
 }
 
 func (s *Service) ProcessNextTask() error {

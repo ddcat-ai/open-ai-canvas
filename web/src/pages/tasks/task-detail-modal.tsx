@@ -70,7 +70,7 @@ export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, ca
     );
 }
 
-function TaskDetailContent({
+export function TaskDetailContent({
     task,
     loading,
     logs,
@@ -100,8 +100,8 @@ function TaskDetailContent({
     const retryBlocked = isTaskRetryBlocked(task);
     const stageLabel = generationTaskStageLabel(task);
     const mediaUrls = resultMediaUrls(task.resultJson);
-    const title = task.prompt || t("library.tasks.row.untitled");
-    const parameters = taskParameterFields(task.inputJson);
+    const title = (task.promptHidden ? formatTaskKind(task) : task.prompt) || t("library.tasks.row.untitled");
+    const parameters = taskParameterFields(task.promptHidden ? undefined : task.inputJson);
     const facts: Array<{ label: string; value: string }> = [
         { label: t("library.tasks.detail.status"), value: generationTaskStatusLabel(task) },
         ...(task.mediaStage ? [{ label: t("library.tasks.detail.delivery"), value: mediaDeliverySummary(task.status, task.mediaStage) }] : []),
@@ -173,18 +173,20 @@ function TaskDetailContent({
                         </section>
                     ) : null}
 
-                    <section className="task-detail-section">
-                        <div className="task-detail-section-head">
-                            <h3>{t("library.tasks.detail.prompt")}</h3>
-                            {task.prompt ? (
-                                <button type="button" className="task-detail-text-action" onClick={() => onCopy(task.prompt)}>
-                                    <Copy aria-hidden="true" />
-                                    {t("library.tasks.detail.copyPrompt")}
-                                </button>
-                            ) : null}
-                        </div>
-                        <p className="task-detail-prompt">{loading && !task.prompt ? t("library.tasks.detail.loading") : task.prompt || t("library.tasks.detail.none")}</p>
-                    </section>
+                    {!task.promptHidden ? (
+                        <section className="task-detail-section">
+                            <div className="task-detail-section-head">
+                                <h3>{t("library.tasks.detail.prompt")}</h3>
+                                {task.prompt ? (
+                                    <button type="button" className="task-detail-text-action" onClick={() => onCopy(task.prompt)}>
+                                        <Copy aria-hidden="true" />
+                                        {t("library.tasks.detail.copyPrompt")}
+                                    </button>
+                                ) : null}
+                            </div>
+                            <p className="task-detail-prompt">{loading && !task.prompt ? t("library.tasks.detail.loading") : task.prompt || t("library.tasks.detail.none")}</p>
+                        </section>
+                    ) : null}
 
                     <section className="task-detail-section">
                         <h3>{t("library.tasks.detail.logs")}</h3>
@@ -245,10 +247,12 @@ function TaskDetailContent({
                         )}
                     </section>
 
-                    <details className="task-detail-raw">
-                        <summary>{t("library.tasks.detail.result")}</summary>
-                        <pre>{loading && !task.resultJson ? t("library.tasks.detail.loading") : formatTaskJson(task.resultJson)}</pre>
-                    </details>
+                    {!task.promptHidden ? (
+                        <details className="task-detail-raw">
+                            <summary>{t("library.tasks.detail.result")}</summary>
+                            <pre>{loading && !task.resultJson ? t("library.tasks.detail.loading") : formatTaskJson(task.resultJson)}</pre>
+                        </details>
+                    ) : null}
                 </aside>
             </div>
 

@@ -25,6 +25,7 @@ export type GalleryBatch = {
     key: string;
     createdAt: string;
     prompt: string;
+    promptHidden?: boolean;
     toolName?: string;
     modelLabel?: string;
     chips: string[];
@@ -62,7 +63,7 @@ export type GalleryActions = {
 
 export function galleryBatchMatches(batch: GalleryBatch, filter: GalleryFilter, query: string) {
     const normalized = query.trim().toLocaleLowerCase();
-    if (normalized && !`${batch.prompt} ${batch.toolName || ""}`.toLocaleLowerCase().includes(normalized)) return false;
+    if (normalized && !`${batch.promptHidden ? "" : batch.prompt} ${batch.toolName || ""}`.toLocaleLowerCase().includes(normalized)) return false;
     if (filter === "active") return batch.counts.active > 0 || batch.submitting;
     if (filter === "done") return batch.counts.done > 0;
     if (filter === "failed") return batch.counts.failed > 0 || batch.resumable > 0;
@@ -141,7 +142,13 @@ function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile:
                 <video ref={videoRef} src={output.url} muted loop playsInline preload="metadata" onLoadedMetadata={(event) => reportSize(event.currentTarget.videoWidth, event.currentTarget.videoHeight)} onError={() => setFailed(true)} />
             )
         ) : (
-            <img src={output.thumbUrl || output.url} alt={batch.prompt.slice(0, 40) || "生成结果"} loading="lazy" onLoad={(event) => reportSize(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
+            <img
+                src={output.thumbUrl || output.url}
+                alt={(batch.promptHidden ? "" : batch.prompt.slice(0, 40)) || "生成结果"}
+                loading="lazy"
+                onLoad={(event) => reportSize(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+                onError={() => setFailed(true)}
+            />
         );
     return (
         <div
@@ -258,7 +265,7 @@ const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }:
         ...(batch.localOnly && !batch.submitting ? [{ key: "dismiss", label: "移除这组记录" }] : []),
     ];
     return (
-        <article ref={ref} className="wb-batch" aria-label={batch.prompt.slice(0, 60) || "生成批次"}>
+        <article ref={ref} className="wb-batch" aria-label={(batch.promptHidden ? "" : batch.prompt.slice(0, 60)) || "生成批次"}>
             <header className="wb-batch-head">
                 <div className="wb-batch-meta">
                     <RelativeTime value={batch.createdAt} />
@@ -266,18 +273,20 @@ const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }:
                     {batch.modelLabel ? <span>{batch.modelLabel}</span> : null}
                 </div>
                 <div className="wb-batch-actions">
-                    {batch.tasks.length ? (
+                    {batch.tasks.length && !batch.promptHidden ? (
                         <Tooltip title="复用这组的场景、素材和参数">
                             <button type="button" className="wb-icon-button" data-icon-only aria-label="复用参数" onClick={() => actions.reuse(batch)}>
                                 <SquarePen />
                             </button>
                         </Tooltip>
                     ) : null}
-                    <Tooltip title="复制提示词">
-                        <button type="button" className="wb-icon-button" data-icon-only aria-label="复制提示词" disabled={!batch.prompt} onClick={() => actions.copyPrompt(batch)}>
-                            <Copy />
-                        </button>
-                    </Tooltip>
+                    {!batch.promptHidden ? (
+                        <Tooltip title="复制提示词">
+                            <button type="button" className="wb-icon-button" data-icon-only aria-label="复制提示词" disabled={!batch.prompt} onClick={() => actions.copyPrompt(batch)}>
+                                <Copy />
+                            </button>
+                        </Tooltip>
+                    ) : null}
                     {batch.outputs.length ? (
                         <Tooltip title={batch.outputs.length > 1 ? `下载全部 ${batch.outputs.length} 个` : "下载"}>
                             <button type="button" className="wb-icon-button" data-icon-only aria-label="下载全部" onClick={() => actions.downloadAll(batch)}>
@@ -306,9 +315,11 @@ const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }:
                     ) : null}
                 </div>
             </header>
-            <p className="wb-batch-prompt" title={batch.prompt}>
-                {batch.prompt || "（无提示词）"}
-            </p>
+            {!batch.promptHidden ? (
+                <p className="wb-batch-prompt" title={batch.prompt}>
+                    {batch.prompt || "（无提示词）"}
+                </p>
+            ) : null}
             <div className="wb-batch-tags">
                 {batch.chips.map((chip) => (
                     <span key={chip} className="wb-tag">

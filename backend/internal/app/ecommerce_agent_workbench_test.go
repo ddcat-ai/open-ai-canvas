@@ -359,13 +359,33 @@ func TestEcommerceWorkbenchPlanningUsesSharedTaskAndSingleOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(task.Prompt, "untrusted") || !strings.Contains(task.Prompt, "蓝色耳机") {
+	executionTask, err := svc.repo.Task(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(executionTask.Prompt, "untrusted") || !strings.Contains(executionTask.Prompt, "蓝色耳机") {
 		t.Fatal("untrusted client draft used")
+	}
+	var executionInput canvasGenerationInput
+	if err := json.Unmarshal([]byte(executionTask.InputJSON), &executionInput); err != nil {
+		t.Fatal(err)
+	}
+	savedDraft, _ := executionInput.Metadata["ecommerceDraft"].(map[string]any)
+	if stringValue(savedDraft["productName"]) != "蓝色耳机" {
+		t.Fatal("execution input lost the authoritative server draft")
 	}
 	// The planning prompt carries the compact direction, not stored knowledge copies.
 	selectedJSON, _ := json.Marshal(ecommerceCompactStrategy(selection.PlanningContext))
-	if !strings.Contains(task.Prompt, ecommerceagent.WorkbenchDetailPlanningMethod) || !strings.Contains(task.Prompt, string(selectedJSON)) {
+	if !strings.Contains(executionTask.Prompt, ecommerceagent.WorkbenchDetailPlanningMethod) || !strings.Contains(executionTask.Prompt, string(selectedJSON)) {
 		t.Fatal("detail method or confirmed direction missing from planning task")
+	}
+	if !task.PromptHidden || task.Prompt != "" {
+		t.Fatal("public planning task exposed its prompt")
+	}
+	for _, private := range []string{"ecommerceDraft", "蓝色耳机", ecommerceagent.WorkbenchDetailPlanningMethod, string(selectedJSON)} {
+		if strings.Contains(task.InputJSON, private) {
+			t.Fatalf("public planning input exposed internal context: %s", private)
+		}
 	}
 	if err := db.Model(project).Update("draft_json", `{"productName":"later-edit"}`).Error; err != nil {
 		t.Fatal(err)

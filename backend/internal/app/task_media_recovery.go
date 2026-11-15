@@ -353,6 +353,9 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.applyTaskPromptVisibility(task); err != nil {
+		return nil, err
+	}
 	if task.MediaRecoveryJSON == "" {
 		return nil, BadAuthRequest("该任务没有可恢复的作品，请先核对上游结果")
 	}
@@ -406,6 +409,7 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 	if err := s.repo.RequeueTaskMediaRecovery(task, encrypted); err != nil {
 		if errors.Is(err, repository.ErrTaskStateConflict) {
 			if latest, readErr := s.repo.TaskForUser(userID, task.ID); readErr == nil && (latest.Status == model.TaskStatusQueued || latest.Status == model.TaskStatusRunning || latest.Status == model.TaskStatusSucceeded) {
+				latest.PromptHidden = task.PromptHidden
 				return taskForOutput(*latest), nil
 			}
 		}
@@ -415,6 +419,7 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	next.PromptHidden = task.PromptHidden
 	return taskForOutput(*next), nil
 }
 

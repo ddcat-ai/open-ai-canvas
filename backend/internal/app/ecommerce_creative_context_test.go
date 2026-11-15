@@ -102,16 +102,28 @@ func TestEcommerceCreativeAdmissionPreservesOwnershipChargesAndSelectedStyle(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(task.Prompt, ecommerceagent.CreativeKnowledgeVersion) {
+	executionTask, err := svc.repo.Task(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(executionTask.Prompt, ecommerceagent.CreativeKnowledgeVersion) {
 		t.Fatal("queued task lost knowledge")
 	}
 	var saved map[string]any
-	if err := json.Unmarshal([]byte(task.InputJSON), &saved); err != nil {
+	if err := json.Unmarshal([]byte(executionTask.InputJSON), &saved); err != nil {
 		t.Fatal(err)
 	}
 	metadata := saved["metadata"].(map[string]any)
 	if stringValue(metadata["ecommerceProjectId"]) != project.ID || stringValue(metadata["source"]) != "ecommerce-agent" {
 		t.Fatal("client changed ownership snapshot")
+	}
+	if !task.PromptHidden || task.Prompt != "" {
+		t.Fatal("public planning task exposed its prompt")
+	}
+	for _, private := range []string{ecommerceagent.CreativeKnowledgeVersion, "ecommerceDraft", response.Directions[1].Name, "4–10字主题标题"} {
+		if strings.Contains(task.InputJSON, private) {
+			t.Fatalf("public planning input exposed internal context: %s", private)
+		}
 	}
 	db.Model(&model.BillingOrder{}).Where("task_id = ?", task.ID).Count(&after)
 	if after != 1 {

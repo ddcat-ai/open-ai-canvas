@@ -20,7 +20,7 @@ func TestExportDiagnosticBundleRedactsSensitiveValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Task{}, &model.TaskLog{}, &model.ApiCallLog{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskLog{}, &model.ApiCallLog{}, &model.EcommerceProject{}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

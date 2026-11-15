@@ -553,6 +553,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         const build = (group: WorkbenchTaskGroup | null, local: LocalBatch | undefined): GalleryBatch => {
             const groupTasks = group?.tasks || [];
             const first = groupTasks[0];
+            const promptHidden = groupTasks.some((task) => task.promptHidden || details[task.id]?.promptHidden);
             const snapshot = first ? workbenchTaskSnapshot(details[first.id] || first) : null;
             const parameters = local?.parameters || snapshot?.parameters || {};
             const key = group?.key || `batch:${local!.id}`;
@@ -614,7 +615,8 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
             return {
                 key,
                 createdAt: local?.createdAt || group?.createdAt || new Date().toISOString(),
-                prompt: local?.prompt || first?.prompt || "",
+                promptHidden,
+                prompt: promptHidden ? "" : local?.prompt || first?.prompt || "",
                 ...(toolName ? { toolName } : {}),
                 modelLabel: local?.modelLabel || taskModelLabel(first),
                 chips: workbenchParameterSummary(kind, parameters, counts.total),
@@ -1157,7 +1159,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
 
     const restoreBatch = async (batch: GalleryBatch, sourceTask?: GenerationTask) => {
         const first = sourceTask || batch.tasks[0];
-        if (!first) return;
+        if (!first || batch.promptHidden || first.promptHidden) return;
         let detail = details[first.id];
         if (!detail?.inputJson) {
             try {
@@ -1168,6 +1170,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 return;
             }
         }
+        if (detail.promptHidden) return;
         const snapshot = workbenchTaskSnapshot(detail);
         if (!snapshot || snapshot.kind !== kind) {
             message.warning("这组作品没有可复用的参数");
@@ -1293,7 +1296,9 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         cancelTask: (task) => void cancelTask(task),
         retryTask: (task) => void retryTask(task),
         reuse: (batch) => void restoreBatch(batch),
-        copyPrompt: (batch) => void copyText(batch.prompt),
+        copyPrompt: (batch) => {
+            if (!batch.promptHidden) void copyText(batch.prompt);
+        },
         downloadAll: (batch) =>
             void downloadOutputs(
                 batch.outputs.map((output, index) => ({ output, ordinal: index + 1 })),

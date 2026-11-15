@@ -23,6 +23,7 @@ type TaskSummary struct {
 	CanRecoverMedia           bool                       `json:"canRecoverMedia,omitempty"`
 	Progress                  int                        `json:"progress"`
 	Prompt                    string                     `json:"prompt"`
+	PromptHidden              bool                       `json:"promptHidden,omitempty"`
 	Operation                 string                     `json:"operation,omitempty"`
 	Provider                  string                     `json:"provider,omitempty"`
 	Model                     string                     `json:"model,omitempty"`
@@ -120,6 +121,13 @@ func taskBillingTaskIDs(tasks []model.Task) []string {
 }
 
 func taskSummaryForOutput(task model.Task) TaskSummary {
+	task.PromptHidden = taskPromptIsHidden(task)
+	if task.PromptHidden {
+		task.Prompt = ""
+		if strings.TrimSpace(task.ProviderCancelError) != "" {
+			task.ProviderCancelError = "上游取消状态暂未确认，请稍后查看"
+		}
+	}
 	errorCode := ""
 	if isContentModerationFailure(task.Error) {
 		errorCode = contentModerationErrorCode
@@ -135,6 +143,7 @@ func taskSummaryForOutput(task model.Task) TaskSummary {
 		CanRecoverMedia:           task.MediaRecoveryJSON != "" && task.Status == model.TaskStatusFailed,
 		Progress:                  task.Progress,
 		Prompt:                    truncateRunes(task.Prompt, 500),
+		PromptHidden:              task.PromptHidden,
 		Operation:                 task.Operation,
 		Provider:                  task.Provider,
 		Model:                     task.Model,
@@ -325,15 +334,38 @@ func truncateRunes(value string, limit int) string {
 }
 
 func taskForOutput(task model.Task) *model.Task {
+	task.PromptHidden = taskPromptIsHidden(task)
+	originalPrompt := task.Prompt
+	if task.PromptHidden {
+		task.Prompt = ""
+		if isPromptProtectedMediaTask(task) {
+			task.ResultJSON = protectedTaskResultJSON(task.ResultJSON)
+			task.TextDraft = ""
+		}
+	}
 	task.CanRecoverMedia = task.MediaRecoveryJSON != "" && task.Status == model.TaskStatusFailed
 	task.Diagnostic = taskExecutionDiagnostic(&task)
-	task.InputJSON = publicTaskInputJSON(task.InputJSON)
+	if task.PromptHidden {
+		task.InputJSON = protectedTaskInputJSON(task.InputJSON)
+	} else {
+		task.InputJSON = publicTaskInputJSON(task.InputJSON)
+	}
+	if task.PromptHidden && originalPrompt != "" {
+		task.Error = strings.ReplaceAll(task.Error, originalPrompt, "内部提示词已隐藏")
+		task.Stage = strings.ReplaceAll(task.Stage, originalPrompt, "内部提示词已隐藏")
+		if task.Diagnostic != nil {
+			task.Diagnostic.SafeMessage = strings.ReplaceAll(task.Diagnostic.SafeMessage, originalPrompt, "内部提示词已隐藏")
+		}
+	}
 	// Task.Error 可能来自历史记录中的“前置原因；上游：原文”。
 	// 普通用户任务接口只返回可行动提示，完整上游诊断留在后台请求日志。
 	if strings.TrimSpace(task.Error) != "" {
 		task.Error = userFacingTaskError(task.Error)
 	}
 	task.ProviderCancelError = sanitizeUserVisibleError(task.ProviderCancelError)
+	if task.PromptHidden && strings.TrimSpace(task.ProviderCancelError) != "" {
+		task.ProviderCancelError = "上游取消状态暂未确认，请稍后查看"
+	}
 	// 普通任务接口只暴露前台模型身份；渠道模型和供应线路属于管理员内部信息。
 	task.LogicalModelRevisionID = ""
 	task.RouteID = ""

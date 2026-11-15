@@ -208,6 +208,10 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err := s.ensureTaskProjectActive(userID, req.ProjectID); err != nil {
 		return nil, err
 	}
+	// Resolve legacy ecommerce project identity before any billing or task creation.
+	if err := s.applyTaskPromptVisibility(&task); err != nil {
+		return nil, err
+	}
 	// Agent roots are durable control-plane carriers, not model calls. They
 	// must not reserve credits or enter the worker queue; Pi creates the
 	// billable cloud_agent_step task for each actual model request instead.

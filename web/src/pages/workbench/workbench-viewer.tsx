@@ -60,7 +60,8 @@ export function WorkbenchViewer({
     const [size, setSize] = useState<{ key: string; width: number; height: number } | null>(null);
     const [failedKey, setFailedKey] = useState("");
     const open = Boolean(batch && output);
-    const prompt = detail?.prompt || task?.prompt || batch?.prompt || "";
+    const promptHidden = detail?.promptHidden || task?.promptHidden || batch?.promptHidden;
+    const prompt = promptHidden ? "" : detail?.prompt || task?.prompt || batch?.prompt || "";
 
     useEffect(() => {
         if (!open) return;
@@ -144,16 +145,18 @@ export function WorkbenchViewer({
                             </button>
                         </header>
                         <div className="wb-viewer-scroll">
-                            <section className="wb-viewer-block">
-                                <div className="wb-viewer-block-head">
-                                    <span>提示词</span>
-                                    <button type="button" className="wb-text-link" disabled={!prompt} onClick={() => onCopyPrompt(prompt)}>
-                                        <Copy />
-                                        复制
-                                    </button>
-                                </div>
-                                <p className="wb-viewer-prompt">{prompt || "（无提示词）"}</p>
-                            </section>
+                            {!promptHidden ? (
+                                <section className="wb-viewer-block">
+                                    <div className="wb-viewer-block-head">
+                                        <span>提示词</span>
+                                        <button type="button" className="wb-text-link" disabled={!prompt} onClick={() => onCopyPrompt(prompt)}>
+                                            <Copy />
+                                            复制
+                                        </button>
+                                    </div>
+                                    <p className="wb-viewer-prompt">{prompt || "（无提示词）"}</p>
+                                </section>
+                            ) : null}
                             {batch.chips.length ? (
                                 <div className="wb-viewer-tags">
                                     {batch.chips.map((chip) => (
@@ -217,7 +220,7 @@ export function WorkbenchViewer({
                                         做成视频
                                     </Button>
                                 ) : null}
-                                {task ? (
+                                {task && !promptHidden ? (
                                     <Button icon={<SquarePen />} onClick={() => onReuse(task)}>
                                         复用参数
                                     </Button>

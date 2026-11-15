@@ -32,6 +32,8 @@ export type GenerationTask = {
     mediaStage?: "download" | "upload" | "local_save" | "register" | "completed" | "checkpoint";
     canRecoverMedia?: boolean;
     prompt: string;
+    /** 服务端已隐藏内部生成提示词，界面不得从旧摘要或参数恢复。 */
+    promptHidden?: boolean;
     operation?: string;
     provider?: string;
     model?: string;

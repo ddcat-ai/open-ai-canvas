@@ -74,7 +74,7 @@ func (s *Service) CompleteTextReplayTask(userID string, taskID string, text stri
 	if compactErr := s.finalizeTaskTextReplay(taskID, model.TaskStatusSucceeded); compactErr != nil {
 		_ = s.log(userID, taskID, "error", "文本回放窗口更新失败", compactErr.Error())
 	}
-	return s.repo.TaskForUser(userID, taskID)
+	return s.Task(userID, taskID)
 }
 
 func (s *Service) AppendTaskTextDelta(userID string, taskID string, content string) (*model.TaskTextDelta, error) {
@@ -108,6 +108,20 @@ func (s *Service) TaskTextReplay(userID string, taskID string, after int64) (*Te
 	if err != nil {
 		return nil, err
 	}
+	if err := s.applyTaskPromptVisibility(task); err != nil {
+		return nil, err
+	}
+	if isPromptProtectedMediaTask(*task) && taskPromptIsHidden(*task) {
+		message := ""
+		if strings.TrimSpace(task.Error) != "" {
+			message = "任务执行失败，请返回项目查看状态"
+		}
+		return &TextReplayResult{
+			Deltas:   []model.TaskTextDelta{},
+			Complete: task.Status == model.TaskStatusSucceeded || task.Status == model.TaskStatusFailed || task.Status == model.TaskStatusCancelled,
+			Status:   task.Status, Stage: task.Stage, Progress: task.Progress, Error: message,
+		}, nil
+	}
 	deltas, err := s.repo.TaskTextDeltas(userID, taskID, after, 1000)
 	if err != nil {
 		return nil, err
@@ -119,6 +133,9 @@ func (s *Service) TaskTextReplay(userID string, taskID string, after int64) (*Te
 	}
 	if task.Status == model.TaskStatusSucceeded {
 		result.FinalText = taskResultText(task.ResultJSON)
+	}
+	if taskPromptIsHidden(*task) && strings.TrimSpace(result.Error) != "" {
+		result.Error = "任务执行失败，请返回项目查看状态"
 	}
 	return result, nil
 }

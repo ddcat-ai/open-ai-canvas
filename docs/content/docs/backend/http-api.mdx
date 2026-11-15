@@ -182,6 +182,14 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 `GET /api/workbench/tasks` 与 `GET /api/tasks` 的列表项对 `metadata.source=workbench` 且批次合法的任务返回 `clientContext.batchId`、`batchIndex`、`batchCount`（`batchIndex` 为 0 时省略）；任务详情的 `inputJson.workbench.batch` 保留同一批次。旧任务没有批次，页面按单任务展示。
 
+## 电商 Agent 任务提示词展示
+
+前台任务列表与详情对电商 Agent 来源返回 `promptHidden: true` 和空 `prompt`。判断依据是电商图片 / 商品视频的任务来源标记，或旧任务关联的当前用户电商项目；不依赖任务完成状态，也不要求重跑或修改历史数据。详情只投影归属 ID、已过滤的工作台规格、资源引用及批次；不返回输入中的生成提示词、策划草稿、供应商扩展和完整快照。媒体结果中的提示词回显字段也过滤。
+
+创作历史、图片生成、视频生成页面应以该标记优先于旧缓存：不展示提示词或提示词预览标题，不提供复制、复用提示词和原始结果 JSON。策划文本正文仍供电商业务流程使用，但不在创作历史中展开原始结果。面向用户的日志与诊断导出不返回受保护任务的原始 Payload；媒体任务的文本回放不提供正文。普通创作的用户提示词保持原有展示。
+
+该字段是计算出的读模型，不新增数据库列；任务执行输入、原始生成提示词和管理员请求日志保留，管理员仍通过受保护的后台请求明细查看生成内容。前台页面即使由管理员账号访问也遵循同一隐藏规则。
+
 ## 图片响应格式
 
 渠道模型的 `capabilityConfig.image.responseFormat` 包含 `supported` 和可选的 `default`。默认值为 `auto`，表示请求中不发送 `response_format`，由上游决定返回 URL 或 Base64；`b64_json` 和 `url` 会分别强制发送对应值。该配置按模型保存，不根据 `openai-image` 协议名称自动推断，避免兼容网关不接受 Base64 时生成失败。需要持久化 Base64 结果的模型（例如已验证的 ddcat 图片模型）应将默认值设为 `b64_json`。

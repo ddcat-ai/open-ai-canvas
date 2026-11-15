@@ -43,7 +43,18 @@ func (s *Service) QueryFailedVideoTask(ctx context.Context, userID string, taskI
 	if err != nil {
 		return nil, err
 	}
-	return s.queryFailedVideoTask(ctx, task, strings.TrimSpace(userID))
+	if err := s.applyTaskPromptVisibility(task); err != nil {
+		return nil, err
+	}
+	result, err := s.queryFailedVideoTask(ctx, task, strings.TrimSpace(userID))
+	if err != nil {
+		return nil, err
+	}
+	if result.Task != nil {
+		result.Task.PromptHidden = result.Task.PromptHidden || task.PromptHidden
+		result.Task = taskForOutput(*result.Task)
+	}
+	return result, nil
 }
 
 func (s *Service) AdminQueryFailedVideoTask(ctx context.Context, actor *model.User, logID string, requestedProviderID string) (result *ProviderTaskQueryResult, returnErr error) {

@@ -32,6 +32,7 @@ type Task struct {
 	Stage                        string                   `json:"stage" gorm:"size:80"`
 	Progress                     int                      `json:"progress"`
 	Prompt                       string                   `json:"prompt"`
+	PromptHidden                 bool                     `json:"promptHidden,omitempty" gorm:"-"`
 	Operation                    string                   `json:"operation" gorm:"size:64"`
 	Provider                     string                   `json:"provider" gorm:"size:64"`
 	Model                        string                   `json:"model" gorm:"size:120"`

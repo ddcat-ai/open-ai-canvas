@@ -298,13 +298,60 @@ func (s *Service) collectDiagnosticData(userID string, req DiagnosticExportReque
 	for _, event := range clientEvents {
 		collection.ClientEvents = append(collection.ClientEvents, sanitizeDiagnosticClientEvent(event))
 	}
+	// Logs can refer to tasks outside the task query's time window or limit.
+	// Resolve each referenced task once so those records receive the same protection.
+	hiddenTasks := make(map[string]bool)
+	promptHidden := func(id string) (bool, error) {
+		if id == "" {
+			return false, nil
+		}
+		if hidden, ok := hiddenTasks[id]; ok {
+			return hidden, nil
+		}
+		task, err := s.repo.TaskForUser(userID, id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			hiddenTasks[id] = true
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if err := s.applyTaskPromptVisibility(task); err != nil {
+			return false, err
+		}
+		hidden := taskPromptIsHidden(*task)
+		hiddenTasks[id] = hidden
+		return hidden, nil
+	}
 	for _, task := range tasks {
+		hidden, err := promptHidden(task.ID)
+		if err != nil {
+			return nil, err
+		}
+		if hidden && strings.TrimSpace(task.Error) != "" {
+			task.Error = "任务执行失败，请返回项目查看状态"
+		}
 		collection.Tasks = append(collection.Tasks, sanitizeDiagnosticTask(task))
 	}
 	for _, taskLog := range taskLogs {
+		hidden, err := promptHidden(taskLog.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if hidden {
+			taskLog.Message = "任务执行日志"
+			taskLog.Payload = ""
+		}
 		collection.TaskLogs = append(collection.TaskLogs, sanitizeDiagnosticTaskLog(taskLog))
 	}
 	for _, apiCall := range apiCalls {
+		hidden, err := promptHidden(apiCall.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if hidden && strings.TrimSpace(apiCall.Error) != "" {
+			apiCall.Error = "任务执行失败，请返回项目查看状态"
+		}
 		collection.APICalls = append(collection.APICalls, sanitizeDiagnosticAPICall(apiCall))
 	}
 	return collection, nil

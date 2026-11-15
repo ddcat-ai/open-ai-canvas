@@ -4,7 +4,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { AlertCircle, RotateCcw } from "lucide-react";
 
 import { MediaPreview } from "@/components/media-preview";
-import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
+import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
 import { formatModelName, isTaskActive, isTaskFailed, isTaskRetryBlocked, taskAttentionReason, TaskDate, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
@@ -61,7 +61,7 @@ export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry 
                 ) : null}
             </div>
             <div className="task-center-card-body">
-                <strong className="task-center-card-title">{task.prompt || t("library.tasks.row.untitled")}</strong>
+                <strong className="task-center-card-title">{(task.promptHidden ? formatTaskKind(task) : task.prompt) || t("library.tasks.row.untitled")}</strong>
                 {failed ? (
                     <p className="task-center-card-error" title={task.error || undefined}>
                         {taskAttentionReason(task)}
@@ -76,7 +76,7 @@ export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry 
                 )}
             </div>
             {/* 整卡点击区铺在封面和正文之上；重试按钮叠在它上层，两个按钮互不嵌套。 */}
-            <button type="button" className="task-center-card-hit" title={task.prompt} aria-label={task.prompt || t("library.tasks.row.untitled")} onClick={onOpen} />
+            <button type="button" className="task-center-card-hit" title={task.promptHidden ? undefined : task.prompt} aria-label={(task.promptHidden ? formatTaskKind(task) : task.prompt) || t("library.tasks.row.untitled")} onClick={onOpen} />
         </article>
     );
 }

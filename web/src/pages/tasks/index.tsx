@@ -142,7 +142,7 @@ export default function TasksPage() {
                     if (modelFilter !== "all" && formatModelName(effectiveConfig, task) !== modelFilter) return false;
                     const query = keyword.trim().toLowerCase();
                     const context = getTaskCanvasContext(task, canvasById, domainProjectNameById);
-                    return !query || `${task.prompt} ${task.model || ""} ${formatTaskKind(task)} ${context.canvasName} ${context.projectName}`.toLowerCase().includes(query);
+                    return !query || `${task.promptHidden ? "" : task.prompt} ${task.model || ""} ${formatTaskKind(task)} ${context.canvasName} ${context.projectName}`.toLowerCase().includes(query);
                 }),
         [canvasById, domainProjectNameById, effectiveConfig, keyword, kindFilter, modelFilter, projectFilter, statusFilter, tasks],
     );
@@ -202,7 +202,7 @@ export default function TasksPage() {
             actingId={actingId}
             onOpen={() => void openTaskDetail(task)}
             onRetry={() => void runAction(task.id)}
-            onPreview={() => task.previewUrl && setMediaPreview({ url: task.previewUrl, kind: task.previewKind === "video" ? "video" : "image", title: task.prompt || formatTaskKind(task) })}
+            onPreview={() => task.previewUrl && setMediaPreview({ url: task.previewUrl, kind: task.previewKind === "video" ? "video" : "image", title: (task.promptHidden ? "" : task.prompt) || formatTaskKind(task) })}
         />
     );
 
@@ -262,6 +262,10 @@ export default function TasksPage() {
             try {
                 const next = await listGenerationTasks();
                 setTasks((current) => reconcileTaskSummaries(current, next));
+                setDetailTask((current) => {
+                    const summary = current && next.find((task) => task.id === current.id);
+                    return current && summary?.promptHidden ? { ...current, promptHidden: true, prompt: "", inputJson: undefined } : current;
+                });
                 void syncCompletedCanvasTasks(next);
                 return next;
             } catch (error) {
@@ -652,14 +656,17 @@ function TaskCenterSkeleton({ viewMode, label }: { viewMode: TaskViewMode; label
     );
 }
 
-function reconcileTaskSummaries(current: GenerationTask[], next: GenerationTask[]) {
+export function reconcileTaskSummaries(current: GenerationTask[], next: GenerationTask[]) {
     if (current.length === 0) return next;
     const currentById = new Map(current.map((task) => [task.id, task]));
-    let changed = false;
+    let changed = current.length !== next.length;
     const reconciled = next.map((task) => {
         const previous = currentById.get(task.id);
         if (
             previous?.updatedAt === task.updatedAt &&
+            previous.promptHidden === task.promptHidden &&
+            previous.prompt === task.prompt &&
+            previous.inputJson === task.inputJson &&
             previous.previewUrl === task.previewUrl &&
             previous.previewPosterUrl === task.previewPosterUrl &&
             previous.billing?.status === task.billing?.status &&
