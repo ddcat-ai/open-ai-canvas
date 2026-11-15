@@ -12,6 +12,7 @@ description: 从产品功能快速定位主要代码入口
 - 后端：`handler/video_replication.go` → `service/aliases_video_replication.go` → `app/video_replication*.go`；链接导入在 `app/video_link_import.go`、`internal/videoparser/`，对比合成在 `internal/videocompare/`。
 - 持久化：`repository/video_replication.go`、`model/models_video_replication.go`，迁移在 `database/migrations.go` 的 108；引用与删除保护接入 `repository/resource_reference.go`、`resource_cleanup.go` 和 `app/resource_delete.go`。
 - 模型调用计量复用 `provider_http_client.go`；生成复用 `workbench/tasks.go` 与 `app/workbench_bridge.go`，后台推进在 `app/video_replication_sync_worker.go`。
+- 完整视频准入与传输预算：`app/cloud_agent_native_video.go`、`app/video_input_capability.go`，共用 `protocol/media_input.go` 的插件输入合同；Agent 拆解在 `app/cloud_agent_video_analysis.go`，后台只读能力清单在 `pages/admin/components/native-video-protocols-panel.tsx`。
 
 ## Agent 记忆、Pi 与 MCP
 
