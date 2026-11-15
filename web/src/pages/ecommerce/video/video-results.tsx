@@ -12,6 +12,7 @@ import { downloadBrowserMedia, startBrowserDownload } from "@/services/browser-d
 import { isActiveProject, type EcommerceVideoState } from "./use-ecommerce-video";
 import { VideoGeneratingCard } from "./video-generating";
 import type { ReplaceKind } from "./video-kinds";
+import { videoResultFailure } from "./video-result-failure";
 
 // 作品卡片上的类型名，中文与原来的「类型名 + 替换」拼接结果逐字一致。
 const KIND_LABEL_KEYS: Record<ReplaceKind, string> = {
@@ -100,6 +101,7 @@ function ResultCard({ project, state }: { project: VideoReplicationProject; stat
     };
     const reference = project.assets.find((asset) => asset.category === "reference_video");
     const status = statusOf(project);
+    const failure = status === "failed" ? videoResultFailure(project) : undefined;
     const portrait = (project.parameters.ratio || "9:16").split(":").map(Number);
     const aspect = portrait[0] && portrait[1] ? `${portrait[0]} / ${portrait[1]}` : "9 / 16";
     return (
@@ -121,12 +123,12 @@ function ResultCard({ project, state }: { project: VideoReplicationProject; stat
                 ) : (
                     <Clapperboard size={28} />
                 )}
-                {status === "failed" ? (
+                {failure ? (
                     <div className="ecv-result-banner is-failed">
                         <TriangleAlert size={14} />
                         <span>
-                            <strong>{t("ecommerceVideo.results.failed")}</strong>
-                            {project.error || project.stage ? ` · ${project.error || project.stage}` : ""}
+                            <strong>{t(failure.titleKey)}</strong>
+                            {failure.detail ? ` · ${failure.detail}` : ""}
                         </span>
                     </div>
                 ) : null}

@@ -584,7 +584,14 @@ func (s *Service) VideoReplicationProjects(userID string, limit int) ([]model.Vi
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	return s.repo.VideoReplicationProjects(userID, limit)
+	projects, err := s.repo.VideoReplicationProjects(userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	for i := range projects {
+		videoReplicationProjectUserErrors(&projects[i])
+	}
+	return projects, nil
 }
 
 // VideoReplicationProject 读取项目并同步镜头任务与合成任务的最新状态。
@@ -624,7 +631,12 @@ func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (
 		return nil, err
 	}
 	view := &VideoReplicationProjectView{VideoReplicationProject: *project, Assets: videoReplicationAssetViews(assets), Runs: runs, Outputs: make([]VideoReplicationOutputView, 0, len(outputs))}
+	videoReplicationProjectUserErrors(&view.VideoReplicationProject)
+	for i := range view.Runs {
+		view.Runs[i].Error = videoReplicationFriendlyError(view.Runs[i].Error)
+	}
 	for _, output := range outputs {
+		output.Error = videoReplicationFriendlyError(output.Error)
 		item := VideoReplicationOutputView{VideoReplicationOutput: output}
 		if strings.TrimSpace(output.QualityJSON) != "" {
 			item.Quality = &VideoReplicationQuality{}

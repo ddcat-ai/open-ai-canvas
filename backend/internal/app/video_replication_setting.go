@@ -528,5 +528,13 @@ func (s *Service) AdminVideoReplicationProjects(actor *model.User, limit int) ([
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	return s.repo.AdminVideoReplicationProjects(limit)
+	projects, err := s.repo.AdminVideoReplicationProjects(limit)
+	if err != nil {
+		return nil, err
+	}
+	for i := range projects {
+		projects[i].Error = videoReplicationFriendlyError(projects[i].Error)
+		projects[i].Stage = videoReplicationFriendlyError(projects[i].Stage)
+	}
+	return projects, nil
 }

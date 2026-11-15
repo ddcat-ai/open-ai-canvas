@@ -37,7 +37,14 @@ func (s *Service) AdminVideoReplicationOverview(actor *model.User, days int) (*V
 	if days <= 0 || days > 365 {
 		days = 7
 	}
-	return s.repo.VideoReplicationOverview(time.Now().AddDate(0, 0, -days))
+	overview, err := s.repo.VideoReplicationOverview(time.Now().AddDate(0, 0, -days))
+	if err != nil {
+		return nil, err
+	}
+	for i := range overview.RecentErrors {
+		overview.RecentErrors[i].Error = videoReplicationFriendlyError(overview.RecentErrors[i].Error)
+	}
+	return overview, nil
 }
 
 // AdminVideoReplicationProject 后台查看任意用户项目的完整详情（素材、子任务、成片）。

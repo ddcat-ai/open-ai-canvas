@@ -153,17 +153,3 @@ func videoReplicationRetryable(err error) bool {
 	}
 	return false
 }
-
-// videoReplicationFriendlyError 把常见的英文上游错误换成用户看得懂的中文说明。
-func videoReplicationFriendlyError(message string) string {
-	lower := strings.ToLower(message)
-	switch {
-	case strings.Contains(lower, "cannot fetch content") || strings.Contains(lower, "did not respond"):
-		return "模型服务无法下载参考视频（访问超时），请稍后重试"
-	case strings.Contains(lower, "too many images"):
-		return "参考视频画面数量超过模型单次上限，请缩短参考视频或减少参考视频数量后重试"
-	case strings.Contains(lower, "rate limit") || strings.Contains(lower, "429"):
-		return "模型服务繁忙，请稍后重试"
-	}
-	return message
-}
