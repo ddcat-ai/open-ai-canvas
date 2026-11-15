@@ -104,17 +104,23 @@ WagaAI 会在响应头返回 `X-Task-Id`，并可通过 `GET /v1/skills/task-sta
 
 本包只实现 WagaAI 的 OpenAI Chat Completions profile。供应商专属字段通过 `providerOptions` 透传；未支持的 OpenAI 字段由模型 capability profile 校验，不在协议层伪造。协议开启 `requiresPublicMediaUrls`，图片通过 `image_url`、视频通过 `video_url` 统一发送上游可访问的公网 URL；上游图片虽接受 Base64，但本包不采用，视频不内联 Base64。
 
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 仅 `url`（公网 HTTP(S)）。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
-以下 JSON 与 `manifest.json` 完全一致（`documentation` 使用占位说明，避免递归）。
+以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。
 
 ```json
 {
   "apiVersion": "yingce.plugin/v2",
   "id": "wagaga-glm-chat",
   "name": "WagaAI GLM Chat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "WagaAI / 影策",
   "description": "WagaAI OpenAI Chat Completions 协议适配，支持 GLM-5.3-Flash 文本、图像与视频输入、流式与工具调用。",
   "permissions": [
@@ -333,6 +339,24 @@ WagaAI 会在响应头返回 `X-Task-Id`，并可通过 `GET /v1/skills/task-sta
           "toolCallArgumentsPaths": [
             "function.arguments"
           ]
+        },
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "url"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-msvideo",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "includesAudio": true
+          }
         }
       }
     ]

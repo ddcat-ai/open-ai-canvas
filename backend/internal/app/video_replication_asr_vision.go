@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,7 +16,7 @@ import (
 
 // 语音识别「视频理解模型听写」方式（ASR mode=vision）：平台没有接入 /audio/transcriptions 转写模型、服务器也没有 whisper 时，
 // 直接用已配置的视频理解渠道（OpenAI 兼容 chat + input_audio）听写参考视频音轨，输出带时间戳的整句台词。
-// 只支持「内嵌画面 + 音轨」类型的视频理解渠道（apimart-gemini-video-text、openai-gemini-multimodal），其他渠道的音频输入格式不同，明确报错而不是静默失败。
+// 音频传输由协议声明和编码器负责；不按协议名称猜测格式，也不在失败后自动重发。
 
 const videoReplicationASRModeVision = "vision"
 
@@ -29,8 +30,13 @@ func (s *Service) videoReplicationVisionTranscriber(userID, language string) (vi
 	if err != nil {
 		return nil, "视频理解模型不可用，无法听写台词：" + err.Error()
 	}
-	if !videoReplicationUsesInlineMedia(cfg) {
-		return nil, "当前视频理解渠道不支持音频听写（需要 OpenAI 兼容 Gemini 多模态视频理解渠道），请改用语音识别模型或 whisper 服务"
+	if cfg.TextProvider == nil {
+		return nil, "视频理解渠道未配置，无法听写台词"
+	}
+	metadata, available := s.protocolMetadata(cfg.TextProvider.InterfaceType)
+	audioCapability, supportsAudio := metadata.InputMedia["audio"]
+	if !available || !supportsAudio || !slices.Contains(audioCapability.Transports, "data-uri") {
+		return nil, "当前协议未声明内联音频输入能力，请更新协议或改用语音识别模型、whisper 服务"
 	}
 	cfg.TextTimeout = 4 * time.Minute
 	return func(ctx context.Context, wavPath string) ([]timelineTranscriptionSegment, string, error) {
@@ -54,13 +60,17 @@ func (s *Service) videoReplicationVisionTranscriber(userID, language string) (vi
 				Text  string  `json:"text"`
 			} `json:"segments"`
 		}
-		media := []videoReplicationInlineMedia{{DurationMs: durationMs, Audio: audio}}
-		call := func() error {
-			return s.videoReplicationInlineChatJSON(ctx, cfg, "asr", system, prompt, media, &result)
-		}
-		err = call()
-		if videoReplicationRetryable(err) && ctx.Err() == nil {
-			err = call()
+		callCtx, cancel := context.WithTimeout(ctx, cfg.TextTimeout)
+		defer cancel()
+		provider := *cfg.TextProvider
+		provider.SystemPrompt = system
+		callCtx, meter := s.meterVideoReplicationCall(callCtx, "asr", "text", &provider, 1)
+		input := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: provider, TextOptions: canvasTextOptions{ThinkingLevel: cfg.TextThinkingLevel}, ReferenceAudios: []providerMedia{{DataURL: "data:audio/mpeg;base64," + audio, MimeType: "audio/mpeg", DurationMs: durationMs}}}
+		response, callErr := runTextTask(withProtocolRegistry(callCtx, s.protocolRegistry()), input)
+		s.settleVideoReplicationMeter(meter)
+		err = callErr
+		if err == nil {
+			err = ecommerceParseJSON(stringValue(response["text"]), &result)
 		}
 		if err != nil {
 			return nil, "", err

@@ -2,15 +2,10 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
 
@@ -91,10 +86,10 @@ func cloudAgentAnalyzeVideo(repo *repository.Repository, userID string, state *c
 	providerCfg.CapabilityConfig = capability
 	prompt := cloudAgentVideoAnalysisPrompt(args.Prompt)
 	input := canvasGenerationInput{
-		Mode:             "text",
-		Prompt:           prompt,
-		Config:           providerCfg,
-		Metadata:         map[string]any{},
+		Mode:     "text",
+		Prompt:   prompt,
+		Config:   providerCfg,
+		Metadata: map[string]any{},
 		ReferenceVideos: []providerMedia{{
 			ID:         nodeID,
 			Name:       stringValue(node["title"]),
@@ -116,15 +111,8 @@ func cloudAgentAnalyzeVideo(repo *repository.Repository, userID string, state *c
 	started := time.Now()
 	result, err := runTextTask(ctx, input)
 	slog.Info("cloud agent native video analysis finished", "nodeId", nodeID, "model", providerCfg.ChannelModelKey, "durationMs", time.Since(started).Milliseconds(), "error", err)
-	analysisMode := "native-video"
 	if err != nil {
-		slog.Warn("cloud agent native video analysis failed, fallback to frames", "nodeId", nodeID, "channel", providerCfg.ChannelID, "model", providerCfg.ChannelModelKey, "error", err)
-		fallbackText, fallbackErr := s.cloudAgentAnalyzeVideoByFrames(userID, reference, providerCfg, capability, args.Prompt)
-		if fallbackErr != nil {
-			return nil, WrapAppError(502, "视频拆解失败："+truncateRunes(fmt.Sprintf("%v；关键帧回退也失败：%v", err, fallbackErr), 300), fallbackErr)
-		}
-		result = map[string]any{"text": fallbackText}
-		analysisMode = "frames"
+		return nil, WrapAppError(502, "视频理解失败："+videoReplicationFriendlyError(err.Error()), err)
 	}
 	text := strings.TrimSpace(stringValue(result["text"]))
 	if text == "" {
@@ -136,9 +124,9 @@ func cloudAgentAnalyzeVideo(repo *repository.Repository, userID string, state *c
 		"mimeType":     mimeType,
 		"durationMs":   cloudAgentIntValue(reference["durationMs"]),
 		"model":        providerCfg.ChannelModelKey,
-		"analysisMode": analysisMode,
+		"analysisMode": "native-video",
 		"analysis":     text,
-		"note":         "这是视频拆解结果；analysisMode=frames 表示使用关键帧分析，无法确认台词、连续动作与声音。时间码以模型输出为准，引用前请结合原视频核对。",
+		"note":         "这是完整视频与原音轨的模型分析；时间码和台词仍需结合原视频核对。",
 	}, nil
 }
 
@@ -154,8 +142,8 @@ func (s *Service) cloudAgentVideoReferences(req CloudAgentRequest) (TextReferenc
 	if err != nil || config == nil || config.Text == nil || config.Text.References.MaxVideos <= 0 {
 		return TextReferenceConfig{}, BadAuthRequest("当前模型未声明视频输入能力；请切换到支持视频的文本模型（maxVideos > 0）")
 	}
-	if !nativeVideoProtocolAllowed(string(channelModel.Protocol), s.nativeVideoProtocols()) {
-		return TextReferenceConfig{}, BadAuthRequest(fmt.Sprintf("当前模型协议 %s 未启用原生视频输入；请在后台「原生视频协议」中启用该协议，或切换到其他支持视频的模型", strings.TrimSpace(string(channelModel.Protocol))))
+	if _, err := s.nativeVideoInputCapability(providerConfig{InterfaceType: string(channelModel.Protocol), CapabilityConfig: config}, true); err != nil {
+		return TextReferenceConfig{}, err
 	}
 	return config.Text.References, nil
 }
@@ -197,85 +185,4 @@ func cloudAgentIntValue(value any) int {
 	default:
 		return 0
 	}
-}
-
-func (s *Service) cloudAgentAnalyzeVideoByFrames(userID string, reference map[string]any, providerCfg providerConfig, capability *ModelCapabilityConfig, extra string) (string, error) {
-	resourceID := strings.TrimPrefix(stringValue(reference["storageKey"]), "resource:")
-	if resourceID == "" {
-		return "", BadAuthRequest("视频资源缺少资源 ID")
-	}
-	ffmpegBin, err := renderFfmpegBinary()
-	if err != nil {
-		return "", err
-	}
-	var text string
-	err = s.withDramaVideoFile(userID, resourceID, func(resource *model.Resource, input string) error {
-		durationMs := probeMediaDurationMs(input)
-		if durationMs <= 0 {
-			durationMs = int64(cloudAgentIntValue(reference["durationMs"]))
-		}
-		if durationMs <= 0 {
-			durationMs = 15000
-		}
-		width, height := cloudAgentIntValue(reference["width"]), cloudAgentIntValue(reference["height"])
-		if width <= 0 {
-			width = resource.Width
-		}
-		if height <= 0 {
-			height = resource.Height
-		}
-		fractions := []float64{0.08, 0.28, 0.5, 0.72, 0.92}
-		refs := make([]providerMedia, 0, len(fractions))
-		stamps := make([]string, 0, len(fractions))
-		dir, err := os.MkdirTemp("", "yingce-agent-video-frames-")
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(dir)
-		for index, fraction := range fractions {
-			seconds := float64(durationMs) / 1000 * fraction
-			output := filepath.Join(dir, fmt.Sprintf("frame-%d.jpg", index))
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			cmd := exec.CommandContext(ctx, ffmpegBin, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", seconds), "-i", input, "-frames:v", "1", "-q:v", "2", "-y", output)
-			out, runErr := cmd.CombinedOutput()
-			cancel()
-			if runErr != nil {
-				return fmt.Errorf("抽取第 %d 帧失败：%s", index+1, clipText(strings.TrimSpace(string(out)), 200))
-			}
-			file, err := os.Open(output)
-			if err != nil {
-				return err
-			}
-			info, statErr := file.Stat()
-			if statErr != nil {
-				file.Close()
-				return statErr
-			}
-			saved, uploadErr := s.UploadResourceFile(userID, fmt.Sprintf("video-frame-%d.jpg", index+1), info.Size(), "image", width, height, 0, file, fmt.Sprintf("video-frame:%s:%d", resourceID, index))
-			file.Close()
-			if uploadErr != nil {
-				return uploadErr
-			}
-			refs = append(refs, providerMedia{ID: stringValue(reference["id"]), Name: fmt.Sprintf("关键帧 %d", index+1), MimeType: "image/jpeg", StorageKey: "resource:" + saved.ID, Width: width, Height: height})
-			stamps = append(stamps, fmt.Sprintf("第 %d 帧 %.2fs", index+1, seconds))
-		}
-		prompt := cloudAgentVideoAnalysisPrompt(extra) + "\n注意：当前模型不支持原生视频输入，以下是按时间抽取的关键帧（" + strings.Join(stamps, "、") + "）。请明确说明这是关键帧分析，不要声称看到了连续动作或听到了声音；台词/旁白无法确认时标注不确定。\n"
-		frameInput := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: providerCfg, Metadata: map[string]any{}, ReferenceImages: refs}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		ctx = withProtocolRegistry(ctx, s.protocolRegistry())
-		if err := s.hydrateGenerationMedia(userID, &frameInput, providerMediaHydrationPolicyFor(ctx, frameInput)); err != nil {
-			return err
-		}
-		result, err := runTextTask(ctx, frameInput)
-		if err != nil {
-			return err
-		}
-		text = strings.TrimSpace(stringValue(result["text"]))
-		if text == "" {
-			return BadAuthRequest("关键帧分析没有返回内容")
-		}
-		return nil
-	})
-	return text, err
 }

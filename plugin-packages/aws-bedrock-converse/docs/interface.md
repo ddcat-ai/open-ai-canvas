@@ -83,6 +83,12 @@ AWS ImageBlock 格式为 png/jpeg/gif/webp；AudioBlock 为 mp3/opus/wav/aac/fla
 | `response.messagePaths[0]` | `"message"` |
 | `response.messagePaths[1]` | `"error.message"` |
 
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 仅 `data-uri`（请求提取 Base64 bytes，不支持远程 URL）。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -93,7 +99,7 @@ AWS ImageBlock 格式为 png/jpeg/gif/webp；AudioBlock 为 mp3/opus/wav/aac/fla
   "apiVersion": "yingce.plugin/v2",
   "id": "aws-bedrock-converse",
   "name": "AWS Bedrock Converse",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "AWS / 影策",
   "description": "AWS Bedrock Converse 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -859,7 +865,51 @@ AWS ImageBlock 格式为 png/jpeg/gif/webp；AudioBlock 为 mp3/opus/wav/aac/fla
             },
             "message": "该同步协议不支持 stream=true"
           }
-        ]
+        ],
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "includesAudio": true
+          },
+          "image": {
+            "transports": [
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "image/jpeg",
+              "image/png",
+              "image/gif",
+              "image/webp"
+            ]
+          },
+          "audio": {
+            "transports": [
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "audio/wav",
+              "audio/x-wav",
+              "audio/mpeg",
+              "audio/ogg",
+              "audio/flac",
+              "audio/x-flac",
+              "audio/mp4",
+              "audio/aac",
+              "audio/webm"
+            ]
+          }
+        }
       }
     ]
   }

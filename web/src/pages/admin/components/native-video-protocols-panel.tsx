@@ -1,146 +1,97 @@
-import { Alert, App, Button, Checkbox, Skeleton, Tag } from "antd";
-import { RotateCcw, Save, Video } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Alert, Button, Skeleton, Tag } from "antd";
+import { RefreshCw, Video } from "lucide-react";
+import { useEffect, useState } from "react";
 
-import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
-import type { ModelProtocolDefinition } from "@/lib/model-protocols";
-import { getNativeVideoProtocols, resetNativeVideoProtocols, updateNativeVideoProtocols, type NativeVideoProtocolSetting } from "@/services/api/native-video-protocols";
+import { getNativeVideoProtocols, type NativeVideoProtocolSetting } from "@/services/api/native-video-protocols";
 
-type ProtocolOption = Pick<ModelProtocolDefinition, "value" | "label" | "vendor">;
-
-function optionsWithSaved(catalog: ProtocolOption[], setting: NativeVideoProtocolSetting | null): ProtocolOption[] {
-    const byValue = new Map(catalog.map((item) => [item.value, item]));
-    for (const protocol of setting?.protocols || []) {
-        if (!byValue.has(protocol)) byValue.set(protocol, { value: protocol, label: protocol, vendor: "已保存配置" });
-    }
-    for (const protocol of setting?.defaults || []) {
-        if (!byValue.has(protocol)) byValue.set(protocol, { value: protocol, label: protocol, vendor: "默认协议" });
-    }
-    return [...byValue.values()].sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
-}
-
-function sameSelection(left: string[], right: string[]) {
-    if (left.length !== right.length) return false;
-    const values = new Set(right);
-    return left.every((item) => values.has(item));
+function formatBytes(bytes: number) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Number((bytes / 1024).toFixed(2))} KB`;
+    return `${Number((bytes / (1024 * 1024)).toFixed(2))} MB`;
 }
 
 export default function NativeVideoProtocolsPanel() {
-    const { message } = App.useApp();
     const [setting, setSetting] = useState<NativeVideoProtocolSetting | null>(null);
-    const [catalog, setCatalog] = useState<ModelProtocolDefinition[]>([]);
-    const [selected, setSelected] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
 
     const load = async () => {
         setLoading(true);
         setError("");
-        const [settingResult, catalogResult] = await Promise.allSettled([getNativeVideoProtocols(), fetchPluginProviderCatalog("admin.system-channel", "text")]);
-        if (settingResult.status === "fulfilled") {
-            setSetting(settingResult.value);
-            setSelected(settingResult.value.protocols);
-        } else {
-            setError(settingResult.reason instanceof Error ? settingResult.reason.message : "读取原生视频协议失败");
+        try {
+            setSetting(await getNativeVideoProtocols());
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : "读取视频输入能力失败");
+        } finally {
+            setLoading(false);
         }
-        if (catalogResult.status === "fulfilled") setCatalog(catalogResult.value);
-        setLoading(false);
     };
 
     useEffect(() => {
         void load();
     }, []);
 
-    const options = useMemo(() => optionsWithSaved(catalog, setting), [catalog, setting]);
-    const dirty = setting ? !sameSelection(selected, setting.protocols) : selected.length > 0;
-
-    const toggle = (protocol: string, checked: boolean) => {
-        setSelected((current) => (checked ? [...new Set([...current, protocol])] : current.filter((item) => item !== protocol)));
-    };
-
-    const save = async () => {
-        setSaving(true);
-        try {
-            const next = await updateNativeVideoProtocols(selected);
-            setSetting(next);
-            setSelected(next.protocols);
-            message.success("原生视频协议已保存，下一次视频拆解立即生效");
-        } catch (reason) {
-            message.error(reason instanceof Error ? reason.message : "保存原生视频协议失败");
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const reset = async () => {
-        setSaving(true);
-        try {
-            const next = await resetNativeVideoProtocols();
-            setSetting(next);
-            setSelected(next.protocols);
-            message.success("已恢复默认原生视频协议");
-        } catch (reason) {
-            message.error(reason instanceof Error ? reason.message : "恢复默认失败");
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className="admin-settings-stack" aria-busy="true">
-                <Skeleton active paragraph={{ rows: 8 }} />
-            </div>
-        );
-    }
-
     return (
-        <div className="admin-settings-stack">
+        <div className="admin-settings-stack" aria-busy={loading}>
             <section className="admin-settings-card">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0">
                         <h2 className="flex items-center gap-2 text-base font-semibold">
                             <Video className="size-4" aria-hidden="true" />
-                            原生视频分析协议
+                            完整视频输入能力
                         </h2>
-                        <p className="mt-1 text-sm text-foreground/60">只有在这里启用的文本协议，才允许 Agent 把画布视频直接作为原生视频输入发送。模型自身仍必须配置 `maxVideos &gt; 0`。</p>
+                        <p className="mt-1 text-sm text-foreground/60">查看协议插件声明的视频输入能力。使用时，模型仍需开启视频识别并配置可输入的视频数量。</p>
                     </div>
-                    <div className="flex shrink-0 gap-2">
-                        <Button icon={<RotateCcw className="size-4" />} disabled={saving} onClick={() => void reset()}>
-                            恢复默认
-                        </Button>
-                        <Button type="primary" icon={<Save className="size-4" />} loading={saving} disabled={!dirty} onClick={() => void save()}>
-                            保存
-                        </Button>
-                    </div>
+                    <Button icon={<RefreshCw className="size-4" aria-hidden="true" />} loading={loading} onClick={() => void load()}>
+                        重新加载
+                    </Button>
                 </div>
 
-                <Alert className="mt-4" type="warning" showIcon title="只启用确认支持原生视频输入的协议" description="协议白名单只负责放行，不会替上游补齐字段。启用错误的协议可能导致上游拒绝请求；失败时会自动回退到关键帧分析。" />
+                <Alert
+                    className="mt-4"
+                    type="info"
+                    showIcon
+                    title="旧白名单已废弃"
+                    description={setting?.legacySettingPresent ? "检测到旧白名单设置，现已不再作为放行条件。视频输入能力以协议插件声明为准，此处仅供查看。" : "旧白名单不再作为放行条件。视频输入能力以协议插件声明为准，此处仅供查看。"}
+                />
 
-                {error ? <Alert className="mt-4" type="error" showIcon title={error} /> : null}
-
-                <div className="mt-5 grid gap-2 md:grid-cols-2">
-                    {options.map((item) => (
-                        <label key={item.value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-surface px-4 py-3 transition hover:border-border">
-                            <Checkbox checked={selected.includes(item.value)} disabled={saving} onChange={(event) => toggle(item.value, event.target.checked)} />
-                            <span className="min-w-0">
-                                <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                                    {item.label}
-                                    <Tag bordered={false}>{item.value}</Tag>
-                                </span>
-                                {item.vendor ? <span className="mt-0.5 block text-xs text-foreground/50">{item.vendor}</span> : null}
-                            </span>
-                        </label>
-                    ))}
-                </div>
-
-                {options.length === 0 ? <p className="mt-4 text-sm text-foreground/55">没有发现可用的文本协议。请先安装并启用协议插件。</p> : null}
-
-                <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-foreground/50">
-                    <span>已启用 {selected.length} 个协议</span>
-                    {setting?.updatedAt ? <span>· 上次保存 {new Date(setting.updatedAt).toLocaleString("zh-CN")}</span> : null}
-                </div>
+                {loading ? (
+                    <Skeleton className="mt-5" active paragraph={{ rows: 6 }} />
+                ) : error ? (
+                    <Alert className="mt-4" type="error" showIcon title="视频输入能力加载失败" description={error} />
+                ) : (
+                    <>
+                        <div className="mt-5 grid gap-3 md:grid-cols-2">
+                            {setting?.protocols.map((item) => (
+                                <article key={item.id} className="rounded-xl border border-border/70 bg-surface px-4 py-3">
+                                    <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                        {item.label}
+                                        <Tag variant="filled">{item.id}</Tag>
+                                        {item.enabled === false ? <Tag variant="filled">未启用</Tag> : null}
+                                    </h3>
+                                    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                                        <dt className="text-foreground/60">输入方式</dt>
+                                        <dd>{item.video.transports.map((transport) => (transport === "url" ? "URL" : "Base64（Data URI）")).join("、") || "未声明"}</dd>
+                                        <dt className="text-foreground/60">视频音轨</dt>
+                                        <dd>{item.video.includesAudio ? "包含音轨" : "不包含音轨"}</dd>
+                                        <dt className="text-foreground/60">视频格式</dt>
+                                        <dd className="break-words">{item.video.mimeTypes.join("、") || "未声明"}</dd>
+                                        <dt className="text-foreground/60">数量上限</dt>
+                                        <dd>{item.video.maxCount === undefined ? "未声明" : `${item.video.maxCount} 个`}</dd>
+                                        <dt className="text-foreground/60">文件大小上限</dt>
+                                        <dd>{item.video.maxBytes === undefined ? "未声明" : formatBytes(item.video.maxBytes)}</dd>
+                                        <dt className="text-foreground/60">Base64 大小上限</dt>
+                                        <dd>{item.video.maxEncodedBytes === undefined ? "未声明" : formatBytes(item.video.maxEncodedBytes)}</dd>
+                                        <dt className="text-foreground/60">时长上限</dt>
+                                        <dd>{item.video.maxDurationSeconds === undefined ? "未声明" : `${item.video.maxDurationSeconds} 秒`}</dd>
+                                    </dl>
+                                </article>
+                            ))}
+                        </div>
+                        {setting?.protocols.length === 0 ? <p className="mt-4 text-sm text-foreground/55">暂无声明支持完整视频输入的协议。请在插件管理中查看可用协议。</p> : null}
+                        <p className="mt-4 text-xs text-foreground/50">共 {setting?.protocols.length ?? 0} 个协议。未声明的上限请以服务方说明为准。</p>
+                    </>
+                )}
             </section>
         </div>
     );

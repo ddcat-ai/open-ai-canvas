@@ -41,8 +41,8 @@
 | `create.method` | `"POST"` |
 | `create.path` | `"/v1beta/models/{{model}}:generateContent"` |
 | `create.contentType` | `"application/json"` |
-| `create.body.contents` | `{"$concatArrays":[{"$map":{"from":{"$filter":{"from":{"$ref":"request.messages"},"as":"message","where":{"$ne":[{"$ref":"message.role"},"system"]}}},"as":"message","in":{"role":{"$if":{"condition":{"$eq":[{"$ref":"message.role"},"assistant"]},"then":"model","else":"user"}},"parts":{"$if":{"condition":{"$eq":[{"$ref":"message.content.0.type"},"text"]},"then":{"$map":{"from":{"$filter":{"from":{"$ref":"message.content"},"as":"part","where":{"$eq":[{"$ref":"part.type"},"text"]}}},"as":"part","in":{"text":{"$ref":"part.text"}}}},"else":[{"text":{"$ref":"message.content"}}]}}}}},{"$if":{"condition":{"$gt":[{"$add":[{"$len":{"$ref":"request.images"}},{"$len":{"$ref":"request.videos"}},{"$len":{"$ref":"request.audios"}}]},0]},"then":[{"role":"user","parts":{"$concatArrays":[{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.videos"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}},{"$map":{"from":{"$ref":"request.audios"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}}],"else":[]}}]}` |
-| `create.body.systemInstruction` | `{"$if":{"condition":{"$ref":"request.instructions"},"then":{"parts":[{"text":{"$ref":"request.instructions"}}]},"else":null}}` |
+| `create.body.contents` | `{"$map":{"from":{"$filter":{"from":{"$ref":"request.textMessages"},"as":"message","where":{"$ne":[{"$ref":"message.role"},"system"]}}},"as":"message","in":{"role":{"$if":{"condition":{"$eq":[{"$ref":"message.role"},"assistant"]},"then":"model","else":"user"}},"parts":{"$map":{"from":{"$ref":"message.parts"},"as":"part","in":{"$if":{"condition":{"$eq":[{"$ref":"part.type"},"text"]},"then":{"text":{"$ref":"part.text"}},"else":{"$if":{"condition":{"$ref":"part.isInline"},"then":{"inlineData":{"mimeType":{"$ref":"part.mimeType"},"data":{"$ref":"part.data"}}},"else":{"fileData":{"mimeType":{"$ref":"part.mimeType"},"fileUri":{"$ref":"part.value"}}}}}}}}}}}}` |
+| `create.body.systemInstruction` | `{"$omitEmpty":{"$if":{"condition":{"$ref":"request.instructions"},"then":{"parts":[{"text":{"$ref":"request.instructions"}}]},"else":{"$if":{"condition":{"$gt":[{"$len":{"$filter":{"from":{"$ref":"request.textMessages"},"as":"message","where":{"$eq":[{"$ref":"message.role"},"system"]}}}},0]},"then":{"parts":{"$map":{"from":{"$filter":{"from":{"$ref":"request.textMessages"},"as":"message","where":{"$eq":[{"$ref":"message.role"},"system"]}}},"as":"system","in":{"text":{"$ref":"system.text"}}}}},"else":null}}}}}` |
 | `create.body.generationConfig.temperature` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.temperature"}}` |
 | `create.body.generationConfig.topP` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.topP"}}` |
 | `create.body.generationConfig.topK` | `{"$omitEmpty":{"$ref":"request.providerOptions.wagaga-gemini.generationConfig.topK"}}` |
@@ -114,6 +114,14 @@
 
 WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 inlineData/fileData 与完整 generationConfig、safetySettings、tools、cachedContent、labels；流式 streamGenerateContent 和 Files/cachedContents 管理接口未由声明式插件覆盖。
 
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 `url` 与 `data-uri`。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。 当前素材与历史多模态内容统一映射到 `request.textMessages`，保持顺序并发送 inlineData/fileData；无效内容在发送前拒绝。
+
+视频合同 `includesAudio: true` 表示完整视频及其音轨进入 Gemini 多模态理解；音频独立输入支持 `url` 与 `data-uri`。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -124,7 +132,7 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
   "apiVersion": "yingce.plugin/v2",
   "id": "wagaga-gemini",
   "name": "WagaAI Gemini generateContent",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "WagaAI / 影策",
   "description": "WagaAI Gemini generateContent 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -241,267 +249,166 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
           "contentType": "application/json",
           "body": {
             "contents": {
-              "$concatArrays": [
-                {
-                  "$map": {
+              "$map": {
+                "from": {
+                  "$filter": {
                     "from": {
-                      "$filter": {
-                        "from": {
-                          "$ref": "request.messages"
-                        },
-                        "as": "message",
-                        "where": {
-                          "$ne": [
-                            {
-                              "$ref": "message.role"
-                            },
-                            "system"
-                          ]
-                        }
-                      }
+                      "$ref": "request.textMessages"
                     },
                     "as": "message",
-                    "in": {
-                      "role": {
-                        "$if": {
-                          "condition": {
-                            "$eq": [
-                              {
-                                "$ref": "message.role"
-                              },
-                              "assistant"
-                            ]
+                    "where": {
+                      "$ne": [
+                        {
+                          "$ref": "message.role"
+                        },
+                        "system"
+                      ]
+                    }
+                  }
+                },
+                "as": "message",
+                "in": {
+                  "role": {
+                    "$if": {
+                      "condition": {
+                        "$eq": [
+                          {
+                            "$ref": "message.role"
                           },
-                          "then": "model",
-                          "else": "user"
-                        }
+                          "assistant"
+                        ]
                       },
-                      "parts": {
+                      "then": "model",
+                      "else": "user"
+                    }
+                  },
+                  "parts": {
+                    "$map": {
+                      "from": {
+                        "$ref": "message.parts"
+                      },
+                      "as": "part",
+                      "in": {
                         "$if": {
                           "condition": {
                             "$eq": [
                               {
-                                "$ref": "message.content.0.type"
+                                "$ref": "part.type"
                               },
                               "text"
                             ]
                           },
                           "then": {
-                            "$map": {
-                              "from": {
-                                "$filter": {
-                                  "from": {
-                                    "$ref": "message.content"
+                            "text": {
+                              "$ref": "part.text"
+                            }
+                          },
+                          "else": {
+                            "$if": {
+                              "condition": {
+                                "$ref": "part.isInline"
+                              },
+                              "then": {
+                                "inlineData": {
+                                  "mimeType": {
+                                    "$ref": "part.mimeType"
                                   },
-                                  "as": "part",
-                                  "where": {
-                                    "$eq": [
-                                      {
-                                        "$ref": "part.type"
-                                      },
-                                      "text"
-                                    ]
+                                  "data": {
+                                    "$ref": "part.data"
                                   }
                                 }
                               },
-                              "as": "part",
-                              "in": {
-                                "text": {
-                                  "$ref": "part.text"
+                              "else": {
+                                "fileData": {
+                                  "mimeType": {
+                                    "$ref": "part.mimeType"
+                                  },
+                                  "fileUri": {
+                                    "$ref": "part.value"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "systemInstruction": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$ref": "request.instructions"
+                  },
+                  "then": {
+                    "parts": [
+                      {
+                        "text": {
+                          "$ref": "request.instructions"
+                        }
+                      }
+                    ]
+                  },
+                  "else": {
+                    "$if": {
+                      "condition": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$filter": {
+                                "from": {
+                                  "$ref": "request.textMessages"
+                                },
+                                "as": "message",
+                                "where": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "message.role"
+                                    },
+                                    "system"
+                                  ]
                                 }
                               }
                             }
                           },
-                          "else": [
-                            {
-                              "text": {
-                                "$ref": "message.content"
-                              }
-                            }
-                          ]
-                        }
-                      }
-                    }
-                  }
-                },
-                {
-                  "$if": {
-                    "condition": {
-                      "$gt": [
-                        {
-                          "$add": [
-                            {
-                              "$len": {
-                                "$ref": "request.images"
-                              }
-                            },
-                            {
-                              "$len": {
-                                "$ref": "request.videos"
-                              }
-                            },
-                            {
-                              "$len": {
-                                "$ref": "request.audios"
-                              }
-                            }
-                          ]
-                        },
-                        0
-                      ]
-                    },
-                    "then": [
-                      {
-                        "role": "user",
+                          0
+                        ]
+                      },
+                      "then": {
                         "parts": {
-                          "$concatArrays": [
-                            {
-                              "$map": {
+                          "$map": {
+                            "from": {
+                              "$filter": {
                                 "from": {
-                                  "$ref": "request.images"
+                                  "$ref": "request.textMessages"
                                 },
-                                "as": "media",
-                                "in": {
-                                  "$if": {
-                                    "condition": {
-                                      "$ref": "media.dataUrl"
+                                "as": "message",
+                                "where": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "message.role"
                                     },
-                                    "then": {
-                                      "inlineData": {
-                                        "mimeType": {
-                                          "$dataMime": {
-                                            "$ref": "media.dataUrl"
-                                          }
-                                        },
-                                        "data": {
-                                          "$dataPayload": {
-                                            "$ref": "media.dataUrl"
-                                          }
-                                        }
-                                      }
-                                    },
-                                    "else": {
-                                      "fileData": {
-                                        "mimeType": {
-                                          "$omitEmpty": {
-                                            "$ref": "media.mimeType"
-                                          }
-                                        },
-                                        "fileUri": {
-                                          "$ref": "media.url"
-                                        }
-                                      }
-                                    }
-                                  }
+                                    "system"
+                                  ]
                                 }
                               }
                             },
-                            {
-                              "$map": {
-                                "from": {
-                                  "$ref": "request.videos"
-                                },
-                                "as": "media",
-                                "in": {
-                                  "$if": {
-                                    "condition": {
-                                      "$ref": "media.dataUrl"
-                                    },
-                                    "then": {
-                                      "inlineData": {
-                                        "mimeType": {
-                                          "$dataMime": {
-                                            "$ref": "media.dataUrl"
-                                          }
-                                        },
-                                        "data": {
-                                          "$dataPayload": {
-                                            "$ref": "media.dataUrl"
-                                          }
-                                        }
-                                      }
-                                    },
-                                    "else": {
-                                      "fileData": {
-                                        "mimeType": {
-                                          "$omitEmpty": {
-                                            "$ref": "media.mimeType"
-                                          }
-                                        },
-                                        "fileUri": {
-                                          "$ref": "media.url"
-                                        }
-                                      }
-                                    }
-                                  }
-                                }
-                              }
-                            },
-                            {
-                              "$map": {
-                                "from": {
-                                  "$ref": "request.audios"
-                                },
-                                "as": "media",
-                                "in": {
-                                  "$if": {
-                                    "condition": {
-                                      "$ref": "media.dataUrl"
-                                    },
-                                    "then": {
-                                      "inlineData": {
-                                        "mimeType": {
-                                          "$dataMime": {
-                                            "$ref": "media.dataUrl"
-                                          }
-                                        },
-                                        "data": {
-                                          "$dataPayload": {
-                                            "$ref": "media.dataUrl"
-                                          }
-                                        }
-                                      }
-                                    },
-                                    "else": {
-                                      "fileData": {
-                                        "mimeType": {
-                                          "$omitEmpty": {
-                                            "$ref": "media.mimeType"
-                                          }
-                                        },
-                                        "fileUri": {
-                                          "$ref": "media.url"
-                                        }
-                                      }
-                                    }
-                                  }
-                                }
+                            "as": "system",
+                            "in": {
+                              "text": {
+                                "$ref": "system.text"
                               }
                             }
-                          ]
+                          }
                         }
-                      }
-                    ],
-                    "else": []
+                      },
+                      "else": null
+                    }
                   }
                 }
-              ]
-            },
-            "systemInstruction": {
-              "$if": {
-                "condition": {
-                  "$ref": "request.instructions"
-                },
-                "then": {
-                  "parts": [
-                    {
-                      "text": {
-                        "$ref": "request.instructions"
-                      }
-                    }
-                  ]
-                },
-                "else": null
               }
             },
             "generationConfig": {
@@ -646,7 +553,323 @@ WagaAI Gemini 原生 generateContent。支持文本、图片、视频、音频 i
             "thoughtSignature",
             "thought_signature"
           ]
-        }
+        },
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-msvideo",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "includesAudio": true
+          },
+          "image": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "image/jpeg",
+              "image/png",
+              "image/gif",
+              "image/webp"
+            ]
+          },
+          "audio": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "audio/wav",
+              "audio/x-wav",
+              "audio/mpeg",
+              "audio/ogg",
+              "audio/flac",
+              "audio/x-flac",
+              "audio/mp4",
+              "audio/aac",
+              "audio/webm"
+            ]
+          }
+        },
+        "validations": [
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$ref": "request.textInput.invalidCount"
+                },
+                0
+              ]
+            },
+            "message": "Invalid text multimodal input; check media data and MIME type."
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.textInput.parts"
+                      },
+                      "as": "part",
+                      "where": {
+                        "$not": {
+                          "$in": [
+                            {
+                              "$ref": "part.type"
+                            },
+                            [
+                              "text",
+                              "image",
+                              "video",
+                              "audio"
+                            ]
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Unsupported media type for this native text profile."
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.textMessages"
+                      },
+                      "as": "message",
+                      "where": {
+                        "$not": {
+                          "$in": [
+                            {
+                              "$ref": "message.role"
+                            },
+                            [
+                              "system",
+                              "user",
+                              "assistant"
+                            ]
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Unsupported message role; use the native Agent path for tool conversations."
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.textMessages"
+                          },
+                          "as": "message",
+                          "where": {
+                            "$eq": [
+                              {
+                                "$ref": "message.role"
+                              },
+                              "system"
+                            ]
+                          }
+                        }
+                      },
+                      "as": "system",
+                      "where": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$filter": {
+                                "from": {
+                                  "$ref": "system.parts"
+                                },
+                                "as": "part",
+                                "where": {
+                                  "$ne": [
+                                    {
+                                      "$ref": "part.type"
+                                    },
+                                    "text"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "System instructions accept text only."
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.textInput.parts"
+                      },
+                      "as": "part",
+                      "where": {
+                        "$and": [
+                          {
+                            "$ne": [
+                              {
+                                "$ref": "part.type"
+                              },
+                              "text"
+                            ]
+                          },
+                          {
+                            "$not": {
+                              "$ref": "part.isInline"
+                            }
+                          },
+                          {
+                            "$not": {
+                              "$in": [
+                                {
+                                  "$first": {
+                                    "$split": [
+                                      {
+                                        "$ref": "part.value"
+                                      },
+                                      ":"
+                                    ]
+                                  }
+                                },
+                                [
+                                  "https"
+                                ]
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Unsupported media URI scheme for this native Gemini profile."
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.textInput.parts"
+                      },
+                      "as": "part",
+                      "where": {
+                        "$and": [
+                          {
+                            "$ne": [
+                              {
+                                "$ref": "part.type"
+                              },
+                              "text"
+                            ]
+                          },
+                          {
+                            "$not": {
+                              "$ref": "part.mimeType"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Gemini media requires an explicit MIME type; provide media metadata."
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.textInput.parts"
+                      },
+                      "as": "part",
+                      "where": {
+                        "$and": [
+                          {
+                            "$ne": [
+                              {
+                                "$ref": "part.type"
+                              },
+                              "text"
+                            ]
+                          },
+                          {
+                            "$ne": [
+                              {
+                                "$first": {
+                                  "$split": [
+                                    {
+                                      "$ref": "part.mimeType"
+                                    },
+                                    "/"
+                                  ]
+                                }
+                              },
+                              {
+                                "$ref": "part.type"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Media MIME type must match the declared image, video or audio content type."
+          }
+        ]
       }
     ]
   }

@@ -132,14 +132,6 @@ func (s *Service) videoReplicationInlineChatJSON(ctx context.Context, cfg ecomme
 	return ecommerceParseJSON(result.Text, out)
 }
 
-// 通用 OpenAI 兼容网关使用内嵌画面和音轨，避免上游回源下载视频。
-// a6api-chat 等独立插件已支持整段 video_url，保留其原生视频输入。
-func videoReplicationUsesInlineMedia(cfg ecommerceProviderConfig) bool {
-	return cfg.TextProvider != nil && cfg.TextProvider.InterfaceType == "chat-completion" &&
-		cfg.TextProvider.CapabilityConfig != nil && cfg.TextProvider.CapabilityConfig.Text != nil &&
-		cfg.TextProvider.CapabilityConfig.Text.References.MaxVideos > 0
-}
-
 // videoReplicationRetryable 判断是否是值得自动重试一次的偶发上游错误（抓取超时、繁忙、网关超时）。
 func videoReplicationRetryable(err error) bool {
 	if err == nil {

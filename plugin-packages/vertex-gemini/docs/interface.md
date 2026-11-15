@@ -87,6 +87,14 @@ system 消息仅允许文本，统一移入一次 `systemInstruction`；显式 i
 
 该包仅代表 Vertex Gemini generateContent 原生协议，不代表 OpenAI 兼容网关。providerOptions.vertex-gemini 的 body/extra_body 为显式厂商对象覆盖入口；parameters 是 generationConfig 的后备。未实现云签名鉴权，不将其他云协议伪装为 Bearer。
 
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 `url` 与 `data-uri`。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。
+
+视频合同 `includesAudio: true` 表示完整视频及其音轨进入 Gemini 多模态理解；音频独立输入支持 `url` 与 `data-uri`。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -97,7 +105,7 @@ system 消息仅允许文本，统一移入一次 `systemInstruction`；显式 i
   "apiVersion": "yingce.plugin/v2",
   "id": "vertex-gemini",
   "name": "Vertex AI Gemini",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "Google Cloud / 影策",
   "description": "Vertex AI Gemini 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -758,7 +766,55 @@ system 消息仅允许文本，统一移入一次 `systemInstruction`；显式 i
             },
             "message": "Media MIME type must match the declared image, video or audio content type."
           }
-        ]
+        ],
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-msvideo",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "includesAudio": true
+          },
+          "image": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "image/jpeg",
+              "image/png",
+              "image/gif",
+              "image/webp"
+            ]
+          },
+          "audio": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "audio/wav",
+              "audio/x-wav",
+              "audio/mpeg",
+              "audio/ogg",
+              "audio/flac",
+              "audio/x-flac",
+              "audio/mp4",
+              "audio/aac",
+              "audio/webm"
+            ]
+          }
+        }
       }
     ]
   }

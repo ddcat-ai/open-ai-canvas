@@ -20,7 +20,11 @@ import (
 
 type manifestAdapter struct{ manifest Manifest }
 
-func (a manifestAdapter) Metadata() Metadata { return a.manifest.Metadata }
+func (a manifestAdapter) Metadata() Metadata {
+	metadata := a.manifest.Metadata
+	metadata.InputMedia = cloneMediaInputCapabilities(metadata.InputMedia)
+	return metadata
+}
 
 func (a manifestAdapter) AgentAvailable() bool {
 	return a.manifest.Agent != nil && a.manifest.AgentResponse != nil
@@ -69,6 +73,9 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 	if err := validateManifestRequest(a.manifest.Validations, request); err != nil {
 		return RequestSpec{}, err
 	}
+	if err := ValidateTextMediaInputs(request, a.manifest.Metadata.InputMedia, a.manifest.Metadata.ID); err != nil {
+		return RequestSpec{}, err
+	}
 	spec, err := buildManifestOperation(a.manifest.Create, a.manifest.Auth, request, "")
 	if err != nil {
 		return RequestSpec{}, err
@@ -79,6 +86,23 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 func (a manifestAdapter) BuildAgent(_ context.Context, c AgentRequestContext) (RequestSpec, error) {
 	if a.manifest.Agent == nil {
 		return RequestSpec{}, fmt.Errorf("protocol %s has no agent operation", a.manifest.Metadata.ID)
+	}
+	// Validate a separate projection; native tool messages and IDs must reach
+	// the template unchanged rather than round-trip through Message.
+	if chat, ok := c.Request["chatCompletion"].(map[string]any); ok && chat["messages"] != nil {
+		encoded, err := json.Marshal(chat["messages"])
+		if err != nil {
+			return RequestSpec{}, fmt.Errorf("invalid agent messages: %w", err)
+		}
+		var messages []Message
+		if err := json.Unmarshal(encoded, &messages); err != nil {
+			return RequestSpec{}, fmt.Errorf("invalid agent messages: %w", err)
+		}
+		validationRequest := GenerationRequest{Capability: CapabilityText, Model: c.Model, Messages: messages,
+			ProviderOptions: map[string]map[string]any{a.manifest.Metadata.ID: chat}}
+		if err := ValidateTextMediaInputs(validationRequest, a.manifest.Metadata.InputMedia, a.manifest.Metadata.ID); err != nil {
+			return RequestSpec{}, err
+		}
 	}
 	request := GenerationRequest{Model: c.Model, Extra: map[string]any{"agent": c.Request}}
 	return buildManifestOperation(*a.manifest.Agent, a.manifest.Auth, request, "")

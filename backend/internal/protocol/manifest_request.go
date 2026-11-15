@@ -225,6 +225,20 @@ func manifestExpressionValue(expression string, request GenerationRequest, taskI
 // platform request. It lets uploaded manifests address media items by index
 // without exposing Go structs or adding provider-specific host code.
 func manifestRequestValues(request GenerationRequest) map[string]any {
+	// Inputs is the fallback source, matching manifestTextValues. Populate legacy
+	// message mappings too so an accepted Inputs-only request cannot lose media.
+	if len(request.Images)+len(request.Videos)+len(request.Audios) == 0 {
+		for _, media := range request.Inputs {
+			switch media.Kind {
+			case "image":
+				request.Images = append(request.Images, media)
+			case "video":
+				request.Videos = append(request.Videos, media)
+			case "audio":
+				request.Audios = append(request.Audios, media)
+			}
+		}
+	}
 	userContent := make([]any, 0)
 	if strings.TrimSpace(request.Prompt) != "" {
 		userContent = append(userContent, map[string]any{"type": "text", "text": request.Prompt})

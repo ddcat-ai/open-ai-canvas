@@ -1,22 +1,30 @@
 import { http } from "@/services/api/request";
 
-export type NativeVideoProtocolSetting = {
-    protocols: string[];
-    defaults: string[];
+export interface NativeVideoInputCapability {
+    transports: Array<"url" | "data-uri">;
+    mimeTypes: string[];
+    maxCount?: number;
+    maxBytes?: number;
+    maxEncodedBytes?: number;
+    maxDurationSeconds?: number;
+    includesAudio: boolean;
+}
+
+export interface NativeVideoProtocolCapability {
+    id: string;
+    label: string;
+    video: NativeVideoInputCapability;
+    enabled?: boolean;
+}
+
+export interface NativeVideoProtocolSetting {
+    mode: "capabilities";
+    legacySettingPresent: boolean;
+    protocols: NativeVideoProtocolCapability[];
     updatedAt?: string;
-};
+}
 
 export async function getNativeVideoProtocols() {
     const result = await http.get<{ setting: NativeVideoProtocolSetting }>("/admin/settings/native-video-protocols");
-    return result.setting;
-}
-
-export async function updateNativeVideoProtocols(protocols: string[]) {
-    const result = await http.patch<{ setting: NativeVideoProtocolSetting }>("/admin/settings/native-video-protocols", { protocols });
-    return result.setting;
-}
-
-export async function resetNativeVideoProtocols() {
-    const result = await http.delete<{ setting: NativeVideoProtocolSetting }>("/admin/settings/native-video-protocols");
     return result.setting;
 }

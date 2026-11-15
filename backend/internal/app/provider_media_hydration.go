@@ -42,6 +42,13 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 				return err
 			}
 		}
+		if input.Mode == "text" && groupIndex == 1 && len(group) > 0 {
+			var err error
+			mediaPolicy, err = s.textVideoHydrationPolicy(*input, mediaPolicy)
+			if err != nil {
+				return err
+			}
+		}
 		for index := range group {
 			if err := s.hydrateProviderMedia(userID, &group[index], mediaPolicy); err != nil {
 				return err
@@ -88,6 +95,9 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	if resource.Status != "ready" {
 		return errors.New("任务参考资源尚未上传完成")
 	}
+	if policy.maxDurationMs > 0 && resource.DurationMs > policy.maxDurationMs {
+		return errors.New("参考素材时长超过当前协议限制")
+	}
 	if policy.imageOnly && !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 		return errors.New("看图资源不是图片")
 	}
@@ -98,7 +108,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 			return errors.New(textModelImageOversizedMessage())
 		}
 	} else if policy.maxBytes > 0 && resource.Size > policy.maxBytes {
-		return errors.New("参考图片文件超过当前模型大小限制")
+		return errors.New("参考素材文件超过当前模型或协议大小限制")
 	}
 	// 看图必然内联真实像素，不走签名 URL：URL 交付会让上游自己取回原始字节，
 	// 压缩与缓存全部失效，模型声明的单图上限也随之形同虚设。

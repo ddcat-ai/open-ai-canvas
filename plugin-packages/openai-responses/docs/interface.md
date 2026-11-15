@@ -106,6 +106,12 @@
 
 该包只代表上述线协议 profile；同一品牌的其他 endpoint、云区域或网关包装必须使用独立插件，不能根据模型名猜测。
 
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 `url` 与 `data-uri`。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -116,7 +122,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "openai-responses",
   "name": "OpenAI Responses",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "OpenAI / 影策",
   "description": "OpenAI Responses 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -456,6 +462,25 @@
           "toolCallArgumentsPaths": [
             "arguments"
           ]
+        },
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-msvideo",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "includesAudio": true
+          }
         }
       }
     ]

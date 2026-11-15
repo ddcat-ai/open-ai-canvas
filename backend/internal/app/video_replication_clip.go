@@ -277,7 +277,7 @@ func (s *Service) videoReplicationEffectiveDurationAllowed(userID, projectID str
 
 // videoReplicationAnalysisDigest 是视频理解结果的复用键：素材之外还要看裁剪区间与框选。
 func videoReplicationAnalysisDigest(assets []model.VideoReplicationAsset, params VideoReplicationParameters) string {
-	media := videoReplicationMediaDigest(assets) + "~speech-v1"
+	media := videoReplicationMediaDigest(assets) + "~speech-v1~native-video-v2"
 	key := videoReplicationClipKey(params)
 	if params.ProductName != "" {
 		return media + "~" + key + "~name:" + params.ProductName

@@ -28,6 +28,14 @@ POST `https://api.a6api.com/images/edits`（multipart，带参考图时使用）
 
 GET `https://api.a6api.com/models`
 
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 `url` 与 `data-uri`。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。
+
+音频合同只声明已实现的 WAV/MP3 `data-uri`；历史 `input_audio` 与当前内联音频统一发送标准 `input_audio: {data: 原始Base64, format}`，不声明远程音频 URL。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -38,7 +46,7 @@ GET `https://api.a6api.com/models`
   "apiVersion": "yingce.plugin/v2",
   "id": "a6api",
   "name": "A6api",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "A6api",
   "description": "A6api 模型网关协议插件：OpenAI 兼容对话与图像生成。",
   "permissions": [
@@ -163,7 +171,127 @@ GET `https://api.a6api.com/models`
               "$ref": "request.model"
             },
             "messages": {
-              "$ref": "request.messages"
+              "$map": {
+                "from": {
+                  "$ref": "request.messages"
+                },
+                "as": "message",
+                "in": {
+                  "$merge": [
+                    {
+                      "$ref": "message"
+                    },
+                    {
+                      "content": {
+                        "$if": {
+                          "condition": {
+                            "$ref": "message.content.0.type"
+                          },
+                          "then": {
+                            "$map": {
+                              "from": {
+                                "$ref": "message.content"
+                              },
+                              "as": "part",
+                              "in": {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "part.type"
+                                      },
+                                      "audio_url"
+                                    ]
+                                  },
+                                  "then": {
+                                    "type": "input_audio",
+                                    "input_audio": {
+                                      "data": {
+                                        "$dataPayload": {
+                                          "$ref": "part.audio_url.url"
+                                        }
+                                      },
+                                      "format": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$dataMime": {
+                                                  "$ref": "part.audio_url.url"
+                                                }
+                                              },
+                                              "audio/mpeg"
+                                            ]
+                                          },
+                                          "then": "mp3",
+                                          "else": "wav"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "part.type"
+                                          },
+                                          "input_audio"
+                                        ]
+                                      },
+                                      "then": {
+                                        "$merge": [
+                                          {
+                                            "$ref": "part"
+                                          },
+                                          {
+                                            "input_audio": {
+                                              "$merge": [
+                                                {
+                                                  "$ref": "part.input_audio"
+                                                },
+                                                {
+                                                  "data": {
+                                                    "$if": {
+                                                      "condition": {
+                                                        "$dataPayload": {
+                                                          "$ref": "part.input_audio.data"
+                                                        }
+                                                      },
+                                                      "then": {
+                                                        "$dataPayload": {
+                                                          "$ref": "part.input_audio.data"
+                                                        }
+                                                      },
+                                                      "else": {
+                                                        "$ref": "part.input_audio.data"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "else": {
+                                        "$ref": "part"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "else": {
+                            "$ref": "message.content"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
             },
             "temperature": {
               "$omitEmpty": {
@@ -252,6 +380,35 @@ GET `https://api.a6api.com/models`
           "messagePaths": [
             "error.message"
           ]
+        },
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-msvideo",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "includesAudio": true
+          },
+          "audio": {
+            "transports": [
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "audio/wav",
+              "audio/x-wav",
+              "audio/mpeg"
+            ]
+          }
         }
       },
       {

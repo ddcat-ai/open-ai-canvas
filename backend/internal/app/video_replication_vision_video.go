@@ -15,14 +15,12 @@ import (
 // The original resource remains unchanged; only this analysis copy is compressed.
 const videoReplicationVisionTotalBytes int64 = 12 << 20
 
-func validateVideoReplicationVisionProtocol(cfg ecommerceProviderConfig) error {
-	if cfg.TextProvider == nil || cfg.TextProvider.CapabilityConfig == nil || cfg.TextProvider.CapabilityConfig.Text == nil || cfg.TextProvider.CapabilityConfig.Text.References.MaxVideos <= 0 {
-		return fmt.Errorf("完整视频理解需要文本模型声明视频输入能力（maxVideos > 0）")
+func (s *Service) validateVideoReplicationVisionProtocol(cfg ecommerceProviderConfig) error {
+	if cfg.TextProvider == nil {
+		return BadAuthRequest("完整视频理解需要配置支持视频输入的文本模型")
 	}
-	if !nativeVideoProtocolAllowed(cfg.TextProvider.InterfaceType, defaultNativeVideoProtocols) {
-		return fmt.Errorf("完整视频理解需要选择支持原生视频输入的文本模型协议")
-	}
-	return nil
+	_, err := s.nativeVideoInputCapability(*cfg.TextProvider, true)
+	return err
 }
 
 func prepareVideoReplicationVisionVideo(ctx context.Context, ffmpegBin, source string, probe videoReplicationProbe, budget int64) (string, error) {

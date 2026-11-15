@@ -148,6 +148,9 @@ func LoadInstalledProviders(data []byte, resolve AdapterResolver) ([]Adapter, er
 }
 
 func validatePluginMetadata(metadata Metadata) error {
+	if err := ValidateMediaInputCapabilities(metadata.InputMedia); err != nil {
+		return err
+	}
 	if strings.TrimSpace(metadata.ID) == "" || strings.TrimSpace(metadata.Version) == "" || !validManifestIdentifier(metadata.ID) {
 		return fmt.Errorf("protocol plugin metadata is invalid")
 	}
@@ -174,7 +177,11 @@ type metadataAdapter struct {
 	delegate Adapter
 }
 
-func (a metadataAdapter) Metadata() Metadata { return a.metadata }
+func (a metadataAdapter) Metadata() Metadata {
+	metadata := a.metadata
+	metadata.InputMedia = cloneMediaInputCapabilities(metadata.InputMedia)
+	return metadata
+}
 
 func (a metadataAdapter) AgentAvailable() bool {
 	capability, ok := a.delegate.(AgentCapability)
@@ -306,6 +313,9 @@ func ValidateManifest(manifest Manifest) error {
 			return fmt.Errorf("duplicate provider contribution %q", provider.ID)
 		}
 		providerIDs[provider.ID] = struct{}{}
+		if err := ValidateMediaInputCapabilities(provider.InputMedia); err != nil {
+			return fmt.Errorf("provider %q input media: %w", provider.ID, err)
+		}
 		if err := ValidateImageParameters(provider.ImageParameters); err != nil {
 			return fmt.Errorf("provider %q image parameters: %w", provider.ID, err)
 		}
@@ -490,6 +500,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.Scopes = provider.Scopes
 	manifest.Metadata.Parameters = provider.Parameters
 	manifest.Metadata.ImageParameters = provider.ImageParameters
+	manifest.Metadata.InputMedia = cloneMediaInputCapabilities(provider.InputMedia)
 	manifest.Metadata.Create = operationSummary(provider.Create)
 	manifest.Metadata.Agent = operationSummaryPtr(provider.Agent)
 	manifest.Metadata.Poll = operationSummaryPtr(provider.Poll)

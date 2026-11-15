@@ -76,7 +76,13 @@ Agent 请求保留完整 tools、tool result 消息、stream 及工具调用 ID�
 
 安装时不擅自打开原模型的引用上限、计费或功能开关。建议先用单张图、短音频与短视频验证，再按实际通道能力配置数量和大小。普通文字模型能力目前能声明图片和视频上限，音频输入由协议校验和媒体路径处理，不新增一个伪造的 TTS 能力。
 
-本插件是声明式协议包，可以在支持现有 v2 插件合同的影策后台直接导入。商品视频及 Agent 的原生视频协议白名单属于宿主门禁：源码默认新增此 Provider；已部署旧后端可在后台原生视频协议设置中加入该 ID，但商品视频旧版固定默认白名单仍需同步宿主更新。
+本插件需要支持 `inputMedia` 媒体输入合同的宿主。原生视频支持按所选协议的明确合同判断，新增协议 ID 无需修改宿主白名单。
+
+## 可执行媒体输入合同
+
+输入媒体由 provider 的 `inputMedia` 明确声明，视频支持 `url` 与 `data-uri`。合同检查历史消息与当前素材的有效引用、传输、MIME、数量、原文件字节、完整 Data URI 长度及可得时长；未声明数值上限表示由宿主与模型能力取交集，不代表供应商无限制。无需配置原生视频协议名称白名单。 视频包含音轨理解，`maxEncodedBytes: 9999999` 按每项完整 Data URI 长度执行（官方要求小于 10 MB）；每次最多 64 段、每段最多 7200 秒。图片保守统一最多 250 张，音频每段最多 10800 秒；原文件大小仍由宿主预算限制。
+
+`includesAudio: true` 表示协议传递完整视频并保留文件内音轨；这是传输能力声明，具体模型是否理解声音及效果仍须按所选渠道验收，不保证所有供应商模型具有相同能力。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -88,7 +94,7 @@ Agent 请求保留完整 tools、tool result 消息、stream 及工具调用 ID�
   "apiVersion": "yingce.plugin/v2",
   "id": "km-kemei-qwen-omni",
   "name": "可美 Qwen3.8 Omni Flash",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "影策",
   "description": "可美 OpenAI 兼容网关的 Qwen3.8 Omni 多模态理解协议：图片、完整视频及音频输入，文字与思考结果输出。",
   "permissions": [
@@ -1098,6 +1104,62 @@ Agent 请求保留完整 tools、tool result 消息、stream 及工具调用 ID�
           "toolCallArgumentsPaths": [
             "function.arguments"
           ]
+        },
+        "inputMedia": {
+          "video": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "video/mpeg",
+              "video/x-matroska",
+              "video/x-msvideo",
+              "video/x-flv",
+              "video/3gpp"
+            ],
+            "maxCount": 64,
+            "maxEncodedBytes": 9999999,
+            "maxDurationSeconds": 7200,
+            "includesAudio": true
+          },
+          "image": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "image/jpeg",
+              "image/png",
+              "image/gif",
+              "image/webp"
+            ],
+            "maxCount": 250
+          },
+          "audio": {
+            "transports": [
+              "url",
+              "data-uri"
+            ],
+            "mimeTypes": [
+              "audio/wav",
+              "audio/x-wav",
+              "audio/mpeg",
+              "audio/ogg",
+              "audio/flac",
+              "audio/x-flac",
+              "audio/mp4",
+              "audio/aac",
+              "audio/webm",
+              "audio/opus",
+              "audio/amr",
+              "audio/3gpp"
+            ],
+            "maxDurationSeconds": 10800
+          }
         }
       }
     ]

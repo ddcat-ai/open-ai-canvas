@@ -125,7 +125,7 @@ export function FeatureAvailabilityPage() {
 
 export function NativeVideoProtocolsPage() {
     return (
-        <AdminPageFrame title="原生视频协议" description="配置允许 Agent 视频拆解直接发送原生视频输入的文本协议" scroll>
+        <AdminPageFrame title="视频输入能力" description="查看协议支持的视频输入方式、音轨和使用上限" scroll>
             <NativeVideoProtocolsPanel />
         </AdminPageFrame>
     );

@@ -122,7 +122,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "模型与渠道",
         items: [
             { path: "/admin/channels", keywords: "渠道 模型 API Key 密钥 上游 定价 协议", label: "渠道与模型", shortLabel: "渠道", icon: <RadioTower className="size-4" /> },
-            { path: "/admin/settings/native-video-protocols", keywords: "原生视频 视频拆解 协议 白名单 多模态", label: "原生视频协议", shortLabel: "视频协议", icon: <Video className="size-4" /> },
+            { path: "/admin/settings/native-video-protocols", keywords: "原生视频 视频拆解 协议 能力 URL Base64 音轨 多模态", label: "视频输入能力", shortLabel: "视频能力", icon: <Video className="size-4" /> },
             { path: "/admin/models", keywords: "前台模型 逻辑模型 能力", label: "前台模型", shortLabel: "模型", icon: <Layers3 className="size-4" />, requireFeature: "frontendModelsEnabled" },
         ],
     },

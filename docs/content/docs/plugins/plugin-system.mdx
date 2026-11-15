@@ -9,6 +9,29 @@ description: 影策统一插件系统的扩展边界、Manifest 合同与 Eagle 
 >
 > 当前版本已经包含 Eagle 专属素材管理页面、后端本地桥接、原始文件树浏览、文件读取和写入，以及内置 `prompt-optimizer` AI 能力插件。第三方包统一使用 `.yingce-plugin`；远程 Web 入口仍必须经过沙箱运行时和宿主 RPC。
 
+## 文本协议的媒体输入能力
+
+文本 Provider 使用 `inputMedia` 声明可接收的素材，宿主和声明式请求编码前共同校验。视频不再依赖协议名称白名单；没有视频声明的插件不能用于完整视频理解。模型仍须开启视频识别，并配置 `text.references.maxVideos` 与文件大小限制；协议限制与模型限制同时生效。
+
+```json
+{
+  "inputMedia": {
+    "video": {
+      "transports": ["url", "data-uri"],
+      "mimeTypes": ["video/mp4", "video/webm"],
+      "includesAudio": true,
+      "maxEncodedBytes": 9999999
+    }
+  }
+}
+```
+
+`transports` 指 HTTP(S) URL 和 Base64 Data URI；`mimeTypes` 是精确 MIME 列表。可选 `maxCount` 为历史与当前输入合计数量，`maxBytes` 为单项原文件大小，`maxEncodedBytes` 为单项完整 Data URI 的编码长度，`maxDurationSeconds` 为单项时长；未声明上限不代表供应商无限制。`includesAudio` 仅表示完整视频传输保留原音轨，不能保证具体模型的理解效果。音频和图片可按相同字段分别声明；声明后同样执行校验，未声明的旧图片和音频映射保留既有行为。
+
+商品视频要求完整视频且保留音轨，不再自动改发关键帧；预处理保留所选片段的完整时长与原有音轨，压缩预算计算 Base64 膨胀及 Data URI 前缀。显式 URL 模式使用归属验证后的短时资源地址；Base64 模式与 URL 必须为插件声明支持的方式。无法满足限制时在调用前返回错误。超时和供应商失败不会自动重发收费的视频理解或听写请求；由用户决定重试。
+
+后台原「原生视频协议」入口改为「视频输入能力」只读清单。`GET /api/admin/settings/native-video-protocols` 返回 `setting.mode=capabilities`、`legacySettingPresent` 和协议能力列表；旧 PATCH / DELETE 经管理员鉴权后返回 HTTP 410，普通用户仍无管理权限。原 `cloud_agent_native_video_protocols` 设置保留为历史记录，不再决定准入，无需改表。插件发布时必须同步更新能力、请求映射、版本与安装包；旧版自定义插件需要重新导入带能力声明的版本。
+
 ## 1. 背景与范围
 
 当前项目包含 Codex App 的 MCP 包和影策网页插件贡献。它们可以使用不同的运行时，但安装、权限、版本和能力发现都遵循同一个影策插件 Manifest；MCP 连接本身仍受独立 Agent 安全边界约束。

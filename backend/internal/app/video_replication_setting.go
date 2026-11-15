@@ -315,7 +315,7 @@ func (s *Service) AdminVideoReplicationStatus(actor *model.User) (*VideoReplicat
 		name := map[bool]string{true: "视频理解模型", false: "分镜策划模型"}[vision]
 		cfg, err := s.videoReplicationTextConfig(actor.ID, vision)
 		if err == nil && vision {
-			err = validateVideoReplicationVisionProtocol(cfg)
+			err = s.validateVideoReplicationVisionProtocol(cfg)
 		}
 		if err != nil {
 			add(name, false, err.Error())

@@ -46,7 +46,7 @@ func TestVideoReplicationFullVideoProtocolRequests(t *testing.T) {
 			profile := DefaultModelCapabilityConfigForModel(wire, "gemini-test")
 			profile.Text.References.MaxVideos = 1
 			cfg := ecommerceProviderConfig{TextTimeout: time.Second * 5, TextProvider: &providerConfig{InterfaceType: wire, BaseURL: upstream.URL, Model: "gemini-test", APIKey: "fixture-key", CapabilityConfig: profile}}
-			if err := validateVideoReplicationVisionProtocol(cfg); err != nil {
+			if err := svc.validateVideoReplicationVisionProtocol(cfg); err != nil {
 				t.Fatal(err)
 			}
 			video := "data:video/mp4;base64,dmlkZW8="
@@ -62,19 +62,17 @@ func TestVideoReplicationFullVideoProtocolRequests(t *testing.T) {
 }
 
 func TestVideoReplicationVisionProtocolsRespectModelCapabilities(t *testing.T) {
-	for _, wire := range defaultNativeVideoProtocols {
+	svc := &Service{}
+	for _, wire := range []string{"chat-completion", "openai-response", "gemini-generate-content", "wagaga-gemini", "a6api-chat", "km-kemei-qwen-omni"} {
 		t.Run(wire, func(t *testing.T) {
 			profile := DefaultModelCapabilityConfigForModel(wire, "gemini-test")
 			profile.Text.References.MaxVideos = 1
 			cfg := ecommerceProviderConfig{TextProvider: &providerConfig{InterfaceType: wire, CapabilityConfig: profile}}
-			if err := validateVideoReplicationVisionProtocol(cfg); err != nil {
+			if err := svc.validateVideoReplicationVisionProtocol(cfg); err != nil {
 				t.Fatal(err)
 			}
-			if inline := videoReplicationUsesInlineMedia(cfg); inline != (wire == "chat-completion") {
-				t.Fatalf("inline=%v for %s", inline, wire)
-			}
 			profile.Text.References.MaxVideos = 0
-			if validateVideoReplicationVisionProtocol(cfg) == nil || videoReplicationUsesInlineMedia(cfg) {
+			if svc.validateVideoReplicationVisionProtocol(cfg) == nil {
 				t.Fatal("accepted model without video capability")
 			}
 		})
@@ -87,7 +85,7 @@ func TestVideoReplicationRejectsImageOnlyProtocol(t *testing.T) {
 		if wire != "chat-completion" {
 			profile.Text.References.MaxVideos = 1
 		}
-		if validateVideoReplicationVisionProtocol(ecommerceProviderConfig{TextProvider: &providerConfig{InterfaceType: wire, CapabilityConfig: profile}}) == nil {
+		if (&Service{}).validateVideoReplicationVisionProtocol(ecommerceProviderConfig{TextProvider: &providerConfig{InterfaceType: wire, CapabilityConfig: profile}}) == nil {
 			t.Fatalf("accepted image-only or unavailable protocol %s", wire)
 		}
 	}

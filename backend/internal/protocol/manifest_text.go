@@ -45,10 +45,15 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 		messages = append(messages, map[string]any{"role": "user", "content": content})
 	}
 	mediaTypes := map[string]string{}
+	mediaMetadata := map[string]map[string]any{}
 	for _, group := range [][]MediaReference{request.Images, request.Videos, request.Audios, request.Inputs} {
 		for _, media := range group {
-			if media.MIMEType != "" {
-				mediaTypes[defaultValue(media.URL, media.DataURL)] = media.MIMEType
+			value := defaultValue(media.URL, media.DataURL)
+			if _, exists := mediaMetadata[value]; !exists {
+				mediaMetadata[value] = media.Metadata
+			}
+			if media.MIMEType != "" && mediaTypes[value] == "" {
+				mediaTypes[value] = media.MIMEType
 			}
 		}
 	}
@@ -72,6 +77,22 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 		for _, rawPart := range manifestArray(content) {
 			part := manifestTextPart(rawPart)
 			part["raw"] = rawPart
+			metadata := mediaMetadata[manifestString(part["value"])]
+			if block, ok := rawPart.(map[string]any); ok {
+				if own, ok := block["metadata"].(map[string]any); ok {
+					metadata = own
+				}
+			}
+			part["sizeBytes"], part["durationMs"] = metadata["sizeBytes"], metadata["durationMs"]
+			if part["sizeBytes"] == nil {
+				part["sizeBytes"] = metadata["bytes"]
+			}
+			if explicit := mediaTypes[manifestString(part["value"])]; explicit != "" && part["isInline"] == true {
+				parsed, _, err := mime.ParseMediaType(explicit)
+				if err != nil || parsed != part["mimeType"] {
+					part["valid"] = false
+				}
+			}
 			if part["isInline"] == false && part["mimeType"] == "" {
 				if mediaType := mediaTypes[manifestString(part["value"])]; mediaType != "" {
 					parsed, _, err := mime.ParseMediaType(mediaType)
@@ -145,20 +166,20 @@ func manifestTextPart(value any) map[string]any {
 	case "input_audio":
 		kind = "audio"
 		audio, _ := block["input_audio"].(map[string]any)
-		format := manifestString(audio["format"])
-		if format == "mp3" {
-			mimeType = "audio/mpeg"
-		} else if format == "wav" {
-			mimeType = "audio/wav"
+		mimeType = audioInputFormatMIME(manifestString(audio["format"]))
+		data := manifestString(audio["data"])
+		if strings.HasPrefix(data, "data:") || strings.HasPrefix(data, "https://") || strings.HasPrefix(data, "http://") {
+			reference = data
+		} else {
+			reference = "data:" + mimeType + ";base64," + data
 		}
-		reference = "data:" + mimeType + ";base64," + manifestString(audio["data"])
 	default:
 		if kind == "" {
 			kind = "unknown"
 		}
 		return map[string]any{"type": kind, "valid": false}
 	}
-	part := map[string]any{"type": kind, "value": reference, "mimeType": mimeType, "data": "", "format": "", "isInline": false, "valid": false}
+	part := map[string]any{"type": kind, "value": reference, "mimeType": mimeType, "data": "", "format": manifestTextMediaFormat(mimeType), "isInline": false, "valid": false}
 	if strings.HasPrefix(reference, "data:") {
 		part["isInline"] = true
 		mediaType, data, valid := manifestSplitDataURL(reference)
@@ -168,6 +189,15 @@ func manifestTextPart(value any) map[string]any {
 		mediaType, _, err := mime.ParseMediaType(mediaType)
 		if err != nil || !strings.HasPrefix(mediaType, kind+"/") {
 			return part
+		}
+		if mimeType != "" && mimeType != mediaType {
+			return part
+		}
+		if hint, _ := block["mimeType"].(string); hint != "" {
+			parsed, _, err := mime.ParseMediaType(hint)
+			if err != nil || parsed != mediaType {
+				return part
+			}
 		}
 		decoded, err := base64.StdEncoding.Strict().DecodeString(data)
 		if err != nil || len(decoded) == 0 {
@@ -226,6 +256,12 @@ func manifestTextMediaFormat(mediaType string) string {
 		return "aac"
 	case "audio/webm":
 		return "webm"
+	case "audio/opus":
+		return "opus"
+	case "audio/amr":
+		return "amr"
+	case "audio/3gpp":
+		return "3gpp"
 	case "video/mp4":
 		return "mp4"
 	case "video/webm":

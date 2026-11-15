@@ -205,7 +205,7 @@ func (s *Service) alignVideoReplicationStructure(ctx context.Context, project *m
 	if err != nil {
 		return nil, err
 	}
-	if err := validateVideoReplicationVisionProtocol(cfg); err != nil {
+	if err := s.validateVideoReplicationVisionProtocol(cfg); err != nil {
 		return nil, err
 	}
 	cfg.TextTimeout = 3 * time.Minute

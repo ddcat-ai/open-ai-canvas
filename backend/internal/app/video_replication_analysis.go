@@ -241,7 +241,7 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 	sortPrimaryFirst(products)
 	sortPrimaryFirst(models)
 	if len(videos) > videoReplicationAnalysisVideos {
-		videos = videos[:videoReplicationAnalysisVideos]
+		return nil, nil, BadAuthRequest("参考视频数量超过分析上限，请减少参考视频")
 	}
 	// 素材没变时复用已保存的视频理解结果，只重新规划分段（要求、单段时长等变化），不再调用识图模型。
 	if saved := videoReplicationSavedAnalysis(project); params.ConfirmFirst && saved != nil && saved.MediaDigest != "" && saved.MediaDigest == videoReplicationAnalysisDigest(assets, params) {
@@ -257,7 +257,10 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := validateVideoReplicationVisionProtocol(visionCfg); err != nil {
+	if err := s.validateVideoReplicationVisionProtocol(visionCfg); err != nil {
+		return nil, nil, err
+	}
+	if _, _, _, err := s.videoReplicationInputBudget(visionCfg, len(videos)); err != nil {
 		return nil, nil, err
 	}
 	visionCfg.TextTimeout = 5 * time.Minute
@@ -328,20 +331,11 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 			}
 			item.DurationMs, item.Width, item.Height, item.FPS, item.HasAudio = probe.DurationMs, probe.Width, probe.Height, probe.FPS, probe.HasAudio
 			progress(fmt.Sprintf("准备完整视频与音轨 %d/%d", videoIndex+1, len(videos)), 10+videoIndex*20/len(videos))
-			if videoReplicationUsesInlineMedia(visionCfg) {
-				// 只收公网视频链接的渠道：境外回源下载国内存储会超时，改为内嵌画面与音轨。
-				media, err := prepareVideoReplicationInlineMedia(ctx, ffmpegBin, path, probe, videoReplicationInlineMaxFrames/len(videos))
-				if err != nil {
-					return err
-				}
-				inlineMedia = append(inlineMedia, media)
-			} else {
-				fullVideo, err := prepareVideoReplicationVisionVideo(ctx, ffmpegBin, path, probe, videoReplicationVisionTotalBytes/int64(len(videos)))
-				if err != nil {
-					return err
-				}
-				fullVideos = append(fullVideos, fullVideo)
+			fullVideo, err := s.prepareVideoReplicationVisionInput(ctx, visionCfg, userID, projectID, identity+":"+video.ID, ffmpegBin, path, probe, len(videos))
+			if err != nil {
+				return err
 			}
+			fullVideos = append(fullVideos, fullVideo)
 			cuts, err := detectVideoReplicationCuts(ctx, ffmpegBin, path)
 			if err != nil {
 				return err
@@ -490,22 +484,11 @@ shots 必须包含所有镜头，按视频时间线实际观察动作、运镜�
 		Recommendation VideoReplicationRecommendation
 	}
 	var raw map[string]any
-	if len(fullVideos) == 0 && len(inlineMedia) == 0 {
-		return fmt.Errorf("完整视频未传入，无法执行视频理解")
+	if len(fullVideos) == 0 || len(inlineMedia) > 0 {
+		return fmt.Errorf("需要完整视频输入，关键帧不能替代视频理解")
 	}
-	call := func() error {
-		if len(inlineMedia) > 0 {
-			inlinePrompt := "附件不是视频文件，而是每个参考视频按时间顺序均匀抽取的画面（每张标注了所在秒数，约 1 帧/秒）和该视频的完整音轨；请把它们当作完整视频来理解动作、运镜、节奏与声音。\n" + prompt
-			return s.videoReplicationInlineChatJSON(ctx, cfg, "vision", system, inlinePrompt, inlineMedia, &raw)
-		}
-		return s.videoReplicationChatJSON(ctx, cfg, "vision", projectID, system, prompt, nil, fullVideos, &raw)
-	}
-	err := call()
-	// 上游超时、繁忙、抓取失败这类偶发错误自动重试一次（失败的那次没有用量，不计成本）。
-	if videoReplicationRetryable(err) && ctx.Err() == nil {
-		raw = nil
-		err = call()
-	}
+	// A timed-out provider request may already be billable; the user owns retries.
+	err := s.videoReplicationChatJSON(ctx, cfg, "vision", projectID, system, prompt, nil, fullVideos, &raw)
 	if err != nil {
 		return err
 	}
