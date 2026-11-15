@@ -1,4 +1,4 @@
-﻿# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS payment-package-build
 
@@ -68,7 +68,7 @@ RUN npm ci --omit=dev --ignore-scripts
 FROM node:22.19-alpine
 
 # ffmpeg/ffprobe锛氱煭鍓ф娊鍙栧墽鎯呮瑙嗛鏈€鍚庝竴甯с€佹椂闂寸嚎鍚堟垚鎴愮墖涓庤棰戞挱鏀捐浆鐮併€?
-RUN apk add --no-cache ca-certificates tzdata wget ffmpeg \
+RUN apk add --no-cache ca-certificates tzdata wget ffmpeg yt-dlp chromium \
     && addgroup -S app \
     && adduser -S app -G app
 
