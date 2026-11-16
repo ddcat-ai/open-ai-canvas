@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ai.kemeitv.cn/schemas/km-kemei-wan3-video/options-1.0.0.json",
+  "title": "可美 Wan3 两 Provider 的 options 对象",
+  "description": "调用方可使用的 Schema；宿主不会自动执行。选择km-kemei-wan3-video时校验providerOptions.km-kemei-wan3-video并使用#/definitions/flat；选择km-kemei-wan3-video-native时校验providerOptions.km-kemei-wan3-video-native并使用#/definitions/native。根oneOf仅用于独立options对象的初步检查，不能代替所选Provider分支检查。" ,
+  "oneOf": [
+    { "$ref": "#/definitions/flat" },
+    { "$ref": "#/definitions/native" }
+  ],
+  "definitions": {
+    "role": { "type": "string", "enum": ["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio", "file", "link"] },
+    "imageURL": { "type": "string", "pattern": "^(https?://|data:image/[^;]+;base64,).+" },
+    "publicURL": { "type": "string", "pattern": "^https?://.+" },
+    "image": {
+      "oneOf": [
+        { "$ref": "#/definitions/imageURL" },
+        { "type": "object", "required": ["url"], "additionalProperties": false, "properties": { "url": { "$ref": "#/definitions/imageURL" }, "role": { "$ref": "#/definitions/role" }, "type": { "$ref": "#/definitions/role" } } }
+      ]
+    },
+    "publicMedia": {
+      "oneOf": [
+        { "$ref": "#/definitions/publicURL" },
+        { "type": "object", "required": ["url"], "additionalProperties": false, "properties": { "url": { "$ref": "#/definitions/publicURL" }, "role": { "$ref": "#/definitions/role" }, "type": { "$ref": "#/definitions/role" } } }
+      ]
+    },
+    "flat": {
+      "title": "km-kemei-wan3-video OpenAI 扁平扩展",
+      "type": "object",
+      "additionalProperties": false,
+      "not": { "required": ["images", "image_urls"] },
+      "properties": {
+        "model": { "const": "wan3.0-video" },
+        "prompt": { "type": "string", "minLength": 1 },
+        "negative_prompt": { "type": "string" },
+        "images": { "type": "array", "items": { "$ref": "#/definitions/image" } },
+        "image_urls": { "type": "array", "items": { "$ref": "#/definitions/image" } },
+        "videos": { "type": "array", "items": { "$ref": "#/definitions/publicMedia" } },
+        "audios": { "type": "array", "items": { "$ref": "#/definitions/publicMedia" } },
+        "files": { "type": "array", "items": { "$ref": "#/definitions/publicMedia" } },
+        "links": { "type": "array", "items": { "$ref": "#/definitions/publicMedia" } },
+        "resolution": { "type": "string" },
+        "size": { "type": "string" },
+        "ratio": { "type": "string" },
+        "duration": { "type": "integer" },
+        "generate_audio": { "type": "boolean" },
+        "watermark": { "type": "boolean" },
+        "web_search": { "type": "boolean", "description": "可转发；Wan 忽略此字段。" },
+        "seed": { "type": "integer" }
+      }
+    },
+    "nativeMedia": {
+      "type": "object",
+      "required": ["type", "url"],
+      "additionalProperties": true,
+      "properties": {
+        "type": { "$ref": "#/definitions/role" },
+        "url": { "type": "string", "pattern": "^(https?://|oss://|data:image/[^;]+;base64,).+" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "enum": ["reference_video", "reference_audio", "file"] } } }, "then": { "properties": { "url": { "pattern": "^(https?://|oss://).+" } } } },
+        { "if": { "properties": { "type": { "const": "link" } } }, "then": { "properties": { "url": { "$ref": "#/definitions/publicURL" } } } }
+      ]
+    },
+    "native": {
+      "title": "km-kemei-wan3-video-native 原生扩展",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "input": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "prompt": { "type": "string", "description": "官方最多 20000 字，超出由服务端自动截断；插件不截断。" },
+            "media": { "type": "array", "items": { "$ref": "#/definitions/nativeMedia" } }
+          },
+          "anyOf": [ { "required": ["prompt"], "properties": { "prompt": { "minLength": 1 } } }, { "required": ["media"], "properties": { "media": { "minItems": 1 } } } ]
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "已知 7 个官方字段；未知高级字段原样透传由上游验证。raw 对象必须显式 audio/watermark 匹配 canonical，并包含已设置的 canonical duration/ratio/resolution。",
+          "required": ["audio", "watermark"],
+          "properties": {
+            "resolution": { "type": "string", "enum": ["1080P", "720P", "480P"], "default": "1080P" },
+            "ratio": { "type": "string", "enum": ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"], "default": "adaptive" },
+            "duration": { "type": "integer", "anyOf": [ { "const": -1 }, { "minimum": 2, "maximum": 30 } ], "default": 5 },
+            "audio": { "type": "boolean", "description": "官方默认 true；插件 canonical 默认 false，raw 必须显式匹配 canonical。" },
+            "seed": { "type": "integer", "minimum": -1, "maximum": 2147483647 },
+            "prompt_extend": { "type": "boolean", "default": true },
+            "watermark": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    }
+  }
+}
