@@ -174,6 +174,13 @@ try {
     await act(async () => state.setNotes("合计预算"));
     assert.equal(state.estimatedVideoTasks, 2, "实际hook合计预算仍切两段");
     assert.equal(state.buildParameters().referenceDurationBudgetMode, "combined");
+    const legacyProfile = { ...budgetProfile, video: { ...budgetProfile.video!, references: { ...budgetProfile.video!.references } } };
+    delete legacyProfile.video!.references.durationBudgetMode;
+    budgetProfile = capability.modelCapabilityConfigFor({ channels: [{ id: "wan", models: ["wan3.0-video"], modelCosts: [{ model: "wan3.0-video", capabilityConfig: legacyProfile }] }] }, "wan::wan3.0-video");
+    budgetConfig = { ...budgetConfig };
+    await act(async () => state.setNotes("旧Wan缺字段预算"));
+    assert.equal(state.estimatedVideoTasks, 2, "实际hook既有Wan缺字段保持合计预算两段");
+    assert.equal(state.buildParameters().referenceDurationBudgetMode, "combined");
 
     const { renderToStaticMarkup } = await import("react-dom/server");
     for (const count of [1, 2, 3]) {

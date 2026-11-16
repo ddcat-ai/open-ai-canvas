@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 // Bun 直接执行 TypeScript 测试时需要保留扩展名；生产 tsconfig 不包含 test/。
-import { DEFAULT_VIDEO_PROMPT_MAX_CHARS, defaultModelCapabilityConfig, normalizeImageValue, normalizeVideoValue } from "../src/lib/model-capabilities.ts";
+import { DEFAULT_VIDEO_PROMPT_MAX_CHARS, defaultModelCapabilityConfig, modelCapabilityConfigFor, normalizeImageValue, normalizeVideoValue } from "../src/lib/model-capabilities.ts";
 import { imageTierAvailable, imageResolutionTiers } from "../src/lib/image-size-presets.ts";
 import { workflowFieldIsRatioChoices } from "../src/lib/model-capabilities-workflow.ts";
 
@@ -16,6 +16,20 @@ test("Wan视频模板默认音视频分别计时，其他模型保持缺省合�
     for (const model of ["doubao-seedance-2-5", "wan3.0-image-prime", "wan3.0-video-unknown"]) {
         assert.equal(defaultModelCapabilityConfig(undefined, model).video!.references.durationBudgetMode, undefined);
     }
+});
+
+test("Wan既有配置缺预算字段保持combined，无配置模板仍为independent", () => {
+    const model = "wan3.0-video";
+    const profile = defaultModelCapabilityConfig(undefined, model);
+    delete profile.video!.references.durationBudgetMode;
+    const cost = { model, capabilityConfig: profile };
+    const config = { channels: [{ id: "wan", models: [model], modelCosts: [cost] }] };
+    assert.equal(modelCapabilityConfigFor(config, `wan::${model}`).video!.references.durationBudgetMode, "combined");
+    for (const mode of ["combined", "independent"] as const) {
+        profile.video!.references.durationBudgetMode = mode;
+        assert.equal(modelCapabilityConfigFor(config, `wan::${model}`).video!.references.durationBudgetMode, mode);
+    }
+    assert.equal(modelCapabilityConfigFor({ channels: [{ id: "wan", models: [model] }] }, `wan::${model}`).video!.references.durationBudgetMode, "independent");
 });
 
 test("workflow ratio choices use the direct selection control only for ratio values", () => {
