@@ -367,7 +367,17 @@ export function ReferenceVideo({ state, onLibrary, onTrim }: { state: EcommerceV
     const picked = video ? (
         <figure className="ecv-video-thumb">
             <MediaHoverPreview kind="video" src={video.previewUrl} name={video.name} startMs={state.trim?.startMs} endMs={state.trim?.endMs}>
-                <video src={video.previewUrl} preload="metadata" muted playsInline />
+                <video
+                    key={video.selectionId || video.previewUrl}
+                    src={video.previewUrl}
+                    preload="metadata"
+                    muted
+                    playsInline
+                    onLoadedMetadata={(event) => {
+                        const element = event.currentTarget;
+                        state.setVideoMeta({ durationMs: Math.round(element.duration * 1000), width: element.videoWidth, height: element.videoHeight });
+                    }}
+                />
             </MediaHoverPreview>
             <span className="ecv-badge is-filled">1/1 个</span>
             <button type="button" className="ecv-video-thumb-remove" aria-label="移除参考视频" title="移除后可重新上传" onClick={state.removeVideo}>
@@ -735,7 +745,9 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
                             <span>预计积分</span>
                         </strong>
                     )}
-                    <span>{disabledReason || (state.estimatedVideoTasks ? `预计生成 ${state.estimatedVideoTasks} 次` : "成片时长跟随参考视频")}</span>
+                    <span title={state.estimatedVideoTasks > 1 ? "每段单独生成并计费，完成后合成一条视频" : undefined}>
+                        {disabledReason || (state.estimatedVideoTasks > 1 ? `预计分 ${state.estimatedVideoTasks} 段生成，合成 1 条视频` : state.estimatedVideoTasks === 1 ? "预计生成 1 条视频" : "成片时长跟随参考视频")}
+                    </span>
                 </div>
                 <Button
                     type="primary"
@@ -750,6 +762,7 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
             </footer>
             {state.video ? (
                 <TrimVideoModal
+                    key={state.video.selectionId || state.video.previewUrl}
                     open={trimOpen}
                     src={state.video.previewUrl}
                     value={state.trim}
@@ -766,6 +779,7 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
             ) : null}
             {state.video && kindConfig.lock ? (
                 <RegionSelectModal
+                    key={state.video.selectionId || state.video.previewUrl}
                     open={regionOpen}
                     kind={kindConfig.lock}
                     src={state.video.previewUrl}

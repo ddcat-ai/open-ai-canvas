@@ -140,24 +140,30 @@ export function segmentSecondOptions(allowed: number[]) {
  * 按单段上限预估生成次数，服务端可在同样的次数内调整切点。
  */
 export function estimateSegments(totalMs: number, segmentSeconds: number, allowed: number[] = []) {
-    // 与服务端一致：整片只比单段上限多出不到 1 秒时裁尾成一段。
-    const overMs = totalMs - segmentSeconds * 1000;
-    const total = overMs > 0 && overMs <= 1000 ? segmentSeconds : Math.max(4, Math.round(totalMs / 1000));
-    const seconds: number[] = [];
-    let left = total;
-    while (left > 0) {
-        if (left <= segmentSeconds) {
-            seconds.push(Math.max(4, left));
-            break;
-        }
-        const rest = left - segmentSeconds;
-        if (rest < 4) {
-            seconds.push(Math.max(4, left - 4), 4);
-            break;
-        }
-        seconds.push(segmentSeconds);
-        left = rest;
-    }
+    if (!Number.isFinite(totalMs) || totalMs <= 0 || !Number.isFinite(segmentSeconds) || segmentSeconds <= 0) return [];
+    // 与服务端 videoReplicationAutoSegments 一致：先按毫秒切段，再将每段取整并落到模型档位。
+    // 分析前没有镜头切点，按无切点估算；后端可在不增加段数的范围内调整切点。
+    const maxMs = Math.max(segmentSeconds, 4) * 1000;
+    const minMs = 4000;
+    const overMs = totalMs - maxMs;
+    const total = overMs > 0 && overMs <= 1000 ? maxMs : totalMs;
     const options = allowed.filter((value) => value >= 4);
-    return seconds.map((value) => snapToDuration(value, options.length ? options : allowed));
+    const seconds: number[] = [];
+    for (let start = 0; total - start >= 500;) {
+        let end = total;
+        if (total - start > maxMs) {
+            const limit = start + maxMs;
+            end = limit;
+            const tasksAfter = Math.ceil((total - limit) / maxMs);
+            const earliest = Math.max(start + minMs, total - tasksAfter * maxMs);
+            if (total - end < minMs) {
+                end = Math.min(limit, Math.max(earliest, total - minMs));
+            }
+        }
+        if (total - end < 500) end = total;
+        const rounded = Math.min(60, Math.max(4, Math.round((end - start) / 1000)));
+        seconds.push(snapToDuration(rounded, options.length ? options : allowed));
+        start = end;
+    }
+    return seconds;
 }

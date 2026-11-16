@@ -8,7 +8,7 @@ import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 
 const CATEGORY_LABELS: Record<string, string> = { all: "全部素材", ...ASSET_CATEGORY_LABELS };
 
-export type PickedWorkbenchAsset = { resourceId: string; kind: "image" | "video" | "audio"; name: string };
+export type PickedWorkbenchAsset = { resourceId: string; kind: "image" | "video" | "audio"; name: string; durationMs?: number; width?: number; height?: number };
 
 type MediaKind = PickedWorkbenchAsset["kind"];
 
@@ -25,7 +25,15 @@ async function pickedResource(item: AssetLibraryPickerItem): Promise<PickedWorkb
     const asset = item.asset;
     if (!asset || (asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio")) throw new Error(`“${item.title}”不能作为参考素材`);
     const direct = resourceIdFromStorageKey(asset.data.storageKey);
-    if (direct) return { resourceId: direct, kind: asset.kind, name: item.title };
+    if (direct)
+        return {
+            resourceId: direct,
+            kind: asset.kind,
+            name: item.title,
+            durationMs: "durationMs" in asset.data ? asset.data.durationMs : undefined,
+            width: "width" in asset.data ? asset.data.width : undefined,
+            height: "height" in asset.data ? asset.data.height : undefined,
+        };
     if (asset.kind !== "image") throw new Error(`“${item.title}”还没有同步到服务器，请稍后再试`);
     const blob = asset.data.storageKey ? await getImageBlob(asset.data.storageKey) : null;
     const source = blob || asset.data.dataUrl || asset.coverUrl;

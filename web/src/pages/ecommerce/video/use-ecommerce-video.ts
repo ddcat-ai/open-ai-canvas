@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createClientUUID } from "@/lib/client-id";
 import { modelCapabilityConfigFor, normalizeVideoValue } from "@/lib/model-capabilities";
-import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
+import { getResource, resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
 import {
     addVideoReplicationAsset,
     createVideoReplicationProject,
@@ -37,7 +37,7 @@ import { CATEGORY_TARGET, REPLACE_KINDS, replaceKindConfig, replacementMaterialE
 export type DraftImage = { id: string; slot: string; category: MaterialSlot["category"]; resourceId: string; name: string; previewUrl: string; progress?: number; error?: string; durationMs?: number };
 export type VideoTrim = { startMs: number; endMs: number };
 export type VideoRegions = { frameMs: number; boxes: VideoReplicationRegion[] };
-export type DraftVideo = { resourceId: string; name: string; previewUrl: string; durationMs: number; width: number; height: number; projectId?: string; uploading?: boolean; progress?: number; sourceLabel?: string };
+export type DraftVideo = { selectionId?: string; resourceId: string; name: string; previewUrl: string; durationMs: number; width: number; height: number; projectId?: string; uploading?: boolean; progress?: number; sourceLabel?: string };
 /** 链接解析失败的说明；retryable 为 true 时显示「重试」。 */
 export type LinkError = { message: string; retryable: boolean };
 
@@ -48,6 +48,22 @@ const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 /** 可以导入后再裁剪的参考视频原始时长上限（与后端一致）。 */
 const VIDEO_SOURCE_MAX_MS = 10 * 60 * 1000;
 const IMAGE_MAX_BYTES = 30 * 1024 * 1024;
+
+type VideoMetadata = { durationMs?: number; width?: number; height?: number };
+
+function videoMetadata(meta: VideoMetadata) {
+    const positive = (value: number | undefined) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
+    return { durationMs: positive(meta.durationMs), width: positive(meta.width), height: positive(meta.height) };
+}
+
+function fillVideoMetadata(video: DraftVideo, incoming: VideoMetadata): DraftVideo {
+    const current = videoMetadata(video);
+    const next = videoMetadata(incoming);
+    const durationMs = current.durationMs || next.durationMs;
+    const width = current.width || next.width;
+    const height = current.height || next.height;
+    return durationMs === video.durationMs && width === video.width && height === video.height ? video : { ...video, durationMs, width, height };
+}
 
 function errorText(error: unknown, fallback: string) {
     return error instanceof Error && error.message ? error.message : fallback;
@@ -451,20 +467,33 @@ export function useEcommerceVideo() {
         },
         [message, publicConfig?.maxReferenceSeconds],
     );
-    const pickVideo = useCallback((picked: { resourceId: string; name: string }) => {
-        setVideo({ resourceId: picked.resourceId, name: picked.name, previewUrl: resourceFileUrl(picked.resourceId), durationMs: 0, width: 0, height: 0 });
+    const pickVideo = useCallback((picked: { resourceId: string; name: string; durationMs?: number; width?: number; height?: number }) => {
+        const selectionId = createClientUUID();
+        const meta = videoMetadata(picked);
+        setVideo({ resourceId: picked.resourceId, name: picked.name, previewUrl: resourceFileUrl(picked.resourceId), selectionId, ...meta });
         setTrim(null);
         setRegions(null);
+        if (!meta.durationMs || !meta.width || !meta.height) {
+            void getResource(picked.resourceId)
+                .then((resource) => setVideo((current) => (current?.selectionId === selectionId ? fillVideoMetadata(current, resource) : current)))
+                .catch(() => {
+                    // 资源信息读取失败时仍由缩略视频的 metadata 事件补齐。
+                });
+        }
     }, []);
     const removeVideo = useCallback(() => {
         setVideo(null);
         setTrim(null);
         setRegions(null);
     }, []);
-    /** 裁剪 / 框选弹窗读到视频真实元数据后回填（素材库选的视频没有时长与尺寸）。 */
-    const setVideoMeta = useCallback((meta: { durationMs: number; width: number; height: number }) => {
-        setVideo((current) => (current && (!current.durationMs || !current.width) ? { ...current, durationMs: current.durationMs || meta.durationMs, width: current.width || meta.width, height: current.height || meta.height } : current));
-    }, []);
+    /** 缩略视频及裁剪 / 框选弹窗共用回填；旧选择的异步事件不能写入新视频。 */
+    const videoIdentity = video?.selectionId || video?.previewUrl;
+    const setVideoMeta = useCallback(
+        (meta: { durationMs: number; width: number; height: number }) => {
+            setVideo((current) => (current && (current.selectionId || current.previewUrl) === videoIdentity ? fillVideoMetadata(current, meta) : current));
+        },
+        [videoIdentity],
+    );
 
     const ensureDraftProject = useCallback(() => {
         if (!draftProjectRef.current) {
