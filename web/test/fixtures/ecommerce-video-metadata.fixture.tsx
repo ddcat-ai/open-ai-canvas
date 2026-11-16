@@ -42,6 +42,16 @@ mock.module("@/components/assets/asset-library-picker-modal", () => ({
         return null;
     },
 }));
+const capability = await import("../../src/lib/model-capabilities");
+let budgetProfile = capability.defaultModelCapabilityConfig(undefined, "wan3.0-video");
+budgetProfile.video!.references = { ...budgetProfile.video!.references, maxVideos: 1, maxVideoDurationSeconds: 15, maxAudios: 3, maxAudioDurationSeconds: 15 };
+budgetProfile.video!.operations.push("reference_to_video");
+budgetProfile.video!.generateAudio = { supported: true, default: true };
+mock.module("@/lib/model-capabilities", () => ({ ...capability, modelCapabilityConfigFor: () => budgetProfile }));
+const configStore = await import("../../src/stores/use-config-store");
+let budgetConfig = { ...configStore.defaultConfig, videoModel: "budget::wan" };
+mock.module("@/stores/use-config-store", () => ({ ...configStore, useEffectiveConfig: () => budgetConfig, selectableModelsByCapability: () => ["budget::wan"], resolveModelChannel: () => ({ id: "budget", scope: "system" }) }));
+const { VOICE_SLOT } = await import("../../src/pages/ecommerce/video/video-kinds");
 const { useEcommerceVideo } = await import("../../src/pages/ecommerce/video/use-ecommerce-video");
 const { ReferenceVideo, EcommerceVideoComposer } = await import("../../src/pages/ecommerce/video/video-composer");
 const { WorkbenchAssetPicker } = await import("../../src/pages/workbench/workbench-asset-picker");
@@ -149,6 +159,21 @@ try {
     assert.equal(state.clipMs, 0);
     await metadata(130, 1280, 720);
     assert.equal(state.clipMs, 130000, "超限时长保持真实值，交给已有裁剪门禁");
+
+    await pick("budget-12s", { durationMs: 12000, width: 720, height: 1280 });
+    await act(async () => {
+        state.setAudio("replace");
+        state.addPickedImages(VOICE_SLOT, [{ resourceId: "voice-5700ms", name: "5.7s音色" }]);
+    });
+    assert.equal(state.effectiveAudio, "replace");
+    assert.equal(state.uploadedVoices, 1);
+    assert.equal(state.estimatedVideoTasks, 1, "实际hook独立预算保留12秒一段");
+    assert.equal(state.buildParameters().referenceDurationBudgetMode, "independent");
+    budgetProfile = { ...budgetProfile, video: { ...budgetProfile.video!, references: { ...budgetProfile.video!.references, durationBudgetMode: "combined" } } };
+    budgetConfig = { ...budgetConfig };
+    await act(async () => state.setNotes("合计预算"));
+    assert.equal(state.estimatedVideoTasks, 2, "实际hook合计预算仍切两段");
+    assert.equal(state.buildParameters().referenceDurationBudgetMode, "combined");
 
     const { renderToStaticMarkup } = await import("react-dom/server");
     for (const count of [1, 2, 3]) {

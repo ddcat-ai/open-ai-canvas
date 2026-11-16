@@ -24,6 +24,10 @@ description: 信封、错误码与 OpenAPI
 | `GET /api/admin/video-replication/overview`、`/projects`、`/projects/:id` | 管理员运行总览与任务查看 |
 | `GET /api/video-parser/platforms`、`GET /api/admin/video-parser/health` | 支持的平台及管理员解析依赖诊断 |
 
+视频模型能力的 `video.references.durationBudgetMode` 可选 `combined`（缺省）或 `independent`。`combined` 沿用参考音视频合计预算：上传音色时从参考视频上限预留至少 5 秒；`independent` 分别使用 `maxVideoDurationSeconds` 和 `maxAudioDurationSeconds`，音色不再缩短原片分段。后台模型能力编辑器可选择此规则，服务端开始与提交生成时从真实模型配置覆盖项目投影 `referenceDurationBudgetMode`，不信任客户端规则。已保存配置缺字段时仍按 `combined`，新建 Wan 3 视频模型模板默认 `independent`；已有 Wan 配置需管理员明确调整。
+
+Wan 3 官方原生合同的参考视频总时长 ≤15 秒、参考音频总时长 ≤15 秒分别计量；输入视频总时长 + 输出视频时长 ≤30 秒。因此 12 秒参考视频配 12 秒输出及 5.7 秒参考音频在该时长合同内。这个模式不替代协议组合门禁，也不切换原生直出策略。来源：[万相 3.0 视频 API](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)。
+
 完整端点定义以 `handler/video_replication.go` 为准。后台凭据沿用渠道加密配置，不由项目入参传入；分享链接出站复用 SSRF 校验。Schema 108 及资源引用关系见[后端数据库](/docs/backend/backend-database)。
 
 ## Agent MCP

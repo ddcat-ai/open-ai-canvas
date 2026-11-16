@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { estimateSegments } from "./replication-strategy";
+import { estimateSegments, voiceReferenceSegmentSeconds } from "./replication-strategy";
 
 test("估算在毫秒切段后取整，不丢失容器尾部导致的额外分段", () => {
     const cases: [number, number[]][] = [
@@ -21,6 +21,20 @@ test("估算在毫秒切段后取整，不丢失容器尾部导致的额外分�
     for (const [durationMs, expected] of cases) {
         assert.deepEqual(estimateSegments(durationMs, 15), expected, `durationMs=${durationMs}`);
     }
+});
+
+test("分别计时保留12秒单段，缺省或合计计时保留音色预留分段", () => {
+    const allowed = Array.from({ length: 12 }, (_, index) => index + 4);
+    const independent = voiceReferenceSegmentSeconds(15, 15, 1, true, allowed, "independent");
+    assert.equal(independent, 15);
+    assert.deepEqual(estimateSegments(12000, independent, allowed), [12]);
+    for (const mode of [undefined, "combined"] as const) {
+        const combined = voiceReferenceSegmentSeconds(15, 15, 1, true, allowed, mode);
+        assert.equal(combined, 10);
+        assert.deepEqual(estimateSegments(12000, combined, allowed), [8, 4]);
+    }
+    assert.equal(voiceReferenceSegmentSeconds(15, 15, 0, true, allowed), 15);
+    assert.equal(voiceReferenceSegmentSeconds(15, 15, 1, false, allowed), 15);
 });
 
 test("非法时长或窗口不产生估算任务", () => {

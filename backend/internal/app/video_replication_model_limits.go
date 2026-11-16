@@ -18,6 +18,8 @@ const videoReplicationDefaultPromptBytes = 3800
 // applyVideoReplicationModelLimits 用所选模型的能力配置重写参考素材上限；读不到配置时保留前端传来的值。
 // 原片编辑与否仍由前端按模型能力决定（MaxReferenceVideos 为 0 表示不走原片编辑），这里不擅自打开。
 func (s *Service) applyVideoReplicationModelLimits(userID string, params *VideoReplicationParameters) bool {
+	// 预算规则只信任服务端模型能力，不能用客户端字段放宽限制。
+	params.ReferenceDurationBudgetMode = ""
 	provider, err := s.resolveVideoReplicationProvider(userID, EcommerceAgentModelRef{LogicalModelID: params.LogicalModelID, ChannelID: params.ChannelID, ModelKey: params.Model}, "video")
 	if err != nil {
 		return false
@@ -27,6 +29,7 @@ func (s *Service) applyVideoReplicationModelLimits(userID string, params *VideoR
 		return false
 	}
 	refs := profile.References
+	params.ReferenceDurationBudgetMode = refs.DurationBudgetMode
 	if params.ReferenceMode == "reference" && refs.MaxImages > 0 {
 		params.MaxReferenceImages = min(refs.MaxImages, videoReplicationParamSanityMax)
 	}
@@ -89,9 +92,14 @@ func (b videoReplicationPromptBudget) clip(text string) string {
 	return strings.ToValidUTF8(clipText(text, b.limit), "")
 }
 
-// videoReplicationVoiceBudgetMs 是本段参考音色最长多少毫秒：模型参考时长上限减去本段原片片段时长（留 300 毫秒余量）。
-// 没有上限或本段不带原片片段时返回 -1（不限）。
+// 独立计时只使用参考音频上限；合计计时沿用参考视频上限减去片段时长并留 300 毫秒余量。
 func videoReplicationVoiceBudgetMs(params VideoReplicationParameters, clipSeconds int) int64 {
+	if params.ReferenceDurationBudgetMode == "independent" {
+		if params.MaxReferenceAudioSeconds > 0 {
+			return int64(params.MaxReferenceAudioSeconds) * 1000
+		}
+		return -1
+	}
 	limit := params.MaxReferenceVideoSeconds
 	if limit <= 0 || clipSeconds <= 0 {
 		return -1
@@ -101,7 +109,7 @@ func videoReplicationVoiceBudgetMs(params VideoReplicationParameters, clipSecond
 
 func videoReplicationVoiceSegmentSeconds(params VideoReplicationParameters, voiceCount int) int {
 	seconds := params.SegmentSeconds
-	if voiceCount == 0 || params.AudioMode != "replace" || !videoReplicationEditMode(params) || params.MaxReferenceVideoSeconds <= 0 {
+	if params.ReferenceDurationBudgetMode == "independent" || voiceCount == 0 || params.AudioMode != "replace" || !videoReplicationEditMode(params) || params.MaxReferenceVideoSeconds <= 0 {
 		return seconds
 	}
 	reserve := max(5, (voiceCount*2000+300+999)/1000)

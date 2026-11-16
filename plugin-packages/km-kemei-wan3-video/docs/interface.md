@@ -2,7 +2,7 @@
 
 ## 身份、鉴权与请求路径
 
-插件 `km-kemei-wan3-video` 版本 `1.0.0`，能力 `video`。默认 Base URL `https://ai.kemeitv.cn`（无 `/v1`）。配置只有必填 secret `apiKey`，由宿主注入 `Authorization: Bearer <apiKey>`。请求体及 URL 不包含 Token。权限为 `generation.run`、`media.read`；支持系统渠道、自定义渠道、画布、创作与 Agent 任务入口，Agent 作用域不代表支持聊天工具调用。
+插件 `km-kemei-wan3-video` 版本 `1.0.1`，能力 `video`。默认 Base URL `https://ai.kemeitv.cn`（无 `/v1`）。配置只有必填 secret `apiKey`，由宿主注入 `Authorization: Bearer <apiKey>`。请求体及 URL 不包含 Token。权限为 `generation.run`、`media.read`；支持系统渠道、自定义渠道、画布、创作与 Agent 任务入口，Agent 作用域不代表支持聊天工具调用。
 
 | Profile / Provider | 创建 | 轮询 | 取消 |
 | --- | --- | --- | --- |
@@ -22,14 +22,14 @@
 | `audios` | media[] | `audios` | 同上 | 音频 URL，reference 映射 reference_audio |
 | `inputs` 中 `kind=file/link` | media[] | `files` / `links` | 同上 | 全文档/公开网页 URL |
 | `output.duration` / `duration` | integer | `duration` | `parameters.duration` | output 优先；legacy 的 0 表示宿主未设置，options 中的 0 仍保留交上游验证 |
-| `output.resolution` / `resolution` | string | `resolution` | `parameters.resolution` | output 优先；原生 canonical 转大写 |
+| `output.resolution` / `resolution` | string | `resolution` | `parameters.resolution` | output 优先；兼容去首尾空白并转大写，原生 canonical 转大写 |
 | `output.aspectRatio` / `aspectRatio` | string | `ratio` | `parameters.ratio` | output 优先 |
 | `output.generateAudio` / `generateAudio` | boolean | `generate_audio` | `parameters.audio` | 宿主只提供 bool、无 presence；任一 true 则 true，否则 false，显式发送 |
 | `output.watermark` / `watermark` | boolean | `watermark` | `parameters.watermark` | 同上 |
 | `providerOptions` | object | `km-kemei-wan3-video` 内扁平扩展 | `km-kemei-wan3-video-native` 内 `input` / `parameters` | 命名空间等于所选 Provider ID，与宿主任务调用方一致 |
 
 1. canonical 媒体与任何高级媒体同时非空即拒绝，跨类别也不混用。高级媒体只能完整选用一个来源，不会静默取代当前画布素材。`inputs` 与分类数组的常规投影由宿主处理。
-2. 非空 canonical 标量与同名高级标量冲突即拒绝；分辨率别名比较忽略大小写。canonical 已提供时仍作为请求值。`images` / `image_urls` 同时非空拒绝，`resolution` / `size` 同时提供则须一致。
+2. 非空 canonical 标量与同名高级标量冲突即拒绝；兼容分辨率别名比较忽略大小写及首尾空白；原生比较忽略大小写。canonical 已提供时仍作为请求值。`images` / `image_urls` 同时非空拒绝，`resolution` / `size` 同时提供则须一致。
 3. 宿主布尔值未传即 false，无法区分“未传”和“明确关闭”。因此高级 `generate_audio:true` / `watermark:true` 必须同时把 canonical `generateAudio` / `watermark` 设为 true。`false`、`seed:0` 不会被空值过滤。
 4. 原生 `input`、`parameters` 是完整 raw 对象，原样透传，不和 canonical 合并。存在 raw `input` 时，若 canonical prompt 非空，raw 必须显式包含相同 prompt；raw input 不能与 canonical 媒体同时出现。
 5. 存在 raw `parameters` 时，必须显式包含与 canonical 相等的 `audio`、`watermark`，并镜像已设置的 canonical `duration`、`ratio`、`resolution`。缺项也拒绝，避免上游默认值改变宿主报价对应输出。raw input/parameters 不能是空对象。
@@ -50,8 +50,8 @@
 | `audios` | array | `audios` | 音频参考，至少一张 reference_image 或一段 reference_video |
 | `files` | array | `files` | 文件 URL；允许与 links 同传，也允许 files-only |
 | `links` | array | `links` | 公开网页 URL；允许 links-only |
-| `resolution` | string | `resolution` | 如 720P/1080P，canonical 优先 |
-| `size` | string | `size` | resolution 别名，网关会转大写；重复值须一致 |
+| `resolution` | string | `resolution` | 1080P / 720P / 480P；去首尾空白并转大写，canonical 优先；未设置保持省略 |
+| `size` | string | `size` | resolution 别名，同样去首尾空白并转大写、校验三档枚举；重复值须一致 |
 | `ratio` | string | `ratio` | 宽高比如 16:9/9:16/1:1，canonical 优先 |
 | `duration` | integer | `duration` | 秒数，可美文档默认 5；不套用未在兼容文档声明的 native 限额 |
 | `generate_audio` | boolean | `generate_audio` | 生成背景音/配音，须与 canonical 一致 |
@@ -71,7 +71,7 @@
 | `file` | files | 参考场景；文件单独场景允许 |
 | `link` | links | 参考场景；网页单独场景允许 |
 
-首尾帧与所有 reference_*、file、link 互斥。只有 files、只有 links 或 files+links 均符合可美示例契约；存在 audios 时仍需参考图/视频。主 profile 没有添加原生计数、时长、比例或分辨率枚举限制。`input` / `parameters` 不在兼容 profile 透传，设置时会拒绝并提示切换原生 Provider。
+首尾帧与所有 reference_*、file、link 互斥。只有 files、只有 links 或 files+links 均符合可美示例契约；存在 audios 时仍需参考图/视频。兼容分辨率仅接受 1080P、720P、480P，大小写及首尾空白由插件统一处理；未设置 resolution/size 时不补默认值。主 profile 没有添加原生计数、时长或比例限制。`input` / `parameters` 不在兼容 profile 透传，设置时会拒绝并提示切换原生 Provider。
 
 ## 原生全部高级选项
 
@@ -205,11 +205,13 @@
 - 任务 ID 不等于幂等令牌；文档没有创建幂等承诺，因此不声明 `idempotentCreate`，不实现收费请求自动重试。
 - OpenAI 取消仅声明 DELETE 请求。取消是否受理、任务是否已经出片及是否退款由可美返回与账务规则决定；插件没有把 204/空体转换成已退款状态。原生未声明取消；不能把阿里自己的 POST cancel 路径未经确认迁移到可美。
 
-## 本地生成与验证范围
+## 版本与安装包
 
 `source.mjs` 生成声明式 manifest，再执行仓库 `embed-documentation.mjs km-kemei-wan3-video`，使 README、本文和完整 manifest 契约内嵌在安装包中。安装包包含 manifest 源合同、完整文档和 Schema，可以独立审查；源目录另有生成器 source.mjs，安装时不执行它，也没有外部运行时脚本依赖。
 
-协议按可美公开 WAN/通用视频/DashScope/鉴权四份正文及阿里官方 Wan3 API 实现。验证使用模拟上游，不调用真实收费模型，不包含真实 Token。可美对原生官方全部组合的转发能力、模型权限、时延、计费与真实效果尚未通过付费调用验收。
+1.0.1 修复兼容创建请求的分辨率格式：`resolution`、`size` 实际发送值统一去首尾空白并转大写，避免小写 `720p` 等值被上游以 HTTP 200 failed / InvalidParameter 拒绝。三档枚举在创建前校验，重复值规范化后比较；未提供分辨率仍由上游决定默认值。
+
+协议依据可美公开 WAN/通用视频/DashScope/鉴权正文及阿里官方 Wan3 API。原生组合的可用性、模型权限、时延、计费与真实效果由所用渠道决定。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -221,7 +223,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "km-kemei-wan3-video",
   "name": "可美 Wan 3.0 Video",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "影策",
   "description": "可美万相视频全参协议：OpenAI 扁平字段与 DashScope 原生 input/parameters 双 Provider。",
   "permissions": [
@@ -305,7 +307,7 @@
             "name": "resolution",
             "type": "string",
             "mapping": "resolution / parameters.resolution",
-            "description": "分辨率；原生输出转大写。"
+            "description": "分辨率；兼容接口去首尾空白并转大写，原生 canonical 转大写。"
           },
           {
             "name": "generateAudio",
@@ -393,14 +395,14 @@
             "type": "string",
             "required": false,
             "mapping": "providerOptions.km-kemei-wan3-video.resolution",
-            "description": "分辨率；与 canonical 值一致。"
+            "description": "1080P / 720P / 480P；去首尾空白并转大写，与 canonical 值一致，未设置不补默认。"
           },
           {
             "name": "options.size",
             "type": "string",
             "required": false,
             "mapping": "providerOptions.km-kemei-wan3-video.size",
-            "description": "分辨率别名，网关转大写；与 resolution 一致。"
+            "description": "分辨率别名；去首尾空白并转大写，与 resolution 一致。"
           },
           {
             "name": "options.ratio",
@@ -1204,19 +1206,23 @@
                   "$eq": [
                     {
                       "$upper": {
-                        "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
+                        "$trim": {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
+                        }
                       }
                     },
                     {
                       "$upper": {
-                        "$coalesce": [
-                          {
-                            "$ref": "request.output.resolution"
-                          },
-                          {
-                            "$ref": "request.resolution"
-                          }
-                        ]
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.output.resolution"
+                            },
+                            {
+                              "$ref": "request.resolution"
+                            }
+                          ]
+                        }
                       }
                     }
                   ]
@@ -1270,26 +1276,30 @@
                   "$eq": [
                     {
                       "$upper": {
-                        "$ref": "request.providerOptions.km-kemei-wan3-video.size"
+                        "$trim": {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.size"
+                        }
                       }
                     },
                     {
                       "$upper": {
-                        "$coalesce": [
-                          {
-                            "$coalesce": [
-                              {
-                                "$ref": "request.output.resolution"
-                              },
-                              {
-                                "$ref": "request.resolution"
-                              }
-                            ]
-                          },
-                          {
-                            "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
-                          }
-                        ]
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.output.resolution"
+                                },
+                                {
+                                  "$ref": "request.resolution"
+                                }
+                              ]
+                            },
+                            {
+                              "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
+                            }
+                          ]
+                        }
                       }
                     }
                   ]
@@ -1297,6 +1307,125 @@
               ]
             },
             "message": "size 与 resolution 分辨率冲突。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ne": [
+                      {
+                        "$omitEmpty": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.output.resolution"
+                            },
+                            {
+                              "$ref": "request.resolution"
+                            }
+                          ]
+                        }
+                      },
+                      null
+                    ]
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$upper": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.output.resolution"
+                            },
+                            {
+                              "$ref": "request.resolution"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    [
+                      "1080P",
+                      "720P",
+                      "480P"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "resolution / size 仅支持 1080P、720P、480P；允许大小写及首尾空白。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ne": [
+                      {
+                        "$omitEmpty": {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
+                        }
+                      },
+                      null
+                    ]
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$upper": {
+                        "$trim": {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
+                        }
+                      }
+                    },
+                    [
+                      "1080P",
+                      "720P",
+                      "480P"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "resolution / size 仅支持 1080P、720P、480P；允许大小写及首尾空白。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ne": [
+                      {
+                        "$omitEmpty": {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.size"
+                        }
+                      },
+                      null
+                    ]
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$upper": {
+                        "$trim": {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.size"
+                        }
+                      }
+                    },
+                    [
+                      "1080P",
+                      "720P",
+                      "480P"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "resolution / size 仅支持 1080P、720P、480P；允许大小写及首尾空白。"
           },
           {
             "assert": {
@@ -2432,26 +2561,34 @@
             },
             "resolution": {
               "$omitEmpty": {
-                "$coalesce": [
-                  {
+                "$upper": {
+                  "$trim": {
                     "$coalesce": [
                       {
-                        "$ref": "request.output.resolution"
+                        "$coalesce": [
+                          {
+                            "$ref": "request.output.resolution"
+                          },
+                          {
+                            "$ref": "request.resolution"
+                          }
+                        ]
                       },
                       {
-                        "$ref": "request.resolution"
+                        "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
                       }
                     ]
-                  },
-                  {
-                    "$ref": "request.providerOptions.km-kemei-wan3-video.resolution"
                   }
-                ]
+                }
               }
             },
             "size": {
               "$omitEmpty": {
-                "$ref": "request.providerOptions.km-kemei-wan3-video.size"
+                "$upper": {
+                  "$trim": {
+                    "$ref": "request.providerOptions.km-kemei-wan3-video.size"
+                  }
+                }
               }
             },
             "ratio": {
@@ -2635,7 +2772,7 @@
             "name": "resolution",
             "type": "string",
             "mapping": "resolution / parameters.resolution",
-            "description": "分辨率；原生输出转大写。"
+            "description": "分辨率；兼容接口去首尾空白并转大写，原生 canonical 转大写。"
           },
           {
             "name": "generateAudio",

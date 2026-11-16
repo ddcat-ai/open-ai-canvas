@@ -24,6 +24,7 @@ const cat = (...arrays) => op('concatArrays', ...arrays);
 const sort = (x) => ({ $sortByOrder: x });
 const upper = (x) => ({ $upper: x });
 const lower = (x) => ({ $lower: x });
+const resolution = (x) => upper({ $trim: x });
 const present = (x) => ne(omit(x), null);
 const count = (from, roles) => len(filter(from, op('in', R('m.type'), roles)));
 const has = (from, roles) => gt(count(from, roles), 0);
@@ -70,7 +71,7 @@ const flatBody = {
   images: omit(iff(present(O('image_urls')), null, wireMedia.image)),
   image_urls: omit(O('image_urls')),
   videos: omit(wireMedia.video), audios: omit(wireMedia.audio), files: omit(wireMedia.file), links: omit(wireMedia.link),
-  resolution: omit(coal(canonical.resolution, O('resolution'))), size: omit(O('size')),
+  resolution: omit(resolution(coal(canonical.resolution, O('resolution')))), size: omit(resolution(O('size'))),
   ratio: omit(scalar('ratio')), duration: omit(scalar('duration')),
   generate_audio: canonical.generate_audio, watermark: canonical.watermark,
   web_search: omit(O('web_search')), seed: omit(O('seed')),
@@ -89,8 +90,9 @@ const flatRules = [
   rule(eq(O('input'), null), 'input 原生结构请使用 km-kemei-wan3-video-native。'),
   rule(eq(O('parameters'), null), 'parameters 原生结构请使用 km-kemei-wan3-video-native。'),
   ...['model', 'prompt', 'duration', 'ratio', 'generate_audio', 'watermark'].map((key) => equalIfSet(O(key), canonical[key], `${key} 与 canonical 字段冲突；请同步 canonical 输出配置。`)),
-  equalIfSet(O('resolution'), canonical.resolution, 'resolution 与 canonical 分辨率冲突。', upper),
-  equalIfSet(O('size'), coal(canonical.resolution, O('resolution')), 'size 与 resolution 分辨率冲突。', upper),
+  equalIfSet(O('resolution'), canonical.resolution, 'resolution 与 canonical 分辨率冲突。', resolution),
+  equalIfSet(O('size'), coal(canonical.resolution, O('resolution')), 'size 与 resolution 分辨率冲突。', resolution),
+  ...[canonical.resolution, O('resolution'), O('size')].map((value) => rule(or(not(present(value)), op('in', resolution(value), ['1080P', '720P', '480P'])), 'resolution / size 仅支持 1080P、720P、480P；允许大小写及首尾空白。')),
 ];
 function mediaRules(media, strictAudio, native = false) {
   return [
@@ -163,7 +165,7 @@ const parameters = [
   ['audios', 'media[]', 'audios / input.media', '参考音频可访问 URL，需参考图片或视频。'],
   ['duration', 'integer', 'duration / parameters.duration', '秒数；优先 canonical output.duration。'],
   ['aspectRatio', 'string', 'ratio / parameters.ratio', '宽高比；优先 canonical output.aspectRatio。'],
-  ['resolution', 'string', 'resolution / parameters.resolution', '分辨率；原生输出转大写。'],
+  ['resolution', 'string', 'resolution / parameters.resolution', '分辨率；兼容接口去首尾空白并转大写，原生 canonical 转大写。'],
   ['generateAudio', 'boolean', 'generate_audio / parameters.audio', '生成声音；显式 false 保留。'],
   ['watermark', 'boolean', 'watermark / parameters.watermark', '水印；显式 false 保留。'],
   ['providerOptions', 'object', id, '高级字段仅从本插件命名空间读取；完整清单见 docs/options.schema.json。'],
@@ -176,7 +178,7 @@ const flatParameters = parameters.concat([
   ['image_urls', 'array', 'images 的等效别名，二选一。'],
   ['videos', 'array', '完整参考视频 URL 或 {url,role|type}。'], ['audios', 'array', '参考音频 URL 或 {url,role|type}，需参考图/视频。'],
   ['files', 'array', '参考文件 URL 或 {url,role|type}；兼容层可与 links 同传。'], ['links', 'array', '公开网页 URL 或 {url,role|type}。'],
-  ['resolution', 'string', '分辨率；与 canonical 值一致。'], ['size', 'string', '分辨率别名，网关转大写；与 resolution 一致。'],
+  ['resolution', 'string', '1080P / 720P / 480P；去首尾空白并转大写，与 canonical 值一致，未设置不补默认。'], ['size', 'string', '分辨率别名；去首尾空白并转大写，与 resolution 一致。'],
   ['ratio', 'string', '宽高比；与 canonical 值一致。'], ['duration', 'integer', '秒数；与 canonical 值一致。'],
   ['generate_audio', 'boolean', '与 canonical generateAudio 一致，false 保留。'], ['watermark', 'boolean', '与 canonical watermark 一致，false 保留。'],
   ['web_search', 'boolean', '可美通用兼容层透传，但万相明确忽略。'], ['seed', 'integer', '随机种子，0 原样保留。'],
@@ -199,7 +201,7 @@ const common = {
   response,
 };
 const manifest = {
-  apiVersion: 'yingce.plugin/v2', id, name: '可美 Wan 3.0 Video', version: '1.0.0', author: '影策',
+  apiVersion: 'yingce.plugin/v2', id, name: '可美 Wan 3.0 Video', version: '1.0.1', author: '影策',
   description: '可美万相视频全参协议：OpenAI 扁平字段与 DashScope 原生 input/parameters 双 Provider。',
   permissions: ['generation.run', 'media.read'], configuration: { fields: [{ name: 'apiKey', type: 'secret', label: '可美平台 Token', required: true }] },
   contributes: { providers: [

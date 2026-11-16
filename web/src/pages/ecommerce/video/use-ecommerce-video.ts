@@ -30,7 +30,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 import { quoteReplicationTasks } from "./replication-quote";
 import { draftImages, draftVideo, loadVideoDraft, saveVideoDraft } from "./video-draft";
-import { durationValues, estimateSegments, replicationReferenceMode, segmentSecondOptions } from "./replication-strategy";
+import { durationValues, estimateSegments, replicationReferenceMode, segmentSecondOptions, voiceReferenceSegmentSeconds } from "./replication-strategy";
 import { commerceImageParameters } from "../workflow";
 import { CATEGORY_TARGET, REPLACE_KINDS, replaceKindConfig, replacementMaterialError, VOICE_SLOT, type AudioChoice, type EcommerceVideoFeature, type MaterialSlot, type ReplaceKind, type ReplaceKindConfig } from "./video-kinds";
 
@@ -605,12 +605,10 @@ export function useEcommerceVideo() {
     const referenceCount = Math.min(visibleImages.filter((image) => image.resourceId && image.category !== "voice_audio").length, referenceMode.max || 0);
     const voiceCount = effectiveAudio === "replace" ? visibleImages.filter((image) => image.category === "voice_audio" && image.resourceId).length : 0;
     const clipMs = trim ? trim.endMs - trim.startMs : video?.durationMs || 0;
-    const voiceSegmentSeconds = useMemo(() => {
-        if (!voiceCount || !editMode || editSeconds <= 0) return segmentSeconds;
-        const limit = Math.min(segmentSeconds, editSeconds - Math.max(5, Math.ceil((voiceCount * 2000 + 300) / 1000)));
-        const usable = allowedSeconds.filter((value) => value >= 4 && value <= limit);
-        return usable.length ? Math.max(...usable) : allowedSeconds.length ? 0 : Math.max(0, limit);
-    }, [allowedSeconds, editMode, editSeconds, segmentSeconds, voiceCount]);
+    const voiceSegmentSeconds = useMemo(
+        () => voiceReferenceSegmentSeconds(segmentSeconds, editSeconds, voiceCount, editMode, allowedSeconds, profile?.references.durationBudgetMode),
+        [allowedSeconds, editMode, editSeconds, segmentSeconds, voiceCount, profile?.references.durationBudgetMode],
+    );
     const planSeconds = useMemo(() => (clipMs > 0 && voiceSegmentSeconds >= 4 ? estimateSegments(clipMs, voiceSegmentSeconds, allowedSeconds) : []), [allowedSeconds, clipMs, voiceSegmentSeconds]);
     // 报价与提交必须使用相同的声音和水印选项，避免沿用其他视频入口的配置命中错误档位。
     const generateAudio = audioLocked && adminEntry ? adminEntry.generateAudio : effectiveAudio === "replace" || effectiveAudio === "generate" || (effectiveAudio === "keep" && canGenerateAudio);
@@ -732,6 +730,7 @@ export function useEcommerceVideo() {
             maxReferenceImages: referenceMode.max,
             maxReferenceAudios: Math.max(0, profile?.references.maxAudios || 0),
             maxReferenceAudioSeconds: Math.max(0, profile?.references.maxAudioDurationSeconds || 0),
+            referenceDurationBudgetMode: profile?.references.durationBudgetMode || "combined",
             maxReferenceVideos: editMode ? Math.max(0, profile?.references.maxVideos || 0) : 0,
             maxReferenceVideoSeconds: editMode ? editSeconds : 0,
             promptMaxChars: Math.max(0, profile?.references.promptMaxChars || 0),

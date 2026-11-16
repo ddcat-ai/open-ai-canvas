@@ -383,6 +383,19 @@ export function ModelCapabilityEditor({ value, onChange, protocol, capability = 
                 {processingFields ? <CapabilityBlock title="视频处理">{processingFields}</CapabilityBlock> : null}
                 {section === "all" ? (
                     <CapabilityBlock title="视频引用">
+                        <Field label="参考音视频时长预算">
+                            <Select
+                                className="w-full"
+                                disabled={disabled}
+                                value={profile.references.durationBudgetMode || "combined"}
+                                options={[
+                                    { value: "combined", label: "合计计时：音色占用参考视频时长预算" },
+                                    { value: "independent", label: "分别计时：视频和音频各用自己的上限（Wan 3.0）" },
+                                ]}
+                                onChange={(durationBudgetMode) => updateReferences({ durationBudgetMode })}
+                            />
+                            <p className="text-xs text-[var(--text-secondary)]">合计计时会为音色缩短原片分段；分别计时按音频上限裁切音色，不扣视频秒数。输入视频与输出时长的组合限制仍由模型协议校验。</p>
+                        </Field>
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             <NumberField label="最大视频引用" value={profile.references.maxVideos} min={0} disabled={disabled} onChange={(value) => updateReferences({ maxVideos: value || 0 })} />
                             <NumberField label="单个视频上限 MB" value={bytesToMB(profile.references.maxVideoBytes)} min={0} disabled={disabled} onChange={(value) => updateReferences({ maxVideoBytes: mbToBytes(value) })} />

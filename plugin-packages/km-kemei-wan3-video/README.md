@@ -1,6 +1,6 @@
 # 可美 Wan 3.0 Video
 
-独立声明式视频协议插件，版本 `1.0.0`，插件 ID `km-kemei-wan3-video`。一个安装包提供两个请求协议，均使用可美平台 `wan3.0-video` 模型：
+独立声明式视频协议插件，版本 `1.0.1`，插件 ID `km-kemei-wan3-video`。一个安装包提供两个请求协议，均使用可美平台 `wan3.0-video` 模型：
 
 | Provider ID | 用途 | 提交 | 查询 | 取消 |
 | --- | --- | --- | --- | --- |
@@ -14,7 +14,7 @@
 3. 密钥填可美平台 Token，能力选「视频」，模型 ID 填 `wan3.0-video`，请求协议选上表对应 Provider。
 4. 原生协议创建请求自动添加 `X-DashScope-Async: enable`；两个协议都只通过 `Authorization: Bearer <apiKey>` 鉴权，不把密钥放进 URL 或 JSON。
 
-普通生成界面提供宿主 canonical 字段，完整厂商选项通过 `providerOptions.<所选 Provider ID>` JSON 提供：兼容接口用 `providerOptions.km-kemei-wan3-video`，原生接口用 `providerOptions.km-kemei-wan3-video-native`。命名空间必须和所选协议一致，与宿主实际任务调用方对齐。插件不新增完整高级参数编辑 UI，也不自动更改模型计价与输入能力配置。
+普通生成界面提供宿主 canonical 字段，完整厂商选项通过 `providerOptions.<所选 Provider ID>` JSON 提供：兼容接口用 `providerOptions.km-kemei-wan3-video`，原生接口用 `providerOptions.km-kemei-wan3-video-native`。命名空间必须和所选协议一致。插件不新增完整高级参数编辑 UI，也不自动更改模型计价与输入能力配置。
 
 ## 字段与媒体
 
@@ -39,7 +39,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File plugin-packages/km-kemei-wan
 
 `source.mjs` 只生成本包的声明式 `manifest.json`；实际运行不加载 JavaScript，不使用 `host:` 适配器。`docs/options.schema.json` 是随包提供的调用方 JSON Schema，宿主不会自动执行它。DSL 校验覆盖可表达的语义，类型、完整 Base64、真实 URL 可访问性及素材元数据限制仍由调用方、宿主和上游验证。
 
-未调用真实收费模型，未使用真实 Token，未部署生产。异步任务 ID 不代表创建幂等，插件没有声明 `idempotentCreate`，不得因媒体保存失败重复创建。输出 `resultEphemeral: true` 交给同一任务保存，响应中的可代理 `content_url` 优先。取消操作只转发上游 DELETE，不承诺已停止生成或退款，不把空响应视作退款凭证。
+1.0.1 修复兼容接口将小写分辨率发送给上游而触发 InvalidParameter 的问题：`resolution` 和 `size` 去除首尾空白并统一大写，只接受 `1080P`、`720P`、`480P`，重复值按相同规则比较；未设置时保持省略，不补默认分辨率。
+
+异步任务 ID 不代表创建幂等，插件没有声明 `idempotentCreate`，不得因媒体保存失败重复创建。输出 `resultEphemeral: true` 交给同一任务保存，响应中的可代理 `content_url` 优先。取消操作只转发上游 DELETE，不承诺已停止生成或退款，不把空响应视作退款凭证。
 
 ## 协议依据
 

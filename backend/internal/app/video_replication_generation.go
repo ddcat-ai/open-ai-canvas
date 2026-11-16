@@ -148,6 +148,7 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 		return 0, "", BadAuthRequest("请先分析参考视频并确认分镜")
 	}
 	params := videoReplicationParameters(project)
+	s.applyVideoReplicationModelLimits(userID, &params)
 	if err := validateVideoReplicationTaskCount(params, plan.TaskCount); err != nil {
 		return 0, "", err
 	}
@@ -349,7 +350,7 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 		tailFrame := ""
 		targetVoices := voices
 		if target.tailOf == "" && target.sourceEndMs > target.sourceStartMs && len(voices) > 0 {
-			// 上游要求参考音视频合计不超过模型参考时长上限：音色按本段原片片段剩下的时长截短。
+			// 按模型能力选择音视频合计预算或独立音频预算，必要时截短参考音色。
 			fitted, reason, err := s.videoReplicationFitVoices(userID, voices, videoReplicationVoiceBudgetMs(params, target.seconds), plan.SourceVoice != "" && len(videoReplicationVoiceAudios(assets, 1)) == 0)
 			if err != nil {
 				return submitted, "截取参考音色失败：" + err.Error(), nil

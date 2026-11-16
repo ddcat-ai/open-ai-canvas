@@ -101,8 +101,9 @@ type VideoReplicationParameters struct {
 	MaxReferenceVideoSeconds int `json:"maxReferenceVideoSeconds,omitempty"`
 	// MaxReferenceAudioSeconds / PromptMaxChars 同样来自后台渠道给所选模型配的能力（参考音频时长、提示词字数），
 	// 开始生成时由服务端按模型配置重写（applyVideoReplicationModelLimits），不在代码里写死。
-	MaxReferenceAudioSeconds int `json:"maxReferenceAudioSeconds,omitempty"`
-	PromptMaxChars           int `json:"promptMaxChars,omitempty"`
+	ReferenceDurationBudgetMode string `json:"referenceDurationBudgetMode,omitempty"`
+	MaxReferenceAudioSeconds    int    `json:"maxReferenceAudioSeconds,omitempty"`
+	PromptMaxChars              int    `json:"promptMaxChars,omitempty"`
 	// TrimStartMs / TrimEndMs 是「裁剪视频」选定的参考视频区间（相对原视频，毫秒）；TrimEndMs 为 0 表示不裁剪。
 	TrimStartMs int64 `json:"trimStartMs,omitempty"`
 	TrimEndMs   int64 `json:"trimEndMs,omitempty"`

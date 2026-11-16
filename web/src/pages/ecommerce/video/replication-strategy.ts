@@ -136,6 +136,13 @@ export function segmentSecondOptions(allowed: number[]) {
     return [5, 10, 15];
 }
 
+export function voiceReferenceSegmentSeconds(segmentSeconds: number, editSeconds: number, voiceCount: number, editMode: boolean, allowedSeconds: number[], durationBudgetMode?: "combined" | "independent") {
+    if (durationBudgetMode === "independent" || !voiceCount || !editMode || editSeconds <= 0) return segmentSeconds;
+    const limit = Math.min(segmentSeconds, editSeconds - Math.max(5, Math.ceil((voiceCount * 2000 + 300) / 1000)));
+    const usable = allowedSeconds.filter((value) => value >= 4 && value <= limit);
+    return usable.length ? Math.max(...usable) : allowedSeconds.length ? 0 : Math.max(0, limit);
+}
+
 /**
  * 按单段上限预估生成次数，服务端可在同样的次数内调整切点。
  */

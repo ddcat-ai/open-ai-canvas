@@ -71,6 +71,7 @@ export type VideoReplicationParameters = {
     maxReferenceVideoSeconds?: number;
     /** 以下来自所选模型在后台的能力配置：参考音频时长上限、提示词字数上限。 */
     maxReferenceAudioSeconds?: number;
+    referenceDurationBudgetMode?: "combined" | "independent";
     promptMaxChars?: number;
 };
 

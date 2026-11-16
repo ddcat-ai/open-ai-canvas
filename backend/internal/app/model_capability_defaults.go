@@ -230,5 +230,8 @@ func DefaultModelCapabilityConfigForModel(protocol string, modelName string) *Mo
 		video.Operations, video.DefaultOperation = []string{VideoProcessingOperationEnhance}, VideoProcessingOperationEnhance
 		video.Processing = &VideoProcessingConfig{FPSPolicy: VideoProcessingFPSKeepSource, MaxSourceSeconds: DefaultVideoProcessingMaxSourceSeconds}
 	}
+	if protocol == "dashscope-wan3-video" || containsCapabilityString([]string{"wan3.0-video", "wan3.0-video-prime", "wan3-video", "wan3-video-prime"}, strings.ToLower(strings.TrimSpace(modelName))) {
+		video.References.DurationBudgetMode = "independent"
+	}
 	return &ModelCapabilityConfig{Version: 1, Text: text, Image: DefaultImageCapabilityConfig(protocol, modelName), Video: video}
 }

@@ -104,6 +104,7 @@ export type ImageCapabilityConfig = {
 
 export type VideoCapabilityConfig = {
     references: {
+        durationBudgetMode?: "combined" | "independent";
         promptMaxChars: number;
         minImages: number;
         maxImages: number;
@@ -483,6 +484,7 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.duration = { selection: "enum", values: [4, 6, 8], default: 6 };
         video.resolutions = ["720p", "1080p"];
     }
+    if (protocol === "dashscope-wan3-video" || ["wan3.0-video", "wan3.0-video-prime", "wan3-video", "wan3-video-prime"].includes(model.trim().toLowerCase())) video.references.durationBudgetMode = "independent";
     if (protocol === "dashscope-wan3-video") {
         video.generateAudio = { supported: true, default: true };
     }

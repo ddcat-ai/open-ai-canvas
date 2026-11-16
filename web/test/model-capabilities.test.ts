@@ -6,6 +6,18 @@ import { DEFAULT_VIDEO_PROMPT_MAX_CHARS, defaultModelCapabilityConfig, normalize
 import { imageTierAvailable, imageResolutionTiers } from "../src/lib/image-size-presets.ts";
 import { workflowFieldIsRatioChoices } from "../src/lib/model-capabilities-workflow.ts";
 
+test("Wan视频模板默认音视频分别计时，其他模型保持缺省合计模式", () => {
+    for (const model of ["wan3.0-video", "wan3.0-video-prime", "wan3-video"]) {
+        const config = defaultModelCapabilityConfig(undefined, model);
+        assert.equal(config.video!.references.durationBudgetMode, "independent");
+        assert.equal(JSON.parse(JSON.stringify(config)).video.references.durationBudgetMode, "independent");
+    }
+    assert.equal(defaultModelCapabilityConfig("dashscope-wan3-video").video!.references.durationBudgetMode, "independent");
+    for (const model of ["doubao-seedance-2-5", "wan3.0-image-prime", "wan3.0-video-unknown"]) {
+        assert.equal(defaultModelCapabilityConfig(undefined, model).video!.references.durationBudgetMode, undefined);
+    }
+});
+
 test("workflow ratio choices use the direct selection control only for ratio values", () => {
     const field = { fieldName: "aspectRatio", fieldType: "SELECT", options: ["auto", "9:16", "16:9", "21:9"] };
     assert.equal(workflowFieldIsRatioChoices(field), true);

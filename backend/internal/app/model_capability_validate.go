@@ -159,6 +159,9 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 }
 
 func validateVideoCapabilityConfig(value *VideoCapabilityConfig) error {
+	if mode := value.References.DurationBudgetMode; mode != "" && mode != "combined" && mode != "independent" {
+		return BadAuthRequest("参考音视频时长预算必须为 combined 或 independent")
+	}
 	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
 		return BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
 	}

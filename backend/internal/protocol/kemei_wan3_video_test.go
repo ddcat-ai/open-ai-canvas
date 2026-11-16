@@ -37,6 +37,9 @@ func TestKemeiWan3FlatFullContract(t *testing.T) {
 	}
 	body := manifestTestBody(t, spec)
 	for key, want := range options {
+		if key == "size" {
+			want = "720P"
+		}
 		if key == "duration" || key == "seed" {
 			want = float64(options[key].(int))
 		}
@@ -53,6 +56,96 @@ func TestKemeiWan3FlatFullContract(t *testing.T) {
 	cancel, err := a.BuildCancel(context.Background(), PollContext{TaskID: "task-1"})
 	if err != nil || cancel.Method != "DELETE" || cancel.Path != "/v1/video/generations/task-1" || !cancel.OriginPath {
 		t.Fatalf("cancel=%#v err=%v", cancel, err)
+	}
+}
+
+func TestKemeiWan3CompatibleResolutionBody(t *testing.T) {
+	a := kemeiWan3Adapter(t, kemeiWan3ID)
+	for _, tier := range []string{"480P", "720P", "1080P"} {
+		for _, value := range []string{strings.ToLower(tier), tier, " \t" + strings.ToLower(tier) + "\n"} {
+			for _, source := range []string{"canonical", "output", "resolution", "size", "mirrored"} {
+				t.Run(tier+"/"+source+"/"+fmt.Sprintf("%q", value), func(t *testing.T) {
+					req := kemeiWan3Request(nil)
+					wantResolution, wantSize := true, false
+					switch source {
+					case "canonical":
+						req.Resolution = value
+					case "output":
+						req.Output.Resolution = value
+					case "resolution":
+						req = kemeiWan3Request(map[string]any{"resolution": value})
+					case "size":
+						req = kemeiWan3Request(map[string]any{"size": value})
+						wantResolution, wantSize = false, true
+					case "mirrored":
+						req = kemeiWan3Request(map[string]any{"resolution": value, "size": " " + strings.ToLower(tier) + " "})
+						req.Resolution = tier
+						wantSize = true
+					}
+					spec, err := a.BuildCreate(context.Background(), RequestContext{Request: req})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if spec.Method != "POST" || spec.Path != "/v1/video/generations" {
+						t.Fatalf("create=%#v", spec)
+					}
+					body := manifestTestBody(t, spec)
+					for key, present := range map[string]bool{"resolution": wantResolution, "size": wantSize} {
+						got, exists := body[key]
+						if exists != present || (present && got != tier) {
+							t.Fatalf("%s=%#v exists=%v want %s present=%v; body=%#v", key, got, exists, tier, present, body)
+						}
+					}
+				})
+			}
+		}
+	}
+	for _, options := range []map[string]any{nil, {"resolution": "  ", "size": "\t"}} {
+		spec, err := a.BuildCreate(context.Background(), RequestContext{Request: kemeiWan3Request(options)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := manifestTestBody(t, spec)
+		for _, key := range []string{"resolution", "size"} {
+			if _, exists := body[key]; exists {
+				t.Fatalf("omitted %s acquired a default: %#v", key, body)
+			}
+		}
+	}
+}
+
+func TestKemeiWan3CompatibleResolutionAdmission(t *testing.T) {
+	a := kemeiWan3Adapter(t, kemeiWan3ID)
+	cases := map[string]GenerationRequest{
+		"aliases_conflict":        kemeiWan3Request(map[string]any{"resolution": "720p", "size": " 480P "}),
+		"raw_resolution_conflict": kemeiWan3Request(map[string]any{"resolution": "480p"}),
+		"size_conflict":           kemeiWan3Request(map[string]any{"size": "1080p"}),
+	}
+	for _, name := range []string{"raw_resolution_conflict", "size_conflict"} {
+		req := cases[name]
+		req.Resolution = "720p"
+		cases[name] = req
+	}
+	for _, value := range []string{"4K", "720", "720 p", "1080P-extra"} {
+		for _, source := range []string{"canonical", "output", "resolution", "size"} {
+			req := kemeiWan3Request(nil)
+			switch source {
+			case "canonical":
+				req.Resolution = value
+			case "output":
+				req.Output.Resolution = value
+			default:
+				req = kemeiWan3Request(map[string]any{source: value})
+			}
+			cases[source+"/"+value] = req
+		}
+	}
+	for name, req := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := a.BuildCreate(context.Background(), RequestContext{Request: req}); err == nil {
+				t.Fatal("invalid/conflicting resolution accepted")
+			}
+		})
 	}
 }
 
@@ -247,7 +340,7 @@ func TestKemeiWan3CanonicalOutputMapping(t *testing.T) {
 		}
 		body := manifestTestBody(t, spec)
 		audio := "generate_audio"
-		resolution := "720p"
+		resolution := "720P"
 		if native {
 			body = body["parameters"].(map[string]any)
 			audio = "audio"
