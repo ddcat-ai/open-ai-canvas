@@ -105,6 +105,9 @@ func (s *Service) AppendTaskTextDelta(userID string, taskID string, content stri
 
 func (s *Service) TaskTextReplay(userID string, taskID string, after int64) (*TextReplayResult, error) {
 	task, err := s.repo.TaskForUser(userID, taskID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("任务不存在")
+	}
 	if err != nil {
 		return nil, err
 	}

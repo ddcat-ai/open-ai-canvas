@@ -12,8 +12,10 @@ const dir = mkdtempSync(join(tmpdir(), "canvas-local-conflict-"));
 const sourceRoot = new URL("../src/", import.meta.url);
 const dependencyRoot = new URL("../node_modules/", import.meta.url);
 const harnessPath = join(dir, "storage.ts");
-writeFileSync(harnessPath, `
-export const fixture = { scope: "", durable: new Map(), journals: new Map(), onWrite: undefined, failWrites: false };
+writeFileSync(
+    harnessPath,
+    `
+export const fixture = { scope: "", durable: new Map(), journals: new Map(), onWrite: undefined, failWrites: false, failJournals: false };
 export const getActiveUserScope = () => fixture.scope;
 export const recordDiagnosticEvent = () => {};
 export const localForageStorageForScope = scope => ({
@@ -21,36 +23,53 @@ export const localForageStorageForScope = scope => ({
     setItem: async (key, value) => { if (fixture.failWrites) throw new Error("IndexedDB write failed"); fixture.durable.set(scope + ":" + key, value); await fixture.onWrite?.(); },
     removeItem: async key => { fixture.durable.delete(scope + ":" + key); },
 });
-`);
+`,
+);
 const { fixture } = await import(harnessPath);
 const storage = {
     getItem: (key: string) => fixture.journals.get(key) ?? null,
-    setItem: (key: string, value: string) => { fixture.journals.set(key, value); },
-    removeItem: (key: string) => { fixture.journals.delete(key); },
+    setItem: (key: string, value: string) => {
+        if (fixture.failJournals) throw new Error("LocalStorage quota exceeded");
+        fixture.journals.set(key, value);
+    },
+    removeItem: (key: string) => {
+        fixture.journals.delete(key);
+    },
     key: (index: number) => [...fixture.journals.keys()][index] ?? null,
-    get length() { return fixture.journals.size; },
+    get length() {
+        return fixture.journals.size;
+    },
 };
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 Object.defineProperty(globalThis, "window", {
-    configurable: true, value: { localStorage: storage, addEventListener: () => {} },
+    configurable: true,
+    value: { localStorage: storage, addEventListener: () => {}, removeEventListener: () => {} },
 });
 const lockTails = new Map<string, Promise<void>>();
 Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { locks: { request: async (name: string, operation: () => Promise<unknown>) => {
-        const previous = lockTails.get(name) ?? Promise.resolve();
-        const pending = previous.catch(() => {}).then(operation);
-        lockTails.set(name, pending.then(() => {}, () => {}));
-        return pending;
-    } } },
+    value: {
+        locks: {
+            request: async (name: string, operation: () => Promise<unknown>) => {
+                const previous = lockTails.get(name) ?? Promise.resolve();
+                const pending = previous.catch(() => {}).then(operation);
+                lockTails.set(
+                    name,
+                    pending.then(
+                        () => {},
+                        () => {},
+                    ),
+                );
+                return pending;
+            },
+        },
+    },
 });
 let sequence = 0;
 async function tab() {
     const text = readFileSync(new URL("stores/canvas/use-canvas-store.ts", sourceRoot), "utf8");
-    const shimmed = new Set([
-        "@/lib/localforage-storage", "@/lib/user-scope", "@/services/diagnostics/client-diagnostics",
-    ]);
+    const shimmed = new Set(["@/lib/localforage-storage", "@/lib/user-scope", "@/services/diagnostics/client-diagnostics"]);
     const code = text.replace(/"(@\/[^"]+|zustand(?:\/middleware)?|nanoid)"/g, (_, specifier: string) => {
         if (shimmed.has(specifier)) return JSON.stringify(harnessPath);
         if (specifier.startsWith("@/")) return JSON.stringify(fileURLToPath(new URL(specifier.slice(2) + ".ts", sourceRoot)));
@@ -64,11 +83,20 @@ async function tab() {
     return module;
 }
 const base = (id = "canvas"): CanvasProject => ({
-    id, revision: 3, remoteContentHash: "last-confirmed-cloud-content",
-    title: id, createdAt: "2026-10-15T00:00:00Z", updatedAt: "2026-10-15T00:00:00Z",
+    id,
+    revision: 3,
+    remoteContentHash: "last-confirmed-cloud-content",
+    title: id,
+    createdAt: "2026-10-15T00:00:00Z",
+    updatedAt: "2026-10-15T00:00:00Z",
     nodes: [{ id: "text", type: "text", title: "Original", position: { x: 0, y: 0 }, width: 100, height: 80, metadata: { content: "Original" } }] as CanvasProject["nodes"],
-    connections: [], chatSessions: [], activeChatId: null,
-    backgroundMode: "dots", showImageInfo: false, viewport: { x: 0, y: 0, k: 1 }, previsScenes: [],
+    connections: [],
+    chatSessions: [],
+    activeChatId: null,
+    backgroundMode: "dots",
+    showImageInfo: false,
+    viewport: { x: 0, y: 0, k: 1 },
+    previsScenes: [],
 });
 function durable() {
     return parseCanvasStorageDocument(fixture.durable.get(fixture.scope + ":yingce:canvas_store") ?? null);
@@ -89,6 +117,7 @@ beforeEach(() => {
     fixture.journals.clear();
     fixture.onWrite = undefined;
     fixture.failWrites = false;
+    fixture.failJournals = false;
     useSyncProgressStore.getState().clearAll();
     const initial = parseCanvasStorageDocument(null, [base(), base("other")]);
     initial.storageRevision = 1;
@@ -103,7 +132,8 @@ afterAll(() => {
 });
 
 test("a conflicting save keeps the later draft across refresh and still commits another canvas", async () => {
-    const first = await tab(), later = await tab();
+    const first = await tab(),
+        later = await tab();
     renameNode(first, "First tab");
     await first.flushCanvasStorePersistence();
     renameNode(later, "Later tab");
@@ -132,12 +162,15 @@ test("a conflicting save keeps the later draft across refresh and still commits 
         { id: "later-node", title: "After conflict" },
     ]);
     expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({
-        phase: "pending", errorKind: "conflict", pendingChanges: 1,
+        phase: "pending",
+        errorKind: "conflict",
+        pendingChanges: 1,
     });
 });
 
 test("recovery preserves a conflicting unflushed journal instead of acknowledging it", async () => {
-    const first = await tab(), later = await tab();
+    const first = await tab(),
+        later = await tab();
     renameNode(first, "First tab");
     await first.flushCanvasStorePersistence();
     renameNode(later, "Unflushed later tab");
@@ -152,7 +185,8 @@ test("recovery preserves a conflicting unflushed journal instead of acknowledgin
 });
 
 test("an oversized conflicting recovery draft reports a local error instead of saved", async () => {
-    const first = await tab(), later = await tab();
+    const first = await tab(),
+        later = await tab();
     renameNode(first, "First tab");
     await first.flushCanvasStorePersistence();
     renameNode(later, "x".repeat(460_000));
@@ -160,13 +194,15 @@ test("an oversized conflicting recovery draft reports a local error instead of s
 
     expect(durable().state.projects[0]?.nodes[0]?.title).toBe("First tab");
     expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({
-        localPhase: "error", pendingWrites: 1,
+        localPhase: "error",
+        pendingWrites: 1,
     });
     expect(useSyncProgressStore.getState().syncingProjects.canvas?.localError).toBeTruthy();
 });
 
 test("continuing a recovered draft retires the old writer only after the replacement exists", async () => {
-    const first = await tab(), later = await tab();
+    const first = await tab(),
+        later = await tab();
     renameNode(first, "First tab");
     await first.flushCanvasStorePersistence();
     renameNode(later, "Later tab");
@@ -180,15 +216,46 @@ test("continuing a recovered draft retires the old writer only after the replace
     expect(localProject(await tab()).nodes[0]?.title).toBe("First tab");
 });
 
+test("a failed replacement journal keeps the old writer recoverable and does not acknowledge its draft", async () => {
+    const first = await tab(),
+        later = await tab();
+    renameNode(first, "First tab");
+    await first.flushCanvasStorePersistence();
+    renameNode(later, "Later tab");
+    await later.flushCanvasStorePersistence();
+    const originals = new Map(fixture.journals);
+    const receipts = durable().journalTokens;
+    fixture.failJournals = true;
+    const refreshed = await tab();
+    expect(localProject(refreshed).nodes[0]?.title).toBe("Later tab");
+    expect(fixture.journals).toEqual(originals);
+    expect(durable().journalTokens).toEqual(receipts);
+    expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ localPhase: "error", pendingWrites: 1 });
+    fixture.failJournals = false;
+    const retried = await tab();
+    expect(localProject(retried).nodes[0]?.title).toBe("Later tab");
+    expect(journalProjects()).toHaveLength(1);
+    expect([...originals.keys()].every((key) => !fixture.journals.has(key))).toBe(true);
+});
+
 test("an edit made while a conflicting write awaits IndexedDB keeps its newer recovery record", async () => {
-    const first = await tab(), later = await tab();
+    const first = await tab(),
+        later = await tab();
     renameNode(first, "First tab");
     await first.flushCanvasStorePersistence();
     renameNode(later, "Later tab");
     let entered!: () => void, release!: () => void;
-    const ready = new Promise<void>((resolve) => { entered = resolve; });
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    fixture.onWrite = async () => { fixture.onWrite = undefined; entered(); await gate; };
+    const ready = new Promise<void>((resolve) => {
+        entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    fixture.onWrite = async () => {
+        fixture.onWrite = undefined;
+        entered();
+        await gate;
+    };
     const writing = later.flushCanvasStorePersistence();
     await ready;
     const project = localProject(later);
@@ -200,19 +267,21 @@ test("an edit made while a conflicting write awaits IndexedDB keeps its newer re
 
     expect(durable().state.projects[0]?.nodes[0]?.title).toBe("First tab");
     expect(localProject(await tab()).nodes[0]).toMatchObject({
-        title: "Later tab", position: { x: 250, y: 90 },
+        title: "Later tab",
+        position: { x: 250, y: 90 },
     });
 });
 
-test("a recovered edit of a concurrently deleted canvas does not recreate the shared durable project", async () => {
-    const first = await tab(), later = await tab();
+test("an edit of a concurrently deleted canvas retains upstream resurrection and survives refresh", async () => {
+    const first = await tab(),
+        later = await tab();
     first.useCanvasStore.getState().deleteProjects(["canvas"]);
     await first.flushCanvasStorePersistence();
     renameNode(later, "Keep my deleted-canvas draft");
     await later.flushCanvasStorePersistence();
-    expect(durable().state.projects.some((project) => project.id === "canvas")).toBe(false);
+    expect(durable().state.projects.find((project) => project.id === "canvas")?.nodes[0]?.title).toBe("Keep my deleted-canvas draft");
     expect(localProject(await tab()).nodes[0]?.title).toBe("Keep my deleted-canvas draft");
-    expect(durable().state.projects.some((project) => project.id === "canvas")).toBe(false);
+    expect(durable().state.projects.find((project) => project.id === "canvas")?.nodes[0]?.title).toBe("Keep my deleted-canvas draft");
 });
 
 test("the first local draft remains visible if no durable record exists and recovery cannot write", async () => {
@@ -228,12 +297,11 @@ test("the first local draft remains visible if no durable record exists and reco
     await writer.flushCanvasStorePersistence();
 });
 
-test("restoring only a cloud-pending draft uses its original baseline and preserves the shared confirmation", async () => {
+test("rehydrating a persisted draft uses its original baseline and preserves the shared confirmation", async () => {
     const first = await tab();
     renameNode(first, "First tab confirmed");
     await first.flushCanvasStorePersistence();
     expect(journalProjects()).toHaveLength(0);
-    const refreshed = await tab();
     const pending = {
         baseline: base(),
         prepared: {
@@ -241,7 +309,22 @@ test("restoring only a cloud-pending draft uses its original baseline and preser
             nodes: base().nodes.map((node) => ({ ...node, title: "Cloud-pending later draft" })),
         },
     };
-    refreshed.restoreCanvasProjectDraft(fixture.scope, pending.prepared, pending.baseline);
+    const writerId = "interrupted-tab";
+    fixture.journals.set(
+        `yingce:canvas_store_journal:user:${encodeURIComponent(fixture.scope)}:${writerId}`,
+        JSON.stringify({
+            version: 1,
+            name: "yingce:canvas_store",
+            scope: fixture.scope,
+            writerId,
+            token: 1,
+            savedAt: new Date().toISOString(),
+            baseRevision: 1,
+            baseProjects: [pending.baseline],
+            projects: [pending.prepared],
+        }),
+    );
+    const refreshed = await tab();
     refreshed.useCanvasStore.getState().renameProject("other", "Independent save");
     await refreshed.flushCanvasStorePersistence();
 

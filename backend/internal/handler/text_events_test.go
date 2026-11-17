@@ -2,11 +2,14 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"yingce/backend/internal/auth"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/service"
@@ -15,6 +18,90 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+func TestTaskTextReplayHTTPAuthenticationAndOwnership(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("REDIS_URL", "")
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.Task{}, &model.TaskTextDelta{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, userID := range []string{"owner", "other"} {
+		if err := db.Create(&model.User{ID: userID, Username: userID, Role: model.UserRoleUser, Status: model.UserStatusActive}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&model.AuthSession{ID: userID + "-session", UserID: userID, TokenHash: auth.HashToken("replay-test"), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	const secret = "private-replay-content"
+	if err := db.Create(&model.Task{ID: "task", UserID: "owner", Type: "canvas_text", Status: model.TaskStatusSucceeded, TextDraft: secret, ResultJSON: `{"text":"` + secret + `"}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.TaskTextDelta{ID: "delta", UserID: "owner", TaskID: "task", Sequence: 1, Content: secret, ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(repository.New(db), t.TempDir())
+	t.Cleanup(func() { _ = svc.Close() })
+	router := gin.New()
+	RegisterTaskRoutes(router.Group("/api"), svc)
+	request := func(path, userID string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if userID != "" {
+			req.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: userID + "-session.replay-test"})
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
+	assertFailure := func(response *httptest.ResponseRecorder, status int, reason string) {
+		t.Helper()
+		var body struct {
+			Code   int    `json:"code"`
+			Reason string `json:"reason"`
+			Data   any    `json:"data"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("invalid failure response: %s", response.Body.String())
+		}
+		if response.Code != status || body.Code != status || body.Reason != reason || body.Data != nil || strings.Contains(response.Body.String(), secret) || strings.Contains(response.Header().Get("Content-Type"), "text/event-stream") {
+			t.Fatalf("unexpected failure response: %d %s", response.Code, response.Body.String())
+		}
+	}
+	for _, suffix := range []string{"/text-events", "/text-deltas"} {
+		t.Run(suffix, func(t *testing.T) {
+			path := "/api/tasks/task" + suffix
+			assertFailure(request(path, ""), http.StatusUnauthorized, "unauthorized")
+			// Populate the owner's replay cache before checking the other user's scope.
+			response := request(path, "owner")
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), secret) {
+				t.Fatalf("owner replay unavailable: %d %s", response.Code, response.Body.String())
+			}
+			assertFailure(request(path, "other"), http.StatusNotFound, "not_found")
+			assertFailure(request("/api/tasks/missing"+suffix, "owner"), http.StatusNotFound, "not_found")
+		})
+	}
+	assertFailure(request("/api/tasks/task", "other"), http.StatusNotFound, "not_found")
+	if err := db.Migrator().DropTable(&model.Task{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"/text-events", "/text-deltas"} {
+		response := request("/api/tasks/task"+suffix+"?after=1", "owner")
+		assertFailure(response, http.StatusInternalServerError, "internal")
+		if strings.Contains(response.Body.String(), "no such table") {
+			t.Fatalf("database error leaked: %s", response.Body.String())
+		}
+	}
+}
 
 func TestTaskTextEventCursorPrefersQueryAndSupportsLastEventID(t *testing.T) {
 	gin.SetMode(gin.TestMode)

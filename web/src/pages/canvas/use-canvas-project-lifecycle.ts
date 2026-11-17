@@ -4,6 +4,7 @@ import { markAgentCanvasEntrance } from "@/lib/canvas/agent-canvas-entrance";
 import { agentCanvasFocusTargets, type AgentCanvasFocus } from "@/lib/canvas/agent-canvas-focus";
 import { mergeAgentCanvasEditor } from "@/lib/canvas/agent-canvas-patch";
 import { rebaseCanvasLocalEdits } from "@/lib/canvas/canvas-sync-rebase";
+import { sameCanvasContent } from "@/lib/canvas/canvas-content";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { App } from "antd";
 import { useLocation, useNavigate } from "react-router";
@@ -546,15 +547,8 @@ function sameCanvasHistorySnapshot(left: CanvasHistorySnapshot, right: CanvasHis
 }
 
 function sameCanvasPatch(project: CanvasProject, patch: Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "backgroundMode" | "showImageInfo"> & { appearance: CanvasProject["appearance"] }) {
-    return (
-        project.nodes === patch.nodes &&
-        project.connections === patch.connections &&
-        project.chatSessions === patch.chatSessions &&
-        project.activeChatId === patch.activeChatId &&
-        project.appearance === patch.appearance &&
-        project.backgroundMode === patch.backgroundMode &&
-        project.showImageInfo === patch.showImageInfo
-    );
+    // Sync projection can recreate objects without changing their content.
+    return sameCanvasContent(project, { ...project, ...patch });
 }
 
 function mergeHydratedSessions(currentSessions: CanvasAssistantSession[], hydratedSessions: CanvasAssistantSession[]) {

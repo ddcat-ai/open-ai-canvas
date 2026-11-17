@@ -13,6 +13,7 @@ const paths: Record<string, string> = {
     "json-canonicalize": import.meta.resolve("json-canonicalize"),
     "@/lib/canvas/agent-canvas-patch": join(dir, "patch.ts"),
     "@/lib/canvas/canvas-sync-rebase": join(dir, "rebase.ts"),
+    "@/lib/canvas/canvas-content": fileURLToPath(new URL("lib/canvas/canvas-content.ts", root)),
     "@/lib/canvas/canvas-text-merge": fileURLToPath(new URL("../src/lib/canvas/canvas-text-merge.ts", import.meta.url)),
     "@/lib/canvas/canvas-appearance": join(dir, "appearance.ts"),
     "@/lib/canvas-theme": join(dir, "theme.ts"),
@@ -25,7 +26,9 @@ function copySource(source: string, name: string) {
     const imports = code.replace(/"(@\/[^"]+|react|antd|react-router|json-canonicalize)"/g, (_, specifier: string) => JSON.stringify(paths[specifier] ?? dependencies));
     writeFileSync(join(dir, name), "const setTimeout = () => 1; const clearTimeout = () => {};\n" + imports);
 }
-writeFileSync(dependencies, `
+writeFileSync(
+    dependencies,
+    `
 export const fixture = { project: undefined, updates: [], listeners: new Set(), hooks: [], cursor: 0, resets: 0, themeChanges: [] };
 const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
 function slot(kind, create) {
@@ -71,9 +74,16 @@ const message = { warning: () => {}, error: () => {}, success: () => {} };
 const navigate = () => {};
 export const App = { useApp: () => ({ message }) };
 export const useNavigate = () => navigate;
+export const useLocation = () => ({ state: null });
+export const useSkillLibraryAccess = () => false;
+export const translate = key => key;
+export const markAgentCanvasEntrance = () => {};
+export const agentCanvasFocusTargets = () => null;
+export const trackSiteTrafficAction = () => {};
+export const canvasDraftNavigationState = project => ({ canvasDraft: project });
 const updateProject = (id, patch) => { fixture.updates.push({ id, patch }); fixture.project = { ...fixture.project, ...patch }; };
 const openProject = () => fixture.project;
-const state = () => ({ hydrated: true, projects: [fixture.project], updateProject, openProject, renameProject: () => {} });
+const state = () => ({ hydrated: true, projects: [fixture.project], drafts: {}, getDraftProject: () => null, materializeDraft: () => {}, updateProject, openProject, renameProject: () => {} });
 export const useCanvasStore = Object.assign(selector => selector(state()), { getState: state });
 export const useUserStore = selector => selector({ hydrated: true });
 export const useCanvasThemeStore = { getState: () => ({ theme: "dark", setTheme: theme => fixture.themeChanges.push(theme) }) };
@@ -106,7 +116,8 @@ export const resourceFileUrl = id => "/api/resources/" + id + "/file";
 export const resourceStorageKey = id => "resource:" + id;
 const unexpected = () => { throw new Error("unexpected media IO"); };
 export const getResourceBlob = unexpected, isResourceUrl = unexpected, uploadResourceFile = unexpected, getImageBlob = unexpected, getMediaBlob = unexpected;
-`);
+`,
+);
 copySource("lib/canvas/agent-canvas-patch.ts", "patch.ts");
 copySource("lib/canvas/canvas-sync-rebase.ts", "rebase.ts");
 copySource("lib/canvas/canvas-appearance.ts", "appearance.ts");
@@ -136,24 +147,44 @@ const base = (): CanvasProject => ({
 function mount(project = base()) {
     fixture.project = project;
     const options = {
-        projectId: project.id, projectLoaded: true,
-        nodes: project.nodes, connections: project.connections, chatSessions: project.chatSessions,
-        activeChatId: project.activeChatId, canvasAppearance: project.appearance!, backgroundMode: project.backgroundMode,
-        showImageInfo: project.showImageInfo, viewport: project.viewport,
-        nodesRef: { current: project.nodes }, connectionsRef: { current: project.connections },
-        chatSessionsRef: { current: project.chatSessions }, activeChatIdRef: { current: project.activeChatId },
-        viewportRef: { current: project.viewport }, historyPausedRef: { current: false },
-        setProjectLoaded: () => {}, resetHistory: () => { fixture.resets++; },
-        cleanupAssetImages: () => {}, cleanupCanvasFiles: () => {},
+        projectId: project.id,
+        projectLoaded: true,
+        nodes: project.nodes,
+        connections: project.connections,
+        chatSessions: project.chatSessions,
+        activeChatId: project.activeChatId,
+        canvasAppearance: project.appearance!,
+        backgroundMode: project.backgroundMode,
+        showImageInfo: project.showImageInfo,
+        viewport: project.viewport,
+        nodesRef: { current: project.nodes },
+        connectionsRef: { current: project.connections },
+        chatSessionsRef: { current: project.chatSessions },
+        activeChatIdRef: { current: project.activeChatId },
+        viewportRef: { current: project.viewport },
+        historyPausedRef: { current: false },
+        setProjectLoaded: () => {},
+        resetHistory: () => {
+            fixture.resets++;
+        },
+        cleanupAssetImages: () => {},
+        cleanupCanvasFiles: () => {},
     } as Options;
     for (const [setter, key] of [
-        ["setNodes", "nodes"], ["setConnections", "connections"], ["setChatSessions", "chatSessions"],
-        ["setActiveChatId", "activeChatId"], ["setCanvasAppearance", "canvasAppearance"],
-        ["setBackgroundMode", "backgroundMode"], ["setShowImageInfo", "showImageInfo"], ["setViewport", "viewport"],
+        ["setNodes", "nodes"],
+        ["setConnections", "connections"],
+        ["setChatSessions", "chatSessions"],
+        ["setActiveChatId", "activeChatId"],
+        ["setCanvasAppearance", "canvasAppearance"],
+        ["setBackgroundMode", "backgroundMode"],
+        ["setShowImageInfo", "showImageInfo"],
+        ["setViewport", "viewport"],
     ] as const) {
-        Object.assign(options, { [setter]: (value: unknown) => {
-            Object.assign(options, { [key]: typeof value === "function" ? value(options[key]) : value });
-        } });
+        Object.assign(options, {
+            [setter]: (value: unknown) => {
+                Object.assign(options, { [key]: typeof value === "function" ? value(options[key]) : value });
+            },
+        });
     }
     const render = (effects = true) => {
         fixture.cursor = 0;
@@ -166,7 +197,7 @@ function mount(project = base()) {
     fixture.updates = [];
     fixture.resets = 0;
     fixture.themeChanges = [];
-    const refresh = (incoming: CanvasProject, previous = fixture.project, source?: "sync" | "agent" | "recovery") => {
+    const refresh = (incoming: CanvasProject, previous = fixture.project, source: "sync" | "agent" = "sync") => {
         fixture.project = incoming;
         for (const listener of fixture.listeners) listener(incoming, previous, source);
     };
@@ -175,15 +206,23 @@ function mount(project = base()) {
 const session = (id: string) => ({ id, title: id, messages: [], createdAt: 1, updatedAt: 1 }) as CanvasProject["chatSessions"][number];
 function remoteRoot(previous: CanvasProject): CanvasProject {
     return {
-        ...previous, revision: previous.revision! + 1,
-        nodes: previous.nodes.map(node => ({ ...node, title: "Remote title" })),
+        ...previous,
+        revision: previous.revision! + 1,
+        nodes: [...previous.nodes.map((node) => ({ ...node, title: "Remote title" })), { ...previous.nodes[0], id: "text", title: "Remote target" }],
         connections: [{ id: "remote-edge", fromNodeId: "image", toNodeId: "text" }],
-        chatSessions: [session("remote-chat")], activeChatId: "remote-chat",
-        appearance: { mode: "light" }, backgroundMode: "lines", showImageInfo: true,
+        chatSessions: [session("remote-chat")],
+        activeChatId: "remote-chat",
+        appearance: { mode: "light" },
+        backgroundMode: "lines",
+        showImageInfo: true,
         viewport: { x: -400, y: -200, k: 0.5 },
     };
 }
-beforeEach(() => { fixture.hooks = []; fixture.cursor = 0; fixture.listeners.clear(); });
+beforeEach(() => {
+    fixture.hooks = [];
+    fixture.cursor = 0;
+    fixture.listeners.clear();
+});
 afterEach(dispose);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -221,14 +260,15 @@ test("a refresh without local edits does not save the server projection back as 
     render();
     expect(fixture.updates).toEqual([]);
     expect(fixture.resets).toBe(0);
-    expect(fixture.themeChanges).toEqual(["light"]);
+    expect(fixture.themeChanges).toEqual([]);
 });
 
-test("rendered settings not yet persisted survive remote root changes and still get saved", () => {
+test("locally saved settings survive a remote update from the earlier baseline", () => {
     const before = base();
     const { options, refresh, render } = mount(before);
     options.backgroundMode = "blank";
-    render(false);
+    render();
+    fixture.updates = [];
     refresh({ ...remoteRoot(before), backgroundMode: "dots" }, before);
     expect(options.backgroundMode).toBe("blank");
     render();
@@ -243,7 +283,7 @@ test("an uncommitted local chat edit survives a remote session addition", () => 
     options.chatSessionsRef.current = [{ ...before.chatSessions[0], title: "Local chat title" }];
     const incoming = { ...before, chatSessions: [...before.chatSessions, session("remote-chat")] };
     refresh(incoming, before);
-    expect(options.chatSessionsRef.current.map(chat => chat.id)).toEqual(["shared-chat", "remote-chat"]);
+    expect(options.chatSessionsRef.current.map((chat) => chat.id)).toEqual(["shared-chat", "remote-chat"]);
     expect(options.chatSessionsRef.current[0].title).toBe("Local chat title");
     render();
     expect(fixture.updates).toHaveLength(1);
@@ -256,7 +296,7 @@ test("a real node conflict leaves every editor ref and root field untouched", ()
     const { options, refresh } = mount(before);
     const local = [{ ...before.nodes[0], title: "Local title" }];
     options.nodesRef.current = local;
-    expect(() => refresh(remoteRoot(before), before)).toThrow("冲突");
+    expect(() => refresh(remoteRoot(before), before, "agent")).toThrow("冲突");
     expect(options.nodesRef.current).toBe(local);
     expect(options.chatSessionsRef.current).toBe(before.chatSessions);
     expect(options.activeChatIdRef.current).toBeNull();
@@ -284,56 +324,37 @@ test("changing the resource identity on both sides still fails without updating 
     options.nodesRef.current = local;
     const incoming = remoteRoot(before);
     incoming.nodes[0].metadata = { storageKey: "resource:remote-image", content: "/api/resources/remote-image/file" };
-    expect(() => refresh(incoming, before)).toThrow("冲突");
+    expect(() => refresh(incoming, before, "agent")).toThrow("冲突");
     expect(options.nodesRef.current).toBe(local);
     expect(options.chatSessionsRef.current).toBe(before.chatSessions);
     expect(options.canvasAppearance.mode).toBe("dark");
 });
 
-test("a backed-up cloud recovery replaces all editor fields and resets history once", () => {
+// The current sync contract rebases in place; it no longer emits a recovery
+// event that replaces the editor from a backup and resets its history.
+test.each([true, false])("sync refresh preserves local input and merges remote root fields (already persisted: %s)", (persisted) => {
     const before = base();
+    before.nodes[0].title = "Scene:";
     const { options, refresh, render } = mount(before);
-    options.nodesRef.current = [{ ...before.nodes[0], title: "Local conflicting title" }];
+    options.nodesRef.current = [{ ...before.nodes[0], title: "Scene:local" }];
     options.nodes = options.nodesRef.current;
-    render();
-    expect(fixture.project.nodes[0].title).toBe("Local conflicting title");
+    render(persisted);
     fixture.updates = [];
     const incoming = remoteRoot(before);
-    refresh(incoming, before, "recovery");
-    expect(options.nodesRef.current).toBe(incoming.nodes);
-    expect(options.connectionsRef.current).toBe(incoming.connections);
-    expect(options.chatSessionsRef.current).toBe(incoming.chatSessions);
+    incoming.nodes[0].title = "Scene:remote";
+    refresh(incoming, before, "sync");
+    expect(options.nodesRef.current[0].title).toBe("Scene:remotelocal");
+    expect(options.connectionsRef.current).toEqual(incoming.connections);
+    expect(options.chatSessionsRef.current).toEqual(incoming.chatSessions);
     expect(options.activeChatIdRef.current).toBe("remote-chat");
     expect(options.canvasAppearance.mode).toBe("light");
     expect(options.backgroundMode).toBe("lines");
     expect(options.showImageInfo).toBe(true);
     expect(options.viewportRef.current).toBe(before.viewport);
-    expect(fixture.resets).toBe(1);
-    expect(fixture.themeChanges).toEqual(["light"]);
-    render();
-    expect(fixture.updates).toEqual([]);
-});
-
-test("cloud recovery waits for unpersisted editor changes before replacing the backed-up draft", () => {
-    const before = base();
-    const { options, refresh, render } = mount(before);
-    const latest = [{ ...before.nodes[0], title: "Latest editor title" }];
-    options.nodesRef.current = latest;
-    options.nodes = latest;
-    render(false);
-    const incoming = remoteRoot(before);
-
-    expect(() => refresh(incoming, before, "recovery")).toThrow("最新编辑正在保存到本地");
-    expect(options.nodesRef.current).toBe(latest);
-    expect(options.connectionsRef.current).toBe(before.connections);
     expect(fixture.resets).toBe(0);
-    expect(fixture.themeChanges).toEqual([]);
-
     render();
-    expect(fixture.project.nodes[0].title).toBe("Latest editor title");
-    expect(() => refresh(incoming, fixture.project, "recovery")).not.toThrow();
-    expect(options.nodesRef.current).toBe(incoming.nodes);
-    expect(fixture.resets).toBe(1);
+    expect(fixture.updates).toHaveLength(1);
+    expect(fixture.project.nodes[0].title).toBe("Scene:remotelocal");
 });
 
 test("sync refresh merges concurrent authored text while preserving unpersisted editor input", () => {

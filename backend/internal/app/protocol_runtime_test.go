@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -79,8 +80,25 @@ func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {
 		if strings.TrimSpace(plugin.Manifest.Documentation) != expected {
 			t.Errorf("freshly installed plugin %q did not expose its complete packaged documentation", plugin.Manifest.ID)
 		}
-		if !strings.Contains(plugin.Manifest.Documentation, "## Manifest 完整接口定义") {
+		// The contract markers are stable across package documentation layouts;
+		// verify the actual manifest instead of requiring a particular heading.
+		contract := regexp.MustCompile("(?s)<!-- YINGCE_MANIFEST_CONTRACT_START -->.*?```json\\s*(.*?)\\s*```\\s*<!-- YINGCE_MANIFEST_CONTRACT_END -->").FindStringSubmatch(plugin.Manifest.Documentation)
+		if len(contract) != 2 {
 			t.Errorf("freshly installed plugin %q has no embedded full manifest contract", plugin.Manifest.ID)
+			continue
+		}
+		var documented, actual map[string]any
+		if err := json.Unmarshal([]byte(contract[1]), &documented); err != nil {
+			t.Errorf("plugin %q documented manifest is invalid JSON: %v", plugin.Manifest.ID, err)
+			continue
+		}
+		if err := json.Unmarshal(pkg.ManifestRaw, &actual); err != nil {
+			t.Fatal(err)
+		}
+		// The embedded contract uses a placeholder to avoid recursive prose.
+		actual["documentation"] = "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>"
+		if !reflect.DeepEqual(documented, actual) {
+			t.Errorf("plugin %q documented manifest does not exactly match its packaged manifest", plugin.Manifest.ID)
 		}
 	}
 }

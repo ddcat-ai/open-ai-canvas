@@ -74,7 +74,8 @@ foreach ($relative in ($paths | Sort-Object -Unique)) {
         $relative -in @('backend/server', 'backend/server.exe', 'backend/migrate-schema', 'backend/migrate-schema.exe') -or
         ($leaf.StartsWith('.env') -and $leaf -notin @('.env.example', '.env.server.example')) -or
         $leaf -eq '.settings-key' -or $leaf -eq 'keys.json' -or
-        $leaf -match '\.(db|db-wal|db-shm|sqlite|sqlite3|dump|backup|log|exe|env|key|pem|pfx|p12|zip|tar|tar\.gz|tgz)$') {
+        ($leaf -match '\.(db|db-wal|db-shm|sqlite|sqlite3|dump|backup|log|exe|env|key|pem|pfx|p12|zip|tar|tar\.gz|tgz)$' -and
+            $relative -ne 'backend/internal/skills/testdata/storyboard-assistant-5.1.zip')) {
         continue
     }
     $sourcePath = [System.IO.Path]::GetFullPath((Join-Path $sourceRoot $relative))

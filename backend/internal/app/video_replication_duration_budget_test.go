@@ -7,9 +7,11 @@ import (
 	"yingce/backend/internal/database"
 	"yingce/backend/internal/generation"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/outbound/outboundtest"
 )
 
 func TestVideoDurationBudgetUsesStoredModel(t *testing.T) {
+	outboundtest.PublicDNS(t, "example.com")
 	svc, db := mockEcommerceAgentService(t)
 	if err := database.MigrateSchema(db); err != nil {
 		t.Fatal(err)

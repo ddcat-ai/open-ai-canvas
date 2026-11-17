@@ -48,7 +48,7 @@ func TestPaymentCloseRPCRequiresConfirmedOutcome(t *testing.T) {
 			}
 			sqlDB.SetMaxOpenConns(1)
 			t.Cleanup(func() { _ = sqlDB.Close() })
-			if err := db.AutoMigrate(&model.PaymentOrder{}, &model.PaymentProviderConfig{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}); err != nil {
+			if err := db.AutoMigrate(&model.PaymentOrder{}, &model.PaymentProviderConfig{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.SystemSetting{}, &model.InviteRecord{}); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.Create(&model.CreditAccount{UserID: "member", AvailableMicrocredits: 50000000}).Error; err != nil {

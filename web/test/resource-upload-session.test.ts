@@ -5,7 +5,9 @@ import { join, resolve, sep } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "resource-upload-session-"));
 const dependencies = join(dir, "dependencies.ts");
-writeFileSync(dependencies, `
+writeFileSync(
+    dependencies,
+    `
 export const fixture = { scope: "previous-user", requests: [], hook: undefined };
 export const getActiveUserScope = () => fixture.scope;
 export const localForageStorageForScope = () => ({ getItem: async () => null, setItem: async () => {} });
@@ -25,7 +27,8 @@ export const http = {
     post: (path, body, config) => request("post", path, body, config),
     put: (path, body, config) => request("put", path, body, config),
 };
-`);
+`,
+);
 const source = readFileSync(new URL("../src/services/api/resources.ts", import.meta.url), "utf8");
 writeFileSync(join(dir, "resources.ts"), source.replace(/"@\/[^"]+"/g, JSON.stringify(dependencies)));
 const { fixture } = await import(dependencies);
@@ -34,7 +37,9 @@ const largeFile = new Blob([new Uint8Array(51 * 1024 * 1024)], { type: "video/mp
 
 function deferred() {
     let resolve!: () => void;
-    const promise = new Promise<void>((done) => { resolve = done; });
+    const promise = new Promise<void>((done) => {
+        resolve = done;
+    });
     return { promise, resolve };
 }
 
@@ -50,21 +55,38 @@ afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
+test.each(["invalidate", "abort", "expected-user"])("上传会话隔离：%s 返回原生取消错误且不缓存响应", async (reason) => {
+    const controller = new AbortController();
+    fixture.hook = async () => {
+        if (reason === "invalidate") resources.clearResourceAccessCache();
+        if (reason === "abort") controller.abort();
+    };
+    const error = await resources
+        .uploadResourceFile(new Blob(["private"]), "file", {
+            signal: controller.signal,
+            expectedUserId: reason === "expected-user" ? "another-user" : "previous-user",
+        })
+        .catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: "AbortError" });
+    if (reason === "expected-user") expect(fixture.requests).toHaveLength(0);
+    fixture.hook = undefined;
+    await resources.getResource("previous-resource");
+    expect(fixture.requests.at(-1)).toEqual({ method: "get", path: "/resources/previous-resource", scope: "previous-user" });
+});
+
 test.each(["multipart", "session", "chunk", "chunk-error", "complete"])("上传会话隔离：%s 等待期间切换账号，不继续分片或向新账号缓存旧资源", async (stage) => {
-    const entered = deferred(), release = deferred();
+    const entered = deferred(),
+        release = deferred();
     fixture.hook = async (_method: string, path: string) => {
-        const shouldWait = stage === "multipart" ? path === "/resources"
-            : stage === "session" ? path === "/resources/uploads"
-            : stage === "complete" ? path.endsWith("/complete")
-            : path.endsWith("/chunks/0");
+        const shouldWait = stage === "multipart" ? path === "/resources" : stage === "session" ? path === "/resources/uploads" : stage === "complete" ? path.endsWith("/complete") : path.endsWith("/chunks/0");
         if (!shouldWait) return;
         entered.resolve();
         await release.promise;
         if (stage === "chunk-error") throw new Error("Interrupted upload");
     };
     const progress: number[][] = [];
-    const upload = resources.uploadResourceFile(stage === "multipart" ? new Blob(["private"]) : largeFile, "video", undefined, (loaded, total) => progress.push([loaded, total]))
-        .catch((error: unknown) => error);
+    const upload = resources.uploadResourceFile(stage === "multipart" ? new Blob(["private"]) : largeFile, "video", undefined, (loaded, total) => progress.push([loaded, total])).catch((error: unknown) => error);
     await entered.promise;
     fixture.scope = "next-user";
     const progressAtSwitch = progress.slice();
