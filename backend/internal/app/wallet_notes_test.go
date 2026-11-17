@@ -15,7 +15,7 @@ func TestWalletLedgerNotesPreserveBusinessTextAndHideDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.PaymentOrder{}, &model.CreditExpiringGrant{}); err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, err := db.DB()
@@ -60,7 +60,10 @@ func TestWalletLedgerNotesPreserveBusinessTextAndHideDiagnostics(t *testing.T) {
 		name string
 		read func() (*WalletSummary, error)
 	}{
-		{"user", func() (*WalletSummary, error) { return svc.Wallet(user, "", 1, 100) }},
+		{"user", func() (*WalletSummary, error) {
+			page, err := svc.Wallet(user, "", 1, 100)
+			return (*WalletSummary)(page), err
+		}},
 		{"admin", func() (*WalletSummary, error) { return svc.AdminUserLedger(admin, user.ID, "", 1, 100) }},
 	} {
 		t.Run(reader.name, func(t *testing.T) {

@@ -6,7 +6,7 @@ import { createClientUUID } from "@/lib/client-id";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
-import { listAddedSkills, type Skill } from "@/services/api/skills";
+import { listCommerceSkillOptions, type CommerceSkillOption } from "@/services/api/commerce-skills";
 import type { VideoReplicationAssetCategory, VideoReplicationParameters } from "@/services/api/video-replication";
 import type { ViralBrief, ViralDirector, ViralOptions, ViralPreview, ViralScript, ViralShot } from "@/services/api/viral-video";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
@@ -89,7 +89,7 @@ function ViralWorkspace({ userId, kindSwitch, modeSwitch, hidden }: { userId: st
     const [dirty, setDirty] = useState(false);
     const [draftLoading, setDraftLoading] = useState(false);
     const [cacheSaved, setCacheSaved] = useState(false);
-    const [skills, setSkills] = useState<Skill[]>([]);
+    const [skills, setSkills] = useState<CommerceSkillOption[]>([]);
     const [picker, setPicker] = useState<VideoReplicationAssetCategory | null>(null);
     const [link, setLink] = useState("");
     const [preview, setPreview] = useState<ViralPreview | null>(null);
@@ -234,13 +234,16 @@ function ViralWorkspace({ userId, kindSwitch, modeSwitch, hidden }: { userId: st
     }, [dirty]);
     useEffect(() => {
         let valid = true;
-        void listAddedSkills()
+        setSkills([]);
+        const abort = new AbortController();
+        void listCommerceSkillOptions(abort.signal)
             .then((result) => {
-                if (valid && state.isCurrent()) setSkills(result.skills.filter((item) => item.isAdded && item.status === 1));
+                if (valid && state.isCurrent()) setSkills(result.skills);
             })
             .catch(() => {});
         return () => {
             valid = false;
+            abort.abort();
         };
     }, [userId]);
     const parameters = (): VideoReplicationParameters => ({

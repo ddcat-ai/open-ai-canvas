@@ -15,13 +15,33 @@ description: 从产品功能快速定位主要代码入口
 - 完整视频准入与传输预算：`app/cloud_agent_native_video.go`、`app/video_input_capability.go`，共用 `protocol/media_input.go` 的插件输入合同；Agent 拆解在 `app/cloud_agent_video_analysis.go`，后台只读能力清单在 `pages/admin/components/native-video-protocols-panel.tsx`。
 - 原创策划：前端 `ViralVideoStudio` / `useViralVideo`，通过独立 `viral-video` API 调用服务；服务端 `ViralVideoDraftInput`、`StartViralVideoAnalysis`、`PreviewViralVideo`、`GenerateViralVideo` 固定阶段控制。领域包 `viralvideo` 提供版本化规则、业务剧本合同与精确分段编译；`UpdateViralVideoProject` / `ClaimViralVideoAnalysis` 用现有项目 JSON、修订和租约持久化。详见 [商品视频爆款策划](./ecommerce-viral-video)。
 
+## 图片用量计费
+
+- 规则与计算：`model/image_billing.go`、`imagebilling/pricing.go`；价格校验、换算和报价在 `app/channel_models_pricing.go`、`app/image_billing.go`、`app/finance.go`、`app/logical_model_quote.go`。
+- 实际用量与结算：声明式协议映射 `protocol/manifest_adapter.go` → `app/provider_protocol_result.go` → `repository/finance_image.go`；恢复素材保留图层元数据，迁移为 `database/migration_image_billing.go`（113）。
+- 官方接口：`plugin-packages/volcengine-ark-seedream/` 及对应插件包，5.5 参数与默认能力在 `app/seedream55.go`；前端模型价格编辑、服务端报价和账单展示分别位于 `pages/admin/components/image-usage-price-fields.tsx`、`lib/model-pricing.ts`、`credit-operations-panel.tsx`。
+
+## 微信登录
+
+- HTTP：`handler/auth_wechat.go` → `service/aliases_wechat.go` → `app/auth_wechat.go` → `auth/wechat.go`。账号会话复用 `auth/linuxdo.go` 的公共 OAuth 收尾，首次注册复用 `auth/auth.go` 的验证与事务流程。
+- 持久化：`repository/oauth.go` 的一次性状态与身份，`repository/account.go` 的绑定与通用重新核验；迁移版本 110。
+- Web：`services/api/wechat.ts`；后台 `pages/admin/components/wechat-settings-section.tsx` 嵌入访问设置；登录入口 `auth-login-form.tsx`，首次注册 `wechat-registration-form.tsx`，个人设置 `profile-pane.tsx`。
+
+## 创作对话同步
+
+- HTTP：`handler/creation_history.go` → `service/aliases_creation_history.go` → `app/creation_history.go`；持久化在 `repository/creation_history.go` 和 `model/creation_history.go`。
+- Web：`services/creation-history-sync.ts` 维护账号队列、修订合并及冲突备份；`creation-history-payload.ts` 定义可持久化字段，`creation-history-media.ts` 上传本地媒体并恢复授权路径；真实入口为 `pages/create/index.tsx`。
+- 迁移：Schema 109；资源引用保护在 `repository/resource_reference.go` 和 `resource_cleanup.go`，SQLite → PostgreSQL 复制清单登记三张历史表。
+
 ## Agent 记忆、Pi 与 MCP
 
 - 用户工作回忆：`app/cloud_agent_memory_recall.go`、`repository/agent_memory_recall.go`；长期偏好沿用 `cloud_agent_memory_document*.go`。冻结注入在 `cloud_agent_skill_catalog.go`，按需检索工具为 `memory_search`。
 - Pi `1.5.2` 与真实运行回归：`backend/agent-runtime/pi/agent-runtime.mjs`、`agent-runtime.compaction.test.mjs`；受管模型桥、真实 Token 计量和缓存前缀在 `app/cloud_agent_pi_model.go`。
-- MCP HTTP 接口：`handler/mcp.go` → `service/aliases_mcp.go` → `app/mcp.go`；领域实现 `internal/integrations/mcp/`，持久化 `repository/mcp.go`、`model/models_mcp.go`，追加迁移 100 在 `database/migration_mcp.go`。
+- MCP HTTP 接口：`handler/mcp.go` → `service/aliases_mcp.go` → `app/mcp.go`；领域实现 `internal/integrations/mcp/`，`access.go` 负责平台用户与参数范围，`admission.go` 负责共享协调器限流，`outbound/mcp.go` 负责独立出站策略；持久化在 `repository/mcp.go` / `mcp_quota.go`、`model/models_mcp.go`，迁移 107 / 111 在 `database/migration_mcp.go` / `migration_mcp_security.go`。
 - MCP 工具发现、审批预览与执行：`app/cloud_agent_tools_mcp.go`；分类与 Schema 仍使用统一工具注册表。外部 IO 在检查点事务外执行，独立回执防止重复调用。
 - 前端：`web/src/components/mcp/` 与 `services/api/agent-mcp.ts`；个人入口在 Agent 设置，平台市场和连接在 `pages/admin/mcp/`。
+- Agent 并发准入与存储账本：`repository/agent_limits.go`、`repository/cloud_agent.go`、`model/agent_storage_usage.go`，迁移 104 在 `database/migration_agent_limits.go`。控制状态可在历史配额耗尽时完成取消和失败收尾。
+- 运行时生命周期：`yingce-agent/session-admission.mjs`、`run-directories.mjs` 与嵌入版 `internal/agent/runtime/directories.go`；生产资源边界由 `docker-compose.deploy.yml` 声明。跨标签页会话失效、固定账号请求和晚响应拦截在 `web/src/lib/user-scope.ts`、`user-session.ts`、`services/api/request.ts` 与 Agent / 文本 SSE 入口。
 
 ## 网站访问统计
 
@@ -69,6 +89,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 短剧自动制作
 
+- 项目资产与审核：`web/src/pages/projects/studio/segment-references.tsx`、`segment-project-images.tsx`、`project-asset-audit.tsx` 与 `lib/drama/asset-usage.ts`；提示词彩色名称引用和保存编号在 `lib/drama/asset-references.ts`，发往模型的实际引用顺序校验在 `app/provider_drama_references.go`。
+- 当前页助手：`app/cloud_agent_drama_page.go` 提供 `drama_shot_read` / `drama_shot_update`，复用 `drama_actions.go` 的镜头修改计划与保存；`repository/drama_page_edit.go` 将集版本校验与写入放入同一事务。前端页面身份发布在 `pages/projects/detail.tsx`，类型在 `lib/agent-page-context.ts`，预填和队列目标由 `use-global-agent-store.ts` 与 `canvas-cloud-agent-panel.tsx` 管理。
 - 设定与跨季素材：`app/drama_cast_materials.go`（手工草稿、独立风格、预览与生图共用的提示词编排），`app/drama_cast_import.go`（来源权限、同名匹配、角色造型映射与原子导入）；迁移 `database/drama_cast_styles_import.go`。前端 `studio/cast-create-dialog.tsx`、`cast-project-import.tsx`、`cast-image-fields.tsx`；`panels.tsx` 管理角色缩略图切换与独立造型列表，`cast-looks.tsx` 管理新增造型和图片预览。
 - 风格组合：`web/src/lib/drama/style-composition.ts` 分离表现形式与题材词库，生成稳定组合 ID；`drama-styles.ts` 是风格解析入口，`pages/projects/style-picker.tsx` 同时提供创建页选择器与素材编辑紧凑选择器。`drama.css` 的 reduced-motion 规则保留 rc-motion 完成事件，避免分镜弹窗停在进出场状态。
 - 段编辑的依赖失效：`repository/repository_drama.go` 的 `markLaterSegmentsStale` / `invalidateDramaSegment` 按作品衔接模式维护版本与排队任务；独立出片只影响本段，尾帧续接保留后续段级联失效。结果关联回归见 `app/drama_parallel_result_test.go`。

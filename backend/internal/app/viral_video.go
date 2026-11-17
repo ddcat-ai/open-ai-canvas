@@ -413,26 +413,13 @@ func (s *Service) viralTextConfig(userID string, vision bool) (ecommerceProvider
 }
 
 func (s *Service) viralSkillContext(userID string, ids []string) (string, []viralvideo.SkillVersion, error) {
-	versions := []viralvideo.SkillVersion{}
-	for _, id := range ids {
-		skill, err := s.SkillDetail(userID, id)
-		if err != nil {
-			return "", nil, err
-		}
-		versions = append(versions, viralvideo.SkillVersion{ID: id, Name: skill.SkillName, VersionID: skill.VersionID, ContentHash: skill.ContentHash})
-	}
-	text, err := s.EcommerceSkillPrompt(userID, ids)
+	text, selected, err := s.commerceSkillContext(userID, ids)
 	if err != nil {
 		return "", nil, err
 	}
-	for _, version := range versions {
-		skill, err := s.SkillDetail(userID, version.ID)
-		if err != nil {
-			return "", nil, err
-		}
-		if skill.VersionID != version.VersionID || skill.ContentHash != version.ContentHash || !skill.IsAdded || skill.Status != 1 {
-			return "", nil, creationConflict("技能版本已变化，请重新策划")
-		}
+	versions := make([]viralvideo.SkillVersion, 0, len(selected))
+	for _, skill := range selected {
+		versions = append(versions, viralvideo.SkillVersion{ID: skill.SkillID, Name: skill.SkillName, VersionID: skill.VersionID, ContentHash: skill.ContentHash})
 	}
 	return text, versions, nil
 }

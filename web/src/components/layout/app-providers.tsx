@@ -31,6 +31,8 @@ import { refreshPublicAppearance } from "@/services/appearance-bootstrap";
 import { i18n } from "@/i18n";
 import type { AppLocale } from "@/i18n/locales";
 import { useLocaleStore } from "@/stores/use-locale-store";
+import { useEffectiveSkin } from "@/stores/use-appearance-preferences-store";
+import { applyThemePackCanvas } from "@/themes/apply";
 
 // antd 组件内置文案与 dayjs 日期格式随界面语言切换。
 const ANTD_LOCALES: Record<AppLocale, AntdLocale> = { "zh-CN": zhCN, "en-US": enUS, "fr-FR": frFR, "de-DE": deDE, "ja-JP": jaJP, "ko-KR": koKR };
@@ -53,8 +55,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const theme = useActiveTheme();
     const dark = theme === "dark";
     const appearance = useAppearanceStore((state) => state.appearance);
+    const skin = useEffectiveSkin();
     const locale = useLocaleStore((state) => state.locale);
-    const antTheme = useMemo(() => getAntThemeConfig(dark, appearance.activeSkin), [dark, appearance.activeSkin]);
+    const antTheme = useMemo(() => getAntThemeConfig(dark, skin), [dark, skin]);
 
     useLayoutEffect(() => {
         document.documentElement.lang = locale;
@@ -64,9 +67,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
     useLayoutEffect(() => {
         document.documentElement.classList.toggle("dark", dark);
         document.documentElement.style.colorScheme = theme;
-        applySkinTheme(appearance.activeSkin, theme);
-        applyAppearanceMetadata(appearance);
-    }, [appearance, dark, theme]);
+        applyThemePackCanvas(skin.id);
+        applySkinTheme(skin, theme);
+        applyAppearanceMetadata({ ...appearance, activeSkin: skin });
+    }, [appearance, dark, theme, skin]);
 
     // DEV 复现台必须是同源本地确定性场景：AuthSessionHydrator 会打 /api/auth/session，
     // ClientRootInit 会打 /api/model-catalog，没有后端时产生真实 502，与导演台无关却会污染判据。

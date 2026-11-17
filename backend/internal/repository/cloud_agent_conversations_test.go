@@ -98,7 +98,7 @@ func testCloudAgentConversationAdmission(t *testing.T, a, b *Repository, billed 
 			<-start
 			task := &model.Task{ID: fmt.Sprintf("child-%d", i), UserID: "user", ProjectID: fmt.Sprintf("canvas-%c", 'a'+i), Operation: "cloud_agent", Status: model.TaskStatusTextReplay, InputJSON: string(input)}
 			if billed {
-				results <- repo.CreateTaskWithCreditReservation(task, &model.BillingOrder{ID: "order-" + task.ID, UserID: "user", TaskID: task.ID, AmountMicrocredits: 100, BillingMode: "fixed_request"}, 100)
+				results <- repo.CreateTaskWithCreditReservation(task, &model.BillingOrder{ID: "order-" + task.ID, UserID: "user", TaskID: task.ID, AmountMicrocredits: 100, BillingMode: "fixed_request"}, 100, DefaultAgentMaxRunsPerUser)
 			} else {
 				results <- repo.CreateTaskWithActiveLimit(task, 100)
 			}

@@ -52,6 +52,12 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err != nil {
 		return nil, err
 	}
+	if taskType == "canvas_text" {
+		prompt, err = s.prepareCommerceInstalledSkills(userID, normalizedInput, prompt)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if metadata, ok := normalizedInput["metadata"].(map[string]any); ok && stringValue(metadata["source"]) == "ecommerce-agent" {
 		stage := stringValue(metadata["stage"])
 		if stage == "planning" || stage == "creative-directions" || stage == "product-understanding" {

@@ -49,12 +49,12 @@ test("candidate rows show their configured prices instead of applying the previo
     }
 });
 
-test("video Token badges use compact units while retaining exact rates and full pricing descriptions", () => {
+test("video Token badges show Chinese billing units and exact rates without duplicate price tooltips", () => {
     for (const [rates, expected] of [
-        [[0], "0 /M Token"],
-        [[1], "0.000001 /M Token"],
-        [[21_980_000], "21.98 /M Token"],
-        [[24_750_000, 48_510_000], "24.75-48.51 /M Token"],
+        [[0], "0 积分/百万视频 Token"],
+        [[1], "0.000001 积分/百万视频 Token"],
+        [[21_980_000], "21.98 积分/百万视频 Token"],
+        [[24_750_000, 48_510_000], "24.75-48.51 积分/百万视频 Token"],
     ] as const) {
         const config = fixture();
         const cost = config.channels[0].modelCosts![0];
@@ -77,12 +77,13 @@ test("video Token badges use compact units while retaining exact rates and full 
             const markup = renderToStaticMarkup(<ModelLabel config={config} model={config.model} capability="video" theme={theme} creationVariant showConfiguredModelName={false} showPrice showDescription />);
             const visibleText = markup.replace(/<[^>]*>/g, "");
             expect(visibleText).toContain(expected);
-            expect(visibleText).not.toContain("百万视频 Token");
+            expect(visibleText).not.toContain("/M Token");
             expect(visibleText).not.toContain("参考视频另计费");
             expect(visibleText).not.toContain("参考视频不计费");
-            expect(markup).toContain('title="系统规格价格：');
-            expect(markup).toContain("积分/百万视频 Token");
-            expect(markup).toContain("优先按有效上游用量结算");
+            const priceBadge = markup.match(/<span class="model-picker-price\s[^>]*>/)?.[0];
+            expect(priceBadge).toBeDefined();
+            expect(priceBadge).not.toContain("title=");
+            expect(priceBadge).not.toContain("aria-label=");
         }
     }
 });
@@ -103,15 +104,39 @@ test("model rows omit reference video billing labels for paid and free reference
     }
 });
 
-test("unified video Token pricing uses the same compact label and full unit explanation", () => {
+test("unified video Token pricing shows Chinese units without a duplicate price tooltip", () => {
     const config = fixture();
     const cost = config.channels[0].modelCosts![0];
     cost.pricePolicy = "unified";
     cost.billingMode = "token";
     cost.outputTokenPriceMicrocredits = 35_240_000;
     const markup = renderToStaticMarkup(<ModelLabel config={config} model={config.model} capability="video" theme={canvasThemes.dark} creationVariant showConfiguredModelName={false} showPrice showDescription />);
-    expect(markup.replace(/<[^>]*>/g, "")).toContain("35.24 /M Token");
-    expect(markup).toContain('title="35.24 积分/百万视频 Token；');
+    expect(markup.replace(/<[^>]*>/g, "")).toContain("35.24 积分/百万视频 Token");
+    const priceBadge = markup.match(/<span class="model-picker-price\s[^>]*>/)?.[0];
+    expect(priceBadge).toBeDefined();
+    expect(priceBadge).not.toContain("title=");
+    expect(priceBadge).not.toContain("aria-label=");
+});
+
+test("unified video Token rates preserve zero and microcredit precision while rejecting invalid rates", () => {
+    const config = fixture();
+    const cost = config.channels[0].modelCosts![0];
+    cost.pricePolicy = "unified";
+    cost.billingMode = "token";
+    for (const [rate, expected] of [
+        [0, "0 积分/百万视频 Token"],
+        [1, "0.000001 积分/百万视频 Token"],
+        [-1, "按量预估"],
+        [Number.NaN, "按量预估"],
+        [Number.POSITIVE_INFINITY, "按量预估"],
+        [undefined, "按量预估"],
+    ] as const) {
+        cost.outputTokenPriceMicrocredits = rate;
+        const markup = renderToStaticMarkup(<ModelLabel config={config} model={config.model} capability="video" theme={canvasThemes.dark} creationVariant showConfiguredModelName={false} showPrice showDescription />);
+        const visibleText = markup.replace(/<[^>]*>/g, "");
+        expect(visibleText).toContain(expected);
+        if (expected === "按量预估") expect(visibleText).not.toContain("积分/百万视频 Token");
+    }
 });
 
 test("candidate rows do not disguise missing prices as zero", () => {

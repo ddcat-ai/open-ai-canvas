@@ -5,7 +5,7 @@ import { parseBackendGenerationResult, prepareBackendGenerationTask } from "@/se
 import { quoteModel } from "@/services/api/logical-models";
 import { resourceStorageKey } from "@/services/api/resources";
 import { createWorkbenchTask } from "@/services/api/workbench";
-import { createEcommerceProject, getEcommerceSkillPrompt, normalizeEcommerceReferenceGroups, saveEcommerceProject, type EcommerceDraft, type EcommercePlan, type EcommerceProject } from "@/services/api/ecommerce";
+import { createEcommerceProject, normalizeEcommerceReferenceGroups, saveEcommerceProject, type EcommerceDraft, type EcommercePlan, type EcommerceProject } from "@/services/api/ecommerce";
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 import { plannerPrompt, parsePlannerOutput, assertCommercePlanCurrent, groundCommerceClaims, assertCommerceDetailRhythm } from "./planner";
 import { commerceDisplayDirective } from "./display-slots";
@@ -308,8 +308,7 @@ export async function quoteCommerce(config: Config, draft: EcommerceDraft, count
 export async function submitCommercePlan(config: Config, draft: EcommerceDraft, existing?: EcommerceProject | null) {
     assertCommerceImageReferenceCapacity(commerceRequiredImageReferenceCount(draft), modelCapabilityConfigFor(config, draft.imageModel).image?.references.maxImages || 0);
     const maxImages = modelCapabilityConfigFor(config, draft.agentModel).text?.references.maxImages || 0;
-    const skillPrompt = await getEcommerceSkillPrompt(draft.skillIds || []);
-    const payload = await prepareCommercePlanningPayload(draft, maxImages, skillPrompt);
+    const payload = await prepareCommercePlanningPayload(draft, maxImages, "");
     draft = payload.draft;
     const project = await saveEcommerceProject(existing || (await createEcommerceProject()), draft, null);
     const input = await prepareBackendGenerationTask({

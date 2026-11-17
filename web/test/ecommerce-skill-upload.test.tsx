@@ -28,9 +28,11 @@ const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { App, message, modal, notification } = await import("antd");
 const skills = await import("../src/services/api/skills");
+const commerceSkills = await import("../src/services/api/commerce-skills");
 const curation = await import("../src/components/skills/skill-curation-browser");
 const { setActiveUserScope } = await import("../src/lib/user-scope");
 const { EcommerceSkillPicker } = await import("../src/pages/ecommerce/skill-picker");
+const { useUserStore } = await import("../src/stores/use-user-store");
 
 let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLDivElement;
@@ -74,6 +76,7 @@ async function choose(file: File) {
 }
 
 beforeEach(() => {
+    useUserStore.setState({ hydrated: true, user: { id: "upload-owner", username: "admin", displayName: "Admin", role: "admin", status: "active" } });
     uploads.length = 0;
     errors.length = 0;
     successes.length = 0;
@@ -83,6 +86,7 @@ beforeEach(() => {
     library = [{ skillId: "existing-skill", skillName: "已有策划方法", description: "已有说明", isAdded: true, isPrivate: true } as Skill];
     spyOn(curation, "useSkillCuration").mockReturnValue({ curation: null, error: "", retry: () => {} });
     spyOn(skills, "listAddedSkills").mockImplementation(async () => ({ skills: library }));
+    spyOn(commerceSkills, "listCommerceSkillOptions").mockResolvedValue({ skills: [{ skillId: "existing-skill", skillName: "已有策划方法", versionId: "v1", contentHash: "hash" }] });
     spyOn(skills, "listSkills").mockResolvedValue({ skills: [], totalCount: 0, hasMore: false, nextOffset: 0, page: 1, pageSize: 30, categories: [] });
     spyOn(skills, "installSkillUpload").mockImplementation(async (input) => {
         uploads.push(input);
@@ -109,6 +113,7 @@ afterEach(async () => {
     root = undefined;
     host?.remove();
     mock.restore();
+    useUserStore.setState({ hydrated: false, user: null });
 });
 afterAll(() => {
     dom.happyDOM.abort();
@@ -239,4 +244,28 @@ describe("电商 Skills 文件上传", () => {
         expect(successes).toEqual(["Skill 已保存到个人库，本轮已选满，请取消一个后再选择"]);
         expect(host.textContent).toContain("已选择 8 个 Skills");
     });
+});
+
+test("普通用户保留已安装技能选择，仅请求业务元数据", async () => {
+    useUserStore.setState({ user: { id: "upload-owner", username: "member", displayName: "Member", role: "user", status: "active" }, hydrated: true });
+    await render();
+    expect(host.querySelector('[aria-label="已安装创作技能"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="上传策划 Skill 文件"]')).toBeNull();
+    expect(selected).toEqual(["existing-skill"]);
+    expect(commerceSkills.listCommerceSkillOptions).toHaveBeenCalledTimes(1);
+    expect(skills.listAddedSkills).not.toHaveBeenCalled();
+    expect(skills.listSkills).not.toHaveBeenCalled();
+    expect(uploads).toHaveLength(0);
+});
+
+test("管理员降权后切换为业务选择且管理界面卸载", async () => {
+    await render();
+    expect(host.textContent).toContain("已选择 1 个 Skills");
+    await act(async () => useUserStore.setState({ user: { ...useUserStore.getState().user!, role: "user" } }));
+    expect(host.querySelector('[aria-label="已安装创作技能"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="上传策划 Skill 文件"]')).toBeNull();
+    expect(selected).toEqual(["existing-skill"]);
+    expect(commerceSkills.listCommerceSkillOptions).toHaveBeenCalledTimes(1);
+    expect(skills.listAddedSkills).not.toHaveBeenCalled();
+    expect(uploads).toHaveLength(0);
 });

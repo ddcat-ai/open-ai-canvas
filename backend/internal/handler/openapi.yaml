@@ -28,6 +28,7 @@ tags:
     description: Agent 个人及平台 MCP 连接、工具发现与市场配置
   - name: admin
   - name: skills
+    description: 仅有效管理员可查看、上传、安装和管理技能；普通用户返回403，旧技能所有者身份不例外。
   - name: workbench
   - name: dramas
     description: 短剧作品与角色、场景、道具设定
@@ -42,6 +43,133 @@ tags:
   - name: pose-library
     description: 站点姿势库：浏览、选用，管理员导入与图片同步
 paths:
+  /admin/settings/sms:
+    get:
+      tags: [admin]
+      summary: 读取短信服务商配置与验证码风控策略
+      description: 仅管理员可用；返回密钥是否存在，不返回密钥明文。
+      responses:
+        "200":
+          description: 短信配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmsSettingEnvelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [admin]
+      summary: 保存短信服务商配置与验证码风控策略
+      description: 仅管理员可用，请求体上限 16 KiB。密钥加密保存，留空保留；更换凭据 ID 时须同时提供新密钥。启用前必须完整填写所选服务商配置，保存同时更新受管渠道及审计记录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SmsSettingWrite" }
+      responses:
+        "200":
+          description: 保存后的脱敏配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmsSettingEnvelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/settings/sms/test:
+    post:
+      tags: [admin]
+      summary: 使用短信配置草稿发送测试验证码
+      description: 仅管理员可用，每个管理员每小时最多 5 次，请求体上限 16 KiB。不保存草稿配置；密钥留空时复用对应凭据 ID 的已存密钥，返回记录不含验证码、完整手机号或供应商原始响应。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SmsTestWrite" }
+      responses:
+        "200":
+          description: 脱敏发送记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [record]
+                        properties:
+                          record: { $ref: "#/components/schemas/SmsRecord" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/system-update:
+    get:
+      tags: [admin]
+      summary: 管理员读取系统更新与来源检测状态
+      responses:
+        "200":
+          description: 更新状态，sourceProbe 为异步来源检测快照
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemUpdateEnvelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/system-update/sources:
+    put:
+      tags: [admin]
+      summary: 管理员保存系统更新来源
+      description: 宿主机持久化成功后返回；改变来源清除版本与检测缓存。与检查、检测、更新和回退互斥。不接收任意代理或仓库地址。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SystemUpdateSources" }
+      responses:
+        "200":
+          description: 已保存来源后的更新状态
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemUpdateEnvelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/system-update/sources/test:
+    post:
+      tags: [admin]
+      summary: 管理员启动已保存更新来源的异步检测
+      description: 立即返回 sourceProbe.status=running，之后轮询 GET /admin/system-update。检测版本、Compose、更新器校验清单与镜像架构清单，不下载完整镜像层或安装更新器。
+      responses:
+        "200":
+          description: 来源检测已启动
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemUpdateEnvelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /payments/orders:
+    get:
+      summary: 当前用户的充值与扩容订单
+      description: 按创建时间倒序分页；仅返回当前登录用户的订单，不接受指定用户。订单含当前状态及仍有效的支付入口，可通过既有单笔接口继续支付、查询或关闭。
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: data 包含 orders、total、page、pageSize；orders 使用单笔订单视图，无管理员用户身份字段
+        "401":
+          description: 未登录
+        "400":
+          description: 分页参数无效
   /admin/api-logs/{id}:
     get:
       tags: [admin]
@@ -677,7 +805,7 @@ paths:
             schema:
               {
                 type: string,
-                enum: [password, email, sms, linuxdo, oidc, verification, unknown],
+                enum: [password, email, sms, linuxdo, wechat, oidc, verification, unknown],
               },
           }
         - {
@@ -1378,6 +1506,61 @@ paths:
           { description: JSON 或 MP4 原始内容，支持 Range；停用后拒绝公开读取 }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /appearance/avatar-bundles:
+    post:
+      tags: [resources]
+      summary: 上传个人助手状态动画包
+      description: 活跃登录账号可上传，复用管理员动画 ZIP 格式、128 MiB 上限、账号频率及配额校验，不更新全站外观。
+      requestBody:
+        $ref: "#/paths/~1admin~1settings~1appearance~1avatar-bundles/post/requestBody"
+      responses:
+        "200":
+          $ref: "#/paths/~1admin~1settings~1appearance~1avatar-bundles/post/responses/200"
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /appearance/live2d:
+    post:
+      tags: [resources]
+      summary: 上传个人助手 Live2D 模型
+      description: 活跃登录账号可上传，复用管理员 Cubism ZIP 格式、128 MiB 上限、账号频率及配额校验，不更新全站外观。
+      requestBody:
+        $ref: "#/paths/~1admin~1settings~1appearance~1live2d/post/requestBody"
+      responses:
+        "200":
+          $ref: "#/paths/~1admin~1settings~1appearance~1live2d/post/responses/200"
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /appearance/avatar/{id}/{file}:
+    get:
+      tags: [resources]
+      summary: 读取本人上传的助手动画文件
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: file, required: true, description: avatar.json 或根目录 MP4 文件名, schema: { type: string } }
+      responses:
+        "200": { description: JSON 或 MP4 原始内容，仅本人可读，Cache-Control 为 private no-store }
+        "206": { description: MP4 字节范围，包含 Content-Range }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /appearance/live2d/{id}/{file}:
+    get:
+      tags: [resources]
+      summary: 读取本人上传的 Live2D 文件
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: file, required: true, description: ZIP 内规范相对路径，可包含多级目录, schema: { type: string } }
+      responses:
+        "200": { description: JSON、PNG 或 MOC3 原始内容，仅本人可读，禁止共享缓存 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /tools:
     get:
       tags: [canvas]
@@ -1430,12 +1613,13 @@ paths:
         "401": { description: 未登录 }
   /skills/presets:
     get:
-      tags: [canvas]
-      security: []
-      summary: 获取公开场景技能预设目录
+      tags: [skills]
+      summary: 管理员获取场景技能预设目录
       responses:
         "200":
           description: 标准信封 data 为 presets 数组；预设只引用公开且启用的种子技能
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅管理员可访问技能预设 }
         "500": { $ref: "#/components/responses/Error" }
   /skills/recommendations:
     get:
@@ -1447,6 +1631,7 @@ paths:
             description: "标准信封 data 为 {industries, installedTotal}；每个行业含 industryId、name、description、icon、installedCount 和 skills（skillId、skillName、description、tag、reason、isAdded）。只读目录，不会自动安装",
           }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
   /skills/recommendations/{industryId}/install:
     parameters:
       - {
@@ -1478,6 +1663,7 @@ paths:
           }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
         "404": { $ref: "#/components/responses/Error" }
   /skills:
     get:
@@ -1531,6 +1717,7 @@ paths:
             description: 标准信封 data 为 categories、totalCount、uncategorizedCount；分类含 id、name、scope、count,
           }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
     post:
       tags: [skills]
       summary: 创建个人或平台技能库分类
@@ -1595,6 +1782,7 @@ paths:
         "200": { description: 标准信封 data.skill 为更新后的技能 }
         "400": { description: mode 无效，或技能未安装（自建技能除外） }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
         "404": { description: 技能不存在或对当前用户不可见 }
   /skills/{id}/library-category:
     parameters:
@@ -1723,8 +1911,14 @@ paths:
   /model-catalog:
     get:
       tags: [models]
+      security:
+        - {}
+        - sessionCookie: []
       summary: 获取创作端模型目录
       description: |
+        游客可读取默认用户分组允许的脱敏模型目录与参考价格；登录后按当前账号分组展示。
+        无 Cookie 时，X-Canvas-Expected-User 为空或为 guest 才按游客读取；其他预期身份与携带的无效会话仍执行身份校验。
+        目录浏览不授予生成权限，报价、能力筛选和任务接口继续要求登录。
         固定 source=system，channels 直接来自系统渠道下的模型列表，models 为空数组；不反查逻辑模型。
         一级跨渠道按 displayName 分组，二级显示 channelLabel；模型请求仍使用 channelId + modelKey 定位。
         channelLabel 是后台渠道模型创建和更新时配置的渠道展示名，去除首尾空白后最多 80 字，空字符串表示使用所属渠道名称。
@@ -1990,6 +2184,7 @@ paths:
       summary: 按对象或字段变更写入画布
       description: |
         请求只提交对象级或字段级 operations，不提交整批画布快照。
+        create_canvas 的初始字段通过 patch 提交；空白画布可只提交标题，未关联项目的 projectId 可省略或为 null、空字符串。
         mutationId 是一次请求的幂等身份；响应丢失、断网、刷新或后台重试时必须复用同一个 mutationId 与原始 operations。
         更新、删除和连接操作要求目标存在并通过对象基线校验；同一字段冲突不会覆盖远端修改。
       requestBody:
@@ -2034,7 +2229,7 @@ paths:
         "200":
           description: 信封 data.project 返回当前画布摘要，data.mutationId 返回原 mutationId
         "400":
-          description: 请求、字段、对象基线或素材引用格式不合法
+          description: 请求、字段、对象基线或素材引用格式不合法；后端 canvas operations rejected 日志记录失败阶段及安全诊断
         "401":
           description: 未登录
         "404":
@@ -2104,18 +2299,21 @@ paths:
     get:
       tags: [agent]
       summary: 读取云端 Agent 能力
+      description: 按当前账号角色过滤工具；普通用户 skills=false，tools 不含技能读取、检索与推荐工具。
       responses:
         "200":
           description: 信封 data 包含 version、permissionModes、contextScopes、skills、writeTools、billing、maxHistoryPairs、maxSteps、maxHistoryBytes、capabilitySetVersion、capabilitySetHash、nodeTypes、tools；maxHistoryPairs 为跨轮保留的用户对话轮数，maxSteps 为 0 表示无固定模型调用上限，历史仍受 maxHistoryBytes 限制
   /agent/skills/usage:
     get:
       tags: [agent]
-      summary: 读取当前用户技能的使用统计（由运行日志聚合，只读）
+      summary: 管理员读取自身技能使用统计（由运行日志聚合，只读）
       responses:
         "200":
           description: 信封 data 含 scannedRuns、searchCalls 与按启用次数降序的 skills；每个技能含 runsEnabled、searchHits、readCalls、readFailures、entryReads、cardReads 与 topCards（最多 5 条最热卡路径）。统计仅覆盖调用方本人最近的运行，且不含任何技能正文
         "401":
           description: 未登录
+        "403":
+          description: 仅管理员可读取技能使用统计
   /agent/profile:
     get:
       tags: [agent]
@@ -3626,7 +3824,7 @@ paths:
     get:
       tags: [auth]
       summary: 当前用户个人信息及安全能力
-      description: 返回 user、hasPassword、emailEnabled、linuxdoEnabled 和可选 reauthenticatedUntil；个人头像选择覆盖第三方头像。内部密码散列与头像版本字段不返回。
+      description: 返回 user、hasPassword、emailEnabled、linuxdoEnabled、linuxdoBound、wechatEnabled、wechatBound 和可选 reauthenticatedUntil；个人头像选择覆盖第三方头像。内部密码散列与头像版本字段不返回。
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -3731,7 +3929,7 @@ paths:
     post:
       tags: [auth]
       summary: 修改或设置本地密码并撤销所有会话
-      description: 已有密码必须校验 currentPassword；纯第三方账号须在当前会话完成5分钟内的Linux.do重新授权核验。成功返回 data.changed=true 并清除会话 Cookie。
+      description: 已有密码必须校验 currentPassword；纯第三方账号须在当前会话完成5分钟内的已绑定Linux.do或微信重新授权核验。成功返回 data.changed=true 并清除会话 Cookie。
       requestBody:
         required: true
         content:
@@ -3760,7 +3958,7 @@ paths:
     post:
       tags: [auth]
       summary: 向新邮箱发送专用验证码
-      description: 验证当前密码或当前会话最近的Linux.do核验；新地址未被占用且不同于旧地址。返回 ticket、expiresIn=600、retryAfter=60；票据绑定用户/会话/凭据，仅profile_email用途有效。发送失败显式报错。
+      description: 验证当前密码或当前会话最近的已绑定Linux.do或微信核验；新地址未被占用且不同于旧地址。返回 ticket、expiresIn=600、retryAfter=60；票据绑定用户/会话/凭据，仅profile_email用途有效。发送失败显式报错。
       requestBody:
         required: true
         content:
@@ -3930,6 +4128,29 @@ paths:
           $ref: "#/components/responses/Envelope"
         "401":
           $ref: "#/components/responses/Error"
+  /auth/settings:
+    get:
+      tags: [auth]
+      security: []
+      summary: 读取公开登录注册设置
+      description: 公开读取登录注册策略。启用 Turnstile 时返回用于浏览器渲染的站点密钥，不返回验证密钥原文。
+      responses:
+        "200":
+          description: 公开登录注册设置
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          turnstileEnabled: { type: boolean }
+                          turnstileSiteKey: { type: string }
+        "500":
+          $ref: "#/components/responses/Error"
   /auth/login:
     post:
       tags: [auth]
@@ -3948,6 +4169,9 @@ paths:
                 autoRegister:
                   type: boolean
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
+                turnstileToken:
+                  type: string
+                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -3955,6 +4179,190 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /auth/register:
+    post:
+      tags: [auth]
+      security: []
+      summary: 注册并设置会话 Cookie
+      description: 首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用机器人保护时必须提供有效的 Cloudflare Turnstile 一次性令牌。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [acceptedTerms, password]
+              properties:
+                username: { type: string }
+                email: { type: string, format: email }
+                emailCode: { type: string }
+                phone: { type: string }
+                smsCode: { type: string }
+                ticket: { type: string }
+                displayName: { type: string }
+                password: { type: string }
+                acceptedTerms: { type: boolean }
+                referralCode: { type: string }
+                turnstileToken:
+                  type: string
+                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /admin/settings/turnstile:
+    get:
+      tags: [admin]
+      summary: 读取 Cloudflare Turnstile 机器人保护配置
+      description: 仅管理员。data.setting 返回 enabled、siteKey、hasSecretKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey。
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [admin]
+      summary: 更新 Cloudflare Turnstile 机器人保护配置
+      description: 仅管理员。secretKey 加密保存；提交空字符串保留已保存密钥。启用时必须同时提供 siteKey 与 secretKey。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, siteKey, secretKey]
+              properties:
+                enabled: { type: boolean }
+                siteKey: { type: string }
+                secretKey:
+                  type: string
+                  writeOnly: true
+                  description: Cloudflare Turnstile 密钥；留空保留已保存值
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/settings/wechat:
+    get:
+      tags: [admin]
+      summary: 读取微信网站应用登录配置
+      description: 仅管理员。data.setting 包含 enabled、appId、hasAppSecret、redirectUrl、updatedAt；不返回密钥。
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [admin]
+      summary: 更新微信网站应用登录配置
+      description: AppSecret 加密保存，留空保留；回调使用 HTTPS，路径固定为 /api/auth/wechat/callback。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, appId, redirectUrl]
+              properties:
+                enabled: { type: boolean }
+                appId: { type: string }
+                appSecret: { type: string, writeOnly: true }
+                redirectUrl: { type: string, format: uri }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /auth/wechat/start:
+    get:
+      tags: [auth]
+      security: []
+      summary: 发起微信网站应用登录
+      parameters:
+        - { name: next, in: query, schema: { type: string } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+      responses:
+        "302": { description: 写入十分钟有效的 Secure HttpOnly 状态 Cookie，跳转微信官方授权页 }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/wechat/callback:
+    get:
+      tags: [auth]
+      security: []
+      summary: 处理微信授权回调
+      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录，新身份进入注册补全。绑定和重新核验检查原账号与原会话。Token 不进入浏览器或重定向 URL。
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: code, in: query, required: true, schema: { type: string } }
+      responses:
+        "302": { description: 返回原页面、个人设置或注册补全页；授权失败返回对应入口 }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/wechat/registration:
+    get:
+      tags: [auth]
+      security: []
+      summary: 读取微信首次注册补全信息
+      description: 根据 HttpOnly Cookie 返回 displayName、next、acceptedTerms，不返回注册票据或微信身份标识。
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [auth]
+      security: []
+      summary: 完成微信注册并登录
+      description: 按本站策略验证联系方式与服务协议；同一事务消费票据和验证码、创建用户和身份。返回 user、next，写入会话 Cookie；无需用户名和密码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [acceptedTerms]
+              properties:
+                acceptedTerms: { type: boolean }
+                email: { type: string }
+                phone: { type: string }
+                ticket: { type: string }
+                emailCode: { type: string }
+                smsCode: { type: string }
+                referralCode: { type: string }
+                turnstileToken:
+                  type: string
+                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [auth]
+      security: []
+      summary: 退出注册补全并清除浏览器票据
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+  /auth/profile/wechat/bind:
+    get:
+      tags: [auth]
+      summary: 发起当前登录账号的微信绑定
+      description: state 绑定当前账号与会话。已有绑定或微信属于其他账号时拒绝，不能替换已有身份。
+      responses:
+        "302": { description: 写入浏览器状态 Cookie 并跳转微信授权页 }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /auth/profile/wechat/start:
+    get:
+      tags: [auth]
+      summary: 发起当前账号微信身份重新核验
+      description: 仅接受原绑定身份与原会话。核验有效期五分钟，不创建账号或新登录会话。
+      responses:
+        "302": { description: 写入浏览器状态 Cookie 并跳转微信授权页 }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /auth/oidc/start:
     get:
       tags: [auth]
@@ -4353,6 +4761,110 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /creation-conversations:
+    get:
+      summary: 分页列出当前账号创作历史及永久删除标记
+      parameters:
+        - in: query
+          name: after
+          schema:
+            type: string
+            maxLength: 160
+        - $ref: "#/components/parameters/ExpectedHistoryUser"
+      responses:
+        "200":
+          description: 成功信封 data={items,next}，items 为摘要，ID 升序，每页至多 100 条；next 为空表示结束
+        "401":
+          description: 未登录
+        "403":
+          description: 预期账号与当前登录账号不符
+  "/creation-conversations/{id}":
+    get:
+      summary: 读取当前账号创作对话及逐条消息修订
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            maxLength: 160
+        - $ref: "#/components/parameters/ExpectedHistoryUser"
+      responses:
+        "200":
+          description: 成功信封，data 为完整一致性快照
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                      - 0
+                  msg:
+                    type: string
+                  data:
+                    $ref: "#/components/schemas/CreationHistoryDetail"
+        "401":
+          description: 未登录
+        "404":
+          description: 对话不存在或不属于当前账号
+  "/creation-conversations/{id}/sync":
+    post:
+      summary: 按稳定消息 ID 和修订增量保存或永久删除创作历史
+      description: 不覆盖整数组；metadata 与每条消息独立检查修订。成功结果 conflicts 给出采用云端版本的 metadata 或消息
+        ID；非法输入或资源/任务越权整批回滚。delete 不混合其他修改，不级联删除任务或媒体，旧设备不得复活同 ID。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            maxLength: 160
+        - $ref: "#/components/parameters/ExpectedHistoryUser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                metadata:
+                  type: object
+                  required:
+                    - revision
+                    - title
+                  properties:
+                    revision:
+                      type: integer
+                      minimum: 0
+                    title:
+                      type: string
+                      minLength: 1
+                      maxLength: 120
+                    canvasId:
+                      type: string
+                      description: 必须属于当前账号
+                messages:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: "#/components/schemas/CreationHistoryMessage"
+                delete:
+                  type: boolean
+                  description: 永久删除标记，可先于首次上传建立
+      responses:
+        "200":
+          description: 成功信封 data 为 CreationHistoryDetail，conflicts 非空表示部分修改冲突；删除过的 ID 返回
+            deleted=true
+        "400":
+          description: 非法字段、超限、资源/任务/画布越权或资源不可用
+        "401":
+          description: 未登录
+        "403":
+          description: 预期账号与登录账号不符
+        "500":
+          description: 持久化失败，客户端保留本机数据并可重试
 components:
   parameters:
     MCPResourceID:
@@ -4367,12 +4879,194 @@ components:
       required: true
       schema:
         type: string
+    ExpectedHistoryUser:
+      name: X-Canvas-Expected-User
+      in: header
+      description: 后台同步和媒体迁移使用的预期账号，防止 Cookie 切换后旧请求执行；不替代 Cookie 鉴权
+      schema:
+        type: string
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    SmsRisk:
+      type: object
+      required: [maxVerifyAttempts, sendIntervalSeconds, dailySendLimit]
+      properties:
+        maxVerifyAttempts: { type: integer, minimum: 1, maximum: 10, default: 5 }
+        sendIntervalSeconds: { type: integer, minimum: 30, maximum: 600, default: 60 }
+        dailySendLimit: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    SmsAliyunWrite:
+      type: object
+      description: 启用或测试阿里云时，凭据、签名及模板均须完整；文本字段不得包含换行。
+      properties:
+        accessKeyId: { type: string, maxLength: 512 }
+        accessKeySecret: { type: string, maxLength: 512, writeOnly: true, description: 留空保留已存密钥；更换 accessKeyId 时必须提供新密钥 }
+        signName: { type: string, maxLength: 80 }
+        templateCode: { type: string, maxLength: 100 }
+    SmsTencentWrite:
+      type: object
+      description: 启用或测试腾讯云时，凭据、SDKAppID、签名及模板均须完整；文本字段不得包含换行。
+      properties:
+        secretId: { type: string, maxLength: 512 }
+        secretKey: { type: string, maxLength: 512, writeOnly: true, description: 留空保留已存密钥；更换 secretId 时必须提供新密钥 }
+        sdkAppId: { type: string, maxLength: 80 }
+        signName: { type: string, maxLength: 80 }
+        templateId: { type: string, maxLength: 100 }
+    SmsSettingWrite:
+      type: object
+      required: [enabled, provider, risk]
+      properties:
+        enabled: { type: boolean }
+        provider: { type: string, enum: [aliyun, tencent] }
+        aliyun: { $ref: "#/components/schemas/SmsAliyunWrite" }
+        tencent: { $ref: "#/components/schemas/SmsTencentWrite" }
+        risk: { $ref: "#/components/schemas/SmsRisk" }
+    SmsTestWrite:
+      type: object
+      required: [phone, provider]
+      properties:
+        phone: { type: string, description: 接收测试验证码的手机号，按服务端短信手机号规则规范化并校验 }
+        provider: { type: string, enum: [aliyun, tencent] }
+        aliyun: { $ref: "#/components/schemas/SmsAliyunWrite" }
+        tencent: { $ref: "#/components/schemas/SmsTencentWrite" }
+    SmsSettingPublic:
+      type: object
+      required: [enabled, provider, aliyun, tencent, risk, updatedBy, createdAt, updatedAt]
+      properties:
+        enabled: { type: boolean }
+        provider: { type: string, enum: [aliyun, tencent] }
+        aliyun:
+          type: object
+          required: [accessKeyId, hasAccessKeySecret, signName, templateCode]
+          properties:
+            accessKeyId: { type: string }
+            hasAccessKeySecret: { type: boolean }
+            signName: { type: string }
+            templateCode: { type: string }
+        tencent:
+          type: object
+          required: [secretId, hasSecretKey, sdkAppId, signName, templateId]
+          properties:
+            secretId: { type: string }
+            hasSecretKey: { type: boolean }
+            sdkAppId: { type: string }
+            signName: { type: string }
+            templateId: { type: string }
+        risk: { $ref: "#/components/schemas/SmsRisk" }
+        updatedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SmsSettingEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [setting]
+              properties:
+                setting: { $ref: "#/components/schemas/SmsSettingPublic" }
+    SmsRecord:
+      type: object
+      description: 不包含验证码、模板参数、完整手机号、目标哈希或供应商原始响应。
+      properties:
+        id: { type: string }
+        channelId: { type: string }
+        channelName: { type: string }
+        provider: { type: string }
+        purpose: { type: string }
+        maskedPhone: { type: string }
+        state: { type: string }
+        requestId: { type: string }
+        messageId: { type: string }
+        errorCode: { type: string }
+        durationMs: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SystemUpdateSources:
+      type: object
+      required: [githubSource, imageSource]
+      additionalProperties: false
+      properties:
+        githubSource: { type: string, enum: [direct, gh_proxy] }
+        imageSource: { type: string, enum: [ghcr, nju] }
+    SystemUpdateSourceProbe:
+      type: object
+      required: [id, status, sources, checks, startedAt]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [running, succeeded, failed] }
+        sources: { $ref: "#/components/schemas/SystemUpdateSources" }
+        targetVersion: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        checks:
+          type: array
+          items:
+            type: object
+            required: [key, label, status, blocking]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              status: { type: string, enum: [pending, passed, failed] }
+              detail: { type: string }
+              blocking: { type: boolean }
+    SystemUpdateEnvelope:
+      allOf:
+        - { $ref: "#/components/schemas/Envelope" }
+        - type: object
+          properties:
+            data:
+              type: object
+              description: 既有更新状态附带来源与检测快照；不支持来源配置的更新器可省略 sources。
+              properties:
+                supported: { type: boolean }
+                connected: { type: boolean }
+                repository: { type: string }
+                deployment: { type: string }
+                currentVersion: { type: string }
+                updateAvailable: { type: boolean }
+                sources: { $ref: "#/components/schemas/SystemUpdateSources" }
+                sourceProbe: { $ref: "#/components/schemas/SystemUpdateSourceProbe" }
+                operation:
+                  type: object
+                  properties:
+                    sources: { $ref: "#/components/schemas/SystemUpdateSources" }
+                    phase: { type: string }
+                    targetVersion: { type: string }
+    CreationHistoryMessage:
+      type: object
+      required: [id, revision]
+      properties:
+        id: {type: string, maxLength: 160}
+        revision: {type: integer, minimum: 0}
+        deleted:
+          type: boolean
+          description: 单条消息删除标记；与非空 data 互斥，永久阻止旧设备复活同 ID
+        data:
+          type: object
+          description: 非删除消息必填，最多 256 KiB。白名单消息字段，媒体仅 resource 键，taskIds 必须属于当前账号；不接收渠道配置或临时 URL
+    CreationHistoryDetail:
+      type: object
+      properties:
+        id: {type: string}
+        title: {type: string}
+        canvasId: {type: string}
+        revision: {type: integer}
+        metadataRevision: {type: integer}
+        deleted: {type: boolean}
+        updatedAt: {type: string, format: date-time}
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreationHistoryMessage'
+        conflicts:
+          type: array
+          items: {type: string}
+          description: metadata 或采用云端版本的消息 ID
     MCPParameter:
       type: object
       additionalProperties: false
@@ -4493,9 +5187,19 @@ components:
           maxItems: 128
           items: { type: string }
           description: 必须来自本连接最近检测结果；空数组不允许调用任何工具。新建或参数变更时必须为空。
+        allowedUserIds:
+          type: array
+          uniqueItems: true
+          maxItems: 100
+          items: { type: string }
+          description: 仅平台连接可配置。必须为启用的用户 ID；默认无授权，管理员本人执行也必须显式加入。
+        toolPolicies:
+          type: object
+          additionalProperties: { type: object, additionalProperties: true }
+          description: 仅平台连接可配置，按工具名保存对象 JSON Schema；每个 allowedTools 项必须显式配置。单策略 8 KiB、合计 64 KiB，拒绝外部引用，与远端 schema 同时校验。
     MCPTool:
       type: object
-      required: [name, description, inputSchema, readOnly]
+      required: [name, description, readOnly]
       properties:
         name: { type: string, description: 工具名称，最多 128 字节 }
         description:
@@ -4503,7 +5207,11 @@ components:
         inputSchema:
           type: object
           additionalProperties: true
-          description: 工具输入的对象 JSON Schema，最多 32 KiB；发现时验证并拒绝外部引用。
+          description: 列表摘要不返回此字段；按工具发现时返回完整对象 JSON Schema，单个最多 32 KiB，连接总 schema 最多 256 KiB；拒绝外部引用。
+        argumentPolicy:
+          type: object
+          additionalProperties: true
+          description: 平台工具按单工具发现时返回的独立参数约束 schema，与 inputSchema 同时校验，局部引用分别相对于各自根解析。
         readOnly:
           { type: boolean, description: 远端的只读提示，不授予权限也不豁免审批 }
     MCPConnection:
@@ -4549,6 +5257,14 @@ components:
           type: array
           uniqueItems: true
           items: { type: string }
+        allowedUserIds:
+          type: array
+          items: { type: string }
+          description: 平台管理视图的用户授权；非管理视图不暴露其他用户名单。
+        toolPolicies:
+          type: object
+          additionalProperties: { type: object, additionalProperties: true }
+          description: 平台管理视图的逐工具参数约束。
         revision:
           {
             type: integer,
@@ -4794,12 +5510,14 @@ components:
                         type: array
                         minItems: 1
                         maxItems: 48
-                        description: 完整替换价格档；与模型编辑的 ChannelModelPriceTierRequest 相同。每档必填 billingMode、priceConfigured、enabled，以及对应计费模式的全部金额字段；缺失金额不能视为免费，所有字段拒绝 null。支持 selector、resolution、videoSeconds、providerModelKey、costPricing、Token 规则和参考视频价。
+                        description: 完整替换价格档；与模型编辑的 ChannelModelPriceTierRequest 相同。每档必填 billingMode、priceConfigured、enabled，以及对应计费模式的全部金额字段；缺失金额不能视为免费，所有字段拒绝 null。支持 selector、resolution、videoSeconds、providerModelKey、costPricing、Token 规则、参考视频价和 image_usage 的 imagePricing。
                         items:
                           type: object
                           required: [billingMode, priceConfigured, enabled]
                           properties:
                             billingMode: {type: string}
+                            imagePricing:
+                              $ref: "#/components/schemas/ImagePricing"
                             priceConfigured: {type: boolean}
                             enabled: {type: boolean}
     ThinkingRequest:
@@ -4973,7 +5691,7 @@ components:
         method:
           {
             type: string,
-            enum: [password, email, sms, linuxdo, oidc, verification, unknown],
+            enum: [password, email, sms, linuxdo, wechat, oidc, verification, unknown],
           }
         source: { type: string, enum: [login, registration, logout] }
         result: { type: string, enum: [success, failed] }
@@ -5043,6 +5761,26 @@ components:
             format: int64
             minimum: 1
             maximum: 3600000
+    ImagePricing:
+      type: object
+      required: [inputPriceMicrocredits, freeInputImages, outputTiers]
+      properties:
+        inputPriceMicrocredits: {type: integer, format: int64, minimum: 0}
+        freeInputImages: {type: integer, minimum: 0, maximum: 128}
+        outputTiers:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            type: object
+            required: [maxPixels, unitPriceMicrocredits]
+            properties:
+              maxPixels:
+                type: integer
+                format: int64
+                minimum: 0
+                description: 含边界的递增像素上限；仅最后一档可用 0 表示不限
+              unitPriceMicrocredits: {type: integer, format: int64, minimum: 0}
     LogicalModelQuote:
       type: object
       required:
@@ -5053,12 +5791,12 @@ components:
           description: 前台逻辑模型 ID；直接查询系统渠道模型时为空字符串
         billingMode:
           type: string
-          enum: [fixed_request, per_second, token]
+          enum: [fixed_request, per_second, token, image_usage]
         quantity:
           type: integer
           format: int64
           minimum: 1
-          description: 按次为 1，按秒为生成秒数，按 Token 为预留用量（视频含平台预留余量）
+          description: 按次为 1，按秒为生成秒数，按 Token 为预留用量（视频含平台预留余量），图片用量模式为最多输出张数
         amountMicrocredits:
           type: integer
           format: int64
@@ -5066,7 +5804,13 @@ components:
           description: 预估预留微积分，1000000 微积分等于 1 积分；明确配置的免费价格返回 0
         estimated:
           type: boolean
-          description: Token 计费为 true；优先有效上游 usage，视频无有效用量时按提交的公式快照结算，预留不构成费用上限
+          description: Token 和图片用量计费为 true。图片用量报价金额为预留上限，按实际输入与逐张输出像素结算并退回差额；Token 模式沿用实际用量结算策略
+        imageUsage:
+          type: object
+          required: [inputImages, maxOutputImages]
+          properties:
+            inputImages: {type: integer, format: int64, minimum: 0}
+            maxOutputImages: {type: integer, format: int64, minimum: 1, maximum: 128}
         videoTokenEstimate:
           $ref: "#/components/schemas/VideoTokenEstimate"
         referenceVideo:
@@ -5400,7 +6144,26 @@ components:
         canvasId:
           type: string
           maxLength: 80
-          description: 可选。为空时是平台级对话：不占画布锁、只开放无画布工具，contextScope 和 focusNodeIds 必须为空。续轮可换绑画布，服务端会注入换绑说明。
+          description: 可选，与 pageContext 互斥。为空时不占画布锁，contextScope 和 focusNodeIds 必须为空；可用 pageContext 绑定短剧页面，否则为平台级对话。续轮可切换目标，服务端会注入切换说明。
+        pageContext:
+          type: object
+          additionalProperties: false
+          required: [kind, projectId]
+          description: 本轮冻结的短剧页面身份。服务端校验项目、集和镜头归属；指定 shotId 时必须同时指定 episodeId。内容通过工具读取，不接收客户端镜头正文。
+          properties:
+            kind:
+              type: string
+              enum: [drama]
+            projectId:
+              type: string
+              minLength: 1
+              maxLength: 80
+            episodeId:
+              type: string
+              maxLength: 80
+            shotId:
+              type: string
+              maxLength: 80
         prompt:
           type: string
           description: 非空，最多 16000 字节
@@ -5427,7 +6190,7 @@ components:
           maxItems: 16
           items:
             type: string
-          description: 用户为对话固定或在本条消息里点名的技能；其余已安装且 agentMode=auto 的技能由 Agent 按技能目录自动发现
+          description: 仅管理员可指定技能；普通用户指定技能返回403。其余已安装且 agentMode=auto 的技能由管理员的 Agent 按目录自动发现
         contextScope:
           type: array
           maxItems: 1

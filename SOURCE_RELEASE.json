@@ -1,8 +1,8 @@
 {
   "distribution": "mirror-canvas-custom",
-  "version": "1.8.3-custom.1",
-  "upstreamTag": "v1.8.3",
-  "upstreamCommit": "ee6c0ee201b8b711aee0554280e169c0115dc144",
+  "version": "1.8.6-custom.1",
+  "upstreamTag": "v1.8.6",
+  "upstreamCommit": "f33c39c0dfd8853f2b2c89c7dee15028ef54bb4e",
   "deployment": {
     "compose": "docker-compose.server.yml",
     "legacyCompose": "docker-compose.server.legacy.yml",
@@ -33,7 +33,12 @@
     "sms-settings-and-auth-risk-policy",
     "subscription-benefits-and-early-access",
     "subscription-plans-and-period-quotas",
-    "user-feedbacks"
+    "user-feedbacks",
+    "credit-bonuses-expiry-and-storage-products",
+    "ecommerce-video-replication-and-prompt-privacy",
+    "ecommerce-viral-video-drafts",
+    "wan3-independent-media-budgets",
+    "xiaomi-mimo-seven-model-protocols"
   ],
   "legacyUpgrade": {
     "sourceVersion": "2.6.0",
@@ -57,7 +62,8 @@
   },
   "schemaLineage": {
     "lineage": "fused",
-    "version": 96,
+    "version": 113,
+    "yingceVersion": 4,
     "mirrorRemoved": true
   }
 }

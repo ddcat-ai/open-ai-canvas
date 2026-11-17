@@ -22,6 +22,14 @@ func TestVideoReplicationMigration108PreservesPublishedLedger(t *testing.T) {
 	if err := db.AutoMigrate(&schemaMigration{}); err != nil {
 		t.Fatal(err)
 	}
+	// A released v107 database has business tables as well as its ledger.
+	// Later upstream migrations backfill MCP usage from those tables.
+	if err := migrateSchemaV1(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropTable(&model.VideoReplicationOutput{}, &model.VideoReplicationShotRun{}, &model.VideoReplicationAsset{}, &model.VideoReplicationProject{}); err != nil {
+		t.Fatal(err)
+	}
 	stamp := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
 	for _, item := range schemaMigrations {
 		if item.version >= 108 {

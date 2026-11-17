@@ -6,89 +6,74 @@ import (
 	"yingce/backend/internal/model"
 )
 
+// WalletHistoryEntry is a read projection: one billing order or one standalone credit entry.
 type WalletHistoryEntry struct {
-	ID                         string                 `json:"id"`
-	UserID                     string                 `json:"userId"`
-	Type                       model.CreditLedgerType `json:"type"`
-	AmountMicrocredits         int64                  `json:"amountMicrocredits"`
-	PlanAmountMicrocredits     int64                  `json:"planAmountMicrocredits"`
-	AccountAmountMicrocredits  int64                  `json:"accountAmountMicrocredits"`
-	AvailableAfterMicrocredits *int64                 `json:"availableAfterMicrocredits"`
-	ReservedAfterMicrocredits  *int64                 `json:"reservedAfterMicrocredits"`
-	BillingOrderID             string                 `json:"billingOrderId,omitempty"`
-	TaskID                     string                 `json:"taskId,omitempty"`
-	PaymentOrderID             string                 `json:"paymentOrderId,omitempty"`
-	Model                      string                 `json:"model,omitempty"`
-	ChannelID                  string                 `json:"channelId,omitempty"`
-	Scene                      string                 `json:"scene,omitempty"`
-	Note                       string                 `json:"note,omitempty"`
-	CreatedAt                  time.Time              `json:"createdAt"`
-}
-
-const walletHistorySources = `
-	SELECT l.id, l.user_id, l.type, l.amount_microcredits,
-		0 AS plan_amount_microcredits,
-		CASE WHEN l.type = 'consume' THEN -l.amount_microcredits ELSE 0 END AS account_amount_microcredits,
-		l.available_after_microcredits, l.reserved_after_microcredits,
-		l.billing_order_id, COALESCE(b.task_id, '') AS task_id, l.payment_order_id, l.model, l.channel_id, l.scene, l.note, l.created_at
-	FROM credit_ledger_entries AS l
-	LEFT JOIN billing_orders AS b ON b.id = l.billing_order_id
-	WHERE l.user_id = ? AND l.type <> 'reserve'
-		AND NOT (l.type = 'consume' AND EXISTS (
-			SELECT 1 FROM billing_orders AS settled
-			WHERE settled.id = l.billing_order_id AND settled.user_id = l.user_id
-				AND settled.status = 'settled' AND settled.plan_consumed_microcredits > 0))
-	UNION ALL
-	SELECT 'plan:' || b.id AS id, b.user_id, 'consume' AS type,
-		-b.actual_amount_microcredits AS amount_microcredits,
-		b.plan_consumed_microcredits AS plan_amount_microcredits,
-		b.actual_amount_microcredits - b.plan_consumed_microcredits AS account_amount_microcredits,
-		NULL AS available_after_microcredits, NULL AS reserved_after_microcredits,
-		b.id AS billing_order_id, COALESCE(b.task_id, '') AS task_id, '' AS payment_order_id,
-		b.model, b.channel_id, b.scene, '' AS note, b.settled_at AS created_at
-	FROM billing_orders AS b
-	WHERE b.user_id = ? AND b.status = 'settled' AND b.plan_consumed_microcredits > 0 AND b.settled_at IS NOT NULL
-	UNION ALL
-	SELECT 'plan:' || b.id AS id, b.user_id, 'consume' AS type,
-		-b.actual_amount_microcredits AS amount_microcredits,
-		b.plan_consumed_microcredits AS plan_amount_microcredits,
-		b.actual_amount_microcredits - b.plan_consumed_microcredits AS account_amount_microcredits,
-		NULL AS available_after_microcredits, NULL AS reserved_after_microcredits,
-		b.id AS billing_order_id, COALESCE(b.task_id, '') AS task_id, '' AS payment_order_id,
-		b.model, b.channel_id, b.scene, '' AS note, b.created_at AS created_at
-	FROM billing_orders AS b
-	WHERE b.user_id = ? AND b.status = 'settled' AND b.plan_consumed_microcredits > 0 AND b.settled_at IS NULL`
-
-func walletHistoryFilter(entryType string) string {
-	switch entryType {
-	case "income":
-		return " WHERE type IN ('redeem', 'admin_grant', 'admin_adjustment', 'signup_bonus', 'checkin_bonus', 'payment_topup', 'plan_compensation', 'invite_transfer')"
-	case "consume":
-		return " WHERE type = 'consume'"
-	case "refund":
-		return " WHERE type = 'refund'"
-	default:
-		return ""
-	}
+	PlanAmountMicrocredits    int64               `json:"planAmountMicrocredits"`
+	AccountAmountMicrocredits int64               `json:"accountAmountMicrocredits"`
+	TaskID                    string              `json:"taskId,omitempty"`
+	ChannelID                 string              `json:"channelId,omitempty"`
+	ID                        string              `json:"id"`
+	Type                      string              `json:"type"`
+	AmountMicrocredits        int64               `json:"amountMicrocredits"`
+	Model                     string              `json:"model,omitempty"`
+	Scene                     string              `json:"scene,omitempty"`
+	Note                      string              `json:"note,omitempty"`
+	CreatedAt                 time.Time           `json:"createdAt"`
+	BillingOrderID            string              `json:"billingOrderId,omitempty"`
+	BillingStatus             model.BillingStatus `json:"billingStatus,omitempty"`
+	ReservedMicrocredits      int64               `json:"reservedMicrocredits"`
+	ChargedMicrocredits       int64               `json:"chargedMicrocredits"`
+	RefundedMicrocredits      int64               `json:"refundedMicrocredits"`
+	PaymentProviderID         string              `json:"paymentProviderId,omitempty"`
+	PaymentProviderName       string              `json:"paymentProviderName,omitempty" gorm:"-"`
 }
 
 func (r *Repository) WalletHistory(userID string, entryType string, limit int, offset int) ([]WalletHistoryEntry, int64, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 30
+	ledger := r.db.Model(&model.CreditLedgerEntry{}).
+		Select(`credit_ledger_entries.id, credit_ledger_entries.type, amount_microcredits, model, scene, note, credit_ledger_entries.created_at,
+			'' AS billing_order_id, '' AS billing_status, 0 AS reserved_microcredits,
+			0 AS charged_microcredits, 0 AS refunded_microcredits, COALESCE(payment_orders.provider_id, '') AS payment_provider_id,
+            0 AS plan_amount_microcredits, CASE WHEN type = 'consume' THEN -amount_microcredits ELSE 0 END AS account_amount_microcredits, '' AS task_id, channel_id`).
+		Joins("LEFT JOIN payment_orders ON payment_orders.id = credit_ledger_entries.payment_order_id AND payment_orders.user_id = credit_ledger_entries.user_id").
+		Where("credit_ledger_entries.user_id = ? AND billing_order_id = ? AND type <> ?", userID, "", model.CreditLedgerReserve)
+	orders := r.db.Model(&model.BillingOrder{}).
+		Select(`id, 'billing' AS type, 0 AS amount_microcredits, model, scene,
+			CASE WHEN status = 'settled' THEN COALESCE((
+				SELECT note FROM credit_ledger_entries
+				WHERE billing_order_id = billing_orders.id AND user_id = billing_orders.user_id AND type = 'consume'
+				ORDER BY created_at DESC, id DESC LIMIT 1
+			), '') ELSE error END AS note,
+			created_at, id AS billing_order_id, status AS billing_status,
+			reserved_amount_microcredits AS reserved_microcredits,
+			actual_amount_microcredits AS charged_microcredits,
+			refunded_amount_microcredits AS refunded_microcredits, '' AS payment_provider_id,
+            plan_consumed_microcredits AS plan_amount_microcredits,
+            actual_amount_microcredits - plan_consumed_microcredits AS account_amount_microcredits, task_id, channel_id`).
+		Where("user_id = ?", userID)
+	switch entryType {
+	case "income":
+		ledger = ledger.Where("type IN ?", []model.CreditLedgerType{
+			model.CreditLedgerRedeem, model.CreditLedgerPaymentTopup, model.CreditLedgerAdminGrant,
+			model.CreditLedgerAdminAdjust, model.CreditLedgerSignupBonus, model.CreditLedgerCheckinBonus, model.CreditLedgerReferral,
+			model.CreditLedgerPlanCompensation, model.CreditLedgerInviteTransfer,
+		})
+		orders = orders.Where("1 = 0")
+	case "expenses":
+		ledger = ledger.Where("type IN ?", []model.CreditLedgerType{model.CreditLedgerConsume, model.CreditLedgerRefund, model.CreditLedgerCheckinExpire})
+	case "consume":
+		ledger = ledger.Where("type = ?", model.CreditLedgerConsume)
+		orders = orders.Where("status = ?", model.BillingStatusSettled)
+	case "refund":
+		ledger = ledger.Where("type = ?", model.CreditLedgerRefund)
+		orders = orders.Where("status = ?", model.BillingStatusRefunded)
 	}
-	if offset < 0 {
-		offset = 0
-	}
-	source := "(" + walletHistorySources + ") AS history"
-	filter := walletHistoryFilter(entryType)
+	// Paginate the order projection, not raw ledger rows: a release must never land on another page.
+	query := r.db.Table("(? UNION ALL ?) AS wallet_history", ledger, orders)
 	var total int64
-	if err := r.db.Raw("SELECT COUNT(*) FROM "+source+filter, userID, userID, userID).Scan(&total).Error; err != nil {
+	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	var entries []WalletHistoryEntry
-	if err := r.db.Raw("SELECT * FROM "+source+filter+" ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", userID, userID, userID, limit, offset).
-		Scan(&entries).Error; err != nil {
-		return nil, 0, err
-	}
-	return entries, total, nil
+	items := make([]WalletHistoryEntry, 0)
+	err := query.Order("created_at DESC, id DESC").Limit(limit).Offset(offset).Find(&items).Error
+	return items, total, err
 }

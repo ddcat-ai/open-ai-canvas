@@ -1,10 +1,10 @@
-import { createClientUUID } from "@/lib/client-id";
 import { App, Button, Input, Skeleton } from "antd";
 import { Check, ChevronLeft, ChevronRight, CircleAlert, Coins, CreditCard, Gem, HardDrive, History, ReceiptText, RefreshCw, TicketCheck, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
-import { PaymentCheckoutCode } from "@/components/payment-checkout-code";
+import { usePaymentOrderFlow } from "@/components/payment/use-payment-order-flow";
+import { WalletHistoryRow } from "./workspace-wallet-history-row";
 import { SubscriptionPlansTab } from "./workspace-wallet-plans-tab";
 import { WorkspaceWalletOrdersTab } from "./workspace-wallet-orders-tab";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -13,22 +13,21 @@ import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-s
 import { useBillingCopy, useCustomTopupConfig } from "@/hooks/use-billing-copy";
 import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
 import { accountStorageMeter, formatStorageCapacity, formatStorageDuration } from "@/lib/account-storage-usage";
-import { generationErrorMessage, sanitizeUserVisibleError } from "@/lib/generation-error";
 import { orderedQuotaWindows } from "@/lib/subscription-display";
 import { fetchPublicAgreementsCached } from "@/services/api/agreements";
-import { closePaymentOrder, createPaymentOrder, getPaymentOrder, listPaymentProviders, listTopupProducts, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider, type TopupProduct } from "@/services/api/payments";
-import { getWallet, redeemCredits, type CreditLedgerEntry, type WalletSummary } from "@/services/api/wallet";
+import { formatPaymentAmount, getPaymentSettings, listPaymentProviders, listTopupProducts, type PaymentProvider, type TopupProduct } from "@/services/api/payments";
+import { getWallet, redeemCredits, type WalletHistoryType, type WalletSummary } from "@/services/api/wallet";
 import { cn } from "@/lib/utils";
-import { paymentProviderLabel } from "@/lib/payment-provider-label";
+import { estimatePaymentCharge, paymentOptionsFromProviders } from "@/lib/payment-options";
 import { openWorkspaceWallet, WORKSPACE_WALLET_OPEN_EVENT, type WorkspaceWalletOpenDetail } from "@/lib/workspace-wallet";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { modelDisplayName, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
 type WalletModalTab = NonNullable<WorkspaceWalletOpenDetail["tab"]>;
 
 export function WorkspaceWalletHost() {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
+    const loggedIn = useUserStore((state) => Boolean(state.user));
     const { pathname, search } = useLocation();
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
@@ -42,10 +41,9 @@ export function WorkspaceWalletHost() {
     const [autoPlanCheckout, setAutoPlanCheckout] = useState(false);
 
     const applyOpen = (detail: WorkspaceWalletOpenDetail = {}) => {
-        if (!useUserStore.getState().features.creditsEnabled) return;
         setPendingPaymentOrderId(detail.paymentOrderId || "");
         setPaymentInvalid(Boolean(detail.paymentInvalid));
-        setInitialTab(detail.tab || "topup");
+        setInitialTab(detail.category === "storage" ? "storage" : detail.tab || "topup");
         setMarketMode(Boolean(detail.market));
         setBalanceMode(Boolean(detail.balance));
         setInitialProductId(detail.productId || "");
@@ -72,10 +70,11 @@ export function WorkspaceWalletHost() {
         navigate("/", { replace: true });
     }, [navigate, pathname, search]);
 
-    if (!creditsEnabled) return null;
+    if (!loggedIn) return null;
     return (
         <WorkspaceWalletModal
             open={open}
+            creditsEnabled={creditsEnabled}
             pendingPaymentOrderId={pendingPaymentOrderId}
             paymentInvalid={paymentInvalid}
             initialTab={initialTab}
@@ -104,6 +103,7 @@ export function WorkspaceWalletModal({
     pendingPaymentOrderId,
     paymentInvalid,
     initialTab = "topup",
+    creditsEnabled = true,
     marketMode = false,
     balanceMode = false,
     initialProductId = "",
@@ -116,6 +116,7 @@ export function WorkspaceWalletModal({
     pendingPaymentOrderId?: string;
     paymentInvalid?: boolean;
     initialTab?: WalletModalTab;
+    creditsEnabled?: boolean;
     marketMode?: boolean;
     balanceMode?: boolean;
     initialProductId?: string;
@@ -131,11 +132,15 @@ export function WorkspaceWalletModal({
     const { subscription: activeSubscription, quota: activeQuota } = useSubscriptionQuota(user?.id, Boolean(user) && subscriptionsEnabled && open);
     const redeemPurchaseUrl = useAppearanceStore((state) => state.appearance.redeemPurchaseUrl);
     const [tab, setTab] = useState<WalletModalTab>("topup");
-    const [wallet, setWallet] = useState<WalletSummary | null>(null);
+    const [walletResult, setWalletResult] = useState<{ type: WalletHistoryType; data: WalletSummary } | null>(null);
+    const historyType = tab === "income" ? "income" : "expenses";
+    const wallet = walletResult?.data;
+    const historyWallet = walletResult?.type === historyType ? wallet : undefined;
     const [walletLoading, setWalletLoading] = useState(false);
     const [walletError, setWalletError] = useState("");
     const [page, setPage] = useState(1);
     const [products, setProducts] = useState<TopupProduct[]>([]);
+    const [usdCnyRate, setUsdCnyRate] = useState("");
     const [providers, setProviders] = useState<PaymentProvider[]>([]);
     const [paymentsLoading, setPaymentsLoading] = useState(false);
     const [selectedProductId, setSelectedProductId] = useState("");
@@ -144,14 +149,7 @@ export function WorkspaceWalletModal({
     const [customCredits, setCustomCredits] = useState("200");
     const [code, setCode] = useState("");
     const [redeeming, setRedeeming] = useState(false);
-    const [paymentCreating, setPaymentCreating] = useState(false);
-    const [paymentQuerying, setPaymentQuerying] = useState(false);
-    const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
-    const [paymentOpen, setPaymentOpen] = useState(false);
-    const [clock, setClock] = useState(Date.now());
     const [creditsAgreementPublished, setCreditsAgreementPublished] = useState(false);
-    const idempotencyKey = useRef("");
-    const completedOrderId = useRef("");
     const requestSequence = useRef(0);
 
     const storageUsage = useAccountFileStorageUsage(Boolean(user) && open);
@@ -159,11 +157,12 @@ export function WorkspaceWalletModal({
     const creditProducts = useMemo(() => products.filter((item) => item.kind !== "storage"), [products]);
     const storageProducts = useMemo(() => products.filter((item) => item.kind === "storage"), [products]);
     const selectedProduct = useMemo(() => products.find((item) => item.id === selectedProductId), [products, selectedProductId]);
-    const selectedProvider = useMemo(() => providers.find((item) => item.id === selectedProviderId), [providers, selectedProviderId]);
+    const paymentOptions = useMemo(() => paymentOptionsFromProviders(providers), [providers]);
+    const selectedProvider = useMemo(() => paymentOptions.find((item) => item.key === selectedProviderId), [paymentOptions, selectedProviderId]);
 
     useEffect(() => {
         if (!open) return;
-        setTab(initialTab === "plans" && !subscriptionsEnabled ? "topup" : initialTab);
+        setTab(!creditsEnabled && initialTab !== "orders" ? "storage" : initialTab === "plans" && !subscriptionsEnabled ? "topup" : initialTab);
         let cancelled = false;
         fetchPublicAgreementsCached()
             .then((docs) => {
@@ -175,15 +174,16 @@ export function WorkspaceWalletModal({
         return () => {
             cancelled = true;
         };
-    }, [open, initialTab, subscriptionsEnabled]);
+    }, [open, initialTab, subscriptionsEnabled, creditsEnabled]);
 
-    const reloadWallet = async (targetPage = page) => {
+    const reloadWallet = async (targetPage = page, targetType: WalletHistoryType = historyType) => {
+        if (!creditsEnabled) return;
         const sequence = ++requestSequence.current;
         setWalletLoading(true);
         setWalletError("");
         try {
-            const result = await getWallet(targetPage, 20, "all");
-            if (sequence === requestSequence.current) setWallet(result);
+            const result = await getWallet(targetPage, 20, targetType);
+            if (sequence === requestSequence.current) setWalletResult({ type: targetType, data: result });
         } catch (error) {
             if (sequence === requestSequence.current) setWalletError(error instanceof Error ? error.message : "读取积分账户失败");
         } finally {
@@ -194,64 +194,74 @@ export function WorkspaceWalletModal({
     useEffect(() => {
         if (!open) return;
         setPage(1);
-        void reloadWallet(1);
+        void reloadWallet(1, initialTab === "income" ? "income" : "expenses");
         setPaymentsLoading(true);
-        Promise.all([listTopupProducts(), listPaymentProviders()])
-            .then(([productResult, providerResult]) => {
+        Promise.all([listTopupProducts(), listPaymentProviders(), getPaymentSettings()])
+            .then(([productResult, providerResult, settings]) => {
+                setUsdCnyRate(settings.settings.usdCnyRate || "");
                 setProducts(productResult.products.filter((item) => item.enabled));
                 setProviders(providerResult.providers.filter((item) => item.enabled && item.pluginEnabled && item.configured));
                 setSelectedProductId((current) => {
                     const requested = initialProductId ? productResult.products.find((item) => item.id === initialProductId) : undefined;
-                    return requested?.id || current || productResult.products.find((item) => item.kind !== "storage" && item.canPurchase)?.id || productResult.products.find((item) => item.kind !== "storage" && item.enabled)?.id || "";
+                    const kind = !creditsEnabled || initialTab === "storage" ? "storage" : "credits";
+                    return (
+                        requested?.id ||
+                        (productResult.products.some((item) => item.id === current && item.kind === kind) ? current : "") ||
+                        productResult.products.find((item) => item.kind === kind && item.canPurchase)?.id ||
+                        productResult.products.find((item) => item.kind === kind && item.enabled)?.id ||
+                        ""
+                    );
                 });
-                setSelectedProviderId((current) => current || providerResult.providers.find((item) => item.enabled && item.pluginEnabled && item.configured)?.id || "");
+                const options = paymentOptionsFromProviders(providerResult.providers.filter((item) => item.enabled && item.pluginEnabled && item.configured));
+                setSelectedProviderId((current) => (options.some((item) => item.key === current) ? current : options[0]?.key || ""));
             })
             .catch((error) => message.error(error instanceof Error ? error.message : "读取充值配置失败"))
             .finally(() => setPaymentsLoading(false));
-    }, [open, initialProductId]);
+    }, [open, initialProductId, initialTab, creditsEnabled]);
 
     useEffect(() => {
         if (!open || !paymentInvalid) return;
         message.error("支付结果无效，未产生积分充值");
     }, [open, paymentInvalid]);
 
-    useEffect(() => {
-        idempotencyKey.current = "";
-    }, [selectedProductId, selectedProviderId]);
-
-    useEffect(() => {
-        if (!paymentOpen || !paymentOrder || !["created", "pending", "closing"].includes(paymentOrder.status)) return;
-        const interval = window.setInterval(() => {
-            void refreshPaymentStatus(paymentOrder.id, true);
-        }, 4_000);
-        return () => window.clearInterval(interval);
-    }, [paymentOpen, paymentOrder?.id, paymentOrder?.status]);
-
-    useEffect(() => {
-        if (!paymentOpen) return;
-        const interval = window.setInterval(() => setClock(Date.now()), 1_000);
-        return () => window.clearInterval(interval);
-    }, [paymentOpen]);
-
-    const announceWalletUpdated = async (orderId?: string) => {
-        if (orderId && completedOrderId.current === orderId) return;
-        if (orderId) completedOrderId.current = orderId;
+    const announceWalletUpdated = async () => {
         setPage(1);
         await reloadWallet(1);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
         announceSubscriptionUpdated();
     };
 
+    const customCreditsNumber = Math.max(0, Math.floor(Number(customCredits) || 0));
+    const customTier = [...(customTopup?.tiers || [])].reverse().find((tier) => customCreditsNumber >= tier.minCredits);
+    const customAmountFen = customCreditsNumber > 0 ? Math.round((customCreditsNumber * 100 * (customTier?.discountPermille || 1000)) / 1000) : 0;
+    const customValid = Boolean(customTopup?.enabled) && customCreditsNumber >= (customTopup?.minCredits || 10) && customCreditsNumber <= (customTopup?.maxCredits || 100000);
+
+    const charge =
+        selectedProvider && (customSelected || selectedProduct)
+            ? estimatePaymentCharge(customSelected ? customAmountFen : selectedProduct!.amountFen, customSelected ? "CNY" : selectedProduct!.currency, selectedProvider.settlementCurrency, usdCnyRate)
+            : null;
+
+    const payment = usePaymentOrderFlow({
+        onGranted: async (order) => {
+            if (order.productKind === "storage") await storageUsage.refetch();
+            await announceWalletUpdated();
+        },
+    });
+
+    useEffect(() => {
+        payment.resetIdempotency();
+    }, [selectedProductId, selectedProviderId, customSelected, customCredits]);
+
     useEffect(() => {
         if (!open || !pendingPaymentOrderId) return;
-        getPaymentOrder(pendingPaymentOrderId)
-            .then(async ({ order }) => {
-                setPaymentOrder(order);
-                setPaymentOpen(true);
-                if (order.status === "credited") await announceWalletUpdated(order.id);
-            })
-            .catch((error) => message.error(error instanceof Error ? error.message : "读取支付结果失败"));
+        void payment.showOrder(pendingPaymentOrderId);
     }, [open, pendingPaymentOrderId]);
+
+    const openHistory = (nextTab: "income" | "history") => {
+        setTab(nextTab);
+        setPage(1);
+        void reloadWallet(1, nextTab === "income" ? "income" : "expenses");
+    };
 
     const redeem = async () => {
         const normalized = code.trim().toLowerCase();
@@ -272,11 +282,6 @@ export function WorkspaceWalletModal({
         }
     };
 
-    const customCreditsNumber = Math.max(0, Math.floor(Number(customCredits) || 0));
-    const customTier = [...(customTopup?.tiers || [])].reverse().find((tier) => customCreditsNumber >= tier.minCredits);
-    const customAmountFen = customCreditsNumber > 0 ? Math.round((customCreditsNumber * 100 * (customTier?.discountPermille || 1000)) / 1000) : 0;
-    const customValid = Boolean(customTopup?.enabled) && customCreditsNumber >= (customTopup?.minCredits || 10) && customCreditsNumber <= (customTopup?.maxCredits || 100000);
-
     const startPayment = async () => {
         if (!selectedProvider) {
             message.error("请选择支付方式");
@@ -294,76 +299,15 @@ export function WorkspaceWalletModal({
             message.error("该充值商品当前不可购买，请刷新后重试");
             return;
         }
-        setPaymentCreating(true);
-        try {
-            if (!idempotencyKey.current) idempotencyKey.current = createClientUUID();
-            const result = await createPaymentOrder(
-                customSelected ? { customCredits: customCreditsNumber, providerId: selectedProvider.id, idempotencyKey: idempotencyKey.current } : { productId: selectedProduct!.id, providerId: selectedProvider.id, idempotencyKey: idempotencyKey.current },
-            );
-            idempotencyKey.current = "";
-            setPaymentOrder(result.order);
-            if (result.order.status === "credited") await announceWalletUpdated(result.order.id);
-            if (result.order.checkout.mode === "redirect" && result.order.checkout.url) {
-                window.location.assign(result.order.checkout.url);
-                return;
-            }
-            setPaymentOpen(true);
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "创建支付订单失败");
-        } finally {
-            setPaymentCreating(false);
+        if (!charge) {
+            message.error("当前商品无法通过该支付方式结算，请选择其他支付方式");
+            return;
         }
-    };
-
-    async function refreshPaymentStatus(orderId = paymentOrder?.id, silent = false) {
-        if (!orderId || paymentQuerying) return;
-        setPaymentQuerying(true);
-        try {
-            const result = await queryPaymentOrder(orderId);
-            setPaymentOrder(result.order);
-            if (result.order.status === "credited") {
-                await announceWalletUpdated(result.order.id);
-                if (!silent) message.success(result.order.orderKind === "plan" ? "支付已确认，订阅已生效" : "支付已确认，积分已到账");
-            } else if (!silent && result.order.status === "closed") message.warning("订单已关闭，未产生积分充值");
-            else if (!silent) message.info("渠道尚未确认支付，请稍后再试");
-        } catch (error) {
-            if (!silent) message.error(error instanceof Error ? error.message : "查询支付结果失败");
-        } finally {
-            setPaymentQuerying(false);
-        }
-    }
-
-    const cancelPayment = async () => {
-        if (!paymentOrder) return;
-        setPaymentQuerying(true);
-        try {
-            const result = await closePaymentOrder(paymentOrder.id);
-            setPaymentOrder(result.order);
-            if (result.order.status === "credited") await announceWalletUpdated(result.order.id);
-            else message.success("未支付订单已关闭");
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "关闭订单失败");
-        } finally {
-            setPaymentQuerying(false);
-        }
-    };
-
-    const retryCheckout = async () => {
-        if (!paymentOrder) return;
-        setPaymentQuerying(true);
-        try {
-            const result = await refreshPaymentCheckout(paymentOrder.id);
-            setPaymentOrder(result.order);
-            if (result.order.checkout.mode === "redirect" && result.order.checkout.url) window.location.assign(result.order.checkout.url);
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "刷新支付入口失败");
-        } finally {
-            setPaymentQuerying(false);
-        }
+        await payment.start(customSelected ? { customCredits: customCreditsNumber } : { productId: selectedProduct!.id }, selectedProvider.providerId, selectedProvider.method);
     };
 
     const available = wallet?.account.availableMicrocredits ?? 0;
-    const totalPages = Math.max(1, Math.ceil((wallet?.total || 0) / 20));
+    const totalPages = Math.max(1, Math.ceil((historyWallet?.total || 0) / 20));
 
     const shell = (
         <div className="workspace-wallet-shell">
@@ -408,17 +352,27 @@ export function WorkspaceWalletModal({
                             </span>
                         </button>
                     ) : null}
-                    <div className="workspace-wallet-balance">
-                        <span>账户积分</span>
-                        <strong>{wallet ? formatCredits(available, 6) : "--"}</strong>
-                        <small>冻结 {wallet ? formatCredits(wallet.account.reservedMicrocredits, 6) : "--"}</small>
-                    </div>
+                    {creditsEnabled ? (
+                        <div className="workspace-wallet-balance">
+                            <span>账户积分</span>
+                            <strong>{wallet ? formatCredits(available, 6) : "--"}</strong>
+                            <small>冻结 {wallet ? formatCredits(wallet.account.reservedMicrocredits, 6) : "--"}</small>
+                        </div>
+                    ) : null}
                 </div>
             </header>
 
             <div className="workspace-wallet-tabs" role="tablist" aria-label={marketMode ? "积分超市" : balanceMode ? "积分余额" : "积分中心"}>
-                {!balanceMode ? (
-                    <button type="button" role="tab" aria-selected={tab === "topup"} onClick={() => setTab("topup")}>
+                {creditsEnabled && !balanceMode ? (
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === "topup"}
+                        onClick={() => {
+                            setTab("topup");
+                            if (selectedProduct?.kind === "storage") setSelectedProductId(creditProducts.find((item) => item.canPurchase)?.id || "");
+                        }}
+                    >
                         <WalletCards />
                         {marketMode ? "积分充值" : "充值"}
                     </button>
@@ -430,6 +384,7 @@ export function WorkspaceWalletModal({
                         aria-selected={tab === "storage"}
                         onClick={() => {
                             setTab("storage");
+                            setCustomSelected(false);
                             const first = storageProducts.find((item) => item.canPurchase) || storageProducts.find((item) => item.enabled);
                             if (first) setSelectedProductId(first.id);
                         }}
@@ -438,7 +393,7 @@ export function WorkspaceWalletModal({
                         存储空间
                     </button>
                 ) : null}
-                {balanceMode || !marketMode ? (
+                {creditsEnabled && (balanceMode || !marketMode) ? (
                     <button type="button" role="tab" aria-selected={tab === "redeem"} onClick={() => setTab("redeem")}>
                         <TicketCheck />
                         兑换
@@ -456,10 +411,18 @@ export function WorkspaceWalletModal({
                             <ReceiptText />
                             我的订单
                         </button>
-                        <button type="button" role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>
-                            <History />
-                            积分消耗历史
-                        </button>
+                        {creditsEnabled ? (
+                            <>
+                                <button type="button" role="tab" aria-selected={tab === "income"} onClick={() => openHistory("income")}>
+                                    <Coins />
+                                    充值记录
+                                </button>
+                                <button type="button" role="tab" aria-selected={tab === "history"} onClick={() => openHistory("history")}>
+                                    <History />
+                                    积分消耗历史
+                                </button>
+                            </>
+                        ) : null}
                     </>
                 ) : null}
             </div>
@@ -506,7 +469,7 @@ export function WorkspaceWalletModal({
                                             <span>{product.name}</span>
                                             <strong>+{formatStorageCapacity(product.storageBytes)}</strong>
                                             <small>
-                                                ¥ {(product.amountFen / 100).toFixed(2)} · {formatStorageDuration(product.storageDurationDays)}
+                                                {formatPaymentAmount(product.amountFen, product.currency)} · {formatStorageDuration(product.storageDurationDays)}
                                                 {product.description ? ` · ${product.description}` : ""}
                                             </small>
                                             {selectedProductId === product.id ? <Check /> : null}
@@ -515,21 +478,21 @@ export function WorkspaceWalletModal({
                                 </div>
                                 <div className="workspace-wallet-provider-row">
                                     <div className="workspace-wallet-providers" role="radiogroup" aria-label="支付方式">
-                                        {providers.map((provider) => (
+                                        {paymentOptions.map((provider) => (
                                             <button
-                                                key={provider.id}
+                                                key={provider.key}
                                                 type="button"
                                                 role="radio"
-                                                aria-checked={selectedProviderId === provider.id}
-                                                className={selectedProviderId === provider.id ? "is-selected" : ""}
-                                                onClick={() => setSelectedProviderId(provider.id)}
+                                                aria-checked={selectedProviderId === provider.key}
+                                                className={selectedProviderId === provider.key ? "is-selected" : ""}
+                                                onClick={() => setSelectedProviderId(provider.key)}
                                             >
                                                 <CreditCard />
                                                 {provider.name}
                                             </button>
                                         ))}
                                     </div>
-                                    <Button type="primary" size="large" loading={paymentCreating} disabled={!selectedProduct || !selectedProvider} onClick={() => void startPayment()}>
+                                    <Button type="primary" size="large" loading={payment.creating} disabled={!selectedProduct || !selectedProvider || !charge} onClick={() => void startPayment()}>
                                         扩容
                                     </Button>
                                 </div>
@@ -548,7 +511,7 @@ export function WorkspaceWalletModal({
             ) : tab === "plans" && subscriptionsEnabled ? (
                 <SubscriptionPlansTab providers={providers} providersLoading={paymentsLoading} initialSpecId={initialPlanSpecId} autoCheckout={autoPlanCheckout} />
             ) : tab === "orders" ? (
-                <WorkspaceWalletOrdersTab />
+                <WorkspaceWalletOrdersTab onOpen={(id) => void payment.showOrder(id)} updatedOrder={payment.order} />
             ) : tab === "topup" ? (
                 <div className="workspace-wallet-content is-topup">
                     <div className="wallet-billing-c-head">
@@ -588,7 +551,7 @@ export function WorkspaceWalletModal({
                                                     </small>
                                                 </span>
                                                 <span className="wallet-plan-price">
-                                                    <b>¥{(product.amountFen / 100).toFixed(2)}</b>
+                                                    <b>{formatPaymentAmount(product.amountFen, product.currency)}</b>
                                                     <em>{product.canPurchase ? "不限量" : "暂不可购"}</em>
                                                 </span>
                                             </button>
@@ -632,24 +595,25 @@ export function WorkspaceWalletModal({
                                 </div>
                                 <div className="wallet-plan-summary-total">
                                     <span>应付</span>
-                                    <b>¥{customSelected ? (customAmountFen / 100).toFixed(2) : selectedProduct ? (selectedProduct.amountFen / 100).toFixed(2) : "0.00"}</b>
+                                    <b>{formatPaymentAmount(customSelected ? customAmountFen : selectedProduct?.amountFen || 0, customSelected ? "CNY" : selectedProduct?.currency || "CNY")}</b>
                                 </div>
+                                {charge && charge.currency !== (customSelected ? "CNY" : selectedProduct?.currency) ? <p>实际支付 {formatPaymentAmount(charge.amountFen, charge.currency)}</p> : null}
                                 <div className="wallet-plan-summary-providers" role="radiogroup" aria-label="支付方式">
-                                    {providers.map((provider) => (
+                                    {paymentOptions.map((provider) => (
                                         <button
-                                            key={provider.id}
+                                            key={provider.key}
                                             type="button"
                                             role="radio"
-                                            aria-checked={selectedProviderId === provider.id}
-                                            className={selectedProviderId === provider.id ? "is-selected" : ""}
-                                            onClick={() => setSelectedProviderId(provider.id)}
+                                            aria-checked={selectedProviderId === provider.key}
+                                            className={selectedProviderId === provider.key ? "is-selected" : ""}
+                                            onClick={() => setSelectedProviderId(provider.key)}
                                         >
                                             <CreditCard />
-                                            {paymentProviderLabel(provider.name)}
+                                            {provider.name}
                                         </button>
                                     ))}
                                 </div>
-                                <Button type="primary" size="large" block loading={paymentCreating} disabled={!selectedProvider || (customSelected ? !customValid : !selectedProduct?.canPurchase)} onClick={() => void startPayment()}>
+                                <Button type="primary" size="large" block loading={payment.creating} disabled={!selectedProvider || !charge || (customSelected ? !customValid : !selectedProduct?.canPurchase)} onClick={() => void startPayment()}>
                                     立即充值
                                 </Button>
                                 <p className="wallet-plan-summary-safe">{billingCopy?.securityNote || "微信 / 支付宝安全支付"}</p>
@@ -695,8 +659,8 @@ export function WorkspaceWalletModal({
                 <div className="workspace-wallet-content is-history">
                     <div className="workspace-wallet-history-toolbar">
                         <div>
-                            <h3>积分消耗历史</h3>
-                            <p>包含充值、兑换、套餐与账户积分消费及退款。</p>
+                            <h3>{tab === "income" ? "充值记录" : "积分消耗历史"}</h3>
+                            <p>{tab === "income" ? "包含在线充值、兑换与积分赠送。" : "按订单查看套餐与账户积分消费、结算及退款。"}</p>
                         </div>
                         <Button type="text" icon={<RefreshCw />} loading={walletLoading} onClick={() => void reloadWallet(page)}>
                             刷新
@@ -712,19 +676,19 @@ export function WorkspaceWalletModal({
                                 </div>
                                 <Button onClick={() => void reloadWallet(page)}>重试</Button>
                             </div>
-                        ) : walletLoading && !wallet ? (
+                        ) : walletLoading && !historyWallet ? (
                             <Skeleton active paragraph={{ rows: 6 }} />
-                        ) : wallet?.entries.length ? (
+                        ) : historyWallet?.entries.length ? (
                             <div className="workspace-wallet-ledger">
-                                {wallet.entries.map((entry) => (
-                                    <WalletLedgerRow key={entry.id} entry={entry} />
+                                {historyWallet.entries.map((entry) => (
+                                    <WalletHistoryRow key={entry.id} entry={entry} />
                                 ))}
                             </div>
                         ) : (
                             <div className="workspace-wallet-empty">
                                 <History />
-                                <strong>还没有积分记录</strong>
-                                <span>完成充值、兑换或生成任务后，记录会显示在这里。</span>
+                                <strong>{tab === "income" ? "还没有充值记录" : "还没有积分记录"}</strong>
+                                <span>{tab === "income" ? "完成充值、兑换或领取奖励后，记录会显示在这里。" : "提交生成任务后，消费与结算记录会显示在这里。"}</span>
                             </div>
                         )}
                     </div>
@@ -780,161 +744,7 @@ export function WorkspaceWalletModal({
                 </AppModal>
             )}
 
-            <AppModal
-                open={paymentOpen}
-                title={paymentOrder?.status === "credited" ? (paymentOrder.orderKind === "plan" ? "订阅已生效" : "充值完成") : paymentOrder?.checkout.mode === "qr_code" ? "扫码支付" : "确认支付结果"}
-                centered
-                width={430}
-                onCancel={() => setPaymentOpen(false)}
-                footer={paymentFooter(paymentOrder, paymentQuerying, () => setPaymentOpen(false), cancelPayment, refreshPaymentStatus, retryCheckout)}
-            >
-                {paymentOrder ? (
-                    <div className="workspace-wallet-payment">
-                        <span className="workspace-wallet-payment-icon">
-                            <CreditCard />
-                        </span>
-                        <strong>¥ {(paymentOrder.amountFen / 100).toFixed(2)}</strong>
-                        <p>
-                            {paymentOrder.productName}
-                            {paymentOrder.orderKind === "plan" ? "" : ` · ${formatCredits(paymentOrder.creditsMicrocredits, 6)} 积分`}
-                        </p>
-                        {paymentOrder.status === "pending" && paymentOrder.checkout.mode === "qr_code" && paymentOrder.checkout.value ? (
-                            <>
-                                <PaymentCheckoutCode value={paymentOrder.checkout.value} />
-                                <span>请使用支付应用扫码完成支付</span>
-                            </>
-                        ) : null}
-                        <PaymentStatus order={paymentOrder} now={clock} />
-                    </div>
-                ) : null}
-            </AppModal>
+            {payment.dialog}
         </>
     );
-}
-
-const LEDGER_MODEL_TOKENS: Record<string, string> = {
-    gpt: "GPT",
-    ai: "AI",
-    glm: "GLM",
-    h3: "H3",
-    minimax: "MiniMax",
-    deepseek: "DeepSeek",
-    seedance: "Seedance",
-    yingce: "Yingce",
-    kling: "Kling",
-    nano: "Nano",
-    banana: "Banana",
-    wan: "Wan",
-};
-
-/** 流水里只展示用户能理解的模型展示名，不把渠道内部字段直接摊开。 */
-function ledgerModelLabel(model?: string): string {
-    const raw = (model || "").trim();
-    if (!raw) return "";
-    return raw
-        .split(/[-_\s]+/)
-        .filter(Boolean)
-        .map((part) => {
-            const known = LEDGER_MODEL_TOKENS[part.toLowerCase()];
-            if (known) return known;
-            return part === part.toLowerCase() ? `${part.charAt(0).toUpperCase()}${part.slice(1)}` : part;
-        })
-        .join(" ");
-}
-
-export function WalletLedgerRow({ entry }: { entry: CreditLedgerEntry }) {
-    const config = useEffectiveConfig();
-    const positive = entry.amountMicrocredits > 0;
-    const negative = entry.amountMicrocredits < 0;
-    const note = entry.note ? (entry.type === "refund" ? generationErrorMessage(entry.note) : sanitizeUserVisibleError(entry.note)) : "";
-    const configuredModel = entry.channelId ? `${entry.channelId}::${entry.model}` : entry.model;
-    const displayName = entry.model ? modelDisplayName(config, configuredModel || "") : "";
-    const model = displayName && displayName !== "系统模型" ? displayName : ledgerModelLabel(entry.model);
-    const title =
-        entry.type === "consume"
-            ? model
-                ? `使用${model}生成内容`
-                : "生成内容"
-            : entry.type === "refund"
-              ? "任务失败自动退还积分"
-              : entry.type === "payment_topup"
-                ? "充值积分"
-                : entry.type === "redeem"
-                  ? "兑换码充值"
-                  : entry.type === "signup_bonus"
-                    ? "新用户注册赠送"
-                    : entry.type === "checkin_bonus"
-                      ? "每日签到奖励（限时有效）"
-                      : entry.type === "checkin_expire"
-                        ? "签到积分到期清零"
-                        : entry.type === "admin_grant"
-                          ? "管理员赠送积分"
-                          : entry.type === "admin_adjustment"
-                            ? "积分调整"
-                            : entry.type === "plan_compensation"
-                              ? "套餐补偿积分"
-                              : entry.type === "invite_transfer"
-                                ? "邀请奖励"
-                                : entry.type === "referral_commission"
-                                  ? "推广返佣"
-                                  : note || "积分变动";
-    const source = entry.planAmountMicrocredits > 0 ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits, 6)}${entry.accountAmountMicrocredits > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits, 6)}` : ""}` : "";
-    const task = entry.taskId ? `任务编号：${entry.taskId}` : "";
-    const detail = [source, task, note].filter(Boolean).join(" · ");
-    const tone = positive ? "is-income" : negative ? "is-consume" : "is-neutral";
-    return (
-        <article className="workspace-wallet-ledger-row">
-            <span className={cn("workspace-wallet-ledger-icon", tone)}>{positive ? <Coins /> : <CreditCard />}</span>
-            <div>
-                <strong>{title}</strong>
-                {detail ? <span title={detail}>{detail}</span> : null}
-            </div>
-            <time>{new Date(entry.createdAt).toLocaleString("zh-CN", { hour12: false })}</time>
-            <b className={tone}>
-                {positive ? "+" : ""}
-                {formatCredits(entry.amountMicrocredits, 6)}
-            </b>
-        </article>
-    );
-}
-
-function PaymentStatus({ order, now }: { order: PaymentOrder; now: number }) {
-    if (order.status === "credited") return <div className="workspace-wallet-payment-status is-success">{order.orderKind === "plan" ? "支付已确认，订阅已生效" : "支付已确认，积分已经到账"}</div>;
-    if (order.status === "closed") return <div className="workspace-wallet-payment-status">{order.orderKind === "plan" ? "订单已关闭，未开通订阅" : "订单已关闭，未产生积分充值"}</div>;
-    if (order.status === "create_failed") return <div className="workspace-wallet-payment-status is-error">支付入口创建失败，请重新生成支付入口。</div>;
-    const remaining = Math.max(0, Math.floor((new Date(order.expiresAt).getTime() - now) / 1000));
-    const hours = Math.floor(remaining / 3600);
-    const minutes = Math.floor((remaining % 3600) / 60);
-    const seconds = remaining % 60;
-    return (
-        <div className="workspace-wallet-payment-status">
-            订单剩余 {String(hours).padStart(2, "0")}:{String(minutes).padStart(2, "0")}:{String(seconds).padStart(2, "0")}，将自动确认支付结果
-        </div>
-    );
-}
-
-function paymentFooter(order: PaymentOrder | null, loading: boolean, close: () => void, cancel: () => Promise<void>, query: (id?: string, silent?: boolean) => Promise<void>, retry: () => Promise<void>) {
-    if (order?.status === "pending")
-        return [
-            <Button key="cancel" danger disabled={loading} onClick={() => void cancel()}>
-                关闭订单
-            </Button>,
-            <Button key="query" type="primary" loading={loading} onClick={() => void query()}>
-                我已完成支付
-            </Button>,
-        ];
-    if (order?.status === "create_failed")
-        return [
-            <Button key="close" onClick={close}>
-                稍后处理
-            </Button>,
-            <Button key="retry" type="primary" loading={loading} onClick={() => void retry()}>
-                重新生成支付入口
-            </Button>,
-        ];
-    return [
-        <Button key="done" type="primary" onClick={close}>
-            完成
-        </Button>,
-    ];
 }

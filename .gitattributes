@@ -1,3 +1,5 @@
 plugin-packages/*.sh text eol=lf
 scripts/*.sh text eol=lf
 docker/*.sh text eol=lf
+backend/builtin/**/*.py text eol=lf
+backend/internal/app/testdata/agent_tools/*.json text eol=lf

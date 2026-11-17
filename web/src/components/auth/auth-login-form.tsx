@@ -1,12 +1,14 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { App, Button, Divider, Input } from "antd";
-import { Info, TriangleAlert } from "lucide-react";
+import { Info, TriangleAlert, MessageCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
-import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
+import { TurnstileWidget } from "@/components/auth/turnstile-widget";
+import { clearInviteCode, readInviteCode, type AuthView } from "@/lib/auth-entry";
 import { getAuthSession, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
+import { wechatLoginURL } from "@/services/api/wechat";
 import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
 import { AuthNotice, AuthTabs, LinuxDOIcon, SiteAgreementConsent, authTabId, authTabPanelId } from "./auth-form-parts";
 
@@ -42,8 +44,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [chosenRegisterMethod, setChosenRegisterMethod] = useState<VerificationMethod | null>(null);
     const [pending, setPending] = useState<PendingRegistration | null>(null);
     const [retryCountdown, setRetryCountdown] = useState(0);
-    // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
-    const [referralCode] = useState(readReferralCode);
+    const [turnstileToken, setTurnstileToken] = useState("");
+    const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+    // 二开邀请码由登录路由从 ?invite= 写入会话缓存；弹窗与独立页面都从这里读取。
+    const [inviteCode] = useState(readInviteCode);
 
     // 验证码登录排在密码登录之前；配置读取失败时只保留密码登录。
     const methods: LoginMethod[] = [...(settings ? verificationMethods(settings, "login") : []), "password"];
@@ -52,6 +56,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const siteConsentRequired = Boolean(settings?.agreementConsentRequired);
     const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && !pending);
     const showOIDC = Boolean(settings?.oidcEnabled && !pending);
+    const showWechat = Boolean(settings?.wechatEnabled && !pending);
     const verificationRequired = Boolean(settings && registrationVerificationRequired(settings));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
@@ -59,6 +64,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     // 验证方式自带邮箱输入时不再重复显示；短信验证时邮箱作为可选或必填的附加信息。
     const showEmailField = Boolean(pending && pending.accountKind === "username" && registerMethod !== "email" && registerMethod !== "sms_email" && !settings?.firstUser);
     const emailRequired = Boolean(settings?.emailRequired);
+    const turnstileRequired = Boolean(settings?.turnstileEnabled && settings.turnstileSiteKey);
     const methodLabel = (value: LoginMethod) => (value === "password" ? t("auth.login.password") : value === "sms" ? t("auth.login.smsTab") : t("auth.login.emailTab"));
 
     useEffect(() => {
@@ -91,14 +97,22 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
 
     const submitLogin = async () => {
         try {
-            if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister, agreeToTerms: siteConsentRequired ? true : undefined });
+            if (turnstileRequired && !turnstileToken) throw new Error("请完成安全验证");
+            if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister, agreeToTerms: siteConsentRequired ? true : undefined, turnstileToken: turnstileToken || undefined });
             else {
                 if (!verification.ticket) throw new Error(t("auth.login.needCode"));
-                await loginVerification({ ...verification, agreeToTerms: siteConsentRequired ? true : undefined });
+                await loginVerification({ ...verification, agreeToTerms: siteConsentRequired ? true : undefined, turnstileToken: turnstileToken || undefined });
             }
             await finish(t("auth.login.success"));
         } catch (error) {
             if (error instanceof ApiError && error.reason === "account_not_registered") {
+                // Siteverify tokens are single-use. The failed lookup already
+                // consumed the token, so a follow-up registration needs a new
+                // challenge before it can submit.
+                if (turnstileRequired) {
+                    setTurnstileToken("");
+                    setTurnstileResetKey((value) => value + 1);
+                }
                 startRegistration(error.details?.accountKind === "email" ? "email" : "username");
                 return;
             }
@@ -107,6 +121,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     };
 
     const submitRegistration = async (current: PendingRegistration) => {
+        if (turnstileRequired && !turnstileToken) throw new Error("请完成安全验证");
         if (password !== confirmPassword) throw new Error(t("auth.register.mismatch"));
         if (verificationRequired && !registerVerification.ticket) throw new Error(t("auth.register.needCode"));
         const account = username.trim();
@@ -120,13 +135,14 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 password,
                 acceptedTerms: true,
                 agreeToTerms: siteConsentRequired ? true : undefined,
-                ...(referralCode ? { referralCode } : {}),
+                ...(inviteCode ? { inviteCode } : {}),
+                ...(turnstileToken ? { turnstileToken } : {}),
             });
         } catch (error) {
             if (error instanceof ApiError && error.status === 429) setRetryCountdown(Math.max(1, Math.ceil((error.retryAfterMs ?? 60000) / 1000)));
             throw error;
         }
-        clearReferralCode();
+        clearInviteCode();
         if (!settings?.firstUser) window.sessionStorage.setItem("yingce:model-setup-guide", "1");
         await finish(settings?.firstUser ? t("auth.register.adminCreated") : t("auth.register.success"));
     };
@@ -139,6 +155,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             if (pending) await submitRegistration(pending);
             else await submitLogin();
         } catch (error) {
+            if (turnstileRequired) {
+                setTurnstileToken("");
+                setTurnstileResetKey((value) => value + 1);
+            }
             message.error(error instanceof Error ? error.message : pending ? t("auth.register.failed") : t("auth.login.failed"));
         } finally {
             setSubmitting(false);
@@ -275,12 +295,13 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     </>
                 )}
             </div>
+            {turnstileRequired ? <TurnstileWidget siteKey={settings?.turnstileSiteKey ?? ""} resetKey={turnstileResetKey} onToken={setTurnstileToken} /> : null}
             <SiteAgreementConsent required={siteConsentRequired} />
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0}>
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (turnstileRequired && !turnstileToken)}>
                 {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
-            {showLinuxDO || showOIDC ? (
+            {showLinuxDO || showOIDC || showWechat ? (
                 <>
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
@@ -293,6 +314,11 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     {showOIDC ? (
                         <Button size="large" block href={oidcLoginURL(next, Boolean(siteConsentRequired))}>
                             {t("auth.login.oidc")}
+                        </Button>
+                    ) : null}
+                    {showWechat ? (
+                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={wechatLoginURL(next, true)}>
+                            {t("auth.login.wechat", { defaultValue: "使用微信登录" })}
                         </Button>
                     ) : null}
                 </>

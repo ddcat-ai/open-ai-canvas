@@ -121,7 +121,14 @@ func (s *Service) AdminUserLedger(actor *model.User, userID string, entryType st
 		return nil, err
 	}
 	for index := range entries {
-		entries[index].Note = userFacingWalletNote(entries[index].Type, entries[index].Note)
+		noteType := model.CreditLedgerType(entries[index].Type)
+		if entries[index].Type == "billing" && entries[index].BillingStatus != model.BillingStatusSettled {
+			noteType = model.CreditLedgerRefund
+		}
+		entries[index].Note = userFacingWalletNote(noteType, entries[index].Note)
+		if entries[index].PaymentProviderID != "" {
+			entries[index].PaymentProviderName = s.paymentProviderDisplayName(entries[index].PaymentProviderID)
+		}
 	}
 	return &WalletSummary{Account: *account, Entries: entries, Total: total, Page: page, Limit: limit}, nil
 }

@@ -64,7 +64,20 @@ func TestCanvasHistoryCompositeKeyMigration(t *testing.T) {
 	}
 }
 
-func TestChannelWebsiteMigrationDependencyOrder(t *testing.T) {
+func TestTargetAllowsBothMigrationLedgers(t *testing.T) {
+	tables := []string{"schema_migrations", "yingce_schema_migrations"}
+	for _, item := range migrations() {
+		tables = append(tables, item.name)
+	}
+	if err := validateTargetTableNames(tables); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateTargetTableNames(append(tables, "unexpected_table")); err == nil {
+		t.Fatal("unexpected table accepted")
+	}
+}
+
+func TestMigrationDependencyOrder(t *testing.T) {
 	positions := make(map[string]int)
 	for i, migration := range migrations() {
 		positions[migration.name] = i
@@ -75,6 +88,10 @@ func TestChannelWebsiteMigrationDependencyOrder(t *testing.T) {
 		{"channel_websites", "channel_protocol_selections"},
 		{"channel_models", "channel_protocol_selections"},
 		{"users", "channel_protocol_selections"},
+		{"users", "mcp_connection_grants"},
+		{"mcp_connections", "mcp_connection_grants"},
+		{"users", "mcp_storage_usages"},
+		{"users", "agent_storage_usages"},
 	} {
 		parent, parentFound := positions[dependency[0]]
 		child, childFound := positions[dependency[1]]

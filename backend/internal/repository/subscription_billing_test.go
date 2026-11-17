@@ -92,7 +92,7 @@ func TestReserveBillingOrderPrefersPlanQuota(t *testing.T) {
 		Model: "m", Capability: "image", BillingMode: "fixed_request", AmountMicrocredits: 4_000_000,
 		Status: model.BillingStatusReserved,
 	}
-	if err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-1", UserID: "user-1", Status: model.TaskStatusQueued, Priority: 1}, &order, 5, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
+	if err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-1", UserID: "user-1", Status: model.TaskStatusQueued, Priority: 1}, &order, 5, DefaultAgentMaxRunsPerUser, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
 	if order.PlanReservedMicrocredits != 4_000_000 || order.PlanSubscriptionID != sub.ID {
@@ -160,7 +160,7 @@ func TestTaskPlanReservationNotifiesCanvasAfterOuterCommit(t *testing.T) {
 			})
 			abort := errors.New("abort outer transaction")
 			err := repo.Transaction(func(tx *Repository) error {
-				if err := tx.CreateTaskWithCreditReservation(&task, &order, 5, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
+				if err := tx.CreateTaskWithCreditReservation(&task, &order, 5, DefaultAgentMaxRunsPerUser, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
 					return err
 				}
 				if notified != 0 {
@@ -205,7 +205,7 @@ func TestReserveBillingOrderSplitsBetweenPlanAndAccount(t *testing.T) {
 		Model: "m", Capability: "image", BillingMode: "fixed_request", AmountMicrocredits: 12_000_000,
 		Status: model.BillingStatusReserved,
 	}
-	if err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-2", UserID: "user-1", Status: model.TaskStatusQueued}, &order, 5, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
+	if err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-2", UserID: "user-1", Status: model.TaskStatusQueued}, &order, 5, DefaultAgentMaxRunsPerUser, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
 	if order.PlanReservedMicrocredits != 10_000_000 {
@@ -236,7 +236,7 @@ func TestReserveBillingOrderFallsBackToAccountOutsideScope(t *testing.T) {
 		Model: "m", Capability: "image", BillingMode: "fixed_request", AmountMicrocredits: 3_000_000,
 		Status: model.BillingStatusReserved,
 	}
-	if err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-3", UserID: "user-1", Status: model.TaskStatusQueued}, &order, 5, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
+	if err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-3", UserID: "user-1", Status: model.TaskStatusQueued}, &order, 5, DefaultAgentMaxRunsPerUser, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
 	if order.PlanReservedMicrocredits != 0 {
@@ -261,7 +261,7 @@ func TestReserveBillingOrderRollsBackPlanQuotaOnInsufficientAccount(t *testing.T
 		Model: "m", Capability: "image", BillingMode: "fixed_request", AmountMicrocredits: 12_000_000,
 		Status: model.BillingStatusReserved,
 	}
-	err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-4", UserID: "user-1", Status: model.TaskStatusQueued}, &order, 5, &PlanQuotaDirective{SubscriptionID: sub.ID})
+	err := repo.CreateTaskWithCreditReservation(&model.Task{ID: "task-4", UserID: "user-1", Status: model.TaskStatusQueued}, &order, 5, DefaultAgentMaxRunsPerUser, &PlanQuotaDirective{SubscriptionID: sub.ID})
 	if !errors.Is(err, ErrInsufficientCredits) {
 		t.Fatalf("expect ErrInsufficientCredits, got %v", err)
 	}
@@ -508,9 +508,11 @@ func TestTokenSettlementReconcilesPlanAndAccountCharges(t *testing.T) {
 			if account.AvailableMicrocredits != tc.wantAvailable || account.ReservedMicrocredits != 0 {
 				t.Fatalf("account = %+v", account)
 			}
-			entries, total, err := repo.WalletHistory(sub.UserID, "consume", 10, 0)
+			entries, total, err := repo.WalletHistory(sub.UserID, "expenses", 10, 0)
 			if err != nil || total != 1 || len(entries) != 1 ||
-				entries[0].AmountMicrocredits != -tc.actual || entries[0].PlanAmountMicrocredits != tc.wantPlan ||
+				entries[0].Type != "billing" || entries[0].BillingStatus != model.BillingStatusSettled ||
+				entries[0].BillingOrderID != order.ID || entries[0].ReservedMicrocredits != 7_000_000 ||
+				entries[0].ChargedMicrocredits != tc.actual || entries[0].PlanAmountMicrocredits != tc.wantPlan ||
 				entries[0].AccountAmountMicrocredits != tc.wantAccount {
 				t.Fatalf("history = %+v, total=%d, err=%v", entries, total, err)
 			}

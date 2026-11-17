@@ -38,14 +38,20 @@ func ecommerceSkillReferences(from, body string, files map[string]bool) []string
 
 // Read only packaged text references. Skills provide creative methods, never executable tools.
 func (s *Service) ecommerceSkillContext(userID, id string, entry *SkillPackageFileContent) (string, error) {
-	if entry.Binary || strings.TrimSpace(entry.Content) == "" {
-		return "", BadAuthRequest("技能缺少可读取的 SKILL.md")
-	}
-	queue := []string{"SKILL.md"}
 	listing, err := s.SkillPackageFiles(userID, id)
 	if err != nil {
 		return "", err
 	}
+	return ecommerceSkillTextContext(entry, listing, func(name string) (*SkillPackageFileContent, error) {
+		return s.SkillPackageFile(userID, id, name)
+	})
+}
+
+func ecommerceSkillTextContext(entry *SkillPackageFileContent, listing []SkillPackageFileItem, read func(string) (*SkillPackageFileContent, error)) (string, error) {
+	if entry.Binary || strings.TrimSpace(entry.Content) == "" {
+		return "", BadAuthRequest("技能缺少可读取的 SKILL.md")
+	}
+	queue := []string{"SKILL.md"}
 	files := make(map[string]bool, len(listing))
 	for _, file := range listing {
 		files[file.Path] = true
@@ -59,7 +65,7 @@ func (s *Service) ecommerceSkillContext(userID, id string, entry *SkillPackageFi
 		file := entry
 		if name != "SKILL.md" {
 			var err error
-			file, err = s.SkillPackageFile(userID, id, name)
+			file, err = read(name)
 			if err != nil {
 				return "", BadAuthRequest("Skill 引用的文本无法读取：" + name + "，请检查技能包")
 			}
