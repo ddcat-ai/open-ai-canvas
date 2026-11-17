@@ -12,11 +12,11 @@ describe("canvas prompt reading preferences", () => {
         expect(normalizeCanvasPromptFontSize(0)).toBe(10);
     });
 
-    test("reserves a useful writing area and counts references separately", () => {
-        expect(promptEditorBounds(false, false).min).toBe(160);
-        expect(promptEditorBounds(true, false).min).toBe(280);
-        expect(promptEditorBounds(false, true).min).toBe(218);
-        expect(estimatePromptContentHeight("", false)).toBe(160);
+    test("preserves the compact writing area and counts references separately", () => {
+        expect(promptEditorBounds(false, false).min).toBe(72);
+        expect(promptEditorBounds(true, false).min).toBe(200);
+        expect(promptEditorBounds(false, true).min).toBe(130);
+        expect(estimatePromptContentHeight("", false)).toBe(72);
     });
 
     test("larger fonts get larger scroll and resize bounds without invalid ranges", () => {
