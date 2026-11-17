@@ -1,4 +1,4 @@
-import { captureSkillLibraryAccess, isSkillLibraryAccessCurrent } from "@/lib/skill-access";
+import { captureSkillViewAccess, isSkillViewAccessCurrent } from "@/lib/skill-access";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getSkillFile, listSkillFiles, type Skill, type SkillPackageFile } from "@/services/api/skills";
 
@@ -167,10 +167,10 @@ export function createSkillRuntime(
 const administratorSkillRuntime = createSkillRuntime();
 export const skillRuntime = {
     async prepare<P extends keyof SkillRuntimeResultByProfile>(input: PrepareSkillRuntimeInput<P>): Promise<SkillRuntimeResultByProfile[P]> {
-        const access = captureSkillLibraryAccess();
+        const access = captureSkillViewAccess();
         if (!access) return linkedResult(input.prompt, [], EMPTY_PROVENANCE);
         const result = await administratorSkillRuntime.prepare(input);
-        return isSkillLibraryAccessCurrent(access) ? result : linkedResult(input.prompt, [], EMPTY_PROVENANCE);
+        return isSkillViewAccessCurrent(access) ? result : linkedResult(input.prompt, [], EMPTY_PROVENANCE);
     },
 };
 

@@ -1,4 +1,4 @@
-import { useSkillLibraryAccess } from "@/lib/skill-access";
+import { useCanManageSkills, useCanViewSkills } from "@/lib/skill-access";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Checkbox, Input } from "antd";
 import { ArrowLeft, BookMarked, Check, ChevronRight, Cpu, Gauge, LockKeyhole, Search, ShieldCheck, Sparkles, Wrench, Blocks, CirclePlay, X } from "lucide-react";
@@ -81,7 +81,9 @@ const permissionOptions: Array<{ value: AgentPermissionMode; label: string; shor
 const contextOptions: Array<{ value: AgentContextKey; label: string; description: string }> = [{ value: "canvas", label: "画布节点目录", description: "每次请求只带节点 id、类型和标题；正文按页读取，不含媒体或未同步修改" }];
 
 export function CanvasCloudAgentSettings(props: AgentSettingsProps) {
-    const canUseSkills = useSkillLibraryAccess();
+    // 技能浏览与固定对登录用户开放；安装/市场页签仅管理员可见。
+    const canUseSkills = useCanViewSkills();
+    const canManageSkills = useCanManageSkills();
     const [selectedSection, setSection] = useState<SettingsSection>(props.initialSection || "home");
     const section = !canUseSkills && selectedSection === "skills" ? "home" : selectedSection;
     const [skillTab, setSkillTab] = useState<"installed" | "market">("installed");
@@ -114,7 +116,7 @@ export function CanvasCloudAgentSettings(props: AgentSettingsProps) {
             {section === "home" ? <SettingsHome props={props} theme={theme} onOpen={setSection} /> : null}
             {section === "profile" ? <ProfileWorkspace props={props} theme={theme} /> : null}
             {section === "memories" ? <MemoriesWorkspace /> : null}
-            {section === "skills" ? <SkillsWorkspace props={props} theme={theme} tab={skillTab} onTabChange={setSkillTab} /> : null}
+            {section === "skills" ? <SkillsWorkspace props={props} theme={theme} tab={skillTab} onTabChange={setSkillTab} canManage={canManageSkills} /> : null}
             {section === "mcp" ? <McpWorkspace tab={mcpTab} onTabChange={setMcpTab} /> : null}
             {section === "context" ? <ContextWorkspace props={props} theme={theme} /> : null}
             {section === "budget" ? <BudgetWorkspace props={props} theme={theme} /> : null}
@@ -123,7 +125,7 @@ export function CanvasCloudAgentSettings(props: AgentSettingsProps) {
 }
 
 function SettingsHome({ props, theme, onOpen }: { props: AgentSettingsProps; theme: CanvasTheme; onOpen: (section: SettingsSection) => void }) {
-    const canUseSkills = useSkillLibraryAccess();
+    const canUseSkills = useCanViewSkills();
     const thinking = modelCapabilityConfigFor(props.config, props.selectedModel).text?.thinking || LEGACY_TEXT_THINKING_CONFIG;
     return (
         <div className="canvas-agent-settings-scroll thin-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
@@ -202,10 +204,11 @@ function MemoriesWorkspace() {
     );
 }
 
-function SkillsWorkspace({ props, theme, tab, onTabChange }: { props: AgentSettingsProps; theme: CanvasTheme; tab: "installed" | "market"; onTabChange: (tab: "installed" | "market") => void }) {
+function SkillsWorkspace({ props, theme, tab, onTabChange, canManage }: { props: AgentSettingsProps; theme: CanvasTheme; tab: "installed" | "market"; onTabChange: (tab: "installed" | "market") => void; canManage: boolean }) {
     const [modeSavingId, setModeSavingId] = useState("");
     const query = props.skillSearch.trim().toLocaleLowerCase();
-    const source = tab === "installed" ? props.installedSkills.filter((skill) => `${skill.skillName} ${skill.description || ""}`.toLocaleLowerCase().includes(query)) : props.marketSkills;
+    const activeTab = canManage ? tab : "installed";
+    const source = activeTab === "installed" ? props.installedSkills.filter((skill) => `${skill.skillName} ${skill.description || ""}`.toLocaleLowerCase().includes(query)) : props.marketSkills;
     const pinLimitReached = props.selectedSkillIds.length >= AGENT_PINNED_SKILL_LIMIT;
     const changeMode = async (skill: Skill, auto: boolean) => {
         if (modeSavingId) return;
@@ -220,34 +223,36 @@ function SkillsWorkspace({ props, theme, tab, onTabChange }: { props: AgentSetti
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="shrink-0 px-4 pt-4">
                 <div className="flex gap-1 rounded-xl p-1" style={{ background: theme.node.fill }}>
-                    <TabButton theme={theme} active={tab === "installed"} label={`已安装 ${props.installedSkills.length}`} onClick={() => onTabChange("installed")} />
-                    <TabButton theme={theme} active={tab === "market"} label="Skill 市场" onClick={() => onTabChange("market")} />
+                    <TabButton theme={theme} active={activeTab === "installed"} label={`已安装 ${props.installedSkills.length}`} onClick={() => onTabChange("installed")} />
+                    {canManage ? <TabButton theme={theme} active={tab === "market"} label="Skill 市场" onClick={() => onTabChange("market")} /> : null}
                 </div>
-                <button
-                    type="button"
-                    className="canvas-agent-setting-row mt-3 flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2"
-                    style={{ background: theme.node.fill }}
-                    onClick={props.onOpenSkillRecommendations}
-                >
-                    <Sparkles className="size-4 shrink-0" style={{ color: theme.accent.primary }} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-medium">按行业安装推荐技能</span>
-                        <span className="mt-0.5 block text-[var(--fs-label)] leading-4" style={{ color: theme.node.muted }}>
-                            短剧影视、电商营销、创意设计等行业的常用技能
+                {canManage ? (
+                    <button
+                        type="button"
+                        className="canvas-agent-setting-row mt-3 flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2"
+                        style={{ background: theme.node.fill }}
+                        onClick={props.onOpenSkillRecommendations}
+                    >
+                        <Sparkles className="size-4 shrink-0" style={{ color: theme.accent.primary }} aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-medium">按行业安装推荐技能</span>
+                            <span className="mt-0.5 block text-[var(--fs-label)] leading-4" style={{ color: theme.node.muted }}>
+                                短剧影视、电商营销、创意设计等行业的常用技能
+                            </span>
                         </span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0" style={{ color: theme.node.muted }} aria-hidden="true" />
-                </button>
+                        <ChevronRight className="size-4 shrink-0" style={{ color: theme.node.muted }} aria-hidden="true" />
+                    </button>
+                ) : null}
                 <Input
                     prefix={<Search className="size-4" style={{ color: theme.node.muted }} />}
                     value={props.skillSearch}
                     onChange={(event) => props.onSkillSearch(event.target.value)}
-                    placeholder={tab === "market" ? "搜索 Skill 市场" : "筛选已安装 Skill"}
+                    placeholder={activeTab === "market" ? "搜索 Skill 市场" : "筛选已安装 Skill"}
                     aria-label="搜索 Skills"
                     className="mt-3 !h-10 !rounded-xl"
                 />
                 <p className="mt-3 text-xs leading-5" style={{ color: theme.node.muted }}>
-                    {tab === "market" ? "装好后 Agent 会在任务需要时自己查找并使用。" : `开启「自动」的技能，Agent 会按任务自己查找；勾选「固定」会在本对话优先使用，最多 ${AGENT_PINNED_SKILL_LIMIT} 个。`}
+                    {activeTab === "market" ? "装好后 Agent 会在任务需要时自己查找并使用。" : `开启「自动」的技能，Agent 会按任务自己查找；勾选「固定」会在本对话优先使用，最多 ${AGENT_PINNED_SKILL_LIMIT} 个。`}
                 </p>
             </div>
             <div className="canvas-agent-settings-scroll thin-scrollbar min-h-0 min-w-0 flex-1 space-y-1 overflow-y-auto p-4 pt-2">
@@ -266,7 +271,7 @@ function SkillsWorkspace({ props, theme, tab, onTabChange }: { props: AgentSetti
                             pinned={pinned}
                             pinDisabled={!pinned && pinLimitReached}
                             installed={skill.isAdded}
-                            installedView={tab === "installed"}
+                            installedView={activeTab === "installed"}
                             modeSaving={modeSavingId === skill.skillId}
                             modeDisabled={Boolean(modeSavingId) && modeSavingId !== skill.skillId}
                             onTogglePin={() => props.onSkillToggle(skill.skillId)}
@@ -277,10 +282,10 @@ function SkillsWorkspace({ props, theme, tab, onTabChange }: { props: AgentSetti
                 })}
                 {!props.skillsLoading && !source.length ? (
                     <div className="py-10 text-center text-xs" style={{ color: theme.node.muted }}>
-                        {tab === "installed" && !query ? "还没有安装技能，可以先按行业安装推荐技能" : "没有匹配结果，试试其他关键词"}
+                        {activeTab === "installed" && !query ? "还没有安装技能" : "没有匹配结果，试试其他关键词"}
                     </div>
                 ) : null}
-                {tab === "market" && props.skillHasMore ? (
+                {activeTab === "market" && props.skillHasMore ? (
                     <button type="button" className="my-3 w-full rounded-xl py-2 text-xs" style={{ background: theme.node.fill, color: theme.node.text }} onClick={() => void props.onLoadMoreSkills()} disabled={props.skillsLoading}>
                         {props.skillsLoading ? "加载中…" : "加载更多"}
                     </button>

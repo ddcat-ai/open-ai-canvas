@@ -1,4 +1,4 @@
-import { hasSkillLibraryAccess } from "@/lib/skill-access";
+import { canViewSkills } from "@/lib/skill-access";
 import { http } from "@/services/api/request";
 
 export type EcommerceReferenceRole = "primary" | "detail" | "sku" | "style" | "logo" | "package" | "competitor" | "model";
@@ -282,7 +282,7 @@ export function patchEcommerceRoundImage(projectId: string, roundId: string, ima
 }
 
 export function getEcommerceSkillPrompt(skillIds: string[]) {
-    if (!hasSkillLibraryAccess() || !skillIds.length) return Promise.resolve("");
+    if (!canViewSkills() || !skillIds.length) return Promise.resolve("");
     return http.post<{ prompt: string }>("/ecommerce/skills/prompt", { skillIds }).then(({ prompt }) => prompt);
 }
 

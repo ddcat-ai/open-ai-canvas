@@ -1,4 +1,4 @@
-import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access";
+import { canManageSkills, canViewSkills, useCanManageSkills, useCanViewSkills } from "@/lib/skill-access";
 import { createClientUUID } from "@/lib/client-id";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { App, Button } from "antd";
@@ -200,7 +200,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const setDocked = useGlobalAgentStore((state) => state.setDocked);
     const dock = useAgentPanelDock();
     const userId = useUserStore((state) => state.user?.id);
-    const canUseSkills = useSkillLibraryAccess();
+    const canUseSkills = useCanViewSkills();
+    const canManageSkillsState = useCanManageSkills();
     const accountScope = getActiveUserScope();
     const accountIsCurrent = () => getActiveUserScope() === accountScope && useUserStore.getState().user?.id === userId;
     const theme = canvasThemes[useActiveTheme()];
@@ -523,14 +524,15 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         return AGENT_SCENE_DEFS.map((definition) => ({
             key: definition.key,
             label: definition.label,
-            presets: definition.key === "frequent" ? [] : scenePresets.filter((preset) => preset.scene === definition.key),
+            presets: definition.key === "frequent" || !canManageSkillsState ? [] : scenePresets.filter((preset) => preset.scene === definition.key),
             skills: definition.key === "frequent" ? frequent.slice(0, 8) : pool.filter((skill) => sceneOf(skill) === definition.key),
         }));
-    }, [installedSkills, createdSkills, scenePresets, canUseSkills]);
+    }, [installedSkills, createdSkills, scenePresets, canUseSkills, canManageSkillsState]);
 
     const applyScenePreset = useCallback(
         async (preset: SkillPreset) => {
-            if (!hasSkillLibraryAccess() || running || busy || presetApplyingRef.current || !historyHydrated || !pendingHydrated) return;
+            // 场景配方会补装缺失技能，属于安装写操作，只有管理员可触发。
+            if (!canManageSkills() || running || busy || presetApplyingRef.current || !historyHydrated || !pendingHydrated) return;
             const scope = conversationScope;
             const account = getActiveUserScope();
             const token = createClientUUID();
@@ -574,7 +576,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     // 单个技能（含用户自建）挂载到本会话；未装的先补装，已挂的不重复追加。
     const applySingleSkill = useCallback(
         async (skill: Skill) => {
-            if (!hasSkillLibraryAccess() || running || busy || presetApplyingRef.current || !historyHydrated || !pendingHydrated) return;
+            if (!canViewSkills() || running || busy || presetApplyingRef.current || !historyHydrated || !pendingHydrated) return;
             const scope = conversationScope;
             const account = getActiveUserScope();
             const token = createClientUUID();
@@ -583,6 +585,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             setPresetApplyingId(skill.skillId);
             try {
                 if (!installedSkillIds.has(skill.skillId)) {
+                    // 未安装技能需要先加入技能库；普通用户没有安装/加入入口。
+                    if (!canManageSkills()) {
+                        if (isCurrent()) setMessages((current) => appendAgentError(current, `skill-${skill.skillId}-missing`, new Error("该技能还未加入技能库；技能安装/加入仅管理员可操作"), `「${skill.skillName}」未安装`));
+                        return;
+                    }
                     await addSkill(skill.skillId);
                     if (!isCurrent()) return;
                 }
@@ -712,7 +719,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         setSkillCatalogReady(!canUseSkills);
         if (!canUseSkills) return;
         const refresh = () => {
-            if (!hasSkillLibraryAccess()) return;
+            if (!canViewSkills()) return;
             void listAddedSkills()
                 .then((result) => {
                     if (!active) return;
@@ -792,7 +799,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     }, [skillsOpen, userId, view, canUseSkills]);
 
     const loadMoreSkills = async () => {
-        if (!hasSkillLibraryAccess()) return;
+        if (!canViewSkills()) return;
         const requestKey = skillBrowseKeyRef.current;
         if (skillsLoading || skillPageRequestRef.current || !skillHasMore || skillSearch.trim() !== debouncedSkillSearch) return;
         skillPageRequestRef.current = true;
@@ -857,7 +864,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             .then(async (document) => {
                 if (!active) return;
                 const current = document.conversations.find((conversation) => conversation.id === document.activeId) || document.conversations[0];
-                let initialSkillIds = hasSkillLibraryAccess() ? current?.skillIds || [] : [];
+                let initialSkillIds = canViewSkills() ? current?.skillIds || [] : [];
                 if (!document.conversations.length) {
                     initialSkillIds = [];
                 }
@@ -998,7 +1005,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     prefilledSubmissionRef.current = candidate.draftPrefill || null;
                     setPrompt(pending?.request ? pending.displayText || pending.request.prompt : candidate.draft || "");
                     setPermissionMode(candidate.permissionMode);
-                    setSelectedSkillIds(hasSkillLibraryAccess() ? candidate.skillIds || [] : []);
+                    setSelectedSkillIds(canViewSkills() ? candidate.skillIds || [] : []);
                     setRestoredModel(candidate.model || null);
                 }
             } catch (cause) {
@@ -1049,7 +1056,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 draftPrefill: resolveAgentPromptPrefill(outboxEdit ? outboxEdit.stash : prompt, prefilledSubmissionRef.current) || undefined,
                 model: restoredModel || selectedModel || undefined,
                 permissionMode,
-                skillIds: hasSkillLibraryAccess() ? selectedSkillIds : [],
+                skillIds: canViewSkills() ? selectedSkillIds : [],
                 createdAt: existing?.createdAt || now,
                 updatedAt: now,
             };
@@ -1226,7 +1233,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         model: selectedModel,
         permissionMode,
         reasoningMode,
-        skillIds: hasSkillLibraryAccess() ? [...selectedSkillIds] : [],
+        skillIds: canViewSkills() ? [...selectedSkillIds] : [],
         contextScope: [...contextScope],
         maxCredits,
         maxGenerationTasks,
@@ -1498,7 +1505,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             if (options?.requiresVision && !effectiveModel) throw new Error("当前没有配置支持图片输入的文本模型，请在模型能力设置中为一个文本模型开启图片输入后重试");
             const pending = pendingSubmission.current;
             // 目录已读到就以技能库为准，防止刷新与发送之间带出失效 ID。
-            const usableSkillIds = hasSkillLibraryAccess() ? (skillCatalogReady ? reconcileSkillSelection(settings.skillIds, installedSkills).skillIds : settings.skillIds) : [];
+            const usableSkillIds = canViewSkills() ? (skillCatalogReady ? reconcileSkillSelection(settings.skillIds, installedSkills).skillIds : settings.skillIds) : [];
             // An ambiguous previous POST owns its body/key until reconciled.
             // Editing model settings or prompt must not silently create a new charge.
             if (pending?.request && pending.request.prompt !== value) throw new Error("上一条请求结果待确认，请先原样重试上一条消息，再发送新要求");
@@ -1525,7 +1532,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     profileRevision: profile.revision,
                     model: modelOptionName(effectiveModel) || undefined,
                     ...(logicalModelId ? { logicalModelId } : requestConfig.channelId ? { channelId: requestConfig.channelId, channelModelKey: modelOptionName(effectiveModel) || undefined } : {}),
-                    pinnedSkillIds: hasSkillLibraryAccess() ? [...new Set([...usableSkillIds, ...resolveSkillMentions(value, installedSkills).map((skill) => skill.skillId)])].slice(0, 16) : [],
+                    pinnedSkillIds: canViewSkills() ? [...new Set([...usableSkillIds, ...resolveSkillMentions(value, installedSkills).map((skill) => skill.skillId)])].slice(0, 16) : [],
                     focusNodeIds: target.canvasId ? focus.focusNodeIds : [],
                     focusNodeOmittedCount: target.canvasId ? focus.focusNodeOmittedCount : 0,
                     permissionMode: settings.permissionMode,
@@ -1873,6 +1880,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
 
     // 安装只进技能库，不再自动固定：已安装且允许自动使用的技能，Agent 会按任务自己查找。
     const installSkill = async (skill: Skill) => {
+        // 安装 Skill 属于管理员写操作；普通用户只有已安装技能可用。
+        if (!canManageSkills()) return;
         if (skill.isAdded) return;
         try {
             const result = await addSkill(skill.skillId);
@@ -1910,7 +1919,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         else setRestoredModel(null);
         const id = nanoid();
         const now = new Date().toISOString();
-        const inheritedSkillIds = hasSkillLibraryAccess() ? [...selectedSkillIds] : [];
+        const inheritedSkillIds = canViewSkills() ? [...selectedSkillIds] : [];
         currentScope.current = id;
         presetApplyingRef.current = null;
         setPresetApplyingId("");
@@ -1979,7 +1988,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         setUndoStates({});
         setMessages(conversation.messages);
         setPermissionMode(conversation.permissionMode);
-        setSelectedSkillIds(hasSkillLibraryAccess() ? conversation.skillIds || [] : []);
+        setSelectedSkillIds(canViewSkills() ? conversation.skillIds || [] : []);
         setApproval(approvalStateFromRun(conversation.run));
         prefilledSubmissionRef.current = conversation.draftPrefill || null;
         setPrompt(conversation.draft || "");
@@ -2846,6 +2855,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     installedSkills={installedSkills}
                     marketSkills={marketSkills}
                     selectedSkillIds={selectedSkillIds}
+                    canManage={canManageSkillsState}
                     categories={skillCategories}
                     libraryCategories={libraryCategories}
                     category={skillTag}
@@ -2866,7 +2876,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 />
             )}
             {/* 安装结果通过 canvas-skills-changed 事件刷新技能库，这里不重复拉取。 */}
-            <SkillRecommendationsModal open={canUseSkills && skillRecommendationsOpen} onClose={() => setSkillRecommendationsOpen(false)} />
+            <SkillRecommendationsModal open={canManageSkillsState && skillRecommendationsOpen} onClose={() => setSkillRecommendationsOpen(false)} />
         </>
     );
 });

@@ -1,16 +1,13 @@
 package app
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/repository"
 )
 
 // Only skill-positive fixtures opt in; creationTestService remains an ordinary user.
@@ -43,14 +40,28 @@ func skillAuthorizationRequest() CloudAgentRequest {
 	return req
 }
 
-func TestCloudAgentSkillAuthorizationOrdinaryFreshConversation(t *testing.T) {
-	s, _, _, _ := creationTestService(t)
+func addPublicSkillForUser(t *testing.T, s *Service, userID, skillID, versionID string) {
+	t.Helper()
+	if err := s.repo.SetUserSkillAdded(&model.UserSkillState{ID: kernel.NewID(), UserID: userID, SkillID: skillID, Added: true, InstalledVersionID: versionID}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCloudAgentOrdinaryUserCanUseInstalledSkill 验证普通登录用户可以固定并使用本人已加入的公开技能。
+func TestCloudAgentOrdinaryUserCanUseInstalledSkill(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
 	s.legacyCloudAgentRootTask = false
-	req := skillAuthorizationRequest()
-	req.SkillsEnabled = true // Client authority is ignored, not inherited into a run.
-	run, err := s.CreateCloudAgentRun("user", req, "")
+	skillAdministratorFixture(t, db, "author")
+	public, err := s.CreateSkill("author", SkillMutationRequest{SkillName: "公开技能", Description: "公开的创作方法", Instruction: "# 公开技能\n\n公开正文", Tag: "creative", IsPrivate: false})
 	if err != nil {
 		t.Fatal(err)
+	}
+	addPublicSkillForUser(t, s, "user", public.SkillID, public.VersionID)
+	req := skillAuthorizationRequest()
+	req.PinnedSkillIDs, req.Prompt = []string{public.SkillID}, "按公开技能创作"
+	run, err := s.CreateCloudAgentRun("user", req, "")
+	if err != nil {
+		t.Fatalf("ordinary user cannot use an installed skill: %v", err)
 	}
 	execution, err := s.repo.CloudAgent("user", run.ID)
 	if err != nil {
@@ -60,133 +71,61 @@ func TestCloudAgentSkillAuthorizationOrdinaryFreshConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Request.SkillsEnabled || len(state.Skills) != 0 || len(state.SkillVersions) != 0 || state.SkillHints != "" || strings.Contains(state.Canonical.SystemPrompt, cloudAgentSkillCatalogHeader) {
-		t.Fatalf("ordinary conversation acquired skills: %#v", state.SkillVersions)
+	if state.SkillVersions[public.SkillID] != public.VersionID || len(state.Skills) != 1 || !state.Request.SkillsEnabled {
+		t.Fatalf("ordinary run did not freeze the installed skill: %#v %#v", state.SkillVersions, state.Skills)
 	}
-	for _, tool := range state.Canonical.Tools {
-		fn, _ := tool["function"].(map[string]any)
-		if cloudAgentIsSkillTool(stringField(fn, "name")) {
-			t.Fatalf("ordinary conversation exposes %v", fn["name"])
-		}
+	if !strings.Contains(state.Canonical.SystemPrompt, cloudAgentSkillCatalogHeader) {
+		t.Fatal("ordinary run with installed skills must expose the skill catalog")
 	}
-	admin, names, err := s.CloudAgentSkillCapabilities("user")
-	if err != nil || admin {
-		t.Fatalf("capabilities = %v, %v", admin, err)
+	// Agent 读工具对普通用户开放，但只能读本轮冻结的本人技能。
+	read := cloudAgentCall{ID: "read-1"}
+	read.Function.Name, read.Function.Arguments = "skill_read_file", `{"skillId":"`+public.SkillID+`"}`
+	result, err := cloudAgentReadToolCached(s.repo, "user", &state, read, s)
+	if err != nil {
+		t.Fatalf("ordinary skill read failed: %v", err)
 	}
-	for _, name := range names {
-		if cloudAgentIsSkillTool(name) {
-			t.Fatalf("ordinary capabilities contain %s", name)
-		}
-	}
-	if prompt, err := s.EcommerceSkillPrompt("user", nil); err != nil || prompt != "" {
-		t.Fatalf("ordinary ecommerce without skills failed: %q, %v", prompt, err)
+	if page, ok := result.(map[string]any); !ok || page["skillId"] != public.SkillID {
+		t.Fatalf("unexpected skill page: %#v", result)
 	}
 }
 
-func TestCloudAgentSkillAuthorizationRejectsExplicitSkills(t *testing.T) {
-	s, _, _, _ := creationTestService(t)
+// TestCloudAgentOrdinaryUserPinnedSkillsStayInsideOwnLibrary 验证 pinnedSkillIds / 正文点名的越权边界。
+func TestCloudAgentOrdinaryUserPinnedSkillsStayInsideOwnLibrary(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	s.legacyCloudAgentRootTask = false
+	skillAdministratorFixture(t, db, "author")
+	skillAdministratorFixture(t, db, "private-author")
+	public, err := s.CreateSkill("author", SkillMutationRequest{SkillName: "未加入的公开技能", Description: "公开但未加入", Instruction: "# 未加入\n\n正文", Tag: "creative", IsPrivate: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := s.CreateSkill("private-author", SkillMutationRequest{SkillName: "他人私有技能", Description: "私有", Instruction: "# 私有\n\n保密正文", Tag: "creative", IsPrivate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name string
 		ids  []string
-		text string
-	}{{"pinned", []string{"private-skill"}, "hello"}, {"mention", nil, "使用 @[skill:private-skill]"}} {
+	}{
+		{"public-not-added", []string{public.SkillID}},
+		{"other-private", []string{private.SkillID}},
+		{"unknown", []string{"not-a-skill"}},
+	} {
 		t.Run(test.name, func(t *testing.T) {
 			req := skillAuthorizationRequest()
-			req.PinnedSkillIDs, req.Prompt = test.ids, test.text
+			req.PinnedSkillIDs = test.ids
 			_, err := s.CreateCloudAgentRun("user", req, "")
-			assertSkillRuntimeStatus(t, err, 403)
-			_, err = s.cloudAgentBuildSkillPool("user", test.text, test.ids, defaultCloudAgentContextBudget())
-			assertSkillRuntimeStatus(t, err, 403)
+			assertSkillRuntimeStatus(t, err, 400)
+			_, err = s.cloudAgentBuildSkillPool("user", "hello", test.ids, defaultCloudAgentContextBudget())
+			assertSkillRuntimeStatus(t, err, 400)
 		})
 	}
-	_, err := s.CloudAgentSkillUsage("user")
-	assertSkillRuntimeStatus(t, err, 403)
-}
-
-func TestCloudAgentSkillAuthorizationCachedReadChecksCurrentRole(t *testing.T) {
-	s, db, _, _ := creationTestService(t)
-	skillAdministratorFixture(t, db, "user")
-	skill, err := s.CreateSkill("user", SkillMutationRequest{SkillName: "管理员技能", Description: "保密工作法", Instruction: "# 管理员技能\n\nsecret-body", IsPrivate: true, Tag: "others"})
+	// 正文里点名无权技能不会把它加入本轮，也不会泄露名称或正文。
+	req := skillAuthorizationRequest()
+	req.Prompt = "使用 @[skill:" + private.SkillID + "] 帮我创作"
+	run, err := s.CreateCloudAgentRun("user", req, "")
 	if err != nil {
-		t.Fatal(err)
-	}
-	pool, err := s.cloudAgentBuildSkillPool("user", "hello", nil, defaultCloudAgentContextBudget())
-	if err != nil {
-		t.Fatal(err)
-	}
-	state := &cloudAgentRuntime{SkillVersions: pool.Versions}
-	call := skillFeedbackCall(skill.SkillID, "SKILL.md")
-	if _, err := cloudAgentReadToolCached(s.repo, "user", state, call, s); err != nil {
-		t.Fatal(err)
-	}
-	if len(state.ToolReadResults) == 0 {
-		t.Fatal("fixture did not populate cache")
-	}
-	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("role", model.UserRoleUser).Error; err != nil {
-		t.Fatal(err)
-	}
-	for _, withService := range []bool{true, false} {
-		var err error
-		if withService {
-			_, err = cloudAgentReadToolCached(s.repo, "user", state, call, s)
-		} else {
-			_, err = cloudAgentReadToolCached(s.repo, "user", state, call)
-		}
-		assertSkillRuntimeStatus(t, err, 403)
-	}
-	_, err = cloudAgentReadTool(s.repo, "user", state, call, s)
-	assertSkillRuntimeStatus(t, err, 403)
-	for _, name := range []string{"skill_market_search", "skill_recommend", "skills_load"} {
-		call.Function.Name = name
-		_, err := cloudAgentReadToolCached(s.repo, "user", state, call, s)
-		assertSkillRuntimeStatus(t, err, 403)
-	}
-}
-
-func TestCloudAgentSkillAuthorizationPreservesCleanRuntimeAndRejectsSkillSnapshots(t *testing.T) {
-	s, db, _, _ := creationTestService(t)
-	clean := &cloudAgentRuntime{Request: skillAuthorizationRequest(), Canonical: canonicalAgentRequest{Tools: cloudAgentTools(skillAuthorizationRequest())}}
-	if err := s.cloudAgentCheckSkillExecution("user", clean, nil, `{"type":"message","message":{"role":"user","content":"tell me about skill-based games"}}`); err != nil {
-		t.Fatal(err)
-	}
-	for _, mutate := range []func(*cloudAgentRuntime){
-		func(state *cloudAgentRuntime) {
-			state.Skills = []cloudAgentSkill{{ID: "old", Instruction: "secret-body"}}
-		},
-		func(state *cloudAgentRuntime) { state.SkillVersions = map[string]string{"old": "v1"} },
-		func(state *cloudAgentRuntime) { state.SkillHints = "old skill context" },
-		func(state *cloudAgentRuntime) { state.Request.SkillsEnabled = true },
-		func(state *cloudAgentRuntime) {
-			state.Canonical.Messages = []map[string]any{{"role": "assistant", "tool_calls": []any{map[string]any{"id": "read", "function": map[string]any{"name": "skill_read_file"}}}}}
-		},
-	} {
-		state := &cloudAgentRuntime{Request: skillAuthorizationRequest()}
-		mutate(state)
-		err := s.cloudAgentCheckSkillExecution("user", state, nil, "")
-		assertSkillRuntimeStatus(t, err, 403)
-		if !strings.Contains(err.Error(), "另开无技能对话") {
-			t.Fatalf("missing actionable refusal: %v", err)
-		}
-	}
-	snapshot := `{"type":"message","message":{"role":"toolResult","toolName":"skill_read_file","content":[{"type":"text","text":"secret-body"}]}}`
-	assertSkillRuntimeStatus(t, s.cloudAgentCheckSkillExecution("user", clean, nil, snapshot), 403)
-	skillAdministratorFixture(t, db, "user")
-	if err := s.cloudAgentCheckSkillExecution("user", &cloudAgentRuntime{Skills: []cloudAgentSkill{{ID: "old"}}}, nil, snapshot); err != nil {
-		t.Fatalf("current administrator rejected: %v", err)
-	}
-	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("role", model.UserRoleUser).Error; err != nil {
-		t.Fatal(err)
-	}
-	assertSkillRuntimeStatus(t, s.cloudAgentCheckSkillExecution("user", &cloudAgentRuntime{Skills: []cloudAgentSkill{{ID: "old"}}}, nil, snapshot), 403)
-}
-
-func TestCloudAgentSkillAuthorizationPiSessionAndCallbacksRejectRevokedRun(t *testing.T) {
-	s, db, _, _ := creationTestService(t)
-	s.legacyCloudAgentRootTask = false
-	skillAdministratorFixture(t, db, "user")
-	run, err := s.CreateCloudAgentRun("user", skillAuthorizationRequest(), "")
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("mention-only request should admit: %v", err)
 	}
 	execution, err := s.repo.CloudAgent("user", run.ID)
 	if err != nil {
@@ -196,41 +135,27 @@ func TestCloudAgentSkillAuthorizationPiSessionAndCallbacksRejectRevokedRun(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.SkillVersions = map[string]string{"old": "v1"}
-	call := skillFeedbackCall("old", "SKILL.md")
-	state.Calls = []cloudAgentCall{call}
-	state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{"role": "assistant", "content": "", "tool_calls": []cloudAgentCall{call}})
-	cloudAgentToolResult(run.ID, &state, call, map[string]any{"content": "secret-body"}, nil)
-	if err := s.repo.MutateCloudAgent("user", run.ID, execution.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
-		return cloudAgentSave(current, &state)
-	}); err != nil {
-		t.Fatal(err)
+	if len(state.SkillVersions) != 0 || len(state.Skills) != 0 {
+		t.Fatalf("unauthorized mention leaked into the run: %#v %#v", state.SkillVersions, state.Skills)
 	}
-	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("role", model.UserRoleUser).Error; err != nil {
-		t.Fatal(err)
-	}
-	assertSkillRuntimeStatus(t, s.runCloudAgentPiSession(context.Background(), "user", run.ID), 403)
-	_, err = s.executeCloudAgentRuntimeTool(context.Background(), "user", run.ID, call)
-	assertSkillRuntimeStatus(t, err, 403)
-	payload := map[string]json.RawMessage{"callId": json.RawMessage(`"call"`), "name": json.RawMessage(`"skill_read_file"`), "arguments": json.RawMessage(`[]`)}
-	_, err = s.cloudAgentPiTool(context.Background(), "user", run.ID, payload)
-	assertSkillRuntimeStatus(t, err, 403)
-	payload["name"] = json.RawMessage(`"plan_update"`)
-	_, err = s.cloudAgentPiTool(context.Background(), "user", run.ID, payload)
-	assertSkillRuntimeStatus(t, err, 403)
-	_, _, err = s.runCloudAgentModelStep(context.Background(), "user", run.ID, []map[string]any{{"role": "user", "content": "continue"}}, "off")
-	assertSkillRuntimeStatus(t, err, 403)
-	stored, err := s.repo.CloudAgent("user", run.ID)
-	if err != nil || len(stored.Transcript) == 0 {
-		t.Fatalf("refusal removed receipts: %v", err)
+	if strings.Contains(state.Canonical.SystemPrompt+state.SkillHints, "他人私有技能") || strings.Contains(state.Canonical.SystemPrompt+state.SkillHints, "保密正文") {
+		t.Fatal("unauthorized mentioned skill metadata leaked into the prompt")
 	}
 }
 
-func TestCloudAgentSkillAuthorizationContinuationRejectsOldPiSkillSnapshot(t *testing.T) {
+// TestCloudAgentOrdinarySkillContinuationAndUsage 验证普通用户的技能会话可以续轮，使用统计可读。
+func TestCloudAgentOrdinarySkillContinuationAndUsage(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	s.legacyCloudAgentRootTask = false
+	skillAdministratorFixture(t, db, "author")
+	public, err := s.CreateSkill("author", SkillMutationRequest{SkillName: "续轮技能", Description: "续轮", Instruction: "# 续轮\n\n正文", Tag: "creative", IsPrivate: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addPublicSkillForUser(t, s, "author", public.SkillID, public.VersionID)
 	req := skillAuthorizationRequest()
-	run, err := s.CreateCloudAgentRun("user", req, "")
+	req.PinnedSkillIDs = []string{public.SkillID}
+	run, err := s.CreateCloudAgentRun("author", req, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,79 +165,75 @@ func TestCloudAgentSkillAuthorizationContinuationRejectsOldPiSkillSnapshot(t *te
 	if err := db.Model(&model.CloudAgentExecution{}).Where("id = ?", run.ID).Update("status", "completed").Error; err != nil {
 		t.Fatal(err)
 	}
-	if stored, err := s.repo.CloudAgentPiSession("user", run.ID); err == nil && stored.SessionJSONL != "" {
-		t.Fatal("unexpected initial Pi snapshot")
+	if err := db.Model(&model.User{}).Where("id = ?", "author").Update("role", model.UserRoleUser).Error; err != nil {
+		t.Fatal(err)
 	}
 	next := req
-	next.IdempotencyKey = "ordinary-clean-continuation"
-	if _, err := s.CreateCloudAgentRun("user", next, run.ID); err != nil {
-		t.Fatalf("ordinary conversation without skills cannot continue: %v", err)
+	next.IdempotencyKey = "ordinary-skill-continuation"
+	if _, err := s.CreateCloudAgentRun("author", next, run.ID); err != nil {
+		t.Fatalf("ordinary skill conversation cannot continue after demotion: %v", err)
 	}
-	snapshot := `{"type":"message","message":{"role":"toolResult","toolName":"skill_read_file","content":[{"type":"text","text":"secret-body"}]}}`
-	if err := db.Create(&model.CloudAgentPiSession{RunID: run.ID, UserID: "user", SessionJSONL: snapshot, UpdatedAt: time.Now()}).Error; err != nil {
-		t.Fatal(err)
-	}
-	req.IdempotencyKey = "ordinary-continuation-after-old-skill"
-	_, err = s.CreateCloudAgentRun("user", req, run.ID)
-	assertSkillRuntimeStatus(t, err, 403)
-	stored, err := s.repo.CloudAgentPiSession("user", run.ID)
-	if err != nil || stored.SessionJSONL != snapshot {
-		t.Fatalf("refusal deleted the prior session: %v", err)
+	if _, err := s.CloudAgentSkillUsage("author"); err != nil {
+		t.Fatalf("ordinary usage read failed: %v", err)
 	}
 }
 
-func TestCloudAgentSkillAuthorizationAdministratorEmptyLibraryCanUseMarket(t *testing.T) {
+// TestOrdinaryDramaAndEcommerceSkillReadsKeepOwnershipChecks 验证正文注入仍保持归属/启用校验。
+func TestOrdinaryDramaAndEcommerceSkillReadsKeepOwnershipChecks(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
-	s.legacyCloudAgentRootTask = false
-	skillAdministratorFixture(t, db, "user")
-	run, err := s.CreateCloudAgentRun("user", skillAuthorizationRequest(), "")
+	skillAdministratorFixture(t, db, "author")
+	skillAdministratorFixture(t, db, "other-author")
+	public, err := s.CreateSkill("author", SkillMutationRequest{SkillName: "公开写作技能", Description: "写作", Instruction: "# 公开写作技能\n\n写作方法", Tag: "creative", IsPrivate: false})
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, err := s.repo.CloudAgent("user", run.ID)
+	private, err := s.CreateSkill("other-author", SkillMutationRequest{SkillName: "他人私有写作", Description: "私有", Instruction: "# 私有\n\n保密方法", Tag: "creative", IsPrivate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := cloudAgentDecode(execution)
-	if err != nil {
-		t.Fatal(err)
+	ref := &DramaSkillRef{SkillID: public.SkillID, SkillName: "公开写作技能", Path: "SKILL.md"}
+	writing, err := s.dramaWritingSkill("user", ref, "分镜")
+	if err != nil || writing == nil || !strings.Contains(writing.Content, "写作方法") {
+		t.Fatalf("ordinary drama skill read: %#v %v", writing, err)
 	}
-	market := false
-	for _, tool := range state.Canonical.Tools {
-		fn, _ := tool["function"].(map[string]any)
-		market = market || stringField(fn, "name") == "skill_market_search"
+	_, err = s.dramaWritingSkill("user", &DramaSkillRef{SkillID: private.SkillID, SkillName: "他人私有写作", Path: "SKILL.md"}, "分镜")
+	assertSkillRuntimeStatus(t, err, 403)
+	if empty, err := s.dramaWritingSkill("user", nil, "分镜"); err != nil || empty != nil {
+		t.Fatalf("empty selection is not a skill operation: %#v %v", empty, err)
 	}
-	if !market || state.Request.SkillsEnabled {
-		t.Fatal("empty administrator library must retain market tools without claiming readable installed skills")
+
+	addPublicSkillForUser(t, s, "user", public.SkillID, public.VersionID)
+	prompt, err := s.EcommerceSkillPrompt("user", []string{public.SkillID})
+	if err != nil || !strings.Contains(prompt, "写作方法") {
+		t.Fatalf("ordinary ecommerce skill prompt: %q %v", prompt, err)
 	}
-	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("role", model.UserRoleUser).Error; err != nil {
-		t.Fatal(err)
+	if _, err := s.EcommerceSkillPrompt("user", []string{private.SkillID}); err == nil {
+		t.Fatal("other user's private skill entered the commerce planner")
 	}
-	if err := s.cloudAgentCheckSkillExecution("user", &state, nil, ""); err != nil {
-		t.Fatalf("unused market declarations alone must not block a normal conversation: %v", err)
-	}
-	for _, tool := range state.Canonical.Tools {
-		fn, _ := tool["function"].(map[string]any)
-		if cloudAgentIsSkillTool(stringField(fn, "name")) {
-			t.Fatal("market declarations survived role revocation")
-		}
+	// 未加入的公开技能仍不能进入策划正文。
+	if _, err := s.EcommerceSkillPrompt("reader", []string{public.SkillID}); err == nil {
+		t.Fatal("public skill was usable before installation")
 	}
 }
 
-func TestCloudAgentSkillAuthorizationDramaSelectionPreservesForbidden(t *testing.T) {
+// TestOrdinaryUserSkillCapabilitiesDoNotGrantAdministration 验证只读能力不影响后台边界。
+func TestOrdinaryUserSkillCapabilitiesDoNotGrantAdministration(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
-	ref := &DramaSkillRef{SkillID: "missing-skill", SkillName: "missing", Path: "SKILL.md"}
-	_, err := s.dramaWritingSkill("user", ref, "test")
-	assertSkillRuntimeStatus(t, err, 403)
-	for _, empty := range []*DramaSkillRef{nil, {}} {
-		if got, err := s.dramaWritingSkill("user", empty, "test"); err != nil || got != nil {
-			t.Fatalf("empty selection is not an administrator operation: %v", err)
-		}
+	skillAdministratorFixture(t, db, "author")
+	public, err := s.CreateSkill("author", SkillMutationRequest{SkillName: "可见技能", Description: "可见", Instruction: "# 可见", Tag: "others", IsPrivate: false})
+	if err != nil {
+		t.Fatal(err)
 	}
-	skillAdministratorFixture(t, db, "user")
-	_, err = s.dramaWritingSkill("user", ref, "test")
-	assertSkillRuntimeStatus(t, err, 400)
-	if !strings.Contains(err.Error(), "missing") {
-		t.Fatalf("administrator lost missing-skill diagnosis: %v", err)
+	if _, err := s.SkillDetail("user", public.SkillID); err != nil {
+		t.Fatalf("ordinary detail: %v", err)
+	}
+	if _, err := s.CreateSkill("user", SkillMutationRequest{}); err == nil {
+		t.Fatal("ordinary user created a skill")
+	}
+	if _, err := s.SetSkillAdded("user", public.SkillID, true); err == nil {
+		t.Fatal("ordinary user installed a skill")
+	}
+	if _, err := s.CloudAgentSkillUsage(""); err == nil {
+		t.Fatal("anonymous usage read was accepted")
 	}
 }

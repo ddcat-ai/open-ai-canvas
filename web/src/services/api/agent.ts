@@ -1,4 +1,4 @@
-import { hasSkillLibraryAccess } from "@/lib/skill-access";
+import { canViewSkills } from "@/lib/skill-access";
 import { http, apiBaseURL } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser } from "@/services/api/task-text-stream";
 import { assertCurrentUserSession, captureUserSession, isUserSessionInvalidated } from "@/lib/user-scope";
@@ -176,14 +176,14 @@ async function submitAgentRequest(path: string, input: CreateAgentRunInput) {
 }
 
 export async function createAgentRun(input: CreateAgentRunInput) {
-    return submitAgentRequest("/agent/runs", { ...input, pinnedSkillIds: hasSkillLibraryAccess() ? input.pinnedSkillIds : [], contextScope: hasSkillLibraryAccess() ? input.contextScope : input.contextScope?.filter((scope) => scope !== "skills") });
+    return submitAgentRequest("/agent/runs", { ...input, pinnedSkillIds: canViewSkills() ? input.pinnedSkillIds : [], contextScope: canViewSkills() ? input.contextScope : input.contextScope?.filter((scope) => scope !== "skills") });
 }
 
 export async function sendAgentMessage(runId: string, input: CreateAgentRunInput) {
     return submitAgentRequest(`/agent/runs/${encodeURIComponent(runId)}/messages`, {
         ...input,
-        pinnedSkillIds: hasSkillLibraryAccess() ? input.pinnedSkillIds : [],
-        contextScope: hasSkillLibraryAccess() ? input.contextScope : input.contextScope?.filter((scope) => scope !== "skills"),
+        pinnedSkillIds: canViewSkills() ? input.pinnedSkillIds : [],
+        contextScope: canViewSkills() ? input.contextScope : input.contextScope?.filter((scope) => scope !== "skills"),
     });
 }
 

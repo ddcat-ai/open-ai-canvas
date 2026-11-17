@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useSkillLibraryAccess } from "@/lib/skill-access";
+import { useCanViewSkills } from "@/lib/skill-access";
 import { useUserStore } from "@/stores/use-user-store";
 import { Button, Select } from "antd";
 import { TriangleAlert } from "lucide-react";
@@ -71,7 +71,7 @@ export function DramaTextSteps({
     textThinking: DramaTextThinking;
     onThinkingChange: (step: DramaTextStep, value: ThinkingRequest) => void;
 }) {
-    const canUseSkills = useSkillLibraryAccess();
+    const canUseSkills = useCanViewSkills();
     const hydrated = useUserStore((state) => state.hydrated);
     useEffect(() => {
         if (!hydrated || canUseSkills) return;

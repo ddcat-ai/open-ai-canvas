@@ -1,4 +1,4 @@
-import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessCurrent, useSkillLibraryAccess } from "@/lib/skill-access";
+import { captureSkillViewAccess, canViewSkills, isSkillViewAccessCurrent, useCanViewSkills } from "@/lib/skill-access";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
@@ -189,7 +189,7 @@ export default function CreatePage() {
     const promptRef = useRef(prompt);
     const attachmentsRef = useRef(attachments);
     const [draftReferences, setDraftReferences] = useState<CreationReference[]>([]);
-    const canUseSkills = useSkillLibraryAccess();
+    const canUseSkills = useCanViewSkills();
     const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const addedSkillsRequestedRef = useRef(false);
     const [ratio, setRatio] = useState("16:9");
@@ -509,13 +509,13 @@ export default function CreatePage() {
         addedSkillsRequestedRef.current = false;
     }, [canUseSkills, userId]);
     const loadAddedSkills = useCallback(() => {
-        const access = captureSkillLibraryAccess();
+        const access = captureSkillViewAccess();
         if (!access || addedSkillsRequestedRef.current) return;
         addedSkillsRequestedRef.current = true;
         void import("@/services/api/skills")
             .then(({ listAddedSkills }) => listAddedSkills())
             .then(({ skills }) => {
-                if (isSkillLibraryAccessCurrent(access)) setAddedSkills(skills);
+                if (isSkillViewAccessCurrent(access)) setAddedSkills(skills);
             })
             .catch(() => setAddedSkills([]));
     }, []);
@@ -979,7 +979,7 @@ export default function CreatePage() {
             audioCount: referenceAudios.length,
             characterCount: 0,
         });
-        const skillReferences = hasSkillLibraryAccess() ? references.flatMap((reference) => (reference.skill ? [reference.skill] : [])) : [];
+        const skillReferences = canViewSkills() ? references.flatMap((reference) => (reference.skill ? [reference.skill] : [])) : [];
         let runtime: CreationRuntime;
         try {
             runtime = await loadCreationRuntime();

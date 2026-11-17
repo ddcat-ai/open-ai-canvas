@@ -1,4 +1,4 @@
-import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access";
+import { canManageSkills, useCanManageSkills } from "@/lib/skill-access";
 import { App, Button } from "antd";
 import { BookMarked, Check, Plus, Sparkles, Undo2 } from "lucide-react";
 import { useState } from "react";
@@ -76,9 +76,9 @@ export function AgentSkillSuggestionCard({ suggestion, theme }: { suggestion: Cl
     const { message } = App.useApp();
     const [installing, setInstalling] = useState<string | null>(null);
     const [installed, setInstalled] = useState<Record<string, boolean>>({});
-    const canUseSkills = useSkillLibraryAccess();
+    const canManage = useCanManageSkills();
     const install = async (skillId: string, name: string) => {
-        if (!hasSkillLibraryAccess()) return;
+        if (!canManageSkills()) return;
         setInstalling(skillId);
         try {
             await addSkill(skillId);
@@ -90,7 +90,7 @@ export function AgentSkillSuggestionCard({ suggestion, theme }: { suggestion: Cl
             setInstalling(null);
         }
     };
-    if (!canUseSkills) return null;
+    if (!canManage) return null;
     return (
         <div className="rounded-xl px-3 py-2.5 text-xs" style={{ background: theme.node.fill, color: theme.node.text }}>
             <div className="flex items-center gap-1.5 font-medium">

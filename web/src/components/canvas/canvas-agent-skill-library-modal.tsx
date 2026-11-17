@@ -34,6 +34,8 @@ type CanvasAgentSkillLibraryModalProps = {
     onToggle: (skillId: string) => void;
     onInstall: (skill: Skill) => Promise<void>;
     onLoadMore: () => Promise<void>;
+    /** 安装/加入属于管理员写操作；普通登录用户只能浏览与固定已加入技能。 */
+    canManage: boolean;
 };
 
 export function CanvasAgentSkillLibraryModal({
@@ -58,9 +60,10 @@ export function CanvasAgentSkillLibraryModal({
     onToggle,
     onInstall,
     onLoadMore,
+    canManage,
 }: CanvasAgentSkillLibraryModalProps) {
     const { t } = useTranslation();
-    const [tab, setTab] = useState<SkillLibraryTab>("market");
+    const [tab, setTab] = useState<SkillLibraryTab>(canManage ? "market" : "installed");
     const [libraryCategoryId, setLibraryCategoryId] = useState("all");
     const listRef = useRef<HTMLDivElement>(null);
     const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -69,12 +72,12 @@ export function CanvasAgentSkillLibraryModal({
 
     useEffect(() => {
         if (open && !wasOpenRef.current) {
-            setTab("market");
+            setTab(canManage ? "market" : "installed");
             setLibraryCategoryId("all");
             onCategoryChange("all");
         }
         wasOpenRef.current = open;
-    }, [onCategoryChange, open]);
+    }, [canManage, onCategoryChange, open]);
 
     useEffect(() => {
         listRef.current?.scrollTo({ top: 0 });
@@ -230,12 +233,14 @@ export function CanvasAgentSkillLibraryModal({
                             ))}
                         </div>
 
-                        <div className="canvas-agent-skill-library-category-group">
-                            <div className="canvas-agent-skill-library-category-heading">{t("canvasA.skillLibrary.marketCategories")}</div>
-                            <SkillTab active={tab === "market" && category === "all"} label={t("canvasA.skillLibrary.allSkills")} count={marketplaceCategoryTotal} onClick={() => changeTab("market")} />
-                            {!curationState.curation?.enabled &&
-                                categoryItems.map((item) => <SkillTab key={item.value} active={tab === "market" && category === item.value} label={item.label} count={item.count} onClick={() => selectMarketplaceCategory(item.value)} />)}
-                        </div>
+                        {canManage ? (
+                            <div className="canvas-agent-skill-library-category-group">
+                                <div className="canvas-agent-skill-library-category-heading">{t("canvasA.skillLibrary.marketCategories")}</div>
+                                <SkillTab active={tab === "market" && category === "all"} label={t("canvasA.skillLibrary.allSkills")} count={marketplaceCategoryTotal} onClick={() => changeTab("market")} />
+                                {!curationState.curation?.enabled &&
+                                    categoryItems.map((item) => <SkillTab key={item.value} active={tab === "market" && category === item.value} label={item.label} count={item.count} onClick={() => selectMarketplaceCategory(item.value)} />)}
+                            </div>
+                        ) : null}
                     </nav>
                 </aside>
 
@@ -260,6 +265,7 @@ export function CanvasAgentSkillLibraryModal({
                                 categories={categories}
                                 selected={selectedSkillIds.includes(skill.skillId)}
                                 canSelect={selectedCount < AGENT_PINNED_SKILL_LIMIT || selectedSkillIds.includes(skill.skillId)}
+                                canManage={canManage}
                                 onToggle={() => onToggle(skill.skillId)}
                                 onInstall={() => onInstall(skill)}
                             />
@@ -274,7 +280,7 @@ export function CanvasAgentSkillLibraryModal({
                             <div className="canvas-agent-skill-library-state" style={{ color: theme.node.muted }}>
                                 <Blocks className="size-6" aria-hidden="true" />
                                 <span>{emptyText}</span>
-                                {tab !== "market" ? (
+                                {tab !== "market" && canManage ? (
                                     <Button size="small" onClick={() => changeTab("market")}>
                                         {t("canvasA.skillLibrary.browseMarket")}
                                     </Button>
@@ -323,6 +329,7 @@ function SkillLibraryCard({
     categories,
     selected,
     canSelect,
+    canManage,
     onToggle,
     onInstall,
 }: {
@@ -332,6 +339,7 @@ function SkillLibraryCard({
     categories: SkillCategory[];
     selected: boolean;
     canSelect: boolean;
+    canManage: boolean;
     onToggle: () => void;
     onInstall: () => Promise<void>;
 }) {
@@ -387,11 +395,11 @@ function SkillLibraryCard({
                             >
                                 {selected ? t("canvasA.skillLibrary.pinned") : t("canvasA.skillLibrary.pin")}
                             </Button>
-                        ) : (
+                        ) : canManage ? (
                             <Button size="small" icon={<Plus className="size-3.5" />} loading={installing} disabled={installing} onClick={() => void install()}>
                                 {t("canvasA.skillLibrary.add")}
                             </Button>
-                        )}
+                        ) : null}
                     </div>
                 </div>
                 <div className="canvas-agent-skill-card-meta" style={{ color: theme.node.muted }}>

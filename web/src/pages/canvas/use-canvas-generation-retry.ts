@@ -1,5 +1,5 @@
 import { translate } from "@/i18n";
-import { hasSkillLibraryAccess } from "@/lib/skill-access";
+import { canViewSkills } from "@/lib/skill-access";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 
@@ -384,7 +384,7 @@ export function useCanvasGenerationRetry({
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, ...failure } } : item)));
                 return;
             }
-            let skillMetadata: SkillRuntimeMetadata = hasSkillLibraryAccess()
+            let skillMetadata: SkillRuntimeMetadata = canViewSkills()
                 ? {
                       skillIds: node.metadata?.skillIds || [],
                       skillVersions: node.metadata?.skillVersions || [],

@@ -51,9 +51,10 @@ func TestRegisterCanvasAPIExposesOpenAPIAndProjects(t *testing.T) {
 		t.Fatalf("openapi.yaml status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 
+	// 场景预设是不含用户数据的公开只读目录（与改动前一致）。
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/skills/presets", nil))
-	if recorder.Code != http.StatusUnauthorized || strings.Contains(recorder.Body.String(), `"presets"`) {
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"presets"`) {
 		t.Fatalf("skills presets status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }

@@ -35,8 +35,14 @@ func TestCommerceSkillOptionsExposeOnlyOwnedSelectionMetadata(t *testing.T) {
 	if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Data.Skills) != 1 || response.Data.Skills[0]["skillId"] != "owned" || len(response.Data.Skills[0]) != 4 {
+	// 夹具中的公开技能已加入当前账号，因此元数据包含 owned 与公开技能两项；每项只有 4 个字段。
+	if len(response.Data.Skills) != 2 || response.Data.Skills[0]["skillId"] != "owned" {
 		t.Fatalf("unexpected metadata %s", out.Body.String())
+	}
+	for _, skill := range response.Data.Skills {
+		if len(skill) != 4 {
+			t.Fatalf("metadata leaked fields: %#v", skill)
+		}
 	}
 	if strings.Contains(out.Body.String(), "SECRET_BODY") || out.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatal("content or cache boundary failed")
@@ -44,7 +50,11 @@ func TestCommerceSkillOptionsExposeOnlyOwnedSelectionMetadata(t *testing.T) {
 	if unauth := skillAuthorizationRequest(router, http.MethodGet, "/api/ecommerce/skills/options", "", nil); unauth.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth=%d", unauth.Code)
 	}
-	if detail := skillAuthorizationRequest(router, http.MethodGet, "/api/skills/owned", "skill-member", nil); detail.Code != http.StatusForbidden {
-		t.Fatalf("detail=%d", detail.Code)
+	// 本人技能可读；他人私有技能仍然不可读（正文归属校验不因登录而放开）。
+	if detail := skillAuthorizationRequest(router, http.MethodGet, "/api/skills/owned", "skill-member", nil); detail.Code != http.StatusOK {
+		t.Fatalf("own detail=%d %s", detail.Code, detail.Body.String())
+	}
+	if detail := skillAuthorizationRequest(router, http.MethodGet, "/api/skills/foreign", "skill-member", nil); detail.Code != http.StatusForbidden {
+		t.Fatalf("foreign detail=%d", detail.Code)
 	}
 }

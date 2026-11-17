@@ -216,7 +216,8 @@ describe("Agent SSE recovery", () => {
 });
 
 describe("Agent admission replay and durable pending records", () => {
-    const input: CreateAgentRunInput = { canvasId: "canvas", prompt: "generate", model: "original", idempotencyKey: "stable-key-123" };
+    // 普通登录用户的技能固定 ID 会随请求提交；后端再按归属校验。
+    const input: CreateAgentRunInput = { canvasId: "canvas", prompt: "generate", model: "original", idempotencyKey: "stable-key-123", pinnedSkillIds: ["installed-skill"] };
     it("retries with a frozen original body/key and a bounded HTTP timeout", async () => {
         const bodies: unknown[] = [];
         const mutable = { ...input };
@@ -228,7 +229,7 @@ describe("Agent admission replay and durable pending records", () => {
             return { run: { id: "accepted" } };
         };
         expect(await api.createAgentRun(mutable)).toMatchObject({ run: { id: "accepted" } });
-        const expectedBody = { ...input, pinnedSkillIds: [] };
+        const expectedBody = { ...input };
         expect(bodies).toEqual([expectedBody, expectedBody, expectedBody]);
     });
 

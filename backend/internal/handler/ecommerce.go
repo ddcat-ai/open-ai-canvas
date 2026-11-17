@@ -385,7 +385,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"status": req.Status})
 	})
-	r.POST("/ecommerce/skills/prompt", requireSkillAdministration(svc), func(c *gin.Context) {
+	// 技能正文读取（只读本次策划选择）对登录用户开放，归属/启用校验仍在 service 层。
+	r.POST("/ecommerce/skills/prompt", requireSkillReader(svc), func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)

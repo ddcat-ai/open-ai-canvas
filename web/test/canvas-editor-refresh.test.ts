@@ -75,7 +75,7 @@ const navigate = () => {};
 export const App = { useApp: () => ({ message }) };
 export const useNavigate = () => navigate;
 export const useLocation = () => ({ state: null });
-export const useSkillLibraryAccess = () => false;
+export const useCanViewSkills = () => false;
 export const translate = key => key;
 export const markAgentCanvasEntrance = () => {};
 export const agentCanvasFocusTargets = () => null;

@@ -1,4 +1,4 @@
-import { hasSkillLibraryAccess } from "@/lib/skill-access";
+import { canViewSkills } from "@/lib/skill-access";
 import { compactApiParams, http } from "@/services/api/request";
 import type { Project } from "@/services/api/projects";
 import type { ThinkingRequest } from "@/lib/text-thinking";
@@ -533,7 +533,7 @@ export type DramaDraft = {
 };
 
 function withoutRestrictedSkillRefs<T extends { settings?: Partial<DramaSettings> }>(input: T): T {
-    if (hasSkillLibraryAccess() || !input.settings) return input;
+    if (canViewSkills() || !input.settings) return input;
     const { bibleSkill, scriptSkill, promptSkill, ...settings } = input.settings;
     return { ...input, settings };
 }

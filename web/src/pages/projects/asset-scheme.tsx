@@ -1,4 +1,4 @@
-import { useSkillLibraryAccess } from "@/lib/skill-access";
+import { useCanViewSkills } from "@/lib/skill-access";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input } from "antd";
@@ -80,7 +80,7 @@ export function AssetSchemePicker({
     imageModel?: DramaModelOption;
 }) {
     const { modal } = App.useApp();
-    const canUseSkills = useSkillLibraryAccess();
+    const canUseSkills = useCanViewSkills();
     const catalogQuery = useAssetSchemes();
     const catalog = catalogQuery.data;
     const [tab, setTab] = useState<"character" | "scene">("character");

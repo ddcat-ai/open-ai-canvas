@@ -1,4 +1,4 @@
-import { useSkillLibraryAccess } from "@/lib/skill-access";
+import { useCanViewSkills } from "@/lib/skill-access";
 import { translate } from "@/i18n";
 import { markAgentCanvasEntrance } from "@/lib/canvas/agent-canvas-entrance";
 import { agentCanvasFocusTargets, type AgentCanvasFocus } from "@/lib/canvas/agent-canvas-focus";
@@ -99,7 +99,7 @@ export function useCanvasProjectLifecycle({
     const hydrated = useCanvasStore((state) => state.hydrated);
     const sessionHydrated = useUserStore((state) => state.hydrated);
     const userId = useUserStore((state) => state.user?.id);
-    const canUseSkills = useSkillLibraryAccess();
+    const canUseSkills = useCanViewSkills();
     const openProject = useCanvasStore((state) => state.openProject);
     const updateProject = useCanvasStore((state) => state.updateProject);
     const renameProject = useCanvasStore((state) => state.renameProject);
