@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/viralvideo"
 )
 
 // 商品视频复刻（影棚视频的一种创作模式）的项目、素材与 @ 引用。
@@ -232,6 +233,7 @@ type VideoReplicationCounts struct {
 }
 
 type VideoReplicationAnalysis struct {
+	Viral *viralvideo.State `json:"viral,omitempty"`
 	// voiceCast 是分析结束时 Agent 推荐的说话人音色，单独写入项目，不随分析 JSON 保存。
 	voiceCast       VideoReplicationVoiceCast
 	Voice           *VideoReplicationVoice          `json:"voice,omitempty"`
@@ -410,6 +412,9 @@ func videoReplicationHasTarget(value, target string) bool {
 }
 
 func validVideoReplicationType(value string) bool {
+	if value == VideoReplicationTypeViral {
+		return true
+	}
 	for _, item := range strings.Split(value, ",") {
 		item = strings.TrimSpace(item)
 		if item != "" && videoReplicationTargetCategory[item] == "" {
@@ -431,6 +436,12 @@ func (s *Service) CreateVideoReplicationProject(userID string, input VideoReplic
 	if err := applyVideoReplicationInput(project, input); err != nil {
 		return nil, err
 	}
+	if project.VideoType == VideoReplicationTypeViral {
+		if err := s.requireViralVideo(); err != nil {
+			return nil, err
+		}
+		project.AnalysisJSON = viralAnalysisJSON(viralvideo.DefaultState())
+	}
 	if err := s.repo.CreateVideoReplicationProject(project); err != nil {
 		return nil, err
 	}
@@ -450,6 +461,9 @@ func applyVideoReplicationInput(project *model.VideoReplicationProject, input Vi
 			return BadAuthRequest("替换目标无效")
 		}
 		project.VideoType = strings.Join(videoReplicationTargets(*input.VideoType), ",")
+		if *input.VideoType == VideoReplicationTypeViral {
+			project.VideoType = VideoReplicationTypeViral
+		}
 	}
 	if input.Prompt != nil {
 		if utf8.RuneCountInString(*input.Prompt) > videoReplicationMaxPrompt {
@@ -551,6 +565,9 @@ func (s *Service) UpdateVideoReplicationProject(userID, id string, input VideoRe
 	project, err := s.repo.VideoReplicationProject(userID, id)
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
+	}
+	if project.VideoType == VideoReplicationTypeViral || input.VideoType != nil && *input.VideoType == VideoReplicationTypeViral {
+		return nil, BadAuthRequest("爆款策划请通过带修订号的策划接口保存，不能切换已有项目的创作模式")
 	}
 	if err := applyVideoReplicationInput(project, input); err != nil {
 		return nil, err
@@ -668,6 +685,16 @@ func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (
 	if view.Mentions == nil {
 		view.Mentions = []VideoReplicationMention{}
 	}
+	if project.VideoType == VideoReplicationTypeViral {
+		for i := range view.Runs {
+			view.Runs[i].Prompt = ""
+		}
+		if view.Storyboard != nil {
+			for i := range view.Storyboard.Shots {
+				view.Storyboard.Shots[i].Prompt = ""
+			}
+		}
+	}
 	return view, nil
 }
 
@@ -749,6 +776,11 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	release, err := s.lockViralEdit(project)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { release() }()
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中，请等待分析完成后再调整素材")
 	}
@@ -776,6 +808,17 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 	}
 	if category == model.VideoReplicationAssetVoiceAudio {
 		limit = videoReplicationMaxVoiceAudios
+	}
+	if project.VideoType == VideoReplicationTypeViral {
+		switch category {
+		case model.VideoReplicationAssetProductImage, model.VideoReplicationAssetProductDetailImage:
+		case model.VideoReplicationAssetReferenceVideo:
+			limit = 1
+		case model.VideoReplicationAssetVoiceAudio:
+			limit = 3
+		default:
+			return nil, BadAuthRequest("爆款策划只接受商品图、分镜参考图、参考视频与音色")
+		}
 	}
 	if sameCategory >= limit {
 		return nil, BadAuthRequest(fmt.Sprintf("%s最多 %d 个", videoReplicationCategoryLabels[category], limit))
@@ -832,6 +875,32 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 		if resource.DurationMs > videoReplicationMaxVoiceMs+500 {
 			return nil, BadAuthRequest(fmt.Sprintf("参考音色时长 %.1f 秒，最长 %d 秒；请剪成一段清晰的单人说话片段", float64(resource.DurationMs)/1000, videoReplicationMaxVoiceMs/1000))
 		}
+		if project.VideoType == VideoReplicationTypeViral {
+			mime := strings.ToLower(resource.MimeType)
+			if mime != "audio/mpeg" && mime != "audio/wav" && mime != "audio/x-wav" && mime != "audio/wave" {
+				return nil, BadAuthRequest("爆款音色只接受 MP3 或 WAV")
+			}
+			err := s.withVideoReplicationResourceFile(userID, resource.ID, 20<<20, func(_ *model.Resource, path string) error {
+				probe, err := probeMediaFile(context.Background(), path)
+				if err != nil {
+					return err
+				}
+				asset.DurationMs = probe.DurationMs
+				return nil
+			})
+			if err != nil || asset.DurationMs <= 0 {
+				return nil, BadAuthRequest("无法读取音色真实时长，请检查音频文件与媒体解析配置")
+			}
+			voiceMs := asset.DurationMs
+			for _, existing := range assets {
+				if existing.Category == category {
+					voiceMs += existing.DurationMs
+				}
+			}
+			if voiceMs > 15000 {
+				return nil, BadAuthRequest("音色合计不能超过 15 秒")
+			}
+		}
 		// 多段参考音色一起作为参考音频发送，模型按合计时长限制（Seedance 2.0 合计 ≤15 秒）。
 		var voiceMs int64
 		for _, existing := range assets {
@@ -865,6 +934,13 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 	if err := s.repo.CreateVideoReplicationAsset(asset); err != nil {
 		return nil, err
 	}
+	if project.VideoType == VideoReplicationTypeViral {
+		if err := s.invalidateViralVideoAssets(project); err != nil {
+			return nil, err
+		}
+		release()
+		release = func() {}
+	}
 	return s.VideoReplicationProject(userID, projectID)
 }
 
@@ -877,6 +953,11 @@ func (s *Service) DeleteVideoReplicationAsset(userID, projectID, assetID string)
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	release, err := s.lockViralEdit(project)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { release() }()
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中，请等待分析完成后再调整素材")
 	}
@@ -892,6 +973,13 @@ func (s *Service) DeleteVideoReplicationAsset(userID, projectID, assetID string)
 			return nil, err
 		}
 	}
+	if project.VideoType == VideoReplicationTypeViral {
+		if err := s.invalidateViralVideoAssets(project); err != nil {
+			return nil, err
+		}
+		release()
+		release = func() {}
+	}
 	return s.VideoReplicationProject(userID, projectID)
 }
 
@@ -902,14 +990,27 @@ func (s *Service) ReorderVideoReplicationAssets(userID, projectID string, input 
 	if _, ok := videoReplicationCategoryLabels[input.Category]; !ok {
 		return nil, BadAuthRequest("素材类别无效")
 	}
-	if _, err := s.repo.VideoReplicationProject(userID, projectID); err != nil {
+	project, err := s.repo.VideoReplicationProject(userID, projectID)
+	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	release, err := s.lockViralEdit(project)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { release() }()
 	if input.PrimaryID != "" && !containsString(input.IDs, input.PrimaryID) {
 		return nil, BadAuthRequest("主素材必须属于同一类别")
 	}
 	if err := s.repo.ReorderVideoReplicationAssets(userID, projectID, input.Category, input.IDs, input.PrimaryID); err != nil {
 		return nil, BadAuthRequest(err.Error())
+	}
+	if project.VideoType == VideoReplicationTypeViral {
+		if err := s.invalidateViralVideoAssets(project); err != nil {
+			return nil, err
+		}
+		release()
+		release = func() {}
 	}
 	return s.VideoReplicationProject(userID, projectID)
 }
@@ -919,8 +1020,12 @@ func (s *Service) UpdateVideoReplicationStoryboard(userID, projectID string, rev
 	if err := s.requireVideoReplication(); err != nil {
 		return nil, err
 	}
-	if _, err := s.repo.VideoReplicationProject(userID, projectID); err != nil {
+	project, err := s.repo.VideoReplicationProject(userID, projectID)
+	if err != nil {
 		return nil, videoReplicationNotFound(err)
+	}
+	if project.VideoType == VideoReplicationTypeViral {
+		return nil, BadAuthRequest("爆款剧本请通过策划编辑接口保存")
 	}
 	normalized, err := normalizeVideoReplicationStoryboard(storyboard, nil)
 	if err != nil {

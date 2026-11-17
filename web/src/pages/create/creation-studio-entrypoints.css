@@ -1,0 +1,123 @@
+.creation-studio-entrypoints {
+    margin-block: var(--space-6);
+    color: var(--user-ink);
+}
+
+.creation-studio-entrypoints-heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-bottom: var(--space-4);
+}
+
+.creation-studio-entrypoints-heading span {
+    color: var(--user-ink-soft);
+    font-size: var(--fs-caption);
+}
+
+.creation-studio-entrypoints-heading h2 {
+    margin: var(--space-2) 0 0;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+}
+
+.creation-studio-entrypoints-heading > p {
+    margin: 0;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.creation-studio-entrypoints-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: var(--space-3);
+}
+
+.creation-studio-entrypoint {
+    display: block;
+    min-width: 0;
+    border: 1px solid var(--user-border);
+    border-radius: var(--user-radius-card);
+    padding: var(--space-5);
+    background: var(--user-surface);
+    color: var(--user-ink);
+    text-decoration: none;
+    transition:
+        background var(--user-motion),
+        border-color var(--user-motion);
+}
+
+.creation-studio-entrypoint.is-featured {
+    background: color-mix(in srgb, var(--user-accent-soft) 45%, var(--user-surface));
+    border-color: color-mix(in srgb, var(--user-accent) 25%, var(--user-border));
+}
+
+.creation-studio-entrypoint:hover {
+    background: var(--user-surface-hover);
+    border-color: var(--user-border-strong);
+    color: var(--user-ink);
+}
+
+.creation-studio-entrypoint:focus-visible {
+    outline: 2px solid var(--control-focus-ring);
+    outline-offset: 3px;
+}
+
+.creation-studio-entrypoint-top {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.creation-studio-entrypoint-top > svg {
+    width: 16px;
+    height: 16px;
+    margin-left: auto;
+}
+
+.creation-studio-entrypoint-icon {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border-radius: var(--user-radius-control);
+    background: var(--user-surface-muted);
+    color: var(--user-ink);
+}
+
+.creation-studio-entrypoint-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+.creation-studio-entrypoint h3 {
+    margin: var(--space-4) 0 var(--space-2);
+    color: inherit;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.creation-studio-entrypoint > p {
+    margin: 0;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.8;
+}
+
+@media (max-width: 639px) {
+    .creation-studio-entrypoints-heading {
+        align-items: start;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .creation-studio-entrypoint {
+        transition: none;
+    }
+}

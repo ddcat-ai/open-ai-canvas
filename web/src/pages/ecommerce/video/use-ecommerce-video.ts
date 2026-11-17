@@ -576,7 +576,12 @@ export function useEcommerceVideo() {
     const refreshProjects = useCallback(async () => {
         try {
             const summaries = await listVideoReplicationProjects();
-            const details = await Promise.all(summaries.slice(0, 24).map((item) => getVideoReplicationProject(item.id).catch(() => null)));
+            const details = await Promise.all(
+                summaries
+                    .filter((item) => item.videoType !== "viral")
+                    .slice(0, 24)
+                    .map((item) => getVideoReplicationProject(item.id).catch(() => null)),
+            );
             // 只展示真正提交过的项目：还停在草稿、没有参考视频的解析草稿不进作品区。
             setProjects(details.filter((item): item is VideoReplicationProject => Boolean(item && (item.status !== "draft" || item.outputs.length))));
         } catch {

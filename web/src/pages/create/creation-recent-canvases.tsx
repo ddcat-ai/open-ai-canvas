@@ -13,6 +13,7 @@ import { canvasDraftNavigationState, useCanvasStore } from "@/stores/canvas/use-
 import { useUserStore } from "@/stores/use-user-store";
 import { RelativeTime } from "@/components/ui/product/relative-time";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { CreationStudioEntrypoints } from "./creation-studio-entrypoints";
 
 const RECENT_COUNT = 4;
 
@@ -68,69 +69,72 @@ export function CreationRecentCanvases({ onRequireLogin }: { onRequireLogin: () 
     };
 
     return (
-        <section className="creation-recent-canvases" aria-labelledby="creation-recent-title">
-            <header className="creation-section-heading">
-                <h2 id="creation-recent-title">
-                    <Clock3 aria-hidden="true" />
-                    {t("create.recent.title")}
-                </h2>
-                <Link to="/canvas" className="creation-section-link">
-                    {t("create.recent.viewAll")}
-                    <ArrowUpRight aria-hidden="true" />
-                </Link>
-            </header>
-            <div className="creation-canvas-strip creation-scrollbar" role="list" aria-label={t("create.recent.listLabel")} aria-busy={loading}>
-                <div className="creation-canvas-strip-item" role="listitem">
-                    <button type="button" className="creation-canvas-tile is-create" disabled={!sessionHydrated || !canvasHydrated || creating} onClick={() => void createCanvas()} onPointerEnter={preload} onFocus={preload}>
-                        <span className="creation-canvas-thumbnail is-create">{creating ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}</span>
-                        <span className="creation-canvas-copy">
-                            <strong>{creating ? t("create.recent.creating") : t("create.recent.create")}</strong>
-                            <small>{t("create.recent.fromBlank")}</small>
-                        </span>
-                    </button>
-                </div>
-                {loading ? (
-                    Array.from({ length: RECENT_COUNT }, (_, index) => (
-                        <div key={index} className="creation-canvas-strip-item creation-canvas-skeleton" role="listitem" aria-label={t("create.recent.loading")}>
-                            <span />
-                            <span />
-                        </div>
-                    ))
-                ) : userId && recentQuery.isError ? (
-                    <div className="creation-canvas-strip-state" role="listitem">
-                        <span role="alert">{t("create.recent.loadFailed")}</span>
-                        <button type="button" onClick={() => void recentQuery.refetch()} disabled={recentQuery.isFetching}>
-                            {recentQuery.isFetching ? t("create.recent.retrying") : t("common.retry")}
+        <>
+            <CreationStudioEntrypoints />
+            <section className="creation-recent-canvases" aria-labelledby="creation-recent-title">
+                <header className="creation-section-heading">
+                    <h2 id="creation-recent-title">
+                        <Clock3 aria-hidden="true" />
+                        {t("create.recent.title")}
+                    </h2>
+                    <Link to="/canvas" className="creation-section-link">
+                        {t("create.recent.viewAll")}
+                        <ArrowUpRight aria-hidden="true" />
+                    </Link>
+                </header>
+                <div className="creation-canvas-strip creation-scrollbar" role="list" aria-label={t("create.recent.listLabel")} aria-busy={loading}>
+                    <div className="creation-canvas-strip-item" role="listitem">
+                        <button type="button" className="creation-canvas-tile is-create" disabled={!sessionHydrated || !canvasHydrated || creating} onClick={() => void createCanvas()} onPointerEnter={preload} onFocus={preload}>
+                            <span className="creation-canvas-thumbnail is-create">{creating ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}</span>
+                            <span className="creation-canvas-copy">
+                                <strong>{creating ? t("create.recent.creating") : t("create.recent.create")}</strong>
+                                <small>{t("create.recent.fromBlank")}</small>
+                            </span>
                         </button>
                     </div>
-                ) : recentProjects.length ? (
-                    recentProjects.map((project) => (
-                        <div className="creation-canvas-strip-item" role="listitem" key={project.id}>
-                            <Link to={`/canvas/${project.id}`} className="creation-canvas-tile" onPointerEnter={preload} onFocus={preload} title={project.title}>
-                                <span className="creation-canvas-thumbnail" aria-hidden="true">
-                                    <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage />
-                                </span>
-                                <span className="creation-canvas-copy">
-                                    <strong>{project.title || t("create.recent.untitledCanvas")}</strong>
-                                    <small>
-                                        {t("create.recent.nodeCount", { count: project.nodeCount })} · <RelativeTime value={project.updatedAt} />
-                                    </small>
-                                </span>
-                            </Link>
-                        </div>
-                    ))
-                ) : (
-                    <div className="creation-canvas-strip-state" role="listitem">
-                        <PanelsTopLeft aria-hidden="true" />
-                        <span>{userId ? t("create.recent.empty") : t("create.recent.loginHint")}</span>
-                        {!userId ? (
-                            <button type="button" onClick={onRequireLogin}>
-                                {t("shell.login")}
+                    {loading ? (
+                        Array.from({ length: RECENT_COUNT }, (_, index) => (
+                            <div key={index} className="creation-canvas-strip-item creation-canvas-skeleton" role="listitem" aria-label={t("create.recent.loading")}>
+                                <span />
+                                <span />
+                            </div>
+                        ))
+                    ) : userId && recentQuery.isError ? (
+                        <div className="creation-canvas-strip-state" role="listitem">
+                            <span role="alert">{t("create.recent.loadFailed")}</span>
+                            <button type="button" onClick={() => void recentQuery.refetch()} disabled={recentQuery.isFetching}>
+                                {recentQuery.isFetching ? t("create.recent.retrying") : t("common.retry")}
                             </button>
-                        ) : null}
-                    </div>
-                )}
-            </div>
-        </section>
+                        </div>
+                    ) : recentProjects.length ? (
+                        recentProjects.map((project) => (
+                            <div className="creation-canvas-strip-item" role="listitem" key={project.id}>
+                                <Link to={`/canvas/${project.id}`} className="creation-canvas-tile" onPointerEnter={preload} onFocus={preload} title={project.title}>
+                                    <span className="creation-canvas-thumbnail" aria-hidden="true">
+                                        <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage />
+                                    </span>
+                                    <span className="creation-canvas-copy">
+                                        <strong>{project.title || t("create.recent.untitledCanvas")}</strong>
+                                        <small>
+                                            {t("create.recent.nodeCount", { count: project.nodeCount })} · <RelativeTime value={project.updatedAt} />
+                                        </small>
+                                    </span>
+                                </Link>
+                            </div>
+                        ))
+                    ) : (
+                        <div className="creation-canvas-strip-state" role="listitem">
+                            <PanelsTopLeft aria-hidden="true" />
+                            <span>{userId ? t("create.recent.empty") : t("create.recent.loginHint")}</span>
+                            {!userId ? (
+                                <button type="button" onClick={onRequireLogin}>
+                                    {t("shell.login")}
+                                </button>
+                            ) : null}
+                        </div>
+                    )}
+                </div>
+            </section>
+        </>
     );
 }

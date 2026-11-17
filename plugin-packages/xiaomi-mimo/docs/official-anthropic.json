@@ -1,0 +1,1225 @@
+[
+  [
+    {
+      "name": "messages",
+      "type": "array",
+      "isBold": true,
+      "required": true,
+      "description": "输入消息列表。<br />每个消息必须包含 <code class=\"schema-inline-code\">role</code> 和 <code class=\"schema-inline-code\">content</code> 字段。您可以指定单个用户角色消息，或包含多个用户和助手消息。如果最后一条消息使用助手角色，响应内容将直接从该消息的内容继续，这可以用来约束模型的响应。",
+      "children": [
+        {
+          "name": "role",
+          "type": "string",
+          "isBold": true,
+          "required": true,
+          "description": "消息的角色。<br />可选值：<code class=\"schema-inline-code\">user</code>，<code class=\"schema-inline-code\">assistant</code>，<code class=\"schema-inline-code\">system</code>"
+        },
+        {
+          "name": "content",
+          "type": [
+            "string",
+            "array"
+          ],
+          "isBold": true,
+          "required": true,
+          "children": [
+            {
+              "name": "Text content",
+              "type": "string",
+              "isBold": false,
+              "description": "消息的文本内容。"
+            },
+            {
+              "name": "Array of content parts",
+              "type": "array",
+              "isBold": false,
+              "description": "一个包含多个具有特定类型的内容部分的数组。例如，文本、图像、工具使用、工具结果和思考。<br /><blockquote class=\"schema-blockquote\">目前，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型支持图像、音频或视频输入。</blockquote>",
+              "children": [
+                {
+                  "name": "Text",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "text",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "文本块的内容。<br />最小值：<code class=\"schema-inline-code\">1</code>"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "Image",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "source",
+                      "type": "object",
+                      "isBold": true,
+                      "required": true,
+                      "description": "图像数据通过 URL 或 Base64 提供。",
+                      "children": [
+                        {
+                          "name": "Base64ImageSource",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "data",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "Base64 编码的图像数据。"
+                            },
+                            {
+                              "name": "media_type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "媒体类型。<br />可选值：<code class=\"schema-inline-code\">image/jpeg</code>，<code class=\"schema-inline-code\">image/png</code>，<code class=\"schema-inline-code\">image/gif</code>，<code class=\"schema-inline-code\">image/webp</code>，<code class=\"schema-inline-code\">image/bmp</code>"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "图像源类型。<br />可选值：<code class=\"schema-inline-code\">base64</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "URLImageSource",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "图像的 URL。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "图像源类型。<br />可选值：<code class=\"schema-inline-code\">url</code>"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">image</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "Audio",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "source",
+                      "type": "object",
+                      "isBold": true,
+                      "required": true,
+                      "description": "音频数据通过 URL 或 Base64 提供。",
+                      "children": [
+                        {
+                          "name": "Base64AudioSource",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "data",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "Base64 编码的音频数据。"
+                            },
+                            {
+                              "name": "media_type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "媒体类型。<br />可选值：<code class=\"schema-inline-code\">audio/mpeg</code>，<code class=\"schema-inline-code\">audio/wav</code>，<code class=\"schema-inline-code\">audio/flac</code>，<code class=\"schema-inline-code\">audio/mp4</code>，<code class=\"schema-inline-code\">audio/ogg</code>"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "音频源类型。<br />可选值：<code class=\"schema-inline-code\">base64</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "URLAudioSource",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "音频的 URL。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "音频源类型。<br />可选值：<code class=\"schema-inline-code\">url</code>"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">audio</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "Video",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "source",
+                      "type": "object",
+                      "isBold": true,
+                      "required": true,
+                      "description": "视频数据通过 URL 或 Base64 提供。",
+                      "children": [
+                        {
+                          "name": "Base64VideoSource",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "data",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "Base64 编码的视频数据。"
+                            },
+                            {
+                              "name": "media_type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "媒体类型。<br />可选值：<code class=\"schema-inline-code\">video/mp4</code>，<code class=\"schema-inline-code\">video/quicktime</code>，<code class=\"schema-inline-code\">video/x-msvideo</code>，<code class=\"schema-inline-code\">video/x-ms-wmv</code>"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "视频源类型。<br />可选值：<code class=\"schema-inline-code\">base64</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "URLVideoSource",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "视频的 URL。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "视频源类型。<br />可选值：<code class=\"schema-inline-code\">url</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "fps",
+                          "type": "number",
+                          "isBold": true,
+                          "required": false,
+                          "defaultValue": "2",
+                          "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                        },
+                        {
+                          "name": "media_resolution",
+                          "type": "string",
+                          "isBold": true,
+                          "required": false,
+                          "defaultValue": "default",
+                          "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>, <code class=\"schema-inline-code\">max</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">video</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "Tool use",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "id",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "工具使用的唯一标识符。"
+                    },
+                    {
+                      "name": "input",
+                      "type": "object",
+                      "isBold": true,
+                      "required": true,
+                      "description": "使用工具时传入的参数对象。"
+                    },
+                    {
+                      "name": "name",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "工具名称。"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">tool_use</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "Tool result",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "tool_use_id",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "与本次结果对应的 <code class=\"schema-inline-code\">tool_use</code> 的 ID。"
+                    },
+                    {
+                      "name": "content",
+                      "type": [
+                        "string",
+                        "array"
+                      ],
+                      "isBold": true,
+                      "description": "工具执行后返回的结果。",
+                      "children": [
+                        {
+                          "name": "Text content",
+                          "type": "string",
+                          "isBold": false,
+                          "description": "消息的文本内容。"
+                        },
+                        {
+                          "name": "Array of content parts",
+                          "type": "array",
+                          "isBold": false,
+                          "description": "一个包含多个具有特定类型的内容部分的数组。 例如文本、图片、音频及视频等内容。",
+                          "children": [
+                            {
+                              "name": "Text",
+                              "type": "object",
+                              "isBold": false,
+                              "children": [
+                                {
+                                  "name": "text",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "文本块的内容。"
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                                }
+                              ]
+                            },
+                            {
+                              "name": "Image",
+                              "type": "object",
+                              "isBold": false,
+                              "children": [
+                                {
+                                  "name": "source",
+                                  "type": "object",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "图像数据通过 URL 或 Base64 提供。",
+                                  "children": [
+                                    {
+                                      "name": "Base64ImageSource",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "data",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "Base64 编码的图像数据。"
+                                        },
+                                        {
+                                          "name": "media_type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "媒体类型。<br />可选值：<code class=\"schema-inline-code\">image/jpeg</code>，<code class=\"schema-inline-code\">image/png</code>，<code class=\"schema-inline-code\">image/gif</code>，<code class=\"schema-inline-code\">image/webp</code>，<code class=\"schema-inline-code\">image/bmp</code>"
+                                        },
+                                        {
+                                          "name": "type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "图像源类型。<br />可选值：<code class=\"schema-inline-code\">base64</code>"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "URLImageSource",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "url",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "图像的 URL。"
+                                        },
+                                        {
+                                          "name": "type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "图像源类型。<br />可选值：<code class=\"schema-inline-code\">url</code>"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">image</code>"
+                                }
+                              ]
+                            },
+                            {
+                              "name": "Audio",
+                              "type": "object",
+                              "isBold": false,
+                              "children": [
+                                {
+                                  "name": "source",
+                                  "type": "object",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "音频数据通过 URL 或 Base64 提供。",
+                                  "children": [
+                                    {
+                                      "name": "Base64AudioSource",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "data",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "Base64 编码的音频数据。"
+                                        },
+                                        {
+                                          "name": "media_type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "媒体类型。<br />可选值：<code class=\"schema-inline-code\">audio/mpeg</code>，<code class=\"schema-inline-code\">audio/wav</code>，<code class=\"schema-inline-code\">audio/flac</code>，<code class=\"schema-inline-code\">audio/mp4</code>，<code class=\"schema-inline-code\">audio/ogg</code>"
+                                        },
+                                        {
+                                          "name": "type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "音频源类型。<br />可选值：<code class=\"schema-inline-code\">base64</code>"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "URLAudioSource",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "url",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "音频的 URL。"
+                                        },
+                                        {
+                                          "name": "type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "音频源类型。<br />可选值：<code class=\"schema-inline-code\">url</code>"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">audio</code>"
+                                }
+                              ]
+                            },
+                            {
+                              "name": "Video",
+                              "type": "object",
+                              "isBold": false,
+                              "children": [
+                                {
+                                  "name": "source",
+                                  "type": "object",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "视频数据通过 URL 或 Base64 提供。",
+                                  "children": [
+                                    {
+                                      "name": "Base64VideoSource",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "data",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "Base64 编码的视频数据。"
+                                        },
+                                        {
+                                          "name": "media_type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "媒体类型。<br />可选值：<code class=\"schema-inline-code\">video/mp4</code>，<code class=\"schema-inline-code\">video/quicktime</code>，<code class=\"schema-inline-code\">video/x-msvideo</code>，<code class=\"schema-inline-code\">video/x-ms-wmv</code>"
+                                        },
+                                        {
+                                          "name": "type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "视频源类型。<br />可选值：<code class=\"schema-inline-code\">base64</code>"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "URLVideoSource",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "url",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "视频的 URL。"
+                                        },
+                                        {
+                                          "name": "type",
+                                          "type": "string",
+                                          "isBold": true,
+                                          "required": true,
+                                          "description": "视频源类型。<br />可选值：<code class=\"schema-inline-code\">url</code>"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "name": "fps",
+                                      "type": "number",
+                                      "isBold": true,
+                                      "required": false,
+                                      "defaultValue": "2",
+                                      "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                                    },
+                                    {
+                                      "name": "media_resolution",
+                                      "type": "string",
+                                      "isBold": true,
+                                      "required": false,
+                                      "defaultValue": "default",
+                                      "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>, <code class=\"schema-inline-code\">max</code>"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">video</code>"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "is_error",
+                      "type": "boolean",
+                      "isBold": true
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">tool_result</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "Thinking",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "signature",
+                      "type": "string",
+                      "isBold": true,
+                      "description": "思考块的签名。"
+                    },
+                    {
+                      "name": "thinking",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "思考内容。"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">thinking</code>"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "isBold": true,
+      "required": true,
+      "description": "使用的模型名称。<br />可选值：<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code>"
+    },
+    {
+      "name": "max_tokens",
+      "type": "integer",
+      "isBold": true,
+      "required": false,
+      "description": "停止前生成的最大 token 数。<br />请注意，我们的模型可能在达到此最大值之前就停止。此参数仅指定要生成的绝对最大 token 数。<br /><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-flash</code> 的默认值 <code class=\"schema-inline-code\">131072</code></li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-pro</code> 的默认值 <code class=\"schema-inline-code\">131072</code></li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 的默认值 <code class=\"schema-inline-code\">131072</code></li></ul>所需范围：<code class=\"schema-inline-code\">[1, 131072]</code>"
+    },
+    {
+      "name": "stop_sequences",
+      "type": "array",
+      "isBold": true,
+      "required": false,
+      "description": "使模型停止生成的自定义文本序列。<br />我们的模型通常会在自然完成一轮对话后停止，这将导致响应的 <code class=\"schema-inline-code\">stop_reason</code> 为 <code class=\"schema-inline-code\">end_turn</code>。<br />如果您希望模型在遇到自定义文本字符串时停止生成，可以使用 <code class=\"schema-inline-code\">stop_sequences</code> 参数。"
+    },
+    {
+      "name": "stream",
+      "type": "boolean",
+      "isBold": true,
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否以流式输出方式回复。"
+    },
+    {
+      "name": "system",
+      "type": [
+        "string",
+        "array"
+      ],
+      "isBold": true,
+      "required": false,
+      "description": "系统提示词是向模型提供上下文与指令的一种方式，例如为模型指定特定目标或角色。",
+      "children": [
+        {
+          "name": "Text content",
+          "type": "string",
+          "isBold": false,
+          "description": "系统提示词的内容。"
+        },
+        {
+          "name": "Array of content parts",
+          "type": "array",
+          "isBold": false,
+          "children": [
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "文本内容。<br />最小长度：<code class=\"schema-inline-code\">1</code>"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "temperature",
+      "type": "number",
+      "isBold": true,
+      "required": false,
+      "description": "采样温度，控制模型生成文本的多样性。<br /><code class=\"schema-inline-code\">temperature</code> 越高，生成的文本更多样，反之，生成的文本更确定。<br /><blockquote class=\"schema-blockquote\">在思考模式下，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型不支持自定义 <code class=\"schema-inline-code\">temperature</code> 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 <code class=\"schema-inline-code\">1.0</code>。</blockquote><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 默认值为 <code class=\"schema-inline-code\">1.0</code></li></ul>所需范围：<code class=\"schema-inline-code\">[0, 1.5]</code>"
+    },
+    {
+      "name": "thinking",
+      "type": "object",
+      "isBold": true,
+      "required": false,
+      "description": "启用模型扩展思维的配置。<br /><blockquote class=\"schema-blockquote\">注意：在思考模式下的多轮工具调用过程中，模型会在返回 <code class=\"schema-inline-code\">tool_use</code> 内容块的同时返回 <code class=\"schema-inline-code\">thinking</code> 内容块。若要继续对话，建议在后续每次请求的 <code class=\"schema-inline-code\">messages</code> 数组中保留所有历史 <code class=\"schema-inline-code\">thinking</code> 内容块，以获得最佳表现。</blockquote><blockquote class=\"schema-blockquote\">在思考模式下，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型不支持自定义 <code class=\"schema-inline-code\">temperature</code> 和 <code class=\"schema-inline-code\">top_p</code> 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 <code class=\"schema-inline-code\">1.0</code> 和 <code class=\"schema-inline-code\">0.95</code>。</blockquote>",
+      "children": [
+        {
+          "name": "type",
+          "type": "string",
+          "isBold": true,
+          "required": true,
+          "description": "<ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 默认值为 <code class=\"schema-inline-code\">enabled</code></li></ul>可选值：<code class=\"schema-inline-code\">enabled</code>，<code class=\"schema-inline-code\">disabled</code>"
+        }
+      ]
+    },
+    {
+      "name": "tool_choice",
+      "type": "object",
+      "isBold": true,
+      "required": false,
+      "description": "控制模型如何使用提供的工具。",
+      "children": [
+        {
+          "name": "type",
+          "type": "string",
+          "isBold": true,
+          "required": true,
+          "description": "<ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">auto</code> 意味着模型将自动决定是否使用工具。</li></ul><blockquote class=\"schema-blockquote\">注意：当 <code class=\"schema-inline-code\">type</code> 传入非 <code class=\"schema-inline-code\">auto</code> 值时，后端会默认移除该字段，模型响应行为仍等同于 <code class=\"schema-inline-code\">auto</code> 模式（该逻辑保留调整的可能性）。</blockquote>可选值：<code class=\"schema-inline-code\">auto</code>"
+        },
+        {
+          "name": "disable_parallel_tool_use",
+          "type": "boolean",
+          "isBold": true,
+          "defaultValue": "false",
+          "description": "是否禁用并行工具使用。<br />如果设置为 true：<br /><ul class=\"schema-list\"><li class=\"schema-list-item\">当类型为 <code class=\"schema-inline-code\">auto</code> 时，模型将输出至多一个工具使用。</li></ul>"
+        }
+      ]
+    },
+    {
+      "name": "tools",
+      "type": "array",
+      "isBold": true,
+      "required": false,
+      "description": "模型可能会使用的工具的定义。<br />如果在 API 请求中包含工具，则模型可能会返回 <code class=\"schema-inline-code\">tool_use</code> 内容块，表示模型对这些工具的使用。您可以使用模型生成的工具输入运行这些工具，然后选择性地返回结果给模型，使用 <code class=\"schema-inline-code\">tool_result</code> 内容块。<br /><blockquote class=\"schema-blockquote\">注意：在思考模式下的多轮工具调用过程中，模型会在返回 <code class=\"schema-inline-code\">tool_use</code> 内容块的同时返回 <code class=\"schema-inline-code\">thinking</code> 内容块。若要继续对话，建议在后续每次请求的 <code class=\"schema-inline-code\">messages</code> 数组中保留所有历史 <code class=\"schema-inline-code\">thinking</code> 内容块，以获得最佳表现。</blockquote>工具定义包括：<br /><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">name</code>：工具的名称。</li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">description</code>：可选，但强烈推荐填写工具描述。</li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">input_schema</code>：工具输入形状的 JSON 模式，模型将在 <code class=\"schema-inline-code\"> tool_use </code> 输出内容块中生成。</li></ul>",
+      "children": [
+        {
+          "name": "name",
+          "type": "string",
+          "isBold": true,
+          "required": true,
+          "description": "工具名称。<br />模型将通过它调用该工具，并是在 <code class=\"schema-inline-code\">tool_use</code> 块中使用的名称。"
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "isBold": true,
+          "description": "工具的描述。<br />工具描述应尽可能详细。模型关于工具是什么以及如何使用的信息越多，执行表现就越好。您可以使用自然语言描述来强化工具输入 JSON 模式中的重要信息。"
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "isBold": true,
+          "description": "可选值：<code class=\"schema-inline-code\">custom</code>"
+        },
+        {
+          "name": "input_schema",
+          "type": "object",
+          "isBold": true,
+          "required": true,
+          "description": "工具输入形状的 JSON 模式，模型将在 <code class=\"schema-inline-code\">tool_use</code> 输出内容块中生成。",
+          "children": [
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "<code class=\"schema-inline-code\">input_schema</code> 的类型，仅为 <code class=\"schema-inline-code\">object</code>。<br />可选值：<code class=\"schema-inline-code\">object</code>"
+            },
+            {
+              "name": "properties",
+              "type": [
+                "object",
+                "null"
+              ],
+              "isBold": true,
+              "description": "工具输入的属性。"
+            },
+            {
+              "name": "required",
+              "type": [
+                "array",
+                "null"
+              ],
+              "isBold": true,
+              "description": "工具输入中必须包含的属性列表。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "top_p",
+      "type": "number",
+      "isBold": true,
+      "required": false,
+      "defaultValue": "0.95",
+      "description": "启用核采样。<br />在核采样机制中，我们会按概率从高到低的顺序，为生成每个后续 token 的所有候选结果计算累积概率分布，当累积概率达到 <code class=\"schema-inline-code\">top_p</code> 参数指定的阈值时，便会截断后续候选。请注意，你应仅调整 <code class=\"schema-inline-code\">temperature</code> 或 <code class=\"schema-inline-code\">top_p</code> 二者其一，不可同时修改。<br />此采样方式仅建议用于高级使用场景。通常情况下，你只需调整 <code class=\"schema-inline-code\">temperature</code> 参数即可满足需求。<br /><blockquote class=\"schema-blockquote\">在思考模式下，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型不支持自定义 <code class=\"schema-inline-code\">top_p</code> 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 <code class=\"schema-inline-code\">0.95</code>。</blockquote>所需范围：<code class=\"schema-inline-code\">[0.01, 1.0]</code>"
+    }
+  ],
+  [
+    {
+      "name": "id",
+      "type": "string",
+      "isBold": true,
+      "description": "该对话的唯一标识符。ID 的格式和长度可能会随时间而变化。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "对象类型，对于 Messages 始终为 <code class=\"schema-inline-code\">message</code>。"
+    },
+    {
+      "name": "role",
+      "type": "string",
+      "isBold": true,
+      "description": "生成消息的会话角色，始终为 <code class=\"schema-inline-code\">assistant</code>。"
+    },
+    {
+      "name": "content",
+      "type": "array",
+      "isBold": true,
+      "description": "模型生成的内容，由多个内容块组成。每个内容块都有一个 type。",
+      "children": [
+        {
+          "name": "Text",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "文本内容。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+            }
+          ]
+        },
+        {
+          "name": "Thinking",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "signature",
+              "type": "string",
+              "isBold": true,
+              "description": "思考块的签名。"
+            },
+            {
+              "name": "thinking",
+              "type": "string",
+              "isBold": true,
+              "description": "思考内容。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">thinking</code>"
+            }
+          ]
+        },
+        {
+          "name": "Tool use",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "工具使用的唯一标识符。"
+            },
+            {
+              "name": "input",
+              "type": "object",
+              "isBold": true,
+              "description": "使用工具时传入的参数对象。"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "description": "工具名称。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "内容的类型。<br />可选值：<code class=\"schema-inline-code\">tool_use</code>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "isBold": true,
+      "description": "使用的模型名称。"
+    },
+    {
+      "name": "stop_reason",
+      "type": "string",
+      "isBold": true,
+      "description": "消息完成的原因。<br />其取值可能为以下之一：<br /><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">end_turn</code>：模型达到自然停止点。</li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">max_tokens</code>：超过请求的 <code class=\"schema-inline-code\">max_tokens</code> 或模型的最大限制。</li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">tool_use</code>：模型调用了一个或多个工具。</li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">content_filter</code>：内容因触发过滤策略而被拦截。</li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">repetition_truncation</code>：模型检测到了复读。</li></ul>可选值：<code class=\"schema-inline-code\">end_turn</code>，<code class=\"schema-inline-code\">max_tokens</code>，<code class=\"schema-inline-code\">tool_use</code>，<code class=\"schema-inline-code\">content_filter</code>，<code class=\"schema-inline-code\">repetition_truncation</code>"
+    },
+    {
+      "name": "usage",
+      "type": "object",
+      "isBold": true,
+      "description": "计费和限流相关的使用量统计。",
+      "children": [
+        {
+          "name": "input_tokens",
+          "type": "integer",
+          "isBold": true,
+          "description": "使用的输入 token 数量。"
+        },
+        {
+          "name": "output_tokens",
+          "type": "integer",
+          "isBold": true,
+          "description": "使用的输出 token 数量。"
+        },
+        {
+          "name": "cache_read_input_tokens",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "isBold": true,
+          "description": "从缓存读取的输入 token 数量。"
+        }
+      ]
+    }
+  ],
+  [
+    {
+      "name": "SSE.event",
+      "type": "string",
+      "isBold": true,
+      "description": "描述的事件类型标识的字符串。<br />可选值：<code class=\"schema-inline-code\">message_start</code>，<code class=\"schema-inline-code\">content_block_start</code>，<code class=\"schema-inline-code\"> content_block_delta</code>，<code class=\"schema-inline-code\">content_block_stop</code>，<code class=\"schema-inline-code\">message_delta</code>，<code class=\"schema-inline-code\">message_stop</code>"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "每个服务器发送的事件包括一个命名事件类型和关联的 JSON 数据。<br />可选值：<code class=\"schema-inline-code\">message_start</code>，<code class=\"schema-inline-code\">content_block_start</code>，<code class=\"schema-inline-code\"> content_block_delta</code>，<code class=\"schema-inline-code\">content_block_stop</code>，<code class=\"schema-inline-code\">message_delta</code>，<code class=\"schema-inline-code\">message_stop</code>"
+    },
+    {
+      "name": "message",
+      "type": "object",
+      "isBold": true,
+      "description": "响应消息。",
+      "children": [
+        {
+          "name": "id",
+          "type": "string",
+          "isBold": true,
+          "description": "消息 ID。"
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "isBold": true,
+          "description": "可选值：<code class=\"schema-inline-code\">message</code>"
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "isBold": true,
+          "description": "可选值：<code class=\"schema-inline-code\">assistant</code>"
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "isBold": true,
+          "description": "模型名称。"
+        },
+        {
+          "name": "content",
+          "type": "array",
+          "isBold": true,
+          "description": "消息中的内容块数组。"
+        },
+        {
+          "name": "stop_reason",
+          "type": [
+            "string",
+            "null"
+          ],
+          "isBold": true,
+          "description": "消息完成的原因。"
+        }
+      ]
+    },
+    {
+      "name": "index",
+      "type": "integer",
+      "isBold": true,
+      "description": "内容块在消息中的位置。"
+    },
+    {
+      "name": "content_block",
+      "type": "object",
+      "isBold": true,
+      "description": "开始的内容块。",
+      "children": [
+        {
+          "name": "Text",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "文本内容块的头部；实际文本通过后续 delta 事件到达。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+            },
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "开头通常为空字符串；文本通过 <code class=\"schema-inline-code\">text_delta</code> 类型的 <code class=\"schema-inline-code\">content_block_delta</code> 事件附加。"
+            }
+          ]
+        },
+        {
+          "name": "Thinking",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "思考内容块的头部；实际思考内容通过后续 delta 事件到达。<br />可选值：<code class=\"schema-inline-code\">thinking</code>"
+            },
+            {
+              "name": "thinking",
+              "type": "string",
+              "isBold": true,
+              "description": "开头通常为空字符串；思考内容通过类型为 <code class=\"schema-inline-code\">thinking_delta</code> 的 <code class=\"schema-inline-code\">content_block_delta</code> 事件追加。"
+            }
+          ]
+        },
+        {
+          "name": "Tool use",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "可选值：<code class=\"schema-inline-code\">tool_use</code>"
+            },
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "工具使用的唯一标识符。"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "description": "工具名称。"
+            },
+            {
+              "name": "input",
+              "type": "object",
+              "isBold": true,
+              "description": "使用工具时传入的参数对象。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delta",
+      "type": "object",
+      "isBold": true,
+      "description": "实际响应内容。",
+      "children": [
+        {
+          "name": "Content block delta",
+          "type": "object",
+          "isBold": false,
+          "description": "内容块的增量数据。",
+          "children": [
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "可选值：<code class=\"schema-inline-code\">text_delta</code>，<code class=\"schema-inline-code\">thinking_delta</code>，<code class=\"schema-inline-code\">input_json_delta</code>"
+            },
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "增量数据的文本部分。"
+            },
+            {
+              "name": "thinking",
+              "type": "string",
+              "isBold": true,
+              "description": "增量数据的思考部分。"
+            },
+            {
+              "name": "partial_json",
+              "type": "string",
+              "isBold": true,
+              "description": "JSON 片段字符串。按到达顺序连接片段以形成完整的输入 JSON，然后解析。"
+            }
+          ]
+        },
+        {
+          "name": "Message delta",
+          "type": "object",
+          "isBold": false,
+          "description": "停止状态响应信息。",
+          "children": [
+            {
+              "name": "stop_reason",
+              "type": [
+                "string",
+                "null"
+              ],
+              "isBold": true,
+              "description": "消息完成的原因。<br />可选值: <code class=\"schema-inline-code\">end_turn</code>，<code class=\"schema-inline-code\">max_tokens</code>，<code class=\"schema-inline-code\">tool_use</code>，<code class=\"schema-inline-code\">content_filter</code>，<code class=\"schema-inline-code\">repetition_truncation</code>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "usage",
+      "type": [
+        "object",
+        "null"
+      ],
+      "isBold": true,
+      "description": "计费和限流相关的使用量统计。",
+      "children": [
+        {
+          "name": "input_tokens",
+          "type": "integer",
+          "isBold": true,
+          "description": "使用的输入 token 数量。"
+        },
+        {
+          "name": "output_tokens",
+          "type": "integer",
+          "isBold": true,
+          "description": "使用的输出 token 数量。"
+        },
+        {
+          "name": "cache_read_input_tokens",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "isBold": true,
+          "description": "从缓存读取的输入 token 数量。"
+        }
+      ]
+    }
+  ]
+]

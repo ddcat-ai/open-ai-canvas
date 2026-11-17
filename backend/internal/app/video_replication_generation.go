@@ -76,6 +76,9 @@ func (s *Service) GenerateVideoReplication(userID, projectID string, input Video
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	if project.VideoType == VideoReplicationTypeViral && (input.Regenerate || len(input.ShotIDs) > 0) {
+		return nil, BadAuthRequest("爆款策划支持重试未完成片段；修改剧本或重做已完成视频请重新预览确认")
+	}
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中，请等待分镜生成")
 	}
@@ -134,6 +137,9 @@ type videoReplicationTarget struct {
 // 原生直出只会提交一个整片任务；智能分段在「尾帧衔接」时按顺序一次只提交下一段，否则并行提交缺失片段。
 // 每次提交前按真实账单累计检查预算，超出即暂停，不会静默追加付费任务。
 func (s *Service) submitVideoReplication(project *model.VideoReplicationProject, plan *VideoReplicationPlan, key string, shotIDs []string, regenerate bool, traceID string) (int, string, error) {
+	if project.VideoType == VideoReplicationTypeViral {
+		return s.submitViralVideo(project, plan, key, shotIDs, regenerate, traceID)
+	}
 	checkLease, release, err := s.lockVideoReplicationBudget(project.ID)
 	if err != nil {
 		return 0, "", err
@@ -836,8 +842,12 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 		}
 	}
 	plan := videoReplicationPlan(project)
+	viralFirstPending := false
 	planValid := plan != nil && project.PlanConfirmedAt != nil && plan.Digest == videoReplicationDigest(project) && plan.StoryboardRevision == project.StoryboardRevision
 	storyboard := videoReplicationStoryboard(project)
+	if project.VideoType == VideoReplicationTypeViral && storyboard == nil && active == 0 {
+		return nil
+	}
 	// 原生直出：整片任务成功后，模型返回的视频直接成为成片版本，不经过 FFmpeg 剪辑；随后只读质量检查。
 	if plan != nil && plan.Strategy == VideoReplicationStrategyNative && plan.AudioMode != videoReplicationAudioTTS {
 		latest, err := s.repo.VideoReplicationRuns(project.UserID, project.ID)
@@ -877,8 +887,13 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 			if done[shot.ID] {
 				continue
 			}
-			if index > 0 && !tried[shot.ID] && done[storyboard.Shots[index-1].ID] {
-				submitted, failure, err := s.submitVideoReplication(project, plan, fmt.Sprintf("chain-%d", plan.ConfirmedAt.Unix()), []string{shot.ID}, false, "")
+			resumeFirst := index == 0 && project.VideoType == VideoReplicationTypeViral && strings.HasPrefix(viralState(project).RequestKey, "generate:")
+			if !tried[shot.ID] && (resumeFirst || index > 0 && done[storyboard.Shots[index-1].ID]) {
+				key := fmt.Sprintf("chain-%d", plan.ConfirmedAt.Unix())
+				if resumeFirst {
+					key = strings.TrimPrefix(viralState(project).RequestKey, "generate:")
+				}
+				submitted, failure, err := s.submitVideoReplication(project, plan, key, []string{shot.ID}, false, "")
 				if err != nil {
 					failure = err.Error()
 				}
@@ -902,6 +917,29 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 		active += retried
 		autoFailure = failure
 	}
+	if project.VideoType == VideoReplicationTypeViral && planValid {
+		latest, err := s.repo.VideoReplicationRuns(project.UserID, project.ID)
+		if err != nil {
+			return err
+		}
+		autoFailure = viralGenerationFailure(storyboard, latest)
+		if storyboard != nil && len(storyboard.Shots) > 0 && strings.HasPrefix(viralState(project).RequestKey, "generate:") {
+			viralFirstPending = true
+			for _, run := range latest {
+				if run.ShotID == storyboard.Shots[0].ID {
+					viralFirstPending = false
+					break
+				}
+			}
+		}
+		// A concurrent reader may have reserved a run while this sync was resuming.
+		active = 0
+		for _, run := range latest {
+			if videoReplicationRunActive(run.Status) {
+				active++
+			}
+		}
+	}
 	// 替换音频且分离出了原片伴奏：每段一生成完就开始在后台分离人声，等全部完成时多数段已经分离好。
 	if planValid && plan.Instrumental != "" {
 		if latest, err := s.repo.VideoReplicationRuns(project.UserID, project.ID); err == nil {
@@ -920,6 +958,15 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 	outputs, err := s.repo.VideoReplicationOutputs(project.UserID, project.ID)
 	if err != nil {
 		return err
+	}
+	if project.VideoType == VideoReplicationTypeViral && plan != nil {
+		currentOutputs := make([]model.VideoReplicationOutput, 0, len(outputs))
+		for _, output := range outputs {
+			if !output.CreatedAt.Before(plan.ConfirmedAt) {
+				currentOutputs = append(currentOutputs, output)
+			}
+		}
+		outputs = currentOutputs
 	}
 	wantAudio := plan != nil && (plan.AudioMode == videoReplicationAudioNative || plan.AudioMode == videoReplicationAudioOriginal || plan.AudioMode == videoReplicationAudioTTS)
 	composing, checking := false, false
@@ -998,6 +1045,8 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 		next, stage, progress = model.VideoReplicationStatusFailed, "成片质量检查未通过："+clipText(outputs[0].Error, 200), 100
 	case project.Paused:
 		next, stage = model.VideoReplicationStatusAnalyzed, project.PauseReason
+	case viralFirstPending && planValid:
+		next, stage, progress = model.VideoReplicationStatusGenerating, "正在恢复首段提交", 0
 	case project.Status == model.VideoReplicationStatusFailed && latestStatus == "":
 	case storyboard != nil:
 		next = model.VideoReplicationStatusAnalyzed

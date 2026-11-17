@@ -32,7 +32,7 @@ func TestVideoReplicationHTTPAuthenticationAndOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, item := range []any{
-		&model.SystemSetting{Key: "feature_availability", ValueJSON: `{"videoWorkbenchEnabled":true,"ecommerceVideoEnabled":true}`},
+		&model.SystemSetting{Key: "feature_availability", ValueJSON: `{"ecommerceEnabled":true,"videoWorkbenchEnabled":true,"ecommerceVideoEnabled":true}`},
 		&model.User{ID: "video-user", Username: "video-user", Role: model.UserRoleUser, Status: model.UserStatusActive},
 		&model.AuthSession{ID: "video-session", UserID: "video-user", TokenHash: auth.HashToken("http-test"), ExpiresAt: time.Now().Add(time.Hour)},
 		&model.VideoReplicationProject{ID: "foreign-video", UserID: "other", Title: "private project", Status: model.VideoReplicationStatusDraft},
@@ -52,6 +52,12 @@ func TestVideoReplicationHTTPAuthenticationAndOwnership(t *testing.T) {
 	}{
 		{"GET", "/api/video-replication/projects", false, 401},
 		{"POST", "/api/video-replication/projects", false, 401},
+		{"PATCH", "/api/video-replication/projects/foreign-video/viral", false, 401},
+		{"POST", "/api/video-replication/projects/foreign-video/viral-analyze", false, 401},
+		{"POST", "/api/video-replication/projects/foreign-video/viral-preview", false, 401},
+		{"POST", "/api/video-replication/projects/foreign-video/viral-generate", false, 401},
+		{"PATCH", "/api/video-replication/projects/foreign-video/viral", true, 404},
+		{"POST", "/api/video-replication/projects/foreign-video/viral-preview", true, 404},
 		{"GET", "/api/admin/video-replication", true, 403},
 		{"PUT", "/api/admin/video-replication", true, 403},
 		{"GET", "/api/admin/video-replication/projects/foreign-video", true, 403},

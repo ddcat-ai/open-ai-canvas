@@ -283,6 +283,9 @@ func (s *Service) ConfirmVideoReplicationPlan(userID, projectID string, input Vi
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	if project.VideoType == VideoReplicationTypeViral {
+		return nil, BadAuthRequest("爆款策划请先预览，再通过原创视频生成接口确认")
+	}
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中")
 	}
@@ -335,6 +338,7 @@ func requireConfirmedVideoReplicationPlan(project *model.VideoReplicationProject
 
 // 无协调器的轻量 Service（测试和嵌入调用）也共享同一项目锁。
 var videoReplicationBudgetFallbackMu sync.Mutex
+var errVideoReplicationBudgetBusy = &AppError{Status: 409, Code: 409, Message: "项目正在提交生成任务，请稍后重试"}
 
 func (s *Service) lockVideoReplicationBudget(projectID string) (func() error, func(), error) {
 	if s.coordinator == nil {
@@ -346,7 +350,7 @@ func (s *Service) lockVideoReplicationBudget(projectID string) (func() error, fu
 		return nil, nil, err
 	}
 	if !acquired {
-		return nil, nil, &AppError{Status: 409, Code: 409, Message: "项目正在提交生成任务，请稍后重试"}
+		return nil, nil, errVideoReplicationBudgetBusy
 	}
 	return func() error { return lease.Renew(context.Background()) }, lease.Release, nil
 }

@@ -1,0 +1,90 @@
+/* Product routes share the studio palette; admin and canvas retain their own surfaces. */
+.app-user-workspace.app-commerce-studio,
+.app-user-overlays.app-commerce-studio-overlays {
+    --studio-page: #f7f8fa;
+    --studio-panel: #ffffff;
+    --studio-panel-muted: #edf0f5;
+    --studio-panel-raised: #ffffff;
+    --studio-ink: #202633;
+    --studio-line: rgb(34 47 68 / 10%);
+    --user-page-bg: var(--studio-page);
+    --user-surface: var(--studio-panel);
+    --user-surface-raised: var(--studio-panel-raised);
+    --user-surface-muted: var(--studio-panel-muted);
+    --user-surface-hover: color-mix(in srgb, var(--studio-panel-muted) 80%, var(--studio-ink) 6%);
+    --user-border: var(--studio-line);
+    --user-border-strong: color-mix(in srgb, var(--studio-ink) 20%, transparent);
+    --user-ink: var(--studio-ink);
+    --user-ink-muted: color-mix(in srgb, var(--studio-ink) 72%, transparent);
+    --user-ink-soft: color-mix(in srgb, var(--studio-ink) 57%, transparent);
+    --user-radius-card: 20px;
+    --user-radius-control: 12px;
+    --workspace-reference-sidebar: 208px;
+    --workspace-reference-collapsed: 64px;
+    --workspace-reference-topbar: 72px;
+    --workspace-reference-row: 40px;
+}
+
+.dark .app-user-workspace.app-commerce-studio,
+.dark .app-user-overlays.app-commerce-studio-overlays {
+    --studio-page: #0d1015;
+    --studio-panel: #161a23;
+    --studio-panel-muted: #202530;
+    --studio-panel-raised: #242b38;
+    --studio-ink: #e8edf6;
+    --studio-line: rgb(176 194 226 / 12%);
+}
+
+.app-commerce-studio .app-workspace-stage {
+    isolation: isolate;
+}
+
+.app-commerce-studio .app-workspace-sidebar {
+    box-shadow: inset -1px 0 var(--user-border);
+}
+
+.app-commerce-studio .app-workspace-sidebar .app-workspace-nav-link.is-active {
+    background: var(--user-surface-muted) !important;
+    box-shadow: inset 0 0 0 1px var(--user-border);
+}
+
+.app-commerce-studio .app-workspace-sidebar .app-workspace-nav-link {
+    font-weight: 500 !important;
+}
+
+.app-commerce-studio :is(.app-workspace-topbar-credit-pill, .app-workspace-topbar-feedback-pill, .app-workspace-topbar-market-pill) {
+    border-radius: var(--r-full);
+    background: var(--user-surface-muted);
+    border-color: var(--user-border);
+}
+
+.app-commerce-studio .app-page-header {
+    padding-block: var(--space-4);
+    border-bottom-color: var(--user-border);
+}
+
+.app-commerce-studio .studio-collection-page > div {
+    padding-top: var(--space-5);
+}
+
+.app-commerce-studio :is(button, a, input, textarea, [tabindex]):focus-visible {
+    outline-offset: 3px;
+}
+
+@media (max-width: 1023px) {
+    .app-user-workspace.app-commerce-studio {
+        --workspace-reference-topbar: 60px;
+    }
+
+    .app-commerce-studio .app-workspace-sidebar.is-mobile-expanded {
+        box-shadow:
+            var(--user-shadow-hover),
+            inset -1px 0 var(--user-border);
+    }
+}
+
+@media (max-width: 639px) {
+    .app-commerce-studio .studio-collection-page > div {
+        width: calc(100% - 32px);
+    }
+}

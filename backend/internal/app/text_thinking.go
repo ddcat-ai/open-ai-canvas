@@ -571,8 +571,10 @@ func resolveTextThinkingPlan(input canvasGenerationInput, wire string) (textThin
 // applyTextThinking 按模型声明把思考档位写进上游请求体，返回是否开启了思考。
 // 请求档位在任务创建与执行入口已校验；这里解析失败时不写参数。
 func applyTextThinking(body map[string]interface{}, input canvasGenerationInput, wire string) bool {
-	if wire == protocolcontract.TextWireClaude {
-		// Messages API no longer accepts sampling controls; remove them even when thinking is omitted.
+	modelName := strings.ToLower(strings.TrimSpace(input.Config.Model))
+	mimoSampling := modelName == "mimo-v2.6-pro" || modelName == "mimo-v2.6-flash" || modelName == "mimo-v2.6-pro-ultraspeed"
+	if wire == protocolcontract.TextWireClaude && !mimoSampling {
+		// 原生 Claude 不接受采样控制；MiMo 的 Messages 兼容接口仍支持 temperature/top_p。
 		delete(body, "temperature")
 		delete(body, "top_p")
 		delete(body, "top_k")

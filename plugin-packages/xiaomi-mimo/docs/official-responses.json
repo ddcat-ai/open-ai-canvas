@@ -1,0 +1,3038 @@
+[
+  [
+    {
+      "name": "input",
+      "type": [
+        "string",
+        "array"
+      ],
+      "isBold": true,
+      "required": true,
+      "description": "模型接收的文本、图像、音频、视频输入，用于生成响应。",
+      "children": [
+        {
+          "name": "TextInput",
+          "type": "string",
+          "isBold": false,
+          "description": "模型的文本输入，等同于用户角色的文本输入。"
+        },
+        {
+          "name": "InputItemList",
+          "type": "array",
+          "isBold": false,
+          "description": "模型的一个或多个输入项列表，可包含多种内容类型。",
+          "children": [
+            {
+              "name": "EasyInputMessage",
+              "type": "object",
+              "isBold": false,
+              "description": "发送给模型的消息输入，通过角色标识指令优先级层级。开发者角色或系统角色的指令，优先级高于用户角色的指令。",
+              "children": [
+                {
+                  "name": "content",
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "isBold": true,
+                  "required": true,
+                  "description": "模型接收的文本、图像、音频和视频输入，用于生成响应。",
+                  "children": [
+                    {
+                      "name": "TextInput",
+                      "type": "string",
+                      "isBold": false,
+                      "description": "模型的文本输入。"
+                    },
+                    {
+                      "name": "ResponseInputMessageContentList",
+                      "type": "array",
+                      "isBold": false,
+                      "description": "模型的一个或多个输入项列表，可包含多种内容类型。<br /><blockquote class=\"schema-blockquote\">目前，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型支持图像、音频或视频输入。</blockquote>",
+                      "children": [
+                        {
+                          "name": "ResponseInputText",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的文本输入。",
+                          "children": [
+                            {
+                              "name": "text",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "向模型输入的文本内容。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputImage",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的图像输入。",
+                          "children": [
+                            {
+                              "name": "image_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputAudio",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的音频输入。",
+                          "children": [
+                            {
+                              "name": "audio_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputVideo",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的视频输入。",
+                          "children": [
+                            {
+                              "name": "video_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                            },
+                            {
+                              "name": "fps",
+                              "type": "number",
+                              "isBold": true,
+                              "required": false,
+                              "defaultValue": "2",
+                              "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                            },
+                            {
+                              "name": "media_resolution",
+                              "type": "string",
+                              "isBold": true,
+                              "required": false,
+                              "defaultValue": "default",
+                              "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "role",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "消息输入的角色。<br />可选值：<code class=\"schema-inline-code\">user</code>，<code class=\"schema-inline-code\">assistant</code>，<code class=\"schema-inline-code\">system</code>，<code class=\"schema-inline-code\">developer</code>"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "消息输入的类型。<br />可选值：<code class=\"schema-inline-code\">message</code>"
+                }
+              ]
+            },
+            {
+              "name": "Message",
+              "type": "object",
+              "isBold": false,
+              "description": "带有角色标识指令优先级层级的模型消息输入。",
+              "children": [
+                {
+                  "name": "content",
+                  "type": "array",
+                  "isBold": true,
+                  "required": true,
+                  "description": "模型的一个或多个输入项列表，可包含多种内容类型。<br /><blockquote class=\"schema-blockquote\">目前，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型支持图像、音频或视频输入。</blockquote>",
+                  "children": [
+                    {
+                      "name": "ResponseInputText",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的文本输入。",
+                      "children": [
+                        {
+                          "name": "text",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "向模型输入的文本内容。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputImage",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的图像输入。",
+                      "children": [
+                        {
+                          "name": "image_url",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputAudio",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的音频输入。",
+                      "children": [
+                        {
+                          "name": "audio_url",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputVideo",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的视频输入。",
+                      "children": [
+                        {
+                          "name": "video_url",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                        },
+                        {
+                          "name": "fps",
+                          "type": "number",
+                          "isBold": true,
+                          "required": false,
+                          "defaultValue": "2",
+                          "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                        },
+                        {
+                          "name": "media_resolution",
+                          "type": "string",
+                          "isBold": true,
+                          "required": false,
+                          "defaultValue": "default",
+                          "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "role",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "消息输入的角色。<br />可选值：<code class=\"schema-inline-code\">user</code>，<code class=\"schema-inline-code\">system</code>，<code class=\"schema-inline-code\">developer</code>"
+                },
+                {
+                  "name": "status",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "项目状态，通过 API 返回数据时填充。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "消息输入的类型。<br />可选值：<code class=\"schema-inline-code\">message</code>"
+                }
+              ]
+            },
+            {
+              "name": "ResponseOutputMessage",
+              "type": "object",
+              "isBold": false,
+              "description": "模型返回的输出消息。",
+              "children": [
+                {
+                  "name": "id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "输出消息的唯一标识 ID。"
+                },
+                {
+                  "name": "content",
+                  "type": "array",
+                  "isBold": true,
+                  "required": true,
+                  "description": "输出消息的内容。",
+                  "children": [
+                    {
+                      "name": "ResponseOutputText",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型输出的文本内容。",
+                      "children": [
+                        {
+                          "name": "text",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "模型输出的文本。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输出文本类型。<br />可选值：<code class=\"schema-inline-code\">output_text</code>"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "role",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "输出消息的角色。<br />可选值：<code class=\"schema-inline-code\">assistant</code>"
+                },
+                {
+                  "name": "status",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "消息状态，通过 API 返回输入项时填充。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "输出消息类型。<br />可选值：<code class=\"schema-inline-code\">message</code>"
+                }
+              ]
+            },
+            {
+              "name": "FunctionCall",
+              "type": "object",
+              "isBold": false,
+              "description": "用于执行函数的工具调用。",
+              "children": [
+                {
+                  "name": "arguments",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "传递给函数的参数（JSON 字符串格式）。"
+                },
+                {
+                  "name": "call_id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "模型生成的函数工具调用唯一标识。"
+                },
+                {
+                  "name": "name",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "要执行的函数名称。"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "函数工具调用类型。<br />可选值：<code class=\"schema-inline-code\">function_call</code>"
+                },
+                {
+                  "name": "id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "函数工具调用的唯一标识。"
+                },
+                {
+                  "name": "namespace",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "要执行的函数所属命名空间。"
+                },
+                {
+                  "name": "status",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "条目状态，通过 API 返回数据时填充。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+                }
+              ]
+            },
+            {
+              "name": "FunctionCallOutput",
+              "type": "object",
+              "isBold": false,
+              "description": "函数工具调用的返回结果。",
+              "children": [
+                {
+                  "name": "call_id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "模型生成的函数工具调用唯一标识。"
+                },
+                {
+                  "name": "output",
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "isBold": true,
+                  "required": true,
+                  "description": "函数工具调用返回的文本、图片、音频或视频内容。",
+                  "children": [
+                    {
+                      "name": "StringOutput",
+                      "type": "string",
+                      "isBold": false,
+                      "description": "函数工具调用输出的 JSON 字符串。"
+                    },
+                    {
+                      "name": "OutputContentList",
+                      "type": "array",
+                      "isBold": false,
+                      "description": "用于函数工具调用的一系列内容输出。<br /><blockquote class=\"schema-blockquote\">目前，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型支持图像、音频或视频输入。</blockquote>",
+                      "children": [
+                        {
+                          "name": "ResponseInputTextContent",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的文本输入。",
+                          "children": [
+                            {
+                              "name": "text",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "向模型输入的文本内容。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputImageContent",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的图像输入。",
+                          "children": [
+                            {
+                              "name": "image_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputAudioContent",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的音频输入。",
+                          "children": [
+                            {
+                              "name": "audio_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputVideoContent",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的视频输入。",
+                          "children": [
+                            {
+                              "name": "video_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                            },
+                            {
+                              "name": "fps",
+                              "type": "number",
+                              "isBold": true,
+                              "required": false,
+                              "defaultValue": "2",
+                              "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                            },
+                            {
+                              "name": "media_resolution",
+                              "type": "string",
+                              "isBold": true,
+                              "required": false,
+                              "defaultValue": "default",
+                              "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "函数工具调用输出的唯一标识，API 返回该字段时填充。"
+                },
+                {
+                  "name": "status",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "条目状态，API 返回该字段时填充。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "函数工具调用输出的类型。<br />可选值：<code class=\"schema-inline-code\">function_call_output</code>"
+                }
+              ]
+            },
+            {
+              "name": "AgentMessage[Multi-Agent]",
+              "type": "object",
+              "isBold": false,
+              "description": "智能体间路由消息。",
+              "children": [
+                {
+                  "name": "author",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "发送方智能体标识。"
+                },
+                {
+                  "name": "content",
+                  "type": "array",
+                  "isBold": true,
+                  "required": true,
+                  "description": "智能体之间传输的明文、图像、音频、视频或加密内容。<br /><blockquote class=\"schema-blockquote\">目前，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型支持图像、音频或视频输入。</blockquote>",
+                  "children": [
+                    {
+                      "name": "ResponseInputTextContent",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的文本输入。",
+                      "children": [
+                        {
+                          "name": "text",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "向模型输入的文本内容。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputImageContent",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的图像输入。",
+                      "children": [
+                        {
+                          "name": "image_url",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputAudioContent",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的音频输入。",
+                      "children": [
+                        {
+                          "name": "audio_url",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputVideoContent",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的视频输入。",
+                      "children": [
+                        {
+                          "name": "video_url",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                        },
+                        {
+                          "name": "fps",
+                          "type": "number",
+                          "isBold": true,
+                          "required": false,
+                          "defaultValue": "2",
+                          "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                        },
+                        {
+                          "name": "media_resolution",
+                          "type": "string",
+                          "isBold": true,
+                          "required": false,
+                          "defaultValue": "default",
+                          "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "EncryptedContent",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "不透明加密内容，由 Responses API 在可信模型执行环境内解密。对于 MiMo，该内容为明文，不执行解密操作。",
+                      "children": [
+                        {
+                          "name": "encrypted_content",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "不透明的加密内容。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">encrypted_content</code>"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "recipient",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "接收方智能体标识。"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "项目类型。<br />可选值：<code class=\"schema-inline-code\">agent_message</code>"
+                },
+                {
+                  "name": "id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "isBold": true,
+                  "required": false,
+                  "description": "本条智能体消息项的唯一标识。"
+                },
+                {
+                  "name": "agent",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "isBold": true,
+                  "required": false,
+                  "description": "生成本条消息项的智能体。",
+                  "children": [
+                    {
+                      "name": "agent_name",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "生成本条目智能体的标准规范名称。"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "AdditionalTools",
+              "type": "object",
+              "isBold": false,
+              "children": [
+                {
+                  "name": "role",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "提供附加工具的角色。<br />可选值：<code class=\"schema-inline-code\">developer</code>"
+                },
+                {
+                  "name": "tools",
+                  "type": "array",
+                  "isBold": true,
+                  "required": true,
+                  "description": "本条消息项可使用的附加工具列表。",
+                  "children": [
+                    {
+                      "name": "Function",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "在你自己的代码中定义一个模型可以选择调用的函数。",
+                      "children": [
+                        {
+                          "name": "name",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "工具函数的名称。必须由 <code class=\"schema-inline-code\">a-z</code>、<code class=\"schema-inline-code\">A-Z</code>、<code class=\"schema-inline-code\">0-9</code> 组成，或包含下划线（<code class=\"schema-inline-code\">_</code>）和连字符（<code class=\"schema-inline-code\">-</code>），最大长度为64。<br />所需字符串长度：<code class=\"schema-inline-code\">1 - 64</code>"
+                        },
+                        {
+                          "name": "parameters",
+                          "type": "object",
+                          "isBold": true,
+                          "required": true,
+                          "description": "描述函数参数的 JSON 模式对象。"
+                        },
+                        {
+                          "name": "strict",
+                          "type": "boolean",
+                          "isBold": true,
+                          "required": true,
+                          "defaultValue": "false",
+                          "description": "生成函数调用时是否启用严格遵循参数模式校验。"
+                        },
+                        {
+                          "name": "description",
+                          "type": "string",
+                          "isBold": true,
+                          "required": false,
+                          "description": "函数描述，供模型判断是否调用该函数。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "工具类型。<br />可选值：<code class=\"schema-inline-code\">function</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "Custom",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "采用指定格式处理输入的自定义工具。",
+                      "children": [
+                        {
+                          "name": "name",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "自定义工具类型。<br />可选值：<code class=\"schema-inline-code\">custom</code>"
+                        },
+                        {
+                          "name": "description",
+                          "type": "string",
+                          "isBold": true,
+                          "required": false,
+                          "description": "自定义工具的可选描述，用于补充上下文信息。"
+                        },
+                        {
+                          "name": "format",
+                          "type": "object",
+                          "isBold": true,
+                          "required": false,
+                          "description": "自定义工具的输入格式，默认为无约束自由文本。",
+                          "children": [
+                            {
+                              "name": "CustomToolInputFormat",
+                              "type": "object",
+                              "isBold": false,
+                              "children": [
+                                {
+                                  "name": "Text",
+                                  "type": "object",
+                                  "isBold": false,
+                                  "description": "无约束自由文本。",
+                                  "children": [
+                                    {
+                                      "name": "type",
+                                      "type": "string",
+                                      "isBold": true,
+                                      "required": true,
+                                      "description": "无约束文本格式。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "name": "Grammar",
+                                  "type": "object",
+                                  "isBold": false,
+                                  "description": "用户自定义语法。",
+                                  "children": [
+                                    {
+                                      "name": "definition",
+                                      "type": "string",
+                                      "isBold": true,
+                                      "required": true,
+                                      "description": "语法规则定义文本。"
+                                    },
+                                    {
+                                      "name": "syntax",
+                                      "type": "string",
+                                      "isBold": true,
+                                      "required": true,
+                                      "description": "语法定义所采用的语法体系。<br />可选值：<code class=\"schema-inline-code\">lark</code>，<code class=\"schema-inline-code\">regex</code>"
+                                    },
+                                    {
+                                      "name": "type",
+                                      "type": "string",
+                                      "isBold": true,
+                                      "required": true,
+                                      "description": "语法约束格式。<br />可选值：<code class=\"schema-inline-code\">grammar</code>"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "Namespace",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "将功能工具归在一个共享的命名空间下。",
+                      "children": [
+                        {
+                          "name": "description",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "展示给模型的命名空间描述。"
+                        },
+                        {
+                          "name": "name",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "工具调用时使用的命名空间名称。<br />最小长度：<code class=\"schema-inline-code\">1</code>"
+                        },
+                        {
+                          "name": "tools",
+                          "type": "array",
+                          "isBold": true,
+                          "required": true,
+                          "description": "该命名空间内可用的函数工具。",
+                          "children": [
+                            {
+                              "name": "Function",
+                              "type": "object",
+                              "isBold": false,
+                              "children": [
+                                {
+                                  "name": "name",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "所需字符串长度：<code class=\"schema-inline-code\">1 - 64</code>"
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "可选值：<code class=\"schema-inline-code\">function</code>"
+                                },
+                                {
+                                  "name": "description",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "isBold": true,
+                                  "required": false
+                                },
+                                {
+                                  "name": "parameters",
+                                  "type": "object",
+                                  "isBold": true,
+                                  "required": false
+                                },
+                                {
+                                  "name": "strict",
+                                  "type": "boolean",
+                                  "isBold": true,
+                                  "required": false
+                                }
+                              ]
+                            },
+                            {
+                              "name": "Custom",
+                              "type": "object",
+                              "isBold": false,
+                              "description": "采用指定格式处理输入的自定义工具。",
+                              "children": [
+                                {
+                                  "name": "name",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "自定义工具类型。<br />可选值：<code class=\"schema-inline-code\">custom</code>"
+                                },
+                                {
+                                  "name": "description",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": false,
+                                  "description": "自定义工具的可选描述，用于补充上下文信息。"
+                                },
+                                {
+                                  "name": "format",
+                                  "type": "object",
+                                  "isBold": true,
+                                  "required": false,
+                                  "description": "自定义工具的输入格式，默认为无约束自由文本。",
+                                  "children": [
+                                    {
+                                      "name": "CustomToolInputFormat",
+                                      "type": "object",
+                                      "isBold": false,
+                                      "children": [
+                                        {
+                                          "name": "Text",
+                                          "type": "object",
+                                          "isBold": false,
+                                          "description": "无约束自由文本。",
+                                          "children": [
+                                            {
+                                              "name": "type",
+                                              "type": "string",
+                                              "isBold": true,
+                                              "required": true,
+                                              "description": "无约束文本格式。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "name": "Grammar",
+                                          "type": "object",
+                                          "isBold": false,
+                                          "description": "用户自定义语法。",
+                                          "children": [
+                                            {
+                                              "name": "definition",
+                                              "type": "string",
+                                              "isBold": true,
+                                              "required": true,
+                                              "description": "语法规则定义文本。"
+                                            },
+                                            {
+                                              "name": "syntax",
+                                              "type": "string",
+                                              "isBold": true,
+                                              "required": true,
+                                              "description": "语法定义所采用的语法体系。<br />可选值：<code class=\"schema-inline-code\">lark</code>，<code class=\"schema-inline-code\">regex</code>"
+                                            },
+                                            {
+                                              "name": "type",
+                                              "type": "string",
+                                              "isBold": true,
+                                              "required": true,
+                                              "description": "语法约束格式。<br />可选值：<code class=\"schema-inline-code\">grammar</code>"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "工具类型。<br />可选值：<code class=\"schema-inline-code\">namespace</code>"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "项目类型。<br />可选值：<code class=\"schema-inline-code\">additional_tools</code>"
+                },
+                {
+                  "name": "id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "isBold": true,
+                  "required": false,
+                  "description": "本条附加工具项的唯一标识。"
+                }
+              ]
+            },
+            {
+              "name": "Reasoning",
+              "type": "object",
+              "isBold": false,
+              "description": "推理模型生成响应时的思维过程描述。",
+              "children": [
+                {
+                  "name": "id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "推理内容的唯一标识。"
+                },
+                {
+                  "name": "content",
+                  "type": "array",
+                  "isBold": true,
+                  "required": false,
+                  "description": "推理文本内容。",
+                  "children": [
+                    {
+                      "name": "text",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "模型输出的推理文本。"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "对象类型。<br />可选值：<code class=\"schema-inline-code\">reasoning_text</code>"
+                    }
+                  ]
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "对象类型。<br />可选值：<code class=\"schema-inline-code\">reasoning</code>"
+                },
+                {
+                  "name": "status",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "条目状态，API 返回数据时填充。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+                }
+              ]
+            },
+            {
+              "name": "CustomToolCallOutput",
+              "type": "object",
+              "isBold": false,
+              "description": "自定义工具调用的代码执行输出，返回给模型。",
+              "children": [
+                {
+                  "name": "call_id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "调用 ID，用于将该自定义工具调用输出与对应的工具调用请求关联匹配。"
+                },
+                {
+                  "name": "output",
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "isBold": true,
+                  "required": true,
+                  "description": "业务代码生成的自定义工具调用输出，可以是字符串或输出内容列表。",
+                  "children": [
+                    {
+                      "name": "StringOutput",
+                      "type": "string",
+                      "isBold": false,
+                      "description": "自定义工具调用的字符串形式输出。"
+                    },
+                    {
+                      "name": "OutputContentList",
+                      "type": "array",
+                      "isBold": false,
+                      "description": "函数工具调用的内容输出数组。<br /><blockquote class=\"schema-blockquote\">目前，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型支持图像、音频或视频输入。</blockquote>",
+                      "children": [
+                        {
+                          "name": "ResponseInputText",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的文本输入。",
+                          "children": [
+                            {
+                              "name": "text",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "向模型输入的文本内容。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputImage",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的图像输入。",
+                          "children": [
+                            {
+                              "name": "image_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputAudio",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的音频输入。",
+                          "children": [
+                            {
+                              "name": "audio_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+                            }
+                          ]
+                        },
+                        {
+                          "name": "ResponseInputVideo",
+                          "type": "object",
+                          "isBold": false,
+                          "description": "模型的视频输入。",
+                          "children": [
+                            {
+                              "name": "video_url",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                            },
+                            {
+                              "name": "fps",
+                              "type": "number",
+                              "isBold": true,
+                              "required": false,
+                              "defaultValue": "2",
+                              "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                            },
+                            {
+                              "name": "media_resolution",
+                              "type": "string",
+                              "isBold": true,
+                              "required": false,
+                              "defaultValue": "default",
+                              "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+                            },
+                            {
+                              "name": "type",
+                              "type": "string",
+                              "isBold": true,
+                              "required": true,
+                              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "自定义工具调用输出的类型。<br />可选值：<code class=\"schema-inline-code\">custom_tool_call_output</code>"
+                },
+                {
+                  "name": "id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "自定义工具调用输出的唯一标识。"
+                }
+              ]
+            },
+            {
+              "name": "CustomToolCall",
+              "type": "object",
+              "isBold": false,
+              "description": "模型发起的自定义工具调用。",
+              "children": [
+                {
+                  "name": "call_id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "标识 ID，用于将本次自定义工具调用与对应的工具调用输出进行关联。"
+                },
+                {
+                  "name": "input",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "模型生成的自定义工具调用入参。"
+                },
+                {
+                  "name": "name",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "待调用的自定义工具名称。"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "自定义工具调用类型。<br />可选值：<code class=\"schema-inline-code\">custom_tool_call</code>"
+                },
+                {
+                  "name": "id",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "本次自定义工具调用的唯一标识。"
+                },
+                {
+                  "name": "namespace",
+                  "type": "string",
+                  "isBold": true,
+                  "required": false,
+                  "description": "待调用自定义工具的命名空间。"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "instructions",
+      "type": "string",
+      "isBold": true,
+      "required": false,
+      "description": "注入模型上下文的系统（或开发者）指令。"
+    },
+    {
+      "name": "max_output_tokens",
+      "type": "integer",
+      "isBold": true,
+      "required": false,
+      "description": "响应可生成的 token 数的上限，包含可见输出 token 数和推理 token 数。<br /><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-flash</code> 的默认值 <code class=\"schema-inline-code\">131072</code></li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-pro</code> 的默认值 <code class=\"schema-inline-code\">131072</code></li><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 的默认值 <code class=\"schema-inline-code\">131072</code></li></ul>所需范围：<code class=\"schema-inline-code\">[1, 131072]</code>"
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "isBold": true,
+      "required": true,
+      "description": "用于生成响应的模型 ID。<br />可选值：<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code>"
+    },
+    {
+      "name": "stream",
+      "type": "boolean",
+      "isBold": true,
+      "required": false,
+      "defaultValue": "false",
+      "description": "设为 <code class=\"schema-inline-code\">true</code> 时，模型响应将通过服务端推送事件（SSE）流式实时返回给客户端。"
+    },
+    {
+      "name": "reasoning",
+      "type": "object",
+      "isBold": true,
+      "required": false,
+      "description": "推理模型相关配置项。<br /><blockquote class=\"schema-blockquote\">注意：在思考模式下的多轮工具调用过程中，模型会在返回工具调用字段的同时返回思考内容。若要继续对话，建议在后续每次请求的 <code class=\"schema-inline-code\">input</code> 数组中保留所有历史思考内容，以获得最佳表现。</blockquote><blockquote class=\"schema-blockquote\">在思考模式下，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型不支持自定义 <code class=\"schema-inline-code\">temperature</code> 和 <code class=\"schema-inline-code\">top_p</code> 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 <code class=\"schema-inline-code\">1.0</code> 和 <code class=\"schema-inline-code\">0.95</code>。</blockquote>",
+      "children": [
+        {
+          "name": "effort",
+          "type": "string",
+          "isBold": true,
+          "required": true,
+          "description": "控制推理模型的思考投入强度。降低推理投入可加快响应速度、减少推理环节消耗的 token。<br /><blockquote class=\"schema-blockquote\">当前暂不支持自定义调节推理投入档位：参数设为 <code class=\"schema-inline-code\">none</code> 时关闭推理，其余合法取值均开启推理。<code class=\"schema-inline-code\">minimal</code> 被映射为 <code class=\"schema-inline-code\">low</code>。<code class=\"schema-inline-code\">xhigh</code>、<code class=\"schema-inline-code\">max</code> 和 <code class=\"schema-inline-code\">ultra</code> 被映射为 <code class=\"schema-inline-code\">high</code>。</blockquote><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 默认值为 <code class=\"schema-inline-code\">enabled</code></li></ul>可选值：<code class=\"schema-inline-code\">none</code>，<code class=\"schema-inline-code\">minimal</code>，<code class=\"schema-inline-code\">low</code>，<code class=\"schema-inline-code\">medium</code>，<code class=\"schema-inline-code\">high</code>，<code class=\"schema-inline-code\">xhigh</code>，<code class=\"schema-inline-code\">max</code>，<code class=\"schema-inline-code\">ultra</code>"
+        }
+      ]
+    },
+    {
+      "name": "temperature",
+      "type": "number",
+      "isBold": true,
+      "required": false,
+      "description": "采样温度，介于 0 和 1.5 之间。较高的值（如 0.8）会让输出更随机；较低的值（如 0.2）会让输出更集中、确定性更强。通常建议仅调整该参数或 <code class=\"schema-inline-code\">top_p</code> 其中一项，不要同时修改。<br /><blockquote class=\"schema-blockquote\">在思考模式下，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型不支持自定义 <code class=\"schema-inline-code\">temperature</code> 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 <code class=\"schema-inline-code\">1.0</code>。</blockquote><ul class=\"schema-list\"><li class=\"schema-list-item\"><code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 默认值为 <code class=\"schema-inline-code\">1.0</code></li></ul>所需范围：<code class=\"schema-inline-code\">[0, 1.5]</code>"
+    },
+    {
+      "name": "text",
+      "type": "object",
+      "isBold": true,
+      "required": false,
+      "description": "模型文本响应的配置项，支持纯文本或结构化 JSON 数据输出。",
+      "children": [
+        {
+          "name": "format",
+          "type": "object",
+          "isBold": true,
+          "required": false,
+          "description": "用于指定模型必须输出的格式对象。默认格式为 <code class=\"schema-inline-code\">{&quot;type&quot;: &quot;text&quot;}</code>，无额外配置项。",
+          "children": [
+            {
+              "name": "ResponseFormatText",
+              "type": "object",
+              "isBold": false,
+              "description": "默认响应格式，用于生成文本类回复。",
+              "children": [
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "定义的响应格式类型。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                }
+              ]
+            },
+            {
+              "name": "ResponseFormatJSONObject",
+              "type": "object",
+              "isBold": false,
+              "description": "JSON 对象响应格式。<br /><blockquote class=\"schema-blockquote\">注意：若未通过系统指令或用户指令要求输出 JSON，模型不会主动生成 JSON。</blockquote>",
+              "children": [
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "required": true,
+                  "description": "定义的响应格式类型。<br />可选值：<code class=\"schema-inline-code\">json_object</code>"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool_choice",
+      "type": "string",
+      "isBold": true,
+      "required": false,
+      "description": "控制模型调用工具的方式。<br /><blockquote class=\"schema-blockquote\">注意：当 <code class=\"schema-inline-code\">tool_choice</code> 传入非 <code class=\"schema-inline-code\">auto</code> 值时，后端会默认移除该字段，模型响应行为仍等同于 <code class=\"schema-inline-code\">auto</code> 模式（该逻辑保留调整的可能性）。</blockquote>可选值：<code class=\"schema-inline-code\">auto</code>"
+    },
+    {
+      "name": "tools",
+      "type": "array",
+      "isBold": true,
+      "required": false,
+      "description": "模型生成响应时可调用的工具数组。可通过 <code class=\"schema-inline-code\">tool_choice</code> 参数指定使用的工具。<br /><blockquote class=\"schema-blockquote\">注意：在思考模式下的多轮工具调用过程中，模型会在返回工具调用字段的同时返回思考内容。若要继续对话，建议在后续每次请求的 <code class=\"schema-inline-code\">input</code> 数组中保留所有历史思考内容，以获得最佳表现。</blockquote>",
+      "children": [
+        {
+          "name": "Function",
+          "type": "object",
+          "isBold": false,
+          "description": "在你自己的代码中定义一个模型可以选择调用的函数。",
+          "children": [
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "工具函数的名称。必须由 <code class=\"schema-inline-code\">a-z</code>、<code class=\"schema-inline-code\">A-Z</code>、<code class=\"schema-inline-code\">0-9</code> 组成，或包含下划线（<code class=\"schema-inline-code\">_</code>）和连字符（<code class=\"schema-inline-code\">-</code>），最大长度为64。<br />所需字符串长度：<code class=\"schema-inline-code\">1 - 64</code>"
+            },
+            {
+              "name": "parameters",
+              "type": "object",
+              "isBold": true,
+              "required": true,
+              "description": "描述函数参数的 JSON 模式对象。"
+            },
+            {
+              "name": "strict",
+              "type": "boolean",
+              "isBold": true,
+              "required": true,
+              "defaultValue": "false",
+              "description": "生成函数调用时是否启用严格遵循参数模式校验。"
+            },
+            {
+              "name": "description",
+              "type": [
+                "string",
+                "null"
+              ],
+              "isBold": true,
+              "required": false,
+              "description": "函数描述，供模型判断是否调用该函数。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "工具类型。<br />可选值：<code class=\"schema-inline-code\">function</code>"
+            }
+          ]
+        },
+        {
+          "name": "Custom",
+          "type": "object",
+          "isBold": false,
+          "description": "采用指定格式处理输入的自定义工具。",
+          "children": [
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "自定义工具名称，用于在工具调用中标识该工具。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "自定义工具类型。<br />可选值：<code class=\"schema-inline-code\">custom</code>"
+            },
+            {
+              "name": "description",
+              "type": "string",
+              "isBold": true,
+              "required": false,
+              "description": "自定义工具的可选描述，用于补充上下文信息。"
+            },
+            {
+              "name": "format",
+              "type": "object",
+              "isBold": true,
+              "required": false,
+              "description": "自定义工具的输入格式，默认为无约束自由文本。",
+              "children": [
+                {
+                  "name": "CustomToolInputFormat",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "Text",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "无约束自由文本。",
+                      "children": [
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "无约束文本格式。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "Grammar",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "用户自定义语法。",
+                      "children": [
+                        {
+                          "name": "definition",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "语法规则定义文本。"
+                        },
+                        {
+                          "name": "syntax",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "语法定义所采用的语法体系。<br />可选值：<code class=\"schema-inline-code\">lark</code>，<code class=\"schema-inline-code\">regex</code>"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "required": true,
+                          "description": "语法约束格式。<br />可选值：<code class=\"schema-inline-code\">grammar</code>"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Namespace",
+          "type": "object",
+          "isBold": false,
+          "description": "将功能工具归在一个共享的命名空间下。",
+          "children": [
+            {
+              "name": "description",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "展示给模型的命名空间描述。<br />最小长度：<code class=\"schema-inline-code\">1</code>"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "工具调用时使用的命名空间名称。<br />最小长度：<code class=\"schema-inline-code\">1</code>"
+            },
+            {
+              "name": "tools",
+              "type": "array",
+              "isBold": true,
+              "required": true,
+              "description": "该命名空间内可用的函数工具。",
+              "children": [
+                {
+                  "name": "Function",
+                  "type": "object",
+                  "isBold": false,
+                  "children": [
+                    {
+                      "name": "name",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "所需字符串长度：<code class=\"schema-inline-code\">1 - 64</code>"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "可选值：<code class=\"schema-inline-code\">function</code>"
+                    },
+                    {
+                      "name": "description",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "isBold": true,
+                      "required": false
+                    },
+                    {
+                      "name": "parameters",
+                      "type": "object",
+                      "isBold": true,
+                      "required": false
+                    },
+                    {
+                      "name": "strict",
+                      "type": "boolean",
+                      "isBold": true,
+                      "required": false
+                    }
+                  ]
+                },
+                {
+                  "name": "Custom",
+                  "type": "object",
+                  "isBold": false,
+                  "description": "采用指定格式处理输入的自定义工具。",
+                  "children": [
+                    {
+                      "name": "name",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "required": true,
+                      "description": "自定义工具类型。<br />可选值：<code class=\"schema-inline-code\">custom</code>"
+                    },
+                    {
+                      "name": "description",
+                      "type": "string",
+                      "isBold": true,
+                      "required": false,
+                      "description": "自定义工具的可选描述，用于补充上下文信息。"
+                    },
+                    {
+                      "name": "format",
+                      "type": "object",
+                      "isBold": true,
+                      "required": false,
+                      "description": "自定义工具的输入格式，默认为无约束自由文本。",
+                      "children": [
+                        {
+                          "name": "CustomToolInputFormat",
+                          "type": "object",
+                          "isBold": false,
+                          "children": [
+                            {
+                              "name": "Text",
+                              "type": "object",
+                              "isBold": false,
+                              "description": "无约束自由文本。",
+                              "children": [
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "无约束文本格式。<br />可选值：<code class=\"schema-inline-code\">text</code>"
+                                }
+                              ]
+                            },
+                            {
+                              "name": "Grammar",
+                              "type": "object",
+                              "isBold": false,
+                              "description": "用户自定义语法。",
+                              "children": [
+                                {
+                                  "name": "definition",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "语法规则定义文本。"
+                                },
+                                {
+                                  "name": "syntax",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "语法定义所采用的语法体系。<br />可选值：<code class=\"schema-inline-code\">lark</code>，<code class=\"schema-inline-code\">regex</code>"
+                                },
+                                {
+                                  "name": "type",
+                                  "type": "string",
+                                  "isBold": true,
+                                  "required": true,
+                                  "description": "语法约束格式。<br />可选值：<code class=\"schema-inline-code\">grammar</code>"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "工具类型。<br />可选值：<code class=\"schema-inline-code\">namespace</code>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "top_p",
+      "type": "number",
+      "isBold": true,
+      "required": false,
+      "defaultValue": "0.95",
+      "description": "核采样，是温度采样的替代方案。通常建议仅调整该参数或 <code class=\"schema-inline-code\">temperature</code> 其中一项，不要同时修改。<br /><blockquote class=\"schema-blockquote\">在思考模式下，<code class=\"schema-inline-code\">mimo-v2.6-flash</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro</code>，<code class=\"schema-inline-code\">mimo-v2.6-pro-ultraspeed</code> 模型不支持自定义 <code class=\"schema-inline-code\">top_p</code> 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 <code class=\"schema-inline-code\">0.95</code>。</blockquote>所需范围：<code class=\"schema-inline-code\">[0.01, 1.0]</code>"
+    }
+  ],
+  [
+    {
+      "name": "id",
+      "type": "string",
+      "isBold": true,
+      "description": "该响应的唯一标识。"
+    },
+    {
+      "name": "created_at",
+      "type": "number",
+      "isBold": true,
+      "description": "响应创建时的 Unix 时间戳（单位：秒）。"
+    },
+    {
+      "name": "error",
+      "type": "object",
+      "isBold": true,
+      "description": "模型生成响应失败时返回的错误对象。",
+      "children": [
+        {
+          "name": "ResponseError",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "code",
+              "type": "string",
+              "isBold": true,
+              "description": "响应错误码。"
+            },
+            {
+              "name": "message",
+              "type": "string",
+              "isBold": true,
+              "description": "通俗易懂的错误描述信息。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incomplete_details",
+      "type": "object",
+      "isBold": true,
+      "description": "响应未完整生成的原因详情。",
+      "children": [
+        {
+          "name": "reason",
+          "type": "string",
+          "isBold": true,
+          "description": "响应未完整生成的原因。<br />可选值：<code class=\"schema-inline-code\">max_output_tokens</code>，<code class=\"schema-inline-code\">content_filter</code>"
+        }
+      ]
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "isBold": true,
+      "description": "用于生成响应的模型 ID。"
+    },
+    {
+      "name": "object",
+      "type": "string",
+      "isBold": true,
+      "description": "仅为 <code class=\"schema-inline-code\">response</code>。"
+    },
+    {
+      "name": "output",
+      "type": "array",
+      "isBold": true,
+      "description": "模型生成的内容项数组。<br /><ul class=\"schema-list\"><li class=\"schema-list-item\">输出数组内元素的长度与顺序由模型响应决定。</li><li class=\"schema-list-item\">不建议直接取数组第一项并默认其为助手消息；在支持的 SDK 中，可优先使用 <code class=\"schema-inline-code\">output_text</code> 属性获取内容。</li></ul>",
+      "children": [
+        {
+          "name": "ResponseOutputMessage",
+          "type": "object",
+          "isBold": false,
+          "description": "模型输出的消息。",
+          "children": [
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "输出消息的唯一标识。"
+            },
+            {
+              "name": "content",
+              "type": "array",
+              "isBold": true,
+              "description": "输出消息的内容。",
+              "children": [
+                {
+                  "name": "ResponseOutputText",
+                  "type": "object",
+                  "isBold": false,
+                  "description": "模型输出的文本内容。",
+                  "children": [
+                    {
+                      "name": "text",
+                      "type": "string",
+                      "isBold": true,
+                      "description": "模型输出的文本。"
+                    },
+                    {
+                      "name": "type",
+                      "type": "string",
+                      "isBold": true,
+                      "description": "仅为 <code class=\"schema-inline-code\">output_text</code>。"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "role",
+              "type": "string",
+              "isBold": true,
+              "description": "输出消息的角色，仅为 <code class=\"schema-inline-code\">assistant</code>。"
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "isBold": true,
+              "description": "消息状态。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "仅为 <code class=\"schema-inline-code\">message</code>。"
+            }
+          ]
+        },
+        {
+          "name": "FunctionCall",
+          "type": "object",
+          "isBold": false,
+          "description": "函数工具的调用指令。",
+          "children": [
+            {
+              "name": "arguments",
+              "type": "string",
+              "isBold": true,
+              "description": "模型为工具调用生成的参数，格式为 JSON 字符串。"
+            },
+            {
+              "name": "call_id",
+              "type": "string",
+              "isBold": true,
+              "description": "用于回传工具调用结果时的标识。"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "description": "待调用的工具名称。"
+            },
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "该工具调用的唯一标识。"
+            },
+            {
+              "name": "namespace",
+              "type": "string",
+              "isBold": true,
+              "description": "待执行函数所属的命名空间。"
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "isBold": true,
+              "description": "条目状态。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "仅为 <code class=\"schema-inline-code\">function_call</code>。"
+            }
+          ]
+        },
+        {
+          "name": "FunctionCallOutput",
+          "type": "object",
+          "isBold": false,
+          "description": "函数工具调用的输出结果。",
+          "children": [
+            {
+              "name": "call_id",
+              "type": "string",
+              "isBold": true,
+              "description": "模型生成的函数工具调用唯一标识。"
+            },
+            {
+              "name": "output",
+              "type": "string",
+              "isBold": true,
+              "description": "函数工具调用的输出内容，为 JSON 字符串格式。"
+            },
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "函数工具调用输出的唯一标识。"
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "isBold": true,
+              "description": "条目状态。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "函数工具调用输出的类型。<br />仅为 <code class=\"schema-inline-code\">function_call_output</code>。"
+            }
+          ]
+        },
+        {
+          "name": "Reasoning",
+          "type": "object",
+          "isBold": false,
+          "description": "推理模型生成响应过程中使用的思维链描述。",
+          "children": [
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "推理内容的唯一标识。"
+            },
+            {
+              "name": "content",
+              "type": "array",
+              "isBold": true,
+              "description": "推理文本内容。",
+              "children": [
+                {
+                  "name": "text",
+                  "type": "string",
+                  "isBold": true,
+                  "description": "模型输出的推理文本。"
+                },
+                {
+                  "name": "type",
+                  "type": "string",
+                  "isBold": true,
+                  "description": "推理文本的类型。<br />仅为 <code class=\"schema-inline-code\">reasoning_text</code>。"
+                }
+              ]
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "对象类型。<br />仅为 <code class=\"schema-inline-code\">reasoning</code>。"
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "isBold": true,
+              "description": "条目状态。<br />可选值：<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">completed</code>"
+            }
+          ]
+        },
+        {
+          "name": "CustomToolCall",
+          "type": "object",
+          "isBold": false,
+          "description": "模型发起的自定义工具调用。",
+          "children": [
+            {
+              "name": "call_id",
+              "type": "string",
+              "isBold": true,
+              "description": "标识 ID，用于将本次自定义工具调用与对应的工具调用输出进行关联。"
+            },
+            {
+              "name": "input",
+              "type": "string",
+              "isBold": true,
+              "description": "模型生成的自定义工具调用入参。"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "isBold": true,
+              "description": "待调用的自定义工具名称。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "自定义工具调用类型。<br />可选值：<code class=\"schema-inline-code\">custom_tool_call</code>"
+            },
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "本次自定义工具调用的唯一标识。"
+            },
+            {
+              "name": "namespace",
+              "type": "string",
+              "isBold": true,
+              "description": "待调用自定义工具的命名空间。"
+            }
+          ]
+        },
+        {
+          "name": "CustomToolCallOutput",
+          "type": "object",
+          "isBold": false,
+          "description": "自定义工具调用的代码执行输出，返回给模型。",
+          "children": [
+            {
+              "name": "id",
+              "type": "string",
+              "isBold": true,
+              "description": "自定义工具调用输出的唯一标识。"
+            },
+            {
+              "name": "call_id",
+              "type": "string",
+              "isBold": true,
+              "description": "调用 ID，用于将该自定义工具调用输出与对应的工具调用请求关联匹配。"
+            },
+            {
+              "name": "output",
+              "type": [
+                "string",
+                "array"
+              ],
+              "isBold": true,
+              "description": "业务代码生成的自定义工具调用输出，可以是字符串或输出内容列表。",
+              "children": [
+                {
+                  "name": "StringOutput",
+                  "type": "string",
+                  "isBold": false,
+                  "description": "自定义工具调用的字符串形式输出。"
+                },
+                {
+                  "name": "OutputContentList",
+                  "type": "array",
+                  "isBold": false,
+                  "description": "函数工具调用的内容输出数组。",
+                  "children": [
+                    {
+                      "name": "ResponseInputText",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的文本输入。",
+                      "children": [
+                        {
+                          "name": "text",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "向模型输入的文本内容。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputImage",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的图像输入。",
+                      "children": [
+                        {
+                          "name": "image_url",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputAudio",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的音频输入。",
+                      "children": [
+                        {
+                          "name": "audio_url",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "ResponseInputVideo",
+                      "type": "object",
+                      "isBold": false,
+                      "description": "模型的视频输入。",
+                      "children": [
+                        {
+                          "name": "video_url",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                        },
+                        {
+                          "name": "fps",
+                          "type": "number",
+                          "isBold": true,
+                          "defaultValue": "2",
+                          "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+                        },
+                        {
+                          "name": "media_resolution",
+                          "type": "string",
+                          "isBold": true,
+                          "defaultValue": "default",
+                          "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+                        },
+                        {
+                          "name": "type",
+                          "type": "string",
+                          "isBold": true,
+                          "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "自定义工具调用输出的类型。<br />可选值：<code class=\"schema-inline-code\">custom_tool_call_output</code>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "output_text",
+      "type": "string",
+      "isBold": true,
+      "description": "仅 SDK 提供的便捷属性，用于聚合输出数组中所有 <code class=\"schema-inline-code\">output_text</code> 项的文本内容（存在时返回）。"
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "isBold": true,
+      "description": "响应状态。<br />可选值：<code class=\"schema-inline-code\">completed</code>，<code class=\"schema-inline-code\">in_progress</code>，<code class=\"schema-inline-code\">incomplete</code>"
+    },
+    {
+      "name": "usage",
+      "type": "object",
+      "isBold": true,
+      "description": "本次响应的用量统计信息。",
+      "children": [
+        {
+          "name": "ResponseUsage",
+          "type": "object",
+          "isBold": false,
+          "children": [
+            {
+              "name": "input_tokens",
+              "type": "integer",
+              "isBold": true,
+              "description": "输入 token 数量。"
+            },
+            {
+              "name": "input_tokens_details",
+              "type": "object",
+              "isBold": true,
+              "description": "输入 token 详情。",
+              "children": [
+                {
+                  "name": "cached_tokens",
+                  "type": "integer",
+                  "isBold": true,
+                  "description": "缓存命中的输入 token 数量。"
+                }
+              ]
+            },
+            {
+              "name": "output_tokens",
+              "type": "integer",
+              "isBold": true,
+              "description": "输出 token 数量。"
+            },
+            {
+              "name": "output_tokens_details",
+              "type": "object",
+              "isBold": true,
+              "description": "输出 token 详情。",
+              "children": [
+                {
+                  "name": "reasoning_tokens",
+                  "type": "integer",
+                  "isBold": true,
+                  "description": "推理过程消耗的 token 数量。"
+                }
+              ]
+            },
+            {
+              "name": "total_tokens",
+              "type": "integer",
+              "isBold": true,
+              "description": "总 token 数量。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "StringOutput",
+      "type": "string",
+      "isBold": false,
+      "description": "函数工具调用的输出字符串。"
+    },
+    {
+      "name": "OutputContentList",
+      "type": "array",
+      "isBold": false,
+      "description": "函数调用返回的文本、图片、音频或视频内容。",
+      "children": [
+        {
+          "name": "ResponseInputText",
+          "type": "object",
+          "isBold": false,
+          "description": "模型的文本输入。",
+          "children": [
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "向模型输入的文本内容。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_text</code>"
+            }
+          ]
+        },
+        {
+          "name": "ResponseInputImage",
+          "type": "object",
+          "isBold": false,
+          "description": "模型的图像输入。",
+          "children": [
+            {
+              "name": "image_url",
+              "type": "string",
+              "isBold": true,
+              "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_image</code>"
+            }
+          ]
+        },
+        {
+          "name": "ResponseInputAudioContent",
+          "type": "object",
+          "isBold": false,
+          "description": "模型的音频输入。",
+          "children": [
+            {
+              "name": "audio_url",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "required": true,
+              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_audio</code>"
+            }
+          ]
+        },
+        {
+          "name": "ResponseInputVideoContent",
+          "type": "object",
+          "isBold": false,
+          "description": "模型的视频输入。",
+          "children": [
+            {
+              "name": "video_url",
+              "type": "string",
+              "isBold": true,
+              "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+            },
+            {
+              "name": "fps",
+              "type": "number",
+              "isBold": true,
+              "defaultValue": "2",
+              "description": "每秒抽帧数。<br />所需范围：<code class=\"schema-inline-code\">[0.1, 10.0]</code>"
+            },
+            {
+              "name": "media_resolution",
+              "type": "string",
+              "isBold": true,
+              "defaultValue": "default",
+              "description": "分辨率档次。<br />可选值：<code class=\"schema-inline-code\">default</code>，<code class=\"schema-inline-code\">max</code>"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "输入项的类型。<br />可选值：<code class=\"schema-inline-code\">input_video</code>"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  [
+    {
+      "name": "response",
+      "type": "object",
+      "isBold": true,
+      "description": "已创建的响应对象，其参数与非流式模式下模型创建请求返回的参数完全一致。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.created</code>。"
+    }
+  ],
+  [
+    {
+      "name": "response",
+      "type": "object",
+      "isBold": true,
+      "description": "正在生成的响应对象，参数与非流式模式下模型创建请求的返回参数完全一致。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.in_progress</code>。"
+    }
+  ],
+  [
+    {
+      "name": "response",
+      "type": "object",
+      "isBold": true,
+      "description": "已完成响应的属性，参数与非流式模式下模型创建请求的返回参数完全一致。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.completed</code>。"
+    }
+  ],
+  [
+    {
+      "name": "response",
+      "type": "object",
+      "isBold": true,
+      "description": "未完成的响应对象，其参数与非流式模式下模型创建请求返回的参数完全一致。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.incomplete</code>。"
+    }
+  ],
+  [
+    {
+      "name": "item",
+      "type": "object",
+      "isBold": true,
+      "description": "新增的输出项，其参数与非流式模式下模型创建请求返回的 <code class=\"schema-inline-code\">output</code> 字段参数完全一致。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "新增输出项的索引位置。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.output_item.added</code>。"
+    }
+  ],
+  [
+    {
+      "name": "item",
+      "type": "object",
+      "isBold": true,
+      "description": "被标记为完成的输出项，参数与非流式模式下模型创建请求返回的 <code class=\"schema-inline-code\">output</code> 字段参数完全一致。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该已完成输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.output_item.done</code>。"
+    }
+  ],
+  [
+    {
+      "name": "content_index",
+      "type": "number",
+      "isBold": true,
+      "description": "新增内容片段的索引。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该内容片段所属输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该内容片段所属输出项的索引。"
+    },
+    {
+      "name": "part",
+      "type": "object",
+      "isBold": true,
+      "description": "新增的内容片段。",
+      "children": [
+        {
+          "name": "ResponseOutputText",
+          "type": "object",
+          "isBold": false,
+          "description": "模型输出的文本内容。",
+          "children": [
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "模型输出的文本。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "输出文本类型，仅为 <code class=\"schema-inline-code\">output_text</code>。"
+            }
+          ]
+        },
+        {
+          "name": "ReasoningText",
+          "type": "object",
+          "isBold": false,
+          "description": "模型输出的推理文本。",
+          "children": [
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "模型输出的推理文本。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "推理文本类型，仅为 <code class=\"schema-inline-code\">reasoning_text</code>。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.content_part.added</code>。"
+    }
+  ],
+  [
+    {
+      "name": "content_index",
+      "type": "number",
+      "isBold": true,
+      "description": "已完成内容片段的索引。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该内容片段所属输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该内容片段所属输出项的索引。"
+    },
+    {
+      "name": "part",
+      "type": "object",
+      "isBold": true,
+      "description": "已完成的内容片段。",
+      "children": [
+        {
+          "name": "ResponseOutputText",
+          "type": "object",
+          "isBold": false,
+          "description": "模型输出的文本内容。",
+          "children": [
+            {
+              "name": "text",
+              "type": "string",
+              "isBold": true,
+              "description": "模型输出的文本。"
+            },
+            {
+              "name": "type",
+              "type": "string",
+              "isBold": true,
+              "description": "输出文本类型，仅为 <code class=\"schema-inline-code\">output_text</code>。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.content_part.done</code>。"
+    }
+  ],
+  [
+    {
+      "name": "content_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该增量文本所属内容片段的索引。"
+    },
+    {
+      "name": "delta",
+      "type": "string",
+      "isBold": true,
+      "description": "新增的文本增量。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该文本增量所属输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该文本增量所属输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.output_text.delta</code>。"
+    }
+  ],
+  [
+    {
+      "name": "content_index",
+      "type": "number",
+      "isBold": true,
+      "description": "完成的文本内容所属内容片段的索引。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该文本内容所属输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该文本内容所属输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "text",
+      "type": "string",
+      "isBold": true,
+      "description": "最终生成完整的文本内容。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.output_text.done</code>。"
+    }
+  ],
+  [
+    {
+      "name": "delta",
+      "type": "string",
+      "isBold": true,
+      "description": "新增的函数调用参数增量内容。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该参数增量所属输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该参数增量所属输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.function_call_arguments.delta</code>。"
+    }
+  ],
+  [
+    {
+      "name": "arguments",
+      "type": "string",
+      "isBold": true,
+      "description": "完整的函数调用参数。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "对应输出项的 ID。"
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "isBold": true,
+      "description": "被调用的函数名称。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.function_call_arguments.done</code>。"
+    }
+  ],
+  [
+    {
+      "name": "content_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该增量所属推理内容片段的索引。"
+    },
+    {
+      "name": "delta",
+      "type": "string",
+      "isBold": true,
+      "description": "新增的推理文本增量。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该推理文本增量对应输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该推理文本增量对应输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.reasoning_text.delta</code>。"
+    }
+  ],
+  [
+    {
+      "name": "content_index",
+      "type": "number",
+      "isBold": true,
+      "description": "推理内容片段的索引。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "该推理文本所属输出项的 ID。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该推理文本所属输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "text",
+      "type": "string",
+      "isBold": true,
+      "description": "完整的已生成推理内容文本。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型，仅为 <code class=\"schema-inline-code\">response.reasoning_text.done</code>。"
+    }
+  ],
+  [
+    {
+      "name": "delta",
+      "type": "string",
+      "isBold": true,
+      "description": "自定义工具调用的增量输入数据。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "与此事件关联的 API 条目唯一标识。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该增量分片所属输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型标识，仅为 <code class=\"schema-inline-code\">response.custom_tool_call_input.delta</code>。"
+    }
+  ],
+  [
+    {
+      "name": "input",
+      "type": "string",
+      "isBold": true,
+      "description": "自定义工具调用的完整输入数据。"
+    },
+    {
+      "name": "item_id",
+      "type": "string",
+      "isBold": true,
+      "description": "与此事件关联的 API 条目唯一标识。"
+    },
+    {
+      "name": "output_index",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件所属输出项的索引。"
+    },
+    {
+      "name": "sequence_number",
+      "type": "number",
+      "isBold": true,
+      "description": "该事件的序列号。"
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "isBold": true,
+      "description": "事件类型标识，仅为 <code class=\"schema-inline-code\">response.custom_tool_call_input.done</code>。"
+    }
+  ]
+]

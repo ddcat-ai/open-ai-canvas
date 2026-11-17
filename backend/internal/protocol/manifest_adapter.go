@@ -454,14 +454,26 @@ func manifestResponseString(template any, env map[string]any) string {
 	if err != nil {
 		return ""
 	}
-	items := manifestArray(value)
-	parts := make([]string, 0, len(items))
-	for _, item := range items {
-		if text := strings.TrimSpace(manifestString(item)); text != "" {
-			parts = append(parts, text)
+	var parts []string
+	var collect func(any)
+	collect = func(item any) {
+		switch typed := item.(type) {
+		case []any:
+			for _, child := range typed {
+				collect(child)
+			}
+		case []string:
+			for _, text := range typed {
+				parts = append(parts, text)
+			}
+		default:
+			if text := manifestString(item); text != "" {
+				parts = append(parts, text)
+			}
 		}
 	}
-	return strings.Join(parts, "")
+	collect(value)
+	return strings.TrimSpace(strings.Join(parts, ""))
 }
 
 func manifestResponseMedia(template any, env map[string]any, kind string, ephemeral bool) []MediaReference {

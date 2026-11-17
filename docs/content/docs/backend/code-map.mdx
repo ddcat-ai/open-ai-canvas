@@ -13,6 +13,7 @@ description: 从产品功能快速定位主要代码入口
 - 持久化：`repository/video_replication.go`、`model/models_video_replication.go`，迁移在 `database/migrations.go` 的 108；引用与删除保护接入 `repository/resource_reference.go`、`resource_cleanup.go` 和 `app/resource_delete.go`。
 - 模型调用计量复用 `provider_http_client.go`；生成复用 `workbench/tasks.go` 与 `app/workbench_bridge.go`，后台推进在 `app/video_replication_sync_worker.go`。
 - 完整视频准入与传输预算：`app/cloud_agent_native_video.go`、`app/video_input_capability.go`，共用 `protocol/media_input.go` 的插件输入合同；Agent 拆解在 `app/cloud_agent_video_analysis.go`，后台只读能力清单在 `pages/admin/components/native-video-protocols-panel.tsx`。
+- 原创策划：前端 `ViralVideoStudio` / `useViralVideo`，通过独立 `viral-video` API 调用服务；服务端 `ViralVideoDraftInput`、`StartViralVideoAnalysis`、`PreviewViralVideo`、`GenerateViralVideo` 固定阶段控制。领域包 `viralvideo` 提供版本化规则、业务剧本合同与精确分段编译；`UpdateViralVideoProject` / `ClaimViralVideoAnalysis` 用现有项目 JSON、修订和租约持久化。详见 [商品视频爆款策划](./ecommerce-viral-video)。
 
 ## Agent 记忆、Pi 与 MCP
 

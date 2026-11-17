@@ -1,0 +1,586 @@
+[
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-chat",
+    "options": {
+      "model": "mimo-v2.6-flash",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "你好"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-chat",
+    "options": {
+      "model": "mimo-v2.6-pro",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "你好"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-chat",
+    "options": {
+      "model": "mimo-v2.6-pro-ultraspeed",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "你好"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-responses",
+    "options": {
+      "model": "mimo-v2.6-flash",
+      "stream": false,
+      "input": "你好",
+      "reasoning": {
+        "effort": "none"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-responses",
+    "options": {
+      "model": "mimo-v2.6-pro",
+      "stream": false,
+      "input": "你好",
+      "reasoning": {
+        "effort": "none"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-responses",
+    "options": {
+      "model": "mimo-v2.6-pro-ultraspeed",
+      "stream": false,
+      "input": "你好",
+      "reasoning": {
+        "effort": "none"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-anthropic",
+    "options": {
+      "model": "mimo-v2.6-flash",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "你好"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-anthropic",
+    "options": {
+      "model": "mimo-v2.6-pro",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "你好"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-anthropic",
+    "options": {
+      "model": "mimo-v2.6-pro-ultraspeed",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "你好"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-asr",
+    "options": {
+      "model": "mimo-v2.5-asr",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_audio",
+              "input_audio": {
+                "data": "data:audio/wav;base64,UklGRg==",
+                "format": "wav"
+              }
+            }
+          ]
+        }
+      ],
+      "asr_options": {
+        "language": "auto"
+      }
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts",
+      "stream": false,
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "你好，欢迎使用影策。"
+        }
+      ],
+      "audio": {
+        "format": "wav",
+        "voice": "mimo_default"
+      }
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts-voiceclone",
+      "stream": false,
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "你好，欢迎使用影策。"
+        }
+      ],
+      "audio": {
+        "format": "wav",
+        "voice": "data:audio/wav;base64,UklGRg=="
+      }
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts-voicedesign",
+      "stream": false,
+      "messages": [
+        {
+          "role": "user",
+          "content": "温柔沉稳的中文女性"
+        },
+        {
+          "role": "assistant",
+          "content": "你好，欢迎使用影策。"
+        }
+      ],
+      "audio": {
+        "format": "wav",
+        "optimize_text_preview": false
+      }
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts-voicedesign",
+      "messages": [
+        {
+          "role": "user",
+          "content": "温柔中文女性"
+        }
+      ],
+      "audio": {
+        "optimize_text_preview": true
+      },
+      "stream": false
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-chat",
+    "options": {
+      "model": "mimo-v2.6-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "reasoning_effort": "high"
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-responses",
+    "options": {
+      "input": "hi",
+      "background": false
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "hi"
+        }
+      ],
+      "audio": {
+        "voice": "made-up"
+      }
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts-voicedesign",
+      "messages": [
+        {
+          "role": "user",
+          "content": "低音"
+        }
+      ],
+      "audio": {
+        "voice": "Mia"
+      }
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-asr",
+    "options": {
+      "model": "mimo-v2.5-asr",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "audio_url",
+              "audio_url": {
+                "url": "https://example.test/a.wav"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-chat",
+    "options": {
+      "model": "mimo-v2.6-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "查天气"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "reasoning_content": "先调用工具",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "weather",
+                "arguments": "{}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_1",
+          "content": "晴"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "temperature": 0,
+      "frequency_penalty": 0,
+      "presence_penalty": null,
+      "stop": null,
+      "stream": false,
+      "tools": [
+        {
+          "type": "web_search",
+          "force_search": false,
+          "max_keyword": 1,
+          "limit": 1,
+          "user_location": {
+            "type": "approximate",
+            "longitude": 0,
+            "latitude": 0
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "weather",
+            "parameters": {
+              "type": "object"
+            },
+            "strict": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-responses",
+    "options": {
+      "model": "mimo-v2.6-flash",
+      "input": [
+        {
+          "type": "agent_message",
+          "author": "writer",
+          "recipient": "reviewer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "请审阅"
+            },
+            {
+              "type": "encrypted_content",
+              "encrypted_content": "opaque"
+            }
+          ],
+          "agent": {
+            "agent_name": "writer"
+          }
+        },
+        {
+          "type": "reasoning",
+          "id": "rs_1",
+          "content": [
+            {
+              "type": "reasoning_text",
+              "text": "保留历史思考"
+            }
+          ]
+        },
+        {
+          "type": "custom_tool_call",
+          "call_id": "c1",
+          "name": "grammar_tool",
+          "input": "abc"
+        },
+        {
+          "type": "custom_tool_call_output",
+          "call_id": "c1",
+          "output": "done"
+        }
+      ],
+      "tools": [
+        {
+          "type": "namespace",
+          "name": "ns",
+          "description": "工具组",
+          "tools": [
+            {
+              "type": "custom",
+              "name": "grammar_tool",
+              "format": {
+                "type": "grammar",
+                "syntax": "regex",
+                "definition": "[a-z]+"
+              }
+            },
+            {
+              "type": "function",
+              "name": "ping",
+              "strict": false
+            }
+          ]
+        }
+      ],
+      "reasoning": {
+        "effort": "ultra"
+      },
+      "stream": false
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-anthropic",
+    "options": {
+      "model": "mimo-v2.6-pro",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "完整历史",
+              "signature": "opaque"
+            },
+            {
+              "type": "tool_use",
+              "id": "u1",
+              "name": "ping",
+              "input": {}
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "u1",
+              "is_error": false,
+              "content": "pong"
+            }
+          ]
+        }
+      ],
+      "tool_choice": {
+        "type": "auto",
+        "disable_parallel_tool_use": false
+      },
+      "tools": [
+        {
+          "name": "ping",
+          "type": "custom",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          }
+        }
+      ],
+      "stream": false
+    }
+  },
+  {
+    "valid": true,
+    "providerId": "xiaomi-mimo-asr",
+    "options": {
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_audio",
+              "input_audio": {
+                "data": "UklGRg==",
+                "format": "wav"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": false
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-asr",
+    "options": {
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_audio",
+              "input_audio": {
+                "data": "UklGRg=="
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts",
+      "messages": [
+        {
+          "role": "user",
+          "content": "这不是朗读目标"
+        }
+      ],
+      "audio": {
+        "voice": "Mia"
+      }
+    }
+  },
+  {
+    "valid": false,
+    "providerId": "xiaomi-mimo-tts",
+    "options": {
+      "model": "mimo-v2.5-tts-voiceclone",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "hello"
+        }
+      ],
+      "audio": {
+        "voice": "data:audio/ogg;base64,UklGRg=="
+      }
+    }
+  }
+]

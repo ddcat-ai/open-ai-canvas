@@ -1,0 +1,3887 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Xiaomi MiMo route-native options",
+  "description": "选择 providerId 与其同名 namespace 对象；此 schema 描述官方原生 body，model在宿主统一请求必填，namespace中可省略。SDK不自动执行JSON Schema。",
+  "type": "object",
+  "properties": {
+    "providerId": {
+      "type": "string",
+      "enum": [
+        "xiaomi-mimo-chat",
+        "xiaomi-mimo-responses",
+        "xiaomi-mimo-anthropic",
+        "xiaomi-mimo-asr",
+        "xiaomi-mimo-tts"
+      ]
+    },
+    "options": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "providerId",
+    "options"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "chat": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "开发者消息的内容。"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "description": "一个由指定类型的内容部分组成的数组。对于开发者消息，仅支持 text 类型。"
+                      }
+                    ],
+                    "description": "开发者消息的内容。"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "开发者消息的角色。 可选值：developer",
+                    "enum": [
+                      "developer"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "参与者的可选名称。为模型提供信息以区分相同角色的参与者。"
+                  }
+                },
+                "required": [
+                  "content",
+                  "role"
+                ],
+                "additionalProperties": false,
+                "description": "开发者提供的指令，模型应遵循这些指令，而不受用户发送的消息影响。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "系统消息的内容。"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "description": "一个由指定类型的内容部分组成的数组。对于系统消息，仅支持 text 类型。"
+                      }
+                    ],
+                    "description": "系统消息的内容。"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "系统消息角色。 可选值：system",
+                    "enum": [
+                      "system"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "参与者的可选名称。为模型提供信息以区分相同角色的参与者。"
+                  }
+                },
+                "required": [
+                  "content",
+                  "role"
+                ],
+                "additionalProperties": false,
+                "description": "开发者提供的指令，模型应遵循这些指令，而不受用户发送的消息影响。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "文本消息内容。"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "image_url": {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "图像的 URL 或 Base64 编码的图像数据。"
+                                    }
+                                  },
+                                  "required": [
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。 可选值：image_url",
+                                  "enum": [
+                                    "image_url"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "image_url",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "input_audio": {
+                                  "type": "object",
+                                  "properties": {
+                                    "data": {
+                                      "type": "string",
+                                      "description": "音频的 URL 或 Base64 编码的音频数据。"
+                                    }
+                                  },
+                                  "required": [
+                                    "data"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。 可选值：input_audio",
+                                  "enum": [
+                                    "input_audio"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "input_audio",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "video_url": {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "视频的 URL 或 Base64 编码的视频数据。"
+                                    }
+                                  },
+                                  "required": [
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "fps": {
+                                  "type": "number",
+                                  "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                  "default": 2,
+                                  "minimum": 0.1,
+                                  "maximum": 10
+                                },
+                                "media_resolution": {
+                                  "type": "string",
+                                  "description": "分辨率档次。 可选值：default，max",
+                                  "enum": [
+                                    "default",
+                                    "max"
+                                  ],
+                                  "default": "default"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。 可选值：video_url",
+                                  "enum": [
+                                    "video_url"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "video_url",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "description": "一个由指定类型的内容部分组成的数组。支持的选项因用于生成响应的模型而异。可包含文本、图像、音频或视频输入。 当前 mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                      }
+                    ],
+                    "description": "用户消息的内容。"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "用户消息的角色。 可选值：user",
+                    "enum": [
+                      "user"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "参与者的可选名称。为模型提供信息以区分相同角色的参与者。"
+                  }
+                },
+                "required": [
+                  "content",
+                  "role"
+                ],
+                "additionalProperties": false,
+                "description": "由终端用户发送的消息，包含提示或额外的上下文信息。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "助手消息的角色。 可选值：assistant",
+                    "enum": [
+                      "assistant"
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "助手消息的内容。"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "description": "一个由指定类型的内容部分组成的数组。可以是一个或多个 text 类型。"
+                      }
+                    ],
+                    "description": "助手消息的内容。除非指定了 tool_calls，否则为必需。"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "参与者的可选名称。为模型提供信息以区分相同角色的参与者。"
+                  },
+                  "tool_calls": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "function": {
+                              "type": "object",
+                              "properties": {
+                                "arguments": {
+                                  "type": "string",
+                                  "description": "调用函数时所需的参数，由模型以 JSON 格式生成。请注意，模型生成的内容并非总是有效的 JSON，还可能虚构出函数 schema 中未定义的参数。在调用函数前，请在代码中验证这些参数。"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "description": "要调用的函数名称。"
+                                }
+                              },
+                              "required": [
+                                "arguments",
+                                "name"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型调用的函数。"
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "工具调用的 ID。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "工具类型。目前仅支持 function。",
+                              "enum": [
+                                "function"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "function",
+                            "id",
+                            "type"
+                          ],
+                          "additionalProperties": false,
+                          "description": "模型创建的对函数工具的调用。"
+                        }
+                      ]
+                    },
+                    "description": "模型生成的工具调用，如函数调用。"
+                  },
+                  "reasoning_content": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "完整回传工具调用历史的 reasoning_content；深度思考指南明确要求。"
+                  }
+                },
+                "required": [
+                  "role"
+                ],
+                "additionalProperties": false,
+                "description": "模型响应用户消息发送的消息。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "工具消息的内容。"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "image_url": {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "图像的 URL 或 Base64 编码的图像数据。"
+                                    }
+                                  },
+                                  "required": [
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。 可选值：image_url",
+                                  "enum": [
+                                    "image_url"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "image_url",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "input_audio": {
+                                  "type": "object",
+                                  "properties": {
+                                    "data": {
+                                      "type": "string",
+                                      "description": "音频的 URL 或 Base64 编码的音频数据。"
+                                    }
+                                  },
+                                  "required": [
+                                    "data"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。 可选值：input_audio",
+                                  "enum": [
+                                    "input_audio"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "input_audio",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "video_url": {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "视频的 URL 或 Base64 编码的视频数据。"
+                                    }
+                                  },
+                                  "required": [
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "fps": {
+                                  "type": "number",
+                                  "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                  "default": 2,
+                                  "minimum": 0.1,
+                                  "maximum": 10
+                                },
+                                "media_resolution": {
+                                  "type": "string",
+                                  "description": "分辨率档次。 可选值：default，max",
+                                  "enum": [
+                                    "default",
+                                    "max"
+                                  ],
+                                  "default": "default"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "内容部分的类型。 可选值：video_url",
+                                  "enum": [
+                                    "video_url"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "video_url",
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "description": "一个由指定类型的内容部分组成的数组。工具消息支持文本、图片、音频和视频。 当前 mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                      }
+                    ],
+                    "description": "工具消息的内容。"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "消息作者的角色。 可选值：tool",
+                    "enum": [
+                      "tool"
+                    ]
+                  },
+                  "tool_call_id": {
+                    "type": "string",
+                    "description": "此消息响应的工具调用。"
+                  }
+                },
+                "required": [
+                  "content",
+                  "role",
+                  "tool_call_id"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "对话的消息列表。"
+        },
+        "model": {
+          "type": "string",
+          "description": "用于生成响应的模型 ID。 可选值：mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed",
+          "enum": [
+            "mimo-v2.6-flash",
+            "mimo-v2.6-pro",
+            "mimo-v2.6-pro-ultraspeed"
+          ]
+        },
+        "frequency_penalty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "取值范围在 -2.0 到 2.0 之间的数值。如果该值为正，那么新 token 会根据其在已有文本中的出现频率受到相应的惩罚，降低模型重复相同内容的可能性。 所需范围：[-2.0, 2.0]",
+          "default": 0,
+          "minimum": -2,
+          "maximum": 2
+        },
+        "max_completion_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "对话补全中可以生成的 token 数的上限，包括可见的输出 token 数和推理 token 数。 mimo-v2.6-flash 的默认值 131072mimo-v2.6-pro 的默认值 131072mimo-v2.6-pro-ultraspeed 的默认值 131072所需范围：[1, 131072]",
+          "minimum": 1,
+          "maximum": 131072
+        },
+        "presence_penalty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "取值范围在 -2.0 到 2.0 之间的数值。如果该值为正，那么新 token 会根据其是否已在已有文本中出现受到相应的惩罚，从而增加模型谈论新主题的可能性。 所需范围：[-2.0, 2.0]",
+          "default": 0,
+          "minimum": -2,
+          "maximum": 2
+        },
+        "response_format": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "所定义的响应格式类型。仅为 text。",
+                  "enum": [
+                    "text"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "description": "默认响应格式。用于生成文本响应。"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "所定义的响应格式类型。仅为 json_object。",
+                  "enum": [
+                    "json_object"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "description": "JSON 对象响应格式。请注意，若系统消息或用户消息中未指示模型生成 JSON，模型将不会输出 JSON 格式内容。"
+            }
+          ],
+          "description": "一个指定模型必须输出的格式的对象。"
+        },
+        "stop": {
+          "type": [
+            "string",
+            "array",
+            "null"
+          ],
+          "description": "最多 4 个序列，当 API 生成到这些序列时会停止继续生成 token。返回的文本中不会包含这些停止序列。",
+          "default": null
+        },
+        "stream": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "如果设置为 true，模型的响应数据会在生成过程中通过SSE（server-sent events）的形式流式传输到客户端。",
+          "default": false
+        },
+        "thinking": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "是否启用思维链 mimo-v2.6-flash, mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 默认值为 enabled可选值：enabled，disabled",
+              "enum": [
+                "enabled",
+                "disabled"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "这个参数用于控制模型是否启用思维链。 注意：在思考模式下的多轮工具调用过程中，模型会在返回 tool_calls 字段的同时返回 reasoning_content 字段。若要继续对话，建议在后续每次请求的 messages 数组中保留所有历史 reasoning_content，以获得最佳表现。在思考模式下， mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 temperature 和 top_p 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 1.0 和 0.95。"
+        },
+        "temperature": {
+          "type": "number",
+          "description": "要使用的采样温度，介于 0 和 1.5 之间。较高的值（如 0.8）会使输出更加随机，而较低的值（如 0.2）会使其更加集中和确定性。我们通常建议更改此值或 top_p，但不要同时更改。 在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 temperature 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 1.0。mimo-v2.6-flash, mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 默认值为 1.0所需范围：[0, 1.5]",
+          "minimum": 0,
+          "maximum": 1.5
+        },
+        "tool_choice": {
+          "type": "string",
+          "description": "控制模型如何选择工具。 注意：当 tool_choice 传入非 auto 值时，后端会默认移除该字段，模型响应行为仍等同于 auto 模式（该逻辑保留调整的可能性）。可选值：auto",
+          "enum": [
+            "auto"
+          ]
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "function": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具函数的名称。必须由 a-z、A-Z、0-9 组成，或包含下划线（_）和连字符（-），最大长度为64。 所需字符串长度：1 - 64"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "函数功能的描述，供模型判断何时以及如何调用该函数。"
+                      },
+                      "parameters": {
+                        "type": "object",
+                        "description": "函数接受的参数，以 JSON 模式对象的形式描述。 若省略 parameters，则表示该函数的参数列表为空。"
+                      },
+                      "strict": {
+                        "type": "boolean",
+                        "description": "生成函数调用时是否启用严格的模式遵循。若设为 true，模型将严格遵循 parameters 字段中定义的确切模式。当 strict 为 true 时，仅支持 JSON 模式的一个子集。",
+                        "default": false
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "工具类型。目前仅支持 function。",
+                    "enum": [
+                      "function"
+                    ]
+                  }
+                },
+                "required": [
+                  "function",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "可用于生成响应的函数工具。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "user_location": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "description": "approximate"
+                      },
+                      "country": {
+                        "type": "string",
+                        "description": "国家"
+                      },
+                      "region": {
+                        "type": "string",
+                        "description": "省份"
+                      },
+                      "city": {
+                        "type": "string",
+                        "description": "城市"
+                      },
+                      "district": {
+                        "type": "string",
+                        "description": "区县"
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "description": "经度"
+                      },
+                      "latitude": {
+                        "type": "number",
+                        "description": "维度"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "用户地理位置，用于优化模型输出结果"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "工具类型。目前仅支持 web_search。",
+                    "enum": [
+                      "web_search"
+                    ]
+                  },
+                  "force_search": {
+                    "type": "boolean",
+                    "description": "是否启用强制搜索。true 强制搜索，false 由模型判断是否需要搜索。",
+                    "default": false
+                  },
+                  "max_keyword": {
+                    "type": "integer",
+                    "description": "限制单轮搜索中可使用的最大关键词数量。 所需范围：[1, 50]",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "限制单次搜索操作返回的最大结果条数。 所需范围：[1, 50]",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "可用于生成响应的联网搜索工具。详情请参考 联网搜索。 注意：使用前需要开通 联网服务插件。"
+              }
+            ]
+          },
+          "description": "模型可能调用的工具列表。目前仅支持函数作为工具。 注意：在思考模式下的多轮工具调用过程中，模型会在返回 tool_calls 字段的同时返回 reasoning_content 字段。若要继续对话，建议在后续每次请求的 messages 数组中保留所有历史 reasoning_content，以获得最佳表现。"
+        },
+        "top_p": {
+          "type": "number",
+          "description": "核采样的概率阈值，用于控制模型生成文本的多样性。top_p 值越高，生成的文本多样性越强；top_p 值越低，生成的文本确定性越高。 由于 temperature 和 top_p 均用于控制生成文本的多样性，建议仅设置其中一个参数。 在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 top_p 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 0.95。所需范围：[0.01, 1.0]",
+          "default": 0.95,
+          "minimum": 0.01,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "additionalProperties": false
+    },
+    "responses": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "模型的文本输入，等同于用户角色的文本输入。"
+            },
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "content": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "模型的文本输入。"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string",
+                                      "description": "向模型输入的文本内容。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_text",
+                                      "enum": [
+                                        "input_text"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "text",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的文本输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "image_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_image",
+                                      "enum": [
+                                        "input_image"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "image_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的图像输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "audio_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_audio",
+                                      "enum": [
+                                        "input_audio"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "audio_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的音频输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "video_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                                    },
+                                    "fps": {
+                                      "type": "number",
+                                      "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                      "default": 2,
+                                      "minimum": 0.1,
+                                      "maximum": 10
+                                    },
+                                    "media_resolution": {
+                                      "type": "string",
+                                      "description": "分辨率档次。 可选值：default，max",
+                                      "enum": [
+                                        "default",
+                                        "max"
+                                      ],
+                                      "default": "default"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_video",
+                                      "enum": [
+                                        "input_video"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "video_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的视频输入。"
+                                }
+                              ]
+                            },
+                            "description": "模型的一个或多个输入项列表，可包含多种内容类型。 目前，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                          }
+                        ],
+                        "description": "模型接收的文本、图像、音频和视频输入，用于生成响应。"
+                      },
+                      "role": {
+                        "type": "string",
+                        "description": "消息输入的角色。 可选值：user，assistant，system，developer",
+                        "enum": [
+                          "user",
+                          "assistant",
+                          "system",
+                          "developer"
+                        ]
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "消息输入的类型。 可选值：message",
+                        "enum": [
+                          "message"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "content",
+                      "role"
+                    ],
+                    "additionalProperties": false,
+                    "description": "发送给模型的消息输入，通过角色标识指令优先级层级。开发者角色或系统角色的指令，优先级高于用户角色的指令。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "content": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "向模型输入的文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_text",
+                                  "enum": [
+                                    "input_text"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的文本输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "image_url": {
+                                  "type": "string",
+                                  "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_image",
+                                  "enum": [
+                                    "input_image"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "image_url",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的图像输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "audio_url": {
+                                  "type": "string",
+                                  "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_audio",
+                                  "enum": [
+                                    "input_audio"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "audio_url",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的音频输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "video_url": {
+                                  "type": "string",
+                                  "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                                },
+                                "fps": {
+                                  "type": "number",
+                                  "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                  "default": 2,
+                                  "minimum": 0.1,
+                                  "maximum": 10
+                                },
+                                "media_resolution": {
+                                  "type": "string",
+                                  "description": "分辨率档次。 可选值：default，max",
+                                  "enum": [
+                                    "default",
+                                    "max"
+                                  ],
+                                  "default": "default"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_video",
+                                  "enum": [
+                                    "input_video"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "video_url",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的视频输入。"
+                            }
+                          ]
+                        },
+                        "description": "模型的一个或多个输入项列表，可包含多种内容类型。 目前，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                      },
+                      "role": {
+                        "type": "string",
+                        "description": "消息输入的角色。 可选值：user，system，developer",
+                        "enum": [
+                          "user",
+                          "system",
+                          "developer"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "项目状态，通过 API 返回数据时填充。 可选值：in_progress，completed",
+                        "enum": [
+                          "in_progress",
+                          "completed"
+                        ]
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "消息输入的类型。 可选值：message",
+                        "enum": [
+                          "message"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "content",
+                      "role"
+                    ],
+                    "additionalProperties": false,
+                    "description": "带有角色标识指令优先级层级的模型消息输入。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "输出消息的唯一标识 ID。"
+                      },
+                      "content": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "模型输出的文本。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输出文本类型。 可选值：output_text",
+                                  "enum": [
+                                    "output_text"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型输出的文本内容。"
+                            }
+                          ]
+                        },
+                        "description": "输出消息的内容。"
+                      },
+                      "role": {
+                        "type": "string",
+                        "description": "输出消息的角色。 可选值：assistant",
+                        "enum": [
+                          "assistant"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "消息状态，通过 API 返回输入项时填充。 可选值：in_progress，completed",
+                        "enum": [
+                          "in_progress",
+                          "completed"
+                        ]
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "输出消息类型。 可选值：message",
+                        "enum": [
+                          "message"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "content",
+                      "role",
+                      "status",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "模型返回的输出消息。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "arguments": {
+                        "type": "string",
+                        "description": "传递给函数的参数（JSON 字符串格式）。"
+                      },
+                      "call_id": {
+                        "type": "string",
+                        "description": "模型生成的函数工具调用唯一标识。"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "要执行的函数名称。"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "函数工具调用类型。 可选值：function_call",
+                        "enum": [
+                          "function_call"
+                        ]
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "函数工具调用的唯一标识。"
+                      },
+                      "namespace": {
+                        "type": "string",
+                        "description": "要执行的函数所属命名空间。"
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "条目状态，通过 API 返回数据时填充。 可选值：in_progress，completed",
+                        "enum": [
+                          "in_progress",
+                          "completed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "arguments",
+                      "call_id",
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "用于执行函数的工具调用。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "call_id": {
+                        "type": "string",
+                        "description": "模型生成的函数工具调用唯一标识。"
+                      },
+                      "output": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "函数工具调用输出的 JSON 字符串。"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string",
+                                      "description": "向模型输入的文本内容。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_text",
+                                      "enum": [
+                                        "input_text"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "text",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的文本输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "image_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_image",
+                                      "enum": [
+                                        "input_image"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "image_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的图像输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "audio_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_audio",
+                                      "enum": [
+                                        "input_audio"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "audio_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的音频输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "video_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                                    },
+                                    "fps": {
+                                      "type": "number",
+                                      "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                      "default": 2,
+                                      "minimum": 0.1,
+                                      "maximum": 10
+                                    },
+                                    "media_resolution": {
+                                      "type": "string",
+                                      "description": "分辨率档次。 可选值：default，max",
+                                      "enum": [
+                                        "default",
+                                        "max"
+                                      ],
+                                      "default": "default"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_video",
+                                      "enum": [
+                                        "input_video"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "video_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的视频输入。"
+                                }
+                              ]
+                            },
+                            "description": "用于函数工具调用的一系列内容输出。 目前，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                          }
+                        ],
+                        "description": "函数工具调用返回的文本、图片、音频或视频内容。"
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "函数工具调用输出的唯一标识，API 返回该字段时填充。"
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "条目状态，API 返回该字段时填充。 可选值：in_progress，completed",
+                        "enum": [
+                          "in_progress",
+                          "completed"
+                        ]
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "函数工具调用输出的类型。 可选值：function_call_output",
+                        "enum": [
+                          "function_call_output"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "call_id",
+                      "output",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "函数工具调用的返回结果。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "author": {
+                        "type": "string",
+                        "description": "发送方智能体标识。"
+                      },
+                      "content": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "向模型输入的文本内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_text",
+                                  "enum": [
+                                    "input_text"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的文本输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "image_url": {
+                                  "type": "string",
+                                  "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_image",
+                                  "enum": [
+                                    "input_image"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "image_url",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的图像输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "audio_url": {
+                                  "type": "string",
+                                  "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_audio",
+                                  "enum": [
+                                    "input_audio"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "audio_url",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的音频输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "video_url": {
+                                  "type": "string",
+                                  "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                                },
+                                "fps": {
+                                  "type": "number",
+                                  "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                  "default": 2,
+                                  "minimum": 0.1,
+                                  "maximum": 10
+                                },
+                                "media_resolution": {
+                                  "type": "string",
+                                  "description": "分辨率档次。 可选值：default，max",
+                                  "enum": [
+                                    "default",
+                                    "max"
+                                  ],
+                                  "default": "default"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：input_video",
+                                  "enum": [
+                                    "input_video"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "video_url",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "模型的视频输入。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "encrypted_content": {
+                                  "type": "string",
+                                  "description": "不透明的加密内容。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "输入项的类型。 可选值：encrypted_content",
+                                  "enum": [
+                                    "encrypted_content"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "encrypted_content",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "不透明加密内容，由 Responses API 在可信模型执行环境内解密。对于 MiMo，该内容为明文，不执行解密操作。"
+                            }
+                          ]
+                        },
+                        "description": "智能体之间传输的明文、图像、音频、视频或加密内容。 目前，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                      },
+                      "recipient": {
+                        "type": "string",
+                        "description": "接收方智能体标识。"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "项目类型。 可选值：agent_message",
+                        "enum": [
+                          "agent_message"
+                        ]
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "本条智能体消息项的唯一标识。"
+                      },
+                      "agent": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "description": "生成本条消息项的智能体。"
+                      }
+                    },
+                    "required": [
+                      "author",
+                      "content",
+                      "recipient",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "智能体间路由消息。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "description": "提供附加工具的角色。 可选值：developer",
+                        "enum": [
+                          "developer"
+                        ]
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "description": "工具函数的名称。必须由 a-z、A-Z、0-9 组成，或包含下划线（_）和连字符（-），最大长度为64。 所需字符串长度：1 - 64"
+                                },
+                                "parameters": {
+                                  "type": "object",
+                                  "description": "描述函数参数的 JSON 模式对象。"
+                                },
+                                "strict": {
+                                  "type": "boolean",
+                                  "description": "生成函数调用时是否启用严格遵循参数模式校验。",
+                                  "default": false
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "description": "函数描述，供模型判断是否调用该函数。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "工具类型。 可选值：function",
+                                  "enum": [
+                                    "function"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "parameters",
+                                "strict",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "在你自己的代码中定义一个模型可以选择调用的函数。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "自定义工具类型。 可选值：custom",
+                                  "enum": [
+                                    "custom"
+                                  ]
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "description": "自定义工具的可选描述，用于补充上下文信息。"
+                                },
+                                "format": {
+                                  "anyOf": [
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "type": {
+                                              "type": "string",
+                                              "description": "无约束文本格式。 可选值：text",
+                                              "enum": [
+                                                "text"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "type"
+                                          ],
+                                          "additionalProperties": false,
+                                          "description": "无约束自由文本。"
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "definition": {
+                                              "type": "string",
+                                              "description": "语法规则定义文本。"
+                                            },
+                                            "syntax": {
+                                              "type": "string",
+                                              "description": "语法定义所采用的语法体系。 可选值：lark，regex",
+                                              "enum": [
+                                                "lark",
+                                                "regex"
+                                              ]
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "description": "语法约束格式。 可选值：grammar",
+                                              "enum": [
+                                                "grammar"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "definition",
+                                            "syntax",
+                                            "type"
+                                          ],
+                                          "additionalProperties": false,
+                                          "description": "用户自定义语法。"
+                                        }
+                                      ]
+                                    }
+                                  ],
+                                  "description": "自定义工具的输入格式，默认为无约束自由文本。"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "采用指定格式处理输入的自定义工具。"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "description": {
+                                  "type": "string",
+                                  "description": "展示给模型的命名空间描述。"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "description": "工具调用时使用的命名空间名称。 最小长度：1"
+                                },
+                                "tools": {
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string",
+                                            "description": "所需字符串长度：1 - 64"
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "description": "可选值：function",
+                                            "enum": [
+                                              "function"
+                                            ]
+                                          },
+                                          "description": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "parameters": {
+                                            "type": "object"
+                                          },
+                                          "strict": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string",
+                                            "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "description": "自定义工具类型。 可选值：custom",
+                                            "enum": [
+                                              "custom"
+                                            ]
+                                          },
+                                          "description": {
+                                            "type": "string",
+                                            "description": "自定义工具的可选描述，用于补充上下文信息。"
+                                          },
+                                          "format": {
+                                            "anyOf": [
+                                              {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "type": {
+                                                        "type": "string",
+                                                        "description": "无约束文本格式。 可选值：text",
+                                                        "enum": [
+                                                          "text"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "type"
+                                                    ],
+                                                    "additionalProperties": false,
+                                                    "description": "无约束自由文本。"
+                                                  },
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "definition": {
+                                                        "type": "string",
+                                                        "description": "语法规则定义文本。"
+                                                      },
+                                                      "syntax": {
+                                                        "type": "string",
+                                                        "description": "语法定义所采用的语法体系。 可选值：lark，regex",
+                                                        "enum": [
+                                                          "lark",
+                                                          "regex"
+                                                        ]
+                                                      },
+                                                      "type": {
+                                                        "type": "string",
+                                                        "description": "语法约束格式。 可选值：grammar",
+                                                        "enum": [
+                                                          "grammar"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "definition",
+                                                      "syntax",
+                                                      "type"
+                                                    ],
+                                                    "additionalProperties": false,
+                                                    "description": "用户自定义语法。"
+                                                  }
+                                                ]
+                                              }
+                                            ],
+                                            "description": "自定义工具的输入格式，默认为无约束自由文本。"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false,
+                                        "description": "采用指定格式处理输入的自定义工具。"
+                                      }
+                                    ]
+                                  },
+                                  "description": "该命名空间内可用的函数工具。"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "工具类型。 可选值：namespace",
+                                  "enum": [
+                                    "namespace"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "description",
+                                "name",
+                                "tools",
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "将功能工具归在一个共享的命名空间下。"
+                            }
+                          ]
+                        },
+                        "description": "本条消息项可使用的附加工具列表。"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "项目类型。 可选值：additional_tools",
+                        "enum": [
+                          "additional_tools"
+                        ]
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "本条附加工具项的唯一标识。"
+                      }
+                    },
+                    "required": [
+                      "role",
+                      "tools",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "推理内容的唯一标识。"
+                      },
+                      "content": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "description": "模型输出的推理文本。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "对象类型。 可选值：reasoning_text",
+                              "enum": [
+                                "reasoning_text"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "text",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "推理文本内容。"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "对象类型。 可选值：reasoning",
+                        "enum": [
+                          "reasoning"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "条目状态，API 返回数据时填充。 可选值：in_progress，completed",
+                        "enum": [
+                          "in_progress",
+                          "completed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "推理模型生成响应时的思维过程描述。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "call_id": {
+                        "type": "string",
+                        "description": "调用 ID，用于将该自定义工具调用输出与对应的工具调用请求关联匹配。"
+                      },
+                      "output": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "自定义工具调用的字符串形式输出。"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string",
+                                      "description": "向模型输入的文本内容。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_text",
+                                      "enum": [
+                                        "input_text"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "text",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的文本输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "image_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的图片地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式图片。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_image",
+                                      "enum": [
+                                        "input_image"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "image_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的图像输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "audio_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的音频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式音频。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_audio",
+                                      "enum": [
+                                        "input_audio"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "audio_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的音频输入。"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "video_url": {
+                                      "type": "string",
+                                      "description": "发送至模型的视频地址，可为完整可访问 URL，或 Base64 编码的 data URL 格式视频。"
+                                    },
+                                    "fps": {
+                                      "type": "number",
+                                      "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                      "default": 2,
+                                      "minimum": 0.1,
+                                      "maximum": 10
+                                    },
+                                    "media_resolution": {
+                                      "type": "string",
+                                      "description": "分辨率档次。 可选值：default，max",
+                                      "enum": [
+                                        "default",
+                                        "max"
+                                      ],
+                                      "default": "default"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "输入项的类型。 可选值：input_video",
+                                      "enum": [
+                                        "input_video"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "video_url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "模型的视频输入。"
+                                }
+                              ]
+                            },
+                            "description": "函数工具调用的内容输出数组。 目前，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                          }
+                        ],
+                        "description": "业务代码生成的自定义工具调用输出，可以是字符串或输出内容列表。"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "自定义工具调用输出的类型。 可选值：custom_tool_call_output",
+                        "enum": [
+                          "custom_tool_call_output"
+                        ]
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "自定义工具调用输出的唯一标识。"
+                      }
+                    },
+                    "required": [
+                      "call_id",
+                      "output",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "自定义工具调用的代码执行输出，返回给模型。"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "call_id": {
+                        "type": "string",
+                        "description": "标识 ID，用于将本次自定义工具调用与对应的工具调用输出进行关联。"
+                      },
+                      "input": {
+                        "type": "string",
+                        "description": "模型生成的自定义工具调用入参。"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "待调用的自定义工具名称。"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "自定义工具调用类型。 可选值：custom_tool_call",
+                        "enum": [
+                          "custom_tool_call"
+                        ]
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "本次自定义工具调用的唯一标识。"
+                      },
+                      "namespace": {
+                        "type": "string",
+                        "description": "待调用自定义工具的命名空间。"
+                      }
+                    },
+                    "required": [
+                      "call_id",
+                      "input",
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "description": "模型发起的自定义工具调用。"
+                  }
+                ]
+              },
+              "description": "模型的一个或多个输入项列表，可包含多种内容类型。"
+            }
+          ],
+          "description": "模型接收的文本、图像、音频、视频输入，用于生成响应。"
+        },
+        "instructions": {
+          "type": "string",
+          "description": "注入模型上下文的系统（或开发者）指令。"
+        },
+        "max_output_tokens": {
+          "type": "integer",
+          "description": "响应可生成的 token 数的上限，包含可见输出 token 数和推理 token 数。 mimo-v2.6-flash 的默认值 131072mimo-v2.6-pro 的默认值 131072mimo-v2.6-pro-ultraspeed 的默认值 131072所需范围：[1, 131072]",
+          "minimum": 1,
+          "maximum": 131072
+        },
+        "model": {
+          "type": "string",
+          "description": "用于生成响应的模型 ID。 可选值：mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed",
+          "enum": [
+            "mimo-v2.6-flash",
+            "mimo-v2.6-pro",
+            "mimo-v2.6-pro-ultraspeed"
+          ]
+        },
+        "stream": {
+          "type": "boolean",
+          "description": "设为 true 时，模型响应将通过服务端推送事件（SSE）流式实时返回给客户端。",
+          "default": false
+        },
+        "reasoning": {
+          "type": "object",
+          "properties": {
+            "effort": {
+              "type": "string",
+              "description": "控制推理模型的思考投入强度。降低推理投入可加快响应速度、减少推理环节消耗的 token。 当前暂不支持自定义调节推理投入档位：参数设为 none 时关闭推理，其余合法取值均开启推理。minimal 被映射为 low。xhigh、max 和 ultra 被映射为 high。mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 默认值为 enabled可选值：none，minimal，low，medium，high，xhigh，max，ultra",
+              "enum": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultra"
+              ]
+            }
+          },
+          "required": [
+            "effort"
+          ],
+          "additionalProperties": false,
+          "description": "推理模型相关配置项。 注意：在思考模式下的多轮工具调用过程中，模型会在返回工具调用字段的同时返回思考内容。若要继续对话，建议在后续每次请求的 input 数组中保留所有历史思考内容，以获得最佳表现。在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 temperature 和 top_p 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 1.0 和 0.95。"
+        },
+        "temperature": {
+          "type": "number",
+          "description": "采样温度，介于 0 和 1.5 之间。较高的值（如 0.8）会让输出更随机；较低的值（如 0.2）会让输出更集中、确定性更强。通常建议仅调整该参数或 top_p 其中一项，不要同时修改。 在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 temperature 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 1.0。mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 默认值为 1.0所需范围：[0, 1.5]",
+          "minimum": 0,
+          "maximum": 1.5
+        },
+        "text": {
+          "type": "object",
+          "properties": {
+            "format": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "定义的响应格式类型。 可选值：text",
+                      "enum": [
+                        "text"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "默认响应格式，用于生成文本类回复。"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "定义的响应格式类型。 可选值：json_object",
+                      "enum": [
+                        "json_object"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "JSON 对象响应格式。 注意：若未通过系统指令或用户指令要求输出 JSON，模型不会主动生成 JSON。"
+                }
+              ],
+              "description": "用于指定模型必须输出的格式对象。默认格式为 {&quot;type&quot;: &quot;text&quot;}，无额外配置项。"
+            }
+          },
+          "additionalProperties": false,
+          "description": "模型文本响应的配置项，支持纯文本或结构化 JSON 数据输出。"
+        },
+        "tool_choice": {
+          "type": "string",
+          "description": "控制模型调用工具的方式。 注意：当 tool_choice 传入非 auto 值时，后端会默认移除该字段，模型响应行为仍等同于 auto 模式（该逻辑保留调整的可能性）。可选值：auto",
+          "enum": [
+            "auto"
+          ]
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "工具函数的名称。必须由 a-z、A-Z、0-9 组成，或包含下划线（_）和连字符（-），最大长度为64。 所需字符串长度：1 - 64"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "description": "描述函数参数的 JSON 模式对象。"
+                  },
+                  "strict": {
+                    "type": "boolean",
+                    "description": "生成函数调用时是否启用严格遵循参数模式校验。",
+                    "default": false
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "函数描述，供模型判断是否调用该函数。"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "工具类型。 可选值：function",
+                    "enum": [
+                      "function"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "parameters",
+                  "strict",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "在你自己的代码中定义一个模型可以选择调用的函数。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "自定义工具类型。 可选值：custom",
+                    "enum": [
+                      "custom"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "自定义工具的可选描述，用于补充上下文信息。"
+                  },
+                  "format": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "description": "无约束文本格式。 可选值：text",
+                                "enum": [
+                                  "text"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "additionalProperties": false,
+                            "description": "无约束自由文本。"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "definition": {
+                                "type": "string",
+                                "description": "语法规则定义文本。"
+                              },
+                              "syntax": {
+                                "type": "string",
+                                "description": "语法定义所采用的语法体系。 可选值：lark，regex",
+                                "enum": [
+                                  "lark",
+                                  "regex"
+                                ]
+                              },
+                              "type": {
+                                "type": "string",
+                                "description": "语法约束格式。 可选值：grammar",
+                                "enum": [
+                                  "grammar"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "definition",
+                              "syntax",
+                              "type"
+                            ],
+                            "additionalProperties": false,
+                            "description": "用户自定义语法。"
+                          }
+                        ]
+                      }
+                    ],
+                    "description": "自定义工具的输入格式，默认为无约束自由文本。"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "采用指定格式处理输入的自定义工具。"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "description": "展示给模型的命名空间描述。 最小长度：1"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "工具调用时使用的命名空间名称。 最小长度：1"
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "所需字符串长度：1 - 64"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "可选值：function",
+                              "enum": [
+                                "function"
+                              ]
+                            },
+                            "description": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "parameters": {
+                              "type": "object"
+                            },
+                            "strict": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "自定义工具名称，用于在工具调用中标识该工具。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "自定义工具类型。 可选值：custom",
+                              "enum": [
+                                "custom"
+                              ]
+                            },
+                            "description": {
+                              "type": "string",
+                              "description": "自定义工具的可选描述，用于补充上下文信息。"
+                            },
+                            "format": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "type": {
+                                          "type": "string",
+                                          "description": "无约束文本格式。 可选值：text",
+                                          "enum": [
+                                            "text"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "additionalProperties": false,
+                                      "description": "无约束自由文本。"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "definition": {
+                                          "type": "string",
+                                          "description": "语法规则定义文本。"
+                                        },
+                                        "syntax": {
+                                          "type": "string",
+                                          "description": "语法定义所采用的语法体系。 可选值：lark，regex",
+                                          "enum": [
+                                            "lark",
+                                            "regex"
+                                          ]
+                                        },
+                                        "type": {
+                                          "type": "string",
+                                          "description": "语法约束格式。 可选值：grammar",
+                                          "enum": [
+                                            "grammar"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "definition",
+                                        "syntax",
+                                        "type"
+                                      ],
+                                      "additionalProperties": false,
+                                      "description": "用户自定义语法。"
+                                    }
+                                  ]
+                                }
+                              ],
+                              "description": "自定义工具的输入格式，默认为无约束自由文本。"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "type"
+                          ],
+                          "additionalProperties": false,
+                          "description": "采用指定格式处理输入的自定义工具。"
+                        }
+                      ]
+                    },
+                    "description": "该命名空间内可用的函数工具。"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "工具类型。 可选值：namespace",
+                    "enum": [
+                      "namespace"
+                    ]
+                  }
+                },
+                "required": [
+                  "description",
+                  "name",
+                  "tools",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "将功能工具归在一个共享的命名空间下。"
+              }
+            ]
+          },
+          "description": "模型生成响应时可调用的工具数组。可通过 tool_choice 参数指定使用的工具。 注意：在思考模式下的多轮工具调用过程中，模型会在返回工具调用字段的同时返回思考内容。若要继续对话，建议在后续每次请求的 input 数组中保留所有历史思考内容，以获得最佳表现。"
+        },
+        "top_p": {
+          "type": "number",
+          "description": "核采样，是温度采样的替代方案。通常建议仅调整该参数或 temperature 其中一项，不要同时修改。 在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 top_p 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 0.95。所需范围：[0.01, 1.0]",
+          "default": 0.95,
+          "minimum": 0.01,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "anthropic": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "description": "消息的角色。 可选值：user，assistant，system",
+                "enum": [
+                  "user",
+                  "assistant",
+                  "system"
+                ]
+              },
+              "content": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "消息的文本内容。"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "description": "文本块的内容。 最小值：1"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：text",
+                              "enum": [
+                                "text"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "text",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "data": {
+                                      "type": "string",
+                                      "description": "Base64 编码的图像数据。"
+                                    },
+                                    "media_type": {
+                                      "type": "string",
+                                      "description": "媒体类型。 可选值：image/jpeg，image/png，image/gif，image/webp，image/bmp",
+                                      "enum": [
+                                        "image/jpeg",
+                                        "image/png",
+                                        "image/gif",
+                                        "image/webp",
+                                        "image/bmp"
+                                      ]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "图像源类型。 可选值：base64",
+                                      "enum": [
+                                        "base64"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "data",
+                                    "media_type",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "图像的 URL。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "图像源类型。 可选值：url",
+                                      "enum": [
+                                        "url"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ],
+                              "description": "图像数据通过 URL 或 Base64 提供。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：image",
+                              "enum": [
+                                "image"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "data": {
+                                      "type": "string",
+                                      "description": "Base64 编码的音频数据。"
+                                    },
+                                    "media_type": {
+                                      "type": "string",
+                                      "description": "媒体类型。 可选值：audio/mpeg，audio/wav，audio/flac，audio/mp4，audio/ogg",
+                                      "enum": [
+                                        "audio/mpeg",
+                                        "audio/wav",
+                                        "audio/flac",
+                                        "audio/mp4",
+                                        "audio/ogg"
+                                      ]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "音频源类型。 可选值：base64",
+                                      "enum": [
+                                        "base64"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "data",
+                                    "media_type",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "音频的 URL。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "音频源类型。 可选值：url",
+                                      "enum": [
+                                        "url"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ],
+                              "description": "音频数据通过 URL 或 Base64 提供。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：audio",
+                              "enum": [
+                                "audio"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "data": {
+                                      "type": "string",
+                                      "description": "Base64 编码的视频数据。"
+                                    },
+                                    "media_type": {
+                                      "type": "string",
+                                      "description": "媒体类型。 可选值：video/mp4，video/quicktime，video/x-msvideo，video/x-ms-wmv",
+                                      "enum": [
+                                        "video/mp4",
+                                        "video/quicktime",
+                                        "video/x-msvideo",
+                                        "video/x-ms-wmv"
+                                      ]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "视频源类型。 可选值：base64",
+                                      "enum": [
+                                        "base64"
+                                      ]
+                                    },
+                                    "fps": {
+                                      "type": "number",
+                                      "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                      "default": 2,
+                                      "minimum": 0.1,
+                                      "maximum": 10
+                                    },
+                                    "media_resolution": {
+                                      "type": "string",
+                                      "description": "分辨率档次。 可选值：default, max",
+                                      "enum": [
+                                        "default",
+                                        "max"
+                                      ],
+                                      "default": "default"
+                                    }
+                                  },
+                                  "required": [
+                                    "data",
+                                    "media_type",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "url": {
+                                      "type": "string",
+                                      "description": "视频的 URL。"
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "description": "视频源类型。 可选值：url",
+                                      "enum": [
+                                        "url"
+                                      ]
+                                    },
+                                    "fps": {
+                                      "type": "number",
+                                      "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                      "default": 2,
+                                      "minimum": 0.1,
+                                      "maximum": 10
+                                    },
+                                    "media_resolution": {
+                                      "type": "string",
+                                      "description": "分辨率档次。 可选值：default, max",
+                                      "enum": [
+                                        "default",
+                                        "max"
+                                      ],
+                                      "default": "default"
+                                    }
+                                  },
+                                  "required": [
+                                    "url",
+                                    "type"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ],
+                              "description": "视频数据通过 URL 或 Base64 提供。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：video",
+                              "enum": [
+                                "video"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "description": "工具使用的唯一标识符。"
+                            },
+                            "input": {
+                              "type": "object",
+                              "description": "使用工具时传入的参数对象。"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "工具名称。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：tool_use",
+                              "enum": [
+                                "tool_use"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "input",
+                            "name",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tool_use_id": {
+                              "type": "string",
+                              "description": "与本次结果对应的 tool_use 的 ID。"
+                            },
+                            "content": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "description": "消息的文本内容。"
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string",
+                                            "description": "文本块的内容。"
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "description": "内容的类型。 可选值：text",
+                                            "enum": [
+                                              "text"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "data": {
+                                                    "type": "string",
+                                                    "description": "Base64 编码的图像数据。"
+                                                  },
+                                                  "media_type": {
+                                                    "type": "string",
+                                                    "description": "媒体类型。 可选值：image/jpeg，image/png，image/gif，image/webp，image/bmp",
+                                                    "enum": [
+                                                      "image/jpeg",
+                                                      "image/png",
+                                                      "image/gif",
+                                                      "image/webp",
+                                                      "image/bmp"
+                                                    ]
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "description": "图像源类型。 可选值：base64",
+                                                    "enum": [
+                                                      "base64"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "data",
+                                                  "media_type",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "url": {
+                                                    "type": "string",
+                                                    "description": "图像的 URL。"
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "description": "图像源类型。 可选值：url",
+                                                    "enum": [
+                                                      "url"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "url",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            ],
+                                            "description": "图像数据通过 URL 或 Base64 提供。"
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "description": "内容的类型。 可选值：image",
+                                            "enum": [
+                                              "image"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "data": {
+                                                    "type": "string",
+                                                    "description": "Base64 编码的音频数据。"
+                                                  },
+                                                  "media_type": {
+                                                    "type": "string",
+                                                    "description": "媒体类型。 可选值：audio/mpeg，audio/wav，audio/flac，audio/mp4，audio/ogg",
+                                                    "enum": [
+                                                      "audio/mpeg",
+                                                      "audio/wav",
+                                                      "audio/flac",
+                                                      "audio/mp4",
+                                                      "audio/ogg"
+                                                    ]
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "description": "音频源类型。 可选值：base64",
+                                                    "enum": [
+                                                      "base64"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "data",
+                                                  "media_type",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "url": {
+                                                    "type": "string",
+                                                    "description": "音频的 URL。"
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "description": "音频源类型。 可选值：url",
+                                                    "enum": [
+                                                      "url"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "url",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            ],
+                                            "description": "音频数据通过 URL 或 Base64 提供。"
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "description": "内容的类型。 可选值：audio",
+                                            "enum": [
+                                              "audio"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "data": {
+                                                    "type": "string",
+                                                    "description": "Base64 编码的视频数据。"
+                                                  },
+                                                  "media_type": {
+                                                    "type": "string",
+                                                    "description": "媒体类型。 可选值：video/mp4，video/quicktime，video/x-msvideo，video/x-ms-wmv",
+                                                    "enum": [
+                                                      "video/mp4",
+                                                      "video/quicktime",
+                                                      "video/x-msvideo",
+                                                      "video/x-ms-wmv"
+                                                    ]
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "description": "视频源类型。 可选值：base64",
+                                                    "enum": [
+                                                      "base64"
+                                                    ]
+                                                  },
+                                                  "fps": {
+                                                    "type": "number",
+                                                    "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                                    "default": 2,
+                                                    "minimum": 0.1,
+                                                    "maximum": 10
+                                                  },
+                                                  "media_resolution": {
+                                                    "type": "string",
+                                                    "description": "分辨率档次。 可选值：default, max",
+                                                    "enum": [
+                                                      "default",
+                                                      "max"
+                                                    ],
+                                                    "default": "default"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "data",
+                                                  "media_type",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "url": {
+                                                    "type": "string",
+                                                    "description": "视频的 URL。"
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "description": "视频源类型。 可选值：url",
+                                                    "enum": [
+                                                      "url"
+                                                    ]
+                                                  },
+                                                  "fps": {
+                                                    "type": "number",
+                                                    "description": "每秒抽帧数。 所需范围：[0.1, 10.0]",
+                                                    "default": 2,
+                                                    "minimum": 0.1,
+                                                    "maximum": 10
+                                                  },
+                                                  "media_resolution": {
+                                                    "type": "string",
+                                                    "description": "分辨率档次。 可选值：default, max",
+                                                    "enum": [
+                                                      "default",
+                                                      "max"
+                                                    ],
+                                                    "default": "default"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "url",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            ],
+                                            "description": "视频数据通过 URL 或 Base64 提供。"
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "description": "内容的类型。 可选值：video",
+                                            "enum": [
+                                              "video"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  },
+                                  "description": "一个包含多个具有特定类型的内容部分的数组。 例如文本、图片、音频及视频等内容。"
+                                }
+                              ],
+                              "description": "工具执行后返回的结果。"
+                            },
+                            "is_error": {
+                              "type": "boolean"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：tool_result",
+                              "enum": [
+                                "tool_result"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tool_use_id",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "signature": {
+                              "type": "string",
+                              "description": "思考块的签名。"
+                            },
+                            "thinking": {
+                              "type": "string",
+                              "description": "思考内容。"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "内容的类型。 可选值：thinking",
+                              "enum": [
+                                "thinking"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "thinking",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "description": "一个包含多个具有特定类型的内容部分的数组。例如，文本、图像、工具使用、工具结果和思考。 目前，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型支持图像、音频或视频输入。"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false
+          },
+          "description": "输入消息列表。 每个消息必须包含 role 和 content 字段。您可以指定单个用户角色消息，或包含多个用户和助手消息。如果最后一条消息使用助手角色，响应内容将直接从该消息的内容继续，这可以用来约束模型的响应。"
+        },
+        "model": {
+          "type": "string",
+          "description": "使用的模型名称。 可选值：mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed",
+          "enum": [
+            "mimo-v2.6-flash",
+            "mimo-v2.6-pro",
+            "mimo-v2.6-pro-ultraspeed"
+          ]
+        },
+        "max_tokens": {
+          "type": "integer",
+          "description": "停止前生成的最大 token 数。 请注意，我们的模型可能在达到此最大值之前就停止。此参数仅指定要生成的绝对最大 token 数。 mimo-v2.6-flash 的默认值 131072mimo-v2.6-pro 的默认值 131072mimo-v2.6-pro-ultraspeed 的默认值 131072所需范围：[1, 131072]",
+          "minimum": 1,
+          "maximum": 131072
+        },
+        "stop_sequences": {
+          "type": "array",
+          "items": {},
+          "description": "使模型停止生成的自定义文本序列。 我们的模型通常会在自然完成一轮对话后停止，这将导致响应的 stop_reason 为 end_turn。 如果您希望模型在遇到自定义文本字符串时停止生成，可以使用 stop_sequences 参数。"
+        },
+        "stream": {
+          "type": "boolean",
+          "description": "是否以流式输出方式回复。",
+          "default": false
+        },
+        "system": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "系统提示词的内容。"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": "文本内容。 最小长度：1"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "内容的类型。 可选值：text",
+                    "enum": [
+                      "text"
+                    ]
+                  }
+                },
+                "required": [
+                  "text",
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            }
+          ],
+          "description": "系统提示词是向模型提供上下文与指令的一种方式，例如为模型指定特定目标或角色。"
+        },
+        "temperature": {
+          "type": "number",
+          "description": "采样温度，控制模型生成文本的多样性。 temperature 越高，生成的文本更多样，反之，生成的文本更确定。 在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 temperature 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 1.0。mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 默认值为 1.0所需范围：[0, 1.5]",
+          "minimum": 0,
+          "maximum": 1.5
+        },
+        "thinking": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 默认值为 enabled可选值：enabled，disabled",
+              "enum": [
+                "enabled",
+                "disabled"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "启用模型扩展思维的配置。 注意：在思考模式下的多轮工具调用过程中，模型会在返回 tool_use 内容块的同时返回 thinking 内容块。若要继续对话，建议在后续每次请求的 messages 数组中保留所有历史 thinking 内容块，以获得最佳表现。在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 temperature 和 top_p 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 1.0 和 0.95。"
+        },
+        "tool_choice": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "auto 意味着模型将自动决定是否使用工具。注意：当 type 传入非 auto 值时，后端会默认移除该字段，模型响应行为仍等同于 auto 模式（该逻辑保留调整的可能性）。可选值：auto",
+              "enum": [
+                "auto"
+              ]
+            },
+            "disable_parallel_tool_use": {
+              "type": "boolean",
+              "description": "是否禁用并行工具使用。 如果设置为 true： 当类型为 auto 时，模型将输出至多一个工具使用。",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "控制模型如何使用提供的工具。"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "工具名称。 模型将通过它调用该工具，并是在 tool_use 块中使用的名称。"
+              },
+              "description": {
+                "type": "string",
+                "description": "工具的描述。 工具描述应尽可能详细。模型关于工具是什么以及如何使用的信息越多，执行表现就越好。您可以使用自然语言描述来强化工具输入 JSON 模式中的重要信息。"
+              },
+              "type": {
+                "type": "string",
+                "description": "可选值：custom",
+                "enum": [
+                  "custom"
+                ]
+              },
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": "input_schema 的类型，仅为 object。 可选值：object",
+                    "enum": [
+                      "object"
+                    ]
+                  },
+                  "properties": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "description": "工具输入的属性。"
+                  },
+                  "required": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "description": "工具输入中必须包含的属性列表。"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "工具输入形状的 JSON 模式，模型将在 tool_use 输出内容块中生成。"
+              }
+            },
+            "required": [
+              "name",
+              "input_schema"
+            ],
+            "additionalProperties": false
+          },
+          "description": "模型可能会使用的工具的定义。 如果在 API 请求中包含工具，则模型可能会返回 tool_use 内容块，表示模型对这些工具的使用。您可以使用模型生成的工具输入运行这些工具，然后选择性地返回结果给模型，使用 tool_result 内容块。 注意：在思考模式下的多轮工具调用过程中，模型会在返回 tool_use 内容块的同时返回 thinking 内容块。若要继续对话，建议在后续每次请求的 messages 数组中保留所有历史 thinking 内容块，以获得最佳表现。工具定义包括： name：工具的名称。description：可选，但强烈推荐填写工具描述。input_schema：工具输入形状的 JSON 模式，模型将在 tool_use 输出内容块中生成。"
+        },
+        "top_p": {
+          "type": "number",
+          "description": "启用核采样。 在核采样机制中，我们会按概率从高到低的顺序，为生成每个后续 token 的所有候选结果计算累积概率分布，当累积概率达到 top_p 参数指定的阈值时，便会截断后续候选。请注意，你应仅调整 temperature 或 top_p 二者其一，不可同时修改。 此采样方式仅建议用于高级使用场景。通常情况下，你只需调整 temperature 参数即可满足需求。 在思考模式下，mimo-v2.6-flash，mimo-v2.6-pro，mimo-v2.6-pro-ultraspeed 模型不支持自定义 top_p 参数。即使传入该参数，实际生效值也会被模型强制采用其推荐默认值 0.95。所需范围：[0.01, 1.0]",
+          "default": 0.95,
+          "minimum": 0.01,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "additionalProperties": false
+    },
+    "asr": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "const": "mimo-v2.5-asr"
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "const": "user"
+              },
+              "content": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "input_audio"
+                    },
+                    "input_audio": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 10000000
+                        },
+                        "format": {
+                          "type": "string",
+                          "enum": [
+                            "wav",
+                            "mp3"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "data": {
+                                "not": {
+                                  "pattern": "^data:"
+                                }
+                              }
+                            }
+                          },
+                          "then": {
+                            "required": [
+                              "format"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "input_audio"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "asr_options": {
+          "type": "object",
+          "properties": {
+            "language": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "zh",
+                "en"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "stream": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "additionalProperties": false
+    },
+    "tts": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "enum": [
+            "mimo-v2.5-tts",
+            "mimo-v2.5-tts-voiceclone",
+            "mimo-v2.5-tts-voicedesign"
+          ]
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "audio": {
+          "type": "object",
+          "properties": {
+            "format": {
+              "type": "string",
+              "enum": [
+                "wav",
+                "mp3",
+                "pcm",
+                "pcm16"
+              ]
+            },
+            "voice": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 10000000
+            },
+            "optimize_text_preview": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "stream": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "model"
+            ],
+            "properties": {
+              "model": {
+                "const": "mimo-v2.5-tts"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "audio": {
+                "properties": {
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "mimo_default",
+                      "冰糖",
+                      "茉莉",
+                      "苏打",
+                      "白桦",
+                      "Mia",
+                      "Chloe",
+                      "Milo",
+                      "Dean"
+                    ]
+                  }
+                },
+                "not": {
+                  "required": [
+                    "optimize_text_preview"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "model"
+            ],
+            "properties": {
+              "model": {
+                "const": "mimo-v2.5-tts-voiceclone"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "audio"
+            ],
+            "properties": {
+              "audio": {
+                "required": [
+                  "voice"
+                ],
+                "properties": {
+                  "voice": {
+                    "pattern": "^data:audio/(wav|mpeg|mp3);base64,"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "optimize_text_preview"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "model"
+            ],
+            "properties": {
+              "model": {
+                "const": "mimo-v2.5-tts-voicedesign"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "audio": {
+                "not": {
+                  "required": [
+                    "voice"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "model"
+            ],
+            "properties": {
+              "model": {
+                "const": "mimo-v2.5-tts-voicedesign"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "messages": {
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "const": "user"
+                    },
+                    "content": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "model",
+              "audio"
+            ],
+            "properties": {
+              "model": {
+                "const": "mimo-v2.5-tts-voicedesign"
+              },
+              "audio": {
+                "required": [
+                  "optimize_text_preview"
+                ],
+                "properties": {
+                  "optimize_text_preview": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "messages": {
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "const": "assistant"
+                    },
+                    "content": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "providerId": {
+            "const": "xiaomi-mimo-chat"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "$ref": "#/definitions/chat"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "providerId": {
+            "const": "xiaomi-mimo-responses"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "$ref": "#/definitions/responses"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "providerId": {
+            "const": "xiaomi-mimo-anthropic"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "$ref": "#/definitions/anthropic"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "providerId": {
+            "const": "xiaomi-mimo-asr"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "$ref": "#/definitions/asr"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "providerId": {
+            "const": "xiaomi-mimo-tts"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "$ref": "#/definitions/tts"
+          }
+        }
+      }
+    }
+  ]
+}

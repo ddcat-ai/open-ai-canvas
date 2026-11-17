@@ -11,6 +11,7 @@ import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
+import "@/styles/commerce-studio-shell.css";
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
 // 平台唯一的 Agent 面板按需加载，不拖慢首屏；画布编辑器只发布画布上下文，不再自己渲染面板。
@@ -41,10 +42,12 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         document.body.classList.toggle("app-user-overlays", !adminWorkspace);
         document.body.classList.toggle("app-spatial-overlays", spatialWorkbench);
         document.body.classList.toggle("app-product-overlays", productWorkspace);
+        document.body.classList.toggle("app-commerce-studio-overlays", productWorkspace);
         return () => {
             document.body.classList.remove("app-user-overlays");
             document.body.classList.remove("app-spatial-overlays");
             document.body.classList.remove("app-product-overlays");
+            document.body.classList.remove("app-commerce-studio-overlays");
         };
     }, [adminWorkspace, spatialWorkbench, productWorkspace]);
 
@@ -71,7 +74,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             popover={productWorkspace ? { classNames: { root: "workspace-quiet-popup" } } : undefined}
         >
             <div
-                className={cn("app-user-workspace h-dvh overflow-hidden text-foreground", spatialWorkbench && "app-spatial-workspace", productWorkspace && "app-product-workspace")}
+                className={cn("app-user-workspace h-dvh overflow-hidden text-foreground", spatialWorkbench && "app-spatial-workspace", productWorkspace && "app-product-workspace app-commerce-studio")}
                 style={agentDocked ? { paddingRight: agentDock.width } : undefined}
                 data-agent-docked={agentDocked || undefined}
             >

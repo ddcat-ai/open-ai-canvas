@@ -1,5 +1,6 @@
 import { ApiError, apiBaseURL, http } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
+import type { ViralState } from "./viral-video";
 
 /** 电商 Agent「商品视频」模特/商品替换：项目、三类素材、分析与分镜、逐镜头生成版本与成片版本。 */
 
@@ -126,6 +127,7 @@ export type VideoReplicationVideoAnalysis = {
 };
 
 export type VideoReplicationAnalysis = {
+    viral?: ViralState;
     videos: VideoReplicationVideoAnalysis[];
     /** 识图模型对用户框选目标的描述，以及画好红框的那一帧。 */
     regionTarget?: string;
@@ -463,6 +465,7 @@ export type VideoReplicationVideoModel = VideoReplicationModelRef & {
 };
 
 export type VideoReplicationSetting = {
+    viralDisabled?: boolean;
     vision?: VideoReplicationModelRef;
     planning?: VideoReplicationModelRef;
     videoModels: VideoReplicationVideoModel[];
@@ -490,6 +493,7 @@ export type VideoReplicationKnowledgeView = {
 };
 
 export type VideoReplicationPublicConfig = {
+    viralDisabled?: boolean;
     videoModels: VideoReplicationVideoModel[];
     restrictVideoModels: boolean;
     maxReferenceSeconds: number;

@@ -26,13 +26,16 @@ func TestOfficialTextMultimodalCompatibleProfiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, provider := range pkg.Manifest.Contributes.Providers {
-			if !containsCapability(provider.Capabilities, CapabilityText) || TextWireForPath(provider.Create.Path) != TextWireChatCompletion || provider.ID == "azure-openai" {
+			if !containsCapability(provider.Capabilities, CapabilityText) || TextWireForPath(provider.Create.Path) != TextWireChatCompletion || provider.ID == "azure-openai" || provider.ID == "xiaomi-mimo-asr" {
 				continue
 			}
 			count++
 			t.Run(provider.ID, func(t *testing.T) {
 				a := officialPackageAdapter(t, filepath.Base(path), provider.ID)
 				r := GenerationRequest{Capability: CapabilityText, Model: "vision-if-declared", Prompt: "inspect", Instructions: "system", Images: []MediaReference{{DataURL: "data:image/png;base64,QUJD"}, {URL: "https://example.test/p.jpg"}}}
+				if provider.ID == "xiaomi-mimo-chat" {
+					r.Model = "mimo-v2.6-pro"
+				}
 				s, err := a.BuildCreate(context.Background(), RequestContext{Request: r})
 				if err != nil {
 					t.Fatal(err)
@@ -58,8 +61,8 @@ func TestOfficialTextMultimodalCompatibleProfiles(t *testing.T) {
 			})
 		}
 	}
-	if count != 26 {
-		t.Fatalf("compatible text profiles covered = %d, want 26 including Qwen Omni and custom a6api-chat (Azure covered separately)", count)
+	if count != 27 {
+		t.Fatalf("compatible text profiles covered = %d, want 27 including MiMo Chat (Azure and audio-only ASR covered separately)", count)
 	}
 }
 

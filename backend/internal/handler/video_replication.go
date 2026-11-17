@@ -15,6 +15,7 @@ import (
 // RegisterVideoReplicationRoutes 注册影棚视频「商品视频复刻」接口；归属与功能开关都在 service 校验。
 func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 	group := r.Group("/video-replication/projects")
+	registerViralVideoRoutes(group, svc)
 	group.POST("/:id/outputs/:outputId/comparison-download", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

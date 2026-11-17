@@ -56,7 +56,17 @@ func (s *Service) AdminVideoReplicationProject(actor *model.User, id string) (*V
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
-	return s.VideoReplicationProject(owner, id)
+	view, err := s.VideoReplicationProject(owner, id)
+	if err != nil || view.VideoType != VideoReplicationTypeViral {
+		return view, err
+	}
+	project, err := s.repo.VideoReplicationProject(owner, id)
+	if err != nil {
+		return nil, videoReplicationNotFound(err)
+	}
+	view.Storyboard = videoReplicationStoryboard(project)
+	view.Runs, err = s.repo.VideoReplicationRuns(owner, id)
+	return view, err
 }
 
 // videoReplicationKindDisabled 判断后台是否关闭了该替换类型。
