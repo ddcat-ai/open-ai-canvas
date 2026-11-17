@@ -35,7 +35,6 @@ type VideoReplicationVideoModel struct {
 }
 
 type VideoReplicationSetting struct {
-	ViralDisabled bool `json:"viralDisabled"`
 	// Vision / Planning 为空时沿用电商 Agent 的识图 / 策划模型。
 	Vision      *EcommerceAgentModelRef      `json:"vision,omitempty"`
 	Planning    *EcommerceAgentModelRef      `json:"planning,omitempty"`
@@ -81,7 +80,6 @@ type VideoReplicationTTSSetting struct {
 // VideoReplicationPublicConfig 是前台读取的配置：只有模型身份、标签与可选参数，不含渠道凭据。
 type VideoReplicationPublicConfig struct {
 	VideoModels         []VideoReplicationVideoModel  `json:"videoModels"`
-	ViralDisabled       bool                          `json:"viralDisabled"`
 	RestrictVideoModels bool                          `json:"restrictVideoModels"`
 	MaxReferenceSeconds int                           `json:"maxReferenceSeconds"`
 	DisabledKinds       []string                      `json:"disabledKinds"`
@@ -361,7 +359,6 @@ func (s *Service) UpdateVideoReplicationSetting(actor *model.User, input VideoRe
 	next := VideoReplicationSetting{
 		Vision: input.Vision, Planning: input.Planning, RestrictVideoModels: input.RestrictVideoModels,
 		VideoModels: []VideoReplicationVideoModel{}, UpdatedAt: time.Now(), UpdatedBy: actor.ID,
-		ViralDisabled: input.ViralDisabled,
 	}
 	if input.MaxReferenceSeconds != 0 && (input.MaxReferenceSeconds < 4 || input.MaxReferenceSeconds > 600) {
 		return nil, BadAuthRequest("参考视频时长上限需为 4–600 秒")
@@ -469,7 +466,6 @@ func (s *Service) VideoReplicationConfig() (*VideoReplicationPublicConfig, error
 		return nil, err
 	}
 	config := &VideoReplicationPublicConfig{VideoModels: []VideoReplicationVideoModel{}, MaxReferenceSeconds: videoReplicationMaxReferenceSeconds(setting), ASRConfigured: setting.asrModelMode() || setting.asrVisionMode() || strings.TrimSpace(os.Getenv(whisperLangEnv)) != "", TTSConfigured: setting.ttsReady(), Voices: []VideoReplicationVoiceOption{}, DisabledKinds: append([]string{}, setting.DisabledKinds...)}
-	config.ViralDisabled = setting.ViralDisabled
 	if setting.ttsReady() {
 		config.Voices = setting.TTS.Voices
 	}

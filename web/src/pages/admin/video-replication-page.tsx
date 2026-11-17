@@ -44,7 +44,7 @@ export type VideoAgentSection = "overview" | "features" | "models" | "video-mode
 
 const SECTIONS: Record<VideoAgentSection, { title: string; description: string; editable: boolean }> = {
     overview: { title: "运行总览", description: "商品视频的真实运行数据：提交量、成片、失败原因与运行环境检查。", editable: false },
-    features: { title: "功能开放", description: "控制爆款策划和视频替换类型，以及参考视频时长上限。关闭后后端拒绝新请求。", editable: true },
+    features: { title: "功能开放", description: "控制前台「商品视频」开放哪些替换类型，以及参考视频时长上限。关闭后前台隐藏该类型，后端也拒绝提交。", editable: true },
     models: { title: "分析与声音模型", description: "视频理解、分镜策划、语音识别与配音模型。前台不展示这些模型。", editable: true },
     "video-models": { title: "视频生成模型", description: "设置商品视频可选的模型、比例、清晰度和音频选项。", editable: true },
     knowledge: { title: "模型知识库", description: "按用户选择的视频模型调用对应的提示词知识库：Seedance 系列（2.0 mini、2.0 等）调用 Seedance 2.5 支持库，可灵系列调用可灵 4.0 支持库。关闭后 Agent 不调用该知识库，按通用写法规划。", editable: true },
@@ -62,7 +62,7 @@ export const VIDEO_KIND_SWITCHES: Array<{ id: string; label: string; description
     { id: "combination", label: "组合替换", description: "商品、模特、背景同时替换" },
 ];
 
-const MODE_LABEL: Record<string, string> = Object.fromEntries([...VIDEO_KIND_SWITCHES.map((item) => [item.id, item.label]), ["viral", "爆款策划"], ["legacy", "旧版复刻"]]);
+const MODE_LABEL: Record<string, string> = Object.fromEntries([...VIDEO_KIND_SWITCHES.map((item) => [item.id, item.label]), ["legacy", "旧版复刻"]]);
 const STATUS_LABEL: Record<string, string> = { draft: "草稿", analyzing: "分析中", analyzed: "已分析", generating: "生成中", composing: "合成中", completed: "已完成", failed: "失败" };
 const STATUS_COLOR: Record<string, string> = { completed: "green", failed: "red", generating: "blue", composing: "blue", analyzing: "blue", analyzed: "default", draft: "default" };
 const RUN_LABEL: Record<string, string> = { submitting: "提交中", queued: "排队中", running: "生成中", succeeded: "成功", failed: "失败", cancelled: "已取消" };
@@ -395,15 +395,6 @@ function FeaturesSection({ state }: { state: SettingState }) {
     };
     return (
         <>
-            <Card size="small" title="原创策划">
-                <div className="vr-admin-kind">
-                    <div>
-                        <strong>爆款策划</strong>
-                        <span>商品图识别、确认卖点、候选剧本与原创视频生成；参考视频可选。</span>
-                    </div>
-                    <Switch aria-label="开放爆款策划" checked={!state.setting.viralDisabled} onChange={(open) => state.patch({ viralDisabled: !open })} checkedChildren="开放" unCheckedChildren="关闭" />
-                </div>
-            </Card>
             <Card
                 size="small"
                 title="替换类型"
@@ -843,7 +834,7 @@ function TasksSection() {
                     onRow={(row) => ({ onClick: () => void open(row.id), style: { cursor: "pointer" } })}
                     columns={[
                         { title: "用户", dataIndex: "username", width: 140, render: (_, row) => row.displayName || row.username || row.userId },
-                        { title: "类型", dataIndex: "replaceMode", width: 100, render: (value: string | undefined, row) => <Tag>{row.videoType === "viral" ? "爆款策划" : MODE_LABEL[value || "legacy"] || value}</Tag> },
+                        { title: "类型", dataIndex: "replaceMode", width: 100, render: (value?: string) => <Tag>{MODE_LABEL[value || "legacy"] || value}</Tag> },
                         { title: "声音", dataIndex: "audioMode", width: 90, render: (value?: string) => AUDIO_LABEL[value || ""] || "—" },
                         { title: "状态", dataIndex: "status", width: 90, render: (value: string, row) => <Tag color={STATUS_COLOR[value] || "default"}>{row.paused ? "已暂停" : STATUS_LABEL[value] || value}</Tag> },
                         { title: "子任务", width: 150, render: (_, row) => `${row.runs} 段（进行中 ${row.activeRuns} / 失败 ${row.failedRuns}）` },
@@ -895,7 +886,7 @@ function TaskDetail({ project }: { project: VideoReplicationProject }) {
                     {project.stage}
                 </dd>
                 <dt>替换类型</dt>
-                <dd>{project.videoType === "viral" ? "爆款策划" : MODE_LABEL[params.replaceMode || "legacy"] || params.replaceMode}</dd>
+                <dd>{MODE_LABEL[params.replaceMode || "legacy"] || params.replaceMode}</dd>
                 <dt>声音</dt>
                 <dd>{AUDIO_LABEL[params.audioMode || ""] || (params.keepOriginalAudio ? "保留原声" : params.generateAudio ? "模型配音" : "静音")}</dd>
                 <dt>模型</dt>

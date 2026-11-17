@@ -8,34 +8,9 @@ import { useEcommerceVideo } from "./use-ecommerce-video";
 import { EcommerceVideoComposer } from "./video-composer";
 import { EcommerceVideoResults } from "./video-results";
 import "./ecommerce-video.css";
-import ViralVideoStudio from "./viral-video-studio";
 
+/** 电商 Agent「商品视频」：左侧参数面板，右侧视频作品；顶部的「商品图片 / 商品视频」切换由页面传入。 */
 export default function EcommerceVideoStudio({ kindSwitch, hidden = false }: { kindSwitch: ReactNode; hidden?: boolean }) {
-    const [mode, setMode] = useState<"viral" | "replace">("viral");
-    const modeSwitch = (
-        <div className="ecv-mode-switch">
-            <SegmentedControl<"viral" | "replace">
-                block
-                ariaLabel="商品视频创作模式"
-                value={mode}
-                onChange={setMode}
-                options={[
-                    { value: "viral", label: "爆款策划" },
-                    { value: "replace", label: "视频替换" },
-                ]}
-            />
-        </div>
-    );
-    return (
-        <>
-            <ViralVideoStudio kindSwitch={kindSwitch} modeSwitch={modeSwitch} hidden={hidden || mode !== "viral"} />
-            <ReplacementVideoStudio kindSwitch={kindSwitch} modeSwitch={modeSwitch} hidden={hidden || mode !== "replace"} />
-        </>
-    );
-}
-
-/** 替换入口维持原有参考视频、生成及作品逻辑。 */
-function ReplacementVideoStudio({ kindSwitch, modeSwitch, hidden = false }: { kindSwitch: ReactNode; modeSwitch: ReactNode; hidden?: boolean }) {
     const { t } = useTranslation();
     const state = useEcommerceVideo();
     const location = useLocation();
@@ -63,10 +38,7 @@ function ReplacementVideoStudio({ kindSwitch, modeSwitch, hidden = false }: { ki
                 />
             </div>
             <aside className="ecs-composer" aria-label={t("ecommerceVideo.studio.composerLabel")}>
-                <header className="ecs-composer-head">
-                    {kindSwitch}
-                    {modeSwitch}
-                </header>
+                <header className="ecs-composer-head">{kindSwitch}</header>
                 <EcommerceVideoComposer state={state} />
             </aside>
             <EcommerceVideoResults state={state} />

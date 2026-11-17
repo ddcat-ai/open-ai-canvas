@@ -18,10 +18,6 @@ description: 信封、错误码与 OpenAPI
 | `POST /:id/analyze`、`POST /:id/start`、`PUT /:id/storyboard` | 分析、启动流程、保存分镜修订 |
 | `POST /:id/plan`、`POST /:id/generate`、`POST /:id/compose` | 确认方案、提交分镜、合成成片 |
 | `POST /:id/cancel`、`POST /:id/runs/:runId/select` | 取消或选择镜头版本 |
-| `PATCH /:id/viral` | 保存原创策划业务草稿，要求修订号 |
-| `POST /:id/viral-analyze` | 原创商品识别或剧本策划，阶段为 recognize / script |
-| `POST /:id/viral-preview` | 根据真实后台能力编译分段摘要，不创建视频任务 |
-| `POST /:id/viral-generate` | 校验修订号、预览摘要、幂等键和预算，提交原创视频 |
 | `POST /:id/outputs/:outputId/comparison-download` | 返回对比视频文件，非 JSON 信封 |
 | `GET /api/video-replication/config` | 前台可用模型及功能配置 |
 | `GET/PUT /api/admin/video-replication` | 管理员读取、更新功能与模型配置 |
@@ -29,8 +25,6 @@ description: 信封、错误码与 OpenAPI
 | `GET /api/video-parser/platforms`、`GET /api/admin/video-parser/health` | 支持的平台及管理员解析依赖诊断 |
 
 视频模型能力的 `video.references.durationBudgetMode` 可选 `combined`（缺省）或 `independent`。`combined` 沿用参考音视频合计预算：上传音色时从参考视频上限预留至少 5 秒；`independent` 分别使用 `maxVideoDurationSeconds` 和 `maxAudioDurationSeconds`，音色不再缩短原片分段。后台模型能力编辑器可选择此规则，服务端开始与提交生成时从真实模型配置覆盖项目投影 `referenceDurationBudgetMode`，不信任客户端规则。已保存配置缺字段时仍按 `combined`，新建 Wan 3 视频模型模板默认 `independent`；已有 Wan 配置需管理员明确调整。
-
-`videoType=viral` 使用独立原创合同，商品图必填、参考视频可选。旧 analyze/start/storyboard/plan 入口拒绝原创项目，原替换前置条件保持不变。素材更新会清除旧识别确认、参考上下文和候选；必须重新识别确认。生成前从后台重读模型能力，预览摘要与后续能力指纹阻止配置漂移。用户详情隐藏执行分镜与运行提示词，保留可编辑业务剧本；管理员诊断保留原始执行输入。详见 [商品视频爆款策划](./ecommerce-viral-video)。
 
 Wan 3 官方原生合同的参考视频总时长 ≤15 秒、参考音频总时长 ≤15 秒分别计量；输入视频总时长 + 输出视频时长 ≤30 秒。因此 12 秒参考视频配 12 秒输出及 5.7 秒参考音频在该时长合同内。这个模式不替代协议组合门禁，也不切换原生直出策略。来源：[万相 3.0 视频 API](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)。
 
@@ -1007,7 +1001,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 
 `GET /api/agent/skills/usage` 与 `POST /api/ecommerce/skills/prompt` 也只允许管理员。普通用户的 Agent 能力返回 `skills=false`，工具目录不列出技能工具；新对话使用空技能池，显式指定技能会被拒绝。包含旧技能上下文的运行、技能工具缓存或 Pi 会话回执不得绕过新权限继续执行。普通无技能对话及常规文本/媒体创作不依赖技能接口成功。
 
-二开电商业务保留独立使用入口：`GET /api/ecommerce/skills/options` 向有效登录账号返回本人拥有或当前已安装的启用技能，且只包含 `skillId`、`skillName`、`versionId`、`contentHash` 四项元数据，响应为私有且禁止缓存。电商策划使用已验证归属项目中的持久化技能选择，爆款视频脚本使用同一业务授权解析器；技能正文仅在服务端注入。私有他人技能、未安装或已移除技能、停用账号/技能和版本变化均被拒绝。此入口不开放普通用户的通用技能库、安装管理或正文读取权限；任务详情与列表投影继续隐藏执行提示词。
+二开电商业务保留独立使用入口：`GET /api/ecommerce/skills/options` 向有效登录账号返回本人拥有或当前已安装的启用技能，且只包含 `skillId`、`skillName`、`versionId`、`contentHash` 四项元数据，响应为私有且禁止缓存。电商策划使用已验证归属项目中的持久化技能选择；技能正文仅在服务端注入。私有他人技能、未安装或已移除技能、停用账号/技能和版本变化均被拒绝。此入口不开放普通用户的通用技能库、安装管理或正文读取权限；任务详情与列表投影继续隐藏执行提示词。
 
 ## 技能推荐与 Agent 使用方式
 

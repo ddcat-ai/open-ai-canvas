@@ -110,9 +110,6 @@ func (s *Service) StartVideoReplication(userID, projectID string, input VideoRep
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
-	if project.VideoType == VideoReplicationTypeViral {
-		return nil, BadAuthRequest("爆款策划请先生成并确认原创剧本")
-	}
 	switch project.Status {
 	case model.VideoReplicationStatusAnalyzing, model.VideoReplicationStatusGenerating, model.VideoReplicationStatusComposing:
 		return nil, BadAuthRequest("项目正在处理，请等待完成后再生成")

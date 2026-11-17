@@ -283,9 +283,6 @@ func (s *Service) ConfirmVideoReplicationPlan(userID, projectID string, input Vi
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
-	if project.VideoType == VideoReplicationTypeViral {
-		return nil, BadAuthRequest("爆款策划请先预览，再通过原创视频生成接口确认")
-	}
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中")
 	}

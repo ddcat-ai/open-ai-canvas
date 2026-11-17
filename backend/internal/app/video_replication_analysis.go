@@ -116,9 +116,6 @@ func (s *Service) startVideoReplicationAnalysis(userID, projectID string, startV
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
-	if project.VideoType == VideoReplicationTypeViral {
-		return nil, BadAuthRequest("爆款策划请通过商品识别或剧本策划接口提交")
-	}
 	if raw, ok := startValues["parameters_json"].(string); ok {
 		project.ParametersJSON = raw
 	}

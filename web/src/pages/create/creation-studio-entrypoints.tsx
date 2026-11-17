@@ -1,4 +1,4 @@
-import { ArrowUpRight, Clapperboard, Image, PanelsTopLeft, Sparkles, Video, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Clapperboard, Image, PanelsTopLeft, Video, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 
 import { useUserStore } from "@/stores/use-user-store";
@@ -9,9 +9,6 @@ type Entry = { title: string; description: string; to: string; label: string; ic
 export function CreationStudioEntrypoints() {
     const features = useUserStore((state) => state.features);
     const entries: Entry[] = [];
-    if (features.ecommerceEnabled && features.ecommerceVideoEnabled && features.videoWorkbenchEnabled) {
-        entries.push({ title: "爆款策划", description: "从商品图片出发，确认卖点、编写剧本，再制作视频。", to: "/ecommerce?kind=video", label: "商品视频", icon: Sparkles, featured: true });
-    }
     if (features.ecommerceEnabled) {
         entries.push({ title: "商品视觉", description: "主图、细节与场景，让一组图片说清商品价值。", to: "/ecommerce?kind=image", label: "商品图片", icon: Image });
     }

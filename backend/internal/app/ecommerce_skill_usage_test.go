@@ -47,10 +47,6 @@ func TestCommerceInstalledSkillsStayServerSideAndPlanningOnly(t *testing.T) {
 	if _, err := svc.EcommerceSkillPrompt("user", []string{skill.SkillID}); err == nil {
 		t.Fatal("raw prompt API no longer restricted")
 	}
-	viral, versions, err := svc.viralSkillContext("user", []string{skill.SkillID})
-	if err != nil || !strings.Contains(viral, "PRIVATE_COMMERCE_METHOD") || len(versions) != 1 {
-		t.Fatalf("viral: %q %+v %v", viral, versions, err)
-	}
 	if _, _, err := svc.commerceSkillContext("user", []string{skill.SkillID, skill.SkillID}); err == nil {
 		t.Fatal("duplicate accepted")
 	}
