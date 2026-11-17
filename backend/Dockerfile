@@ -67,6 +67,13 @@ RUN npm ci --omit=dev --ignore-scripts
 
 FROM node:22.19-alpine
 
+ARG BUILD_VERSION
+ARG BUILD_COMMIT=unknown
+ARG BUILD_TIME=unknown
+LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BUILD_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_TIME}"
+
 # ffmpeg/ffprobe锛氱煭鍓ф娊鍙栧墽鎯呮瑙嗛鏈€鍚庝竴甯с€佹椂闂寸嚎鍚堟垚鎴愮墖涓庤棰戞挱鏀捐浆鐮併€?
 RUN apk add --no-cache ca-certificates tzdata wget ffmpeg yt-dlp chromium \
     && addgroup -S app \
