@@ -16,11 +16,11 @@ const (
 	CodeUnavailable     = 503
 	CodeTimeout         = 504
 
-	CodeQuotaExceeded          = 40301
-	CodeStorageReadOnly        = 40302
-	CodeIdempotencyConflict    = 40901
-	CodeCanvasResourcesMissing = 40902
-	CodeRateLimited            = 42901
+	CodeQuotaExceeded            = 40301
+	CodeStorageReadOnly          = 40302
+	CodeIdempotencyConflict      = 40901
+	CodeCanvasResourcesMissing   = 40902
+	CodeRateLimited              = 42901
 	CodePlanPurchaseLimitReached = 40303
 	CodePlanMigrationRequired    = 40903
 	CodeAccountNotRegistered     = 40401
@@ -30,16 +30,17 @@ const (
 type ErrorReason string
 
 const (
-	ReasonInvalidArgument        ErrorReason = "invalid_argument"
-	ReasonUnauthorized           ErrorReason = "unauthorized"
-	ReasonForbidden              ErrorReason = "forbidden"
-	ReasonNotFound               ErrorReason = "not_found"
-	ReasonConflict               ErrorReason = "conflict"
-	ReasonProjectNameConflict    ErrorReason = "project_name_conflict"
-	ReasonSkillVersionConflict   ErrorReason = "skill_version_conflict"
-	ReasonCanvasResourcesMissing ErrorReason = "canvas_history_resources_missing"
-	ReasonFailedPrecondition     ErrorReason = "failed_precondition"
-	ReasonQuotaExceeded          ErrorReason = "quota_exceeded"
+	ReasonInvalidArgument              ErrorReason = "invalid_argument"
+	ReasonUnauthorized                 ErrorReason = "unauthorized"
+	ReasonForbidden                    ErrorReason = "forbidden"
+	ReasonNotFound                     ErrorReason = "not_found"
+	ReasonConflict                     ErrorReason = "conflict"
+	ReasonProjectNameConflict          ErrorReason = "project_name_conflict"
+	ReasonSkillVersionConflict         ErrorReason = "skill_version_conflict"
+	ReasonCanvasResourcesMissing       ErrorReason = "canvas_history_resources_missing"
+	ReasonFailedPrecondition           ErrorReason = "failed_precondition"
+	ReasonQuotaExceeded                ErrorReason = "quota_exceeded"
+	ReasonAgentHistoryCapacityExceeded ErrorReason = "agent_history_capacity_exceeded"
 	// 账号文件容量不足：前端据此展示扩容入口，与每日上传量等其它额度区分。
 	ReasonStorageCapacityExceeded ErrorReason = "storage_capacity_exceeded"
 	// 账号超出文件容量且宽限期已过：只允许读取、删除和购买扩容。
@@ -55,18 +56,18 @@ const (
 	// 撤回时插话已送达模型或已结束，不能再撤回。
 	ReasonAgentInterjectionDelivered ErrorReason = "agent_interjection_already_delivered"
 	// Agent 运行状态被并发写入，多次重读重试仍冲突；可稍后原样重试。
-	ReasonAgentRunStateBusy ErrorReason = "agent_run_state_busy"
-	ReasonRateLimited               ErrorReason = "rate_limited"
-	ReasonUnavailable               ErrorReason = "unavailable"
-	ReasonTimeout                   ErrorReason = "timeout"
-	ReasonInternal                  ErrorReason = "internal"
-	ReasonBadGateway                ErrorReason = "bad_gateway"
-	ReasonUpstreamDNSFailed         ErrorReason = "upstream_dns_failed"
-	ReasonModelEarlyAccess          ErrorReason = "model_early_access"
-	ReasonPlanMigrationRequired     ErrorReason = "plan_migration_required"
-	ReasonPlanPurchaseLimitReached  ErrorReason = "plan_purchase_limit_reached"
-	ReasonPlanNotPurchasable        ErrorReason = "plan_not_purchasable"
-	ReasonAccountNotRegistered      ErrorReason = "account_not_registered"
+	ReasonAgentRunStateBusy        ErrorReason = "agent_run_state_busy"
+	ReasonRateLimited              ErrorReason = "rate_limited"
+	ReasonUnavailable              ErrorReason = "unavailable"
+	ReasonTimeout                  ErrorReason = "timeout"
+	ReasonInternal                 ErrorReason = "internal"
+	ReasonBadGateway               ErrorReason = "bad_gateway"
+	ReasonUpstreamDNSFailed        ErrorReason = "upstream_dns_failed"
+	ReasonModelEarlyAccess         ErrorReason = "model_early_access"
+	ReasonPlanMigrationRequired    ErrorReason = "plan_migration_required"
+	ReasonPlanPurchaseLimitReached ErrorReason = "plan_purchase_limit_reached"
+	ReasonPlanNotPurchasable       ErrorReason = "plan_not_purchasable"
+	ReasonAccountNotRegistered     ErrorReason = "account_not_registered"
 )
 
 func ReasonForStatus(status int) ErrorReason {
