@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Select, Space } from "antd";
 import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
-import { useCanViewSkills } from "@/lib/skill-access";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useUserStore } from "@/stores/use-user-store";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { getSkillCuration, type SkillCuration } from "@/services/api/skill-curation";
@@ -29,7 +29,7 @@ export function curationQuery(data: SkillCuration | null, value: string) {
 }
 
 export function useSkillCuration(active = true) {
-    const allowed = useCanViewSkills();
+    const allowed = useSkillLibraryAccess();
     const userId = useUserStore((state) => state.user?.id);
     const scope = `${getActiveUserScope()}:${userId || ""}`;
     const [result, setResult] = useState<{ scope: string; data: SkillCuration } | null>(null);

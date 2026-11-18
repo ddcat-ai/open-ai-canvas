@@ -64,7 +64,7 @@ import {
     type SkillScope,
     type SkillSort,
 } from "@/services/api/skills";
-import { useCanManageSkills } from "@/lib/skill-access";
+import { useUserStore } from "@/stores/use-user-store";
 import { Select } from "@/components/ui/base/select";
 import { useSkillCuration, curationQuery, curationIcon, effectiveCurationRoot } from "@/components/skills/skill-curation-browser";
 import { SkillRecommendationsModal } from "@/components/skills/skill-recommendations-modal";
@@ -133,8 +133,7 @@ export default function SkillsPage() {
     const [installOpen, setInstallOpen] = useState(false);
     const [recommendationsOpen, setRecommendationsOpen] = useState(false);
     const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
-    // 浏览与详情对登录用户开放；安装、加入、编辑、删除、上传与分类管理仅管理员。
-    const canManageSkills = useCanManageSkills();
+    const isAdmin = useUserStore((state) => state.user?.role === "admin");
     const isLibraryScope = scope === "mine" || scope === "created";
     const libraryCategoryScope = scope === "created" ? "created" : "mine";
 
@@ -273,7 +272,6 @@ export default function SkillsPage() {
     };
 
     const openEditor = async (skill?: Skill) => {
-        if (!canManageSkills) return;
         if (!skill) {
             setEditingSkill(null);
             setEditorOpen(true);
@@ -290,7 +288,7 @@ export default function SkillsPage() {
     };
 
     const openWorkbench = (skill: Skill) => {
-        if (!canManageSkills || !skill.isOwner) return;
+        if (!skill.isOwner) return;
         setActiveSkill(null);
         navigate(`/skills/${encodeURIComponent(skill.skillId)}/edit`);
     };
@@ -301,7 +299,7 @@ export default function SkillsPage() {
     };
 
     const toggleAdded = async (skill: Skill) => {
-        if (!canManageSkills || skill.isOwner) return;
+        if (skill.isOwner) return;
         setMutatingID(skill.skillId);
         try {
             const result = skill.isAdded ? await removeSkill(skill.skillId) : await addSkill(skill.skillId);
@@ -332,7 +330,6 @@ export default function SkillsPage() {
     };
 
     const synchronizeSkill = async (skill: Skill) => {
-        if (!canManageSkills) return;
         setMutatingID(skill.skillId);
         try {
             const result = await syncSkill(skill.skillId);
@@ -347,7 +344,6 @@ export default function SkillsPage() {
     };
 
     const confirmDelete = (skill: Skill) => {
-        if (!canManageSkills) return;
         modal.confirm({
             title: `删除“${skill.skillName}”？`,
             content: "删除后，其他用户将无法继续使用该技能，已有加入和收藏关系也会一并移除。",
@@ -369,7 +365,6 @@ export default function SkillsPage() {
     };
 
     const saveLibraryCategory = async () => {
-        if (!canManageSkills) return;
         const name = categoryName.trim();
         if (!name) {
             message.error("请输入分类名称");
@@ -377,7 +372,7 @@ export default function SkillsPage() {
         }
         setCategorySaving(true);
         try {
-            await createSkillLibraryCategory({ name, scope: canManageSkills ? categoryScope : "personal" });
+            await createSkillLibraryCategory({ name, scope: isAdmin ? categoryScope : "personal" });
             message.success("技能库分类已创建");
             setCategoryEditorOpen(false);
             setCategoryName("");
@@ -392,7 +387,6 @@ export default function SkillsPage() {
     };
 
     const confirmDeleteLibraryCategory = (category: SkillLibraryCategory) => {
-        if (!canManageSkills) return;
         modal.confirm({
             title: `删除分类“${category.name}”？`,
             content: "删除分类只会解除技能与该分类的关联，不会删除技能本身。",
@@ -414,7 +408,6 @@ export default function SkillsPage() {
     };
 
     const assignLibraryCategory = async (skill: Skill, categoryId: string) => {
-        if (!canManageSkills) return;
         setMutatingID(skill.skillId);
         try {
             const result = await setSkillLibraryCategory(skill.skillId, categoryId);
@@ -429,7 +422,6 @@ export default function SkillsPage() {
     };
 
     const openCategoryEditor = () => {
-        if (!canManageSkills) return;
         setCategoryName("");
         setCategoryScope("personal");
         setCategoryEditorOpen(true);
@@ -445,8 +437,7 @@ export default function SkillsPage() {
                 accentKey={rootId && rootId !== "__unassigned__" ? rootId : skill.tag}
                 categoryLabel={!isLibraryScope && !categoryFiltered ? rootLabel || skillCategoryLabel(skill.tag, categories) : undefined}
                 libraryCategories={libraryCategories}
-                canManage={canManageSkills}
-                canCategorize={canManageSkills && isLibraryScope}
+                canCategorize={isLibraryScope}
                 loading={mutatingID === skill.skillId}
                 onOpen={() => void openSkill(skill)}
                 onAdd={() => void toggleAdded(skill)}
@@ -480,7 +471,7 @@ export default function SkillsPage() {
                         <Button onClick={resetFilters}>清除筛选</Button>
                     ) : scope === "mine" ? (
                         <Button onClick={() => selectScope("public")}>去技能广场</Button>
-                    ) : canManageSkills && (scope === "created" || scope === "public") ? (
+                    ) : scope === "created" || scope === "public" ? (
                         <Button type="primary" icon={<Plus className="size-4" />} onClick={() => setInstallOpen(true)}>
                             安装技能
                         </Button>
@@ -547,13 +538,11 @@ export default function SkillsPage() {
                                     <span id="skills-rail-library" className="collection-filter-label">
                                         我的分类
                                     </span>
-                                    {canManageSkills ? (
-                                        <Tooltip title="新建分类">
-                                            <button type="button" className="product-icon-button skills-rail-add" aria-label="新建技能库分类" onClick={openCategoryEditor}>
-                                                <FolderPlus />
-                                            </button>
-                                        </Tooltip>
-                                    ) : null}
+                                    <Tooltip title="新建分类">
+                                        <button type="button" className="product-icon-button skills-rail-add" aria-label="新建技能库分类" onClick={openCategoryEditor}>
+                                            <FolderPlus />
+                                        </button>
+                                    </Tooltip>
                                 </div>
                                 {libraryCategoryError ? (
                                     <div className="skills-rail-error" role="alert">
@@ -583,14 +572,14 @@ export default function SkillsPage() {
                                                 active: libraryCategoryId === category.id,
                                                 onClick: () => selectLibraryCategory(category.id),
                                             })}
-                                            {canManageSkills ? (
+                                            {category.scope === "personal" || isAdmin ? (
                                                 <button type="button" className="product-icon-button skills-rail-delete" aria-label={`删除分类${category.name}`} title="删除分类" onClick={() => confirmDeleteLibraryCategory(category)}>
                                                     <Trash2 aria-hidden="true" />
                                                 </button>
                                             ) : null}
                                         </div>
                                     ))}
-                                    {canManageSkills && !libraryCategories.length && libraryCategoryList ? (
+                                    {!libraryCategories.length && libraryCategoryList ? (
                                         <button type="button" className="skills-rail-item is-hint" onClick={openCategoryEditor}>
                                             <Plus aria-hidden="true" />
                                             <span className="skills-rail-item-label">新建分类整理技能</span>
@@ -620,16 +609,14 @@ export default function SkillsPage() {
                                 active={filtersActive}
                                 onReset={resetFilters}
                                 trailing={
-                                    canManageSkills ? (
-                                        <>
-                                            <Button icon={<Sparkles className="size-4" />} onClick={() => setRecommendationsOpen(true)}>
-                                                按行业推荐
-                                            </Button>
-                                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => setInstallOpen(true)}>
-                                                安装技能
-                                            </Button>
-                                        </>
-                                    ) : undefined
+                                    <>
+                                        <Button icon={<Sparkles className="size-4" />} onClick={() => setRecommendationsOpen(true)}>
+                                            按行业推荐
+                                        </Button>
+                                        <Button type="primary" icon={<Plus className="size-4" />} onClick={() => setInstallOpen(true)}>
+                                            安装技能
+                                        </Button>
+                                    </>
                                 }
                             >
                                 <Input
@@ -672,89 +659,86 @@ export default function SkillsPage() {
                 </div>
             </WorkspacePage>
 
-            {canManageSkills ? (
-                <AppModal
-                    open={categoryEditorOpen}
-                    title={
-                        <div className="skills-library-category-title">
-                            <span className="skills-library-category-title-icon">
-                                <FolderPlus className="size-4" aria-hidden="true" />
-                            </span>
-                            <span>
-                                <small>技能库整理</small>
-                                <strong>新建分类</strong>
-                            </span>
-                        </div>
-                    }
-                    className="library-modal skills-library-category-modal"
-                    width="min(480px, calc(100vw - 32px))"
-                    centered
-                    okText="创建分类"
-                    cancelText="取消"
-                    okButtonProps={{ disabled: !categoryName.trim() }}
-                    confirmLoading={categorySaving}
-                    onOk={() => void saveLibraryCategory()}
-                    onCancel={() => setCategoryEditorOpen(false)}
-                    destroyOnHidden
-                >
-                    <div className="skills-library-category-editor">
-                        <div className="skills-library-category-field">
-                            <label htmlFor="skills-library-category-name">分类名称</label>
-                            <Input
-                                id="skills-library-category-name"
-                                autoFocus
-                                maxLength={64}
-                                showCount
-                                value={categoryName}
-                                onChange={(event) => setCategoryName(event.target.value)}
-                                onPressEnter={() => void saveLibraryCategory()}
-                                placeholder="例如：角色设定、分镜、宣发"
-                            />
-                            <span className="skills-library-category-field-hint">最多 64 个字符；名称不能与当前可用分类重名。</span>
-                        </div>
-                        {canManageSkills ? (
-                            <div className="skills-library-category-scope">
-                                <span className="skills-library-category-field-label">分类范围</span>
-                                <div className="skills-library-category-scope-options" role="group" aria-label="分类范围">
-                                    <button type="button" className={`skills-library-category-scope-option${categoryScope === "personal" ? " is-active" : ""}`} aria-pressed={categoryScope === "personal"} onClick={() => setCategoryScope("personal")}>
-                                        <span className="skills-library-category-scope-icon">
-                                            <UserRound className="size-4" aria-hidden="true" />
-                                        </span>
-                                        <span className="skills-library-category-scope-copy">
-                                            <strong>个人分类</strong>
-                                            <small>仅你自己可见和使用</small>
-                                        </span>
-                                        {categoryScope === "personal" ? <Check className="skills-library-category-scope-check size-4" aria-hidden="true" /> : null}
-                                    </button>
-                                    <button type="button" className={`skills-library-category-scope-option${categoryScope === "platform" ? " is-active" : ""}`} aria-pressed={categoryScope === "platform"} onClick={() => setCategoryScope("platform")}>
-                                        <span className="skills-library-category-scope-icon">
-                                            <Globe2 className="size-4" aria-hidden="true" />
-                                        </span>
-                                        <span className="skills-library-category-scope-copy">
-                                            <strong>平台分类</strong>
-                                            <small>所有用户可见、可分配</small>
-                                        </span>
-                                        {categoryScope === "platform" ? <Check className="skills-library-category-scope-check size-4" aria-hidden="true" /> : null}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : null}
-                        <div className={`skills-library-category-note${categoryScope === "platform" && canManageSkills ? " is-platform" : ""}`}>
-                            <Info className="size-4" aria-hidden="true" />
-                            <p>
-                                {categoryScope === "platform" && canManageSkills
-                                    ? "平台分类对所有用户可见、可分配，并可用于各自的技能库和画布 Agent；不会替换技能广场分类。"
-                                    : "个人分类只影响你的技能库和画布 Agent。短剧影视、电商营销是技能广场的共享分类，可在左侧“技能广场”下的分类中筛选。"}
-                            </p>
-                        </div>
+            <AppModal
+                open={categoryEditorOpen}
+                title={
+                    <div className="skills-library-category-title">
+                        <span className="skills-library-category-title-icon">
+                            <FolderPlus className="size-4" aria-hidden="true" />
+                        </span>
+                        <span>
+                            <small>技能库整理</small>
+                            <strong>新建分类</strong>
+                        </span>
                     </div>
-                </AppModal>
-            ) : null}
+                }
+                className="library-modal skills-library-category-modal"
+                width="min(480px, calc(100vw - 32px))"
+                centered
+                okText="创建分类"
+                cancelText="取消"
+                okButtonProps={{ disabled: !categoryName.trim() }}
+                confirmLoading={categorySaving}
+                onOk={() => void saveLibraryCategory()}
+                onCancel={() => setCategoryEditorOpen(false)}
+                destroyOnHidden
+            >
+                <div className="skills-library-category-editor">
+                    <div className="skills-library-category-field">
+                        <label htmlFor="skills-library-category-name">分类名称</label>
+                        <Input
+                            id="skills-library-category-name"
+                            autoFocus
+                            maxLength={64}
+                            showCount
+                            value={categoryName}
+                            onChange={(event) => setCategoryName(event.target.value)}
+                            onPressEnter={() => void saveLibraryCategory()}
+                            placeholder="例如：角色设定、分镜、宣发"
+                        />
+                        <span className="skills-library-category-field-hint">最多 64 个字符；名称不能与当前可用分类重名。</span>
+                    </div>
+                    {isAdmin ? (
+                        <div className="skills-library-category-scope">
+                            <span className="skills-library-category-field-label">分类范围</span>
+                            <div className="skills-library-category-scope-options" role="group" aria-label="分类范围">
+                                <button type="button" className={`skills-library-category-scope-option${categoryScope === "personal" ? " is-active" : ""}`} aria-pressed={categoryScope === "personal"} onClick={() => setCategoryScope("personal")}>
+                                    <span className="skills-library-category-scope-icon">
+                                        <UserRound className="size-4" aria-hidden="true" />
+                                    </span>
+                                    <span className="skills-library-category-scope-copy">
+                                        <strong>个人分类</strong>
+                                        <small>仅你自己可见和使用</small>
+                                    </span>
+                                    {categoryScope === "personal" ? <Check className="skills-library-category-scope-check size-4" aria-hidden="true" /> : null}
+                                </button>
+                                <button type="button" className={`skills-library-category-scope-option${categoryScope === "platform" ? " is-active" : ""}`} aria-pressed={categoryScope === "platform"} onClick={() => setCategoryScope("platform")}>
+                                    <span className="skills-library-category-scope-icon">
+                                        <Globe2 className="size-4" aria-hidden="true" />
+                                    </span>
+                                    <span className="skills-library-category-scope-copy">
+                                        <strong>平台分类</strong>
+                                        <small>所有用户可见、可分配</small>
+                                    </span>
+                                    {categoryScope === "platform" ? <Check className="skills-library-category-scope-check size-4" aria-hidden="true" /> : null}
+                                </button>
+                            </div>
+                        </div>
+                    ) : null}
+                    <div className={`skills-library-category-note${categoryScope === "platform" && isAdmin ? " is-platform" : ""}`}>
+                        <Info className="size-4" aria-hidden="true" />
+                        <p>
+                            {categoryScope === "platform" && isAdmin
+                                ? "平台分类对所有用户可见、可分配，并可用于各自的技能库和画布 Agent；不会替换技能广场分类。"
+                                : "个人分类只影响你的技能库和画布 Agent。短剧影视、电商营销是技能广场的共享分类，可在左侧“技能广场”下的分类中筛选。"}
+                        </p>
+                    </div>
+                </div>
+            </AppModal>
             <SkillDetailModal
                 skill={activeSkill}
                 loading={detailLoading}
                 mutating={Boolean(activeSkill && mutatingID === activeSkill.skillId)}
-                canManage={canManageSkills}
                 categories={categories}
                 onClose={() => setActiveSkill(null)}
                 onAdd={(skill) => void toggleAdded(skill)}
@@ -763,46 +747,40 @@ export default function SkillsPage() {
                 onOpenWorkbench={openWorkbench}
                 onSync={(skill) => void synchronizeSkill(skill)}
             />
-            {canManageSkills ? (
-                <>
-                    <SkillInstallModal
-                        open={installOpen}
-                        onClose={() => setInstallOpen(false)}
-                        onInstalled={(skill) => {
-                            setInstallOpen(false);
-                            setActiveSkill(skill);
-                            reload();
-                        }}
-                        onManualCreate={() => {
-                            setInstallOpen(false);
-                            void openEditor();
-                        }}
-                    />
-                    <SkillRecommendationsModal
-                        open={recommendationsOpen}
-                        onClose={() => setRecommendationsOpen(false)}
-                        onInstalled={(installed) => {
-                            if (installed.length) {
-                                reload();
-                                refreshCounts();
-                            }
-                        }}
-                    />
-                </>
-            ) : null}
-            {canManageSkills ? (
-                <SkillEditorDrawer
-                    open={editorOpen}
-                    skill={editingSkill}
-                    onClose={() => setEditorOpen(false)}
-                    onSaved={(skill) => {
-                        setEditorOpen(false);
-                        setEditingSkill(null);
-                        setActiveSkill(skill);
+            <SkillInstallModal
+                open={installOpen}
+                onClose={() => setInstallOpen(false)}
+                onInstalled={(skill) => {
+                    setInstallOpen(false);
+                    setActiveSkill(skill);
+                    reload();
+                }}
+                onManualCreate={() => {
+                    setInstallOpen(false);
+                    void openEditor();
+                }}
+            />
+            <SkillRecommendationsModal
+                open={recommendationsOpen}
+                onClose={() => setRecommendationsOpen(false)}
+                onInstalled={(installed) => {
+                    if (installed.length) {
                         reload();
-                    }}
-                />
-            ) : null}
+                        refreshCounts();
+                    }
+                }}
+            />
+            <SkillEditorDrawer
+                open={editorOpen}
+                skill={editingSkill}
+                onClose={() => setEditorOpen(false)}
+                onSaved={(skill) => {
+                    setEditorOpen(false);
+                    setEditingSkill(null);
+                    setActiveSkill(skill);
+                    reload();
+                }}
+            />
         </>
     );
 }
@@ -817,7 +795,6 @@ function SkillCard({
     accentKey,
     categoryLabel,
     libraryCategories,
-    canManage,
     canCategorize,
     loading,
     onOpen,
@@ -832,7 +809,6 @@ function SkillCard({
     accentKey: string;
     categoryLabel?: string;
     libraryCategories: SkillLibraryCategory[];
-    canManage: boolean;
     canCategorize: boolean;
     loading: boolean;
     onOpen: () => void;
@@ -852,9 +828,7 @@ function SkillCard({
         { key: "detail", label: "查看详情" },
         ...(skill.isOwner
             ? [{ key: "workbench", label: workbenchLabel }, { key: "edit", label: "编辑技能信息" }, { type: "divider" as const }, { key: "delete", label: "删除技能", danger: true }]
-            : canManage
-              ? [{ key: "toggle-added", label: skill.isAdded ? "从我的技能移除" : "加入我的技能", disabled: loading }]
-              : []),
+            : [{ key: "toggle-added", label: skill.isAdded ? "从我的技能移除" : "加入我的技能", disabled: loading }]),
     ];
     return (
         <article className={cn("product-collection-card skill-tile", skill.isAdded && "is-added")} data-accent={skillAccent(accentKey)}>
@@ -915,30 +889,28 @@ function SkillCard({
                     <Users aria-hidden="true" />
                     <span>{formatSkillCount(skill.addedCount)} 人加入</span>
                 </span>
-                {/* 次要操作：hover / focus-within 显示，触屏常显；菜单展开时保持可见。普通用户没有管理入口。 */}
-                {canManage ? (
-                    <div className="skill-tile-actions">
-                        {skill.isOwner ? (
-                            <Tooltip title={workbenchLabel}>
-                                <button type="button" className="product-icon-button skill-tile-edit" aria-label={`${workbenchLabel}：${skill.skillName}`} onClick={onOpenWorkbench}>
-                                    <Pencil />
-                                </button>
-                            </Tooltip>
-                        ) : null}
-                        <Dropdown
-                            trigger={["click"]}
-                            placement="bottomRight"
-                            menu={{
-                                items: menuItems,
-                                onClick: ({ key }) => (key === "detail" ? onOpen() : key === "workbench" ? onOpenWorkbench() : key === "edit" ? onEdit() : key === "delete" ? onDelete() : onAdd()),
-                            }}
-                        >
-                            <button type="button" className="product-icon-button skill-tile-more" aria-label={`${skill.skillName} 更多操作`} title="更多操作">
-                                <MoreHorizontal />
+                {/* 次要操作：hover / focus-within 显示，触屏常显；菜单展开时保持可见。 */}
+                <div className="skill-tile-actions">
+                    {skill.isOwner ? (
+                        <Tooltip title={workbenchLabel}>
+                            <button type="button" className="product-icon-button skill-tile-edit" aria-label={`${workbenchLabel}：${skill.skillName}`} onClick={onOpenWorkbench}>
+                                <Pencil />
                             </button>
-                        </Dropdown>
-                    </div>
-                ) : null}
+                        </Tooltip>
+                    ) : null}
+                    <Dropdown
+                        trigger={["click"]}
+                        placement="bottomRight"
+                        menu={{
+                            items: menuItems,
+                            onClick: ({ key }) => (key === "detail" ? onOpen() : key === "workbench" ? onOpenWorkbench() : key === "edit" ? onEdit() : key === "delete" ? onDelete() : onAdd()),
+                        }}
+                    >
+                        <button type="button" className="product-icon-button skill-tile-more" aria-label={`${skill.skillName} 更多操作`} title="更多操作">
+                            <MoreHorizontal />
+                        </button>
+                    </Dropdown>
+                </div>
             </div>
 
             {/* 加入状态是持久业务状态，常显：未加入为细线 +，已加入为安静的对勾。
@@ -949,7 +921,7 @@ function SkillCard({
                         我的
                     </span>
                 </div>
-            ) : canManage ? (
+            ) : (
                 <div className="skill-tile-corner">
                     <Tooltip title={skill.isAdded ? "已加入我的技能，点击移除" : "加入我的技能"}>
                         <button type="button" className="skill-tile-add" aria-pressed={skill.isAdded} aria-label={skill.isAdded ? `从我的技能移除 ${skill.skillName}` : `加入我的技能 ${skill.skillName}`} disabled={loading} onClick={onAdd}>
@@ -958,7 +930,7 @@ function SkillCard({
                         </button>
                     </Tooltip>
                 </div>
-            ) : null}
+            )}
         </article>
     );
 }

@@ -28,17 +28,8 @@ func (s *Service) SkillCuration(actor *model.User, admin bool) (*SkillCuration, 
 	}
 	return s.repo.SkillCuration(admin)
 }
-
-// curationActor 是策展接口的统一边界：公开策展目录任意有效登录用户可读，
-// 管理员视角（含停用分类）与所有策展写操作仍只允许管理员。
-func (s *Service) curationActor(actor *model.User, admin bool) error {
-	if actor == nil || strings.TrimSpace(actor.ID) == "" {
-		return kernel.Unauthorized("请先登录")
-	}
-	if admin {
-		return s.requireSkillAdmin(actor)
-	}
-	return s.RequireReader(actor.ID)
+func (s *Service) curationActor(actor *model.User, _ bool) error {
+	return s.requireSkillAdmin(actor)
 }
 
 func (s *Service) UpdateSkillCuration(actor *model.User, req SkillCurationUpdate, requestID string) (*SkillCuration, error) {

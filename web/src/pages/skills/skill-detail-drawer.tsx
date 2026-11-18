@@ -19,7 +19,6 @@ export function SkillDetailModal({
     skill,
     loading,
     mutating,
-    canManage,
     categories,
     onClose,
     onAdd,
@@ -31,8 +30,6 @@ export function SkillDetailModal({
     skill: Skill | null;
     loading: boolean;
     mutating: boolean;
-    /** 安装/加入/编辑/同步等写操作仅管理员可见；浏览与收藏对登录用户开放。 */
-    canManage: boolean;
     categories: SkillCategory[];
     onClose: () => void;
     onAdd: (skill: Skill) => void;
@@ -138,21 +135,21 @@ export function SkillDetailModal({
                             <p className="mt-1 line-clamp-2 max-w-4xl text-sm leading-5 text-foreground/58">{skill.description}</p>
                         </div>
                         <div className="skill-package-actions">
-                            {canManage && skill.sourceType === "github" && skill.isOwner ? (
+                            {skill.sourceType === "github" && skill.isOwner ? (
                                 <Tooltip title={skill.syncError || "从 GitHub 检查并同步最新提交"}>
                                     <Button loading={mutating} icon={<RefreshCw className="size-4" />} onClick={() => onSync(skill)}>
                                         同步
                                     </Button>
                                 </Tooltip>
                             ) : null}
-                            {canManage && skill.isOwner ? (
+                            {skill.isOwner ? (
                                 <Tooltip title="编辑名称、简介、分类和展示信息">
                                     <Button icon={<Info className="size-4" />} onClick={() => onEdit(skill)}>
                                         技能信息
                                     </Button>
                                 </Tooltip>
                             ) : null}
-                            {canManage && skill.isOwner ? (
+                            {skill.isOwner ? (
                                 <Button icon={<Pencil className="size-4" />} onClick={() => onOpenWorkbench(skill)}>
                                     {skill.sourceType === "github" ? "作者工作台" : "编辑"}
                                 </Button>
@@ -160,11 +157,9 @@ export function SkillDetailModal({
                             <Button loading={mutating} icon={<Heart className={`size-4 ${skill.isLike ? "fill-current text-rose-500" : ""}`} />} onClick={() => onLike(skill)}>
                                 {skill.isLike ? "已收藏" : "收藏"}
                             </Button>
-                            {canManage ? (
-                                <Button type={skill.isAdded ? "default" : "primary"} loading={mutating} disabled={skill.isOwner} icon={skill.isAdded ? <Check className="size-4" /> : <Plus className="size-4" />} onClick={() => onAdd(skill)}>
-                                    {skill.isOwner ? "我的技能" : skill.isAdded ? "已加入" : "加入技能"}
-                                </Button>
-                            ) : null}
+                            <Button type={skill.isAdded ? "default" : "primary"} loading={mutating} disabled={skill.isOwner} icon={skill.isAdded ? <Check className="size-4" /> : <Plus className="size-4" />} onClick={() => onAdd(skill)}>
+                                {skill.isOwner ? "我的技能" : skill.isAdded ? "已加入" : "加入技能"}
+                            </Button>
                         </div>
                     </header>
 

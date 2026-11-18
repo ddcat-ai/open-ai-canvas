@@ -1,5 +1,5 @@
 import { useUserStore } from "@/stores/use-user-store";
-import { useCanManageSkills } from "@/lib/skill-access";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { App, Button, Checkbox, Input, Modal, Segmented } from "antd";
 import { BookOpen, RefreshCw, Search, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,8 +12,7 @@ import { InstalledCommerceSkillPicker } from "./installed-skill-picker";
 type Props = { selected: string[]; onChange: (ids: string[]) => void; disabled?: boolean };
 
 export function EcommerceSkillPicker(props: Props) {
-    // 完整技能选择器含安装/上传入口，仅管理员使用；普通登录用户用只读、只提交 ID 的已安装选择器。
-    const allowed = useCanManageSkills();
+    const allowed = useSkillLibraryAccess();
     const hydrated = useUserStore((state) => state.hydrated);
     const userId = useUserStore((state) => state.user?.id);
     if (!hydrated || !userId) return null;

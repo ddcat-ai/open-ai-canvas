@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useCanViewSkills } from "@/lib/skill-access";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useUserStore } from "@/stores/use-user-store";
 import { useTranslation } from "react-i18next";
 
@@ -8,7 +8,7 @@ import { SKILL_RUNTIME_PROFILES, type SkillRuntimeProfile } from "@/services/ski
 import { Select } from "@/components/ui/base/select";
 
 export function useSkillRuntimeCatalog() {
-    const allowed = useCanViewSkills();
+    const allowed = useSkillLibraryAccess();
     const userId = useUserStore((state) => state.user?.id);
     const [ownerId, setOwnerId] = useState<string>();
     const [skills, setSkills] = useState<Skill[]>([]);
@@ -54,7 +54,7 @@ export function SkillRuntimePicker({
     profile?: SkillRuntimeProfile;
 }) {
     const { t } = useTranslation();
-    const allowed = useCanViewSkills();
+    const allowed = useSkillLibraryAccess();
     const hydrated = useUserStore((state) => state.hydrated);
     useEffect(() => {
         if (hydrated && !allowed && value.length) onChange([]);

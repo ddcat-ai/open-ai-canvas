@@ -39,7 +39,7 @@ type SkillLibraryCategoryAssignmentRequest struct {
 }
 
 func (s *Service) SkillLibraryCategories(userID string, scope string) (*SkillLibraryCategoryList, error) {
-	if err := s.RequireReader(userID); err != nil {
+	if err := s.RequireAdministrator(userID); err != nil {
 		return nil, err
 	}
 	scope = normalizeSkillLibraryCategoryListScope(scope)
@@ -118,11 +118,7 @@ func (s *Service) DeleteSkillLibraryCategory(actor *model.User, id string) error
 	return s.repo.DeleteSkillLibraryCategory(id)
 }
 
-// SetSkillLibraryCategory 是技能库分类管理写操作，只允许管理员。
 func (s *Service) SetSkillLibraryCategory(userID string, skillID string, categoryID string) (*SkillItem, error) {
-	if err := s.RequireAdministrator(userID); err != nil {
-		return nil, err
-	}
 	skill, err := s.visibleSkill(userID, skillID)
 	if err != nil {
 		return nil, err

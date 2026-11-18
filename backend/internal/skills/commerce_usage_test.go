@@ -10,9 +10,8 @@ import (
 
 func TestCommerceSkillUsageKeepsManagementPrivate(t *testing.T) {
 	svc, db, admin, member, added := newSkillAuthorizationTest(t)
-	// 夹具包含：本人历史技能、已加入的公开技能、已转移归属的本人私有技能。
 	options, err := svc.CommerceSkillOptions(member.ID)
-	if err != nil || len(options) != 3 {
+	if err != nil || len(options) != 2 {
 		t.Fatalf("options=%+v err=%v", options, err)
 	}
 	encoded, _ := json.Marshal(options)
@@ -34,12 +33,11 @@ func TestCommerceSkillUsageKeepsManagementPrivate(t *testing.T) {
 		if _, err := snapshot.ReadText("../SKILL.md"); err == nil {
 			t.Fatal("path traversal accepted")
 		}
-		// 读接口对本人/已加入技能开放，但正文只走受控的策划快照。
-		if _, err := svc.SkillDetail(member.ID, id); err != nil {
-			t.Fatalf("own/installed detail: %v", err)
+		if _, err := svc.SkillDetail(member.ID, id); err == nil {
+			t.Fatal("management detail became public")
 		}
-		if _, err := svc.SkillPackageFile(member.ID, id, "SKILL.md"); err != nil {
-			t.Fatalf("own/installed file: %v", err)
+		if _, err := svc.SkillPackageFile(member.ID, id, "SKILL.md"); err == nil {
+			t.Fatal("management file became public")
 		}
 	}
 	outsider := createSkillTestUser(t, db, "outside-commerce", model.UserRoleUser, model.UserStatusActive)

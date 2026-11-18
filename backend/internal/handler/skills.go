@@ -15,10 +15,9 @@ import (
 )
 
 func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
-	read := r.Group("", requireSkillReader(svc))
-	write := r.Group("", requireSkillAdministration(svc))
-	registerSkillCurationRoutes(read, write, svc)
-	write.POST("/skills/install", func(c *gin.Context) {
+	r = r.Group("", requireSkillAdministration(svc))
+	registerSkillCurationRoutes(r, svc)
+	r.POST("/skills/install", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -54,7 +53,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	write.POST("/skills/install/github", func(c *gin.Context) {
+	r.POST("/skills/install/github", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -74,7 +73,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	read.GET("/skills", func(c *gin.Context) {
+	r.GET("/skills", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -104,7 +103,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 
-	read.GET("/skills/library-categories", func(c *gin.Context) {
+	r.GET("/skills/library-categories", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -118,7 +117,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 
-	write.POST("/skills/library-categories", func(c *gin.Context) {
+	r.POST("/skills/library-categories", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -137,7 +136,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"category": category})
 	})
 
-	write.DELETE("/skills/library-categories/:id", func(c *gin.Context) {
+	r.DELETE("/skills/library-categories/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -160,7 +159,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"presets": presets})
 	})
 
-	read.GET("/skills/recommendations", func(c *gin.Context) {
+	r.GET("/skills/recommendations", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -174,7 +173,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, list)
 	})
 
-	write.POST("/skills/recommendations/:industryId/install", func(c *gin.Context) {
+	r.POST("/skills/recommendations/:industryId/install", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -193,7 +192,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 
-	read.GET("/skills/added", func(c *gin.Context) {
+	r.GET("/skills/added", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -207,7 +206,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skills": skills})
 	})
 
-	read.GET("/skills/:id", func(c *gin.Context) {
+	r.GET("/skills/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -221,7 +220,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	write.PATCH("/skills/:id/library-category", func(c *gin.Context) {
+	r.PATCH("/skills/:id/library-category", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -240,7 +239,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	read.GET("/skills/:id/files", func(c *gin.Context) {
+	r.GET("/skills/:id/files", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -254,7 +253,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"files": files})
 	})
 
-	write.PUT("/skills/:id/files", func(c *gin.Context) {
+	r.PUT("/skills/:id/files", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -274,7 +273,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 
-	read.GET("/skills/:id/file", func(c *gin.Context) {
+	r.GET("/skills/:id/file", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -288,7 +287,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"file": file})
 	})
 
-	read.GET("/skills/:id/file/raw", func(c *gin.Context) {
+	r.GET("/skills/:id/file/raw", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -306,7 +305,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Data(http.StatusOK, mimeType, data)
 	})
 
-	read.GET("/skills/:id/bundle", func(c *gin.Context) {
+	r.GET("/skills/:id/bundle", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -321,7 +320,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"bundle": bundle})
 	})
 
-	read.GET("/skills/:id/search", func(c *gin.Context) {
+	r.GET("/skills/:id/search", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -335,7 +334,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"results": results})
 	})
 
-	write.POST("/skills/:id/sync", func(c *gin.Context) {
+	r.POST("/skills/:id/sync", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -349,7 +348,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	write.POST("/skills", func(c *gin.Context) {
+	r.POST("/skills", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -368,7 +367,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	write.PUT("/skills/:id", func(c *gin.Context) {
+	r.PUT("/skills/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -387,7 +386,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	write.DELETE("/skills/:id", func(c *gin.Context) {
+	r.DELETE("/skills/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -409,11 +408,11 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"deleted": true})
 	})
 
-	write.POST("/skills/:id/add", setSkillAdded(svc, true))
-	write.DELETE("/skills/:id/add", setSkillAdded(svc, false))
-	read.POST("/skills/:id/like", setSkillLiked(svc, true))
-	read.DELETE("/skills/:id/like", setSkillLiked(svc, false))
-	read.PATCH("/skills/:id/agent-mode", func(c *gin.Context) {
+	r.POST("/skills/:id/add", setSkillAdded(svc, true))
+	r.DELETE("/skills/:id/add", setSkillAdded(svc, false))
+	r.POST("/skills/:id/like", setSkillLiked(svc, true))
+	r.DELETE("/skills/:id/like", setSkillLiked(svc, false))
+	r.PATCH("/skills/:id/agent-mode", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)

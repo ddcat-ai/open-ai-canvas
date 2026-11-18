@@ -357,20 +357,17 @@ describe("创作控制器恢复", () => {
     });
 });
 
-test("普通用户可按本人技能库校正旧技能选择", async () => {
+test("普通用户带旧技能选择也能创建规划，不请求受限技能接口", async () => {
     useUserStore.setState({ hydrated: true, user: { id: "member", username: "member", displayName: "Member", role: "user", status: "active" } });
     const channel = createModelChannel({ id: "system-text", name: "Text", scope: "system", models: ["text"], apiFormat: "openai", interfaceType: "chat-completion", apiKey: "system", baseUrl: "/api/test" });
     const config = { ...defaultConfig, channels: [channel], model: "system-text::text", textModel: "system-text::text" };
     const h = harness({ ...initialCreativeState(), selectedSkillIds: ["private-skill"] }, "paused", [], undefined, config);
-    const request = spyOn(apiClient, "request").mockImplementation((async (config) => {
-        if (String(config.url).includes("/skills/added")) return { data: { code: 0, data: { skills: [] }, msg: "ok" }, status: 200, headers: {} };
-        throw new Error(`unexpected request: ${config.url}`);
-    }) as typeof apiClient.request);
+    const request = spyOn(apiClient, "request").mockImplementation(async () => {
+        throw new Error("不得调用技能接口");
+    });
     let prepared = 0;
-    let preparedBody = "";
     h.api.prepare = async (_id, input) => {
         prepared += 1;
-        preparedBody = JSON.stringify(input);
         return submission("planning", input.itemKey);
     };
     try {
@@ -378,10 +375,8 @@ test("普通用户可按本人技能库校正旧技能选择", async () => {
         await h.controller.send("帮我规划一张图片");
         expect(prepared).toBe(1);
         expect(h.view().run?.status).toBe("waiting_payment");
-        // 读接口对普通登录用户开放；技能库已没有旧技能时，旧选择不会把正文带进本轮请求。
-        expect(request).toHaveBeenCalledTimes(1);
-        expect(preparedBody).not.toContain("private-skill");
-        expect(preparedBody).not.toContain("secret instructions");
+        expect(h.view().state.selectedSkillIds).toEqual([]);
+        expect(request).not.toHaveBeenCalled();
     } finally {
         h.controller.dispose();
         request.mockRestore();

@@ -150,7 +150,7 @@ func ValidateSkillRecommendations() error {
 
 // SkillRecommendations 返回按行业分组的推荐技能及当前用户的安装状态；已删除或停用的技能不出现。
 func (s *Service) SkillRecommendations(userID string) (*SkillRecommendationList, error) {
-	if err := s.RequireReader(userID); err != nil {
+	if err := s.RequireAdministrator(userID); err != nil {
 		return nil, err
 	}
 	file, err := loadSkillRecommendations()

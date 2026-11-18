@@ -1,5 +1,5 @@
 import { useUserStore } from "@/stores/use-user-store";
-import { useCanViewSkills } from "@/lib/skill-access";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Input } from "antd";
@@ -39,7 +39,7 @@ const STEP_COPY: Record<DramaSkillStep, { title: string; detail: string; empty: 
  * 保存的是技能与文件引用，在技能库里修改自己的技能后，下一次执行就会读到新内容。
  */
 export function PromptSkillField(props: Parameters<typeof AdminPromptSkillField>[0]) {
-    const allowed = useCanViewSkills();
+    const allowed = useSkillLibraryAccess();
     const hydrated = useUserStore((state) => state.hydrated);
     const userId = useUserStore((state) => state.user?.id);
     useEffect(() => {

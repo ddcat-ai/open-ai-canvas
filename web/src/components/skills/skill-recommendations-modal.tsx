@@ -1,5 +1,5 @@
 import { useUserStore } from "@/stores/use-user-store";
-import { useCanManageSkills } from "@/lib/skill-access";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { App, Button } from "antd";
 import { Check, Film, Landmark, LoaderCircle, Megaphone, Palette, Plus, Shapes, ShoppingBag, Users, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -36,7 +36,7 @@ function markInstalled(list: SkillRecommendationList, installed: string[]): Skil
  * 用户可在技能设置里改成只在点名或固定时使用。
  */
 export function SkillRecommendationsModal(props: SkillRecommendationsModalProps) {
-    const allowed = useCanManageSkills();
+    const allowed = useSkillLibraryAccess();
     const userId = useUserStore((state) => state.user?.id);
     return allowed ? <AdminSkillRecommendationsModal key={userId} {...props} /> : null;
 }

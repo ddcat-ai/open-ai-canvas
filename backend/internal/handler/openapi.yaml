@@ -28,7 +28,7 @@ tags:
     description: Agent 个人及平台 MCP 连接、工具发现与市场配置
   - name: admin
   - name: skills
-    description: 登录用户可浏览、读取和使用公开或本人已加入的技能（列表、详情、文件、推荐、策展目录与 Agent 技能目录）；上传、安装、加入/卸载、编辑、删除、同步与分类管理等写操作仅有效管理员。私有技能正文仍只对作者开放。
+    description: 仅有效管理员可查看、上传、安装和管理技能；普通用户返回403，旧技能所有者身份不例外。
   - name: workbench
   - name: dramas
     description: 短剧作品与角色、场景、道具设定
@@ -1614,11 +1614,12 @@ paths:
   /skills/presets:
     get:
       tags: [skills]
-      summary: 获取场景技能预设目录（公开只读）
+      summary: 管理员获取场景技能预设目录
       responses:
         "200":
           description: 标准信封 data 为 presets 数组；预设只引用公开且启用的种子技能
         "401": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅管理员可访问技能预设 }
         "500": { $ref: "#/components/responses/Error" }
   /skills/recommendations:
     get:
@@ -1630,7 +1631,7 @@ paths:
             description: "标准信封 data 为 {industries, installedTotal}；每个行业含 industryId、name、description、icon、installedCount 和 skills（skillId、skillName、description、tag、reason、isAdded）。只读目录，不会自动安装",
           }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
   /skills/recommendations/{industryId}/install:
     parameters:
       - {
@@ -1662,7 +1663,7 @@ paths:
           }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { description: 仅有效管理员可安装推荐技能 }
+        "403": { description: 仅有效管理员可访问技能 }
         "404": { $ref: "#/components/responses/Error" }
   /skills:
     get:
@@ -1716,7 +1717,7 @@ paths:
             description: 标准信封 data 为 categories、totalCount、uncategorizedCount；分类含 id、name、scope、count,
           }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
     post:
       tags: [skills]
       summary: 创建个人或平台技能库分类
@@ -1781,7 +1782,7 @@ paths:
         "200": { description: 标准信封 data.skill 为更新后的技能 }
         "400": { description: mode 无效，或技能未安装（自建技能除外） }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
+        "403": { description: 仅有效管理员可访问技能 }
         "404": { description: 技能不存在或对当前用户不可见 }
   /skills/{id}/library-category:
     parameters:
@@ -2312,7 +2313,7 @@ paths:
         "401":
           description: 未登录
         "403":
-          description: 登录用户读取本人技能使用统计（只聚合调用者自己的运行日志）
+          description: 仅管理员可读取技能使用统计
   /agent/profile:
     get:
       tags: [agent]

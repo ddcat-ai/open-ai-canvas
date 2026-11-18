@@ -34,13 +34,8 @@ func newSkillAuthorizationTest(t *testing.T) (*Service, *gorm.DB, *model.User, *
 	}
 	member := createSkillTestUser(t, db, "legacy-owner", model.UserRoleUser, model.UserStatusActive)
 	created := createEditableSkill(t, svc, admin.ID, false)
-	private := createEditableSkill(t, svc, admin.ID, true)
-	// 历史普通用户上传的技能：仍然由本人所有，但不再有编辑/管理写权限。
 	legacy := &model.Skill{ID: "legacy-skill", OwnerID: member.ID, Name: "Legacy skill", Description: "Old member upload", Instruction: "# Secret legacy content", Tag: "drama", Source: skillSourceUser, SourceType: "markdown", Status: skillStatusEnabled, IsPrivate: true}
 	if err := db.Create(legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Model(&model.Skill{}).Where("id = ?", private.SkillID).Update("owner_id", member.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&model.UserSkillState{ID: "legacy-added", UserID: member.ID, SkillID: created.SkillID, Added: true}).Error; err != nil {
@@ -49,32 +44,33 @@ func newSkillAuthorizationTest(t *testing.T) (*Service, *gorm.DB, *model.User, *
 	return svc, db, admin, member, created
 }
 
-func TestSkillReaderAndAdministratorBoundariesUsePersistedAccount(t *testing.T) {
+func TestSkillAdministratorAuthorizationUsesPersistedAccount(t *testing.T) {
 	svc, db, admin, member, _ := newSkillAuthorizationTest(t)
 	createSkillTestUser(t, db, "disabled-admin", model.UserRoleAdmin, model.UserStatusDisabled)
 	for _, test := range []struct {
-		id      string
-		admin   bool
-		read    int
-		adminOp int
+		id     string
+		admin  bool
+		status int
 	}{
-		{"", false, http.StatusUnauthorized, http.StatusUnauthorized},
-		{" \t", false, http.StatusUnauthorized, http.StatusUnauthorized},
-		{"missing-user", false, http.StatusUnauthorized, http.StatusUnauthorized},
-		{member.ID, false, 0, http.StatusForbidden},
-		{"disabled-admin", false, http.StatusForbidden, http.StatusForbidden},
-		{admin.ID, true, 0, 0},
+		{"", false, http.StatusUnauthorized},
+		{" \t", false, http.StatusUnauthorized},
+		{"missing-user", false, http.StatusUnauthorized},
+		{member.ID, false, 0},
+		{"disabled-admin", false, http.StatusForbidden},
+		{admin.ID, true, 0},
 	} {
 		t.Run(test.id, func(t *testing.T) {
 			isAdmin, err := svc.IsAdministrator(test.id)
-			if isAdmin != test.admin || appErrorStatus(err) != test.read || (test.read == 0 && err != nil) {
-				t.Fatalf("IsAdministrator = %v, %v; want %v / %d", isAdmin, err, test.admin, test.read)
+			if isAdmin != test.admin || appErrorStatus(err) != test.status || (test.status == 0 && err != nil) {
+				t.Fatalf("IsAdministrator = %v, %v; want %v / %d", isAdmin, err, test.admin, test.status)
 			}
-			if got := appErrorStatus(svc.RequireReader(test.id)); got != test.read {
-				t.Fatalf("RequireReader = %v; want %d", got, test.read)
+			err = svc.RequireAdministrator(test.id)
+			want := test.status
+			if !test.admin && want == 0 {
+				want = http.StatusForbidden
 			}
-			if got := appErrorStatus(svc.RequireAdministrator(test.id)); got != test.adminOp {
-				t.Fatalf("RequireAdministrator = %v; want %d", got, test.adminOp)
+			if appErrorStatus(err) != want || (want == 0 && err != nil) {
+				t.Fatalf("RequireAdministrator = %v; want %d", err, want)
 			}
 		})
 	}
@@ -90,9 +86,6 @@ func TestSkillReaderAndAdministratorBoundariesUsePersistedAccount(t *testing.T) 
 	if _, err := svc.IsAdministrator(admin.ID); !errors.Is(err, injected) {
 		t.Fatalf("lost repository error: %v", err)
 	}
-	if err := svc.RequireReader(admin.ID); !errors.Is(err, injected) {
-		t.Fatalf("reader swallowed repository error: %v", err)
-	}
 	if err := svc.RequireAdministrator(admin.ID); !errors.Is(err, injected) {
 		t.Fatalf("lost repository error: %v", err)
 	}
@@ -101,90 +94,19 @@ func TestSkillReaderAndAdministratorBoundariesUsePersistedAccount(t *testing.T) 
 	}
 }
 
-func TestOrdinaryUserCanReadAndUseSkills(t *testing.T) {
-	svc, _, _, member, created := newSkillAuthorizationTest(t)
-	// 公开技能：任意登录用户可浏览详情、读取文件与正文。
-	detail, err := svc.SkillDetail(member.ID, created.SkillID)
-	if err != nil || detail.SkillID != created.SkillID {
-		t.Fatalf("public detail: %v %v", detail, err)
+func TestSkillManagementRejectsOrdinaryOwnersBeforeReadingContent(t *testing.T) {
+	svc, db, _, member, created := newSkillAuthorizationTest(t)
+	// Every skill read would fail independently; authorization must run first.
+	var skillReads int
+	if err := db.Callback().Query().Before("gorm:query").Register("reject-skill-read", func(tx *gorm.DB) {
+		if tx.Statement.Table != "users" {
+			skillReads++
+			tx.AddError(errors.New("skill data must not be read"))
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := svc.SkillPackageFiles(member.ID, created.SkillID); err != nil {
-		t.Fatalf("public file list: %v", err)
-	}
-	file, err := svc.SkillPackageFile(member.ID, created.SkillID, "SKILL.md")
-	if err != nil || !strings.Contains(file.Content, "把剧本拆成镜头") {
-		t.Fatalf("public file: %v %v", file, err)
-	}
-	if _, _, _, err := svc.SkillPackageRawFile(member.ID, created.SkillID, "SKILL.md"); err != nil {
-		t.Fatalf("public raw file: %v", err)
-	}
-	if _, err := svc.SkillPackageBundle(member.ID, created.SkillID); err != nil {
-		t.Fatalf("public bundle: %v", err)
-	}
-	if _, err := svc.SearchSkillPackage(member.ID, created.SkillID, "分镜"); err != nil {
-		t.Fatalf("public search: %v", err)
-	}
-	// 列表、已加入、分类、推荐、策展目录都对普通登录用户开放。
-	if list, err := svc.Skills(member.ID, SkillListRequest{}); err != nil || list == nil {
-		t.Fatalf("list: %v %v", list, err)
-	}
-	added, err := svc.AddedSkills(member.ID)
-	if err != nil {
-		t.Fatalf("added: %v", err)
-	}
-	seen := map[string]bool{}
-	for _, item := range added {
-		seen[item.SkillID] = true
-	}
-	if !seen[created.SkillID] || !seen["legacy-skill"] {
-		t.Fatalf("added skills missing own/installed entries: %#v", added)
-	}
-	if _, err := svc.SkillLibraryCategories(member.ID, "mine"); err != nil {
-		t.Fatalf("library categories: %v", err)
-	}
-	if _, err := svc.SkillRecommendations(member.ID); err != nil {
-		t.Fatalf("recommendations: %v", err)
-	}
-	if _, err := svc.SkillCuration(&model.User{ID: member.ID, Role: model.UserRoleUser}, false); err != nil {
-		t.Fatalf("public curation: %v", err)
-	}
-	// Agent 技能目录、检索、使用记录：只覆盖本人已加入/自建技能。
-	catalog, err := svc.AgentSkillCatalog(member.ID)
-	if err != nil {
-		t.Fatalf("catalog: %v", err)
-	}
-	catalogIDs := map[string]bool{}
-	for _, entry := range catalog {
-		catalogIDs[entry.SkillID] = true
-	}
-	if !catalogIDs[created.SkillID] {
-		t.Fatalf("catalog missing installed skill: %#v", catalog)
-	}
-	if entries, err := svc.AgentSkillCatalogByIDs(member.ID, []string{created.SkillID}); err != nil || len(entries) != 1 {
-		t.Fatalf("catalog by ids: %#v %v", entries, err)
-	}
-	if _, err := svc.MarketSkillCatalog(member.ID); err != nil {
-		t.Fatalf("market catalog: %v", err)
-	}
-	if err := svc.RecordSkillAgentUse(member.ID, []string{created.SkillID}); err != nil {
-		t.Fatalf("agent use: %v", err)
-	}
-	// 本人已加入技能的偏好（收藏、Agent 使用方式）仍属于「使用」而不是管理。
-	if _, err := svc.SetSkillLiked(member.ID, created.SkillID, true); err != nil {
-		t.Fatalf("like: %v", err)
-	}
-	if _, err := svc.SetSkillAgentMode(member.ID, created.SkillID, "manual"); err != nil {
-		t.Fatalf("agent mode: %v", err)
-	}
-	// 本人历史私有技能仍可读取；管理写操作仍然拒绝。
-	if detail, err := svc.SkillDetail(member.ID, "legacy-skill"); err != nil || !strings.Contains(detail.Instruction, "Secret legacy content") {
-		t.Fatalf("own private detail: %v %v", detail, err)
-	}
-}
-
-func TestOrdinaryUserCannotManageSkills(t *testing.T) {
-	svc, _, _, member, created := newSkillAuthorizationTest(t)
-	// 管理写路径必须在读取/解析任何内容前拒绝，且不得触发技能数据读取或外部网络。
+	t.Cleanup(func() { db.Callback().Query().Remove("reject-skill-read") })
 	originalTransport := http.DefaultTransport
 	var requests int
 	http.DefaultTransport = githubRoundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -197,16 +119,32 @@ func TestOrdinaryUserCannotManageSkills(t *testing.T) {
 		name string
 		run  func() error
 	}{
+		{"list", func() error { _, e := svc.Skills(member.ID, SkillListRequest{}); return e }},
+		{"added", func() error { _, e := svc.AddedSkills(member.ID); return e }},
+		{"detail-public", func() error { _, e := svc.SkillDetail(member.ID, created.SkillID); return e }},
+		{"detail-old-owned", func() error { _, e := svc.SkillDetail(member.ID, "legacy-skill"); return e }},
+		{"visible", func() error { _, e := svc.visibleSkill(member.ID, "legacy-skill"); return e }},
+		{"owned", func() error { _, e := svc.ownedSkill(member.ID, "legacy-skill"); return e }},
 		{"create", func() error { _, e := svc.CreateSkill(member.ID, SkillMutationRequest{}); return e }},
 		{"update", func() error { _, e := svc.UpdateSkill(member.ID, "legacy-skill", SkillMutationRequest{}); return e }},
 		{"delete", func() error { return svc.DeleteSkill(member.ID, "legacy-skill") }},
 		{"add", func() error { _, e := svc.SetSkillAdded(member.ID, created.SkillID, true); return e }},
-		{"remove", func() error { _, e := svc.SetSkillAdded(member.ID, created.SkillID, false); return e }},
+		{"like", func() error { _, e := svc.SetSkillLiked(member.ID, created.SkillID, true); return e }},
+		{"agent-mode", func() error { _, e := svc.SetSkillAgentMode(member.ID, "legacy-skill", "auto"); return e }},
+		{"agent-mode-invalid", func() error { _, e := svc.SetSkillAgentMode(member.ID, "legacy-skill", "invalid"); return e }},
+		{"agent-use", func() error { return svc.RecordSkillAgentUse(member.ID, []string{"legacy-skill"}) }},
+		{"catalog-by-ids", func() error { _, e := svc.AgentSkillCatalogByIDs(member.ID, []string{"legacy-skill"}); return e }},
+		{"catalog-empty-ids", func() error { _, e := svc.AgentSkillCatalogByIDs(member.ID, nil); return e }},
+		{"file-list", func() error { _, e := svc.SkillPackageFiles(member.ID, "legacy-skill"); return e }},
+		{"file", func() error { _, e := svc.SkillPackageFile(member.ID, "legacy-skill", "SKILL.md"); return e }},
+		{"raw-file", func() error { _, _, _, e := svc.SkillPackageRawFile(member.ID, "legacy-skill", "SKILL.md"); return e }},
+		{"bundle", func() error { _, e := svc.SkillPackageBundle(member.ID, "legacy-skill"); return e }},
+		{"search", func() error { _, e := svc.SearchSkillPackage(member.ID, "legacy-skill", "Secret"); return e }},
 		{"file-edit", func() error {
 			_, e := svc.EditSkillPackageFiles(member.ID, "legacy-skill", SkillPackageEditRequest{})
 			return e
 		}},
-		// Header 无法打开/解析：403 证明门禁先于文件读取与网络访问。
+		// This header cannot be opened, so 403 proves the gate precedes file access.
 		{"upload-before-open", func() error {
 			_, e := svc.InstallSkillUpload(member.ID, "zip", &multipart.FileHeader{Filename: "skill.zip", Size: 12}, SkillInstallRequest{})
 			return e
@@ -228,23 +166,21 @@ func TestOrdinaryUserCannotManageSkills(t *testing.T) {
 			return e
 		}},
 		{"github-sync", func() error { _, e := svc.SyncGitHubSkill(member.ID, "legacy-skill"); return e }},
+		{"recommendations", func() error { _, e := svc.SkillRecommendations(member.ID); return e }},
 		{"recommendation-install", func() error {
 			_, e := svc.InstallSkillRecommendations(member.ID, "drama", SkillRecommendationInstallRequest{})
 			return e
 		}},
-		{"category-create-forged-admin", func() error {
+		{"category-read", func() error { _, e := svc.SkillLibraryCategories(member.ID, "mine"); return e }},
+		{"category-create", func() error {
 			_, e := svc.CreateSkillLibraryCategory(forged, SkillLibraryCategoryMutationRequest{Name: "Personal"})
 			return e
 		}},
-		{"category-create", func() error {
-			_, e := svc.CreateSkillLibraryCategory(&model.User{ID: member.ID, Role: model.UserRoleUser}, SkillLibraryCategoryMutationRequest{Name: "Personal"})
-			return e
-		}},
 		{"category-delete", func() error { return svc.DeleteSkillLibraryCategory(forged, "old-category") }},
-		{"category-assign", func() error { _, e := svc.SetSkillLibraryCategory(member.ID, created.SkillID, ""); return e }},
-		{"curation-admin-read", func() error { _, e := svc.SkillCuration(forged, true); return e }},
+		{"category-assign", func() error { _, e := svc.SetSkillLibraryCategory(member.ID, "legacy-skill", ""); return e }},
+		{"curation-public", func() error { _, e := svc.SkillCuration(forged, false); return e }},
+		{"curation-admin", func() error { _, e := svc.SkillCuration(forged, true); return e }},
 		{"curation-write", func() error { _, e := svc.UpdateSkillCuration(forged, SkillCurationUpdate{}, ""); return e }},
-		{"builtin-delete", func() error { return svc.DeleteBuiltinSkill(forged, "legacy-skill") }},
 		{"admin-list", func() error { _, e := svc.AdminSkills(forged, AdminSkillListRequest{}); return e }},
 		{"admin-detail", func() error { _, e := svc.AdminSkillDetail(forged, "legacy-skill"); return e }},
 		{"admin-update", func() error {
@@ -253,6 +189,7 @@ func TestOrdinaryUserCannotManageSkills(t *testing.T) {
 		}},
 		{"admin-enable", func() error { _, e := svc.AdminSetSkillEnabled(forged, "legacy-skill", true); return e }},
 		{"admin-delete", func() error { _, e := svc.AdminDeleteSkill(forged, "legacy-skill"); return e }},
+		{"builtin-delete", func() error { return svc.DeleteBuiltinSkill(forged, "legacy-skill") }},
 		{"admin-files", func() error { _, e := svc.AdminSkillPackageFiles(forged, "legacy-skill"); return e }},
 		{"admin-file", func() error { _, e := svc.AdminSkillPackageFile(forged, "legacy-skill", "SKILL.md"); return e }},
 		{"admin-raw", func() error { _, _, _, e := svc.AdminSkillPackageRawFile(forged, "legacy-skill", "SKILL.md"); return e }},
@@ -264,34 +201,45 @@ func TestOrdinaryUserCannotManageSkills(t *testing.T) {
 	for _, operation := range operations {
 		t.Run(operation.name, func(t *testing.T) { requireAppError(t, operation.run(), http.StatusForbidden, kernel.ReasonForbidden) })
 	}
-	if requests != 0 {
-		t.Fatalf("unauthorized side effects: HTTP=%d", requests)
+	for _, catalog := range []func(string) ([]AgentSkillCatalogEntry, error){svc.AgentSkillCatalog, svc.MarketSkillCatalog} {
+		items, err := catalog(member.ID)
+		if err != nil || items == nil || len(items) != 0 {
+			t.Fatalf("ordinary catalog=%#v, err=%v", items, err)
+		}
+	}
+	if requests != 0 || skillReads != 0 {
+		t.Fatalf("unauthorized side effects: HTTP=%d skill reads=%d", requests, skillReads)
 	}
 }
 
-func TestPrivateSkillOwnershipBoundary(t *testing.T) {
-	svc, db, admin, member, _ := newSkillAuthorizationTest(t)
-	// 管理员的私有技能：普通用户 403；管理员本人可见；管理员控制台可读任意状态。
-	private := createEditableSkill(t, svc, admin.ID, true)
-	if _, err := svc.SkillDetail(member.ID, private.SkillID); appErrorStatus(err) != http.StatusForbidden {
-		t.Fatalf("member read other private skill: %v", err)
+func TestSkillManagementRejectsRevokedAndDisabledPersistedAdmin(t *testing.T) {
+	svc, db, actor, _, created := newSkillAuthorizationTest(t)
+	for _, change := range []map[string]any{{"role": model.UserRoleUser}, {"role": model.UserRoleAdmin, "status": model.UserStatusDisabled}} {
+		if err := db.Model(&model.User{}).Where("id = ?", actor.ID).Updates(change).Error; err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.SkillDetail(actor.ID, created.SkillID)
+		requireAppError(t, err, http.StatusForbidden, kernel.ReasonForbidden)
+		_, err = svc.AdminSkillDetail(actor, created.SkillID)
+		requireAppError(t, err, http.StatusForbidden, kernel.ReasonForbidden)
+		_, err = svc.AdminSetSkillEnabled(actor, created.SkillID, false)
+		requireAppError(t, err, http.StatusForbidden, kernel.ReasonForbidden)
+		_, err = svc.SkillCuration(actor, false)
+		requireAppError(t, err, http.StatusForbidden, kernel.ReasonForbidden)
+		_, err = svc.CreateSkillLibraryCategory(actor, SkillLibraryCategoryMutationRequest{Name: "Revoked"})
+		requireAppError(t, err, http.StatusForbidden, kernel.ReasonForbidden)
+		if change["status"] == model.UserStatusDisabled {
+			for _, catalog := range []func(string) ([]AgentSkillCatalogEntry, error){svc.AgentSkillCatalog, svc.MarketSkillCatalog} {
+				_, err := catalog(actor.ID)
+				requireAppError(t, err, http.StatusForbidden, kernel.ReasonForbidden)
+			}
+		}
 	}
-	if _, err := svc.SkillPackageFile(member.ID, private.SkillID, "SKILL.md"); appErrorStatus(err) != http.StatusForbidden {
-		t.Fatalf("member read other private file: %v", err)
-	}
-	if _, err := svc.SkillDetail(admin.ID, private.SkillID); err != nil {
-		t.Fatalf("owner admin detail: %v", err)
-	}
-	// 提升为管理员也不会解锁他人私有正文：正文归属只按作者判断。
-	if err := db.Model(&model.User{}).Where("id = ?", member.ID).Update("role", model.UserRoleAdmin).Error; err != nil {
+	if err := db.Delete(&model.User{}, "id = ?", actor.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SkillDetail(member.ID, private.SkillID); appErrorStatus(err) != http.StatusForbidden {
-		t.Fatalf("promoted admin read other private skill: %v", err)
-	}
-	if _, err := svc.AdminSkillDetail(&model.User{ID: member.ID}, private.SkillID); err != nil {
-		t.Fatalf("persisted admin console read: %v", err)
-	}
+	_, err := svc.AdminSkillDetail(actor, created.SkillID)
+	requireAppError(t, err, http.StatusUnauthorized, kernel.ReasonUnauthorized)
 }
 
 func TestActiveAdministratorSkillLifecycleAndIsolation(t *testing.T) {

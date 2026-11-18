@@ -8,7 +8,7 @@ import (
 	"yingce/backend/internal/service"
 )
 
-func registerSkillCurationRoutes(readGroup, writeGroup *gin.RouterGroup, svc *service.Service) {
+func registerSkillCurationRoutes(r *gin.RouterGroup, svc *service.Service) {
 	read := func(admin bool) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			actor, err := currentUser(c, svc)
@@ -24,9 +24,9 @@ func registerSkillCurationRoutes(readGroup, writeGroup *gin.RouterGroup, svc *se
 			ok(c, result)
 		}
 	}
-	readGroup.GET("/skills/curation", read(false))
-	writeGroup.GET("/admin/skill-curation", read(true))
-	writeGroup.PUT("/admin/skill-curation", func(c *gin.Context) {
+	r.GET("/skills/curation", read(false))
+	r.GET("/admin/skill-curation", read(true))
+	r.PUT("/admin/skill-curation", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
