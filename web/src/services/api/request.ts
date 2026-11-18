@@ -55,10 +55,12 @@ export async function request<T>(promise: Promise<{ data: BackendEnvelope<T>; st
         const response = await promise;
         if (response.status === 304 && options.allowNotModified) return { notModified: true } as T;
         if (response.data.code !== 0) {
-            throw new ApiError(localizedApiErrorMessage(response.data.reason, response.data.msg || translate("errors.requestFailed")), {
+            const maintenance = isMaintenanceStatus(response.status);
+            if (maintenance) window.dispatchEvent(new Event("yingce:maintenance"));
+            throw new ApiError(maintenance ? maintenanceMessage() : localizedApiErrorMessage(response.data.reason, response.data.msg || translate("errors.requestFailed")), {
                 status: response.status,
                 code: response.data.code,
-                reason: response.data.reason,
+                reason: maintenance ? "maintenance" : response.data.reason,
                 details: response.data.details,
                 retryable: isRetryableStatus(response.status) || isRetryableStatus(response.data.code),
                 retryAfterMs: retryAfterMilliseconds(response.headers),
@@ -81,10 +83,12 @@ function unwrapTransportError(error: unknown): never {
         const status = error.response?.status;
         const code = error.response?.data?.code;
         const reason = error.response?.data?.reason;
-        throw new ApiError(localizedApiErrorMessage(reason, error.response?.data?.msg || transportFailureMessage(status, error.message)), {
+        const maintenance = isMaintenanceStatus(status);
+        if (maintenance) window.dispatchEvent(new Event("yingce:maintenance"));
+        throw new ApiError(maintenance ? maintenanceMessage() : localizedApiErrorMessage(reason, error.response?.data?.msg || transportFailureMessage(status, error.message)), {
             status,
             code,
-            reason,
+            reason: maintenance ? "maintenance" : reason,
             details: error.response?.data?.details,
             // 没有 response 的 AxiosError 代表请求没有拿到 HTTP 响应（断网、连接重置、DNS、超时等）。
             // 这类错误不能靠 status 判断，但对保存来说通常是暂时性的，应交给上层有限退避重试。
@@ -94,6 +98,14 @@ function unwrapTransportError(error: unknown): never {
         });
     }
     throw error;
+}
+
+function isMaintenanceStatus(status?: number) {
+    return status === 502 || status === 503 || status === 504;
+}
+
+function maintenanceMessage() {
+    return "系统升级维护中，页面将自动恢复";
 }
 
 function transportFailureMessage(status?: number, fallback?: string) {
