@@ -19,8 +19,8 @@ import "./users-page.css";
 import { Select } from "@/components/ui/base/select";
 import { AdminSearchInput } from "../components/admin-search-input";
 
-// v2：新增累计充值、累计消耗、最近登录列，旧的显示列偏好不再适用。
-const columnStorageKey = "admin-users-visible-columns-v3";
+// v4：新增手机号列，旧的显示列偏好不再适用。
+const columnStorageKey = "admin-users-visible-columns-v4";
 const allColumnKeys = userColumnOptions.map((item) => item.key);
 
 export default function UsersPanel({ onUserChanged }: { onUserChanged?: (user: LocalUser) => void }) {
@@ -296,7 +296,7 @@ export default function UsersPanel({ onUserChanged }: { onUserChanged?: (user: L
                     columns,
                     dataSource: users,
                     pagination: false,
-                    scroll: { x: 1320 },
+                    scroll: { x: 1450 },
                 }}
                 empty={
                     loadError ? (

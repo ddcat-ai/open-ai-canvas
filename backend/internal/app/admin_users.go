@@ -47,6 +47,38 @@ func (s *Service) AdminClearAgentHistory(actor *model.User, userID string) (int6
 	return freedBytes, nil
 }
 
+// maskAdminUserPhone 统一管理端用户响应的手机号脱敏：去掉 +86 国家码后保留前 3 位和后 4 位。
+// 非标准号码也不原样返回，完整号码不进入管理端响应、日志或错误信息。
+func maskAdminUserPhone(phone string) string {
+	phone = strings.TrimSpace(phone)
+	if phone == "" {
+		return ""
+	}
+	digits := make([]byte, 0, len(phone))
+	for index := 0; index < len(phone); index++ {
+		if phone[index] >= '0' && phone[index] <= '9' {
+			digits = append(digits, phone[index])
+		}
+	}
+	if len(digits) > 11 && string(digits[:2]) == "86" {
+		digits = digits[2:]
+	}
+	switch {
+	case len(digits) >= 11:
+		return string(digits[:3]) + "****" + string(digits[len(digits)-4:])
+	case len(digits) >= 4:
+		return "****" + string(digits[len(digits)-4:])
+	default:
+		return "****"
+	}
+}
+
+// adminUserView 复制用户模型供管理端响应使用；列表与详情只下发脱敏手机号。
+func adminUserView(user model.User) model.User {
+	user.Phone = maskAdminUserPhone(user.Phone)
+	return user
+}
+
 func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminUserPage, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
@@ -76,7 +108,7 @@ func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminUse
 	for _, user := range users {
 		account := accountByUserID[user.ID]
 		total := totals[user.ID]
-		result = append(result, AdminUser{User: user, AvailableMicrocredits: account.AvailableMicrocredits, ReservedMicrocredits: account.ReservedMicrocredits, RechargedMicrocredits: total.RechargedMicrocredits, ConsumedMicrocredits: total.ConsumedMicrocredits})
+		result = append(result, AdminUser{User: adminUserView(user), AvailableMicrocredits: account.AvailableMicrocredits, ReservedMicrocredits: account.ReservedMicrocredits, RechargedMicrocredits: total.RechargedMicrocredits, ConsumedMicrocredits: total.ConsumedMicrocredits})
 	}
 	return &AdminUserPage{Users: result, Total: total, Page: page, Limit: limit}, nil
 }
@@ -198,7 +230,7 @@ func (s *Service) CreateAdminUser(actor *model.User, req CreateAdminUserRequest)
 		return nil, err
 	}
 	return &AdminUser{
-		User:                  *user,
+		User:                  adminUserView(*user),
 		AvailableMicrocredits: account.AvailableMicrocredits,
 		ReservedMicrocredits:  account.ReservedMicrocredits,
 	}, nil
@@ -292,7 +324,8 @@ func (s *Service) UpdateUser(actor *model.User, userID string, req UpdateUserReq
 	if err := s.appendAdminAudit(actor, "user.update", "user", user.ID, "更新用户账号状态或资料", map[string]any{"role": user.Role, "status": user.Status, "userGroup": normalizeUserGroupCode(user.UserGroup)}); err != nil {
 		return nil, err
 	}
-	return user, nil
+	payload := adminUserView(*user)
+	return &payload, nil
 }
 
 func (s *Service) DeleteUser(actor *model.User, userID string) error {
@@ -374,6 +407,10 @@ func (s *Service) BulkDisableUsers(actor *model.User, req BulkDisableUsersReques
 	}
 	if err != nil {
 		return nil, err
+	}
+	// 批量停用结果会回填管理端列表，同样只下发脱敏手机号。
+	for index := range users {
+		users[index] = adminUserView(users[index])
 	}
 	return &BulkDisableUsersResult{Users: users, DisabledCount: len(users)}, nil
 }

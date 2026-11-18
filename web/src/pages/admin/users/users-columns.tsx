@@ -8,12 +8,13 @@ import type { AdminUser } from "@/services/api/auth";
 import { UserGroupBadge } from "@/components/layout/user-group-badge";
 import { userGroupCode, type UserGroup } from "@/services/api/user-groups";
 
-export type UserColumnKey = "user" | "uuid" | "email" | "credits" | "recharged" | "consumed" | "role" | "group" | "status" | "lastLoginAt" | "createdAt" | "actions";
+export type UserColumnKey = "user" | "uuid" | "email" | "phone" | "credits" | "recharged" | "consumed" | "role" | "group" | "status" | "lastLoginAt" | "createdAt" | "actions";
 
 export const userColumnOptions: Array<{ key: UserColumnKey; label: string; locked?: boolean }> = [
     { key: "user", label: "用户", locked: true },
     { key: "uuid", label: "UUID" },
     { key: "email", label: "邮箱" },
+    { key: "phone", label: "手机号" },
     { key: "credits", label: "可用积分" },
     { key: "recharged", label: "累计充值" },
     { key: "consumed", label: "累计消耗" },
@@ -77,6 +78,15 @@ export function createUserColumns({
                 ),
         },
         { key: "email", title: "邮箱", dataIndex: "email", width: 200, ellipsis: true, render: (email) => email || <span className="text-foreground/40">未填写</span> },
+        {
+            key: "phone",
+            title: "手机号",
+            dataIndex: "phone",
+            width: 130,
+            ellipsis: true,
+            // 后端列表只返回脱敏号码（如 138****8000），完整号码不进入管理端响应。
+            render: (phone?: string) => (phone ? <span className="tabular-nums">{phone}</span> : <span className="text-foreground/35">—</span>),
+        },
         {
             key: "credits",
             title: "可用积分",

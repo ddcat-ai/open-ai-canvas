@@ -99,7 +99,7 @@ func (s *Service) AdminUserDetail(actor *model.User, userID string) (*AdminUserD
 		return nil, err
 	}
 	return &AdminUserDetail{
-		User: *user, Account: *account, Counts: counts, StorageUsage: usage,
+		User: adminUserView(*user), Account: *account, Counts: counts, StorageUsage: usage,
 		StoredFileBytes: storedFileBytes, DailyUploadBytes: dailyUploadBytes, Quota: policy.Resource,
 		StorageCapacity: *capacity,
 	}, nil

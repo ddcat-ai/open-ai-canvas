@@ -743,7 +743,7 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`inten
 
 服务端生成的视频入库时用 ffprobe 读取宽高（按显示旋转换算）与时长；视频素材 `data.width/height` 为 0 表示尺寸未知，不再写成 1。短剧投送画布登记的素材（`drama-<resourceId>`）在 `metadata` 写入 `projectIds`、`projectName`，并建立 `project_asset_links`；重复登记时为旧素材补齐归属、链接与真实尺寸。
 
-`GET /admin/users` 的每个用户额外返回 `rechargedMicrocredits`（已到账支付订单的到账积分合计）和 `consumedMicrocredits`（已结算计费订单的实收合计），按当前页用户批量汇总。
+`GET /admin/users` 的每个用户额外返回 `rechargedMicrocredits`（已到账支付订单的到账积分合计）和 `consumedMicrocredits`（已结算计费订单的实收合计），按当前页用户批量汇总。用户 `phone` 只返回脱敏号码（去掉 `+86` 国家码后保留前 3 位与后 4 位，如 `138****8000`），空号码为空串；完整号码不进入管理端响应、日志或错误信息。
 
 渠道模型运营接口（均要求管理员）：
 
