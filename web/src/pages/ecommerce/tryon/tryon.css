@@ -562,6 +562,12 @@
     object-position: 50% 12%;
     transition: transform 400ms var(--ect-ease);
 }
+/* 复用全身照模拟「半身/裁掉头部」示例，避免依赖不存在的裁切资源。 */
+.ect-tip-photo.is-torso img {
+    height: 155%;
+    margin-top: -27%;
+    object-position: 50% 100%;
+}
 .ect-tip-grid figure:hover .ect-tip-photo img {
     transform: scale(1.05);
 }

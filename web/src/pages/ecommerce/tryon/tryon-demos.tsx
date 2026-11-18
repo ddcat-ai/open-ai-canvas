@@ -9,7 +9,7 @@ import type { TryOnFunction, TryOnTipKind } from "./tryon-kinds";
  * - 功能按钮：用插画演示「图一 + 图二 → 效果」，跟随明暗主题。
  */
 
-const PHOTO = (name: string) => `/ecommerce-models/${name.replace(/-(front|face|pose)$/, "")}.png`;
+const PHOTO = (name: string) => `/ecommerce-models/${name.replace(/-(front|face|pose|torso|side|back)$/, "")}.png`;
 
 // ---------- 插画人物：60×80 竖幅 ----------
 type FigureProps = {
@@ -465,7 +465,7 @@ function TipVisual({ item }: { item: TipItem }) {
             </span>
         );
     return (
-        <span className="ect-tip-photo">
+        <span className={`ect-tip-photo${item.photo?.endsWith("-torso") ? " is-torso" : ""}`}>
             <img src={PHOTO(item.photo || "cn-woman-front")} alt="" loading="lazy" decoding="async" style={item.style} />
         </span>
     );
