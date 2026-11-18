@@ -50,7 +50,7 @@ func TestUpstream186PreservesReleased108Ledger(t *testing.T) {
 		t.Fatal("released 1-108 ledger was rewritten")
 	}
 	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != 113 || status.YingceCurrent != 4 {
+	if err != nil || !status.Ready || status.Current != 114 || status.YingceCurrent != 4 {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
 	if err := db.Model(&yingceSchemaMigration{}).Where("version = ?", 2).Update("checksum", "tampered").Error; err != nil {
@@ -78,6 +78,7 @@ func TestUpstream186MigrationIdentities(t *testing.T) {
 		{111, "mcp_tenant_boundaries", "sha256:mcp-tenant-boundaries-v103"},
 		{112, "agent_storage_limits", "sha256:agent-storage-limits-v104"},
 		{113, "image_usage_billing", "sha256:image-usage-billing-v105"},
+		{114, "pose_library_kind", "sha256:pose-library-kind-v106"},
 	}
 	for _, want := range expected {
 		found := false

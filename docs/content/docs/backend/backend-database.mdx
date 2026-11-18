@@ -5,6 +5,14 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 电商姿势与服装库分类（Schema 114）
+
+版本 114 `pose_library_kind`（上游 PR #1076 的 106）为 `pose_library_sources`、`pose_library_items` 增加 `library` 字段，默认 `pose`，并为条目库类别建立索引。`pose` 表示姿势库，`garment` 表示服装库；既有姿势记录保留为 `pose`。迁移只补缺失列与索引，可重复执行，不更改历史迁移。
+
+两类素材复用已有导入、同步、来源署名与用户资源复制链路。图库记录不等于用户资源，只有用户选用后才进入其资源空间。代码仓库不包含第三方图库图片。
+
+批量换装不增加独立任务表：规划使用文本任务，生成使用工作台图片任务，`input_json.metadata.workbench.batch.id` 采用 `tryon_<功能>_<随机标识>` 关联同批结果。功能开放配置在既有 `feature_availability` 设置内增加 `ecommerceTryOnFunctions`；缺省项为开放，显式关闭项仅管理员可使用。
+
 ## 图片用量计费（Schema 113）
 
 版本 113 `image_usage_billing` 增加可空 JSON 文本列：`channel_model_price_tiers.image_pricing`、`cost_image_pricing`，`logical_models.image_pricing`，以及 `billing_orders.image_pricing`、`cost_image_pricing`、`image_usage`。订单另有 `image_input_images` 和 `image_max_output_images`，均为非空整数、默认 0。售价与内部成本分别保存，成本字段不向用户端序列化。
@@ -58,9 +66,9 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 
 媒体仅保存 `resource:<id>`，不存临时访问地址或渠道配置；关联画布、任务及资源必须属于当前账号。单次请求最多 100 条、2 MiB，单条正文 256 KiB，对话最多 5000 条（含删除标记）、16 MiB 正文。清理资源与新增对话媒体引用使用同一资源锁。
 
-## 二开与上游 v1.8.6 的迁移编号（Schema 113）
+## 二开与上游 v1.8.6 的迁移编号（Schema 114）
 
-当前 `CurrentSchemaVersion = 113`。二开版本已上线并使用 97–99：
+当前 `CurrentSchemaVersion = 114`。二开版本已上线并使用 97–99：
 
 | 版本 | 名称 | 二开用途 |
 | --- | --- | --- |
@@ -85,13 +93,14 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 
 本轮 v1.8.6 合并继续保留本地 1–108 的编号、名称与校验和；上游新增迁移按下表追加，新增项沿用上游校验和字符串，不重新编号已有记录：
 
-| 本地版本 | 上游 v1.8.6 版本 | 名称 |
+| 本地版本 | 上游版本 | 名称 |
 | --- | --- | --- |
 | 109 | 101 | `creation_conversation_history` |
 | 110 | 102 | `wechat_oauth` |
 | 111 | 103 | `mcp_tenant_boundaries` |
 | 112 | 104 | `agent_storage_limits` |
 | 113 | 105 | `image_usage_billing` |
+| 114 | 106 | `pose_library_kind`（PR #1076，姿势库 / 服装库分类） |
 
 官方素材另用 `yingce_schema_migrations`：1 `official_assets`、2 `official_asset_recommendations`、3 `official_character_snapshots`、4 `official_recommendation_consent`。状态检查保留本地 `lineage`，增加 `yingceCurrent` / `yingceExpected`；只有双账本完整且逐条名称与校验和匹配才就绪。旧官方扩展记录 61–64 或 78–81 仅在名称和校验和精确匹配时归入扩展账本，不凭编号搬迁本地同编号记录。
 
