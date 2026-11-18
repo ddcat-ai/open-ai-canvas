@@ -246,26 +246,30 @@ describe("电商 Skills 文件上传", () => {
     });
 });
 
-test("普通用户保留已安装技能选择，仅请求业务元数据", async () => {
+test("普通用户能选择已有技能，保留选择但不显示上传入口", async () => {
     useUserStore.setState({ user: { id: "upload-owner", username: "member", displayName: "Member", role: "user", status: "active" }, hydrated: true });
     await render();
-    expect(host.querySelector('[aria-label="已安装创作技能"]')).not.toBeNull();
+    expect(host.textContent).toContain("已选择 1 个 Skills");
+    expect(host.textContent).not.toContain("上传 Skills");
     expect(host.querySelector('[aria-label="上传策划 Skill 文件"]')).toBeNull();
     expect(selected).toEqual(["existing-skill"]);
-    expect(commerceSkills.listCommerceSkillOptions).toHaveBeenCalledTimes(1);
-    expect(skills.listAddedSkills).not.toHaveBeenCalled();
+    const pickerButton = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("已选择 1"))!;
+    await act(async () => pickerButton.click());
+    expect(skills.listAddedSkills).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".ecommerce-skill-list")?.textContent).toContain("已有策划方法");
+    expect(document.querySelectorAll('.ecommerce-skill-list input[type="checkbox"]:checked')).toHaveLength(1);
     expect(skills.listSkills).not.toHaveBeenCalled();
     expect(uploads).toHaveLength(0);
 });
 
-test("管理员降权后切换为业务选择且管理界面卸载", async () => {
+test("管理员降权后保留技能选择，上传入口立即移除", async () => {
     await render();
     expect(host.textContent).toContain("已选择 1 个 Skills");
     await act(async () => useUserStore.setState({ user: { ...useUserStore.getState().user!, role: "user" } }));
-    expect(host.querySelector('[aria-label="已安装创作技能"]')).not.toBeNull();
+    expect(host.textContent).toContain("已选择 1 个 Skills");
+    expect(host.textContent).not.toContain("上传 Skills");
     expect(host.querySelector('[aria-label="上传策划 Skill 文件"]')).toBeNull();
     expect(selected).toEqual(["existing-skill"]);
-    expect(commerceSkills.listCommerceSkillOptions).toHaveBeenCalledTimes(1);
     expect(skills.listAddedSkills).not.toHaveBeenCalled();
     expect(uploads).toHaveLength(0);
 });

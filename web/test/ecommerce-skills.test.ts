@@ -17,7 +17,7 @@ describe("ecommerce planning skills", () => {
     });
 });
 
-test("ordinary ecommerce signatures include installed business skill selections", () => {
+test("ordinary ecommerce signatures include selected skills so changes trigger planning", () => {
     useUserStore.setState({ user: { id: "member", username: "member", displayName: "Member", role: "user", status: "active" } });
     const draft = { ...emptyEcommerceDraft(), productName: "腕表", skillIds: ["private"] };
     expect(commerceInputSignature(draft)).not.toBe(commerceInputSignature({ ...draft, skillIds: [] }));

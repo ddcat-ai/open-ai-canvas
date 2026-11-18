@@ -2,6 +2,7 @@ package skills
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -33,12 +34,22 @@ func TestCommerceSkillUsageKeepsManagementPrivate(t *testing.T) {
 		if _, err := snapshot.ReadText("../SKILL.md"); err == nil {
 			t.Fatal("path traversal accepted")
 		}
-		if _, err := svc.SkillDetail(member.ID, id); err == nil {
-			t.Fatal("management detail became public")
+		// 上游权限恢复后，登录用户可读取可见技能详情与文件；管理写操作仍仅管理员。
+		if _, err := svc.SkillDetail(member.ID, id); err != nil {
+			t.Fatalf("visible detail unreadable: %v", err)
 		}
-		if _, err := svc.SkillPackageFile(member.ID, id, "SKILL.md"); err == nil {
-			t.Fatal("management file became public")
+		if _, err := svc.UpdateSkill(member.ID, id, SkillMutationRequest{}); appErrorStatus(err) != http.StatusForbidden {
+			t.Fatalf("manage update = %v; want 403", err)
 		}
+		if _, err := svc.EditSkillPackageFiles(member.ID, id, SkillPackageEditRequest{}); appErrorStatus(err) != http.StatusForbidden {
+			t.Fatalf("manage edit = %v; want 403", err)
+		}
+		if err := svc.DeleteSkill(member.ID, id); appErrorStatus(err) != http.StatusForbidden {
+			t.Fatalf("manage delete = %v; want 403", err)
+		}
+	}
+	if _, err := svc.SkillPackageFile(member.ID, added.SkillID, "SKILL.md"); err != nil {
+		t.Fatalf("visible package file unreadable: %v", err)
 	}
 	outsider := createSkillTestUser(t, db, "outside-commerce", model.UserRoleUser, model.UserStatusActive)
 	for _, id := range []string{"legacy-skill", added.SkillID, "missing"} {

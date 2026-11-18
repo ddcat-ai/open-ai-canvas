@@ -10,10 +10,7 @@ import (
 )
 
 func TestCommerceSkillOptionsExposeOnlyOwnedSelectionMetadata(t *testing.T) {
-	router, db := skillAuthorizationFixture(t)
-	if err := db.AutoMigrate(&model.Skill{}, &model.UserSkillState{}); err != nil {
-		t.Fatal(err)
-	}
+	router, db, _ := skillAuthorizationFixture(t)
 	for _, skill := range []model.Skill{
 		{ID: "owned", OwnerID: "skill-member", Name: "owned", Status: 1, IsPrivate: true, Instruction: "SECRET_BODY"},
 		{ID: "foreign", OwnerID: "skill-admin", Name: "foreign", Status: 1, IsPrivate: true, Instruction: "SECRET_BODY"},
@@ -35,8 +32,19 @@ func TestCommerceSkillOptionsExposeOnlyOwnedSelectionMetadata(t *testing.T) {
 	if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Data.Skills) != 1 || response.Data.Skills[0]["skillId"] != "owned" || len(response.Data.Skills[0]) != 4 {
+	// 夹具中的 legacy-owned-skill 同样属于当前账号；选项只暴露本人拥有或已安装技能，
+	// 不包含他人私有技能、未安装公开技能，也不返回正文或管理字段。
+	options := map[string]map[string]any{}
+	for _, skill := range response.Data.Skills {
+		options[skill["skillId"].(string)] = skill
+	}
+	if len(options) != 2 || options["owned"] == nil || options["legacy-owned-skill"] == nil {
 		t.Fatalf("unexpected metadata %s", out.Body.String())
+	}
+	for _, skill := range options {
+		if len(skill) != 4 {
+			t.Fatalf("metadata leaked fields: %s", out.Body.String())
+		}
 	}
 	if strings.Contains(out.Body.String(), "SECRET_BODY") || out.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatal("content or cache boundary failed")
@@ -44,7 +52,11 @@ func TestCommerceSkillOptionsExposeOnlyOwnedSelectionMetadata(t *testing.T) {
 	if unauth := skillAuthorizationRequest(router, http.MethodGet, "/api/ecommerce/skills/options", "", nil); unauth.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth=%d", unauth.Code)
 	}
-	if detail := skillAuthorizationRequest(router, http.MethodGet, "/api/skills/owned", "skill-member", nil); detail.Code != http.StatusForbidden {
-		t.Fatalf("detail=%d", detail.Code)
+	// 普通用户可读取本人技能，他人私有技能仍由归属校验拒绝。
+	if detail := skillAuthorizationRequest(router, http.MethodGet, "/api/skills/owned", "skill-member", nil); detail.Code != http.StatusOK {
+		t.Fatalf("own detail=%d", detail.Code)
+	}
+	if detail := skillAuthorizationRequest(router, http.MethodGet, "/api/skills/foreign", "skill-member", nil); detail.Code != http.StatusForbidden {
+		t.Fatalf("foreign detail=%d", detail.Code)
 	}
 }

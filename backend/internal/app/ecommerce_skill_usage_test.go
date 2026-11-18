@@ -44,8 +44,12 @@ func TestCommerceInstalledSkillsStayServerSideAndPlanningOnly(t *testing.T) {
 	if !strings.Contains(task.Prompt, "PRIVATE_COMMERCE_METHOD") || !strings.Contains(task.InputJSON, "PRIVATE_COMMERCE_METHOD") {
 		t.Fatal("output projection altered persisted worker/admin audit content")
 	}
-	if _, err := svc.EcommerceSkillPrompt("user", []string{skill.SkillID}); err == nil {
-		t.Fatal("raw prompt API no longer restricted")
+	// 上游权限恢复后，登录用户可读取本人已安装技能的策划正文；他人私有技能仍由归属校验拒绝。
+	if prompt, err := svc.EcommerceSkillPrompt("user", []string{skill.SkillID}); err != nil || !strings.Contains(prompt, "PRIVATE_COMMERCE_METHOD") {
+		t.Fatalf("own installed skill prompt: %q %v", prompt, err)
+	}
+	if _, err := svc.EcommerceSkillPrompt("intruder", []string{skill.SkillID}); err == nil {
+		t.Fatal("foreign private skill crossed the commerce planner boundary")
 	}
 	if _, _, err := svc.commerceSkillContext("user", []string{skill.SkillID, skill.SkillID}); err == nil {
 		t.Fatal("duplicate accepted")
