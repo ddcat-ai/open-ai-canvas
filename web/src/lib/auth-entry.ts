@@ -12,6 +12,10 @@ const AUTH_VIEW_PATHS: Record<AuthView, string> = {
 
 const REFERRAL_CODE_STORAGE_KEY = "yingce:referral-code";
 const INVITE_CODE_STORAGE_KEY = "yingce:invite-code";
+const REGISTER_PREFILL_STORAGE_KEY = "yingce:register-prefill";
+
+/** 未注册的登录联系方式：切换到注册页时带上验证方式和联系方式，省去用户重填。 */
+export type AuthRegisterPrefill = { method: "sms" | "email"; contact: string };
 
 export function authViewFromPath(pathname: string): AuthView | null {
     const entry = (Object.entries(AUTH_VIEW_PATHS) as Array<[AuthView, string]>).find(([, path]) => path === pathname);
@@ -76,4 +80,27 @@ export function readInviteCode() {
 
 export function clearInviteCode() {
     window.sessionStorage.removeItem(INVITE_CODE_STORAGE_KEY);
+}
+
+/** 登录验证码发送遇到未注册账号时记录联系方式，注册视图挂载时读取一次。 */
+export function rememberRegisterPrefill(value: AuthRegisterPrefill) {
+    const contact = value.contact.trim();
+    if (!contact || (value.method !== "sms" && value.method !== "email")) return;
+    window.sessionStorage.setItem(REGISTER_PREFILL_STORAGE_KEY, JSON.stringify({ method: value.method, contact }));
+}
+
+/** 读取后立即清除，避免用户下次主动打开注册页时被旧联系方式干扰。 */
+export function consumeRegisterPrefill(): AuthRegisterPrefill | null {
+    const raw = window.sessionStorage.getItem(REGISTER_PREFILL_STORAGE_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(REGISTER_PREFILL_STORAGE_KEY);
+    try {
+        const value = JSON.parse(raw) as Partial<AuthRegisterPrefill> | null;
+        if (value && (value.method === "sms" || value.method === "email") && typeof value.contact === "string" && value.contact.trim()) {
+            return { method: value.method, contact: value.contact.trim() };
+        }
+    } catch {
+        // 缓存损坏时按没有预填处理。
+    }
+    return null;
 }

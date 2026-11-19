@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { App, Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
 import { startVerification, type VerificationDraft, type VerificationMethod, type VerificationPurpose } from "@/services/api/verification";
+import { ApiError } from "@/services/api/request";
 
 // 字段不显示可见标签：占位文案说明填写内容，aria-label 提供无障碍名称。
 // 「获取验证码」按钮固定最小宽度并使用等宽数字，倒计时文案变化时输入框不跳动。
@@ -12,6 +13,7 @@ export function VerificationFields({
     onChange,
     disabled = false,
     password,
+    onAccountMissing,
 }: {
     purpose: VerificationPurpose;
     method: VerificationMethod;
@@ -19,6 +21,8 @@ export function VerificationFields({
     onChange: (value: VerificationDraft) => void;
     disabled?: boolean;
     password?: string;
+    /** 登录验证码发现账号未注册时切换注册；注册/绑定流程不需要。 */
+    onAccountMissing?: (missing: { kind: "phone" | "email"; target: string }) => void;
 }) {
     const { message } = App.useApp();
     const { t } = useTranslation();
@@ -50,6 +54,12 @@ export function VerificationFields({
             setRemaining(result.retryAfter);
             message.success(purpose === "login" ? t("auth.verification.sentLogin") : t("auth.verification.sent"));
         } catch (error) {
+            if (error instanceof ApiError && error.reason === "account_not_registered" && onAccountMissing) {
+                // 未注册账号收不到登录验证码：撤销冷却并切到注册，避免用户反复重试。
+                setRemaining(0);
+                onAccountMissing({ kind: sms ? "phone" : "email", target: sms ? value.phone.trim() : value.email.trim() });
+                return;
+            }
             message.error(error instanceof Error ? error.message : t("auth.verification.sendFailed"));
         } finally {
             setSending(false);

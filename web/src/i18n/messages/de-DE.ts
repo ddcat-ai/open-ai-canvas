@@ -194,6 +194,8 @@ export const deDE: Messages = {
             noAccount: "Noch kein Konto?",
             toRegister: "Registrieren",
             smsOnlyRegistered: "Nur registrierte Telefonnummern können Anmeldecodes erhalten. Neue Nutzer bitte zuerst registrieren.",
+            accountMissing: "Dieses Konto ist noch nicht registriert. Wir haben zur Registrierung gewechselt.",
+            emailOnlyRegistered: "Anmeldecodes können nur an registrierte E-Mail-Adressen gesendet werden. Neue Nutzer bitte zuerst registrieren.",
             agreementPrefix: "Mit der Anmeldung akzeptierst du",
             siteAgreementPrefix: "Mit dem Fortfahren akzeptierst du",
             submitOrRegister: "Anmelden / Registrieren",
@@ -210,6 +212,7 @@ export const deDE: Messages = {
         },
         register: {
             firstUser: "Das erste Konto wird Administrator; ein E-Mail-Code ist nicht nötig.",
+            prefilled: "Dieses Konto ist noch nicht registriert. Passwort festlegen und bestätigen, um es zu erstellen.",
             closed: "Die öffentliche Registrierung ist geschlossen. Bitte einen Administrator, ein Konto anzulegen.",
             noMethod: "Es ist keine Bestätigungsmethode verfügbar. Bitte einen Administrator, die SMS- und E-Mail-Einstellungen zu prüfen.",
             username: "Benutzername",

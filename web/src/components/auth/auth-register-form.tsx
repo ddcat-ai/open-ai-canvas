@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { TurnstileWidget } from "./turnstile-widget";
 import { VerificationFields } from "@/components/auth/verification-fields";
-import { clearInviteCode, readInviteCode } from "@/lib/auth-entry";
+import { clearInviteCode, consumeRegisterPrefill, readInviteCode } from "@/lib/auth-entry";
 import { getAuthSession, linuxDOLoginURL, register } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { emptyVerification, verificationMethods, type VerificationMethod } from "@/services/api/verification";
@@ -16,10 +16,12 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const { message } = App.useApp();
     const { t } = useTranslation();
     const tabsId = useId();
+    // 从登录页验证码发送处跳转时带上未注册的联系方式，用户只需设置密码。
+    const [prefill] = useState(consumeRegisterPrefill);
     const [username, setUsername] = useState("");
     const [email, setEmail] = useState("");
-    const [verification, setVerification] = useState({ ...emptyVerification });
-    const [chosenMethod, setChosenMethod] = useState<VerificationMethod | null>(null);
+    const [verification, setVerification] = useState({ ...emptyVerification, ...(prefill ? (prefill.method === "email" ? { email: prefill.contact } : { phone: prefill.contact }) : {}) });
+    const [chosenMethod, setChosenMethod] = useState<VerificationMethod | null>(prefill?.method ?? null);
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [submitting, setSubmitting] = useState(false);
@@ -90,6 +92,11 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
             {settings?.firstUser ? (
                 <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
                     {t("auth.register.firstUser")}
+                </AuthNotice>
+            ) : null}
+            {prefill && !settings?.firstUser ? (
+                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                    {t("auth.register.prefilled")}
                 </AuthNotice>
             ) : null}
             {registrationClosed ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.register.closed")}</AuthNotice> : null}

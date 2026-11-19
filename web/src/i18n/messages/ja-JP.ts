@@ -194,6 +194,8 @@ export const jaJP: Messages = {
             noAccount: "アカウントをお持ちでない場合",
             toRegister: "新規登録",
             smsOnlyRegistered: "登録済みの電話番号のみログイン用コードを受け取れます。新規の方は先に登録してください。",
+            accountMissing: "このアカウントは未登録です。新規登録に切り替えました。",
+            emailOnlyRegistered: "ログイン用コードは登録済みのメールアドレスのみ受信できます。新規の方は先に登録してください。",
             agreementPrefix: "ログインすると、次の規約に同意したことになります：",
             siteAgreementPrefix: "続行すると、次の規約に同意したものとみなされます：",
             submitOrRegister: "ログイン / 登録",
@@ -210,6 +212,7 @@ export const jaJP: Messages = {
         },
         register: {
             firstUser: "最初のアカウントは管理者になります。メール認証コードは不要です。",
+            prefilled: "このアカウントは未登録です。パスワードを設定して認証すると作成されます。",
             closed: "一般登録は停止中です。管理者にアカウントの作成を依頼してください。",
             noMethod: "利用できる登録認証方法がありません。管理者に SMS とメールの設定を確認してもらってください。",
             username: "ユーザー名",

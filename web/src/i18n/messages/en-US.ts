@@ -193,6 +193,8 @@ export const enUS: Messages = {
             noAccount: "Don't have an account?",
             toRegister: "Sign up",
             smsOnlyRegistered: "Only registered phone numbers can receive sign-in codes. New users, please sign up first.",
+            accountMissing: "This account isn't registered yet. Switched you to sign up.",
+            emailOnlyRegistered: "Only registered email addresses can receive sign-in codes. New users, please sign up first.",
             agreementPrefix: "By signing in, you agree to",
             siteAgreementPrefix: "By continuing, you agree to",
             submitOrRegister: "Sign in / Sign up",
@@ -209,6 +211,7 @@ export const enUS: Messages = {
         },
         register: {
             firstUser: "The first account becomes the administrator; no email code is required.",
+            prefilled: "This account isn't registered yet. Set a password and verify to create it.",
             closed: "Public sign-up is closed. Ask an administrator to create an account.",
             noMethod: "No sign-up verification method is available. Ask an administrator to check the SMS and email settings.",
             username: "Username",

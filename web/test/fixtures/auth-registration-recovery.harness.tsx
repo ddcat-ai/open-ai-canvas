@@ -35,6 +35,7 @@ mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ messa
 const applied: AuthSessionPayload[] = [];
 mock.module("@/lib/user-session", () => ({ applyUserSession: async (payload: AuthSessionPayload) => applied.push(payload) }));
 const { AuthLoginForm } = await import("../../src/components/auth/auth-login-form");
+const { AuthRegisterForm } = await import("../../src/components/auth/auth-register-form");
 const { ApiError, http } = await import("../../src/services/api/request");
 const { invalidateAuthSessionCache } = await import("../../src/services/api/auth");
 const { i18n } = await import("../../src/i18n");
@@ -141,7 +142,7 @@ async function showLogin(overrides: Partial<AuthSettings> = {}) {
     });
     await input("用户名 / 邮箱", "new-user");
     await input("密码", "local-test-only-password");
-    await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    // 二开协议为“继续即表示同意”，没有可点击的勾选框；提交时统一带上同意标记。
 }
 async function completeChallenge(token: string) {
     const callback = challenges.at(-1)?.callback as (token: string) => void;
@@ -284,4 +285,44 @@ test("Turnstile 登录转注册重新验证，注册失败可重试，已创建�
     expect(registrations).toBe(2);
     expect(sessions).toBe(2);
     expect(authenticated).toBe(1);
+});
+
+test("未注册手机号发送登录验证码会切到注册并保留联系方式", async () => {
+    const views: string[] = [];
+    post.mockImplementation(async (path) => {
+        expect(path).toBe("/auth/verification");
+        throw new ApiError("该邮箱或手机号尚未注册，请先完成注册", { status: 404, reason: "account_not_registered", details: { accountKind: "phone" } });
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+        root!.render(
+            <antd.ConfigProvider theme={{ token: { motion: false } }}>
+                <AuthLoginForm settings={{ ...settings, smsLogin: true }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={(view) => views.push(view)} />
+            </antd.ConfigProvider>,
+        ),
+    );
+    await input("手机号", "13900139000");
+    const send = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("获取验证码"))!;
+    await act(async () => send.click());
+    expect(views).toContain("register");
+    expect(JSON.parse(window.sessionStorage.getItem("yingce:register-prefill")!)).toEqual({ method: "sms", contact: "13900139000" });
+});
+
+test("注册视图读取登录页预填的手机号并提示补充密码", async () => {
+    window.sessionStorage.setItem("yingce:register-prefill", JSON.stringify({ method: "sms", contact: "13900139000" }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+        root!.render(
+            <antd.ConfigProvider theme={{ token: { motion: false } }}>
+                <AuthRegisterForm settings={{ ...settings, smsRegistration: true, emailVerificationRequired: false }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />
+            </antd.ConfigProvider>,
+        ),
+    );
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="手机号"]')!.value).toBe("13900139000");
+    expect(document.body.textContent).toContain("该账号尚未注册");
+    expect(window.sessionStorage.getItem("yingce:register-prefill")).toBeNull();
 });

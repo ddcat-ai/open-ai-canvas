@@ -195,6 +195,8 @@ export const zhCN = {
             noAccount: "还没有账号？",
             toRegister: "立即注册",
             smsOnlyRegistered: "仅已注册手机号可接收登录验证码；新用户请先注册。",
+            accountMissing: "该账号尚未注册，已为你切换到注册。",
+            emailOnlyRegistered: "仅已注册邮箱可接收登录验证码；新用户请先注册。",
             agreementPrefix: "登录即表示你已阅读并同意",
             siteAgreementPrefix: "继续即表示您同意",
             submitOrRegister: "登录 / 注册",
@@ -211,6 +213,7 @@ export const zhCN = {
         },
         register: {
             firstUser: "首个账号自动成为管理员，邮箱验证码暂不要求。",
+            prefilled: "该账号尚未注册，设置密码并完成验证即可创建。",
             closed: "当前已关闭普通注册，请联系管理员创建账号。",
             noMethod: "当前没有可用的注册验证方式，请联系管理员检查短信及邮件配置。",
             username: "用户名",

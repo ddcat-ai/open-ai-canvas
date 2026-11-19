@@ -123,19 +123,37 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		}
 		userID = actor.ID
 	}
-	// Existing, active, verified contacts only. Responses do not disclose whether
-	// an account exists; unknown accounts receive an unusable, equally shaped ticket.
+	// Login codes can only be delivered to an existing, verified contact.
+	// Unknown contacts would otherwise receive a ticket but no message, so the
+	// client is steered to registration when signup is open; disabled or
+	// unverified accounts get an actionable error instead of waiting forever.
 	if req.Purpose == "login" {
 		var user *model.User
+		accountKind := "phone"
 		if email != "" {
 			user, err = s.repo.UserByEmail(email)
+			accountKind = "email"
 		} else {
 			user, err = s.repo.UserByPhone(phone)
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
-		if err == nil && user.Status == model.UserStatusActive && ((email != "" && user.EmailVerifiedAt != nil) || (phone != "" && user.PhoneVerifiedAt != nil)) {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			enabled, policyErr := s.RegistrationEnabled()
+			if policyErr != nil {
+				return nil, policyErr
+			}
+			if enabled {
+				return nil, &kernel.AppError{Status: 404, Code: kernel.CodeAccountNotRegistered, Reason: kernel.ReasonAccountNotRegistered,
+					Message: "该邮箱或手机号尚未注册，请先完成注册", Details: map[string]any{"accountKind": accountKind}}
+			}
+		case user.Status != model.UserStatusActive:
+			return nil, kernel.Forbidden("该账号已停用，请联系管理员")
+		case (email != "" && user.EmailVerifiedAt == nil) || (phone != "" && user.PhoneVerifiedAt == nil):
+			return nil, kernel.Forbidden("该邮箱或手机号尚未验证，请使用密码登录后在账号设置中完成验证")
+		default:
 			userID = user.ID
 		}
 	}

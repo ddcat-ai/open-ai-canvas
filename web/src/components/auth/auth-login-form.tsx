@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
-import { clearInviteCode, readInviteCode, type AuthView } from "@/lib/auth-entry";
+import { clearInviteCode, readInviteCode, rememberRegisterPrefill, type AuthView } from "@/lib/auth-entry";
 import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { wechatLoginURL } from "@/services/api/wechat";
@@ -69,6 +69,13 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const emailRequired = Boolean(settings?.emailRequired);
     const turnstileRequired = Boolean(settings?.turnstileEnabled && settings.turnstileSiteKey);
     const methodLabel = (value: LoginMethod) => (value === "password" ? t("auth.login.password") : value === "sms" ? t("auth.login.smsTab") : t("auth.login.emailTab"));
+
+    // 登录验证码只能发给已注册且已验证的联系方式；未注册时直接带联系方式切到注册。
+    const switchToRegistration = (missing: { kind: "phone" | "email"; target: string }) => {
+        rememberRegisterPrefill({ method: missing.kind === "phone" ? "sms" : "email", contact: missing.target });
+        message.warning(t("auth.login.accountMissing"));
+        onViewChange("register");
+    };
 
     useEffect(() => {
         if (retryCountdown <= 0) return;
@@ -330,17 +337,15 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     </>
                 ) : (
                     <>
-                        <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} />
-                        {method === "sms" ? (
-                            <p className="auth-form-phone-hint">
-                                {t("auth.login.smsOnlyRegistered")}
-                                {canRegister ? (
-                                    <a className="auth-form-link is-strong" href={`/register?next=${encodeURIComponent(next)}`}>
-                                        {t("auth.login.toRegister")}
-                                    </a>
-                                ) : null}
-                            </p>
-                        ) : null}
+                        <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} onAccountMissing={canRegister ? switchToRegistration : undefined} />
+                        <p className="auth-form-phone-hint">
+                            {method === "sms" ? t("auth.login.smsOnlyRegistered") : t("auth.login.emailOnlyRegistered")}
+                            {canRegister ? (
+                                <button type="button" className="auth-form-link is-strong" onClick={() => onViewChange("register")}>
+                                    {t("auth.login.toRegister")}
+                                </button>
+                            ) : null}
+                        </p>
                     </>
                 )}
             </div>

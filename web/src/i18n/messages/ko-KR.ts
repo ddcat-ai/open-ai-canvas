@@ -194,6 +194,8 @@ export const koKR: Messages = {
             noAccount: "계정이 없으신가요?",
             toRegister: "회원가입",
             smsOnlyRegistered: "등록된 휴대폰 번호만 로그인 인증번호를 받을 수 있습니다. 신규 사용자는 먼저 가입해 주세요.",
+            accountMissing: "등록되지 않은 계정입니다. 회원가입으로 전환했습니다.",
+            emailOnlyRegistered: "로그인 인증 코드는 등록된 이메일로만 받을 수 있습니다. 신규 사용자는 먼저 가입해 주세요.",
             agreementPrefix: "로그인하면 다음 약관에 동의하는 것으로 간주됩니다:",
             siteAgreementPrefix: "계속하면 다음 약관에 동의하는 것으로 간주됩니다:",
             submitOrRegister: "로그인 / 가입",
@@ -210,6 +212,7 @@ export const koKR: Messages = {
         },
         register: {
             firstUser: "첫 번째 계정은 관리자가 되며 이메일 인증번호가 필요하지 않습니다.",
+            prefilled: "등록되지 않은 계정입니다. 비밀번호를 설정하고 인증하면 생성됩니다.",
             closed: "일반 회원가입이 닫혀 있습니다. 관리자에게 계정 생성을 요청하세요.",
             noMethod: "사용 가능한 가입 인증 방식이 없습니다. 관리자에게 SMS 및 이메일 설정 확인을 요청하세요.",
             username: "사용자 이름",

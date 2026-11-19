@@ -194,6 +194,8 @@ export const frFR: Messages = {
             noAccount: "Pas encore de compte ?",
             toRegister: "S'inscrire",
             smsOnlyRegistered: "Seuls les numéros enregistrés peuvent recevoir un code de connexion. Nouveaux utilisateurs, inscrivez-vous d'abord.",
+            accountMissing: "Ce compte n'est pas encore inscrit. Nous avons basculé vers l'inscription.",
+            emailOnlyRegistered: "Les codes de connexion ne peuvent être envoyés qu'aux adresses e-mail inscrites. Les nouveaux utilisateurs doivent d'abord s'inscrire.",
             agreementPrefix: "En vous connectant, vous acceptez",
             siteAgreementPrefix: "En continuant, vous acceptez",
             submitOrRegister: "Se connecter / S'inscrire",
@@ -210,6 +212,7 @@ export const frFR: Messages = {
         },
         register: {
             firstUser: "Le premier compte devient administrateur ; aucun code e-mail n'est requis.",
+            prefilled: "Ce compte n'est pas encore inscrit. Définissez un mot de passe et validez pour le créer.",
             closed: "L'inscription publique est fermée. Demandez à un administrateur de créer un compte.",
             noMethod: "Aucune méthode de vérification n'est disponible. Demandez à un administrateur de vérifier la configuration SMS et e-mail.",
             username: "Nom d'utilisateur",
