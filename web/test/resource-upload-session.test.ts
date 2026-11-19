@@ -12,6 +12,8 @@ export const fixture = { scope: "previous-user", requests: [], hook: undefined }
 export const getActiveUserScope = () => fixture.scope;
 export const localForageStorageForScope = () => ({ getItem: async () => null, setItem: async () => {} });
 export const apiBaseURL = "/api";
+export const workspaceApiPath = (path) => path;
+export const workspacePath = (path) => path;
 export class ApiError extends Error {}
 async function request(method, path, body, config) {
     fixture.requests.push({ method, path, scope: fixture.scope });

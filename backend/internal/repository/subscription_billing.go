@@ -136,27 +136,29 @@ func settleBillingFunds(tx *gorm.DB, order *model.BillingOrder, actual int64, re
 		}
 	}
 	funds := &billingSettlementFunds{
-		PlanConsumed: planConsumed, AccountConsumed: actual-planConsumed,
-		AccountReserved: reserved-planReserved,
+		PlanConsumed: planConsumed, AccountConsumed: actual - planConsumed,
+		AccountReserved: reserved - planReserved,
 	}
 	accountDelta := funds.AccountReserved - funds.AccountConsumed
 	funds.AccountRefund, funds.Supplement = max(accountDelta, int64(0)), max(-accountDelta, int64(0))
 	if funds.AccountReserved == 0 && accountDelta == 0 && planReserved > 0 {
 		return funds, nil
 	}
-	account := model.CreditAccount{UserID: order.UserID}
-	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
-		return nil, err
+	if order.BillingAccountID == "" {
+		account := model.CreditAccount{UserID: order.UserID}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
+			return nil, err
+		}
 	}
-	query := tx.Model(&model.CreditAccount{}).
-		Where("user_id = ? AND reserved_microcredits >= ?", order.UserID, funds.AccountReserved)
+	query := billingAccountQuery(tx, *order).
+		Where("reserved_microcredits >= ?", funds.AccountReserved)
 	if requireAvailable {
 		query = query.Where("available_microcredits >= ?", funds.Supplement)
 	}
 	updated := query.Updates(map[string]any{
 		"available_microcredits": gorm.Expr("available_microcredits + ?", accountDelta),
-		"reserved_microcredits": gorm.Expr("reserved_microcredits - ?", funds.AccountReserved),
-		"version": gorm.Expr("version + 1"), "updated_at": time.Now(),
+		"reserved_microcredits":  gorm.Expr("reserved_microcredits - ?", funds.AccountReserved),
+		"version":                gorm.Expr("version + 1"), "updated_at": time.Now(),
 	})
 	if updated.Error != nil {
 		return nil, updated.Error
@@ -164,7 +166,7 @@ func settleBillingFunds(tx *gorm.DB, order *model.BillingOrder, actual int64, re
 	if updated.RowsAffected != 1 {
 		return nil, ErrInsufficientCredits
 	}
-	if err := tx.First(&funds.Account, "user_id = ?", order.UserID).Error; err != nil {
+	if err := billingAccountQuery(tx, *order).First(&funds.Account).Error; err != nil {
 		return nil, err
 	}
 	return funds, nil

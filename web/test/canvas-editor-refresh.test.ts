@@ -30,6 +30,7 @@ writeFileSync(
     dependencies,
     `
 export const fixture = { project: undefined, updates: [], listeners: new Set(), hooks: [], cursor: 0, resets: 0, themeChanges: [] };
+export const workspacePath = (path) => path;
 const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
 function slot(kind, create) {
     const index = fixture.cursor++;

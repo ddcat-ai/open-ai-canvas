@@ -1,9 +1,19 @@
 ---
 title: 二开版本服务器部署与旧站升级
-description: 二开源码部署、v1.8.6 融合升级、一致备份和跨账本回退边界
+description: 二开源码部署、v1.8.7 融合升级、一致备份和跨账本回退边界
 ---
 
 # 二开版本服务器部署与旧站升级
+
+## v1.8.7 二开发布边界
+
+`1.8.7-custom.1` 合并上游 v1.8.7，保留 MiMo、电商商品视频与批量换装、订阅账务、邀请短信等二开，已有等价修复采用上游实现。`VERSION` 按源码部署脚本合同保留上游标签 `v1.8.7`，分发身份来自 `SOURCE_RELEASE.json`；backend、web、独立 yingce-agent 必须标注同一源码提交与分发版本，前端构建显式注入 `CANVAS_BUILD_COMMIT` 和 `CANVAS_BUILD_TIME`。继续使用自有镜像并关闭官方 Host Updater；升级应用时不同时改变 PostgreSQL 16、Redis 7 主版本。
+
+主账本保留 1–114 的原编号、名称与校验和，新增 115–117（`team_workspaces`、`company_workgroups`、`shared_workspace_content`，对应上游 106–108），官方素材第二账本仍为 1–4。`credit_accounts` 主键、`credit_ledger_entries.account_id` 与 `billing_orders.billing_account_id` 由迁移在事务中重建并回填 `personal:` 前缀；迁移逐账户核对可用余额、冻结和版本后才删除旧表，不重算历史费用。
+
+正式切换前停止本栈写入服务，保存一致的 PostgreSQL 备份、后端完整数据与原 `.settings-key`、Redis 状态、配置、旧镜像及静态分块；其他独立业务栈不参与操作。迁移器执行 `up` 和 `verify` 后，再启动匹配的新镜像并核对两个账本。跨 schema 回退必须先停止新写入，恢复同一时间点的数据和密钥，再启动旧后端；不能让旧后端直接连接 117。若新版本已接收业务写入，应先保全失败态数据并对账，不直接回灌而丢弃合法新增记录。
+
+验收包括真实登录、任务归属、SSE 游标恢复、独立 Agent 鉴权以及资源上传、下载和 Range；团队空间默认关闭，需管理员显式开启，其额度、邀请与素材共享应在隔离环境演练。迁移含团队账户表重建，生产升级前必须完成数据库备份与隔离副本演练；未完成这些步骤时不得切换。
 
 ## v1.8.6 二开发布边界
 

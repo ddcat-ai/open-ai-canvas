@@ -11,6 +11,7 @@ for (const [key, value] of Object.entries({
     HTMLElement: dom.HTMLElement,
     SVGElement: dom.SVGElement,
     Element: dom.Element,
+    ShadowRoot: dom.ShadowRoot,
     Node: dom.Node,
     Event: dom.Event,
     getComputedStyle: dom.getComputedStyle.bind(dom),
@@ -56,12 +57,18 @@ test("real prompt panel follows font preferences without losing the compact edit
                 />,
             ),
         );
-        const input = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+        const fontTrigger = host.querySelector<HTMLButtonElement>("[data-canvas-prompt-font-trigger]")!;
+        expect(fontTrigger).not.toBeNull();
+        await act(async () => {
+            fontTrigger.click();
+            await Promise.resolve();
+        });
+        const input = document.querySelector<HTMLInputElement>('input[type="range"]')!;
         const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
         expect(input).not.toBeNull();
         expect(editor).not.toBeNull();
         expect(editor.style.fontSize).toBe("12px");
-        expect(host.querySelector<HTMLElement>(".canvas-node-composer-editor")!.style.height).toBe("72px");
+        expect(host.querySelector<HTMLElement>(".canvas-node-composer-editor")!.style.height).toBe("104px");
         expect(editor.value).toBe("kept draft");
         const content = editor.value;
         const maxBefore = Number(host.querySelector('[role="separator"]')!.getAttribute("aria-valuemax"));

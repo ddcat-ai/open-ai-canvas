@@ -203,6 +203,7 @@ type Metadata struct {
 	Scopes                  []Surface                       `json:"scopes"`
 	Parameters              []Parameter                     `json:"parameters,omitempty"`
 	ImageParameters         []ImageParameter                `json:"imageParameters,omitempty"`
+	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
 	Create                  string                          `json:"-"`
 	Agent                   string                          `json:"-"`
 	Poll                    string                          `json:"-"`
@@ -410,6 +411,7 @@ type ManifestProvider struct {
 	Auth                    ManifestAuth                    `json:"auth,omitempty"`
 	Parameters              []Parameter                     `json:"parameters,omitempty"`
 	ImageParameters         []ImageParameter                `json:"imageParameters,omitempty"`
+	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
 	Validations             []ManifestValidation            `json:"validations,omitempty"`
 	Create                  ManifestOperation               `json:"create"`
 	Upload                  *ManifestUpload                 `json:"upload,omitempty"`

@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 114
+const CurrentSchemaVersion int64 = 117
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -397,6 +397,12 @@ var schemaMigrations = []migration{
 	{version: 113, name: "image_usage_billing", checksum: "sha256:image-usage-billing-v105", apply: migrateImageUsageBilling},
 	// PR #1076 上游 106 pose_library_kind 追加为 114，保留已发布二开迁移的版本号与校验和。
 	{version: 114, name: "pose_library_kind", checksum: "sha256:pose-library-kind-v106", apply: migratePoseLibraryKind},
+	// v1.8.7 上游 106-108 追加为 115-117，同样保留上游名称与校验和，不重新编号已发布记录。
+	{version: 115, name: "team_workspaces", checksum: "sha256:team-workspaces-v106", apply: migrateTeamWorkspaces},
+	{version: 116, name: "company_workgroups", checksum: "sha256:company-workgroups-v107", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.Team{})
+	}},
+	{version: 117, name: "shared_workspace_content", checksum: "sha256:shared-workspace-content-v108", apply: migrateSharedWorkspaceContent},
 }
 
 // Existing reference images remain in the pose library when garment support is added.

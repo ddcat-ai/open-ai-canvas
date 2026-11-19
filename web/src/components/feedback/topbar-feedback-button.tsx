@@ -17,7 +17,7 @@ export function FeedbackButton({ variant = "topbar", onOpen }: { variant?: "topb
         <>
             <button
                 type="button"
-                className={variant === "account" ? "workspace-topbar-account-row" : "app-workspace-topbar-feedback-pill"}
+                className={variant === "account" ? "workspace-topbar-account-row" : "app-workspace-topbar-icon-button"}
                 aria-label={t("account.feedback.buttonLabel")}
                 title={t("account.feedback.buttonTitle")}
                 onClick={() => {
@@ -26,7 +26,7 @@ export function FeedbackButton({ variant = "topbar", onOpen }: { variant?: "topb
                 }}
             >
                 <MessageSquarePlus aria-hidden="true" />
-                <span>{t("account.feedback.button")}</span>
+                {variant === "account" ? <span>{t("account.feedback.button")}</span> : null}
             </button>
             <FeedbackModal open={open} onClose={() => setOpen(false)} />
         </>
