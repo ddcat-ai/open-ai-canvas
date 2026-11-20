@@ -584,9 +584,9 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 ## 登录注册一体与邮箱要求
 
-前台只有一个登录注册表单。密码登录时客户端提交 `autoRegister: true`：账号不存在、允许创建账号（或尚无任何账号）且输入是合法用户名或邮箱时，`POST /auth/login` 返回 HTTP 404、`code=40401`、`reason=account_not_registered`，`details.accountKind` 为 `username` 或 `email`。客户端据此在同一表单补齐确认密码、邮箱或验证码和服务协议，再调用 `POST /auth/register`。注册关闭、输入不合法或未提交 `autoRegister` 时保持原来的 401“用户名、邮箱或密码不正确”，不额外暴露账号是否存在。`/register` 路由保留给推广链接，打开的也是一体表单。
+有可用验证码渠道时，登录弹窗和登录页默认展示验证码登录，也可以切换到密码登录。已注册用户使用所选方式登录，密码错误时留在密码登录表单。开启注册时，首次使用的用户在当前页面验证手机号或邮箱、设置密码并接受站点要求的协议，提交成功后直接登录。开启双重验证时，首次注册须同时验证手机号和邮箱。邀请链接继续传递邀请码。
 
-`POST /auth/register` 的 `username` 可以为空，前提是提交了 `email`：服务端加锁后按邮箱前缀生成可用用户名（非法字符替换为 `-`，冲突时追加随机后缀）。
+首次登录时，客户端向 `POST /auth/register` 提交 `firstLogin: true`、注册用途的 `ticket`、对应的验证码和密码。服务端校验验证码所绑定的联系方式；邮箱或手机注册均可自动生成用户名。双重验证分别提交 `smsCode` 和 `emailCode`。这个入口始终要求注册验证码；独立注册沿用站点验证设置，空站点按原有初始化流程创建首位管理员。密码登录支持历史用户名、邮箱和当前绑定的手机号。历史数字用户名与另一账号的手机号相同时，输入 `+86` 和手机号可明确选择手机账号。
 
 `PATCH /admin/settings/registration` 可选提交两个邮箱开关，不提交表示保留已保存值，`GET /admin/settings/registration` 与 `GET /auth/settings` 都会返回：
 
@@ -1109,7 +1109,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 | 40301 | 403 | `storage_capacity_exceeded` | 账号文件容量不足，上传或媒体生成被拒；前端据此展示“购买空间”入口 |
 | 40301 | 403 | `agent_history_capacity_exceeded` | Agent 历史容量不足；联系管理员调高独立额度或清理历史，不展示文件扩容入口 |
 | 40302 | 403 | `storage_read_only` | 账号超出文件容量且 7 天宽限期已结束，内容写入被拒；`details` 含 `usedBytes`、`totalBytes`、`readOnlyAt` |
-| 40401 | 404 | `account_not_registered` | 一体表单密码登录时账号不存在且允许注册；`details.accountKind` 为 `username` / `email` |
+| 40401 | 404 | `account_not_registered` | 登录账号尚未注册且允许创建账号；`details.accountKind` 为 `username` / `email` / `phone`，客户端在当前表单继续首次注册 |
 | 40901 | 409 | `conflict` | 幂等冲突 |
 | 42901 | 429 | `rate_limited` | 请求限流（可带 Retry-After） |
 

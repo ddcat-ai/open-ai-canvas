@@ -4314,8 +4314,9 @@ paths:
               type: object
               required: [username, password]
               properties:
-                username: { type: string }
+                username: { type: string, description: 用户名、邮箱或中国大陆手机号（支持 +86） }
                 password: { type: string }
+                agreeToTerms: { type: boolean }
                 autoRegister:
                   type: boolean
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
@@ -4352,7 +4353,9 @@ paths:
                 displayName: { type: string }
                 password: { type: string }
                 acceptedTerms: { type: boolean }
-                referralCode: { type: string }
+                firstLogin: { type: boolean, description: 同页首次登录注册必须提交 register 用途的票据和对应验证码 }
+                agreeToTerms: { type: boolean }
+                inviteCode: { type: string }
                 turnstileToken:
                   type: string
                   description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌

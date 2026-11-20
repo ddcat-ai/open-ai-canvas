@@ -14,6 +14,7 @@ import (
 	"time"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/repository"
+	"yingce/backend/internal/sms"
 
 	"yingce/backend/internal/model"
 
@@ -42,6 +43,7 @@ type RegisterRequest struct {
 	Phone              string          `json:"phone"`
 	SMSCode            string          `json:"smsCode"`
 	Ticket             string          `json:"ticket"`
+	FirstLogin         bool            `json:"firstLogin"`
 	DisplayName        string          `json:"displayName"`
 	Password           string          `json:"password"`
 	AcceptedTerms      bool            `json:"acceptedTerms"`
@@ -187,8 +189,8 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if inviteCode != "" {
 		username = ""
 	}
-	// 一体表单用邮箱作账号时不提交用户名，加锁后再按邮箱前缀生成。
-	generateUsername := username == "" && (email != "" || inviteCode != "")
+	// 完成注册验证后，服务端会为没有填写用户名的联系人生成可用用户名。
+	generateUsername := username == "" && (email != "" || inviteCode != "" || (req.Ticket != "" && req.Phone != ""))
 	if !generateUsername {
 		if err := ValidateUsername(username); err != nil {
 			return nil, err
@@ -209,6 +211,9 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	count, err := s.repo.UserCount()
 	if err != nil {
 		return nil, err
+	}
+	if count == 0 && (req.FirstLogin || req.Ticket != "") {
+		return nil, kernel.Forbidden("请先创建本地管理员账号")
 	}
 	var verifiedCode *model.EmailVerificationCode
 	var verification *model.AuthVerification
@@ -242,6 +247,8 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 			if err := s.contactAvailable(email, phone, ""); err != nil {
 				return nil, err
 			}
+		} else if req.FirstLogin {
+			return nil, kernel.BadAuthRequest("请先获取本次注册验证码")
 		} else if registration.verificationRequired() {
 			p, err := s.verificationPolicy()
 			if err != nil {
@@ -377,10 +384,27 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	return result, nil
 }
 
+// An existing numeric username retains precedence over the national phone format.
+// The +86 form always identifies the phone, since usernames cannot contain '+'.
+func (s *Service) passwordLoginUser(account string) (*model.User, error) {
+	if account == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	user, err := s.repo.UserByAccount(account)
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return user, err
+	}
+	phone, phoneErr := sms.NormalizePhone(account)
+	if phoneErr != nil {
+		return nil, err
+	}
+	return s.repo.UserByPhone(phone)
+}
+
 // LoginRateLimitSubject uses the same account lookup as password authentication.
 func (s *Service) LoginRateLimitSubject(account string) (string, error) {
 	account = strings.TrimSpace(account)
-	user, err := s.repo.UserByAccount(account)
+	user, err := s.passwordLoginUser(account)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "input:" + strings.ToLower(account), nil
 	}
@@ -405,7 +429,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 		return nil, err
 	}
 	account := strings.TrimSpace(req.Username)
-	user, err := s.repo.UserByAccount(account)
+	user, err := s.passwordLoginUser(account)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			if req.AutoRegister {
@@ -413,7 +437,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 					return nil, err
 				}
 			}
-			return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
+			return nil, kernel.Unauthorized("账号或密码不正确")
 		}
 		return nil, err
 	}
@@ -422,7 +446,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 		return nil, kernel.Forbidden("该账号已被禁用")
 	}
 	if !verifyPassword(req.Password, user.PasswordHash) {
-		return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
+		return nil, kernel.Unauthorized("账号或密码不正确")
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
@@ -433,8 +457,8 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 	return s.createAuthSession(user, event)
 }
 
-// accountNotRegistered 只在允许创建账号且输入可以作为用户名或邮箱注册时返回 account_not_registered；
-// 注册关闭时保持原来的“用户名、邮箱或密码不正确”，不额外暴露账号是否存在。
+// accountNotRegistered 只在允许注册且账号是有效用户名、邮箱或手机号时返回 account_not_registered。
+// 注册关闭时保持原来的“账号或密码不正确”，不额外暴露账号是否存在。
 func (s *Service) accountNotRegistered(account string) error {
 	count, err := s.repo.UserCount()
 	if err != nil {
@@ -455,10 +479,12 @@ func (s *Service) accountNotRegistered(account string) error {
 			return nil
 		}
 		kind = "email"
+	} else if _, err := sms.NormalizePhone(account); err == nil {
+		kind = "phone"
 	} else if ValidateUsername(account) != nil {
 		return nil
 	}
-	return &kernel.AppError{Status: 404, Code: kernel.CodeAccountNotRegistered, Reason: kernel.ReasonAccountNotRegistered, Message: "该账号尚未注册，确认密码后即可创建账号", Details: map[string]any{"accountKind": kind}}
+	return &kernel.AppError{Status: 404, Code: kernel.CodeAccountNotRegistered, Reason: kernel.ReasonAccountNotRegistered, Message: "该账号尚未注册，请完成注册验证", Details: map[string]any{"accountKind": kind}}
 }
 
 // usernameFromEmail 用邮箱前缀生成可用用户名；邮箱一体注册时用户不再单独填写用户名。
