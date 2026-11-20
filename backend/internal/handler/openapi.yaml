@@ -4330,6 +4330,56 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /auth/verification:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发起验证码登录、注册或绑定
+      description: login 找不到账号且注册开放时返回 account_not_registered。同页注册使用 register 重新申请票据。bind 必须有已登录会话。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, method]
+              properties:
+                purpose: { type: string, enum: [login, register, bind] }
+                method: { type: string, enum: [email, sms, sms_email] }
+                email: { type: string, format: email }
+                phone: { type: string }
+                password: { type: string, description: 密码账号绑定或更换手机号时所需的当前密码 }
+      responses:
+        "200":
+          description: 成功信封的 data 包含 ticket、expiresIn 和 retryAfter，时间单位为秒。
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/verification/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: 消费登录验证码并设置会话 Cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: { type: string }
+                emailCode: { type: string }
+                smsCode: { type: string }
+                agreeToTerms: { type: boolean }
+                turnstileToken: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /auth/register:
     post:
       tags: [auth]

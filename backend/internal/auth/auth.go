@@ -189,8 +189,11 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if inviteCode != "" {
 		username = ""
 	}
-	// 完成注册验证后，服务端会为没有填写用户名的联系人生成可用用户名。
-	generateUsername := username == "" && (email != "" || inviteCode != "" || (req.Ticket != "" && req.Phone != ""))
+	if req.FirstLogin && strings.TrimSpace(req.Ticket) == "" {
+		return nil, kernel.BadAuthRequest("请先获取本次注册验证码")
+	}
+	// 注册票据上的联系方式在完成验证后可用于生成用户名。
+	generateUsername := username == "" && (email != "" || inviteCode != "" || req.Ticket != "")
 	if !generateUsername {
 		if err := ValidateUsername(username); err != nil {
 			return nil, err
@@ -247,8 +250,6 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 			if err := s.contactAvailable(email, phone, ""); err != nil {
 				return nil, err
 			}
-		} else if req.FirstLogin {
-			return nil, kernel.BadAuthRequest("请先获取本次注册验证码")
 		} else if registration.verificationRequired() {
 			p, err := s.verificationPolicy()
 			if err != nil {
