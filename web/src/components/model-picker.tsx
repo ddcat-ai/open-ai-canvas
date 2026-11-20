@@ -101,7 +101,6 @@ export function ModelPicker({
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | undefined>();
     const creationVariant = variant === "creation";
-    const compactCreation = true;
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
 
@@ -198,18 +197,6 @@ export function ModelPicker({
         const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowUp" ? Math.max(0, activeIndex - 1) : Math.min(buttons.length - 1, activeIndex + 1);
         focusPickerOption(buttons[nextIndex]);
     };
-    const compactRows = compactCreation
-        ? optionGroups.flatMap((group) =>
-              group.models.map((modelGroup) => {
-                  const selected = modelGroup.models.includes(current);
-                  const usable = modelDisabledReason ? modelGroup.models.filter((item) => !modelDisabledReason(item)) : modelGroup.models;
-                  const model = usable.length ? compatibleModelInGroup(config, usable, selectionRequirements, selected ? current : undefined) : undefined;
-                  const displayModel = model || (selected ? current : modelGroup.models[0]);
-                  const disabledReason = model ? "" : usable.length ? modelCompatibilityError(config, usable[0], selectionRequirements) || "当前输入不符合该模型能力" : modelDisabledReason?.(modelGroup.models[0]) || "该模型不可用";
-                  return { group, modelGroup, model, displayModel, disabledReason, selected };
-              }),
-          )
-        : [];
 
     const content = (
         <div
@@ -234,49 +221,7 @@ export function ModelPicker({
                 </div>
             ) : null}
             {optionGroups.length ? (
-                compactCreation ? (
-                    <div className="canvas-model-picker-compact">
-                        <div className="canvas-model-picker-compact-title">全部模型</div>
-                        <div className="canvas-model-picker-compact-list">
-                            {compactRows.map(({ group, modelGroup, model, displayModel, disabledReason, selected }) => {
-                                return (
-                                    <button
-                                        key={modelGroup.key}
-                                        type="button"
-                                        data-model-picker-item
-                                        role="option"
-                                        aria-selected={selected}
-                                        aria-disabled={Boolean(disabledReason)}
-                                        disabled={Boolean(disabledReason)}
-                                        className={cn("canvas-model-picker-compact-option", selected && "is-active")}
-                                        title={compactModelDescription(config, displayModel, capability)}
-                                        onClick={() => {
-                                            if (!model) return;
-                                            onChange(model);
-                                            setOpen(false);
-                                            triggerRef.current?.focus({ preventScroll: true });
-                                        }}
-                                    >
-                                        <span className="canvas-model-picker-compact-icon">
-                                            <ModelIcon config={config} model={displayModel} />
-                                        </span>
-                                        <span className="canvas-model-picker-compact-copy">
-                                            <span className="canvas-model-picker-compact-name">{labelForCompactModel(config, displayModel, group.kind, modelGroup.label, showConfiguredModelName)}</span>
-                                            <span className="canvas-model-picker-compact-health" title={availabilitySummary(config, displayModel)}>
-                                                <ModelRecentHealthTrack availability={modelAvailability(config, displayModel)} />
-                                            </span>
-                                        </span>
-                                        {showOptionPrices && creditsEnabled ? (
-                                            <span className="canvas-model-picker-compact-price">
-                                                <ModelPrice price={modelMenuPrice(config, displayModel, capability, true, requirements)} compact />
-                                            </span>
-                                        ) : null}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-                ) : activeGroupKey === null ? (
+                activeGroupKey === null ? (
                     <div className="canvas-model-picker-brands" aria-label="选择产品模型">
                         {optionGroups.map((group) => {
                             const groupCurrent = group.models.find((item) => item.models.includes(current));
@@ -445,7 +390,7 @@ export function ModelPicker({
                 <button
                     ref={triggerRef}
                     type="button"
-                    className={cn("canvas-composer-model-picker", compactCreation && "is-compact", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
+                    className={cn("canvas-composer-model-picker", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
                     aria-haspopup="listbox"
                     aria-expanded={open}
                     aria-label={placeholder}
@@ -488,25 +433,6 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     return config.models.length ? `暂无匹配的${label}模型` : "当前没有可用模型，请联系管理员或检查模型配置";
 }
 
-function compactModelDescription(config: AiConfig, model: string, capability?: ModelCapability) {
-    const channel = resolveModelChannel(config, model);
-    const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(model));
-    return cost?.description?.trim() || modelMenuMeta(model, capability).description;
-}
-
-function availabilitySummary(config: AiConfig, model: string) {
-    const availability = modelAvailability(config, model);
-    const recent = availability?.recentResults ?? [];
-    if (!recent.length) return availability?.rate24h != null ? `近24小时成功率 ${Math.round(availability.rate24h * 100)}%` : "近期暂无调用记录";
-    const success = recent.filter(Boolean).length;
-    return `最近 ${recent.length} 次调用：${success} 成功，${recent.length - success} 失败`;
-}
-
-function labelForCompactModel(config: AiConfig, model: string, groupKind: string, groupLabel: string, showConfiguredModelName: boolean) {
-    if (groupKind === "product") return groupLabel;
-    return pickerModelDisplayName(config, model, showConfiguredModelName);
-}
-
 export function ModelLabel({
     config,
     model,
@@ -538,7 +464,7 @@ export function ModelLabel({
     const logicalSpec = logicalCost?.logicalCapabilitySpec;
     const profile = modelCapabilityConfigFor(config, model);
     const videoProfile = capability === "video" ? profile.video : undefined;
-    const videoSummary = videoProfile ? [videoProfile.durationSupported === false ? "" : formatDurationSummary(videoProfile), videoProfile.resolutions.map((item) => item.toUpperCase()).join("/")].filter(Boolean).join(" 路 ") : "";
+    const videoSummary = videoProfile ? [videoProfile.durationSupported === false ? "" : formatDurationSummary(videoProfile), videoProfile.resolutions.map((item) => item.toUpperCase()).join("/")].filter(Boolean).join(" · ") : "";
     const referenceProfile = capability === "video" ? profile.video?.references : capability === "text" ? profile.text?.references : undefined;
     const capabilityTag = referenceCapabilityTag(referenceProfile);
     const modelTags = capabilityTag ? [capabilityTag, ...(logicalCost?.tags || [])] : logicalCost?.tags;
@@ -550,18 +476,18 @@ export function ModelLabel({
             </span>
             <span className="min-w-0 flex-1 overflow-hidden">
                 <span className="canvas-model-picker-option-heading">
-                    <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                    <span className="canvas-model-picker-option-title flex min-w-0 items-center gap-2 overflow-hidden">
                         <span className="canvas-model-picker-option-name text-[var(--fs-label)] font-medium leading-none truncate !flex-initial max-w-full" title={label || pickerModelDisplayName(config, model, showConfiguredModelName)}>
                             {label || pickerModelDisplayName(config, model, showConfiguredModelName)}
                         </span>
                         {channel.scope !== "system" ? <span className="shrink-0 rounded px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">个人</span> : null}
+                        {showPrice ? (
+                            <span className="canvas-model-picker-option-price">
+                                {/* 候选模型展示自身价目；当前参数的精确报价只在选中后的触发器显示。 */}
+                                <ModelPrice price={modelMenuPrice(config, model, capability, true, requirements)} />
+                            </span>
+                        ) : null}
                     </span>
-                    {showPrice ? (
-                        <span className="canvas-model-picker-option-price">
-                            {/* 候选模型展示自身价目；当前参数的精确报价只在选中后的触发器显示。 */}
-                            <ModelPrice price={modelMenuPrice(config, model, capability, true, requirements)} />
-                        </span>
-                    ) : null}
                     <ModelAvailabilityBadge availability={modelAvailability(config, model)} available={logicalCost?.available ?? true} showAvailability={channel.scope === "system"} />
                 </span>
                 <span className={cn("canvas-model-picker-description mt-1 block", showDescription && "is-visible")} style={{ color: theme.node.muted }}>
