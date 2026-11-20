@@ -18,6 +18,7 @@ type UserProfile struct {
 	User                 AuthUser   `json:"user"`
 	HasPassword          bool       `json:"hasPassword"`
 	EmailEnabled         bool       `json:"emailEnabled"`
+	SMSEnabled           bool       `json:"smsEnabled"`
 	LinuxDOEnabled       bool       `json:"linuxdoEnabled"`
 	LinuxDOBound         bool       `json:"linuxdoBound"`
 	WechatEnabled        bool       `json:"wechatEnabled"`
@@ -85,6 +86,9 @@ func authorizeProfileChange(user *model.User, session *model.AuthSession, passwo
 }
 
 func profileWriteError(err error) error {
+	if errors.Is(err, repository.ErrPhoneUnavailable) {
+		return kernel.BadAuthRequest(err.Error())
+	}
 	if errors.Is(err, repository.ErrProfileAuthorization) {
 		return kernel.Unauthorized("账号或身份验证状态已变化，请重新登录或验证")
 	}
@@ -111,7 +115,11 @@ func (s *Service) UserProfile(actor *model.User, cookie string) (*UserProfile, e
 	if err != nil {
 		return nil, err
 	}
-	result := &UserProfile{User: public, HasPassword: user.PasswordHash != "", EmailEnabled: emailEnabled, LinuxDOEnabled: linuxdo.Enabled}
+	smsEnabled, err := s.smsAvailable("bind")
+	if err != nil {
+		return nil, err
+	}
+	result := &UserProfile{User: public, HasPassword: user.PasswordHash != "", EmailEnabled: emailEnabled, SMSEnabled: smsEnabled, LinuxDOEnabled: linuxdo.Enabled}
 	for _, provider := range []string{"linuxdo", "wechat"} {
 		identity, err := s.repo.UserIdentityForUser(user.ID, provider)
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {

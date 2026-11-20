@@ -153,7 +153,7 @@ export const enUS: Messages = {
             bind: "Link WeChat",
             boundHint: "WeChat is linked. Signing in with WeChat opens this account with its projects and balance.",
             bindHint: "Link WeChat to sign in to this account. Each WeChat identity can belong to one account.",
-            verifyHint: "Verify with a linked provider to set a password or change your email. Verification lasts 5 minutes in this session.",
+            verifyHint: "Verify with a linked account to set a password or change your email or phone number. Verification is valid for 5 minutes in this session.",
         },
         panel: {
             loginTitle: "Welcome to {{brand}}",

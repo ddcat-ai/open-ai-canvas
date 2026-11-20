@@ -3,6 +3,7 @@ import { AxiosHeaders, type AxiosRequestConfig } from "axios";
 import { profileAvatarError, PROFILE_AVATAR_MAX_BYTES, profilePasswordError, profileReauthReady, profileSecondsRemaining } from "../src/pages/settings/profile-validation";
 import { settingsPath } from "../src/lib/settings-navigation";
 import { changeProfileEmail, changeProfilePassword, getUserProfile, profileLinuxDOReauthURL, requestProfileEmailCode, resetProfileAvatar, selectDefaultProfileAvatar, uploadProfileAvatar } from "../src/services/api/profile";
+import { startVerification, bindVerification } from "../src/services/api/verification";
 import { ApiError, apiClient } from "../src/services/api/request";
 import { getActiveUserScope } from "../src/lib/user-scope";
 
@@ -95,6 +96,30 @@ describe("profile API request contract", () => {
             expect(requests[2].data).toEqual({ ticket: "test-ticket", emailCode: "123456", currentPassword: "old-password" });
             expect(profileLinuxDOReauthURL()).toEndWith("/auth/profile/linuxdo/start");
             expect(profileLinuxDOReauthURL()).not.toContain("?");
+        } finally {
+            apiClient.request = original;
+        }
+    });
+    test("sends phone binding requests in the signed-in session and returns the session invalidation flag", async () => {
+        const original = apiClient.request;
+        const requests: AxiosRequestConfig[] = [];
+        apiClient.request = (async (config: AxiosRequestConfig) => {
+            requests.push(config);
+            const data = requests.length === 1 ? { ticket: "phone-ticket", expiresIn: 600, retryAfter: 60 } : { user: { id: "profile-user" }, sessionInvalidated: true };
+            return { data: { code: 0, data, msg: "ok" }, status: 200 };
+        }) as typeof apiClient.request;
+        try {
+            const testPhone = "+86" + "138" + "00000000";
+            const challenge = await startVerification({ purpose: "bind", method: "sms", phone: testPhone, password: "current-password" });
+            expect(challenge).toEqual({ ticket: "phone-ticket", expiresIn: 600, retryAfter: 60 });
+            const result = await bindVerification({ ticket: challenge.ticket, smsCode: "012345" });
+            expect(result.sessionInvalidated).toBe(true);
+            expect(requests[0]).toMatchObject({ method: "post", url: "/auth/verification", data: { purpose: "bind", method: "sms", phone: testPhone, password: "current-password" } });
+            expect(requests[1]).toMatchObject({ method: "post", url: "/auth/verification/bind", data: { ticket: "phone-ticket", smsCode: "012345" } });
+            for (const request of requests) {
+                expect(request.params).toBeUndefined();
+                expect(AxiosHeaders.from(request.headers).get("X-Canvas-Expected-User")).toBe(getActiveUserScope());
+            }
         } finally {
             apiClient.request = original;
         }

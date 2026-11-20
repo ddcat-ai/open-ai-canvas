@@ -5,6 +5,7 @@ export type UserProfile = {
     user: LocalUser;
     hasPassword: boolean;
     emailEnabled: boolean;
+    smsEnabled: boolean;
     linuxdoEnabled: boolean;
     linuxdoBound?: boolean;
     wechatEnabled?: boolean;

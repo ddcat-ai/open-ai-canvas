@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Avatar, Button, Form, Input, Skeleton } from "antd";
-import { BadgeCheck, BarChart3, Crop, ImagePlus, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
+import { BarChart3, Crop, ImagePlus, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -17,8 +17,8 @@ import { cropProfileAvatar } from "@/services/profile-avatar";
 import { loadProfileSession } from "@/services/profile-session";
 import { applyUserSession } from "@/lib/user-session";
 import { invalidateAuthSessionCache, type LocalUser } from "@/services/api/auth";
-import { changeProfileEmail, changeProfilePassword, profileLinuxDOReauthURL, requestProfileEmailCode, selectDefaultProfileAvatar, uploadProfileAvatar, type UserProfile } from "@/services/api/profile";
-import { ApiError } from "@/services/api/request";
+import { changeProfilePassword, profileLinuxDOReauthURL, selectDefaultProfileAvatar, uploadProfileAvatar, type UserProfile } from "@/services/api/profile";
+import { ProfileContactCard, type ProfileContactAction } from "./profile-contact-card";
 import { profileWechatURL } from "@/services/api/wechat";
 import { getNotificationSettings, updateNotificationSettings } from "@/services/api/email";
 import { Switch } from "@/components/ui/base/switch";
@@ -27,10 +27,8 @@ import { profileAvatarError, profilePasswordError, profileReauthReady, profileSe
 import "./profile-pane.css";
 
 type PasswordFields = { currentPassword: string; newPassword: string; confirmPassword: string };
-type EmailFields = { currentPassword: string; email: string; emailCode: string };
-type PendingAction = "crop-avatar" | "avatar" | "reset-avatar" | "password" | "email-code" | "email";
+type PendingAction = "crop-avatar" | "avatar" | "reset-avatar" | "password" | ProfileContactAction;
 type AvatarTab = "upload" | "preset";
-type EmailTicket = { value: string; expiresAt: number };
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
@@ -45,10 +43,9 @@ export function ProfilePane() {
     const profileQuery = useQuery({ queryKey, queryFn: ({ signal }) => loadProfileSession(userId, signal), enabled: !!userId, retry: false, refetchOnWindowFocus: false, staleTime: 0 });
     const profile = profileQuery.data;
     const [passwordForm] = Form.useForm<PasswordFields>();
-    const [emailForm] = Form.useForm<EmailFields>();
     const [pending, setPending] = useState<PendingAction | null>(null);
     const pendingRef = useRef(false);
-    const [errors, setErrors] = useState({ avatar: "", password: "", email: "" });
+    const [errors, setErrors] = useState({ avatar: "", password: "" });
     const [draftAvatar, setDraftAvatar] = useState<{ file: File; url: string; sourceFile: File } | null>(null);
     const [cropSource, setCropSource] = useState<{ file: File; url: string } | null>(null);
     const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
@@ -56,16 +53,12 @@ export function ProfilePane() {
     const [defaultAvatarDraft, setDefaultAvatarDraft] = useState("person");
     const cropGeneration = useRef(0);
     const fileInput = useRef<HTMLInputElement>(null);
-    const [emailTicket, setEmailTicket] = useState<EmailTicket | null>(null);
-    const [retryAt, setRetryAt] = useState(0);
     const [now, setNow] = useState(Date.now());
     const oauthResult = searchParams.get("reauth");
     const bindResult = searchParams.get("bind");
     const [reauthResult] = useState(oauthResult);
     const reauthReady = profileReauthReady(profile?.reauthenticatedUntil, now);
     const identityReady = !!profile?.hasPassword || reauthReady;
-    const retrySeconds = profileSecondsRemaining(retryAt, now);
-    const ticketSeconds = emailTicket ? profileSecondsRemaining(emailTicket.expiresAt, now) : 0;
 
     useEffect(() => {
         if (!oauthResult && !bindResult) return;
@@ -208,8 +201,6 @@ export function ProfilePane() {
         if (useUserStore.getState().user?.id !== userId) return;
         invalidateAuthSessionCache();
         passwordForm.resetFields();
-        emailForm.resetFields();
-        setEmailTicket(null);
         try {
             await applyUserSession({ user: null });
             if (notificationFailed) message.warning({ content: notice, duration: 8 });
@@ -233,54 +224,6 @@ export function ProfilePane() {
             setError("password", errorMessage(error, t("account.settings.profile.passwordFailed")));
         } finally {
             end();
-        }
-    };
-
-    const sendEmailCode = async () => {
-        if (!profile?.emailEnabled || !(profile.hasPassword || profileReauthReady(profile.reauthenticatedUntil, Date.now())) || profileSecondsRemaining(retryAt, Date.now()) || pendingRef.current) return;
-        let values: EmailFields;
-        try {
-            values = await emailForm.validateFields(profile.hasPassword ? ["email", "currentPassword"] : ["email"]);
-        } catch {
-            return;
-        }
-        if (!begin("email-code")) return;
-        setError("email", "");
-        setEmailTicket(null);
-        emailForm.setFieldValue("emailCode", "");
-        try {
-            const result = await requestProfileEmailCode({ email: values.email.trim(), currentPassword: profile.hasPassword ? values.currentPassword : "" });
-            const receivedAt = Date.now();
-            setEmailTicket({ value: result.ticket, expiresAt: receivedAt + result.expiresIn * 1000 });
-            setRetryAt(receivedAt + result.retryAfter * 1000);
-            setNow(receivedAt);
-            message.success(t("account.settings.profile.codeSent"));
-        } catch (error) {
-            if (error instanceof ApiError && error.retryAfterMs) setRetryAt(Date.now() + error.retryAfterMs);
-            setError("email", errorMessage(error, t("account.settings.profile.codeFailed")));
-        } finally {
-            end();
-        }
-    };
-
-    const saveEmail = async (values: EmailFields) => {
-        if (!profile?.emailEnabled || !(profile.hasPassword || profileReauthReady(profile.reauthenticatedUntil, Date.now())) || !emailTicket || !profileSecondsRemaining(emailTicket.expiresAt, Date.now()) || !begin("email")) return;
-        setError("email", "");
-        try {
-            const result = await changeProfileEmail({ ticket: emailTicket.value, emailCode: values.emailCode, currentPassword: profile.hasPassword ? values.currentPassword : "" });
-            await finishSecurityChange(result.notificationStatus === "failed" ? t("account.settings.profile.emailUpdatedNotifyFailed") : t("account.settings.profile.emailUpdated"), result.notificationStatus === "failed");
-        } catch (error) {
-            setError("email", errorMessage(error, t("account.settings.profile.emailFailed")));
-        } finally {
-            end();
-        }
-    };
-
-    const resetEmailTicket = (changed: Partial<EmailFields>) => {
-        setError("email", "");
-        if ("email" in changed || "currentPassword" in changed) {
-            setEmailTicket(null);
-            emailForm.setFieldValue("emailCode", "");
         }
     };
 
@@ -447,93 +390,9 @@ export function ProfilePane() {
                             </Form>
                         </section>
 
-                        <section className="profile-security-card" aria-labelledby="profile-email-title">
-                            <div className="profile-card-heading">
-                                <span className="profile-card-icon">
-                                    <Mail className="size-5" />
-                                </span>
-                                <div>
-                                    <h4 id="profile-email-title">{t("account.settings.profile.changeEmail")}</h4>
-                                    <p>{t("account.settings.profile.emailHint")}</p>
-                                </div>
-                            </div>
-                            <div className="profile-current-email">
-                                <span>{t("account.settings.profile.currentEmail")}</span>
-                                <strong>{profile.user.email || t("account.settings.profile.emailUnbound")}</strong>
-                                {profile.user.email ? (
-                                    <span className={`profile-email-status${profile.user.emailVerifiedAt ? " is-verified" : ""}`}>
-                                        {profile.user.emailVerifiedAt ? <BadgeCheck className="size-3.5" /> : null}
-                                        {profile.user.emailVerifiedAt ? t("account.settings.profile.verifiedStatus") : t("account.settings.profile.unverifiedStatus")}
-                                    </span>
-                                ) : null}
-                            </div>
-                            {!profile.emailEnabled ? (
-                                <Callout tone="warning" title={t("account.settings.profile.emailDisabledTitle")}>
-                                    {t("account.settings.profile.emailDisabled")}
-                                </Callout>
-                            ) : (
-                                <Form
-                                    form={emailForm}
-                                    name="profile-email"
-                                    layout="vertical"
-                                    requiredMark={false}
-                                    className="profile-form"
-                                    disabled={!!pending || !identityReady}
-                                    onValuesChange={resetEmailTicket}
-                                    onFinish={(values) => void saveEmail(values)}
-                                >
-                                    {profile.hasPassword ? (
-                                        <Form.Item name="currentPassword" label={t("account.settings.profile.currentPassword")} rules={[{ required: true, message: t("account.settings.profile.currentPasswordVerify") }]}>
-                                            <Input.Password autoComplete="current-password" />
-                                        </Form.Item>
-                                    ) : null}
-                                    <Form.Item
-                                        name="email"
-                                        label={t("account.settings.profile.newEmail")}
-                                        rules={[
-                                            { required: true, whitespace: true, message: t("account.settings.profile.newEmailRequired") },
-                                            { type: "email", transform: (value: string) => value?.trim(), message: t("account.settings.profile.emailInvalid") },
-                                            {
-                                                validator: async (_, value: string = "") => {
-                                                    if (profile.user.emailVerifiedAt && value.trim().toLowerCase() === profile.user.email?.toLowerCase()) throw new Error(t("account.settings.profile.emailSame"));
-                                                },
-                                            },
-                                        ]}
-                                    >
-                                        <Input type="email" autoComplete="email" />
-                                    </Form.Item>
-                                    <div className="profile-code-row">
-                                        <Form.Item
-                                            name="emailCode"
-                                            label={t("auth.recovery.code")}
-                                            rules={[
-                                                { required: true, message: t("account.settings.profile.codeRequired") },
-                                                { pattern: /^\d{6}$/, message: t("account.settings.profile.codeInvalid") },
-                                            ]}
-                                        >
-                                            <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
-                                        </Form.Item>
-                                        <Button loading={pending === "email-code"} disabled={!!pending || !identityReady || retrySeconds > 0} onClick={() => void sendEmailCode()}>
-                                            {retrySeconds ? t("auth.verification.resendIn", { seconds: retrySeconds }) : emailTicket ? t("auth.recovery.resend") : t("auth.recovery.send")}
-                                        </Button>
-                                    </div>
-                                    {emailTicket ? (
-                                        <p className="profile-hint" role="status">
-                                            {ticketSeconds ? t("account.settings.profile.codeValid", { minutes: Math.ceil(ticketSeconds / 60) }) : t("account.settings.profile.codeExpired")}
-                                        </p>
-                                    ) : null}
-                                    {errors.email ? (
-                                        <Callout tone="error" role="alert" className="profile-feedback">
-                                            {errors.email}
-                                        </Callout>
-                                    ) : null}
-                                    <Button type="primary" htmlType="submit" loading={pending === "email"} disabled={!!pending || !identityReady || !ticketSeconds}>
-                                        {t("account.settings.profile.changeEmail")}
-                                    </Button>
-                                </Form>
-                            )}
-                        </section>
-
+                        {(["email", "phone"] as const).map((contact) => (
+                            <ProfileContactCard key={contact} contact={contact} profile={profile} pending={pending} begin={begin} end={end} finish={finishSecurityChange} />
+                        ))}
                         <ConsumptionReportCard />
                     </div>
                 </div>

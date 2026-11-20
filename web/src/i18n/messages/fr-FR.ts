@@ -154,7 +154,7 @@ export const frFR: Messages = {
             bind: "Associer WeChat",
             boundHint: "WeChat est associé. La connexion ouvre ce compte avec ses projets et son solde.",
             bindHint: "Associez WeChat pour accéder à ce compte. Une identité WeChat ne peut appartenir qu’à un seul compte.",
-            verifyHint: "Vérifiez votre identité avec un fournisseur associé pour définir un mot de passe ou changer d’adresse e-mail. La vérification dure 5 minutes dans cette session.",
+            verifyHint: "Confirmez votre identité avec un compte associé pour définir un mot de passe ou changer d’adresse e-mail ou de numéro de téléphone. La vérification est valable 5 minutes dans cette session.",
         },
         panel: {
             loginTitle: "Bienvenue sur {{brand}}",

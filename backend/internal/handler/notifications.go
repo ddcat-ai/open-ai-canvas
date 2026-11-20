@@ -32,6 +32,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 				return
 			}
 		}
+		req.SessionCookie = sessionCookie(c)
 		result, err := svc.StartVerification(c.Request.Context(), actor, req)
 		if err != nil {
 			failService(c, err)
@@ -75,12 +76,16 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !enforceRateLimit(c, "verification-bind-confirm:"+actor.ID, 30, time.Hour) {
 			return
 		}
+		req.SessionCookie = sessionCookie(c)
 		result, err := svc.BindVerification(actor, req)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"user": result})
+		if result.SessionInvalidated {
+			clearSessionCookie(c)
+		}
+		ok(c, result)
 	})
 	admin := r.Group("/admin")
 	admin.Use(func(c *gin.Context) {

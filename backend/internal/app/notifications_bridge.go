@@ -83,6 +83,6 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 func (s *Service) LoginVerification(req VerificationConfirm) (*AuthSessionResult, error) {
 	return s.authDomain().LoginVerification(req)
 }
-func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (*AuthUser, error) {
+func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (*auth.BindVerificationResult, error) {
 	return s.authDomain().BindVerification(actor, req)
 }

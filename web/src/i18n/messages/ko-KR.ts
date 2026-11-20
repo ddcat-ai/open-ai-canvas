@@ -154,7 +154,7 @@ export const koKR: Messages = {
             bind: "WeChat 연결",
             boundHint: "WeChat이 연결되었습니다. WeChat으로 로그인하면 이 계정의 프로젝트와 잔액을 이용할 수 있습니다.",
             bindHint: "WeChat을 연결하여 이 계정에 로그인하세요. 하나의 WeChat ID는 하나의 계정에만 연결할 수 있습니다.",
-            verifyHint: "연결된 계정으로 본인 확인 후 비밀번호를 설정하거나 이메일을 변경할 수 있습니다. 이 세션에서 5분 동안 유효합니다.",
+            verifyHint: "연결된 계정으로 본인 인증을 마치면 5분 동안 이 세션에서 비밀번호를 설정하거나 이메일 또는 휴대폰 번호를 변경할 수 있습니다.",
         },
         panel: {
             loginTitle: "{{brand}}에 오신 것을 환영합니다",

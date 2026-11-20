@@ -11,6 +11,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
+var ErrPhoneUnavailable = errors.New("该手机号已被使用")
 var ErrProfileAuthorization = errors.New("账号或身份验证状态已变化，请重新登录或验证")
 
 const ProfileReauthenticationTTL = 5 * time.Minute
@@ -41,7 +42,7 @@ func (r *Repository) CreateAuthSessionForUser(expected *model.User, session *mod
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", expected.ID).Error; err != nil {
 			return err
 		}
-		if current.Status != model.UserStatusActive || current.PasswordHash != expected.PasswordHash || current.Email != expected.Email {
+		if current.Status != model.UserStatusActive || current.PasswordHash != expected.PasswordHash || current.Email != expected.Email || current.Phone != expected.Phone {
 			return ErrProfileAuthorization
 		}
 		if err := tx.Create(session).Error; err != nil {
@@ -64,7 +65,7 @@ func profileAuthorization(tx *gorm.DB, expected *model.User, session *model.Auth
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", expected.ID).Error; err != nil {
 		return err
 	}
-	if current.Status != model.UserStatusActive || current.PasswordHash != expected.PasswordHash || current.Email != expected.Email {
+	if current.Status != model.UserStatusActive || current.PasswordHash != expected.PasswordHash || current.Email != expected.Email || current.Phone != expected.Phone {
 		return ErrProfileAuthorization
 	}
 	var stored model.AuthSession
@@ -133,6 +134,37 @@ func (r *Repository) ChangeProfileEmail(expected *model.User, session *model.Aut
 		}
 		return tx.Where("user_id = ?", expected.ID).Delete(&model.AuthSession{}).Error
 	})
+}
+
+func PhoneBindingCredentialHash(user *model.User) string {
+	return ProfileCredentialHash(user.PasswordHash + "\x00" + user.Phone)
+}
+
+func (r *Repository) ChangeProfilePhone(expected *model.User, session *model.AuthSession, v *model.AuthVerification, limit int) (time.Time, error) {
+	var now time.Time
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if v.UserID != expected.ID || v.SessionID != session.ID || v.Purpose != "bind" || v.Method != "sms" || v.Phone == "" || v.CredentialHash != PhoneBindingCredentialHash(expected) {
+			return ErrVerificationInvalid
+		}
+		if err := lockProfileUser(tx, expected.ID); err != nil {
+			return err
+		}
+		if err := profileAuthorization(tx, expected, session, time.Now(), expected.PasswordHash == ""); err != nil {
+			return err
+		}
+		now = time.Now()
+		if err := consumeVerification(tx, v.ID, now, limit); err != nil {
+			return err
+		}
+		if err := tx.Model(&model.User{}).Where("id = ?", expected.ID).Updates(map[string]any{"phone": v.Phone, "phone_verified_at": now, "updated_at": now}).Error; err != nil {
+			if isUniqueConstraintError(err) {
+				return ErrPhoneUnavailable
+			}
+			return err
+		}
+		return tx.Where("user_id = ?", expected.ID).Delete(&model.AuthSession{}).Error
+	})
+	return now, err
 }
 
 func (r *Repository) ReauthenticateLinuxDOSession(expected *model.User, session *model.AuthSession, subject string, now time.Time) error {

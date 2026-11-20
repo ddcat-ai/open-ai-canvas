@@ -154,7 +154,7 @@ export const jaJP: Messages = {
             bind: "WeChat を連携",
             boundHint: "WeChat は連携済みです。WeChat でログインすると、このアカウントのプロジェクトと残高を利用できます。",
             bindHint: "WeChat を連携すると、このアカウントにログインできます。1 つの WeChat ID は 1 つのアカウントにのみ連携できます。",
-            verifyHint: "連携済みのアカウントで本人確認すると、パスワードの設定やメールアドレスの変更ができます。このセッションでの有効期間は 5 分です。",
+            verifyHint: "連携済みのアカウントで本人確認すると、5 分以内にパスワードの設定やメールアドレス・携帯電話番号の変更ができます。",
         },
         panel: {
             loginTitle: "{{brand}} へようこそ",

@@ -129,7 +129,7 @@ func (r *Repository) EnsureUserInviteCode(userID string) (string, error) {
 		result := r.db.Model(&model.User{}).Where("id = ? AND (invite_code = '' OR invite_code IS NULL)", userID).
 			Update("invite_code", code)
 		if result.Error != nil {
-			if inviteCodeCollision(result.Error) {
+			if isUniqueConstraintError(result.Error) {
 				continue
 			}
 			return "", result.Error
@@ -141,7 +141,7 @@ func (r *Repository) EnsureUserInviteCode(userID string) (string, error) {
 	return "", errors.New("邀请码生成冲突次数过多")
 }
 
-func inviteCodeCollision(err error) bool {
+func isUniqueConstraintError(err error) bool {
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return true
 	}

@@ -56,7 +56,7 @@ func newSmsVerificationTestService(t *testing.T) (*Service, *gorm.DB, *model.Use
 }
 
 func phoneBindRequest() VerificationRequest {
-	return VerificationRequest{Purpose: "bind", Method: "sms", Phone: "13800138000", Password: "old-password"}
+	return VerificationRequest{SessionCookie: "session-one.token", Purpose: "bind", Method: "sms", Phone: "13800138000", Password: "old-password"}
 }
 
 func TestSmsVerificationSwitchPreventsSendAndTicketWrites(t *testing.T) {
@@ -193,12 +193,12 @@ func TestSmsVerificationAttemptLimitCanConsumeLastAllowedAttempt(t *testing.T) {
 				wrong = "111111"
 			}
 			for i := 0; i < limit-1; i++ {
-				if _, err := svc.BindVerification(user, VerificationConfirm{Ticket: ticket.Ticket, SMSCode: wrong}); err == nil {
+				if _, err := svc.BindVerification(user, VerificationConfirm{SessionCookie: "session-one.token", Ticket: ticket.Ticket, SMSCode: wrong}); err == nil {
 					t.Fatal("wrong code accepted")
 				}
 			}
-			result, err := svc.BindVerification(user, VerificationConfirm{Ticket: ticket.Ticket, SMSCode: stub.code})
-			if err != nil || result == nil || result.Phone != "+8613800138000" {
+			result, err := svc.BindVerification(user, VerificationConfirm{SessionCookie: "session-one.token", Ticket: ticket.Ticket, SMSCode: stub.code})
+			if err != nil || result == nil || result.User.Phone != "+8613800138000" {
 				t.Fatalf("last allowed attempt could not consume ticket: result=%+v err=%v", result, err)
 			}
 			id, _, _ := strings.Cut(ticket.Ticket, ".")
@@ -206,7 +206,7 @@ func TestSmsVerificationAttemptLimitCanConsumeLastAllowedAttempt(t *testing.T) {
 			if err != nil || record.Attempts != limit || record.UsedAt == nil {
 				t.Fatalf("ticket not consumed: %+v %v", record, err)
 			}
-			if _, err := svc.BindVerification(user, VerificationConfirm{Ticket: ticket.Ticket, SMSCode: stub.code}); err == nil {
+			if _, err := svc.BindVerification(user, VerificationConfirm{SessionCookie: "session-one.token", Ticket: ticket.Ticket, SMSCode: stub.code}); err == nil {
 				t.Fatal("used ticket replay accepted")
 			}
 		})
@@ -225,11 +225,11 @@ func TestSmsVerificationAttemptLimitRejectsCorrectCodeAfterExhaustion(t *testing
 		wrong = "111111"
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := svc.BindVerification(user, VerificationConfirm{Ticket: ticket.Ticket, SMSCode: wrong}); err == nil {
+		if _, err := svc.BindVerification(user, VerificationConfirm{SessionCookie: "session-one.token", Ticket: ticket.Ticket, SMSCode: wrong}); err == nil {
 			t.Fatal("wrong code accepted")
 		}
 	}
-	if _, err := svc.BindVerification(user, VerificationConfirm{Ticket: ticket.Ticket, SMSCode: stub.code}); err == nil {
+	if _, err := svc.BindVerification(user, VerificationConfirm{SessionCookie: "session-one.token", Ticket: ticket.Ticket, SMSCode: stub.code}); err == nil {
 		t.Fatal("correct code accepted after exhaustion")
 	}
 }

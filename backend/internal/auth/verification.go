@@ -19,18 +19,25 @@ import (
 )
 
 type VerificationRequest struct {
-	Purpose  string `json:"purpose"`
-	Method   string `json:"method"`
-	Email    string `json:"email"`
-	Phone    string `json:"phone"`
-	Password string `json:"password"`
+	SessionCookie string `json:"-"`
+	Purpose       string `json:"purpose"`
+	Method        string `json:"method"`
+	Email         string `json:"email"`
+	Phone         string `json:"phone"`
+	Password      string `json:"password"`
 }
 type VerificationTicket struct {
 	Ticket     string `json:"ticket"`
 	ExpiresIn  int    `json:"expiresIn"`
 	RetryAfter int    `json:"retryAfter"`
 }
+type BindVerificationResult struct {
+	User               AuthUser `json:"user"`
+	SessionInvalidated bool     `json:"sessionInvalidated,omitempty"`
+}
+
 type VerificationConfirm struct {
+	SessionCookie  string          `json:"-"`
 	Context        context.Context `json:"-"`
 	LoginContext   LoginContext    `json:"-"`
 	Ticket         string          `json:"ticket"`
@@ -113,8 +120,20 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		}
 		smsRisk = smsPolicy.Risk
 	}
-	userID := ""
-	if req.Purpose == "bind" {
+	userID, sessionID, credentialHash := "", "", ""
+	if req.Purpose == "bind" && req.Method == "sms" {
+		user, session, err := s.profileSession(actor, req.SessionCookie)
+		if err != nil {
+			return nil, err
+		}
+		if err := authorizeProfileChange(user, session, req.Password); err != nil {
+			return nil, err
+		}
+		if user.Phone == phone && user.PhoneVerifiedAt != nil {
+			return nil, kernel.BadAuthRequest("请输入与当前手机号不同的新手机号")
+		}
+		userID, sessionID, credentialHash = user.ID, session.ID, repository.PhoneBindingCredentialHash(user)
+	} else if req.Purpose == "bind" {
 		if actor == nil || actor.Status != model.UserStatusActive {
 			return nil, kernel.Unauthorized("请先登录")
 		}
@@ -167,7 +186,7 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		return nil, err
 	}
 	now := time.Now()
-	v := &model.AuthVerification{ID: kernel.NewID(), TokenHash: HashToken(hex.EncodeToString(secret)), Purpose: req.Purpose, Method: req.Method, UserID: userID, Email: email, Phone: phone, PolicyHash: p.hash(), CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute)}
+	v := &model.AuthVerification{ID: kernel.NewID(), TokenHash: HashToken(hex.EncodeToString(secret)), Purpose: req.Purpose, Method: req.Method, UserID: userID, SessionID: sessionID, CredentialHash: credentialHash, Email: email, Phone: phone, PolicyHash: p.hash(), CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute)}
 	var emailCode, smsCode string
 	if email != "" {
 		emailCode, err = randomNumericCode(6)
@@ -386,7 +405,7 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 	event.Method = v.Method
 	return s.createAuthSession(user, event)
 }
-func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (*AuthUser, error) {
+func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (*BindVerificationResult, error) {
 	if actor == nil {
 		return nil, kernel.Unauthorized("请先登录")
 	}
@@ -404,12 +423,39 @@ func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (
 	if err != nil {
 		return nil, err
 	}
+	if v.Method == "sms" {
+		enabled, err := s.smsAvailable("bind")
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			return nil, kernel.NewAppError(503, "此场景短信服务未启用")
+		}
+		current, session, err := s.profileSession(actor, req.SessionCookie)
+		if err != nil {
+			return nil, err
+		}
+		if v.SessionID != session.ID || v.CredentialHash != repository.PhoneBindingCredentialHash(current) {
+			return nil, invalidVerification()
+		}
+		// Resolve the public profile before committing a change that revokes the session.
+		result, err := s.PublicAuthUser(current)
+		if err != nil {
+			return nil, err
+		}
+		changedAt, err := s.repo.ChangeProfilePhone(current, session, v, attemptLimit)
+		if err != nil {
+			return nil, profileWriteError(err)
+		}
+		result.Phone, result.PhoneVerifiedAt, result.UpdatedAt = v.Phone, &changedAt, changedAt
+		return &BindVerificationResult{User: result, SessionInvalidated: true}, nil
+	}
 	user, err := s.repo.CompleteAuthVerification(v, true, attemptLimit)
 	if err != nil {
 		return nil, invalidVerification()
 	}
 	result, err := s.PublicAuthUser(user)
-	return &result, err
+	return &BindVerificationResult{User: result}, err
 }
 
 func verificationHeading(purpose string) string {

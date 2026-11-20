@@ -31,8 +31,8 @@ export async function loginVerification(input: VerificationDraft & { agreeToTerm
     invalidateAuthSessionCache();
     return result;
 }
-export async function bindVerification(input: VerificationDraft) {
-    const result = await http.post<{ user: LocalUser }>("/auth/verification/bind", input);
+export async function bindVerification(input: { ticket: string; smsCode?: string; emailCode?: string }) {
+    const result = await http.post<{ user: LocalUser; sessionInvalidated?: boolean }>("/auth/verification/bind", input);
     invalidateAuthSessionCache();
     return result;
 }

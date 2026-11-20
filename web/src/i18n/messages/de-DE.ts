@@ -154,7 +154,7 @@ export const deDE: Messages = {
             bind: "WeChat verknüpfen",
             boundHint: "WeChat ist verknüpft. Die Anmeldung öffnet dieses Konto mit seinen Projekten und seinem Guthaben.",
             bindHint: "Verknüpfen Sie WeChat zur Anmeldung bei diesem Konto. Jede WeChat-Identität gehört zu genau einem Konto.",
-            verifyHint: "Bestätigen Sie Ihre Identität mit einem verknüpften Anbieter, um Passwort oder E-Mail zu ändern. Die Bestätigung gilt 5 Minuten in dieser Sitzung.",
+            verifyHint: "Bestätigen Sie Ihre Identität mit einem verknüpften Konto, um ein Passwort festzulegen oder Ihre E-Mail-Adresse oder Mobilnummer zu ändern. Die Bestätigung gilt in dieser Sitzung 5 Minuten.",
         },
         panel: {
             loginTitle: "Willkommen bei {{brand}}",

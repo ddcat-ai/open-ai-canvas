@@ -125,8 +125,11 @@ func (r *Repository) CreateUserWithVerification(user *model.User, id string, lim
 }
 func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bool, limits ...int) (*model.User, error) {
 	var user model.User
+	if bind && (v.Email == "" || v.Phone != "") {
+		return nil, ErrVerificationInvalid
+	}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		if bind && v.Email != "" {
+		if bind {
 			if err := lockRegistrationEmail(tx, v.Email); err != nil {
 				return err
 			}
@@ -141,12 +144,7 @@ func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bo
 		query := tx.Model(&model.User{}).Where("id = ? AND status = ?", v.UserID, model.UserStatusActive)
 		updates := map[string]any{"updated_at": now}
 		if bind {
-			if v.Email != "" {
-				updates["email"], updates["email_verified_at"] = v.Email, now
-			}
-			if v.Phone != "" {
-				updates["phone"], updates["phone_verified_at"] = v.Phone, now
-			}
+			updates["email"], updates["email_verified_at"] = v.Email, now
 		} else {
 			if v.Email != "" {
 				query = query.Where("email = ? AND email_verified_at IS NOT NULL", v.Email)
