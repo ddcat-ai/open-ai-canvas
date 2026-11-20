@@ -5,11 +5,11 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
-import { clearInviteCode, readInviteCode, rememberRegisterPrefill, type AuthView } from "@/lib/auth-entry";
+import { clearInviteCode, readInviteCode, type AuthView } from "@/lib/auth-entry";
 import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { wechatLoginURL } from "@/services/api/wechat";
-import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
+import { emptyVerification, loginVerification, verificationMethods, type VerificationDraft, type VerificationMethod } from "@/services/api/verification";
 import { AuthNotice, AuthTabs, LinuxDOIcon, SiteAgreementConsent, authTabId, authTabPanelId } from "./auth-form-parts";
 
 type LoginMethod = "password" | VerificationMethod;
@@ -22,13 +22,8 @@ export type AuthFormProps = {
     onViewChange: (view: AuthView) => void;
 };
 
-/** 服务端确认账号不存在后进入的补充注册步骤；accountKind 决定账号按用户名还是邮箱创建。 */
-type PendingRegistration = { accountKind: "username" | "email" };
+type PendingRegistration = { accountKind: "username" | "email" | "phone"; initialCooldown: number };
 
-/**
- * 登录注册一体表单：密码登录时账号不存在且允许注册，服务端返回 account_not_registered，
- * 表单原地补齐注册所需信息（确认密码、邮箱或验证码、服务协议）后创建账号并登录。
- */
 export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next, onAuthenticated, onViewChange }: AuthFormProps & { settingsFailed: boolean; onReloadSettings: () => void }) {
     const { message } = App.useApp();
     const { t } = useTranslation();
@@ -50,32 +45,27 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [turnstileToken, setTurnstileToken] = useState("");
     const [turnstileResetKey, setTurnstileResetKey] = useState(0);
     // 二开邀请码由登录路由从 ?invite= 写入会话缓存；弹窗与独立页面都从这里读取。
-    const [inviteCode] = useState(readInviteCode);
+    const [inviteCode, setInviteCode] = useState(readInviteCode);
 
     // 验证码登录排在密码登录之前；配置读取失败时只保留密码登录。
-    const methods: LoginMethod[] = [...(settings ? verificationMethods(settings, "login") : []), "password"];
+    const methods: LoginMethod[] = [...(settings && !settings.firstUser ? verificationMethods(settings, "login") : []), "password"];
     const method = pending ? "password" : chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
     const canRegister = Boolean(settings && (settings.firstUser || settings.registrationEnabled));
     const siteConsentRequired = Boolean(settings?.agreementConsentRequired);
     const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && !pending);
     const showOIDC = Boolean(settings?.oidcEnabled && !pending);
     const showWechat = Boolean(settings?.wechatEnabled && !pending);
-    const verificationRequired = Boolean(settings && registrationVerificationRequired(settings));
-    const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
+    const contactKind = pending?.accountKind === "phone" || pending?.accountKind === "email" ? pending.accountKind : undefined;
+    const verificationRequired = Boolean(pending && settings && !settings.firstUser);
+    const availableRegisterMethods = settings ? verificationMethods(settings, "register") : [];
+    const contactMethod = contactKind === "phone" ? "sms" : "email";
+    const registerMethods = verificationRequired ? availableRegisterMethods.filter((item) => !contactKind || item === contactMethod || item === "sms_email") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
     const verificationUnavailable = Boolean(pending && verificationRequired && !registerMethod);
-    // 验证方式自带邮箱输入时不再重复显示；短信验证时邮箱作为可选或必填的附加信息。
-    const showEmailField = Boolean(pending && pending.accountKind === "username" && registerMethod !== "email" && registerMethod !== "sms_email" && !settings?.firstUser);
+    const showEmailField = Boolean(pending && pending.accountKind !== "email" && registerMethod !== "email" && registerMethod !== "sms_email" && !settings?.firstUser && (settings?.emailRequired || pending.accountKind === "username"));
     const emailRequired = Boolean(settings?.emailRequired);
     const turnstileRequired = Boolean(settings?.turnstileEnabled && settings.turnstileSiteKey);
     const methodLabel = (value: LoginMethod) => (value === "password" ? t("auth.login.password") : value === "sms" ? t("auth.login.smsTab") : t("auth.login.emailTab"));
-
-    // 登录验证码只能发给已注册且已验证的联系方式；未注册时直接带联系方式切到注册。
-    const switchToRegistration = (missing: { kind: "phone" | "email"; target: string }) => {
-        rememberRegisterPrefill({ method: missing.kind === "phone" ? "sms" : "email", contact: missing.target });
-        message.warning(t("auth.login.accountMissing"));
-        onViewChange("register");
-    };
 
     useEffect(() => {
         if (retryCountdown <= 0) return;
@@ -102,13 +92,12 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         await finish(account.successText, account.userId);
     };
 
-    const startRegistration = (accountKind: PendingRegistration["accountKind"]) => {
-        const account = username.trim();
-        setPending({ accountKind });
+    const startRegistration = (accountKind: PendingRegistration["accountKind"], account: string, draft?: VerificationDraft, initialCooldown = 0) => {
+        setPending({ accountKind, initialCooldown });
+        setUsername(account);
         setConfirmPassword("");
         setEmail(accountKind === "email" ? account : "");
-        // 邮箱账号直接带入验证码表单，用户只需获取验证码。
-        setRegisterVerification({ ...emptyVerification, email: accountKind === "email" ? account : "" });
+        setRegisterVerification(draft ?? { ...emptyVerification, email: accountKind === "email" ? account : "", phone: accountKind === "phone" ? account : "" });
     };
 
     const cancelRegistration = () => {
@@ -120,7 +109,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
 
     const submitLogin = async () => {
         try {
-            if (turnstileRequired && !turnstileToken) throw new Error("请完成安全验证");
+            if (turnstileRequired && !turnstileToken) throw new Error(t("auth.login.securityCheck"));
             if (method === "password") await login({ username: username.trim(), password, autoRegister: canRegister, agreeToTerms: siteConsentRequired ? true : undefined, turnstileToken: turnstileToken || undefined });
             else {
                 if (!verification.ticket) throw new Error(t("auth.login.needCode"));
@@ -128,7 +117,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             }
             await finish(t("auth.login.success"));
         } catch (error) {
-            if (error instanceof ApiError && error.reason === "account_not_registered") {
+            if (canRegister && method === "password" && error instanceof ApiError && error.reason === "account_not_registered") {
                 // Siteverify tokens are single-use. The failed lookup already
                 // consumed the token, so a follow-up registration needs a new
                 // challenge before it can submit.
@@ -136,7 +125,8 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     setTurnstileToken("");
                     setTurnstileResetKey((value) => value + 1);
                 }
-                startRegistration(error.details?.accountKind === "email" ? "email" : "username");
+                const kind = error.details?.accountKind;
+                startRegistration(kind === "phone" || kind === "email" ? kind : "username", username.trim());
                 return;
             }
             throw error;
@@ -144,9 +134,11 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     };
 
     const submitRegistration = async (current: PendingRegistration) => {
-        if (turnstileRequired && !turnstileToken) throw new Error("请完成安全验证");
+        if (turnstileRequired && !turnstileToken) throw new Error(t("auth.login.securityCheck"));
         if (password !== confirmPassword) throw new Error(t("auth.register.mismatch"));
-        if (verificationRequired && !registerVerification.ticket) throw new Error(t("auth.register.needCode"));
+        if (!canRegister) throw new Error(t("auth.register.closed"));
+        if (verificationUnavailable) throw new Error(t(contactKind ? "auth.login.contactUnavailable" : "auth.register.noMethod"));
+        if (verificationRequired && (!registerVerification.ticket || (registerMethod !== "email" && !registerVerification.smsCode) || (registerMethod !== "sms" && !registerVerification.emailCode))) throw new Error(t("auth.register.needCode"));
         const account = username.trim();
         const contactEmail = current.accountKind === "email" ? account : email.trim();
         if (emailRequired && !settings?.firstUser && !contactEmail && !registerVerification.email) throw new Error(t("auth.login.emailRequired"));
@@ -154,6 +146,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         let created: { userId: string; successText: string };
         try {
             const result = await register({
+                firstLogin: verificationRequired || undefined,
                 username: current.accountKind === "username" ? account : "",
                 ...contact,
                 password,
@@ -195,7 +188,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         }
     };
 
-    const registrationBlocked = verificationUnavailable;
+    const registrationBlocked = Boolean(pending && (!canRegister || verificationUnavailable));
 
     if (createdAccount) {
         return (
@@ -251,7 +244,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     </span>
                 </AuthNotice>
             ) : null}
-            {verificationUnavailable ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.register.noMethod")}</AuthNotice> : null}
+            {verificationUnavailable ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t(contactKind ? "auth.login.contactUnavailable" : "auth.register.noMethod")}</AuthNotice> : null}
             {!pending && methods.length > 1 ? (
                 <AuthTabs
                     id={tabsId}
@@ -268,17 +261,19 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             <div {...(!pending && methods.length > 1 ? { role: "tabpanel", id: authTabPanelId(tabsId), "aria-labelledby": authTabId(tabsId, method) } : {})} className="auth-form-fields">
                 {method === "password" ? (
                     <>
-                        <Input
-                            size="large"
-                            value={username}
-                            onChange={(event) => setUsername(event.target.value)}
-                            aria-label={t("auth.login.account")}
-                            placeholder={t("auth.login.accountPlaceholder")}
-                            autoComplete="username"
-                            required
-                            // 进入补充注册后账号锁定，改账号需要点「修改账号」回到登录。
-                            readOnly={Boolean(pending)}
-                        />
+                        {!contactKind || !registerMethod ? (
+                            <Input
+                                size="large"
+                                value={username}
+                                onChange={(event) => setUsername(event.target.value)}
+                                aria-label={t("auth.login.account")}
+                                placeholder={t("auth.login.accountPlaceholder")}
+                                autoComplete="username"
+                                required
+                                // 进入补充注册后账号锁定，改账号需要点「修改账号」回到登录。
+                                readOnly={Boolean(pending)}
+                            />
+                        ) : null}
                         <Input.Password
                             size="large"
                             value={password}
@@ -286,6 +281,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                             aria-label={t("auth.login.passwordLabel")}
                             placeholder={pending ? t("auth.register.passwordPlaceholder") : t("auth.login.passwordPlaceholder")}
                             autoComplete={pending ? "new-password" : "current-password"}
+                            minLength={pending ? 8 : undefined}
                             required
                         />
                         {pending ? (
@@ -298,7 +294,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                     placeholder={t("auth.register.confirmPlaceholder")}
                                     autoComplete="new-password"
                                     required
-                                    autoFocus
+                                    autoFocus={Boolean(password)}
                                 />
                                 {showEmailField ? (
                                     <Input
@@ -325,7 +321,18 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                         }}
                                     />
                                 ) : null}
-                                {registerMethod ? <VerificationFields key={registerMethod} purpose="register" method={registerMethod} value={registerVerification} onChange={setRegisterVerification} disabled={submitting} /> : null}
+                                {registerMethod ? (
+                                    <VerificationFields
+                                        key={registerMethod}
+                                        purpose="register"
+                                        method={registerMethod}
+                                        lockedContact={contactKind}
+                                        initialCooldown={pending.initialCooldown}
+                                        value={registerVerification}
+                                        onChange={setRegisterVerification}
+                                        disabled={submitting}
+                                    />
+                                ) : null}
                             </>
                         ) : (
                             <div className="auth-form-aside">
@@ -336,25 +343,33 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                         )}
                     </>
                 ) : (
-                    <>
-                        <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} onAccountMissing={canRegister ? switchToRegistration : undefined} />
-                        <p className="auth-form-phone-hint">
-                            {method === "sms" ? t("auth.login.smsOnlyRegistered") : t("auth.login.emailOnlyRegistered")}
-                            {canRegister ? (
-                                <button type="button" className="auth-form-link is-strong" onClick={() => onViewChange("register")}>
-                                    {t("auth.login.toRegister")}
-                                </button>
-                            ) : null}
-                        </p>
-                    </>
+                    <VerificationFields
+                        key={method}
+                        purpose="login"
+                        method={method}
+                        value={verification}
+                        onChange={setVerification}
+                        disabled={submitting}
+                        registrationMethod={availableRegisterMethods.find((item) => item === method || item === "sms_email")}
+                        onAccountMissing={
+                            canRegister
+                                ? (draft, cooldown) => {
+                                      const phone = method === "sms";
+                                      setPassword("");
+                                      startRegistration(phone ? "phone" : "email", phone ? draft.phone : draft.email, draft, cooldown);
+                                  }
+                                : undefined
+                        }
+                    />
                 )}
             </div>
             {turnstileRequired ? <TurnstileWidget siteKey={settings?.turnstileSiteKey ?? ""} resetKey={turnstileResetKey} onToken={setTurnstileToken} /> : null}
+            {pending && <Input size="large" value={inviteCode} onChange={(event) => setInviteCode(event.target.value.trim().toUpperCase())} aria-label={t("auth.register.inviteCode")} placeholder={t("auth.register.inviteCode")} disabled={submitting} />}
             <SiteAgreementConsent required={siteConsentRequired} />
             <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (turnstileRequired && !turnstileToken)}>
-                {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
+                {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
-            {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
+            {!pending && canRegister ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
             {showLinuxDO || showOIDC || showWechat ? (
                 <>
                     <Divider plain className="auth-scene-divider auth-form-divider">

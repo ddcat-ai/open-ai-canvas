@@ -3,7 +3,6 @@ import { FileText, LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { AGREEMENT_TITLES } from "@/services/api/agreements";
 import type { AuthSettings } from "@/services/api/auth";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 
@@ -98,11 +97,11 @@ export function SiteAgreementConsent({ required }: { required: boolean }) {
             <span className="auth-agreement-label">{t("auth.login.siteAgreementPrefix")}</span>
             <span className="flex flex-wrap items-center gap-1">
                 <a className="auth-agreement-link" href="/agreement/user" target="_blank" rel="noopener noreferrer">
-                    《{AGREEMENT_TITLES.user}》
+                    {t("auth.login.userAgreement")}
                 </a>
-                <span aria-hidden="true">与</span>
+                <span aria-hidden="true">{t("auth.login.and")}</span>
                 <a className="auth-agreement-link" href="/agreement/privacy" target="_blank" rel="noopener noreferrer">
-                    《{AGREEMENT_TITLES.privacy}》
+                    {t("auth.login.privacyPolicy")}
                 </a>
             </span>
         </div>

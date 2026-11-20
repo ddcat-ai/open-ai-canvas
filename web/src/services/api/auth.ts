@@ -565,6 +565,7 @@ export function resetPassword(input: { email: string; emailCode: string; passwor
 }
 
 export async function register(input: {
+    firstLogin?: boolean;
     username: string;
     email?: string;
     emailCode?: string;

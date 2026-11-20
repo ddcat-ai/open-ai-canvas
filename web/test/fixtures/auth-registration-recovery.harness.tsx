@@ -35,7 +35,6 @@ mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ messa
 const applied: AuthSessionPayload[] = [];
 mock.module("@/lib/user-session", () => ({ applyUserSession: async (payload: AuthSessionPayload) => applied.push(payload) }));
 const { AuthLoginForm } = await import("../../src/components/auth/auth-login-form");
-const { AuthRegisterForm } = await import("../../src/components/auth/auth-register-form");
 const { ApiError, http } = await import("../../src/services/api/request");
 const { invalidateAuthSessionCache } = await import("../../src/services/api/auth");
 const { i18n } = await import("../../src/i18n");
@@ -54,7 +53,7 @@ const settings: AuthSettings = {
     smsLogin: false,
     emailLogin: false,
     smsRegistration: false,
-    emailRegistration: false,
+    emailRegistration: true,
     smsAndEmailRegistration: false,
     agreementTitle: "测试服务协议",
 };
@@ -87,6 +86,7 @@ beforeEach(async () => {
     registerResponse = async () => ({ user });
     sessionResponse = async () => ({ user });
     post = spyOn(http, "post").mockImplementation(async (path) => {
+        if (path === "/auth/verification") return { ticket: "registration-ticket", retryAfter: 60 };
         if (path === "/auth/login") {
             logins++;
             if (loginExisting) return { user };
@@ -140,7 +140,7 @@ async function showLogin(overrides: Partial<AuthSettings> = {}) {
             </antd.ConfigProvider>,
         );
     });
-    await input("用户名 / 邮箱", "new-user");
+    await input("用户名 / 手机号 / 邮箱", "new-user");
     await input("密码", "local-test-only-password");
     // 二开协议为“继续即表示同意”，没有可点击的勾选框；提交时统一带上同意标记。
 }
@@ -155,6 +155,12 @@ async function beginRegistration(overrides: Partial<AuthSettings> = {}) {
     await submit();
     expect(document.body.textContent).toContain("该账号尚未注册");
     await input("确认密码", "local-test-only-password");
+    if (!overrides.firstUser) {
+        await input("邮箱", "recovery@example.test");
+        await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("获取验证码"))!.click());
+        await input("邮件验证码", "123456");
+        notifications.length = 0;
+    }
 }
 
 test("注册成功后多次会话失败只重试读取，最后正常进入", async () => {
@@ -205,7 +211,7 @@ test("恢复失败可以回到密码登录，保留账号并清除注册步骤",
     await submit();
     const back = [...document.querySelectorAll("button")].find((button) => button.textContent?.replace(/\s/g, "") === "去登录")!;
     await act(async () => back.click());
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="用户名 / 邮箱"]')!.value).toBe("new-user");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="用户名 / 手机号 / 邮箱"]')!.value).toBe("new-user");
     expect(document.querySelector('input[aria-label="确认密码"]')).toBeNull();
     loginExisting = true;
     sessionResponse = async () => ({ user });
@@ -254,6 +260,7 @@ test("同一轮快速提交和恢复中重复提交不会重复发请求", async
 test("Turnstile 登录转注册重新验证，注册失败可重试，已创建后仅恢复会话", async () => {
     const tokens: unknown[] = [];
     post.mockImplementation(async (path, body) => {
+        if (path === "/auth/verification") return { ticket: "registration-ticket", retryAfter: 60 };
         tokens.push((body as { turnstileToken?: string }).turnstileToken);
         if (path === "/auth/login") {
             logins++;
@@ -287,11 +294,21 @@ test("Turnstile 登录转注册重新验证，注册失败可重试，已创建�
     expect(authenticated).toBe(1);
 });
 
-test("未注册手机号发送登录验证码会切到注册并保留联系方式", async () => {
+test("验证码入口为新手机号签发注册码并在原表单创建和登录", async () => {
     const views: string[] = [];
-    post.mockImplementation(async (path) => {
+    const purposes: string[] = [];
+    const phone = "13800000001";
+    let finalPayload: unknown;
+    post.mockImplementation(async (path, payload) => {
+        if (path === "/auth/register") {
+            finalPayload = payload;
+            return { user };
+        }
         expect(path).toBe("/auth/verification");
-        throw new ApiError("该邮箱或手机号尚未注册，请先完成注册", { status: 404, reason: "account_not_registered", details: { accountKind: "phone" } });
+        purposes.push(payload.purpose);
+        if (payload.purpose === "login") throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "phone" } });
+        expect(payload.phone).toBe(phone);
+        return { ticket: "register-ticket", retryAfter: 60 };
     });
     const host = document.createElement("div");
     document.body.append(host);
@@ -299,30 +316,56 @@ test("未注册手机号发送登录验证码会切到注册并保留联系方�
     await act(async () =>
         root!.render(
             <antd.ConfigProvider theme={{ token: { motion: false } }}>
-                <AuthLoginForm settings={{ ...settings, smsLogin: true }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={(view) => views.push(view)} />
+                <AuthLoginForm
+                    settings={{ ...settings, smsLogin: true, smsRegistration: true, agreementConsentRequired: true }}
+                    settingsFailed={false}
+                    onReloadSettings={() => {}}
+                    next="/"
+                    onAuthenticated={() => authenticated++}
+                    onViewChange={(view) => views.push(view)}
+                />
             </antd.ConfigProvider>,
         ),
     );
-    await input("手机号", "13900139000");
+    await input("手机号", phone);
     const send = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("获取验证码"))!;
     await act(async () => send.click());
-    expect(views).toContain("register");
-    expect(JSON.parse(window.sessionStorage.getItem("yingce:register-prefill")!)).toEqual({ method: "sms", contact: "13900139000" });
+    expect(purposes).toEqual(["login", "register"]);
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="手机号"]')?.readOnly).toBe(true);
+    await input("密码", "signup-password");
+    await input("确认密码", "signup-password");
+    await input("短信验证码", "123456");
+    await submit();
+    expect(finalPayload).toMatchObject({ phone, ticket: "register-ticket", smsCode: "123456", password: "signup-password", firstLogin: true, acceptedTerms: true, agreeToTerms: true });
+    expect(views).toEqual([]);
+    expect(authenticated).toBe(1);
 });
 
-test("注册视图读取登录页预填的手机号并提示补充密码", async () => {
-    window.sessionStorage.setItem("yingce:register-prefill", JSON.stringify({ method: "sms", contact: "13900139000" }));
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    await act(async () =>
-        root!.render(
-            <antd.ConfigProvider theme={{ token: { motion: false } }}>
-                <AuthRegisterForm settings={{ ...settings, smsRegistration: true, emailVerificationRequired: false }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />
-            </antd.ConfigProvider>,
-        ),
-    );
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="手机号"]')!.value).toBe("13900139000");
-    expect(document.body.textContent).toContain("该账号尚未注册");
-    expect(window.sessionStorage.getItem("yingce:register-prefill")).toBeNull();
+test("密码入口保留原密码和邮箱，按双通道策略分别验证", async () => {
+    const account = "new@example.test";
+    let registerBody: unknown;
+    post.mockImplementation(async (path, body) => {
+        if (path === "/auth/login") throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "email" } });
+        if (path === "/auth/register") {
+            registerBody = body;
+            return { user };
+        }
+        expect(path).toBe("/auth/verification");
+        expect(body).toMatchObject({ purpose: "register", method: "sms_email", email: account });
+        return { ticket: "dual-ticket", retryAfter: 60 };
+    });
+    await showLogin({ smsAndEmailRegistration: true });
+    await input("用户名 / 手机号 / 邮箱", account);
+    await submit();
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="邮箱"]')?.readOnly).toBe(true);
+    await input("确认密码", "local-test-only-password");
+    await input("手机号", "13800000000");
+    await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("获取验证码"))!.click());
+    await input("短信验证码", "123456");
+    await submit();
+    expect(registerBody).toBeUndefined();
+    await input("邮件验证码", "654321");
+    await submit();
+    expect(registerBody).toMatchObject({ firstLogin: true, ticket: "dual-ticket", smsCode: "123456", emailCode: "654321", email: account, password: "local-test-only-password" });
+    expect(authenticated).toBe(1);
 });
