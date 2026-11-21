@@ -261,6 +261,67 @@ add({
   response: { status: "succeeded", images: ref("response.data"), usage: ref("response.usage"), errorPaths: ["error.code"], messagePaths: ["error.message"] }
 });
 
+// 桃子（taozi.token6688.com）的图片同步入口在请求约 5 秒后开始发保活字节并把状态码固定为 200，
+// 成败只能读 body，且有 900 秒上限；官方推荐真正异步的 model-runtime/invoke + /v1/tasks 轮询。
+const taoziSeedreamMode = coalesce(
+  conditional(eq(ref("request.providerOptions.taozi-seedream.mode"), "auto"), null, ref("request.providerOptions.taozi-seedream.mode")),
+  conditional(eq(len(ref("request.images")), 0), "text-to-image", conditional(eq(len(ref("request.images")), 1), "image-edit", "multi-reference"))
+);
+
+add({
+  id: "taozi-seedream", providerId: "taozi-seedream", name: "桃子 Seedream 5.5", vendor: "桃子", capability: "image",
+  version: "1.0.0",
+  description: "桃子开放 API 的 Doubao Seedream 5.5 图片生成与参考图编辑，走真异步任务提交与查询。",
+  readmeIntro: "桃子（taozi.token6688.com）是 GT / OpenAI 兼容中转站。本插件按官方文档使用 `POST /api/v1/model-runtime/invoke` 做真异步图片提交，再轮询 `GET /v1/tasks/{task_id}` 取结果，避开同步出图约 5 秒后开始的保活字节、固定 200 状态码和 900 秒上限。参考图通过 `attachments` 传公网 URL；`mode` 按参考图数量自动选 text-to-image / image-edit / multi-reference，也可用 providerOptions 覆盖。",
+  baseUrl: "https://taozi.token6688.com", auth: bearer, requiresPublicMediaUrls: true,
+  params: [
+    ["model", "string", true, "model_id", "图片模型 ID，例如 doubao-seedream-5-5。"],
+    ["prompt", "string", true, "params.prompt", "图片提示词，最多 100000 个 Unicode 字符。"],
+    ["images", "media[]", false, "attachments", "参考图公网 URL，最多 10 张，单张 ≤10 MB。"],
+    ["imageCount", "integer", false, "params.count", "生成张数 1-50，默认 1。"],
+    ["aspectRatio", "string", false, "params.size", "画幅比例：1:1 / 4:3 / 3:4 / 16:9 / 9:16 / 3:2 / 2:3 / 5:4 / 4:5 / 21:9，默认 1:1。"],
+    ["providerOptions", "object", false, "provider-specific fields", "mode 覆盖与 client_request_id。"]
+  ],
+  imageParameters: [
+    { name: "size", label: "画幅比例", type: "string", binding: "aspectRatio", values: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5", "21:9"], default: "1:1" },
+    { name: "count", label: "生成数量", type: "integer", binding: "imageCount", min: 1, max: 50, step: 1, default: 1 },
+    { name: "mode", label: "生成模式", type: "string", values: ["auto", "text-to-image", "image-edit", "multi-reference", "layer-decompose"], default: "auto", binding: "providerOptions.taozi-seedream.mode" }
+  ],
+  validations: [
+    { assert: { $lte: [len(ref("request.images")), 10] }, message: "Seedream 5.5 参考图最多 10 张" },
+    { assert: { $in: [lower(trim(ref("request.aspectRatio"))), ["", "auto", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5", "21:9"]] }, message: "Seedream 5.5 画幅比例须为 1:1 / 4:3 / 3:4 / 16:9 / 9:16 / 3:2 / 2:3 / 5:4 / 4:5 / 21:9" },
+    { assert: { $or: [eq(len(ref("request.images")), 0), ne(ref("request.providerOptions.taozi-seedream.mode"), "text-to-image")] }, message: "带参考图时不能使用 text-to-image 模式" },
+    { assert: { $or: [ne(ref("request.providerOptions.taozi-seedream.mode"), "layer-decompose"), gt(len(ref("request.images")), 0)] }, message: "layer-decompose 模式需要参考图" },
+    { assert: { $or: [eq(ref("request.imageCount"), 0), { $and: [gte(ref("request.imageCount"), 1), lte(ref("request.imageCount"), 50)] }] }, message: "Seedream 5.5 生成张数须为 1-50" }
+  ],
+  notes: "接口来源：桃子开放 API 文档（doubao-seedream-5-5，2026-11-20 导出）。创建使用 `POST /api/v1/model-runtime/invoke`（model_id + modality=image + params），立即返回 task_id；查询使用 `GET /v1/tasks/{task_id}`，以 status=completed / failed 为终态，结果在 output_url 或 data[].url。参考图走 `attachments` 公网 URL；`params.mode` 默认按参考图数量推导，传 providerOptions.taozi-seedream.mode 可覆盖（layer-decompose 需参考图）。未使用同步 `/v1/images/generations`，因为该入口保活后状态码固定 200，失败只能从 body.error 判断。",
+  create: jsonCreate("/api/v1/model-runtime/invoke", {
+    model_id: ref("request.model"),
+    modality: "image",
+    params: {
+      prompt: ref("request.prompt"),
+      size: omit(conditional({ $in: [lower(trim(ref("request.aspectRatio"))), ["", "auto"]] }, null, ref("request.aspectRatio"))),
+      count: omit(conditional(gt(ref("request.imageCount"), 0), ref("request.imageCount"), 1)),
+      mode: taoziSeedreamMode
+    },
+    attachments: omit(map(sorted(ref("request.images")), "media", ref("media.value"))),
+    client_request_id: omit(ref("request.providerOptions.taozi-seedream.client_request_id"))
+  }),
+  poll: { method: "GET", path: "/v1/tasks/{{taskId}}" },
+  response: {
+    taskId: coalesce(ref("response.task_id"), ref("response.data.task_id"), ref("response.id"), ref("taskId")),
+    status: coalesce(ref("response.status"), "pending"),
+    message: coalesce(ref("response.error.message"), ref("response.error_class"), ref("response.message"), ref("response.fail_reason")),
+    images: coalesce(
+      map(ref("response.data"), "item", { url: omit(ref("item.url")) }),
+      ref("response.output_url"), ref("response.result_url"), ref("response.url")
+    ),
+    errorPaths: ["error.code", "error_class"],
+    messagePaths: ["error.message", "error_class", "message"],
+    resultEphemeral: true
+  }
+});
+
 add({
   id: "volcengine-ark-agent-plan-seedream", providerId: "volcengine-ark-agent-plan-image", name: "火山方舟 Seedream Agent Plan 图片接口", vendor: "Volcengine", capability: "image",
   description: "火山方舟 Agent Plan 专用 Seedream /api/plan/v3 图片生成接口，需要专用 API Key 和 AFP 额度；与普通 /api/v3 分开配置。",

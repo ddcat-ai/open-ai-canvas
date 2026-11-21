@@ -169,6 +169,12 @@ description: 从产品功能快速定位主要代码入口
 - 前端预设与选择：`web/src/lib/kemei-image-presets.ts`、`image-resolution-tiers.ts`、`image-size-presets.ts`、`model-capabilities.ts`；界面入口：`web/src/components/image-size-picker.tsx`、`image-size-presets-editor.tsx`。
 - 协议回归：`backend/internal/protocol/km_kemei_seedream_test.go`；前后端能力与尺寸测试位于对应测试目录。
 
+## 桃子 Seedream 5.5
+
+- 协议来源与生成脚本：`plugin-packages/generate-catalog.mjs` 的 `taozi-seedream` spec；声明式合同：`plugin-packages/taozi-seedream/manifest.json`、`docs/interface.md`；分发包：`plugin-packages/taozi-seedream.yingce-plugin`。
+- 线协议：`POST /api/v1/model-runtime/invoke`（真异步提交，`attachments` 传参考图公网 URL）+ `GET /v1/tasks/{task_id}` 轮询；`mode` 按参考图数量自动选 text-to-image / image-edit / multi-reference。不使用同步 `/v1/images/generations`，避免保活字节与固定 200 状态码。
+- 协议回归：`backend/internal/protocol/taozi_seedream_test.go`；官方包合同由 `official_catalog_test.go` 校验。真实 Key 的出图与计费待联调。
+
 ## 自定义更新公告
 
 - 后台编辑：`web/src/pages/admin/settings/components/update-announcement-editor.tsx`；版本、排序与草稿校验：`web/src/lib/update-announcement.ts`。
