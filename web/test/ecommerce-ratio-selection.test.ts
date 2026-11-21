@@ -3,7 +3,7 @@ import { commerceAutoRatio, displayImageSizeChoices, imageSizeLabel, resolveAuto
 import { automaticMarketingSelections, parseMarketingSelections } from "../src/pages/ecommerce/marketing-materials";
 import { emptyEcommerceDraft } from "../src/services/api/ecommerce";
 import { defaultModelCapabilityConfig } from "../src/lib/model-capabilities";
-import { assertCommerceGenerationFormat, commerceGenerationFormat, commerceImageParameters } from "../src/pages/ecommerce/workflow";
+import { assertCommerceGenerationFormat, commerceGenerationFormat, commerceGenerationFormatSupported, commerceImageParameters } from "../src/pages/ecommerce/workflow";
 
 describe("ecommerce ratio selection", () => {
     test("selected ratios reach generation unchanged, including 9:16 alongside 2:3", () => {
@@ -31,6 +31,52 @@ describe("ecommerce ratio selection", () => {
         expect(commerceGenerationFormat(profile, { ...draft, platform: "amazon" }, saved).ratio).toBe("1:1");
         const explicit = commerceGenerationFormat(profile, draft, { ratio: "3:4", resolution: "4k" });
         expect(() => assertCommerceGenerationFormat(profile, explicit)).toThrow("4k");
+    });
+
+    test("resolves automatic sizes on parameter-mode models to a concrete tier preset", () => {
+        // Mirrors CHANNEL_000013::gpt-image-2.6-flare: pixel sizes, per-tier presets, size default auto.
+        const profile = defaultModelCapabilityConfig().image!;
+        profile.parameters = undefined;
+        profile.size = {
+            parameter: "size",
+            values: ["1024x1024", "1360x1024", "1024x1360", "2048x2048", "2304x1728", "1728x2304"],
+            default: "auto",
+            allowCustom: true,
+            defaultTier: "1k",
+            presets: [
+                { tier: "1k", ratio: "1:1", size: "1024x1024" },
+                { tier: "1k", ratio: "4:3", size: "1360x1024" },
+                { tier: "1k", ratio: "3:4", size: "1024x1360" },
+                { tier: "2k", ratio: "1:1", size: "2048x2048" },
+                { tier: "2k", ratio: "4:3", size: "2304x1728" },
+                { tier: "2k", ratio: "3:4", size: "1728x2304" },
+            ],
+        } as typeof profile.size;
+        profile.resolution = { supported: true, values: ["auto", "1k", "2k"], default: "1k" };
+        const draft = { platform: "douyin", imageType: "detail" };
+        // 自动 must never reach a pixels-only model unchanged, and must use the priced tier.
+        const auto = commerceGenerationFormat(profile, draft, { ratio: "auto", resolution: "auto" });
+        expect(auto).toEqual({ ratio: "1024x1360", resolution: "auto" });
+        expect(commerceGenerationFormatSupported(profile, auto)).toBe(true);
+        expect(() => assertCommerceGenerationFormat(profile, auto)).not.toThrow();
+        expect(commerceImageParameters(profile, auto.ratio, auto.resolution).size).toBe("1024x1360");
+        expect(commerceGenerationFormat(profile, draft, { ratio: "auto", resolution: "2k" }).ratio).toBe("1728x2304");
+        // A ratio label the picker shows is mapped to the model's real pixel size.
+        expect(commerceGenerationFormat(profile, draft, { ratio: "1:1", resolution: "1k" }).ratio).toBe("1024x1024");
+        // An explicit pixel choice is never rewritten.
+        expect(commerceGenerationFormat(profile, draft, { ratio: "2048x2048", resolution: "2k" }).ratio).toBe("2048x2048");
+        // Platforms without a recommendation still avoid a bare auto on this model.
+        expect(commerceImageParameters(profile, commerceGenerationFormat(profile, { platform: "temu", imageType: "detail" }, { ratio: "auto", resolution: "auto" }).ratio, "auto").size).not.toBe("auto");
+    });
+
+    test("keeps 自动 for models that declare it", () => {
+        const profile = defaultModelCapabilityConfig().image!;
+        profile.parameters = undefined;
+        profile.size = { ...profile.size, values: ["auto", "1024x1024"], default: "auto" };
+        profile.resolution = { supported: true, values: ["1k"], default: "1k" };
+        const format = commerceGenerationFormat(profile, { platform: "temu", imageType: "detail" }, { ratio: "auto", resolution: "auto" });
+        expect(format).toEqual({ ratio: "auto", resolution: "1k" });
+        expect(commerceGenerationFormatSupported(profile, format)).toBe(true);
     });
 
     test("shows only aspect ratios for model dimensions", () => {

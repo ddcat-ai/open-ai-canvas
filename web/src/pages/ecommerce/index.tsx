@@ -91,6 +91,7 @@ import {
     manuallyEditedCommerceImage,
     assertCommerceImageReferenceCapacity,
     commerceRegenerationVariation,
+    commerceGenerationFormatSupported,
 } from "./workflow";
 import { normalizeCreativeOptions } from "./creative-controls";
 import { EcommerceProjectHistory } from "./project-history";
@@ -489,7 +490,15 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const requestedCount = draft.imageType === "sku" ? draft.skus.reduce((sum, sku) => sum + sku.count, 0) : draft.count;
     const materialCount = marketingPlanSlots(draft).length;
     const ratioChoices = imageProfile?.size.values.length ? imageProfile.size.values : [imageProfile?.size.default || "1:1"];
-    const ratioDisplayChoices = displayImageSizeChoices(ratioChoices, draft.ratio);
+    // 自动 keeps its own button: parameter-mode models price 自动 as a real size but list only pixels.
+    const ratioAutoChoice = Boolean(imageProfile && !ratioChoices.includes("auto") && (imageProfile.size.default === "auto" || imageProfile.size.defaultTier));
+    const ratioDisplayChoices = displayImageSizeChoices(ratioChoices, draft.ratio).map(({ label, value }) => {
+        // Pick the tier's own size so a 2k request does not quote a 1k pixel preset.
+        const tier = draft.resolution !== "auto" ? draft.resolution : imageProfile?.resolution.default;
+        const preset = imageProfile?.size.presets?.find((item) => item.ratio === label && (!tier || item.tier === tier));
+        return { label, value: preset?.size && ratioChoices.includes(preset.size) ? preset.size : value };
+    });
+    const resolvedImageFormat = imageProfile ? commerceGenerationFormat(imageProfile, draft, draft) : undefined;
     const resolutionChoices = imageProfile?.resolution.supported ? imageProfile.resolution.values : [imageProfile?.quality.default || "auto"];
     const scene = currentCommerceScene(draft);
     const selectedQuickType = scene?.label || labelOf(imageTypes, draft.imageType);
@@ -1185,7 +1194,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             message.error("图片模型无法接收当前商品参考图，请更换模型");
             return;
         }
-        if (!ratioChoices.includes(draft.ratio) || !resolutionChoices.includes(draft.resolution) || quote?.agent == null || quote.vision == null || quote.imageTotal == null) {
+        if (!commerceGenerationFormatSupported(imageProfile, resolvedImageFormat || { ratio: draft.ratio, resolution: draft.resolution }) || quote?.agent == null || quote.vision == null || quote.imageTotal == null) {
             message.error("请等待当前图片参数和模型的服务端报价");
             return;
         }
@@ -1365,7 +1374,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             message.error(errorText(cause));
             return;
         }
-        if (!ratioChoices.includes(draft.ratio) || !resolutionChoices.includes(draft.resolution)) {
+        if (!commerceGenerationFormatSupported(imageProfile, resolvedImageFormat || { ratio: draft.ratio, resolution: draft.resolution })) {
             message.error("所选比例或分辨率不被图片模型支持");
             return;
         }
@@ -2711,10 +2720,16 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                                 <span>
                                     比例{" "}
                                     <small>
-                                        {modelDisplayName(config, draft.imageModel)} 支持 {ratioDisplayChoices.length} 种
+                                        {modelDisplayName(config, draft.imageModel)} 支持 {ratioDisplayChoices.length + (ratioAutoChoice ? 1 : 0)} 种
                                     </small>
                                 </span>
                                 <div className="ecs-ratio-grid" key={draft.imageModel}>
+                                    {ratioAutoChoice ? (
+                                        <button type="button" key="auto" className="ecs-choice" aria-pressed={draft.ratio === "auto"} onClick={() => update("ratio", "auto")}>
+                                            <span className="ecs-ratio-icon" style={ratioPreview(resolvedImageFormat?.ratio || "1:1")} aria-hidden="true" />
+                                            自动
+                                        </button>
+                                    ) : null}
                                     {ratioDisplayChoices.map(({ label, value }) => (
                                         <button type="button" key={label} className="ecs-choice" aria-pressed={ratioLabel(draft.ratio) === label} onClick={() => update("ratio", value)}>
                                             <span className="ecs-ratio-icon" style={ratioPreview(value)} aria-hidden="true" />

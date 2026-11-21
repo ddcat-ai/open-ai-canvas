@@ -216,6 +216,16 @@ export function displayImageSizeChoices(values: string[], current?: string) {
 }
 
 /**
+ * Size of a ratio inside the resolution tier a request is priced at.
+ * Parameter-mode models list every tier's size, so 3:4 on 1k must be
+ * 1024x1360 instead of the 2k 1728x2304 a plain ratio match would pick.
+ */
+export function tierImageSize(presets: Array<{ tier?: string; ratio?: string; size: string }> | undefined, label: string, tier?: string) {
+    const sameRatio = (presets || []).filter((preset) => preset.ratio === label);
+    return (sameRatio.find((preset) => !tier || preset.tier === tier) || sameRatio[0])?.size;
+}
+
+/**
  * The ratio 自动 stands for on platforms with a recommendation: 小红书 and 抖音/快手 3:4; 淘宝/天猫/京东/拼多多/1688
  * 1:1 for main, set, single, white and SKU images and 3:4 for detail pages; Amazon/eBay/Walmart/AliExpress 1:1
  * (A+ and detail modules excepted). Marketing images keep their material slot ratios and banners stay with the

@@ -10,7 +10,7 @@ import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiC
 import { plannerPrompt, parsePlannerOutput, assertCommercePlanCurrent, groundCommerceClaims, assertCommerceDetailRhythm } from "./planner";
 import { commerceDisplayDirective } from "./display-slots";
 import { selectedCreationRequirements, typeValidation } from "./type-config";
-import { labelOf, languages, resolveAutoImageSize, styles } from "./catalog";
+import { commerceAutoRatio, imageSizeLabel, labelOf, languages, styles, supportedImageSize, tierImageSize } from "./catalog";
 import { activeCommerceReferences, commerceModelInstruction, commercePlanningReferenceCount } from "./model-context";
 import { commerceAllowsText, commerceCreativeBrief, normalizeCreativeOptions } from "./creative-controls";
 import { commerceLayoutReferences, commerceReferenceImageInstruction, normalizeReferenceDraft, validateCommerceReferencePlan } from "./reference-plan";
@@ -284,13 +284,41 @@ export function assertCommerceImageReferenceCapacity(referenceCount: number, mod
     if (referenceCount < 0 || referenceCount > limit) throw new Error(`当前图片模型最多接收 ${limit} 张参考图片，当前需要 ${referenceCount} 张；请更换模型或减少图片`);
 }
 
-/** Resolve saved automatic choices against the current model before quoting or submitting. */
+/**
+ * Resolve saved automatic choices against the current model before quoting or submitting.
+ * A saved 自动 becomes the platform/type recommendation as a concrete size inside the
+ * resolution tier being priced; without a recommendation it falls back to the model's own
+ * auto size, then to a real size. Models whose size values are pixels (parameter mode)
+ * cannot receive "auto", so 自动 must never reach them unchanged.
+ */
 export function commerceGenerationFormat(profile: ImageCapabilityConfig | undefined, draft: Pick<EcommerceDraft, "platform" | "imageType"> & Partial<Pick<EcommerceDraft, "typeOptions">>, image: { ratio: string; resolution: string; imageType?: string }) {
     const sizes = profile?.size.values || [];
-    let ratio = resolveAutoImageSize(image.ratio, sizes, draft.platform, draft.imageType === "set" ? "set" : image.imageType || draft.imageType, draft.typeOptions?.purpose);
-    if (ratio === "auto" && profile && !sizes.includes("auto")) ratio = profile.size.default;
     const resolution = image.resolution === "auto" && profile?.resolution.supported && !profile.resolution.values.includes("auto") ? profile.resolution.default : image.resolution;
-    return { ratio, resolution };
+    if (!profile) return { ratio: image.ratio, resolution };
+    if (image.ratio !== "auto" && sizes.includes(image.ratio)) return { ratio: image.ratio, resolution };
+    const tier = resolution !== "auto" ? resolution : profile.resolution.supported ? profile.resolution.default : profile.resolution.default || "";
+    const imageType = draft.imageType === "set" ? "set" : image.imageType || draft.imageType;
+    const purpose = draft.typeOptions?.purpose || "";
+    const label = image.ratio === "auto" ? commerceAutoRatio(draft.platform, imageType, purpose) : imageSizeLabel(image.ratio);
+    if (label) {
+        const tiered = tierImageSize(profile.size.presets, imageSizeLabel(label), tier);
+        if (tiered && sizes.includes(tiered)) return { ratio: tiered, resolution };
+        // Only snap to a size that really carries this ratio; otherwise 自动 stays the model's own choice.
+        const sameRatio = sizes.filter((size) => imageSizeLabel(size) === imageSizeLabel(label));
+        if (sameRatio.length) return { ratio: supportedImageSize(label, sameRatio), resolution };
+        if (sizes.includes(label)) return { ratio: label, resolution };
+    }
+    if (image.ratio === "auto" && sizes.includes("auto")) return { ratio: "auto", resolution };
+    const fallback = tierImageSize(profile.size.presets, imageSizeLabel(image.ratio), tier) || profile.size.presets?.find((preset) => !tier || preset.tier === tier)?.size;
+    if (fallback && sizes.includes(fallback)) return { ratio: fallback, resolution };
+    return { ratio: sizes.find((size) => size !== "auto") || image.ratio, resolution };
+}
+
+/** True when the resolved ratio/resolution can actually be quoted and generated on this model. */
+export function commerceGenerationFormatSupported(profile: ImageCapabilityConfig | undefined, format: { ratio: string; resolution: string }) {
+    if (!profile) return false;
+    const resolutions = profile.resolution.supported ? profile.resolution.values : [profile.quality.default || "auto"];
+    return profile.size.values.includes(format.ratio) && resolutions.includes(format.resolution);
 }
 
 export function assertCommerceGenerationFormat(profile: ImageCapabilityConfig, image: { ratio: string; resolution: string }) {

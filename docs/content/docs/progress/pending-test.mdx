@@ -14,6 +14,13 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 - [ ] 隔离副本演练 PostgreSQL 升级与 `migrate-schema verify`，核对 `model_protocol_releases`、`tasks.protocol_binding_json`、`route_attempts.protocol_binding_json` 与 `channel_models.protocol_release` 索引。
 - [ ] 真实浏览器验收世界引擎（运镜、路径、时间轴、Agent 镜头检查）与短剧精修画布分组、尾帧续接、MiniMax/EvoLink 音频、存储设置地址回填；未做浏览器验收前不将本合并表述为上线完成。
 
+## 商品图片「自动」画幅
+
+- 上游与二开原先只把「自动」换算成平台推荐比例，模型若只声明像素尺寸（参数模式，如 `CHANNEL_000013::gpt-image-2.6-flare`）就无法选回「自动」，提交时还会被「所选比例或分辨率不被图片模型支持」拦住。
+- 现在「自动」按当前清晰度档位取该比例的像素预设（1k 3:4 = 1024x1360、2k 3:4 = 1728x2304），报价、校验、提交使用同一个解析结果；比例按钮也随档位取对应像素，并恢复「自动」选项；模型声明支持 `auto` 时仍保留 `auto`。
+- [x] 专项测试覆盖参数模式模型、按档位取尺寸、显式像素不被改写、保留 `auto` 的模型；`bun run typecheck` 与电商前端测试通过（余 1 项既有失败 `ecommerce long reference media`，与本次无关）。
+- [ ] 在线上用参数模式图片模型分别选「自动」与 1:1/4:3 各生成一张，核对实际出图尺寸与扣费档位一致。
+
 ## WagaAI Midjourney 插件
 
 - 新增独立 `wagaai-midjourney` 声明式上传包，精确适配用户提供的 WagaAI `mj_imagine` 接口；不覆盖原 Midjourney 插件，不修改宿主、数据库或线上部署。
