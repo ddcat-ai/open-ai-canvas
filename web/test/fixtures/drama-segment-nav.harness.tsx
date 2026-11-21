@@ -38,6 +38,8 @@ const api = await import("../../src/services/api/drama");
 const resources = await import("../../src/services/api/resources");
 const { SegmentDialog } = await import("../../src/pages/projects/studio/segment-dialog");
 const { FinalView } = await import("../../src/pages/projects/studio/final-view");
+const cutMedia = await import("../../src/services/drama-cut-media");
+const mediaMetadata = await import("../../src/lib/media-metadata");
 
 const generation = await import("../../src/services/api/generation-task");
 const { createModelChannel, useConfigStore } = await import("../../src/stores/use-config-store");
@@ -183,30 +185,72 @@ function toolbars() {
     return [...document.querySelectorAll('[aria-label="生成设置"]')];
 }
 
-test("成片页提示缺段与旧版，单击直接提交，仅没有可用段时禁用", async () => {
+test("有素材可剪辑及按分镜合成，无素材只显示导入与片场入口", async () => {
     const onCompose = mock(() => {});
+    const onOpenStudio = mock(() => {});
+    spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
+    spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/test/segment-video", release: () => {} });
+    spyOn(mediaMetadata, "probeMediaUrlDurationMs").mockResolvedValue(2800);
     const show = (segments: DramaSegment[]) =>
         act(async () => {
             root.render(
                 <App>
-                    <FinalView projectId="p1" title="短剧" detail={{ ...detail, segments }} aspectRatio="9:16" onOpenSegment={() => {}} onCompose={onCompose} composing={false} />
+                    <FinalView projectId="p1" title="短剧" detail={{ ...detail, segments }} aspectRatio="9:16" onOpenStudio={onOpenStudio} onOpenSegment={() => {}} onCompose={onCompose} composing={false} />
                 </App>,
             );
         });
-    const button = () => [...host.querySelectorAll("button")].find((element) => element.textContent === "合成成品")!;
+    const button = (name: string) => [...host.querySelectorAll("button")].find((element) => element.textContent === name);
     const stale = { ...detail.segments[0], videoStatus: "stale" as const };
     const missing = { ...detail.segments[1], videoStatus: "running" as const, videoResourceId: undefined };
     await show([stale, missing]);
+    expect(host.querySelector('[aria-label="剪辑时间线"]')).not.toBeNull();
+    expect(host.querySelector('iframe,[role="dialog"]')).toBeNull();
     expect(host.textContent).toContain("跳过 1 段未就绪视频");
     expect(host.textContent).toContain("1 段沿用旧版视频");
-    expect(button().disabled).toBe(false);
-    await act(async () => button().click());
+    expect(button("按分镜合成")?.disabled).toBe(false);
+    await act(async () => button("按分镜合成")!.click());
     expect(onCompose).toHaveBeenCalledTimes(1);
     await show([stale]);
-    expect(button().disabled).toBe(false);
+    expect(button("按分镜合成")?.disabled).toBe(false);
     await show([missing]);
-    expect(button().disabled).toBe(true);
-    expect(host.textContent).toContain("还没有可合成的段视频");
+    expect(button("按分镜合成")).toBeUndefined();
+    expect(host.querySelector('video, [aria-label="剪辑时间线"], .cut-inspector')).toBeNull();
+    expect(host.textContent).toContain("本集还没有可剪的视频");
+    expect(button("导入视频")?.disabled).toBe(false);
+    await act(async () => button("去片场")!.click());
+    expect(onOpenStudio).toHaveBeenCalledTimes(1);
+});
+
+test("仅有成片时直接播放和下载，样片确认跟随样片", async () => {
+    spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
+    const approve = mock(() => {});
+    const show = (sample: boolean) =>
+        act(async () =>
+            root.render(
+                <App>
+                    <FinalView
+                        projectId="p1"
+                        title="短剧"
+                        detail={{ ...detail, episode: { ...detail.episode, finalResourceId: "film" }, segments: [] }}
+                        aspectRatio="9:16"
+                        onOpenStudio={() => {}}
+                        onOpenSegment={() => {}}
+                        onCompose={() => {}}
+                        composing={false}
+                        sampleReview={sample ? { approve, pending: false, blocked: false } : undefined}
+                    />
+                </App>,
+            ),
+        );
+    await show(true);
+    expect(host.querySelector('video[aria-label="本集样片"][controls]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="剪辑时间线"], .cut-inspector, details')).toBeNull();
+    expect(host.textContent).toContain("下载成片");
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "确认样片，继续全剧")!.click());
+    expect(approve).toHaveBeenCalledTimes(1);
+    await show(false);
+    expect(host.querySelector('video[aria-label="本集成片"]')).not.toBeNull();
+    expect(host.textContent).not.toContain("确认样片");
 });
 
 test("冲突保留正文并可人工确认，AI 新稿不会自动替换手写稿", async () => {

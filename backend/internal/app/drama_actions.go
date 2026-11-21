@@ -217,14 +217,17 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 		return DramaEpisodeDetail{}, err
 	}
 	settings := parseDramaSettings(p.SettingsJSON)
-	if settings.ReviewMode == DramaReviewSample && episode.Number == 1 {
-		if episode.Stage != model.DramaEpisodeDone || episode.FinalResourceID == "" || episode.FinalStale {
+	if settings.ReviewMode == DramaReviewSample {
+		if episode.Number != 1 || episode.Stage != model.DramaEpisodeDone || episode.FinalResourceID == "" || episode.FinalStale {
 			return DramaEpisodeDetail{}, BadAuthRequest("样片完成后才能确认样片")
 		}
 		if err := s.repo.UpdateDramaProduction(project.ID, map[string]any{"sample_approved": true}); err != nil {
 			return DramaEpisodeDetail{}, err
 		}
 	} else {
+		if settings.ReviewMode != DramaReviewEvery || episode.Stage != model.DramaEpisodeReview || episode.Approved {
+			return DramaEpisodeDetail{}, BadAuthRequest("本集当前不在等待审阅")
+		}
 		segments, err := s.repo.DramaSegments(episode.ID)
 		if err != nil {
 			return DramaEpisodeDetail{}, err
@@ -446,6 +449,18 @@ func (s *Service) UpdateDramaCast(userID string, projectID string, castID string
 	fields, err := applyDramaCastImageFields(cast, req.ImagePrompt, req.ImageStyleID, req.ImageStyleName, req.ImageStylePrompt)
 	if err != nil {
 		return model.DramaCast{}, err
+	}
+	if req.Category != nil {
+		if cast.ParentID != "" {
+			return model.DramaCast{}, BadAuthRequest("造型的创作分类由所属角色决定")
+		}
+		category := strings.TrimSpace(*req.Category)
+		if err := validateDramaCastText(category, "创作分类", 32, false); err != nil {
+			return model.DramaCast{}, err
+		}
+		if category != cast.Category {
+			fields["category"] = category
+		}
 	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)

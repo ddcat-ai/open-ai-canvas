@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 短剧资产创作分类（Schema 110）
+
+`drama_cast_category` 为 `drama_casts` 增加可空的 `category` 列，最多 32 个字符。已有资产在界面显示为「未分类」。基础设定保存分类，造型从所属角色读取。单独调整分类只更新该字段与修改时间，生成任务仍使用原先的素材版本。升级现有库时先备份，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。需要还原旧数据库版本时使用升级前的备份。
+
 ## 模型请求插件发行版（Schema 109）
 
 `model_protocol_releases` 增加 `channel_models.protocol_release` 及索引，保存模型绑定的请求包 SHA-256。`tasks.protocol_binding_json` 和 `route_attempts.protocol_binding_json` 在新任务入队、路由尝试时记录版本、上游型号、能力与报价修订，以及渠道连接的 HMAC。快照仅在服务端使用。历史记录的新增列保持空值。

@@ -41,18 +41,20 @@ export type AgentCanvasContext = {
     discardAgentNodes?: (nodeIds: string[]) => void;
 };
 
+type AgentPageBinding = { context: AgentPageContext; label: string; launcherHost?: HTMLElement | null };
+
 type GlobalAgentStore = {
     /** 平台唯一 Agent 面板的开合状态，跨路由保持。 */
     open: boolean;
     canvas: AgentCanvasContext | null;
-    page: { context: AgentPageContext; label: string } | null;
+    page: AgentPageBinding | null;
     prefillRequest: AgentPrefillRequest | null;
     /** 本机 UI 偏好：在画布里是否停靠到右侧，以及停靠宽度。账号切换不影响。 */
     dock: AgentPanelDockPreference;
     openAgent: () => void;
     closeAgent: () => void;
     setCanvas: (canvas: AgentCanvasContext | null) => void;
-    setPage: (page: { context: AgentPageContext; label: string } | null) => void;
+    setPage: (page: AgentPageBinding | null) => void;
     requestPrefill: (request: Omit<AgentPrefillRequest, "id">) => void;
     clearPrefill: (id: number) => void;
     setDocked: (docked: boolean) => void;
@@ -127,7 +129,7 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
     dock: readDockPreference(),
     openAgent: () => set({ open: true }),
     closeAgent: () => set({ open: false }),
-    setPage: (page) => set((state) => (state.page?.label === page?.label && agentPageContextKey(state.page?.context) === agentPageContextKey(page?.context) ? state : { page })),
+    setPage: (page) => set((state) => (state.page?.launcherHost === page?.launcherHost && state.page?.label === page?.label && agentPageContextKey(state.page?.context) === agentPageContextKey(page?.context) ? state : { page })),
     requestPrefill: (request) =>
         set((state) => ({
             open: true,

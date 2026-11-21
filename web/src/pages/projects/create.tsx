@@ -52,11 +52,12 @@ const RATIOS = [
     { value: "1:1", label: "方形 1:1", w: 12, h: 12 },
 ];
 const LANGUAGES = ["中文普通话", "粤语", "英语", "日语"];
-const REVIEW_MODES: Array<{ value: DramaReviewMode; title: string; detail: string }> = [
-    { value: "sample", title: "先看样片，满意后全剧自动", detail: "先做完第 1 集成片，请你确认一次画风、角色和声线，之后所有集自动跑到成片。" },
-    { value: "every", title: "每集确认提示词", detail: "每集生成视频前停下来，等你审阅各剧情段的视频提示词与参考图。" },
-    { value: "auto", title: "全自动", detail: "不打断，直接从小说跑到成片，可随时在制作台修改重做。" },
+const PRODUCTION_ROUTES: { media: DramaMediaMode; review: DramaReviewMode; title: string; detail: string; start: string }[] = [
+    { media: "manual", review: "every", title: "先做剧本", detail: "先按文本用量计费。看过分镜后，逐集决定何时生成视频。", start: "开始改编剧本与分镜" },
+    { media: "auto", review: "sample", title: "先看样片", detail: "先制作第 1 集。确认画风、声音和节奏后，系统接着生成其余集。", start: "开始制作第 1 集样片" },
+    { media: "auto", review: "auto", title: "一键出片", detail: "从选中章节自动做到成片。文本、参考图和视频按实际用量计费。", start: "一键出片" },
 ];
+const REVIEW_LABELS: Record<DramaReviewMode, string> = { every: "逐集审阅", sample: "确认首集样片", auto: "自动通过" };
 const CAPABILITY_LABEL: Record<DramaCapability, string> = { text: "默认文本", image: "默认图片", video: "剧情段视频" };
 const EPISODE_MODES: Array<{ value: DramaEpisodeMode; title: string; detail: string }> = [
     { value: "chapter", title: "按章分集", detail: "按章节顺序固定分集，默认每章一集，也可以每 2–12 章合成一集；可以只放第 1 集，之后在制作台追加。单章不超过 1.2 万字。" },
@@ -327,6 +328,7 @@ export default function DramaCreatePage() {
     // 草稿不要求模型齐全（服务端只在开工时检查），但画幅与续接方式仍会被服务端校验；分辨率给不出时按模型默认。
     const canSaveDraft = Boolean(analysis && selectedIndexes.length && name.trim() && resolvedModels && !videoRatioProblem && !tailFrameProblem && !tooLong && !create.isPending);
     const canStart = canSaveDraft && missingCapabilities.length === 0;
+    const productionRoute = PRODUCTION_ROUTES.find((route) => route.media === mediaMode && route.review === reviewMode);
     const reservedCount = analysis ? analysis.chapters.length - selectedIndexes.length : 0;
     // 超长章节的提示按选择拆开：选中的必须拆开才能开工，没选中的只提醒加入制作前要拆。
     const issues = useMemo(() => {
@@ -502,6 +504,50 @@ export default function DramaCreatePage() {
 
                 {/* 中：风格与审阅，下方原文预览 */}
                 <main className="drama-compose-main thin-scrollbar">
+                    <section aria-label="制作路线">
+                        <div className="drama-section-title">
+                            <h2>制作路线</h2>
+                        </div>
+                        <div className="drama-review-modes" role="group" aria-label="选择制作路线">
+                            {PRODUCTION_ROUTES.map((route) => (
+                                <button
+                                    key={route.title}
+                                    type="button"
+                                    className="drama-review-mode"
+                                    aria-pressed={route === productionRoute}
+                                    onClick={() => {
+                                        setMediaMode(route.media);
+                                        setReviewMode(route.review);
+                                    }}
+                                >
+                                    <span className="drama-radio" aria-hidden />
+                                    <span>
+                                        <strong>{route.title}</strong>
+                                        <span>{route.detail}</span>
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                        <details className="drama-route-options">
+                            <summary>自定义生成与审阅{!productionRoute && ` · ${REVIEW_LABELS[reviewMode]}`}</summary>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                                <label>
+                                    媒体生成
+                                    <Select
+                                        className="w-full"
+                                        aria-label="媒体生成"
+                                        value={mediaMode}
+                                        onChange={setMediaMode}
+                                        options={(Object.keys(MEDIA_MODE_LABEL) as DramaMediaMode[]).map((value) => ({ value, label: value === "manual" ? "手动放行" : "自动生成" }))}
+                                    />
+                                </label>
+                                <label>
+                                    审阅方式
+                                    <Select className="w-full" aria-label="审阅方式" value={reviewMode} onChange={setReviewMode} options={(Object.keys(REVIEW_LABELS) as DramaReviewMode[]).map((value) => ({ value, label: REVIEW_LABELS[value] }))} />
+                                </label>
+                            </div>
+                        </details>
+                    </section>
                     <section>
                         <div className="drama-section-title">
                             <h2>素材与分集</h2>
@@ -567,23 +613,6 @@ export default function DramaCreatePage() {
                         </div>
                         <StoryboardRules value={storyboard} onChange={setStoryboard} episodeSeconds={episodeSeconds} maxVideoSeconds={videoOption?.maxVideoSeconds} videoModelLabel={resolvedModels?.video?.label} />
                     </section>
-                    <section>
-                        <div className="drama-section-title">
-                            <h2>审阅方式</h2>
-                            <span>只在关键点打断你</span>
-                        </div>
-                        <div className="drama-review-modes" role="radiogroup" aria-label="审阅方式">
-                            {REVIEW_MODES.map((mode) => (
-                                <button key={mode.value} type="button" role="radio" aria-checked={reviewMode === mode.value} className="drama-review-mode" onClick={() => setReviewMode(mode.value)}>
-                                    <span className="drama-radio" />
-                                    <span>
-                                        <strong>{mode.title}</strong>
-                                        <span>{mode.detail}</span>
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
-                    </section>
                     {previewChapter ? (
                         <section className="drama-compose-preview">
                             <div className="drama-section-title">
@@ -625,23 +654,6 @@ export default function DramaCreatePage() {
                                 <div className="drama-option-label">对白语言</div>
                                 <Select className="w-full" value={language} onChange={setLanguage} options={LANGUAGES.map((value) => ({ value, label: value }))} />
                             </label>
-                        </div>
-                        <div>
-                            <div className="drama-option-label">生成节奏</div>
-                            <div className="drama-media-modes" role="radiogroup" aria-label="生成节奏">
-                                {(Object.keys(MEDIA_MODE_LABEL) as DramaMediaMode[]).map((mode) => (
-                                    <button key={mode} type="button" role="radio" aria-checked={mediaMode === mode} className="drama-media-mode" onClick={() => setMediaMode(mode)}>
-                                        <span className="drama-radio" />
-                                        <span>
-                                            <strong>
-                                                {MEDIA_MODE_LABEL[mode].title}
-                                                {mode === "manual" ? <em>推荐</em> : null}
-                                            </strong>
-                                            <span>{MEDIA_MODE_LABEL[mode].detail}</span>
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
                         </div>
                         <div>
                             <div className="drama-option-label">段落衔接</div>
@@ -748,7 +760,7 @@ export default function DramaCreatePage() {
                         {estimate?.note ? <div className="text-[var(--fs-micro)] text-foreground/40">{estimate.note}</div> : null}
                         {!selectedIndexes.length ? <div className="text-[var(--fs-tiny)] text-[var(--status-error)]">请至少选择 1 章</div> : null}
                         <Button type="primary" size="large" block icon={<Play className="size-4" />} disabled={!canStart} loading={create.isPending && create.variables === true} onClick={() => create.mutate(true)}>
-                            {mediaMode === "manual" ? "开始改编剧本与分镜" : "开始自动制作"}
+                            {productionRoute?.start ?? (mediaMode === "manual" ? "开始改编剧本与分镜" : "按自定义路线开工")}
                             {reservedCount && selectedIndexes.length ? `（${formatCount(selectedIndexes.length)} 章）` : ""}
                         </Button>
                         <Button size="large" block disabled={!canSaveDraft} loading={create.isPending && create.variables === false} onClick={() => create.mutate(false)}>

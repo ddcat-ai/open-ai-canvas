@@ -427,11 +427,12 @@ type UpdateDramaSettingsRequest struct {
 }
 
 type DramaProductionView struct {
-	Status             string        `json:"status"`
-	Stage              string        `json:"stage"`
-	PauseReason        string        `json:"pauseReason"`
-	Settings           DramaSettings `json:"settings"`
-	BudgetMicrocredits int64         `json:"budgetMicrocredits"`
+	Status             string          `json:"status"`
+	Stage              string          `json:"stage"`
+	PauseReason        string          `json:"pauseReason"`
+	NextAction         DramaNextAction `json:"nextAction"`
+	Settings           DramaSettings   `json:"settings"`
+	BudgetMicrocredits int64           `json:"budgetMicrocredits"`
 	// SpentMicrocredits 是作品已实际扣费的总额：流水线任务加关联画布上的精修任务，按订单结算实收计（退回不计）。
 	// CanvasSpentMicrocredits 是其中画布精修的部分；HeldMicrocredits 是尚未结算订单的冻结额（冻结中）。
 	// 预算按 SpentMicrocredits + HeldMicrocredits 保守判断。
@@ -451,6 +452,48 @@ type DramaProductionView struct {
 	WordCount            int `json:"wordCount"`
 	ReservedChapterCount int `json:"reservedChapterCount"`
 	ReservedWordCount    int `json:"reservedWordCount"`
+}
+
+// DramaNextAction 是作品级制作入口展示的下一步。动作只引用已有服务端能力，
+// 页面不再根据集状态自行拼出互相冲突的主按钮。
+type DramaNextAction struct {
+	Action               string `json:"action"`
+	Reason               string `json:"reason"`
+	NextEpisodeID        string `json:"nextEpisodeId,omitempty"`
+	NextEpisodeNumber    int    `json:"nextEpisodeNumber,omitempty"`
+	NextSegmentIndex     *int   `json:"nextSegmentIndex,omitempty"`
+	RequiresConfirmation bool   `json:"requiresConfirmation"`
+	RecoverableCount     int    `json:"recoverableCount"`
+	FailedCount          int    `json:"failedCount"`
+	AwaitingMediaCount   int    `json:"awaitingMediaCount"`
+}
+
+// DramaWorkflowStep 是项目总览里的固定工序状态。状态由服务端按当前作品数据计算，
+// 前端只负责把它呈现成导航和可点击的进度表。
+type DramaWorkflowStep struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	State  string `json:"state"`
+	Done   int    `json:"done"`
+	Total  int    `json:"total"`
+	Detail string `json:"detail"`
+}
+
+// DramaWorkflowSnapshot 是项目级工作流读模型。它把“现在进行到哪、系统在做什么、
+// 用户是否需要介入”收敛成一个响应，避免每个页面自己拼状态。
+type DramaWorkflowSnapshot struct {
+	Phase              string              `json:"phase"`
+	PhaseLabel         string              `json:"phaseLabel"`
+	Progress           int                 `json:"progress"`
+	CompletedEpisodes  int                 `json:"completedEpisodes"`
+	TotalEpisodes      int                 `json:"totalEpisodes"`
+	RunningJobs        int64               `json:"runningJobs"`
+	QueuedJobs         int64               `json:"queuedJobs"`
+	FailedItems        int                 `json:"failedItems"`
+	ReviewItems        int                 `json:"reviewItems"`
+	AwaitingMediaCount int                 `json:"awaitingMediaCount"`
+	Steps              []DramaWorkflowStep `json:"steps"`
+	PrimaryAction      DramaNextAction     `json:"primaryAction"`
 }
 
 // DramaEpisodeStats 按剧情段统计进度：视频提示词写好几段、视频生成几段、失败几段。
@@ -561,11 +604,12 @@ type DramaJobDetail struct {
 }
 
 type DramaSummary struct {
-	Project    model.Project       `json:"project"`
-	Production DramaProductionView `json:"production"`
-	Episodes   []DramaEpisodeRow   `json:"episodes"`
-	JobCounts  map[string]int64    `json:"jobCounts"`
-	Inbox      []DramaInboxItem    `json:"inbox"`
+	Project    model.Project         `json:"project"`
+	Production DramaProductionView   `json:"production"`
+	Workflow   DramaWorkflowSnapshot `json:"workflow"`
+	Episodes   []DramaEpisodeRow     `json:"episodes"`
+	JobCounts  map[string]int64      `json:"jobCounts"`
+	Inbox      []DramaInboxItem      `json:"inbox"`
 	// InboxCount 是待处理条目的真实总数（含未列入列表的失败剧情段）；InboxFailureCount 是其中的失败项总数。
 	InboxCount        int `json:"inboxCount"`
 	InboxFailureCount int `json:"inboxFailureCount"`
@@ -739,6 +783,7 @@ type DramaCastLookRequest struct {
 }
 
 type UpdateDramaCastRequest struct {
+	Category          *string   `json:"category"`
 	Name              *string   `json:"name"`
 	Aliases           *[]string `json:"aliases"`
 	Appearance        *string   `json:"appearance"`
@@ -753,6 +798,7 @@ type UpdateDramaCastRequest struct {
 
 type CreateDramaCastRequest struct {
 	Kind             string `json:"kind"`
+	Category         string `json:"category"`
 	Name             string `json:"name"`
 	Appearance       string `json:"appearance"`
 	Description      string `json:"description"`

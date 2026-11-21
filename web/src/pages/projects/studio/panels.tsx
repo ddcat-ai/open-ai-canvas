@@ -71,6 +71,7 @@ import { CastVoiceField, CastVoicePreview } from "./cast-voice";
 import { CastLooks } from "./cast-looks";
 import { CastImageFields, type CastImageFieldsValue } from "./cast-image-fields";
 import { CastCreateDialog } from "./cast-create-dialog";
+import { castCategories, CastCategoryInput } from "./cast-category";
 import { CastProjectImport } from "./cast-project-import";
 
 // 制作台的三个整页视图：设定（角色 / 道具 / 场景）、待处理、制作设置。都在主区域内展示，不使用抽屉遮挡。
@@ -109,11 +110,10 @@ export function CastPanel({
     cast,
     ratios,
     focusId,
-    retrying,
     assetsPending,
     releasing,
     onFocus,
-    onRetry,
+    onOpenInbox,
     onChanged,
     onReleaseAssets,
     onOpenCanvas,
@@ -123,11 +123,10 @@ export function CastPanel({
     cast: DramaCast[];
     ratios: CastRatios;
     focusId: string;
-    retrying: boolean;
     assetsPending: boolean;
     releasing: boolean;
     onFocus: (id: string) => void;
-    onRetry: () => void;
+    onOpenInbox: () => void;
     onChanged: () => void;
     onReleaseAssets: () => void;
     /** 把设定投送到精修画布（已投送则定位）。 */
@@ -136,6 +135,7 @@ export function CastPanel({
     canvasOpening?: string;
 }) {
     const [kind, setKind] = useState<CastTab>("character");
+    const [category, setCategory] = useState<string>();
     const [filter, setFilter] = useState<CastFilter>("all");
     const [creating, setCreating] = useState(false);
     const [importing, setImporting] = useState(false);
@@ -146,7 +146,11 @@ export function CastPanel({
         if (focusedKind) setKind((current) => (focusedParent ? (current === "character" ? current : "look") : focusedKind));
     }, [focusId, focusedKind, focusedParent]);
     const bases = cast.filter((item) => !item.parentId);
-    const ofKind = kind === "look" ? cast.filter((item) => item.parentId) : bases.filter((item) => item.kind === kind);
+    const kindItems = kind === "look" ? cast.filter((item) => item.parentId) : bases.filter((item) => item.kind === kind);
+    const baseCategory = new Map(bases.map((item) => [item.id, item.category || ""]));
+    const categoryOf = (item: DramaCast) => baseCategory.get(item.parentId || item.id) || "";
+    const categories = castCategories(kind === "look" ? "character" : kind, bases);
+    const ofKind = category === undefined ? kindItems : kindItems.filter((item) => categoryOf(item) === category);
     const failed = cast.filter((item) => item.imageStatus === "failed").length;
     const count = (predicate: (item: DramaCast) => boolean) => ofKind.filter(predicate).length;
     const filters: Array<[CastFilter, string, number]> = [
@@ -161,7 +165,7 @@ export function CastPanel({
         if (filter === "locked") return item.locked;
         return true;
     });
-    const active = focused && (kind === "look" ? focused.parentId : focused.kind === kind) ? focused : list[0];
+    const active = focused && list.some((item) => item.id === focused.id || item.id === focused.parentId) ? focused : list[0];
     const kindRatio = castRatio(kind === "look" ? "character" : kind, ratios);
     const tabLabel = (value: CastTab) => (value === "look" ? "造型" : CAST_KIND_LABEL[value]);
     // 导入或外部保存后回填新设定；媒体轮询和锁定状态变化不打断正在输入的表单。
@@ -169,6 +173,7 @@ export function CastPanel({
         ? JSON.stringify([
               active.id,
               active.name,
+              active.category,
               active.lookName,
               active.appearance,
               active.aliasesJson,
@@ -195,6 +200,7 @@ export function CastPanel({
                                 aria-selected={kind === value}
                                 onClick={() => {
                                     setKind(value);
+                                    setCategory(undefined);
                                     setFilter("all");
                                 }}
                             >
@@ -203,6 +209,17 @@ export function CastPanel({
                             </button>
                         ))}
                     </div>
+                    <Select
+                        aria-label="筛选创作分类"
+                        showSearch
+                        optionFilterProp="label"
+                        className="drama-category-filter"
+                        allowClear
+                        placeholder="全部创作分类"
+                        value={category}
+                        onChange={setCategory}
+                        options={[{ value: "", label: "未分类" }, ...categories.map((name) => ({ value: name, label: name }))]}
+                    />
                     <div className="drama-filters" role="group" aria-label="筛选">
                         {filters.map(([key, label, value]) => (
                             <button key={key} type="button" className={`drama-filter ${key === "failed" && value ? "is-alert" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -220,8 +237,8 @@ export function CastPanel({
                         </Button>
                     </div>
                     {failed ? (
-                        <Button className="!ml-auto" icon={<RotateCcw className="size-4" />} loading={retrying} onClick={onRetry}>
-                            重试失败的 {failed} 个
+                        <Button className="!ml-auto" icon={<Inbox className="size-4" />} onClick={onOpenInbox}>
+                            查看失败原因 · {failed}
                         </Button>
                     ) : null}
                 </div>
@@ -268,6 +285,7 @@ export function CastPanel({
                                     </div>
                                     <div className="drama-cast-card-body">
                                         <strong>{item.lookName || item.name}</strong>
+                                        {categoryOf(item) && <span className="drama-category-badge">{categoryOf(item)}</span>}
                                         <span>
                                             {item.parentId
                                                 ? `${cast.find((base) => base.id === item.parentId)?.name || item.name} · ${item.imageStyleName || "沿用作品风格"}`
@@ -295,7 +313,7 @@ export function CastPanel({
                     {!list.length ? (
                         <div className="drama-empty">
                             <UserRound className="size-7" />
-                            <span>{ofKind.length ? "没有符合筛选的设定" : kind === "look" ? "选择角色后可添加造型，或从已有作品关联素材" : `可新增${CAST_KIND_LABEL[kind]}，也可从已有作品关联素材`}</span>
+                            <span>{category !== undefined || filter !== "all" ? "没有符合筛选的设定" : kind === "look" ? "选择角色后可添加造型，或从已有作品关联素材" : `可新增${CAST_KIND_LABEL[kind]}，也可从已有作品关联素材`}</span>
                         </div>
                     ) : null}
                 </div>
@@ -306,6 +324,7 @@ export function CastPanel({
                         key={activeFormKey}
                         projectId={projectId}
                         cast={active}
+                        categories={categories}
                         parent={active.parentId ? cast.find((item) => item.id === active.parentId) : undefined}
                         looks={cast.filter((item) => item.parentId === active.id)}
                         ratios={ratios}
@@ -323,9 +342,13 @@ export function CastPanel({
                 <CastCreateDialog
                     projectId={projectId}
                     initialKind={kind === "look" ? "character" : kind}
+                    initialCategory={category}
+                    cast={cast}
                     onClose={() => setCreating(false)}
                     onCreated={(item) => {
                         setKind(item.kind);
+                        setCategory(undefined);
+                        setFilter("all");
                         onFocus(item.id);
                         onChanged();
                     }}
@@ -339,6 +362,7 @@ export function CastPanel({
 function CastEditor({
     projectId,
     cast,
+    categories,
     parent,
     looks,
     ratios,
@@ -348,6 +372,7 @@ function CastEditor({
 }: {
     projectId: string;
     cast: DramaCast;
+    categories: string[];
     parent?: DramaCast;
     looks: DramaCast[];
     ratios: CastRatios;
@@ -358,6 +383,7 @@ function CastEditor({
     const { message, modal } = App.useApp();
     const [previewing, setPreviewing] = useState(false);
     const [name, setName] = useState(cast.lookName || cast.name);
+    const [category, setCategory] = useState(cast.category || "");
     const [aliases, setAliases] = useState(parseList(cast.aliasesJson));
     const [appearance, setAppearance] = useState(cast.appearance);
     const [voiceInstructions, setVoiceInstructions] = useState(cast.voiceInstructions);
@@ -368,14 +394,16 @@ function CastEditor({
     const isLook = Boolean(cast.parentId);
     const impactQuery = useQuery({ queryKey: dramaKeys.castImpact(projectId, cast.id), queryFn: ({ signal }) => getDramaCastImpact(projectId, cast.id, signal) });
     const imageDirty = (["imagePrompt", "imageStyleId", "imageStyleName", "imageStylePrompt"] as const).some((key) => (imageFields[key] || "") !== (cast[key] || ""));
-    const dirty =
+    const contentDirty =
         imageDirty ||
         name !== (cast.lookName || cast.name) ||
         appearance !== cast.appearance ||
         voiceInstructions !== cast.voiceInstructions ||
         aliases.join("|") !== parseList(cast.aliasesJson).join("|") ||
         (isLook && ((from || 0) !== (cast.lookFromChapter || 0) || (to || 0) !== (cast.lookToChapter || 0)));
-    const fields = { name, aliases, appearance, voiceInstructions, ...imageFields };
+    const categoryDirty = !isLook && category.trim() !== (cast.category || "");
+    const dirty = contentDirty || categoryDirty;
+    const fields = { ...(contentDirty ? { name, aliases, appearance, voiceInstructions, ...imageFields } : {}), ...(categoryDirty ? { category: category.trim() } : {}) };
     const saveFields = () => (isLook ? updateDramaCastLook(projectId, cast.id, { lookName: name, appearance, ...imageFields, fromChapter: from || 0, toChapter: to || 0, restyleSegments: restyle }) : updateDramaCast(projectId, cast.id, fields));
     const save = useMutation({
         mutationFn: async () => {
@@ -465,6 +493,13 @@ function CastEditor({
             <Field label={isLook ? "造型名称" : "名称"}>
                 <Input value={name} maxLength={60} disabled={busy} onChange={(event) => setName(event.target.value)} aria-label={isLook ? "造型名称" : "名称"} />
             </Field>
+            {isLook ? (
+                parent?.category && <p className="drama-editor-note">创作分类 · {parent.category}（随角色）</p>
+            ) : (
+                <Field label="创作分类">
+                    <CastCategoryInput values={categories} value={category} disabled={busy} onChange={setCategory} />
+                </Field>
+            )}
             {isCharacter ? (
                 <Field label="别名与称呼" hint="剧本里这些称呼都会归到此角色">
                     <Select mode="tags" className="w-full" value={aliases} onChange={setAliases} tokenSeparators={[",", "，", "、"]} placeholder="输入后回车" open={false} suffixIcon={null} aria-label="别名与称呼" />
@@ -652,10 +687,8 @@ export function InboxPanel({
     failureCount,
     castById,
     retrying,
-    retryingGroup,
     releasing,
     onRetryAll,
-    onRetryGroup,
     onOpen,
     onOpenSettings,
     onReleaseAll,
@@ -664,9 +697,7 @@ export function InboxPanel({
     failureCount?: number;
     castById: Map<string, DramaCast>;
     retrying: boolean;
-    retryingGroup: string;
-    onRetryAll: () => void;
-    onRetryGroup: (key: string, items: DramaInboxItem[]) => void;
+    onRetryAll?: () => void;
     onOpen: (item: DramaInboxItem) => void;
     onOpenSettings: () => void;
     releasing: boolean;
@@ -696,12 +727,12 @@ export function InboxPanel({
                                 </span>
                             ) : null}
                             <span>共 {groups.length} 类</span>
-                            {failures > listedFailures ? <span>将重试全部失败项，不只是下列已列出的</span> : null}
+                            {failures > listedFailures ? <span>已列出 {listedFailures} 项失败</span> : null}
                         </div>
                     ) : null}
-                    {failures ? (
+                    {failures && onRetryAll ? (
                         <Button className="!ml-auto" icon={<RotateCcw className="size-4" />} loading={retrying} onClick={onRetryAll}>
-                            全部重试
+                            重试全剧 {failures} 项失败
                         </Button>
                     ) : null}
                 </div>
@@ -709,20 +740,13 @@ export function InboxPanel({
                     {groups.length ? (
                         <div className="drama-inbox">
                             {groups.map((group) => {
-                                const retryable = group.kind === "cast_failed" || group.kind === "segment_failed";
                                 return (
                                     <article key={group.key} className={`drama-inbox-card is-${group.severity}`}>
                                         <header className="drama-inbox-card-head">
                                             <span className={`drama-inbox-icon is-${group.severity}`}>{GROUP_ICON[group.kind]}</span>
                                             <div className="min-w-0 flex-1">
                                                 <h3>{group.title}</h3>
-                                                {group.kind === "review" ? (
-                                                    <p>核对各段视频提示词与参考图后继续生成视频</p>
-                                                ) : group.kind === "cast_failed" ? (
-                                                    <p>可修改外观描述后重新生成，或直接重试</p>
-                                                ) : group.kind === "media_ready" ? (
-                                                    <p>{group.items[0].detail}</p>
-                                                ) : null}
+                                                {group.kind === "review" ? <p>{group.items[0].detail}</p> : group.kind === "cast_failed" ? <p>可修改外观描述后重新生成，或直接重试</p> : group.kind === "media_ready" ? <p>{group.items[0].detail}</p> : null}
                                             </div>
                                             <div className="drama-inbox-card-actions">
                                                 {group.kind === "paused" ? (
@@ -733,11 +757,6 @@ export function InboxPanel({
                                                 {group.kind === "media_ready" ? (
                                                     <Button size="small" type="primary" icon={<Play className="size-3.5" />} loading={releasing} onClick={onReleaseAll}>
                                                         全部开始生成
-                                                    </Button>
-                                                ) : null}
-                                                {retryable ? (
-                                                    <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={retryingGroup === group.key} onClick={() => onRetryGroup(group.key, group.items)}>
-                                                        重试{group.items.length > 1 ? ` ${group.items.length} 项` : ""}
                                                     </Button>
                                                 ) : null}
                                                 {group.items.length === 1 && group.kind !== "paused" && group.kind !== "media_ready" ? (

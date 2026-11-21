@@ -2,10 +2,11 @@ import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access
 import { createClientUUID } from "@/lib/client-id";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { App, Button } from "antd";
+import { createPortal } from "react-dom";
 import { appQueryClient } from "@/lib/query-client";
 import { sameAgentRequestTarget, type AgentRequestTarget } from "@/lib/agent-page-context";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
+import { Bot, EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { observeCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/lib/canvas/canvas-asset-dnd";
@@ -193,6 +194,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const canvasPrefillRequest = useGlobalAgentStore((state) => state.canvas?.prefillRequest ?? null);
     const pageContext = useGlobalAgentStore((state) => (state.canvas ? undefined : state.page?.context));
     const pageLabel = useGlobalAgentStore((state) => (state.canvas ? "" : state.page?.label || ""));
+    const launcherHost = useGlobalAgentStore((state) => !state.canvas && state.page?.launcherHost);
     const globalPrefillRequest = useGlobalAgentStore((state) => state.prefillRequest);
     const clearGlobalPrefill = useGlobalAgentStore((state) => state.clearPrefill);
     const onFocusNode = useGlobalAgentStore((state) => state.canvas?.onFocusNode);
@@ -2487,7 +2489,16 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
 
     return (
         <>
-            <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open} onOpen={onOpen} />
+            {launcherHost ? (
+                createPortal(
+                    <Button icon={<Bot className="size-4" />} aria-label={open ? "收起创作助手" : approval ? "打开助手查看待审批事项" : "打开创作助手"} aria-expanded={open} onClick={open ? onCollapse : onOpen}>
+                        <span className="hidden md:inline">{approval ? "助手待审批" : "创作助手"}</span>
+                    </Button>,
+                    launcherHost,
+                )
+            ) : (
+                <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open} onOpen={onOpen} />
+            )}
             <AnimatePresence>
                 {open ? (
                     <motion.aside

@@ -28,6 +28,7 @@ export const JOB_STATUS_LABEL: Record<string, string> = {
     canceled: "已取消",
     cancelled: "已取消",
     rejected: "提交被拒绝",
+    auto_rewrite: "输出校验未通过，已排队重写",
 };
 
 export function JobStatusIcon({ status }: { status: string }) {

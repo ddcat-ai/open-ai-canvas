@@ -1,4 +1,5 @@
 import { hasSkillLibraryAccess } from "@/lib/skill-access";
+import { normalizeDramaSummary, type DramaSummaryResponse } from "@/lib/drama/workflow";
 import { compactApiParams, http } from "@/services/api/request";
 import type { Project } from "@/services/api/projects";
 import type { ThinkingRequest } from "@/lib/text-thinking";
@@ -142,10 +143,49 @@ export type DramaEpisodeStage = "queued" | "script" | "prompts" | "review" | "vi
 
 export type DramaMediaStatus = "" | "draft" | "queued" | "running" | "ready" | "failed" | "stale" | "skipped";
 
+export type DramaNextActionKind = "start" | "resume" | "release_media" | "review" | "retry_failed" | "wait" | "complete" | "blocked";
+
+export type DramaNextAction = {
+    action: DramaNextActionKind;
+    reason: string;
+    nextEpisodeId?: string;
+    nextEpisodeNumber?: number;
+    nextSegmentIndex?: number;
+    requiresConfirmation: boolean;
+    recoverableCount: number;
+    failedCount: number;
+    awaitingMediaCount: number;
+};
+
+export type DramaWorkflowStep = {
+    key: "script" | "prompts" | "media" | "final" | string;
+    label: string;
+    state: "todo" | "active" | "done" | "blocked" | string;
+    done: number;
+    total: number;
+    detail: string;
+};
+
+export type DramaWorkflowSnapshot = {
+    phase: "setup" | "writing" | "review" | "media" | "final" | "blocked" | string;
+    phaseLabel: string;
+    progress: number;
+    completedEpisodes: number;
+    totalEpisodes: number;
+    runningJobs: number;
+    queuedJobs: number;
+    failedItems: number;
+    reviewItems: number;
+    awaitingMediaCount: number;
+    steps: DramaWorkflowStep[];
+    primaryAction: DramaNextAction;
+};
+
 export type DramaProductionView = {
     status: DramaStatus;
     stage: "bible" | "produce" | "done";
     pauseReason: string;
+    nextAction: DramaNextAction;
     settings: DramaSettings;
     budgetMicrocredits: number;
     /** 作品已实际扣费：流水线任务加关联精修画布上的生成任务，按计费订单的实收汇总。 */
@@ -207,6 +247,7 @@ export type DramaInboxItem = {
 export type DramaSummary = {
     project: Project;
     production: DramaProductionView;
+    workflow: DramaWorkflowSnapshot;
     episodes: DramaEpisodeRow[];
     jobCounts: Partial<Record<"queued" | "running" | "succeeded" | "failed" | "canceled", number>>;
     inbox: DramaInboxItem[];
@@ -413,6 +454,7 @@ export type DramaCast = {
     id: string;
     projectId: string;
     kind: DramaCastKind;
+    category?: string;
     name: string;
     aliasesJson: string;
     role: string;
@@ -561,7 +603,7 @@ export function estimateDrama(input: { chapterCount: number; wordCount: number; 
 }
 
 export function createDrama(input: CreateDramaInput) {
-    return http.post<DramaSummary>("/dramas", withoutRestrictedSkillRefs(input), { timeout: 120_000 });
+    return http.post<DramaSummaryResponse>("/dramas", withoutRestrictedSkillRefs(input), { timeout: 120_000 }).then(normalizeDramaSummary);
 }
 
 export function getDramaDraft(projectId: string, signal?: AbortSignal) {
@@ -570,7 +612,7 @@ export function getDramaDraft(projectId: string, signal?: AbortSignal) {
 
 /** 整体替换从未开工的草稿；start=true 时替换后直接开工。 */
 export function saveDramaDraft(projectId: string, input: CreateDramaInput) {
-    return http.put<DramaSummary>(`${base(projectId)}/draft`, withoutRestrictedSkillRefs(input), { timeout: 120_000 });
+    return http.put<DramaSummaryResponse>(`${base(projectId)}/draft`, withoutRestrictedSkillRefs(input), { timeout: 120_000 }).then(normalizeDramaSummary);
 }
 
 export function deleteDrama(projectId: string) {
@@ -578,19 +620,19 @@ export function deleteDrama(projectId: string) {
 }
 
 export function getDrama(projectId: string, signal?: AbortSignal) {
-    return http.get<DramaSummary>(base(projectId), { signal });
+    return http.get<DramaSummaryResponse>(base(projectId), { signal }).then(normalizeDramaSummary);
 }
 
 export function updateDramaSettings(projectId: string, input: { settings?: DramaSettings; budgetMicrocredits?: number }) {
-    return http.patch<DramaSummary>(`${base(projectId)}/settings`, withoutRestrictedSkillRefs(input));
+    return http.patch<DramaSummaryResponse>(`${base(projectId)}/settings`, withoutRestrictedSkillRefs(input)).then(normalizeDramaSummary);
 }
 
 export function startDrama(projectId: string) {
-    return http.post<DramaSummary>(`${base(projectId)}/start`);
+    return http.post<DramaSummaryResponse>(`${base(projectId)}/start`).then(normalizeDramaSummary);
 }
 
 export function pauseDrama(projectId: string) {
-    return http.post<DramaSummary>(`${base(projectId)}/pause`);
+    return http.post<DramaSummaryResponse>(`${base(projectId)}/pause`).then(normalizeDramaSummary);
 }
 
 export function retryFailedDrama(projectId: string) {
@@ -697,7 +739,7 @@ export function listDramaCast(projectId: string, signal?: AbortSignal) {
 }
 
 export type DramaCastImageStyle = Pick<DramaCast, "imageStyleId" | "imageStyleName" | "imageStylePrompt">;
-export type CreateDramaCastInput = DramaCastImageStyle & { kind: DramaCastKind; name: string; appearance: string; description?: string; imagePrompt?: string };
+export type CreateDramaCastInput = DramaCastImageStyle & { kind: DramaCastKind; category?: string; name: string; appearance: string; description?: string; imagePrompt?: string };
 
 export function createDramaCast(projectId: string, input: CreateDramaCastInput) {
     return http.post<{ cast: DramaCast }>(`${base(projectId)}/cast`, input);
@@ -712,7 +754,7 @@ export function rebuildDramaCastImagePrompt(projectId: string, castId: string, i
     return http.post<{ imagePrompt: string }>(`${base(projectId)}/cast/${encodeURIComponent(castId)}/image-prompt`, input);
 }
 
-export type DramaCastPatch = Partial<Pick<DramaCast, "name" | "appearance" | "description" | "voiceInstructions" | "locked" | "imagePrompt">> & DramaCastImageStyle & { aliases?: string[] };
+export type DramaCastPatch = Partial<Pick<DramaCast, "name" | "category" | "appearance" | "description" | "voiceInstructions" | "locked" | "imagePrompt">> & DramaCastImageStyle & { aliases?: string[] };
 
 export function updateDramaCast(projectId: string, castId: string, patch: DramaCastPatch) {
     return http.patch<{ cast: DramaCast }>(`${base(projectId)}/cast/${encodeURIComponent(castId)}`, patch);
@@ -777,7 +819,7 @@ export function regenerateDramaCasts(projectId: string, kind: DramaCastKind, res
 
 /** 手动模式下放行生成：assets 只生成参考图，episodes 生成指定集的参考图与段视频，all 全部开始。 */
 export function releaseDramaMedia(projectId: string, target: "assets" | "episodes" | "all", episodeIds?: string[]) {
-    return http.post<DramaSummary>(`${base(projectId)}/media/release`, { target, ...(episodeIds ? { episodeIds } : {}) });
+    return http.post<DramaSummaryResponse>(`${base(projectId)}/media/release`, { target, ...(episodeIds ? { episodeIds } : {}) }).then(normalizeDramaSummary);
 }
 
 // ===== 精修画布 =====

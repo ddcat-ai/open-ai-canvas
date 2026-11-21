@@ -23,10 +23,12 @@ type Props = {
     /** 作品指定的视频分辨率；批量换模型时新模型给不出就按它自己的默认档出片。 */
     videoResolution?: string;
     busy: boolean;
+    focused?: number;
+    onFocusSegment: (index: number) => void;
     /** 剧情段弹窗打开时暂停分镜页快捷键，避免和弹窗内的输入冲突。 */
     keyboardEnabled: boolean;
     /** 打开剧情段弹窗；shotId 有值时定位到该镜头。 */
-    onOpen: (segmentIndex: number, shotId?: string) => void;
+    onOpen: (segmentIndex: number, shotId?: string, target?: "prompt") => void;
     onGenerate: (indexes: number[], model?: DramaModelChoice) => void;
     /** 重新处理已生成但后处理失败的段视频；reprocessing 是正在提交的段序号。 */
     onReprocess: (index: number) => void;
@@ -84,7 +86,7 @@ type CardActions = {
     handleCardClick: (event: MouseEvent, index: number) => void;
     toggle: (index: number) => void;
     selectRange: (from: number, to: number, additive: boolean) => void;
-    onOpen: (segmentIndex: number, shotId?: string) => void;
+    onOpen: Props["onOpen"];
     onGenerate: (indexes: number[], model?: DramaModelChoice) => void;
     onReprocess: (index: number) => void;
 };
@@ -215,6 +217,9 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
                     {segment.videoModel?.label || defaultModelLabel || "默认视频模型"}
                 </span>
                 <span className="drama-sg-actions">
+                    <Button size="small" icon={<PenLine className="size-3.5" />} onClick={() => act().onOpen(segment.index, undefined, "prompt")}>
+                        编辑提示词
+                    </Button>
                     {segment.videoReprocessable ? (
                         <Button size="small" type="primary" icon={<RotateCcw className="size-3" />} disabled={busy} loading={reprocessing} title="只重新处理已生成的视频，不重新生成、不扣费" onClick={() => act().onReprocess(segment.index)}>
                             重新处理
@@ -241,9 +246,8 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
  * 完整内容在剧情段弹窗里。
  * 选择：单击聚焦，⌘/Ctrl 单击切换选择，Shift 单击连选；快捷键见底部提示。
  */
-export function Storyboard({ shots, segments, aspectRatio, castById, defaultVideoModel, videoResolution, busy, keyboardEnabled, onOpen, onGenerate, onReprocess, reprocessing, onWritePrompts, empty }: Props) {
+export function Storyboard({ shots, segments, aspectRatio, castById, defaultVideoModel, videoResolution, busy, focused, onFocusSegment: setFocused, keyboardEnabled, onOpen, onGenerate, onReprocess, reprocessing, onWritePrompts, empty }: Props) {
     const [selected, setSelected] = useState<Set<number>>(new Set());
-    const [focused, setFocused] = useState<number>();
     const [anchor, setAnchor] = useState<number>();
     const [batchModel, setBatchModel] = useState<DramaModelChoice>();
     const catalog = useDramaModelCatalog().data;
@@ -253,7 +257,6 @@ export function Storyboard({ shots, segments, aspectRatio, castById, defaultVide
     const episodeId = shots[0]?.episodeId;
     useEffect(() => {
         setSelected(new Set());
-        setFocused(undefined);
         setAnchor(undefined);
         setBatchModel(undefined);
     }, [episodeId]);

@@ -26,7 +26,7 @@ for (const [key, value] of Object.entries({
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { App } = await import("antd");
-const { JianyingDraftModal } = await import("../../src/pages/projects/studio/asset-transfer");
+const { JianyingDraftPanel } = await import("../../src/pages/projects/studio/asset-transfer");
 const { http } = await import("../../src/services/api/request");
 const exports = await import("../../src/services/drama-export");
 
@@ -83,8 +83,7 @@ async function mount() {
     await act(async () =>
         root.render(
             <App>
-                <JianyingDraftModal
-                    open
+                <JianyingDraftPanel
                     projectId="project"
                     episodeId="episode"
                     episodeLabel="第 1 集"

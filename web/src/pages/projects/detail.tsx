@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { App, Button, Dropdown } from "antd";
-import { ArrowLeft, Brush, CheckCheck, Clapperboard, FileDown, FileUp, Film, Inbox, Package, Pause, Pencil, Play, ScrollText, Settings2, UsersRound } from "lucide-react";
+import { ArrowLeft, Brush, CheckCheck, Clapperboard, FileDown, FileUp, Film, Inbox, LayoutDashboard, Pause, Pencil, Play, RotateCcw, ScrollText, Settings2, UsersRound } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { WorkspacePage } from "@/components/layout/workspace-page";
@@ -15,7 +15,6 @@ import {
     insertDramaShot,
     pauseDrama,
     reprocessDramaSegmentVideo,
-    regenerateDramaCast,
     releaseDramaMedia,
     rescriptDramaEpisode,
     retryFailedDrama,
@@ -25,7 +24,6 @@ import {
     writeDramaSegmentPrompts,
     updateDramaShot,
     type DramaEpisodeRow,
-    formatDramaInboxCount,
     type DramaInboxItem,
     type DramaJob,
     type DramaModelChoice,
@@ -48,10 +46,12 @@ import { QueueBar } from "./studio/queue-bar";
 import { ScriptView } from "./studio/script-view";
 import { Storyboard, type EpisodeEmpty } from "./studio/storyboard";
 import { ProjectAssetAudit } from "./studio/project-asset-audit";
+import { StudioInspector } from "./studio/studio-inspector";
 import { isTypingTarget, useDramaCast, useDramaEpisode, useDramaInvalidate, useDramaSummary, useOpenDramaCanvas } from "./studio/use-studio";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { agentPageContextKey, type AgentPageContext } from "@/lib/agent-page-context";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
+import { ProjectOverview } from "./project-overview";
 import "./drama.css";
 
 type Tab = "board" | "script" | "final";
@@ -86,17 +86,22 @@ export default function DramaStudioPage() {
     const [assetDialog, setAssetDialog] = useState<"export" | "import" | null>(null);
     // 窄屏只显示一栏：集列表与制作区用分段切换（宽屏两栏并排，不受影响）。
     const [mobilePane, setMobilePane] = useState<"episodes" | "production">("production");
+    const [inspected, setInspected] = useState<{ episodeId: string; index: number }>();
     const invalidate = useDramaInvalidate(projectId);
 
     const summaryQuery = useDramaSummary(projectId);
     const summary = summaryQuery.data;
     const canvas = useOpenDramaCanvas(summary);
     const episodes = summary?.episodes || [];
-    const episodeId = episodes.some((episode) => episode.id === routeEpisodeId) ? routeEpisodeId : (episodes.find((episode) => episode.stage === "review") || episodes.find((episode) => episode.stage !== "done") || episodes[0])?.id || "";
+    const fallbackEpisodeId = (episodes.find((episode) => episode.stage === "review") || episodes.find((episode) => episode.stage !== "done") || episodes[0])?.id || "";
+    const episodeId = episodes.some((episode) => episode.id === routeEpisodeId) ? routeEpisodeId : fallbackEpisodeId;
+    const isOverview = !routeEpisodeId && view === "production";
+    const isFinal = !isOverview && view === "production" && tab === "final";
+    const [agentLauncherHost, setAgentLauncherHost] = useState<HTMLSpanElement | null>(null);
     const episodeRow = episodes.find((episode) => episode.id === episodeId);
-    const awaitingCount = episodes.filter((episode) => episode.awaitingMedia).length;
+    const awaitingCount = summary?.workflow.awaitingMediaCount ?? 0;
     const running = summary?.production.status === "running";
-    const episodeQuery = useDramaEpisode(projectId, episodeId, Boolean(running || (summary?.jobCounts.running || 0) > 0));
+    const episodeQuery = useDramaEpisode(projectId, routeEpisodeId ? episodeId : "", Boolean(running || (summary?.jobCounts.running || 0) > 0));
     const detail = episodeQuery.data?.episode.id === episodeId ? episodeQuery.data : undefined;
     const castQuery = useDramaCast(projectId, summary);
     const { cast, byId: castById } = castQuery;
@@ -106,9 +111,9 @@ export default function DramaStudioPage() {
     // 短剧制作台向全局小影助手发布当前页面的资源身份。正文始终由服务端读取，
     // 页面只冻结项目、集和镜头 ID，避免助手拿到切页前的旧脚本继续写入。
     const pageContext = useMemo<AgentPageContext | null>(() => {
-        if (!projectId || !episodeId) return null;
+        if (!projectId || !routeEpisodeId || !episodeId) return null;
         return { kind: "drama", projectId, episodeId, ...(currentShot ? { shotId: currentShot.id } : {}) };
-    }, [currentShot, episodeId, projectId]);
+    }, [currentShot, episodeId, projectId, routeEpisodeId]);
     useEffect(() => {
         const store = useGlobalAgentStore.getState();
         if (!pageContext) {
@@ -118,13 +123,14 @@ export default function DramaStudioPage() {
         store.setPage({
             context: pageContext,
             label: `短剧 · 第 ${episodeRow?.number || "—"} 集${currentShot ? ` · 镜头 ${currentShot.position + 1}` : ""}`,
+            launcherHost: agentLauncherHost,
         });
         const publishedKey = agentPageContextKey(pageContext);
         return () => {
             const current = useGlobalAgentStore.getState().page?.context;
             if (agentPageContextKey(current) === publishedKey) useGlobalAgentStore.getState().setPage(null);
         };
-    }, [currentShot, episodeRow?.number, episodeId, pageContext, projectId]);
+    }, [agentLauncherHost, currentShot, episodeRow?.number, episodeId, pageContext, projectId]);
 
     const setParams = useCallback(
         (patch: Record<string, string | null>) => {
@@ -155,10 +161,43 @@ export default function DramaStudioPage() {
         },
         [navigate, projectId, tab],
     );
+    const openStage = useCallback(
+        (stage: "overview" | "script" | "assets" | "studio" | "final") => {
+            setMobilePane("production");
+            if (stage === "overview") {
+                navigate(`/projects/${projectId}`);
+                return;
+            }
+            if (stage === "assets") {
+                navigate({ pathname: episodeId ? `/projects/${projectId}/e/${episodeId}` : `/projects/${projectId}`, search: "?view=cast" });
+                return;
+            }
+            if (!episodeId) return;
+            if (stage === "script") {
+                navigate({ pathname: `/projects/${projectId}/e/${episodeId}`, search: "?tab=script" });
+                return;
+            }
+            if (stage === "final") {
+                navigate({ pathname: `/projects/${projectId}/e/${episodeId}`, search: "?tab=final" });
+                return;
+            }
+            navigate(`/projects/${projectId}/e/${episodeId}`);
+        },
+        [episodeId, navigate, projectId],
+    );
     const segmentParam = searchParams.get("segment");
     const openSegmentIndex = segmentParam !== null && /^\d+$/.test(segmentParam) ? Number(segmentParam) : undefined;
+    const focusedIndex = inspected?.episodeId === episodeId ? inspected.index : undefined;
+    const selectedSegment = detail?.segments.find((segment) => segment.index === (openSegmentIndex ?? focusedIndex)) || detail?.segments[0];
+    const inspectorShot = selectedSegment ? shots.find((shot) => shot.id === selectedSegment.shotIds[0]) : currentShot;
     // 剧情段弹窗的打开状态放在地址里，刷新或从待处理跳转都能直接回到同一段、同一镜头。
-    const openSegment = useCallback((index: number | null, shotId?: string) => setParams({ segment: index === null ? null : String(index), shot: index === null ? null : shotId || null }), [setParams]);
+    const openSegment = useCallback(
+        (index: number | null, shotId?: string, target?: "prompt") => {
+            if (index != null) setInspected({ episodeId, index });
+            setParams({ segment: index === null ? null : String(index), shot: index === null ? null : shotId || null, edit: target || null });
+        },
+        [episodeId, setParams],
+    );
     const openView = useCallback((next: StudioView, extra: Record<string, string | null> = {}) => setParams({ view: next === "production" ? null : next, cast: null, ...extra }), [setParams]);
 
     // [ / ] 切换上一集 / 下一集。
@@ -236,13 +275,19 @@ export default function DramaStudioPage() {
         },
         onError: (error) => errorMessage(error, "操作失败"),
     });
-    const approve = useMutation({
-        mutationFn: () => approveDramaEpisode(projectId, episodeId),
-        onSuccess: () => {
-            invalidate(episodeId);
-            message.success(episodeRow?.number === 1 && summary?.production.settings.reviewMode === "sample" ? "样片已确认，全剧开始自动制作" : "已通过，开始生成视频");
+    const repairPrompt = useMutation({
+        mutationFn: ({ itemId, targetEpisodeId, segmentIndex }: { itemId: string; targetEpisodeId: string; segmentIndex: number }) => writeDramaSegmentPrompts(projectId, targetEpisodeId, [segmentIndex]),
+        onSuccess: ({ queued }, { targetEpisodeId }) => {
+            invalidate(targetEpisodeId);
+            message.success(queued ? "此段提示词已加入重写队列" : "此段已有撰写任务");
         },
-        onError: (error) => errorMessage(error, "操作失败"),
+        onError: (error) => errorMessage(error, "提示词重写失败"),
+    });
+    const approve = useMutation({
+        mutationFn: (targetId: string) => approveDramaEpisode(projectId, targetId),
+        onSuccess: () => message.success("审阅已通过"),
+        onSettled: (_, __, targetId) => invalidate(targetId),
+        onError: (error) => errorMessage(error, "确认失败"),
     });
     const generateSegments = useMutation({
         mutationFn: ({ segments, videoModel }: { segments: number[]; videoModel?: DramaModelChoice }) => generateDramaSegments(projectId, episodeId, segments, videoModel),
@@ -290,26 +335,9 @@ export default function DramaStudioPage() {
     });
     const retry = useMutation({
         mutationFn: () => retryFailedDrama(projectId),
-        onSuccess: (result) => {
+        onSuccess: () => {
             invalidate(episodeId);
-            message.success(`已重新排队 ${result.segments + result.casts} 项`);
-        },
-        onError: (error) => errorMessage(error, "重试失败"),
-    });
-    // 收件箱按组重试：设定重做参考图（不连带剧情段），剧情段失败统一重新排队。
-    const [retryingGroup, setRetryingGroup] = useState("");
-    const retryGroup = useMutation({
-        mutationFn: async ({ items }: { key: string; items: DramaInboxItem[] }) => {
-            const castIds = items.filter((item) => item.kind === "cast_failed" && item.castId).map((item) => item.castId!);
-            await Promise.all(castIds.map((id) => regenerateDramaCast(projectId, id, false)));
-            if (items.some((item) => item.kind === "segment_failed")) await retryFailedDrama(projectId);
-            return items.length;
-        },
-        onMutate: ({ key }) => setRetryingGroup(key),
-        onSettled: () => setRetryingGroup(""),
-        onSuccess: (count) => {
-            invalidate(episodeId);
-            message.success(`已重新排队 ${count} 项`);
+            message.success("已提交失败项，队列会从已有进度继续");
         },
         onError: (error) => errorMessage(error, "重试失败"),
     });
@@ -324,16 +352,63 @@ export default function DramaStudioPage() {
     });
     const confirmReleaseAll = () =>
         modal.confirm({
-            title: `为 ${awaitingCount} 集开始生成视频？`,
-            content: "会生成角色、道具与场景参考图，并按剧情段为这些集生成带对白与音效的视频，按实际用量计费。建议先挑一集生成，确认画风与角色形象后再全部开始。",
+            title: `放行作品内全部 ${episodes.length} 集的媒体生成？`,
+            content: `当前 ${awaitingCount} 集在等放行。此操作也会放行仍在编写剧本的集，并生成所需的参考图与段视频，按实际用量计费。`,
             okText: "全部开始",
             cancelText: "再看看",
             centered: true,
             onOk: () => release.mutateAsync({ target: "all" }),
         });
-    const busy = approve.isPending || rescript.isPending || generateSegments.isPending || release.isPending || patchShot.isPending || insertShot.isPending || removeShot.isPending || saveReferences.isPending || saveSegment.isPending;
+    const busy =
+        approve.isPending || rescript.isPending || generateSegments.isPending || release.isPending || patchShot.isPending || insertShot.isPending || removeShot.isPending || saveReferences.isPending || saveSegment.isPending || repairPrompt.isPending;
+    const confirmEpisodeMedia = (target: DramaEpisodeRow) =>
+        modal.confirm({
+            title: `开始生成第 ${target.number} 集？`,
+            content: "会生成本集需要的参考图与段视频，按实际用量计费。",
+            okText: "开始生成",
+            cancelText: "再看看",
+            centered: true,
+            onOk: () => release.mutateAsync({ target: "episodes", episodeIds: [target.id] }),
+        });
+    const openReview = (targetId: string, segmentIndex?: number) =>
+        navigate({ pathname: `/projects/${projectId}/e/${targetId}`, search: segmentIndex != null ? `?segment=${segmentIndex}` : summary?.production.settings.reviewMode === "sample" ? "?tab=final" : "" });
+    const handleNextAction = () => {
+        const action = summary?.workflow.primaryAction;
+        if (!action) return;
+        switch (action.action) {
+            case "start":
+            case "resume":
+                toggleRun.mutate();
+                return;
+            case "release_media": {
+                const target = episodes.find((episode) => episode.id === action.nextEpisodeId);
+                if (target) confirmEpisodeMedia(target);
+                return;
+            }
+            case "review":
+                if (action.nextEpisodeId) openReview(action.nextEpisodeId, action.nextSegmentIndex);
+                return;
+            case "retry_failed":
+                retry.mutate();
+                return;
+            case "blocked":
+                openView("inbox");
+                return;
+            default:
+                return;
+        }
+    };
 
     const openInbox = (item: DramaInboxItem) => {
+        if (item.kind === "media_ready") {
+            const target = episodes.find((episode) => episode.awaitingMedia);
+            if (target) navigate(`/projects/${projectId}/e/${target.id}`);
+            return;
+        }
+        if (item.kind === "review" && item.episodeId) {
+            openReview(item.episodeId, item.media === "prompt" ? item.segmentIndex : undefined);
+            return;
+        }
         if (item.castId) {
             openView("cast", { cast: item.castId, assets: null });
             return;
@@ -354,19 +429,54 @@ export default function DramaStudioPage() {
     if (summaryQuery.isError || !summary)
         return (
             <WorkspacePage>
-                <WorkspaceErrorState title="作品不可用" description="作品不存在、已被删除，或当前账号没有访问权限。" actionLabel="返回作品列表" onRetry={() => navigate("/projects")} />
+                <WorkspaceErrorState title="作品读取失败" description={summaryQuery.error?.message || "未能读取作品数据。"} actionLabel="重新读取" onRetry={() => void summaryQuery.refetch()} />
             </WorkspacePage>
         );
 
     const { production } = summary;
+    const nextAction = summary.workflow.primaryAction;
     const runLabel = running ? "暂停" : production.status === "draft" ? "开始制作" : "继续制作";
+    let nextActionLabel = runLabel;
+    let nextActionIcon = <Play className="size-4" />;
+    switch (nextAction.action) {
+        case "start":
+            nextActionLabel = "开始制作";
+            break;
+        case "resume":
+            nextActionLabel = "继续制作";
+            break;
+        case "release_media":
+            nextActionLabel = nextAction.nextEpisodeNumber ? `生成第 ${nextAction.nextEpisodeNumber} 集` : "开始生成视频";
+            break;
+        case "review":
+            nextActionLabel =
+                nextAction.nextSegmentIndex != null ? `核对第 ${nextAction.nextEpisodeNumber} 集第 ${nextAction.nextSegmentIndex + 1} 段` : production.settings.reviewMode === "sample" ? "查看样片" : `审阅第 ${nextAction.nextEpisodeNumber} 集`;
+            nextActionIcon = <CheckCheck className="size-4" />;
+            break;
+        case "retry_failed":
+            nextActionLabel = "重试失败项";
+            nextActionIcon = <RotateCcw className="size-4" />;
+            break;
+        case "blocked":
+            nextActionLabel = "查看待处理";
+            nextActionIcon = <Inbox className="size-4" />;
+            break;
+    }
+    const nextActionBusy = nextAction.action === "start" || nextAction.action === "resume" ? toggleRun.isPending : nextAction.action === "release_media" ? release.isPending : nextAction.action === "retry_failed" ? retry.isPending : false;
+    const showNextAction = nextAction.action !== "wait" && nextAction.action !== "complete";
     const doneEpisodes = episodes.filter((episode) => episode.stage === "done" && !episode.finalStale).length;
     const progress = episodes.length ? doneEpisodes / episodes.length : 0;
     const aspectRatio = production.settings.aspectRatio;
     const sampleReview = production.settings.reviewMode === "sample" && !production.sampleApproved && detail?.episode.number === 1 && detail.episode.stage === "done" && !detail.episode.finalStale;
-    const reviewing = sampleReview || (production.settings.reviewMode === "every" && detail?.episode.stage === "review");
+    const reviewing =
+        sampleReview || (production.settings.reviewMode === "every" && detail?.episode.stage === "review" && !detail.episode.approved && detail.segments.every((segment) => segment.promptStatus !== "review" && segment.promptStatus !== "conflict"));
+    const reviewTab = sampleReview ? "final" : "board";
+    const hasLocalAction =
+        view === "production" &&
+        nextAction.nextEpisodeId === routeEpisodeId &&
+        ((nextAction.action === "release_media" && episodeRow?.awaitingMedia) || (nextAction.action === "review" && (reviewing || (nextAction.nextSegmentIndex === openSegmentIndex && openSegmentIndex != null))));
     const reviewBanner = sampleReview
-        ? { title: "第 1 集样片已完成，确认画风与角色形象", text: "在成片页看样片；满意后确认，其余各集会全自动跑完。" }
+        ? { title: "第 1 集样片已完成，确认画风与角色形象", text: "观看样片，确认后继续制作其余各集。" }
         : { title: "本集视频提示词已就绪，等待你的确认", text: "核对各段提示词与参考图，可改镜头脚本或直接改提示词；确认后按剧情段顺序生成视频。" };
     // 手动模式下流水线可能在“运行”却无事可做：明确告诉用户在等他放行。
     const waitingForMedia = awaitingCount > 0 && !(summary.jobCounts.running || summary.jobCounts.queued) && production.status === "running";
@@ -374,7 +484,7 @@ export default function DramaStudioPage() {
     const episodeEmpty: EpisodeEmpty = detail?.episode.error
         ? {
               title: "本集剧本编写失败",
-              text: "失败原因见上方提示。可以直接重新改编本集，或在底部队列全部重试。",
+              text: "可以重新改编本集，也可以在待处理中查看失败原因。",
               active: false,
               action: (
                   <Button type="primary" loading={rescript.isPending} onClick={() => rescript.mutate()}>
@@ -387,11 +497,6 @@ export default function DramaStudioPage() {
                 title: "制作已暂停，本集剧本还没开始写",
                 text: "继续制作后会立即为本集编写剧本与分镜。",
                 active: false,
-                action: (
-                    <Button type="primary" icon={<Play className="size-4" />} loading={toggleRun.isPending} onClick={() => toggleRun.mutate()}>
-                        继续制作
-                    </Button>
-                ),
             }
           : production.status === "draft"
             ? { title: "制作还没开始", text: "点击右上角“开始制作”后按集编写剧本与分镜。", active: false }
@@ -404,98 +509,143 @@ export default function DramaStudioPage() {
         <WorkspacePage className="!overflow-hidden" fluid scroll={false}>
             <div className="drama-root drama-studio">
                 <header className="drama-topbar">
-                    <Link to="/projects" viewTransition className="product-icon-button" aria-label="返回作品列表">
-                        <ArrowLeft className="size-4" />
-                    </Link>
-                    <div className="drama-topbar-title">
-                        <h1 title={summary.project.name}>{summary.project.name}</h1>
-                        {waitingForMedia ? (
-                            <span className="drama-chip is-ready">
-                                <span className="drama-dot" />
-                                剧本就绪 · 待生成视频
-                            </span>
-                        ) : (
-                            <span className={`drama-chip is-${production.status}`}>
-                                <span className="drama-dot" />
-                                {STATUS_LABEL[production.status]}
-                            </span>
-                        )}
-                    </div>
-                    {episodes.length ? (
-                        <div className="drama-topbar-progress">
-                            <span className="drama-meter" aria-label={`成片进度 ${Math.round(progress * 100)}%`}>
-                                <span style={progressFillStyle(Math.max(progress * 100, 2))} />
-                            </span>
-                            <span>
-                                {doneEpisodes}/{episodes.length} 集成片{production.planDone ? "" : " · 分集中"}
-                            </span>
-                            <span>· {formatCount(production.chapterCount)} 章原文</span>
+                    <div className="drama-topbar-context">
+                        <Link to="/projects" viewTransition className="product-icon-button" aria-label="返回作品列表">
+                            <ArrowLeft className="size-4" />
+                        </Link>
+                        <div className="drama-topbar-title">
+                            <h1 title={summary.project.name}>{summary.project.name}</h1>
+                            {!isFinal &&
+                                (waitingForMedia ? (
+                                    <span className="drama-chip is-ready">
+                                        <span className="drama-dot" />
+                                        剧本就绪 · 待生成视频
+                                    </span>
+                                ) : (
+                                    <span className={`drama-chip is-${production.status}`}>
+                                        <span className="drama-dot" />
+                                        {STATUS_LABEL[production.status]}
+                                    </span>
+                                ))}
                         </div>
-                    ) : null}
-                    <nav className="drama-nav" aria-label="制作台视图">
-                        <button type="button" className="drama-nav-item" aria-current={view === "production" ? "page" : undefined} onClick={() => openView("production")}>
-                            <Clapperboard className="size-4" />
-                            制作
+                        {episodes.length && !isOverview && !isFinal ? (
+                            <div className="drama-topbar-progress">
+                                <span className="drama-meter" aria-label={`成片进度 ${Math.round(progress * 100)}%`}>
+                                    <span style={progressFillStyle(progress * 100)} />
+                                </span>
+                                <span>
+                                    {doneEpisodes}/{episodes.length} 集成片{production.planDone ? "" : " · 分集中"}
+                                </span>
+                                <span>· {formatCount(production.chapterCount)} 章原文</span>
+                            </div>
+                        ) : null}
+                    </div>
+                    <nav className="drama-stage-nav" aria-label="制作工序">
+                        <button type="button" className="drama-stage-nav-item" aria-current={isOverview ? "page" : undefined} onClick={() => openStage("overview")}>
+                            <LayoutDashboard className="size-3.5" />
+                            总览
                         </button>
-                        <button type="button" className="drama-nav-item" aria-current={view === "cast" ? "page" : undefined} onClick={() => openView("cast")}>
-                            <UsersRound className="size-4" />
-                            项目资产
+                        <button type="button" className="drama-stage-nav-item" disabled={!episodeId} aria-current={!isOverview && tab === "script" && view === "production" ? "page" : undefined} onClick={() => openStage("script")}>
+                            <ScrollText className="size-3.5" />
+                            剧本
                         </button>
-                        <button type="button" className="drama-nav-item" aria-current={view === "inbox" ? "page" : undefined} onClick={() => openView("inbox")}>
-                            <Inbox className="size-4" />
-                            待处理{(summary.inboxCount ?? summary.inbox.length) ? <span className="drama-nav-count is-alert">{formatDramaInboxCount(summary.inboxCount ?? summary.inbox.length)}</span> : null}
+                        <button type="button" className="drama-stage-nav-item" aria-current={!isOverview && view === "cast" ? "page" : undefined} onClick={() => openStage("assets")}>
+                            <UsersRound className="size-3.5" />
+                            资产
                         </button>
-                        <button type="button" className="drama-nav-item" aria-current={view === "settings" ? "page" : undefined} onClick={() => openView("settings")}>
-                            <Settings2 className="size-4" />
-                            设置
+                        <button type="button" className="drama-stage-nav-item" disabled={!episodeId} aria-current={!isOverview && view === "production" && tab === "board" ? "page" : undefined} onClick={() => openStage("studio")}>
+                            <Clapperboard className="size-3.5" />
+                            片场
+                        </button>
+                        <button type="button" className="drama-stage-nav-item" disabled={!episodeId} aria-current={isFinal ? "page" : undefined} onClick={() => openStage("final")}>
+                            <Film className="size-3.5" />
+                            成片
                         </button>
                     </nav>
                     {/* 窄屏只保留图标（全部生成保留集数），文字由 aria-label 与 title 提供。 */}
                     <div className="drama-topbar-actions">
+                        {isFinal && <span className="inline-flex" ref={setAgentLauncherHost} />}
+                        {!isFinal && (
+                            <button
+                                type="button"
+                                className={`drama-task-capsule ${summary.inboxFailureCount ? "is-alert" : ""}`}
+                                onClick={() => openView("inbox")}
+                                aria-label={`待处理 ${summary.inboxCount} 项`}
+                                aria-current={view === "inbox" ? "page" : undefined}
+                            >
+                                <Inbox className="size-3.5" />
+                                <span>待处理</span>
+                                <span className="drama-task-capsule-count">{summary.inboxCount}</span>
+                            </button>
+                        )}
                         <Dropdown
                             trigger={["click"]}
                             placement="bottomRight"
                             menu={{
                                 items: [
+                                    { key: "settings", icon: <Settings2 className="size-3.5" />, label: "制作设置", onClick: () => openView("settings") },
                                     { key: "export", icon: <FileDown className="size-3.5" />, label: "一键打包全部资产", onClick: () => setAssetDialog("export") },
                                     { key: "import", icon: <FileUp className="size-3.5" />, label: "导入资产包", onClick: () => setAssetDialog("import") },
                                 ],
                             }}
                         >
-                            <Button icon={<Package className="size-4" />} aria-label="资产包" title="打包导出设定、视频与提示词，或把资产包套用到本作品">
-                                <span className="drama-topbar-action-label">资产包</span>
+                            <Button icon={<Settings2 className="size-4" />} aria-label="作品操作" title="制作设置与资产包">
+                                <span className="drama-topbar-action-label">作品操作</span>
                             </Button>
                         </Dropdown>
-                        <Button
-                            icon={<Brush className="size-4" />}
-                            loading={canvas.opening !== null}
-                            onClick={() => void canvas.open(episodeRow?.stats.segments ? { kind: "episode", episodeId: episodeRow.id } : undefined)}
-                            aria-label="精修画布"
-                            title="打开当前集的精修画布，按剧情段放入参考图和镜头表"
-                        >
-                            <span className="drama-topbar-action-label">精修画布</span>
-                        </Button>
-                        {awaitingCount ? (
-                            <Button
-                                icon={<Play className="size-4" />}
-                                loading={release.isPending && release.variables?.target === "all"}
-                                onClick={confirmReleaseAll}
-                                aria-label={`全部生成视频 · ${awaitingCount} 集`}
-                                title={`全部生成视频 · ${awaitingCount} 集`}
-                            >
-                                <span className="drama-topbar-action-label">全部生成视频 · </span>
-                                {awaitingCount} 集
-                            </Button>
-                        ) : null}
-                        {production.status !== "completed" ? (
-                            <Button type={running ? "default" : "primary"} icon={running ? <Pause className="size-4" /> : <Play className="size-4" />} loading={toggleRun.isPending} onClick={() => toggleRun.mutate()} aria-label={runLabel} title={runLabel}>
-                                <span className="drama-topbar-action-label">{runLabel}</span>
-                            </Button>
-                        ) : null}
+                        {!isFinal && (
+                            <>
+                                <Button
+                                    icon={<Brush className="size-4" />}
+                                    loading={canvas.opening !== null}
+                                    onClick={() => void canvas.open(episodeRow?.stats.segments ? { kind: "episode", episodeId: episodeRow.id } : undefined)}
+                                    aria-label="精修画布"
+                                    title="打开当前集的精修画布，按剧情段放入参考图和镜头表"
+                                >
+                                    <span className="drama-topbar-action-label">精修画布</span>
+                                </Button>
+                                {showNextAction && !isOverview && !hasLocalAction && view !== "inbox" ? (
+                                    <Button type={nextAction.action === "blocked" ? "default" : "primary"} icon={nextActionIcon} loading={nextActionBusy} onClick={handleNextAction} aria-label={nextActionLabel} title={nextAction.reason}>
+                                        <span className="drama-topbar-action-label">{nextActionLabel}</span>
+                                    </Button>
+                                ) : null}
+                                {running ? (
+                                    <Button type="default" icon={<Pause className="size-4" />} loading={toggleRun.isPending} onClick={() => toggleRun.mutate()} aria-label="暂停" title="暂停">
+                                        <span className="drama-topbar-action-label">暂停</span>
+                                    </Button>
+                                ) : !showNextAction && production.status !== "completed" ? (
+                                    <Button type="primary" icon={<Play className="size-4" />} loading={toggleRun.isPending} onClick={() => toggleRun.mutate()} aria-label={runLabel} title={runLabel}>
+                                        <span className="drama-topbar-action-label">{runLabel}</span>
+                                    </Button>
+                                ) : null}
+                            </>
+                        )}
                     </div>
                 </header>
 
-                {view === "cast" ? (
+                {isOverview ? (
+                    <ProjectOverview
+                        summary={summary}
+                        actionLabel={showNextAction ? nextActionLabel : undefined}
+                        actionBusy={nextActionBusy}
+                        onContinue={handleNextAction}
+                        onOpenEpisode={(id, nextTab) => navigate({ pathname: `/projects/${projectId}/e/${id}`, search: nextTab && nextTab !== "board" ? `?tab=${nextTab}` : "" })}
+                        onOpenStage={openStage}
+                        onAuditAssets={() => openView("cast", { assets: "episodes" })}
+                        onOpenInbox={(item) => (item ? openInbox(item) : openView("inbox"))}
+                        onRepairPrompt={(item) =>
+                            item.episodeId &&
+                            modal.confirm({
+                                title: `重写${item.title}的提示词？`,
+                                content: "将调用作品的文本模型，按实际用量计费。已有手写稿会保留供你比较。",
+                                okText: "重写此段",
+                                cancelText: "取消",
+                                onOk: () => repairPrompt.mutateAsync({ itemId: item.id, targetEpisodeId: item.episodeId!, segmentIndex: item.segmentIndex }),
+                            })
+                        }
+                        repairingPromptId={repairPrompt.isPending ? repairPrompt.variables?.itemId : undefined}
+                    />
+                ) : view === "cast" ? (
                     <section className="drama-assets-workspace" aria-label="项目资产">
                         <div className="drama-assets-workspace-head">
                             <SegmentedControl<"library" | "episodes">
@@ -528,12 +678,11 @@ export default function DramaStudioPage() {
                                 cast={cast}
                                 ratios={{ character: production.settings.assets.characterRatio }}
                                 focusId={castFocus}
-                                retrying={retry.isPending}
                                 assetsPending={production.settings.mediaMode === "manual" && !production.assetsReleased}
                                 releasing={release.isPending && release.variables?.target === "assets"}
                                 onReleaseAssets={() => release.mutate({ target: "assets" })}
                                 onFocus={(id) => setParams({ cast: id })}
-                                onRetry={() => retry.mutate()}
+                                onOpenInbox={() => openView("inbox")}
                                 onChanged={() => invalidate(episodeId, { assetsChanged: true })}
                                 onOpenCanvas={(castId) => void canvas.open({ kind: "cast", castId })}
                                 canvasOpening={canvas.opening?.startsWith("cast:") ? canvas.opening.slice("cast:".length) : undefined}
@@ -543,13 +692,11 @@ export default function DramaStudioPage() {
                 ) : view === "inbox" ? (
                     <InboxPanel
                         items={summary.inbox}
-                        failureCount={summary.inboxFailureCount ?? summary.inbox.filter((item) => item.severity === "error").length}
+                        failureCount={summary.inboxFailureCount}
                         castById={castById}
                         retrying={retry.isPending}
-                        retryingGroup={retryingGroup}
                         releasing={release.isPending}
-                        onRetryAll={() => retry.mutate()}
-                        onRetryGroup={(key, items) => retryGroup.mutate({ key, items })}
+                        onRetryAll={nextAction.action === "retry_failed" ? () => retry.mutate() : undefined}
                         onOpen={openInbox}
                         onOpenSettings={() => openView("settings")}
                         onReleaseAll={confirmReleaseAll}
@@ -559,7 +706,7 @@ export default function DramaStudioPage() {
                 ) : !episodes.length ? (
                     <StudioGenesis summary={summary} />
                 ) : (
-                    <div className={`drama-body is-inspector-hidden ${openSegmentIndex !== undefined ? "is-covered" : ""}`} data-mobile-pane={mobilePane}>
+                    <div className={`drama-body ${tab !== "board" || !detail ? "is-inspector-hidden" : ""} ${openSegmentIndex !== undefined ? "is-covered" : ""}`} data-mobile-pane={mobilePane}>
                         <div className="drama-mobile-tabs">
                             <SegmentedControl<"episodes" | "production">
                                 block
@@ -595,7 +742,7 @@ export default function DramaStudioPage() {
                             onPickChapters={() => setPickingChapters(true)}
                         />
                         <main className="drama-main">
-                            {episodeRow ? (
+                            {episodeRow && !isFinal ? (
                                 <div className="drama-ep-header">
                                     <div className="drama-ep-heading">
                                         <div className="drama-eyebrow">
@@ -613,20 +760,6 @@ export default function DramaStudioPage() {
                                             <StagePips episode={episodeRow} size="md" />
                                         </p>
                                     </div>
-                                    <div className="drama-tabs" role="tablist" aria-label="视图">
-                                        <button type="button" role="tab" className="drama-tab" aria-selected={tab === "script"} onClick={() => setParams({ tab: "script" })}>
-                                            <ScrollText className="size-3.5" />
-                                            剧本
-                                        </button>
-                                        <button type="button" role="tab" className="drama-tab" aria-selected={tab === "board"} onClick={() => setParams({ tab: null })}>
-                                            <Clapperboard className="size-3.5" />
-                                            分镜
-                                        </button>
-                                        <button type="button" role="tab" className="drama-tab" aria-selected={tab === "final"} onClick={() => setParams({ tab: "final" })}>
-                                            <Film className="size-3.5" />
-                                            成片
-                                        </button>
-                                    </div>
                                     <Button
                                         size="small"
                                         icon={<Brush className="size-3.5" />}
@@ -639,72 +772,73 @@ export default function DramaStudioPage() {
                                     </Button>
                                 </div>
                             ) : null}
-                            <div className="drama-banners">
-                                {production.status === "paused" ? (
-                                    <div className="drama-banner">
-                                        <div className="drama-banner-text">
-                                            <strong>制作已暂停</strong>
-                                            <span title={production.pauseReason || undefined}>{production.pauseReason || "不会再派发新的生成任务；重新改编、生成视频或重试会自动继续制作。"}</span>
+                            {!isFinal && (
+                                <div className="drama-banners">
+                                    {production.status === "paused" ? (
+                                        <div className="drama-banner">
+                                            <div className="drama-banner-text">
+                                                <strong>制作已暂停</strong>
+                                                <span title={production.pauseReason || undefined}>{production.pauseReason || "不会再派发新的生成任务；重新改编、生成视频或重试会自动继续制作。"}</span>
+                                            </div>
                                         </div>
-                                        <Button size="small" type="primary" icon={<Play className="size-3.5" />} loading={toggleRun.isPending} onClick={() => toggleRun.mutate()}>
-                                            继续制作
-                                        </Button>
-                                    </div>
-                                ) : null}
-                                {episodeRow?.awaitingMedia ? (
-                                    <div className="drama-banner is-ready">
-                                        <Clapperboard className="size-5 shrink-0 text-[var(--workspace-accent)]" />
-                                        <div className="drama-banner-text" title={`${AWAITING_MEDIA_BANNER.title}\n${AWAITING_MEDIA_BANNER.text}`}>
-                                            <strong>{AWAITING_MEDIA_BANNER.title}</strong>
-                                            <span>{AWAITING_MEDIA_BANNER.text}</span>
+                                    ) : null}
+                                    {episodeRow?.awaitingMedia && !reviewing && nextAction.action !== "blocked" ? (
+                                        <div className="drama-banner is-ready">
+                                            <Clapperboard className="size-5 shrink-0 text-[var(--workspace-accent)]" />
+                                            <div className="drama-banner-text" title={`${AWAITING_MEDIA_BANNER.title}\n${AWAITING_MEDIA_BANNER.text}`}>
+                                                <strong>{AWAITING_MEDIA_BANNER.title}</strong>
+                                                <span>{AWAITING_MEDIA_BANNER.text}</span>
+                                            </div>
+                                            <div className="flex shrink-0 gap-2">
+                                                {tab !== "script" ? <Button onClick={() => setParams({ tab: "script" })}>看剧本与原文</Button> : null}
+                                                <Button type="primary" icon={<Play className="size-4" />} loading={release.isPending && release.variables?.target === "episodes"} onClick={() => confirmEpisodeMedia(episodeRow)}>
+                                                    生成本集视频
+                                                </Button>
+                                            </div>
                                         </div>
-                                        <div className="flex shrink-0 gap-2">
-                                            {tab !== "script" ? <Button onClick={() => setParams({ tab: "script" })}>看剧本与原文</Button> : null}
+                                    ) : null}
+                                    {reviewing ? (
+                                        <div className="drama-banner is-info">
+                                            <CheckCheck className="size-5 shrink-0 text-[var(--workspace-accent)]" />
+                                            <div className="drama-banner-text" title={`${reviewBanner.title}\n${reviewBanner.text}`}>
+                                                <strong>{reviewBanner.title}</strong>
+                                                <span>{reviewBanner.text}</span>
+                                            </div>
                                             <Button
                                                 type="primary"
-                                                icon={<Play className="size-4" />}
-                                                loading={release.isPending && release.variables?.target === "episodes"}
-                                                onClick={() => release.mutate({ target: "episodes", episodeIds: [episodeRow.id] })}
+                                                disabled={nextAction.action === "blocked"}
+                                                loading={approve.isPending}
+                                                onClick={() => (tab === reviewTab ? approve.mutate(detail!.episode.id) : setParams({ tab: reviewTab, segment: null, shot: null }))}
                                             >
-                                                生成本集视频
+                                                {tab !== reviewTab ? (sampleReview ? "观看样片" : "核对分镜提示词") : sampleReview ? "确认样片，继续全剧" : "通过本集审阅"}
                                             </Button>
                                         </div>
-                                    </div>
-                                ) : null}
-                                {reviewing ? (
-                                    <div className="drama-banner is-info">
-                                        <CheckCheck className="size-5 shrink-0 text-[var(--workspace-accent)]" />
-                                        <div className="drama-banner-text" title={`${reviewBanner.title}\n${reviewBanner.text}`}>
-                                            <strong>{reviewBanner.title}</strong>
-                                            <span>{reviewBanner.text}</span>
+                                    ) : null}
+                                    {sampleWaiting ? (
+                                        <div className="drama-banner is-info">
+                                            <div className="drama-banner-text">
+                                                <strong>剧本已就绪，等待样片确认</strong>
+                                                <span>第 1 集样片确认后，本集会按剧情段顺序生成视频。</span>
+                                            </div>
+                                            <Button size="small" onClick={() => openReview(episodes[0].id)}>
+                                                去看样片
+                                            </Button>
                                         </div>
-                                        <Button type="primary" loading={approve.isPending} onClick={() => approve.mutate()}>
-                                            {sampleReview ? "确认样片，继续全剧" : "确认，生成视频"}
-                                        </Button>
-                                    </div>
-                                ) : null}
-                                {sampleWaiting ? (
-                                    <div className="drama-banner is-info">
-                                        <div className="drama-banner-text">
-                                            <strong>剧本已就绪，等待样片确认</strong>
-                                            <span>第 1 集样片确认后，本集会按剧情段顺序生成视频。</span>
+                                    ) : null}
+                                    {detail?.episode.error ? (
+                                        <div className="drama-banner is-error">
+                                            <div className="drama-banner-text">
+                                                <strong>本集遇到问题</strong>
+                                                <span>{detail.episode.error}</span>
+                                            </div>
+                                            <button type="button" className="drama-text-action" onClick={() => openView("inbox")}>
+                                                查看待处理
+                                            </button>
                                         </div>
-                                        <Button size="small" onClick={() => selectEpisode(episodes[0].id)}>
-                                            去看样片
-                                        </Button>
-                                    </div>
-                                ) : null}
-                                {detail?.episode.error ? (
-                                    <div className="drama-banner is-error">
-                                        <div className="drama-banner-text">
-                                            <strong>本集遇到问题</strong>
-                                            <span>{detail.episode.error}</span>
-                                        </div>
-                                        <span className="text-[var(--fs-tiny)] text-foreground/50">可在底部队列“全部重试”</span>
-                                    </div>
-                                ) : null}
-                            </div>
-                            <div className="drama-scroll thin-scrollbar">
+                                    ) : null}
+                                </div>
+                            )}
+                            <div className={`drama-scroll thin-scrollbar${isFinal ? " drama-cut-host" : ""}`}>
                                 {!detail ? (
                                     <WorkspaceLoadingState label="正在读取本集" rows={2} />
                                 ) : tab === "board" ? (
@@ -717,6 +851,8 @@ export default function DramaStudioPage() {
                                         videoResolution={production.settings.videoResolution}
                                         busy={busy}
                                         keyboardEnabled={openSegmentIndex === undefined && view === "production"}
+                                        focused={focusedIndex}
+                                        onFocusSegment={(index) => setInspected({ episodeId, index })}
                                         onOpen={openSegment}
                                         onGenerate={(segments, videoModel) => generateSegments.mutate({ segments, videoModel })}
                                         onReprocess={(index) => reprocessSegment.mutate(index)}
@@ -745,10 +881,13 @@ export default function DramaStudioPage() {
                                     />
                                 ) : (
                                     <FinalView
+                                        key={episodeId}
                                         projectId={projectId}
                                         title={summary.project.name}
                                         detail={detail}
                                         aspectRatio={aspectRatio}
+                                        onOpenStudio={() => openStage("studio")}
+                                        sampleReview={sampleReview ? { approve: () => approve.mutate(detail.episode.id), pending: approve.isPending, blocked: nextAction.action === "blocked" } : undefined}
                                         onOpenSegment={(index) => setParams({ tab: null, segment: String(index), shot: null })}
                                         onCompose={() => composeFinal.mutate()}
                                         composing={composeFinal.isPending}
@@ -756,9 +895,19 @@ export default function DramaStudioPage() {
                                 )}
                             </div>
                         </main>
+                        {tab === "board" && detail ? (
+                            <StudioInspector
+                                detail={detail}
+                                segment={selectedSegment}
+                                shot={inspectorShot}
+                                onEditPrompt={(segment) => openSegment(segment.index, undefined, "prompt")}
+                                onOpenAssets={(castId) => openView("cast", { cast: castId || null, assets: castId ? null : "episodes", segment: null, shot: null })}
+                            />
+                        ) : null}
                         <SegmentDialog
                             detail={tab === "board" ? detail : undefined}
                             segmentIndex={openSegmentIndex}
+                            focusPrompt={searchParams.get("edit") === "prompt"}
                             shotId={currentShot?.id}
                             castById={castById}
                             aspectRatio={aspectRatio}
@@ -787,7 +936,7 @@ export default function DramaStudioPage() {
                     </div>
                 )}
 
-                <QueueBar projectId={projectId} summary={summary} retrying={retry.isPending} onRetry={() => retry.mutate()} onJump={jumpToJob} />
+                <QueueBar projectId={projectId} summary={summary} onOpenInbox={() => openView("inbox")} onJump={jumpToJob} />
                 <AddEpisodeModal
                     open={adding}
                     projectId={projectId}

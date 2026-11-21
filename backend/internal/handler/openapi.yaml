@@ -5333,6 +5333,7 @@ components:
           required: [kind, name, appearance]
           properties:
             kind: { type: string, enum: [character, scene, prop] }
+            category: { type: string, maxLength: 32, description: 自定义创作分类 }
             name: { type: string, minLength: 1, maxLength: 60 }
             appearance: { type: string, minLength: 1, maxLength: 1000 }
             description: { type: string, maxLength: 1000 }
@@ -5341,6 +5342,7 @@ components:
         - { $ref: "#/components/schemas/DramaCastImageSettings" }
         - type: object
           properties:
+            category: { type: string, maxLength: 32, description: 仅基础设定可设置，传空串清除，造型继承所属角色 }
             name: { type: string, minLength: 1, maxLength: 60 }
             appearance: { type: string, minLength: 1, maxLength: 1000 }
             description: { type: string, maxLength: 1000 }
@@ -5388,6 +5390,7 @@ components:
             id: { type: string }
             projectId: { type: string }
             kind: { type: string, enum: [character, scene, prop] }
+            category: { type: string, maxLength: 32 }
             name: { type: string }
             aliasesJson: { type: string, description: 别名数组的 JSON 字符串 }
             role: { type: string }

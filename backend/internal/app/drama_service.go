@@ -460,7 +460,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 	awaiting := 0
 	for _, episode := range episodes {
 		stat := stats[episode.ID]
-		held := dramaMediaHeld(settings, &episode)
+		held := dramaMediaHeld(settings, &episode) && stat.Total > 0 && stat.PromptReady == stat.Total && (settings.ReviewMode != DramaReviewSample || productionRow.SampleApproved || episode.Number == 1)
 		if held {
 			awaiting++
 		}
@@ -471,7 +471,9 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 			Stats:    DramaEpisodeStats{Segments: stat.Total, PromptReady: stat.PromptReady, VideoReady: stat.VideoReady, VideoGenerated: stat.VideoGenerated, Failed: stat.Failed},
 			Revision: episode.Revision, UpdatedAt: episode.UpdatedAt.Format(time.RFC3339),
 		})
-		if episode.Stage == model.DramaEpisodeReview {
+		if index := stat.FirstPromptReview; index != nil {
+			summary.Inbox = append(summary.Inbox, DramaInboxItem{ID: "prompt-review:" + episode.ID, Kind: "review", Severity: "warning", Title: fmt.Sprintf("第 %d 集 · 第 %d 段提示词待核对", episode.Number, *index+1), Detail: "打开本段，核对手稿与镜头或采用 AI 新稿后继续", Media: "prompt", EpisodeID: episode.ID, EpisodeNumber: episode.Number, SegmentIndex: *index})
+		} else if episode.Stage == model.DramaEpisodeReview && settings.ReviewMode == DramaReviewEvery && !episode.Approved {
 			summary.Inbox = append(summary.Inbox, DramaInboxItem{ID: "review:" + episode.ID, Kind: "review", Severity: "info", Title: "第 " + itoa(episode.Number) + " 集视频提示词待审阅", Detail: "确认剧情段提示词后继续生成视频", EpisodeID: episode.ID})
 		}
 		if episode.Error != "" {
@@ -537,6 +539,8 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 	}
 	summary.InboxFailureCount = failures + failedSegmentTotal
 	summary.InboxCount = len(summary.Inbox) - len(failedSegments) + failedSegmentTotal
+	summary.Production.NextAction = dramaNextAction(summary)
+	summary.Workflow = dramaWorkflowSnapshot(summary)
 
 	return summary, nil
 }

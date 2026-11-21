@@ -57,6 +57,7 @@ func (s *Service) CreateDramaCast(userID, projectID string, req CreateDramaCastR
 		return model.DramaCast{}, err
 	}
 	kind, name, appearance := strings.TrimSpace(req.Kind), strings.TrimSpace(req.Name), strings.TrimSpace(req.Appearance)
+	category := strings.TrimSpace(req.Category)
 	if !validDramaCastKind(kind) {
 		return model.DramaCast{}, BadAuthRequest("设定类型必须为 character、scene 或 prop")
 	}
@@ -65,13 +66,13 @@ func (s *Service) CreateDramaCast(userID, projectID string, req CreateDramaCastR
 		limit        int
 		required     bool
 	}{
-		{name, "名称", 60, true}, {appearance, "外观描述", 1000, true}, {strings.TrimSpace(req.Description), "说明", 1000, false},
+		{name, "名称", 60, true}, {appearance, "外观描述", 1000, true}, {strings.TrimSpace(req.Description), "说明", 1000, false}, {category, "创作分类", 32, false},
 	} {
 		if err := validateDramaCastText(field.value, field.label, field.limit, field.required); err != nil {
 			return model.DramaCast{}, err
 		}
 	}
-	cast := model.DramaCast{ID: newID(), ProjectID: project.ID, Kind: kind, Name: name, Appearance: appearance, Description: strings.TrimSpace(req.Description), AliasesJSON: "[]", ImageStatus: model.DramaMediaDraft, Revision: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	cast := model.DramaCast{ID: newID(), ProjectID: project.ID, Kind: kind, Category: category, Name: name, Appearance: appearance, Description: strings.TrimSpace(req.Description), AliasesJSON: "[]", ImageStatus: model.DramaMediaDraft, Revision: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	if _, err := applyDramaCastImageFields(&cast, &req.ImagePrompt, &req.ImageStyleID, &req.ImageStyleName, &req.ImageStylePrompt); err != nil {
 		return model.DramaCast{}, err
 	}

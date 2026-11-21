@@ -862,7 +862,7 @@ func (r *Repository) DramaEpisodeCounts(projectIDs []string) (map[string][2]int6
 	if len(projectIDs) == 0 {
 		return result, nil
 	}
-	err := r.db.Model(&model.DramaEpisode{}).Select("project_id, COUNT(*) AS total, SUM(CASE WHEN stage = 'done' THEN 1 ELSE 0 END) AS done").
+	err := r.db.Model(&model.DramaEpisode{}).Select("project_id, COUNT(*) AS total, SUM(CASE WHEN stage = 'done' AND NOT final_stale THEN 1 ELSE 0 END) AS done").
 		Where("project_id IN ?", projectIDs).Group("project_id").Scan(&rows).Error
 	for _, row := range rows {
 		result[row.ProjectID] = [2]int64{row.Total, row.Done}
@@ -987,6 +987,9 @@ func (r *Repository) ApplyDramaScript(episodeID string, revision *int64, fields 
 }
 
 func (r *Repository) UpdateDramaCastFields(id string, fields map[string]any) error {
+	if category, ok := fields["category"]; ok && len(fields) == 1 {
+		return r.db.Model(&model.DramaCast{}).Where("id = ?", id).Update("category", category).Error
+	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		fields["updated_at"] = time.Now()
 		fields["revision"] = gorm.Expr("revision + 1")
@@ -1227,12 +1230,13 @@ func (r *Repository) DramaShotsReferencingCast(projectID string, castID string) 
 
 // DramaSegmentStat 是集列表进度使用的剧情段聚合计数；VideoGenerated 是持有视频的段（含已过期的旧视频）。
 type DramaSegmentStat struct {
-	EpisodeID      string
-	Total          int64
-	PromptReady    int64
-	VideoReady     int64
-	VideoGenerated int64
-	Failed         int64
+	EpisodeID         string
+	Total             int64
+	PromptReady       int64
+	FirstPromptReview *int
+	VideoReady        int64
+	VideoGenerated    int64
+	Failed            int64
 }
 
 func (r *Repository) DramaSegmentStats(projectID string) (map[string]DramaSegmentStat, error) {
@@ -1240,6 +1244,7 @@ func (r *Repository) DramaSegmentStats(projectID string) (map[string]DramaSegmen
 	err := r.db.Model(&model.DramaSegment{}).Select(`episode_id,
 		COUNT(*) AS total,
 		SUM(CASE WHEN prompt_status = 'ready' OR (prompt_status = 'stale' AND video_prompt_override <> '') THEN 1 ELSE 0 END) AS prompt_ready,
+		MIN(CASE WHEN prompt_status IN ('review','conflict') THEN segment_index END) AS first_prompt_review,
 		SUM(CASE WHEN video_status = 'ready' THEN 1 ELSE 0 END) AS video_ready,
 		SUM(CASE WHEN video_resource_id <> '' THEN 1 ELSE 0 END) AS video_generated,
 		SUM(CASE WHEN prompt_status = 'failed' OR video_status = 'failed' THEN 1 ELSE 0 END) AS failed`).
@@ -1418,6 +1423,38 @@ func (r *Repository) RetryDramaResultJobs(projectID string) error {
 		// A successful provider task is re-applied, never submitted a second time.
 		if err := tx.Model(&model.DramaJob{}).Where("project_id = ? AND status = ? AND task_id IN (?)", projectID, "failed", tx.Model(&model.Task{}).Select("id").Where("status = ?", model.TaskStatusSucceeded)).Updates(map[string]any{"status": "running", "error": "", "finished_at": nil}).Error; err != nil {
 			return err
+		}
+		return nil
+	})
+}
+
+func (r *Repository) ResolveInvalidDramaPrompt(next *model.DramaJob, taskID string, revision int64) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+		job := tx.Model(&model.DramaJob{}).
+			Where("id = ? AND project_id = ? AND shot_id = ? AND task_id = ? AND kind = ? AND status = ?", next.ID, next.ProjectID, next.ShotID, taskID, model.DramaJobSegmentPrompt, model.DramaJobRunning).
+			Updates(map[string]any{
+				"status": next.Status, "task_id": "", "attempt": next.Attempt, "error": next.Error, "started_at": next.StartedAt, "finished_at": next.FinishedAt,
+				"attempts_json": next.AttemptsJSON, "updated_at": now,
+			})
+		if job.Error != nil {
+			return job.Error
+		}
+		if job.RowsAffected == 0 {
+			return ErrDramaJobChanged
+		}
+		promptStatus := ""
+		if next.Status == model.DramaJobFailed {
+			promptStatus = model.DramaMediaFailed
+		}
+		segment := tx.Model(&model.DramaSegment{}).
+			Where("id = ? AND project_id = ? AND revision = ? AND prompt_status = ?", next.ShotID, next.ProjectID, revision, model.DramaMediaRunning).
+			Updates(map[string]any{"prompt_status": promptStatus, "prompt_error": next.Error, "updated_at": now})
+		if segment.Error != nil {
+			return segment.Error
+		}
+		if segment.RowsAffected == 0 {
+			return ErrDramaSegmentChanged
 		}
 		return nil
 	})

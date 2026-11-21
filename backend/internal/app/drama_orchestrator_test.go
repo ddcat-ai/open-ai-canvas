@@ -235,6 +235,9 @@ func TestDramaPipelineRunsNovelToFinalCutWithSampleGate(t *testing.T) {
 	if _, err := svc.ApproveDramaEpisode("someone", project, summary.Episodes[0].ID); err == nil {
 		t.Fatal("ownership")
 	}
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[1].ID); err == nil {
+		t.Fatal("a different episode cannot approve the sample")
+	}
 	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID); err != nil {
 		t.Fatal(err)
 	}

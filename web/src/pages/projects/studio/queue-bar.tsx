@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "antd";
-import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCcw } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Loader2 } from "lucide-react";
 
 import { listDramaJobs, type DramaJob, type DramaSummary } from "@/services/api/drama";
 
@@ -11,12 +11,12 @@ import { dramaKeys } from "./use-studio";
 
 type JobFilter = "all" | "active" | "failed";
 
-export function QueueBar({ projectId, summary, retrying, onRetry, onJump }: { projectId: string; summary: DramaSummary; retrying: boolean; onRetry: () => void; onJump: (job: DramaJob) => void }) {
+export function QueueBar({ projectId, summary, onOpenInbox, onJump }: { projectId: string; summary: DramaSummary; onOpenInbox: () => void; onJump: (job: DramaJob) => void }) {
     const [open, setOpen] = useState(false);
     const [filter, setFilter] = useState<JobFilter>("all");
     const [detailJob, setDetailJob] = useState<DramaJob>();
     const { jobCounts, production } = summary;
-    const failedItems = summary.inbox.filter((item) => item.kind === "segment_failed" || item.kind === "cast_failed" || item.kind === "episode_error").length;
+    const failedItems = summary.inboxFailureCount;
     const jobsQuery = useQuery({ queryKey: dramaKeys.jobs(projectId), queryFn: ({ signal }) => listDramaJobs(projectId, 120, signal), enabled: open, refetchInterval: open ? 3_000 : false });
     const jobs = useMemo(
         () => (jobsQuery.data?.jobs || []).filter((job) => filter === "all" || (filter === "failed" ? job.status === "failed" || Boolean(job.error && job.status === "queued") : job.status === "running" || job.status === "queued")),
@@ -40,14 +40,8 @@ export function QueueBar({ projectId, summary, retrying, onRetry, onJump }: { pr
                     已完成 <b>{jobCounts.succeeded || 0}</b>
                 </span>
                 {failedItems ? (
-                    <span className="drama-queue-stat is-err">
-                        <AlertCircle className="size-3.5" />
-                        待重试 <b>{failedItems}</b>
-                    </span>
-                ) : null}
-                {failedItems ? (
-                    <Button size="small" type="text" icon={<RotateCcw className="size-3.5" />} loading={retrying} onClick={onRetry}>
-                        全部重试
+                    <Button size="small" type="text" className="drama-queue-stat is-err" icon={<AlertCircle className="size-3.5" />} onClick={onOpenInbox}>
+                        查看失败项 <b>{failedItems}</b>
                     </Button>
                 ) : null}
                 <span className="drama-queue-budget">

@@ -1,0 +1,197 @@
+import { FFmpeg } from "@ffmpeg/ffmpeg";
+import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
+import coreUrl from "@ffmpeg/core?url";
+import wasmUrl from "@ffmpeg/core/wasm?url";
+import { CUT_FPS, cutFades, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type EpisodeCut } from "@/lib/drama/episode-cut";
+import { paintCutCaption } from "@/lib/drama/cut-caption";
+import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
+import { cutAssetBlob } from "./drama-cut-media";
+
+async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal) {
+    const spans = cutCaptionFrames(cues, duration);
+    const files = new Map<string, string>();
+    const lines = ["ffconcat version 1.0"];
+    const canvas = document.createElement("canvas");
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    for (const { text, frames } of spans) {
+        signal.throwIfAborted();
+        let file = files.get(text);
+        if (!file) {
+            paintCutCaption(canvas, text);
+            const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("字幕绘制失败"))), "image/png"));
+            file = `caption-${files.size}.png`;
+            await encoder.writeFile(file, new Uint8Array(await png.arrayBuffer()));
+            files.set(text, file);
+        }
+        lines.push(`file '${file}'`, `option framerate ${CUT_FPS}`, `duration ${frames / CUT_FPS}`);
+    }
+    lines.push(`file '${files.get(spans[spans.length - 1].text)}'`, `option framerate ${CUT_FPS}`);
+    await encoder.writeFile("captions.txt", lines.join("\n"));
+}
+
+function motionExpression(points: ReturnType<typeof cutMotionPoints>, property: "scale" | "x" | "y") {
+    const terms = [String(points[0][property])];
+    for (let index = 1; index < points.length; index++) {
+        const previous = points[index - 1];
+        const current = points[index];
+        const change = current[property] - previous[property];
+        if (change) terms.push(`(${change})*clip((on*1000/${CUT_FPS}-${previous.offsetMs})/${current.offsetMs - previous.offsetMs},0,1)`);
+    }
+    return terms.join("+");
+}
+
+export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (text: string) => void) {
+    if (!cut.clips.length) throw new Error("时间线中没有画面");
+    const frame = cutFrameSize(ratio);
+    const encoder = new FFmpeg();
+    const terminate = () => encoder.terminate();
+    const layout = cutLayout(cut.clips);
+    signal.throwIfAborted();
+    signal.addEventListener("abort", terminate, { once: true });
+    try {
+        progress("正在载入本机编码器…");
+        await encoder.load({ classWorkerURL: workerUrl, coreURL: coreUrl, wasmURL: wasmUrl });
+        const parts: string[] = [];
+        for (const [index, { clip, start, end }] of layout.entries()) {
+            signal.throwIfAborted();
+            progress(`编码画面 ${index + 1} / ${layout.length}`);
+            const bytes = await (await cutAssetBlob(clip.asset, key)).arrayBuffer();
+            signal.throwIfAborted();
+            await encoder.writeFile("source", new Uint8Array(bytes));
+            await encoder.ffprobe(["-v", "error", "-show_entries", "stream=codec_type", "-of", "json", "-o", "streams.json", "source"]);
+            const { streams } = JSON.parse((await encoder.readFile("streams.json", "utf8")) as string) as { streams?: { codec_type: string }[] };
+            if (!streams?.some((stream) => stream.codec_type === "video")) throw new Error(`无法识别「${clip.asset.name}」的视频轨`);
+            const hasAudio = streams.some((stream) => stream.codec_type === "audio");
+            const inputs = ["-ss", String(clip.inMs / 1000), "-i", "source"];
+            if (!hasAudio) inputs.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
+            const seconds = (end - start) / 1000;
+            const speed = clip.speed ?? 1;
+            const { fadeIn, fadeOut } = cutFades(clip);
+            const videoFilters = [
+                `trim=duration=${(clip.outMs - clip.inMs) / 1000}`,
+                `setpts=(PTS-STARTPTS)/${speed}`,
+                `fps=${CUT_FPS}`,
+                `scale=${frame.width}:${frame.height}:force_original_aspect_ratio=decrease`,
+                `pad=${frame.width}:${frame.height}:(ow-iw)/2:(oh-ih)/2`,
+                "setsar=1",
+            ];
+            const audioFilters = [`atrim=duration=${(clip.outMs - clip.inMs) / 1000}`, "asetpts=PTS-STARTPTS", `atempo=${speed}`, `volume=${clip.volume}`, "apad"];
+            const framing = clip.framing;
+            if (clip.framingKeys?.length) {
+                const points = cutMotionPoints(clip);
+                const zoom = motionExpression(points, "scale");
+                const x = motionExpression(points, "x");
+                const y = motionExpression(points, "y");
+                videoFilters.push(`zoompan=z='${zoom}':x='iw*((zoom-1)/2-(${x})/100)/zoom':y='ih*((zoom-1)/2-(${y})/100)/zoom':d=1:s=${frame.width}x${frame.height}:fps=${CUT_FPS}`, "setsar=1");
+            } else if (framing && framing.scale > 1) {
+                videoFilters.push(`crop=trunc(iw/${framing.scale}/2)*2:trunc(ih/${framing.scale}/2)*2:(iw-ow)*${(framing.panX + 1) / 2}:(ih-oh)*${(framing.panY + 1) / 2}`, `scale=${frame.width}:${frame.height}`, "setsar=1");
+            }
+            if (fadeIn) {
+                videoFilters.push(`fade=t=in:st=0:d=${fadeIn / 1000}`);
+                audioFilters.push(`afade=t=in:st=0:d=${fadeIn / 1000}`);
+            }
+            if (fadeOut) {
+                videoFilters.push(`fade=t=out:st=${seconds - fadeOut / 1000}:d=${fadeOut / 1000}`);
+                audioFilters.push(`afade=t=out:st=${seconds - fadeOut / 1000}:d=${fadeOut / 1000}`);
+            }
+            const scale = videoFilters.join(",");
+            const part = `part-${index}.mkv`;
+            const result = await encoder.exec([
+                "-y",
+                ...inputs,
+                "-map",
+                "0:v:0",
+                "-vf",
+                scale,
+                "-map",
+                `${hasAudio ? 0 : 1}:a:0`,
+                "-af",
+                audioFilters.join(","),
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                "-t",
+                String(seconds),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-preset",
+                "ultrafast",
+                "-threads",
+                "1",
+                part,
+            ]);
+            if (result !== 0) throw new Error(`无法编码「${clip.asset.name}」`);
+            await encoder.deleteFile("source");
+            await encoder.deleteFile("streams.json");
+            parts.push(`file '${part}'\nduration ${seconds}`);
+        }
+        progress("正在合并音轨与画面…");
+        await encoder.writeFile("parts.txt", parts.join("\n"));
+        const inputs = ["-f", "concat", "-safe", "0", "-i", "parts.txt"];
+        const filters: string[] = [];
+        let audio = "0:a:0";
+        if (cut.music) {
+            const { asset, startMs, volume } = cut.music;
+            await encoder.writeFile("music", new Uint8Array(await (await cutAssetBlob(asset, key)).arrayBuffer()));
+            inputs.push("-i", "music");
+            filters.push(`[1:a]volume=${volume},adelay=${startMs}:all=1[bg];[0:a][bg]amix=inputs=2:duration=first:normalize=0[out]`);
+            audio = "[out]";
+        }
+        const overlay = cut.overlay;
+        const length = layout.at(-1)!.end;
+        const showOverlay = overlay && overlay.startMs < length;
+        let picture = "0:v:0";
+        if (showOverlay) {
+            const { x, y } = overlayPosition(overlay);
+            const boxWidth = 2 * Math.round((frame.width * overlay.scale) / 2);
+            const boxHeight = 2 * Math.round((frame.height * overlay.scale) / 2);
+            const begin = overlay.startMs / 1000;
+            await encoder.writeFile("inset", new Uint8Array(await (await cutAssetBlob(overlay.asset, key)).arrayBuffer()));
+            inputs.push("-i", "inset");
+            filters.push(
+                `[${cut.music ? 2 : 1}:v:0]trim=duration=${overlay.durationMs / 1000},setpts=PTS-STARTPTS+${begin}/TB,scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease,setsar=1[pip];[0:v:0][pip]overlay=x=${frame.width * x + boxWidth / 2}-overlay_w/2:y=${frame.height * y + boxHeight / 2}-overlay_h/2:enable='gte(t,${begin})*lt(t,${begin + overlay.durationMs / 1000})':eof_action=pass:repeatlast=0[picture]`,
+            );
+            picture = "[picture]";
+        }
+        const cues = cutCaptionTrack(cut);
+        if (cues.some((cue) => cue.startMs < length)) {
+            progress("正在合成字幕轨…");
+            await writeCaptionSequence(encoder, cues, length, frame, signal);
+            const index = 1 + Number(Boolean(cut.music)) + Number(Boolean(showOverlay));
+            inputs.push("-f", "concat", "-safe", "0", "-i", "captions.txt");
+            filters.push(`${showOverlay ? picture : "[0:v:0]"}[${index}:v]overlay[captioned]`);
+            picture = "[captioned]";
+        }
+        signal.throwIfAborted();
+        const result = await encoder.exec([
+            "-y",
+            ...inputs,
+            ...(filters.length ? ["-filter_complex", filters.join(";")] : []),
+            "-map",
+            picture,
+            "-map",
+            audio,
+            ...(picture !== "0:v:0" ? ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-threads", "1"] : ["-c:v", "copy"]),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "160k",
+            "-t",
+            String(length / 1000),
+            "-movflags",
+            "+faststart",
+            "cut.mp4",
+        ]);
+        if (result !== 0) throw new Error("MP4 封装失败");
+        return new Blob([(await encoder.readFile("cut.mp4")) as BlobPart], { type: "video/mp4" });
+    } finally {
+        signal.removeEventListener("abort", terminate);
+        terminate();
+    }
+}

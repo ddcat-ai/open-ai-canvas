@@ -92,6 +92,7 @@ type DramaCast struct {
 	ID          string `json:"id" gorm:"primaryKey;size:36"`
 	ProjectID   string `json:"projectId" gorm:"index;size:36;index:idx_drama_casts_project_kind,priority:1;index:idx_drama_cast_source,unique,priority:1,where:source_cast_id <> ''"`
 	Kind        string `json:"kind" gorm:"size:16;index:idx_drama_casts_project_kind,priority:2"`
+	Category    string `json:"category,omitempty" gorm:"size:32"`
 	Name        string `json:"name" gorm:"size:120"`
 	AliasesJSON string `json:"aliasesJson" gorm:"type:text"`
 	Role        string `json:"role" gorm:"size:120"`

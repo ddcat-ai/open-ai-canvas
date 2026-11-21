@@ -48,6 +48,7 @@ const OPERATION_LABEL: Record<DramaSegment["request"]["operation"], string> = {
 type Props = {
     detail?: DramaEpisodeDetail;
     segmentIndex?: number;
+    focusPrompt?: boolean;
     shotId?: string;
     castById: Map<string, DramaCast>;
     aspectRatio: string;
@@ -87,6 +88,7 @@ type Props = {
 export function SegmentDialog({
     detail,
     segmentIndex,
+    focusPrompt,
     shotId,
     castById,
     aspectRatio,
@@ -117,6 +119,7 @@ export function SegmentDialog({
     const segment = position >= 0 ? segments[position] : undefined;
     const shots = segment ? (detail?.shots || []).filter((shot) => shot.segmentIndex === segment.index) : [];
     const [previewTake, setPreviewTake] = useState<DramaTake>();
+    const contentRef = useRef<HTMLElement>(null);
     useEffect(() => {
         setPreviewTake(undefined);
     }, [segment?.id]);
@@ -124,6 +127,12 @@ export function SegmentDialog({
     return (
         <AppModal
             open={Boolean(segment)}
+            afterOpenChange={(open) => {
+                if (!open || !focusPrompt) return;
+                const target = contentRef.current?.querySelector<HTMLElement>('.drama-sdx-editor [role="textbox"], .drama-sdx-editor textarea') ?? contentRef.current?.querySelector<HTMLElement>(".drama-sdx-prompt");
+                target?.scrollIntoView({ block: "center" });
+                target?.focus({ preventScroll: true });
+            }}
             onCancel={onClose}
             footer={null}
             title={null}
@@ -173,7 +182,7 @@ export function SegmentDialog({
                         </div>
                     </header>
                     <div className="drama-sdx-body">
-                        <main className="drama-sdx-main thin-scrollbar">
+                        <main className="drama-sdx-main thin-scrollbar" ref={contentRef}>
                             <SegmentToolbar
                                 segment={segment}
                                 aspectRatio={aspectRatio}
@@ -668,7 +677,7 @@ function SegmentPrompt({
         void savePrompt(next).catch(reportSaveError);
     };
     return (
-        <section className="drama-sdx-section drama-sdx-prompt" aria-label="完整视频提示词">
+        <section className="drama-sdx-section drama-sdx-prompt" aria-label="完整视频提示词" tabIndex={-1}>
             <div className="drama-sdx-section-head">
                 <strong>完整视频提示词</strong>
                 {segment.custom ? <span className="drama-sdx-chip is-accent">已手动改写</span> : null}

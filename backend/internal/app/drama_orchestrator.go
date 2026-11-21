@@ -22,15 +22,17 @@ import (
 // 所有状态都在数据库里，进程重启或多副本部署时由租约保证同一项目只被一个循环推进。
 
 const (
-	dramaTickInterval      = 3 * time.Second
-	dramaLeaseTTL          = 2 * time.Minute
-	dramaProjectsPerTick   = 20
-	dramaEpisodeWindow     = 12
-	dramaPlanBatchRunes    = 30000
-	dramaPlanBatchChapters = 12
-	dramaBibleSampleRunes  = 40000
-	dramaBudgetPauseReason = "已达到预算上限，提高预算后可继续"
-	dramaCreditsReason     = "积分不足，充值后点击继续制作"
+	dramaTickInterval           = 3 * time.Second
+	dramaLeaseTTL               = 2 * time.Minute
+	dramaProjectsPerTick        = 20
+	dramaEpisodeWindow          = 12
+	dramaPlanBatchRunes         = 30000
+	dramaPlanBatchChapters      = 12
+	dramaBibleSampleRunes       = 40000
+	dramaBudgetPauseReason      = "已达到预算上限，提高预算后可继续"
+	dramaCreditsReason          = "积分不足，充值后点击继续制作"
+	dramaPromptAutoRewriteLimit = 1
+	dramaAttemptAutoRewrite     = "auto_rewrite"
 )
 
 var dramaWake = struct {
@@ -306,6 +308,10 @@ func (r *dramaRun) syncRunningJob(job *model.DramaJob) error {
 			if errors.As(applyErr, &issue) {
 				return r.failJob(job, issue.message)
 			}
+			var promptIssue *dramaPromptOutputIssue
+			if errors.As(applyErr, &promptIssue) {
+				return r.resolveInvalidPrompt(job, promptIssue)
+			}
 			return r.failJob(job, "结果处理失败（保留原任务，重试不重复生成）："+applyErr.Error())
 		}
 		now := time.Now()
@@ -363,6 +369,47 @@ func (e *dramaResultIssue) Error() string { return e.message }
 type dramaJobContinued struct{ taskID string }
 
 func (e *dramaJobContinued) Error() string { return "作业继续运行：" + e.taskID }
+
+// dramaPromptOutputIssue 表示文本模型已经返回结果，但结果不能安全进入视频生成。
+// 这类错误只允许自动重写一次，额度、权限和模型能力错误仍进入待处理。
+type dramaPromptOutputIssue struct {
+	message           string
+	condenseExhausted bool
+}
+
+func (e *dramaPromptOutputIssue) Error() string { return e.message }
+
+func (r *dramaRun) resolveInvalidPrompt(job *model.DramaJob, issue *dramaPromptOutputIssue) error {
+	var payload dramaRevisionPayload
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return err
+	}
+	next := *job
+	next.TaskID = ""
+	if job.Attempt < dramaPromptAutoRewriteLimit && !issue.condenseExhausted {
+		next.Status, next.Error, next.StartedAt, next.FinishedAt = model.DramaJobQueued, "", nil, nil
+		next.Attempt++
+		recordDramaAttempt(&next, "", dramaAttemptAutoRewrite, issue.message, 0)
+	} else {
+		now := time.Now()
+		next.Status, next.Error, next.FinishedAt = model.DramaJobFailed, issue.message, &now
+		if job.Attempt > 0 {
+			next.Error = "自动重写后仍未通过：" + issue.message
+		}
+	}
+	err := r.s.repo.ResolveInvalidDramaPrompt(&next, job.TaskID, payload.Revision)
+	if errors.Is(err, repository.ErrDramaSegmentChanged) {
+		next = *job
+		now := time.Now()
+		next.Status, next.FinishedAt = model.DramaJobCanceled, &now
+		err = r.s.repo.BindDramaJobTask(&next, job.Status, job.TaskID)
+	}
+	if err != nil {
+		return &dramaSyncDeferred{err: err}
+	}
+	*job = next
+	return nil
+}
 
 // taskCost 是任务实际扣费：已结算记实收（不含差额退回），已退回记 0。
 // 订单还没结算时返回 dramaPendingBilling，由调用方推迟到下一轮；待人工核对（uncertain）或任务结束超过
@@ -1460,6 +1507,15 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob) (*model.Task, bool, 
 	if err != nil {
 		return nil, false, err
 	}
+	if job.Attempt > 0 {
+		var original dramaRevisionPayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &original); err != nil {
+			return nil, false, err
+		}
+		if original.Revision != segment.Revision {
+			return nil, true, nil
+		}
+	}
 	job.PayloadJSON = encodeDramaRevision(segment.Revision)
 	if segment.PromptStatus != "" {
 		return nil, true, nil
@@ -1514,6 +1570,9 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob) (*model.Task, bool, 
 			return nil, false, err
 		}
 		prompt := production.SegmentWriterPrompt(draft.input, production.SegmentVideoPrompt(draft.input), previous, skill)
+		if job.Attempt > 0 {
+			prompt += "\n上次输出为空或正文过短。请根据本段镜头和对白，重新输出完整可用的视频提示词正文。"
+		}
 		task, err := r.createTaskWith(job, r.settings.Models.textFor(DramaStepPrompt), "text", "text", prompt, r.textInput(job, production.SegmentWriterSystemPrompt(), DramaStepPrompt))
 		return task, false, err
 	}
@@ -1554,11 +1613,11 @@ func segmentPromptBudget(profile dramaVideoProfile, request DramaSegmentRequest)
 func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) error {
 	text, err := dramaTaskText(task)
 	if err != nil {
-		return err
+		return &dramaPromptOutputIssue{message: err.Error()}
 	}
 	prompt := production.CleanWrittenPrompt(text)
 	if utf8.RuneCountInString(prompt) < 50 {
-		return errors.New("模型返回的视频提示词过短")
+		return &dramaPromptOutputIssue{message: "模型返回的视频提示词过短"}
 	}
 	var payload dramaRevisionPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
@@ -1572,7 +1631,7 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 		if _, err := r.s.repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_prompt": truncateRunes(prompt, 12000), "prompt_seconds": payload.Seconds}); err != nil {
 			return err
 		}
-		return &dramaResultIssue{message: fmt.Sprintf("视频提示词 %d 个字符，自动精简 %d 次后仍超过本段上限 %d 个字符（视频模型上限减去开头的参考图说明）；请手动精简后保存，或重新撰写", chars, payload.Condensed, payload.MaxChars)}
+		return &dramaPromptOutputIssue{message: fmt.Sprintf("视频提示词 %d 个字符，自动精简 %d 次后仍超过本段上限 %d 个字符，请手动精简或重新撰写", chars, payload.Condensed, payload.MaxChars), condenseExhausted: true}
 	}
 	fields := map[string]any{"video_prompt": truncateRunes(prompt, 12000), "prompt_status": model.DramaMediaReady, "prompt_error": "", "prompt_seconds": payload.Seconds}
 	current, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
