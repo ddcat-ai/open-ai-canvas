@@ -1,27 +1,27 @@
 [
   {
     "id": "xiaomi-mimo-chat",
-    "compactBytes": 200176,
-    "persistedBytes": 297714
+    "compactBytes": 200357,
+    "persistedBytes": 297895
   },
   {
     "id": "xiaomi-mimo-responses",
-    "compactBytes": 203602,
-    "persistedBytes": 312111
+    "compactBytes": 203783,
+    "persistedBytes": 312292
   },
   {
     "id": "xiaomi-mimo-anthropic",
-    "compactBytes": 212340,
-    "persistedBytes": 386780
+    "compactBytes": 212521,
+    "persistedBytes": 386961
   },
   {
     "id": "xiaomi-mimo-asr",
-    "compactBytes": 169128,
-    "persistedBytes": 236089
+    "compactBytes": 169309,
+    "persistedBytes": 236270
   },
   {
     "id": "xiaomi-mimo-tts",
-    "compactBytes": 218532,
-    "persistedBytes": 404924
+    "compactBytes": 224141,
+    "persistedBytes": 427981
   }
 ]

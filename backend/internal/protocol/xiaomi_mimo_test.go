@@ -183,3 +183,43 @@ func TestXiaomiMiMoUnsupportedSettingsAndRetiredModels(t *testing.T) {
 		}
 	}
 }
+
+func TestXiaomiMiMoTTSMapsPlatformDefaultVoice(t *testing.T) {
+	adapter := mimoProtocolAdapter(t, "xiaomi-mimo-tts")
+	tests := []struct {
+		name, voice, want string
+		wantErr           bool
+	}{
+		{name: "empty", voice: "", want: "mimo_default"},
+		{name: "openai default", voice: "alloy", want: "mimo_default"},
+		{name: "openai preset list", voice: "nova", want: "mimo_default"},
+		{name: "official preset", voice: "冰糖", want: "冰糖"},
+		{name: "unknown stays rejected", voice: "made-up", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := GenerationRequest{
+				Capability: CapabilityAudio, Model: "mimo-v2.5-tts", Prompt: "你好",
+				Extra: map[string]any{"audioVoice": test.voice, "audioFormat": "mp3", "audioSpeed": "1"},
+			}
+			spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+			if test.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "official preset voice") {
+					t.Fatalf("BuildCreate() error = %v, want official preset voice rejection", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := manifestTestBody(t, spec)
+			audio, ok := body["audio"].(map[string]any)
+			if !ok || audio["voice"] != test.want {
+				t.Fatalf("audio = %#v, want voice %q", body["audio"], test.want)
+			}
+			if audio["format"] != "mp3" {
+				t.Fatalf("audio format = %#v", audio["format"])
+			}
+		})
+	}
+}

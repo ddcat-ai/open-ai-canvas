@@ -168,7 +168,7 @@ mimo-v2.5-asr 同样使用 /v1/chat/completions；不是 /audio/transcriptions �
 | audio.optimize_text_preview | boolean 默认false | 仅design支持；true可省assistant文本 |
 | stream | boolean 默认false | 官方支持SSE，当前宿主包明确拒绝true，见限制 |
 
-预置模型 voice 枚举 mimo_default、冰糖、茉莉、苏打、白桦、Mia、Chloe、Milo、Dean。mimo_default 在中国集群默认冰糖，其他集群默认Mia。仅预置模型支持唱歌。voiceclone 必须传带 Data URL 前缀的 WAV/MP3 样本，原生audio.voice或extra.audioVoice或单个统一audios/inputs中的音频均可，相互冲突报错；编码后≤10MB，支持 audio/wav、audio/mpeg、audio/mp3；官方没有确认纯裸 clone Base64。voicedesign 必须有 user 描述，不允许 audio.voice；optimize_text_preview=true 时会润色或自动生成实际播报文本。
+预置模型 voice 枚举 mimo_default、冰糖、茉莉、苏打、白桦、Mia、Chloe、Milo、Dean。mimo_default 在中国集群默认冰糖，其他集群默认Mia。仅预置模型支持唱歌。宿主默认音色为空、alloy 或 OpenAI 预置音色名时，mimo-v2.5-tts 会归一为 mimo_default，未知的自定义值仍拒绝；voiceclone/voicedesign 不做该兜底。voiceclone 必须传带 Data URL 前缀的 WAV/MP3 样本，原生audio.voice或extra.audioVoice或单个统一audios/inputs中的音频均可，相互冲突报错；编码后≤10MB，支持 audio/wav、audio/mpeg、audio/mp3；官方没有确认纯裸 clone Base64。voicedesign 必须有 user 描述，不允许 audio.voice；optimize_text_preview=true 时会润色或自动生成实际播报文本。
 
 非流 JSON 的 choices[].message.audio.data 是纯Base64，audio.id是音频ID；expires_at/transcript目前null，没有output_id。插件把完整音频包装 data:<MIME>;base64,...，wav=>audio/wav、mp3=>audio/mpeg、pcm/pcm16=>audio/pcm。PCM为无容器头的原始24kHz PCM16LE单声道，当前宿主未封WAV，浏览器未保证可播放；可选择wav/mp3。设计优化文本映射 final_text_preview，保留完整usage。
 

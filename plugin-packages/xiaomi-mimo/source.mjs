@@ -34,6 +34,9 @@ const canonicalVoice = () => pick(R('request.audios.0.value'),{$first:map(filter
 const textModels = ['mimo-v2.6-flash','mimo-v2.6-pro','mimo-v2.6-pro-ultraspeed'];
 const ttsModels = ['mimo-v2.5-tts','mimo-v2.5-tts-voiceclone','mimo-v2.5-tts-voicedesign'];
 const voices = ['mimo_default','冰糖','茉莉','苏打','白桦','Mia','Chloe','Milo','Dean'];
+// 宿主默认音色来自 OpenAI 列表（默认 alloy）；预置模型不认识这些值，统一归一为官方默认音色，
+// 避免把平台默认值当成用户选择的非法枚举直接拒绝。voiceclone/voicedesign 不走这里的兜底。
+const platformSpeechVoices = ['alloy','ash','ballad','coral','echo','fable','nova','onyx','sage','shimmer','verse','marin','cedar','auto','default'];
 const scopes = ['admin.system-channel','user.custom-channel','canvas','creation','agent'];
 const routeDefs = [
   {id:'xiaomi-mimo-chat',label:'MiMo Chat',path:'/v1/chat/completions',agentKey:'chatCompletion',models:textModels,fields:['model','messages','frequency_penalty','max_completion_tokens','presence_penalty','response_format','stop','stream','thinking','temperature','tool_choice','tools','top_p']},
@@ -104,7 +107,8 @@ function buildProvider(route) {
     body.messages=iff(present(n('messages')),n('messages'),{
       $concatArrays:[iff(present(style),[{role:'user',content:style}],[]),iff(ne(R('request.prompt'),''),[{role:'assistant',content:R('request.prompt')}],[])]
     });
-    body.audio=merge(n('audio'),{voice:pick(n('audio.voice'),audioOption('audioVoice'),iff(eq(R('request.model'),'mimo-v2.5-tts-voiceclone'),canonicalVoice())),format:pick(n('audio.format'),audioOption('audioFormat'))});
+    const hostVoice=pick(n('audio.voice'),audioOption('audioVoice'));
+    body.audio=merge(n('audio'),{voice:iff(and(eq(R('request.model'),'mimo-v2.5-tts'),or(eq(hostVoice,null),eq(hostVoice,''),inside(hostVoice,platformSpeechVoices))),'mimo_default',pick(n('audio.voice'),audioOption('audioVoice'),iff(eq(R('request.model'),'mimo-v2.5-tts-voiceclone'),canonicalVoice()))),format:pick(n('audio.format'),audioOption('audioFormat'))});
     check(or(eq(canonicalVoice(),null),eq(R('request.model'),'mimo-v2.5-tts-voiceclone')),'Only mimo-v2.5-tts-voiceclone accepts canonical reference audio.');
     check(op('$lte',len(filter(R('request.inputs'),'media',eq(R('media.kind'),'audio'))),1),'MiMo voiceclone accepts one canonical reference audio.');
     check(op('$lte',len(R('request.audios')),1),'MiMo voiceclone accepts one canonical reference audio.');
@@ -212,7 +216,7 @@ function configureTTS(provider,n,v,check,validations) {
   check(optional(format,inside(format,['wav','mp3','pcm','pcm16'])),'MiMo TTS audio.format must be wav|mp3|pcm|pcm16.');
   check(or(eq(model,'mimo-v2.5-tts-voicedesign'),eq(preview,null)),'audio.optimize_text_preview is only supported by mimo-v2.5-tts-voicedesign.');
   check(or(ne(model,'mimo-v2.5-tts-voicedesign'),eq(voice,null)),'mimo-v2.5-tts-voicedesign does not support audio.voice.');
-  check(or(ne(model,'mimo-v2.5-tts'),optional(voice,inside(voice,voices))),'mimo-v2.5-tts audio.voice must be an official preset voice.');
+  check(or(ne(model,'mimo-v2.5-tts'),optional(voice,or(inside(voice,voices),inside(voice,platformSpeechVoices)))),'mimo-v2.5-tts audio.voice must be an official preset voice.');
   check(or(ne(model,'mimo-v2.5-tts-voiceclone'),and(present(voice),ne(voice,''),inside({$dataMime:voice},['audio/wav','audio/mpeg','audio/mp3']),ne({$dataPayload:voice},''),op('$lte',len(voice),10*1000*1000))),'mimo-v2.5-tts-voiceclone requires an audio.voice Data URL sample (WAV/MP3 Base64, <=10 MB encoded).');
   check(all(provider.create.body.messages,'m',and(inside(R('m.role'),['user','assistant']),present(R('m.content')),ne(R('m.content'),''))),'MiMo TTS messages must contain user/assistant roles with non-empty string content (schema validates JSON type).');
   const messages=provider.create.body.messages;

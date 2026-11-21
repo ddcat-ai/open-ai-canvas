@@ -1,4 +1,5 @@
 import { doubaoAudioVoiceOptions, doubaoDefaultAudioVoice } from "@/lib/doubao-audio-voices";
+import { modelOptionName } from "@/stores/config-model-options";
 import { resolveModelRequestConfig } from "@/stores/use-config-store";
 import type { AiConfig } from "@/stores/use-config-store";
 
@@ -19,6 +20,27 @@ export const openAIAudioVoiceOptions = [
     { value: "marin", label: "Marin" },
     { value: "cedar", label: "Cedar" },
 ];
+
+// MiMo 预置 TTS 只认识自己的音色；宿主默认的 alloy 等 OpenAI 音色会被插件归一为 mimo_default。
+export const mimoAudioVoiceOptions = [
+    { value: "mimo_default", label: "默认（冰糖 / Mia）" },
+    { value: "冰糖", label: "冰糖" },
+    { value: "茉莉", label: "茉莉" },
+    { value: "苏打", label: "苏打" },
+    { value: "白桦", label: "白桦" },
+    { value: "Mia", label: "Mia" },
+    { value: "Chloe", label: "Chloe" },
+    { value: "Milo", label: "Milo" },
+    { value: "Dean", label: "Dean" },
+];
+
+export const mimoAudioFormatOptions = [
+    { value: "mp3", label: "MP3" },
+    { value: "wav", label: "WAV" },
+    { value: "pcm", label: "PCM" },
+];
+
+const platformAudioVoiceValues = new Set(openAIAudioVoiceOptions.map((item) => item.value));
 
 export const doubaoAudioLanguageOptions = [
     { value: "", label: "自动识别" },
@@ -87,17 +109,31 @@ export function isDoubaoAudioConfig(config: AiConfig) {
     return resolveModelRequestConfig(config, config.model || config.audioModel).interfaceType === "doubao-streaming-tts";
 }
 
+/** 只有选中 MiMo 预置 TTS 时才展示官方音色；voiceclone/voicedesign 不套用这套选项。 */
+export function isMimoPresetAudioConfig(config: AiConfig) {
+    const value = config.model || config.audioModel;
+    if (!value) return false;
+    const resolved = resolveModelRequestConfig(config, value);
+    return resolved.interfaceType === "xiaomi-mimo-tts" && modelOptionName(value) === "mimo-v2.5-tts";
+}
+
 export function audioVoiceOptionsForConfig(config: AiConfig) {
+    if (isMimoPresetAudioConfig(config)) return mimoAudioVoiceOptions;
     return isDoubaoAudioConfig(config) ? doubaoAudioVoiceOptions : openAIAudioVoiceOptions;
 }
 
 export function audioFormatOptionsForConfig(config: AiConfig) {
+    if (isMimoPresetAudioConfig(config)) return mimoAudioFormatOptions;
     return isDoubaoAudioConfig(config) ? doubaoAudioFormatOptions : openAIAudioFormatOptions;
 }
 
 export function normalizeAudioVoiceForConfig(config: AiConfig, value: string) {
-    const options = audioVoiceOptionsForConfig(config);
     const normalized = String(value || "").trim();
+    if (isMimoPresetAudioConfig(config)) {
+        // 平台默认 alloy、历史保存的 OpenAI 音色与空值统一落到 MiMo 官方默认音色。
+        return platformAudioVoiceValues.has(normalized) || !normalized ? "mimo_default" : normalized;
+    }
+    const options = audioVoiceOptionsForConfig(config);
     if (isDoubaoAudioConfig(config)) {
         if (!normalized || normalized === "alloy") return "";
         return normalized;

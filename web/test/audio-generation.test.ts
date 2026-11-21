@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { doubaoAudioVoiceOptions, isDoubaoAudioConfig, normalizeAudioSpeedValue, normalizeAudioVoiceForConfig, normalizeAudioVoiceValue } from "../src/lib/audio-generation";
+import {
+    audioFormatOptionsForConfig,
+    doubaoAudioVoiceOptions,
+    isDoubaoAudioConfig,
+    isMimoPresetAudioConfig,
+    mimoAudioVoiceOptions,
+    normalizeAudioFormatForConfig,
+    normalizeAudioSpeedValue,
+    normalizeAudioVoiceForConfig,
+    normalizeAudioVoiceValue,
+} from "../src/lib/audio-generation";
 
 const config = (protocol: string) =>
     ({
@@ -53,5 +63,39 @@ describe("audio voice protocol handling", () => {
     test("preserves manually entered official Doubao speaker IDs", () => {
         const doubao = { ...config("doubao-streaming-tts"), model: "seed-audio-1.0", audioModel: "seed-audio-1.0" } as any;
         expect(normalizeAudioVoiceForConfig(doubao, "zh_male_custom_official_speaker")).toBe("zh_male_custom_official_speaker");
+    });
+});
+
+describe("MiMo preset TTS voice handling", () => {
+    const mimo = (model = "mimo-v2.5-tts") => ({ ...config("xiaomi-mimo-tts"), model, audioModel: model }) as any;
+
+    test("only the preset mimo-v2.5-tts uses official MiMo voices", () => {
+        expect(isMimoPresetAudioConfig(mimo())).toBe(true);
+        expect(isMimoPresetAudioConfig(mimo("mimo-v2.5-tts-voiceclone"))).toBe(false);
+        expect(isMimoPresetAudioConfig(mimo("mimo-v2.5-tts-voicedesign"))).toBe(false);
+    });
+
+    test("lists the official MiMo preset voices exactly once", () => {
+        const values = mimoAudioVoiceOptions.map((item) => item.value);
+        expect(values).toEqual(["mimo_default", "冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"]);
+        expect(new Set(values).size).toBe(values.length);
+    });
+
+    test("maps platform defaults to mimo_default and keeps official voices", () => {
+        for (const value of ["", "   ", "alloy", "nova", "cedar"]) {
+            expect(normalizeAudioVoiceForConfig(mimo(), value)).toBe("mimo_default");
+        }
+        expect(normalizeAudioVoiceForConfig(mimo(), "冰糖")).toBe("冰糖");
+        expect(normalizeAudioVoiceForConfig(mimo(), "Mia")).toBe("Mia");
+    });
+
+    test("keeps the OpenAI voice list for non-preset MiMo models", () => {
+        expect(normalizeAudioVoiceForConfig(mimo("mimo-v2.5-tts-voiceclone"), "alloy")).toBe("alloy");
+    });
+
+    test("limits formats to the ones the plugin accepts", () => {
+        expect(audioFormatOptionsForConfig(mimo()).map((item) => item.value)).toEqual(["mp3", "wav", "pcm"]);
+        expect(normalizeAudioFormatForConfig(mimo(), "opus")).toBe("mp3");
+        expect(normalizeAudioFormatForConfig(mimo(), "wav")).toBe("wav");
     });
 });
