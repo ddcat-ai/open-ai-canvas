@@ -284,24 +284,28 @@ export function assertCommerceImageReferenceCapacity(referenceCount: number, mod
     if (referenceCount < 0 || referenceCount > limit) throw new Error(`当前图片模型最多接收 ${limit} 张参考图片，当前需要 ${referenceCount} 张；请更换模型或减少图片`);
 }
 
-/**
- * The size an image is generated and quoted at: 自动 becomes the platform and type recommendation
- * (commerceAutoRatio) when the image model offers that ratio, otherwise it stays the model's own auto size. A set
- * uses the set's recommendation for every image. The plan itself keeps "auto".
- */
-export function commerceGenerationRatio(config: Config, draft: Pick<EcommerceDraft, "platform" | "imageType"> & Partial<Pick<EcommerceDraft, "typeOptions">>, image: { imageModel: string; ratio: string; imageType?: string }) {
-    const sizes = modelCapabilityConfigFor(config, image.imageModel).image?.size.values || [];
-    return resolveAutoImageSize(image.ratio, sizes, draft.platform, draft.imageType === "set" ? "set" : image.imageType || draft.imageType, draft.typeOptions?.purpose);
+/** Resolve saved automatic choices against the current model before quoting or submitting. */
+export function commerceGenerationFormat(profile: ImageCapabilityConfig | undefined, draft: Pick<EcommerceDraft, "platform" | "imageType"> & Partial<Pick<EcommerceDraft, "typeOptions">>, image: { ratio: string; resolution: string; imageType?: string }) {
+    const sizes = profile?.size.values || [];
+    let ratio = resolveAutoImageSize(image.ratio, sizes, draft.platform, draft.imageType === "set" ? "set" : image.imageType || draft.imageType, draft.typeOptions?.purpose);
+    if (ratio === "auto" && profile && !sizes.includes("auto")) ratio = profile.size.default;
+    const resolution = image.resolution === "auto" && profile?.resolution.supported && !profile.resolution.values.includes("auto") ? profile.resolution.default : image.resolution;
+    return { ratio, resolution };
+}
+
+export function assertCommerceGenerationFormat(profile: ImageCapabilityConfig, image: { ratio: string; resolution: string }) {
+    if (!profile.size.values.includes(image.ratio)) throw new Error(`当前模型不支持画幅「${image.ratio}」，请重新选择画幅`);
+    if (profile.resolution.supported && !profile.resolution.values.includes(image.resolution)) throw new Error(`当前模型不支持分辨率「${image.resolution}」，请重新选择分辨率`);
 }
 
 export async function quoteCommerce(config: Config, draft: EcommerceDraft, count: number, clone = false, planning = true) {
     const imageRefs = commerceRequiredImageReferenceCount(draft, clone);
-    const ratio = commerceGenerationRatio(config, draft, draft);
+    const { ratio, resolution } = commerceGenerationFormat(modelCapabilityConfigFor(config, draft.imageModel).image, draft, draft);
     const imageRequest = systemModelQuoteRequest(config, draft.imageModel, "image", {
         capability: "image",
         input: { textCount: 1, imageCount: imageRefs, referenceImageCount: imageRefs, videoCount: 0, audioCount: 0, characterCount: 0 },
         imageSize: ratio,
-        options: { size: ratio, imageResolution: draft.resolution, count: 1 },
+        options: { size: ratio, imageResolution: resolution, count: 1 },
     });
     const maxAgentRefs = modelCapabilityConfigFor(config, draft.agentModel).text?.references.maxImages || 0;
     const agentRefs = commercePlanningReferenceCount(draft);
@@ -373,8 +377,8 @@ export async function submitCommerceImages(config: Config, draft: EcommerceDraft
         if (!profile) throw new Error(`第 ${index + 1} 张图片模型不可用`);
         const refs = commerceImageReferences(draft, planned, index, clone);
         assertCommerceImageReferenceCapacity(refs.length, profile.references.maxImages);
-        if (!profile.size.values.includes(planned.ratio) || (profile.resolution.supported && !profile.resolution.values.includes(planned.resolution))) throw new Error(`第 ${index + 1} 张的比例或分辨率不受支持`);
-        const image = { ...planned, ratio: commerceGenerationRatio(config, draft, planned) };
+        const image = { ...planned, ...commerceGenerationFormat(profile, draft, planned) };
+        assertCommerceGenerationFormat(profile, image);
         const parameters = commerceImageParameters(profile, image.ratio, image.resolution);
         return [{ image, index, refs, parameters, receiptKey: `ecommerce-task:${project.id}:${image.id}` }];
     });

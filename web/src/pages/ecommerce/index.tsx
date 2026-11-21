@@ -79,7 +79,8 @@ import { commerceScenes, currentCommerceScene, type CommerceScene } from "./scen
 import { automaticMarketingSelections, marketingPlanSlots, parseMarketingSelections, type MarketingSelection } from "./marketing-materials";
 import { parsePlannerOutput, assertCommercePlanCurrent, assertCommerceClaimsGrounded, groundCommerceClaims, commerceInputSignature, reviseCommerceFacts, excludeCommerceFacts } from "./planner";
 import {
-    commerceGenerationRatio,
+    assertCommerceGenerationFormat,
+    commerceGenerationFormat,
     commerceImageParameters,
     commerceImagePrompt,
     commercePlanningModels,
@@ -994,12 +995,12 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                     ? commerceRequiredImageReferenceCount(draft)
                     : activeCommerceReferences(draft).filter((ref) => ref.role !== "sku" || ref.resourceId === draft.skus.find((sku) => sku.id === ("skuId" in image ? image.skuId : undefined))?.resourceId).length || 1;
             // Quote the size the image is generated at (自动 resolves to the platform recommendation).
-            const ratio = commerceGenerationRatio(config, draft, { imageModel: image.imageModel, ratio: image.ratio, imageType: "imageType" in image && typeof image.imageType === "string" ? image.imageType : undefined });
+            const { ratio, resolution } = commerceGenerationFormat(modelCapabilityConfigFor(config, image.imageModel).image, draft, { ...image, imageType: "imageType" in image && typeof image.imageType === "string" ? image.imageType : undefined });
             return systemModelQuoteRequest(config, image.imageModel, "image", {
                 capability: "image",
                 input: { textCount: 1, imageCount: referenceCount, referenceImageCount: referenceCount, videoCount: 0, audioCount: 0, characterCount: 0 },
                 imageSize: ratio,
-                options: { size: ratio, imageResolution: image.resolution, count: 1 },
+                options: { size: ratio, imageResolution: resolution, count: 1 },
             });
         });
         const agentImageCount = commercePlanningReferenceCount(draft);
@@ -1523,9 +1524,9 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 if (!profile || !imageModels.includes(planned.imageModel)) throw new Error("图片模型已不可用，请重新选择");
                 const refs = commerceImageReferences(selectedDraft, planned, index, false);
                 assertCommerceImageReferenceCapacity(refs.length, profile.references.maxImages);
-                if (!profile.size.values.includes(planned.ratio) || (profile.resolution.supported && !profile.resolution.values.includes(planned.resolution))) throw new Error("当前模型不支持所选画幅或分辨率");
                 // 自动 is generated at the platform recommendation when the model supports it; the plan keeps "auto".
-                const image = { ...planned, ratio: commerceGenerationRatio(config, selectedDraft, planned) };
+                const image = { ...planned, ...commerceGenerationFormat(profile, selectedDraft, planned) };
+                assertCommerceGenerationFormat(profile, image);
                 const parameters = commerceImageParameters(profile, image.ratio, image.resolution);
                 const channel = resolveModelChannel(config, image.imageModel);
                 const logicalModelId = logicalModelIDForConfig({ ...config, model: image.imageModel });
@@ -1661,8 +1662,8 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
         const refs = commerceImageReferences(source, edited, Math.max(0, originalImage.referenceScreen ? originalImage.referenceScreen.screenIndex - 1 : plan.images.findIndex((image) => image.id === edited.id)), false);
         if (!imageModels.includes(edited.imageModel) || !profile) throw new Error("该模型不能接收本图所需商品素材，请选择支持的模型");
         assertCommerceImageReferenceCapacity(refs.length, profile.references.maxImages);
-        if (!profile.size.values.includes(edited.ratio) || (profile.resolution.supported && !profile.resolution.values.includes(edited.resolution))) throw new Error("当前模型不支持所选比例或分辨率");
-        const generated = { ...edited, ratio: commerceGenerationRatio(config, source, edited) };
+        const generated = { ...edited, ...commerceGenerationFormat(profile, source, edited) };
+        assertCommerceGenerationFormat(profile, generated);
         const parameters = commerceImageParameters(profile, generated.ratio, generated.resolution);
         const receiptKey = `ecommerce-edit:${originalProject.id}:${edited.id}`;
         const signature = JSON.stringify([edited.prompt, edited.copy, edited.negativePrompt, edited.imageModel, edited.ratio, edited.resolution]);

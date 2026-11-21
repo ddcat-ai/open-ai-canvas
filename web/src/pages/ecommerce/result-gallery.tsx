@@ -12,7 +12,7 @@ import type { GenerationTask } from "@/services/api/task-center";
 import type { EcommerceDraft, EcommercePlan, EcommercePlanImage } from "@/services/api/ecommerce";
 import type { AiConfig } from "@/stores/use-config-store";
 import { imageSizeLabel, imageTypes, labelOf } from "./catalog";
-import { commerceGenerationRatio, commerceImageReferences } from "./workflow";
+import { commerceGenerationFormat, commerceImageReferences } from "./workflow";
 import type { EcommerceExportItem } from "./export";
 import { writeCommerceImageTransfer } from "./image-transfer";
 import { commerceCanvasAspect } from "./canvas-layout";
@@ -67,7 +67,7 @@ export function SingleImageEditor({
     const profile = modelCapabilityConfigFor(config, edited.imageModel).image;
     const refs = commerceImageReferences(draft, edited, 0, false);
     // Quote the size the image is generated at (自动 resolves to the platform recommendation).
-    const quotedRatio = commerceGenerationRatio(config, draft, edited);
+    const { ratio: quotedRatio, resolution: quotedResolution } = commerceGenerationFormat(profile, draft, edited);
     useEffect(() => {
         const controller = new AbortController();
         setCost(undefined);
@@ -76,7 +76,7 @@ export function SingleImageEditor({
             capability: "image",
             input: { textCount: 1, imageCount: refs.length, referenceImageCount: refs.length, videoCount: 0, audioCount: 0, characterCount: 0 },
             imageSize: quotedRatio,
-            options: { size: quotedRatio, imageResolution: edited.resolution, count: 1 },
+            options: { size: quotedRatio, imageResolution: quotedResolution, count: 1 },
         });
         if (request)
             void quoteModel(request, controller.signal)
@@ -88,7 +88,7 @@ export function SingleImageEditor({
                 });
         else setError("当前模型无法使用这些参数，请重新选择");
         return () => controller.abort();
-    }, [config, edited.imageModel, quotedRatio, edited.resolution, refs.length]);
+    }, [config, edited.imageModel, quotedRatio, quotedResolution, refs.length]);
     return (
         <section className="ecommerce-image-editor" aria-label="单张图片 AI 编辑">
             <header>

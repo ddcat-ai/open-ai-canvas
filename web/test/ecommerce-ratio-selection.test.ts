@@ -3,7 +3,7 @@ import { commerceAutoRatio, displayImageSizeChoices, imageSizeLabel, resolveAuto
 import { automaticMarketingSelections, parseMarketingSelections } from "../src/pages/ecommerce/marketing-materials";
 import { emptyEcommerceDraft } from "../src/services/api/ecommerce";
 import { defaultModelCapabilityConfig } from "../src/lib/model-capabilities";
-import { commerceImageParameters } from "../src/pages/ecommerce/workflow";
+import { assertCommerceGenerationFormat, commerceGenerationFormat, commerceImageParameters } from "../src/pages/ecommerce/workflow";
 
 describe("ecommerce ratio selection", () => {
     test("selected ratios reach generation unchanged, including 9:16 alongside 2:3", () => {
@@ -19,6 +19,20 @@ describe("ecommerce ratio selection", () => {
         profile.size.values = ["9:16", "2:3", "16:9", "1:1"];
         for (const size of profile.size.values) expect(commerceImageParameters(profile, size, "1k").size).toBe(size);
     });
+    test("quotes and accepts automatic detail formats on a model with only concrete values", () => {
+        const profile = defaultModelCapabilityConfig().image!;
+        profile.size = { ...profile.size, values: ["1:1", "3:4"], default: "1:1" };
+        profile.resolution = { ...profile.resolution, supported: true, values: ["1k", "2k"], default: "2k" };
+        const draft = { platform: "taobao", imageType: "detail" };
+        const saved = { ratio: "auto", resolution: "auto" };
+        const format = commerceGenerationFormat(profile, draft, saved);
+        expect(format).toEqual({ ratio: "3:4", resolution: "2k" });
+        expect(() => assertCommerceGenerationFormat(profile, format)).not.toThrow();
+        expect(commerceGenerationFormat(profile, { ...draft, platform: "amazon" }, saved).ratio).toBe("1:1");
+        const explicit = commerceGenerationFormat(profile, draft, { ratio: "3:4", resolution: "4k" });
+        expect(() => assertCommerceGenerationFormat(profile, explicit)).toThrow("4k");
+    });
+
     test("shows only aspect ratios for model dimensions", () => {
         expect(imageSizeLabel("1024x1024")).toBe("1:1");
         expect(imageSizeLabel("1024x1824")).toBe("9:16");
