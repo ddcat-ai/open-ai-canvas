@@ -19,9 +19,12 @@
     "newapi-channel-2",
     "bailian-minimax-video",
     "minimax-h3-image",
+    "minimax-speech",
+    "evolink-seed-audio",
     "system-update",
     "custom-server-deployment",
     "protocol-plugins",
+    "official-video-protocols",
     "canvas-data-structure",
     "canvas-operations-sync"
   ]

@@ -46,7 +46,7 @@ func TestKemeiQwenOmniEcommerceFullVideo(t *testing.T) {
 	defer upstream.Close()
 	profile := DefaultModelCapabilityConfigForModel(providerID, "qwen3.8-omni-flash")
 	profile.Text.References.MaxVideos = 1
-	cfg := ecommerceProviderConfig{TextTimeout: 30 * time.Second, TextProvider: &providerConfig{InterfaceType: providerID, BaseURL: upstream.URL, Model: "qwen3.8-omni-flash", APIKey: "fixture-key", CapabilityConfig: profile}}
+	cfg := ecommerceProviderConfig{TextTimeout: 30 * time.Second, TextProvider: &providerConfig{InterfaceType: providerID, BaseURL: upstream.URL, Model: "qwen3.8-omni-flash", APIKey: "fixture-key", CapabilityConfig: profile, registry: svc.pluginRuntime.registry}}
 	if err := svc.validateVideoReplicationVisionProtocol(cfg); err != nil {
 		t.Fatal(err)
 	}

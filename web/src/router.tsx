@@ -10,6 +10,7 @@ import { RequireFeature } from "@/components/auth/require-feature";
 import { FullScreenLoader, WorkspaceRouteLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { StudioOpening } from "@/pages/projects/studio/studio-opening";
 import { workspaceRoutePages } from "@/lib/workspace-route-modules";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import { AuthScene } from "@/pages/auth/auth-scene";
 import RouteErrorPage from "@/pages/route-error";
@@ -17,7 +18,7 @@ import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
 import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
 
-const AdminPage = lazy(() => import("@/pages/admin"));
+const AdminPage = preloadableLazy(() => import("@/pages/admin"));
 const EcommerceManagementPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-management-page"));
 const EcommerceFeaturesPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-features-page"));
 const GarmentLibraryAdminPage = lazyAdminPage(() => import("@/pages/admin/pose-library/garment-library-page"));
@@ -64,18 +65,18 @@ const AdminFeedbacksPage = lazyAdminPage(() => import("@/pages/admin/feedbacks/f
 const UsersPage = lazyAdminPage(() => import("@/pages/admin/users/users-page"));
 const UserGroupsPage = lazyAdminPage(() => import("@/pages/admin/user-groups/user-groups-page"));
 const AssetsPage = workspaceRoutePages.assets;
-const LoginPage = lazy(() => import("@/pages/auth/login"));
-const RegisterPage = lazy(() => import("@/pages/auth/register"));
-const ForgotPasswordPage = lazy(() => import("@/pages/auth/forgot-password"));
+const LoginPage = preloadableLazy(() => import("@/pages/auth/login"));
+const RegisterPage = preloadableLazy(() => import("@/pages/auth/register"));
+const ForgotPasswordPage = preloadableLazy(() => import("@/pages/auth/forgot-password"));
 const CanvasPage = workspaceRoutePages.canvas;
 const CanvasProjectPage = workspaceRoutePages.canvasProject;
-const SharedCanvasPage = lazy(() => import("@/pages/canvas/shared"));
-const ArkPortraitResultPage = lazy(() => import("@/pages/ark-portrait-result"));
+const SharedCanvasPage = preloadableLazy(() => import("@/pages/canvas/shared"));
+const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const CreatePage = workspaceRoutePages.create;
 const EcommercePage = workspaceRoutePages.ecommerce;
 const ImageWorkbenchPage = workspaceRoutePages.imageWorkbench;
 const VideoWorkbenchPage = workspaceRoutePages.videoWorkbench;
-const NotFound = lazy(() => import("@/pages/not-found"));
+const NotFound = preloadableLazy(() => import("@/pages/not-found"));
 const SkillsPage = workspaceRoutePages.skills;
 const SkillWorkbenchPage = workspaceRoutePages.skillWorkbench;
 const PluginsPage = workspaceRoutePages.plugins;
@@ -94,11 +95,11 @@ const CreditsMarketPage = lazy(() => import("@/pages/credits-market-page").then(
 const AgreementPage = lazy(() => import("@/pages/agreement"));
 const TestVoiceRecording = lazy(() => import("@/pages/test-voice-recording"));
 const VideoReplicationAdminPage = lazyAdminPage(() => import("@/pages/admin/video-replication-page"));
-const UserLayout = lazy(() => import("@/layouts/user-layout"));
-const TeamsPage = lazy(() => import("@/pages/teams"));
-const TeamWorkspacePage = lazy(() => import("@/pages/teams").then((module) => ({ default: module.TeamWorkspacePage })));
-const TeamMembersPage = lazy(() => import("@/pages/teams/members").then((module) => ({ default: module.TeamMembersPane })));
-const TeamWalletPage = lazy(() => import("@/pages/teams/wallet").then((module) => ({ default: module.TeamWalletPane })));
+const UserLayout = preloadableLazy(() => import("@/layouts/user-layout"));
+const TeamsPage = preloadableLazy(() => import("@/pages/teams"));
+const TeamWorkspacePage = preloadableLazy<object>(() => import("@/pages/teams").then((module) => ({ default: module.TeamWorkspacePage })));
+const TeamMembersPage = preloadableLazy<object>(() => import("@/pages/teams/members").then((module) => ({ default: module.TeamMembersPane })));
+const TeamWalletPage = preloadableLazy<object>(() => import("@/pages/teams/wallet").then((module) => ({ default: module.TeamWalletPane })));
 
 function deferred(element: ReactNode, fallback: ReactNode = <WorkspaceRouteLoader />) {
     return <Suspense fallback={fallback}>{element}</Suspense>;

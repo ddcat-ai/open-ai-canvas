@@ -68,7 +68,7 @@ func cloudAgentAnalyzeVideo(repo *repository.Repository, userID string, state *c
 		ChannelID:       state.Request.ChannelID,
 		ChannelModelKey: state.Request.ChannelModelKey,
 		Model:           state.Request.Model,
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}

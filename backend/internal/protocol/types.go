@@ -204,6 +204,8 @@ type Metadata struct {
 	Parameters              []Parameter                     `json:"parameters,omitempty"`
 	ImageParameters         []ImageParameter                `json:"imageParameters,omitempty"`
 	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
+	VideoModes              VideoModelModes                 `json:"videoModes,omitempty"`
+	VideoOutputs            map[string]VideoOutputLimit     `json:"videoOutputs,omitempty"`
 	Create                  string                          `json:"-"`
 	Agent                   string                          `json:"-"`
 	Poll                    string                          `json:"-"`
@@ -267,6 +269,7 @@ type Manifest struct {
 	AgentResponse   *ManifestAgentResponse `json:"-"`
 	Auth            ManifestAuth           `json:"-"`
 	Validations     []ManifestValidation   `json:"-"`
+	RequestBindings []ManifestBinding      `json:"-"`
 }
 
 // Manifest JSON is the public plugin contract. Metadata is an internal
@@ -412,7 +415,10 @@ type ManifestProvider struct {
 	Parameters              []Parameter                     `json:"parameters,omitempty"`
 	ImageParameters         []ImageParameter                `json:"imageParameters,omitempty"`
 	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
+	VideoModes              VideoModelModes                 `json:"videoModes,omitempty"`
+	VideoOutputs            map[string]VideoOutputLimit     `json:"videoOutputs,omitempty"`
 	Validations             []ManifestValidation            `json:"validations,omitempty"`
+	RequestBindings         []ManifestBinding               `json:"requestBindings,omitempty"`
 	Create                  ManifestOperation               `json:"create"`
 	Upload                  *ManifestUpload                 `json:"upload,omitempty"`
 	Agent                   *ManifestOperation              `json:"agent,omitempty"`
@@ -438,6 +444,26 @@ type ManifestAuth struct {
 type ManifestValidation struct {
 	Assert  any    `json:"assert"`
 	Message string `json:"message"`
+}
+
+type ManifestBinding struct {
+	Name  string `json:"name"`
+	Value any    `json:"value"`
+}
+
+type VideoModelModes map[string]map[string]VideoModeLimit
+
+type VideoOutputLimit struct {
+	Resolutions   []string `json:"resolutions"`
+	MinSeconds    int      `json:"minSeconds"`
+	MaxSeconds    int      `json:"maxSeconds"`
+	GenerateAudio *bool    `json:"generateAudio,omitempty"`
+}
+
+type VideoModeLimit struct {
+	MaxImages  int      `json:"maxImages"`
+	InputRoles []string `json:"inputRoles"`
+	Ratios     []string `json:"ratios"`
 }
 
 type ManifestWorkflow struct {

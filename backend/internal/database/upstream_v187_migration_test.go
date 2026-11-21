@@ -19,6 +19,7 @@ func TestUpstreamV187MigrationIdentities(t *testing.T) {
 		{115, "team_workspaces", "sha256:team-workspaces-v106"},
 		{116, "company_workgroups", "sha256:company-workgroups-v107"},
 		{117, "shared_workspace_content", "sha256:shared-workspace-content-v108"},
+		{118, "model_protocol_releases", "sha256:model-protocol-releases-v109"},
 	}
 	seen := make(map[int64]bool, len(expected))
 	for _, want := range expected {
@@ -37,8 +38,8 @@ func TestUpstreamV187MigrationIdentities(t *testing.T) {
 			t.Fatalf("missing migration %d", want.version)
 		}
 	}
-	if CurrentSchemaVersion != 117 {
-		t.Fatalf("CurrentSchemaVersion = %d, want 117", CurrentSchemaVersion)
+	if CurrentSchemaVersion != 118 {
+		t.Fatalf("CurrentSchemaVersion = %d, want 118", CurrentSchemaVersion)
 	}
 }
 
@@ -53,7 +54,7 @@ func TestUpstreamV187PreservesReleased114Ledger(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != 117 {
+	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
 	if status.YingceCurrent != 4 || status.YingceExpected != 4 {

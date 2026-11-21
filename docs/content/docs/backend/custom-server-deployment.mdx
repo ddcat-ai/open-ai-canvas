@@ -5,6 +5,10 @@ description: 二开源码部署、v1.8.7 融合升级、一致备份和跨账本
 
 # 二开版本服务器部署与旧站升级
 
+## 世界引擎集成版本
+
+`1.8.7.1-custom.1` 基于上游 `v1.8.7.1` 之后的主线提交 `133dee78`，包含预演台世界引擎。主账本在原 117 后追加 118 `model_protocol_releases`，对应上游 109，第二账本仍为 4。升级时须同时保全数据库以及后端数据目录中的 `plugin_registry.json`、`plugin-packages/` 和 `.settings-key`。先在备份副本上执行 `migrate-schema up` 和 `migrate-schema verify`，核对任务、路由与渠道模型的新增列。详见[后端数据库](/docs/backend/backend-database)。
+
 ## v1.8.7 二开发布边界
 
 `1.8.7-custom.1` 合并上游 v1.8.7，保留 MiMo、电商商品视频与批量换装、订阅账务、邀请短信等二开，已有等价修复采用上游实现。`VERSION` 按源码部署脚本合同保留上游标签 `v1.8.7`，分发身份来自 `SOURCE_RELEASE.json`；backend、web、独立 yingce-agent 必须标注同一源码提交与分发版本，前端构建显式注入 `CANVAS_BUILD_COMMIT` 和 `CANVAS_BUILD_TIME`。继续使用自有镜像并关闭官方 Host Updater；升级应用时不同时改变 PostgreSQL 16、Redis 7 主版本。

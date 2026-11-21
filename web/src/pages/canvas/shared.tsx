@@ -19,7 +19,9 @@ import { WorkspaceState } from "@/components/layout/workspace-state";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { canvasAppearanceBaseTheme, canvasAppearanceForTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, resolveCanvasAppearance, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, isCanvasFolderNode, isFrameNode, isNodeHiddenByCollapsedFrame, resolveFrameConnection } from "@/lib/canvas/canvas-frame";
+import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, isCanvasFolderNode, isFrameNode, visibleCanvasMinimapNodes } from "@/lib/canvas/canvas-frame";
+import { buildCanvasSpatialIndex, canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
+import { canvasOverviewMode } from "@/lib/canvas/canvas-node-lod";
 import { ensureMediaNodeMinimumSize } from "@/lib/canvas/canvas-node-size";
 import { getContextResourceNodes } from "@/lib/canvas/canvas-resource-references";
 import { getPublicCanvasShare } from "@/services/api/canvas-share";
@@ -70,15 +72,69 @@ export default function SharedCanvasPage() {
         });
         return result;
     }, [nodes]);
-    const visibleNodes = useMemo(() => nodes.filter((node) => !isNodeHiddenByCollapsedFrame(node, nodes)), [nodes]);
-    const visibleConnections = useMemo(
-        () =>
-            connections.flatMap((connection) => {
-                const resolved = resolveFrameConnection(connection, nodes);
-                return resolved ? [{ connection, ...resolved }] : [];
-            }),
-        [connections, nodes],
+    const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return;
+        const observer = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [loading]);
+    const [renderView, setRenderView] = useState(viewport);
+    const renderAnchor = useRef(viewport);
+    const overviewRef = useRef(false);
+    const overview = canvasOverviewMode(renderView.k, overviewRef.current);
+    useEffect(() => {
+        overviewRef.current = overview;
+    }, [overview]);
+    const syncRenderView = useCallback((next: ViewportTransform) => {
+        renderAnchor.current = next;
+        setRenderView(next);
+    }, []);
+    const previewView = useCallback(
+        (next: ViewportTransform) => {
+            viewportRef.current = next;
+            const anchor = renderAnchor.current;
+            // Keep applying the live CSS transform; refresh the overscanned window only as its margin runs out.
+            const ratio = next.k / anchor.k;
+            if (Math.abs(next.x - anchor.x * ratio) > 120 || Math.abs(next.y - anchor.y * ratio) > 120 || Math.abs(ratio - 1) * Math.max(size.width, size.height) > 120 || canvasOverviewMode(next.k, overviewRef.current) !== overviewRef.current)
+                syncRenderView(next);
+        },
+        [size, syncRenderView],
     );
+    const bounds = useMemo(
+        () => ({ left: (-renderView.x - 240) / renderView.k, top: (-renderView.y - 240) / renderView.k, right: (size.width - renderView.x + 240) / renderView.k, bottom: (size.height - renderView.y + 240) / renderView.k }),
+        [size, renderView],
+    );
+    const nodeIndex = useMemo(() => buildCanvasSpatialIndex(visibleCanvasMinimapNodes(nodes).map((n) => ({ id: n.id, bounds: canvasNodeBounds(n), value: n }))), [nodes]);
+    const visibleNodes = useMemo(() => nodeIndex.query(bounds), [nodeIndex, bounds]);
+    const edgeIndex = useMemo(() => {
+        const endpoint = (id: string) => {
+            const n = nodeById.get(id);
+            const parent = n?.parentId ? nodeById.get(n.parentId) : undefined;
+            return parent && isFrameNode(parent) && parent.metadata?.frame?.collapsed ? parent : n;
+        };
+        return buildCanvasSpatialIndex(
+            connections.flatMap((connection) => {
+                const from = endpoint(connection.fromNodeId),
+                    to = endpoint(connection.toNodeId);
+                if (!from || !to || from === to) return [];
+                return [
+                    {
+                        id: connection.id,
+                        bounds: {
+                            left: Math.min(from.position.x, to.position.x) - 320,
+                            top: Math.min(from.position.y, to.position.y) - 320,
+                            right: Math.max(from.position.x + from.width, to.position.x + to.width) + 320,
+                            bottom: Math.max(from.position.y + from.height, to.position.y + to.height) + 320,
+                        },
+                        value: { connection, from, to },
+                    },
+                ];
+            }),
+        );
+    }, [connections, nodeById]);
+    const visibleConnections = useMemo(() => edgeIndex.query(bounds), [edgeIndex, bounds]);
     const connectionBounds = useMemo(() => {
         if (!nodes.length) return { left: -1, top: -1, width: 2, height: 2 };
         const padding = 320;
@@ -112,6 +168,7 @@ export default function SharedCanvasPage() {
                 const initial = project.viewport || { x: 0, y: 0, k: 1 };
                 viewportRef.current = initial;
                 setViewport(initial);
+                syncRenderView(initial);
             })
             .catch((error) => {
                 if (active) setLoadError(error instanceof Error ? error.message : "分享链接无效或已失效");
@@ -187,11 +244,15 @@ export default function SharedCanvasPage() {
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [unauthorized]);
 
-    const onViewportChange = useCallback((next: ViewportTransform) => {
-        viewportRef.current = next;
-        setViewport(next);
-        setContextMenu(null);
-    }, []);
+    const onViewportChange = useCallback(
+        (next: ViewportTransform) => {
+            viewportRef.current = next;
+            setViewport(next);
+            syncRenderView(next);
+            setContextMenu(null);
+        },
+        [syncRenderView],
+    );
     const setZoom = (scale: number) => {
         const container = containerRef.current;
         if (!container) return;
@@ -345,9 +406,7 @@ export default function SharedCanvasPage() {
                 appearance={appearance}
                 backgroundMode={backgroundMode}
                 onViewportChange={onViewportChange}
-                onViewportPreviewChange={(next) => {
-                    viewportRef.current = next;
-                }}
+                onViewportPreviewChange={previewView}
                 onCanvasDeselect={() => {
                     setSelectedNodeId(null);
                     setContextMenu(null);
@@ -372,6 +431,7 @@ export default function SharedCanvasPage() {
                         <CanvasFrameNode
                             key={node.id}
                             data={node}
+                            renderLOD={overview && selectedNodeId !== node.id ? "preview" : "full"}
                             dragOffset={dragRef.current?.nodeIds.includes(node.id) && dragOffset ? dragOffset : undefined}
                             childNodes={frameChildrenById.get(node.id) || []}
                             scale={viewport.k}
@@ -399,6 +459,7 @@ export default function SharedCanvasPage() {
                         <CanvasNode
                             key={node.id}
                             data={node}
+                            renderLOD={overview && selectedNodeId !== node.id ? "preview" : "full"}
                             dragOffset={dragRef.current?.nodeIds.includes(node.id) && dragOffset ? dragOffset : undefined}
                             scale={viewport.k}
                             isSelected={selectedNodeId === node.id}

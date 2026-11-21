@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import type { Locale as AntdLocale } from "antd/es/locale";
@@ -24,6 +24,7 @@ import { getAntThemeConfig } from "@/lib/app-theme";
 import { applySkinTheme } from "@/lib/skin-themes";
 import { appQueryClient } from "@/lib/query-client";
 import { isIsolatedPrevisRepro } from "@/lib/dev-repro";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { applyAppearanceMetadata, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -38,7 +39,7 @@ import { applyThemePackCanvas } from "@/themes/apply";
 const ANTD_LOCALES: Record<AppLocale, AntdLocale> = { "zh-CN": zhCN, "en-US": enUS, "fr-FR": frFR, "de-DE": deDE, "ja-JP": jaJP, "ko-KR": koKR };
 const DAYJS_LOCALES: Record<AppLocale, string> = { "zh-CN": "zh-cn", "en-US": "en", "fr-FR": "fr", "de-DE": "de", "ja-JP": "ja", "ko-KR": "ko" };
 
-const ClientRootInit = lazy(() => import("@/components/layout/client-root-init").then((module) => ({ default: module.ClientRootInit })));
+const ClientRootInit = preloadableLazy<{ children: ReactNode }>(() => import("@/components/layout/client-root-init").then((module) => ({ default: module.ClientRootInit })));
 
 function ClientRootBoundary({ children }: { children: ReactNode }) {
     const authenticated = useUserStore((state) => Boolean(state.user));
@@ -58,6 +59,19 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const skin = useEffectiveSkin();
     const locale = useLocaleStore((state) => state.locale);
     const antTheme = useMemo(() => getAntThemeConfig(dark, skin), [dark, skin]);
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const pointer = () => root.toggleAttribute("data-pointer-focus", true);
+        const keyboard = () => root.removeAttribute("data-pointer-focus");
+        document.addEventListener("pointerdown", pointer, { capture: true, passive: true });
+        document.addEventListener("keydown", keyboard, true);
+        return () => {
+            document.removeEventListener("pointerdown", pointer, true);
+            document.removeEventListener("keydown", keyboard, true);
+            root.removeAttribute("data-pointer-focus");
+        };
+    }, []);
 
     useLayoutEffect(() => {
         document.documentElement.lang = locale;

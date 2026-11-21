@@ -125,7 +125,7 @@ func TestKemeiWan3ResourceHydrationThroughVideoHTTP(t *testing.T) {
 				if err := db.Create(&channelModel).Error; err != nil {
 					t.Fatal(err)
 				}
-				config, err := svc.resolveProviderConfig(providerConfig{ChannelID: channel.ID, Model: "wan3.0-video"})
+				config, err := svc.resolveProviderConfig(providerConfig{ChannelID: channel.ID, Model: "wan3.0-video"}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
