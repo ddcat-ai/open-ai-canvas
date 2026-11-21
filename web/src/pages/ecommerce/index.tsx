@@ -838,7 +838,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                     try {
                         const result = parseBackendGenerationResult(task);
                         if (!result.text) throw new Error("策划模型没有返回文本");
-                        sourceDraft = commercePlanningSource(task);
+                        sourceDraft = commercePlanningSource(task, sourceDraft);
                         nextPlan = continueCommercePlan(parsePlannerOutput(result.text, sourceDraft), projectPlan(session.project!));
                     } catch (cause) {
                         failure = `策划结果未通过校验：${errorText(cause)}`;
@@ -887,7 +887,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
         const receive = (task: GenerationTask) => {
             if (cancelled || !isCurrent(session)) return;
             setPlanningTask(task);
-            if (terminal(task.status)) void settlePlanningTask(task, draft);
+            if (terminal(task.status)) void settlePlanningTask(task, submittedDraft || draft);
         };
         void queryGenerationTask(id)
             .then(receive)
@@ -899,7 +899,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             cancelled = true;
             unsubscribe();
         };
-    }, [draft.planningTaskId, plan, settlePlanningTask, session]);
+    }, [draft.planningTaskId, plan, settlePlanningTask, session, submittedDraft]);
 
     useEffect(() => {
         if (!draft.directionsTaskId || draft.creativeDirectionId || restoring) return;
@@ -920,7 +920,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                         input.metadata?.ecommerceFollowupRequested === undefined &&
                         plan?.images.length &&
                         (projectRef.current?.status === "completed" || plan.images.every((image) => image.taskId && tasks[image.taskId]?.status === "succeeded")) &&
-                        plan.inputSignature === commerceInputSignature(commercePlanningSource(task))
+                        plan.inputSignature === commerceInputSignature(commercePlanningSource(task, submittedDraft || draftRef.current))
                     ) {
                         setDirectionsStatus("idle");
                         setStage("本轮图片已完成，可继续在当前项目创作");
@@ -934,7 +934,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 return;
             }
             try {
-                const source = commercePlanningSource(task);
+                const source = commercePlanningSource(task, submittedDraft || draftRef.current);
                 if (commerceInputSignature(source) !== commerceInputSignature(draftRef.current)) {
                     setDirectionsStatus("idle");
                     setStage("分析已完成并保存在任务中；当前商品或参数已修改，请按新配置重新分析");
@@ -970,7 +970,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             cancelled = true;
             unsubscribe();
         };
-    }, [draft.directionsTaskId, draft.creativeDirectionId, session, restoring]);
+    }, [draft.directionsTaskId, draft.creativeDirectionId, session, restoring, submittedDraft]);
 
     useEffect(() => {
         if (!draft.imageModel) {

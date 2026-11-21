@@ -60,10 +60,21 @@ export function commerceRegenerationVariation(draft: EcommerceDraft, image: Ecom
     return `【重新生成·换一版】用户要求在同一方案下换一版，成品要与上一版明显不同：${shift}。保持不变：${hasCopy ? "本张文案逐字不变，" : ""}商品外观与事实、本套色板与字体、人物设定（同一人物）以及平台与类型硬性规则${fixed ? "（统一背景、尺度、视角与参考版式）" : ""}。`;
 }
 
-export function commercePlanningSource(task: GenerationTask): EcommerceDraft {
+function isCommercePlanningSnapshot(value: unknown): value is EcommerceDraft {
+    if (!value || typeof value !== "object") return false;
+    const draft = value as EcommerceDraft;
+    return Array.isArray(draft.references) && Array.isArray(draft.skus) && typeof draft.productName === "string";
+}
+
+/**
+ * 策划/分析任务读取提交时的参数快照。内部提示词隐私投影会清掉任务的 metadata.ecommerceDraft，
+ * 此时用调用方持有的已提交草稿兜底；两者都没有才要求重新策划。
+ */
+export function commercePlanningSource(task: GenerationTask, fallback?: EcommerceDraft | null): EcommerceDraft {
     const input = task.inputJson ? JSON.parse(task.inputJson) : null;
-    const source = input?.metadata?.ecommerceDraft;
-    if (!source || !Array.isArray(source.references) || !Array.isArray(source.skus) || typeof source.productName !== "string") throw new Error("策划任务缺少提交时的参数快照，请重新策划");
+    const submitted = input?.metadata?.ecommerceDraft;
+    const source = isCommercePlanningSnapshot(submitted) ? submitted : isCommercePlanningSnapshot(fallback) ? fallback : null;
+    if (!source) throw new Error("策划任务缺少提交时的参数快照，请重新策划");
     return { ...normalizeEcommerceReferenceGroups(source), creativeOptions: normalizeCreativeOptions(source) } as EcommerceDraft;
 }
 
@@ -323,11 +334,11 @@ export async function submitCommercePlan(config: Config, draft: EcommerceDraft, 
     return { task, project: await saveEcommerceProject(project, { ...draft, planningTaskId: task.id }, null) };
 }
 
-export async function settleCommercePlan(task: GenerationTask, _draft: EcommerceDraft, project: EcommerceProject) {
+export async function settleCommercePlan(task: GenerationTask, draft: EcommerceDraft, project: EcommerceProject) {
     if (task.status !== "succeeded") throw new Error(task.error || "策划任务未成功");
     const result = parseBackendGenerationResult(task);
     if (!result.text) throw new Error("策划模型没有返回文本");
-    const source = commercePlanningSource(task);
+    const source = commercePlanningSource(task, draft);
     const plan = parsePlannerOutput(result.text, source);
     const nextDraft = { ...source, count: source.referenceMode === "detail" ? plan.images.length : source.count, planningTaskId: undefined };
     return { draft: nextDraft, plan, project: await saveEcommerceProject(project, nextDraft, plan) };
