@@ -264,7 +264,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
         const next = { ...current, creativeOptions: normalizeCreativeOptions(current) };
         next.imageModel ||= imageModels.find((model) => (modelCapabilityConfigFor(config, model).image?.references.maxImages || 0) > 0) || "";
         const currentProfile = next.imageModel ? modelCapabilityConfigFor(config, next.imageModel).image : undefined;
-        if (currentProfile && !currentProfile.size.values.includes(next.ratio)) next.ratio = currentProfile.size.default;
+        if (currentProfile && !currentProfile.size.values.includes(next.ratio) && !(next.ratio === "auto" && currentProfile.size.defaultTier)) next.ratio = currentProfile.size.default;
         if (currentProfile?.resolution.supported && !currentProfile.resolution.values.includes(next.resolution)) next.resolution = currentProfile.resolution.default;
         // Models without a resolution parameter expose only their quality default
         // (see resolutionChoices); keeping "1k" would block submission forever.
@@ -548,7 +548,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             return {
                 ...current,
                 imageModel,
-                ratio: profile && !profile.size.values.includes(current.ratio) ? profile.size.default : current.ratio,
+                ratio: profile && !profile.size.values.includes(current.ratio) && !(current.ratio === "auto" && profile.size.defaultTier) ? profile.size.default : current.ratio,
                 resolution: profile?.resolution.supported && !profile.resolution.values.includes(current.resolution) ? profile.resolution.default : current.resolution,
             };
         });

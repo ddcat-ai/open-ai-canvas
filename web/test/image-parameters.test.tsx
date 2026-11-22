@@ -257,3 +257,40 @@ describe("plugin image parameters across model configuration and generation", ()
         expect(html).not.toContain("补齐");
     });
 });
+
+describe("parameter-mode size declarations", () => {
+    test("keeps capability sizes and presets when the size field is open", () => {
+        const pixelSizes = ["1024x1024", "1360x1024", "1024x1360", "2048x2048", "2304x1728", "1728x2304"];
+        const image = {
+            ...defaultImageCapabilityConfig(),
+            parameters: [
+                { name: "size", label: "画幅 / 尺寸", type: "string", pricing: true, binding: "aspectRatio", encoding: "pixels" } as ImageParameter,
+                { name: "imageResolution", label: "分辨率", type: "string", values: ["auto", "1k", "2k"], default: "1k", pricing: true, binding: "resolution" } as ImageParameter,
+                { name: "count", label: "生成数量", type: "integer", min: 1, max: 10, step: 1, default: 1, pricing: true } as ImageParameter,
+            ],
+            size: {
+                parameter: "size",
+                values: pixelSizes,
+                default: "auto",
+                allowCustom: true,
+                defaultTier: "1k",
+                presets: [
+                    { tier: "1k", ratio: "1:1", size: "1024x1024" },
+                    { tier: "1k", ratio: "4:3", size: "1360x1024" },
+                    { tier: "1k", ratio: "3:4", size: "1024x1360" },
+                    { tier: "2k", ratio: "1:1", size: "2048x2048" },
+                    { tier: "2k", ratio: "4:3", size: "2304x1728" },
+                    { tier: "2k", ratio: "3:4", size: "1728x2304" },
+                ],
+            },
+            resolution: { supported: true, values: ["auto", "1k", "2k"], default: "1k" },
+            quality: { supported: true, values: [], default: "auto" },
+        };
+        const projected = projectImageParameters(image, image.parameters!);
+        // The open size field must not erase the sizes the capability declares.
+        expect(projected.size.values).toEqual(pixelSizes);
+        expect(projected.size.presets?.length).toBe(6);
+        expect(projected.size.default).toBe("auto");
+        expect(projected.resolution.values).toEqual(["auto", "1k", "2k"]);
+    });
+});

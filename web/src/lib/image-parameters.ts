@@ -131,6 +131,12 @@ export function projectImageParameters(profile: ImageCapabilityConfig, parameter
         return { supported: Boolean(p), values: (p?.values || []).map(String), default: String(p?.default ?? p?.values?.[0] ?? "auto") };
     };
     const size = active.get("size");
+    // Parameter-mode models may declare the allowed sizes only on the capability
+    // (size.values/presets) and leave the size field open. Keep those sizes: the
+    // projected profile is what the pickers and the generation request read.
+    const declaredSizeValues = (size?.values || []).map(String);
+    const sizeValues = declaredSizeValues.length ? declaredSizeValues : profile.size.values.map(String);
+    const sizeDefault = size?.default ?? profile.size.default;
     return {
         ...profile,
         parameters,
@@ -149,12 +155,12 @@ export function projectImageParameters(profile: ImageCapabilityConfig, parameter
                       : profile.size.parameter === "none"
                         ? "aspect_ratio"
                         : profile.size.parameter,
-                  values: (size.values || []).map(String),
-                  default: String(size.default ?? size.values?.[0] ?? "auto"),
+                  values: sizeValues,
+                  default: sizeDefault === undefined ? sizeValues[0] || "auto" : String(sizeDefault),
                   allowCustom: !size.values?.length,
                   presets: profile.size.presets?.filter(
                       (p) =>
-                          (!size.values?.length || size.values.includes(p.ratio) || size.values.includes(p.size)) &&
+                          (!sizeValues.length || sizeValues.includes(p.ratio) || sizeValues.includes(p.size)) &&
                           (!active.has("imageResolution") || !active.get("imageResolution")?.values?.length || active.get("imageResolution")!.values!.includes(p.tier)),
                   ),
               }
