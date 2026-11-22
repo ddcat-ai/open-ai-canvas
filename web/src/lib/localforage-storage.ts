@@ -15,25 +15,41 @@ function browserStorageAvailable(): boolean {
     return typeof window.localStorage !== "undefined" || typeof window.indexedDB !== "undefined";
 }
 
+/**
+ * IndexedDB 打开/升级会被同源旧标签页的挂起连接阻塞，等待没有超时；
+ * 页面恢复本地进度时会一直 await，表现为打开页面后整页卡死。
+ * 本地缓存只是降级数据，超时后按“没有缓存”继续，服务端项目仍会加载。
+ */
+const LOCAL_CACHE_TIMEOUT_MS = 3000;
+
+function withCacheTimeout<T>(operation: Promise<T>, fallback: T): Promise<T> {
+    return Promise.race([
+        operation,
+        new Promise<T>((resolve) => {
+            setTimeout(() => resolve(fallback), LOCAL_CACHE_TIMEOUT_MS);
+        }),
+    ]);
+}
+
 export function localForageStorageForScope(scope?: string): StateStorage {
     const keyFor = (name: string) => scopedStorageKey(name, scope);
     return {
         getItem: async (name) => {
             if (!browserStorageAvailable()) return null;
             const session = captureUserSession(true);
-            const value = await localforage.getItem<string>(scopedStorageKey(name, scope ?? session.scope));
+            const value = await withCacheTimeout(localforage.getItem<string>(scopedStorageKey(name, scope ?? session.scope)), null);
             assertCurrentUserSession(session, true);
             return value || null;
         },
         setItem: async (name, value) => {
             if (!browserStorageAvailable()) return;
             if (isUserScopedPersistenceSuppressed()) return;
-            await localforage.setItem(keyFor(name), value);
+            await withCacheTimeout(localforage.setItem(keyFor(name), value), undefined).catch(() => undefined);
         },
         removeItem: async (name) => {
             if (!browserStorageAvailable()) return;
             if (isUserScopedPersistenceSuppressed()) return;
-            await localforage.removeItem(keyFor(name));
+            await withCacheTimeout(localforage.removeItem(keyFor(name)), undefined).catch(() => undefined);
         },
     };
 }

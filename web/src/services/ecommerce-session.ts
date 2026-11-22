@@ -14,6 +14,8 @@ export type EcommerceWorkspaceCheckpoint = {
 };
 
 const WORKSPACE_KEY = "ecommerce-workspace";
+/** Local checkpoints hold text only; anything larger than this is stale growth. */
+const ECOMMERCE_WORKSPACE_MAX_BYTES = 4_000_000;
 const ACTIVE_PROJECT_KEY = "ecommerce-active-project";
 const workspaces = new Map<string, EcommerceWorkspaceCheckpoint | null>();
 const workspaceVersions = new Map<string, number>();
@@ -43,8 +45,15 @@ export function subscribeEcommerceWorkspace(scope: string, listener: () => void)
 export async function readEcommerceWorkspace(scope: string): Promise<EcommerceWorkspaceCheckpoint | null> {
     if (workspaces.has(scope)) return peekEcommerceWorkspace(scope);
     const version = workspaceVersions.get(scope) || 0;
-    const serialized = await localForageStorageForScope(scope).getItem(WORKSPACE_KEY);
+    const serialized = (await localForageStorageForScope(scope).getItem(WORKSPACE_KEY)) as string | null;
     if ((workspaceVersions.get(scope) || 0) !== version) return peekEcommerceWorkspace(scope);
+    // A checkpoint only speeds up reload; one that grew past a sane draft size makes
+    // JSON parsing and restore block the page, so drop it and reload from the server.
+    if (serialized && serialized.length > ECOMMERCE_WORKSPACE_MAX_BYTES) {
+        void Promise.resolve(localForageStorageForScope(scope).removeItem(WORKSPACE_KEY)).catch(() => undefined);
+        workspaces.set(scope, null);
+        return null;
+    }
     let value: EcommerceWorkspaceCheckpoint | null = null;
     if (serialized) {
         try {

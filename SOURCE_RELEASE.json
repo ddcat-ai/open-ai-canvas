@@ -1,6 +1,6 @@
 ﻿{
   "distribution": "mirror-canvas-custom",
-  "version": "1.8.7.1-custom.3",
+  "version": "1.8.7.1-custom.4",
   "upstreamTag": "v1.8.7.1",
   "upstreamCommit": "882a1d1a50523fe992831e2b0da69f44b4469835",
   "upstreamMainCommit": "133dee781ae5976c19964788e1a8d381ef2c5303",
@@ -67,4 +67,5 @@
     "mirrorRemoved": true
   }
 }
+
 
