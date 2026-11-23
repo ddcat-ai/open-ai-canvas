@@ -20,6 +20,7 @@ func TestUpstreamV187MigrationIdentities(t *testing.T) {
 		{116, "company_workgroups", "sha256:company-workgroups-v107"},
 		{117, "shared_workspace_content", "sha256:shared-workspace-content-v108"},
 		{118, "model_protocol_releases", "sha256:model-protocol-releases-v109"},
+		{119, "cloud_agent_history_archives", "sha256:cloud-agent-history-archives-v110-20261123"},
 	}
 	seen := make(map[int64]bool, len(expected))
 	for _, want := range expected {
@@ -38,8 +39,8 @@ func TestUpstreamV187MigrationIdentities(t *testing.T) {
 			t.Fatalf("missing migration %d", want.version)
 		}
 	}
-	if CurrentSchemaVersion != 118 {
-		t.Fatalf("CurrentSchemaVersion = %d, want 118", CurrentSchemaVersion)
+	if CurrentSchemaVersion != 119 {
+		t.Fatalf("CurrentSchemaVersion = %d, want 119", CurrentSchemaVersion)
 	}
 }
 

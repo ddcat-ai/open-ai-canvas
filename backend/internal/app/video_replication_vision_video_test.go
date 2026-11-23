@@ -45,7 +45,7 @@ func TestVideoReplicationFullVideoProtocolRequests(t *testing.T) {
 			defer upstream.Close()
 			profile := DefaultModelCapabilityConfigForModel(wire, "gemini-test")
 			profile.Text.References.MaxVideos = 1
-			cfg := ecommerceProviderConfig{TextTimeout: time.Second * 5, TextProvider: &providerConfig{InterfaceType: wire, BaseURL: upstream.URL, Model: "gemini-test", APIKey: "fixture-key", CapabilityConfig: profile}}
+			cfg := ecommerceProviderConfig{TextTimeout: time.Second * 5, TextProvider: &providerConfig{InterfaceType: wire, BaseURL: upstream.URL, Model: "gemini-test", APIKey: "fixture-key", CapabilityConfig: profile, registry: svc.protocolRegistry()}}
 			if err := svc.validateVideoReplicationVisionProtocol(cfg); err != nil {
 				t.Fatal(err)
 			}
