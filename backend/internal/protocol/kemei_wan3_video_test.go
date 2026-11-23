@@ -25,6 +25,26 @@ func kemeiWan3NativeRequest(options map[string]any) GenerationRequest {
 	return req
 }
 
+func TestKemeiWan3ConfiguredModelValidation(t *testing.T) {
+	for _, provider := range []string{kemeiWan3ID, kemeiWan3ID + "-native"} {
+		t.Run(provider, func(t *testing.T) {
+			a := kemeiWan3Adapter(t, provider)
+			for _, model := range []string{"", " \t"} {
+				req := kemeiWan3Request(nil)
+				req.Model = model
+				if _, err := a.BuildCreate(context.Background(), RequestContext{Request: req}); err == nil {
+					t.Fatalf("accepted blank model %q", model)
+				}
+			}
+		})
+	}
+	adapter := kemeiWan3Adapter(t, kemeiWan3ID)
+	req := kemeiWan3Request(map[string]any{"model": "other-model"})
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: req}); err == nil {
+		t.Fatal("advanced option overrode the configured model")
+	}
+}
+
 func TestKemeiWan3FlatFullContract(t *testing.T) {
 	a := kemeiWan3Adapter(t, kemeiWan3ID)
 	options := map[string]any{"negative_prompt": "blur", "image_urls": []any{map[string]any{"url": "https://example.test/ref.png", "type": "reference_image"}}, "videos": []any{"https://example.test/ref.mp4"}, "audios": []any{"https://example.test/ref.mp3"}, "files": []any{"https://example.test/brief.pdf"}, "links": []any{"https://example.test/page"}, "size": "720p", "ratio": "16:9", "duration": 5, "generate_audio": false, "watermark": false, "web_search": false, "seed": 0}

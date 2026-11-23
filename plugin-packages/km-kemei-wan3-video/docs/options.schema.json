@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://ai.kemeitv.cn/schemas/km-kemei-wan3-video/options-1.0.1.json",
+  "$id": "https://ai.kemeitv.cn/schemas/km-kemei-wan3-video/options-1.0.2.json",
   "title": "可美 Wan3 两 Provider 的 options 对象",
   "description": "调用方可使用的 Schema；宿主不会自动执行。选择km-kemei-wan3-video时校验providerOptions.km-kemei-wan3-video并使用#/definitions/flat；选择km-kemei-wan3-video-native时校验providerOptions.km-kemei-wan3-video-native并使用#/definitions/native。根oneOf仅用于独立options对象的初步检查，不能代替所选Provider分支检查。" ,
   "oneOf": [
@@ -29,7 +29,7 @@
       "additionalProperties": false,
       "not": { "required": ["images", "image_urls"] },
       "properties": {
-        "model": { "const": "wan3.0-video" },
+        "model": { "type": "string", "pattern": "\\S", "description": "如同时提供渠道模型 ID，须与其一致。" },
         "prompt": { "type": "string", "minLength": 1 },
         "negative_prompt": { "type": "string" },
         "images": { "type": "array", "items": { "$ref": "#/definitions/image" } },

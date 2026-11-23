@@ -43,6 +43,10 @@ func TestKemeiWan3InstalledHTTPVideoLifecycle(t *testing.T) {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/fail=%v", adapter.Metadata().ID, fail), func(t *testing.T) {
 				native := strings.HasSuffix(adapter.Metadata().ID, "-native")
+				upstreamModel := "wan3.0-video"
+				if !fail {
+					upstreamModel = "Wan3-Custom-SKU"
+				}
 				createPath, pollPath := "/v1/video/generations", "/v1/video/generations/task-1"
 				if native {
 					createPath = "/api/v1/services/aigc/video-generation/video-synthesis"
@@ -65,7 +69,7 @@ func TestKemeiWan3InstalledHTTPVideoLifecycle(t *testing.T) {
 						if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 							t.Error(err)
 						}
-						if body["model"] != "wan3.0-video" {
+						if body["model"] != upstreamModel {
 							t.Errorf("model body=%#v", body)
 						}
 						advanced := body
@@ -117,7 +121,7 @@ func TestKemeiWan3InstalledHTTPVideoLifecycle(t *testing.T) {
 					}
 				}))
 				defer server.Close()
-				config := providerConfig{BaseURL: server.URL + "/ignored/base/v1", APIKey: "wan3-fixture-key", Model: "wan3.0-video", InterfaceType: adapter.Metadata().ID}
+				config := providerConfig{BaseURL: server.URL + "/ignored/base/v1", APIKey: "wan3-fixture-key", Model: upstreamModel, InterfaceType: adapter.Metadata().ID}
 				ctx, cancel := context.WithTimeout(withProtocolRegistry(context.Background(), registry), 20*time.Second)
 				defer cancel()
 				active, ok := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)

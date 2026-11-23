@@ -80,10 +80,10 @@ const rule = (assert, message) => ({ assert, message });
 const equalIfSet = (raw, value, message, normalize = (x) => x) => rule(or(not(present(raw)), not(present(value)), eq(normalize(raw), normalize(value))), message);
 const basicRules = [
   rule(eq(R('request.capability'), 'video'), '请选择视频生成能力。'),
-  rule(eq(scalar('model'), 'wan3.0-video'), '本协议模型为 wan3.0-video。'),
 ];
 const flatRules = [
   ...basicRules,
+  rule(present({ $trim: scalar('model') }), '请选择或配置非空的上游模型 ID。'),
   rule(present(scalar('prompt')), 'OpenAI 兼容接口需要非空 prompt。'),
   rule(not(and(gt(len(canonicalAll), 0), gt(len(rawFlatAll), 0))), 'canonical 媒体与 providerOptions 媒体不能同时提供；请使用一个来源，避免静默覆盖和预算不一致。'),
   rule(not(and(present(O('images')), present(O('image_urls')))), 'images 和 image_urls 是别名，请只提供一个。'),
@@ -117,6 +117,7 @@ const nativeParameters = coal(O('parameters'), {
 });
 const nativeRules = [
   ...basicRules,
+  rule(present({ $trim: canonical.model }), '请选择或配置非空的上游模型 ID。'),
   rule(or(eq(O('input'), null), present(O('input'))), 'raw input 不能是空对象。'),
   rule(or(eq(O('parameters'), null), present(O('parameters'))), 'raw parameters 不能是空对象，须显式包含 audio/watermark。'),
   rule(or(present(coal(O('input.prompt'), canonical.prompt)), gt(len(nativeMedia), 0)), '原生接口 input.prompt 与 input.media 至少提供一项。'),
@@ -158,7 +159,7 @@ const response = {
   resultEphemeral: true, usage: R('response.usage'),
 };
 const parameters = [
-  ['model', 'string', 'model', 'wan3.0-video；与高级参数重复时必须一致。', true],
+  ['model', 'string', 'model', '渠道配置的上游模型 ID，例如 wan3.0-video；与高级参数重复时必须一致。', true],
   ['prompt', 'string', 'prompt / input.prompt', '视频描述；原生可使用纯媒体输入。'],
   ['images', 'media[]', 'images / input.media', '图片 URL 或 Base64 Data URI；canonical reference 转 reference_image。'],
   ['videos', 'media[]', 'videos / input.media', '完整参考视频可访问 URL；不会抽帧替代。'],
@@ -201,7 +202,7 @@ const common = {
   response,
 };
 const manifest = {
-  apiVersion: 'yingce.plugin/v2', id, name: '可美 Wan 3.0 Video', version: '1.0.1', author: '影策',
+  apiVersion: 'yingce.plugin/v2', id, name: '可美 Wan 3.0 Video', version: '1.0.3', author: '影策',
   description: '可美万相视频全参协议：OpenAI 扁平字段与 DashScope 原生 input/parameters 双 Provider。',
   permissions: ['generation.run', 'media.read'], configuration: { fields: [{ name: 'apiKey', type: 'secret', label: '可美平台 Token', required: true }] },
   contributes: { providers: [

@@ -120,14 +120,19 @@ func TestKemeiWan3ResourceHydrationThroughVideoHTTP(t *testing.T) {
 				if mode == "all-url" {
 					transport.Image = "url"
 				}
-				capabilityJSON, _ := json.Marshal(ModelCapabilityConfig{MediaTransport: &transport})
-				channelModel := model.ChannelModel{ID: "fixture-model", ChannelID: channel.ID, ModelKey: "wan3.0-video", Capability: "video", Protocol: model.ChannelInterfaceType(providerID), Enabled: true, CapabilityConfigJSON: string(capabilityJSON)}
+				profile := DefaultModelCapabilityConfigForModel(providerID, "wan3.0-video")
+				profile.MediaTransport = &transport
+				capabilityJSON, _ := json.Marshal(profile)
+				channelModel := model.ChannelModel{ID: "fixture-model", ChannelID: channel.ID, ModelKey: "wan3.0-video", ProviderModelKey: "Wan3-Custom-SKU", Capability: "video", Protocol: model.ChannelInterfaceType(providerID), Enabled: true, CapabilityConfigJSON: string(capabilityJSON)}
 				if err := db.Create(&channelModel).Error; err != nil {
 					t.Fatal(err)
 				}
 				config, err := svc.resolveProviderConfig(providerConfig{ChannelID: channel.ID, Model: "wan3.0-video"}, nil)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if config.Model != channelModel.ProviderModelKey {
+					t.Fatalf("wire model=%q want channel upstream model %q", config.Model, channelModel.ProviderModelKey)
 				}
 				if config.mediaTransport != transport {
 					t.Fatalf("persisted model transport not resolved: %#v want %#v", config.mediaTransport, transport)

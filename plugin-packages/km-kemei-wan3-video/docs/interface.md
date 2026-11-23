@@ -2,7 +2,7 @@
 
 ## 身份、鉴权与请求路径
 
-插件 `km-kemei-wan3-video` 版本 `1.0.1`，能力 `video`。默认 Base URL `https://ai.kemeitv.cn`（无 `/v1`）。配置只有必填 secret `apiKey`，由宿主注入 `Authorization: Bearer <apiKey>`。请求体及 URL 不包含 Token。权限为 `generation.run`、`media.read`；支持系统渠道、自定义渠道、画布、创作与 Agent 任务入口，Agent 作用域不代表支持聊天工具调用。
+插件 `km-kemei-wan3-video` 版本 `1.0.3`，能力 `video`。默认 Base URL `https://ai.kemeitv.cn`（无 `/v1`）。配置只有必填 secret `apiKey`，由宿主注入 `Authorization: Bearer <apiKey>`。请求体及 URL 不包含 Token。权限为 `generation.run`、`media.read`；支持系统渠道、自定义渠道、画布、创作与 Agent 任务入口，Agent 作用域不代表支持聊天工具调用。
 
 | Profile / Provider | 创建 | 轮询 | 取消 |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 
 | canonical 字段 | 类型 | OpenAI 上游 | 原生上游 | 规则 |
 | --- | --- | --- | --- | --- |
-| `model` | string | `model` | `model` | 必须为 `wan3.0-video`；高级同名值须一致 |
+| `model` | string | `model` | `model` | 传渠道配置的上游模型 ID，例如 `wan3.0-video`；高级同名值须一致 |
 | `prompt` | string | `prompt` | `input.prompt` | 兼容必填；原生 prompt 或 media 至少其一 |
 | `images` | media[] | `images` | `input.media[].{type,url}` | URL/Data URI，按 order 排序；reference 映射 reference_image |
 | `videos` | media[] | `videos` | 同上 | 完整视频 URL，reference 映射 reference_video |
@@ -41,7 +41,7 @@
 
 | 选项 | 类型 | 实际上游字段 | 含义与校验 |
 | --- | --- | --- | --- |
-| `model` | string | `model` | wan3.0-video，须与 canonical 一致 |
+| `model` | string | `model` | 兼容别名，须与已配置的上游模型 ID 一致 |
 | `prompt` | string | `prompt` | 非空描述，canonical 非空时须一致 |
 | `negative_prompt` | string | `negative_prompt` | 可美通用视频兼容字段；Wan3 原生未声明，不保证模型生效 |
 | `images` | array | `images` | 图片 URL 或 {url,role/type}，无角色保留网关数量推断 |
@@ -209,6 +209,8 @@
 
 `source.mjs` 生成声明式 manifest，再执行仓库 `embed-documentation.mjs km-kemei-wan3-video`，使 README、本文和完整 manifest 契约内嵌在安装包中。安装包包含 manifest 源合同、完整文档和 Schema，可以独立审查；源目录另有生成器 source.mjs，安装时不执行它，也没有外部运行时脚本依赖。
 
+1.0.2 允许两个入口使用渠道配置的上游模型 ID，取消固定模型名校验。系统渠道仍由后台渠道模型或选中价格档决定上游模型 ID。
+
 1.0.1 修复兼容创建请求的分辨率格式：`resolution`、`size` 实际发送值统一去首尾空白并转大写，避免小写 `720p` 等值被上游以 HTTP 200 failed / InvalidParameter 拒绝。三档枚举在创建前校验，重复值规范化后比较；未提供分辨率仍由上游决定默认值。
 
 协议依据可美公开 WAN/通用视频/DashScope/鉴权正文及阿里官方 Wan3 API。原生组合的可用性、模型权限、时延、计费与真实效果由所用渠道决定。
@@ -223,7 +225,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "km-kemei-wan3-video",
   "name": "可美 Wan 3.0 Video",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "author": "影策",
   "description": "可美万相视频全参协议：OpenAI 扁平字段与 DashScope 原生 input/parameters 双 Provider。",
   "permissions": [
@@ -264,7 +266,7 @@
             "name": "model",
             "type": "string",
             "mapping": "model",
-            "description": "wan3.0-video；与高级参数重复时必须一致。",
+            "description": "渠道配置的上游模型 ID，例如 wan3.0-video；与高级参数重复时必须一致。",
             "required": true
           },
           {
@@ -609,21 +611,25 @@
           },
           {
             "assert": {
-              "$eq": [
+              "$ne": [
                 {
-                  "$coalesce": [
-                    {
-                      "$ref": "request.model"
-                    },
-                    {
-                      "$ref": "request.providerOptions.km-kemei-wan3-video.model"
+                  "$omitEmpty": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        {
+                          "$ref": "request.providerOptions.km-kemei-wan3-video.model"
+                        }
+                      ]
                     }
-                  ]
+                  }
                 },
-                "wan3.0-video"
+                null
               ]
             },
-            "message": "本协议模型为 wan3.0-video。"
+            "message": "请选择或配置非空的上游模型 ID。"
           },
           {
             "assert": {
@@ -2729,7 +2735,7 @@
             "name": "model",
             "type": "string",
             "mapping": "model",
-            "description": "wan3.0-video；与高级参数重复时必须一致。",
+            "description": "渠道配置的上游模型 ID，例如 wan3.0-video；与高级参数重复时必须一致。",
             "required": true
           },
           {
@@ -3569,18 +3575,15 @@
                         ]
                       },
                       {
-                        "$eq": [
+                        "$ne": [
                           {
-                            "$coalesce": [
-                              {
+                            "$omitEmpty": {
+                              "$trim": {
                                 "$ref": "request.model"
-                              },
-                              {
-                                "$ref": "request.providerOptions.km-kemei-wan3-video-native.model"
                               }
-                            ]
+                            }
                           },
-                          "wan3.0-video"
+                          null
                         ]
                       },
                       {

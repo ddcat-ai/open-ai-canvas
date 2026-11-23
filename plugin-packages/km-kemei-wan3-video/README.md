@@ -1,6 +1,6 @@
 # 可美 Wan 3.0 Video
 
-独立声明式视频协议插件，版本 `1.0.1`，插件 ID `km-kemei-wan3-video`。一个安装包提供两个请求协议，均使用可美平台 `wan3.0-video` 模型：
+独立声明式视频协议插件，版本 `1.0.3`，插件 ID `km-kemei-wan3-video`。一个安装包提供两个请求协议，均使用渠道配置的可美上游模型 ID。
 
 | Provider ID | 用途 | 提交 | 查询 | 取消 |
 | --- | --- | --- | --- | --- |
@@ -11,7 +11,7 @@
 
 1. 在「后台 → 插件中心」上传 `km-kemei-wan3-video.yingce-plugin` 并启用。
 2. 渠道 Base URL 填 `https://ai.kemeitv.cn`，不要附加 `/v1`。所有操作使用 `originPath: true`。
-3. 密钥填可美平台 Token，能力选「视频」，模型 ID 填 `wan3.0-video`，请求协议选上表对应 Provider。
+3. 密钥填可美平台 Token，能力选「视频」，模型 ID 填渠道实际提供的上游型号，例如 `wan3.0-video`，请求协议选上表对应 Provider。
 4. 原生协议创建请求自动添加 `X-DashScope-Async: enable`；两个协议都只通过 `Authorization: Bearer <apiKey>` 鉴权，不把密钥放进 URL 或 JSON。
 
 普通生成界面提供宿主 canonical 字段，完整厂商选项通过 `providerOptions.<所选 Provider ID>` JSON 提供：兼容接口用 `providerOptions.km-kemei-wan3-video`，原生接口用 `providerOptions.km-kemei-wan3-video-native`。命名空间必须和所选协议一致。插件不新增完整高级参数编辑 UI，也不自动更改模型计价与输入能力配置。
