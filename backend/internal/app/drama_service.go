@@ -444,7 +444,8 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 	summary := DramaSummary{
 		Project: *project,
 		Production: DramaProductionView{
-			Status: productionRow.Status, Stage: productionRow.Stage, PauseReason: productionRow.PauseReason,
+			Revision: productionRow.Revision,
+			Status:   productionRow.Status, Stage: productionRow.Stage, PauseReason: productionRow.PauseReason,
 			Settings: parseDramaSettings(productionRow.SettingsJSON), BudgetMicrocredits: productionRow.BudgetMicrocredits,
 			SpentMicrocredits: spend.ChargedMicrocredits(), CanvasSpentMicrocredits: spend.CanvasChargedMicrocredits, HeldMicrocredits: spend.HeldMicrocredits(),
 			PlanDone: productionRow.PlanDone, PlanCursor: productionRow.PlanCursor, HasDraftForm: productionRow.Status == model.DramaStatusDraft && productionRow.DraftJSON != "",
@@ -567,23 +568,32 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 	for _, chapter := range chapters {
 		refs = append(refs, DramaChapterRef{ID: chapter.ID, Title: chapter.Title, Position: chapter.Position, WordCount: chapter.WordCount})
 	}
-	jobs, err := s.repo.DramaJobsByStatus(project.ID, model.DramaJobQueued, model.DramaJobRunning)
+	jobs, err := s.repo.ActiveDramaEpisodeJobs(project.ID, episode.ID, dramaEpisodeJobsLimit)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	views := []DramaJobView{}
+	views := make([]DramaJobView, 0, len(jobs))
 	for _, job := range jobs {
-		if job.EpisodeID == episode.ID && len(views) < dramaEpisodeJobsLimit {
-			views = append(views, dramaJobView(job))
-		}
+		views = append(views, dramaJobView(job))
+	}
+	if err := s.attachDramaProviderStages(project.UserID, views); err != nil {
+		return DramaEpisodeDetail{}, err
 	}
 	detail := DramaEpisodeDetail{Episode: *episode, Shots: shots, Chapters: refs, Jobs: views}
 	if job, jobErr := s.repo.LatestDramaJob(project.ID, model.DramaJobScript, episode.ID); jobErr == nil {
-		view := dramaJobView(*job)
+		jobViews := []DramaJobView{dramaJobView(*job)}
+		if err := s.attachDramaProviderStages(project.UserID, jobViews); err != nil {
+			return DramaEpisodeDetail{}, err
+		}
+		view := jobViews[0]
 		detail.ScriptJob = &view
 	}
 	if job, jobErr := s.repo.LatestDramaJob(project.ID, model.DramaJobCompose, episode.ID); jobErr == nil {
-		view := dramaJobView(*job)
+		jobViews := []DramaJobView{dramaJobView(*job)}
+		if err := s.attachDramaProviderStages(project.UserID, jobViews); err != nil {
+			return DramaEpisodeDetail{}, err
+		}
+		view := jobViews[0]
 		detail.ComposeJob = &view
 	} else if !errors.Is(jobErr, gorm.ErrRecordNotFound) {
 		return DramaEpisodeDetail{}, jobErr
@@ -627,13 +637,31 @@ func (s *Service) DramaJobDetail(userID string, projectID string, jobID string) 
 		attempts = append(attempts, DramaJobAttempt{TaskID: job.TaskID, Status: "running", CostMicrocredits: job.CostMicrocredits, At: dramaTime(job.StartedAt, job.UpdatedAt)})
 	}
 	labels := dramaModelLabels(parseDramaSettings(productionRow.SettingsJSON).Models)
-	detail := DramaJobDetail{Job: dramaJobView(*job), Target: s.dramaJobTarget(project.ID, job), Attempts: make([]DramaJobAttemptView, 0, len(attempts))}
+	jobViews := []DramaJobView{dramaJobView(*job)}
+	if err := s.attachDramaProviderStages(userID, jobViews); err != nil {
+		return DramaJobDetail{}, err
+	}
+	detail := DramaJobDetail{Job: jobViews[0], Target: s.dramaJobTarget(project.ID, job), Attempts: make([]DramaJobAttemptView, 0, len(attempts))}
+	taskIDs := make([]string, 0, len(attempts))
+	for _, attempt := range attempts {
+		if attempt.TaskID != "" {
+			taskIDs = append(taskIDs, attempt.TaskID)
+		}
+	}
+	taskProgress, err := s.repo.RunningTaskProgress(userID, taskIDs)
+	if err != nil {
+		return DramaJobDetail{}, err
+	}
 	// 最新一次排在最前，用户打开详情首先看到的是当前状态。
 	for index := len(attempts) - 1; index >= 0; index-- {
 		view := DramaJobAttemptView{DramaJobAttempt: attempts[index]}
 		if view.TaskID != "" {
 			if task, taskErr := s.repo.TaskForUser(userID, view.TaskID); taskErr == nil {
 				view.Task = dramaJobTaskView(task, labels)
+				if snapshot, ok := taskProgress[task.ID]; ok {
+					view.Task.Progress = snapshot.Progress
+					view.Task.TextChars = snapshot.TextChars
+				}
 				view.Status = string(task.Status)
 				if view.Error == "" {
 					view.Error = task.Error
@@ -786,16 +814,31 @@ func (s *Service) attachDramaProviderStages(userID string, views []DramaJobView)
 			ids = append(ids, view.TaskID)
 		}
 	}
-	stages, err := s.repo.RunningTaskStages(userID, ids)
+	progress, err := s.repo.RunningTaskProgress(userID, ids)
 	if err != nil {
 		return err
 	}
 	for i := range views {
-		if stage := stages[views[i].TaskID]; views[i].Status == model.DramaJobRunning && stage != "" {
-			views[i].ProviderStage = stage
+		if views[i].Status != model.DramaJobRunning {
+			continue
+		}
+		if snapshot, ok := progress[views[i].TaskID]; ok {
+			views[i].TaskStage = snapshot.Stage
+			views[i].Progress = snapshot.Progress
+			views[i].TextChars = snapshot.TextChars
+			if snapshot.ProviderRequestID != "" {
+				views[i].ProviderStage = snapshot.Stage
+			}
 		}
 	}
 	return nil
+}
+
+func copyDramaJobProgress(target *DramaJobView, source DramaJobView) {
+	target.ProviderStage = source.ProviderStage
+	target.TaskStage = source.TaskStage
+	target.Progress = source.Progress
+	target.TextChars = source.TextChars
 }
 
 func (s *Service) DramaCasts(userID string, projectID string) ([]model.DramaCast, error) {
@@ -857,44 +900,70 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 	if err != nil {
 		return err
 	}
-	detail.Segments = buildDramaSegmentViews(settings, parseDramaBibleMeta(p.BibleJSON), detail.Shots, castByID, rows)
+	drafts := buildDramaSegmentDrafts(settings, parseDramaBibleMeta(p.BibleJSON), detail.Shots, castByID, rows)
+	detail.Segments = buildDramaSegmentViews(settings, drafts, rows)
+	ids := make([]string, 0, len(rows)+1)
+	if detail.Episode.FinalResourceID != "" {
+		ids = append(ids, detail.Episode.FinalResourceID)
+	}
+	for _, row := range rows {
+		if row.VideoResourceID != "" {
+			ids = append(ids, row.VideoResourceID)
+		}
+	}
+	resources, err := s.repo.ResourcesForUserIDs(p.UserID, ids)
+	if err != nil {
+		return err
+	}
+	durations := make(map[string]int64, len(resources))
+	for _, resource := range resources {
+		durations[resource.ID] = resource.DurationMs
+	}
+	detail.FinalDurationMs = durations[detail.Episode.FinalResourceID]
 	jobs, err := s.repo.RecentDramaSegmentJobs(projectID, detail.Episode.ID)
 	if err != nil {
 		return err
 	}
+	bySegment := make(map[string]*DramaSegmentView, len(detail.Segments))
 	for i := range detail.Segments {
 		view := &detail.Segments[i]
-		for _, job := range jobs {
-			if job.ShotID != view.ID {
-				continue
-			}
-			j := dramaJobView(job)
-			if job.Kind == model.DramaJobSegmentPrompt && view.PromptJob == nil {
-				view.PromptJob = &j
-			}
-			if job.Kind == model.DramaJobSegmentVideo && view.VideoJob == nil {
-				view.VideoJob = &j
-				view.VideoReprocessable = view.VideoStatus == model.DramaMediaFailed && view.VideoResourceID != "" && dramaVideoJobReplayable(job)
-			}
+		view.VideoDurationMs = durations[view.VideoResourceID]
+		bySegment[view.ID] = view
+	}
+	segmentJobs := []DramaJobView{}
+	for _, job := range jobs {
+		view := bySegment[job.ShotID]
+		if view == nil {
+			continue
+		}
+		if job.Kind == model.DramaJobSegmentPrompt && view.PromptJob == nil {
+			latest := dramaJobView(job)
+			view.PromptJob = &latest
+			segmentJobs = append(segmentJobs, latest)
+		}
+		if job.Kind == model.DramaJobSegmentVideo && view.VideoJob == nil {
+			latest := dramaJobView(job)
+			view.VideoJob = &latest
+			segmentJobs = append(segmentJobs, latest)
+			view.VideoReprocessable = view.VideoStatus == model.DramaMediaFailed && view.VideoResourceID != "" && dramaVideoJobReplayable(job)
 		}
 	}
-	videoJobs := []DramaJobView{}
-	for _, view := range detail.Segments {
-		if view.VideoJob != nil {
-			videoJobs = append(videoJobs, *view.VideoJob)
-		}
-	}
-	if err := s.attachDramaProviderStages(p.UserID, videoJobs); err != nil {
+	if err := s.attachDramaProviderStages(p.UserID, segmentJobs); err != nil {
 		return err
 	}
-	for i := range detail.Segments {
-		for _, job := range videoJobs {
-			if view := &detail.Segments[i]; view.VideoJob != nil && view.VideoJob.ID == job.ID {
-				view.VideoJob.ProviderStage = job.ProviderStage
-			}
+	for index := range segmentJobs {
+		job := &segmentJobs[index]
+		view := bySegment[job.ShotID]
+		if view == nil {
+			continue
+		}
+		if view.PromptJob != nil && view.PromptJob.ID == job.ID {
+			copyDramaJobProgress(view.PromptJob, *job)
+		}
+		if view.VideoJob != nil && view.VideoJob.ID == job.ID {
+			copyDramaJobProgress(view.VideoJob, *job)
 		}
 	}
-	drafts := buildDramaSegmentDrafts(settings, parseDramaBibleMeta(p.BibleJSON), detail.Shots, castByID, rows)
 	for i, draft := range drafts {
 		if i >= len(rows) || rows[i].SegmentIndex != draft.view.Index {
 			return errors.New("剧情段记录与镜头分组不一致")
@@ -1059,12 +1128,11 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 }
 
 // buildDramaSegmentViews 合并分段与已保存的提示词：改写优先，其次是模型撰写的版本。
-func buildDramaSegmentViews(settings DramaSettings, meta dramaBibleMeta, shots []model.DramaShot, castByID map[string]model.DramaCast, rows []model.DramaSegment) []DramaSegmentView {
+func buildDramaSegmentViews(settings DramaSettings, drafts []dramaSegmentDraft, rows []model.DramaSegment) []DramaSegmentView {
 	rowByIndex := map[int]model.DramaSegment{}
 	for _, row := range rows {
 		rowByIndex[row.SegmentIndex] = row
 	}
-	drafts := buildDramaSegmentDrafts(settings, meta, shots, castByID, rows)
 	views := make([]DramaSegmentView, 0, len(drafts))
 	for _, draft := range drafts {
 		view := draft.view

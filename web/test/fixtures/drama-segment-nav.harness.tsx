@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { DramaEpisodeDetail, DramaModelChoice, DramaSegment } from "../../src/services/api/drama";
+import type { EpisodeCut } from "../../src/lib/drama/episode-cut";
 
 const dom = new Window({ url: "http://localhost/projects/p1/e/ep1?segment=0" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
@@ -40,6 +41,8 @@ const { SegmentDialog } = await import("../../src/pages/projects/studio/segment-
 const { FinalView } = await import("../../src/pages/projects/studio/final-view");
 const cutMedia = await import("../../src/services/drama-cut-media");
 const mediaMetadata = await import("../../src/lib/media-metadata");
+const renderCut = mock(async (_cut: EpisodeCut) => ({ blob: new Blob(["mp4"], { type: "video/mp4" }), durationMs: 2800 }));
+mock.module("@/services/drama-cut-render", () => ({ renderEpisodeCut: renderCut }));
 
 const generation = await import("../../src/services/api/generation-task");
 const { createModelChannel, useConfigStore } = await import("../../src/stores/use-config-store");
@@ -186,8 +189,9 @@ function toolbars() {
 }
 
 test("有素材可剪辑及按分镜合成，无素材只显示导入与片场入口", async () => {
-    const onCompose = mock(() => {});
     const onOpenStudio = mock(() => {});
+    const download = spyOn(cutMedia, "downloadCutFile").mockImplementation(() => {});
+    const upload = spyOn(resources, "uploadResourceFile");
     spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
     spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/test/segment-video", release: () => {} });
     spyOn(mediaMetadata, "probeMediaUrlDurationMs").mockResolvedValue(2800);
@@ -195,7 +199,7 @@ test("有素材可剪辑及按分镜合成，无素材只显示导入与片场�
         act(async () => {
             root.render(
                 <App>
-                    <FinalView projectId="p1" title="短剧" detail={{ ...detail, segments }} aspectRatio="9:16" onOpenStudio={onOpenStudio} onOpenSegment={() => {}} onCompose={onCompose} composing={false} />
+                    <FinalView projectId="p1" title="短剧" detail={{ ...detail, segments }} aspectRatio="9:16" onOpenStudio={onOpenStudio} onOpenSegment={() => {}} onFinalSaved={() => {}} />
                 </App>,
             );
         });
@@ -207,13 +211,15 @@ test("有素材可剪辑及按分镜合成，无素材只显示导入与片场�
     expect(host.querySelector('iframe,[role="dialog"]')).toBeNull();
     expect(host.textContent).toContain("跳过 1 段未就绪视频");
     expect(host.textContent).toContain("1 段沿用旧版视频");
-    expect(button("按分镜合成")?.disabled).toBe(false);
-    await act(async () => button("按分镜合成")!.click());
-    expect(onCompose).toHaveBeenCalledTimes(1);
+    expect(button("按分镜在本机合成 MP4")?.disabled).toBe(false);
+    await act(async () => button("按分镜在本机合成 MP4")!.click());
+    expect(renderCut.mock.calls[0][0].clips.map((clip) => [clip.asset.id, clip.outMs])).toEqual([[stale.videoResourceId, 2800]]);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
     await show([stale]);
-    expect(button("按分镜合成")?.disabled).toBe(false);
+    expect(button("按分镜在本机合成 MP4")?.disabled).toBe(false);
     await show([missing]);
-    expect(button("按分镜合成")).toBeUndefined();
+    expect(button("按分镜在本机合成 MP4")).toBeUndefined();
     expect(host.querySelector('video, [aria-label="剪辑时间线"], .cut-inspector')).toBeNull();
     expect(host.textContent).toContain("本集还没有可剪的视频");
     expect(button("导入视频")?.disabled).toBe(false);
@@ -221,8 +227,13 @@ test("有素材可剪辑及按分镜合成，无素材只显示导入与片场�
     expect(onOpenStudio).toHaveBeenCalledTimes(1);
 });
 
-test("仅有成片时直接播放和下载，样片确认跟随样片", async () => {
+test("仅有成片也能从原片剪辑，保存与样片确认均需显式操作", async () => {
     spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
+    const probe = spyOn(mediaMetadata, "probeMediaUrlDurationMs").mockResolvedValue(undefined);
+    const read = spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/original.mp4", release: () => {} });
+    spyOn(cutMedia, "downloadCutFile").mockImplementation(() => {});
+    const upload = spyOn(resources, "uploadResourceFile").mockResolvedValue({ id: "uploaded" } as never);
+    const save = spyOn(api, "saveDramaFinal").mockResolvedValue(detail.episode);
     const approve = mock(() => {});
     const show = (sample: boolean) =>
         act(async () =>
@@ -231,12 +242,11 @@ test("仅有成片时直接播放和下载，样片确认跟随样片", async ()
                     <FinalView
                         projectId="p1"
                         title="短剧"
-                        detail={{ ...detail, episode: { ...detail.episode, finalResourceId: "film" }, segments: [] }}
+                        detail={{ ...detail, episode: { ...detail.episode, stage: "done", finalResourceId: "film" }, segments: [] }}
                         aspectRatio="9:16"
                         onOpenStudio={() => {}}
                         onOpenSegment={() => {}}
-                        onCompose={() => {}}
-                        composing={false}
+                        onFinalSaved={() => {}}
                         sampleReview={sample ? { approve, pending: false, blocked: false } : undefined}
                     />
                 </App>,
@@ -251,6 +261,73 @@ test("仅有成片时直接播放和下载，样片确认跟随样片", async ()
     await show(false);
     expect(host.querySelector('video[aria-label="本集成片"]')).not.toBeNull();
     expect(host.textContent).not.toContain("确认样片");
+    expect(read).not.toHaveBeenCalled();
+    const click = async (label: string) => act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === label)!.click());
+    await click("继续剪辑");
+    expect(host.querySelector('[aria-label="剪辑时间线"]')).not.toBeNull();
+    expect(read.mock.calls[0][0].id).toBe("film");
+    expect(probe).not.toHaveBeenCalled();
+    await click("本机导出 MP4");
+    expect(upload).not.toHaveBeenCalled();
+    await click("上传并保存为本集成片");
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0].slice(0, 4)).toEqual(["p1", "ep1", "uploaded", 1]);
+});
+
+test("查看成片和恢复空草稿不会探测后台分镜或用原片填回草稿", async () => {
+    const read = spyOn(cutMedia, "cutAssetUrl").mockRejectedValue(new Error("missing segment"));
+    spyOn(cutMedia, "readCutDraft").mockResolvedValue({ clips: [], music: null });
+    await act(async () =>
+        root.render(
+            <App>
+                <FinalView
+                    projectId="p1"
+                    title="短剧"
+                    detail={{ ...detail, finalDurationMs: 3000, episode: { ...detail.episode, finalResourceId: "film" }, segments: detail.segments.map((segment) => ({ ...segment, videoDurationMs: 2800 })) }}
+                    aspectRatio="9:16"
+                    onOpenStudio={() => {}}
+                    onOpenSegment={() => {}}
+                    onFinalSaved={() => {}}
+                />
+            </App>,
+        ),
+    );
+    expect(read).not.toHaveBeenCalled();
+    expect(host.querySelectorAll("video")).toHaveLength(1);
+    expect(host.querySelector('[aria-label="剪辑时间线"]')).toBeNull();
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "继续剪辑")!.click());
+    expect(host.textContent).toContain("剪辑稿里还没有片段");
+    expect(host.querySelector('[aria-label="剪辑时间线"]')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+});
+
+test("已有成片可显式按分镜顺序打开时间线，直接使用素材实际时长", async () => {
+    spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
+    const read = spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/test/segment-video", release: () => {} });
+    const probe = spyOn(mediaMetadata, "probeMediaUrlDurationMs");
+    const segments = [detail.segments[1], detail.segments[0]].map((segment) => ({ ...segment, videoDurationMs: segment.index === 0 ? 1700 : 2300 }));
+    await act(async () =>
+        root.render(
+            <App>
+                <FinalView
+                    projectId="p1"
+                    title="短剧"
+                    detail={{ ...detail, finalDurationMs: 9000, episode: { ...detail.episode, finalResourceId: "film" }, segments }}
+                    aspectRatio="9:16"
+                    onOpenStudio={() => {}}
+                    onOpenSegment={() => {}}
+                    onFinalSaved={() => {}}
+                />
+            </App>,
+        ),
+    );
+    await act(async () => host.querySelector("summary")!.click());
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "从分镜开始剪辑")!.click());
+    const clips = [...host.querySelectorAll('[aria-label^="选择片段 "]')];
+    expect(clips.map((clip) => clip.getAttribute("aria-label"))).toEqual(["选择片段 1 第 1 段 · 场景1", "选择片段 2 第 2 段 · 场景2"]);
+    expect(host.querySelector('[aria-label="时间线播放头"]')?.getAttribute("max")).toBe("4000");
+    expect(probe).not.toHaveBeenCalled();
 });
 
 test("冲突保留正文并可人工确认，AI 新稿不会自动替换手写稿", async () => {

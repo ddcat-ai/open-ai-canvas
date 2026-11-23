@@ -610,7 +610,8 @@ async function mountEditor(editing: ChannelModel | null, catalog = protocols, dr
     return {
         saves,
         suggestions,
-        setProtocolLoading: async (value: boolean) => {
+        setProtocolLoading: async (value: boolean, nextCatalog = catalog) => {
+            catalog = nextCatalog;
             protocolLoading = value;
             await act(async () => render());
         },
@@ -907,6 +908,24 @@ test("视频编辑从生成参数打开，预览跟随草稿，切换素材与�
         await click("保存修改");
         expect(fixture.saves).toHaveLength(1);
         expect(fixture.saves[0]).toMatchObject({ protocol, providerModelKey: model, priceCurrency: "USD", capabilityConfig: { video: { defaultRatio: "9:16" } }, priceTiers: [{ unitPriceMicrocredits: 17_000_000 }] });
+    } finally {
+        await fixture.close();
+    }
+});
+
+test("未绑定模型在协议目录迟到时预选当前发行版，点击保存才绑定", async () => {
+    const family = protocols[0];
+    const previous = { pluginId: family.value, version: "1", sha256: "a".repeat(64), create: family.create, current: false };
+    const current = { ...previous, version: "2", sha256: "b".repeat(64), current: true };
+    const fixture = await mountEditor(savedModel(), [], undefined, true);
+    try {
+        await fixture.setProtocolLoading(false, [{ ...family, releases: [previous, current] }]);
+        await tab("基本信息");
+        expect(document.querySelector('input[aria-label="插件发行版本"]')?.closest(".ant-select")?.textContent).toContain("v2 · bbbbbbbbbbbb（当前发行版）");
+        expect(fixture.saves).toHaveLength(0);
+        await click("保存修改");
+        expect(fixture.saves).toHaveLength(1);
+        expect(fixture.saves[0].protocolRelease).toBe(current.sha256);
     } finally {
         await fixture.close();
     }

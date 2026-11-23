@@ -4,7 +4,10 @@ import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState
 import { App, Button } from "antd";
 import { createPortal } from "react-dom";
 import { appQueryClient } from "@/lib/query-client";
-import { sameAgentRequestTarget, type AgentRequestTarget } from "@/lib/agent-page-context";
+import { AGENT_CHANNELS_CHANGED, dramaAgentDestination, dramaProjectDestination, workspaceAgentDestination, sameAgentRequestTarget, type AgentRequestTarget } from "@/lib/agent-page-context";
+import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { useLocation, useNavigate } from "react-router";
+import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Bot, EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
@@ -44,6 +47,7 @@ import {
     createAgentRun,
     decideAgentApproval,
     sendAgentInterjection,
+    sendAgentPageObservation,
     sendAgentMessage,
     withdrawAgentInterjection,
     subscribeAgentEvents,
@@ -168,6 +172,54 @@ function currentAgentTarget(): AgentRequestTarget {
     return canvas ? { canvasId: canvas.canvasId } : { canvasId: "", ...(page ? { pageContext: { ...page.context } } : {}) };
 }
 
+const AGENT_PAGE_NAVIGATION_TOOLS = new Set(["workspace_open", "workspace_canvas_create", "drama_open_view", "drama_project_create"]);
+const AGENT_PAGE_READING_TOOLS = new Set(["workspace_read", "admin_channel_read", "drama_model_list", "drama_studio_read", "drama_shot_read", "drama_chapter_read"]);
+const AGENT_PAGE_CONTROL_TOOLS = new Set(["workspace_page_control", "workspace_form_action", "admin_channel_update", "drama_settings_update", "drama_shot_update", "drama_episode_create", "drama_chapter_update"]);
+const DRAMA_MUTATION_TOOLS = new Set(["drama_settings_update", "drama_shot_update", "drama_episode_create", "drama_chapter_update", "drama_adopt_canvas_media"]);
+const PAGE_ACTIVITY_MIN_DURATION = 280;
+const PAGE_NAVIGATION_TIMEOUT = 3000;
+const PAGE_NAVIGATION_POLL_INTERVAL = 50;
+
+function agentPageActivityDescriptor(tool: string) {
+    if (tool === "drama_project_create") return { kind: "navigation" as const, label: "创建短剧" };
+    if (AGENT_PAGE_NAVIGATION_TOOLS.has(tool)) return { kind: "navigation" as const, label: "打开页面" };
+    if (AGENT_PAGE_READING_TOOLS.has(tool)) return { kind: "reading" as const, label: "读取页面" };
+    if (AGENT_PAGE_CONTROL_TOOLS.has(tool)) return { kind: "control" as const, label: "处理页面" };
+    return null;
+}
+
+function finishPageActivityAfterVisible(id: string, status: "success" | "failed") {
+    window.setTimeout(() => useGlobalAgentStore.getState().finishPageActivity(id, status), PAGE_ACTIVITY_MIN_DURATION);
+}
+
+function waitForPageNavigation(route: string, onReached: () => void, onTimeout: () => void) {
+    const deadline = Date.now() + PAGE_NAVIGATION_TIMEOUT;
+    const currentRoute = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const check = () => {
+        if (currentRoute() === route) {
+            onReached();
+            return;
+        }
+        if (Date.now() >= deadline) {
+            onTimeout();
+            return;
+        }
+        window.setTimeout(check, PAGE_NAVIGATION_POLL_INTERVAL);
+    };
+    check();
+}
+
+function invalidateDramaQueriesAfterAgentMutation(projectId: string, episodeId?: string) {
+    void appQueryClient.invalidateQueries({ queryKey: dramaKeys.summary(projectId), exact: true });
+    void appQueryClient.invalidateQueries({ queryKey: dramaKeys.episodes(projectId) });
+    void appQueryClient.invalidateQueries({ queryKey: dramaKeys.chapters(projectId) });
+    void appQueryClient.invalidateQueries({ queryKey: ["drama", projectId, "chapter"] });
+    void appQueryClient.invalidateQueries({ queryKey: dramaKeys.jobs(projectId) });
+    void appQueryClient.invalidateQueries({ queryKey: ["drama", projectId, "takes"] });
+    void appQueryClient.invalidateQueries({ queryKey: dramaKeys.cast(projectId) });
+    if (episodeId) void appQueryClient.invalidateQueries({ queryKey: dramaKeys.episode(projectId, episodeId) });
+}
+
 function approvalStateFromRun(nextRun: AgentRun | null): ApprovalState | null {
     const approval = nextRun?.approval;
     if (!approval?.approvalId || approval.decision) return null;
@@ -185,6 +237,10 @@ const agentSkillLookupPattern = /@(?!\[)|@\[skill:|(?:^|\s)[/、]/u;
  * 页面通过 useGlobalAgentStore 发布画布或短剧上下文，发送时冻结当前目标。
  */
 export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    const currentLocation = useRef({ key: location.key, epoch: 0 });
+    if (currentLocation.current.key !== location.key) currentLocation.current = { key: location.key, epoch: currentLocation.current.epoch + 1 };
     // 只订阅渲染要用的字段。画布每次选中、拖动或编辑都会重发上下文；订阅整份会让面板和全部消息跟着重渲染。
     // 选中节点只在发送时读取，审批目标节点状态只在有审批时订阅（见 approvalTargetGenerating）。
     const canvasId = useGlobalAgentStore((state) => state.canvas?.canvasId ?? "");
@@ -301,6 +357,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const cloudOpeningRef = useRef<string | null>(null);
     const conversationLoadControllerRef = useRef<AbortController | null>(null);
     const cloudRunTransitionRef = useRef<string | null>(null);
+    const submittedPageRun = useRef<{ runId: string; epoch: number } | null>(null);
+    const agentNavigationTarget = useRef<{ runId: string; route: string } | null>(null);
+    const pageObservationInFlight = useRef(new Set<string>());
+    const approvedBrowserAction = useRef<(PreparedAgentFormAction & { runId: string }) | null>(null);
+    const stoppingRunRef = useRef<string | null>(null);
     const historyRestoreScope = useRef("");
     const hydratedAccount = useRef("");
     const conversationAutosaveRef = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void; since: number } | null>(null);
@@ -438,7 +499,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         },
         [],
     );
-    const running = Boolean(run?.cleanupPending) || run?.status === "running" || run?.status === "queued" || run?.status === "waiting_approval";
+    const running = Boolean(run?.cleanupPending) || run?.status === "running" || run?.status === "queued" || run?.status === "waiting_approval" || run?.status === "waiting_user";
     const outbox = outboxStore?.conversationId === activeConversationId ? outboxStore.outbox : EMPTY_AGENT_OUTBOX;
     const outboxReady = outboxStore?.conversationId === activeConversationId;
     // 只订阅本画布的 Agent 活动。租约每次续期、保存确认都会通知；按整体版本号订阅会让面板跟着画布编辑反复重渲染。
@@ -629,23 +690,25 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         // 服务端 queued 是等待执行资源，叫「等待启动」，与输入框的排队消息区分开。
         status === "waiting_approval"
             ? "等待审批"
-            : pendingQuestion
-              ? "等待回答"
-              : status === "queued"
-                ? "等待启动"
-                : status === "running"
-                  ? "运行中"
-                  : status === "completed"
-                    ? "已完成"
-                    : status === "failed"
-                      ? "异常"
-                      : status === "cancelled"
-                        ? "已停止"
-                        : status === "rejected"
-                          ? "已拒绝"
-                          : "待命";
+            : status === "waiting_user"
+              ? "等待页面回执"
+              : pendingQuestion
+                ? "等待回答"
+                : status === "queued"
+                  ? "等待启动"
+                  : status === "running"
+                    ? "运行中"
+                    : status === "completed"
+                      ? "已完成"
+                      : status === "failed"
+                        ? "异常"
+                        : status === "cancelled"
+                          ? "已停止"
+                          : status === "rejected"
+                            ? "已拒绝"
+                            : "待命";
     // 状态色走语义 token（皮肤和明暗主题自动适配）；停止、拒绝、待命用次要文字色。
-    const statusColor = status === "failed" ? "var(--status-error)" : status === "waiting_approval" ? "var(--status-warning)" : status === "running" || status === "queued" ? "var(--status-success)" : theme.node.muted;
+    const statusColor = status === "failed" ? "var(--status-error)" : status === "waiting_approval" || status === "waiting_user" ? "var(--status-warning)" : status === "running" || status === "queued" ? "var(--status-success)" : theme.node.muted;
 
     useEffect(() => {
         if (!canvasPrefillRequest) lastCanvasPrefillRef.current = "";
@@ -1177,8 +1240,147 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 setContextUsage((current) => reduceAgentContextUsage(current, event));
                 applyAgentEvent(event, setMessages, setRun, setApproval);
                 canvasSyncRef.current?.receive(event);
+                const eventTool = typeof event.payload?.toolName === "string" ? event.payload.toolName : "";
+                const eventCallId = typeof event.payload?.callId === "string" ? event.payload.callId : event.eventId;
+                const activityDescriptor = agentPageActivityDescriptor(eventTool);
+                const activityId = `${run.id}:${eventCallId}`;
+                if (activityDescriptor && event.type === "approval_requested") {
+                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                } else if (activityDescriptor && event.type === "page_observation_requested") {
+                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                } else if (activityDescriptor && event.type === "page_observation_retry") {
+                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                } else if (activityDescriptor && event.type === "page_observation") {
+                    useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
+                } else if (activityDescriptor && event.type === "tool_failed") {
+                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                    useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
+                } else if (activityDescriptor && event.type === "tool_completed" && activityDescriptor.kind !== "navigation") {
+                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                    const waitsForBrowserObservation = eventTool === "workspace_page_control" || eventTool === "workspace_form_action";
+                    if (activityDescriptor.kind === "reading" || !waitsForBrowserObservation) {
+                        finishPageActivityAfterVisible(activityId, "success");
+                    }
+                }
+                if (event.type === "approval_decided" && event.payload?.decision === "reject") {
+                    const currentActivity = useGlobalAgentStore.getState().pageActivity;
+                    if (currentActivity?.id.startsWith(`${run.id}:`)) useGlobalAgentStore.getState().finishPageActivity(currentActivity.id, "failed");
+                }
                 // 采用到短剧改的是短剧数据而不是画布：刷新短剧侧栏、过期标记与制作台缓存。
-                if (event.type === "tool_completed" && (event.payload?.toolName === "drama_adopt_canvas_media" || event.payload?.toolName === "drama_shot_update")) void appQueryClient.invalidateQueries({ queryKey: ["drama"] });
+                if (event.type === "tool_completed" || event.type === "page_observation_retry") {
+                    const tool = event.payload?.toolName;
+                    if (event.type === "tool_completed" && tool === "drama_adopt_canvas_media") void appQueryClient.invalidateQueries({ queryKey: ["drama"] });
+                    if (event.type === "tool_completed" && run.pageContext?.kind === "drama" && typeof tool === "string" && DRAMA_MUTATION_TOOLS.has(tool)) {
+                        const result = event.payload?.result as { episodeId?: unknown } | undefined;
+                        invalidateDramaQueriesAfterAgentMutation(run.pageContext.projectId, typeof result?.episodeId === "string" ? result.episodeId : run.pageContext.episodeId);
+                    }
+                    if (event.type === "tool_completed" && tool === "workspace_canvas_create") void appQueryClient.invalidateQueries({ queryKey: ["canvas-library"] });
+                    if (event.type === "tool_completed" && tool === "drama_project_create") void appQueryClient.invalidateQueries({ queryKey: ["dramas"] });
+                    if (event.type === "tool_completed" && tool === "admin_channel_update") {
+                        void appQueryClient.invalidateQueries({ queryKey: ["drama-models"] });
+                        window.dispatchEvent(new Event(AGENT_CHANNELS_CHANGED));
+                    }
+                    const destination = (event.payload?.result as { destination?: unknown } | undefined)?.destination;
+                    const submitted = submittedPageRun.current;
+                    const ownsCurrentRun = submitted?.runId === run.id || cloudRunTransitionRef.current === run.id;
+                    if (
+                        (tool === "workspace_form_action" || tool === "workspace_page_control" || (destination && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create"))) &&
+                        ownsCurrentRun
+                    ) {
+                        const { user, features, referralAvailable } = useUserStore.getState();
+                        const route =
+                            tool === "drama_open_view"
+                                ? run.pageContext && dramaAgentDestination(run.pageContext, destination)
+                                : tool === "drama_project_create"
+                                  ? dramaProjectDestination(destination)
+                                  : workspaceAgentDestination(destination, { admin: user?.role === "admin", features, referralAvailable });
+                        const onOriginalPage = user?.status === "active" && currentLocation.current.epoch === (submitted?.epoch ?? currentLocation.current.epoch) && sameAgentRequestTarget(run, currentAgentTarget());
+                        const onAgentNavigationPage = agentNavigationTarget.current?.runId === run.id && `${window.location.pathname}${window.location.search}${window.location.hash}` === agentNavigationTarget.current.route;
+                        const replayingPageObservation = event.type === "page_observation_retry";
+                        const control = (event.payload.result as { control?: { action?: unknown } } | undefined)?.control;
+                        const action = control?.action;
+                        const safeReplayControl = replayingPageObservation && tool === "workspace_page_control" && (action === "inspect" || action === "locate" || action === "search");
+                        const canUseCurrentPage = Boolean(route) || onOriginalPage || onAgentNavigationPage || safeReplayControl;
+                        const recordNavigation = (navigation: string) => {
+                            if (!accountIsCurrent() || currentScope.current !== conversationScope) return;
+                            setMessages((items) => items.map((item) => (item.id === event.eventId ? { ...item, detail: { ...(item.detail as object), navigation } } : item)));
+                        };
+                        const needsBrowserReceipt = true;
+                        const reportPageObservation = (observation: { action: "inspect" | "locate" | "search" | "invoke" | "form" | "navigate"; message: string; controls?: Array<{ label: string; type: string; executable: boolean }> }) => {
+                            const callId = typeof event.payload.callId === "string" ? event.payload.callId : "";
+                            if (!callId) return;
+                            const key = `${run.id}:${callId}`;
+                            if (pageObservationInFlight.current.has(key)) return;
+                            pageObservationInFlight.current.add(key);
+                            void sendAgentPageObservation(run.id, { callId, ...observation })
+                                .then(() => pageObservationInFlight.current.delete(key))
+                                .catch(() => {
+                                    pageObservationInFlight.current.delete(key);
+                                    recordNavigation("页面结果回传失败，请重新读取当前页面");
+                                });
+                        };
+                        if (!canUseCurrentPage) {
+                            if (tool === "workspace_form_action") reportPageObservation({ action: "form", message: "页面或账号已切换，已跳过操作" });
+                            else if (tool === "workspace_page_control" && (action === "inspect" || action === "locate" || action === "search" || action === "invoke")) reportPageObservation({ action, message: "页面或账号已切换，已跳过操作" });
+                            else if (needsBrowserReceipt && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view")) reportPageObservation({ action: "navigate", message: "页面或账号已切换，未完成跳转" });
+                            recordNavigation("页面或账号已切换，已跳过操作");
+                        } else if (tool === "workspace_form_action") {
+                            useGlobalAgentStore.getState().beginPageActivity({ id: `${run.id}:${event.payload.callId || event.eventId}`, kind: "control", label: "处理页面" });
+                            const prepared = approvedBrowserAction.current;
+                            approvedBrowserAction.current = null;
+                            const message = prepared?.runId === run.id && prepared.callId === event.payload.callId ? prepared.execute() : "本标签页未确认此控件，已跳过操作";
+                            recordNavigation(message);
+                            useGlobalAgentStore.getState().finishPageActivity(`${run.id}:${event.payload.callId || event.eventId}`, message.includes("已跳过") || message.includes("失败") ? "failed" : "success");
+                            reportPageObservation({ action: "form", message });
+                        } else if (tool === "workspace_page_control") {
+                            const controlResult = event.payload.result as { cacheReplay?: boolean; control?: unknown } | undefined;
+                            const activityId = `${run.id}:${event.payload.callId || event.eventId}`;
+                            if (controlResult?.cacheReplay) {
+                                recordNavigation("已复用上一次页面请求，未重复触发");
+                                useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
+                            } else {
+                                let applied: AgentPageControlApplyResult;
+                                try {
+                                    applied = applyAgentPageControl(controlResult?.control, run.pageContext);
+                                } catch {
+                                    const fallbackAction = action === "inspect" || action === "locate" || action === "search" || action === "invoke" ? action : "inspect";
+                                    applied = { message: "当前页面还没准备好，请稍后重试", observation: { action: fallbackAction, message: "当前页面还没准备好，请重新读取页面" } };
+                                }
+                                recordNavigation(applied.message);
+                                if (applied.observation) reportPageObservation(applied.observation);
+                                if (!applied.observation) useGlobalAgentStore.getState().finishPageActivity(activityId, applied.message.includes("跳过") || applied.message.includes("失败") ? "failed" : "success");
+                            }
+                        } else if (route) {
+                            const activityId = `${run.id}:${event.payload.callId || event.eventId}`;
+                            useGlobalAgentStore.getState().beginPageActivity({ id: activityId, kind: "navigation", label: tool === "drama_project_create" ? "创建短剧" : "打开页面", target: route });
+                            agentNavigationTarget.current = { runId: run.id, route };
+                            if (submittedPageRun.current?.runId === run.id) submittedPageRun.current.epoch = -1;
+                            try {
+                                navigate(route, { state: { agentNavigation: true } });
+                                waitForPageNavigation(
+                                    route,
+                                    () => {
+                                        recordNavigation("已到达");
+                                        if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "已到达目标页面" });
+                                        useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
+                                    },
+                                    () => {
+                                        recordNavigation("页面没有完成跳转");
+                                        if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面没有完成跳转，请在当前页面重新发起" });
+                                        useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
+                                    },
+                                );
+                            } catch {
+                                recordNavigation("跳转失败");
+                                if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面跳转失败，请在当前页面重新发起" });
+                                useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
+                            }
+                        } else if (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create") {
+                            recordNavigation("当前页面或权限已变化，未完成跳转");
+                            if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "当前页面或权限已变化，未完成跳转" });
+                        } else recordNavigation("当前页面或权限已变化，已跳过操作");
+                    }
+                }
             },
             {
                 after,
@@ -1450,6 +1652,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     // 发起新一轮：输入框发送、回答提问、点选项卡片、重试待确认请求，以及队列出队都走这里。
     // 队列项带着入队时的设置快照，幂等键就是队列项 ID；其余入口用当前设置。
     const submit = async (override?: string, options?: AgentDraftPresentation & { outboxItem?: AgentOutboxItem; composerExtras?: ComposerExtras }): Promise<"sent" | "skipped" | "failed"> => {
+        const submitLocationEpoch = currentLocation.current.epoch;
         const outboxItem = options?.outboxItem;
         const composerExtras = outboxItem ? undefined : options?.composerExtras;
         if (!accountIsCurrent() || cloudOpeningRef.current || (canvasId && !cloudHistoryReady && !pendingSubmission.current?.request) || (modelRestoreError && !pendingSubmission.current?.request && !outboxItem)) return "skipped";
@@ -1622,6 +1825,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             const result = submission.parentRunId ? await sendAgentMessage(submission.parentRunId, request) : await createAgentRun(request);
             accepted = true;
             if (accountIsCurrent() && currentScope.current === scope) {
+                submittedPageRun.current = { runId: result.run.id, epoch: submitLocationEpoch };
                 replayCursorRef.current = { runId: result.run.id, seq: 0 };
                 cloudRunTransitionRef.current = result.run.id;
                 setRun(result.run);
@@ -1797,27 +2001,56 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
 
     const stop = async () => {
         const activeRun = run;
-        if (!activeRun?.id || stopping || otherAgentRunning) return;
+        if (!activeRun?.id || stopping || otherAgentRunning || stoppingRunRef.current === activeRun.id) return;
+        stoppingRunRef.current = activeRun.id;
         // 用户主动停止：排队消息不再自动续发，等用户点「继续发送」。
         pauseOutbox("stopped");
         setEscapeArmedAt(0);
         setStopping(true);
         try {
-            await cancelAgentRun(activeRun.id);
-            const snapshot = await getAgentRun(activeRun.id, AbortSignal.timeout(5_000));
-            if (accountIsCurrent() && currentScope.current === conversationScope) {
-                setRun((current) => (current?.id === activeRun.id ? snapshot.run : current));
-                if (!snapshot.run.approval) setApproval(null);
-                setConnectionEpoch((value) => value + 1);
+            let cancelError: unknown;
+            try {
+                await cancelAgentRun(activeRun.id);
+            } catch (cause) {
+                cancelError = cause;
             }
-        } catch (cause) {
+            let confirmedRun: AgentRun | undefined;
+            let confirmationError: unknown;
+            for (let attempt = 0; attempt < 3 && !confirmedRun; attempt += 1) {
+                if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, attempt * 260));
+                try {
+                    confirmedRun = (await getAgentRun(activeRun.id, AbortSignal.timeout(5_000))).run;
+                } catch (cause) {
+                    confirmationError = cause;
+                }
+            }
             if (accountIsCurrent() && currentScope.current === conversationScope) {
-                // An ambiguous cancellation is not proof of a terminal run. Keep
-                // the run and approval until the server confirms their state.
-                setConnectionEpoch((value) => value + 1);
-                setMessages((current) => appendAgentError(current, `cancel-${activeRun.id}`, cause, "取消结果未确认，正在重新核对运行状态"));
+                if (confirmedRun) {
+                    setRun((current) => (current?.id === activeRun.id ? confirmedRun! : current));
+                    if (!confirmedRun.approval) setApproval(null);
+                    setConnectionEpoch((value) => value + 1);
+                    if (cancelError && !agentRunTerminal(confirmedRun.status)) {
+                        setMessages((current) =>
+                            appendUniqueMessage(current, {
+                                id: `cancel-${activeRun.id}`,
+                                role: "system",
+                                text: "取消结果未确认，运行状态仍在收尾，页面会继续同步服务端结果",
+                            }),
+                        );
+                    }
+                } else {
+                    setConnectionEpoch((value) => value + 1);
+                    setMessages((current) =>
+                        appendUniqueMessage(current, {
+                            id: `cancel-${activeRun.id}`,
+                            role: "system",
+                            text: cancelError || confirmationError ? "停止请求已发出，正在通过事件流确认运行状态" : "正在确认停止结果",
+                        }),
+                    );
+                }
             }
         } finally {
+            if (stoppingRunRef.current === activeRun.id) stoppingRunRef.current = null;
             setStopping(false);
         }
     };
@@ -1831,6 +2064,18 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         const runId = run.id;
         const approvalId = approval.approvalId;
         const scope = conversationScope;
+        if (decision === "approve") {
+            try {
+                const prepared = prepareBrowserFormApproval(approval.detail, run.pageContext);
+                if (prepared) {
+                    if (submittedPageRun.current?.runId !== runId || currentLocation.current.epoch !== submittedPageRun.current.epoch || !sameAgentRequestTarget(run, currentAgentTarget())) throw new Error("页面已经切换，请在当前页重新发起操作");
+                    approvedBrowserAction.current = { ...prepared, runId };
+                }
+            } catch (error) {
+                void appMessage.warning(error instanceof Error ? error.message : "请重新选择页面控件");
+                return;
+            }
+        } else approvedBrowserAction.current = null;
         approvalRequestRef.current = approvalId;
         // 拒绝会结束本轮：排队消息暂停，不在拒绝后自动开新一轮。
         if (decision === "reject") pauseOutbox("rejected");
@@ -2245,8 +2490,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         pageContext || visionMissing || longTextVisible || (running && run && !sameAgentRequestTarget({ canvasId, pageContext }, run)) ? (
             <>
                 {pageContext ? (
-                    <AgentContextChip icon={<FileText className="size-3.5 shrink-0" aria-hidden="true" />} title="小影会读取当前页面的最新分镜，修改前展示审批预览">
-                        {pageLabel || "当前短剧制作台"}
+                    <AgentContextChip icon={<FileText className="size-3.5 shrink-0" aria-hidden="true" />} title="此条消息将使用当前页面和账号权限">
+                        {pageLabel || "当前工作区"}
                     </AgentContextChip>
                 ) : null}
                 {running && run && !sameAgentRequestTarget({ canvasId, pageContext }, run) ? (
@@ -2340,6 +2585,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         } finally {
             setRetryingRun(false);
         }
+    };
+
+    const draftWelcomePrompt = (text: string) => {
+        if (pageContext) useGlobalAgentStore.getState().requestPrefill({ text, target: { canvasId: "", pageContext } });
+        else setPrompt((current) => (current.trim() ? `${current}\n\n${text}` : text));
     };
 
     const handleComposerSubmit = (options?: { alternate: boolean }) => {
@@ -2492,7 +2742,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             {launcherHost ? (
                 createPortal(
                     <Button icon={<Bot className="size-4" />} aria-label={open ? "收起创作助手" : approval ? "打开助手查看待审批事项" : "打开创作助手"} aria-expanded={open} onClick={open ? onCollapse : onOpen}>
-                        <span className="hidden md:inline">{approval ? "助手待审批" : "创作助手"}</span>
+                        <span className="drama-topbar-action-label">{approval ? "助手待审批" : "小影助手"}</span>
                     </Button>,
                     launcherHost,
                 )
@@ -2694,8 +2944,10 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         theme={theme}
                                         messages={messages}
                                         nodeCount={canvasId ? nodeCount : null}
+                                        dramaPageLabel={pageContext?.kind === "drama" ? pageLabel : undefined}
+                                        workspacePageLabel={pageContext?.kind === "workspace" ? pageLabel : undefined}
                                         onChooseSkill={() => setSkillsOpen(true)}
-                                        onDraftPrompt={historyHydrated && pendingHydrated && !cloudOpeningId && (!canvasId || cloudHistoryReady) ? (draft) => setPrompt((current) => (current.trim() ? `${current}\n\n${draft}` : draft)) : undefined}
+                                        onDraftPrompt={historyHydrated && pendingHydrated && !cloudOpeningId && (!canvasId || cloudHistoryReady) ? draftWelcomePrompt : undefined}
                                         onFocusNode={onFocusNode}
                                         onUndo={busy || running || otherAgentRunning ? undefined : (target) => void undoCanvasStep(target)}
                                         undoStates={undoStates}
@@ -2787,7 +3039,13 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         primaryDisabled={composerSubmitMode === "queue" && outboxIsFull}
                                         sending={busy}
                                         running={running}
-                                        placeholder={!canvasId && pageContext ? "想调整哪个镜头？也可以先读本集分镜" : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")}
+                                        placeholder={
+                                            pageContext?.kind === "workspace"
+                                                ? `问问${pageLabel}怎么用，或告诉小影你要做什么…`
+                                                : pageContext?.kind === "drama"
+                                                  ? "问制作进度、比较模型，或打开某集剧本…"
+                                                  : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")
+                                        }
                                         theme={theme}
                                         onPromptChange={(value) => {
                                             if (!outboxEdit && !resolveAgentPromptPrefill(value, prefilledSubmissionRef.current)) prefilledSubmissionRef.current = null;

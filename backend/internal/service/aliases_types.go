@@ -28,6 +28,8 @@ type (
 	PaymentReconciliationQuery             = app.PaymentReconciliationQuery
 	CloudAgentRequest                      = app.CloudAgentRequest
 	CloudAgentPageContext                  = app.CloudAgentPageContext
+	CloudAgentPageObservationRequest       = app.CloudAgentPageObservationRequest
+	CloudAgentPageControl                  = app.CloudAgentPageControl
 	CloudAgentRunViewOptions               = app.CloudAgentRunViewOptions
 	CloudAgentMediaSettings                = app.CloudAgentMediaSettings
 	CloudAgentCapabilitySet                = app.CloudAgentCapabilitySet

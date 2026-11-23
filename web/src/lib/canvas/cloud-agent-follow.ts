@@ -2,7 +2,7 @@ import type { AgentRun } from "@/services/api/agent";
 import { cloudAgentConversationServerId, type CloudAgentConversation } from "@/services/cloud-agent-conversations";
 
 export function cloudAgentRunIsActive(run: AgentRun | null | undefined) {
-    return Boolean(run?.cleanupPending || (run && ["queued", "running", "waiting_approval"].includes(run.status)));
+    return Boolean(run?.cleanupPending || (run && ["queued", "running", "waiting_approval", "waiting_user"].includes(run.status)));
 }
 
 export function canvasCloudAgentConversation(conversations: CloudAgentConversation[], canvasId: string, leaseRunId?: string) {

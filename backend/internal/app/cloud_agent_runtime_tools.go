@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	agenttool "yingce/backend/internal/agent/tool"
 	"yingce/backend/internal/model"
@@ -338,7 +339,7 @@ func cloudAgentInvalidateReadCache(state *cloudAgentRuntime) {
 	// profile preferences, and the model catalog do not change when a canvas is
 	// edited, so retaining them avoids re-reading large unrelated tool results.
 	for key := range state.ToolReadResults {
-		if strings.HasPrefix(key, "canvas_get_state:") || strings.HasPrefix(key, "canvas_read_storyboard:") {
+		if strings.HasPrefix(key, "canvas_get_state:") || strings.HasPrefix(key, "canvas_read_storyboard:") || strings.HasPrefix(key, "admin_channel_read:") {
 			delete(state.ToolReadResults, key)
 			delete(state.ToolReadReplays, key)
 		}
@@ -440,6 +441,9 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 		return s.failCloudAgent(run, state, "Agent 工具调用状态无效，本轮已停止")
 	}
 	if err := s.RequireSkillAccess(run.UserID); err != nil {
+		return err
+	}
+	if err := s.refreshCloudAgentRoleAuthorization(run.UserID, state); err != nil {
 		return err
 	}
 	call := state.Calls[state.CallIndex]
@@ -568,7 +572,7 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			// 否则同一轮第二次及以后的审批都会把上一次的结果再发给模型。
 			state.PiResumePrompt = ""
 			current.Status = "waiting_approval"
-			state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
+			state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "callId": call.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
 			return cloudAgentSave(current, state)
 		})
 	}
@@ -629,7 +633,8 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	}
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	channelChanged := false
+	checkpointErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		var result any
 		var toolErr error
 		switch {
@@ -662,7 +667,13 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 				}
 			}
 		case binding.Handler.PageWrite != nil:
-			result, toolErr = binding.Handler.PageWrite(repo, run.UserID, state.Request.PageContext, call, s)
+			if toolPolicy.RequiresWorkspace || toolPolicy.RequiresWorkspaceAdmin {
+				toolErr = authorizeAgentWorkspaceSource(repo, run.UserID, state.Request)
+			}
+			if toolErr == nil {
+				result, toolErr = binding.Handler.PageWrite(repo, run.UserID, state.Request.PageContext, call, s)
+			}
+			channelChanged = toolErr == nil && call.Function.Name == agenttool.AdminChannelUpdate
 		case binding.Handler.Write != nil:
 			result, toolErr = binding.Handler.Write(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
 		default:
@@ -704,6 +715,19 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			return cloudAgentSave(current, state)
 		}
 		cloudAgentRecordToolResult(current, state, call, result, toolErr)
+		if toolErr == nil && cloudAgentPageObservationRequired(call, result) {
+			state.PendingPageObservation = &cloudAgentPageObservation{
+				CallID:      call.ID,
+				Tool:        call.Function.Name,
+				RequestedAt: time.Now(),
+			}
+			current.Status = "waiting_user"
+			state.event(run.ID, "page_observation_requested", map[string]any{
+				"toolName": call.Function.Name,
+				"callId":   call.ID,
+				"text":     "等待浏览器回传页面结果",
+			})
+		}
 		if state.ReadLoopNudge {
 			state.event(run.ID, "read_loop_guard", map[string]any{
 				"text":     "重复只读调用已软收敛，运行继续",
@@ -712,4 +736,8 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 		}
 		return cloudAgentSave(current, state)
 	})
+	if checkpointErr == nil && channelChanged {
+		s.invalidateRouteCatalog()
+	}
+	return checkpointErr
 }

@@ -24,46 +24,12 @@ func (s *Service) UpdateDramaSettings(userID string, projectID string, req Updat
 		return DramaSummary{}, err
 	}
 	fields := map[string]any{}
+	if req.ExpectedRevision != nil && productionRow.Revision != *req.ExpectedRevision {
+		return DramaSummary{}, dramaSettingsConflict()
+	}
 	if req.Settings != nil {
-		current := parseDramaSettings(productionRow.SettingsJSON)
-		next := req.Settings.normalized()
-		if err := next.TextThinking.validate(); err != nil {
-			return DramaSummary{}, err
-		}
-		if !production.ValidAspectRatio(next.AspectRatio) {
-			return DramaSummary{}, BadAuthRequest("不支持的画幅：" + next.AspectRatio)
-		}
-		if problem := production.ValidateAssetPrompts(next.Assets); problem != "" {
-			return DramaSummary{}, BadAuthRequest(problem)
-		}
-		if err := s.validateDramaSkills(userID, next); err != nil {
-			return DramaSummary{}, err
-		}
-		if err := s.validateDramaModelOverrides(userID, next.Models); err != nil {
-			return DramaSummary{}, err
-		}
-		// 画幅决定已生成画面的构图，制作开始后不允许修改。
-		if productionRow.Stage != model.DramaStageBible && next.AspectRatio != current.AspectRatio {
-			return DramaSummary{}, BadAuthRequest("制作开始后不能修改画幅")
-		}
-		// 分集方式只影响尚未分集的章节：分集完成后已有的集里可能写好了剧本，不重新分组。
-		if next.EpisodeMode != current.EpisodeMode || next.ChaptersPerEpisode != current.ChaptersPerEpisode {
-			if productionRow.PlanDone {
-				return DramaSummary{}, BadAuthRequest("已完成分集，不能再修改分集方式；之后可在制作台逐集追加新的一集")
-			}
-			if next.EpisodeMode == "" {
-				next.EpisodeMode, next.ChaptersPerEpisode = current.EpisodeMode, current.ChaptersPerEpisode
-			}
-		}
-		models, err := s.resolveDramaModels(userID, next)
+		next, err := s.prepareDramaSettings(userID, productionRow, *req.Settings)
 		if err != nil {
-			return DramaSummary{}, err
-		}
-		if err := s.validateDramaImageSettings(models, next.Assets); err != nil {
-			return DramaSummary{}, err
-		}
-		next.Models = models
-		if err := s.validateDramaVideoSettings(next); err != nil {
 			return DramaSummary{}, err
 		}
 		fields["settings_json"] = encodeDramaSettings(next)
@@ -85,11 +51,62 @@ func (s *Service) UpdateDramaSettings(userID string, projectID string, req Updat
 		}
 	}
 	if len(fields) > 0 {
-		if err := s.repo.UpdateDramaProduction(productionRow.ProjectID, fields); err != nil {
+		if req.ExpectedRevision != nil {
+			applied, err := s.repo.UpdateDramaSettingsIfRevision(userID, projectID, *req.ExpectedRevision, fields)
+			if err != nil {
+				return DramaSummary{}, err
+			}
+			if !applied {
+				return DramaSummary{}, dramaSettingsConflict()
+			}
+		} else if err := s.repo.UpdateDramaProduction(productionRow.ProjectID, fields); err != nil {
 			return DramaSummary{}, err
 		}
 	}
 	return s.DramaSummary(userID, projectID)
+}
+
+func dramaSettingsConflict() error {
+	return &AppError{Status: 409, Code: 409, Reason: "drama_settings_revision_conflict", Message: "作品设置已变化，请重新读取后再保存"}
+}
+
+func (s *Service) prepareDramaSettings(userID string, row *model.DramaProduction, settings DramaSettings) (DramaSettings, error) {
+	current, next := parseDramaSettings(row.SettingsJSON), settings.normalized()
+	if err := next.TextThinking.validate(); err != nil {
+		return next, err
+	}
+	if !production.ValidAspectRatio(next.AspectRatio) {
+		return next, BadAuthRequest("不支持的画幅：" + next.AspectRatio)
+	}
+	if problem := production.ValidateAssetPrompts(next.Assets); problem != "" {
+		return next, BadAuthRequest(problem)
+	}
+	if err := s.validateDramaSkills(userID, next); err != nil {
+		return next, err
+	}
+	if err := s.validateDramaModelOverrides(userID, next.Models); err != nil {
+		return next, err
+	}
+	if row.Stage != model.DramaStageBible && next.AspectRatio != current.AspectRatio {
+		return next, BadAuthRequest("制作开始后不能修改画幅")
+	}
+	if next.EpisodeMode != current.EpisodeMode || next.ChaptersPerEpisode != current.ChaptersPerEpisode {
+		if row.PlanDone {
+			return next, BadAuthRequest("已完成分集，不能再修改分集方式；之后可在制作台逐集追加新的一集")
+		}
+		if next.EpisodeMode == "" {
+			next.EpisodeMode, next.ChaptersPerEpisode = current.EpisodeMode, current.ChaptersPerEpisode
+		}
+	}
+	models, err := s.resolveDramaModels(userID, next)
+	if err != nil {
+		return next, err
+	}
+	if err := s.validateDramaImageSettings(models, next.Assets); err != nil {
+		return next, err
+	}
+	next.Models = models
+	return next, s.validateDramaVideoSettings(next)
 }
 
 func (s *Service) SetDramaRunning(userID string, projectID string, running bool) (DramaSummary, error) {
@@ -281,47 +298,65 @@ type dramaRenderRevision struct {
 	Incomplete bool  `json:"incomplete,omitempty"`
 }
 
-type dramaComposePayload struct {
-	dramaRenderRevision
-	Timeline renderProject `json:"timeline"`
+type SaveDramaFinalRequest struct {
+	ResourceID string `json:"resourceId"`
+	Revision   *int64 `json:"revision"`
 }
 
-// ComposeDramaEpisode 只提交现有段视频的时间线快照，不放行或恢复模型生成。
-func (s *Service) ComposeDramaEpisode(userID, projectID, episodeID string) (DramaEpisodeDetail, error) {
-	project, productionRow, err := s.dramaForUser(userID, projectID)
+func (s *Service) SaveDramaFinal(userID, projectID, episodeID string, req SaveDramaFinalRequest) (model.DramaEpisode, error) {
+	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
-		return DramaEpisodeDetail{}, err
+		return model.DramaEpisode{}, err
 	}
-	episode, err := s.repo.DramaEpisode(project.ID, episodeID)
-	if err != nil {
-		return DramaEpisodeDetail{}, err
+	if req.Revision == nil || *req.Revision < 0 || strings.TrimSpace(req.ResourceID) == "" {
+		return model.DramaEpisode{}, BadAuthRequest("需要本集版本与已上传的成片资源")
 	}
-	segments, err := s.repo.DramaSegments(episode.ID)
-	if err != nil {
-		return DramaEpisodeDetail{}, err
-	}
-	durations, err := dramaSegmentSourceDurations(s.repo, segments)
-	if err != nil {
-		return DramaEpisodeDetail{}, err
-	}
-	timeline, incomplete, err := buildDramaTimeline(segments, parseDramaSettings(productionRow.SettingsJSON).AspectRatio, durations, true)
-	if err != nil {
-		return DramaEpisodeDetail{}, BadAuthRequest(err.Error())
-	}
-	payload, err := json.Marshal(dramaComposePayload{dramaRenderRevision{Revision: episode.Revision, Incomplete: incomplete}, timeline})
-	if err != nil {
-		return DramaEpisodeDetail{}, err
-	}
-	job := model.DramaJob{ID: newID(), ProjectID: project.ID, EpisodeID: episode.ID, Kind: model.DramaJobCompose, Status: model.DramaJobQueued,
-		Label: fmt.Sprintf("第 %d 集 合成成片（%d/%d 段）", episode.Number, len(timeline.Clips), len(segments)), Priority: episodePriority(dramaRankRender, episode.Number), PayloadJSON: string(payload)}
-	if err := s.repo.QueueDramaComposition(&job, episode.Revision, !incomplete); err != nil {
-		if errors.Is(err, repository.ErrDramaJobChanged) {
-			return DramaEpisodeDetail{}, NewAppError(409, "本集内容已修改，请刷新后重新合成")
+	var saved model.DramaEpisode
+	err = s.repo.Transaction(func(repo *repository.Repository) error {
+		episode, err := repo.DramaEpisode(project.ID, episodeID)
+		if err != nil {
+			return err
 		}
-		return DramaEpisodeDetail{}, err
+		if episode.Stage == model.DramaEpisodeDone && !episode.FinalStale && episode.Revision-1 == *req.Revision && episode.FinalResourceID == req.ResourceID {
+			saved = *episode
+			return nil
+		}
+		if episode.Revision != *req.Revision {
+			return NewAppError(409, "本集已修改，请刷新后重新导出")
+		}
+		if episode.Stage != model.DramaEpisodeRender && episode.Stage != model.DramaEpisodeDone {
+			return BadAuthRequest("本集视频就绪后可保存成片，当前剪辑可下载到本机")
+		}
+		resource, err := repo.ResourceForUser(userID, req.ResourceID)
+		if err != nil {
+			return err
+		}
+		if resource.Kind != "video" || resource.Status != model.ResourceStatusReady || resource.MimeType != "video/mp4" || resource.DurationMs <= 0 {
+			return BadAuthRequest("成片必须是已就绪且带时长的 MP4 视频")
+		}
+		applied, err := repo.UpdateDramaEpisodeIfRevision(episode.ID, episode.Revision, map[string]any{
+			"stage": model.DramaEpisodeDone, "final_resource_id": resource.ID, "duration_ms": resource.DurationMs,
+			"subtitle_srt": "", "final_stale": false, "error": "", "revision": episode.Revision + 1,
+		})
+		if err != nil {
+			return err
+		}
+		if !applied {
+			return NewAppError(409, "本集已修改，请刷新后重新导出")
+		}
+		if err := repo.CreateDramaTake(&model.DramaTake{ID: newID(), ProjectID: project.ID, OwnerID: episode.ID, Kind: "final", ResourceID: resource.ID, DurationMs: resource.DurationMs, CreatedAt: time.Now()}); err != nil {
+			return err
+		}
+		updated, err := repo.DramaEpisode(project.ID, episode.ID)
+		if err == nil {
+			saved = *updated
+		}
+		return err
+	})
+	if err == nil {
+		s.wakeDramaScheduler()
 	}
-	s.wakeDramaScheduler()
-	return s.DramaEpisodeDetail(userID, projectID, episodeID)
+	return saved, err
 }
 
 // UpdateDramaShot 修改镜头内容，并只把受影响的下游槽位标为过期。
@@ -1003,24 +1038,26 @@ func mediaBusyStatus(status string) bool {
 
 // requireDramaModelOption 只接受当前目录中可由服务端执行的模型，防止提交任意渠道标识。
 func (s *Service) requireDramaModelOption(userID string, capability string, choice DramaModelChoice) error {
+	_, err := s.lookupDramaModelOption(userID, capability, choice)
+	return err
+}
+
+func (s *Service) lookupDramaModelOption(userID string, capability string, choice DramaModelChoice) (DramaModelOption, error) {
 	options, unavailable, err := s.dramaModelOptions(userID, capability)
 	if err != nil {
-		return err
+		return DramaModelOption{}, err
 	}
 	for _, item := range unavailable {
 		if dramaSameChoice(item.Choice, choice) {
-			return BadAuthRequest("所选模型不能用于短剧：" + item.Reason)
+			return DramaModelOption{}, BadAuthRequest("所选模型不能用于短剧：" + item.Reason)
 		}
 	}
 	for _, option := range options {
-		if option.Choice.LogicalModelID != "" && option.Choice.LogicalModelID == choice.LogicalModelID {
-			return nil
-		}
-		if option.Choice.ChannelID != "" && option.Choice.ChannelID == choice.ChannelID && option.Choice.ModelKey == choice.ModelKey {
-			return nil
+		if dramaSameChoice(option.Choice, choice) {
+			return option, nil
 		}
 	}
-	return BadAuthRequest("所选" + map[string]string{"text": "文本", "image": "图片", "video": "视频"}[capability] + "模型不可用，请重新选择")
+	return DramaModelOption{}, BadAuthRequest("所选" + map[string]string{"text": "文本", "image": "图片", "video": "视频"}[capability] + "模型不可用，请重新选择")
 }
 
 func dramaSameChoice(a, b DramaModelChoice) bool {

@@ -7,7 +7,8 @@ import { CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRA
 import { cutCaptionTrack, editedCueTrack } from "@/lib/drama/cut-captions";
 import { assertCurrentUserSession } from "@/lib/user-scope";
 import { downloadCutFile, importCutFile } from "@/services/drama-cut-media";
-import type { DramaEpisodeDetail } from "@/services/api/drama";
+import { saveDramaFinal, type DramaEpisodeDetail } from "@/services/api/drama";
+import { uploadResourceFile } from "@/services/api/resources";
 import { downloadResource, formatClock, MediaThumb, useResourceMediaUrl } from "../drama-shared";
 import { JianyingDraftPanel } from "./asset-transfer";
 import { CutPreview } from "./cut-preview";
@@ -26,8 +27,7 @@ export function FinalView({
     onOpenStudio,
     sampleReview,
     onOpenSegment,
-    onCompose,
-    composing,
+    onFinalSaved,
 }: {
     projectId: string;
     title: string;
@@ -36,11 +36,14 @@ export function FinalView({
     onOpenStudio: () => void;
     sampleReview?: { approve: () => void; pending: boolean; blocked: boolean };
     onOpenSegment: (index: number) => void;
-    onCompose: () => void;
-    composing: boolean;
+    onFinalSaved: () => void;
 }) {
     const { episode } = detail;
-    const editor = useEpisodeCut(projectId, episode.id, detail.segments);
+    const [previewChoice, setPreviewChoice] = useState<"original" | "cut">("original");
+    const [editSource, setEditSource] = useState<"cut" | "segments">("cut");
+    const reviewing = Boolean(episode.finalResourceId) && previewChoice === "original";
+    const [panel, setPanel] = useState<"picture" | "clip" | "captions" | "overlay" | "assets">("picture");
+    const editor = useEpisodeCut(projectId, detail, reviewing ? "original" : editSource, panel === "assets");
     const { cut } = editor;
     const layout = useMemo(() => cutLayout(cut.clips), [cut.clips]);
     const duration = layout.at(-1)?.end ?? 0;
@@ -48,17 +51,15 @@ export function FinalView({
     const [seekSerial, setSeekSerial] = useState(0);
     const [playing, setPlaying] = useState(false);
     const [framingPreview, setFramingPreview] = useState<CutFraming | null>(null);
-    const [panel, setPanel] = useState<"picture" | "clip" | "captions" | "overlay" | "assets">("picture");
     const [dock, setDock] = useState<"timeline" | "properties">("timeline");
     const [cueTarget, setCueTarget] = useState<{ id?: string; startMs: number; serial: number }>({ startMs: 0, serial: 0 });
     const cues = useMemo(() => cutCaptionTrack(cut), [cut.captions, cut.clips]);
     const [operation, setOperation] = useState("");
     const [error, setError] = useState("");
     const [draftOpen, setDraftOpen] = useState(false);
-    const [previewChoice, setPreviewChoice] = useState<"original" | "cut" | null>(null);
-    const canSwitch = !!episode.finalResourceId && (duration > 0 || editor.hasDraft);
-    const reviewing = !!episode.finalResourceId && (!canSwitch || (previewChoice ?? (editor.hasDraft ? "cut" : "original")) === "original");
-    const originalUrl = useResourceMediaUrl(reviewing ? episode.finalResourceId : undefined, "playback");
+    const [exported, setExported] = useState<{ blob: Blob; fileName: string; revision: number; durationMs: number; uploadKey: string; resourceId?: string } | null>(null);
+    const [saved, setSaved] = useState(false);
+    const originalUrl = useResourceMediaUrl(reviewing ? episode.finalResourceId : undefined);
     const videoInput = useRef<HTMLInputElement>(null);
     const audioInput = useRef<HTMLInputElement>(null);
     const overlayInput = useRef<HTMLInputElement>(null);
@@ -76,7 +77,6 @@ export function FinalView({
     const disabled = busy || !editor.ready;
     const stale = editor.sources.filter((item) => item.videoStatus === "stale").length;
     const missing = detail.segments.length - editor.sources.length;
-    const rendering = composing || detail.composeJob?.status === "queued" || detail.composeJob?.status === "running" || detail.jobs.some((job) => job.kind === "render" && job.status === "running");
     const hasVideo = duration > 0 || reviewing;
     const loadingCut = !hasVideo && (editor.readingDraft || (!editor.hasDraft && editor.measuring));
     const saveLabel = operation || (!reviewing && (editor.measuring && !editor.hasDraft && duration > 0 ? `正在读取镜头 ${editor.assets.length} / ${editor.sources.length}` : editor.storageStatus));
@@ -103,12 +103,16 @@ export function FinalView({
         seek(Math.round(((Math.round((position * CUT_FPS) / 1000) + delta) * 1000) / CUT_FPS));
     }
     function change(edit: CutEdit) {
+        setExported(null);
+        setSaved(false);
         setFramingPreview(null);
         setPreviewChoice("cut");
         setPlaying(false);
         editor.change(edit);
     }
     function history(direction: "undo" | "redo") {
+        setExported(null);
+        setSaved(false);
         setFramingPreview(null);
         setPreviewChoice("cut");
         setPlaying(false);
@@ -135,15 +139,44 @@ export function FinalView({
             setOperation("");
         }
     }
-    function exportCut(format: "mp4" | "timeline") {
-        void runTask("准备导出…", async (signal) => {
-            const blob =
-                format === "mp4"
-                    ? await (await import("@/services/drama-cut-render")).renderEpisodeCut(cut, editor.key, aspectRatio, signal, setOperation)
-                    : await (await import("@/services/drama-timeline-studio")).createTimelineStudioProject(cut, editor.key, aspectRatio, signal, setOperation);
+    function exportCut(format: "mp4" | "timeline" | "storyboard") {
+        void runTask("正在准备本机导出…", async (signal) => {
+            const fileBase = `${title}-第${episode.number}集`;
+            if (format === "timeline") {
+                const blob = await (await import("@/services/drama-timeline-studio")).createTimelineStudioProject(cut, editor.key, aspectRatio, signal, setOperation);
+                signal.throwIfAborted();
+                assertCurrentUserSession(editor.session);
+                downloadCutFile(blob, `${fileBase}-剪辑版.timeline`);
+                return;
+            }
+            setExported(null);
+            setSaved(false);
+            const sequence = format === "storyboard" ? await editor.storyboardCut(signal) : cut;
+            const { blob, durationMs } = await (await import("@/services/drama-cut-render")).renderEpisodeCut(sequence, editor.key, aspectRatio, signal, setOperation);
             signal.throwIfAborted();
             assertCurrentUserSession(editor.session);
-            downloadCutFile(blob, `${title}-第${episode.number}集-剪辑版.${format}`);
+            const fileName = `${fileBase}-${format === "storyboard" ? "分镜版" : "剪辑版"}.mp4`;
+            downloadCutFile(blob, fileName);
+            if (episode.stage === "render" || episode.stage === "done") setExported({ blob, fileName, revision: episode.revision, durationMs, uploadKey: crypto.randomUUID() });
+        });
+    }
+    function publish() {
+        if (!exported) return;
+        void runTask("正在保存本集成片…", async (signal) => {
+            let resourceId = exported.resourceId;
+            if (exported.revision !== episode.revision && !(resourceId && resourceId === episode.finalResourceId)) throw new Error("本集已修改，请重新导出后保存。");
+            if (!resourceId) {
+                const resource = await uploadResourceFile(exported.blob, "video", { fileName: exported.fileName, durationMs: exported.durationMs, expectedUserId: editor.session.userId, signal, idempotencyKey: exported.uploadKey });
+                resourceId = resource.id;
+                setExported({ ...exported, resourceId });
+            }
+            signal.throwIfAborted();
+            assertCurrentUserSession(editor.session);
+            await saveDramaFinal(projectId, episode.id, resourceId, exported.revision, signal);
+            setExported(null);
+            setSaved(true);
+            setPreviewChoice("original");
+            onFinalSaved();
         });
     }
     function importFile(file: File | undefined, kind: "video" | "audio" | "overlay", dropTime?: number) {
@@ -208,26 +241,58 @@ export function FinalView({
                 </div>
                 {hasVideo && (
                     <div className="cut-actions">
-                        <Button size="small" icon={<Upload />} aria-label="导入视频" title="导入视频" disabled={disabled} onClick={() => videoInput.current?.click()}>
-                            <span className="cut-action-label">导入视频</span>
-                        </Button>
                         {reviewing ? (
-                            <Button size="small" type="primary" icon={<ArrowDownToLine />} onClick={() => void downloadResource(episode.finalResourceId!, `${title}-第${episode.number}集.mp4`).catch(fail)}>
-                                下载成片
-                            </Button>
+                            <>
+                                <Button
+                                    size="small"
+                                    type="primary"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setError("");
+                                        setEditSource("cut");
+                                        setPreviewChoice("cut");
+                                    }}
+                                >
+                                    继续剪辑
+                                </Button>
+                                <Button size="small" icon={<ArrowDownToLine />} onClick={() => void downloadResource(episode.finalResourceId!, `${title}-第${episode.number}集.mp4`).catch(fail)}>
+                                    下载成片
+                                </Button>
+                            </>
                         ) : (
                             <>
+                                <Button size="small" icon={<Upload />} aria-label="导入视频" title="导入视频" disabled={disabled} onClick={() => videoInput.current?.click()}>
+                                    <span className="cut-action-label">导入视频</span>
+                                </Button>
                                 <Button size="small" disabled={disabled} icon={<FileVideo />} aria-label="下载工程" title="下载工程" onClick={() => exportCut("timeline")}>
                                     <span className="cut-action-label">下载工程</span>
                                 </Button>
                                 <Button size="small" type="primary" disabled={disabled} loading={busy} icon={<ArrowDownToLine />} onClick={() => exportCut("mp4")}>
-                                    导出 MP4
+                                    本机导出 MP4
                                 </Button>
                             </>
                         )}
                     </div>
                 )}
             </header>
+            {busy && (
+                <Button size="small" onClick={() => pending.current?.abort()}>
+                    取消操作
+                </Button>
+            )}
+            {exported && (
+                <div className="cut-actions" role="status">
+                    <span>已在本机导出 {exported.fileName}</span>
+                    <Button size="small" disabled={busy} onClick={publish}>
+                        上传并保存为本集成片
+                    </Button>
+                </div>
+            )}
+            {saved && (
+                <span className="cut-save" role="status">
+                    已保存为本集成片
+                </span>
+            )}
             <input
                 hidden
                 type="file"
@@ -278,11 +343,11 @@ export function FinalView({
                 <div className="cut-notice" role="alert">
                     {editor.sourceErrors.join(" · ")}{" "}
                     <Button size="small" type="link" onClick={editor.retrySources}>
-                        重新读取素材
+                        在本机读取源文件
                     </Button>
                 </div>
             )}
-            {canSwitch && (
+            {episode.finalResourceId && !reviewing && (
                 <SegmentedControl<"original" | "cut">
                     size="sm"
                     className="cut-mode"
@@ -293,7 +358,9 @@ export function FinalView({
                         { value: "cut", label: "剪辑预览" },
                     ]}
                     onChange={(choice) => {
+                        if (busy) return;
                         setPlaying(false);
+                        setError("");
                         setPreviewChoice(choice);
                     }}
                 />
@@ -426,7 +493,7 @@ export function FinalView({
                                 ) : panel === "assets" ? (
                                     <div className="cut-asset-list">
                                         {editor.assets.map((asset) => (
-                                            <div className="cut-asset" key={asset.segmentIndex}>
+                                            <div className="cut-asset" key={asset.segmentIndex ?? "final"}>
                                                 <MediaThumb alt="" resourceId={asset.posterId} />
                                                 <span>
                                                     {asset.name}
@@ -602,7 +669,7 @@ export function FinalView({
                         </button>
                     </div>
                 )}
-                {duration > 0 && (
+                {!reviewing && duration > 0 && (
                     <CutTimeline
                         storageKey={editor.key}
                         layout={layout}
@@ -665,16 +732,6 @@ export function FinalView({
                     />
                 )}
             </div>
-            {detail.composeJob?.status === "failed" && !rendering && (
-                <p role="alert" className="cut-notice">
-                    上次分镜合成失败 · {detail.composeJob.error}
-                </p>
-            )}
-            {rendering && (
-                <p role="status" className="cut-save">
-                    正在合成本集视频…
-                </p>
-            )}
             {editor.sources.length > 0 && (
                 <details className="cut-original">
                     <summary>
@@ -687,8 +744,21 @@ export function FinalView({
                             {stale > 0 && `${stale} 段沿用旧版视频。`}
                         </p>
                         <div className="cut-actions">
-                            <Button size="small" disabled={rendering} loading={rendering} onClick={onCompose}>
-                                按分镜合成
+                            {reviewing && !editor.hasDraft && (
+                                <Button
+                                    size="small"
+                                    disabled={disabled}
+                                    onClick={() => {
+                                        setError("");
+                                        setEditSource("segments");
+                                        setPreviewChoice("cut");
+                                    }}
+                                >
+                                    从分镜开始剪辑
+                                </Button>
+                            )}
+                            <Button size="small" disabled={busy || editor.measuring} onClick={() => exportCut("storyboard")}>
+                                按分镜在本机合成 MP4
                             </Button>
                             <Button size="small" aria-expanded={draftOpen} onClick={() => setDraftOpen(!draftOpen)}>
                                 导出剪映草稿

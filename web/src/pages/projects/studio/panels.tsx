@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Input, InputNumber, Select, Switch } from "antd";
 import {
     AlertCircle,
@@ -58,7 +58,7 @@ import {
     type DramaVideoContinuity,
 } from "@/services/api/drama";
 
-import { aspectRatioValue, CAST_KIND_LABEL, EpisodeGroupField, formatCredits, MEDIA_MODE_LABEL, mediaBusy, MediaThumb, parseList, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
+import { aspectRatioValue, CAST_KIND_LABEL, EpisodeGroupField, formatCredits, MEDIA_MODE_LABEL, mediaBusy, MediaThumb, parseList, REVIEW_LABEL, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
 import { AssetSchemePicker } from "../asset-scheme";
 import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
 import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "../step-settings";
@@ -837,26 +837,29 @@ const CAPABILITY_META: Record<DramaCapability, { label: string; hint: string }> 
     image: { label: "默认图片", hint: "没有单独指定模型的参考图" },
     video: { label: "剧情段视频", hint: "每段一个带对白与音效的视频，可按段换模型" },
 };
-const REVIEW_LABEL: Record<DramaReviewMode, { title: string; detail: string }> = {
-    sample: { title: "先看样片", detail: "第 1 集成片确认后继续其余集" },
-    every: { title: "每集确认", detail: "每集生成视频前停下来审阅段视频提示词" },
-    auto: { title: "全自动", detail: "不打断，直接跑到成片" },
-};
 const CONCURRENCY = [2, 4, 6, 8, 12, 16];
 
 export function SettingsPanel({ projectId, summary, cast, onChanged }: { projectId: string; summary: DramaSummary; cast: DramaCast[]; onChanged: () => void }) {
     const { message, modal } = App.useApp();
+    const queryClient = useQueryClient();
     const current = summary.production.settings;
-    const [settings, setSettings] = useState(current);
-    const [budget, setBudget] = useState(summary.production.budgetMicrocredits / 1_000_000);
-    useEffect(() => {
-        setSettings(summary.production.settings);
-        setBudget(summary.production.budgetMicrocredits / 1_000_000);
-    }, [summary.production.settings, summary.production.budgetMicrocredits]);
-    const dirty = useMemo(() => JSON.stringify(settings) !== JSON.stringify(current) || Math.round(budget * 1_000_000) !== summary.production.budgetMicrocredits, [budget, current, settings, summary.production.budgetMicrocredits]);
+    const [draft, setDraft] = useState<{ revision: number; settings: DramaSettings; budget: number } | null>(null);
+    const source = { revision: summary.production.revision, settings: current, budget: summary.production.budgetMicrocredits / 1_000_000 };
+    const { settings, budget, revision } = draft || source;
+    const changeDraft = (patch: { settings?: DramaSettings; budget?: number }) =>
+        setDraft((previous) => {
+            const next = { ...(previous || source), ...patch };
+            return next.budget === source.budget && JSON.stringify(next.settings) === JSON.stringify(current) ? null : next;
+        });
+    const setSettings = (value: DramaSettings) => changeDraft({ settings: value });
+    const setBudget = (value: number) => changeDraft({ budget: value });
+    const dirty = draft !== null;
+    const stale = dirty && revision !== source.revision;
     const save = useMutation({
-        mutationFn: () => updateDramaSettings(projectId, { settings, budgetMicrocredits: Math.max(0, Math.round((budget || 0) * 1_000_000)) }),
-        onSuccess: () => {
+        mutationFn: () => updateDramaSettings(projectId, { settings, budgetMicrocredits: Math.max(0, Math.round((budget || 0) * 1_000_000)), expectedRevision: revision }),
+        onSuccess: (result) => {
+            queryClient.setQueryData(dramaKeys.summary(projectId), result);
+            setDraft(null);
             message.success("设置已保存，新任务会使用新配置");
             onChanged();
         },
@@ -904,18 +907,14 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
             <section className="drama-view-main">
                 <div className="drama-view-head">
                     <h2 className="drama-view-title">制作设置</h2>
-                    <span className="drama-view-sub">{dirty ? "有未保存的修改" : "修改只影响之后新开始的任务"}</span>
+                    <span className="drama-view-sub" role="status">
+                        {stale ? "作品设置已有更新。已保留你的输入，可对照后载入最新设置。" : dirty ? "有未保存的修改" : "修改只影响之后新开始的任务"}
+                    </span>
                     <div className="ml-auto flex gap-2">
-                        <Button
-                            disabled={!dirty}
-                            onClick={() => {
-                                setSettings(current);
-                                setBudget(summary.production.budgetMicrocredits / 1_000_000);
-                            }}
-                        >
-                            还原
+                        <Button disabled={!dirty} onClick={() => setDraft(null)}>
+                            {stale ? "载入最新设置" : "还原"}
                         </Button>
-                        <Button type="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate()}>
+                        <Button type="primary" disabled={!dirty || stale} loading={save.isPending} onClick={() => save.mutate()}>
                             保存设置
                         </Button>
                     </div>
@@ -1081,11 +1080,13 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="同时生成数" detail="文字、参考图、段视频分别计算，受账号并发上限约束" />
                                 <div className="drama-tabs drama-cfg-seg" role="radiogroup" aria-label="同时生成数">
-                                    {CONCURRENCY.map((value) => (
-                                        <button key={value} type="button" role="radio" className="drama-tab" aria-checked={settings.concurrency === value} onClick={() => setSettings({ ...settings, concurrency: value })}>
-                                            {value}
-                                        </button>
-                                    ))}
+                                    {[...new Set([...CONCURRENCY, settings.concurrency])]
+                                        .sort((left, right) => left - right)
+                                        .map((value) => (
+                                            <button key={value} type="button" role="radio" className="drama-tab" aria-checked={settings.concurrency === value} onClick={() => setSettings({ ...settings, concurrency: value })}>
+                                                {value}
+                                            </button>
+                                        ))}
                                 </div>
                             </section>
                             <section className="drama-cfg-card">

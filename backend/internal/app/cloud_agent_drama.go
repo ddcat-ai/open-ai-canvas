@@ -356,7 +356,7 @@ func applyCloudAgentDramaAdopt(repo *repository.Repository, userID, canvasID str
 		receipt["castId"] = plan.CastID
 	} else {
 		receipt["episodeId"], receipt["segmentIndex"] = plan.EpisodeID, plan.SegmentIndex
-		receipt["note"] = "尾帧与成片合成由短剧调度在制作运行时完成；制作暂停时请提醒用户继续制作"
+		receipt["note"] = "制作运行时会提取尾帧。段视频就绪后，请用户在成片页进行本机剪辑和合成。"
 	}
 	return receipt, nil
 }

@@ -68,6 +68,7 @@ func cloudAgentReadCacheKey(call cloudAgentCall) string {
 					object[field] = float64(0)
 				}
 			}
+			canonicalizeAgentDirectoryArguments(call.Function.Name, object)
 			value = object
 		}
 		if normalized, err := json.Marshal(value); err == nil {
@@ -75,6 +76,42 @@ func cloudAgentReadCacheKey(call cloudAgentCall) string {
 		}
 	}
 	return call.Function.Name + ":" + arguments
+}
+
+func canonicalizeAgentDirectoryArguments(toolName string, object map[string]any) {
+	if toolName == agenttool.AdminChannelRead {
+		if _, exists := object["search"]; !exists {
+			object["search"] = ""
+		}
+		if _, exists := object["page"]; !exists {
+			object["page"] = float64(1)
+		}
+		return
+	}
+	if toolName != agenttool.WorkspaceRead {
+		return
+	}
+	section, _ := object["section"].(string)
+	switch section {
+	case "pages", "storage":
+		delete(object, "search")
+		delete(object, "page")
+		delete(object, "days")
+	case "canvases":
+		if _, exists := object["search"]; !exists {
+			object["search"] = ""
+		}
+		if _, exists := object["page"]; !exists {
+			object["page"] = float64(1)
+		}
+		delete(object, "days")
+	case "consumption":
+		if _, exists := object["days"]; !exists {
+			object["days"] = float64(30)
+		}
+		delete(object, "search")
+		delete(object, "page")
+	}
 }
 
 // cloudAgentReadCacheKeyForState binds snapshot reads to the resource version

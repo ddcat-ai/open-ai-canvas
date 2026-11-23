@@ -417,11 +417,11 @@ func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task)
 	if binding.Digest != "" {
 		config.registry, err = s.boundChannelModel(binding, channel, channelModel, &config)
 	} else {
-		if task != nil && (len(config.registry.Releases(string(channelModel.Protocol))) > 1 || config.InterfaceType != "" && config.InterfaceType != string(channelModel.Protocol)) {
+		if task != nil && (len(modelProtocolReleases(config.registry, string(channelModel.Protocol))) > 1 || config.InterfaceType != "" && config.InterfaceType != string(channelModel.Protocol)) {
 			return providerConfig{}, errors.New("历史任务缺少可核验的插件版本，请核对原始请求")
 		}
 		var release protocol.ProviderRelease
-		release, err = selectModelRelease(config.registry, string(channelModel.Protocol), channelModel.ProtocolRelease, false)
+		release, err = selectModelRelease(config.registry, string(channelModel.Protocol), channelModel.ProtocolRelease)
 		config.registry = release.Registry
 	}
 	if err != nil {

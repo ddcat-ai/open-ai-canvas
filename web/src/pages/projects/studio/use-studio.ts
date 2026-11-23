@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useNavigate } from "react-router";
@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 import { dramaKeys } from "@/lib/drama/drama-query-keys";
 import { dramaSummaryQuery } from "@/lib/drama/drama-summary-query";
 import { dramaIsWorking } from "@/lib/drama/use-drama-cast";
-import { getDramaEpisode, type DramaCast, type DramaEpisodeDetail, type DramaSummary } from "@/services/api/drama";
+import { getDramaEpisode, type DramaCast, type DramaEpisodeDetail, type DramaEpisodeRow, type DramaSummary } from "@/services/api/drama";
 import { encodeDramaCanvasFocus, openDramaCanvasPath, type DramaCanvasEditor, type DramaCanvasFocus } from "@/services/drama-canvas";
 
 export { dramaKeys };
@@ -22,8 +22,9 @@ export function useDramaSummary(projectId: string) {
     });
 }
 
-export function useDramaEpisode(projectId: string, episodeId: string, active: boolean) {
-    return useQuery({
+export function useDramaEpisode(projectId: string, episode: DramaEpisodeRow | undefined, active: boolean) {
+    const episodeId = episode?.id || "";
+    const query = useQuery({
         queryKey: dramaKeys.episode(projectId, episodeId),
         queryFn: ({ signal }) => getDramaEpisode(projectId, episodeId, signal),
         enabled: Boolean(projectId && episodeId),
@@ -32,10 +33,17 @@ export function useDramaEpisode(projectId: string, episodeId: string, active: bo
             const detail = query.state.data;
             if (detail?.composeJob?.status === "queued" || detail?.composeJob?.status === "running") return 2_500;
             if (!active || !detail) return false;
-            const writing = detail.segments?.some((segment) => segment.promptStatus === "queued" || segment.promptStatus === "running");
-            return detail.jobs.length || writing || detail.episode.stage !== "done" ? 2_500 : false;
+            return detail.jobs.length || detail.segments.some((segment) => [segment.promptStatus, segment.videoStatus].some((status) => status === "queued" || status === "running")) ? 2_500 : false;
         },
     });
+    const previous = useRef(episode);
+    const { refetch } = query;
+    useEffect(() => {
+        const prior = previous.current;
+        previous.current = episode;
+        if (episode && prior?.id === episode.id && prior !== episode) void refetch({ cancelRefetch: false });
+    }, [episode, refetch]);
+    return query;
 }
 
 /**

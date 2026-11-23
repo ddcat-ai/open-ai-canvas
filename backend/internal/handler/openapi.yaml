@@ -278,6 +278,30 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "416": { description: Range 不满足原始媒体长度 }
+  /dramas/{id}/episodes/{episodeId}/final:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    put:
+      tags: [dramas]
+      summary: 保存浏览器已合成的本集 MP4
+      description: 用户主动上传 MP4 后，登记本人已就绪且有时长的视频资源。单集处于 render 或 done 时可保存。成功后追加成片版本、更新时长并递增集版本，样片仍须单独确认。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, revision]
+              properties:
+                resourceId: { type: string }
+                revision: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200": { description: 业务信封的 data 为更新后的剧集 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/jianying-draft/preview:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -3321,6 +3345,51 @@ paths:
           description: 插话不存在
         "409":
           description: reason=agent_interjection_already_delivered 表示已送达模型或本轮已结束，不能撤回；reason=agent_run_state_busy 表示并发写入冲突，可重试
+  /agent/runs/{id}/page-observations:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    post:
+      tags: [agent]
+      summary: 回传浏览器页面操作结果
+      description: 页面导航、读取、定位、筛选和获批表单操作由发起运行的浏览器标签页回传实际结果。服务端只接受当前运行正在等待的原始页面调用，并按原始调用校验动作类型。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [callId, action, message]
+              properties:
+                callId:
+                  type: string
+                  maxLength: 160
+                action:
+                  type: string
+                  enum: [inspect, locate, search, invoke, form, navigate]
+                message:
+                  type: string
+                  maxLength: 4000
+                controls:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [label, type, executable]
+                    properties:
+                      label: { type: string, maxLength: 200 }
+                      type: { type: string, maxLength: 40 }
+                      executable: { type: boolean }
+      responses:
+        "200":
+          description: 信封 data.accepted 为 true
+        "400":
+          description: 回执格式无效、当前运行未等待对应页面调用，或动作类型与原始调用不一致
+        "404":
+          description: 运行不存在或不属于当前用户
+        "409":
+          description: 页面回执与运行状态并发冲突，可在确认页面状态后重试
   /agent/runs/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/AgentRunID"
@@ -6163,26 +6232,25 @@ components:
         canvasId:
           type: string
           maxLength: 80
-          description: 可选，与 pageContext 互斥。为空时不占画布锁，contextScope 和 focusNodeIds 必须为空；可用 pageContext 绑定短剧页面，否则为平台级对话。续轮可切换目标，服务端会注入切换说明。
+          description: 可选，与 pageContext 互斥。为空时 contextScope 和 focusNodeIds 必须为空。可用 pageContext 绑定个人工作区、后台或短剧页面。续轮可以切换目标。
         pageContext:
-          type: object
-          additionalProperties: false
-          required: [kind, projectId]
-          description: 本轮冻结的短剧页面身份。服务端校验项目、集和镜头归属；指定 shotId 时必须同时指定 episodeId。内容通过工具读取，不接收客户端镜头正文。
-          properties:
-            kind:
-              type: string
-              enum: [drama]
-            projectId:
-              type: string
-              minLength: 1
-              maxLength: 80
-            episodeId:
-              type: string
-              maxLength: 80
-            shotId:
-              type: string
-              maxLength: 80
+          description: 本轮绑定的页面。服务端核验账号、页面权限、功能开放状态和短剧对象归属。指定 shotId 时须同时指定 episodeId。
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, pageId]
+              properties:
+                kind: {type: string, enum: [workspace]}
+                pageId: {type: string, description: 已登记的页面标识}
+            - type: object
+              additionalProperties: false
+              required: [kind, projectId]
+              properties:
+                kind: {type: string, enum: [drama]}
+                projectId: {type: string, minLength: 1, maxLength: 80}
+                view: {type: string, enum: [overview, script, board, final, cast, inbox, settings]}
+                episodeId: {type: string, maxLength: 80}
+                shotId: {type: string, maxLength: 80}
         prompt:
           type: string
           description: 非空，最多 16000 字节

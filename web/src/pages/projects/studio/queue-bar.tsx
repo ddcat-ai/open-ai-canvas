@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "antd";
 import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Loader2 } from "lucide-react";
@@ -6,7 +6,7 @@ import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Loader2 } from "luci
 import { listDramaJobs, type DramaJob, type DramaSummary } from "@/services/api/drama";
 
 import { formatCredits } from "../drama-shared";
-import { formatJobTime, JOB_KIND_LABEL, JobDetailModal, JobStatusIcon } from "./job-detail";
+import { formatDramaJobActivity, formatJobElapsed, formatJobTime, JOB_KIND_LABEL, JobDetailModal, JobStatusIcon } from "./job-detail";
 import { dramaKeys } from "./use-studio";
 
 type JobFilter = "all" | "active" | "failed";
@@ -22,6 +22,13 @@ export function QueueBar({ projectId, summary, onOpenInbox, onJump }: { projectI
         () => (jobsQuery.data?.jobs || []).filter((job) => filter === "all" || (filter === "failed" ? job.status === "failed" || Boolean(job.error && job.status === "queued") : job.status === "running" || job.status === "queued")),
         [filter, jobsQuery.data],
     );
+    const hasRunningJob = jobs.some((job) => job.status === "running");
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        if (!hasRunningJob) return;
+        const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+        return () => window.clearInterval(timer);
+    }, [hasRunningJob]);
     const budget = production.budgetMicrocredits;
     const held = production.heldMicrocredits || 0;
     // 预算进度与后端预算判断同一口径：已扣费加未结算订单的冻结额。
@@ -82,7 +89,7 @@ export function QueueBar({ projectId, summary, onOpenInbox, onJump }: { projectI
                                 <span className="drama-job-kind">{JOB_KIND_LABEL[job.kind]}</span>
                                 <span className="drama-job-label" title={job.providerStage ? `${job.label} · ${job.providerStage}` : job.label}>
                                     {job.label}
-                                    {job.status === "running" && job.providerStage ? <span className="text-foreground/50"> · {job.providerStage}</span> : null}
+                                    {job.status === "running" ? <span className="drama-job-progress"> · {formatDramaJobActivity(job)}</span> : null}
                                 </span>
                                 {job.error && (job.status === "failed" || job.status === "queued") ? (
                                     <span className="drama-job-error" title={job.error}>
@@ -93,7 +100,7 @@ export function QueueBar({ projectId, summary, onOpenInbox, onJump }: { projectI
                                         {job.status === "queued" ? job.wait || "" : ""}
                                     </span>
                                 )}
-                                <span className="drama-job-time">{formatJobTime(job.finishedAt || job.startedAt || job.createdAt)}</span>
+                                <span className="drama-job-time">{job.status === "running" ? formatJobElapsed(job.startedAt, undefined, now) : formatJobTime(job.finishedAt || job.startedAt || job.createdAt)}</span>
                                 <span className="drama-job-cost">{job.costMicrocredits ? `${formatCredits(job.costMicrocredits)} 积分` : ""}</span>
                                 <ChevronRight className="drama-job-chevron size-3.5" />
                             </button>

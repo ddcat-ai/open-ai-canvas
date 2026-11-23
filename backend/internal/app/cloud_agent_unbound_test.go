@@ -15,7 +15,7 @@ func unboundAgentTestRequest(key string) CloudAgentRequest {
 	return req
 }
 
-// 平台级对话不带画布：可以创建运行，且不暴露任何画布工具。
+// 平台级对话不带画布：可以使用工作区级工具，但不暴露画布工具。
 func TestCloudAgentRunWithoutCanvas(t *testing.T) {
 	s, _, _, _ := creationTestService(t)
 	run, err := s.CreateCloudAgentRun("user", unboundAgentTestRequest("unbound-key-1"), "")
@@ -30,6 +30,11 @@ func TestCloudAgentRunWithoutCanvas(t *testing.T) {
 		if strings.HasPrefix(name, "canvas_") || name == "generate_media" || strings.HasPrefix(name, "previs_") {
 			t.Fatalf("unbound run exposed canvas tool %s", name)
 		}
+	}
+	workspaceRequest := unboundAgentTestRequest("unbound-key-1")
+	workspaceRequest.PermissionMode = "auto"
+	if !cloudAgentToolAllowed(workspaceRequest, "workspace_open") || !cloudAgentToolAllowed(workspaceRequest, "drama_project_create") {
+		t.Fatal("unbound run lost workspace-level navigation or drama creation")
 	}
 	// 两段平台级对话互不占用：没有画布锁。
 	if _, err := s.CreateCloudAgentRun("user", unboundAgentTestRequest("unbound-key-2"), ""); err != nil {

@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Button, Dropdown } from "antd";
 import { ArrowUpRight, BookOpenText, ClipboardPaste, Clapperboard, ExternalLink, FileUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { ListSearchInput } from "@/components/ui/base/list-search-input";
+import { agentCommandRef } from "@/lib/agent-page-controls";
 import { Link, useNavigate } from "react-router";
 
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
@@ -104,7 +105,7 @@ export default function DramaListPage() {
 
     const actions = (
         <div className="collection-header-actions">
-            <Button icon={<ClipboardPaste />} onClick={() => navigate("/projects/new?paste=1")}>
+            <Button ref={agentCommandRef("pasteScript")} icon={<ClipboardPaste />} onClick={() => navigate("/projects/new?paste=1")}>
                 粘贴正文
             </Button>
             <Button type="primary" icon={<Plus />} onClick={() => fileRef.current?.click()}>

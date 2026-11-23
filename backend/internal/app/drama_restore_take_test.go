@@ -17,6 +17,7 @@ func TestRestoreDramaSegmentTakeSwitchesCurrentWithoutDuplicatingTakes(t *testin
 		t.Fatal(err)
 	}
 	episodeID := summary.Episodes[0].ID
+	saveTestDramaFinal(t, svc, fake, project, summary.Episodes[0])
 	detail, err := svc.DramaEpisodeDetail("usr-drama", project, episodeID)
 	if err != nil {
 		t.Fatal(err)

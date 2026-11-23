@@ -21,7 +21,7 @@ func (s *Service) ResolveSystemProxyContract(protocolID model.ChannelInterfaceTy
 	if protocolID == "" {
 		return contract, nil
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), string(protocolID), digest, false)
+	release, err := selectModelRelease(s.protocolRegistry(), string(protocolID), digest)
 	if err != nil {
 		return contract, err
 	}

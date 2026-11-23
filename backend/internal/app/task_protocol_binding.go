@@ -59,7 +59,7 @@ func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *mod
 	if id != stringValue(config["interfaceType"]) || selected.ChannelID != channelID || selected.ProtocolRelease != stringValue(config["protocolRelease"]) || !hasPrice || !hasProfile || selected.PriceVersion != priceRevision || selected.CapabilityVersion != profileRevision {
 		return "", InvalidModelSelection("模型配置已更新，请重新选择")
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease, false)
+	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease)
 	if err != nil || release.SHA256 == "" {
 		return "", err
 	}

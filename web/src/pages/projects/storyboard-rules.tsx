@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { Dropdown, Input, InputNumber, Slider } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { Dropdown, Input, InputNumber, Slider, type InputRef } from "antd";
+import { registerAgentDraftNumber } from "@/lib/agent-page-controls";
 import { ChevronDown, Film, TriangleAlert } from "lucide-react";
 
 import {
@@ -31,10 +32,24 @@ import {
 import type { DramaDialogue, DramaPacing, DramaSegmentMode, DramaStoryboardSettings } from "@/services/api/drama";
 
 /** 单集时长：可直接输入“5分钟 / 300 / 2:30”，也可点右侧从常用时长里选。 */
-export function EpisodeDurationInput({ value, onChange }: { value: number; onChange: (seconds: number) => void }) {
+export function EpisodeDurationInput({ value, onChange, creationDraft }: { value: number; onChange: (seconds: number) => void; creationDraft?: boolean }) {
+    const inputRef = useRef<InputRef>(null);
     const [text, setText] = useState(formatEpisodeSeconds(value));
     const [error, setError] = useState("");
     const [open, setOpen] = useState(false);
+    useEffect(() => {
+        const input = inputRef.current?.input;
+        if (creationDraft && input)
+            return registerAgentDraftNumber(input, {
+                page: "newDrama",
+                min: MIN_EPISODE_SECONDS,
+                max: MAX_EPISODE_SECONDS,
+                apply: (seconds) => {
+                    setError("");
+                    onChange(seconds);
+                },
+            });
+    }, [creationDraft, onChange]);
     useEffect(() => setText(formatEpisodeSeconds(value)), [value]);
     const commit = (raw: string) => {
         const parsed = parseEpisodeSeconds(raw);
@@ -75,6 +90,7 @@ export function EpisodeDurationInput({ value, onChange }: { value: number; onCha
                 }}
             >
                 <Input
+                    ref={inputRef}
                     value={text}
                     placeholder="如 90、5分钟、2:30"
                     aria-label="单集时长"

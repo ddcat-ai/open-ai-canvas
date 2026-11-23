@@ -35,7 +35,7 @@ export async function importCutFile(file: File, key: string): Promise<CutAsset> 
     return { id, origin: "file", name: file.name, durationMs };
 }
 
-export async function cutAssetBlob(asset: CutAsset, key: string) {
+export async function cutAssetBlob(asset: Pick<CutAsset, "origin" | "id" | "name">, key: string) {
     const blob = asset.origin === "file" ? await media.getItem<Blob>(`${key}:${asset.id}`) : await getCachedResourceBlob(`resource:${asset.id}`);
     if (!blob) throw new Error(`无法读取素材「${asset.name}」`);
     return blob;

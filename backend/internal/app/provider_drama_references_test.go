@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/production"
 	"yingce/backend/internal/protocol"
 )
 
@@ -511,6 +512,33 @@ func TestDramaReferencePreviewNamesUnsentImageAndKeepsLogicalLabels(t *testing.T
 	preview, _, _, err = svc.prepareDramaSegment(settings, draft, segment, nil, casts)
 	if err == nil || !strings.Contains(err.Error(), "参考图1（甲）") || !strings.Contains(preview.Warning, "未附图") {
 		t.Fatalf("preview and submission must reject the named missing image: warning=%q err=%v", preview.Warning, err)
+	}
+}
+
+func TestSegmentPromptUsesOnlyReferencesSentToVideoModel(t *testing.T) {
+	input := production.SegmentPromptInput{}
+	request := DramaSegmentRequest{}
+	for index := 1; index <= 13; index++ {
+		label := fmt.Sprintf("参考图%d", index)
+		input.References = append(input.References, production.SegmentReference{Label: label, Kind: "scene", Name: fmt.Sprintf("场景%d", index)})
+		request.References = append(request.References, DramaSegmentReference{Label: label, Name: fmt.Sprintf("场景%d", index), Sent: index <= 9})
+	}
+
+	constrained := segmentPromptInputWithAvailableReferences(input, request)
+	for index, reference := range constrained.References {
+		if index < 9 && reference.Label == "" {
+			t.Fatalf("sent reference %d lost its label", index+1)
+		}
+		if index >= 9 && reference.Label != "" {
+			t.Fatalf("unsent reference %d kept its label %q", index+1, reference.Label)
+		}
+	}
+	prompt := production.SegmentWriterPrompt(constrained, production.SegmentVideoPrompt(constrained), "", nil)
+	if !strings.Contains(prompt, "本段只会附带参考图1、参考图2、参考图3、参考图4、参考图5、参考图6、参考图7、参考图8、参考图9") {
+		t.Fatalf("prompt did not expose the actual nine-image limit: %s", prompt)
+	}
+	if strings.Contains(prompt, "参考图10") || strings.Contains(prompt, "参考图13") {
+		t.Fatalf("prompt exposed an unavailable reference number: %s", prompt)
 	}
 }
 

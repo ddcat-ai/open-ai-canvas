@@ -55,7 +55,7 @@ const LANGUAGES = ["中文普通话", "粤语", "英语", "日语"];
 const PRODUCTION_ROUTES: { media: DramaMediaMode; review: DramaReviewMode; title: string; detail: string; start: string }[] = [
     { media: "manual", review: "every", title: "先做剧本", detail: "先按文本用量计费。看过分镜后，逐集决定何时生成视频。", start: "开始改编剧本与分镜" },
     { media: "auto", review: "sample", title: "先看样片", detail: "先制作第 1 集。确认画风、声音和节奏后，系统接着生成其余集。", start: "开始制作第 1 集样片" },
-    { media: "auto", review: "auto", title: "一键出片", detail: "从选中章节自动做到成片。文本、参考图和视频按实际用量计费。", start: "一键出片" },
+    { media: "auto", review: "auto", title: "自动制作", detail: "自动生成剧本、参考图和段视频，按实际用量计费。成片在本机剪辑导出。", start: "开始制作" },
 ];
 const REVIEW_LABELS: Record<DramaReviewMode, string> = { every: "逐集审阅", sample: "确认首集样片", auto: "自动通过" };
 const CAPABILITY_LABEL: Record<DramaCapability, string> = { text: "默认文本", image: "默认图片", video: "剧情段视频" };
@@ -648,7 +648,7 @@ export default function DramaCreatePage() {
                         <div className="grid grid-cols-2 gap-3">
                             <div className="block">
                                 <div className="drama-option-label">单集时长</div>
-                                <EpisodeDurationInput value={episodeSeconds} onChange={setEpisodeSeconds} />
+                                <EpisodeDurationInput creationDraft value={episodeSeconds} onChange={setEpisodeSeconds} />
                             </div>
                             <label className="block">
                                 <div className="drama-option-label">对白语言</div>

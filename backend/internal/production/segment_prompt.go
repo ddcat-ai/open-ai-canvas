@@ -199,7 +199,11 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	b.WriteString("画面不出现字幕、水印和界面元素。\n")
 	for _, ref := range in.References {
 		if ref.Kind == "image" {
-			fmt.Fprintf(&b, "补充参考：%s（%s），结合本段剧情使用该图的视觉信息，不凭图片名称增加角色或台词。\n", ref.Name, ref.Label)
+			if ref.Label != "" {
+				fmt.Fprintf(&b, "补充参考：%s（%s），结合本段剧情使用该图的视觉信息，不凭图片名称增加角色或台词。\n", ref.Name, ref.Label)
+			} else {
+				fmt.Fprintf(&b, "文字参考：%s，结合本段剧情使用这张图片所代表的视觉设定，不凭图片名称增加角色或台词。\n", ref.Name)
+			}
 		}
 	}
 
@@ -244,7 +248,12 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 			if detail := strings.TrimSpace(ref.Detail); detail != "" {
 				line += "：" + detail
 			}
-			b.WriteString(line + "。外貌、服装与发型严格以参考图为准。\n")
+			if ref.Label != "" {
+				line += "。外貌、服装与发型严格以参考图为准"
+			} else {
+				line += "。外貌、服装与发型按文字设定保持一致"
+			}
+			b.WriteString(line + "。\n")
 		}
 	}
 
@@ -255,7 +264,12 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 			if detail := strings.TrimSpace(ref.Detail); detail != "" {
 				line += "：" + detail
 			}
-			b.WriteString(line + "。外形与材质以参考图为准。\n")
+			if ref.Label != "" {
+				line += "。外形与材质以参考图为准"
+			} else {
+				line += "。外形与材质按文字设定保持一致"
+			}
+			b.WriteString(line + "。\n")
 		}
 	}
 

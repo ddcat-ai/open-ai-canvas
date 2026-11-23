@@ -8,7 +8,7 @@ import type { DramaCast, DramaModelChoice, DramaSegment, DramaShot } from "@/ser
 import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
 import { dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
-import { aspectRatioValue, formatClock, mediaBusy, MediaThumb, useResourceMediaUrl } from "../drama-shared";
+import { aspectRatioValue, formatClock, mediaBusy, MediaThumb } from "../drama-shared";
 import { promptReady, secondsLabel, SegmentInputs, SegmentStatus, segmentState } from "./segment-parts";
 import { dramaVideoOptionFor } from "./segment-quote";
 import { isTypingTarget } from "./use-studio";
@@ -50,29 +50,6 @@ function generatable(segment: DramaSegment) {
 /** 本段已有生成好的视频（含过期或后处理失败的），不论能否直接用于下一段。 */
 function hasVideo(segment: DramaSegment) {
     return Boolean(segment.videoResourceId) && (segment.videoStatus === "ready" || segment.videoStatus === "stale" || segment.videoStatus === "failed");
-}
-
-/** 还没有尾帧缩略图时，用视频本身的开头画面作封面。 */
-function CoverVideo({ resourceId }: { resourceId: string }) {
-    const target = useRef<HTMLSpanElement>(null);
-    const [visible, setVisible] = useState(false);
-    useEffect(() => {
-        const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "80px" });
-        observer.observe(target.current!);
-        return () => observer.disconnect();
-    }, []);
-    const url = useResourceMediaUrl(visible ? resourceId : undefined, "playback");
-    return (
-        <span ref={target} className="absolute inset-0" aria-hidden>
-            {visible && url ? (
-                <video className="drama-sg-cover-media" src={`${url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} />
-            ) : (
-                <span className="drama-sg-cover-empty">
-                    <Film className="size-4" />
-                </span>
-            )}
-        </span>
-    );
 }
 
 function writable(segment: DramaSegment) {
@@ -154,10 +131,8 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
             </header>
             <div className="drama-sg-body">
                 <button type="button" className="drama-sg-cover" style={{ aspectRatio: aspectRatioValue(aspectRatio) }} onClick={() => act().onOpen(segment.index)} aria-label={`打开第 ${segment.index + 1} 段`}>
-                    {segment.tailFrameResourceId && segment.videoResourceId ? (
-                        <MediaThumb resourceId={segment.tailFrameResourceId} alt="" />
-                    ) : segment.videoResourceId && hasVideo(segment) ? (
-                        <CoverVideo key={segment.videoResourceId} resourceId={segment.videoResourceId} />
+                    {segment.tailFrameResourceId || segment.request.firstFrameResourceId ? (
+                        <MediaThumb resourceId={segment.tailFrameResourceId || segment.request.firstFrameResourceId} alt="" />
                     ) : (
                         <span className={`drama-sg-cover-empty ${state.tone === "busy" ? "is-busy" : ""}`}>
                             <Film className="size-4" aria-hidden />

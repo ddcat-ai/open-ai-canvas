@@ -32,7 +32,7 @@ func (r *Repository) DramaProduction(projectID string) (*model.DramaProduction, 
 // 含“上游已成功、本地保存失败且仍有恢复检查点”的失败作业，避免暂停后项目掉出调度、已出图无法落库。
 func (r *Repository) RunningDramaProductions(limit int) ([]model.DramaProduction, error) {
 	var productions []model.DramaProduction
-	pending := r.db.Model(&model.DramaJob{}).Select("project_id").Where("status = ? OR (kind = ? AND status = ?)", model.DramaJobRunning, model.DramaJobCompose, model.DramaJobQueued)
+	pending := r.db.Model(&model.DramaJob{}).Select("project_id").Where("status = ? OR (kind IN ? AND status = ?)", model.DramaJobRunning, []string{model.DramaJobCompose, model.DramaJobRender}, model.DramaJobQueued)
 	recoverable := r.db.Model(&model.DramaJob{}).Select("project_id").Where(
 		"status = ? AND updated_at > ? AND task_id IN (?)",
 		model.DramaJobFailed,
@@ -531,6 +531,12 @@ func (r *Repository) DramaEpisode(projectID string, id string) (*model.DramaEpis
 	return &episode, nil
 }
 
+func (r *Repository) DramaEpisodeByNumber(projectID string, number int) (*model.DramaEpisode, error) {
+	var episode model.DramaEpisode
+	err := r.db.Where("project_id = ? AND number = ?", projectID, number).First(&episode).Error
+	return &episode, err
+}
+
 func (r *Repository) MaxDramaEpisodeNumber(projectID string) (int, error) {
 	var number int
 	err := r.db.Model(&model.DramaEpisode{}).Where("project_id = ?", projectID).Select("COALESCE(MAX(number), 0)").Scan(&number).Error
@@ -616,6 +622,12 @@ func (r *Repository) DramaJobsByStatus(projectID string, statuses ...string) ([]
 	return jobs, err
 }
 
+func (r *Repository) ActiveDramaEpisodeJobs(projectID, episodeID string, limit int) ([]model.DramaJob, error) {
+	var jobs []model.DramaJob
+	err := r.db.Where("project_id = ? AND episode_id = ? AND status IN ?", projectID, episodeID, []string{model.DramaJobQueued, model.DramaJobRunning}).Order("priority desc, created_at asc").Limit(limit).Find(&jobs).Error
+	return jobs, err
+}
+
 func (r *Repository) DramaJob(projectID string, id string) (*model.DramaJob, error) {
 	var job model.DramaJob
 	if err := r.db.First(&job, "id = ? AND project_id = ?", id, projectID).Error; err != nil {
@@ -659,70 +671,7 @@ func (r *Repository) CreateDramaJobs(jobs []model.DramaJob) error {
 	if len(jobs) == 0 {
 		return nil
 	}
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		batch := make([]model.DramaJob, 0, len(jobs))
-		for _, job := range jobs {
-			if job.Kind == model.DramaJobRender {
-				if err := queueDramaRender(tx, &job, 0, false); err != nil {
-					return err
-				}
-			} else {
-				batch = append(batch, job)
-			}
-		}
-		if len(batch) == 0 {
-			return nil
-		}
-		return tx.Create(&batch).Error
-	})
-}
-
-func (r *Repository) QueueDramaComposition(job *model.DramaJob, revision int64, complete bool) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		return queueDramaRender(tx, job, revision, complete)
-	})
-}
-
-// 自动调度与用户请求可能同时入队；锁住同一集后再判断是否需要新的渲染。
-func queueDramaRender(tx *gorm.DB, job *model.DramaJob, revision int64, complete bool) error {
-	var episode model.DramaEpisode
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "revision", "stage", "error", "final_resource_id").First(&episode, "project_id = ? AND id = ?", job.ProjectID, job.EpisodeID).Error; err != nil {
-		return err
-	}
-	var active []model.DramaJob
-	if err := tx.Select("kind", "status", "payload_json").Where("episode_id = ? AND kind IN ? AND status IN ?", episode.ID, []string{model.DramaJobRender, model.DramaJobCompose}, []string{model.DramaJobQueued, model.DramaJobRunning}).Find(&active).Error; err != nil {
-		return err
-	}
-	if job.Kind == model.DramaJobRender {
-		if episode.Stage != model.DramaEpisodeRender || episode.Error != "" || len(active) > 0 {
-			return nil
-		}
-		return tx.Create(job).Error
-	}
-	if episode.Revision != revision {
-		return ErrDramaJobChanged
-	}
-	for _, existing := range active {
-		if existing.Kind == model.DramaJobRender && existing.Status == model.DramaJobQueued {
-			continue
-		}
-		var payload struct{ Revision int64 }
-		if err := json.Unmarshal([]byte(existing.PayloadJSON), &payload); err != nil {
-			return err
-		}
-		if payload.Revision == revision {
-			return nil
-		}
-	}
-	if err := tx.Model(&model.DramaJob{}).Where("episode_id = ? AND kind = ? AND status = ?", episode.ID, model.DramaJobRender, model.DramaJobQueued).Updates(map[string]any{"status": model.DramaJobCanceled, "updated_at": time.Now()}).Error; err != nil {
-		return err
-	}
-	if complete && (episode.Stage == model.DramaEpisodeDone || episode.Stage == model.DramaEpisodeRender) {
-		if err := tx.Model(&episode).Updates(map[string]any{"stage": model.DramaEpisodeRender, "error": "", "final_stale": episode.FinalResourceID != ""}).Error; err != nil {
-			return err
-		}
-	}
-	return tx.Create(job).Error
+	return r.db.Create(&jobs).Error
 }
 
 func (r *Repository) SaveDramaJob(job *model.DramaJob) error {

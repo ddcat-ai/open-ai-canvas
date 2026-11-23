@@ -21,7 +21,7 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 	if err != nil {
 		return nil, err
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease, true)
+	release, err := selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease)
 	if err != nil {
 		return nil, err
 	}

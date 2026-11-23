@@ -1,6 +1,7 @@
-import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Loader2 } from "lucide-react";
+import { Activity, ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Loader2 } from "lucide-react";
 import { useState } from "react";
 
+import { progressFillStyle } from "@/lib/progress-fill";
 import type { DramaWorkflowSnapshot } from "@/services/api/drama";
 
 type Props = {
@@ -14,13 +15,15 @@ type Props = {
 export function DramaRunTrace({ workflow, actionLabel, actionBusy, onContinue, onStep }: Props) {
     const [expanded, setExpanded] = useState(true);
     const current = workflow.steps.find((step) => step.state === "blocked") ?? workflow.steps.find((step) => step.state === "active");
-    const processing = workflow.primaryAction.action === "wait" && workflow.runningJobs > 0;
+    const { action } = workflow.primaryAction;
+    const processing = action === "wait" && workflow.runningJobs > 0;
+    const StatusIcon = workflow.phase === "blocked" ? CircleAlert : action === "complete" ? Check : processing ? Activity : Clock3;
     return (
-        <section className={`drama-run-trace ${expanded ? "is-expanded" : ""}`} aria-label="制作轨迹">
+        <section className={`drama-run-trace ${expanded ? "is-expanded" : ""}`} data-action={action} aria-label="制作轨迹">
             <div className="drama-run-trace-bar">
                 <button type="button" className="drama-run-trace-trigger" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                    <span className={`drama-run-trace-mark ${workflow.phase === "blocked" ? "is-blocked" : actionLabel ? "is-attention" : ""}`} aria-hidden>
-                        {workflow.phase === "blocked" ? <CircleAlert /> : workflow.primaryAction.action === "complete" ? <Check /> : <Clock3 />}
+                    <span className="drama-run-trace-mark" aria-hidden>
+                        <StatusIcon className="size-5" />
                     </span>
                     <span className="drama-run-trace-copy">
                         <span className="drama-run-trace-overline">制作轨迹</span>
@@ -29,10 +32,14 @@ export function DramaRunTrace({ workflow, actionLabel, actionBusy, onContinue, o
                             {current && ` · ${current.label}`}
                         </strong>
                     </span>
-                    <span className="drama-run-trace-progress" aria-label={`工序完成 ${workflow.progress}%`}>
-                        {workflow.progress}%
+                    <span className="drama-run-trace-progress" aria-hidden>
+                        总进度
+                        <strong>
+                            {workflow.progress}
+                            <small>%</small>
+                        </strong>
                     </span>
-                    <ChevronDown className="drama-run-trace-chevron size-4" />
+                    <ChevronDown className="drama-run-trace-chevron size-4" aria-hidden />
                 </button>
                 {actionLabel && (
                     <button type="button" className="drama-run-trace-primary" disabled={actionBusy} aria-busy={actionBusy} onClick={onContinue}>
@@ -41,27 +48,40 @@ export function DramaRunTrace({ workflow, actionLabel, actionBusy, onContinue, o
                     </button>
                 )}
             </div>
+            <div className="drama-overview-progress-track drama-run-trace-meter" role="progressbar" aria-label="制作总进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workflow.progress}>
+                <span style={progressFillStyle(workflow.progress)} />
+            </div>
             {expanded && (
                 <div className="drama-run-trace-panel">
                     <div className="drama-run-trace-plan" aria-label="各工序进度">
                         {workflow.steps.map((step, index) => (
-                            <button key={step.key} type="button" className={`drama-run-trace-step is-${step.state}`} disabled={!workflow.totalEpisodes && step.state !== "blocked"} onClick={() => onStep(step.key)}>
-                                <span className="drama-run-trace-step-index" aria-hidden>
-                                    {step.state === "done" ? (
-                                        <Check className="size-3" />
-                                    ) : step.state === "blocked" ? (
-                                        <CircleAlert className="size-3" />
-                                    ) : step.state === "active" && processing ? (
-                                        <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
-                                    ) : (
-                                        index + 1
-                                    )}
+                            <button
+                                key={step.key}
+                                type="button"
+                                className={`drama-run-trace-step is-${step.state}`}
+                                aria-current={step === current ? "step" : undefined}
+                                title={step.detail}
+                                disabled={!workflow.totalEpisodes && step.state !== "blocked"}
+                                onClick={() => onStep(step.key)}
+                            >
+                                <span className="drama-run-trace-step-rail">
+                                    <span className="drama-run-trace-step-index" aria-hidden>
+                                        {step.state === "done" ? (
+                                            <Check className="size-3.5" />
+                                        ) : step.state === "blocked" ? (
+                                            <CircleAlert className="size-3.5" />
+                                        ) : step.state === "active" && processing ? (
+                                            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                                        ) : (
+                                            index + 1
+                                        )}
+                                    </span>
+                                    {step.state === "blocked" || step.state === "active" ? <span className="drama-run-trace-step-state">{step.state === "blocked" ? "查看问题" : "当前"}</span> : null}
                                 </span>
                                 <span className="drama-run-trace-step-copy">
                                     <strong>{step.label}</strong>
-                                    <small>{step.detail}</small>
+                                    <small>{step.state === "blocked" ? `${step.done}/${step.total} 集` : step.detail}</small>
                                 </span>
-                                {step.state === "blocked" || step.state === "active" ? <span className="drama-run-trace-step-state">{step.state === "blocked" ? "待处理" : "当前"}</span> : null}
                             </button>
                         ))}
                     </div>

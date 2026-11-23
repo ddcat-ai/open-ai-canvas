@@ -72,9 +72,12 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		return row
 	}
 	userID := testGroupUserID(svc)
+	taskRequest := func(key string) CreateTaskRequest {
+		return CreateTaskRequest{Type: "canvas_video", Prompt: "test", Input: map[string]any{"mode": "video", "config": map[string]any{"channelId": channel.ID, "model": key, "protocolRelease": "client-value"}}}
+	}
 	create := func(key string) *model.Task {
 		t.Helper()
-		job, err := svc.CreateTask(userID, CreateTaskRequest{Type: "canvas_video", Prompt: "test", Input: map[string]any{"mode": "video", "config": map[string]any{"channelId": channel.ID, "model": key, "protocolRelease": "client-value"}}})
+		job, err := svc.CreateTask(userID, taskRequest(key))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,6 +97,10 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	first := install("1.0.0", "first")
 	oldSKU := save("standard", "", nil)
+	unboundSKU := save("legacy-unbound", "", nil)
+	if err := db.Model(unboundSKU).UpdateColumn("protocol_release", "").Error; err != nil {
+		t.Fatal(err)
+	}
 	oldJob := create(oldSKU.ModelKey)
 	var binding taskProtocolBinding
 	if err := json.Unmarshal([]byte(oldJob.ProtocolBindingJSON), &binding); err != nil || binding.Digest != first.SHA256 || binding.PluginID != "release-family" || binding.ProviderID != providerID {
@@ -108,8 +115,16 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	if _, err := svc.InstallPlugin(archive("1.0.0", "modified"), "changed.yingce-plugin"); err == nil {
 		t.Fatal("replaced archived release")
 	}
-	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256, false); err == nil {
+	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256); err == nil {
 		t.Fatal("accepted unrelated provider")
+	}
+	if _, err := svc.ResolveSystemProxyContract(providerID, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("unknown release fell back to the current version")
+	}
+	historical := *oldJob
+	historical.ProtocolBindingJSON, historical.ProviderRequestID, historical.Status = "", "original-job", model.TaskStatusFailed
+	if _, err := svc.queryFailedVideoTask(t.Context(), &historical, userID); err == nil || !strings.Contains(err.Error(), "历史任务缺少可核验的插件版本") {
+		t.Fatalf("historical receipt without a snapshot used an ambiguous release: %v", err)
 	}
 	newSKU := save("flash", second.SHA256, nil)
 	if first.SHA256 != save(oldSKU.ModelKey, "", oldSKU).ProtocolRelease {
@@ -117,7 +132,24 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	run(create(oldSKU.ModelKey))
 	run(create(newSKU.ModelKey))
-	queued := create(newSKU.ModelKey)
+	catalog, err := svc.ModelCatalogForGuest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Channels) != 1 || !slices.ContainsFunc(catalog.Channels[0].Models, func(item PublicChannelModel) bool {
+		return item.ID == unboundSKU.ID && item.Available
+	}) {
+		t.Fatal("available unbound video model missing from public catalog")
+	}
+	queued := create(unboundSKU.ModelKey)
+	queuedBinding, err := decodeTaskProtocolBinding(queued.ProtocolBindingJSON)
+	if err != nil || queuedBinding.Digest != second.SHA256 || queuedBinding.Version != "2.0.0" {
+		t.Fatalf("unbound model task did not pin the current release: %v, %v", queuedBinding, err)
+	}
+	storedSKU, err := svc.repo.ChannelModel(unboundSKU.ID)
+	if err != nil || storedSKU.ProtocolRelease != "" {
+		t.Fatalf("reading the catalog or admitting a task changed the unbound model: %v", err)
+	}
 	for _, target := range []struct {
 		digest string
 		path   string
@@ -162,6 +194,9 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	if err := svc.UninstallPlugin("release-family"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := svc.CreateTask(userID, taskRequest(unboundSKU.ModelKey)); err == nil {
+		t.Fatal("unbound model admitted a new task after the plugin was withdrawn")
 	}
 	if _, _, err := svc.processTask(t.Context(), *queued); err == nil || !strings.Contains(err.Error(), "已撤下") {
 		t.Fatalf("withdrawn release submitted queued task: %v", err)

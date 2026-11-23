@@ -143,7 +143,7 @@ export type DramaEpisodeStage = "queued" | "script" | "prompts" | "review" | "vi
 
 export type DramaMediaStatus = "" | "draft" | "queued" | "running" | "ready" | "failed" | "stale" | "skipped";
 
-export type DramaNextActionKind = "start" | "resume" | "release_media" | "review" | "retry_failed" | "wait" | "complete" | "blocked";
+export type DramaNextActionKind = "start" | "resume" | "release_media" | "review" | "edit_final" | "retry_failed" | "wait" | "complete" | "blocked";
 
 export type DramaNextAction = {
     action: DramaNextActionKind;
@@ -182,6 +182,7 @@ export type DramaWorkflowSnapshot = {
 };
 
 export type DramaProductionView = {
+    revision: number;
     status: DramaStatus;
     stage: "bible" | "produce" | "done";
     pauseReason: string;
@@ -323,6 +324,10 @@ export type DramaJob = {
     updatedAt: string;
     /** 生成中任务的上游进度文案（如“候车 · 前面 3 条”），上游已接收任务时才有。 */
     providerStage?: string;
+    /** 任务当前阶段与流式文字已输出字符数。 */
+    taskStage?: string;
+    progress?: number;
+    textChars?: number;
     /** 排队作业还没提交的原因（作品暂停、账号同时任务已满、本类同时生成数已满）；下一轮就会提交时为空。 */
     wait?: string;
 };
@@ -338,6 +343,8 @@ export type DramaJobTask = {
     params: Record<string, string>;
     error?: string;
     mediaStage?: string;
+    progress?: number;
+    textChars?: number;
     createdAt: string;
     startedAt?: string;
     completedAt?: string;
@@ -355,6 +362,7 @@ export type DramaChapterRef = { id: string; title: string; position: number; wor
 
 export type DramaEpisodeDetail = {
     episode: DramaEpisode;
+    finalDurationMs?: number;
     shots: DramaShot[];
     /** 剧情段是视频生成单位：一段一次调用视频模型，对白与音效由视频模型生成。 */
     segments: DramaSegment[];
@@ -388,6 +396,7 @@ export type DramaSegment = {
     promptError?: string;
     videoStatus: DramaMediaStatus;
     videoResourceId?: string;
+    videoDurationMs?: number;
     tailFrameResourceId?: string;
     /** 当前视频进入成片的秒数，与成片时间线一致。 */
     videoSeconds?: number;
@@ -623,7 +632,7 @@ export function getDrama(projectId: string, signal?: AbortSignal) {
     return http.get<DramaSummaryResponse>(base(projectId), { signal }).then(normalizeDramaSummary);
 }
 
-export function updateDramaSettings(projectId: string, input: { settings?: DramaSettings; budgetMicrocredits?: number }) {
+export function updateDramaSettings(projectId: string, input: { settings?: DramaSettings; budgetMicrocredits?: number; expectedRevision?: number }) {
     return http.patch<DramaSummaryResponse>(`${base(projectId)}/settings`, withoutRestrictedSkillRefs(input)).then(normalizeDramaSummary);
 }
 
@@ -708,9 +717,8 @@ export function rescriptDramaEpisode(projectId: string, episodeId: string) {
     return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/rescript`);
 }
 
-/** 手动重新合成本集成片：各段视频就绪后按实测时长拼接；合成中可重复点，幂等。 */
-export function composeDramaEpisode(projectId: string, episodeId: string) {
-    return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/compose`);
+export function saveDramaFinal(projectId: string, episodeId: string, resourceId: string, revision: number, signal: AbortSignal) {
+    return http.put<DramaEpisode>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/final`, { resourceId, revision }, { signal });
 }
 
 export type DramaShotPatch = Partial<Pick<DramaShot, "speaker" | "dialogue" | "action" | "shotSize" | "camera" | "imagePrompt" | "videoPrompt">> & { transition?: DramaTransition; durationSeconds?: number };

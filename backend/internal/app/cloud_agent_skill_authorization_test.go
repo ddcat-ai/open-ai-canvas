@@ -82,8 +82,34 @@ func TestCloudAgentSkillAuthorizationOrdinaryFreshConversation(t *testing.T) {
 	if !foundSkill {
 		t.Fatal("ordinary capabilities omit skill reading")
 	}
+	for _, name := range names {
+		if name == "admin_channel_read" || name == "admin_channel_update" {
+			t.Fatalf("ordinary capabilities expose administrator tool %q", name)
+		}
+	}
 	if prompt, err := s.EcommerceSkillPrompt("user", nil); err != nil || prompt != "" {
 		t.Fatalf("ordinary ecommerce without skills failed: %q, %v", prompt, err)
+	}
+}
+
+func TestCloudAgentSkillCapabilitiesUseCurrentRoleToolkit(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	_, ordinary, err := s.CloudAgentSkillCapabilities("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containsString(ordinary, "admin_channel_read") || containsString(ordinary, "admin_channel_update") {
+		t.Fatalf("ordinary toolkit contains administrator tools: %v", ordinary)
+	}
+	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("role", model.UserRoleAdmin).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, administrator, err := s.CloudAgentSkillCapabilities("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsString(administrator, "admin_channel_read") || !containsString(administrator, "admin_channel_update") {
+		t.Fatalf("administrator toolkit omits administrator tools: %v", administrator)
 	}
 }
 

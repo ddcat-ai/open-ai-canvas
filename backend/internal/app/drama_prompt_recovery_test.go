@@ -100,7 +100,7 @@ func TestDramaPromptRecoversOnlyInvalidOutput(t *testing.T) {
 			}
 			switch scenario {
 			case "empty then valid":
-				if calls != 2 || rewrites != 1 || job.Status != model.DramaJobSucceeded || summary.Production.Status != model.DramaStatusCompleted {
+				if calls != 2 || rewrites != 1 || job.Status != model.DramaJobSucceeded || summary.Workflow.PrimaryAction.Action != DramaNextActionEditFinal {
 					t.Fatalf("recovery: calls=%d history=%+v status=%s", calls, history, summary.Production.Status)
 				}
 			case "short twice":
@@ -112,7 +112,7 @@ func TestDramaPromptRecoversOnlyInvalidOutput(t *testing.T) {
 				}
 				runDramaTicks(t, svc, project, 25)
 				final, err := svc.DramaSummary("usr-drama", project)
-				if err != nil || calls != 2 || final.Production.Status != model.DramaStatusCompleted {
+				if err != nil || calls != 2 || final.Workflow.PrimaryAction.Action != DramaNextActionEditFinal {
 					t.Fatalf("manual retry replayed invalid output: %s, %v", final.Production.Status, err)
 				}
 			case "edited while running":

@@ -119,7 +119,14 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 			if normalizeCapability(item.Capability) != capability {
 				continue
 			}
-			add(DramaModelChoice{LogicalModelID: item.ID, Label: item.Name, PriceLabel: item.PriceLabel}, "l:"+item.ID, item.Name, item.PriceLabel, item.Available)
+			price := item.PriceLabel
+			if item.PricingMode == "unified" {
+				price = dramaSinglePriceLabel(price, item.BillingMode, item.UnitPriceMicrocredits, item.InputPriceMicrocredits, item.OutputPriceMicrocredits)
+			} else if len(item.PriceTiers) == 1 {
+				tier := item.PriceTiers[0]
+				price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
+			}
+			add(DramaModelChoice{LogicalModelID: item.ID, Label: item.Name, PriceLabel: price}, "l:"+item.ID, item.Name, price, item.Available)
 		}
 	}
 	catalog, err := s.ModelCatalog(access, nil)
@@ -132,10 +139,31 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 				continue
 			}
 			label := firstNonEmpty(item.DisplayName, item.ModelKey)
-			add(DramaModelChoice{ChannelID: channel.ID, ModelKey: item.ModelKey, Label: label, PriceLabel: item.PriceLabel}, "c:"+channel.ID+":"+item.ModelKey, label, item.PriceLabel, item.Available)
+			price := item.PriceLabel
+			if len(item.PriceTiers) == 1 {
+				tier := item.PriceTiers[0]
+				price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
+				if len(tier.TokenPriceRules) > 0 {
+					price += "，分时与上下文规则另计"
+				}
+			}
+			add(DramaModelChoice{ChannelID: channel.ID, ModelKey: item.ModelKey, Label: label, PriceLabel: price}, "c:"+channel.ID+":"+item.ModelKey, label, price, item.Available)
 		}
 	}
 	return options, unavailable, nil
+}
+
+func dramaSinglePriceLabel(label, mode string, unit, input, output int64) string {
+	switch mode {
+	case "fixed_request":
+		return formatCreditAmount(unit) + " 积分/次"
+	case "per_second":
+		return formatCreditAmount(unit) + " 积分/秒"
+	case "token":
+		return fmt.Sprintf("基础价 输入 %s / 输出 %s 积分/百万 Token", formatCreditAmount(input), formatCreditAmount(output))
+	default:
+		return label
+	}
 }
 
 // dramaChoiceIssue 返回模型不能用于短剧的原因；空串表示可用。

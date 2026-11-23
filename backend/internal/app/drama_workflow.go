@@ -157,6 +157,8 @@ func dramaWorkflowPhase(action string, activeJobs int64) (string, string) {
 		return dramaWorkflowSetup, "准备开始"
 	case DramaNextActionComplete:
 		return dramaWorkflowFinal, "全部完成"
+	case DramaNextActionEditFinal:
+		return dramaWorkflowFinal, "待本机合成"
 	case DramaNextActionResume:
 		return "paused", "制作已暂停"
 	case DramaNextActionBlocked, DramaNextActionRetryFailed:

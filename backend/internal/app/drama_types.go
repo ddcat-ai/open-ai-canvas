@@ -422,11 +422,13 @@ type DramaDialogueCheck struct {
 }
 
 type UpdateDramaSettingsRequest struct {
+	ExpectedRevision   *int64         `json:"expectedRevision,omitempty"`
 	Settings           *DramaSettings `json:"settings"`
 	BudgetMicrocredits *int64         `json:"budgetMicrocredits"`
 }
 
 type DramaProductionView struct {
+	Revision           int64           `json:"revision"`
 	Status             string          `json:"status"`
 	Stage              string          `json:"stage"`
 	PauseReason        string          `json:"pauseReason"`
@@ -559,6 +561,10 @@ type DramaJobView struct {
 	UpdatedAt        string `json:"updatedAt"`
 	// ProviderStage 是生成中任务的上游进度文案（如“候车 · 前面 3 条”），只在上游已接收任务时给出。
 	ProviderStage string `json:"providerStage,omitempty"`
+	// TaskStage 是任务当前阶段；TextChars 是流式文字任务已经输出的字符数。
+	TaskStage string `json:"taskStage,omitempty"`
+	Progress  int    `json:"progress,omitempty"`
+	TextChars int    `json:"textChars,omitempty"`
 	// Wait 是排队作业还没提交的原因（作品暂停、账号同时任务已满、本池同时生成数已满）；下一轮就会提交时为空。
 	Wait string `json:"wait,omitempty"`
 }
@@ -584,6 +590,8 @@ type DramaJobTaskView struct {
 	Params      map[string]string `json:"params"`
 	Error       string            `json:"error,omitempty"`
 	MediaStage  string            `json:"mediaStage,omitempty"`
+	Progress    int               `json:"progress,omitempty"`
+	TextChars   int               `json:"textChars,omitempty"`
 	CreatedAt   string            `json:"createdAt"`
 	StartedAt   string            `json:"startedAt,omitempty"`
 	CompletedAt string            `json:"completedAt,omitempty"`
@@ -627,11 +635,12 @@ type DramaChapterRef struct {
 }
 
 type DramaEpisodeDetail struct {
-	Episode  model.DramaEpisode `json:"episode"`
-	Shots    []model.DramaShot  `json:"shots"`
-	Segments []DramaSegmentView `json:"segments"`
-	Chapters []DramaChapterRef  `json:"chapters"`
-	Jobs     []DramaJobView     `json:"jobs"`
+	FinalDurationMs int64              `json:"finalDurationMs,omitempty"`
+	Episode         model.DramaEpisode `json:"episode"`
+	Shots           []model.DramaShot  `json:"shots"`
+	Segments        []DramaSegmentView `json:"segments"`
+	Chapters        []DramaChapterRef  `json:"chapters"`
+	Jobs            []DramaJobView     `json:"jobs"`
 	// ScriptJob 是本集最近一次改编剧本的调度工作，可查看改编提示词与模型返回。
 	ScriptJob  *DramaJobView `json:"scriptJob,omitempty"`
 	ComposeJob *DramaJobView `json:"composeJob,omitempty"`
@@ -659,6 +668,7 @@ type DramaSegmentView struct {
 	// VideoStatus：空串待生成、running、ready、stale（提示词或上一段已变）、failed。
 	VideoStatus         string `json:"videoStatus"`
 	VideoResourceID     string `json:"videoResourceId,omitempty"`
+	VideoDurationMs     int64  `json:"videoDurationMs,omitempty"`
 	TailFrameResourceID string `json:"tailFrameResourceId,omitempty"`
 	// VideoSeconds 是当前视频进入成片的时长（秒），与成片时间线一致。
 	VideoSeconds int    `json:"videoSeconds,omitempty"`

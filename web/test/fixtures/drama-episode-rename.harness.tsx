@@ -95,7 +95,9 @@ beforeEach(() => {
     root = createRoot(host);
     client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     spyOn(http, "get").mockImplementation(async (path) => {
-        if (path === "/dramas/p1") return { episodes } as never;
+        if (path === "/dramas/p1") {
+            return { project: { id: "p1" }, production: { status: "running", settings: { reviewMode: "auto", mediaMode: "auto" } }, episodes, inbox: [], inboxCount: 0, inboxFailureCount: 0, jobCounts: {} } as never;
+        }
         if (path === "/dramas/p1/episodes/ep2") return { episode: episodes[1] } as never;
         throw new Error(`Unexpected request: ${path}`);
     });

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"yingce/backend/internal/model"
 
@@ -63,24 +64,68 @@ func (r *Repository) TaskModels(userID string, ids []string) (map[string]string,
 	return result, nil
 }
 
-// RunningTaskStages 返回用户在途任务里、已被上游接收的任务的进度文案（如“候车 · 前面 3 条”），
-// 只用于调度视图展示；没有上游任务 ID 的任务不返回。
-func (r *Repository) RunningTaskStages(userID string, ids []string) (map[string]string, error) {
-	result := make(map[string]string, len(ids))
+// TaskProgressSnapshot 是短剧队列需要展示的任务进度快照。TextChars 来自流式文本增量，
+// 只用于展示，不参与任务状态或计费判断。
+type TaskProgressSnapshot struct {
+	Stage             string
+	Progress          int
+	TextChars         int
+	ProviderRequestID string
+}
+
+// RunningTaskProgress 返回用户在途任务的阶段、进度和已输出文字长度。
+func (r *Repository) RunningTaskProgress(userID string, ids []string) (map[string]TaskProgressSnapshot, error) {
+	result := make(map[string]TaskProgressSnapshot, len(ids))
 	if len(ids) == 0 {
 		return result, nil
 	}
 	var rows []struct {
-		ID    string
-		Stage string
+		ID                string
+		Stage             string
+		Progress          int
+		ProviderRequestID string
+		TextDraft         string
 	}
-	if err := r.db.Model(&model.Task{}).Select("id", "stage").
-		Where("user_id = ? AND id IN ? AND status = ? AND provider_request_id <> ''", userID, ids, model.TaskStatusRunning).
+	if err := r.db.Model(&model.Task{}).Select("id", "stage", "progress", "provider_request_id", "text_draft").
+		Where("user_id = ? AND id IN ? AND status = ?", userID, ids, model.TaskStatusRunning).
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	textDrafts := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		result[row.ID] = row.Stage
+		result[row.ID] = TaskProgressSnapshot{Stage: row.Stage, Progress: row.Progress, TextChars: utf8.RuneCountInString(row.TextDraft), ProviderRequestID: row.ProviderRequestID}
+		textDrafts[row.ID] = row.TextDraft != ""
+	}
+	var deltas []struct {
+		TaskID  string
+		Content string
+	}
+	if err := r.db.Model(&model.TaskTextDelta{}).Select("task_id", "content").Where("user_id = ? AND task_id IN ?", userID, ids).Find(&deltas).Error; err != nil {
+		return nil, err
+	}
+	for _, delta := range deltas {
+		snapshot, ok := result[delta.TaskID]
+		if !ok || textDrafts[delta.TaskID] {
+			continue
+		}
+		snapshot.TextChars += utf8.RuneCountInString(delta.Content)
+		result[delta.TaskID] = snapshot
+	}
+	return result, nil
+}
+
+// RunningTaskStages 返回用户在途任务里、已被上游接收的任务的进度文案（如“候车 · 前面 3 条”），
+// 只用于调度视图展示；没有上游任务 ID 的任务不返回。
+func (r *Repository) RunningTaskStages(userID string, ids []string) (map[string]string, error) {
+	result := make(map[string]string, len(ids))
+	snapshots, err := r.RunningTaskProgress(userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, snapshot := range snapshots {
+		if snapshot.ProviderRequestID != "" {
+			result[id] = snapshot.Stage
+		}
 	}
 	return result, nil
 }

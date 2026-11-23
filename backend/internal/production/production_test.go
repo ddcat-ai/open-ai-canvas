@@ -50,6 +50,27 @@ func TestSegmentVideoPromptKeepsReferencesForSameNameAssets(t *testing.T) {
 	}
 }
 
+func TestSegmentWriterPromptSeparatesUnavailableReferences(t *testing.T) {
+	in := SegmentPromptInput{
+		References: []SegmentReference{
+			{Label: "参考图1", Kind: "character", Name: "甲"},
+			{Kind: "scene", Name: "荒坡土坟", Detail: "只能按文字设定"},
+			{Kind: "image", Name: "亲戚家客厅", Detail: "只能按文字设定"},
+		},
+		Shots: []SegmentShot{{DurationMs: 5000, Action: "甲走进客厅"}},
+	}
+	prompt := SegmentWriterPrompt(in, SegmentVideoPrompt(in), "", nil)
+	if !strings.Contains(prompt, "本段只会附带参考图1") {
+		t.Fatalf("available reference list missing: %s", prompt)
+	}
+	if strings.Contains(prompt, "参考图2") || strings.Contains(prompt, "参考图3") {
+		t.Fatalf("unavailable references must not receive labels: %s", prompt)
+	}
+	if !strings.Contains(prompt, "荒坡土坟") || !strings.Contains(prompt, "亲戚家客厅") {
+		t.Fatalf("unavailable assets must remain as text context: %s", prompt)
+	}
+}
+
 func TestParsePlanCoversEveryChapterInBatch(t *testing.T) {
 	batch := []Chapter{{Index: 1, Title: "一", Text: "甲"}, {Index: 2, Title: "二", Text: "乙"}, {Index: 3, Title: "三", Text: "丙"}}
 	raw := `{"episodes":[{"title":"开端","chapters":[1,"2",9],"synopsis":"开端剧情"}]}`

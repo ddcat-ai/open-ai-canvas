@@ -21,7 +21,7 @@ export const STAGE_LABEL: Record<DramaEpisodeStage, string> = {
     prompts: "撰写段提示词",
     review: "等待审阅",
     video: "生成视频",
-    render: "合成成片",
+    render: "待本机合成",
     done: "已完成",
 };
 
@@ -36,7 +36,13 @@ export const VIDEO_CONTINUITY_LABEL: Record<DramaVideoContinuity, { title: strin
 /** 生成节奏的文案：新建页与设置页共用。 */
 export const MEDIA_MODE_LABEL: Record<DramaMediaMode, { title: string; detail: string }> = {
     manual: { title: "先出剧本与提示词，手动生成", detail: "只跑文本：作品圣经、分集、剧本、分镜、设定与各段视频提示词。确认后再逐集或全部生成参考图与视频" },
-    auto: { title: "全自动出片", detail: "剧本写好后直接生成参考图和带原声的段视频，一路跑到成片" },
+    auto: { title: "自动生成素材", detail: "剧本写好后自动生成参考图和带原声的段视频，完成后可在本机剪辑成片" },
+};
+
+export const REVIEW_LABEL = {
+    sample: { title: "先看样片", detail: "第 1 集成片确认后继续其余集" },
+    every: { title: "每集确认", detail: "每集生成视频前停下来审阅段视频提示词" },
+    auto: { title: "全自动", detail: "自动生成到段视频，成片在本机导出" },
 };
 
 /** 素材类型文案：新建页、追加单集与原文编辑共用。placeholder 是粘贴框的格式提示。 */

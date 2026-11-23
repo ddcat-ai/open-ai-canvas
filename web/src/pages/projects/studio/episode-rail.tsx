@@ -101,16 +101,15 @@ export function EpisodeRail({
         [deferredQuery, episodes, filter],
     );
     const virtualizer = useVirtualizer({ count: visible.length, getScrollElement: () => listRef.current, estimateSize: () => 62, overscan: 10 });
+    const currentIndex = visible.findIndex((episode) => episode.id === currentId);
 
     useEffect(() => {
         localStorage.setItem("drama-rail-matrix", matrix ? "1" : "0");
     }, [matrix]);
     // 切换集时让当前集保持在可视范围内，长列表里不会“丢失”位置。
     useEffect(() => {
-        if (matrix) return;
-        const index = visible.findIndex((episode) => episode.id === currentId);
-        if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" });
-    }, [currentId, matrix, virtualizer, visible]);
+        if (!matrix && currentIndex >= 0) virtualizer.scrollToIndex(currentIndex, { align: "auto" });
+    }, [currentId, currentIndex, matrix, virtualizer]);
 
     return (
         <aside className="drama-rail" aria-label="分集">

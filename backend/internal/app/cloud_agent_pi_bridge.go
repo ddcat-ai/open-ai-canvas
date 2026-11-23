@@ -460,6 +460,9 @@ func (s *Service) executeCloudAgentRuntimeTool(ctx context.Context, userID, runI
 		if run.Status == "waiting_approval" && state.Approval != nil {
 			return map[string]any{"pause": true, "approvalId": state.Approval.ID, "content": cloudAgentPiApprovalPauseText}, nil
 		}
+		if run.Status == "waiting_user" && state.PendingPageObservation != nil {
+			return map[string]any{"pause": true, "reason": "awaiting_browser", "content": "等待浏览器页面回执"}, nil
+		}
 		if cloudAgentRunTerminal(run.Status) && run.Status != "completed" {
 			return nil, fmt.Errorf("%s", firstNonEmpty(run.FailureMessage, "Agent 工具执行失败"))
 		}

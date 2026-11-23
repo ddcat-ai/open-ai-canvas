@@ -122,6 +122,10 @@ func (s *Service) FeatureEnabled(feature string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return value.Enabled(feature)
+}
+
+func (value FeatureAvailability) Enabled(feature string) (bool, error) {
 	switch feature {
 	case FeatureShortDrama:
 		return value.ShortDramaEnabled, nil

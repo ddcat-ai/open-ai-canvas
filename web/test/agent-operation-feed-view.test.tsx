@@ -21,7 +21,7 @@ test("consecutive reasoning messages share one collapsed entry", () => {
 
     const html = renderToStaticMarkup(<AgentActivityFeed items={messages.slice(0, 2)} theme={canvasThemes.light} />);
     expect(html).toContain("2 段思考");
-    expect(html).toContain("再选择模型");
+    expect(html).not.toContain("再选择模型");
     expect(html).not.toContain("先检查画布");
     expect(html).not.toContain("is-live");
     expect(html).toContain('aria-expanded="false"');

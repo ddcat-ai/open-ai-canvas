@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { CutClip } from "@/lib/drama/episode-cut";
 import { cutLocalThumbnails } from "@/services/drama-cut-media";
 import { MediaThumb } from "../drama-shared";
 
-export function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: string }) {
+export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: string }) {
     const [images, setImages] = useState<{ timeMs: number; url: string }[]>([]);
     const [error, setError] = useState("");
     const { asset } = clip;
@@ -48,4 +48,4 @@ export function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: 
             )}
         </span>
     );
-}
+});

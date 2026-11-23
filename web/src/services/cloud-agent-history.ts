@@ -189,6 +189,10 @@ export function mergeCloudAgentConversation(local: CloudAgentConversation, remot
         const cached = byId.get(message.id) || (submittedId ? byId.get(submittedId) : undefined);
         if (!cached) return message;
         consumed.add(cached.id);
+        const localDetail = cached.detail as { navigation?: unknown; callId?: unknown } | undefined;
+        const remoteDetail = message.detail as { callId?: unknown } | undefined;
+        if (message.role === "tool" && cached.title === message.title && typeof localDetail?.navigation === "string" && remoteDetail?.callId && remoteDetail.callId === localDetail.callId)
+            return { ...message, detail: { ...remoteDetail, navigation: localDetail.navigation } };
         return message.role === "user" ? { ...message, ...cached, id: message.id } : { ...cached, ...message };
     });
     messages.push(...local.messages.filter((message) => !consumed.has(message.id) && !remote.messages.some((entry) => entry.id === message.id)));

@@ -24,6 +24,7 @@ type (
 	UpdateDramaChapterRequest      = app.UpdateDramaChapterRequest
 	ProduceDramaChaptersRequest    = app.ProduceDramaChaptersRequest
 	UpdateDramaEpisodeRequest      = app.UpdateDramaEpisodeRequest
+	SaveDramaFinalRequest          = app.SaveDramaFinalRequest
 	InsertDramaShotRequest         = app.InsertDramaShotRequest
 	SetDramaCastImageRequest       = app.SetDramaCastImageRequest
 	AdoptDramaSegmentVideoRequest  = app.AdoptDramaSegmentVideoRequest

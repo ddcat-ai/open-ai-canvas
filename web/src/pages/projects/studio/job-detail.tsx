@@ -48,6 +48,42 @@ export function formatJobTime(value?: string) {
     return date.toLocaleString("zh-CN", sameDay ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
+export function formatJobElapsed(start?: string, end?: string, now = Date.now()) {
+    if (!start) return "—";
+    const startedAt = new Date(start).getTime();
+    const finishedAt = end ? new Date(end).getTime() : now;
+    const ms = finishedAt - startedAt;
+    if (!Number.isFinite(ms) || ms < 0) return "—";
+    const seconds = Math.floor(ms / 1000);
+    return seconds >= 60 ? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
+}
+
+function formatActivityStage(stage?: string) {
+    switch (stage) {
+        case "后端接管任务":
+            return "正在准备";
+        case "调用生成模型":
+            return "模型正在思考";
+        case "作品创作中":
+        case "上游生成中":
+            return "正在生成";
+        default:
+            return stage || "处理中";
+    }
+}
+
+function formatTextChars(chars?: number) {
+    return chars ? `已输出约 ${chars.toLocaleString("zh-CN")} 字` : "";
+}
+
+export function formatDramaJobActivity(job: DramaJob) {
+    return formatTextChars(job.textChars) || formatActivityStage(job.providerStage || job.taskStage);
+}
+
+export function formatDramaTaskActivity(task: DramaJobTask) {
+    return formatTextChars(task.textChars) || formatActivityStage(task.stage);
+}
+
 function elapsed(start?: string, end?: string) {
     if (!start || !end) return "";
     const ms = new Date(end).getTime() - new Date(start).getTime();
@@ -155,7 +191,7 @@ function AttemptCard({ attempt, index, latest }: { attempt: DramaJobAttempt; ind
                 <span className="drama-jobd-attempt-index">第 {index} 次</span>
                 <JobStatusIcon status={attempt.status} />
                 <strong>{JOB_STATUS_LABEL[attempt.status] || attempt.status}</strong>
-                {task?.stage && attempt.status !== "succeeded" ? <span className="drama-jobd-muted">{task.stage}</span> : null}
+                {task && attempt.status !== "succeeded" ? <span className="drama-jobd-muted">{formatDramaTaskActivity(task)}</span> : null}
                 <span className="ml-auto drama-jobd-muted">
                     {formatJobTime(task?.createdAt || attempt.at)}
                     {elapsed(task?.startedAt, task?.completedAt) ? ` · ${elapsed(task?.startedAt, task?.completedAt)}` : ""}

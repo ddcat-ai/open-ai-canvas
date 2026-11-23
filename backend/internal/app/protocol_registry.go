@@ -154,15 +154,18 @@ func (s *Service) protocolRegistry() *protocol.Registry {
 	return loadOfficialFallbackRegistry()
 }
 
-func selectModelRelease(registry *protocol.Registry, id, digest string, chooseCurrent bool) (protocol.ProviderRelease, error) {
+func modelProtocolReleases(registry *protocol.Registry, id string) []protocol.ProviderRelease {
+	if adapter, installed := registry.Resolve(id); installed {
+		id = adapter.Metadata().ID
+	}
+	return registry.Releases(id)
+}
+
+func selectModelRelease(registry *protocol.Registry, id, digest string) (protocol.ProviderRelease, error) {
 	if registry == emptyProtocolRegistry {
 		return protocol.ProviderRelease{}, BadAuthRequest("请求插件运行时不可用")
 	}
-	adapter, installed := registry.Resolve(id)
-	if installed {
-		id = adapter.Metadata().ID
-	}
-	releases := registry.Releases(id)
+	releases := modelProtocolReleases(registry, id)
 	if len(releases) == 0 && digest == "" {
 		return protocol.ProviderRelease{Registry: registry}, nil
 	}
@@ -170,7 +173,7 @@ func selectModelRelease(registry *protocol.Registry, id, digest string, chooseCu
 		if !release.Selectable {
 			continue
 		}
-		if release.SHA256 == digest || digest == "" && release.Current && (chooseCurrent || len(releases) == 1) {
+		if digest == "" && release.Current || digest != "" && release.SHA256 == digest {
 			return release, nil
 		}
 	}
@@ -178,11 +181,10 @@ func selectModelRelease(registry *protocol.Registry, id, digest string, chooseCu
 }
 
 func selectEditedModelRelease(registry *protocol.Registry, current *model.ChannelModel, id, digest string) (protocol.ProviderRelease, error) {
-	changedProtocol := string(current.Protocol) != id
-	if digest == "" && !changedProtocol {
+	if digest == "" && string(current.Protocol) == id {
 		digest = current.ProtocolRelease
 	}
-	return selectModelRelease(registry, id, digest, changedProtocol)
+	return selectModelRelease(registry, id, digest)
 }
 
 func (s *Service) protocolMetadata(id string) (protocol.Metadata, bool) {

@@ -25,3 +25,9 @@ func (r *Repository) WithDramaEpisodeRevision(projectID, episodeID string, revis
 		return fn(repo)
 	})
 }
+
+func (r *Repository) UpdateDramaSettingsIfRevision(userID, projectID string, revision int64, fields map[string]any) (bool, error) {
+	fields["revision"] = gorm.Expr("revision + 1")
+	result := r.db.Model(&model.DramaProduction{}).Where("project_id = ? AND user_id = ? AND revision = ?", projectID, userID, revision).Updates(fields)
+	return result.RowsAffected == 1, result.Error
+}

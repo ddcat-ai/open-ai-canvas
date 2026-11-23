@@ -2,20 +2,29 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { applyCutEdit, wholeClip, type CutAsset, type CutEdit, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { probeMediaUrlDurationMs } from "@/lib/media-metadata";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
-import type { DramaSegment } from "@/services/api/drama";
+import type { DramaEpisodeDetail } from "@/services/api/drama";
 import { cutAssetUrl, readCutDraft, writeCutDraft } from "@/services/drama-cut-media";
 
 type History = { past: EpisodeCut[]; present: EpisodeCut; future: EpisodeCut[] };
 type SourceMetadata = { durationMs: number } | { error: string };
 const reasonText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
-export function useEpisodeCut(projectId: string, episodeId: string, segments: DramaSegment[]) {
+export function useEpisodeCut(projectId: string, detail: DramaEpisodeDetail, mode: "original" | "cut" | "segments", showAssets: boolean) {
     const [session] = useState(() => captureUserSession(true));
-    const key = JSON.stringify([session.scope, projectId, episodeId]);
+    const { episode, segments } = detail;
+    const key = JSON.stringify([session.scope, projectId, episode.id]);
     const sources = useMemo(() => segments.filter((item) => item.videoResourceId && (item.videoStatus === "ready" || item.videoStatus === "stale")).sort((left, right) => left.index - right.index), [segments]);
-    const sourceIds = useMemo(() => JSON.stringify([...new Set(sources.map((source) => source.videoResourceId!))].sort()), [sources]);
+    const segmentAssets = useMemo<CutAsset[]>(
+        () => sources.map((source) => ({ id: source.videoResourceId!, origin: "episode", name: `第 ${source.index + 1} 段 · ${source.title}`, segmentIndex: source.index, posterId: source.tailFrameResourceId, durationMs: source.videoDurationMs || 0 })),
+        [sources],
+    );
+    const finalDuration = detail.finalDurationMs || (episode.stage === "done" && !episode.finalStale ? episode.durationMs : 0);
+    const final = useMemo<CutAsset | undefined>(
+        () => (episode.finalResourceId ? { id: episode.finalResourceId, origin: "episode", name: `第 ${episode.number} 集成片`, durationMs: finalDuration } : undefined),
+        [episode.finalResourceId, episode.number, finalDuration],
+    );
     const [metadata, setMetadata] = useState(new Map<string, SourceMetadata>());
-    const measured = useRef(new Map<string, SourceMetadata>());
+    const measured = useRef(new Map<string, number>());
     const [revision, setRevision] = useState(0);
     const [draftReadAttempt, setDraftReadAttempt] = useState(0);
     const [ready, setReady] = useState(false);
@@ -23,6 +32,16 @@ export function useEpisodeCut(projectId: string, episodeId: string, segments: Dr
     const [storageStatus, setStorageStatus] = useState("");
     const [storageError, setStorageError] = useState("");
     const serial = useRef(0);
+    const hasDraft = history !== null;
+    const emptyDraft = history?.present.clips.length === 0;
+    const seedFinal = mode === "cut" ? final : undefined;
+    const candidates = useMemo(() => {
+        if (mode === "original" || !ready) return [];
+        if (showAssets || emptyDraft) return final ? [final, ...segmentAssets] : segmentAssets;
+        if (hasDraft) return [];
+        return seedFinal ? [seedFinal] : segmentAssets;
+    }, [mode, ready, showAssets, emptyDraft, hasDraft, final, seedFinal, segmentAssets]);
+    const probeIds = useMemo(() => JSON.stringify([...new Set(candidates.filter((asset) => !asset.durationMs).map((asset) => asset.id))]), [candidates]);
     useEffect(() => {
         let active = true;
         void readCutDraft(key)
@@ -41,46 +60,52 @@ export function useEpisodeCut(projectId: string, episodeId: string, segments: Dr
         };
     }, [key, draftReadAttempt]);
     useEffect(() => {
+        const ids = JSON.parse(probeIds) as string[];
+        if (!ids.length) return;
         const controller = new AbortController();
         const signal = AbortSignal.any([session.signal, controller.signal]);
-        const ids = JSON.parse(sourceIds) as string[];
-        const results = new Map(ids.flatMap((id) => (measured.current.has(id) ? [[id, measured.current.get(id)!] as const] : [])));
-        setMetadata(new Map(results));
-        const remaining = ids.filter((id) => !results.has(id)).values();
-        async function readNext() {
-            for (const id of remaining) {
-                if (signal.aborted) break;
+        async function measure() {
+            const results = new Map<string, SourceMetadata>();
+            if (revision > 0) {
                 try {
-                    const link = await cutAssetUrl({ id, origin: "episode", name: id }, key);
-                    const durationMs = await probeMediaUrlDurationMs(link.url, "video", signal);
-                    if (!durationMs) throw new Error("无法读取视频时长");
-                    measured.current.set(id, { durationMs });
+                    await readSourceFiles(ids, key, measured.current, signal);
+                } catch (reason) {
+                    if (signal.aborted) return;
+                    for (const id of ids) if (!measured.current.has(id)) results.set(id, { error: reasonText(reason) });
+                }
+            }
+            for (const id of ids) {
+                if (results.has(id)) continue;
+                try {
+                    const durationMs = await sourceDuration(id, key, measured.current, signal);
                     results.set(id, { durationMs });
                 } catch (reason) {
-                    if (signal.aborted) break;
+                    if (signal.aborted) return;
                     results.set(id, { error: reasonText(reason) });
                 }
-                setMetadata(new Map(results));
             }
+            if (!signal.aborted) setMetadata(results);
         }
-        void Promise.all(Array.from({ length: Math.min(3, ids.length - results.size) }, readNext));
+        void measure();
         return () => controller.abort();
-    }, [key, revision, sourceIds, session]);
+    }, [key, revision, probeIds, session]);
     const { assets, sourceErrors, measuring } = useMemo(() => {
         const assets: CutAsset[] = [];
         const sourceErrors: string[] = [];
         let measuring = false;
-        for (const source of sources) {
-            const id = source.videoResourceId!;
-            const name = `第 ${source.index + 1} 段 · ${source.title}`;
-            const result = metadata.get(id);
-            if (!result) measuring = true;
-            else if ("error" in result) sourceErrors.push(`${name}：${result.error}`);
-            else assets.push({ id, origin: "episode", name, segmentIndex: source.index, posterId: source.tailFrameResourceId, durationMs: result.durationMs });
+        for (const asset of candidates) {
+            const result = metadata.get(asset.id);
+            if (asset.durationMs > 0) assets.push(asset);
+            else if (!result) measuring = true;
+            else if ("error" in result) sourceErrors.push(`${asset.name}：${result.error}`);
+            else assets.push({ ...asset, durationMs: result.durationMs });
         }
         return { assets, sourceErrors, measuring };
-    }, [metadata, sources]);
-    const original = useMemo<EpisodeCut>(() => ({ clips: assets.map((asset) => wholeClip(asset, `segment-${asset.segmentIndex}`)), music: null }), [assets]);
+    }, [metadata, candidates]);
+    const original = useMemo<EpisodeCut>(() => {
+        if (seedFinal) return cutFromAssets(assets.filter((asset) => asset.segmentIndex === undefined));
+        return cutFromAssets(measuring || sourceErrors.length ? [] : assets.filter((asset) => asset.segmentIndex !== undefined));
+    }, [assets, seedFinal, sourceErrors, measuring]);
     const cut = history?.present ?? original;
     function commit(next: History) {
         assertCurrentUserSession(session);
@@ -119,7 +144,7 @@ export function useEpisodeCut(projectId: string, episodeId: string, segments: Dr
         ready: ready && (!!history || !measuring),
         readingDraft: !ready && !storageError,
         draftReadFailed: !ready && Boolean(storageError),
-        hasDraft: history !== null,
+        hasDraft,
         measuring,
         sourceErrors,
         storageStatus,
@@ -129,8 +154,46 @@ export function useEpisodeCut(projectId: string, episodeId: string, segments: Dr
         redo,
         canUndo: !!history?.past.length,
         canRedo: !!history?.future.length,
-        retrySources: () => setRevision((current) => current + 1),
+        async storyboardCut(signal: AbortSignal) {
+            await readSourceFiles(
+                segmentAssets.filter((asset) => !asset.durationMs).map((asset) => asset.id),
+                key,
+                measured.current,
+                signal,
+            );
+            return cutFromAssets(segmentAssets.map((asset) => (asset.durationMs ? asset : { ...asset, durationMs: measured.current.get(asset.id)! })));
+        },
+        retrySources: () => {
+            setMetadata(new Map());
+            setRevision((current) => current + 1);
+        },
         retryRead: () => setDraftReadAttempt((current) => current + 1),
         retrySave: () => history && commit(history),
     };
+}
+
+function cutFromAssets(assets: CutAsset[]): EpisodeCut {
+    return { clips: assets.map((asset) => wholeClip(asset, asset.segmentIndex === undefined ? `final-${asset.id}` : `segment-${asset.segmentIndex}`)), music: null };
+}
+
+async function sourceDuration(id: string, key: string, measured: Map<string, number>, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const known = measured.get(id);
+    if (known) return known;
+    const link = await cutAssetUrl({ id, origin: "episode", name: id }, key);
+    try {
+        const durationMs = await probeMediaUrlDurationMs(link.url, "video", signal);
+        if (!durationMs) throw new Error("无法读取视频时长");
+        measured.set(id, durationMs);
+        return durationMs;
+    } finally {
+        link.release();
+    }
+}
+
+async function readSourceFiles(ids: string[], key: string, measured: Map<string, number>, signal: AbortSignal) {
+    const missing = [...new Set(ids)].filter((id) => !measured.has(id));
+    if (!missing.length) return;
+    const durations = await (await import("@/services/drama-cut-render")).probeCutFiles(missing, key, signal);
+    for (const [id, duration] of durations) measured.set(id, duration);
 }

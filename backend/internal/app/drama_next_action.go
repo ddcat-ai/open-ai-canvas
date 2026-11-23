@@ -7,6 +7,7 @@ const (
 	DramaNextActionResume       = "resume"
 	DramaNextActionReleaseMedia = "release_media"
 	DramaNextActionReview       = "review"
+	DramaNextActionEditFinal    = "edit_final"
 	DramaNextActionRetryFailed  = "retry_failed"
 	DramaNextActionWait         = "wait"
 	DramaNextActionComplete     = "complete"
@@ -86,6 +87,13 @@ func dramaNextAction(summary DramaSummary) DramaNextAction {
 		return action
 	}
 
+	for _, episode := range summary.Episodes {
+		if episode.Stage == model.DramaEpisodeRender {
+			action.Action, action.Reason = DramaNextActionEditFinal, "段视频已就绪，可在本机剪辑并保存本集成片"
+			action.NextEpisodeID, action.NextEpisodeNumber = episode.ID, episode.Number
+			return action
+		}
+	}
 	if summary.Production.Status == model.DramaStatusCompleted {
 		action.Action = DramaNextActionComplete
 		action.Reason = "全部集已完成"

@@ -40,6 +40,17 @@ func SegmentWriterPrompt(in SegmentPromptInput, draft string, previousEnding str
 		fmt.Fprintf(&b, "【写作技能：%s】\n下面是你必须遵循的视频提示词写作方法（来自技能文件 %s）。技能规定了结构、栏目或写法时，按技能输出，下方【输出格式】只作补充；【篇幅】与【硬性规则】始终适用。\n<skill>\n%s\n</skill>\n\n", skill.Name, skill.Path, truncateRunes(strings.TrimSpace(skill.Content), MaxWritingSkillRunes))
 	}
 	fmt.Fprintf(&b, "【表演与运镜】\n%s\n%s\n禁止：面无表情、表情僵硬、眼神呆滞、只动嘴不动脸、朗读腔或播音腔、人物像摆拍一样站着不动。\n\n", PerformanceRule(in.Performance), CameraMotionRule(in.CameraMotion))
+	available := make([]string, 0, len(in.References))
+	for _, reference := range in.References {
+		if reference.Label != "" {
+			available = append(available, reference.Label)
+		}
+	}
+	if len(available) == 0 {
+		b.WriteString("【可发送参考图】本段不会附带参考图。所有角色、道具和场景只能依据下方文字设定，不得写任何“参考图N”。\n\n")
+	} else {
+		fmt.Fprintf(&b, "【可发送参考图】本段只会附带%s。只有这些编号可以写成“参考图N”；没有编号的素材只能按文字设定使用，禁止补造编号。\n\n", strings.Join(available, "、"))
+	}
 	b.WriteString(`【输出格式】严格按以下结构与顺序书写，栏目名原样保留：
 `)
 	if in.Index > 0 && in.Independent {
@@ -80,7 +91,7 @@ func SegmentWriterPrompt(in SegmentPromptInput, draft string, previousEnding str
 【硬性规则】
 1. 时间码精确到 0.01 秒，从 00.00 连续覆盖到本段结束，每个镜头的起止与素材稿完全一致，不得增删镜头。
 2. 台词逐字使用素材稿中的台词，不得改写、增加或删减；没有台词的镜头写“绝对无台词”。
-3. 只使用素材稿中的角色、道具与场景，每个角色、道具与场景首次出现时都写“名称（参考图N）”，编号严格使用素材稿给出的编号，写法固定为“参考图N”（不要写成“@参考图N”“图N”“Image N”或其他编号），素材稿没有编号的不要编造编号；外貌以参考图为准，不要编造与设定冲突的外貌。
+3. 只使用素材稿中的角色、道具与场景。只有【可发送参考图】列出的素材首次出现时才写“名称（参考图N）”，编号严格使用该列表中的编号，写法固定为“参考图N”（不要写成“@参考图N”“图N”“Image N”或其他编号）。没有编号的素材只能依据文字设定，不得编造编号；外貌以已附参考图为准，不要编造与设定冲突的外貌。
 4. 对白由视频模型直接生成声音与口型：每句台词标明说话人此刻的情绪与说话方式（音量、语速、重音、停顿、气息），并写出说话时的面部表情；要像人物在戏里说话，不要朗读腔；不要另写配音或字幕要求。
 5. 每个镜头的动作必须是镜头能拍到的可见动作，内心活动改写为表情、眼神和肢体反应；每个时间片都要有人在动（表情、视线、手、重心或走位），不要出现人物静止不动的时间片。
 6. 直接输出提示词正文，格式说明里的括号与描述性文字不要输出。

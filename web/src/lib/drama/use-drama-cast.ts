@@ -4,7 +4,9 @@ import { listDramaCast, type DramaCast, type DramaSummary } from "@/services/api
 import { dramaKeys } from "./drama-query-keys";
 
 export function dramaIsWorking(summary?: DramaSummary) {
-    return Boolean(summary && (summary.production.status === "running" || (summary.jobCounts.running || 0) > 0));
+    if (!summary) return false;
+    const activeJobs = (summary.jobCounts.running || 0) + (summary.jobCounts.queued || 0);
+    return (summary.jobCounts.running || 0) > 0 || (summary.production.status === "running" && (activeJobs > 0 || summary.production.nextAction?.action !== "edit_final"));
 }
 
 export function useDramaCast(projectId: string, summary?: DramaSummary) {

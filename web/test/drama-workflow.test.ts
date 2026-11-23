@@ -26,6 +26,18 @@ test("incomplete snapshot preserves review, including a finished sample", () => 
     expect(workflow.completedEpisodes).toBe(1);
 });
 
+test("ready videos open the right episode for local editing before it counts as finished", () => {
+    const raw = response();
+    const ready = { ...raw.episodes[0], stage: "render" as const, awaitingMedia: false, stats: { ...raw.episodes[0].stats, videoReady: 2, videoGenerated: 2 } };
+    raw.episodes = [{ ...raw.episodes[0], id: "first", number: 1, stage: "queued", awaitingMedia: false }, ready];
+    raw.inbox = [];
+    raw.inboxCount = 0;
+    const { workflow } = normalizeDramaSummary(raw);
+    expect(workflow.primaryAction).toMatchObject({ action: "edit_final", nextEpisodeId: ready.id, nextEpisodeNumber: 2 });
+    expect(workflow.steps.find((step) => step.state === "active")?.key).toBe("final");
+    expect(workflow.completedEpisodes).toBe(0);
+});
+
 test("an exact segment review takes precedence over releasing video", () => {
     const raw = response("every");
     Object.assign(raw.inbox[0], { media: "prompt", segmentIndex: 0 });

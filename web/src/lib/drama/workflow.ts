@@ -27,7 +27,7 @@ export function episodeIssueStep(item: DramaInboxItem, episode: DramaEpisodeRow)
     if (item.kind === "episode_error") return episode.stage === "render" || episode.stage === "done" ? "final" : "script";
 }
 
-const actions: DramaNextActionKind[] = ["start", "resume", "release_media", "review", "retry_failed", "wait", "complete", "blocked"];
+const actions: DramaNextActionKind[] = ["start", "resume", "release_media", "review", "edit_final", "retry_failed", "wait", "complete", "blocked"];
 function count(value: unknown): value is number {
     return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
@@ -44,6 +44,7 @@ function usableAction(action: DramaNextAction | undefined, episodes: DramaEpisod
         !count(action.recoverableCount)
     )
         return false;
+    if (action.action === "edit_final") return episodes.some((episode) => episode.id === action.nextEpisodeId && episode.number === action.nextEpisodeNumber && episode.stage === "render");
     if (action.action !== "review" && action.action !== "release_media") return true;
     return (
         (action.nextSegmentIndex == null || count(action.nextSegmentIndex)) && episodes.some((episode) => episode.id === action.nextEpisodeId && episode.number === action.nextEpisodeNumber && (action.action !== "release_media" || episode.awaitingMedia))
@@ -61,6 +62,8 @@ function fallbackAction(summary: DramaSummaryResponse): DramaNextAction {
     const target = review && episodes.find((episode) => episode.id === review.episodeId);
     if (target && review) return { ...base, action: "review", reason: review.detail, requiresConfirmation: true, nextEpisodeId: target.id, nextEpisodeNumber: target.number, ...(review.media === "prompt" ? { nextSegmentIndex: review.segmentIndex } : {}) };
     if (held.length) return { ...base, action: "release_media", reason: "本集的媒体生成需要你放行。", requiresConfirmation: true, nextEpisodeId: held[0].id, nextEpisodeNumber: held[0].number };
+    const ready = episodes.find((episode) => episode.stage === "render");
+    if (ready) return { ...base, action: "edit_final", reason: "段视频已就绪，可在本机剪辑并保存本集成片", nextEpisodeId: ready.id, nextEpisodeNumber: ready.number };
     if (production.status === "completed") return { ...base, action: "complete", reason: "全部集已完成。" };
     return { ...base, action: "wait", reason: jobCounts.running || jobCounts.queued ? "队列中的任务完成后会自动继续。" : "等待下一轮调度。" };
 }
@@ -71,6 +74,7 @@ const phases = {
     blocked: ["blocked", "需要处理"],
     retry_failed: ["blocked", "需要处理"],
     review: ["review", "等待确认"],
+    edit_final: ["final", "待本机合成"],
     release_media: ["media", "等待放行"],
     complete: ["final", "全部完成"],
 } as const;
@@ -95,7 +99,7 @@ function fallbackWorkflow(summary: DramaSummaryResponse, action: DramaNextAction
         }
     }
     const reviewEpisode = episodes.find((episode) => episode.id === action.nextEpisodeId);
-    const focusKey = action.action === "review" ? (action.nextSegmentIndex == null && reviewEpisode?.stage === "done" ? "final" : "prompts") : action.action === "release_media" ? "media" : undefined;
+    const focusKey = action.action === "edit_final" ? "final" : action.action === "review" ? (action.nextSegmentIndex == null && reviewEpisode?.stage === "done" ? "final" : "prompts") : action.action === "release_media" ? "media" : undefined;
     const focus = focusKey ? steps.find((step) => step.key === focusKey) : steps.find((step) => step.state === "todo");
     if (focus && !["start", "resume", "complete"].includes(action.action) && !steps.some((step) => step.state === "blocked")) focus.state = phase === "blocked" ? "blocked" : "active";
     return {

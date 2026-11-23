@@ -86,7 +86,7 @@ export function CutStart({
                     </h3>
                     <div className="cut-source-rows thin-scrollbar">
                         {assets.map((asset) => (
-                            <button type="button" key={asset.segmentIndex} className="cut-source-row" disabled={disabled} onClick={() => onAdd(asset)}>
+                            <button type="button" key={asset.segmentIndex ?? "final"} className="cut-source-row" disabled={disabled} onClick={() => onAdd(asset)}>
                                 <strong>{asset.name}</strong>
                                 <span>{formatClock(asset.durationMs)}</span>
                                 <Plus />

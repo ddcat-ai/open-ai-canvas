@@ -79,3 +79,40 @@ func TestCloudAgentToolSchemaStaysCompact(t *testing.T) {
 		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 49000：请压缩描述或显式调整预算", len(raw))
 	}
 }
+
+func TestCloudAgentToolSchemaScopesBySurface(t *testing.T) {
+	requests := map[string]CloudAgentRequest{
+		"platform":  {PermissionMode: "auto"},
+		"canvas":    {PermissionMode: "auto", ContextScope: []string{"canvas"}, SkillsEnabled: true, MemoryMode: "auto", VisionEnabled: true},
+		"drama":     {PermissionMode: "auto", PageContext: &CloudAgentPageContext{Kind: "drama", ProjectID: "project", View: "script"}},
+		"workspace": {PermissionMode: "auto", PageContext: &CloudAgentPageContext{Kind: "workspace", PageID: "home"}},
+		"admin":     {PermissionMode: "auto", PageContext: &CloudAgentPageContext{Kind: "workspace", PageID: "channels"}, WorkspaceAdmin: true},
+	}
+	for name, req := range requests {
+		raw, err := json.Marshal(cloudAgentTools(req))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s tool schema: %d tools, %d bytes", name, len(cloudAgentTools(req)), len(raw))
+	}
+	contains := func(req CloudAgentRequest, name string) bool {
+		for _, item := range cloudAgentTools(req) {
+			if item["function"].(map[string]any)["name"] == name {
+				return true
+			}
+		}
+		return false
+	}
+	if contains(requests["platform"], "canvas_get_state") || contains(requests["platform"], "drama_chapter_read") {
+		t.Fatal("platform scope exposed canvas or drama tools")
+	}
+	if !contains(requests["canvas"], "canvas_get_state") || contains(requests["canvas"], "drama_chapter_read") || contains(requests["canvas"], "workspace_page_control") {
+		t.Fatal("canvas scope exposed the wrong page tools")
+	}
+	if !contains(requests["drama"], "drama_chapter_read") || contains(requests["drama"], "canvas_get_state") {
+		t.Fatal("drama scope exposed the wrong canvas tools")
+	}
+	if !contains(requests["admin"], "admin_channel_read") || !contains(requests["admin"], "admin_channel_update") {
+		t.Fatal("admin scope lost channel tools")
+	}
+}

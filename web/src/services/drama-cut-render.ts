@@ -41,27 +41,69 @@ function motionExpression(points: ReturnType<typeof cutMotionPoints>, property: 
     return terms.join("+");
 }
 
-export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (text: string) => void) {
-    if (!cut.clips.length) throw new Error("时间线中没有画面");
-    const frame = cutFrameSize(ratio);
+async function withCutEncoder<T>(signal: AbortSignal, work: (encoder: FFmpeg) => Promise<T>) {
     const encoder = new FFmpeg();
     const terminate = () => encoder.terminate();
-    const layout = cutLayout(cut.clips);
     signal.throwIfAborted();
     signal.addEventListener("abort", terminate, { once: true });
     try {
-        progress("正在载入本机编码器…");
         await encoder.load({ classWorkerURL: workerUrl, coreURL: coreUrl, wasmURL: wasmUrl });
+        return await work(encoder);
+    } finally {
+        signal.removeEventListener("abort", terminate);
+        terminate();
+    }
+}
+
+async function inspectCutFile(encoder: FFmpeg, input: string) {
+    await encoder.ffprobe(["-v", "error", "-show_error", "-show_entries", "stream=codec_type:format=duration:format_tags=AIGC", "-of", "json", "-o", "info.json", input]);
+    const info = JSON.parse((await encoder.readFile("info.json", "utf8")) as string) as { error?: { string?: string }; streams?: { codec_type: string }[]; format?: { duration?: string; tags?: Record<string, string> } };
+    await encoder.deleteFile("info.json");
+    if (info.error) throw new Error(info.error.string || "无法读取媒体文件");
+    return { streams: info.streams || [], durationMs: Math.round(Number(info.format?.duration) * 1000), tags: info.format?.tags };
+}
+
+export async function probeCutFiles(ids: string[], key: string, signal: AbortSignal) {
+    return withCutEncoder(signal, async (encoder) => {
+        const durations = new Map<string, number>();
+        for (const id of ids) {
+            signal.throwIfAborted();
+            const blob = await cutAssetBlob({ origin: "episode", id, name: id }, key);
+            signal.throwIfAborted();
+            await encoder.writeFile("source", new Uint8Array(await blob.arrayBuffer()));
+            const { durationMs, streams } = await inspectCutFile(encoder, "source");
+            await encoder.deleteFile("source");
+            if (!streams.some((stream) => stream.codec_type === "video") || !Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("源文件缺少可读取的视频轨或时长");
+            durations.set(id, durationMs);
+        }
+        return durations;
+    });
+}
+
+export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (text: string) => void) {
+    if (!cut.clips.length) throw new Error("时间线中没有画面");
+    const frame = cutFrameSize(ratio);
+    const layout = cutLayout(cut.clips);
+    progress("正在载入本机编码器…");
+    return withCutEncoder(signal, async (encoder) => {
         const parts: string[] = [];
+        const label = { Label: "", ContentProducer: "", ProduceID: "", ReservedCode1: "", ContentPropagator: "yingce", PropagateID: crypto.randomUUID(), ReservedCode2: "" };
         for (const [index, { clip, start, end }] of layout.entries()) {
             signal.throwIfAborted();
             progress(`编码画面 ${index + 1} / ${layout.length}`);
             const bytes = await (await cutAssetBlob(clip.asset, key)).arrayBuffer();
             signal.throwIfAborted();
             await encoder.writeFile("source", new Uint8Array(bytes));
-            await encoder.ffprobe(["-v", "error", "-show_entries", "stream=codec_type", "-of", "json", "-o", "streams.json", "source"]);
-            const { streams } = JSON.parse((await encoder.readFile("streams.json", "utf8")) as string) as { streams?: { codec_type: string }[] };
-            if (!streams?.some((stream) => stream.codec_type === "video")) throw new Error(`无法识别「${clip.asset.name}」的视频轨`);
+            const { streams, tags } = await inspectCutFile(encoder, "source");
+            const origin = readSourceLabel(tags);
+            if (origin) {
+                if (!label.Label) label.Label = origin.label;
+                if (!label.ContentProducer && !label.ProduceID) {
+                    label.ContentProducer = origin.producer;
+                    label.ProduceID = origin.id;
+                }
+            }
+            if (!streams.some((stream) => stream.codec_type === "video")) throw new Error(`无法识别「${clip.asset.name}」的视频轨`);
             const hasAudio = streams.some((stream) => stream.codec_type === "audio");
             const inputs = ["-ss", String(clip.inMs / 1000), "-i", "source"];
             if (!hasAudio) inputs.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
@@ -128,7 +170,6 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             ]);
             if (result !== 0) throw new Error(`无法编码「${clip.asset.name}」`);
             await encoder.deleteFile("source");
-            await encoder.deleteFile("streams.json");
             parts.push(`file '${part}'\nduration ${seconds}`);
         }
         progress("正在合并音轨与画面…");
@@ -169,6 +210,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             picture = "[captioned]";
         }
         signal.throwIfAborted();
+        if (!label.Label) label.Label = "1";
         const result = await encoder.exec([
             "-y",
             ...inputs,
@@ -184,14 +226,34 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             "160k",
             "-t",
             String(length / 1000),
+            "-map_metadata",
+            "-1",
+            "-metadata",
+            `AIGC=${JSON.stringify(label)}`,
+            "-metadata",
+            "comment=AI生成合成内容",
             "-movflags",
-            "+faststart",
+            "+faststart+use_metadata_tags",
             "cut.mp4",
         ]);
         if (result !== 0) throw new Error("MP4 封装失败");
-        return new Blob([(await encoder.readFile("cut.mp4")) as BlobPart], { type: "video/mp4" });
-    } finally {
-        signal.removeEventListener("abort", terminate);
-        terminate();
+        const { durationMs } = await inspectCutFile(encoder, "cut.mp4");
+        if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("无法确认本机导出文件的时长");
+        return { blob: new Blob([(await encoder.readFile("cut.mp4")) as BlobPart], { type: "video/mp4" }), durationMs };
+    });
+}
+
+function readSourceLabel(tags?: Record<string, string>) {
+    const raw = Object.entries(tags || {}).find(([key]) => key.toLowerCase() === "aigc")?.[1];
+    if (!raw) return;
+    try {
+        const fields = Object.entries(JSON.parse(raw) as Record<string, unknown>);
+        function field(name: string) {
+            const value = fields.find(([key]) => key.toLowerCase() === name)?.[1];
+            return typeof value === "string" || typeof value === "number" ? String(value).trim().slice(0, 256) : "";
+        }
+        return { label: field("label"), producer: field("contentproducer"), id: field("produceid") };
+    } catch {
+        return undefined;
     }
 }

@@ -8,12 +8,18 @@ export function resilientPreload(): Plugin {
         transform(code, id) {
             if (id !== "\0vite/preload-helper.js") return;
             const entry = "function preload(baseModule, deps, importerUrl) {";
-            const seenCheck = "if (dep in seen) return;";
-            const cssLoad = 'if (isCss) return new Promise((res, rej) => {';
-            const cssError = 'link.addEventListener("error", () => rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`)));\n\t\t\t});';
-            if ([entry, seenCheck, cssLoad, cssError].some((part) => !code.includes(part))) {
+            const seenCheck = /if\s*\(\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*\)\s*return\s*;?/;
+            const cssLoad = /if\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*return\s+new Promise\(\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s*=>\s*\{/;
+            const cssError = /([A-Za-z_$][\w$]*)\.addEventListener\(\s*["']error["']\s*,\s*\(\)\s*=>\s*([A-Za-z_$][\w$]*)\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(?:new\s+)?Error\(\s*`Unable to preload CSS for \$\{([A-Za-z_$][\w$]*)\}`\s*\)\s*\)\s*\)/;
+            const seenMatch = code.match(seenCheck);
+            const cssLoadMatch = code.match(cssLoad);
+            const cssErrorMatch = code.match(cssError);
+            if (!code.includes(entry) || !seenMatch || !cssLoadMatch || !cssErrorMatch) {
                 throw new Error("Vite preload helper changed; update the resource preload adapter");
             }
+            const [, dependency, seen] = seenMatch;
+            const [, isCss, resolve, reject] = cssLoadMatch;
+            const [, link] = cssErrorMatch;
             return {
                 code:
                     'import { PageResourceError, warmPreloadResources } from "@/lib/module-preload";\n' +
@@ -26,9 +32,9 @@ export function resilientPreload(): Plugin {
                                 "} catch (error) { return handlePreloadError(error); }\n",
                         )
                         // When two imports need the same CSS, both wait for it. A failed link can be recreated on retry.
-                        .replace(seenCheck, "if (dep in seen) return seen[dep] === true ? undefined : seen[dep];")
-                        .replace(cssLoad, "if (isCss) return (seen[dep] = new Promise((res, rej) => {")
-                        .replace(cssError, 'link.addEventListener("error", () => { delete seen[dep]; link.remove(); rej(new PageResourceError(dep, "页面样式加载失败")); });\n\t\t\t}));'),
+                        .replace(seenCheck, `if (${dependency} in ${seen}) return ${seen}[${dependency}] === true ? undefined : ${seen}[${dependency}];`)
+                        .replace(cssLoad, `if (${isCss}) return ${seen}[${dependency}] = new Promise((${resolve}, ${reject}) => {`)
+                        .replace(cssError, `${link}.addEventListener("error", () => { delete ${seen}[${dependency}]; ${link}.remove(); ${reject}(new PageResourceError(${dependency}, "页面样式加载失败")); });`),
                 map: null,
             };
         },
