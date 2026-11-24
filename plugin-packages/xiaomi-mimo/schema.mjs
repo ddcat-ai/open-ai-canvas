@@ -6,6 +6,7 @@ const arr=items=>({type:'array',items});
 const str={type:'string'};
 const bool={type:'boolean'};
 const enumeration=(...values)=>({type:'string',enum:values});
+export const cloneSamplePattern = '^data:audio/(wav|mpeg|mp3);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)';
 function props(children) {
   const properties={},required=[];
   for(const c of children) {
@@ -72,10 +73,10 @@ export function makeSchema(dir,routes) {
     }
   }
   definitions.asr=obj({model:{const:'mimo-v2.5-asr'},messages:{type:'array',minItems:1,maxItems:1,items:obj({role:{const:'user'},content:{type:'array',minItems:1,maxItems:1,items:audioInput}},['role','content'])},asr_options:obj({language:enumeration('auto','zh','en')}),stream:bool},['model','messages']);
-  definitions.tts=obj({model:enumeration('mimo-v2.5-tts','mimo-v2.5-tts-voiceclone','mimo-v2.5-tts-voicedesign'),messages:{type:'array',minItems:1,items:obj({role:enumeration('user','assistant'),content:{type:'string',minLength:1}},['role','content'])},audio:obj({format:enumeration('wav','mp3','pcm','pcm16'),voice:{type:'string',minLength:1,maxLength:10000000},optimize_text_preview:bool}),stream:bool},['model','messages']);
+  definitions.tts=obj({model:enumeration('mimo-v2.5-tts','mimo-v2.5-tts-voiceclone','mimo-v2.5-tts-voicedesign'),messages:{type:'array',minItems:1,items:obj({role:enumeration('user','assistant'),content:{type:'string',pattern:'\\S'}},['role','content'])},audio:obj({format:enumeration('wav','mp3','pcm','pcm16'),voice:{type:'string',minLength:1,maxLength:10000023},optimize_text_preview:bool}),stream:{const:false}},['model','messages']);
   definitions.tts.allOf=[
     {if:{required:['model'],properties:{model:{const:'mimo-v2.5-tts'}}},then:{properties:{audio:{properties:{voice:enumeration('mimo_default','冰糖','茉莉','苏打','白桦','Mia','Chloe','Milo','Dean')},not:{required:['optimize_text_preview']}}}}},
-    {if:{required:['model'],properties:{model:{const:'mimo-v2.5-tts-voiceclone'}}},then:{required:['audio'],properties:{audio:{required:['voice'],properties:{voice:{pattern:'^data:audio/(wav|mpeg|mp3);base64,'}},not:{required:['optimize_text_preview']}}}}},
+    {if:{required:['model'],properties:{model:{const:'mimo-v2.5-tts-voiceclone'}}},then:{required:['audio'],properties:{audio:{required:['voice'],properties:{voice:{pattern:cloneSamplePattern+'(?![\\s\\S])'}},not:{required:['optimize_text_preview']}}}}},
     {if:{required:['model'],properties:{model:{const:'mimo-v2.5-tts-voicedesign'}}},then:{properties:{audio:{not:{required:['voice']}}}}},
   ];
   definitions.asr.properties.messages.items.properties.content.items.properties.input_audio.allOf=[{if:{properties:{data:{not:{pattern:'^data:'}}}},then:{required:['format']}}];
@@ -156,7 +157,7 @@ mimo-v2.5-asr 同样使用 /v1/chat/completions；不是 /audio/transcriptions �
 
 ## TTS 三模型
 
-统一 prompt 转为 assistant.content（实际朗读文本），统一 instructions 或 extra.audioInstructions 转为 user.content（风格/音色描述），extra.audioVoice/audioFormat 对应 audio.voice/format；与原生同字段冲突即拒绝。宿主extra.audioSpeed空串/数值1/字符串1为中性默认，可接受但不向上游发送speed字段；其他非1语速明确拒绝，原生speed任何值均不支持，不能假装变更语速。速度、方言、情绪由 user 自然语言或 assistant 文本标签控制。
+统一 prompt 转为 assistant.content（实际朗读文本），extra.audioInstructions 优先于统一 instructions，作为 user.content（风格或音色描述）。extra.audioVoice/audioFormat 对应 audio.voice/format，和原生同字段冲突会拒绝。原生 messages 可搭配克隆参考音频，和不同的统一 prompt 或指令不能混用。宿主 extra.audioSpeed 空串、数值 1 或字符串 1 为中性默认，向上游省略。速度、方言、情绪由 user 自然语言或 assistant 文本标签控制。
 
 | 原生字段 | 类型/默认 | 模型限制 |
 | --- | --- | --- |
@@ -168,7 +169,7 @@ mimo-v2.5-asr 同样使用 /v1/chat/completions；不是 /audio/transcriptions �
 | audio.optimize_text_preview | boolean 默认false | 仅design支持；true可省assistant文本 |
 | stream | boolean 默认false | 官方支持SSE，当前宿主包明确拒绝true，见限制 |
 
-预置模型 voice 枚举 mimo_default、冰糖、茉莉、苏打、白桦、Mia、Chloe、Milo、Dean。mimo_default 在中国集群默认冰糖，其他集群默认Mia。仅预置模型支持唱歌。宿主默认音色为空、alloy 或 OpenAI 预置音色名时，mimo-v2.5-tts 会归一为 mimo_default，未知的自定义值仍拒绝；voiceclone/voicedesign 不做该兜底。voiceclone 必须传带 Data URL 前缀的 WAV/MP3 样本，原生audio.voice或extra.audioVoice或单个统一audios/inputs中的音频均可，相互冲突报错；编码后≤10MB，支持 audio/wav、audio/mpeg、audio/mp3；官方没有确认纯裸 clone Base64。voicedesign 必须有 user 描述，不允许 audio.voice；optimize_text_preview=true 时会润色或自动生成实际播报文本。
+预置模型 voice 枚举 mimo_default、冰糖、茉莉、苏打、白桦、Mia、Chloe、Milo、Dean。mimo_default 在中国集群默认冰糖，其他集群默认 Mia。仅预置模型支持唱歌，在朗读文本开头添加 (唱歌)、(sing) 或 (singing)。宿主的 OpenAI 预置音色值视为旧默认值，预置模型在无显式音色时使用 mimo_default；原生 audio.voice 必须使用当前模型支持的值。voiceclone 须传一份带 Data URL 前缀的 WAV/MP3 样本，支持原生 audio.voice、extra.audioVoice 或单个统一 audios/inputs 音频；有 URL 和 Data URL 时优先使用 Data URL。原生和统一来源存在差异时拒绝。Base64 内容上限为 10 MB，支持 audio/wav、audio/mpeg、audio/mp3。voicedesign 必须有 user 描述；optimize_text_preview=true 时会润色或自动生成实际播报文本。
 
 非流 JSON 的 choices[].message.audio.data 是纯Base64，audio.id是音频ID；expires_at/transcript目前null，没有output_id。插件把完整音频包装 data:<MIME>;base64,...，wav=>audio/wav、mp3=>audio/mpeg、pcm/pcm16=>audio/pcm。PCM为无容器头的原始24kHz PCM16LE单声道，当前宿主未封WAV，浏览器未保证可播放；可选择wav/mp3。设计优化文本映射 final_text_preview，保留完整usage。
 
@@ -199,6 +200,6 @@ mimo-v2.5-asr 同样使用 /v1/chat/completions；不是 /audio/transcriptions �
   doc+=`\n## 官方来源\n\n`+[
     'https://mimo.mi.com/docs/zh-CN/api/guidance/rate-limit','https://mimo.mi.com/docs/zh-CN/api/guidance/model-hyperparameters','https://mimo.mi.com/docs/zh-CN/api/chat/openai-api-post','https://mimo.mi.com/docs/zh-CN/api/chat/responses-post','https://mimo.mi.com/docs/zh-CN/api/chat/anthropic-api-post','https://mimo.mi.com/docs/zh-CN/api/audio/Speech-Recognition-post','https://mimo.mi.com/docs/zh-CN/api/audio/tts-post','https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/speech-synthesis-v2.5','https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/multimodal-understanding/image-understanding','https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/multimodal-understanding/audio-understanding','https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/multimodal-understanding/video-understanding','https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/deep-thinking'
   ].map(u=>`- [${u.split('/').at(-1)}](${u})`).join('\n')+'\n';
-  const readme=`# Xiaomi MiMo 全模型协议插件\n\n七个现行模型、五个独立Provider，覆盖Chat、Responses、Anthropic、ASR和TTS/音色克隆/音色设计。使用官方 https://api.xiaomimimo.com 与Bearer鉴权，不调用虚构音频端点。\n\n- 完整字段、嵌套union、返回、SSE与宿主限制：[接口合同](docs/interface.md)。\n- 调用方JSON Schema：[options.schema.json](docs/options.schema.json)。\n- 七模型示例与反例：[examples.json](docs/examples.json)，运行 \`bun validate.mjs\` 验证。\n- 运行 \`bun source.mjs\` 重建manifest/README/接口/schema/示例，再运行 \`powershell -ExecutionPolicy Bypass -File ./package.ps1\` 生成同级yingce-plugin。安装包只执行manifest DSL，不运行这些生成脚本。\n- 运行 \`powershell -ExecutionPolicy Bypass -File ./verify-package.ps1\`，通过Go临时overlay调用真实ParsePluginPackage和LoadInstalledProviders，不修改backend源码。\n\n交付使用同级 xiaomi-mimo-all-models.zip：先解压，再逐个导入五个独立.yingce-plugin，外层ZIP不能直接导入。每个独立包根ID等于其Provider ID，完整docs/schema共享；不要同时安装组合包和单包，以免Provider ID重复。组合包在源码目录combined/xiaomi-mimo.yingce-plugin中保留供开发使用，避免被顶层官方包扫描发现；旧宿主注册表按缩进后长度检查时可能无法安装组合包。\n\nnamespace/provider ID/frontend selected ID保持一致。完整native body可透传；统一输入冲突与已知不支持字段在BuildCreate拒绝，Agent原生字段由调用方与上游校验。TTS当前只运行非流JSON音频，stream:true明确失败；PCM原始字节可保存但不承诺浏览器直接播放。没有使用真实Key、请求收费模型或安装生产。\n`;
+  const readme=`# Xiaomi MiMo 全模型协议插件\n\n七个现行模型、五个独立Provider，覆盖Chat、Responses、Anthropic、ASR和TTS/音色克隆/音色设计。使用官方 https://api.xiaomimimo.com 与Bearer鉴权，不调用虚构音频端点。\n\n- 完整字段、嵌套union、返回、SSE与宿主限制：[接口合同](docs/interface.md)。\n- 调用方JSON Schema：[options.schema.json](docs/options.schema.json)。\n- 七模型示例与反例：[examples.json](docs/examples.json)，运行 \`bun validate.mjs\` 验证。\n- 运行 \`powershell -ExecutionPolicy Bypass -File ./package.ps1 -TTSOnly\` 重建 TTS 1.0.1、组合包和交付 ZIP，保留其余独立包。省略 \`-TTSOnly\` 则重建全部同级包。安装包只执行manifest DSL。\n- 运行 \`powershell -ExecutionPolicy Bypass -File ./verify-package.ps1\`，通过Go临时overlay调用真实ParsePluginPackage和LoadInstalledProviders，不修改backend源码。\n\n交付使用同级 xiaomi-mimo-all-models.zip：先解压，再逐个导入五个独立.yingce-plugin，外层ZIP不能直接导入。每个独立包根ID等于其Provider ID，完整docs/schema共享；不要同时安装组合包和单包，以免Provider ID重复。组合包在源码目录combined/xiaomi-mimo.yingce-plugin中保留供开发使用，避免被顶层官方包扫描发现；旧宿主注册表按缩进后长度检查时可能无法安装组合包。\n\nnamespace/provider ID/frontend selected ID保持一致。完整native body可透传；统一输入冲突与已知不支持字段在BuildCreate拒绝，Agent原生字段由调用方与上游校验。TTS当前只运行非流JSON音频，stream:true明确失败；PCM原始字节可保存但不承诺浏览器直接播放。没有使用真实Key、请求收费模型或安装生产。\n`;
   return {doc,readme};
 }

@@ -1,5 +1,6 @@
 import { defaultImageCapabilityConfig, modelCapabilityConfigFor, STANDARD_IMAGE_SIZE_VALUES, videoDurationAllowed, videoProfileForOperation, type ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { preserveImageSettings, preserveVideoSettings, preserveVideoBoolean, resolvedMediaConfig } from "@/lib/media-settings";
+import { mimoTtsVariant } from "@/lib/audio-generation";
 import { videoResolutionComparisonKey } from "@/lib/video-generation-options";
 import { imageParameterRequest, imageParameterDefaults, imageParameterAccepts } from "./image-parameters";
 import { imageSizePresets } from "@/lib/image-size-presets";
@@ -43,6 +44,7 @@ export type ModelReferenceLimits = {
  * 或 1 张参考图片，两者不能同时使用。
  */
 export function audioReferenceCapacity(config: AiConfig, model: string) {
+    if (mimoTtsVariant(config, model) === "clone") return 1;
     const protocol = audioProtocol(config, model);
     return protocol === "doubao-streaming-tts" || protocol === "evolink-seed-audio" ? 3 : 0;
 }
@@ -178,6 +180,8 @@ export function modelCompatibilityError(config: AiConfig, model: string, require
     if (isDoubaoAudioModel(config, model)) return doubaoAudioInputError(input);
     if (input.imageCount > 0 || input.videoCount > 0) return "音频模型不能连接参考图片或参考视频";
     if (input.characterCount > 1) return "角色配音一次只能引用一个角色卡";
+    const mimo = mimoTtsVariant(config, model);
+    if (mimo === "preset" || mimo === "design") return "";
     const maxAudios = audioReferenceCapacity(config, model);
     if (input.audioCount > maxAudios) {
         return maxAudios > 0 ? `当前音频模型最多支持 ${maxAudios} 个参考音频` : "当前音频模型不支持参考音频";
@@ -335,7 +339,7 @@ export function compatibleModelInGroup(config: AiConfig, models: string[], requi
 
 export function resolveCompatibleModel(config: AiConfig, selected: string, requirements?: ModelRequirements) {
     if (!requirements?.capability) return selected;
-    if (selected && (requirements.capability === "image" || requirements.capability === "video")) return selected;
+    if (selected && (requirements.capability === "image" || requirements.capability === "video" || (requirements.capability === "audio" && mimoTtsVariant(config, selected)))) return selected;
     const options = selectableModelsByCapability(config, requirements.capability);
     if (!options.length) return selected;
     const selectedGroup = groupModelsByDisplayName(config, options).find((group) => group.models.includes(selected));

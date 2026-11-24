@@ -16,8 +16,29 @@ import (
 	"testing"
 	"time"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 )
+
+func TestXiaomiMiMoTTSCanvasOptions(t *testing.T) {
+	input := canvasGenerationInput{Mode: "audio", Prompt: "夜空", Config: providerConfig{InterfaceType: "xiaomi-mimo-tts", Model: "mimo-v2.5-tts", AudioSinging: true}}
+	if req := protocolRequestFromInput(input); req.Prompt != "(唱歌)夜空" {
+		t.Fatalf("singing prompt = %q", req.Prompt)
+	}
+	input.Prompt = "（singing）夜空"
+	if req := protocolRequestFromInput(input); req.Prompt != input.Prompt {
+		t.Fatalf("existing singing tag changed: %q", req.Prompt)
+	}
+	input.Config.Model = "mimo-v2.5-tts-voicedesign"
+	input.Prompt = "夜空"
+	if req := protocolRequestFromInput(input); req.Prompt != input.Prompt {
+		t.Fatalf("design prompt changed: %q", req.Prompt)
+	}
+	cm := model.ChannelModel{Capability: "audio", Protocol: "xiaomi-mimo-tts", ModelKey: "my-studio-voice", ProviderModelKey: "mimo-v2.5-tts-voiceclone"}
+	if variant := channelModelAudioVariant(&cm); variant != "clone" {
+		t.Fatalf("aliased voice clone variant = %q", variant)
+	}
+}
 
 func mimoInstalledRegistry(t *testing.T) *protocol.Registry {
 	t.Helper()
@@ -41,6 +62,43 @@ func mimoInstalledRegistry(t *testing.T) *protocol.Registry {
 		}
 	}
 	return center.registrySnapshot()
+}
+
+func TestXiaomiMiMoTTSUpgradeKeepsProviderID(t *testing.T) {
+	const id = "xiaomi-mimo-tts"
+	const name = id + ".yingce-plugin"
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", t.TempDir())
+	center, err := newPluginRuntime(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := protocol.ParsePluginPackage(updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Manifest.Metadata.ID != id || pkg.Manifest.Metadata.Version != "1.0.1" {
+		t.Fatalf("updated package identity = %s@%s", pkg.Manifest.Metadata.ID, pkg.Manifest.Metadata.Version)
+	}
+	// A synthetic prior upload isolates the registry's same-ID version transition.
+	previous := bytes.Replace(pkg.ManifestRaw, []byte(`"version":"1.0.1"`), []byte(`"version":"1.0.0"`), 1)
+	if _, err := center.install(testPluginPackage(t, previous), name); err != nil {
+		t.Fatal(err)
+	}
+	ctx := withProtocolRegistry(context.Background(), center.registrySnapshot())
+	if adapter, ok := declarativeProtocolAdapterForContext(ctx, id); !ok || adapter.Metadata().Version != "1.0.0" {
+		t.Fatalf("prior provider missing or version changed")
+	}
+	if _, err := center.install(updated, name); err != nil {
+		t.Fatal(err)
+	}
+	ctx = withProtocolRegistry(context.Background(), center.registrySnapshot())
+	if adapter, ok := declarativeProtocolAdapterForContext(ctx, id); !ok || adapter.Metadata().Version != "1.0.1" {
+		t.Fatalf("upgraded provider missing or version unchanged")
+	}
 }
 
 func mimoWAVFixture() []byte {
@@ -122,7 +180,8 @@ func TestXiaomiMiMoInstalledHTTPModels(t *testing.T) {
 				case "mimo-v2.5-tts":
 					input.Config.AudioVoice = "冰糖"
 				case "mimo-v2.5-tts-voiceclone":
-					input.ReferenceAudios = []providerMedia{{DataURL: reference, MimeType: "audio/wav", Type: "audio"}}
+					input.ReferenceAudios = []providerMedia{{URL: "https://media.example/reference.wav", DataURL: reference, MimeType: "audio/wav", Type: "audio"}}
+					input.Config.AudioVoice = "alloy"
 				case "mimo-v2.5-tts-voicedesign":
 					input.Config.AudioInstructions = "温柔沉稳的中文女性"
 					options["audio"] = map[string]any{"optimize_text_preview": false}

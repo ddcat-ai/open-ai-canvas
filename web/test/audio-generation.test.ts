@@ -89,13 +89,16 @@ describe("MiMo preset TTS voice handling", () => {
         expect(normalizeAudioVoiceForConfig(mimo(), "Mia")).toBe("Mia");
     });
 
-    test("keeps the OpenAI voice list for non-preset MiMo models", () => {
-        expect(normalizeAudioVoiceForConfig(mimo("mimo-v2.5-tts-voiceclone"), "alloy")).toBe("alloy");
+    test("omits preset voices for clone and design", () => {
+        expect(normalizeAudioVoiceForConfig(mimo("mimo-v2.5-tts-voiceclone"), "alloy")).toBe("");
+        expect(normalizeAudioVoiceForConfig(mimo("mimo-v2.5-tts-voicedesign"), "冰糖")).toBe("");
     });
 
-    test("limits formats to the ones the plugin accepts", () => {
-        expect(audioFormatOptionsForConfig(mimo()).map((item) => item.value)).toEqual(["mp3", "wav", "pcm"]);
-        expect(normalizeAudioFormatForConfig(mimo(), "opus")).toBe("mp3");
-        expect(normalizeAudioFormatForConfig(mimo(), "wav")).toBe("wav");
+    test("offers playable output formats for all three models", () => {
+        for (const model of ["mimo-v2.5-tts", "mimo-v2.5-tts-voiceclone", "mimo-v2.5-tts-voicedesign"]) {
+            expect(audioFormatOptionsForConfig(mimo(model)).map((item) => item.value)).toEqual(["wav", "mp3"]);
+            expect(normalizeAudioFormatForConfig(mimo(model), "opus")).toBe("wav");
+            expect(normalizeAudioFormatForConfig(mimo(model), "mp3")).toBe("mp3");
+        }
     });
 });

@@ -380,6 +380,7 @@ export type CanvasNodeMetadata = {
     audioMode?: string;
     audioVoiceBindings?: Array<{ characterNodeId: string; audioNodeId: string }>;
     audioFormat?: string;
+    audioSinging?: boolean;
     audioSpeed?: string;
     audioLanguage?: string;
     audioDialect?: string;

@@ -20,6 +20,25 @@ const config = {
 };
 
 describe("canvas audio settings", () => {
+    test("renders controls for the selected MiMo variant and retains singing in the canvas contract", () => {
+        const models = ["mimo-v2.5-tts", "mimo-v2.5-tts-voiceclone", "mimo-v2.5-tts-voicedesign"];
+        const channels = [createModelChannel({ id: "mimo", models, interfaceType: "xiaomi-mimo-tts" })];
+        const render = (model: string) => renderToStaticMarkup(<AudioSettingsPanel config={{ ...defaultConfig, channels, model }} theme={theme} onConfigChange={() => {}} />);
+        const [preset, clone, design] = models.map(render);
+        expect(preset).toContain("唱歌");
+        expect(preset).toContain('aria-label="音色"');
+        expect(preset).not.toContain("参考音频（必填");
+        expect(clone).toContain("参考音频（必填");
+        expect(clone).not.toContain('aria-label="音色"');
+        expect(design).toContain('aria-label="声音设计描述"');
+        expect(design).toContain('aria-required="true"');
+        expect(design).not.toContain("唱歌");
+        for (const html of [preset, clone, design]) expect(html).not.toContain("自定义语速");
+        const node = { id: "mimo-tts", type: CanvasNodeType.Audio, metadata: { model: models[0] } } as CanvasNodeData;
+        const edited = synchronizeGenerationSpec(node, { audioSinging: true });
+        expect(readNodeGenerationSpec(edited)?.options.audioSinging).toBe(true);
+        expect(buildNodeConfig({ ...defaultConfig, channels }, edited, "audio", { capability: "audio" }).audioSinging).toBe(true);
+    });
     test("stale voice bindings remain recoverable without crashing", () => {
         const html = renderToStaticMarkup(
             <AudioSettingsPanel

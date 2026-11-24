@@ -1,10 +1,23 @@
 import { expect, test } from "bun:test";
 import { defaultModelCapabilityConfig } from "../src/lib/model-capabilities";
 import { modelQuoteRequest } from "../src/lib/model-pricing";
-import { creationVideoConfig, creationVideoSettings } from "../src/pages/create/creation-generation-config";
+import { creationAudioConfig, creationAudioSettings, creationVideoConfig, creationVideoSettings } from "../src/pages/create/creation-generation-config";
 import { normalizeCreationComposerPreferences } from "../src/stores/use-creation-preferences-store";
 import { prepareBackendGenerationTask } from "../src/services/api/generation-task";
-import { defaultConfig, type AiConfig } from "../src/stores/use-config-store";
+import { createModelChannel, defaultConfig, type AiConfig } from "../src/stores/use-config-store";
+
+test("语音创作切换模型并从历史恢复时只提交目标模型参数", async () => {
+    const models = ["mimo-v2.5-tts", "mimo-v2.5-tts-voiceclone", "mimo-v2.5-tts-voicedesign"];
+    const config = { ...defaultConfig, channels: [createModelChannel({ id: "mimo", name: "MiMo", interfaceType: "xiaomi-mimo-tts", models })] };
+    const preset = creationAudioConfig(config, models[0], { audioVoice: "冰糖", audioSinging: true, audioFormat: "mp3" });
+    expect(creationAudioSettings(preset)).toMatchObject({ audioVoice: "冰糖", audioSinging: "true", audioFormat: "mp3" });
+    const design = creationAudioConfig(preset, models[2], { audioInstructions: "低沉温和", audioVoice: "冰糖", audioSinging: true });
+    const saved = JSON.parse(JSON.stringify(creationAudioSettings(design)));
+    expect(saved).toEqual({ audioFormat: "wav", audioInstructions: "低沉温和" });
+    const restored = creationAudioConfig(config, models[2], saved);
+    const task = await prepareBackendGenerationTask({ mode: "audio", prompt: "这是一句台词。", config: restored, retryOf: "previous-task" });
+    expect(task.input.config).toMatchObject({ model: models[2], audioInstructions: "低沉温和", audioMode: "tts", audioVoice: undefined, audioSinging: undefined });
+});
 
 function videoConfig(generateAudio: { supported: boolean; default: boolean }): AiConfig {
     const capabilityConfig = defaultModelCapabilityConfig();

@@ -204,7 +204,7 @@ export function generationSpecMetadata(spec: GenerationSpec): CanvasNodeMetadata
     for (const field of GENERATION_OPTION_FIELDS) {
         if (!(field.modes as readonly string[]).includes(spec.mode)) continue;
         const value = spec.options[field.name as keyof Options];
-        result[field.node] = value === undefined ? undefined : field.node === "count" ? value : String(value);
+        result[field.node] = value === undefined ? undefined : field.node === "count" || field.node === "audioSinging" ? value : String(value);
     }
     if (spec.modelSelection?.kind === "channel") result.model = encodeChannelModel(spec.modelSelection.channelId, spec.modelSelection.modelKey);
     return result as CanvasNodeMetadata;

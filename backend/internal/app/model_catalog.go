@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"yingce/backend/internal/imagebilling"
@@ -77,6 +78,7 @@ type PublicChannelModel struct {
 	Capability       string                        `json:"capability"`
 	Protocol         model.ChannelInterfaceType    `json:"protocol"`
 	TextWire         string                        `json:"textWire,omitempty"`
+	AudioVariant     string                        `json:"audioVariant,omitempty"`
 	CapabilityConfig map[string]any                `json:"capabilityConfig,omitempty"`
 	DefaultOptions   map[string]any                `json:"defaultOptions,omitempty"`
 	PriceTiers       []PublicChannelModelPriceTier `json:"priceTiers"`
@@ -207,6 +209,22 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 	return result, nil
 }
 
+func channelModelAudioVariant(cm *model.ChannelModel) string {
+	if cm.Capability != "audio" || cm.Protocol != "xiaomi-mimo-tts" {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(firstNonEmpty(cm.ProviderModelKey, cm.ModelKey))) {
+	case "mimo-v2.5-tts":
+		return "preset"
+	case "mimo-v2.5-tts-voiceclone":
+		return "clone"
+	case "mimo-v2.5-tts-voicedesign":
+		return "design"
+	default:
+		return ""
+	}
+}
+
 // sanitizeChannelModel 脱敏渠道模型，只保留用户可见且可执行的信息。
 // 能力 JSON 无效时返回错误，由目录聚合层执行“隔离 + 告警”，禁止发布缺失能力合同的模型。
 func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {
@@ -285,6 +303,7 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 		Capability:       cm.Capability,
 		Protocol:         cm.Protocol,
 		TextWire:         s.textModelWire(cm.Capability, cm.Protocol),
+		AudioVariant:     channelModelAudioVariant(cm),
 		CapabilityConfig: capabilityConfig,
 		DefaultOptions:   defaultOptions,
 		PriceTiers:       publicTiers,

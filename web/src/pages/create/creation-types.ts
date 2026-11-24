@@ -9,7 +9,17 @@ import { currentLocale, translate } from "@/i18n";
 export type { CreationMode };
 
 export type CreationStatus = "streaming" | "pending" | "done" | "error" | "cancelled";
-export type CreationSettings = { ratio: string; seconds: string; quality: string; videoQuality: string; count: string };
+export type CreationSettings = {
+    ratio: string;
+    seconds: string;
+    quality: string;
+    videoQuality: string;
+    count: string;
+    audioVoice?: string;
+    audioFormat?: string;
+    audioInstructions?: string;
+    audioSinging?: "true" | "false";
+};
 export type CreationRetryContext = GenerationRetryContext & { retryContextsByBatchIndex?: GenerationRetryContext[] };
 
 export type CreationMessage = {
@@ -60,6 +70,9 @@ export const modeLabels: Record<CreationMode, string> = {
     get video() {
         return translate("create.mode.video");
     },
+    get audio() {
+        return translate("create.kind.audio");
+    },
 };
 export const defaultCreationMode: CreationMode = "image";
 export const shotScriptLabels: Record<CreationMode, string> = {
@@ -71,6 +84,9 @@ export const shotScriptLabels: Record<CreationMode, string> = {
     },
     get video() {
         return translate("create.shotScript.video");
+    },
+    get audio() {
+        return translate("create.kind.audio");
     },
 };
 export const ratioOptions = [

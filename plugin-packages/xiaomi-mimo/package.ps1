@@ -1,6 +1,10 @@
-param([string]$Bun = 'D:\yinghua\.local\tools\bun-windows-x64-baseline\bun.exe')
+param(
+  [string]$Bun = 'D:\yinghua\.local\tools\bun-windows-x64-baseline\bun.exe',
+  [switch]$TTSOnly
+)
 $ErrorActionPreference = 'Stop'
-& $Bun (Join-Path $PSScriptRoot 'source.mjs')
+$generatorArgs = @(if ($TTSOnly) { '--tts-only' })
+& $Bun (Join-Path $PSScriptRoot 'source.mjs') @generatorArgs
 if ($LASTEXITCODE -ne 0) { throw 'Manifest generation failed' }
 & $Bun (Join-Path $PSScriptRoot 'validate.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'Schema examples failed' }
@@ -37,9 +41,15 @@ $outer = @(@{Name='README.md'; Source=(Join-Path $PSScriptRoot 'split/README.md'
 $artifacts = @($compound)
 foreach ($id in @('xiaomi-mimo-chat','xiaomi-mimo-responses','xiaomi-mimo-anthropic','xiaomi-mimo-asr','xiaomi-mimo-tts')) {
   $single = Join-Path $PSScriptRoot ('../' + $id + '.yingce-plugin')
-  $singleShared = @($shared | Where-Object { $_.Name -ne 'docs/interface.md' })
-  $singleShared += @{Name='docs/interface.md'; Source=(Join-Path $PSScriptRoot ('split/' + $id + '.interface.md'))}
-  Write-Package $single (@(@{Name='manifest.json'; Source=(Join-Path $PSScriptRoot ('split/' + $id + '.json'))}) + $singleShared)
+  if (!$TTSOnly -or $id -eq 'xiaomi-mimo-tts') {
+    $singleShared = @($shared | Where-Object { $_.Name -ne 'docs/interface.md' })
+    $singleShared += @{Name='docs/interface.md'; Source=(Join-Path $PSScriptRoot ('split/' + $id + '.interface.md'))}
+    Write-Package $single (@(@{Name='manifest.json'; Source=(Join-Path $PSScriptRoot ('split/' + $id + '.json'))}) + $singleShared)
+  }
+  if ($TTSOnly -and $id -eq 'xiaomi-mimo-tts') {
+    $ttsMirror = Join-Path $PSScriptRoot '../xiaomi-mimo-all-models/xiaomi-mimo-tts.yingce-plugin'
+    Copy-Item -LiteralPath $single -Destination $ttsMirror
+  }
   $outer += @{Name=($id + '.yingce-plugin'); Source=[System.IO.Path]::GetFullPath($single)}
   $artifacts += $single
 }

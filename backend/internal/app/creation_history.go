@@ -178,8 +178,12 @@ func historyPayload(input map[string]any, id string) (string, []string, time.Tim
 			if !ok {
 				return "", nil, time.Time{}, BadAuthRequest("无效的创作参数")
 			}
+			fields := " ratio seconds quality videoQuality count "
+			if input["mode"] == "audio" {
+				fields += "audioVoice audioFormat audioInstructions audioSinging "
+			}
 			for k, v := range settings {
-				if !strings.Contains(" ratio seconds quality videoQuality count ", " "+k+" ") {
+				if k == "" || strings.Contains(k, " ") || !strings.Contains(fields, " "+k+" ") {
 					return "", nil, time.Time{}, BadAuthRequest("不支持的创作参数")
 				}
 				if _, ok := v.(string); !ok {

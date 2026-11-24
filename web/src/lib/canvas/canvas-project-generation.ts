@@ -1,4 +1,5 @@
 import { resolvedMediaConfig } from "@/lib/media-settings";
+import { mimoTtsVariant } from "@/lib/audio-generation";
 import { type GenerationTask } from "@/services/api/task-center";
 import { backendProviderConfig, logicalModelIDForConfig, runBackendGenerationTask, type GenerationTaskDependencies } from "@/services/api/generation-task";
 import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, normalizeRunningHubCapability, type AiConfig, type WorkflowFieldMapping } from "@/stores/use-config-store";
@@ -61,11 +62,14 @@ export async function runBackendCanvasGenerationTask(
     dependencies?: GenerationTaskDependencies,
 ) {
     if (mode === "image") assertCanvasImageReferenceLimit(config, referenceImages);
+    const mimo = mode === "audio" && config.taskWorkflowProvider !== "runninghub" ? mimoTtsVariant(config) : undefined;
+    const spokenText = mimo && referenceAudios.length ? prompt.replace(/@(?:音频|audio)[1-9]\d*(?![a-z0-9_])/gi, "").trim() : prompt;
+    if (mimo && !spokenText.trim()) throw new Error("请输入要合成的正文");
     return runBackendGenerationTask(
         {
             projectId,
             mode,
-            prompt,
+            prompt: spokenText,
             config,
             referenceImages,
             referenceVideos,
@@ -250,6 +254,7 @@ export function buildAudioGenerationMetadata(config: AiConfig): CanvasNodeMetada
         audioLanguage: config.audioLanguage,
         audioDialect: config.audioDialect,
         audioInstructions: config.audioInstructions,
+        audioSinging: config.audioSinging,
         audioEmotionControlMethod: config.audioEmotionControlMethod,
         audioEmotionRandom: config.audioEmotionRandom,
         audioEmotionHappy: config.audioEmotionHappy,
@@ -475,6 +480,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         audioLanguage: node?.metadata?.audioLanguage ?? config.audioLanguage ?? defaultConfig.audioLanguage,
         audioDialect: node?.metadata?.audioDialect ?? config.audioDialect ?? defaultConfig.audioDialect,
         audioInstructions: node?.metadata?.audioInstructions ?? config.audioInstructions ?? defaultConfig.audioInstructions,
+        audioSinging: node?.metadata?.audioSinging,
         count: String(node?.metadata?.count ?? (mode === "image" ? config.canvasImageCount || config.count || defaultConfig.count : config.count || defaultConfig.count)),
     };
     const imageSize = mode === "image" ? requestedConfig.size : undefined;

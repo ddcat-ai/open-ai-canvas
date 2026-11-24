@@ -72,8 +72,8 @@ export function CreationMessageView({
                 <span className="creation-message-mark">
                     <Orbit />
                 </span>
-                <strong>{mode === "image" ? "图像生成" : "视频生成"}</strong>
-                {item.status === "done" ? <span className="creation-message-progress-copy">你的{mode === "video" ? "视频" : "图像"}已创建</span> : null}
+                <strong>{{ image: "图像生成", video: "视频生成", audio: "语音生成" }[mode]}</strong>
+                {item.status === "done" ? <span className="creation-message-progress-copy">你的{{ image: "图像", video: "视频", audio: "语音" }[mode]}已创建</span> : null}
                 {item.status === "done" ? (
                     <button type="button" className="creation-message-variant-action" onClick={onCreateVariant}>
                         <RefreshCw />
@@ -319,7 +319,7 @@ export function MediaResult({
             };
         }
         // 历史记录只把 URL 当作短期 hint；真正恢复依赖稳定 storageKey，展示 URL 由访问缓存按需续签。
-        const resolver = item.mode === "video" ? resolveMediaUrl : resolveImageUrl;
+        const resolver = item.mode === "video" || item.mode === "audio" ? resolveMediaUrl : resolveImageUrl;
         void Promise.all(
             resultStorageKeys.map(async (storageKey, index) => {
                 if (resourceIdFromStorageKey(storageKey)) {
@@ -339,6 +339,7 @@ export function MediaResult({
     }, [item.id, item.mode, resultStorageKeys.join("|"), storedResultUrls.join("|")]);
 
     const isVideo = item.mode === "video";
+    const isAudio = item.mode === "audio";
     // 每个结果的加载状态与重试次数按 storageKey 记录；重试会换一个元素重新请求，并强制续签访问地址。
     const [mediaStates, setMediaStates] = useState<Record<string, "loaded" | "error">>({});
     const [mediaAttempts, setMediaAttempts] = useState<Record<string, number>>({});
@@ -390,7 +391,7 @@ export function MediaResult({
     const videoKey = resultEntries[0]?.key || resultStorageKeys[0] || "video";
     const videoState = displayResultUrls[0] ? mediaStates[videoKey] || "loading" : "loading";
     // 远端地址还在解析的结果位先按同样尺寸占位，不让结果区塌成一行操作按钮。
-    const pendingImageKeys = !isVideo && resolving ? resultStorageKeys.filter((storageKey) => !resultEntries.some((entry) => entry.key === storageKey)) : [];
+    const pendingImageKeys = !isVideo && !isAudio && resolving ? resultStorageKeys.filter((storageKey) => !resultEntries.some((entry) => entry.key === storageKey)) : [];
     return (
         <div className="creation-media-result">
             {isVideo ? (
@@ -415,6 +416,23 @@ export function MediaResult({
                         预览视频
                     </span>
                 </button>
+            ) : isAudio ? (
+                <div className="flex flex-col gap-2 px-3 py-2">
+                    {resultEntries.map(({ key, url }) =>
+                        mediaStates[key] === "error" ? (
+                            <Button key={key} size="small" onClick={() => retryResultMedia(key)}>
+                                语音加载失败，重新加载
+                            </Button>
+                        ) : (
+                            <audio key={`${key}:${mediaAttempts[key] || 0}`} className="w-full" aria-label="播放生成的语音" controls preload="metadata" src={url} onError={() => markResultMedia(key, "error")} />
+                        ),
+                    )}
+                    {resolving && !resultEntries.length ? (
+                        <span role="status" className="text-xs">
+                            正在加载语音…
+                        </span>
+                    ) : null}
+                </div>
             ) : (
                 <div className="creation-image-result-grid">
                     {resultEntries.map(({ key, url }) => (
@@ -466,7 +484,7 @@ export function MediaResult({
                 </div>
             )}
             <div className="creation-media-actions">
-                <span>{isVideo ? "视频结果" : `${displayResultUrls.length} 张图片`}</span>
+                <span>{isAudio ? "语音结果" : isVideo ? "视频结果" : `${displayResultUrls.length} 张图片`}</span>
                 <Button type="link" size="small" loading={openingCanvas} disabled={!canContinueWithResults} title={canContinueWithResults ? undefined : "素材保存完成后才能转入画布"} onClick={() => onContinueCanvas(resultAssetIds)}>
                     添加到画布
                 </Button>
@@ -494,7 +512,7 @@ export function MediaResult({
  */
 export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRetry: () => void }) {
     const mode: CreationMode = item.mode || "image";
-    const kind = mode === "video" ? "video" : "image";
+    const kind = mode === "video" || mode === "audio" ? mode : "image";
     const phase: GenerationPhase = item.taskIds?.length ? generationTaskPhase({ status: item.generationStatus || "running", stage: item.generationStage, mediaStage: item.generationMediaStage }) : "submitting";
     const uncertain = phase === "uncertain";
     const progress =
@@ -505,9 +523,9 @@ export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: {
             : null;
     const elapsed = useTaskElapsed(item.createdAt);
     const hint = generationPhaseHint(phase, kind, item.generationStage);
-    const aspectRatio = creationMediaAspectRatio(item.settings?.ratio, mode);
+    const aspectRatio = mode === "audio" ? "3 / 1" : creationMediaAspectRatio(item.settings?.ratio, mode);
     const specs = creationPendingSpecs(item);
-    const Icon = mode === "video" ? Film : ImageIcon;
+    const Icon = mode === "audio" ? Music2 : mode === "video" ? Film : ImageIcon;
     return (
         <div
             className={`creation-media-pending is-${mode}`}
@@ -564,6 +582,7 @@ function CreationResultMediaError({ label }: { label: string }) {
 function creationPendingSpecs(item: CreationMessage) {
     const settings = item.settings;
     if (!settings) return "";
+    if (item.mode === "audio") return settings.audioFormat?.toUpperCase() || "";
     const ratio = settings.ratio && settings.ratio.toLowerCase() !== "auto" ? settings.ratio : "";
     if (item.mode === "video") return [ratio, settings.seconds ? `${settings.seconds} 秒` : "", settings.videoQuality ? `${settings.videoQuality.replace(/p$/i, "")}P` : ""].filter(Boolean).join(" · ");
     const count = Number(settings.count) || 1;

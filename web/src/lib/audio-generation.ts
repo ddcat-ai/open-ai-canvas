@@ -1,4 +1,5 @@
 import { doubaoAudioVoiceOptions, doubaoDefaultAudioVoice } from "@/lib/doubao-audio-voices";
+import { mimoTtsReferenceMimeType } from "@/lib/mimo-tts";
 import { modelOptionName } from "@/stores/config-model-options";
 import { resolveModelRequestConfig } from "@/stores/use-config-store";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -35,12 +36,9 @@ export const mimoAudioVoiceOptions = [
 ];
 
 export const mimoAudioFormatOptions = [
-    { value: "mp3", label: "MP3" },
     { value: "wav", label: "WAV" },
-    { value: "pcm", label: "PCM" },
+    { value: "mp3", label: "MP3" },
 ];
-
-const platformAudioVoiceValues = new Set(openAIAudioVoiceOptions.map((item) => item.value));
 
 export const miniMaxAudioVoiceOptions = [
     { value: "male-qn-qingse", label: "青涩青年" },
@@ -140,12 +138,35 @@ export function isDoubaoAudioConfig(config: AiConfig) {
     return resolveModelRequestConfig(config, config.model || config.audioModel).interfaceType === "doubao-streaming-tts";
 }
 
-/** 只有选中 MiMo 预置 TTS 时才展示官方音色；voiceclone/voicedesign 不套用这套选项。 */
-export function isMimoPresetAudioConfig(config: AiConfig) {
-    const value = config.model || config.audioModel;
-    if (!value) return false;
+export function mimoTtsVariant(config: AiConfig, value = config.model || config.audioModel) {
+    if (!value) return undefined;
     const resolved = resolveModelRequestConfig(config, value);
-    return resolved.interfaceType === "xiaomi-mimo-tts" && modelOptionName(value) === "mimo-v2.5-tts";
+    if (resolved.interfaceType !== "xiaomi-mimo-tts" && resolved.audioVariant === undefined) return undefined;
+    if (resolved.audioVariant) return resolved.audioVariant;
+    switch (modelOptionName(value).trim().toLowerCase()) {
+        case "mimo-v2.5-tts":
+            return "preset";
+        case "mimo-v2.5-tts-voiceclone":
+            return "clone";
+        case "mimo-v2.5-tts-voicedesign":
+            return "design";
+    }
+}
+
+export function isMimoPresetAudioConfig(config: AiConfig) {
+    return mimoTtsVariant(config) === "preset";
+}
+
+export function mimoTtsInputError(config: AiConfig, audios: ReadonlyArray<{ type?: string; name?: string; bytes?: number }>) {
+    const variant = mimoTtsVariant(config);
+    if (variant === "design" && !config.audioInstructions?.trim()) return "请填写声音设计描述";
+    if (variant !== "clone") return "";
+    if (audios.length !== 1) return "声音复刻需要且仅支持一段参考音频";
+    const { type = "", name = "", bytes } = audios[0];
+    const mime = type.toLowerCase().split(";")[0].trim();
+    if (((mime && mime !== "application/octet-stream") || /\.[a-z0-9]{2,5}$/i.test(name)) && !mimoTtsReferenceMimeType({ type, name })) return "声音复刻只支持 WAV 或 MP3 参考音频";
+    if (bytes && bytes > 7_500_000) return "参考音频 Base64 编码后不能超过 10 MB，请裁剪后重试";
+    return "";
 }
 
 export function isMiniMaxSpeechConfig(config: AiConfig) {
@@ -161,22 +182,22 @@ export function isEvoLinkQwenAudioConfig(config: AiConfig) {
 }
 
 export function audioVoiceOptionsForConfig(config: AiConfig) {
-    if (isMimoPresetAudioConfig(config)) return mimoAudioVoiceOptions;
+    const mimo = mimoTtsVariant(config);
+    if (mimo) return mimo === "preset" ? mimoAudioVoiceOptions : [];
     return isEvoLinkSeedAudioConfig(config) ? [] : isEvoLinkQwenAudioConfig(config) ? qwenAudioVoiceOptions : isDoubaoAudioConfig(config) ? doubaoAudioVoiceOptions : isMiniMaxSpeechConfig(config) ? miniMaxAudioVoiceOptions : openAIAudioVoiceOptions;
 }
 
 export function audioFormatOptionsForConfig(config: AiConfig) {
-    if (isMimoPresetAudioConfig(config)) return mimoAudioFormatOptions;
+    if (mimoTtsVariant(config)) return mimoAudioFormatOptions;
     return isEvoLinkQwenAudioConfig(config) ? qwenAudioFormatOptions : isDoubaoAudioConfig(config) || isEvoLinkSeedAudioConfig(config) ? doubaoAudioFormatOptions : isMiniMaxSpeechConfig(config) ? miniMaxAudioFormatOptions : openAIAudioFormatOptions;
 }
 
 export function normalizeAudioVoiceForConfig(config: AiConfig, value: string) {
     if (isEvoLinkSeedAudioConfig(config)) return "";
     const normalized = String(value || "").trim();
-    if (isMimoPresetAudioConfig(config)) {
-        // 平台默认 alloy、历史保存的 OpenAI 音色与空值统一落到 MiMo 官方默认音色。
-        return platformAudioVoiceValues.has(normalized) || !normalized ? "mimo_default" : normalized;
-    }
+    const mimo = mimoTtsVariant(config);
+    if (mimo === "preset") return mimoAudioVoiceOptions.some((item) => item.value === normalized) ? normalized : "mimo_default";
+    if (mimo) return "";
     const options = audioVoiceOptionsForConfig(config);
     if (isDoubaoAudioConfig(config)) {
         if (!normalized || normalized === "alloy") return "";
@@ -194,7 +215,7 @@ export function normalizeAudioVoiceForConfig(config: AiConfig, value: string) {
 
 export function normalizeAudioFormatForConfig(config: AiConfig, value: string) {
     const options = audioFormatOptionsForConfig(config);
-    return options.some((item) => item.value === value) ? value : "mp3";
+    return options.some((item) => item.value === value) ? value : mimoTtsVariant(config) ? "wav" : "mp3";
 }
 
 export function audioVoiceLabelForConfig(config: AiConfig, value: string) {
@@ -205,6 +226,10 @@ export function audioVoiceLabelForConfig(config: AiConfig, value: string) {
 }
 
 export function canvasAudioSource(config: AiConfig, referenceLabels: string[]) {
+    const mimo = mimoTtsVariant(config);
+    if (mimo === "clone") return { mode: "unified_edit", label: referenceLabels[0] ? `参考音色：${referenceLabels[0]}` : "声音复刻" };
+    if (mimo === "design") return { mode: "tts", label: "声音设计" };
+    if (mimo === "preset") return { mode: "tts", label: `${audioVoiceLabelForConfig(config, config.audioVoice)}${config.audioSinging ? " · 唱歌" : ""}` };
     const mode = config.audioMode === "tts" || config.audioMode === "unified_edit" ? config.audioMode : referenceLabels.length ? "unified_edit" : "tts";
     if (mode === "unified_edit" && referenceLabels.length) {
         return { mode, label: referenceLabels.length === 1 ? `参考音色：${referenceLabels[0]}` : `参考音色：${referenceLabels.length} 段` };

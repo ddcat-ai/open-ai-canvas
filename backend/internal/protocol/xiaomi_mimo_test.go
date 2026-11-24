@@ -144,6 +144,75 @@ func TestXiaomiMiMoAudioModelsAndFormats(t *testing.T) {
 	}
 }
 
+func TestXiaomiMiMoTTSCanonicalCloneReference(t *testing.T) {
+	const id = "xiaomi-mimo-tts"
+	const sample = "data:audio/mpeg;base64,QUJD"
+	a := mimoProtocolAdapter(t, id)
+	if a.Metadata().Version != "1.0.1" {
+		t.Fatalf("TTS plugin version = %q", a.Metadata().Version)
+	}
+	ref := MediaReference{Kind: "audio", URL: "https://media.example/sample.mp3", DataURL: sample}
+	req := GenerationRequest{
+		Capability: CapabilityAudio, Model: "mimo-v2.5-tts-voiceclone",
+		Audios: []MediaReference{ref}, Inputs: []MediaReference{ref},
+		Extra:           map[string]any{"audioVoice": "alloy", "audioFormat": "mp3"},
+		ProviderOptions: map[string]map[string]any{id: {"messages": []any{map[string]any{"role": "assistant", "content": "fixture speech"}}}},
+	}
+	spec, err := a.BuildCreate(context.Background(), RequestContext{Request: req})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	audio := body["audio"].(map[string]any)
+	if audio["voice"] != sample || audio["format"] != "mp3" {
+		t.Fatalf("audio = %#v", audio)
+	}
+	req.Inputs[0].DataURL = "data:audio/mpeg;base64,REVG"
+	if _, err := a.BuildCreate(context.Background(), RequestContext{Request: req}); err == nil || !strings.Contains(err.Error(), "different samples") {
+		t.Fatalf("divergent reference input error = %v", err)
+	}
+	req.Audios = nil
+	req.Inputs[0].DataURL = sample
+	if _, err := a.BuildCreate(context.Background(), RequestContext{Request: req}); err != nil {
+		t.Fatalf("Inputs-only reference rejected: %v", err)
+	}
+	req.Inputs[0].DataURL = "data:audio/mpeg;base64,@@@!"
+	if _, err := a.BuildCreate(context.Background(), RequestContext{Request: req}); err == nil || !strings.Contains(err.Error(), "WAV/MP3 Base64") {
+		t.Fatalf("invalid Base64 error = %v", err)
+	}
+}
+
+func TestXiaomiMiMoTTSNativeValidation(t *testing.T) {
+	const id = "xiaomi-mimo-tts"
+	const preset = "mimo-v2.5-tts"
+	const design = "mimo-v2.5-tts-voicedesign"
+	a := mimoProtocolAdapter(t, id)
+	for _, test := range []struct {
+		name, model, prompt, want string
+		options                   map[string]any
+	}{
+		{"singing preset", preset, "(唱歌)春风又绿江南岸", "", nil},
+		{"singing design", design, "（sing）春风又绿江南岸", "Singing mode", nil},
+		{"native preview", design, "", "", map[string]any{"audio": map[string]any{"optimize_text_preview": true}}},
+		{"preview string", design, "fixture", "must be boolean", map[string]any{"audio": map[string]any{"optimize_text_preview": "true"}}},
+		{"nested speed", preset, "fixture", "audio.speed", map[string]any{"audio": map[string]any{"speed": 1}}},
+		{"native default voice", preset, "fixture", "official preset voice", map[string]any{"audio": map[string]any{"voice": "alloy"}}},
+		{"stream string", preset, "fixture", "stream must be false", map[string]any{"stream": "false"}},
+		{"empty transcript", preset, " \n", "requires assistant.content", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := GenerationRequest{Capability: CapabilityAudio, Model: test.model, Prompt: test.prompt, ProviderOptions: map[string]map[string]any{id: test.options}}
+			if test.model == design {
+				req.Instructions = "a calm woman"
+			}
+			_, err := a.BuildCreate(context.Background(), RequestContext{Request: req})
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+				t.Fatalf("BuildCreate error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestXiaomiMiMoASREncodedLimit(t *testing.T) {
 	const prefix = "data:audio/wav;base64,"
 	const limit = 10_000_000

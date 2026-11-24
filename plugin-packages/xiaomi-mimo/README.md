@@ -5,7 +5,7 @@
 - 完整字段、嵌套union、返回、SSE与宿主限制：[接口合同](docs/interface.md)。
 - 调用方JSON Schema：[options.schema.json](docs/options.schema.json)。
 - 七模型示例与反例：[examples.json](docs/examples.json)，运行 `bun validate.mjs` 验证。
-- 运行 `bun source.mjs` 重建manifest/README/接口/schema/示例，再运行 `powershell -ExecutionPolicy Bypass -File ./package.ps1` 生成同级yingce-plugin。安装包只执行manifest DSL，不运行这些生成脚本。
+- 运行 `powershell -ExecutionPolicy Bypass -File ./package.ps1 -TTSOnly` 重建 TTS 1.0.1、组合包和交付 ZIP，保留其余独立包。省略 `-TTSOnly` 则重建全部同级包。安装包只执行manifest DSL。
 - 运行 `powershell -ExecutionPolicy Bypass -File ./verify-package.ps1`，通过Go临时overlay调用真实ParsePluginPackage和LoadInstalledProviders，不修改backend源码。
 
 交付使用同级 xiaomi-mimo-all-models.zip：先解压，再逐个导入五个独立.yingce-plugin，外层ZIP不能直接导入。每个独立包根ID等于其Provider ID，完整docs/schema共享；不要同时安装组合包和单包，以免Provider ID重复。组合包在源码目录combined/xiaomi-mimo.yingce-plugin中保留供开发使用，避免被顶层官方包扫描发现；旧宿主注册表按缩进后长度检查时可能无法安装组合包。

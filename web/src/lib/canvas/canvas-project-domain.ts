@@ -301,6 +301,7 @@ const NODE_MODEL_GENERATION_PARAMS: ReadonlyArray<keyof CanvasNodeMetadata> = [
     "audioLanguage",
     "audioDialect",
     "audioInstructions",
+    "audioSinging",
 ];
 
 export function applyNodeConfigPatch(node: CanvasNodeData, patch: Partial<CanvasNodeMetadata>, config?: AiConfig) {

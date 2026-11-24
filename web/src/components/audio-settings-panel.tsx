@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Input, InputNumber, Radio, Select } from "antd";
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
+import { MimoTtsControls } from "@/components/mimo-tts-controls";
 import {
     audioFormatOptionsForConfig,
     audioSpeedLabel,
@@ -9,6 +10,7 @@ import {
     isEvoLinkSeedAudioConfig,
     isEvoLinkQwenAudioConfig,
     isMiniMaxSpeechConfig,
+    mimoTtsVariant,
     normalizeAudioFormatForConfig,
     normalizeAudioSpeedValue,
     normalizeAudioVoiceForConfig,
@@ -33,6 +35,34 @@ type AudioSettingsPanelProps = {
 
 export function AudioSettingsPanel({ config, referenceAudioLabels, references = [], onBindingsChange, onConfigChange, theme, showTitle = true, className = "w-[var(--panel-width-compact)] space-y-4" }: AudioSettingsPanelProps) {
     const listId = useId();
+    const audioReferences = references.filter((reference) => reference.active && reference.kind === "audio");
+    if (mimoTtsVariant(config))
+        return (
+            <ImageSettingsTheme theme={theme}>
+                <section className={className} style={{ color: theme.node.text }} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} aria-label="音频生成参数">
+                    {showTitle ? <h3 className="text-base font-semibold">音频设置</h3> : null}
+                    <MimoTtsControls
+                        config={config}
+                        onChange={(patch) => {
+                            if (patch.audioVoice !== undefined) onConfigChange("audioVoice", patch.audioVoice);
+                            if (patch.audioFormat !== undefined) onConfigChange("audioFormat", patch.audioFormat);
+                            if (patch.audioInstructions !== undefined) onConfigChange("audioInstructions", patch.audioInstructions);
+                            if (patch.audioSinging !== undefined) onConfigChange("audioSinging", String(patch.audioSinging));
+                        }}
+                        referenceControl={
+                            audioReferences.length === 1 ? (
+                                <div className="flex items-center gap-2 text-xs">
+                                    <CanvasReferenceAudioPreview reference={audioReferences[0]} compact buttonOnly />
+                                    <span>{canvasReferenceDisplayName(audioReferences[0])}</span>
+                                </div>
+                            ) : (
+                                <p className="text-xs">{audioReferences.length ? "请只保留一段 WAV 或 MP3 参考音频。" : "请在画布上连接或引用一段 WAV 或 MP3 音频。"}</p>
+                            )
+                        }
+                    />
+                </section>
+            </ImageSettingsTheme>
+        );
     const doubao = isDoubaoAudioConfig(config);
     const evoLinkSeed = isEvoLinkSeedAudioConfig(config);
     const qwenAudio = isEvoLinkQwenAudioConfig(config);
@@ -45,7 +75,6 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
     const speed = normalizeAudioSpeedValue(config.audioSpeed);
     const selectVoice = (value: string) => onConfigChange("audioVoice", value);
     const referenceVoice = config.audioMode === "unified_edit" && Boolean(referenceAudioLabels?.length);
-    const audioReferences = references.filter((reference) => reference.active && reference.kind === "audio");
     const characterReferences = references.filter((reference) => reference.active && reference.kind === "character");
     return (
         <ImageSettingsTheme theme={theme}>

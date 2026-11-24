@@ -106,6 +106,7 @@ export type ModelChannel = {
         icon?: string;
         capability: ModelCapability;
         protocol?: ModelProtocol;
+        audioVariant?: "preset" | "clone" | "design";
         /** 仅系统渠道：模型目录按插件 create 路径识别的文本请求格式。 */
         textWire?: TextWire;
         pricePolicy?: "channel" | "unified";
@@ -153,6 +154,7 @@ export type AiConfig = {
     audioLanguage: string;
     audioDialect: string;
     audioInstructions: string;
+    audioSinging?: boolean;
     audioEmotionControlMethod: string;
     audioEmotionRandom: string;
     audioEmotionHappy: string;
@@ -579,6 +581,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string) {
         apiFormat: interfaceType ? (interfaceType === "gemini-veo" || interfaceType === "gemini-image" ? ("gemini" as const) : interfaceType === "claude-api" ? ("claude" as const) : ("openai" as const)) : channel.apiFormat,
         interfaceType,
         textWire: modelCost?.textWire,
+        audioVariant: modelCost?.audioVariant,
         channelId: channel.scope === "system" ? channel.id : "",
     };
 }

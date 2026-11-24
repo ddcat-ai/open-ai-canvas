@@ -42,6 +42,14 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 				return err
 			}
 		}
+		if input.Mode == "audio" && groupIndex == 2 && len(group) > 0 && input.Config.InterfaceType == "xiaomi-mimo-tts" && input.Config.Model == "mimo-v2.5-tts-voiceclone" {
+			if mediaPolicy.explicitTransport == "url" {
+				return errors.New("MiMo 声音复刻只接收内嵌音频，请将渠道的参考音频发送方式设为 Base64 或协议默认")
+			}
+			mediaPolicy.forceBase64 = true
+			mediaPolicy.preferURL = false
+			mediaPolicy.maxBytes = 7_500_000
+		}
 		if input.Mode == "text" && groupIndex == 1 && len(group) > 0 {
 			var err error
 			mediaPolicy, err = s.textVideoHydrationPolicy(*input, mediaPolicy)

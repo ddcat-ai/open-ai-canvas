@@ -197,6 +197,7 @@ export type PublicChannelModel = {
     icon: string;
     capability: string;
     protocol?: string;
+    audioVariant?: "preset" | "clone" | "design";
     /** 文本模型协议按插件 create 路径识别出的请求格式；插件自定义接口时缺省。 */
     textWire?: string;
     capabilityConfig?: Record<string, any>;

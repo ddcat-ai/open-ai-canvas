@@ -43,7 +43,7 @@ export function creationVideoShotOrdinal(shots: CreationShotRailEntry[], item: C
 
 export function completedCreationGenerationTask(
     runtime: CreationRuntime,
-    input: { taskId: string; task?: GenerationTask; mode: "image" | "video"; prompt: string; result: BackendGenerationResult; conversationId: string; messageId: string; batchIndex?: number; batchCount?: number },
+    input: { taskId: string; task?: GenerationTask; mode: "image" | "video" | "audio"; prompt: string; result: BackendGenerationResult; conversationId: string; messageId: string; batchIndex?: number; batchCount?: number },
 ): GenerationTask {
     const now = new Date().toISOString();
     const task = input.task ?? { id: input.taskId, type: input.mode, status: "succeeded" as const, prompt: input.prompt, attempts: 1, createdAt: now, updatedAt: now };
@@ -193,9 +193,11 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
                 const content =
                     message.mode === "video"
                         ? translate("create.status.videoGenerated")
-                        : failedCount
-                          ? translate("create.status.imagesPartiallyGenerated", { done: resultStorageKeys.length || resultUrls.length, failed: failedCount })
-                          : translate("create.status.imageGenerated");
+                        : message.mode === "audio"
+                          ? "语音已生成"
+                          : failedCount
+                            ? translate("create.status.imagesPartiallyGenerated", { done: resultStorageKeys.length || resultUrls.length, failed: failedCount })
+                            : translate("create.status.imageGenerated");
                 return {
                     ...message,
                     ...clearedCreationSyncState,

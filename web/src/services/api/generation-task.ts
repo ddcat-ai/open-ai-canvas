@@ -1,7 +1,7 @@
 import { assertMediaSettings, resolvedMediaConfig } from "@/lib/media-settings";
 import type { ThinkingRequest } from "@/lib/text-thinking";
 import { createClientUUID } from "@/lib/client-id";
-import { normalizeAudioFormatForConfig, normalizeAudioVoiceForConfig } from "@/lib/audio-generation";
+import { mimoTtsInputError, mimoTtsVariant, normalizeAudioFormatForConfig, normalizeAudioVoiceForConfig } from "@/lib/audio-generation";
 import { imageParameterRequest } from "@/lib/image-parameters";
 import { getMediaBlob } from "@/services/file-storage";
 import { getImageBlob } from "@/services/image-storage";
@@ -255,11 +255,16 @@ async function prepareGenerationReferences({
 }: Pick<BackendGenerationTaskOptions, "config" | "mode" | "referenceImages" | "referenceVideos" | "referenceAudios" | "mask">): Promise<PreparedGenerationReferences> {
     // asset:// 仅视频生成可用；Agent Plan Seedream 与 Seedance 共用 /api/plan/v3，不能按 BaseURL 误判。
     const preferArkAssetUrl = mode === "video" && usesArkVideoAssetReference(config);
-    const requiresAudioReference = mode === "audio" && (config.audioMode === "unified_edit" || (config.audioMode !== "tts" && referenceAudios.length > 0));
+    const mimo = mode === "audio" && !resolveGenerationWorkflowExecution(config, mode) ? mimoTtsVariant(config) : undefined;
+    if (mimo) {
+        const error = mimoTtsInputError(config, referenceAudios);
+        if (error) throw new Error(error);
+    }
+    const requiresAudioReference = !mimo && mode === "audio" && (config.audioMode === "unified_edit" || (config.audioMode !== "tts" && referenceAudios.length > 0));
     if (requiresAudioReference && referenceAudios.length === 0) throw new Error("全能配音需要连接参考音频；请检查音频是否已连接，或切换为文本朗读");
     const preparedImages = await Promise.all(referenceImages.map((image) => prepareBackendImageReference(image, preferArkAssetUrl)));
     const preparedVideos = await Promise.all(referenceVideos.map(prepareBackendMediaReference));
-    const effectiveAudios = mode === "audio" && config.audioMode === "tts" ? [] : referenceAudios;
+    const effectiveAudios = mimo ? (mimo === "clone" ? referenceAudios : []) : mode === "audio" && config.audioMode === "tts" ? [] : referenceAudios;
     const preparedAudios = await Promise.all(effectiveAudios.map(prepareBackendMediaReference));
     const preparedMask = mask ? await prepareBackendImageReference(mask, false) : undefined;
     return { referenceImages: preparedImages, referenceVideos: preparedVideos, referenceAudios: preparedAudios, mask: preparedMask };
@@ -425,6 +430,7 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
     const workflow = resolveGenerationWorkflowExecution(config, mode);
     if (workflow) return workflowProviderConfig(config, requestConfig, workflow);
     const profile = modelCapabilityConfigFor(config, config.model);
+    const mimo = mode === "audio" ? mimoTtsVariant(config) : undefined;
     const generationOptions = {
         ...(mode === "image" ? { imageParameters: imageParameterRequest(profile.image!, config, true) } : {}),
         size: (mode === "image" && profile.image?.size.parameter === "none") || (mode === "video" && !profile.video?.ratios.length) ? undefined : config.size,
@@ -437,12 +443,13 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         videoGenerateAudio: mode === "video" && !profile.video?.generateAudio.supported ? undefined : config.videoGenerateAudio,
         videoWatermark: mode === "video" && !profile.video?.watermark.supported ? undefined : config.videoWatermark,
         videoArkPrivateAssetUpload: config.videoArkPrivateAssetUpload,
-        audioMode: config.audioMode,
-        audioVoice: normalizeAudioVoiceForConfig(config, config.audioVoice),
+        audioMode: mimo ? (mimo === "clone" ? "unified_edit" : "tts") : config.audioMode,
+        audioSinging: mimo === "preset" && config.audioSinging ? true : undefined,
+        audioVoice: mimo === "clone" || mimo === "design" ? undefined : normalizeAudioVoiceForConfig(config, config.audioVoice),
         audioFormat: normalizeAudioFormatForConfig(config, config.audioFormat),
-        audioSpeed: config.audioSpeed,
-        audioLanguage: config.audioLanguage,
-        audioDialect: config.audioDialect,
+        audioSpeed: mimo ? undefined : config.audioSpeed,
+        audioLanguage: mimo ? undefined : config.audioLanguage,
+        audioDialect: mimo ? undefined : config.audioDialect,
         audioInstructions: config.audioInstructions,
         systemPrompt: config.systemPrompt,
     };

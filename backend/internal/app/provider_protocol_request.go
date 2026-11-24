@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,15 @@ import (
 	"yingce/backend/internal/protocol"
 )
 
+var mimoSingingTag = regexp.MustCompile(`(?i)^(?:\([^)]*(?:唱歌|\bsing(?:ing)?\b)[^)]*\)|（[^）]*(?:唱歌|\bsing(?:ing)?\b)[^）]*）|\[[^\]]*(?:唱歌|\bsing(?:ing)?\b)[^\]]*\])`)
+
 func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRequest {
+	prompt := input.Prompt
+	if input.Mode == "audio" && input.Config.AudioSinging && input.Config.InterfaceType == "xiaomi-mimo-tts" && input.Config.Model == "mimo-v2.5-tts" {
+		if text := strings.TrimSpace(prompt); text != "" && !mimoSingingTag.MatchString(text) {
+			prompt = "(唱歌)" + text
+		}
+	}
 	resolution := strings.TrimSpace(input.Config.VQuality)
 	if input.Mode == "image" {
 		resolution = strings.TrimSpace(input.Config.ImageResolution)
@@ -38,7 +47,7 @@ func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRe
 		ImageParameters: protocolImageParameterValues(input.Config.ImageParameters),
 		Capability:      protocol.Capability(input.Mode),
 		Model:           input.Config.Model,
-		Prompt:          input.Prompt,
+		Prompt:          prompt,
 		Instructions:    strings.TrimSpace(input.Config.SystemPrompt),
 		Images:          protocolImageReferences(input),
 		Videos:          protocolMediaReferences(input.ReferenceVideos, "video"),

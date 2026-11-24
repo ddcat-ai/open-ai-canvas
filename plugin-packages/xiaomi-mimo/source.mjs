@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeSchema, makeDocs } from './schema.mjs';
+import { cloneSamplePattern, makeSchema, makeDocs } from './schema.mjs';
 
 // This is a build-time generator. The installed package runs only manifest DSL.
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -29,8 +29,13 @@ const empty = v => eq(len(v),0);
 const all = (from,as,condition) => empty(filter(from,as,not(condition)));
 const inside = (v,values) => op('$in',v,values);
 const optional = (v,condition) => or(eq(v,null),condition);
-const audioOption = key => iff(and(present(R(`request.extra.${key}`)),ne(R(`request.extra.${key}`),'')),R(`request.extra.${key}`));
-const canonicalVoice = () => pick(R('request.audios.0.value'),{$first:map(filter(R('request.inputs'),'media',eq(R('media.kind'),'audio')),'media',R('media.value'))});
+const nonempty = value => ({$omitEmpty:value});
+const audioOption = key => nonempty(R(`request.extra.${key}`));
+const anyMatch = (value, pattern) => op('$gt',{$countMatches:[value,pattern]},0);
+const canonicalAudios = filter(R('request.inputs'),'media',eq(R('media.kind'),'audio'));
+const audioSample = map(canonicalAudios,'sample',pick(nonempty(R('sample.dataUrl')),nonempty(R('sample.value'))));
+const TTS_ID = 'xiaomi-mimo-tts';
+const TTS_VERSION = '1.0.1';
 const textModels = ['mimo-v2.6-flash','mimo-v2.6-pro','mimo-v2.6-pro-ultraspeed'];
 const ttsModels = ['mimo-v2.5-tts','mimo-v2.5-tts-voiceclone','mimo-v2.5-tts-voicedesign'];
 const voices = ['mimo_default','冰糖','茉莉','苏打','白桦','Mia','Chloe','Milo','Dean'];
@@ -92,9 +97,11 @@ function buildProvider(route) {
   if(route.agentKey) validations.push(unknownValidation(agent,route.fields,`agent.${route.agentKey}`));
   check(optional(v('model'),eq(v('model'),R('request.model'))),`${route.id}: native model conflicts with canonical model.`);
   const canonical = canonicalMessages(route);
-  const hasCanonical = route.id==='xiaomi-mimo-tts'?or(ne(R('request.prompt'),''),op('$gt',len(R('request.messages')),0)):or(ne(R('request.prompt'),''),op('$gt',len(R('request.messages')),0),op('$gt',len(R('request.inputs')),0));
-  const nativeInput = v(route.id==='xiaomi-mimo-responses'?'input':'messages');
-  check(or(not(present(nativeInput)),not(hasCanonical),eq(nativeInput,canonical)),`${route.id}: native messages/input conflicts with canonical prompt/messages/media; choose one input source.`);
+  if (route.id !== TTS_ID) {
+    const hasCanonical = or(ne(R('request.prompt'),''),op('$gt',len(R('request.messages')),0),op('$gt',len(R('request.inputs')),0));
+    const nativeInput = v(route.id==='xiaomi-mimo-responses'?'input':'messages');
+    check(or(not(present(nativeInput)),not(hasCanonical),eq(nativeInput,canonical)),`${route.id}: native messages/input conflicts with canonical prompt/messages/media; choose one input source.`);
+  }
   const body = {};
   body.model=R('request.model');
   if(route.models!==textModels) {
@@ -102,19 +109,8 @@ function buildProvider(route) {
     check(or(eq(n('stream'),null),eq(R('request.extra.stream'),null),eq(n('stream'),R('request.extra.stream'))),`${route.id}: native stream conflicts with canonical extra.stream.`);
     body.stream=pick(n('stream'),R('request.extra.stream'));
   }
-  if(route.id==='xiaomi-mimo-tts') {
-    const style=pick(audioOption('audioInstructions'),iff(ne(R('request.instructions'),''),R('request.instructions')));
-    body.messages=iff(present(n('messages')),n('messages'),{
-      $concatArrays:[iff(present(style),[{role:'user',content:style}],[]),iff(ne(R('request.prompt'),''),[{role:'assistant',content:R('request.prompt')}],[])]
-    });
-    const hostVoice=pick(n('audio.voice'),audioOption('audioVoice'));
-    body.audio=merge(n('audio'),{voice:iff(and(eq(R('request.model'),'mimo-v2.5-tts'),or(eq(hostVoice,null),eq(hostVoice,''),inside(hostVoice,platformSpeechVoices))),'mimo_default',pick(n('audio.voice'),audioOption('audioVoice'),iff(eq(R('request.model'),'mimo-v2.5-tts-voiceclone'),canonicalVoice()))),format:pick(n('audio.format'),audioOption('audioFormat'))});
-    check(or(eq(canonicalVoice(),null),eq(R('request.model'),'mimo-v2.5-tts-voiceclone')),'Only mimo-v2.5-tts-voiceclone accepts canonical reference audio.');
-    check(op('$lte',len(filter(R('request.inputs'),'media',eq(R('media.kind'),'audio'))),1),'MiMo voiceclone accepts one canonical reference audio.');
-    check(op('$lte',len(R('request.audios')),1),'MiMo voiceclone accepts one canonical reference audio.');
-    for(const native of [n('audio.voice'),audioOption('audioVoice')])check(or(eq(canonicalVoice(),null),eq(native,null),eq(canonicalVoice(),native)),'MiMo voiceclone native audio.voice conflicts with canonical reference audio.');
-    for(const [field,canonical] of [['voice','audioVoice'],['format','audioFormat']]) check(or(eq(n(`audio.${field}`),null),eq(audioOption(canonical),null),eq(n(`audio.${field}`),audioOption(canonical))),`MiMo TTS native audio.${field} conflicts with canonical extra.${canonical}.`);
-    check(or(eq(n('messages'),null),eq(audioOption('audioInstructions'),null)),'MiMo TTS native messages conflicts with extra.audioInstructions.');
+  if (route.id === TTS_ID) {
+    configureTTSRequest(body,n,check);
   } else if(route.id==='xiaomi-mimo-asr') {
     body.messages=pick(n('messages'),canonical);
   } else if(route.id==='xiaomi-mimo-responses') {
@@ -201,7 +197,7 @@ function buildProvider(route) {
     const valid=and(eq(R('p.type'),'input_audio'),present(data),ne(data,''),op('$lte',len(data),10*1000*1000),iff(isData,and(inside(dataMime,['audio/wav','audio/mpeg','audio/mp3']),optional(fmt,iff(eq(dataMime,'audio/wav'),eq(fmt,'wav'),eq(fmt,'mp3')))),and(inside(fmt,['wav','mp3']),not(inside({$first:{$split:[data,':']}},['http','https'])))));
     check(all(messages,'m',all(R('m.content'),'p',valid)),'MiMo ASR input_audio requires WAV/MP3 Base64 (<=10 MB encoded); raw Base64 requires format and Data URL MIME must match format.');
   }
-  if(route.id==='xiaomi-mimo-tts') configureTTS(provider,n,v,check,validations);
+  if (route.id === TTS_ID) configureTTSResponse(provider,n);
   if(route.agentKey) {
     provider.agent={method:'POST',path:route.path,originPath:true,contentType:'application/json',body:merge(agent,{model:R('request.model')})};
     provider.agentResponse=agentResponse;
@@ -210,28 +206,69 @@ function buildProvider(route) {
   provider.create.body=merge(R(ns),body);
   return provider;
 }
-function configureTTS(provider,n,v,check,validations) {
-  validations.push(unknownValidation(n('audio'),['format','voice','optimize_text_preview'],'audio'));
-  const model=R('request.model'),format=pick(n('audio.format'),audioOption('audioFormat'),'wav'),voice=pick(n('audio.voice'),audioOption('audioVoice'),iff(eq(R('request.model'),'mimo-v2.5-tts-voiceclone'),canonicalVoice())),preview=n('audio.optimize_text_preview');
-  check(optional(format,inside(format,['wav','mp3','pcm','pcm16'])),'MiMo TTS audio.format must be wav|mp3|pcm|pcm16.');
-  check(or(eq(model,'mimo-v2.5-tts-voicedesign'),eq(preview,null)),'audio.optimize_text_preview is only supported by mimo-v2.5-tts-voicedesign.');
-  check(or(ne(model,'mimo-v2.5-tts-voicedesign'),eq(voice,null)),'mimo-v2.5-tts-voicedesign does not support audio.voice.');
-  check(or(ne(model,'mimo-v2.5-tts'),optional(voice,or(inside(voice,voices),inside(voice,platformSpeechVoices)))),'mimo-v2.5-tts audio.voice must be an official preset voice.');
-  check(or(ne(model,'mimo-v2.5-tts-voiceclone'),and(present(voice),ne(voice,''),inside({$dataMime:voice},['audio/wav','audio/mpeg','audio/mp3']),ne({$dataPayload:voice},''),op('$lte',len(voice),10*1000*1000))),'mimo-v2.5-tts-voiceclone requires an audio.voice Data URL sample (WAV/MP3 Base64, <=10 MB encoded).');
-  check(all(provider.create.body.messages,'m',and(inside(R('m.role'),['user','assistant']),present(R('m.content')),ne(R('m.content'),''))),'MiMo TTS messages must contain user/assistant roles with non-empty string content (schema validates JSON type).');
-  const messages=provider.create.body.messages;
-  check(or(eq(preview,true),op('$gt',len(filter(messages,'m',and(eq(R('m.role'),'assistant'),ne(R('m.content'),'')))),0)),'MiMo TTS requires assistant.content containing the text to speak, except voicedesign with optimize_text_preview=true.');
-  check(or(ne(model,'mimo-v2.5-tts-voicedesign'),op('$gt',len(filter(messages,'m',and(eq(R('m.role'),'user'),ne(R('m.content'),'')))),0)),'mimo-v2.5-tts-voicedesign requires user.content voice description.');
-  // The host must explicitly implement MiMo SSE audio assembly before stream=true is exposed.
-  check(ne(v('stream'),true),'MiMo TTS stream=true requires host SSE choices[].delta.audio.data assembly; this package currently supports synchronous JSON audio.');
-  const mimeType=iff(eq(format,'mp3'),'audio/mpeg',iff(inside(format,['pcm','pcm16']),'audio/pcm','audio/wav'));
-  provider.response={status:'succeeded',textPaths:['choices.0.message.final_text_preview','choices.0.message.content'],audios:map(filter(R('response.choices'),'choice',present(R('choice.message.audio.data'))),'choice',{id:R('choice.message.audio.id'),dataUrl:{$concat:['data:',mimeType,';base64,',R('choice.message.audio.data')]},mimeType}),usage:R('response.usage'),errorPaths:['error.code','error.type'],messagePaths:['error.message']};
+function configureTTSRequest(body, n, check) {
+  const model = R('request.model');
+  const preset = eq(model, 'mimo-v2.5-tts');
+  const clone = eq(model, 'mimo-v2.5-tts-voiceclone');
+  const design = eq(model, 'mimo-v2.5-tts-voicedesign');
+  const instructions = audioOption('audioInstructions');
+  const style = pick(instructions, nonempty(R('request.instructions')));
+  const prompt = R('request.prompt');
+  const canonicalMessages = {$concatArrays:[
+    iff(present(style), [{role:'user',content:style}], []),
+    iff(present(nonempty(prompt)), [{role:'assistant',content:prompt}], []),
+  ]};
+  const nativeMessages = n('messages');
+  body.messages = pick(nativeMessages, canonicalMessages);
+  check(or(eq(nativeMessages,null),empty(canonicalMessages),eq(nativeMessages,canonicalMessages)), 'MiMo TTS native messages conflict with canonical prompt or instructions.');
+
+  const typedSample = pick(nonempty(R('request.audios.0.dataUrl')),nonempty(R('request.audios.0.value')));
+  const inputSample = {$first:audioSample};
+  const sample = pick(typedSample,inputSample);
+  const hostVoice = audioOption('audioVoice');
+  const explicitVoice = iff(not(inside(hostVoice,platformSpeechVoices)),hostVoice);
+  const voice = pick(n('audio.voice'),explicitVoice,iff(clone,sample),iff(preset,'mimo_default'));
+  const format = pick(n('audio.format'),audioOption('audioFormat'));
+  const preview = n('audio.optimize_text_preview');
+  body.audio = merge(n('audio'), {voice,format});
+  const hasReferences = or(not(empty(R('request.audios'))),not(empty(canonicalAudios)));
+  check(or(clone,not(hasReferences)), 'Only mimo-v2.5-tts-voiceclone accepts canonical reference audio.');
+  check(and(op('$lte',len(R('request.audios')),1),op('$lte',len(canonicalAudios),1)), 'MiMo voiceclone accepts one canonical reference audio.');
+  const noConflict = (a,b) => or(eq(a,null),eq(b,null),eq(a,b));
+  check(noConflict(typedSample,inputSample), 'MiMo voiceclone canonical audio inputs refer to different samples.');
+  check(and(noConflict(n('audio.voice'),explicitVoice),noConflict(pick(n('audio.voice'),explicitVoice),sample)), 'MiMo TTS audio.voice conflicts with canonical voice or reference audio.');
+  check(noConflict(n('audio.format'),audioOption('audioFormat')), 'MiMo TTS native audio.format conflicts with canonical extra.audioFormat.');
+  check(eq(n('audio.speed'),null), 'MiMo TTS does not support audio.speed; use style instructions.');
+  check(optional(format,inside(format,['wav','mp3','pcm','pcm16'])), 'MiMo TTS audio.format must be wav|mp3|pcm|pcm16.');
+  check(optional(preview,and(design,inside(preview,[true,false]))), 'audio.optimize_text_preview must be boolean and is only supported by mimo-v2.5-tts-voicedesign.');
+  check(or(not(design),eq(voice,null)), 'mimo-v2.5-tts-voicedesign does not support audio.voice.');
+  check(or(not(preset),inside(voice,voices)), 'mimo-v2.5-tts audio.voice must be an official preset voice.');
+  const payload = {$dataPayload:voice};
+  const validSample = iff(op('$lte',len(payload),10*1000*1000),anyMatch(voice,cloneSamplePattern+'\\z'),false);
+  check(iff(clone,validSample,true), 'mimo-v2.5-tts-voiceclone requires an audio.voice Data URL sample (WAV/MP3 Base64, <=10 MB encoded).');
+
+  const messages = body.messages;
+  check(eq(messages,map(messages,'m',R('m'))), 'MiMo TTS messages must be an array.');
+  check(all(messages,'m',and(inside(R('m.role'),['user','assistant']),anyMatch(R('m.content'),'^[\\s\\p{Z}]*[^\\s\\p{Z}]'))), 'MiMo TTS messages must contain user/assistant roles with non-empty string content.');
+  const assistants = filter(messages,'m',eq(R('m.role'),'assistant'));
+  check(or(eq(preview,true),not(empty(assistants))), 'MiMo TTS requires assistant.content containing the text to speak, except voicedesign with optimize_text_preview=true.');
+  check(or(not(design),not(empty(filter(messages,'m',eq(R('m.role'),'user'))))), 'mimo-v2.5-tts-voicedesign requires user.content voice description.');
+  const singingTag = '(?i)^[\\s\\p{Z}]*[(（\\[][\\s\\p{Z}]*(唱歌|sing|singing)[\\s\\p{Z}]*[)）\\]]';
+  check(or(preset,all(assistants,'m',not(anyMatch(R('m.content'),singingTag)))), 'Singing mode is only supported by mimo-v2.5-tts.');
+  check(optional(body.stream,eq(body.stream,false)), 'MiMo TTS stream must be false for synchronous JSON audio.');
+}
+
+function configureTTSResponse(provider,n) {
+  const format = pick(n('audio.format'),audioOption('audioFormat'),'wav');
+  const mimeType = iff(eq(format,'mp3'),'audio/mpeg',iff(inside(format,['pcm','pcm16']),'audio/pcm','audio/wav'));
+  const data = R('choice.message.audio.data');
+  provider.response={status:'succeeded',textPaths:['choices.0.message.final_text_preview','choices.0.message.content'],audios:map(filter(R('response.choices'),'choice',and(present(nonempty(data)),eq(data,{$toString:data}))),'choice',{id:R('choice.message.audio.id'),dataUrl:{$concat:['data:',mimeType,';base64,',data]},mimeType}),usage:R('response.usage'),errorPaths:['error.code','error.type'],messagePaths:['error.message']};
 }
 
 export const routes = routeDefs;
-export const manifest = {apiVersion:'yingce.plugin/v2',id:'xiaomi-mimo',name:'Xiaomi MiMo 全模型协议',version:'1.0.0',author:'影策社区',description:'小米 MiMo 七个现行模型：Chat、Responses、Anthropic、ASR 与 TTS 完整官方原生参数。',permissions:['generation.run','media.read'],configuration:{fields:[{name:'apiKey',type:'secret',label:'MiMo API Key',required:true}]},contributes:{providers:routeDefs.map(buildProvider)}};
+export const manifest = {apiVersion:'yingce.plugin/v2',id:'xiaomi-mimo',name:'Xiaomi MiMo 全模型协议',version:TTS_VERSION,author:'影策社区',description:'小米 MiMo 七个现行模型：Chat、Responses、Anthropic、ASR 与 TTS 完整官方原生参数。',permissions:['generation.run','media.read'],configuration:{fields:[{name:'apiKey',type:'secret',label:'MiMo API Key',required:true}]},contributes:{providers:routeDefs.map(buildProvider)}};
 
-export function generate() {
+export function generate({ttsOnly=false} = {}) {
   fs.mkdirSync(path.join(dir,'docs'),{recursive:true});
   const {doc:interfaceDoc,readme}=makeDocs(dir,routeDefs);
   fs.writeFileSync(path.join(dir,'README.md'),readme);
@@ -272,22 +309,28 @@ export function generate() {
   fs.mkdirSync(path.join(dir,'split'),{recursive:true});
   const splitReport=[];
   for(const provider of manifest.contributes.providers) {
-    const single={...manifest,id:provider.id,name:provider.label,contributes:{providers:[provider]}};
-    const documented={...single,documentation:'<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>'};
-    const singleDoc=interfaceDoc.trim()+'\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n```json\n'+JSON.stringify(documented)+'\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n';
-    single.documentation=readme.trim()+'\n\n---\n\n'+singleDoc.trim();
-    fs.writeFileSync(path.join(dir,'split',provider.id+'.interface.md'),singleDoc);
-    const compact=JSON.stringify(single)+'\n';
+    const target = path.join(dir,'split',provider.id+'.json');
+    let compact;
+    if (ttsOnly && provider.id !== TTS_ID) {
+      compact = fs.readFileSync(target,'utf8');
+    } else {
+      const single={...manifest,id:provider.id,name:provider.label,version:provider.id===TTS_ID?TTS_VERSION:'1.0.0',contributes:{providers:[provider]}};
+      const documented={...single,documentation:'<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>'};
+      const singleDoc=interfaceDoc.trim()+'\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n```json\n'+JSON.stringify(documented)+'\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n';
+      single.documentation=readme.trim()+'\n\n---\n\n'+singleDoc.trim();
+      fs.writeFileSync(path.join(dir,'split',provider.id+'.interface.md'),singleDoc);
+      compact=JSON.stringify(single)+'\n';
+      fs.writeFileSync(target,compact);
+    }
     // Match registry MarshalIndent nesting (Raw manifest inside one record).
-    const indented=JSON.stringify(single,null,2).split('\n').map((line,i)=>i?'    '+line:line).join('\n');
+    const indented=JSON.stringify(JSON.parse(compact),null,2).split('\n').map((line,i)=>i?'    '+line:line).join('\n');
     const persistedBytes=Buffer.byteLength(indented);
     if(persistedBytes>512*1024)throw new Error(`${provider.id}: persisted manifest ${persistedBytes} exceeds 512 KiB`);
-    fs.writeFileSync(path.join(dir,'split',provider.id+'.json'),compact);
-    splitReport.push({id:provider.id,compactBytes:Buffer.byteLength(compact),persistedBytes});
+    splitReport.push({id:provider.id,compactBytes:Buffer.byteLength(compact.trimEnd()+'\n'),persistedBytes});
   }
   fs.writeFileSync(path.join(dir,'split/sizes.json'),JSON.stringify(splitReport,null,2)+'\n');
   fs.writeFileSync(path.join(dir,'split/README.md'),'# 小米MiMo七模型：逐个导入五个协议包\n\n解压 xiaomi-mimo-all-models.zip，逐个导入其中五个 .yingce-plugin。外层ZIP是交付归档，不能直接上传到插件安装入口。\n\n'+routeDefs.map(r=>`- ${r.id}.yingce-plugin：${r.models.join('、')}；namespace和所选协议ID均为${r.id}。`).join('\n')+'\n\n每个单包均含完整接口文档、参数Schema和示例。默认 https://api.xiaomimimo.com，Bearer鉴权。TTS仅支持非流同步返回，stream:true明确报错。不要同时安装组合包与单包以免Provider ID重复。组合包位于源码目录combined/xiaomi-mimo.yingce-plugin，仅保留供开发/具备较大持久化清单上限的宿主使用；旧宿主请使用五个单包。没有请求收费模型或安装生产。\n');
   console.log('Split persisted sizes: '+JSON.stringify(splitReport));
   console.log(`Generated ${manifest.contributes.providers.length} providers; manifest ${Buffer.byteLength(data)} bytes.`);
 }
-if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) generate();
+if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) generate({ttsOnly:process.argv.includes('--tts-only')});
