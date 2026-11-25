@@ -223,6 +223,29 @@ paths:
           description: 未登录
         "400":
           description: 分页参数无效
+  /admin/api-logs:
+    get:
+      tags: [admin]
+      summary: 分页读取模型请求日志
+      description: 按记录创建时间倒序。支持 UTC 日期范围、用户、模型、渠道、能力、关键词、请求阶段分类和结果筛选。记录可含预览作品的原始像素尺寸。
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { in: query, name: recordType, schema: { type: string, enum: [request, download, all], default: request } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: userId, schema: { type: string } }
+        - { in: query, name: channelId, schema: { type: string } }
+        - { in: query, name: model, schema: { type: string } }
+        - { in: query, name: capability, schema: { type: string } }
+        - { in: query, name: keyword, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [succeeded, failed] } }
+      responses:
+        "200":
+          description: data 包含 logs、total、page、pageSize。logs 条目中的 mediaWidth 和 mediaHeight 只有在日志、任务与预览资源同属一个用户且宽高完整时才成对返回。protocolPluginId、protocolPluginName、protocolPluginVersion 和 protocolProviderId 记录调用时使用的插件包和协议入口。历史记录或无插件的请求省略这些字段。
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /admin/api-logs/{id}:
     get:
       tags: [admin]
@@ -246,6 +269,12 @@ paths:
                           log:
                             type: object
                             properties:
+                              protocolPluginId: { type: string, description: 调用时所用插件包 ID }
+                              protocolPluginName: { type: string, description: 调用时所用插件包名称 }
+                              protocolPluginVersion: { type: string, description: 调用时所用插件包版本 }
+                              protocolProviderId: { type: string, description: 此次调用使用的包内协议入口 ID }
+                              mediaWidth: { type: integer, minimum: 1, description: 预览作品的原始宽度，单位为像素 }
+                              mediaHeight: { type: integer, minimum: 1, description: 预览作品的原始高度，单位为像素 }
                               generationContent: { $ref: "#/components/schemas/APICallGenerationContent" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }

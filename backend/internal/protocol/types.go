@@ -179,6 +179,7 @@ type Parameter struct {
 }
 
 type Metadata struct {
+	PluginID                string                      `json:"-"`
 	ID                      string                      `json:"id"`
 	Version                 string                      `json:"version"`
 	Name                    string                      `json:"name"`

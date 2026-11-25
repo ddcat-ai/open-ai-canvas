@@ -154,6 +154,7 @@ func applyAgentOutputLimit(body map[string]interface{}, limit int, protocol stri
 }
 
 func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, adapter protocol.AgentAdapter) (map[string]interface{}, error) {
+	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	// 线格式取自插件声明的 agent 路径：Chat Completions / Responses / Messages 以外的
 	// 接口（如 Gemini generateContent）由插件自己映射，宿主不往里补思考参数。
 	wire := declaredAgentWire(ctx, input.Config.InterfaceType)

@@ -5,6 +5,12 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 请求日志的协议插件（Schema 114）
+
+`api_log_protocol_snapshot` 为 `api_call_logs` 增加 `protocol_plugin_id`、`protocol_plugin_name`、`protocol_plugin_version` 和 `protocol_provider_id`。日志按实际调用保存插件发行版本及包内协议 ID。插件升级或重新绑定后，旧日志仍展示原值。历史未留痕和没有经过协议插件的请求保留空值。
+
+升级前备份数据库，运行新版 `migrate-schema up` 和 `migrate-schema verify`。回退数据库时恢复升级前的备份。
+
 ## 创作 MCP 市场模板（Schema 111）
 
 `creative_mcp_market_templates` 按固定 ID 向 `mcp_server_templates` 补入缺少的四个[创作服务模板](/docs/backend/agent-mcp#创作相关的预置条目)，不增加表或列，也不改写版本 100。已有同 ID 模板的内容和发布状态保留；不创建连接、写入凭据或改变已有工具授权。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`；回退使用与旧版本匹配的备份，不删除迁移记录。

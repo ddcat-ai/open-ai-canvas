@@ -60,6 +60,7 @@ func asyncPollTransientRetries() int {
 }
 
 func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, policy videoPollPolicy) (map[string]interface{}, error) {
+	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	// create、poll、download 是同一个外部任务的三个阶段：任一阶段失败都向上返回真实错误，
 	// 不把“已提交但结果未知”伪装成成功，也不把下载失败降级成空结果。
 	request := protocolRequestFromInput(input)
@@ -183,6 +184,7 @@ func extractProviderTaskID(body []byte) (string, error) {
 // queryProtocolAdapterVideoTask 只读取一次已有的声明式 Provider 任务。
 // 人工恢复走此路径，因此检查本地失败任务时绝不会创建第二个计费任务。
 func queryProtocolAdapterVideoTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, taskID string) (map[string]interface{}, string, error) {
+	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	request := protocolRequestFromInput(input)
 	state, err := pollProtocolTask(ctx, input.Config, adapter, request, taskID)
 	if err != nil {

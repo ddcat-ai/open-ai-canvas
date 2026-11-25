@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -131,7 +133,8 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		t.Fatal("ordinary edit upgraded the old model")
 	}
 	run(create(oldSKU.ModelKey))
-	run(create(newSKU.ModelKey))
+	newJob := create(newSKU.ModelKey)
+	run(newJob)
 	catalog, err := svc.ModelCatalogForGuest()
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +161,13 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		if err != nil || !slices.Equal(contract.DeclaredPostPaths(), []string{target.path}) {
 			t.Fatalf("proxy uses wrong release: %v %v", contract.DeclaredPostPaths(), err)
 		}
+		wantVersion := "1.0.0"
+		if target.digest == second.SHA256 {
+			wantVersion = "2.0.0"
+		}
+		if trace := contract.LogProtocol(); trace.ProtocolPluginVersion != wantVersion || trace.ProtocolPluginID != "release-family" || trace.ProtocolProviderID != providerID || trace.ProtocolPluginName != "Release test" {
+			t.Fatalf("proxy protocol for %s = %+v", target.path, trace)
+		}
 	}
 	oldSKU, err = svc.repo.ChannelModel(oldSKU.ID)
 	if err != nil {
@@ -172,6 +182,33 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	run(resumed)
 	if want := []string{"POST /v1/first/jobs", "POST /v1/first/jobs", "POST /v1/second/jobs", "GET /v1/first/jobs/original-job"}; !slices.Equal(requests, want) {
 		t.Fatal(requests)
+	}
+	page, err := svc.AdminAPICallLogs(admin, APICallLogQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct{ taskID, version string }{{oldJob.ID, "1.0.0"}, {newJob.ID, "2.0.0"}} {
+		index := slices.IndexFunc(page.Logs, func(log model.ApiCallLog) bool { return log.TaskID == sample.taskID && log.RequestKind == "create" })
+		if index < 0 {
+			t.Fatalf("missing request for task %s", sample.taskID)
+		}
+		entry := page.Logs[index]
+		want := model.APICallProtocol{ProtocolPluginID: "release-family", ProtocolPluginName: "Release test", ProtocolPluginVersion: sample.version, ProtocolProviderID: providerID}
+		if entry.APICallProtocol != want || sample.taskID == oldJob.ID && entry.PollCount != 1 {
+			t.Fatalf("request after upgrade and poll: protocol=%+v, polls=%d", entry.APICallProtocol, entry.PollCount)
+		}
+		detail, err := svc.AdminAPICallLog(admin, entry.ID)
+		if err != nil || detail.APICallProtocol != want {
+			t.Fatalf("request detail lost original release: %v, %v", detail, err)
+		}
+		data, err := svc.AdminAPICallLogsCSV(admin, APICallLogQuery{IDs: []string{entry.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+		if err != nil || len(rows) != 2 || len(rows[1]) < 4 || !slices.Equal(rows[1][len(rows[1])-4:], []string{want.ProtocolPluginID, want.ProtocolPluginName, want.ProtocolPluginVersion, want.ProtocolProviderID}) {
+			t.Fatalf("CSV lost original release: %v, %v", rows, err)
+		}
 	}
 	cancelInput, err := svc.providerCancellationInput(resumed)
 	if err != nil {

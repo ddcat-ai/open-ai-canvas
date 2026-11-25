@@ -22,6 +22,7 @@ type RequestAwareCreateParser interface {
 // maps the platform's agent request into the provider payload and parses the
 // provider response back into the platform tool-call contract.
 type AgentAdapter interface {
+	Metadata() Metadata
 	BuildAgent(context.Context, AgentRequestContext) (RequestSpec, error)
 	ParseAgent(context.Context, []byte) (AgentResult, error)
 }
