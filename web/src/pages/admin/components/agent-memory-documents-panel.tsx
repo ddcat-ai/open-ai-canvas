@@ -1,4 +1,4 @@
-import { App, Button, Tag } from "antd";
+import { App, Button } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@/components/ui/base/select";
 import { listAdminAgentMemoryDocuments, type AdminAgentMemoryDocument } from "@/services/api/admin-agent-lessons";
 import { AGENT_MEMORY_MODES, AGENT_MEMORY_SECTIONS } from "@/services/api/agent-memory";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty } from "./admin-ui";
 import { useAdminUserOptions } from "./use-admin-user-options";
 
@@ -82,18 +83,13 @@ export default function AgentMemoryDocumentsPanel() {
         {
             title: "用户",
             key: "owner",
-            render: (_, record) => (
-                <div className="flex flex-col gap-0.5">
-                    <span className="font-medium">{ownerLabel(record)}</span>
-                    <span className="text-[var(--fs-label)] opacity-60">{record.userId}</span>
-                </div>
-            ),
+            render: (_, record) => <AdminRecordCell primary={ownerLabel(record)} secondary={record.displayName || record.username ? record.userId : undefined} />,
         },
         {
             title: "模式",
             dataIndex: "mode",
             width: 104,
-            render: (value: string) => <Tag>{AGENT_MEMORY_MODES.find((mode) => mode.value === value)?.label || value}</Tag>,
+            render: (value: string) => <AdminFieldTag>{AGENT_MEMORY_MODES.find((mode) => mode.value === value)?.label || value}</AdminFieldTag>,
         },
         {
             title: "用量",
@@ -120,8 +116,8 @@ export default function AgentMemoryDocumentsPanel() {
         {
             title: "更新时间",
             dataIndex: "updatedAt",
-            width: 176,
-            render: (value: string) => <span className="tabular-nums opacity-80">{value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "--"}</span>,
+            width: 116,
+            render: (value: string) => (value ? <AdminRecordTime value={value} /> : "—"),
         },
     ];
 
@@ -157,6 +153,7 @@ export default function AgentMemoryDocumentsPanel() {
                     loading,
                     columns,
                     dataSource: items,
+                    scroll: { x: 770 },
                     expandable: { expandedRowRender: (record) => <DocumentEntries record={record} />, rowExpandable: () => true },
                     pagination: { defaultPageSize: 20, showSizeChanger: true },
                 }}

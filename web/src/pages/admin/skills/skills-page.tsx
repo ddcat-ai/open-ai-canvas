@@ -1,4 +1,4 @@
-import { App, Button } from "antd";
+import { App, Button, Grid } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { ArchiveRestore, ArchiveX, Code2, Eye, Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -14,6 +14,7 @@ import type { SkillCategory } from "@/services/api/skills";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, PaginationBar, type AdminRowAction } from "../components/admin-ui";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 
 const sourceLabels: Record<string, string> = { builtin: "内置", markdown: "Markdown", zip: "技能包", github: "GitHub" };
 const statusOptions: Array<{ value: AdminSkillStatusFilter; label: string }> = [
@@ -37,6 +38,7 @@ function sourceLabel(sourceType: string) {
 /** 后台技能管理：全站技能（含私有和已下架）的基本信息、内容、上下架与删除。 */
 export default function AdminSkillsPage() {
     const { message } = App.useApp();
+    const screens = Grid.useBreakpoint();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("keyword") || "";
@@ -133,47 +135,43 @@ export default function AdminSkillsPage() {
                 key: "skill",
                 title: "技能",
                 render: (_, skill) => (
-                    <div className="min-w-0 max-w-[420px]">
-                        <div className="flex min-w-0 items-center gap-2">
-                            <button type="button" className="admin-table-primary-link truncate font-medium" title="编辑基本信息" onClick={() => setEditing(skill)}>
-                                {skill.skillName}
-                            </button>
-                            {skill.isPrivate ? <AdminStatusBadge label="私有" /> : null}
-                            {skill.adminInfoEditedAt || skill.adminContentEditedAt ? <AdminStatusBadge label="后台改过" tone="info" title={adminEditTitle(skill)} /> : null}
-                        </div>
-                        <div className="line-clamp-1 text-xs text-foreground/50" title={skill.description}>
-                            {skill.description}
-                        </div>
-                    </div>
+                    <AdminRecordCell
+                        primary={
+                            <div className="flex min-w-0 items-center gap-2">
+                                <button type="button" className="admin-table-primary-link truncate" title={`编辑 ${skill.skillName}`} onClick={() => setEditing(skill)}>
+                                    {skill.skillName}
+                                </button>
+                                {skill.isPrivate ? <AdminFieldTag>私有</AdminFieldTag> : null}
+                                {skill.adminInfoEditedAt || skill.adminContentEditedAt ? <AdminStatusBadge label="后台改过" tone="info" title={adminEditTitle(skill)} /> : null}
+                            </div>
+                        }
+                        secondary={skill.description}
+                    />
                 ),
             },
+            { key: "status", title: "状态", width: 90, render: (_, skill) => <AdminStatusBadge label={skill.enabled ? "已上架" : "已下架"} tone={skill.enabled ? "success" : "warning"} /> },
             {
                 key: "source",
                 title: "来源",
                 width: 120,
                 render: (_, skill) => (
-                    <div className="min-w-0">
-                        <div>{sourceLabel(skill.sourceType)}</div>
-                        {skill.sourceType === "github" && skill.sourceUrl ? (
-                            <div className="truncate text-xs text-foreground/50" title={skill.sourceUrl}>
-                                {skill.sourceUrl.replace(/^https?:\/\/(www\.)?github\.com\//, "")}
-                            </div>
-                        ) : null}
-                    </div>
+                    <AdminRecordCell
+                        primary={sourceLabel(skill.sourceType)}
+                        secondary={skill.sourceType === "github" && skill.sourceUrl ? <span title={skill.sourceUrl}>{skill.sourceUrl.replace(/^https?:\/\/(www\.)?github\.com\//, "")}</span> : null}
+                    />
                 ),
             },
             { key: "author", title: "作者", width: 140, render: (_, skill) => <span className="truncate">{skill.effectiveUser.name || "—"}</span> },
-            { key: "tag", title: "分类", width: 110, render: (_, skill) => skillCategoryLabel(skill.tag, categories) },
+            { key: "tag", title: "分类", width: 110, render: (_, skill) => <AdminFieldTag>{skillCategoryLabel(skill.tag, categories)}</AdminFieldTag> },
             { key: "version", title: "版本", width: 130, render: (_, skill) => <span className="text-xs tabular-nums" title={skill.versionId}>{`v${skill.version || "1"} · ${skill.fileCount || 1} 个文件`}</span> },
             { key: "added", title: "加入数", width: 80, align: "center", render: (_, skill) => <span className="tabular-nums">{skill.addedCount}</span> },
-            { key: "status", title: "状态", width: 90, render: (_, skill) => <AdminStatusBadge label={skill.enabled ? "已上架" : "已下架"} tone={skill.enabled ? "success" : "warning"} /> },
-            { key: "updatedAt", title: "更新时间", width: 150, render: (_, skill) => <span className="text-xs tabular-nums">{dayjs(skill.updatedAt).format("YYYY-MM-DD HH:mm")}</span> },
+            { key: "updatedAt", title: "更新时间", width: 116, render: (_, skill) => <AdminRecordTime value={skill.updatedAt} /> },
             {
                 key: "actions",
                 title: "操作",
-                // 编辑信息 + 编辑内容/查看文件 + 上/下架 + 更多 实测约 295px，再加单元格左右 12px 内边距。
-                width: 328,
-                fixed: "right",
+                width: 228,
+                align: "right",
+                fixed: screens.md ? "right" : undefined,
                 render: (_, skill) => {
                     const actions: AdminRowAction[] = [
                         {
@@ -207,11 +205,11 @@ export default function AdminSkillsPage() {
                             onClick: () => remove(skill),
                         },
                     ];
-                    return <AdminRowActions primary={{ label: "编辑信息", icon: <Pencil className="size-3.5" />, onClick: () => setEditing(skill) }} actions={actions} visibleActionCount={2} />;
+                    return <AdminRowActions primary={{ label: "编辑信息", icon: <Pencil className="size-3.5" />, onClick: () => setEditing(skill) }} actions={actions} visibleActionCount={1} />;
                 },
             },
         ],
-        [categories, navigate, remove, toggleEnabled],
+        [categories, navigate, remove, screens.md, toggleEnabled],
     );
 
     return (
@@ -259,7 +257,7 @@ export default function AdminSkillsPage() {
                 }
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} pageSizeOptions={pageSizes} onChange={(next, size) => update({ page: next, pageSize: size })} />}
                 skeletonColumns={columns.length}
-                table={{ className: "app-data-table", size: "small", rowKey: "skillId", loading, columns, dataSource: skills, pagination: false, scroll: { x: 1430 } }}
+                table={{ className: "app-data-table", size: "small", rowKey: "skillId", loading, columns, dataSource: skills, pagination: false, scroll: { x: 1280 } }}
             />
             <SkillEditorDrawer
                 open={Boolean(editing)}
