@@ -1,5 +1,6 @@
 import { Button, Input, Skeleton, Tree } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
+import { GitHubSkillSource } from "@/components/skills/github-skill-source";
 import { Tooltip } from "@/components/ui/base/tooltip";
 
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -12,6 +13,7 @@ import remarkGfm from "remark-gfm";
 import { formatSkillCount, formatSkillDate, skillCategoryLabel } from "@/pages/skills/skill-catalog";
 import { useSkillAdministrationAccess } from "@/lib/skill-access";
 import { splitSkillFrontmatter, type SkillFrontmatter } from "@/pages/skills/skill-frontmatter";
+import { SkillShowcaseCover } from "@/pages/skills/skill-showcase-cover";
 import { getSkillFile, listSkillFiles, skillFileRawURL, type Skill, type SkillCategory, type SkillPackageFile, type SkillPackageFileContent } from "@/services/api/skills";
 
 type PreviewMode = "preview" | "source";
@@ -39,7 +41,9 @@ export function SkillDetailModal({
     onOpenWorkbench: (skill: Skill) => void;
     onSync: (skill: Skill) => void;
 }) {
-    const canManage = useSkillAdministrationAccess() && skill?.isOwner;
+    const isAdmin = useSkillAdministrationAccess();
+    const canManage = isAdmin && skill?.isOwner;
+    const canSync = isAdmin && skill?.sourceType === "github" && (skill.isOwner || (skill.source === 3 && skill.ownerUid === "yingce-system"));
     const [files, setFiles] = useState<SkillPackageFile[]>([]);
     const [filesLoading, setFilesLoading] = useState(false);
     const [filesError, setFilesError] = useState("");
@@ -117,13 +121,17 @@ export function SkillDetailModal({
     const filePaths = useMemo(() => new Set(files.map((file) => file.path)), [files]);
     const selectedFile = files.find((file) => file.path === activePath);
     const canPreviewMarkdown = selectedFile?.kind === "markdown" && !content?.binary;
+    const likeLabel = skill?.isLike ? "已收藏" : "收藏";
+    const addLabel = skill?.isOwner ? "我的技能" : skill?.isAdded ? "已加入" : "加入技能";
+    const workbenchLabel = skill?.sourceType === "github" ? "作者工作台" : "编辑";
 
     return (
         <AppModal className="skill-package-modal" open={Boolean(skill)} width="82vw" footer={null} destroyOnHidden onCancel={onClose} flush styles={{ container: { height: "82vh" }, body: { height: "100%" } }}>
             {skill ? (
                 <div className="skill-package-shell">
                     <header className="skill-package-header">
-                        <div className="min-w-0 flex-1">
+                        <div className="w-full min-w-0 flex-1">
+                            <SkillShowcaseCover media={skill.showcaseMedia} variant="detail" />
                             <div className="flex flex-wrap items-center gap-2 text-[var(--fs-label)] text-foreground/45">
                                 <span>{skillCategoryLabel(skill.tag, categories)}</span>
                                 <span aria-hidden="true">/</span>
@@ -132,35 +140,52 @@ export function SkillDetailModal({
                                 <span>v{skill.version || "1"}</span>
                                 <span aria-hidden="true">/</span>
                                 <span>更新于 {formatSkillDate(skill.updatedAt)}</span>
+                                {skill.sourceType === "github" && skill.sourceUrl ? (
+                                    <>
+                                        <span aria-hidden="true">/</span>
+                                        <GitHubSkillSource skill={skill} />
+                                        <span>{skill.autoUpdate ? "自动同步" : "手动同步"}</span>
+                                        {skill.lastCheckedAt ? <span>最近检查 {formatSkillDate(skill.lastCheckedAt)}</span> : null}
+                                        {skill.syncStatus === "failed" ? <span>同步失败，当前版本仍可使用</span> : null}
+                                    </>
+                                ) : null}
                             </div>
                             <h1 className="mt-1 truncate text-[var(--fs-heading-lg)] font-semibold text-foreground">{skill.skillName}</h1>
                             <p className="mt-1 line-clamp-2 max-w-4xl text-sm leading-5 text-foreground/58">{skill.description}</p>
                         </div>
                         <div className="skill-package-actions">
-                            {skill.sourceType === "github" && canManage ? (
+                            {canSync ? (
                                 <Tooltip title={skill.syncError || "从 GitHub 检查并同步最新提交"}>
-                                    <Button loading={mutating} icon={<RefreshCw className="size-4" />} onClick={() => onSync(skill)}>
+                                    <Button aria-label="同步" loading={mutating} icon={<RefreshCw className="size-4" />} onClick={() => onSync(skill)}>
                                         同步
                                     </Button>
                                 </Tooltip>
                             ) : null}
                             {canManage ? (
                                 <Tooltip title="编辑名称、简介、分类和展示信息">
-                                    <Button icon={<Info className="size-4" />} onClick={() => onEdit(skill)}>
+                                    <Button aria-label="技能信息" icon={<Info className="size-4" />} onClick={() => onEdit(skill)}>
                                         技能信息
                                     </Button>
                                 </Tooltip>
                             ) : null}
                             {canManage ? (
-                                <Button icon={<Pencil className="size-4" />} onClick={() => onOpenWorkbench(skill)}>
-                                    {skill.sourceType === "github" ? "作者工作台" : "编辑"}
+                                <Button aria-label={workbenchLabel} icon={<Pencil className="size-4" />} onClick={() => onOpenWorkbench(skill)}>
+                                    {workbenchLabel}
                                 </Button>
                             ) : null}
-                            <Button loading={mutating} icon={<Heart className={`size-4 ${skill.isLike ? "fill-current text-rose-500" : ""}`} />} onClick={() => onLike(skill)}>
-                                {skill.isLike ? "已收藏" : "收藏"}
+                            <Button aria-label={likeLabel} aria-pressed={skill.isLike} loading={mutating} icon={<Heart className={`size-4 ${skill.isLike ? "fill-current text-rose-500" : ""}`} />} onClick={() => onLike(skill)}>
+                                {likeLabel}
                             </Button>
-                            <Button type={skill.isAdded ? "default" : "primary"} loading={mutating} disabled={skill.isOwner} icon={skill.isAdded ? <Check className="size-4" /> : <Plus className="size-4" />} onClick={() => onAdd(skill)}>
-                                {skill.isOwner ? "我的技能" : skill.isAdded ? "已加入" : "加入技能"}
+                            <Button
+                                aria-label={addLabel}
+                                aria-pressed={skill.isAdded}
+                                type={skill.isAdded ? "default" : "primary"}
+                                loading={mutating}
+                                disabled={skill.isOwner}
+                                icon={skill.isAdded ? <Check className="size-4" /> : <Plus className="size-4" />}
+                                onClick={() => onAdd(skill)}
+                            >
+                                {addLabel}
                             </Button>
                         </div>
                     </header>

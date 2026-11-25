@@ -7,6 +7,7 @@ import { BookMarked, FileText, PenLine, Search, X } from "lucide-react";
 import { Link } from "react-router";
 
 import { AppModal } from "@/components/ui/product/app-modal";
+import { isWritingMethodFile } from "@/lib/skills/skill-method-files";
 import type { DramaSkillRef } from "@/services/api/drama";
 import { getSkillFile, listAddedSkills, listSkillFiles } from "@/services/api/skills";
 
@@ -16,19 +17,19 @@ export type DramaSkillStep = "bible" | "script" | "prompt";
 const STEP_COPY: Record<DramaSkillStep, { title: string; detail: string; empty: string; foot: string }> = {
     bible: {
         title: "选择资产提取技能",
-        detail: "建立作品圣经时，会把所选文件全文交给文本模型，按其中的方法提取角色、道具与场景；输出结构由系统固定。",
+        detail: "选择一篇资产方法，文本模型会用它提取角色、道具与场景。每次读取所选文件的前 16000 字。",
         empty: "未选择技能，按内置规则提取角色、道具与场景。",
         foot: "只在建立作品圣经时使用；作品圣经建好后修改不会重新提取。",
     },
     script: {
         title: "选择分镜拆分技能",
-        detail: "改编每集剧本时，会把所选文件全文交给文本模型，按其中的方法拆分镜头；输出结构由系统固定。",
+        detail: "选择一篇分镜方法，文本模型会按它拆镜，并填入制作台的镜头表。每次读取所选文件的前 16000 字。",
         empty: "未选择技能，按内置规则拆分镜头。",
         foot: "对之后改编的集生效；已改编的集可在剧本页“重新改编”。",
     },
     prompt: {
         title: "选择视频提示词技能",
-        detail: "撰写每个剧情段的视频提示词时，会把所选文件全文交给文本模型，按其中的结构和写法输出。",
+        detail: "选择一篇提示词写法或目标视频模型的格式说明，文本模型会按它撰写每个剧情段。每次读取所选文件的前 16000 字。",
         empty: "未选择技能，按内置格式撰写（视觉与首帧、站位轴线、角色道具、光源声音、逐镜时间码）。",
         foot: "修改后对之后撰写的剧情段生效；已写好的段可在分镜页多选后“重新撰写提示词”。",
     },
@@ -107,7 +108,7 @@ function PromptSkillModal({ open, step, initial, onClose, onPick }: { open: bool
     const skills = useMemo(() => (skillsQuery.data?.skills || []).filter((skill) => !keyword.trim() || `${skill.skillName} ${skill.description}`.toLowerCase().includes(keyword.trim().toLowerCase())), [keyword, skillsQuery.data]);
     const skill = skillsQuery.data?.skills.find((item) => item.skillId === skillId);
     const filesQuery = useQuery({ queryKey: ["skills", skillId, "files"], queryFn: () => listSkillFiles(skillId), enabled: open && Boolean(skillId), staleTime: 60_000 });
-    const files = (filesQuery.data?.files || []).filter((file) => file.kind === "markdown" || file.kind === "text");
+    const files = (filesQuery.data?.files || []).filter(isWritingMethodFile);
     // 选中技能后默认定位到 SKILL.md，这是技能的主说明。
     useEffect(() => {
         if (!skillId || path || !files.length) return;

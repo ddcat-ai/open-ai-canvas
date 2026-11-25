@@ -10,6 +10,7 @@ import { CHARACTER_VARIABLES, PROP_VARIABLES, renderAssetPrompt, SCENE_VARIABLES
 import { cn } from "@/lib/utils";
 import { getDramaAssetSchemes, type DramaAssetMode, type DramaAssetSchemeCatalog, type DramaAssetSettings, type DramaModelOption } from "@/services/api/drama";
 import { getSkillFile, listAddedSkills, listSkillFiles } from "@/services/api/skills";
+import { isWritingMethodFile } from "@/lib/skills/skill-method-files";
 
 // 角色/场景/道具参考图方案：开工前选定，设置页可改。保存的是全文提示词，预览就是实际发送的内容。
 
@@ -303,7 +304,7 @@ function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: bo
     const skills = useMemo(() => (skillsQuery.data?.skills || []).filter((skill) => !keyword.trim() || `${skill.skillName} ${skill.description}`.toLowerCase().includes(keyword.trim().toLowerCase())), [keyword, skillsQuery.data]);
     const skill = skillsQuery.data?.skills.find((item) => item.skillId === skillId);
     const filesQuery = useQuery({ queryKey: ["skills", skillId, "files"], queryFn: () => listSkillFiles(skillId), enabled: open && Boolean(skillId), staleTime: 60_000 });
-    const files = (filesQuery.data?.files || []).filter((file) => file.kind === "markdown" || file.kind === "text");
+    const files = (filesQuery.data?.files || []).filter(isWritingMethodFile);
     const fileQuery = useQuery({ queryKey: ["skills", skillId, "file", path], queryFn: () => getSkillFile(skillId, path), enabled: open && Boolean(skillId && path), staleTime: 60_000 });
     const content = fileQuery.data?.file.content || "";
 

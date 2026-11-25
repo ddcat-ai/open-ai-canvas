@@ -6,11 +6,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { Select } from "@/components/ui/base/select";
+import { GitHubSkillSource } from "@/components/skills/github-skill-source";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { SkillEditorDrawer } from "@/pages/skills/skill-editor-drawer";
 import { fallbackSkillCategories, skillCategoryLabel } from "@/pages/skills/skill-catalog";
 import { deleteAdminSkill, listAdminSkills, setAdminSkillEnabled, updateAdminSkillInfo, type AdminSkill, type AdminSkillSourceFilter, type AdminSkillStatusFilter } from "@/services/api/admin-skills";
-import type { SkillCategory } from "@/services/api/skills";
+import { SKILL_STATUS_RETIRED, type SkillCategory } from "@/services/api/skills";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, PaginationBar, type AdminRowAction } from "../components/admin-ui";
@@ -20,6 +21,7 @@ const sourceLabels: Record<string, string> = { builtin: "内置", markdown: "Mar
 const statusOptions: Array<{ value: AdminSkillStatusFilter; label: string }> = [
     { value: "", label: "全部状态" },
     { value: "enabled", label: "已上架" },
+    { value: "retired", label: "旧版保留" },
     { value: "disabled", label: "已下架" },
 ];
 const sourceOptions: Array<{ value: AdminSkillSourceFilter; label: string }> = [
@@ -103,10 +105,10 @@ export default function AdminSkillsPage() {
 
     const replaceSkill = useCallback((next: AdminSkill) => setSkills((items) => items.map((item) => (item.skillId === next.skillId ? next : item))), []);
 
-    const toggleEnabled = useCallback(
-        async (skill: AdminSkill) => {
+    const changeEnabled = useCallback(
+        async (skill: AdminSkill, enabled: boolean) => {
             try {
-                const result = await setAdminSkillEnabled(skill.skillId, !skill.enabled);
+                const result = await setAdminSkillEnabled(skill.skillId, enabled);
                 replaceSkill(result.skill);
                 message.success(result.skill.enabled ? `已上架「${skill.skillName}」` : `已下架「${skill.skillName}」`);
             } catch (cause) {
@@ -149,17 +151,22 @@ export default function AdminSkillsPage() {
                     />
                 ),
             },
-            { key: "status", title: "状态", width: 90, render: (_, skill) => <AdminStatusBadge label={skill.enabled ? "已上架" : "已下架"} tone={skill.enabled ? "success" : "warning"} /> },
+            {
+                key: "status",
+                title: "状态",
+                width: 100,
+                render: (_, skill) =>
+                    skill.status === SKILL_STATUS_RETIRED ? (
+                        <AdminStatusBadge label="旧版保留" tone="info" title="旧项目和个人技能库仍可使用，技能广场不再展示" />
+                    ) : (
+                        <AdminStatusBadge label={skill.enabled ? "已上架" : "已下架"} tone={skill.enabled ? "success" : "warning"} />
+                    ),
+            },
             {
                 key: "source",
                 title: "来源",
                 width: 120,
-                render: (_, skill) => (
-                    <AdminRecordCell
-                        primary={sourceLabel(skill.sourceType)}
-                        secondary={skill.sourceType === "github" && skill.sourceUrl ? <span title={skill.sourceUrl}>{skill.sourceUrl.replace(/^https?:\/\/(www\.)?github\.com\//, "")}</span> : null}
-                    />
-                ),
+                render: (_, skill) => <AdminRecordCell primary={sourceLabel(skill.sourceType)} secondary={skill.sourceType === "github" && skill.sourceUrl ? <GitHubSkillSource skill={skill} /> : null} />,
             },
             { key: "author", title: "作者", width: 140, render: (_, skill) => <span className="truncate">{skill.effectiveUser.name || "—"}</span> },
             { key: "tag", title: "分类", width: 110, render: (_, skill) => <AdminFieldTag>{skillCategoryLabel(skill.tag, categories)}</AdminFieldTag> },
@@ -180,36 +187,39 @@ export default function AdminSkillsPage() {
                             icon: skill.contentEditable ? <Code2 className="size-3.5" /> : <Eye className="size-3.5" />,
                             onClick: () => navigate(`/admin/skills/${encodeURIComponent(skill.skillId)}/edit`),
                         },
-                        skill.enabled
-                            ? {
-                                  key: "disable",
-                                  label: "下架",
-                                  icon: <ArchiveX className="size-3.5" />,
-                                  confirm: { title: `下架「${skill.skillName}」？`, description: "下架后技能从技能广场、用户技能库和 Agent 目录中隐藏，作者也无法使用；数据与用户关系保留，可随时重新上架。", okText: "确认下架" },
-                                  onClick: () => toggleEnabled(skill),
-                              }
-                            : { key: "enable", label: "上架", icon: <ArchiveRestore className="size-3.5" />, onClick: () => toggleEnabled(skill) },
-                        {
-                            key: "delete",
-                            label: "删除",
-                            icon: <Trash2 className="size-3.5" />,
-                            danger: true,
-                            confirm: {
-                                title: `永久删除「${skill.skillName}」？`,
-                                description:
-                                    skill.sourceType === "builtin"
-                                        ? "将删除技能的全部版本、文件和用户的加入、收藏记录，且不可恢复；系统升级也不会重建这个内置技能。只想暂时隐藏请使用下架。"
-                                        : "将删除技能的全部版本、文件和用户的加入、收藏记录，且不可恢复。只想暂时隐藏请使用下架。",
-                                okText: "永久删除",
-                            },
-                            onClick: () => remove(skill),
-                        },
                     ];
+                    if (!skill.enabled) {
+                        actions.push({ key: "enable", label: "上架", icon: <ArchiveRestore className="size-3.5" />, onClick: () => changeEnabled(skill, true) });
+                    }
+                    if (skill.enabled || skill.status === SKILL_STATUS_RETIRED) {
+                        actions.push({
+                            key: "disable",
+                            label: "下架",
+                            icon: <ArchiveX className="size-3.5" />,
+                            confirm: { title: `下架「${skill.skillName}」？`, description: "下架后技能从技能广场、用户技能库和 Agent 目录中隐藏，作者也无法使用；数据与用户关系保留，可随时重新上架。", okText: "确认下架" },
+                            onClick: () => changeEnabled(skill, false),
+                        });
+                    }
+                    actions.push({
+                        key: "delete",
+                        label: "删除",
+                        icon: <Trash2 className="size-3.5" />,
+                        danger: true,
+                        confirm: {
+                            title: `永久删除「${skill.skillName}」？`,
+                            description:
+                                skill.sourceType === "builtin" || skill.source === 3
+                                    ? "将删除技能的全部版本、文件和用户的加入、收藏记录，且不可恢复；系统升级也不会重建这个内置技能。只想暂时隐藏请使用下架。"
+                                    : "将删除技能的全部版本、文件和用户的加入、收藏记录，且不可恢复。只想暂时隐藏请使用下架。",
+                            okText: "永久删除",
+                        },
+                        onClick: () => remove(skill),
+                    });
                     return <AdminRowActions primary={{ label: "编辑信息", icon: <Pencil className="size-3.5" />, onClick: () => setEditing(skill) }} actions={actions} visibleActionCount={1} />;
                 },
             },
         ],
-        [categories, navigate, remove, screens.md, toggleEnabled],
+        [categories, changeEnabled, navigate, remove, screens.md],
     );
 
     return (
