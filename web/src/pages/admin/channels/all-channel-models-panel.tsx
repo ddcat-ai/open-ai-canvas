@@ -4,7 +4,6 @@ import { Pencil, Power, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { ModelIcon } from "@/components/model-picker";
 import { Select } from "@/components/ui/base/select";
 import { type ModelProtocolDefinition } from "@/lib/model-protocols";
 import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
@@ -19,6 +18,7 @@ import { opensModelParameters } from "../components/channel-model-editor-form";
 import { ChannelModelHealthCell, channelModelHealthKey } from "../components/channel-model-health";
 import { ChannelModelRepriceDialog } from "../components/channel-model-reprice-dialog";
 import { ChannelModelBatchEditDialog } from "../components/channel-model-batch-edit-dialog";
+import { ChannelModelIdentity } from "./channel-model-identity";
 
 type StatusFilter = "all" | "enabled" | "disabled" | "unhealthy";
 
@@ -186,23 +186,10 @@ export function AllChannelModelsPanel({
     const columns: ColumnsType<AdminChannelModelListItem> = [
         {
             title: "模型",
-            width: 240,
+            width: 254,
             fixed: screens.md ? "left" : undefined,
-            render: (_, item) => (
-                <div className="flex min-w-0 items-center gap-2">
-                    <span className="admin-channel-model-icon">
-                        <ModelIcon model={item.modelKey} icon={item.icon} />
-                    </span>
-                    <div className="min-w-0">
-                        <div className="truncate font-medium" title={item.displayName || item.modelKey}>
-                            {item.displayName || item.modelKey}
-                        </div>
-                        <div className="admin-monospace truncate text-xs text-foreground/45">{item.modelKey}</div>
-                    </div>
-                </div>
-            ),
+            render: (_, item) => <ChannelModelIdentity item={item} />,
         },
-        { title: "描述 / 标签", key: "details", width: 220, render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
         {
             title: "渠道",
             width: 170,
@@ -211,22 +198,23 @@ export function AllChannelModelsPanel({
                     <button type="button" className="admin-table-primary-link truncate" onClick={() => onOpenChannel(item.channelId)} title="在渠道中查看">
                         {item.channelName}
                     </button>
-                    {!item.channelEnabled ? <div className="text-xs text-foreground/45">渠道已停用</div> : null}
+                    {!item.channelEnabled && !item.enabled ? <div className="text-xs text-foreground/45">渠道已停用</div> : null}
                 </div>
             ),
         },
-        { title: "能力", dataIndex: "capability", width: 72, render: (value: string) => capabilityOptions.find((option) => option.value === value)?.label || "待配置" },
-        { title: "稳定性（24h）", key: "health", width: 150, render: (_, item) => <ChannelModelHealthCell health={health.get(channelModelHealthKey(item.channelId, item.modelKey))} loading={healthLoading} /> },
-        { title: "规格成本价 / 销售价 / 加价", width: 300, render: (_, item) => <ChannelModelCostSummary item={item} /> },
+        { title: "描述 / 标签", key: "details", width: 200, render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
         {
             title: "状态",
             width: 90,
             render: (_, item) => (item.enabled ? item.channelEnabled ? <AdminStatusBadge label="启用" tone="success" /> : <AdminStatusBadge label="渠道停用" tone="warning" /> : <AdminStatusBadge label="停用" tone="neutral" />),
         },
+        { title: "稳定性（24h）", key: "health", width: 140, render: (_, item) => <ChannelModelHealthCell health={health.get(channelModelHealthKey(item.channelId, item.modelKey))} loading={healthLoading} /> },
+        { title: "规格成本价 / 销售价 / 加价", width: 285, render: (_, item) => <ChannelModelCostSummary item={item} /> },
         {
             title: "操作",
-            width: 168,
-            fixed: "right",
+            width: 160,
+            align: "right",
+            fixed: screens.md ? "right" : undefined,
             render: (_, item) => (
                 <Space size={4} wrap>
                     <Button size="small" icon={<Pencil className="size-3.5" />} onClick={() => openEditor(item)}>
@@ -245,6 +233,7 @@ export function AllChannelModelsPanel({
     return (
         <div className="admin-all-models">
             <AdminDataTable
+                toolbarFiltersAlwaysVisible={false}
                 toolbar={
                     <AdminSearchInput
                         allowClear
@@ -313,7 +302,8 @@ export function AllChannelModelsPanel({
                     columns,
                     dataSource: paged,
                     pagination: false,
-                    scroll: { x: 1440 },
+                    tableLayout: "fixed",
+                    scroll: { x: 1340 },
                 }}
                 empty={
                     loadError ? (
