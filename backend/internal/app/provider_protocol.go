@@ -31,12 +31,17 @@ func runDeclarativeProtocolTask(ctx context.Context, input canvasGenerationInput
 }
 
 func runProtocolAdapterTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter) (map[string]interface{}, error) {
-	return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, declarativeProtocolPollPolicy(input.Mode))
+	return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, declarativeProtocolPollPolicy(input.Mode, adapter.Metadata().PollIntervalSeconds))
 }
 
-func declarativeProtocolPollPolicy(mode string) videoPollPolicy {
+func declarativeProtocolPollPolicy(mode string, intervalSeconds int) videoPollPolicy {
 	if mode == "video" {
-		return defaultVideoPollPolicy()
+		policy := defaultVideoPollPolicy()
+		if intervalSeconds > 0 {
+			policy.InitialDelay = time.Duration(intervalSeconds) * time.Second
+			policy.PendingInterval = policy.InitialDelay
+		}
+		return policy
 	}
 	return videoPollPolicy{
 		Interval:            2500 * time.Millisecond,

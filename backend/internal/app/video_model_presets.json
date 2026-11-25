@@ -33,6 +33,28 @@
     }
   },
   {
+    "provider": "manchuang-seedance", "models": ["seedance2.0-fast（db渠道）"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":9,"maxImageBytes":0,"maxVideos":0,"maxVideoBytes":0,"maxVideoDurationSeconds":0,"maxAudios":0,"maxAudioBytes":0,"maxAudioDurationSeconds":0},
+      "duration":{"selection":"range","min":15,"max":15,"step":1,"default":15},
+      "ratios":["16:9","9:16","1:1","4:3","3:4","21:9"],"defaultRatio":"16:9",
+      "resolutions":["720p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":false,"default":false},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "manchuang-seedance", "models": ["seedance2.0-mini（极速特价）"],
+    "video": {
+      "references":{"promptMaxChars":10000,"minImages":0,"maxImages":9,"maxImageBytes":0,"maxVideos":3,"maxVideoBytes":0,"maxVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":0,"maxAudioDurationSeconds":0},
+      "duration":{"selection":"range","min":15,"max":15,"step":1,"default":15},
+      "ratios":["16:9","9:16","1:1","4:3","3:4","21:9"],"defaultRatio":"16:9",
+      "resolutions":["720p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":false,"default":false},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
     "provider": "volcengine-ark-seedance-25", "models": ["", "doubao-seedance-2-5-260628"],
     "video": {
       "references":{"promptMaxChars":8000,"minImages":0,"maxImages":30,"maxImageBytes":31457280,"maxVideos":10,"maxVideoBytes":209715200,"maxVideoDurationSeconds":30,"maxAudios":10,"maxAudioBytes":15728640,"maxAudioDurationSeconds":30},

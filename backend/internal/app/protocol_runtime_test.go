@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -388,7 +389,7 @@ func TestDeclarativeProtocolRuntimeExecutesCreatePollAndDownload(t *testing.T) {
 	manifest := []byte(`{
 		"apiVersion":"yingce.plugin/v1",
 			"id":"test-declarative-video-runtime","version":"1.0.0","name":"Test Declarative Video","author":"Test","documentation":"# Test Declarative Video",
-		"contributes":{"providers":[{"id":"test-declarative-video-runtime","label":"Test Declarative Video","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks","fields":{"model":"request.model","prompt":"request.prompt","seconds":"request.duration"}},"poll":{"method":"GET","path":"/tasks/{{taskId}}"},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"resultPaths":["video_url"],"resultKind":"video"}}]}
+		"contributes":{"providers":[{"id":"test-declarative-video-runtime","label":"Test Declarative Video","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks","fields":{"model":"request.model","prompt":"request.prompt","seconds":"request.duration"}},"poll":{"method":"GET","path":"/tasks/{{taskId}}","intervalSeconds":5},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"resultPaths":["video_url"],"resultKind":"video"}}]}
 	}`)
 	center, err := newPluginRuntime(t.TempDir())
 	if err != nil {
@@ -417,13 +418,9 @@ func TestDeclarativeProtocolRuntimeExecutesCreatePollAndDownload(t *testing.T) {
 	defer server.Close()
 
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "test-model", APIFormat: "openai", InterfaceType: "test-declarative-video-runtime"}
-	ctx := context.Background()
-	ctx = withProtocolRegistry(ctx, center.registrySnapshot())
-	adapter, ok := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)
-	if !ok {
-		t.Fatal("declarative adapter is unavailable")
-	}
-	result, err := runProtocolAdapterTaskWithPolicy(ctx, canvasGenerationInput{Mode: "video", Prompt: "a clip", Config: config}, adapter, fastVideoPollPolicy())
+	ctx, cancel := context.WithTimeout(withProtocolRegistry(t.Context(), center.registrySnapshot()), 15*time.Second)
+	defer cancel()
+	result, err := runVideoTask(ctx, canvasGenerationInput{Mode: "video", Prompt: "a clip", Config: config})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,12 +475,12 @@ func TestDeclarativeProtocolWaitsForLateCompletedResult(t *testing.T) {
 }
 
 func TestDeclarativeProtocolPollingPolicyOnlyChangesVideoBehavior(t *testing.T) {
-	video := declarativeProtocolPollPolicy("video")
+	video := declarativeProtocolPollPolicy("video", 0)
 	if video.InitialDelay != defaultVideoPollInterval || !video.RetryTransient {
 		t.Fatalf("video polling policy = %#v, want delayed resilient polling", video)
 	}
 
-	image := declarativeProtocolPollPolicy("image")
+	image := declarativeProtocolPollPolicy("image", 5)
 	if image.InitialDelay != 0 || image.Interval != 2500*time.Millisecond || image.RetryTransient {
 		t.Fatalf("image polling policy = %#v, want legacy immediate fail-fast polling", image)
 	}
@@ -494,7 +491,7 @@ func TestDeclarativeProtocolPollRecoversFromTransientGatewayFailure(t *testing.T
 	adapter, err := protocol.LoadManifest([]byte(`{
 		"apiVersion":"yingce.plugin/v1",
 		"id":"test-declarative-video-retry","version":"1.0.0","name":"Test Declarative Video Retry","author":"Test","documentation":"# Test",
-		"contributes":{"providers":[{"id":"test-declarative-video-retry","label":"Test Declarative Video Retry","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks","fields":{"model":"request.model"}},"poll":{"method":"GET","path":"/tasks/{{taskId}}"},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"resultPaths":["video_url"],"resultKind":"video"}}]}
+		"contributes":{"providers":[{"id":"test-declarative-video-retry","label":"Test Declarative Video Retry","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks","fields":{"model":"request.model"}},"poll":{"method":"GET","path":"/tasks/{{taskId}}","intervalSeconds":5},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"resultPaths":["video_url"],"resultKind":"video"}}]}
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -516,6 +513,10 @@ func TestDeclarativeProtocolPollRecoversFromTransientGatewayFailure(t *testing.T
 				_, _ = w.Write([]byte(`{"message":"temporary gateway failure"}`))
 				return
 			}
+			if pollCalls == 2 {
+				_, _ = w.Write([]byte(`{"id":"provider-task-1","status":"processing"}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"id":"provider-task-1","status":"succeeded","video_url":"` + server.URL + `/media.mp4"}`))
 		case "/media.mp4":
 			w.Header().Set("Content-Type", "video/mp4")
@@ -528,12 +529,21 @@ func TestDeclarativeProtocolPollRecoversFromTransientGatewayFailure(t *testing.T
 
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "video-model", InterfaceType: "test-declarative-video-retry"}
 	ctx := context.Background()
-	result, err := runProtocolAdapterTaskWithPolicy(ctx, canvasGenerationInput{Mode: "video", Prompt: "a clip", Config: config}, adapter, fastVideoPollPolicy())
+	policy := declarativeProtocolPollPolicy("video", adapter.Metadata().PollIntervalSeconds)
+	var waits []time.Duration
+	policy.Sleep = func(_ context.Context, delay time.Duration) error {
+		waits = append(waits, delay)
+		return nil
+	}
+	result, err := runProtocolAdapterTaskWithPolicy(ctx, canvasGenerationInput{Mode: "video", Prompt: "a clip", Config: config}, adapter, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result["mode"] != "video" || createCalls != 1 || pollCalls != 2 {
+	if result["mode"] != "video" || createCalls != 1 || pollCalls != 3 {
 		t.Fatalf("result = %#v, create calls = %d, poll calls = %d", result, createCalls, pollCalls)
+	}
+	if !slices.Equal(waits, []time.Duration{5 * time.Second, defaultVideoPollInterval, 5 * time.Second}) {
+		t.Fatalf("initial, retry and pending delays = %v", waits)
 	}
 }
 

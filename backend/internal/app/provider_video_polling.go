@@ -19,6 +19,7 @@ const defaultVideoPollInterval = 30 * time.Second
 type videoPollPolicy struct {
 	InitialDelay          time.Duration
 	Interval              time.Duration
+	PendingInterval       time.Duration
 	MaxNotFoundMisses     int
 	MaxMalformedResponses int
 	MaxDownloadTries      int
@@ -128,7 +129,7 @@ func runVideoPollLoop(ctx context.Context, taskID string, policy videoPollPolicy
 		notFoundMisses = 0
 		malformedResponses = 0
 		transientFailures = 0
-		nextDelay = policy.Interval
+		nextDelay = policy.PendingInterval
 		if retrying {
 			retrying = false
 			policy.Notify(ctx, taskID, videoPollEventRecovered, nil)
@@ -146,6 +147,9 @@ func runVideoPollLoop(ctx context.Context, taskID string, policy videoPollPolicy
 func normalizeVideoPollPolicy(policy videoPollPolicy) videoPollPolicy {
 	if policy.Interval <= 0 {
 		policy.Interval = defaultVideoPollInterval
+	}
+	if policy.PendingInterval <= 0 {
+		policy.PendingInterval = policy.Interval
 	}
 	if policy.MaxNotFoundMisses <= 0 {
 		policy.MaxNotFoundMisses = 3

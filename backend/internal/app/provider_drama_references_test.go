@@ -60,6 +60,7 @@ func TestProviderDramaReferenceOfficialPayloads(t *testing.T) {
 		shift      bool
 		prefix     string
 		resolution string
+		seconds    string
 	}{
 		{protocol: "newapi-channel-2", first: true, shift: true},
 		{protocol: "volcengine-ark-video", first: true},
@@ -85,6 +86,7 @@ func TestProviderDramaReferenceOfficialPayloads(t *testing.T) {
 		{protocol: "lxmone-grok-videos"},
 		{protocol: "lxmone-h3-workflow"},
 		{protocol: "seedance-videos-compatible"},
+		{protocol: "manchuang-seedance", model: "seedance2.0-mini（极速特价）", seconds: "15"},
 		{protocol: "maxforai-videos", prefix: "@image"},
 		{protocol: "maxforai-video-generations", prefix: "@image"},
 	} {
@@ -99,6 +101,9 @@ func TestProviderDramaReferenceOfficialPayloads(t *testing.T) {
 			}
 			if test.resolution != "" {
 				input.Config.VQuality = test.resolution
+			}
+			if test.seconds != "" {
+				input.Config.VideoSeconds = test.seconds
 			}
 			if test.first {
 				input.Metadata["videoEditOperation"] = "image_to_video"

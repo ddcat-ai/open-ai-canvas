@@ -15,10 +15,11 @@ package_plugin() {
   rm -f "$temporary_file"
   (
     cd "$package_dir"
-    if [ "$package_id" = kling-v4-official ]; then
+    if [ "$package_id" = kling-v4-official ] || [ "$package_id" = manchuang-seedance ]; then
       stage=$(mktemp -d)
       trap 'rm -rf "$stage"' EXIT
-      cp -R manifest.json README.md docs LICENSE "$stage/"
+      cp -R manifest.json README.md docs "$stage/"
+      if [ "$package_id" = kling-v4-official ]; then cp LICENSE "$stage/"; fi
       cd "$stage"
       export TZ=UTC
       find . -type f -exec chmod 644 {} + -exec touch -t 200001010000 {} +
