@@ -32,29 +32,57 @@ type githubRelease struct {
 }
 
 func (m *Manager) latestRelease(ctx context.Context, sources Sources) (*Release, error) {
-	url := "https://api.github.com/repos/" + m.config.Repository + "/releases?per_page=30"
-	response, err := m.githubGet(ctx, url, sources, "application/vnd.github+json")
+	baseURL := "https://api.github.com/repos/" + m.config.Repository + "/releases?per_page=30"
+	pageURL := baseURL
+	for page := 1; ; page++ {
+		releases, hasNext, err := m.githubReleasePage(ctx, pageURL, sources)
+		if err != nil {
+			return nil, err
+		}
+		filtered := make([]githubRelease, 0, len(releases))
+		for _, release := range releases {
+			if !release.Draft && strings.HasPrefix(release.TagName, "v") && IsReleaseVersion(release.TagName) {
+				filtered = append(filtered, release)
+			}
+		}
+		if len(filtered) > 0 {
+			sort.SliceStable(filtered, func(i, j int) bool { return CompareVersions(filtered[i].TagName, filtered[j].TagName) > 0 })
+			latest := filtered[0]
+			return &Release{Version: latest.TagName, Name: latest.Name, Body: latest.Body, URL: latest.HTMLURL, PublishedAt: latest.PublishedAt, Prerelease: latest.Prerelease}, nil
+		}
+		if !hasNext {
+			return nil, errors.New("GitHub 尚未发布可用 Release")
+		}
+		pageURL = fmt.Sprintf("%s&page=%d", baseURL, page+1)
+	}
+}
+
+func (m *Manager) githubReleasePage(ctx context.Context, pageURL string, sources Sources) ([]githubRelease, bool, error) {
+	response, err := m.githubGet(ctx, pageURL, sources, "application/vnd.github+json")
 	if err != nil {
-		return nil, fmt.Errorf("请求 GitHub Release：%w", err)
+		return nil, false, fmt.Errorf("请求 GitHub Release：%w", err)
 	}
 	defer response.Body.Close()
 	var releases []githubRelease
 	decoder := json.NewDecoder(io.LimitReader(response.Body, maxReleaseResponseBytes))
 	if err := decoder.Decode(&releases); err != nil {
-		return nil, fmt.Errorf("解析 GitHub Release：%w", err)
+		return nil, false, fmt.Errorf("解析 GitHub Release：%w", err)
 	}
-	filtered := make([]githubRelease, 0, len(releases))
-	for _, release := range releases {
-		if !release.Draft && strings.HasPrefix(release.TagName, "v") && IsReleaseVersion(release.TagName) {
-			filtered = append(filtered, release)
+	return releases, hasNextGitHubPage(response.Header.Values("Link")), nil
+}
+
+func hasNextGitHubPage(linkHeaders []string) bool {
+	for _, header := range linkHeaders {
+		for _, link := range strings.Split(header, ",") {
+			_, parameters, _ := strings.Cut(link, ">")
+			for _, parameter := range strings.Split(parameters, ";") {
+				if strings.TrimSpace(parameter) == `rel="next"` {
+					return true
+				}
+			}
 		}
 	}
-	if len(filtered) == 0 {
-		return nil, errors.New("GitHub 尚未发布可用 Release")
-	}
-	sort.SliceStable(filtered, func(i, j int) bool { return CompareVersions(filtered[i].TagName, filtered[j].TagName) > 0 })
-	latest := filtered[0]
-	return &Release{Version: latest.TagName, Name: latest.Name, Body: latest.Body, URL: latest.HTMLURL, PublishedAt: latest.PublishedAt, Prerelease: latest.Prerelease}, nil
+	return false
 }
 
 func (m *Manager) currentVersion() (string, error) {

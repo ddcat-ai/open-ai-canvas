@@ -114,6 +114,10 @@ jobs:
             echo "::error::Go files require gofmt. Run gofmt -w on the files listed above."
             exit 1
           fi
+      - name: Verify offline installation and inspiration content updates
+        if: matrix.shard == 'rest'
+        working-directory: ${{ github.workspace }}
+        run: GO111MODULE=off go test -count=1 ./docker/inspiration-release
       - name: Run Go tests
         shell: bash
         env:

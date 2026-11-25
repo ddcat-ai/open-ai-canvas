@@ -105,6 +105,10 @@ const tasks = [];
 const skipped = [];
 const notCovered = ["Payment plugin artifacts（需要 Docker 双架构构建，由 CI 检查）"];
 
+if ((!options.only || options.only === "web") && (options.all || workflowChanged || changed.some((file) => file === "Dockerfile" || file.startsWith("docker/") || file.includes("inspiration-content")))) {
+    tasks.push({ name: "web:inspiration-release", cwd: ROOT, cmd: "go", args: ["test", "-count=1", "./docker/inspiration-release"], env: { GO111MODULE: "off" }, weight: 10 });
+}
+
 if (wantWeb) {
     const leftovers = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock"].filter((file) => existsSync(path.join(WEB, file)));
     if (leftovers.length) {
