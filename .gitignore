@@ -98,7 +98,13 @@ camera_language_guide.md
 .workbuddy/
 
 # Local backend executable; never commit build output.
+/backend/server
 backend/cmd/server/server
+# Payment providers are distributed inside the versioned .yingce-plugin archives.
+/plugin-packages/official-payment-*/backend/provider
+/plugin-packages/official-payment-*/backend/provider-linux-*
+/plugin-packages/official-payment-*/backend/provider-darwin-*
+/plugin-packages/official-payment-*/backend/provider-windows-*.exe
 # One-off local probe scripts and their compiled output.
 backend/tmp_*
 # Keep the runtime in source control; its optional debug map is not deployed.
