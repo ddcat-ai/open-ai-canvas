@@ -1,7 +1,8 @@
 import { PaymentBrandIcon } from "@/components/payment-brand-icons";
 import { Callout } from "@/pages/admin/ui/controls";
-import { App, Button, DatePicker, Descriptions, Form, Input, InputNumber, Tabs, Typography } from "antd";
+import { App, Button, DatePicker, Form, Input, InputNumber, Tabs, Typography } from "antd";
 import { AdminDrawer } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import { Switch } from "@/pages/admin/ui/controls";
 import type { ColumnsType } from "antd/es/table";
 import dayjs, { type Dayjs } from "dayjs";
@@ -99,6 +100,12 @@ const reconciliationResult: Record<string, { label: string; tone: "neutral" | "s
     trade_no_mismatch: { label: "交易号不一致", tone: "error" },
     credit_failed: { label: "补发失败", tone: "error" },
 };
+
+const reconciliationStatus = {
+    completed: { label: "已完成", tone: "success" },
+    running: { label: "执行中", tone: "info" },
+    failed: { label: "失败", tone: "error" },
+} as const;
 
 export default function AdminPaymentsPage() {
     const { message, modal } = App.useApp();
@@ -466,14 +473,11 @@ export default function AdminPaymentsPage() {
             render: (_, provider) => (
                 <div className="flex items-center gap-3">
                     <PaymentBrandIcon providerId={provider.id} />
-                    <div>
-                        <div className="font-medium">{provider.name}</div>
-                        <div className="mt-0.5 font-mono text-xs text-foreground/45">{provider.id}</div>
-                    </div>
+                    <AdminRecordCell primary={provider.name} secondary={provider.id} />
                 </div>
             ),
         },
-        { title: "支付方式", dataIndex: "checkoutMode", width: 120, align: "center", render: (value) => (value === "qr_code" ? "扫码支付" : "网站跳转") },
+        { title: "支付方式", dataIndex: "checkoutMode", width: 120, render: (value) => <AdminFieldTag>{value === "qr_code" ? "扫码支付" : "网站跳转"}</AdminFieldTag> },
         {
             title: "状态",
             key: "status",
@@ -507,12 +511,7 @@ export default function AdminPaymentsPage() {
         {
             title: "商品",
             key: "name",
-            render: (_, product) => (
-                <div>
-                    <div className="font-medium">{product.name}</div>
-                    <div className="mt-0.5 text-xs text-foreground/45">{product.description || "无说明"}</div>
-                </div>
-            ),
+            render: (_, product) => <AdminRecordCell primary={product.name} secondary={product.description} />,
         },
         { title: "售价", dataIndex: "amountFen", width: 130, align: "right", render: (value, product) => <span className="font-medium tabular-nums">{formatPaymentAmount(value, product.currency)}</span> },
         {
@@ -524,7 +523,6 @@ export default function AdminPaymentsPage() {
                 <span className="tabular-nums">{product.kind === "storage" ? `+${formatStorageCapacity(product.storageBytes)} · ${formatStorageDuration(product.storageDurationDays)}` : `${formatCredits(product.creditsMicrocredits)} 积分`}</span>
             ),
         },
-        { title: "排序", dataIndex: "sortOrder", width: 90, align: "center" },
         {
             title: "上架策略",
             key: "strategy",
@@ -539,7 +537,7 @@ export default function AdminPaymentsPage() {
                           : strategy === "timed"
                             ? `${product.saleStatus === "upcoming" ? "待发售" : product.saleStatus === "ended" ? "已结束" : "限时"}`
                             : "不限量";
-                return <span className="text-xs">{label}</span>;
+                return <AdminFieldTag>{label}</AdminFieldTag>;
             },
         },
         {
@@ -553,6 +551,7 @@ export default function AdminPaymentsPage() {
                 return <AdminStatusBadge label={label} tone={label === "销售中" ? "success" : label === "已售罄" || label === "已结束" ? "warning" : "neutral"} />;
             },
         },
+        { title: "排序", dataIndex: "sortOrder", width: 75, align: "right" },
         {
             title: "操作",
             key: "actions",
@@ -567,51 +566,43 @@ export default function AdminPaymentsPage() {
     ];
 
     const orderColumns: ColumnsType<AdminPaymentOrder> = [
+        { title: "创建时间", dataIndex: "createdAt", width: 115, render: (value: string) => <AdminRecordTime value={value} /> },
         {
-            title: "用户",
-            key: "user",
-            width: 230,
+            title: "商品 / 订单号",
+            key: "order",
+            width: 215,
             render: (_, order) => (
-                <div className="min-w-0">
-                    {order.user ? (
-                        <>
-                            <div className="flex min-w-0 items-baseline gap-2">
-                                <button type="button" className="admin-table-primary-link truncate font-medium" title={order.user.displayName || order.user.username} onClick={() => setSelectedUserId(order.user!.id)}>
-                                    {order.user.displayName || order.user.username}
-                                </button>
-                                <span className="truncate text-xs text-foreground/45" title={`@${order.user.username}`}>
-                                    @{order.user.username}
-                                </span>
-                            </div>
-                            <div className="mt-1 truncate text-xs text-foreground/60" title={order.user.email}>
-                                {order.user.email || "未填写邮箱"}
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div className="text-foreground/60">用户不存在</div>
-                            <Typography.Text className="text-xs" copyable={order.userId ? { text: order.userId } : false}>
-                                {order.userId ? `${order.userId.slice(0, 8)}…${order.userId.slice(-6)}` : "--"}
-                            </Typography.Text>
-                        </>
-                    )}
-                </div>
+                <AdminRecordCell
+                    primary={
+                        <button type="button" className="admin-table-primary-link" title={order.productName} onClick={() => setSelectedOrder(order)}>
+                            {order.productName}
+                        </button>
+                    }
+                    secondary={
+                        <Typography.Text className="font-mono text-xs" title={order.merchantOrderNo} copyable={{ text: order.merchantOrderNo }}>
+                            {order.merchantOrderNo.length > 20 ? `${order.merchantOrderNo.slice(0, 10)}…${order.merchantOrderNo.slice(-6)}` : order.merchantOrderNo}
+                        </Typography.Text>
+                    }
+                />
             ),
         },
         {
-            title: "订单 / 商品",
-            key: "order",
-            width: 210,
-            render: (_, order) => (
-                <div>
-                    <Typography.Text className="font-mono text-xs" title={order.merchantOrderNo} copyable={{ text: order.merchantOrderNo }}>
-                        {order.merchantOrderNo.length > 20 ? `${order.merchantOrderNo.slice(0, 10)}…${order.merchantOrderNo.slice(-6)}` : order.merchantOrderNo}
-                    </Typography.Text>
-                    <div className="mt-1 truncate text-xs text-foreground/45" title={order.productName}>
-                        {order.productName}
-                    </div>
-                </div>
-            ),
+            title: "用户",
+            key: "user",
+            width: 205,
+            render: (_, { user, userId }) =>
+                user ? (
+                    <AdminRecordCell
+                        primary={
+                            <button type="button" className="admin-table-primary-link" title={user.displayName || user.username} onClick={() => setSelectedUserId(user.id)}>
+                                {user.displayName || user.username}
+                            </button>
+                        }
+                        secondary={`@${user.username} · ${user.email || "未填写邮箱"}`}
+                    />
+                ) : (
+                    <AdminRecordCell primary="用户不存在" secondary={userId && <Typography.Text className="text-xs" title={userId} copyable={{ text: userId }}>{`${userId.slice(0, 8)}…${userId.slice(-6)}`}</Typography.Text>} />
+                ),
         },
         {
             title: "渠道",
@@ -642,7 +633,6 @@ export default function AdminPaymentsPage() {
             ),
         },
         { title: "状态", dataIndex: "status", width: 110, align: "center", render: (value) => <AdminStatusBadge {...(paymentOrderStatus[value] || { label: value, tone: "neutral" as const })} /> },
-        { title: "创建时间", dataIndex: "createdAt", width: 130, render: (value) => <span title={formatDateTime(value)}>{dayjs(value).format("MM-DD HH:mm")}</span> },
         {
             title: "操作",
             key: "actions",
@@ -665,7 +655,7 @@ export default function AdminPaymentsPage() {
     ];
 
     const runColumns: ColumnsType<PaymentReconciliationRun> = [
-        { title: "账单日期", dataIndex: "billDate", width: 120 },
+        { title: "账单日期", dataIndex: "billDate", width: 120, render: (value: string) => <AdminRecordCell primary={value} /> },
         {
             title: "渠道",
             dataIndex: "providerId",
@@ -682,12 +672,12 @@ export default function AdminPaymentsPage() {
             dataIndex: "status",
             width: 110,
             align: "center",
-            render: (value) => <AdminStatusBadge label={value === "completed" ? "已完成" : value === "running" ? "执行中" : "失败"} tone={value === "completed" ? "success" : value === "running" ? "info" : "error"} />,
+            render: (value: PaymentReconciliationRun["status"]) => <AdminStatusBadge {...reconciliationStatus[value]} />,
         },
         { title: "一致", dataIndex: "matchItems", width: 80, align: "right" },
         { title: "自动补发", dataIndex: "recoveredItems", width: 100, align: "right", render: (value) => <span className={value ? "font-medium text-status-success" : ""}>{value}</span> },
         { title: "异常", dataIndex: "errorItems", width: 80, align: "right", render: (value) => <span className={value ? "font-medium text-status-error" : ""}>{value}</span> },
-        { title: "完成时间", dataIndex: "completedAt", width: 170, render: (value) => (value ? formatDateTime(value) : "--") },
+        { title: "完成时间", dataIndex: "completedAt", width: 125, render: (value?: string) => (value ? <AdminRecordTime value={value} /> : "—") },
         {
             title: "明细",
             key: "actions",
@@ -702,11 +692,32 @@ export default function AdminPaymentsPage() {
     ];
 
     const detailColumns: ColumnsType<PaymentReconciliationItem> = [
-        { title: "结果", dataIndex: "result", width: 135, render: (value) => <AdminStatusBadge {...(reconciliationResult[value] || { label: value, tone: "neutral" as const })} /> },
-        { title: "商户订单号", dataIndex: "merchantOrderNo", width: 255, render: (value) => <span className="font-mono text-xs">{value}</span> },
-        { title: "渠道交易号", dataIndex: "providerTradeNo", width: 220, render: (value) => (value ? <span className="font-mono text-xs">{value}</span> : "--") },
+        {
+            title: "商户订单号",
+            dataIndex: "merchantOrderNo",
+            width: 250,
+            render: (value: string) => (
+                <Typography.Text className="font-mono text-xs" copyable>
+                    {value}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: "渠道交易号",
+            dataIndex: "providerTradeNo",
+            width: 220,
+            render: (value?: string) =>
+                value ? (
+                    <Typography.Text className="font-mono text-xs" copyable>
+                        {value}
+                    </Typography.Text>
+                ) : (
+                    "—"
+                ),
+        },
         { title: "金额", dataIndex: "amountFen", width: 110, align: "right", render: (value, item) => `${item.currency} ${(value / 100).toFixed(2)}` },
-        { title: "说明", dataIndex: "detail", render: (value) => value || "账单与本地订单一致" },
+        { title: "结果", dataIndex: "result", width: 135, render: (value) => <AdminStatusBadge {...(reconciliationResult[value] || { label: value, tone: "neutral" as const })} /> },
+        { title: "说明", dataIndex: "detail", render: (value, item) => value || (item.result === "matched" ? "账单与本地订单一致" : "—") },
     ];
 
     return (
@@ -918,81 +929,61 @@ export default function AdminPaymentsPage() {
                 ]}
             />
 
-            <AdminDrawer title="支付订单详情" size="min(680px, 100vw)" open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)}>
+            <AdminDrawer detail title="支付订单详情" open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)}>
                 {selectedOrder && (
-                    <Descriptions
-                        column={1}
-                        bordered
-                        size="small"
-                        items={[
-                            {
-                                key: "user",
-                                label: "用户",
-                                children: selectedOrder.user ? (
-                                    <button
-                                        type="button"
-                                        className="admin-table-primary-link"
-                                        onClick={() => {
-                                            setSelectedUserId(selectedOrder.user!.id);
-                                            setSelectedOrder(null);
-                                        }}
-                                    >
-                                        {selectedOrder.user.displayName || selectedOrder.user.username} · @{selectedOrder.user.username}
-                                    </button>
-                                ) : (
-                                    "用户不存在"
-                                ),
-                            },
-                            { key: "email", label: "邮箱", children: selectedOrder.user?.email || "未填写邮箱" },
-                            {
-                                key: "userId",
-                                label: "用户 ID",
-                                children: (
-                                    <Typography.Text copyable className="break-all">
-                                        {selectedOrder.userId || "--"}
-                                    </Typography.Text>
-                                ),
-                            },
-                            {
-                                key: "order",
-                                label: "订单号",
-                                children: (
-                                    <Typography.Text copyable className="break-all">
-                                        {selectedOrder.merchantOrderNo}
-                                    </Typography.Text>
-                                ),
-                            },
-                            {
-                                key: "trade",
-                                label: "渠道交易号",
-                                children: selectedOrder.providerTradeNo ? (
-                                    <Typography.Text copyable className="break-all">
-                                        {selectedOrder.providerTradeNo}
-                                    </Typography.Text>
-                                ) : (
-                                    "--"
-                                ),
-                            },
-                            { key: "product", label: "商品", children: selectedOrder.productName },
-                            { key: "channel", label: "支付渠道", children: `${providerNames[selectedOrder.providerId] || selectedOrder.providerId}${selectedOrder.paymentMethod ? ` · ${selectedOrder.paymentMethod}` : ""}` },
-                            { key: "amount", label: "金额 / 权益", children: `${formatPaymentAmount(selectedOrder.amountFen, selectedOrder.currency)} / ${paymentOrderGrantLabel(selectedOrder)}` },
-                            {
-                                key: "charge",
-                                label: "实收金额",
-                                children: `${formatPaymentAmount(selectedOrder.chargeAmountFen, selectedOrder.chargeCurrency || selectedOrder.currency)}${selectedOrder.exchangeRate ? `（1 USD = ${selectedOrder.exchangeRate} CNY）` : ""}`,
-                            },
-                            { key: "status", label: "状态", children: paymentOrderStatus[selectedOrder.status]?.label || selectedOrder.status },
-                            ...(
+                    <div className="admin-record-layout">
+                        <AdminRecordFacts
+                            title="订单概要"
+                            entries={[
+                                ["商品", selectedOrder.productName],
+                                ["状态", <AdminStatusBadge {...(paymentOrderStatus[selectedOrder.status] || { label: selectedOrder.status, tone: "neutral" })} />],
+                                ["订单金额", formatPaymentAmount(selectedOrder.amountFen, selectedOrder.currency)],
+                                ["到账权益", paymentOrderGrantLabel(selectedOrder)],
                                 [
-                                    { key: "createdAt", label: "创建时间" },
-                                    { key: "expiresAt", label: "过期时间" },
-                                    { key: "providerPaidAt", label: "支付时间" },
-                                    { key: "creditedAt", label: "入账时间" },
-                                    { key: "closedAt", label: "关闭时间" },
-                                ] as const
-                            ).map(({ key, label }) => ({ key, label, children: selectedOrder[key] ? formatDateTime(selectedOrder[key]!) : "--" })),
-                        ]}
-                    />
+                                    "用户",
+                                    selectedOrder.user ? (
+                                        <button
+                                            type="button"
+                                            className="admin-table-primary-link"
+                                            onClick={() => {
+                                                setSelectedUserId(selectedOrder.user!.id);
+                                                setSelectedOrder(null);
+                                            }}
+                                        >
+                                            {selectedOrder.user.displayName || selectedOrder.user.username} · @{selectedOrder.user.username}
+                                        </button>
+                                    ) : (
+                                        "用户不存在"
+                                    ),
+                                ],
+                                ["邮箱", selectedOrder.user?.email || "未填写邮箱"],
+                                ["用户 ID", selectedOrder.userId ? <Typography.Text copyable>{selectedOrder.userId}</Typography.Text> : "—"],
+                            ]}
+                        />
+                        <div className="space-y-6">
+                            <AdminRecordFacts
+                                title="交易信息"
+                                entries={[
+                                    ["商户订单号", <Typography.Text copyable>{selectedOrder.merchantOrderNo}</Typography.Text>],
+                                    ["渠道交易号", selectedOrder.providerTradeNo ? <Typography.Text copyable>{selectedOrder.providerTradeNo}</Typography.Text> : "—"],
+                                    ["支付渠道", `${providerNames[selectedOrder.providerId] || selectedOrder.providerId}${selectedOrder.paymentMethod ? ` · ${selectedOrder.paymentMethod}` : ""}`],
+                                    ["实收金额", `${formatPaymentAmount(selectedOrder.chargeAmountFen, selectedOrder.chargeCurrency || selectedOrder.currency)}${selectedOrder.exchangeRate ? `（1 USD = ${selectedOrder.exchangeRate} CNY）` : ""}`],
+                                ]}
+                            />
+                            <AdminRecordFacts
+                                title="订单时间"
+                                entries={(
+                                    [
+                                        ["createdAt", "创建时间"],
+                                        ["providerPaidAt", "支付时间"],
+                                        ["creditedAt", "入账时间"],
+                                        ["expiresAt", "过期时间"],
+                                        ["closedAt", "关闭时间"],
+                                    ] as const
+                                ).map(([key, label]) => [label, selectedOrder[key] ? formatDateTime(selectedOrder[key]) : "—"])}
+                            />
+                        </div>
+                    </div>
                 )}
             </AdminDrawer>
             <AdminUserDetailDrawer userId={selectedUserId} onClose={() => setSelectedUserId(null)} />
@@ -1193,8 +1184,8 @@ export default function AdminPaymentsPage() {
             </AdminDrawer>
 
             <AdminDrawer
+                detail
                 title={detailRun ? `${providerNames[detailRun.providerId] || detailRun.providerId} · ${detailRun.billDate} 对账明细` : "对账明细"}
-                width="min(1080px, 94vw)"
                 open={Boolean(detailRun)}
                 destroyOnHidden
                 onClose={() => {
@@ -1204,43 +1195,72 @@ export default function AdminPaymentsPage() {
                     setDetailItems([]);
                 }}
             >
-                {detailRun?.error ? (
-                    <Callout className="mb-4" tone="error" title="对账执行失败">
-                        {detailRun.error}
-                    </Callout>
-                ) : null}
-                <AdminDataTable
-                    toolbar={
-                        <Select
-                            className="w-44"
-                            aria-label="对账结果"
-                            value={detailResult}
-                            onChange={(value) => {
-                                setDetailResult(value);
-                                if (detailRun) void openRunDetails(detailRun, 1, detailPageSize, value);
-                            }}
-                            options={[{ value: "all", label: "全部结果" }, { value: "abnormal", label: "仅异常" }, ...Object.entries(reconciliationResult).map(([value, item]) => ({ value, label: item.label }))]}
+                {detailRun && (
+                    <div className="admin-record-layout">
+                        <AdminRecordFacts
+                            title="账单概要"
+                            entries={[
+                                ["账单日期", detailRun.billDate],
+                                ["支付渠道", providerNames[detailRun.providerId] || detailRun.providerId],
+                                ["执行状态", <AdminStatusBadge {...reconciliationStatus[detailRun.status]} />],
+                                ["开始时间", formatDateTime(detailRun.startedAt)],
+                                ["完成时间", detailRun.completedAt ? formatDateTime(detailRun.completedAt) : "—"],
+                                ["交易总数", detailRun.totalItems],
+                                ["一致", detailRun.matchItems],
+                                ["自动补发", detailRun.recoveredItems],
+                                ["异常", detailRun.errorItems],
+                            ]}
                         />
-                    }
-                    trailing={
-                        <div className="flex items-center gap-2">
-                            <Button loading={detailLoading} onClick={() => detailRun && void openRunDetails(detailRun)}>
-                                刷新
-                            </Button>
-                            <span title={detailRun?.status === "running" ? "对账执行中，完成后可导出" : "导出当前账单及结果筛选下的全部明细，最多 10000 行"}>
-                                <AdminExportButton
-                                    label="导出明细 CSV"
-                                    disabled={!detailReady || detailLoading || runningBill || detailRun?.status !== "completed" || detailTotal === 0}
-                                    exportFile={() => exportAdminPaymentReconciliationItems(detailRun!.id, detailResult === "all" ? undefined : detailResult)}
-                                    fileName={() => `支付对账明细-${detailRun?.providerId}-${detailRun?.billDate}-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
-                                />
-                            </span>
-                        </div>
-                    }
-                    table={{ rowKey: "id", loading: detailLoading, columns: detailColumns, dataSource: detailItems, pagination: false, scroll: { x: 950 } }}
-                    empty={<AdminTableEmpty title={detailRun?.status === "failed" ? "本次对账未生成明细" : "账单没有交易记录"} />}
-                    footer={<PaginationBar alwaysShow current={detailPage} pageSize={detailPageSize} total={detailTotal} onChange={(page, size) => detailRun && void openRunDetails(detailRun, size !== detailPageSize ? 1 : page, size, detailResult)} />}
-                />
+                        <section className="admin-record-section">
+                            <h2>交易明细</h2>
+                            {detailRun?.error ? (
+                                <Callout className="mb-4" tone="error" title="对账执行失败">
+                                    {detailRun.error}
+                                </Callout>
+                            ) : null}
+                            <AdminDataTable
+                                toolbar={
+                                    <Select
+                                        className="w-44"
+                                        aria-label="对账结果"
+                                        value={detailResult}
+                                        onChange={(value) => {
+                                            setDetailResult(value);
+                                            if (detailRun) void openRunDetails(detailRun, 1, detailPageSize, value);
+                                        }}
+                                        options={[{ value: "all", label: "全部结果" }, { value: "abnormal", label: "仅异常" }, ...Object.entries(reconciliationResult).map(([value, item]) => ({ value, label: item.label }))]}
+                                    />
+                                }
+                                trailing={
+                                    <div className="flex items-center gap-2">
+                                        <Button loading={detailLoading} onClick={() => detailRun && void openRunDetails(detailRun)}>
+                                            刷新
+                                        </Button>
+                                        <span title={detailRun?.status === "running" ? "对账执行中，完成后可导出" : "导出当前账单及结果筛选下的全部明细，最多 10000 行"}>
+                                            <AdminExportButton
+                                                label="导出明细 CSV"
+                                                disabled={!detailReady || detailLoading || runningBill || detailRun?.status !== "completed" || detailTotal === 0}
+                                                exportFile={() => exportAdminPaymentReconciliationItems(detailRun!.id, detailResult === "all" ? undefined : detailResult)}
+                                                fileName={() => `支付对账明细-${detailRun?.providerId}-${detailRun?.billDate}-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
+                                            />
+                                        </span>
+                                    </div>
+                                }
+                                table={{ rowKey: "id", loading: detailLoading, columns: detailColumns, dataSource: detailItems, pagination: false, scroll: { x: 950 } }}
+                                empty={<AdminTableEmpty title={detailRun?.status === "failed" ? "本次对账未生成明细" : "账单没有交易记录"} />}
+                                footer={
+                                    <PaginationBar
+                                        alwaysShow
+                                        current={detailPage}
+                                        pageSize={detailPageSize}
+                                        total={detailTotal}
+                                        onChange={(page, size) => detailRun && void openRunDetails(detailRun, size !== detailPageSize ? 1 : page, size, detailResult)}
+                                    />
+                                }
+                            />
+                        </section>
+                    </div>
+                )}
             </AdminDrawer>
         </AdminPageFrame>
     );

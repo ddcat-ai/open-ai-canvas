@@ -55,19 +55,38 @@
     min-width: 220px;
 }
 
-.admin-email-log-reason {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-1) var(--space-2);
-    font-size: 12px;
-    line-height: 18px;
+.admin-email-log-page .admin-email-log-stats,
+.admin-email-log-page .admin-page-frame > .ant-alert {
+    margin-block-end: var(--space-3);
 }
 
-.admin-email-log-stage {
-    padding: 0 var(--space-1);
-    border: 1px solid var(--border-semantic);
-    border-radius: var(--radius-md);
-    color: var(--text-secondary);
-    white-space: nowrap;
+@media (max-width: 767px) {
+    [data-admin-root] .admin-email-log-page .admin-page-frame {
+        display: block;
+        overflow-y: auto;
+    }
+
+    .admin-email-log-page .admin-list-toolbar-main,
+    .admin-email-log-page .admin-list-toolbar-filters {
+        width: 100%;
+    }
+
+    .admin-email-log-search {
+        flex: 1 1 10rem;
+        min-width: 0;
+    }
+
+    .admin-email-log-filters {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .admin-email-log-filters > * {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .admin-email-log-filters .ant-picker-range {
+        grid-column: 1 / -1;
+    }
 }

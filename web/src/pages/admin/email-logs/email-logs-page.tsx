@@ -1,7 +1,7 @@
-import { Alert, Button, DatePicker } from "antd";
+import { Alert, Button, DatePicker, Grid } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { RefreshCw, RotateCcw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -11,6 +11,8 @@ import { listAdminEmailLogs, type EmailLog, type EmailLogPage, type EmailLogPurp
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
+import { AdminDrawer } from "../ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import "./email-logs-page.css";
 
 export const emailPurposeLabels: Record<EmailLogPurpose, string> = {
@@ -44,6 +46,7 @@ const stageLabels: Record<string, string> = {
 };
 
 export default function EmailLogsPage() {
+    const showFiltersInline = Boolean(Grid.useBreakpoint().md);
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("keyword") || "";
     const purpose = searchParams.get("purpose") || "";
@@ -59,6 +62,7 @@ export default function EmailLogsPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
+    const [detail, setDetail] = useState<EmailLog | null>(null);
     const filtered = Boolean(keyword || purpose || status || from || to);
 
     const update = (patch: Record<string, string | number>, replace = false) => {
@@ -94,29 +98,28 @@ export default function EmailLogsPage() {
     }, [debouncedKeyword, purpose, status, from, to, page, pageSize, retry]);
 
     const columns: ColumnsType<EmailLog> = [
-        { title: "时间", width: 170, render: (_, log) => <span className="font-mono text-xs">{dayjs(log.createdAt).format("YYYY-MM-DD HH:mm:ss")}</span> },
-        { title: "收件人", width: 230, render: (_, log) => <span className="break-all">{log.recipient || "—"}</span> },
-        { title: "类型", width: 140, render: (_, log) => emailPurposeLabels[log.purpose] ?? log.purpose },
-        { title: "结果", width: 100, render: (_, log) => <AdminStatusBadge label={statusMeta[log.status]?.label ?? log.status} tone={statusMeta[log.status]?.tone ?? "neutral"} /> },
+        { title: "时间", width: 110, onHeaderCell: () => ({ "aria-sort": "descending" as const, title: "按发送时间从新到旧" }), render: (_, log) => <AdminRecordTime value={log.createdAt} /> },
+        { title: "邮件 / 收件人", width: 280, render: (_, log) => <AdminRecordCell primary={log.subject || "未记录标题"} secondary={log.recipient || "未记录收件人"} /> },
+        { title: "类型", width: 130, render: (_, log) => <AdminFieldTag>{emailPurposeLabels[log.purpose] ?? log.purpose}</AdminFieldTag> },
         {
-            title: "原因 / 失败环节",
-            render: (_, log) =>
-                log.status === "sent" ? (
-                    <span className="text-foreground/40">{log.durationMs ? `用时 ${(log.durationMs / 1000).toFixed(1)} 秒` : "—"}</span>
-                ) : (
-                    <div className="admin-email-log-reason" title={log.reason}>
-                        {log.stage ? <span className="admin-email-log-stage">{stageLabels[log.stage] ?? log.stage}</span> : null}
-                        <span>{log.reason || "—"}</span>
-                    </div>
-                ),
-        },
-        {
-            title: "标题",
-            width: 260,
+            title: "投递结果",
+            width: 220,
             render: (_, log) => (
-                <span className="line-clamp-1 text-foreground/60" title={log.subject}>
-                    {log.subject || "—"}
-                </span>
+                <AdminRecordCell
+                    primary={<AdminStatusBadge label={statusMeta[log.status]?.label ?? log.status} tone={statusMeta[log.status]?.tone ?? "neutral"} />}
+                    secondary={[stageLabels[log.stage] || log.stage, log.reason].filter(Boolean).join(" · ")}
+                />
+            ),
+        },
+        { title: "耗时", width: 88, align: "right", render: (_, log) => (log.durationMs > 0 ? `${log.durationMs.toLocaleString()} ms` : "—") },
+        {
+            title: "操作",
+            width: 76,
+            align: "right",
+            render: (_, log) => (
+                <Button size="small" onClick={() => setDetail(log)} aria-label={`查看邮件 ${log.subject || log.id}`}>
+                    查看
+                </Button>
             ),
         },
     ];
@@ -126,6 +129,7 @@ export default function EmailLogsPage() {
 
     return (
         <AdminPageFrame
+            className="admin-email-log-page"
             title="邮件发送记录"
             description="每封系统邮件的投递结果，保留 90 天 · 不保存正文和验证码"
             actions={
@@ -163,17 +167,21 @@ export default function EmailLogsPage() {
             ) : null}
             <AdminDataTable<EmailLog>
                 onReset={resetFilters}
+                toolbarActive={filtered}
+                toolbarFiltersAlwaysVisible={showFiltersInline}
                 toolbar={
+                    <AdminSearchInput
+                        allowClear
+                        className="admin-email-log-search"
+                        prefix={<Search className="size-4 text-foreground/40" />}
+                        value={keyword}
+                        placeholder="搜索收件邮箱、标题或用户 ID"
+                        aria-label="搜索邮件发送记录"
+                        onValueChange={(value) => update({ keyword: value, page: 1 }, true)}
+                    />
+                }
+                toolbarFilters={
                     <div className="admin-email-log-filters">
-                        <AdminSearchInput
-                            allowClear
-                            className="admin-email-log-search"
-                            prefix={<Search className="size-4 text-foreground/40" />}
-                            value={keyword}
-                            placeholder="搜索收件邮箱、标题或用户 ID"
-                            aria-label="搜索邮件发送记录"
-                            onValueChange={(value) => update({ keyword: value, page: 1 }, true)}
-                        />
                         <Select
                             ariaLabel="邮件类型"
                             value={purpose}
@@ -194,9 +202,6 @@ export default function EmailLogsPage() {
                             placeholder={["开始时间", "结束时间"]}
                             onChange={(dates) => update({ from: dates?.[0]?.toISOString() || "", to: dates?.[1]?.toISOString() || "", page: 1 })}
                         />
-                        <Button type="text" disabled={!filtered} icon={<RotateCcw className="size-3.5" />} onClick={resetFilters}>
-                            重置
-                        </Button>
                     </div>
                 }
                 empty={
@@ -207,8 +212,35 @@ export default function EmailLogsPage() {
                     )
                 }
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={data?.total ?? 0} onChange={(next, size) => update({ page: next, pageSize: size })} />}
-                table={{ rowKey: "id", dataSource: data?.logs ?? [], columns, loading, pagination: false, scroll: { x: 1300 }, size: "small" }}
+                table={{ rowKey: "id", dataSource: data?.logs ?? [], columns, loading, pagination: false, scroll: { x: 904 }, size: "small" }}
             />
+            <AdminDrawer detail open={Boolean(detail)} onClose={() => setDetail(null)} title="邮件发送详情">
+                {detail && (
+                    <div className="admin-record-layout">
+                        <AdminRecordFacts
+                            title="邮件信息"
+                            entries={[
+                                ["标题", detail.subject || "未记录"],
+                                ["收件人", detail.recipient || "未记录"],
+                                ["类型", emailPurposeLabels[detail.purpose] || detail.purpose],
+                                ["用户 ID", detail.userId || "未关联用户"],
+                            ]}
+                        />
+                        <AdminRecordFacts
+                            title="投递记录"
+                            entries={[
+                                ["结果", <AdminStatusBadge label={statusMeta[detail.status]?.label ?? detail.status} tone={statusMeta[detail.status]?.tone ?? "neutral"} />],
+                                ["发送时间", dayjs(detail.createdAt).format("YYYY-MM-DD HH:mm:ss Z")],
+                                ["耗时", detail.durationMs > 0 ? `${detail.durationMs.toLocaleString()} ms` : "—"],
+                                ["SMTP 主机", detail.smtpHost || "未记录"],
+                                ["环节", stageLabels[detail.stage] || detail.stage || "—"],
+                                ["原因", detail.reason || "—"],
+                                ["日志 ID", detail.id],
+                            ]}
+                        />
+                    </div>
+                )}
+            </AdminDrawer>
         </AdminPageFrame>
     );
 }

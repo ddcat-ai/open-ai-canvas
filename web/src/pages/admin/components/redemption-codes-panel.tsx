@@ -10,7 +10,8 @@ import { ApiError } from "@/services/api/request";
 import { createAdminRedeemBatch, disableAdminRedeemBatch, listAdminRedeemBatches, type AdminRedeemCode, type RedeemBatch } from "@/services/api/wallet";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, type AdminStatusTone } from "./admin-ui";
 import { Select } from "@/components/ui/base/select";
-import { BatchStatusDistribution, CreateRedeemBatchDrawer, GeneratedCodesModal, RedeemBatchCodesModal } from "./redemption-codes-modals";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
+import { BatchStatusDistribution, CreateRedeemBatchDrawer, GeneratedCodesModal, RedeemBatchCodesDrawer } from "./redemption-codes-modals";
 
 export type RedeemFormValues = { amount?: number | null; count?: number | null; note?: string; expiresAt?: string };
 export type PendingRedeemBatch = {
@@ -204,20 +205,25 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
     };
 
     const columns: ColumnsType<RedeemBatch> = [
+        { title: "创建时间", dataIndex: "createdAt", width: 120, render: (value: string) => <AdminRecordTime value={value} /> },
         {
             title: "批次",
-            width: 240,
+            width: 210,
             render: (_, batch) => (
-                <div className="min-w-0">
-                    <div className="truncate font-medium">{batch.note || "未备注批次"}</div>
-                    <div className="mt-0.5 text-xs text-foreground/45">{formatTime(batch.createdAt)}</div>
-                </div>
+                <AdminRecordCell
+                    primary={
+                        <button type="button" className="admin-table-primary-link" onClick={() => setSelectedBatch(batch)}>
+                            {batch.note || "未备注批次"}
+                        </button>
+                    }
+                    secondary={batch.id}
+                />
             ),
         },
-        { title: "单码积分", dataIndex: "amountMicrocredits", width: 120, align: "center", render: (value) => <span className="font-medium tabular-nums">{formatCredits(value)}</span> },
-        { title: "总数", dataIndex: "count", width: 80, align: "center", render: (value) => <span className="tabular-nums">{value}</span> },
+        { title: "单码积分", dataIndex: "amountMicrocredits", width: 105, align: "right", render: (value) => <span className="font-medium tabular-nums">{formatCredits(value)}</span> },
+        { title: "总数", dataIndex: "count", width: 72, align: "right", render: (value) => <span className="tabular-nums">{value}</span> },
         { title: "状态分布", width: 300, align: "center", render: (_, batch) => <BatchStatusDistribution batch={batch} /> },
-        { title: "过期时间", dataIndex: "expiresAt", width: 180, align: "center", render: (value) => (value ? formatTime(value) : <AdminStatusBadge label="永久有效" tone="info" />) },
+        { title: "过期时间", dataIndex: "expiresAt", width: 125, render: (value?: string) => (value ? <AdminRecordTime value={value} /> : <AdminFieldTag>永久有效</AdminFieldTag>) },
         {
             title: "操作",
             width: 220,
@@ -326,7 +332,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                             刷新
                         </Button>
                     }
-                    table={{ className: "app-data-table", rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: batches }}
+                    table={{ className: "app-data-table", rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: batches, tableLayout: "fixed", scroll: { x: 1152 } }}
                     empty={
                         <AdminTableEmpty
                             filtered={hasFilters}
@@ -378,22 +384,10 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                     setGeneratedBatchId("");
                 }}
             />
-            <RedeemBatchCodesModal key={selectedBatch?.id || "closed"} batch={selectedBatch} onClose={() => setSelectedBatch(null)} onBatchChanged={() => reload(page, pageSize)} />
+            <RedeemBatchCodesDrawer key={selectedBatch?.id || "closed"} batch={selectedBatch} onClose={() => setSelectedBatch(null)} onBatchChanged={() => reload(page, pageSize)} />
         </div>
     );
 }
-
-export const emptyBatchSummary: RedeemBatch = {
-    id: "",
-    amountMicrocredits: 0,
-    count: 0,
-    createdBy: "",
-    createdAt: "",
-    availableCount: 0,
-    redeemedCount: 0,
-    disabledCount: 0,
-    expiredCount: 0,
-};
 
 export function renderCodeStatus(status: AdminRedeemCode["status"]) {
     const config: Record<AdminRedeemCode["status"], { label: string; tone: AdminStatusTone }> = {
