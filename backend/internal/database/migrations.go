@@ -405,6 +405,17 @@ var schemaMigrations = []migration{
 		}
 		return reconcileAgentStorageUsage(tx)
 	}},
+	{version: 113, name: "drama_episode_rewrite_review", checksum: "sha256:drama-episode-rewrite-review-v113", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasColumn(&model.DramaEpisode{}, "RewriteReviewRequired") {
+			if err := tx.Migrator().AddColumn(&model.DramaEpisode{}, "RewriteReviewRequired"); err != nil {
+				return err
+			}
+		}
+		if !tx.Migrator().HasColumn(&model.DramaJob{}, "RunWhilePaused") {
+			return tx.Migrator().AddColumn(&model.DramaJob{}, "RunWhilePaused")
+		}
+		return nil
+	}},
 	{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
 }
 

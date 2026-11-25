@@ -127,12 +127,21 @@ func TestDramaCastImagePromptPreviewAndStyles(t *testing.T) {
 		}
 	}
 	custom := "自定义无缝棚拍，蓝色毛衣"
-	if _, err := svc.UpdateDramaCast("usr-drama", project, base.ID, UpdateDramaCastRequest{ImagePrompt: &custom, ImageStylePrompt: &style}); err != nil {
+	legacyStyle := "真人实拍，9:16 竖屏构图。题材场景：朱红宫墙。色彩光影：暖色侧光。服化道：织锦华服。禁止：现代物件"
+	if _, err := svc.UpdateDramaCast("usr-drama", project, base.ID, UpdateDramaCastRequest{ImagePrompt: &custom, ImageStylePrompt: &legacyStyle}); err != nil {
 		t.Fatal(err)
 	}
 	baseRow, _ := svc.repo.DramaCast(project, base.ID)
-	if actual := buildDramaCastImagePrompt(parseDramaSettings(row.SettingsJSON), parseDramaBibleMeta(row.BibleJSON), *baseRow); !strings.Contains(actual, custom) || strings.Contains(actual, "玄幻") || strings.Contains(actual, "仙气") {
-		t.Fatalf("custom base prompt ignored or polluted: %s", actual)
+	actual := buildDramaCastImagePrompt(parseDramaSettings(row.SettingsJSON), parseDramaBibleMeta(row.BibleJSON), *baseRow)
+	for _, want := range []string{custom, "真人实拍", "暖色侧光"} {
+		if !strings.Contains(actual, want) {
+			t.Fatalf("custom base prompt missing %q: %s", want, actual)
+		}
+	}
+	for _, unwanted := range []string{"玄幻", "仙气", "朱红宫墙", "织锦华服", "现代物件", "9:16"} {
+		if strings.Contains(actual, unwanted) {
+			t.Fatalf("custom base prompt includes %q: %s", unwanted, actual)
+		}
 	}
 	if _, err := svc.UpdateDramaCastLook("usr-drama", project, look.ID, DramaCastLookRequest{ImagePrompt: &preview}); err != nil {
 		t.Fatal(err)
@@ -455,7 +464,7 @@ func TestDramaCastImportBibleMergePreservesManualDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	shots := []production.ScriptShot{{Characters: []string{"林逸", "手动角色"}, Looks: production.LookChoices{"林逸": "本季正装"}, Scene: "本季地点", Props: []string{"本季道具"}, Action: "走进车站"}}
-	if err := run.applyScriptShots(&episode, shots, nil, production.ScriptEpisode{}, false); err != nil {
+	if err := run.applyScriptShots(&episode, shots, nil, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	saved, _ := svc.repo.DramaShots(episode.ID)

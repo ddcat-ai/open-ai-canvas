@@ -2,12 +2,79 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 )
+
+func TestDramaOversizedWriterDraftKeepsItsEnding(t *testing.T) {
+	for _, modelLimit := range []int{0, 24000, 6000} {
+		limit, err := segmentPromptBudget(dramaVideoProfile{PromptMaxChars: modelLimit}, DramaSegmentRequest{Header: "甲乙"})
+		want := dramaMaxSegmentPromptRunes
+		if modelLimit == 6000 {
+			want = 5996
+		}
+		if err != nil || limit != want {
+			t.Fatalf("model limit %d: budget %d, want %d, err %v", modelLimit, limit, want, err)
+		}
+	}
+	svc, _ := newDramaTestService(t)
+	project := createTestDramaWithMedia(t, svc, DramaReviewAuto, DramaMediaManual).Project.ID
+	runDramaTicks(t, svc, project, 20)
+	episodes, err := svc.repo.DramaEpisodes(project)
+	if err != nil || len(episodes) == 0 {
+		t.Fatalf("episodes: %v, %v", episodes, err)
+	}
+	rows, err := svc.repo.DramaSegments(episodes[0].ID)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("segments: %v, %v", rows, err)
+	}
+	segment := rows[0]
+	if err := svc.repo.UpdateDramaSegmentFields(segment.ID, map[string]any{"prompt_status": model.DramaMediaRunning}); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Repeat("字", dramaMaxSegmentPromptRunes) + "最后一句"
+	result, _ := json.Marshal(map[string]string{"text": text})
+	payload, _ := json.Marshal(dramaRevisionPayload{Revision: segment.Revision, Condensed: dramaPromptCondenseAttempts})
+	run := &dramaRun{s: svc}
+	err = run.applySegmentPrompt(&model.DramaJob{ShotID: segment.ID, PayloadJSON: string(payload)}, &model.Task{ResultJSON: string(result)})
+	var issue *dramaPromptOutputIssue
+	if !errors.As(err, &issue) || !issue.condenseExhausted {
+		t.Fatalf("oversized draft did not fail explicitly: %v", err)
+	}
+	stored, err := svc.repo.DramaSegment(project, segment.ID)
+	if err != nil || stored.VideoPrompt != text || dramaPromptReady(*stored) {
+		t.Fatalf("unusable draft must stay available in full: %v", err)
+	}
+}
+
+func TestDramaRecognizedStoryboardErrorStopsTranscription(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	summary, err := svc.CreateDrama("usr-drama", CreateDramaRequest{Name: "双声列", SourceFormat: "storyboard", Start: true, Settings: DramaSettings{Models: fakeDramaModels}, Chapters: []DramaChapterInput{{Title: "原表", Text: "动作\t对白\t旁白\n推门\t甲：我回来了\t那天下着雨"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDramaTicks(t, svc, summary.Project.ID, 12)
+	detail, err := svc.DramaEpisodeDetail("usr-drama", summary.Project.ID, summary.Episodes[0].ID)
+	if err != nil || len(detail.Shots) != 0 || !strings.Contains(detail.Episode.Error, "第 2 行") || fake.byKind["script"] != 0 {
+		t.Fatalf("invalid board must stop at the source row: shots=%d error=%q tasks=%v err=%v", len(detail.Shots), detail.Episode.Error, fake.byKind, err)
+	}
+	corrected := "动作\t对白\t旁白\n推门\t甲：我回来了\t—\n窗外落雨\t—\t那天下着雨"
+	if _, err := svc.UpdateDramaChapter("usr-drama", summary.Project.ID, detail.Chapters[0].ID, UpdateDramaChapterRequest{Text: &corrected}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RescriptDramaEpisode("usr-drama", summary.Project.ID, detail.Episode.ID); err != nil {
+		t.Fatal(err)
+	}
+	runDramaTicks(t, svc, summary.Project.ID, 8)
+	detail, err = svc.DramaEpisodeDetail("usr-drama", summary.Project.ID, detail.Episode.ID)
+	if err != nil || len(detail.Shots) != 2 || detail.Shots[1].Speaker != "旁白" || detail.DialogueCheck == nil || detail.DialogueCheck.SourceLines != 2 || detail.DialogueCheck.MissingCount != 0 || fake.byKind["script"] != 0 {
+		t.Fatalf("corrected source did not import both lines: %+v, %v", detail.DialogueCheck, err)
+	}
+}
 
 func TestDramaSegmentEditInvalidatesDescendantsAndRejectsLateResult(t *testing.T) {
 	svc, fake := newDramaTestService(t)

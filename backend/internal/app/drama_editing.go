@@ -497,7 +497,7 @@ func (s *Service) SetDramaCastImage(userID, projectID, castID string, req SetDra
 }
 
 // dramaDialogueCheck 逐句核对原文台词是否出现在镜头台词里。章节被多集共用时无法确定哪些台词属于本集，不做核对。
-func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpisode, chapters []model.ProjectUnit, shots []model.DramaShot) (*DramaDialogueCheck, error) {
+func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpisode, chapters []model.ProjectUnit, shots []model.DramaShot, casts []model.DramaCast) (*DramaDialogueCheck, error) {
 	if len(shots) == 0 || len(chapters) == 0 {
 		return nil, nil
 	}
@@ -519,15 +519,19 @@ func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpiso
 			}
 		}
 	}
-	lines := []string{}
+	var lines []production.DialogueLine
 	for _, chapter := range chapters {
-		lines = append(lines, production.SourceDialogueLines(truncateRunes(chapter.SourceText, production.ScriptSourceChapterRunes), episode.SourceFormat)...)
+		source, err := production.SourceDialogueLines(chapter.SourceText, episode.SourceFormat)
+		if err != nil {
+			return &DramaDialogueCheck{Issue: chapter.Title + "：" + err.Error(), Missing: []string{}}, nil
+		}
+		lines = append(lines, source...)
 	}
-	dialogues := make([]string, 0, len(shots))
+	dialogues := make([]production.DialogueLine, 0, len(shots))
 	for _, shot := range shots {
-		dialogues = append(dialogues, shot.Dialogue)
+		dialogues = append(dialogues, production.DialogueLine{Speaker: shot.Speaker, Text: shot.Dialogue})
 	}
-	missing := production.MissingDialogue(lines, dialogues)
+	missing := production.MissingDialogue(lines, dialogues, dramaKindIndex(casts, "character"))
 	check := &DramaDialogueCheck{SourceLines: len(lines), MissingCount: len(missing), Missing: missing}
 	if len(check.Missing) > 30 {
 		check.Missing = check.Missing[:30]

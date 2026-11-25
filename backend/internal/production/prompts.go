@@ -5,6 +5,7 @@ package production
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -32,6 +33,19 @@ type Settings struct {
 
 // MaxEpisodeSeconds 是单集时长上限（20 分钟）；更长的内容应拆成多集。
 const MaxEpisodeSeconds = 1200
+
+const maxStyleNameRunes = 60
+
+var compiledStyleFields = regexp.MustCompile(`^([^。\r\n]+)。题材场景：[^。\r\n]+。色彩光影：([^。\r\n]+)。服化道：[^。\r\n]+。禁止：[^。\r\n]+$`)
+
+// RenderStylePrompt 从旧预设的完整五栏格式中提取表现形式和色彩光影。自由文本原样交给撰写步骤。
+func RenderStylePrompt(text string) string {
+	fields := compiledStyleFields.FindStringSubmatch(strings.TrimSpace(text))
+	if fields == nil {
+		return text
+	}
+	return "表现形式：" + strings.TrimPrefix(fields[1], "表现形式：") + "。色彩光影：" + fields[2]
+}
 
 // AspectRatios 是作品可选的画幅，第一个是未填写时的默认值。
 var AspectRatios = []string{"9:16", "16:9", "1:1", "3:4", "4:3"}
@@ -66,16 +80,18 @@ func (s Settings) Normalized() Settings {
 	}
 	// 风格基线会拼进每一次生图提示词，过长会挤占镜头本身的描述。
 	s.StylePrompt = truncateRunes(strings.TrimSpace(s.StylePrompt), 1200)
-	s.StyleName = truncateRunes(strings.TrimSpace(s.StyleName), 60)
+	s.StyleName = truncateRunes(strings.TrimSpace(s.StyleName), maxStyleNameRunes)
 	s.Language = truncateRunes(strings.TrimSpace(s.Language), 30)
 	return s
 }
 
 const jsonOnly = "只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。"
 
+const assetEvidenceRule = "画风只决定表现媒介、材质、色彩与光线。地点、时代、服饰与道具以原文和已确认设定为准。原文没写清外貌或环境时，appearance 必须留空，不要凭名字或身份编造。"
+
 // BibleSystemPrompt 约束全书设定建档的输出结构。
 func BibleSystemPrompt() string {
-	return "你是资深短剧总编剧与美术指导。你阅读网络小说，为改编竖屏短剧建立“作品圣经”。" + jsonOnly
+	return "你是资深短剧总编剧与美术指导。你阅读网络小说，为改编短剧建立“作品圣经”。" + jsonOnly
 }
 
 // structuredSkillBlock 把写作技能交给输出 JSON 的步骤：技能决定取舍、粒度与写法，输出结构仍以本步骤的 JSON 为准，
@@ -91,16 +107,17 @@ func structuredSkillBlock(step string, skill *WritingSkill) string {
 func BiblePrompt(title string, settings Settings, chapters []Chapter, maxChars int, skill *WritingSkill) string {
 	settings = settings.Normalized()
 	var b strings.Builder
-	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n章节总数：%d\n\n", title, settings.AspectRatio, firstNonEmpty(settings.StylePrompt, "写实电影感"), settings.Language, len(chapters))
+	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n章节总数：%d\n\n", title, settings.AspectRatio, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), settings.Language, len(chapters))
 	b.WriteString(structuredSkillBlock("提取角色、道具与场景", skill))
 	b.WriteString("请输出：\n")
 	b.WriteString(`{"logline":"一句话卖点","tone":"整体基调","visualRules":"统一的画面规则（色调/光线/服化道年代）",` +
 		`"characters":[{"name":"标准名","aliases":["别名/称呼"],"role":"主角/反派/配角","gender":"男/女","age":"年龄段",` +
-		`"description":"性格与身份","appearance":"第一次登场时可直接用于生图的外貌、发型、服装描述（中文，40-80字）","voice":"音色、语速与说话方式",` +
+		`"description":"性格与身份","appearance":"第一次登场时原文写明的外貌、发型、服装","voice":"原文写明的音色、语速与说话方式",` +
 		`"looks":[]}],` +
 		`"props":[{"name":"道具名","description":"用途与归属","appearance":"可直接用于生图的外形、材质、颜色描述"}],` +
 		`"scenes":[{"name":"场景名","description":"用途","appearance":"可直接用于生图的环境描述"}]}` + "\n")
 	b.WriteString("要求：角色按重要性排序，最多 24 个，只保留会在镜头中出现的人物；同一人物的不同称呼必须合并到 aliases；道具最多 20 个，只保留反复出现或推动剧情的关键物件；场景最多 16 个，只保留反复出现的地点。\n")
+	b.WriteString(assetEvidenceRule + "\n")
 	fmt.Fprintf(&b, "造型：同一角色在不同时期、身份或场合的服装与妆造明显不同时（如修仙者从散修到外门弟子、内门弟子、长老；都市人物的学生时代、刚工作、成为总裁），appearance 写第一次登场的造型，其余造型按时间顺序写进 looks，每个角色最多 %d 套；同一人物的五官、脸型与体态在各套造型里保持一致，只写服装、发型与妆容的变化。fromChapter / toChapter 用原文抽样里方括号中的章节序号，不确定的一端写 0；造型没有明显变化的角色 looks 给空数组。\n\n", MaxCharacterLooks)
 	b.WriteString("角色本体的 appearance 已是基础造型，禁止为了填充 looks 再建一套默认、初始、首次登场或与基础外观相同的造型；没有原文明示的换装依据时 looks 必须为 []。\n\n")
 	b.WriteString("只有确有额外换装时，looks 中才加入这样的对象：{\"name\":\"夜行装\",\"appearance\":\"这套造型的外貌、发型、服装与妆容\",\"fromChapter\":0,\"toChapter\":0}。章节序号必须是数字。characters、props、scenes 的每个条目都必须是独立的完整对象；所有条目结束后再闭合数组。每个字段名与字符串值必须分别用双引号包围，字段之间用逗号分隔。输出前检查整份 JSON 的括号和引号成对。\n\n")
@@ -171,9 +188,9 @@ type LateAsset struct {
 func LateAssetPrompt(title string, settings Settings, assets []LateAsset, chapters []Chapter, shotSummary string, skill *WritingSkill) string {
 	settings = settings.Normalized()
 	var b strings.Builder
-	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n\n", title, settings.AspectRatio, firstNonEmpty(settings.StylePrompt, "写实电影感"), settings.Language)
+	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n\n", title, settings.AspectRatio, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), settings.Language)
 	b.WriteString(structuredSkillBlock("提取角色、道具与场景", skill))
-	b.WriteString("请只为下面列出的、设定表里尚未写清外貌的新角色/道具/场景补全设定。只根据【本集原文】和【本集分镜】里已有的信息提取；原文没写清外貌或环境时，对应 appearance 必须留空，不要凭名字或身份编造。不要输出名单以外的条目，不要修改已有设定。\n")
+	b.WriteString("只为名单中的新角色、道具和场景补全设定，依据【本集原文】和【本集分镜】提取。" + assetEvidenceRule + "已有设定保持原样。\n")
 	b.WriteString("输出与作品圣经相同字段：\n")
 	b.WriteString(`{"characters":[{"name":"标准名","aliases":["别名/称呼"],"role":"主角/反派/配角","gender":"男/女","age":"年龄段","description":"性格与身份","appearance":"可直接用于生图的外貌、发型、服装描述（中文，40-80字；原文未写明则留空）","voice":"音色、语速与说话方式（原文未写明则留空）","looks":[]}],"props":[{"name":"道具名","description":"用途与归属","appearance":"可直接用于生图的外形、材质、颜色描述（原文未写明则留空）"}],"scenes":[{"name":"场景名","description":"用途","appearance":"可直接用于生图的环境描述（原文未写明则留空）"}]}` + "\n")
 	b.WriteString("角色本体的 appearance 已是基础造型；只有原文明示换装且外观与基础造型不同，才在 looks 里追加。fromChapter / toChapter 用原文里方括号中的章节序号，不确定的一端写 0。每个字段名与字符串值必须分别用双引号包围。\n\n")
@@ -208,7 +225,7 @@ func LateAssetPrompt(title string, settings Settings, assets []LateAsset, chapte
 }
 
 func PlanSystemPrompt() string {
-	return "你是竖屏短剧分集编剧。你把小说章节改编为节奏紧凑的分集大纲：每集开场 3 秒有钩子，结尾停在悬念。" + jsonOnly
+	return "你是短剧分集编剧。你把小说章节改编为节奏紧凑的分集大纲：每集开场 3 秒有钩子，结尾停在悬念。" + jsonOnly
 }
 
 // PlanPrompt 规划一批章节对应的分集；章节与集是多对多关系。
@@ -251,7 +268,7 @@ func NormalizeSourceFormat(value string) string {
 const ScriptSourceChapterRunes = 12000
 
 func ScriptSystemPrompt() string {
-	return "你是竖屏短剧导演兼分镜师。你把单集素材拆成可直接写成视频提示词的镜头表，只写镜头能拍到的动作。" +
+	return "你是短剧导演兼分镜师。你把单集素材拆成可直接写成视频提示词的镜头表，只写镜头能拍到的动作。" +
 		"台词是作者的原创内容：原文里的每一句台词都必须逐字保留并按原顺序出现，不得改写、润色、缩写、合并或删除，也不得编造原文没有的台词。" + jsonOnly
 }
 
@@ -291,9 +308,8 @@ func ScriptPrompt(ctx ScriptContext) string {
 	settings := ctx.Settings.Normalized()
 	format := NormalizeSourceFormat(ctx.SourceFormat)
 	shotTarget := settings.Storyboard.ShotTarget(settings.EpisodeSeconds)
-	maxLine := settings.Storyboard.MaxLineRunes()
 	var b strings.Builder
-	fmt.Fprintf(&b, "作品：%s\n第 %d 集《%s》\n画幅：%s · 单集约 %d 秒 · 对白语言：%s\n视觉风格：%s\n画面规则：%s\n\n", ctx.Title, ctx.EpisodeNumber, ctx.EpisodeTitle, settings.AspectRatio, settings.EpisodeSeconds, settings.Language, firstNonEmpty(settings.StylePrompt, "写实电影感"), firstNonEmpty(ctx.VisualRules, "保持全剧统一"))
+	fmt.Fprintf(&b, "作品：%s\n第 %d 集《%s》\n画幅：%s · 单集约 %d 秒 · 对白语言：%s\n视觉风格：%s\n画面规则：%s\n\n", ctx.Title, ctx.EpisodeNumber, ctx.EpisodeTitle, settings.AspectRatio, settings.EpisodeSeconds, settings.Language, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), firstNonEmpty(RenderStylePrompt(ctx.VisualRules), "保持全剧统一"))
 	fmt.Fprintf(&b, "本集大纲：%s\n开场钩子：%s\n结尾悬念：%s\n\n", firstNonEmpty(ctx.Synopsis, "以原文为准"), firstNonEmpty(ctx.Hook, "以原文为准"), firstNonEmpty(ctx.Cliffhanger, "以原文为准"))
 	b.WriteString(structuredSkillBlock("拆分镜头", ctx.Skill))
 	b.WriteString(sourceFormatRules(format))
@@ -308,15 +324,18 @@ func ScriptPrompt(ctx ScriptContext) string {
 	default:
 		fmt.Fprintf(&b, "输出约 %d 个镜头：\n", shotTarget)
 	}
+	cameras := make([]string, 0, len(cameraMoves))
+	for _, move := range cameraMoves {
+		cameras = append(cameras, move.name)
+	}
 	b.WriteString(`{"shots":[{"scene":"场景名","characters":["出镜角色名"],"looks":{"出镜角色名":"本镜造型名（角色表列了造型的角色才写）"},"props":["画面中出现的关键道具名"],"speaker":"说话人（旁白写“旁白”，无台词留空）",` +
-		`"dialogue":"本镜台词，逐字摘自原文（无则空）","action":"画面里发生的动作","shotSize":"特写/近景/中景/全景/远景",` +
-		`"camera":"固定/推/拉/摇/跟/环绕","durationSeconds":4,"transition":"cut/fadeblack/fadewhite","imagePrompt":"本镜起幅画面：人物站位与朝向、动作、表情、构图、光线、环境",` +
-		`"videoPrompt":"本镜头时长内的动作与镜头运动描述，按时间顺序写清起止","sourceQuote":"对应原文的一小句"}],` +
-		`"cast":[{"kind":"character/prop/scene/look","name":"上面三张表里没有、本集新出现的角色/道具/场景（kind=look 时写角色名）","look":"kind=look 时写新造型名","appearance":"可直接用于生图的外貌服装或外形环境描述（原文未写明的按身份合理补全）","voice":"角色的音色与说话方式（道具、场景、造型留空）"}]}` + "\n")
+		`"dialogue":"本镜台词，逐字摘自原文（无则空）","action":"一句写清核心动作与可见的情绪转折","shotSize":"特写/近景/中景/全景/远景",` +
+		`"camera":"` + strings.Join(cameras, "/") + `","durationSeconds":4,"transition":"cut/fadeblack/fadewhite","imagePrompt":"静态起幅：站位、朝向、初始表情、构图与光线",` +
+		`"videoPrompt":"只补充 action 和 camera 未表达的运动轨迹或结束状态，无需补充时留空","sourceQuote":"对应原文的一小句"}],` +
+		`"cast":[{"kind":"character/prop/scene/look","name":"上面三张表里没有、本集新出现的角色/道具/场景（kind=look 时写角色名）","look":"kind=look 时写新造型名","appearance":"原文明示的外貌服装或外形环境","voice":"原文明示的角色音色与说话方式，未写明或非角色则留空"}]}` + "\n" + assetEvidenceRule + "\n")
 	b.WriteString("造型规则：角色表里列了造型的角色，每个镜头在 looks 里写明本镜用哪套造型（值是该角色的造型名或“基础造型”）；没写的用标着“本集默认”的造型，没有默认就用基础造型。剧情里换装、回忆、伪装或时间跳跃时按原文换造型；角色本集换上了表里没有的新造型时，在 cast 里用 kind=look 列出（name 写角色名，look 写造型名，appearance 写这套造型完整的外貌、发型、服装与妆容）。\n")
 	b.WriteString("基础造型直接使用角色本体；只有原文明示换装且外观与基础造型不同，才允许在 cast 里新增 kind=look，禁止重复创建默认或首次登场造型。\n")
 	b.WriteString(settings.Storyboard.PromptRules(settings.EpisodeSeconds, ctx.Segment))
-	fmt.Fprintf(&b, "台词规则：每个镜头最多一句台词；一句台词超过 %d 字时，在原文标点处拆到同一说话人的连续镜头里，拆开后按顺序拼起来必须与原文一字不差；对话用正反打拆成多个镜头。\n", maxLine)
 	if format == SourceNovel {
 		b.WriteString("结构：第一个镜头就是钩子，最后一个镜头停在悬念，只调整镜头取舍与顺序，不改台词。\n")
 	} else {
@@ -337,7 +356,8 @@ func ScriptPrompt(ctx ScriptContext) string {
 // CastImagePrompt 按作品的参考图方案渲染角色、场景或道具参考图提示词，作为后续镜头的身份锚点。
 func CastImagePrompt(assets AssetSettings, kind, name, appearance, stylePrompt, visualRules string) string {
 	assets = assets.Normalized()
-	style := firstNonEmpty(stylePrompt, "写实电影感")
+	style := firstNonEmpty(StripFrameDirectives(RenderStylePrompt(stylePrompt)), "写实电影感")
+	visualRules = StripFrameDirectives(RenderStylePrompt(visualRules))
 	if kind == "prop" {
 		return renderAssetTemplate(assets.PropPrompt, map[string]string{"道具名称": name, "道具设定": appearance, "项目画风": style, "画面规则": visualRules})
 	}

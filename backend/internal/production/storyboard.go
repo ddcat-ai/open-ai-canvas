@@ -311,7 +311,14 @@ func (s StoryboardSettings) SpokenMs(dialogue string) int64 {
 		return 0
 	}
 	rule := s.dialogue()
-	return int64(float64(len([]rune(dialogue)))/rule.charsPerSecond*1000) + rule.pauseMs
+	return dialogueSpeechMs(dialogue, rule.charsPerSecond) + rule.pauseMs
+}
+
+func dialogueSpeechMs(dialogue string, charsPerSecond float64) int64 {
+	if charsPerSecond <= 0 {
+		charsPerSecond = DefaultCharsPerSecond
+	}
+	return int64(float64(len([]rune(dialogue))) / charsPerSecond * 1000)
 }
 
 func (s StoryboardSettings) fitDialogue(target int64, dialogue string) int64 {
@@ -345,9 +352,9 @@ func NormalizeTransition(value string) string {
 
 var dialogueLabels = map[string]string{DialogueDense: "对白密集", DialogueStandard: "对白标准", DialogueSparse: "对白克制", DialogueCustom: "自定义"}
 
-// formatDecimal 把秒数、语速写成最多两位小数且去掉末尾 0 的文本，例如 4.5、3、0.25。
+// formatDecimal 把秒数、语速写成去掉末尾 0 的文本，秒数保留到毫秒。
 func formatDecimal(value float64) string {
-	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.2f", value), "0"), ".")
+	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.3f", value), "0"), ".")
 }
 
 // directionBand 把 1–10 档归到五个描述段：1–2、3–4、5–6、7–8、9–10。
@@ -357,11 +364,11 @@ func directionBand(level int) int {
 
 // 表演强度五段描述，与前端滑杆刻度同一口径。
 var performanceBands = [5]string{
-	"极度内敛：几乎不动声色，情绪只在眼神停留、呼吸变化和极细微的表情里（眉心微蹙、喉结滚动、指尖收紧），台词轻声平稳，但每句都有潜台词，不念稿。",
-	"克制：表情变化小而准确，情绪靠眼神、停顿和呼吸传达；台词音量起伏小，关键句压低声音或放慢加力；听者有细微但可见的反应。",
-	"自然真实：表情随台词和处境实时变化，眼神有焦点、会躲闪或逼视；台词像真人对话，有轻重缓急、重音和停顿，带呼吸感；一人说话时，其他在场人物有可见的反应。",
-	"情绪饱满（竖屏短剧的张力）：冲突与反转处表情和肢体幅度明显（瞪眼、咬牙、冷笑、红了眼眶、攥拳、拍桌），情绪逐句升级；台词音量和语速随情绪起伏，关键句加重或爆发，崩溃处可以哽咽、发颤；每次冲突都给听者一个明显的反应。",
-	"夸张外放（爆款爽剧）：情绪大开大合，表情与肢体动作放大到一眼可读（怒目圆睁、仰头冷笑、崩溃痛哭、甩手指人），反派的嚣张和主角的反击都推到极致；台词抑扬顿挫强烈，爆发处高声怒吼、哽咽、破音；关键台词后给听者反应特写。",
+	"极度内敛：情绪落在一次眼神停留、呼吸变化或指尖收紧上。",
+	"克制：表情变化小而准确，用视线和短暂停顿表达犹豫或抵触。",
+	"自然真实：眼神有焦点，表情与身体重心随人物听到或看到的事变化。",
+	"情绪饱满：在冲突或转折处用明显的肢体变化递进情绪，例如先攥紧手，再抬眼逼视。",
+	"夸张外放：关键时刻用一眼可读的表情和动作表现爆发，例如拍桌起身或仰头大笑。",
 }
 
 // 运镜动感五段描述，与前端滑杆刻度同一口径。
@@ -412,8 +419,8 @@ func (s StoryboardSettings) PromptRules(episodeSeconds int, segment SegmentLimit
 	// 密度只是节奏参考：台词必须来自原文，原文对白不足时宁可少，不能为凑数编造或改写。
 	fmt.Fprintf(&b, "对白密度（%s）：短剧靠台词推动，尽量每 %s 秒有一句台词或旁白（参考全集 %d 句）；台词与旁白只能逐字取自原文，原文对白不足时宁可少也不要编造，用动作与反应镜头承接；无台词镜头要有明确的动作或反应。\n", dialogueLabels[s.Dialogue], formatDecimal(s.LineEverySeconds()), s.LineTarget(episodeSeconds))
 	// 每个镜头只放一句台词，镜头时长 = 说完台词 + 气口；长句只能按标点拆到连续镜头，不能改字。
-	fmt.Fprintf(&b, "单镜台词不超过 %d 字，更长的台词在原文标点处拆到连续镜头，不改动字词；对手戏用正反打来回切。有台词的镜头时长按每秒 %s 个字说完再留 %s 秒气口计算。\n", s.MaxLineRunes(), formatDecimal(s.CharsPerSecond()), formatDecimal(float64(s.DialoguePauseMs())/1000))
-	fmt.Fprintf(&b, "表演：%saction 与 videoPrompt 写清本镜人物的表情、眼神与肢体反应，说话的人写出语气，不说话的人也要有反应。\n", PerformanceRule(s.Performance))
+	fmt.Fprintf(&b, "每镜最多一句，单镜台词不超过 %d 字。长句按原文标点拆到同一说话人的连续镜头，依次拼回原句。对手戏可用正反打。有台词的镜头按每秒 %s 个字说完再留 %s 秒气口计算。\n", s.MaxLineRunes(), formatDecimal(s.CharsPerSecond()), formatDecimal(float64(s.DialoguePauseMs())/1000))
+	fmt.Fprintf(&b, "表演：%s\n", PerformanceRule(s.Performance))
 	fmt.Fprintf(&b, "运镜：%s%s。\n", CameraMotionRule(s.CameraMotion), cameraScriptHints[directionBand(s.CameraMotion)])
 	switch s.Transition {
 	case TransitionAuto:

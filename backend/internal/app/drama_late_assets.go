@@ -164,7 +164,7 @@ func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error
 
 // fillLateCharacter 只填写空着的外貌、简介、声线与身份，不覆盖已有内容，也不改已生成的参考图。
 func (r *dramaRun) fillLateCharacter(cast *model.DramaCast, item production.BibleCharacter, now time.Time) error {
-	if err := r.fillLateAssetFields(cast, item.Description, lateCharacterAppearance(item), lateCharacterVoice(item)); err != nil {
+	if err := r.fillLateAssetFields(cast, item.Description, dramaCharacterAppearance(item), dramaCharacterVoice(item)); err != nil {
 		return err
 	}
 	if strings.TrimSpace(cast.Role) == "" && strings.TrimSpace(item.Role) != "" {
@@ -181,14 +181,14 @@ func (r *dramaRun) fillLateCharacter(cast *model.DramaCast, item production.Bibl
 	return r.createLateLooks(cast, item.Looks, now)
 }
 
-func lateCharacterAppearance(item production.BibleCharacter) string {
+func dramaCharacterAppearance(item production.BibleCharacter) string {
 	if strings.TrimSpace(item.Appearance) == "" {
 		return ""
 	}
 	return strings.Join(nonEmpty(item.Gender, item.Age, item.Appearance), "，")
 }
 
-func lateCharacterVoice(item production.BibleCharacter) string {
+func dramaCharacterVoice(item production.BibleCharacter) string {
 	if strings.TrimSpace(item.Voice) == "" {
 		return ""
 	}

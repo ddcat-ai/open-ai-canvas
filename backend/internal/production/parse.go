@@ -1,8 +1,11 @@
 package production
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -147,15 +150,16 @@ type ScriptShot struct {
 	Characters      []string `json:"characters"`
 	Props           []string `json:"props"`
 	Speaker         string   `json:"speaker"`
-	Dialogue        string   `json:"dialogue"`
-	Action          string   `json:"action"`
-	ShotSize        string   `json:"shotSize"`
-	Camera          string   `json:"camera"`
-	DurationSeconds float64  `json:"durationSeconds"`
-	ImagePrompt     string   `json:"imagePrompt"`
-	VideoPrompt     string   `json:"videoPrompt"`
-	SourceQuote     string   `json:"sourceQuote"`
-	Transition      string   `json:"transition"`
+	speakerInferred bool
+	Dialogue        string  `json:"dialogue"`
+	Action          string  `json:"action"`
+	ShotSize        string  `json:"shotSize"`
+	Camera          string  `json:"camera"`
+	DurationSeconds float64 `json:"durationSeconds"`
+	ImagePrompt     string  `json:"imagePrompt"`
+	VideoPrompt     string  `json:"videoPrompt"`
+	SourceQuote     string  `json:"sourceQuote"`
+	Transition      string  `json:"transition"`
 	// Looks 是本镜出镜角色选用的造型（角色名 → 造型名）；没写的角色用本集默认造型。
 	Looks LookChoices `json:"looks"`
 }
@@ -310,7 +314,7 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	if err := json.Unmarshal([]byte(text), &payload); err != nil {
 		return nil, err
 	}
-	allowed := map[int]bool{}
+	allowed := make(map[int]bool, len(batch))
 	for _, chapter := range batch {
 		allowed[chapter.Index] = true
 	}
@@ -318,16 +322,20 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	episodes := make([]PlannedEpisode, 0, len(payload.Episodes))
 	for _, item := range payload.Episodes {
 		episode := PlannedEpisode{Title: strings.TrimSpace(item.Title), Synopsis: strings.TrimSpace(item.Synopsis), Hook: strings.TrimSpace(item.Hook), Cliffhanger: strings.TrimSpace(item.Cliffhanger)}
+		if episode.Synopsis == "" {
+			continue
+		}
 		for _, value := range item.Chapters {
 			index, ok := anyInt(value)
-			if ok && allowed[index] && !containsInt(episode.Chapters, index) {
+			if ok && allowed[index] && !slices.Contains(episode.Chapters, index) {
 				episode.Chapters = append(episode.Chapters, index)
 				covered[index] = true
 			}
 		}
-		if len(episode.Chapters) == 0 || episode.Synopsis == "" {
+		if len(episode.Chapters) == 0 {
 			continue
 		}
+		slices.Sort(episode.Chapters)
 		if episode.Title == "" {
 			episode.Title = truncateRunes(episode.Synopsis, 10)
 		}
@@ -337,11 +345,23 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 		if covered[chapter.Index] {
 			continue
 		}
+		span := slices.IndexFunc(episodes, func(episode PlannedEpisode) bool {
+			return episode.Chapters[0] < chapter.Index && chapter.Index < episode.Chapters[len(episode.Chapters)-1]
+		})
+		if span >= 0 {
+			chapters := episodes[span].Chapters
+			position, _ := slices.BinarySearch(chapters, chapter.Index)
+			episodes[span].Chapters = slices.Insert(chapters, position, chapter.Index)
+			continue
+		}
 		episodes = append(episodes, PlannedEpisode{Title: chapter.Title, Chapters: []int{chapter.Index}, Synopsis: truncateRunes(strings.TrimSpace(chapter.Text), 120)})
 	}
 	if len(episodes) == 0 {
 		return nil, errors.New("分集规划为空")
 	}
+	slices.SortStableFunc(episodes, func(left, right PlannedEpisode) int {
+		return cmp.Compare(left.Chapters[0], right.Chapters[0])
+	})
 	return episodes, nil
 }
 
@@ -379,10 +399,10 @@ func normalizeScriptShots(items []ScriptShot) ([]ScriptShot, error) {
 		if shot.Dialogue == "" {
 			shot.Speaker = ""
 		}
-		shots = append(shots, shot)
-		if len(shots) >= MaxScriptShots {
-			break
+		if len(shots) == MaxScriptShots {
+			return nil, fmt.Errorf("单集最多 %d 个镜头，请从第 %d 镜起拆到下一集", MaxScriptShots, MaxScriptShots+1)
 		}
+		shots = append(shots, shot)
 	}
 	if len(shots) == 0 {
 		return nil, errors.New("分镜脚本没有可用镜头")
@@ -457,13 +477,4 @@ func anyInt(value any) (int, bool) {
 		return n, err == nil
 	}
 	return 0, false
-}
-
-func containsInt(values []int, target int) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }

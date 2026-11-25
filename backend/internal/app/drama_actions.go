@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -127,7 +128,7 @@ func (s *Service) SetDramaRunning(userID string, projectID string, running bool)
 	return s.DramaSummary(userID, projectID)
 }
 
-// resumeDrama 校验模型与预算后把制作切回运行；“继续制作”和所有显式生成请求共用这一入口。
+// resumeDrama 校验模型与预算后恢复作品的自动调度。
 func (s *Service) resumeDrama(productionRow *model.DramaProduction) error {
 	settings := parseDramaSettings(productionRow.SettingsJSON)
 	models, err := s.resolveDramaModels(productionRow.UserID, settings)
@@ -234,7 +235,13 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 		return DramaEpisodeDetail{}, err
 	}
 	settings := parseDramaSettings(p.SettingsJSON)
-	if settings.ReviewMode == DramaReviewSample {
+	if episode.RewriteReviewRequired {
+		if err := s.approveEpisodeRewrite(project.ID, episode); err != nil {
+			return DramaEpisodeDetail{}, err
+		}
+		s.wakeDramaScheduler()
+		return s.DramaEpisodeDetail(userID, projectID, episodeID)
+	} else if settings.ReviewMode == DramaReviewSample {
 		if episode.Number != 1 || episode.Stage != model.DramaEpisodeDone || episode.FinalResourceID == "" || episode.FinalStale {
 			return DramaEpisodeDetail{}, BadAuthRequest("样片完成后才能确认样片")
 		}
@@ -276,6 +283,9 @@ func (s *Service) RescriptDramaEpisode(userID string, projectID string, episodeI
 	episode, err := s.repo.DramaEpisode(project.ID, episodeID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
+	}
+	if episode.RewriteReviewRequired {
+		return DramaEpisodeDetail{}, BadAuthRequest("请在本集重写面板重新选择分镜与提示词步骤")
 	}
 	if err := s.repo.CancelQueuedDramaJobs(project.ID, func(db *gorm.DB) *gorm.DB { return db.Where("episode_id = ?", episode.ID) }); err != nil {
 		return DramaEpisodeDetail{}, err
@@ -880,77 +890,98 @@ func (s *Service) DramaCastImpact(userID string, projectID string, castID string
 }
 
 // RetryFailedDrama 把失败槽位重置为待生成，由调度循环重新派发。
-func (s *Service) RetryFailedDrama(userID, projectID string) (map[string]any, error) {
+func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]any, error) {
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
 	}
-	segments, err := s.repo.FailedDramaSegments(project.ID, 5000)
-	if err != nil {
-		return nil, err
+	var jobKind string
+	switch scope {
+	case "all":
+	case "images":
+		jobKind = model.DramaJobCastImage
+	case "videos":
+		jobKind = model.DramaJobSegmentVideo
+	default:
+		return nil, BadAuthRequest("未知的失败重试范围")
 	}
-	for _, seg := range segments {
-		fields := map[string]any{}
-		if seg.PromptStatus == model.DramaMediaFailed {
-			fields["prompt_status"] = ""
-			fields["prompt_error"] = ""
-		}
-		if seg.VideoStatus == model.DramaMediaFailed {
-			fields["video_error"] = ""
-			if seg.VideoResourceID == "" {
-				fields["video_status"] = model.DramaMediaQueued
-			} else {
-				fields["video_status"] = model.DramaMediaRunning
+	var segments, casts int
+	err = s.repo.Transaction(func(tx *repository.Repository) error {
+		if scope == "all" {
+			if err := retryEpisodeRewriteJobs(tx, project.ID); err != nil {
+				return err
 			}
 		}
-		if err := s.repo.UpdateDramaSegmentFields(seg.ID, fields); err != nil {
-			return nil, err
+		if err := tx.RetryDramaResultJobs(project.ID, jobKind); err != nil {
+			return err
 		}
-	}
-	if err := s.repo.RetryDramaResultJobs(project.ID); err != nil {
-		return nil, err
-	}
-	casts, err := s.repo.DramaCasts(project.ID)
+		if scope != "images" {
+			segments, err = tx.RetryFailedDramaSegments(project.ID, scope == "all")
+			if err != nil {
+				return err
+			}
+		}
+		if scope != "videos" {
+			casts, err = s.retryFailedDramaCastImages(tx, project.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if scope == "all" {
+			return tx.ClearDramaEpisodeErrors(project.ID)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
+	result := map[string]any{"segments": segments, "casts": casts}
+	if scope != "all" && segments+casts == 0 {
+		return result, nil
+	}
+	if casts > 0 {
+		s.wakeTaskDispatcher()
+	}
+	return result, s.requestDramaWork(p)
+}
+
+func (s *Service) retryFailedDramaCastImages(tx *repository.Repository, projectID string) (int, error) {
+	castIDs, err := tx.FailedDramaCastIDs(projectID)
+	if err != nil {
+		return 0, err
+	}
 	count := 0
-	for _, cast := range casts {
-		if cast.ImageStatus != model.DramaMediaFailed {
-			continue
-		}
+	for _, castID := range castIDs {
 		// 上游已出图、仅本地保存失败：优先恢复下载，不重新生成。
-		if recovered, err := s.recoverFailedDramaCastImage(project.ID, cast.ID); err != nil {
-			return nil, err
+		if recovered, err := s.recoverFailedDramaCastImage(tx, projectID, castID); err != nil {
+			return 0, err
 		} else if recovered {
 			count++
 			continue
 		}
-		applied, err := s.repo.UpdateDramaCastIf(cast.ID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaQueued})
+		applied, err := tx.UpdateDramaCastIf(castID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaQueued})
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 		if applied {
 			count++
 		}
 	}
-	episodes, err := s.repo.DramaEpisodes(project.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, episode := range episodes {
-		if episode.Error != "" {
-			if err := s.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"error": ""}); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return map[string]any{"segments": len(segments), "casts": count}, s.requestDramaWork(p)
+	return count, nil
 }
 
 type GenerateDramaSegmentsRequest struct {
 	Segments   []int             `json:"segments"`
 	VideoModel *DramaModelChoice `json:"videoModel"`
+}
+
+func (req GenerateDramaSegmentsRequest) segmentIndexes() ([]int, error) {
+	if len(req.Segments) == 0 || len(req.Segments) > 200 {
+		return nil, BadAuthRequest("请选择 1 至 200 个剧情段")
+	}
+	indexes := slices.Clone(req.Segments)
+	slices.Sort(indexes)
+	return slices.Compact(indexes), nil
 }
 
 // GenerateDramaSegments 显式请求剧情段视频重生成，所有段先校验再统一写入。
@@ -959,14 +990,19 @@ func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Segments) == 0 || len(req.Segments) > 200 {
-		return nil, BadAuthRequest("请选择剧情段")
+	indexes, err := req.segmentIndexes()
+	if err != nil {
+		return nil, err
 	}
 	episode, err := s.repo.DramaEpisode(project.ID, episodeID)
 	if err != nil {
 		return nil, err
 	}
-	if parseDramaSettings(p.SettingsJSON).ReviewMode == DramaReviewSample && episode.Number != 1 && !p.SampleApproved {
+	if episode.RewriteReviewRequired {
+		return nil, BadAuthRequest("请先确认本集重写后的全部提示词，再生成视频")
+	}
+	settings := parseDramaSettings(p.SettingsJSON)
+	if settings.ReviewMode == DramaReviewSample && episode.Number != 1 && !p.SampleApproved {
 		return nil, BadAuthRequest("请先确认第 1 集样片")
 	}
 	var modelJSON *string
@@ -989,9 +1025,7 @@ func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req
 	for _, row := range rows {
 		known[row.SegmentIndex] = row
 	}
-	indexes := []int{}
-	seen := map[int]bool{}
-	for _, index := range req.Segments {
+	for _, index := range indexes {
 		seg, ok := known[index]
 		if !ok {
 			return nil, BadAuthRequest("剧情段不存在")
@@ -1002,7 +1036,6 @@ func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req
 		if mediaBusyStatus(seg.VideoStatus) {
 			return nil, BadAuthRequest("剧情段视频正在生成或排队")
 		}
-		settings := parseDramaSettings(p.SettingsJSON)
 		choice := segmentVideoChoice(seg, settings.Models.Video)
 		if req.VideoModel != nil && !req.VideoModel.Empty() {
 			choice = *req.VideoModel
@@ -1018,18 +1051,69 @@ func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req
 		if issue := profile.continuityIssue(settings); issue != "" && index > 0 {
 			return nil, BadAuthRequest(issue)
 		}
-		if !seen[index] {
-			seen[index] = true
-			indexes = append(indexes, index)
+	}
+	return s.queueDramaSegmentWork(p, episode, indexes, model.DramaJobSegmentVideo, modelJSON)
+}
+
+func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *model.DramaEpisode, indexes []int, kind string, videoModelJSON *string) (map[string]any, error) {
+	if row.Status == model.DramaStatusPaused {
+		if exhausted, err := s.dramaBudgetExhausted(row); err != nil {
+			return nil, err
+		} else if exhausted {
+			return nil, BadAuthRequest("已达到预算上限（含画布精修花费），请先提高预算")
 		}
 	}
-	if err := s.repo.RequestDramaSegmentVideos(project.ID, episode.ID, indexes, modelJSON); err != nil {
+	var queued int
+	err := s.repo.WithDramaEpisodeRevision(row.ProjectID, episode.ID, episode.Revision, func(repo *repository.Repository) error {
+		status, err := repo.DramaProductionStatusForUpdate(row.ProjectID)
+		if err != nil {
+			return err
+		}
+		row.Status = status
+		if status == model.DramaStatusDraft {
+			return BadAuthRequest("请先开始制作")
+		}
+		segments, err := repo.RequestDramaSegmentWork(row.ProjectID, episode.ID, indexes, kind, videoModelJSON)
+		if err != nil {
+			return err
+		}
+		queued = len(segments)
+		if status != model.DramaStatusPaused {
+			if kind == model.DramaJobSegmentVideo {
+				return releaseDramaEpisodes(repo, row.ProjectID, []string{episode.ID})
+			}
+			return nil
+		}
+		rank, label := dramaRankVideo, "视频"
+		if kind == model.DramaJobSegmentPrompt {
+			rank, label = dramaRankPrompt, "视频提示词"
+		}
+		now := time.Now()
+		jobs := make([]model.DramaJob, 0, len(segments))
+		for _, segment := range segments {
+			jobs = append(jobs, model.DramaJob{
+				ID: newID(), ProjectID: row.ProjectID, EpisodeID: episode.ID, ShotID: segment.ID, Kind: kind,
+				Status: model.DramaJobQueued, RunWhilePaused: true, PayloadJSON: encodeDramaRevision(segment.Revision + 1),
+				Priority:  segmentPriority(rank, episode.Number, segment.SegmentIndex),
+				Label:     fmt.Sprintf("第 %d 集 第 %d 段%s", episode.Number, segment.SegmentIndex+1, label),
+				CreatedAt: now, UpdatedAt: now,
+			})
+		}
+		return repo.CreateDramaJobs(jobs)
+	})
+	if errors.Is(err, repository.ErrDramaEpisodeRevisionConflict) || errors.Is(err, repository.ErrDramaSegmentChanged) {
+		return nil, NewAppError(409, "本集剧情段已变化，请刷新后重新生成")
+	}
+	if err != nil {
 		return nil, err
 	}
-	if err := s.releaseDramaEpisodes(project.ID, []string{episode.ID}); err != nil {
-		return nil, err
+	if row.Status == model.DramaStatusCompleted && queued > 0 {
+		if err := s.resumeDrama(row); err != nil {
+			return nil, err
+		}
 	}
-	return map[string]any{"queued": len(indexes)}, s.requestDramaWork(p)
+	s.wakeDramaScheduler()
+	return map[string]any{"queued": queued}, nil
 }
 
 func mediaBusyStatus(status string) bool {
@@ -1069,22 +1153,25 @@ func dramaSameChoice(a, b DramaModelChoice) bool {
 
 // releaseDramaEpisodes 放行指定集的视频生成，并把这些集引用、尚未请求的参考图标记为待生成。
 // 含镜头挂上的造型行；草稿造型一旦被本集引用也进入排队，避免出片只带文字外观。
-func (s *Service) releaseDramaEpisodes(projectID string, episodeIDs []string) error {
+func releaseDramaEpisodes(repo *repository.Repository, projectID string, episodeIDs []string) error {
 	if len(episodeIDs) == 0 {
 		return nil
 	}
 	casts := map[string]bool{}
 	for _, id := range episodeIDs {
-		episode, err := s.repo.DramaEpisode(projectID, id)
+		episode, err := repo.DramaEpisode(projectID, id)
 		if err != nil {
 			return err
 		}
+		if episode.RewriteReviewRequired {
+			return BadAuthRequest("请先确认本集重写后的全部提示词，再放行视频")
+		}
 		if !episode.MediaReleased {
-			if err := s.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"media_released": true}); err != nil {
+			if err := repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"media_released": true}); err != nil {
 				return err
 			}
 		}
-		shots, err := s.repo.DramaShots(episode.ID)
+		shots, err := repo.DramaShots(episode.ID)
 		if err != nil {
 			return err
 		}
@@ -1097,7 +1184,7 @@ func (s *Service) releaseDramaEpisodes(projectID string, episodeIDs []string) er
 		}
 	}
 	for castID := range casts {
-		cast, err := s.repo.DramaCast(projectID, castID)
+		cast, err := repo.DramaCast(projectID, castID)
 		if err != nil {
 			return err
 		}
@@ -1106,7 +1193,7 @@ func (s *Service) releaseDramaEpisodes(projectID string, episodeIDs []string) er
 			continue
 		}
 		// 空串=从未请求，draft=造型已保存待生成；已生成、失败或锁定的保持原状。
-		if _, err := s.repo.UpdateDramaCastIf(castID, []string{"", model.DramaMediaDraft}, map[string]any{"image_status": model.DramaMediaQueued}); err != nil {
+		if _, err := repo.UpdateDramaCastIf(castID, []string{"", model.DramaMediaDraft}, map[string]any{"image_status": model.DramaMediaQueued}); err != nil {
 			return err
 		}
 	}
@@ -1115,8 +1202,8 @@ func (s *Service) releaseDramaEpisodes(projectID string, episodeIDs []string) er
 
 // queueUnrequestedDramaCastImages 把作品里尚未请求的参考图（含草稿造型）排进队列。
 // 「生成全部参考图」走这里，避免造型一直停在 draft、只能手工逐个点。
-func (s *Service) queueUnrequestedDramaCastImages(projectID string) error {
-	casts, err := s.repo.DramaCasts(projectID)
+func queueUnrequestedDramaCastImages(repo *repository.Repository, projectID string) error {
+	casts, err := repo.DramaCasts(projectID)
 	if err != nil {
 		return err
 	}
@@ -1124,7 +1211,7 @@ func (s *Service) queueUnrequestedDramaCastImages(projectID string) error {
 		if cast.Locked || !dramaCastHasImageBrief(cast) {
 			continue
 		}
-		if _, err := s.repo.UpdateDramaCastIf(cast.ID, []string{"", model.DramaMediaDraft}, map[string]any{"image_status": model.DramaMediaQueued}); err != nil {
+		if _, err := repo.UpdateDramaCastIf(cast.ID, []string{"", model.DramaMediaDraft}, map[string]any{"image_status": model.DramaMediaQueued}); err != nil {
 			return err
 		}
 	}
@@ -1133,43 +1220,35 @@ func (s *Service) queueUnrequestedDramaCastImages(projectID string) error {
 
 // recoverFailedDramaCastImage 若该设定最近一次失败作业对应的任务仍有作品恢复检查点，
 // 则重新排队下载/保存并恢复作业与槽位为运行中，返回 true 表示已接管、无需重新生成。
-func (s *Service) recoverFailedDramaCastImage(projectID, castID string) (bool, error) {
-	jobs, err := s.repo.DramaJobsByStatus(projectID, model.DramaJobFailed)
+func (s *Service) recoverFailedDramaCastImage(tx *repository.Repository, projectID, castID string) (bool, error) {
+	job, err := tx.LatestFailedDramaCastImageJob(projectID, castID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
-	var job *model.DramaJob
-	for i := range jobs {
-		item := &jobs[i]
-		if item.Kind != model.DramaJobCastImage || item.CastID != castID || strings.TrimSpace(item.TaskID) == "" {
-			continue
-		}
-		if job == nil || item.CreatedAt.After(job.CreatedAt) {
-			job = item
-		}
-	}
-	if job == nil {
+	task, err := tx.Task(job.TaskID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
-	task, err := s.repo.Task(job.TaskID)
-	if err != nil || task == nil || !s.dramaTaskMediaRecoveryRetryable(task) {
+	if err != nil {
+		return false, err
+	}
+	if !s.dramaTaskMediaRecoveryRetryable(task) {
 		return false, nil
 	}
-	if err := s.repo.RequeueTaskMediaRecovery(task, task.MediaRecoveryJSON); err != nil {
+	if err := tx.RequeueTaskMediaRecovery(task, task.MediaRecoveryJSON); err != nil {
 		if errors.Is(err, repository.ErrTaskStateConflict) {
 			return false, nil
 		}
 		return false, err
 	}
 	job.Status, job.Error, job.FinishedAt = model.DramaJobRunning, "", nil
-	if err := s.repo.SaveDramaJob(job); err != nil {
+	if err := tx.SaveDramaJob(job); err != nil {
 		return false, err
 	}
-	if _, err := s.repo.UpdateDramaCastIf(castID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaRunning}); err != nil {
-		return false, err
-	}
-	s.wakeTaskDispatcher()
-	return true, nil
+	return tx.UpdateDramaCastIf(castID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaRunning})
 }
 
 // ReleaseDramaMedia 是手动生图模式的“开始生图”：先确认剧情、分镜和资产，再按需放行。
@@ -1178,41 +1257,36 @@ func (s *Service) ReleaseDramaMedia(userID string, projectID string, req Release
 	if err != nil {
 		return DramaSummary{}, err
 	}
-	switch req.Target {
-	case "assets":
-		if err := s.repo.UpdateDramaProduction(project.ID, map[string]any{"assets_released": true}); err != nil {
-			return DramaSummary{}, err
+	err = s.repo.Transaction(func(repo *repository.Repository) error {
+		switch req.Target {
+		case "episodes":
+			if len(req.EpisodeIDs) == 0 || len(req.EpisodeIDs) > 500 {
+				return BadAuthRequest("请选择要生成画面的集")
+			}
+			return releaseDramaEpisodes(repo, project.ID, req.EpisodeIDs)
+		case "all":
+			episodes, err := repo.DramaEpisodes(project.ID)
+			if err != nil {
+				return err
+			}
+			ids := make([]string, 0, len(episodes))
+			for _, episode := range episodes {
+				ids = append(ids, episode.ID)
+			}
+			if err := releaseDramaEpisodes(repo, project.ID, ids); err != nil {
+				return err
+			}
+		case "assets":
+		default:
+			return BadAuthRequest("请选择要放行的范围")
 		}
-		if err := s.queueUnrequestedDramaCastImages(project.ID); err != nil {
-			return DramaSummary{}, err
+		if err := repo.UpdateDramaProduction(project.ID, map[string]any{"assets_released": true}); err != nil {
+			return err
 		}
-	case "episodes":
-		if len(req.EpisodeIDs) == 0 || len(req.EpisodeIDs) > 500 {
-			return DramaSummary{}, BadAuthRequest("请选择要生成画面的集")
-		}
-		if err := s.releaseDramaEpisodes(project.ID, req.EpisodeIDs); err != nil {
-			return DramaSummary{}, err
-		}
-	case "all":
-		episodes, err := s.repo.DramaEpisodes(project.ID)
-		if err != nil {
-			return DramaSummary{}, err
-		}
-		ids := make([]string, 0, len(episodes))
-		for _, episode := range episodes {
-			ids = append(ids, episode.ID)
-		}
-		if err := s.repo.UpdateDramaProduction(project.ID, map[string]any{"assets_released": true}); err != nil {
-			return DramaSummary{}, err
-		}
-		if err := s.queueUnrequestedDramaCastImages(project.ID); err != nil {
-			return DramaSummary{}, err
-		}
-		if err := s.releaseDramaEpisodes(project.ID, ids); err != nil {
-			return DramaSummary{}, err
-		}
-	default:
-		return DramaSummary{}, BadAuthRequest("请选择要放行的范围")
+		return queueUnrequestedDramaCastImages(repo, project.ID)
+	})
+	if err != nil {
+		return DramaSummary{}, err
 	}
 	if err := s.requestDramaWork(productionRow); err != nil {
 		return DramaSummary{}, err

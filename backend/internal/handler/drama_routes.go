@@ -116,7 +116,10 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.SetDramaRunning(userID, c.Param("id"), false)
 	}))
 	r.POST("/dramas/:id/retry-failed", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		return svc.RetryFailedDrama(userID, c.Param("id"))
+		return svc.RetryFailedDrama(userID, c.Param("id"), "all")
+	}))
+	r.POST("/dramas/:id/retry-failed/:scope", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		return svc.RetryFailedDrama(userID, c.Param("id"), c.Param("scope"))
 	}))
 	r.GET("/dramas/:id/jobs", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		limit, err := parsePositiveQueryInt(c.Query("limit"), 60)
@@ -195,6 +198,13 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/rescript", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		return svc.RescriptDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))
+	}))
+	r.POST("/dramas/:id/episodes/:episodeId/rewrite", dramaRoute(svc, 16<<10, func(c *gin.Context, userID string) (any, error) {
+		var req service.RewriteDramaEpisodeRequest
+		if err := bindDramaJSON(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.RewriteDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.PUT("/dramas/:id/episodes/:episodeId/final", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
 		var req service.SaveDramaFinalRequest

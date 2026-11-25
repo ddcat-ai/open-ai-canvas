@@ -2,6 +2,8 @@ package production
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -9,34 +11,34 @@ import (
 
 // ParseStoryboardSource 直接解析用户写好的分镜，不经过文本模型，台词与镜头一字不改。
 // 支持两种格式：与剧本输出同结构的 JSON（{"shots":[...]} 或镜头数组），
-// 以及带表头的 Markdown 表格 / 从表格软件复制的制表符分隔文本。无法识别时返回 false，交给模型转录。
-func ParseStoryboardSource(text string) ([]ScriptShot, bool) {
+// 以及带表头的 Markdown 表格 / 从表格软件复制的制表符分隔文本。仅未识别格式返回 nil, nil，交给模型转录。
+func ParseStoryboardSource(text string) ([]ScriptShot, error) {
 	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil, false
-	}
-	if shots, ok := parseStoryboardJSON(text); ok {
-		return shots, true
+	if shots, err := parseStoryboardJSON(text); shots != nil || err != nil {
+		return shots, err
 	}
 	return parseStoryboardTable(text)
 }
 
-func parseStoryboardJSON(text string) ([]ScriptShot, bool) {
+func parseStoryboardJSON(text string) ([]ScriptShot, error) {
 	if strings.HasPrefix(text, "[") {
 		text = `{"shots":` + text + `}`
 	}
 	candidate, err := ExtractJSONObject(text)
 	if err != nil {
-		return nil, false
+		return nil, nil
 	}
 	var payload struct {
-		Shots []ScriptShot `json:"shots"`
+		Shots json.RawMessage `json:"shots"`
 	}
-	if json.Unmarshal([]byte(candidate), &payload) != nil || len(payload.Shots) == 0 {
-		return nil, false
+	if err := json.Unmarshal([]byte(candidate), &payload); err != nil || payload.Shots == nil {
+		return nil, nil
 	}
-	shots, err := normalizeScriptShots(payload.Shots)
-	return shots, err == nil
+	var shots []ScriptShot
+	if err := json.Unmarshal(payload.Shots, &shots); err != nil {
+		return nil, fmt.Errorf("分镜 JSON 的 shots 无法读取：%w", err)
+	}
+	return normalizeScriptShots(shots)
 }
 
 type storyboardColumn int
@@ -125,15 +127,15 @@ func splitStoryboardCells(line string, pipe bool) []string {
 	return cells
 }
 
-func parseStoryboardTable(text string) ([]ScriptShot, bool) {
+func parseStoryboardTable(text string) ([]ScriptShot, error) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	pipe := strings.Count(text, "|") >= 4
 	if !pipe && !strings.Contains(text, "\t") {
-		return nil, false
+		return nil, nil
 	}
 	var columns []storyboardColumn
 	shots := []ScriptShot{}
-	for _, line := range lines {
+	for lineIndex, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -151,7 +153,7 @@ func parseStoryboardTable(text string) ([]ScriptShot, bool) {
 				mapped[i] = storyboardHeader(cell)
 				found[mapped[i]] = true
 			}
-			if found[columnDialogue] || found[columnAction] || found[columnImage] {
+			if found[columnDialogue] || found[columnNarration] || found[columnAction] || found[columnImage] {
 				if !found[columnAction] {
 					// 只有“画面”一列时它就是镜头内容。
 					for i := range mapped {
@@ -168,16 +170,16 @@ func parseStoryboardTable(text string) ([]ScriptShot, bool) {
 		if isMarkdownRule(cells) {
 			continue
 		}
-		shots = append(shots, storyboardRow(columns, cells)...)
-		if len(shots) >= MaxScriptShots {
-			break
+		row, err := storyboardRow(columns, cells)
+		if err != nil {
+			return nil, fmt.Errorf("分镜表第 %d 行：%w", lineIndex+1, err)
 		}
+		shots = append(shots, row...)
 	}
-	if columns == nil || len(shots) == 0 {
-		return nil, false
+	if columns == nil {
+		return nil, nil
 	}
-	normalized, err := normalizeScriptShots(shots)
-	return normalized, err == nil
+	return normalizeScriptShots(shots)
 }
 
 func isMarkdownRule(cells []string) bool {
@@ -190,7 +192,7 @@ func isMarkdownRule(cells []string) bool {
 }
 
 // storyboardRow 把一行表格转成镜头；一格里有多句台词（<br> 分隔）时拆成连续镜头，每镜一句。
-func storyboardRow(columns []storyboardColumn, cells []string) []ScriptShot {
+func storyboardRow(columns []storyboardColumn, cells []string) ([]ScriptShot, error) {
 	var shot ScriptShot
 	dialogue, narration := "", ""
 	for i, cell := range cells {
@@ -209,7 +211,9 @@ func storyboardRow(columns []storyboardColumn, cells []string) []ScriptShot {
 		case columnDialogue:
 			dialogue = cell
 		case columnNarration:
-			narration = cell
+			if cell != "无" && cell != "-" && cell != "—" {
+				narration = cell
+			}
 		case columnAction:
 			shot.Action = joinField(shot.Action, htmlBreak.ReplaceAllString(cell, "；"))
 		case columnImage:
@@ -232,12 +236,14 @@ func storyboardRow(columns []storyboardColumn, cells []string) []ScriptShot {
 			lines = append(lines, part)
 		}
 	}
-	if len(lines) == 0 && narration != "" && narration != "-" && narration != "无" {
+	if narration != "" {
+		if len(lines) > 0 {
+			return nil, errors.New("同一镜头同时填写了对白和旁白，请分别放在两行并指定时长")
+		}
 		shot.Speaker, shot.Dialogue = "旁白", trimQuotes(narration)
-		return []ScriptShot{shot}
 	}
 	if len(lines) == 0 {
-		return []ScriptShot{shot}
+		return []ScriptShot{shot}, nil
 	}
 	result := make([]ScriptShot, 0, len(lines))
 	for index, line := range lines {
@@ -248,6 +254,7 @@ func storyboardRow(columns []storyboardColumn, cells []string) []ScriptShot {
 			item.Speaker, line = match[1], match[2]
 		} else if item.Speaker == "" && len(item.Characters) == 1 {
 			item.Speaker = item.Characters[0]
+			item.speakerInferred = true
 		}
 		// “（冷笑）等我做什么”里的括号是表演提示，不是要说出口的台词，移到动作里。
 		if cue := leadingCue.FindString(line); cue != "" {
@@ -263,7 +270,7 @@ func storyboardRow(columns []storyboardColumn, cells []string) []ScriptShot {
 		}
 		result = append(result, item)
 	}
-	return result
+	return result, nil
 }
 
 func joinField(current, value string) string {

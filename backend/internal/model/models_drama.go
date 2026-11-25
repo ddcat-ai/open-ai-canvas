@@ -147,13 +147,14 @@ type DramaEpisode struct {
 	// Approved 表示用户已确认本集视频提示词（逐集确认模式下的审阅关口）。
 	Approved bool `json:"approved"`
 	// MediaReleased 为 true 后才为本集生成视频；手动模式下由用户确认剧本与提示词后打开。
-	MediaReleased   bool      `json:"mediaReleased"`
-	FinalResourceID string    `json:"finalResourceId,omitempty" gorm:"size:36"`
-	FinalStale      bool      `json:"finalStale"`
-	SubtitleSRT     string    `json:"subtitleSrt" gorm:"type:text"`
-	Revision        int64     `json:"revision"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	MediaReleased         bool      `json:"mediaReleased"`
+	RewriteReviewRequired bool      `json:"rewriteReviewRequired" gorm:"not null;default:false"`
+	FinalResourceID       string    `json:"finalResourceId,omitempty" gorm:"size:36"`
+	FinalStale            bool      `json:"finalStale"`
+	SubtitleSRT           string    `json:"subtitleSrt" gorm:"type:text"`
+	Revision              int64     `json:"revision"`
+	CreatedAt             time.Time `json:"createdAt"`
+	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
 // DramaEpisodeDefaultTitle 是没有填写标题时的集标题；插入或删除集导致集号顺延时，仍是默认标题的集随新集号改名。
@@ -252,18 +253,19 @@ type DramaTake struct {
 
 // DramaJob 是调度队列中的一项工作；任务创建延迟到派发时，保证使用最新数据。
 type DramaJob struct {
-	ID          string `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID   string `json:"projectId" gorm:"size:36;index:idx_drama_jobs_project_status,priority:1"`
-	Status      string `json:"status" gorm:"size:16;index:idx_drama_jobs_project_status,priority:2"`
-	Kind        string `json:"kind" gorm:"size:16"`
-	EpisodeID   string `json:"episodeId,omitempty" gorm:"index;size:36"`
-	ShotID      string `json:"shotId,omitempty" gorm:"index;size:36"`
-	CastID      string `json:"castId,omitempty" gorm:"size:36"`
-	TaskID      string `json:"taskId,omitempty" gorm:"index;size:36"`
-	Priority    int    `json:"priority"`
-	Attempt     int    `json:"attempt"`
-	Label       string `json:"label" gorm:"size:240"`
-	PayloadJSON string `json:"-" gorm:"type:text"`
+	ID             string `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID      string `json:"projectId" gorm:"size:36;index:idx_drama_jobs_project_status,priority:1"`
+	Status         string `json:"status" gorm:"size:16;index:idx_drama_jobs_project_status,priority:2"`
+	Kind           string `json:"kind" gorm:"size:16"`
+	EpisodeID      string `json:"episodeId,omitempty" gorm:"index;size:36"`
+	ShotID         string `json:"shotId,omitempty" gorm:"index;size:36"`
+	CastID         string `json:"castId,omitempty" gorm:"size:36"`
+	TaskID         string `json:"taskId,omitempty" gorm:"index;size:36"`
+	Priority       int    `json:"priority"`
+	Attempt        int    `json:"attempt"`
+	Label          string `json:"label" gorm:"size:240"`
+	PayloadJSON    string `json:"-" gorm:"type:text"`
+	RunWhilePaused bool   `json:"-" gorm:"not null;default:false"`
 	// AttemptsJSON 记录每次提交过的任务（重试会清空 TaskID），用于在队列里回看历次请求。
 	AttemptsJSON     string     `json:"-" gorm:"type:text"`
 	Error            string     `json:"error" gorm:"type:text"`

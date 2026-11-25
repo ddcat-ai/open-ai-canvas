@@ -26,10 +26,10 @@ func TestDramaBibleRecoveryReusesOriginalTaskOnRetry(t *testing.T) {
 	if err := svc.repo.UpdateDramaProduction(projectID, map[string]any{"status": model.DramaStatusPaused, "pause_reason": job.Error}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RetryFailedDrama("someone", projectID); err == nil {
+	if _, err := svc.RetryFailedDrama("someone", projectID, "all"); err == nil {
 		t.Fatal("retry must still enforce project ownership")
 	}
-	if _, err := svc.RetryFailedDrama("usr-drama", projectID); err != nil {
+	if _, err := svc.RetryFailedDrama("usr-drama", projectID, "all"); err != nil {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, svc, projectID, 1)

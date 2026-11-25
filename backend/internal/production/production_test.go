@@ -59,7 +59,7 @@ func TestSegmentWriterPromptSeparatesUnavailableReferences(t *testing.T) {
 		},
 		Shots: []SegmentShot{{DurationMs: 5000, Action: "甲走进客厅"}},
 	}
-	prompt := SegmentWriterPrompt(in, SegmentVideoPrompt(in), "", nil)
+	prompt := SegmentWriterPrompt(in, "", nil)
 	if !strings.Contains(prompt, "本段只会附带参考图1") {
 		t.Fatalf("available reference list missing: %s", prompt)
 	}
@@ -296,7 +296,7 @@ func TestSegmentShotsGroupsScenesIntoReviewableBlocks(t *testing.T) {
 
 func TestSegmentVideoPrompt(t *testing.T) {
 	prompt := SegmentVideoPrompt(SegmentPromptInput{
-		Index: 2, Count: 4, Title: "神丹入腹", AspectRatio: "9:16", Style: "国漫3D", Language: "中文", FirstFrame: true,
+		Index: 2, Count: 4, Title: "神丹入腹", AspectRatio: "9:16", Style: "国漫3D", Language: "中文", GenerateAudio: true, FirstFrame: true,
 		References: []SegmentReference{{Label: "参考图1", Kind: "character", Name: "陆沉", Detail: "18岁少年，粗麻道袍", Voice: "低沉青年音"}, {Label: "参考图2", Kind: "scene", Name: "演武台", Detail: "汉白玉浮空台"}},
 		Shots: []SegmentShot{
 			{ShotSize: "特写", Camera: "推", ImagePrompt: "陆沉趴在泥里", Action: "陆沉吞下神丹", Speaker: "二狗", Dialogue: "张嘴！", DurationMs: 5500},
@@ -304,17 +304,17 @@ func TestSegmentVideoPrompt(t *testing.T) {
 		},
 	})
 	for _, want := range []string{
-		"严格从第2段视频末尾的站位", "第3段视频《神丹入腹》", "11.5秒｜9:16｜国漫3D｜中文对白｜无字幕｜2个镜头",
-		"首帧即第2段视频最后一帧（随请求附带）", "陆沉（参考图1）：18岁少年", "演武台（参考图2）：汉白玉浮空台", "陆沉：低沉青年音",
+		"第3段视频《神丹入腹》", "11.5秒｜9:16｜国漫3D｜中文对白｜无字幕｜2个镜头",
+		"视频请求将以第2段尾帧作首帧", "陆沉（参考图1）：18岁少年", "演武台（参考图2）：汉白玉浮空台", "陆沉：低沉青年音",
 		"【00.00—05.50秒｜镜头一：特写·推】", "85mm特写，缓慢推近。", "二狗：“张嘴！”",
-		"【05.50—11.50秒｜镜头二：中景】", "本镜从黑场淡入。", "无台词。", "作为第4段的接续基准",
+		"【05.50—11.50秒｜镜头二：中景】", "本镜从黑场淡入。", "作为第4段的接续基准",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("segment prompt missing %q:\n%s", want, prompt)
 		}
 	}
 	pending := SegmentVideoPrompt(SegmentPromptInput{Index: 1, Count: 4, Shots: []SegmentShot{{DurationMs: 3000, ImagePrompt: "雨夜"}}})
-	if strings.Contains(pending, "最后一帧（随请求附带）") || !strings.Contains(pending, "上一段视频尚未生成") {
+	if strings.Contains(pending, "尾帧作首帧") || !strings.Contains(pending, "未附上段画面") {
 		t.Fatalf("without a tail frame the prompt must not claim one is attached:\n%s", pending)
 	}
 	last := SegmentVideoPrompt(SegmentPromptInput{Index: 3, Count: 4, Shots: []SegmentShot{{DurationMs: 3000}}})
@@ -324,11 +324,146 @@ func TestSegmentVideoPrompt(t *testing.T) {
 }
 
 func TestSegmentPromptKeepsDialogueAndNativeVoice(t *testing.T) {
-	prompt := SegmentVideoPrompt(SegmentPromptInput{Index: 0, Count: 2, Language: "中文", Shots: []SegmentShot{{Speaker: "林逸", Dialogue: "我来守护你。", DurationMs: 5000}}, References: []SegmentReference{{Kind: "character", Name: "林逸", Voice: "少年低沉", Label: "参考图1"}}})
+	prompt := SegmentVideoPrompt(SegmentPromptInput{Index: 0, Count: 2, Language: "中文", GenerateAudio: true, Shots: []SegmentShot{{Speaker: "林逸", Dialogue: "我来守护你。", DurationMs: 5000}}, References: []SegmentReference{{Kind: "character", Name: "林逸", Voice: "少年低沉", Label: "参考图1"}}})
 	for _, text := range []string{"我来守护你。", "少年低沉", "口型与台词同步", "末0.5秒"} {
 		if !strings.Contains(prompt, text) {
 			t.Fatalf("missing %s: %s", text, prompt)
 		}
+	}
+}
+
+func TestSegmentStyleLabelAndVisualDescription(t *testing.T) {
+	longStyle := strings.Repeat("暖灰颗粒", 300)
+	for _, test := range []struct {
+		name, style, label string
+		inVisual           bool
+	}{
+		{"胶片", longStyle, "胶片", true},
+		{"", longStyle, "自定义画风", true},
+		{"", "逆光\n暖灰颗粒", "自定义画风", true},
+		{"", "侧光｜暖灰", "自定义画风", true},
+		{"", "冷色侧光，边缘柔和。", "自定义画风", true},
+		{"国漫3D", "国漫3D", "国漫3D", false},
+	} {
+		prompt := SegmentVideoPrompt(SegmentPromptInput{StyleName: test.name, Style: test.style, VisualRules: test.style, Shots: []SegmentShot{{DurationMs: 2000}}})
+		_, body, _ := strings.Cut(prompt, "\n")
+		header, _, _ := strings.Cut(body, "\n")
+		_, body, _ = strings.Cut(body, "【视觉与首帧】\n")
+		visual, _, _ := strings.Cut(body, "\n【")
+		if header != "2秒｜9:16｜"+test.label+"｜静音画面｜无字幕｜1个镜头" || strings.Contains(visual, test.style) != test.inVisual || strings.Count(prompt, test.style) != 1 {
+			t.Fatalf("style misplaced or duplicated for %q: %s", test.label, prompt)
+		}
+	}
+}
+
+func TestWriterUsesOneFrameSourceAndHonorsSilentVideo(t *testing.T) {
+	for _, test := range []struct {
+		input    SegmentPromptInput
+		frame    string
+		previous string
+		tail     bool
+	}{
+		{SegmentPromptInput{Count: 2}, "首帧：", " ", true},
+		{SegmentPromptInput{Index: 1, Count: 3, FirstFrame: true}, "第1段尾帧作首帧", "她面向门口", true},
+		{SegmentPromptInput{Index: 1, Count: 2, TailFrameAsReference: true}, "第1段尾帧作开场参考图", "她握住门把", false},
+		{SegmentPromptInput{Index: 1, Count: 3, Independent: true}, "本段独立生成", "她站在窗边", false},
+	} {
+		input := test.input
+		input.Shots = []SegmentShot{{DurationMs: 2500, Action: "她推开门", Speaker: "甲", Dialogue: "等等。"}, {DurationMs: 4000, Action: "雨落在窗台", Transition: TransitionWhite}}
+		input.References = []SegmentReference{{Kind: "character", Name: "甲", Voice: "沙哑低沉"}}
+		prompt := SegmentWriterPrompt(input, test.previous, nil)
+		if strings.Count(prompt, test.frame) != 1 {
+			t.Fatalf("frame source %q must appear once: %s", test.frame, prompt)
+		}
+		rules, draft, _ := strings.Cut(prompt, "【本段素材稿】\n")
+		hasPrevious := strings.TrimSpace(test.previous) != ""
+		if strings.Contains(rules, "同一时空的开场") != hasPrevious || strings.Contains(rules, "换场或跳时") != hasPrevious || strings.Contains(rules, "【上一段末镜的文字记录】\n"+test.previous) != hasPrevious {
+			t.Fatalf("opening did not follow the available record: %s", rules)
+		}
+		if strings.Contains(rules, "末镜须保留") != test.tail || strings.Contains(draft, "末0.5秒动作收住、镜头停稳") != test.tail || strings.Contains(draft, "最终站位、朝向与情绪") != test.tail {
+			t.Fatalf("tail handoff disagrees with the segment mode: %s", prompt)
+		}
+		for _, want := range []string{"静音出片", "甲：“等等。”", "00.00—02.50秒", "02.50—06.50秒", "本镜以短暂闪白切入", "3 秒及以内", "视线引导"} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("silent writer missing %q: %s", want, prompt)
+			}
+		}
+		for _, unwanted := range []string{"沙哑低沉", "对白由视频模型生成", "绝对无台词", "无全屏闪白"} {
+			if strings.Contains(prompt, unwanted) {
+				t.Fatalf("silent writer includes %q", unwanted)
+			}
+		}
+	}
+}
+
+func TestSegmentWriterKeepsTimingAndHonorsSilentSkillPriority(t *testing.T) {
+	in := SegmentPromptInput{Count: 1, CharsPerSecond: 6.5, PauseMs: 300, Shots: []SegmentShot{
+		{Speaker: "甲", Dialogue: "等等。", DurationMs: 1500},
+		{Speaker: "旁白", Dialogue: "雨终于停了。", DurationMs: 3200},
+		{Action: "窗帘垂下", DurationMs: 1200},
+	}}
+	skill := &WritingSkill{Name: "对白表演", Content: "每句台词后写配音情绪。"}
+	for _, audio := range []bool{false, true} {
+		in.GenerateAudio = audio
+		rules, draft, _ := strings.Cut(SegmentWriterPrompt(in, "", skill), "【本段素材稿】\n")
+		if !strings.Contains(rules, skill.Content) || !strings.Contains(rules, "写明该镜标注的语速和气口时长") || strings.Contains(rules, "静音设置优先") != !audio {
+			t.Fatalf("incorrect writer instructions with audio=%t: %s", audio, rules)
+		}
+		if strings.Contains(draft, "画中人物不对旁白做口型") != !audio || strings.Contains(draft, "旁白在画外") != audio {
+			t.Fatalf("incorrect narration mode with audio=%t: %s", audio, draft)
+		}
+		characterMode, narratorMode := "连续发声", "连续发声"
+		if !audio {
+			characterMode, narratorMode = "口型表演", "旁白计时"
+		}
+		const timing = "语速约每秒6.5字，句末留0.3秒气口。"
+		if strings.Count(draft, timing) != 2 || !strings.Contains(draft, "甲：“等等。”\n"+characterMode+"约0.46秒，"+timing) || !strings.Contains(draft, "旁白：“雨终于停了。”\n"+narratorMode+"约0.92秒，"+timing) {
+			t.Fatalf("timing must stay on each line, including the short shot: %s", draft)
+		}
+	}
+	in.CharsPerSecond, in.PauseMs = DefaultCharsPerSecond, 325
+	if draft := SegmentVideoPrompt(in); strings.Contains(draft, "语速约") || !strings.Contains(draft, "句末留0.325秒气口") {
+		t.Fatalf("custom pause alone must retain its precision: %s", draft)
+	}
+}
+
+func TestSegmentDraftSeparatesDialogueTimeFromPause(t *testing.T) {
+	settings := StoryboardSettings{Dialogue: DialogueDense}
+	const line = "修建半地穴式的夯土屋"
+	prompt := SegmentVideoPrompt(SegmentPromptInput{GenerateAudio: true, PauseMs: settings.DialoguePauseMs(), Shots: []SegmentShot{
+		{DurationMs: 4500},
+		{Speaker: "李浩", Dialogue: line, DurationMs: settings.ShotMs(2, line)},
+	}})
+	if !strings.Contains(prompt, "【04.50—07.02秒｜镜头二") || !strings.Contains(prompt, "李浩：“"+line+"”\n连续发声约2.22秒，句末留0.3秒气口。") {
+		t.Fatalf("line timing does not match the allocated shot: %s", prompt)
+	}
+}
+
+func TestSegmentCondenseKeepsShotAndHandoffConstraints(t *testing.T) {
+	const original = "【窗边】\n【00.00—01.50秒｜镜头一】\n甲（参考图1）：“等等。”"
+	rules, payload, _ := strings.Cut(SegmentCondensePrompt(original, 300), "<prompt>\n")
+	if payload != original+"\n</prompt>\n" || strings.Contains(rules, "栏目") || strings.Contains(rules, "禁止项") {
+		t.Fatalf("condensing must use the supplied structure: %s%s", rules, payload)
+	}
+	for _, want := range []string{"段首背景说明", "起止时间码", "镜头数量与顺序", "逐字留在原镜头", "声音模式", "语速和气口时长", "收势时长和结束状态", "编号及其绑定对象"} {
+		if !strings.Contains(rules, want) {
+			t.Fatalf("condensing lost %q: %s", want, rules)
+		}
+	}
+}
+
+func TestAdaptationUsesConfiguredRatioCameraAndAssetEvidence(t *testing.T) {
+	settings := Settings{AspectRatio: "16:9"}
+	script := ScriptPrompt(ScriptContext{Settings: settings})
+	bible := BiblePrompt("作品", settings, nil, 100, nil)
+	late := LateAssetPrompt("作品", settings, nil, nil, "", nil)
+	for _, prompt := range []string{script, bible, late} {
+		if !strings.Contains(prompt, "画幅：16:9") || !strings.Contains(prompt, "appearance 必须留空") || strings.Contains(prompt, "按身份合理补全") {
+			t.Fatalf("inconsistent ratio or asset policy: %s", prompt)
+		}
+	}
+	if strings.Contains(BibleSystemPrompt()+PlanSystemPrompt()+ScriptSystemPrompt(), "竖屏") || !strings.Contains(script, "环绕/升降/手持") || !strings.Contains(script, "无需补充时留空") {
+		t.Fatalf("inconsistent script contract: %s", script)
 	}
 }
 
@@ -431,7 +566,7 @@ func TestStripFrameDirectivesRemovesWorkFrameRules(t *testing.T) {
 
 // 设定和方案模板里的文字不经过画幅清理：角色设定里的“1:1 比例复刻”“竖向条纹”原样发给模型。
 func TestCastImagePromptKeepsCastDescription(t *testing.T) {
-	prompt := CastImagePrompt(AssetSettings{Mode: AssetModePortrait}, "prop", "城堡模型", "按 1:1 比例复刻的城堡模型，竖向条纹底座", StripFrameDirectives("写实，9:16 竖屏构图"), StripFrameDirectives("冷色调；竖屏"))
+	prompt := CastImagePrompt(AssetSettings{Mode: AssetModePortrait}, "prop", "城堡模型", "按 1:1 比例复刻的城堡模型，竖向条纹底座", "写实，9:16 竖屏构图", "冷色调；竖屏")
 	for _, wanted := range []string{"按 1:1 比例复刻的城堡模型", "竖向条纹底座", "横版构图", "写实", "冷色调"} {
 		if !strings.Contains(prompt, wanted) {
 			t.Fatalf("cast prompt lost %q: %s", wanted, prompt)
@@ -458,14 +593,20 @@ func TestCastImagePromptUsesPropTemplate(t *testing.T) {
 
 func TestSegmentWriterUsesSkill(t *testing.T) {
 	in := SegmentPromptInput{Index: 0, Count: 2, Shots: []SegmentShot{{DurationMs: 5000, Dialogue: "醒了"}}}
-	plain := SegmentWriterPrompt(in, "素材", "", nil)
+	plain := SegmentWriterPrompt(in, "", nil)
 	if strings.Contains(plain, "【写作技能") {
 		t.Fatal("no skill selected must not mention a skill")
 	}
-	withSkill := SegmentWriterPrompt(in, "素材", "", &WritingSkill{Name: "老李分镜", Path: "SKILL.md", Content: "每段先写承接，再写五镜"})
+	withSkill := SegmentWriterPrompt(in, "", &WritingSkill{Name: "老李分镜", Path: "SKILL.md", Content: "每段先写承接，再写五镜"})
 	for _, want := range []string{"【写作技能：老李分镜】", "SKILL.md", "每段先写承接，再写五镜", "【硬性规则】始终适用"} {
 		if !strings.Contains(withSkill, want) {
 			t.Fatalf("skill prompt missing %q", want)
+		}
+	}
+	rules, _, _ := strings.Cut(withSkill, "【本段素材稿】")
+	for _, want := range []string{"逐字复制素材稿参数行", "按本段分镜与设定写，优先于画风举例和写作技能", "镜内细分也要留足", "句末气口只计一次", "道具转移须在对应镜头发生"} {
+		if !strings.Contains(rules, want) {
+			t.Fatalf("writer instructions with a skill missing %q", want)
 		}
 	}
 }

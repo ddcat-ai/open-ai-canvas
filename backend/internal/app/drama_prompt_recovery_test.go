@@ -107,7 +107,7 @@ func TestDramaPromptRecoversOnlyInvalidOutput(t *testing.T) {
 				if calls != 2 || rewrites != 1 || updated.PromptStatus != model.DramaMediaFailed || !strings.Contains(updated.PromptError, "自动重写后仍未通过") || summary.Workflow.Steps[1].State != "blocked" {
 					t.Fatalf("retry limit: calls=%d history=%+v error=%s", calls, history, updated.PromptError)
 				}
-				if _, err := svc.RetryFailedDrama("usr-drama", project); err != nil {
+				if _, err := svc.RetryFailedDrama("usr-drama", project, "all"); err != nil {
 					t.Fatal(err)
 				}
 				runDramaTicks(t, svc, project, 25)

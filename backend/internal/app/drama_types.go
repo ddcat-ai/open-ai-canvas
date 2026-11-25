@@ -414,8 +414,9 @@ type DramaTakeView struct {
 	Model string `json:"model,omitempty"`
 }
 
-// DramaDialogueCheck 是原文台词与镜头台词的逐句核对结果；Missing 是被删掉或改写的原文台词（最多展示 30 句）。
+// DramaDialogueCheck 给出按顺序和说话人核对的结果，最多展示 30 句未匹配台词。
 type DramaDialogueCheck struct {
+	Issue        string   `json:"issue,omitempty"`
 	SourceLines  int      `json:"sourceLines"`
 	MissingCount int      `json:"missingCount"`
 	Missing      []string `json:"missing"`
@@ -509,21 +510,22 @@ type DramaEpisodeStats struct {
 }
 
 type DramaEpisodeRow struct {
-	ID              string            `json:"id"`
-	Number          int               `json:"number"`
-	Title           string            `json:"title"`
-	Synopsis        string            `json:"synopsis"`
-	Stage           string            `json:"stage"`
-	SourceFormat    string            `json:"sourceFormat"`
-	Error           string            `json:"error"`
-	ShotCount       int               `json:"shotCount"`
-	DurationMs      int64             `json:"durationMs"`
-	Approved        bool              `json:"approved"`
-	MediaReleased   bool              `json:"mediaReleased"`
-	AwaitingMedia   bool              `json:"awaitingMedia"`
-	FinalResourceID string            `json:"finalResourceId,omitempty"`
-	FinalStale      bool              `json:"finalStale"`
-	Stats           DramaEpisodeStats `json:"stats"`
+	ID                    string            `json:"id"`
+	Number                int               `json:"number"`
+	Title                 string            `json:"title"`
+	Synopsis              string            `json:"synopsis"`
+	Stage                 string            `json:"stage"`
+	SourceFormat          string            `json:"sourceFormat"`
+	Error                 string            `json:"error"`
+	ShotCount             int               `json:"shotCount"`
+	DurationMs            int64             `json:"durationMs"`
+	Approved              bool              `json:"approved"`
+	MediaReleased         bool              `json:"mediaReleased"`
+	RewriteReviewRequired bool              `json:"rewriteReviewRequired"`
+	AwaitingMedia         bool              `json:"awaitingMedia"`
+	FinalResourceID       string            `json:"finalResourceId,omitempty"`
+	FinalStale            bool              `json:"finalStale"`
+	Stats                 DramaEpisodeStats `json:"stats"`
 	// Revision / UpdatedAt 是集记录的版本与最后更新时间（RFC3339），用于判断读到的状态是否最新。
 	Revision  int64  `json:"revision"`
 	UpdatedAt string `json:"updatedAt"`
@@ -611,6 +613,11 @@ type DramaJobDetail struct {
 	Attempts []DramaJobAttemptView `json:"attempts"`
 }
 
+type DramaInboxRetryCounts struct {
+	Images int `json:"images"`
+	Videos int `json:"videos"`
+}
+
 type DramaSummary struct {
 	Project    model.Project         `json:"project"`
 	Production DramaProductionView   `json:"production"`
@@ -619,9 +626,10 @@ type DramaSummary struct {
 	JobCounts  map[string]int64      `json:"jobCounts"`
 	Inbox      []DramaInboxItem      `json:"inbox"`
 	// InboxCount 是待处理条目的真实总数（含未列入列表的失败剧情段）；InboxFailureCount 是其中的失败项总数。
-	InboxCount        int `json:"inboxCount"`
-	InboxFailureCount int `json:"inboxFailureCount"`
-	CastCount         int `json:"castCount"`
+	InboxCount        int                   `json:"inboxCount"`
+	InboxFailureCount int                   `json:"inboxFailureCount"`
+	InboxRetryCounts  DramaInboxRetryCounts `json:"inboxRetryCounts"`
+	CastCount         int                   `json:"castCount"`
 }
 
 type DramaChapterRef struct {
@@ -863,6 +871,7 @@ type DramaModelOption struct {
 	Choice     DramaModelChoice `json:"choice"`
 	Capability string           `json:"capability"`
 	Label      string           `json:"label"`
+	Icon       string           `json:"icon,omitempty"`
 	PriceLabel string           `json:"priceLabel"`
 	// MaxVideoSeconds 仅视频模型：单次最长生成秒数，0 表示未声明。
 	MaxVideoSeconds int `json:"maxVideoSeconds,omitempty"`

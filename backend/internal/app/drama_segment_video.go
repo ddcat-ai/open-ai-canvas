@@ -28,10 +28,11 @@ const dramaTailReferenceLabel = "参考图0"
 type dramaRevisionPayload struct {
 	Revision int64 `json:"revision"`
 	Seconds  int   `json:"seconds,omitempty"`
-	// MaxChars 是段提示词正文的字符上限：视频模型提示词上限减去撰写时的参考图说明；0 表示不限。
+	// MaxChars 是本次撰稿的实际正文上限，已扣除请求头并受制作台字数上限约束。
 	MaxChars int `json:"maxChars,omitempty"`
 	// Condensed 是本次撰写已做的自动精简次数。
-	Condensed int `json:"condensed,omitempty"`
+	Condensed int                `json:"condensed,omitempty"`
+	Rewrite   *dramaRewriteSteps `json:"rewrite,omitempty"`
 }
 
 func encodeDramaRevision(revision int64) string {
@@ -51,14 +52,16 @@ func dramaSegmentVideoDone(segment model.DramaSegment) bool {
 }
 
 // dramaVideoWaitReason 说明第 index 段视频为何还不能提交；空串表示调度会提交它。调度与详情页共用。
-func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *model.DramaEpisode, segments []model.DramaSegment, index int, shots []model.DramaShot, lookup func(string) (model.DramaCast, bool), extractPending bool) string {
-	if wait := dramaProductionWait(p); wait != "" {
+func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *model.DramaEpisode, segments []model.DramaSegment, index int, shots []model.DramaShot, lookup func(string) (model.DramaCast, bool), extractPending, scoped bool) string {
+	if wait := dramaProductionWait(p); !scoped && wait != "" {
 		return wait
 	}
 	switch {
 	case e.Stage == model.DramaEpisodeQueued || e.Stage == model.DramaEpisodeScript:
 		return "等待本集剧本完成"
-	case dramaMediaHeld(settings, e):
+	case e.RewriteReviewRequired:
+		return "等待确认本集重写后的全部提示词"
+	case !scoped && dramaMediaHeld(settings, e):
 		return "本集尚未放行生图"
 	case settings.ReviewMode == DramaReviewSample && !p.SampleApproved && e.Number != 1:
 		return "等待确认第 1 集样片"
@@ -74,7 +77,7 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 	}
 	// 未生成的参考图在自动生图或已放行、且已有外貌依据时会被调度排队，同样要等。
 	// 没有外貌的后出现设定不会自动生图，不能一直卡住出片。
-	requested := settings.MediaMode != DramaMediaManual || p.AssetsReleased
+	requested := p.Status == model.DramaStatusRunning && (settings.MediaMode != DramaMediaManual || p.AssetsReleased)
 	if names := dramaReferencesInProgress(segments[index].SegmentIndex, shots, lookup, requested); len(names) > 0 {
 		return "等待参考图生成：" + strings.Join(names, "、")
 	}
@@ -287,7 +290,13 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 	}
 	for _, reference := range request.AudioReferences {
 		if reference.Sent {
-			header = append(header, reference.Label+"："+reference.Name+"的声音（本段"+reference.Name+"的对白音色、语气与说话方式以此为准）")
+			line := reference.Label + "：" + reference.Name
+			if request.GenerateAudio {
+				line += "的声音（本段对白的音色、语气与说话方式以此为准）"
+			} else {
+				line += "的口型节奏参考，成片静音"
+			}
+			header = append(header, line)
 		}
 	}
 	if request.Warning == "" {
@@ -363,7 +372,7 @@ func (s *Service) dramaSegmentAudioReferences(request *DramaSegmentRequest, prof
 		case cast.VoiceSampleResourceID == "":
 			reference.Note = "角色尚未绑定声音样本"
 		case profile.MaxAudios <= 0:
-			reference.Note = "所选视频模型不支持参考音频，按声线描述生成"
+			reference.Note = "所选视频模型不支持参考音频"
 		case request.Operation == "image_to_video":
 			reference.Note = "本段以上一段尾帧作首帧，不能同时附带参考音频；并行出片时每段都会带上角色声音"
 		case request.Operation != "reference_to_video":
@@ -468,6 +477,8 @@ func (request DramaSegmentRequest) bindVideoReferences(metadata map[string]any) 
 	return header
 }
 
+var errDramaVideoWaiting = errors.New("正在等待本段视频的生成条件")
+
 func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, error) {
 	segment, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
 	if err != nil {
@@ -482,10 +493,16 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		return nil, false, err
 	}
 	explicit := segment.VideoStatus == model.DramaMediaQueued && (episode.Stage == model.DramaEpisodePrompts || episode.Stage == model.DramaEpisodeReview)
-	if (episode.Stage != model.DramaEpisodeVideo && !explicit) || r.mediaHeld(episode) || r.sampleBlocked(episode) {
+	if (episode.Stage != model.DramaEpisodeVideo && !explicit) || episode.RewriteReviewRequired || r.sampleBlocked(episode) || (!job.RunWhilePaused && r.mediaHeld(episode)) {
+		if job.RunWhilePaused {
+			return nil, false, errDramaVideoWaiting
+		}
 		return nil, true, nil
 	}
 	if !dramaPromptReady(*segment) {
+		if job.RunWhilePaused {
+			return nil, false, errDramaVideoWaiting
+		}
 		return nil, false, errors.New("请先完成并确认本段视频提示词")
 	}
 	shots, err := r.s.repo.DramaShots(episode.ID)
@@ -501,10 +518,14 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		casts[cast.ID] = cast
 	}
 	var previous *model.DramaSegment
-	for i := range rows {
-		if rows[i].ID == segment.ID && i > 0 && !r.settings.parallelVideo() {
-			previous = &rows[i-1]
+	for index := range rows {
+		if rows[index].ID != segment.ID {
+			continue
 		}
+		if index > 0 && !r.settings.parallelVideo() {
+			previous = &rows[index-1]
+		}
+		break
 	}
 	for _, draft := range buildDramaSegmentDrafts(r.settings, r.meta, shots, casts, rows) {
 		if draft.view.Index != segment.SegmentIndex {
@@ -521,7 +542,7 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 			return nil, false, errors.New(request.Warning)
 		}
 		if request.FirstFramePending {
-			return nil, true, nil
+			return nil, false, errDramaVideoWaiting
 		}
 		for _, ref := range append(append([]any{}, refs...), audios...) {
 			m := ref.(map[string]any)
@@ -540,6 +561,9 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		if chars := utf8.RuneCountInString(prompt); request.PromptMaxChars > 0 && chars > request.PromptMaxChars {
 			if strings.TrimSpace(segment.VideoPromptOverride) != "" {
 				return nil, false, fmt.Errorf("手动改写的视频提示词加上开头的参考图说明共 %d 个字符，超过所选视频模型上限 %d 个字符；请精简改写内容，或恢复模型版本后按上限重新撰写", chars, request.PromptMaxChars)
+			}
+			if r.production.Status != model.DramaStatusRunning {
+				return nil, false, fmt.Errorf("本段提示词加上参考图说明共 %d 个字符，超过所选视频模型上限 %d 个字符，请精简或重新撰写本段提示词后再生成", chars, request.PromptMaxChars)
 			}
 			// 模型撰写的版本放不下（换了上限更小的模型，或参考图说明变长）：退回待撰写，按当前上限重写后再提交，不截断。
 			if _, err := r.s.repo.UpdateDramaSegmentRevision(segment.ID, segment.Revision, map[string]any{"prompt_status": "", "prompt_error": ""}); err != nil {
@@ -650,7 +674,7 @@ func dramaVideoJobReplayable(job model.DramaJob) bool {
 
 // ReprocessDramaSegmentVideo 重新处理一段已生成、但后处理失败的视频：只重放原任务结果，不重新生成、不重复扣费。
 func (s *Service) ReprocessDramaSegmentVideo(userID, projectID, episodeID string, index int) (map[string]any, error) {
-	project, p, err := s.dramaForUser(userID, projectID)
+	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +718,8 @@ func (s *Service) ReprocessDramaSegmentVideo(userID, projectID, episodeID string
 		if !reopened {
 			break
 		}
-		return map[string]any{"reprocessing": true}, s.requestDramaWork(p)
+		s.wakeDramaScheduler()
+		return map[string]any{"reprocessing": true}, nil
 	}
 	return nil, BadAuthRequest("找不到可重新处理的视频结果，请重新生成本段视频")
 }

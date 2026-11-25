@@ -89,7 +89,7 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 	options := []DramaModelOption{}
 	unavailable := []DramaModelUnavailable{}
 	seen := map[string]bool{}
-	add := func(choice DramaModelChoice, key, label, priceLabel string, available bool) {
+	add := func(choice DramaModelChoice, key, icon string, available bool) {
 		if seen[key] {
 			return
 		}
@@ -104,7 +104,7 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 			unavailable = append(unavailable, DramaModelUnavailable{Choice: choice, Reason: reason})
 			return
 		}
-		options = append(options, s.dramaModelOption(choice, capability, label, priceLabel))
+		options = append(options, s.dramaModelOption(choice, capability, icon))
 	}
 	frontendEnabled, err := s.FeatureEnabled(FeatureFrontendModels)
 	if err != nil {
@@ -126,7 +126,7 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 				tier := item.PriceTiers[0]
 				price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
 			}
-			add(DramaModelChoice{LogicalModelID: item.ID, Label: item.Name, PriceLabel: price}, "l:"+item.ID, item.Name, price, item.Available)
+			add(DramaModelChoice{LogicalModelID: item.ID, Label: item.Name, PriceLabel: price}, "l:"+item.ID, item.Icon, item.Available)
 		}
 	}
 	catalog, err := s.ModelCatalog(access, nil)
@@ -147,7 +147,7 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 					price += "，分时与上下文规则另计"
 				}
 			}
-			add(DramaModelChoice{ChannelID: channel.ID, ModelKey: item.ModelKey, Label: label, PriceLabel: price}, "c:"+channel.ID+":"+item.ModelKey, label, price, item.Available)
+			add(DramaModelChoice{ChannelID: channel.ID, ModelKey: item.ModelKey, Label: label, PriceLabel: price}, "c:"+channel.ID+":"+item.ModelKey, item.Icon, item.Available)
 		}
 	}
 	return options, unavailable, nil
@@ -1025,8 +1025,8 @@ func dramaResolutionTier(label string) string {
 
 // dramaSizeRejected 判断准入错误是否只因尺寸参数；只看结构化字段，不解析文案。
 
-func (s *Service) dramaModelOption(choice DramaModelChoice, capability, label, priceLabel string) DramaModelOption {
-	option := DramaModelOption{Choice: choice, Capability: capability, Label: label, PriceLabel: priceLabel}
+func (s *Service) dramaModelOption(choice DramaModelChoice, capability, icon string) DramaModelOption {
+	option := DramaModelOption{Choice: choice, Capability: capability, Label: choice.Label, PriceLabel: choice.PriceLabel, Icon: icon}
 	if capability == "video" {
 		if profile, err := s.dramaVideoProfile(choice); err == nil {
 			option.MaxVideoSeconds = profile.maxSeconds()

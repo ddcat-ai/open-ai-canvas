@@ -103,12 +103,14 @@ func buildDramaCastImagePrompt(settings DramaSettings, meta dramaBibleMeta, cast
 	if independentStyle {
 		style, rules = firstNonEmpty(cast.ImageStylePrompt, cast.ImageStyleName, "写实电影感"), ""
 	}
-	style, rules = production.StripFrameDirectives(style), production.StripFrameDirectives(rules)
 	prompt := strings.TrimSpace(cast.ImagePrompt)
 	if prompt == "" {
 		prompt = production.CastImagePrompt(assets, cast.Kind, cast.Name, firstNonEmpty(cast.Appearance, cast.Description, cast.Role), style, rules)
-	} else if independentStyle && style != "" && !strings.Contains(prompt, style) {
-		prompt = "本素材画风以以下设定为准，覆盖正文中的旧画风要求：" + style + "。\n" + prompt
+	} else if independentStyle {
+		style = production.StripFrameDirectives(production.RenderStylePrompt(style))
+		if style != "" && !strings.Contains(prompt, style) {
+			prompt = "本素材画风以以下设定为准，覆盖正文中的旧画风要求：" + style + "。\n" + prompt
+		}
 	}
 	if cast.ParentID != "" {
 		identity := "参考图1仅用于识别同一角色的身份与五官特征，不照搬其年龄、体态、服装或背景。按本次造型描述表现年龄与身体比例，允许幼年、成年等年龄变化；服装、发型、妆容和背景以本次造型为准。输出仍须遵循下述作品角色参考图方案的视图与排版。"

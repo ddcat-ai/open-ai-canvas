@@ -459,22 +459,25 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 	}
 	settings := summary.Production.Settings
 	awaiting := 0
+	failedSegmentTotal := 0
 	for _, episode := range episodes {
 		stat := stats[episode.ID]
-		held := dramaMediaHeld(settings, &episode) && stat.Total > 0 && stat.PromptReady == stat.Total && (settings.ReviewMode != DramaReviewSample || productionRow.SampleApproved || episode.Number == 1)
+		failedSegmentTotal += int(stat.Failed)
+		summary.InboxRetryCounts.Videos += int(stat.FailedVideos)
+		held := !episode.RewriteReviewRequired && dramaMediaHeld(settings, &episode) && stat.Total > 0 && stat.PromptReady == stat.Total && (settings.ReviewMode != DramaReviewSample || productionRow.SampleApproved || episode.Number == 1)
 		if held {
 			awaiting++
 		}
 		summary.Episodes = append(summary.Episodes, DramaEpisodeRow{
 			ID: episode.ID, Number: episode.Number, Title: episode.Title, Synopsis: truncateRunes(episode.Synopsis, 120), Stage: episode.Stage, SourceFormat: production.NormalizeSourceFormat(episode.SourceFormat), Error: episode.Error,
-			ShotCount: episode.ShotCount, DurationMs: episode.DurationMs, Approved: episode.Approved, MediaReleased: episode.MediaReleased, AwaitingMedia: held,
+			ShotCount: episode.ShotCount, DurationMs: episode.DurationMs, Approved: episode.Approved, MediaReleased: episode.MediaReleased, RewriteReviewRequired: episode.RewriteReviewRequired, AwaitingMedia: held,
 			FinalResourceID: episode.FinalResourceID, FinalStale: episode.FinalStale,
 			Stats:    DramaEpisodeStats{Segments: stat.Total, PromptReady: stat.PromptReady, VideoReady: stat.VideoReady, VideoGenerated: stat.VideoGenerated, Failed: stat.Failed},
 			Revision: episode.Revision, UpdatedAt: episode.UpdatedAt.Format(time.RFC3339),
 		})
 		if index := stat.FirstPromptReview; index != nil {
 			summary.Inbox = append(summary.Inbox, DramaInboxItem{ID: "prompt-review:" + episode.ID, Kind: "review", Severity: "warning", Title: fmt.Sprintf("第 %d 集 · 第 %d 段提示词待核对", episode.Number, *index+1), Detail: "打开本段，核对手稿与镜头或采用 AI 新稿后继续", Media: "prompt", EpisodeID: episode.ID, EpisodeNumber: episode.Number, SegmentIndex: *index})
-		} else if episode.Stage == model.DramaEpisodeReview && settings.ReviewMode == DramaReviewEvery && !episode.Approved {
+		} else if episode.Stage == model.DramaEpisodeReview && (episode.RewriteReviewRequired || (settings.ReviewMode == DramaReviewEvery && !episode.Approved)) {
 			summary.Inbox = append(summary.Inbox, DramaInboxItem{ID: "review:" + episode.ID, Kind: "review", Severity: "info", Title: "第 " + itoa(episode.Number) + " 集视频提示词待审阅", Detail: "确认剧情段提示词后继续生成视频", EpisodeID: episode.ID})
 		}
 		if episode.Error != "" {
@@ -497,12 +500,8 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 				return DramaSummary{}, err
 			}
 		}
-		// Title 只放名称，前端按原因把同类失败折叠成一组，不再逐条重复“参考图生成失败”。
+		summary.InboxRetryCounts.Images++
 		summary.Inbox = append(summary.Inbox, DramaInboxItem{ID: "cast:" + cast.ID, Kind: "cast_failed", Severity: "error", Title: cast.Name, Detail: firstNonEmpty(truncateRunes(castErrors[cast.ID], 240), "参考图生成失败"), CastID: cast.ID, CastKind: cast.Kind})
-	}
-	failedSegmentTotal, err := s.repo.CountFailedDramaSegments(project.ID)
-	if err != nil {
-		return DramaSummary{}, err
 	}
 	listLimit := dramaInboxSegmentListLimit(len(summary.Inbox), dramaInboxItemLimit)
 	var failedSegments []model.DramaSegment
@@ -598,10 +597,14 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 	} else if !errors.Is(jobErr, gorm.ErrRecordNotFound) {
 		return DramaEpisodeDetail{}, jobErr
 	}
-	if err := s.fillDramaSegmentViews(project.ID, productionRow, &detail); err != nil {
+	casts, err := s.repo.DramaCasts(project.ID)
+	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	if detail.DialogueCheck, err = s.dramaDialogueCheck(project.ID, episode, chapters, shots); err != nil {
+	if err := s.fillDramaSegmentViews(project.ID, productionRow, &detail, casts); err != nil {
+		return DramaEpisodeDetail{}, err
+	}
+	if detail.DialogueCheck, err = s.dramaDialogueCheck(project.ID, episode, chapters, shots, casts); err != nil {
 		return DramaEpisodeDetail{}, err
 	}
 	return detail, nil
@@ -886,12 +889,8 @@ func encodeStringList(values []string) string {
 }
 
 // fillDramaSegmentViews 按当前设置预演每个镜头会发给模型的首帧与视频提示词、视频秒数和转场。
-func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProduction, detail *DramaEpisodeDetail) error {
+func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProduction, detail *DramaEpisodeDetail, casts []model.DramaCast) error {
 	settings := parseDramaSettings(p.SettingsJSON)
-	casts, err := s.repo.DramaCasts(projectID)
-	if err != nil {
-		return err
-	}
 	castByID := map[string]model.DramaCast{}
 	for _, cast := range casts {
 		castByID[cast.ID] = cast
@@ -1018,7 +1017,7 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 			view.VideoWait = job.Wait
 			continue
 		}
-		view.VideoWait = firstNonEmpty(dramaVideoWaitReason(settings, p, &detail.Episode, rows, i, detail.Shots, lookup, dramaJobListExtractPending(detail.Jobs, detail.Episode.ID)), "排队中，等待调度提交")
+		view.VideoWait = firstNonEmpty(dramaVideoWaitReason(settings, p, &detail.Episode, rows, i, detail.Shots, lookup, dramaJobListExtractPending(detail.Jobs, detail.Episode.ID), false), "排队中，等待调度提交")
 	}
 	return nil
 }
@@ -1067,7 +1066,12 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 				}
 			}
 		}
-		input := production.SegmentPromptInput{Index: position, Count: len(groups), Title: view.Title, AspectRatio: settings.AspectRatio, Style: settings.StylePrompt, VisualRules: meta.VisualRules, Language: settings.Language, PauseMs: settings.Storyboard.DialoguePauseMs(), CharsPerSecond: settings.Storyboard.CharsPerSecond(), Independent: settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion}
+		input := production.SegmentPromptInput{
+			Index: position, Count: len(groups), Title: view.Title, AspectRatio: settings.AspectRatio,
+			StyleName: settings.StyleName, Style: settings.StylePrompt, VisualRules: meta.VisualRules, Language: settings.Language,
+			PauseMs: settings.Storyboard.DialoguePauseMs(), CharsPerSecond: settings.Storyboard.CharsPerSecond(),
+			Independent: settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
+		}
 		for _, shot := range group {
 			view.ShotIDs = append(view.ShotIDs, shot.ID)
 			view.DurationMs += shot.DurationMs
@@ -1165,8 +1169,9 @@ func (s *Service) RequestDramaSegmentPrompts(userID string, projectID string, ep
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Segments) == 0 || len(req.Segments) > 200 {
-		return nil, BadAuthRequest("请选择要撰写的剧情段")
+	indexes, err := req.segmentIndexes()
+	if err != nil {
+		return nil, err
 	}
 	episode, err := s.repo.DramaEpisode(project.ID, episodeID)
 	if err != nil {
@@ -1180,18 +1185,12 @@ func (s *Service) RequestDramaSegmentPrompts(userID string, projectID string, ep
 	for _, shot := range shots {
 		known[shot.SegmentIndex] = true
 	}
-	indexes := []int{}
-	for _, index := range req.Segments {
+	for _, index := range indexes {
 		if !known[index] {
 			return nil, BadAuthRequest("剧情段不存在")
 		}
-		indexes = append(indexes, index)
 	}
-	queued, err := s.repo.RequestDramaSegmentPrompts(project.ID, episode.ID, indexes)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"queued": queued}, s.requestDramaWork(productionRow)
+	return s.queueDramaSegmentWork(productionRow, episode, indexes, model.DramaJobSegmentPrompt, nil)
 }
 
 // UpdateDramaSegment 保存或清除一个剧情段的整段视频提示词改写。
@@ -1270,8 +1269,8 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 	}
 	if req.VideoPromptOverride != nil {
 		prompt := production.NormalizeReferenceTokens(strings.TrimSpace(*req.VideoPromptOverride))
-		if utf8.RuneCountInString(prompt) > 12000 {
-			return BadAuthRequest("段提示词过长（最多 12000 字）")
+		if utf8.RuneCountInString(prompt) > dramaMaxSegmentPromptRunes {
+			return BadAuthRequest(fmt.Sprintf("段提示词过长（最多 %d 字）", dramaMaxSegmentPromptRunes))
 		}
 		fields["video_prompt_override"] = prompt
 	} else if current.VideoPromptOverride != "" && (req.AutoReferences || req.ReferenceCastIDs != nil || req.ReferenceImages != nil) {

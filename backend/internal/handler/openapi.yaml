@@ -307,6 +307,52 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "416": { description: Range 不满足原始媒体长度 }
+  /dramas/{id}/retry-failed:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 重试全剧失败项
+      responses: &dramaRetryResponses
+        "200": { description: 业务信封的 data 返回本次提交的 segments 与 casts 数量 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/retry-failed/{scope}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: scope, required: true, schema: { type: string, enum: [images, videos, all] } }
+    post:
+      tags: [dramas]
+      summary: 按类别重试全剧失败参考图或分镜视频
+      responses: *dramaRetryResponses
+  /dramas/{id}/episodes/{episodeId}/rewrite:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 按本次选择的模型和技能重新设计整集分镜或重写全部段提示词
+      description: storyboard_and_prompts 要求提供 script 和 prompt 两步，prompts 只提供 prompt。提交时校验本集版本。暂停或已完成的作品只运行本次文字作业，新稿就绪后可单独确认本集。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, revision, prompt]
+              properties:
+                scope: { type: string, enum: [storyboard_and_prompts, prompts] }
+                revision: { type: integer, format: int64, minimum: 0 }
+                script: { $ref: "#/components/schemas/DramaRewriteStep" }
+                prompt: { $ref: "#/components/schemas/DramaRewriteStep" }
+      responses:
+        "200": { description: 文字任务已排队，业务信封的 data 为目标集详情 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/final:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -5474,6 +5520,29 @@ components:
             name: { type: string, minLength: 1, maxLength: 60 }
             appearance: { type: string, minLength: 1, maxLength: 1000 }
             description: { type: string, maxLength: 1000 }
+    DramaRewriteStep:
+      type: object
+      required: [model]
+      properties:
+        model:
+          type: object
+          description: 当前账号可用的文本模型，指定逻辑模型或系统渠道模型。
+          oneOf:
+            - required: [logicalModelId]
+            - required: [channelId, modelKey]
+          properties:
+            logicalModelId: { type: string }
+            channelId: { type: string }
+            modelKey: { type: string }
+        skill:
+          type: object
+          nullable: true
+          description: 本步的技能文件，省略或传 null 使用内置写法。
+          required: [skillId]
+          properties:
+            skillId: { type: string }
+            skillName: { type: string }
+            path: { type: string, default: SKILL.md }
     UpdateDramaCastRequest:
       allOf:
         - { $ref: "#/components/schemas/DramaCastImageSettings" }

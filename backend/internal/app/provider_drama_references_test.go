@@ -538,7 +538,7 @@ func TestSegmentPromptUsesOnlyReferencesSentToVideoModel(t *testing.T) {
 			t.Fatalf("unsent reference %d kept its label %q", index+1, reference.Label)
 		}
 	}
-	prompt := production.SegmentWriterPrompt(constrained, production.SegmentVideoPrompt(constrained), "", nil)
+	prompt := production.SegmentWriterPrompt(constrained, "", nil)
 	if !strings.Contains(prompt, "本段只会附带参考图1、参考图2、参考图3、参考图4、参考图5、参考图6、参考图7、参考图8、参考图9") {
 		t.Fatalf("prompt did not expose the actual nine-image limit: %s", prompt)
 	}

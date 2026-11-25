@@ -396,7 +396,7 @@ func TestDramaFailedSegmentSurfacesAndRetries(t *testing.T) {
 		t.Fatalf("failed video must block render, no black placeholder: %+v %v", summary.Inbox, fake.byKind)
 	}
 	fake.fail = nil
-	if _, err := svc.RetryFailedDrama("usr-drama", project); err != nil {
+	if _, err := svc.RetryFailedDrama("usr-drama", project, "all"); err != nil {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, svc, project, 24)
@@ -420,7 +420,7 @@ func TestDramaTailFailureRetriesPaidOutputWithoutNewGeneration(t *testing.T) {
 		t.Fatalf("paid output must be retained: %+v", segs)
 	}
 	svc.dramaTailFrameHook = func(userID, id string) (string, error) { return fake.resource(userID, "image", "image/png"), nil }
-	if _, err := svc.RetryFailedDrama("usr-drama", project); err != nil {
+	if _, err := svc.RetryFailedDrama("usr-drama", project, "videos"); err != nil {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, svc, project, 24)
@@ -540,7 +540,12 @@ func TestDramaSegmentVideoUsesResolutionLabelAndSilentModel(t *testing.T) {
 	video.FixedScreenSpec = &VideoScreenSpecConfig{Ratios: []string{}, Resolutions: []string{"768p横", "768p竖"}, DefaultResolution: "768p横"}
 	video.GenerateAudio = VideoBooleanConfig{}
 	setDramaVideoCapability(t, svc, fake, video)
-	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	summary := createTestDrama(t, svc, DramaReviewAuto)
+	project, settings := summary.Project.ID, summary.Production.Settings
+	settings.StyleName, settings.StylePrompt = "纸本水墨", strings.Repeat("淡墨晕开，纸纹清晰。", 10)
+	if _, err := svc.UpdateDramaSettings("usr-drama", project, UpdateDramaSettingsRequest{Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
 	runDramaTicks(t, svc, project, 24)
 	requests := dramaVideoRequests(fake)
 	if len(requests) == 0 {
@@ -551,6 +556,22 @@ func TestDramaSegmentVideoUsesResolutionLabelAndSilentModel(t *testing.T) {
 		if config["vquality"] != "768p竖" || config["size"] != nil || config["videoGenerateAudio"] != "false" {
 			t.Fatalf("a vertical work must pick the vertical label and turn audio off: %+v", config)
 		}
+	}
+	sawPreviousScene := false
+	for _, req := range fake.requests {
+		rules, draft, ok := strings.Cut(req.Prompt, "【本段素材稿】\n")
+		if req.Type != "canvas_text" || !ok {
+			continue
+		}
+		if !strings.Contains(draft, "｜纸本水墨｜静音画面｜") || !strings.Contains(draft, "画风："+settings.StylePrompt) || !strings.Contains(draft, "静音出片") || strings.Contains(draft, "对白由视频模型生成") {
+			t.Fatalf("writer did not receive the work style and the video model's audio mode: %s", draft)
+		}
+		if strings.Contains(rules, "【上一段末镜的文字记录】\n萧家大厅；她抬手") {
+			sawPreviousScene = true
+		}
+	}
+	if !sawPreviousScene {
+		t.Fatal("expected a segment writer request with the preceding shot's scene and action")
 	}
 }
 
@@ -586,7 +607,7 @@ func TestDramaRefusesVideoModelWithoutWorkRatio(t *testing.T) {
 
 func TestDramaVideoOptionsReportRatiosAndAudio(t *testing.T) {
 	svc, _ := newDramaTestService(t)
-	option := svc.dramaModelOption(fakeDramaModels.Video, "video", "视频", "")
+	option := svc.dramaModelOption(fakeDramaModels.Video, "video", "")
 	if !slices.Equal(option.VideoRatios, []string{"9:16", "16:9"}) || option.GenerateAudio == nil || !*option.GenerateAudio || !option.TailFrameChain {
 		t.Fatalf("video options must expose ratios and audio: %+v", option)
 	}
