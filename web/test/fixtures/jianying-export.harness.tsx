@@ -50,7 +50,7 @@ const preview: JianyingDraftPreview = {
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let posts: Array<{ url: string; body: any; config: any }>;
-let forms: Array<{ action: string; method: string; target: string; fields: Record<string, string> }>;
+let forms: Array<{ action: string; method: string; source: Document; fields: Record<string, string>; episodeIds: string[] }>;
 let preflight: () => Promise<JianyingDraftPreview>;
 let closes: number;
 
@@ -68,7 +68,14 @@ beforeEach(() => {
         return preflight() as never;
     });
     spyOn(dom.HTMLFormElement.prototype, "submit").mockImplementation(function (this: HTMLFormElement) {
-        forms.push({ action: this.action, method: this.method, target: this.target, fields: Object.fromEntries([...this.querySelectorAll<HTMLInputElement>("input")].map((input) => [input.name, input.value])) });
+        const inputs = [...this.querySelectorAll<HTMLInputElement>("input")];
+        forms.push({
+            action: this.action,
+            method: this.method,
+            source: this.ownerDocument,
+            fields: Object.fromEntries(inputs.map((input) => [input.name, input.value])),
+            episodeIds: inputs.filter((input) => input.name === "episodeId").map((input) => input.value),
+        });
     });
 });
 afterEach(async () => {
@@ -242,10 +249,21 @@ test("no usable media prevents submission even after acknowledgements", async ()
     expect(forms).toHaveLength(0);
 });
 
-test("asset package continues using the original streaming form contract", () => {
+test("asset archive posts from its own origin-preserving document under the site's no-referrer policy", () => {
+    const pagePolicy = document.createElement("meta");
+    pagePolicy.name = "referrer";
+    pagePolicy.content = "no-referrer";
+    document.head.append(pagePolicy);
     exports.exportDramaAssetPackage("project", { episodeIds: ["a", "b"], media: true, prompts: false }, () => {});
     expect(forms).toHaveLength(1);
-    expect(forms[0].action).toEndWith("/api/dramas/project/asset-package");
-    expect(forms[0].fields.media).toBe("1");
-    expect(forms[0].fields.prompts).toBe("0");
+    const [form] = forms;
+    expect(form.source).toBe(document.querySelector("iframe")?.contentDocument);
+    expect(form.source.head.querySelector<HTMLMetaElement>('meta[name="referrer"]')?.content).toBe("strict-origin");
+    expect(document.head.querySelector<HTMLMetaElement>('meta[name="referrer"]')?.content).toBe("no-referrer");
+    expect(form.method).toBe("post");
+    expect(form.action).toBe("http://localhost/api/dramas/project/asset-package");
+    expect(form.episodeIds).toEqual(["a", "b"]);
+    expect(form.fields.media).toBe("1");
+    expect(form.fields.prompts).toBe("0");
+    pagePolicy.remove();
 });

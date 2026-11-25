@@ -29,7 +29,7 @@ export function AssetPackageModal({ open, projectId, episodes, onClose }: { open
     };
     const submit = () => {
         exportDramaAssetPackage(projectId, { episodeIds: chosen.map((episode) => episode.id), media, prompts }, (text) => message.error(text));
-        message.info(media ? "正在打包，浏览器会开始下载；包含视频时文件较大，请留意下载进度" : "正在打包提示词，浏览器会开始下载");
+        message.info("已提交打包请求，可在浏览器下载列表查看进度");
         onClose();
     };
     return (
