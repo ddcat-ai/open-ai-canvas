@@ -216,10 +216,7 @@ func pollProtocolTask(ctx context.Context, config providerConfig, adapter protoc
 		return protocol.PollResult{}, err
 	}
 	receipt := protocolHTTPReceipt{parse: func(body []byte) (protocol.CreateResult, error) {
-		state, err := adapter.ParsePoll(ctx, poll, body)
-		if err == nil && state.TaskID != "" && state.TaskID != taskID {
-			return protocol.CreateResult{}, errors.New("上游回查返回了不匹配的任务 ID，请核对原任务")
-		}
+		state, err := parseProtocolPoll(ctx, poll, body, adapter, config.videoResultParser)
 		return protocol.CreateResult(state), err
 	}}
 	body, err := executeProtocolRequest(withProtocolHTTPReceipt(withProviderRequestKind(ctx, "poll"), &receipt), config, spec)

@@ -66,6 +66,7 @@ type providerTextMessage struct {
 
 type providerConfig struct {
 	registry              *protocol.Registry
+	videoResultParser     protocolPollParser
 	pinned                bool
 	releaseWithdrawn      bool
 	mediaTransport        ReferenceMediaTransport // resolved from administrator settings; never deserialized from task input

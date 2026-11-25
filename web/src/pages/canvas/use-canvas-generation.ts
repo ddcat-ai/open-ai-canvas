@@ -9,7 +9,7 @@ import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { canvasTaskBindingStatus, markCanvasTaskRecoveryUnconfirmed } from "@/lib/canvas/canvas-task-state";
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
-import { listGenerationTasks, listTaskLogs, queryGenerationTask, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
+import { listGenerationTasks, listTaskLogs, queryGenerationTask, recoverMissingVideoResult, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas/canvas-project-domain";
@@ -543,11 +543,17 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             const ownsTask = (item: CanvasNodeData) => item.id === node.id && item.metadata?.taskId === taskId;
             setNodes((current) => current.map((item) => (ownsTask(item) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined, resourceReloadAvailable: undefined } } : item)));
             try {
-                const completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
+                let completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
                     // 成功结果交给 applyGenerationTaskResult 一次性写入，避免先把旧内容标成完成。
                     if (task.status !== "succeeded" && nodesRef.current.some(ownsTask)) bindGenerationTask(node.id, task);
                 });
                 if (signal.aborted || !nodesRef.current.some(ownsTask)) return;
+                const recovery = await recoverMissingVideoResult(completed, signal);
+                if (signal.aborted || !nodesRef.current.some(ownsTask)) return;
+                if (recovery) {
+                    completed = recovery.task;
+                    if (!recovery.recovered) message.info(translate("library.tasks.page.upstreamPending"));
+                }
                 if (completed.status === "succeeded") await applyGenerationTaskResult(node.id, completed);
             } catch (error) {
                 if (signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
