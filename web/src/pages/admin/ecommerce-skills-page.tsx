@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, App, Button, Input, Progress, Select, Space, Switch, Tag, Typography, Upload } from "antd";
 import { Download, RefreshCw, Sparkles } from "lucide-react";
+import { GitHubSkillSource } from "@/components/skills/github-skill-source";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { EcommerceLibraryPanel } from "./ecommerce-library-panel";
 import { AdminDataTable } from "./components/admin-ui";
@@ -46,7 +47,7 @@ export default function EcommerceSkillsPage() {
                     (!origin || skill.origin === origin) &&
                     (!group || skill.group === group) &&
                     (!status || skill.enabled === (status === "enabled")) &&
-                    [skill.name, skill.description, skill.group, skill.sourceUrl, ...skill.terms].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
+                    [skill.name, skill.description, skill.group, skill.sourceUrl, skill.sourceSubdir, ...skill.terms].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
             ),
         [skills, group, status, search, origin],
     );
@@ -123,7 +124,7 @@ export default function EcommerceSkillsPage() {
                 <Tag icon={<Sparkles size={12} />}>已安装 {skills.length}</Tag>
                 <Typography.Text>已启用 {skills.filter((skill) => skill.enabled).length}</Typography.Text>
                 <Typography.Text type="secondary">
-                    GitHub 适配 {skills.filter((skill) => skill.origin === "github-adapted").length} · 原创 {skills.filter((skill) => skill.origin === "first-party").length}
+                    内置精选 {skills.filter((skill) => skill.origin === "github-curated").length} · 用户安装 {skills.filter((skill) => skill.origin === "user-installed").length}
                 </Typography.Text>
             </Space>
             <Alert type="info" showIcon message="安装后默认启用，Agent 从全部已启用 Skills 中分析匹配，每轮按需调用最多 8 项。GitHub 安装自动跟随来源分支更新；已提交任务保留当时的技能快照。" />
@@ -137,8 +138,7 @@ export default function EcommerceSkillsPage() {
                     options={[
                         { value: "", label: "全部来源" },
                         { value: "user-installed", label: "用户安装" },
-                        { value: "github-adapted", label: "GitHub 适配" },
-                        { value: "first-party", label: "原创" },
+                        { value: "github-curated", label: "GitHub 内置精选" },
                     ]}
                 />
                 <Select value={group} onChange={setGroup} style={{ width: 160 }} options={[{ value: "", label: "全部用途" }, ...[...new Set(skills.map((skill) => skill.group))].map((value) => ({ value, label: value }))]} />
@@ -195,24 +195,16 @@ export default function EcommerceSkillsPage() {
                             width: 230,
                             render: (_, skill) => (
                                 <div>
-                                    {skill.origin === "user-installed" ? (
+                                    {skill.autoUpdate ? (
                                         <>
-                                            <Typography.Text>{skill.autoUpdate ? "GitHub · 自动更新" : "本地文件 · 重新上传更新"}</Typography.Text>
+                                            <Typography.Text>GitHub · 跟踪 {skill.sourceRef}</Typography.Text>
                                             <br />
-                                            {skill.sourceUrl ? (
-                                                <a href={skill.sourceUrl} target="_blank" rel="noreferrer">
-                                                    查看上游
-                                                </a>
-                                            ) : null}
+                                            <GitHubSkillSource skill={skill} />
                                             <Typography.Text type="secondary">{skill.lastCheckedAt ? ` 最近检查：${skill.lastCheckedAt}` : ""}</Typography.Text>
                                             {skill.syncError ? <Alert type="warning" title="更新失败，继续使用上次版本" description={skill.syncError} /> : null}
                                         </>
-                                    ) : skill.origin === "github-adapted" ? (
-                                        <a href={skill.sourceUrl} target="_blank" rel="noreferrer">
-                                            GitHub · 固定版本
-                                        </a>
                                     ) : (
-                                        <Typography.Text>魅夜原创</Typography.Text>
+                                        <Typography.Text>本地文件 · 重新上传更新</Typography.Text>
                                     )}
                                     <br />
                                     <Typography.Text type="secondary">
