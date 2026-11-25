@@ -1,10 +1,10 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import type { CreationMode } from "@/lib/creation-mode";
+import type { CreationComposerMode } from "@/lib/creation-mode";
 import { scopedLocalStorage } from "@/lib/user-scope";
 
-export type CreationModePreference = CreationMode;
+export type CreationModePreference = CreationComposerMode;
 
 export type CreationImagePreferences = {
     model?: string;
@@ -72,7 +72,7 @@ export function normalizeCreationComposerPreferences(value: unknown): CreationCo
     const image = normalizeImagePreferences(raw.image);
     const video = normalizeVideoPreferences(raw.video);
     return {
-        ...(raw.mode === "text" || raw.mode === "image" || raw.mode === "video" || raw.mode === "audio" ? { mode: raw.mode } : {}),
+        ...(raw.mode === "text" || raw.mode === "image" || raw.mode === "video" ? { mode: raw.mode } : {}),
         ...(image ? { image } : {}),
         ...(video ? { video } : {}),
     };

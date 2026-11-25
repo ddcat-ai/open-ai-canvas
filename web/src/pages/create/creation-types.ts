@@ -7,6 +7,7 @@ import type { CreationReference } from "./creation-references";
 import { currentLocale, translate } from "@/i18n";
 
 export type { CreationMode };
+export type { CreationComposerMode } from "@/lib/creation-mode";
 
 export type CreationStatus = "streaming" | "pending" | "done" | "error" | "cancelled";
 export type CreationSettings = {
@@ -74,7 +75,7 @@ export const modeLabels: Record<CreationMode, string> = {
         return translate("create.kind.audio");
     },
 };
-export const defaultCreationMode: CreationMode = "image";
+export const defaultCreationMode = "image";
 export const shotScriptLabels: Record<CreationMode, string> = {
     get text() {
         return translate("create.shotScript.text");

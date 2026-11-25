@@ -1,7 +1,7 @@
 // 创作页空态：横幅、推荐提示词与精选作品。
 
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import type { CreationMode } from "./creation-assets";
+import type { CreationComposerMode as CreationMode } from "@/lib/creation-mode";
 import { ArrowUp, ChevronDown, Clapperboard, FileText, Image as ImageIcon, Blocks, Bookmark } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";

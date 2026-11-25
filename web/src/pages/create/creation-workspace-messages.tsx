@@ -46,12 +46,12 @@ export function CreationMessageView({
 }: {
     item: CreationMessage;
     shotNumber: number;
-    onRetryFailure: () => void;
+    onRetryFailure?: () => void;
     onRefreshResult: () => void;
     onRecoverMedia: () => void;
     refreshingResult?: boolean;
-    onCreateVariant: () => void;
-    onEditUserMessage: (text: string) => void;
+    onCreateVariant?: () => void;
+    onEditUserMessage?: (text: string) => void;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
 }) {
@@ -74,7 +74,7 @@ export function CreationMessageView({
                 </span>
                 <strong>{{ image: "图像生成", video: "视频生成", audio: "语音生成" }[mode]}</strong>
                 {item.status === "done" ? <span className="creation-message-progress-copy">你的{{ image: "图像", video: "视频", audio: "语音" }[mode]}已创建</span> : null}
-                {item.status === "done" ? (
+                {item.status === "done" && onCreateVariant ? (
                     <button type="button" className="creation-message-variant-action" onClick={onCreateVariant}>
                         <RefreshCw />
                         生成同款
@@ -162,7 +162,7 @@ function creationMessageState(item: CreationMessage): { tone: CreationMessageSta
     return null;
 }
 
-function CreationSyncNotice({ refreshing, onRefresh, onRetry }: { refreshing: boolean; onRefresh: () => void; onRetry: () => void }) {
+function CreationSyncNotice({ refreshing, onRefresh, onRetry }: { refreshing: boolean; onRefresh: () => void; onRetry?: () => void }) {
     return (
         <div className="creation-sync-notice" role="status">
             <span>
@@ -174,14 +174,16 @@ function CreationSyncNotice({ refreshing, onRefresh, onRetry }: { refreshing: bo
                 {refreshing ? "正在刷新" : "立即刷新"}
             </button>
             {/* 原任务一直拿不到（例如已在任务中心删除）时的出口；点击后会先确认再次扣费。 */}
-            <button type="button" className="is-quiet" onClick={onRetry}>
-                重新生成
-            </button>
+            {onRetry && (
+                <button type="button" className="is-quiet" onClick={onRetry}>
+                    重新生成
+                </button>
+            )}
         </div>
     );
 }
 
-export function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { item: CreationMessage; shotNumber: number; onEditUserMessage: (text: string) => void }) {
+export function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { item: CreationMessage; shotNumber: number; onEditUserMessage?: (text: string) => void }) {
     const [previewUrl, setPreviewUrl] = useState("");
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
     const copyText = useCopyText();
@@ -252,9 +254,11 @@ export function CreationUserMessage({ item, shotNumber, onEditUserMessage }: { i
                     </button>
                 </Tooltip>
                 <Tooltip title="编辑并重新发送">
-                    <button type="button" className="creation-user-message-edit" aria-label="编辑提示词" onClick={() => onEditUserMessage(visiblePrompt)}>
-                        <Pencil />
-                    </button>
+                    {onEditUserMessage && (
+                        <button type="button" className="creation-user-message-edit" aria-label="编辑提示词" onClick={() => onEditUserMessage(visiblePrompt)}>
+                            <Pencil />
+                        </button>
+                    )}
                 </Tooltip>
             </div>
             <CreationMediaPreviewModal url={previewUrl} type={previewType} onClose={() => setPreviewUrl("")} />
@@ -273,11 +277,11 @@ export function MediaResult({
     openingCanvas,
 }: {
     item: CreationMessage;
-    onRetryFailure: () => void;
+    onRetryFailure?: () => void;
     onRefreshResult: () => void;
     onRecoverMedia: () => void;
     refreshingResult?: boolean;
-    onCreateVariant: () => void;
+    onCreateVariant?: () => void;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
 }) {
@@ -376,15 +380,17 @@ export function MediaResult({
                             <CreationNoticeButton primary icon={RefreshCw} busy={refreshingResult} busyLabel="正在获取" onClick={onRefreshResult}>
                                 重新获取结果
                             </CreationNoticeButton>
-                            <CreationNoticeButton icon={RotateCcw} onClick={onRetryFailure}>
-                                重新生成
-                            </CreationNoticeButton>
+                            {onRetryFailure && (
+                                <CreationNoticeButton icon={RotateCcw} onClick={onRetryFailure}>
+                                    重新生成
+                                </CreationNoticeButton>
+                            )}
                         </>
-                    ) : (
+                    ) : onRetryFailure ? (
                         <CreationNoticeButton primary icon={RotateCcw} onClick={onRetryFailure}>
                             重新生成
                         </CreationNoticeButton>
-                    )
+                    ) : null
                 }
             />
         );
@@ -510,7 +516,7 @@ export function MediaResult({
  * 生成中卡片：按最终画面比例占位，标题跟随真实任务阶段（排队 / 生成 / 保存 / 载入），
  * 底部三段进度与耗时；页面与任务连接中断时给出“立即刷新”，不把等待中断说成失败。
  */
-export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRetry: () => void }) {
+export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRetry?: () => void }) {
     const mode: CreationMode = item.mode || "image";
     const kind = mode === "video" || mode === "audio" ? mode : "image";
     const phase: GenerationPhase = item.taskIds?.length ? generationTaskPhase({ status: item.generationStatus || "running", stage: item.generationStage, mediaStage: item.generationMediaStage }) : "submitting";
@@ -594,7 +600,7 @@ function creationPendingSpecs(item: CreationMessage) {
  * 作品可能已生成（页面没拿到结果）→ 重新获取；作品已生成但保存失败 → 重新保存；
  * 上游网关超时等费用不确定的失败 → 先核对再决定；后端确认失败 → 重新生成。
  */
-function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRecoverMedia: () => void; onRetry: () => void }) {
+function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRecoverMedia: () => void; onRetry?: () => void }) {
     const reason = generationErrorMessage(item.error || "生成失败");
     if (item.status === "cancelled") {
         return (
@@ -604,9 +610,11 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
                 title="已停止生成"
                 description={item.content && item.content !== "已停止" ? item.content : "可以调整后重新生成。"}
                 actions={
-                    <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
-                        重新生成
-                    </CreationNoticeButton>
+                    onRetry && (
+                        <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
+                            重新生成
+                        </CreationNoticeButton>
+                    )
                 }
             />
         );
@@ -624,9 +632,11 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
                         <CreationNoticeButton primary icon={RefreshCw} busy={refreshing} busyLabel="正在获取" onClick={onRefresh}>
                             重新获取结果
                         </CreationNoticeButton>
-                        <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
-                            重新生成
-                        </CreationNoticeButton>
+                        {onRetry && (
+                            <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
+                                重新生成
+                            </CreationNoticeButton>
+                        )}
                     </>
                 }
             />
@@ -645,9 +655,11 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
                         <CreationNoticeButton primary icon={RefreshCw} busy={refreshing} busyLabel="正在保存" onClick={onRecoverMedia}>
                             重新保存
                         </CreationNoticeButton>
-                        <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
-                            重新生成
-                        </CreationNoticeButton>
+                        {onRetry && (
+                            <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
+                                重新生成
+                            </CreationNoticeButton>
+                        )}
                     </>
                 }
             />
@@ -664,9 +676,11 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
                 description="这次请求可能仍在上游执行并产生费用。使用平台积分时，冻结的积分会保留到核对完成后再结算或退回；重新生成会提交新任务并再次计费。"
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
-                    <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
-                        重新生成
-                    </CreationNoticeButton>
+                    onRetry && (
+                        <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
+                            重新生成
+                        </CreationNoticeButton>
+                    )
                 }
             />
         );
@@ -679,9 +693,11 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
             title={started ? "生成失败" : "未能开始生成"}
             description={reason}
             actions={
-                <CreationNoticeButton primary icon={RotateCcw} onClick={onRetry}>
-                    {started ? "重新生成" : "重新编辑"}
-                </CreationNoticeButton>
+                onRetry && (
+                    <CreationNoticeButton primary icon={RotateCcw} onClick={onRetry}>
+                        {started ? "重新生成" : "重新编辑"}
+                    </CreationNoticeButton>
+                )
             }
         />
     );
@@ -698,7 +714,7 @@ function CreationMediaNotice({ tone, icon: Icon, title, description, detail, act
                 <p>{description}</p>
                 {detail ? <small>{detail}</small> : null}
             </div>
-            <div className="creation-media-notice-actions">{actions}</div>
+            {actions ? <div className="creation-media-notice-actions">{actions}</div> : null}
         </div>
     );
 }

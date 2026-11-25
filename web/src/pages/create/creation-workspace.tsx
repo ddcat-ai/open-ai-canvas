@@ -11,37 +11,12 @@ import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import type { Transition } from "motion/react";
 import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
-import {
-    ArrowUp,
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    Clapperboard,
-    Clock3,
-    Film,
-    History,
-    Image as ImageIcon,
-    LoaderCircle,
-    Maximize2,
-    MessageSquareText,
-    Minimize2,
-    Music2,
-    Plus,
-    SlidersHorizontal,
-    Trash2,
-    Waves,
-    X,
-    Orbit,
-    PenLine,
-} from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, History, Image as ImageIcon, LoaderCircle, Maximize2, MessageSquareText, Minimize2, Plus, SlidersHorizontal, Trash2, Waves, X, Orbit, PenLine } from "lucide-react";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
 import { formatVideoResolutionLabel as videoResolutionLabel } from "@/lib/video-generation-options";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { VoiceRecordingButton } from "@/components/conversation/voice-recording-button";
-import { MimoTtsControls, type MimoTtsSettings } from "@/components/mimo-tts-controls";
-import { mimoTtsVariant } from "@/lib/audio-generation";
-import { mimoTtsReferenceAccept } from "@/lib/mimo-tts";
 import { HoverBorderGradient } from "@/components/ui/aceternity/hover-border-gradient";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { ModelPicker } from "@/components/model-picker";
@@ -64,7 +39,8 @@ import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch
 import type { PromptOptimizerProvider } from "@/lib/plugins/plugin-types";
 import { type CreationReference } from "./creation-references";
 import { hasCreationReferenceDrop, readCreationReferenceDrop, type CreationReferenceDrop } from "./creation-reference-drop";
-import { creationAttachmentKind, type CreationAttachment, type CreationMode } from "./creation-assets";
+import type { CreationComposerMode } from "@/lib/creation-mode";
+import { creationAttachmentKind, type CreationAttachment } from "./creation-assets";
 import { countOptions, modeLabels, qualityOptions, resolutionOptions, type CreationShotRailEntry } from "./creation-types";
 import { creationMessageNeedsResultSync } from "./creation-conversations";
 import "./creation-product.css";
@@ -178,7 +154,7 @@ export function CreationWorkspaceToolbar({
 
 type ComposerProps = {
     variant: "empty" | "thread";
-    mode: CreationMode;
+    mode: CreationComposerMode;
     prompt: string;
     setPrompt: (value: string) => void;
     busy: boolean;
@@ -187,12 +163,6 @@ type ComposerProps = {
     referenceDropBusy: boolean;
     onReferenceDrop: (drop: CreationReferenceDrop) => void;
     attachments: CreationAttachment[];
-    audioReference?: CreationAttachment;
-    audioReferenceUploading: boolean;
-    audioInputError: string;
-    onAudioReferenceUpload: (file: File) => void;
-    onAudioReferenceRemove: () => void;
-    onAudioSettingsChange: (patch: Partial<MimoTtsSettings>) => void;
     referenceImageSize?: { width: number; height: number };
     maxReferences: number;
     references: CreationReference[];
@@ -203,7 +173,7 @@ type ComposerProps = {
     onReplaceAttachment: (targetAttachmentId: string, replacement: CreationAttachment) => void;
     onReplaceReferenceFiles: (targetAttachmentId: string, files: File[]) => void;
     onOpenLibrary: () => void;
-    onModeChange: (mode: CreationMode) => void;
+    onModeChange: (mode: CreationComposerMode) => void;
     model: string;
     modelRequirements: ModelRequirements;
     videoProfile: VideoCapabilityConfig;
@@ -259,21 +229,16 @@ export function CreationComposer(props: ComposerProps) {
     const [canDragReferences, setCanDragReferences] = useState(false);
     const [dropTargetReferenceId, setDropTargetReferenceId] = useState<string | null>(null);
     const attachmentTrackRef = useRef<HTMLUListElement>(null);
-    const audioReferenceInputRef = useRef<HTMLInputElement>(null);
     const cardDragRef = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
     const suppressAttachmentClickRef = useRef(false);
     const [trackState, setTrackState] = useState({ canScrollLeft: false, canScrollRight: false, isExpanded: true, isDragging: false });
     const previousAttachmentCountRef = useRef(0);
-    const audio = props.mode === "audio";
-    const audioVariant = audio && props.model ? mimoTtsVariant(props.config) : undefined;
-    const interactionBusy = props.busy || props.referenceReplacementBusy || props.referenceDropBusy || (audio && props.audioReferenceUploading);
+    const interactionBusy = props.busy || props.referenceReplacementBusy || props.referenceDropBusy;
     // 创作页张数等于拆单数，上限按账号同时任务数，硬上限仍为 15。
     const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
-    const settingsError =
-        props.audioInputError ||
-        mediaSettingIssues(props.config, props.mode, props.model)
-            .map((item) => item.message)
-            .join("；");
+    const settingsError = mediaSettingIssues(props.config, props.mode, props.model)
+        .map((item) => item.message)
+        .join("；");
     const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
@@ -320,10 +285,10 @@ export function CreationComposer(props: ComposerProps) {
     // user knows a new send is possible.
     const showWorkingSpinner = interactionBusy || (props.generationActive && !canSubmit);
     const showWorkingGlow = props.generationActive && !canSubmit;
-    const placeholder = { text: "描述你的故事、角色或想继续讨论的创意", image: "描述画面、人物、场景、构图与风格", video: "描述镜头内容、运动、光线与节奏", audio: props.config.audioSinging ? "输入要演唱的歌词" : "输入要朗读的文本" }[props.mode];
+    const placeholder = props.mode === "text" ? "描述你的故事、角色或想继续讨论的创意" : props.mode === "image" ? "描述画面、人物、场景、构图与风格" : "描述镜头内容、运动、光线与节奏";
     const emptyPlaceholder = "输入你的镜头、画面或故事。也可以添加参考图开始创作";
     const imageReferencesSupported = props.imageProfile.references.maxImages > 0;
-    const referencesSupported = !audio && (props.mode === "image" ? imageReferencesSupported : props.mode !== "video" || props.maxReferences > 0);
+    const referencesSupported = props.mode === "image" ? imageReferencesSupported : props.mode !== "video" || props.maxReferences > 0;
     const canAddMoreReferences = referencesSupported && props.attachments.length < props.maxReferences;
     const addReferenceLabel = interactionBusy ? (props.referenceReplacementBusy ? "正在替换参考图" : "生成中暂不能添加参考内容") : canAddMoreReferences ? "添加更多参考内容" : `已达到当前模型的参考内容上限（${props.maxReferences} 个）`;
     const handlePromptContentSizeChange = useCallback((naturalHeight: number) => {
@@ -446,7 +411,7 @@ export function CreationComposer(props: ComposerProps) {
             spotlightColor={embedded ? "transparent" : "color-mix(in srgb, var(--user-ink) 12%, transparent)"}
             spotlightRadius={280}
             onDragOver={(event) => {
-                if (audio || !hasCreationReferenceDrop(event.dataTransfer)) return;
+                if (!hasCreationReferenceDrop(event.dataTransfer)) return;
                 if (event.defaultPrevented) {
                     setReferenceDragOver(false);
                     return;
@@ -464,7 +429,7 @@ export function CreationComposer(props: ComposerProps) {
                 if (event.defaultPrevented || !hasCreationReferenceDrop(event.dataTransfer)) return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (audio || interactionBusy) return;
+                if (interactionBusy) return;
                 const drop = readCreationReferenceDrop(event.dataTransfer);
                 if (drop) props.onReferenceDrop(drop);
             }}
@@ -483,15 +448,15 @@ export function CreationComposer(props: ComposerProps) {
                             references={props.references}
                             mentionMenuWidth={400}
                             sendOnEnter
-                            onFocus={audio ? undefined : props.onPromptFocus}
+                            onFocus={props.onPromptFocus}
                             onChange={props.setPrompt}
                             onSubmit={props.onSubmit}
                             onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
                             containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
                             className="creation-chat-mention-editor creation-scrollbar"
                             style={{ color: "var(--creation-text)" }}
-                            placeholder={audio ? placeholder : props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
-                            aria-label={audio ? placeholder : "创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"}
+                            placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
+                            aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
                             spellCheck
                             disabled={interactionBusy}
                             activeDropReferenceId={dropTargetReferenceId}
@@ -614,54 +579,6 @@ export function CreationComposer(props: ComposerProps) {
                     ) : null}
                 </div>
             </div>
-            {audioVariant ? (
-                <div className="px-4 pb-3">
-                    <MimoTtsControls
-                        config={props.config}
-                        onChange={props.onAudioSettingsChange}
-                        referenceControl={
-                            audioVariant === "clone" ? (
-                                <>
-                                    <input
-                                        ref={audioReferenceInputRef}
-                                        type="file"
-                                        tabIndex={-1}
-                                        aria-hidden="true"
-                                        accept={mimoTtsReferenceAccept}
-                                        className="sr-only"
-                                        disabled={interactionBusy}
-                                        onChange={(event) => {
-                                            const file = event.currentTarget.files?.[0];
-                                            event.currentTarget.value = "";
-                                            if (file) props.onAudioReferenceUpload(file);
-                                        }}
-                                    />
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Button size="small" disabled={interactionBusy} loading={props.audioReferenceUploading} onClick={() => audioReferenceInputRef.current?.click()}>
-                                            {props.audioReference ? "替换参考音频" : "上传参考音频"}
-                                        </Button>
-                                        {props.audioReference ? (
-                                            <>
-                                                <span className="max-w-full truncate text-xs" title={props.audioReference.name}>
-                                                    {props.audioReference.name}
-                                                </span>
-                                                <Button size="small" type="text" disabled={props.busy} onClick={props.onAudioReferenceRemove}>
-                                                    移除
-                                                </Button>
-                                            </>
-                                        ) : null}
-                                    </div>
-                                </>
-                            ) : undefined
-                        }
-                    />
-                    {props.prompt.trim() && props.audioInputError ? (
-                        <p className="mt-2 text-xs text-foreground/70" role="status">
-                            {props.audioInputError}
-                        </p>
-                    ) : null}
-                </div>
-            ) : null}
             <footer className="creation-chat-dock">
                 <div className="creation-chat-controls">
                     {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
@@ -687,8 +604,7 @@ export function CreationComposer(props: ComposerProps) {
                         value={props.model}
                         onChange={props.onModelChange}
                         capability={props.mode}
-                        requirements={audio ? { capability: "audio" } : props.modelRequirements}
-                        showConfiguredModelName={audio}
+                        requirements={props.modelRequirements}
                         className="creation-model-picker"
                         placeholder={`选择${modeLabels[props.mode]}模型`}
                         showSelectedPrice={false}
@@ -730,7 +646,7 @@ export function CreationComposer(props: ComposerProps) {
                     }
                     onClick={interactionBusy ? undefined : props.onSubmit}
                     aria-label={actionLabel}
-                    title={!canSubmit && !interactionBusy ? settingsError || (audio ? placeholder : "输入创作想法后即可生成") : actionLabel}
+                    title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
                 >
                     {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
                     {showCost ? (
@@ -794,21 +710,20 @@ export function CreationComposer(props: ComposerProps) {
     );
 }
 
-const creationModeItems: { mode: CreationMode; icon: ReactNode; label: string }[] = [
+const creationModeItems: { mode: CreationComposerMode; icon: ReactNode; label: string }[] = [
     { mode: "video", icon: <Film />, label: "视频" },
     { mode: "image", icon: <ImageIcon />, label: "图片" },
-    { mode: "audio", icon: <Music2 />, label: "语音" },
     { mode: "text", icon: <MessageSquareText />, label: "文本" },
 ];
 
-type CreationModeKey = CreationMode | "agent";
+type CreationModeKey = CreationComposerMode | "agent";
 
 const homeModeOptions: { mode: CreationModeKey; icon: ReactNode; label: string }[] = workspaceTeamId ? creationModeItems.filter((item) => item.mode === "text") : [...creationModeItems, { mode: "agent", icon: <Orbit />, label: "Agent" }];
 
 const folderTabLeadingSpring = { type: "spring", stiffness: 540, damping: 42, mass: 0.6 } as const;
 const folderTabTrailingSpring = { type: "spring", stiffness: 280, damping: 32, mass: 0.8 } as const;
 
-export function CreationModeCard({ mode, agentActive, onModeChange, onAgentSelect, children }: { mode: CreationMode; agentActive: boolean; onModeChange: (mode: CreationMode) => void; onAgentSelect: () => void; children: ReactNode }) {
+export function CreationModeCard({ mode, agentActive, onModeChange, onAgentSelect, children }: { mode: CreationComposerMode; agentActive: boolean; onModeChange: (mode: CreationComposerMode) => void; onAgentSelect: () => void; children: ReactNode }) {
     const reducedMotion = useReducedMotion();
     const activeKey: CreationModeKey = agentActive ? "agent" : mode;
     const activeIndex = homeModeOptions.findIndex((item) => item.mode === activeKey);
@@ -861,19 +776,12 @@ function CreationModeFolderWing({ side }: { side: "start" | "end" }) {
     );
 }
 
-function CreationModeTabs({ mode, onModeChange, orientation = "horizontal" }: { mode: CreationMode; onModeChange: (mode: CreationMode) => void; orientation?: "horizontal" | "vertical" }) {
+function CreationModeTabs({ mode, onModeChange, orientation = "horizontal" }: { mode: CreationComposerMode; onModeChange: (mode: CreationComposerMode) => void; orientation?: "horizontal" | "vertical" }) {
     const reducedMotion = useReducedMotion();
     const indicator = (pressed: boolean) => (pressed ? <motion.span layoutId={`creation-mode-indicator-${orientation}`} className="creation-mode-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null);
     return (
         <LayoutGroup id={`creation-mode-tabs-${orientation}`}>
-            <div
-                className="creation-mode-tabs"
-                role="group"
-                aria-label="创作模式"
-                data-active-mode={mode}
-                data-orientation={orientation}
-                style={{ gridTemplateColumns: orientation === "vertical" ? "minmax(0, 1fr)" : `repeat(${creationModeItems.length}, minmax(0, 1fr))` }}
-            >
+            <div className="creation-mode-tabs" role="group" aria-label="创作模式" data-active-mode={mode} data-orientation={orientation} style={{ gridTemplateColumns: orientation === "vertical" ? "minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))" }}>
                 {creationModeItems.map((item) => (
                     <button key={item.mode} type="button" className="creation-mode-button" data-mode={item.mode} aria-pressed={item.mode === mode} aria-label={`${item.label}生成`} onClick={() => onModeChange(item.mode)}>
                         {indicator(item.mode === mode)}
@@ -886,7 +794,7 @@ function CreationModeTabs({ mode, onModeChange, orientation = "horizontal" }: { 
     );
 }
 
-function ModePicker({ mode, onModeChange }: { mode: CreationMode; onModeChange: (mode: CreationMode) => void }) {
+function ModePicker({ mode, onModeChange }: { mode: CreationComposerMode; onModeChange: (mode: CreationComposerMode) => void }) {
     return <CreationModeTabs mode={mode} onModeChange={onModeChange} />;
 }
 

@@ -12,7 +12,7 @@ function renderResult(item: Partial<CreationMessage>) {
     return renderToStaticMarkup(
         <MediaResult
             item={{ id: "assistant-1", role: "assistant", mode: "image", content: "图片已生成", createdAt: at, status: "done", taskIds: ["task-1"], settings: { ratio: "16:9", seconds: "", quality: "auto", videoQuality: "", count: "1" }, ...item }}
-            onRetryFailure={noop}
+            onRetryFailure={item.mode === "audio" ? undefined : noop}
             onRefreshResult={noop}
             onRecoverMedia={noop}
             onCreateVariant={noop}
@@ -21,6 +21,15 @@ function renderResult(item: Partial<CreationMessage>) {
         />,
     );
 }
+
+test("已有语音结果可以播放，失败记录仍可重新获取结果", () => {
+    const audio = renderResult({ mode: "audio", resultUrls: ["https://example.com/voice.mp3"] });
+    expect(audio).toContain('aria-label="播放生成的语音"');
+    expect(audio).toContain("https://example.com/voice.mp3");
+    const missing = renderResult({ mode: "audio" });
+    expect(missing).toContain("重新获取结果");
+    expect(missing).not.toContain(">重新生成<");
+});
 
 describe("首页图片结果在加载完成前就占好位置", () => {
     test("图片还没加载出来时按生成比例预留尺寸并显示加载态", () => {
