@@ -1,74 +1,14 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "antd";
-import { AudioLines, Captions, Copy, Diamond, Film, Magnet, Music2, PictureInPicture2, Plus, Redo2, Scissors, Trash2, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
-import { CUT_FPS, cutTimecode, MIN_CUT_MS, sourceAt, type cutLayout, type CutClip, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
+import { AudioLines, Captions, Copy, Diamond, Film, Magnet, Music2, PictureInPicture2, Plus, Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { CUT_FPS, clipOffsetAt, cutTimecode, type cutLayout, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
 import { formatClock } from "../drama-shared";
-import { CutFilmstrip } from "./cut-filmstrip";
+import { CutPictureLane } from "./cut-picture-lane";
+import { CutSplitTools } from "./cut-split-tools";
 import { CutTimedBlock, CutWaveform } from "./cut-track-block";
 
 type Layout = ReturnType<typeof cutLayout>;
 
-function CutTrimHandle({ clip, edge, duration, disabled, onSelect, onChange }: { clip: CutClip; edge: "inMs" | "outMs"; duration: number; disabled: boolean; onSelect: () => void; onChange: (edit: CutEdit) => void }) {
-    const drag = useRef<{ x: number; msPerPixel: number; value: number } | null>(null);
-    const [ghost, setGhost] = useState<number | null>(null);
-    const left = edge === "inMs";
-    const min = left ? 0 : clip.inMs + MIN_CUT_MS;
-    const max = left ? clip.outMs - MIN_CUT_MS : clip.asset.durationMs;
-    const limit = (value: number) => Math.round(Math.min(max, Math.max(min, value)));
-    function commit(value: number) {
-        onChange({ type: "trim", id: clip.id, inMs: clip.inMs, outMs: clip.outMs, [edge]: value });
-    }
-    return (
-        <span
-            className={`cut-trim-handle ${left ? "is-left" : "is-right"}`}
-            style={ghost !== null && drag.current ? { transform: `translateX(${(ghost - clip[edge]) / drag.current.msPerPixel}px)` } : undefined}
-            role="slider"
-            tabIndex={disabled ? -1 : 0}
-            aria-disabled={disabled}
-            aria-label={`${left ? "裁切入点" : "裁切出点"} ${clip.asset.name}`}
-            aria-valuemin={min / 1000}
-            aria-valuemax={max / 1000}
-            aria-valuenow={(ghost ?? clip[edge]) / 1000}
-            title={left ? "拖动裁切开头" : "拖动裁切结尾"}
-            onPointerDown={(event) => {
-                if (disabled || event.button !== 0) return;
-                const lane = event.currentTarget.closest(".cut-picture-lane");
-                if (!lane) return;
-                event.preventDefault();
-                event.currentTarget.focus();
-                event.currentTarget.setPointerCapture(event.pointerId);
-                onSelect();
-                drag.current = { x: event.clientX, msPerPixel: (duration / lane.getBoundingClientRect().width) * (clip.speed ?? 1), value: clip[edge] };
-                setGhost(clip[edge]);
-            }}
-            onPointerMove={(event) => {
-                const current = drag.current;
-                if (!current) return;
-                current.value = limit(clip[edge] + (event.clientX - current.x) * current.msPerPixel);
-                setGhost(current.value);
-            }}
-            onPointerUp={() => {
-                if (drag.current) commit(drag.current.value);
-                drag.current = null;
-                setGhost(null);
-            }}
-            onLostPointerCapture={() => {
-                drag.current = null;
-                setGhost(null);
-            }}
-            onKeyDown={(event) => {
-                if (disabled || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                onSelect();
-                const step = (((clip.speed ?? 1) * 1000) / CUT_FPS) * (event.shiftKey ? 10 : 1);
-                commit(event.key === "Home" ? min : event.key === "End" ? max : limit(clip[edge] + (event.key === "ArrowRight" ? step : -step)));
-            }}
-        >
-            {ghost !== null && <output>{(ghost / 1000).toFixed(2)} s</output>}
-        </span>
-    );
-}
 export function CutTimeline({
     storageKey,
     layout,
@@ -118,8 +58,6 @@ export function CutTimeline({
     canRedo: boolean;
     disabled: boolean;
 }) {
-    const dragged = useRef("");
-    const [over, setOver] = useState("");
     const [zoom, setZoom] = useState(1);
     const [snap, setSnap] = useState(true);
     const [fileOver, setFileOver] = useState("");
@@ -149,13 +87,11 @@ export function CutTimeline({
             },
         };
     }
-    const point = active ? sourceAt(active.clip, position - active.start) : 0;
-    const split = active && point - active.clip.inMs >= MIN_CUT_MS && active.clip.outMs - point >= MIN_CUT_MS;
     const ticks = Array.from({ length: zoom * 4 + 1 }, (_, step) => (step * duration) / (zoom * 4));
     const keyframes = layout.flatMap(({ clip, start, end }) =>
         (clip.framingKeys ?? [])
             .filter(({ sourceMs }) => sourceMs >= clip.inMs && (sourceMs < clip.outMs || (end === duration && sourceMs === clip.outMs)))
-            .map(({ sourceMs }) => ({ id: `${clip.id}-${sourceMs}`, name: clip.asset.name, time: start + Math.round((sourceMs - clip.inMs) / (clip.speed ?? 1)) })),
+            .map(({ sourceMs }) => ({ id: `${clip.id}-${sourceMs}`, name: clip.asset.name, time: start + clipOffsetAt(clip, sourceMs) })),
     );
     return (
         <section className="cut-timeline" aria-label="剪辑时间线">
@@ -165,17 +101,24 @@ export function CutTimeline({
                     {layout.length} 段 · {formatClock(duration)}
                 </span>
                 <span className="cut-spacer" />
-                <button className="cut-snap" type="button" aria-pressed={snap} title="拖动时吸附到镜头边界或播放头" onClick={() => setSnap((value) => !value)}>
+                <button className="cut-snap" type="button" aria-pressed={snap} title="裁切和副轨拖动时吸附到镜头边界或播放头，按住 Alt 暂停吸附" onClick={() => setSnap((value) => !value)}>
                     <Magnet />
                     吸附
                 </button>
-                <Button size="small" type="text" icon={<Undo2 />} aria-label="撤销" title="撤销" disabled={!canUndo || disabled} onClick={undo} />
-                <Button size="small" type="text" icon={<Redo2 />} aria-label="重做" title="重做" disabled={!canRedo || disabled} onClick={redo} />
+                <Button size="small" type="text" icon={<Undo2 />} aria-label="撤销" title="撤销（Ctrl / ⌘ + Z）" aria-keyshortcuts="Control+z Meta+z" disabled={!canUndo || disabled} onClick={undo} />
+                <Button size="small" type="text" icon={<Redo2 />} aria-label="重做" title="重做（Ctrl / ⌘ + Shift + Z）" aria-keyshortcuts="Control+Shift+z Meta+Shift+z Control+y" disabled={!canRedo || disabled} onClick={redo} />
                 <Button size="small" type="text" icon={<Copy />} aria-label="复制片段" title="复制片段" disabled={!active || disabled} onClick={() => active && onChange({ type: "duplicate", id: active.clip.id, newId: crypto.randomUUID() })} />
-                <Button size="small" icon={<Scissors />} disabled={!split || disabled} onClick={() => active && onChange({ type: "split", id: active.clip.id, offsetMs: position - active.start, newId: crypto.randomUUID() })}>
-                    拆分
-                </Button>
-                <Button size="small" type="text" icon={<Trash2 />} aria-label="移除当前片段" title="移除当前片段" disabled={!active || disabled} onClick={() => active && onChange({ type: "remove", id: active.clip.id })} />
+                <CutSplitTools active={active} position={position} disabled={disabled} onSeek={onSeek} onChange={onChange} />
+                <Button
+                    size="small"
+                    type="text"
+                    icon={<Trash2 />}
+                    aria-label="移除当前片段"
+                    title="移除当前片段（Delete / Backspace）"
+                    aria-keyshortcuts="Delete Backspace"
+                    disabled={!active || disabled}
+                    onClick={() => active && onChange({ type: "remove", id: active.clip.id })}
+                />
                 <div className="cut-zoom">
                     <Button size="small" type="text" icon={<ZoomOut />} aria-label="缩小时间线" disabled={zoom === 1} onClick={() => setZoom(zoom / 2)} />
                     <output>{zoom}×</output>
@@ -191,66 +134,13 @@ export function CutTimeline({
                                 <span key={time}>{formatClock(time)}</span>
                             ))}
                         </div>
-                        <input type="range" aria-label="时间线播放头" min={0} max={duration || 1} step={1} value={position} disabled={!duration} onChange={(event) => onSeek(Number(event.target.value))} />
+                        <input data-cut-playhead type="range" aria-label="时间线播放头" min={0} max={duration || 1} step={1} value={position} disabled={!duration || disabled} onChange={(event) => onSeek(Number(event.target.value))} />
                     </div>
                     <div className="cut-lane-title">
                         <Film />
                         画面
                     </div>
-                    <div className="cut-lane cut-picture-lane">
-                        {layout.map(({ clip, start, end }, index) => (
-                            <div key={clip.id} className="cut-clip-cell" data-selected={active?.clip.id === clip.id} style={{ flexGrow: end - start }}>
-                                <button
-                                    type="button"
-                                    draggable={!disabled}
-                                    disabled={disabled}
-                                    aria-label={`选择片段 ${index + 1} ${clip.asset.name}`}
-                                    aria-pressed={active?.clip.id === clip.id}
-                                    title={`${clip.asset.name} · 拖动调整顺序`}
-                                    className={`cut-block ${over === clip.id ? "is-drop" : ""}`}
-                                    onClick={() => onSeek(start)}
-                                    onDragStart={(event) => {
-                                        dragged.current = clip.id;
-                                        event.dataTransfer.effectAllowed = "move";
-                                        event.dataTransfer.setData("text/plain", clip.id);
-                                    }}
-                                    onDragOver={(event) => {
-                                        if (dragged.current) {
-                                            event.preventDefault();
-                                            setOver(clip.id);
-                                        }
-                                    }}
-                                    onDrop={(event) => {
-                                        event.preventDefault();
-                                        const source = layout.find((row) => row.clip.id === dragged.current);
-                                        if (source) {
-                                            onChange({ type: "move", id: dragged.current, to: index });
-                                            onSeek(source.start < start ? end - (source.end - source.start) : start);
-                                        }
-                                        dragged.current = "";
-                                        setOver("");
-                                    }}
-                                    onDragEnd={() => {
-                                        dragged.current = "";
-                                        setOver("");
-                                    }}
-                                >
-                                    <CutFilmstrip clip={clip} storageKey={storageKey} />
-                                    <span className="cut-block-copy">
-                                        <strong>{clip.asset.name}</strong>
-                                        <small>
-                                            {clip.volume > 0 ? <Volume2 /> : <VolumeX />}
-                                            {formatClock(end - start)}
-                                            {clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ""}
-                                        </small>
-                                    </span>
-                                </button>
-                                {(["inMs", "outMs"] as const).map((edge) => (
-                                    <CutTrimHandle key={edge} clip={clip} edge={edge} duration={duration} disabled={disabled} onSelect={() => onSeek(start)} onChange={onChange} />
-                                ))}
-                            </div>
-                        ))}
-                    </div>
+                    <CutPictureLane layout={layout} activeId={active?.clip.id} storageKey={storageKey} duration={duration} disabled={disabled} anchors={anchors} onSeek={onSeek} onChange={onChange} />
                     <div className="cut-lane-title">
                         <AudioLines />
                         原声

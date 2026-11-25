@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Input, InputNumber } from "antd";
+import { App, Button, Input, InputNumber } from "antd";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload } from "lucide-react";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
-import { CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRAMING, sourceAt, wholeClip, type CutEdit, type CutFraming } from "@/lib/drama/episode-cut";
+import { canSplitClip, clipOffsetAt, CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRAMING, sourceAt, wholeClip, type CutEdit, type CutFraming } from "@/lib/drama/episode-cut";
 import { cutCaptionTrack, editedCueTrack } from "@/lib/drama/cut-captions";
 import { assertCurrentUserSession } from "@/lib/user-scope";
 import { downloadCutFile, importCutFile } from "@/services/drama-cut-media";
@@ -39,6 +39,7 @@ export function FinalView({
     onFinalSaved: () => void;
 }) {
     const { episode } = detail;
+    const { message } = App.useApp();
     const [previewChoice, setPreviewChoice] = useState<"original" | "cut">("original");
     const [editSource, setEditSource] = useState<"cut" | "segments">("cut");
     const reviewing = Boolean(episode.finalResourceId) && previewChoice === "original";
@@ -60,6 +61,7 @@ export function FinalView({
     const [exported, setExported] = useState<{ blob: Blob; fileName: string; revision: number; durationMs: number; uploadKey: string; resourceId?: string } | null>(null);
     const [saved, setSaved] = useState(false);
     const originalUrl = useResourceMediaUrl(reviewing ? episode.finalResourceId : undefined);
+    const workspace = useRef<HTMLElement>(null);
     const videoInput = useRef<HTMLInputElement>(null);
     const audioInput = useRef<HTMLInputElement>(null);
     const overlayInput = useRef<HTMLInputElement>(null);
@@ -108,6 +110,12 @@ export function FinalView({
         setFramingPreview(null);
         setPreviewChoice("cut");
         setPlaying(false);
+        if (active && "id" in edit && edit.id === active.clip.id) {
+            if (edit.type === "remove") setHead(active.start);
+            if (edit.type === "duplicate") setHead(active.end);
+            if (edit.type === "split") setHead(active.start + clipOffsetAt(active.clip, sourceAt(active.clip, edit.offsetMs)));
+        }
+        if (edit.type === "split" || edit.type === "splitEqual" || edit.type === "remove") workspace.current?.focus({ preventScroll: true });
         editor.change(edit);
     }
     function history(direction: "undo" | "redo") {
@@ -143,10 +151,12 @@ export function FinalView({
         void runTask("正在准备本机导出…", async (signal) => {
             const fileBase = `${title}-第${episode.number}集`;
             if (format === "timeline") {
-                const blob = await (await import("@/services/drama-timeline-studio")).createTimelineStudioProject(cut, editor.key, aspectRatio, signal, setOperation);
+                const { createTimelineStudioProject, hasPartialAudioFade } = await import("@/services/drama-timeline-studio");
+                const blob = await createTimelineStudioProject(cut, editor.key, aspectRatio, signal, setOperation);
                 signal.throwIfAborted();
                 assertCurrentUserSession(editor.session);
                 downloadCutFile(blob, `${fileBase}-剪辑版.timeline`);
+                if (hasPartialAudioFade(cut)) void message.info("工程已下载。切在淡入淡出中间的原声，请在 Timeline Studio 核对音量。本机导出的 MP4 保留完整淡化。", 8);
                 return;
             }
             setExported(null);
@@ -202,22 +212,39 @@ export function FinalView({
     }
     return (
         <section
+            ref={workspace}
             className="episode-cut"
             data-layout={hasVideo ? (reviewing ? "review" : "edit") : "start"}
             data-dock={dock}
             aria-label="本集剪辑工作区"
             tabIndex={-1}
+            onPointerUp={(event) => {
+                if (event.isPrimary && event.button === 0 && (event.target as Element).closest(".cut-block, .cut-tools button, .cut-transport button")) event.currentTarget.focus({ preventScroll: true });
+            }}
             onKeyDown={(event) => {
-                if ((event.target as HTMLElement).closest("input, textarea, video, select, [role=slider], [role=combobox], [role=radio], [contenteditable=true]") || disabled) return;
-                if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-                    event.preventDefault();
-                    history(event.shiftKey ? "redo" : "undo");
+                const target = event.target as HTMLElement;
+                if (disabled || reviewing || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || !event.currentTarget.contains(target)) return;
+                if (target.closest("input:not([data-cut-playhead]), textarea, video, select, [role=slider]:not([data-cut-playhead]), [role=combobox], [role=radio], [contenteditable=true]")) return;
+                const key = event.key.toLowerCase();
+                if (event.metaKey || event.ctrlKey) {
+                    if (key === "b" && !event.shiftKey && active) {
+                        event.preventDefault();
+                        const offsetMs = position - active.start;
+                        if (!event.repeat && canSplitClip(active.clip, offsetMs)) change({ type: "split", id: active.clip.id, offsetMs, newId: crypto.randomUUID() });
+                    } else if (key === "z" || (key === "y" && !event.shiftKey)) {
+                        event.preventDefault();
+                        const redo = event.shiftKey || key === "y";
+                        if (redo ? editor.canRedo : editor.canUndo) history(redo ? "redo" : "undo");
+                    }
+                    return;
                 }
-                if (!reviewing && event.code === "Space" && !(event.target as HTMLElement).closest("button,summary")) {
+                if (active && (key === "delete" || key === "backspace") && (target === event.currentTarget || target.closest(".cut-picture-lane, .cut-ruler, .cut-tools, .cut-transport"))) {
                     event.preventDefault();
-                    togglePlayback();
-                }
-                if (!reviewing && duration && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                    if (!event.repeat) change({ type: "remove", id: active.clip.id });
+                } else if (event.code === "Space" && (!target.closest("button,summary") || target.closest(".cut-block"))) {
+                    event.preventDefault();
+                    if (!event.repeat) togglePlayback();
+                } else if (duration && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
                     event.preventDefault();
                     stepFrame((event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 10 : 1));
                 }
@@ -389,6 +416,7 @@ export function FinalView({
                             ) : (
                                 <CutPreview
                                     active={active}
+                                    nextClip={layout[index + 1]?.clip}
                                     framing={framing}
                                     caption={cue?.text ?? ""}
                                     storageKey={editor.key}

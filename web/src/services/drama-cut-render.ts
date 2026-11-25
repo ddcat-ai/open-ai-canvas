@@ -2,7 +2,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
 import coreUrl from "@ffmpeg/core?url";
 import wasmUrl from "@ffmpeg/core/wasm?url";
-import { CUT_FPS, cutFades, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type EpisodeCut } from "@/lib/drama/episode-cut";
+import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { paintCutCaption } from "@/lib/drama/cut-caption";
 import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { cutAssetBlob } from "./drama-cut-media";
@@ -88,28 +88,33 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
     return withCutEncoder(signal, async (encoder) => {
         const parts: string[] = [];
         const label = { Label: "", ContentProducer: "", ProduceID: "", ReservedCode1: "", ContentPropagator: "yingce", PropagateID: crypto.randomUUID(), ReservedCode2: "" };
+        let source: { asset: CutAsset; hasAudio: boolean } | undefined;
         for (const [index, { clip, start, end }] of layout.entries()) {
             signal.throwIfAborted();
             progress(`编码画面 ${index + 1} / ${layout.length}`);
-            const bytes = await (await cutAssetBlob(clip.asset, key)).arrayBuffer();
-            signal.throwIfAborted();
-            await encoder.writeFile("source", new Uint8Array(bytes));
-            const { streams, tags } = await inspectCutFile(encoder, "source");
-            const origin = readSourceLabel(tags);
-            if (origin) {
-                if (!label.Label) label.Label = origin.label;
-                if (!label.ContentProducer && !label.ProduceID) {
-                    label.ContentProducer = origin.producer;
-                    label.ProduceID = origin.id;
+            if (!source || source.asset.origin !== clip.asset.origin || source.asset.id !== clip.asset.id) {
+                if (source) await encoder.deleteFile("source");
+                const bytes = await (await cutAssetBlob(clip.asset, key)).arrayBuffer();
+                signal.throwIfAborted();
+                await encoder.writeFile("source", new Uint8Array(bytes));
+                const { streams, tags } = await inspectCutFile(encoder, "source");
+                if (!streams.some((stream) => stream.codec_type === "video")) throw new Error(`无法识别「${clip.asset.name}」的视频轨`);
+                source = { asset: clip.asset, hasAudio: streams.some((stream) => stream.codec_type === "audio") };
+                const origin = readSourceLabel(tags);
+                if (origin) {
+                    if (!label.Label) label.Label = origin.label;
+                    if (!label.ContentProducer && !label.ProduceID) {
+                        label.ContentProducer = origin.producer;
+                        label.ProduceID = origin.id;
+                    }
                 }
             }
-            if (!streams.some((stream) => stream.codec_type === "video")) throw new Error(`无法识别「${clip.asset.name}」的视频轨`);
-            const hasAudio = streams.some((stream) => stream.codec_type === "audio");
+            const { hasAudio } = source;
             const inputs = ["-ss", String(clip.inMs / 1000), "-i", "source"];
             if (!hasAudio) inputs.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
             const seconds = (end - start) / 1000;
             const speed = clip.speed ?? 1;
-            const { fadeIn, fadeOut } = cutFades(clip);
+            const { fadeIn, fadeOut, inStart, outEnd } = cutFadeWindow(clip);
             const videoFilters = [
                 `trim=duration=${(clip.outMs - clip.inMs) / 1000}`,
                 `setpts=(PTS-STARTPTS)/${speed}`,
@@ -129,13 +134,19 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             } else if (framing && framing.scale > 1) {
                 videoFilters.push(`crop=trunc(iw/${framing.scale}/2)*2:trunc(ih/${framing.scale}/2)*2:(iw-ow)*${(framing.panX + 1) / 2}:(ih-oh)*${(framing.panY + 1) / 2}`, `scale=${frame.width}:${frame.height}`, "setsar=1");
             }
-            if (fadeIn) {
-                videoFilters.push(`fade=t=in:st=0:d=${fadeIn / 1000}`);
-                audioFilters.push(`afade=t=in:st=0:d=${fadeIn / 1000}`);
+            const fadeClockShift = Math.max(0, fadeIn ? -inStart : 0, fadeOut ? fadeOut - outEnd : 0) / 1000;
+            if (fadeClockShift) {
+                videoFilters.push("settb=1/1000", `setpts=PTS+${fadeClockShift}/TB`);
+                audioFilters.push(`asetpts=PTS+${fadeClockShift}/TB`);
             }
-            if (fadeOut) {
-                videoFilters.push(`fade=t=out:st=${seconds - fadeOut / 1000}:d=${fadeOut / 1000}`);
-                audioFilters.push(`afade=t=out:st=${seconds - fadeOut / 1000}:d=${fadeOut / 1000}`);
+            const fadeFilters = [];
+            if (fadeIn) fadeFilters.push(`fade=t=in:st=${fadeClockShift + inStart / 1000}:d=${fadeIn / 1000}`);
+            if (fadeOut) fadeFilters.push(`fade=t=out:st=${fadeClockShift + (outEnd - fadeOut) / 1000}:d=${fadeOut / 1000}`);
+            videoFilters.push(...fadeFilters);
+            audioFilters.push(...fadeFilters.map((filter) => `a${filter}`));
+            if (fadeClockShift) {
+                videoFilters.push("setpts=PTS-STARTPTS");
+                audioFilters.push("asetpts=PTS-STARTPTS");
             }
             const scale = videoFilters.join(",");
             const part = `part-${index}.mkv`;
@@ -169,9 +180,9 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
                 part,
             ]);
             if (result !== 0) throw new Error(`无法编码「${clip.asset.name}」`);
-            await encoder.deleteFile("source");
             parts.push(`file '${part}'\nduration ${seconds}`);
         }
+        await encoder.deleteFile("source");
         progress("正在合并音轨与画面…");
         await encoder.writeFile("parts.txt", parts.join("\n"));
         const inputs = ["-f", "concat", "-safe", "0", "-i", "parts.txt"];

@@ -509,7 +509,11 @@
     position: absolute;
     inset: 0;
     opacity: 0;
+    width: 100%;
     height: 100%;
+    margin: 0;
+    cursor: crosshair;
+    touch-action: none;
 }
 .cut-ruler:focus-within {
     outline: 1px solid var(--workspace-accent);
@@ -534,7 +538,6 @@
     display: flex;
     min-width: 0;
     min-height: 25px;
-    gap: 2px;
     background: var(--cut-surface);
     border-radius: var(--radius-md);
     overflow: hidden;
@@ -557,16 +560,78 @@
     background: var(--cut-surface);
 }
 .cut-picture-lane {
+    position: relative;
+    isolation: isolate;
     height: clamp(44px, 7.3cqh, 84px);
 }
 .cut-clip-cell {
     position: relative;
     min-width: 0;
     flex-basis: 0;
+    container-type: inline-size;
 }
 .cut-clip-cell .cut-block {
     width: 100%;
     height: 100%;
+    touch-action: pan-y;
+    user-select: none;
+    border-inline-end: 1px solid var(--cut-surface);
+}
+.cut-picture-lane[data-reordering] .cut-clip-cell:not([data-drag-source]) {
+    transition: transform var(--motion-fast) ease-out;
+}
+.cut-clip-cell[data-shift="left"] {
+    transform: translateX(calc(0px - var(--cut-slot-width)));
+}
+.cut-clip-cell[data-shift="right"] {
+    transform: translateX(var(--cut-slot-width));
+}
+.cut-clip-cell[data-drag-source] {
+    transform: translate3d(var(--cut-drag-x), 0, 0);
+    z-index: 2;
+    opacity: 0.86;
+    box-shadow: var(--shadow-md);
+}
+.cut-clip-cell[data-drag-source] .cut-block {
+    cursor: grabbing;
+}
+.cut-insertion {
+    position: absolute;
+    inset-block: 0;
+    width: 3px;
+    z-index: 3;
+    pointer-events: none;
+    background: var(--workspace-accent);
+}
+.cut-insertion output,
+.cut-clip-stamp {
+    position: absolute;
+    top: var(--space-1);
+    inset-inline-start: var(--space-1);
+    padding-inline: var(--space-1);
+    border-radius: var(--r-xs);
+    background: var(--background);
+    color: var(--text-primary);
+    font: var(--fs-label) / 1.5 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.cut-clip-stamp {
+    max-width: calc(100% - var(--space-2));
+}
+.cut-insertion[data-align-end] output {
+    inset-inline: auto var(--space-1);
+}
+@container (max-width: 108px) {
+    .cut-clip-stamp > span {
+        display: none;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cut-picture-lane[data-reordering] .cut-clip-cell:not([data-drag-source]) {
+        transition: none;
+    }
 }
 .cut-block {
     display: flex;
@@ -593,8 +658,7 @@
     height: 100%;
     object-fit: cover;
 }
-.cut-block[aria-pressed="true"],
-.cut-block.is-drop {
+.cut-block[aria-pressed="true"] {
     box-shadow: inset 0 0 0 2px var(--control-selected-border);
     background: var(--control-selected-hover-bg);
 }
@@ -645,7 +709,7 @@
 .cut-trim-handle {
     position: absolute;
     inset-block: 0;
-    width: 12px;
+    width: min(12px, 20%);
     cursor: ew-resize;
     touch-action: none;
     background: transparent;
@@ -677,6 +741,12 @@
 .cut-trim-handle:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
+}
+.cut-clip-cell:has([data-trimming]) {
+    z-index: 1;
+}
+.cut-trim-handle[data-trimming] {
+    background: color-mix(in oklab, var(--workspace-accent) 32%, transparent);
 }
 .cut-trim-handle output {
     position: absolute;
@@ -853,6 +923,7 @@
     min-width: 0;
     color: var(--text-secondary);
     background: var(--control-selected-bg);
+    box-shadow: inset -1px 0 var(--cut-surface);
 }
 .cut-source-wave[data-muted="true"] .cut-wave {
     opacity: 0.25;

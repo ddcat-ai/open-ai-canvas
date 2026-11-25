@@ -1,6 +1,25 @@
 import { expect, test } from "bun:test";
 import { cutCaptionFrames, cutCaptionTrack, cutSrt, editedCueTrack, importCutSrt } from "../src/lib/drama/cut-captions";
-import { applyCutEdit, clipDuration, cutFades, cutFramingAt, cutLayout, cutMotionPoints, cutTimecode, cutTransform, overlayPosition, sourceAt, wholeClip, type EpisodeCut } from "../src/lib/drama/episode-cut";
+import {
+    applyCutEdit,
+    canSplitClip,
+    clipDuration,
+    CUT_SPEEDS,
+    cutFadeGain,
+    cutFades,
+    cutFadeWindow,
+    cutFramingAt,
+    cutLayout,
+    cutMotionPoints,
+    cutTimecode,
+    cutTransform,
+    maxEqualCutParts,
+    overlayPosition,
+    sourceAt,
+    wholeClip,
+    type EpisodeCut,
+} from "../src/lib/drama/episode-cut";
+import { hasPartialAudioFade } from "../src/services/drama-timeline-studio";
 
 test("trim, split and reorder keep the original media range, caption and gain", () => {
     const asset = { id: "video", origin: "episode" as const, name: "镜头", durationMs: 6000 };
@@ -43,6 +62,113 @@ test("变速后的拆分、淡化和叠加使用各自的时间基准", () => {
     expect(applyCutEdit(layered, { type: "duplicate", id: "take", newId: "copy" }).clips[1].speed).toBe(2);
     expect(applyCutEdit(layered, { type: "overlay", overlay: { ...overlay, durationMs: 6001 } })).toBe(layered);
     expect(applyCutEdit(layered, { type: "speed", id: "take", speed: 0 })).toBe(layered);
+});
+
+test("等分只替换选中的源区间，每段独立，全部切点一次生效", () => {
+    const asset = { id: "one-video", origin: "file" as const, name: "成片", durationMs: 9000 };
+    const clip = { ...wholeClip(asset, "main"), inMs: 1001, outMs: 7003, volume: 0.4, caption: "回家", speed: 1.5, fadeInMs: 120, fadeOutMs: 140 };
+    const before = wholeClip(asset, "before");
+    const after = wholeClip(asset, "after");
+    const project: EpisodeCut = { clips: [before, clip, after], captions: [{ id: "cue", text: "整轨", startMs: 400, endMs: 1200 }], music: { asset, startMs: 0, volume: 0.25 } };
+    const divided = applyCutEdit(project, { type: "splitEqual", id: clip.id, newIds: ["middle", "right"] });
+    expect(divided.clips.map((part) => part.id)).toEqual(["before", "main", "middle", "right", "after"]);
+    const parts = divided.clips.slice(1, 4);
+    expect(parts.map(({ inMs, outMs }) => [inMs, outMs])).toEqual([
+        [1001, 3002],
+        [3002, 5002],
+        [5002, 7003],
+    ]);
+    expect(parts.map(cutFades)).toEqual([
+        { fadeIn: 120, fadeOut: 0 },
+        { fadeIn: 0, fadeOut: 0 },
+        { fadeIn: 0, fadeOut: 140 },
+    ]);
+    expect(parts.every((part) => part.asset === asset && part.volume === clip.volume && part.speed === clip.speed && part.caption === clip.caption)).toBe(true);
+    expect(divided.captions).toBe(project.captions);
+    expect(divided.music).toBe(project.music);
+    expect(divided.clips[0]).toBe(before);
+    expect(divided.clips.at(-1)).toBe(after);
+    const trimmed = applyCutEdit(divided, { type: "trim", id: "middle", inMs: 3600, outMs: 4100 });
+    expect(trimmed.clips[1]).toBe(parts[0]);
+    expect(trimmed.clips[2].inMs).toBe(3600);
+    expect(trimmed.clips[3]).toBe(parts[2]);
+    expect(project.clips[1]).toEqual(clip);
+    expect(maxEqualCutParts(clip)).toBe(60);
+    for (const newIds of [[], ["middle", "middle"], [before.id], Array.from({ length: 60 }, (_, index) => `part-${index}`)]) {
+        expect(applyCutEdit(project, { type: "splitEqual", id: clip.id, newIds })).toBe(project);
+    }
+});
+
+test("在变速片段上连续下刀和多等分都保持总时长与相邻素材边界", () => {
+    const asset = { id: "take", origin: "episode" as const, name: "原片", durationMs: 9000 };
+    for (const speed of CUT_SPEEDS) {
+        const clip = { ...wholeClip(asset, "part-0"), inMs: 103, outMs: 8384, speed };
+        const original = { clips: [clip], music: null };
+        const originalDuration = clipDuration(clip);
+        const positions = [417, 1007, 1429];
+        let project: EpisodeCut = original;
+        for (const [index, position] of positions.entries()) {
+            const active = cutLayout(project.clips).at(-1)!;
+            const offsetMs = position - active.start;
+            expect(canSplitClip(active.clip, offsetMs)).toBe(true);
+            project = applyCutEdit(project, { type: "split", id: active.clip.id, offsetMs, newId: `part-${index + 1}` });
+            expect(Math.abs(cutLayout(project.clips).at(-1)!.start - position)).toBeLessThanOrEqual(1);
+            expect(cutLayout(project.clips).at(-1)!.end).toBe(originalDuration);
+        }
+        const equal = applyCutEdit(original, { type: "splitEqual", id: clip.id, newIds: Array.from({ length: 81 }, (_, index) => `equal-${index}`) });
+        expect(equal.clips).toHaveLength(82);
+        for (const cut of [project, equal]) {
+            expect(cut.clips[0].inMs).toBe(clip.inMs);
+            expect(cut.clips.at(-1)!.outMs).toBe(clip.outMs);
+            for (const [index, part] of cut.clips.entries()) {
+                if (index) expect(part.inMs).toBe(cut.clips[index - 1].outMs);
+                expect(sourceAt(part, 0)).toBe(part.inMs);
+                expect(sourceAt(part, clipDuration(part))).toBe(part.outMs);
+            }
+            expect(cutLayout(cut.clips).at(-1)!.end).toBe(originalDuration);
+        }
+        for (const offsetMs of [0, 10, originalDuration, NaN]) {
+            expect(canSplitClip(clip, offsetMs)).toBe(false);
+            expect(applyCutEdit(original, { type: "split", id: clip.id, newId: "invalid", offsetMs })).toBe(original);
+        }
+    }
+});
+
+test("切过淡化内部并继续等分时，每一帧亮度和原声增益与原素材一致", () => {
+    const asset = { id: "stage", origin: "episode" as const, name: "舞台", durationMs: 10000 };
+    for (const speed of [0.75, 1, 1.5]) {
+        const clip = { ...wholeClip(asset, "main"), inMs: 731, outMs: 6731, speed, volume: 0.8, fadeInMs: 1800, fadeOutMs: 1700 };
+        const original: EpisodeCut = { clips: [clip], music: null };
+        const originalFade = cutFadeWindow(clip);
+        const first = applyCutEdit(original, { type: "split", id: clip.id, offsetMs: 601, newId: "tail" });
+        const split = applyCutEdit(first, { type: "splitEqual", id: "tail", newIds: ["middle", "penultimate", "end"] });
+        expect(split.clips).toHaveLength(5);
+        for (const { clip: part, start, end } of cutLayout(split.clips)) {
+            const window = cutFadeWindow(part);
+            for (const offset of [0, (end - start) / 3, (2 * (end - start)) / 3, end - start]) expect(cutFadeGain(window, offset)).toBeCloseTo(cutFadeGain(originalFade, start + offset), 10);
+        }
+        const reshaped = applyCutEdit(split, { type: "fade", id: "tail", edge: "fadeInMs", ms: 200 });
+        const adjusted = cutFadeWindow(reshaped.clips[1]);
+        expect(cutFadeGain(adjusted, 0)).toBe(0);
+        expect(cutFadeGain(adjusted, 100)).toBe(0.5);
+        expect(cutFadeGain(adjusted, 200)).toBe(1);
+    }
+});
+
+test("工程导出只提示音量与首尾淡化无法还原的半段原声渐变", () => {
+    const asset = { id: "stage", origin: "file" as const, name: "舞台", durationMs: 6000 };
+    const original: EpisodeCut = { clips: [{ ...wholeClip(asset, "all"), fadeInMs: 2000, fadeOutMs: 2000 }], music: null };
+    const thirds = applyCutEdit(original, { type: "splitEqual", id: "all", newIds: ["middle", "tail"] });
+    expect(thirds.clips.map(cutFades)).toEqual([
+        { fadeIn: 2000, fadeOut: 0 },
+        { fadeIn: 0, fadeOut: 0 },
+        { fadeIn: 0, fadeOut: 2000 },
+    ]);
+    expect(hasPartialAudioFade(thirds)).toBe(false);
+    const trimmed = applyCutEdit(original, { type: "split", id: "all", offsetMs: 1000, newId: "halfway" });
+    expect(hasPartialAudioFade(trimmed)).toBe(true);
+    expect(hasPartialAudioFade({ ...trimmed, clips: [trimmed.clips[0]] })).toBe(false);
+    expect(hasPartialAudioFade(applyCutEdit(trimmed, { type: "volume", id: "halfway", value: 0 }))).toBe(false);
 });
 
 test("运镜关键帧锚定源画面，变速拆分或裁切后仍衔接", () => {

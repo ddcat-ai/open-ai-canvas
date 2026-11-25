@@ -80,7 +80,7 @@ export function CutPictureTools({ clip, framing, sourceMs, disabled, onChange, o
                             size="small"
                             aria-label={label}
                             min={0}
-                            max={Math.floor(clipDuration(clip) / 2) / 1000}
+                            max={Math.max(value, Math.floor(clipDuration(clip) / 2)) / 1000}
                             step={0.1}
                             disabled={disabled}
                             value={value / 1000}

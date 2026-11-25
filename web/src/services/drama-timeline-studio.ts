@@ -1,7 +1,34 @@
 import { Zip, ZipPassThrough } from "fflate";
-import { cutFades, cutFramingAt, cutLayout, cutMotionPoints, cutTransform, overlayPosition, type CutAsset, type EpisodeCut } from "@/lib/drama/episode-cut";
+import { CUT_FPS, cutFadeGain, cutFadeWindow, cutFramingAt, cutLayout, cutMotionPoints, cutTransform, overlayPosition, type CutAsset, type CutClip, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { cutAssetBlob } from "./drama-cut-media";
 import { cutCaptionTrack } from "@/lib/drama/cut-captions";
+
+function timelineFades(clip: CutClip) {
+    const window = cutFadeWindow(clip);
+    const { duration, fadeIn, fadeOut, inStart, outEnd } = window;
+    if (!fadeIn && !fadeOut) return { keys: [], volume: clip.volume, fadeIn: 0, fadeOut: 0, partial: false };
+    const edges = new Set([0, duration]);
+    for (const edge of [inStart, inStart + fadeIn, outEnd - fadeOut, outEnd]) if (edge > 0 && edge < duration) edges.add(edge);
+    const overlapStart = Math.max(0, inStart, outEnd - fadeOut);
+    const overlapEnd = Math.min(duration, inStart + fadeIn, outEnd);
+    for (let frame = Math.ceil((overlapStart * CUT_FPS) / 1000); (frame * 1000) / CUT_FPS < overlapEnd; frame++) edges.add((frame * 1000) / CUT_FPS);
+    const keys = [...edges].sort((left, right) => left - right).map((offset) => ({ time: offset / 1000, opacity: cutFadeGain(window, offset) }));
+    const peak = keys.reduce((highest, key) => Math.max(highest, key.opacity), 0);
+    if (!peak) return { keys, volume: 0, fadeIn: 0, fadeOut: 0, partial: false };
+    const firstPeak = keys.find((key) => key.opacity === peak)!;
+    const lastPeak = keys.findLast((key) => key.opacity === peak)!;
+    const entering = firstPeak.time * (1 - keys[0].opacity / peak);
+    const leaving = (duration / 1000 - lastPeak.time) * (1 - keys[keys.length - 1].opacity / peak);
+    const partial = keys.some(({ time, opacity }) => {
+        const reproduced = peak * Math.min(1, entering ? time / entering : 1, leaving ? (duration / 1000 - time) / leaving : 1);
+        return Math.abs(reproduced - opacity) > 1e-6;
+    });
+    return { keys, volume: clip.volume * peak, fadeIn: entering, fadeOut: leaving, partial };
+}
+
+export function hasPartialAudioFade(cut: EpisodeCut) {
+    return cut.clips.some((clip) => clip.volume > 0 && timelineFades(clip).partial);
+}
 
 export async function createTimelineStudioProject(cut: EpisodeCut, key: string, ratioId: string, signal: AbortSignal, progress: (text: string) => void) {
     const chunks: Blob[] = [];
@@ -38,28 +65,14 @@ export async function createTimelineStudioProject(cut: EpisodeCut, key: string, 
         }
         const visualSegments = layout.map(({ clip, start, end }) => {
             const duration = (end - start) / 1000;
-            const { fadeIn, fadeOut } = cutFades(clip);
+            const fades = timelineFades(clip);
             const base = cutTransform(cutFramingAt(clip, clip.inMs));
             const keys = new Map<number, { time: number; scale?: number; x?: number; y?: number; opacity?: number }>();
             for (const { offsetMs, ...transform } of clip.framingKeys?.length ? cutMotionPoints(clip) : []) {
                 const time = Math.min(duration, Math.round(offsetMs) / 1000);
                 keys.set(time, { time, ...transform });
             }
-            const opacityKeys = [
-                ...(fadeIn
-                    ? [
-                          [0, 0],
-                          [fadeIn / 1000, 1],
-                      ]
-                    : []),
-                ...(fadeOut
-                    ? [
-                          [duration - fadeOut / 1000, 1],
-                          [duration, 0],
-                      ]
-                    : []),
-            ];
-            for (const [time, opacity] of opacityKeys) keys.set(time, { ...keys.get(time), time, opacity });
+            for (const { time, opacity } of fades.keys) keys.set(time, { ...keys.get(time), time, opacity });
             return {
                 id: clip.id,
                 assetId: ids.get(`${clip.asset.origin}:${clip.asset.id}`),
@@ -69,11 +82,11 @@ export async function createTimelineStudioProject(cut: EpisodeCut, key: string, 
                 sourceStart: clip.inMs / 1000,
                 sourceDuration: (clip.outMs - clip.inMs) / 1000,
                 originalDuration: clip.asset.durationMs / 1000,
-                volume: clip.volume,
+                volume: fades.volume,
                 playbackRate: clip.speed ?? 1,
-                baseTransform: { ...base, rotation: 0, opacity: 1 },
-                fadeIn: fadeIn / 1000,
-                fadeOut: fadeOut / 1000,
+                baseTransform: { ...base, rotation: 0, opacity: fades.keys[0]?.opacity ?? 1 },
+                fadeIn: fades.fadeIn,
+                fadeOut: fades.fadeOut,
                 keyframes: [...keys.values()].sort((left, right) => left.time - right.time),
                 audioSeparated: false,
             };

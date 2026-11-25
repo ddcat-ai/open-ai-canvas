@@ -1,7 +1,21 @@
 export type CutAsset = { id: string; origin: "episode" | "file"; name: string; durationMs: number; segmentIndex?: number; posterId?: string };
 export type CutFraming = { scale: number; panX: number; panY: number };
 export type CutFramingKey = { sourceMs: number; framing: CutFraming };
-export type CutClip = { id: string; asset: CutAsset; inMs: number; outMs: number; volume: number; caption: string; speed?: number; framing?: CutFraming; framingKeys?: CutFramingKey[]; fadeInMs?: number; fadeOutMs?: number };
+export type CutClip = {
+    id: string;
+    asset: CutAsset;
+    inMs: number;
+    outMs: number;
+    volume: number;
+    caption: string;
+    speed?: number;
+    framing?: CutFraming;
+    framingKeys?: CutFramingKey[];
+    fadeInMs?: number;
+    fadeOutMs?: number;
+    fadeInAnchorMs?: number;
+    fadeOutAnchorMs?: number;
+};
 export type CutMusic = { asset: CutAsset; startMs: number; volume: number };
 export type CutCue = { id: string; startMs: number; endMs: number; text: string };
 export type CutOverlay = { asset: CutAsset; startMs: number; durationMs: number; corner: "tl" | "tr" | "bl" | "br"; scale: number };
@@ -11,6 +25,7 @@ export type CutEdit =
     | { type: "remove"; id: string }
     | { type: "move"; id: string; to: number }
     | { type: "split"; id: string; offsetMs: number; newId: string }
+    | { type: "splitEqual"; id: string; newIds: string[] }
     | { type: "trim"; id: string; inMs: number; outMs: number }
     | { type: "speed"; id: string; speed: number }
     | { type: "framing"; id: string; framing: CutFraming }
@@ -72,17 +87,57 @@ export function cutFramingKeyNear(clip: CutClip, sourceMs: number) {
     return clip.framingKeys?.find((key) => key.sourceMs >= clip.inMs && key.sourceMs <= clip.outMs && Math.abs(key.sourceMs - sourceMs) <= halfFrame);
 }
 
+export function clipOffsetAt(clip: CutClip, sourceMs: number) {
+    const speed = clip.speed ?? 1;
+    return Math.round(sourceMs / speed) - Math.round(clip.inMs / speed);
+}
+
 export function clipDuration(clip: CutClip) {
-    return Math.round((clip.outMs - clip.inMs) / (clip.speed ?? 1));
+    return clipOffsetAt(clip, clip.outMs);
 }
 
 export function sourceAt(clip: CutClip, offsetMs: number) {
-    return Math.max(clip.inMs, Math.min(clip.outMs, clip.inMs + Math.round(offsetMs * (clip.speed ?? 1))));
+    if (offsetMs <= 0) return clip.inMs;
+    if (offsetMs >= clipDuration(clip)) return clip.outMs;
+    const speed = clip.speed ?? 1;
+    const sourceMs = Math.round((Math.round(clip.inMs / speed) + offsetMs) * speed);
+    return Math.max(clip.inMs, Math.min(clip.outMs, sourceMs));
+}
+
+export function canSplitClip(clip: CutClip, offsetMs: number) {
+    const point = sourceAt(clip, offsetMs);
+    return point - clip.inMs >= MIN_CUT_MS && clip.outMs - point >= MIN_CUT_MS;
+}
+
+export function maxEqualCutParts(clip: CutClip) {
+    return Math.floor((clip.outMs - clip.inMs) / MIN_CUT_MS);
+}
+
+export function cutFadeWindow(clip: CutClip) {
+    const duration = clipDuration(clip);
+    const max = Math.floor(duration / 2);
+    return {
+        duration,
+        inStart: clipOffsetAt(clip, clip.fadeInAnchorMs ?? clip.inMs),
+        outEnd: clipOffsetAt(clip, clip.fadeOutAnchorMs ?? clip.outMs),
+        fadeIn: clip.fadeInAnchorMs === undefined ? Math.min(clip.fadeInMs ?? 0, max) : (clip.fadeInMs ?? 0),
+        fadeOut: clip.fadeOutAnchorMs === undefined ? Math.min(clip.fadeOutMs ?? 0, max) : (clip.fadeOutMs ?? 0),
+    };
+}
+
+export function cutFadeGain(window: ReturnType<typeof cutFadeWindow>, offset: number) {
+    const { inStart, outEnd, fadeIn, fadeOut } = window;
+    const rising = fadeIn ? Math.max(0, Math.min(1, (offset - inStart) / fadeIn)) : 1;
+    const falling = fadeOut ? Math.max(0, Math.min(1, (outEnd - offset) / fadeOut)) : 1;
+    return rising * falling;
 }
 
 export function cutFades(clip: CutClip) {
-    const max = Math.floor(clipDuration(clip) / 2);
-    return { fadeIn: Math.min(clip.fadeInMs ?? 0, max), fadeOut: Math.min(clip.fadeOutMs ?? 0, max) };
+    const { duration, inStart, outEnd, fadeIn, fadeOut } = cutFadeWindow(clip);
+    return {
+        fadeIn: Math.max(0, Math.min(duration, inStart + fadeIn) - Math.max(0, inStart)),
+        fadeOut: Math.max(0, Math.min(duration, outEnd) - Math.max(0, outEnd - fadeOut)),
+    };
 }
 
 export function overlayPosition(overlay: CutOverlay) {
@@ -127,11 +182,33 @@ export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
             clips.splice(index, 1);
             clips.splice(edit.to, 0, clip);
             break;
-        case "split": {
-            const point = sourceAt(clip, edit.offsetMs);
-            if (point - clip.inMs < MIN_CUT_MS || clip.outMs - point < MIN_CUT_MS) return project;
-            clips.splice(index, 1, { ...clip, outMs: point, fadeOutMs: 0 }, { ...clip, id: edit.newId, inMs: point, fadeInMs: 0 });
-            break;
+        case "split":
+        case "splitEqual": {
+            const newIds = edit.type === "split" ? [edit.newId] : edit.newIds;
+            const count = newIds.length + 1;
+            if (count < 2 || count > maxEqualCutParts(clip) || (edit.type === "split" && !canSplitClip(clip, edit.offsetMs))) return project;
+            const ids = new Set([...clips.map((item) => item.id), ...newIds]);
+            if (ids.size !== clips.length + newIds.length || newIds.includes("")) return project;
+            const points = edit.type === "split" ? [sourceAt(clip, edit.offsetMs)] : newIds.map((_, part) => clip.inMs + Math.round(((part + 1) * (clip.outMs - clip.inMs)) / count));
+            const edges = [clip.inMs, ...points, clip.outMs];
+            const { inStart, outEnd, fadeIn, fadeOut } = cutFadeWindow(clip);
+            const parts = [clip.id, ...newIds].map((id, part) => {
+                const inMs = edges[part];
+                const outMs = edges[part + 1];
+                const keepIn = fadeIn > 0 && clipOffsetAt(clip, inMs) < inStart + fadeIn;
+                const keepOut = fadeOut > 0 && clipOffsetAt(clip, outMs) > outEnd - fadeOut;
+                return {
+                    ...clip,
+                    id,
+                    inMs,
+                    outMs,
+                    fadeInMs: keepIn ? fadeIn : 0,
+                    fadeInAnchorMs: keepIn ? (clip.fadeInAnchorMs ?? clip.inMs) : undefined,
+                    fadeOutMs: keepOut ? fadeOut : 0,
+                    fadeOutAnchorMs: keepOut ? (clip.fadeOutAnchorMs ?? clip.outMs) : undefined,
+                };
+            });
+            return { ...project, clips: [...clips.slice(0, index), ...parts, ...clips.slice(index + 1)] };
         }
         case "speed":
             if (!CUT_SPEEDS.includes(edit.speed) || (clip.speed ?? 1) === edit.speed) return project;
@@ -157,10 +234,13 @@ export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
         case "duplicate":
             clips.splice(index + 1, 0, { ...clip, id: edit.newId });
             break;
-        case "fade":
-            if (!Number.isFinite(edit.ms) || edit.ms < 0 || edit.ms > clipDuration(clip) / 2) return project;
-            clips[index] = { ...clip, [edit.edge]: edit.ms };
+        case "fade": {
+            const entering = edit.edge === "fadeInMs";
+            const existing = cutFades(clip);
+            if (!Number.isFinite(edit.ms) || edit.ms < 0 || edit.ms > Math.max(clipDuration(clip) / 2, entering ? existing.fadeIn : existing.fadeOut)) return project;
+            clips[index] = { ...clip, [edit.edge]: edit.ms, [entering ? "fadeInAnchorMs" : "fadeOutAnchorMs"]: edit.ms > clipDuration(clip) / 2 ? (entering ? clip.inMs : clip.outMs) : undefined };
             break;
+        }
         case "trim":
             if (!Number.isFinite(edit.inMs) || !Number.isFinite(edit.outMs) || edit.inMs < 0 || edit.outMs > clip.asset.durationMs || edit.outMs - edit.inMs < MIN_CUT_MS || (edit.inMs === clip.inMs && edit.outMs === clip.outMs)) return project;
             clips[index] = { ...clip, inMs: edit.inMs, outMs: edit.outMs };

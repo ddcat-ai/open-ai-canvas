@@ -1,37 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { Film } from "lucide-react";
-import { clipDuration, CUT_FPS, cutFades, cutFrameSize, cutTransform, overlayPosition, sourceAt, type CutAsset, type CutClip, type CutFraming, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
+import { clipDuration, clipOffsetAt, CUT_FPS, cutFadeGain, cutFadeWindow, cutFrameSize, cutTransform, overlayPosition, sourceAt, type CutAsset, type CutClip, type CutFraming, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
 import { paintCutCaption } from "@/lib/drama/cut-caption";
 import { cutAssetUrl } from "@/services/drama-cut-media";
 
 function useCutUrl(asset: CutAsset | undefined, storageKey: string) {
-    const [state, setState] = useState({ id: "", url: "", error: "" });
+    const [state, setState] = useState<{ storageKey: string; origin: CutAsset["origin"]; id: string; url: string; error: string }>();
+    const id = asset?.id;
+    const origin = asset?.origin;
+    const name = asset?.name;
     useEffect(() => {
-        if (!asset) return;
+        if (!id || !origin || name === undefined) return;
+        const identity = { storageKey, origin, id };
         let live = true;
         let release: (() => void) | undefined;
-        void cutAssetUrl(asset, storageKey)
+        void cutAssetUrl({ id, origin, name }, storageKey)
             .then((source) => {
                 if (!live) {
                     source.release();
                     return;
                 }
                 release = source.release;
-                setState({ id: asset.id, url: source.url, error: "" });
+                setState({ ...identity, url: source.url, error: "" });
             })
             .catch((reason) => {
-                if (live) setState({ id: asset.id, url: "", error: reason instanceof Error ? reason.message : "素材读取失败" });
+                if (live) setState({ ...identity, url: "", error: reason instanceof Error ? reason.message : "素材读取失败" });
             });
         return () => {
             live = false;
             release?.();
         };
-    }, [asset, storageKey]);
-    return state.id === asset?.id ? state : { url: "", error: "" };
+    }, [id, origin, name, storageKey]);
+    return state && state.storageKey === storageKey && state.id === id && state.origin === origin ? state : { url: "", error: "" };
 }
 
 export function CutPreview({
     active,
+    nextClip,
     framing,
     caption,
     storageKey,
@@ -46,6 +51,7 @@ export function CutPreview({
     onError,
 }: {
     active?: { clip: CutClip; start: number; end: number };
+    nextClip?: CutClip;
     framing: CutFraming;
     caption: string;
     storageKey: string;
@@ -64,6 +70,7 @@ export function CutPreview({
     const insetVideo = useRef<HTMLVideoElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const clock = useRef(position);
+    const handoff = useRef<{ clipId: string; seekSerial: number; url: string } | null>(null);
     clock.current = position;
     const videoSrc = useCutUrl(active?.clip.asset, storageKey);
     const musicSrc = useCutUrl(music?.asset, storageKey);
@@ -72,11 +79,11 @@ export function CutPreview({
     callbacks.current = { onTime, onEnd, onError };
     const { width, height } = cutFrameSize(ratio);
     const clip = active?.clip;
+    const contiguousNextId = clip && nextClip && nextClip.asset.origin === clip.asset.origin && nextClip.asset.id === clip.asset.id && nextClip.inMs === clip.outMs ? nextClip.id : undefined;
     const start = active?.start ?? 0;
     const offset = Math.max(0, position - start);
     const duration = clip ? clipDuration(clip) : 0;
-    const { fadeIn, fadeOut } = clip ? cutFades(clip) : { fadeIn: 0, fadeOut: 0 };
-    const gain = Math.max(0, Math.min(1, fadeIn ? offset / fadeIn : 1, fadeOut ? (duration - offset) / fadeOut : 1));
+    const gain = clip ? cutFadeGain(cutFadeWindow(clip), offset) : 1;
     const transform = cutTransform(framing);
     const insetOffset = overlay ? position - overlay.startMs : 0;
     const insetVisible = !!overlay && insetOffset >= 0 && insetOffset < overlay.durationMs;
@@ -88,21 +95,35 @@ export function CutPreview({
         const element = video.current;
         if (!element || !clip || !videoSrc.url) return;
         let live = true;
+        const previous = handoff.current;
+        handoff.current = null;
+        function seekToClock() {
+            if (!live || !element || !clip) return;
+            const target = sourceAt(clip, clock.current - start) / 1000;
+            if (Math.abs(element.currentTime - target) >= 0.0005) element.currentTime = target;
+        }
         function sync() {
             if (!live || !element || !clip) return;
             element.playbackRate = clip.speed ?? 1;
-            element.currentTime = sourceAt(clip, clock.current - start) / 1000;
-            if (playing)
+            if (!playing) {
+                element.pause();
+                if (element.seeking) element.addEventListener("seeked", seekToClock, { once: true });
+                else seekToClock();
+                return;
+            }
+            const continuous = previous?.clipId === clip.id && previous.seekSerial === seekSerial && previous.url === videoSrc.url;
+            if (!continuous || element.paused) seekToClock();
+            if (element.paused)
                 void element.play().catch((reason) => {
                     if (live && reason?.name !== "AbortError") callbacks.current.onError("预览播放失败，请检查源视频");
                 });
-            else element.pause();
         }
         if (element.readyState >= 1) sync();
         else element.addEventListener("loadedmetadata", sync, { once: true });
         return () => {
             live = false;
             element.removeEventListener("loadedmetadata", sync);
+            element.removeEventListener("seeked", seekToClock);
         };
     }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, seekSerial, playing]);
     useEffect(() => {
@@ -118,22 +139,23 @@ export function CutPreview({
             if (!element.paused && !element.seeking) {
                 const time = Math.round(element.currentTime * 1000);
                 if (time >= clip.outMs) {
-                    element.pause();
+                    if (contiguousNextId) handoff.current = { clipId: contiguousNextId, seekSerial, url: videoSrc.url };
+                    else element.pause();
                     callbacks.current.onEnd();
                     return;
                 }
-                const elapsed = (time - clip.inMs) / (clip.speed ?? 1);
+                const elapsed = Math.min(duration - 1, clipOffsetAt(clip, time));
                 const currentFrame = Math.floor((elapsed * CUT_FPS) / 1000);
                 if (elapsed >= 0 && currentFrame !== lastFrame) {
                     lastFrame = currentFrame;
-                    callbacks.current.onTime(start + Math.round(elapsed));
+                    callbacks.current.onTime(start + elapsed);
                 }
             }
             frame = requestAnimationFrame(tick);
         }
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
-    }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, playing, seekSerial]);
+    }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, duration, contiguousNextId, playing, seekSerial]);
     useEffect(() => {
         const element = audio.current;
         if (!element || !music || !musicSrc.url) return;
@@ -177,7 +199,7 @@ export function CutPreview({
             <div className="cut-frame" style={{ aspectRatio: `${width}/${height}`, width: `min(100cqw, ${(width / height) * 100}cqh)` }}>
                 {clip && videoSrc.url ? (
                     <video
-                        key={clip.id}
+                        key={videoSrc.url}
                         ref={video}
                         src={videoSrc.url}
                         playsInline
