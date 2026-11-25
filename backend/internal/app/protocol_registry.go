@@ -248,43 +248,43 @@ func (s *Service) PluginsForUser(actor *model.User) ([]PluginView, error) {
 }
 
 func (s *Service) InstallPlugin(data []byte, fileName string) (PluginView, error) {
+	result, err := s.installPlugin(data, fileName)
+	return result.PluginView, err
+}
+
+func (s *Service) installPlugin(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
 	if s.pluginRuntime == nil {
-		return PluginView{}, fmt.Errorf("插件运行时未初始化")
+		return pluginInstallResult{}, fmt.Errorf("插件运行时未初始化")
 	}
-	parsed, err := protocol.ParsePluginPackage(data)
-	if err != nil {
-		return PluginView{}, err
-	}
-	if err := s.ensurePaymentPluginLifecycle(parsed.Manifest); err != nil {
-		return PluginView{}, err
-	}
-	plugin, err := s.pluginRuntime.install(data, fileName)
-	if err == nil {
+	result, err := s.pluginRuntime.install(data, fileName, append(checks, s.ensurePaymentPluginLifecycle)...)
+	if err == nil && result.changed {
 		s.invalidateRouteCatalog()
 		s.refreshPaymentRegistry()
 	}
-	return plugin, err
+	return result, err
 }
 
 func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName string) (PluginView, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return PluginView{}, err
 	}
-	parsed, err := protocol.ParsePluginPackage(data)
+	result, err := s.installPlugin(data, fileName, func(manifest protocol.Manifest) error {
+		if _, reserved := officialApplicationPolicies[manifest.Metadata.ID]; reserved {
+			return NewAppError(CodeConflict, "该插件 ID 由官方应用保留。")
+		}
+		if _, reserved := systemPaymentPolicies[manifest.Metadata.ID]; reserved && !isPaymentPluginManifest(manifest) {
+			return NewAppError(CodeConflict, "该插件 ID 由系统支付插件保留。")
+		}
+		return nil
+	})
 	if err != nil {
 		return PluginView{}, err
 	}
-	if _, reserved := officialApplicationPolicies[parsed.Manifest.Metadata.ID]; reserved {
-		return PluginView{}, fmt.Errorf("插件 ID %q 由官方应用保留", parsed.Manifest.Metadata.ID)
-	}
-	if _, reserved := systemPaymentPolicies[parsed.Manifest.Metadata.ID]; reserved && !isPaymentPluginManifest(parsed.Manifest) {
-		return PluginView{}, fmt.Errorf("插件 ID %q 由系统支付插件保留", parsed.Manifest.Metadata.ID)
-	}
-	plugin, err := s.InstallPlugin(data, fileName)
-	if err != nil {
-		return PluginView{}, err
-	}
+	plugin := result.PluginView
 	plugin.Management = pluginManagementFromView(plugin)
+	if !result.changed {
+		return plugin, nil
+	}
 	now := time.Now()
 	state := &model.PluginPlatformState{PluginID: plugin.Manifest.ID, Available: plugin.Status == "enabled", UpdatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}
 	if err := s.repo.SavePluginPlatformState(state); err != nil {

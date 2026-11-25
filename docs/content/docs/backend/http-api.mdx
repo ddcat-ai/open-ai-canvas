@@ -618,6 +618,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 `GET /plugins/catalog?scope=admin.system-channel` 在 provider 的 `releases[]` 返回已安装的可选发行版，包含 `pluginId`、`version`、`sha256`、`current`、创建与轮询路径，以及该版声明的图片参数、工作流、`videoModes`、`videoOutputs`。管理端保存、测试或导入渠道模型使用 `protocol` 和 `protocolRelease`（完整 SHA-256）。同一渠道可同时绑定多个版本。旧模型的 `protocolRelease` 为空时，公开目录和新任务使用本实例当前可用的发行版，无需回填；已有摘要则只匹配该版本。新任务入队时由服务端记录实际选中的摘要，后续轮询不会跟随升级。
 
+管理员可向 `POST /plugins` 提交 multipart `file` 字段上传 `.yingce-plugin`。空文件、损坏的 ZIP 和当前后端无法识别的插件清单返回 `400 invalid_argument`。重复上传同一请求插件的相同版本和 SHA-256 返回已安装记录，包括内置的请求插件。同版本内容冲突或覆盖内置请求插件返回 `409 conflict`。
+
 渠道模型创建、更新、管理列表、公开目录和会话模型价格信息均使用 `description` 表达模型描述。服务端去除首尾空白后限制为 500 字，允许空字符串清除描述；无管理员权限或超长内容拒绝保存。创作端二级选项常驻展示该字段，不依赖悬浮 Tooltip；未填写的系统模型不按名称生成宣传文案。
 
 以上模型接口同时使用 `tags: [{ text, color }]` 传递有序展示标签，例如 `[{"text":"限时特价","color":"purple"},{"text":"官方1折","color":"gold"}]`。最多 5 个，文字去除首尾空白后为 1–12 字且不可重复；颜色仅接受 `purple`、`blue`、`green`、`gold`、`orange`、`pink`。创建/更新由管理员操作，非法标签拒绝整个保存；提交 `tags: []`（或省略字段）清空标签。用户模型选择器在对应二级渠道项中常驻展示，标签不参与路由、价格计算或权限判断。
