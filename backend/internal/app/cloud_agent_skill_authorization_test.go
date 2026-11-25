@@ -280,6 +280,53 @@ func TestCloudAgentSkillCachedReadChecksCurrentAvailability(t *testing.T) {
 	}
 }
 
+func TestRetiredSkillWorksInExistingProjectAndInstalledAgent(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	skillAdministratorFixture(t, db, "author")
+	const body = "# 分镜方法\n\n逐镜检查动线"
+	const filePath, reference = "cards/old-shot.md", "同场戏沿用上一镜的运动方向"
+	skill, err := service.CreateSkill("author", SkillMutationRequest{SkillName: "旧版分镜方法", Description: "旧项目指定的文件", Instruction: body, Tag: "drama"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := reference
+	edited, err := service.EditSkillPackageFiles("author", skill.SkillID, SkillPackageEditRequest{BaseVersionID: skill.VersionID, Operations: []SkillPackageFileOperation{{Op: "write", Path: filePath, Content: &text}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetSkillAdded("user", skill.SkillID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.UpdateSkillStatus(skill.SkillID, model.SkillStatusRetired); err != nil {
+		t.Fatal(err)
+	}
+	ref := &DramaSkillRef{SkillID: skill.SkillID, Path: filePath}
+	writing, err := service.dramaWritingSkill("user", ref, "分镜")
+	if err != nil || writing.Content != reference {
+		t.Fatalf("project could not read its original skill file: %+v, %v", writing, err)
+	}
+	pool, err := service.cloudAgentBuildSkillPool("user", "", []string{skill.SkillID})
+	if err != nil || pool.Versions[skill.SkillID] != edited.Skill.VersionID {
+		t.Fatalf("pinned retired skill unavailable: %+v, %v", pool, err)
+	}
+	state := &cloudAgentRuntime{SkillVersions: pool.Versions}
+	call := skillFeedbackCall(skill.SkillID, filePath)
+	result, err := cloudAgentReadToolCached(service.repo, "user", state, call, service)
+	if err != nil || result.(map[string]any)["content"] != reference {
+		t.Fatalf("Agent could not use installed reference: %+v, %v", result, err)
+	}
+	prompt, err := service.EcommerceSkillPrompt("user", []string{skill.SkillID})
+	if err != nil || !strings.Contains(prompt, body) {
+		t.Fatalf("ecommerce did not receive the installed skill: %q, %v", prompt, err)
+	}
+	if err := service.repo.UpdateSkillStatus(skill.SkillID, model.SkillStatusDisabled); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloudAgentReadToolCached(service.repo, "user", state, call, service); err == nil {
+		t.Fatal("cached Agent reference remained available after administrator disabled the retired skill")
+	}
+}
+
 func TestCloudAgentSkillAuthorizationPiSessionAndCallbacksRejectDisabledAccount(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	s.legacyCloudAgentRootTask = false

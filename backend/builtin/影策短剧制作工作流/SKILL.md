@@ -1,8 +1,8 @@
 ---
 name: 影策短剧制作工作流
-description: 将小说、故事素材或剧本整理为短剧剧本、分镜和可复用资产，并按实际能力与授权生成、核验视频。
+description: 把小说章节、故事大纲或剧本交给小影，在影策画布上整理原作事实、改编场次，并把每一镜关联到角色卡、场景和道具。可停在文字剧本、分镜表或多宫格分镜板，也可在素材就绪并获授权后逐段生成视频，按镜核对动作和接戏。
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
   author: 影策
   owner: yingce-system
   skillId: "yingce-short-drama-workflow"

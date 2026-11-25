@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="7920" viewBox="0 0 640 7920" lang="zh-CN">
+  <title>影策技能封面工作样张</title>
+  <style>
+    text { font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; fill: currentColor; }
+    .paper { color: #282b29; } .night { color: #f4f2e9; }
+    .title { font-size: 32px; font-weight: 650; } .body { font-size: 22px; font-weight: 500; }
+    .note { font-size: 16px; } .code { font: 15px Menlo, Consolas, monospace; letter-spacing: 1px; }
+    .credit { font: 12px Arial, sans-serif; letter-spacing: .3px; }
+    .rule { stroke: currentColor; stroke-width: 1; opacity: .35; }
+  </style>
+  <defs>
+    <symbol id="walk" viewBox="0 0 1280 536" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/spring/1807.webp" width="1280" height="536"/></symbol>
+    <symbol id="look" viewBox="0 0 1280 536" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/spring/3250.webp" width="1280" height="536"/></symbol>
+    <symbol id="path" viewBox="0 0 1280 536" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/spring/3191.webp" width="1280" height="536"/></symbol>
+    <symbol id="face" viewBox="0 0 1280 536" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/spring/1669.webp" width="1280" height="536"/></symbol>
+    <symbol id="cave" viewBox="0 0 1280 536" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/spring/4336.webp" width="1280" height="536"/></symbol>
+    <symbol id="fly-in" viewBox="0 0 464 268" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/wing-it/sky-01.webp" width="464" height="268"/></symbol>
+    <symbol id="fly-close" viewBox="0 0 452 290" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/wing-it/sky-04.webp" width="452" height="290"/></symbol>
+    <symbol id="fly-out" viewBox="0 0 452 260" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/wing-it/sky-06.webp" width="452" height="260"/></symbol>
+    <clipPath id="cast-crop"><rect x="1548" y="164" width="420" height="216"/></clipPath>
+    <symbol id="cast-sheet" viewBox="1548 164 420 216" preserveAspectRatio="xMidYMid meet"><image href="screenshots/cast.jpg" width="2000" height="1200" clip-path="url(#cast-crop)"/></symbol>
+    <symbol id="product" viewBox="0 0 1448 1086" preserveAspectRatio="xMidYMid slice"><image href="../web/public/commerce/examples/diffuser-white-v1.png" width="1448" height="1086"/></symbol>
+    <symbol id="rim" viewBox="600 53 330 228" preserveAspectRatio="xMidYMid slice"><image href="../web/public/commerce/examples/diffuser-white-v1.png" width="1448" height="1086"/></symbol>
+    <symbol id="base" viewBox="515 760 520 225" preserveAspectRatio="xMidYMid slice"><image href="../web/public/commerce/examples/diffuser-white-v1.png" width="1448" height="1086"/></symbol>
+    <symbol id="key-prop" viewBox="0 0 220 140" preserveAspectRatio="xMidYMid meet">
+      <g transform="rotate(-24 110 70)" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round"><circle cx="60" cy="70" r="27"/><path d="M87 70h103v20h-16V78h-14v11h-13V70"/></g>
+    </symbol>
+    <pattern id="plan-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#afd1bd" stroke-opacity=".18"/></pattern>
+    <pattern id="ruler" width="16" height="14" patternUnits="userSpaceOnUse"><path d="M1 0v6" stroke="currentColor" opacity=".4"/></pattern>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#122125" stop-opacity="0"/><stop offset="1" stop-color="#0c1519" stop-opacity=".97"/></linearGradient>
+    <path id="wave" d="M0 0h5m3 0v-4 8m5-12v16m5-23v30m5-25v20m5-28v36m5-25v14m5-11v8m5-15v22m5-32v42m5-35v28m5-24v20m5-18v16m5-11v6m5-4v2m5-6v10m5-14v18m5-27v36m5-31v26m5-22v18m5-15v12m5-8v4m4-2h6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+    <g id="spring-by"><text class="credit">Spring · © Blender Foundation · CC BY 4.0</text></g>
+  </defs>
+
+  <svg id="scene-adaptation" y="0" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f2eee4"/><svg x="384" width="256" height="360" viewBox="245 0 381 536" preserveAspectRatio="xMidYMid slice"><image href="../web/public/welcome/spring/3191.webp" width="1280" height="536"/></svg>
+    <text x="30" y="49" class="code" fill="#6e6654">EXT. / 山径 / 日</text><path class="rule" d="M30 66h320"/>
+    <text x="30" y="103" class="note" style="fill:#786e5d">原文</text><text x="30" y="143" class="body">她听见了山里的动静。</text>
+    <path d="M30 169h34" stroke="#b85b39" stroke-width="4"/>
+    <text x="30" y="210" class="note" style="fill:#786e5d">场次动作</text><text x="30" y="254" class="title">脚步停住。</text><text x="30" y="289" class="body">她握紧手杖，抬头。</text>
+    <use href="#spring-by" x="30" y="337"/>
+  </svg>
+
+  <svg id="camera-floorplan" y="360" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#183e36"/><rect width="640" height="360" fill="url(#plan-grid)"/>
+    <text x="26" y="39" class="code">INT. / 双人对话</text><path d="M24 62h592v241H24z" fill="none" stroke="#85a695" stroke-width="2"/>
+    <path d="M74 141h501" stroke="#c9d7ba" stroke-dasharray="7 7"/><text x="509" y="122" class="note">视线轴</text>
+    <g fill="#c0d8bd" fill-opacity=".17" stroke="#c9d7ba"><path d="M287 261 161 124 473 124z"/><path d="M455 263 179 126 222 110z"/></g>
+    <g fill="#e8dfbd" stroke="#22453b" stroke-width="4"><circle cx="185" cy="140" r="19"/><circle cx="452" cy="140" r="19"/></g>
+    <g fill="#edaf76"><path d="m200 138 16 4-16 6zm238 1-16 4 16 6z"/><path d="m284 250 14 16-14 12-14-16zm166 6 18 4-3 18-18-4z"/></g>
+    <text x="177" y="106" class="code">A</text><text x="446" y="106" class="code">B</text>
+    <text x="215" y="294" class="note">双人 · 35 mm</text><text x="421" y="294" class="note">反应 · 85 mm</text>
+    <text x="26" y="336" class="body">反打机位留在轴线同侧</text>
+  </svg>
+
+  <svg id="continuity-board" y="720" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#ecece5"/><text x="28" y="43" class="code">CAST / 林逸</text><text x="612" y="43" text-anchor="end" class="note">常服 · 场 01–04</text>
+    <rect x="26" y="63" width="588" height="211" fill="#fafafa"/><use href="#cast-sheet" x="35" y="64" width="570" height="204"/>
+    <path class="rule" d="M26 286h588 M236 300v39 M435 300v39"/><text x="31" y="325" class="body">高束长发</text><text x="259" y="325" class="body">青灰外袍</text><text x="454" y="325" class="body">深色束腰</text>
+  </svg>
+
+  <svg id="shot-board" y="1080" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#edece3"/><text x="25" y="40" class="code">SC. 03 / 森林外景</text><text x="615" y="40" text-anchor="end" class="code">00:00 → 00:04</text>
+    <use href="#walk" x="24" y="60" width="290" height="177"/><use href="#look" x="326" y="60" width="290" height="177"/>
+    <text x="25" y="274" class="body">首帧 · 人在谷口</text><text x="327" y="274" class="body">尾帧 · 抬眼望向右侧</text>
+    <path class="rule" d="M25 294h590"/><use href="#spring-by" x="25" y="329"/>
+  </svg>
+
+  <svg id="prompt-timeline" y="1440" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#1a2b2c"/><use href="#look" width="640" height="257"/><rect y="134" width="640" height="125" fill="url(#shade)"/>
+    <text x="28" y="221" class="title">她忽然抬眼。</text><path d="M28 253h584" stroke="#c8d7cb" stroke-width="2"/>
+    <g fill="#f5bf82"><circle cx="28" cy="253" r="5"/><circle cx="221" cy="253" r="5"/><circle cx="414" cy="253" r="5"/></g>
+    <g class="code"><text x="28" y="279">0.0 s</text><text x="221" y="279">1.5 s</text><text x="414" y="279">3.0 s</text></g>
+    <g class="body"><text x="28" y="309">停下脚步</text><text x="221" y="309">微微上摇</text><text x="414" y="309">风声渐弱</text></g><use href="#spring-by" x="28" y="343"/>
+  </svg>
+
+  <svg id="reference-frames" y="1800" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#25272c"/><text x="27" y="40" class="code">H3 / 多参考模式</text><text x="613" y="40" text-anchor="end" class="code">SHOT 04</text>
+    <use href="#face" x="27" y="60" width="168" height="162"/><use href="#cave" x="207" y="60" width="168" height="162"/><use href="#look" x="387" y="60" width="225" height="162"/>
+    <path d="M27 235h168m12 0h168m12 0h225" stroke="#ebac83" stroke-width="3"/>
+    <g class="body"><text x="27" y="269">人物外观</text><text x="207" y="269">环境参考</text><text x="387" y="269">表演终点</text></g>
+    <text x="27" y="310" class="note">先固定人物与场地，再写抬头动作。</text><use href="#spring-by" x="27" y="340"/>
+  </svg>
+
+  <svg id="product-sheet" y="2160" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#e9e5da"/><rect x="22" y="21" width="355" height="318" fill="white"/><use href="#product" x="48" y="28" width="306" height="273"/>
+    <use href="#rim" x="390" y="22" width="228" height="121"/><use href="#base" x="390" y="188" width="228" height="118"/>
+    <text x="42" y="322" class="body">正面轮廓</text><text x="399" y="169" class="note">A / 口沿</text><text x="399" y="333" class="note">B / 底座接缝</text>
+  </svg>
+
+  <svg id="product-proof" y="2520" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f4eee3"/><text x="26" y="46" class="body">要展示什么？形体与拼接细节。</text><path class="rule" d="M26 65h588"/>
+    <use href="#product" x="25" y="84" width="186" height="151"/><use href="#rim" x="226" y="84" width="186" height="151"/><use href="#base" x="427" y="84" width="186" height="151"/>
+    <g class="code" style="fill:#8b5647"><text x="25" y="261">0–2 s</text><text x="226" y="261">2–4 s</text><text x="427" y="261">4–6 s</text></g>
+    <g class="body"><text x="25" y="300">交代全貌</text><text x="226" y="300">靠近口沿</text><text x="427" y="300">停在接缝</text></g>
+  </svg>
+
+  <svg id="product-camera" y="2880" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f1efe8"/><rect x="19" y="18" width="278" height="324" fill="#fff"/><use href="#product" x="35" y="58" width="245" height="246"/>
+    <text x="317" y="52" class="code">TOP VIEW</text><circle cx="472" cy="182" r="72" fill="none" stroke="#a2aaa4" stroke-dasharray="4 6"/>
+    <path d="M364 180a108 72 0 0 0 184 51" fill="none" stroke="#1d6c61" stroke-width="5"/><path d="m534 228 22-4-7 20" fill="#1d6c61"/>
+    <circle cx="472" cy="182" r="26" fill="#dfd8c6" stroke="#817d6e"/><circle cx="472" cy="182" r="7" fill="#817d6e"/>
+    <g fill="#254f49"><path d="m349 168 18 6v16l-18 7zm207 61 15 8-6 14-17-4z"/></g>
+    <text x="324" y="158" class="code">A</text><text x="576" y="249" class="code">B</text>
+    <text x="317" y="300" class="body">固定主体，弧线绕拍</text><text x="317" y="329" class="note">在 B 位停住再切特写</text>
+  </svg>
+
+  <svg id="product-opening" y="3240" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#ecd5bd"/><use href="#rim" width="265" height="249"/><use href="#product" x="271" width="369" height="249"/>
+    <rect x="12" y="15" width="84" height="31" fill="#253732"/><rect x="283" y="15" width="84" height="31" fill="#253732"/>
+    <g class="code" style="color:#fff"><text x="22" y="37">0.0 s</text><text x="293" y="37">1.5 s</text></g>
+    <text x="25" y="290" class="body">猜轮廓</text><text x="292" y="290" class="body">拉远，揭示全貌</text><path d="M26 312h586" stroke="#90573c" stroke-width="2"/>
+    <text x="26" y="340" class="note">先用细节提问，在前三秒兑现答案。</text>
+  </svg>
+
+  <svg id="continuity-review" y="3600" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#ede9dc"/><use href="#face" x="23" y="22" width="291" height="196"/>
+    <g transform="translate(616 22) scale(-1 1)"><use href="#face" width="291" height="196"/></g>
+    <g fill="none" stroke="#f5bd75" stroke-width="4" stroke-linecap="round"><path d="M229 134c-24-4-28-47-11-65 18-19 48-17 55 8 10 31-18 65-44 57z"/><path d="M388 140c-29-14-29-39-19-62 13-24 53-25 64-2 13 28-13 76-45 64z"/></g>
+    <text x="25" y="250" class="code">SHOT A</text><text x="325" y="250" class="code">SHOT B / 示意翻转</text>
+    <text x="25" y="291" class="body">检查手杖所在画面侧，记录左右跳变。</text><path class="rule" d="M25 307h590"/><use href="#spring-by" x="25" y="337"/>
+  </svg>
+
+  <svg id="shot-breakdown" y="3960" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#142934"/><text x="25" y="38" class="code">镜长记录 / 8 秒练习</text>
+    <use href="#walk" x="24" y="56" width="284" height="162"/><use href="#path" x="313" y="56" width="180" height="162"/><use href="#look" x="498" y="56" width="118" height="162"/>
+    <path d="M24 238h284m5 0h180m5 0h118" fill="none" stroke="#edbd83" stroke-width="5"/>
+    <g class="body"><text x="24" y="276">远景</text><text x="313" y="276">全身</text><text x="498" y="276">近景</text></g>
+    <g class="code"><text x="24" y="306">4.0 s</text><text x="313" y="306">2.5 s</text><text x="498" y="306">1.5 s</text></g><use href="#spring-by" x="24" y="342"/>
+  </svg>
+
+  <svg id="episode-handoff" y="4320" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f3ecdc"/><rect x="320" width="320" height="360" fill="#233e40"/>
+    <text x="29" y="45" class="code">EP. 05 / 末场</text><text x="348" y="45" class="code" style="fill:#edf1df">EP. 06 / 开场</text>
+    <use href="#key-prop" x="45" y="63" width="218" height="152" style="color:#8d5b33"/>
+    <g stroke="#d0b187" fill="none" stroke-width="5" transform="translate(382 62)"><path d="M20 119V12h107v107M32 116l63-15V23l-63-10z"/><path d="M72 64h8" stroke-linecap="round"/><path d="m127 117 32 14m-133 4 70-18" stroke-width="2"/></g>
+    <text x="29" y="254" class="body">钥匙少了一把。</text><text x="348" y="254" class="body" style="fill:#edf1df">隔壁的门开了。</text>
+    <path d="M29 286h262m57 0h261" stroke="#ad9d7f"/><text x="29" y="322" class="note">留下具体疑问</text><text x="348" y="322" class="note" style="fill:#edf1df">用可见行动接住疑问</text>
+  </svg>
+
+  <svg id="dialogue-tracks" y="4680" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#1d3035"/><text x="25" y="39" class="code">00:00:01,200 → 00:00:03,600</text><text x="25" y="85" class="title">“等等，我听见了。”</text>
+    <path d="M25 105h590" class="rule"/><rect x="111" y="116" width="502" height="13" fill="url(#ruler)"/>
+    <text x="26" y="172" class="body">人声</text><rect x="176" y="135" width="344" height="59" rx="4" fill="#3d665c"/>
+    <g style="color:#d1e2ac"><use href="#wave" transform="translate(186 164) scale(1.25 1)"/><use href="#wave" transform="translate(332 164) scale(1.5 .8)"/></g>
+    <text x="26" y="248" class="body">配乐</text><rect x="113" y="212" width="500" height="60" rx="4" fill="#37566b"/>
+    <path d="M124 227h34l23 26h328l26-26h64" fill="none" stroke="#b5d3e5" stroke-width="3"/><g fill="#e2dcc5"><circle cx="158" cy="227" r="4"/><circle cx="181" cy="253" r="4"/><circle cx="509" cy="253" r="4"/><circle cx="535" cy="227" r="4"/></g>
+    <text x="112" y="316" class="note">台词起时压低配乐，尾音后回升。</text>
+  </svg>
+
+  <svg id="comic-beats" y="5040" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f2e4bf"/><text x="25" y="43" class="code">哑剧练习 / 单一飞行动作</text>
+    <use href="#fly-in" x="23" y="63" width="180" height="165"/><use href="#fly-close" x="209" y="63" width="221" height="165"/><use href="#fly-out" x="436" y="63" width="180" height="165"/>
+    <g class="body"><text x="25" y="266">小点入画</text><text x="212" y="266">猛然逼近</text><text x="438" y="266">缩成小点</text></g>
+    <path d="M25 289h590" class="rule"/><text x="25" y="328" class="credit">Wing It! · Vivien Lulkowski / Blender Studio · CC BY 4.0</text>
+  </svg>
+
+  <svg id="edit-points" y="5400" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#2a2e3a"/><text x="26" y="44" class="code">J-CUT / 下场人声提前进入</text>
+    <text x="25" y="146" class="note">画面</text><rect x="83" y="73" width="292" height="100" fill="#425e65"/><rect x="380" y="73" width="233" height="100" fill="#7e504d"/>
+    <use href="#walk" x="88" y="78" width="282" height="90"/><use href="#face" x="385" y="78" width="223" height="90"/>
+    <text x="25" y="238" class="note">人声</text><rect x="83" y="188" width="189" height="74" rx="3" fill="#425e65"/><rect x="277" y="188" width="336" height="74" rx="3" fill="#97675e"/>
+    <use href="#wave" transform="translate(93 225) scale(1.42 .65)"/><use href="#wave" transform="translate(287 225) scale(1.24 .9)"/><use href="#wave" transform="translate(440 225) scale(1.35 .7)"/>
+    <path d="M274 177v96m103-208v208M274 279v9h103v-9" fill="none" stroke="#edd599" stroke-dasharray="4 4"/>
+    <text x="267" y="313" class="code">− 0.6 s</text><use href="#spring-by" x="25" y="340"/>
+  </svg>
+
+  <svg id="series-pitch" y="5760" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#e9e6db"/><rect x="28" y="22" width="584" height="316" fill="#faf7ee"/>
+    <text x="51" y="57" class="code">移动端竖屏 / 家庭悬疑</text><text x="51" y="106" class="title">《失物柜》</text>
+    <path class="rule" d="M51 127h537"/><path d="M55 224h151v-26h168v-26h167" stroke="#ad603e" stroke-width="4" fill="none"/>
+    <g fill="#ad603e"><circle cx="56" cy="224" r="5"/><circle cx="207" cy="198" r="5"/><circle cx="375" cy="172" r="5"/></g>
+    <g class="body"><text x="53" y="256">错拿钥匙</text><text x="218" y="232">认出字迹</text><text x="385" y="206">母亲来取</text></g>
+    <path class="rule" d="M51 275h537"/><text x="51" y="308" class="note">两名演员 · 单一走廊 · 一只旧物柜</text>
+  </svg>
+
+  <svg id="character-choice" y="6120" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f0e5d9"/><text x="28" y="47" class="code">母女 / 钥匙的去向</text>
+    <path d="M88 112c70 0 135-4 185 76 39 63 151 62 239 56m-426 15c95 3 153-82 236-95 66-11 123-30 190-47" fill="none" stroke="#ae715f" stroke-width="4"/>
+    <path d="M87 259c95 3 153-82 236-95 66-11 123-30 190-47" fill="none" stroke="#4a746d" stroke-width="5"/>
+    <g fill="#ae715f"><circle cx="88" cy="112" r="8"/><circle cx="512" cy="244" r="8"/></g><g fill="#4a746d"><circle cx="87" cy="259" r="8"/><circle cx="513" cy="117" r="8"/></g>
+    <g class="body"><text x="28" y="94">隐瞒</text><text x="28" y="292">追问</text><text x="531" y="121">交还</text><text x="531" y="249">倾听</text></g>
+    <rect x="233" y="137" width="142" height="53" rx="3" fill="#faf6ec" stroke="#68574c"/><text x="304" y="171" text-anchor="middle" class="body">交出钥匙</text>
+    <path class="rule" d="M28 310h584"/><text x="28" y="339" class="note">同一抉择，改变两个人的下一步行动。</text>
+  </svg>
+
+  <svg id="multimodal-cues" y="6480" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#203335"/><text x="26" y="44" class="code">SEEDANCE 2.0 / 参考分工</text>
+    <use href="#face" x="25" y="69" width="185" height="110"/><use href="#look" x="227" y="69" width="185" height="110"/>
+    <rect x="429" y="69" width="185" height="110" fill="#3e6565"/><use href="#wave" transform="translate(444 124) scale(1.28 1.24)" style="color:#c9e0ba"/>
+    <g class="body"><text x="25" y="213">@图片1</text><text x="227" y="213">@视频1</text><text x="429" y="213">@音频1</text></g>
+    <g class="note"><text x="25" y="241">固定人物形象</text><text x="227" y="241">参考抬眼动作</text><text x="429" y="241">跟随节拍</text></g>
+    <path d="M25 273h589" stroke="#9dbcb1"/><path d="M25 273h333" stroke="#dfb27e" stroke-width="5"/>
+    <text x="25" y="305" class="code">0–3 s / 停步</text><text x="364" y="305" class="code">3–5 s / 抬眼</text><use href="#spring-by" x="25" y="341"/>
+  </svg>
+
+  <svg id="comparison-sheet" y="6840" width="640" height="360" viewBox="0 0 640 360" class="paper">
+    <rect width="640" height="360" fill="#f2ede2"/><text x="26" y="46" class="body">保温杯 / 同条件测评记录</text><path class="rule" d="M26 66h588"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#387a7b" stroke-width="5"><rect x="64" y="111" width="53" height="114" rx="10"/><rect x="69" y="92" width="43" height="18" rx="4"/><path d="M70 159h41"/></g><g stroke="#a56345" stroke-width="5"><path d="M362 119q0-8 8-8h42q8 0 8 8l-4 96q0 10-10 10h-30q-10 0-10-10z"/><rect x="366" y="92" width="50" height="18" rx="4"/><path d="M369 158h45"/></g></g>
+    <text x="146" y="139" class="title">A 杯</text><text x="445" y="139" class="title">B 杯</text><text x="146" y="175" class="note">同量热水</text><text x="445" y="175" class="note">同量热水</text>
+    <text x="146" y="207" class="note">同一室温</text><text x="445" y="207" class="note">同一室温</text><path class="rule" d="M320 87v150M26 252h588"/>
+    <text x="28" y="290" class="body">同时测起始水温与 2 小时水温。</text><text x="28" y="324" class="note">先记录读数，再判断哪款适合长时间携带。</text>
+  </svg>
+
+  <svg id="live-extract" y="7200" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#263538"/><text x="27" y="45" class="code">LIVE / 带时码转写</text><path class="rule" d="M27 63h586"/>
+    <rect x="24" y="104" width="591" height="123" rx="3" fill="#3b5954"/><path d="M24 104h7v123h-7" fill="#b5c899"/>
+    <g class="code" style="color:#ced7cc"><text x="44" y="91">08:31</text><text x="44" y="146">08:42</text><text x="44" y="203">08:57</text><text x="44" y="258">09:08</text></g>
+    <g class="body"><text x="154" y="92" style="opacity:.55">欢迎刚进来的朋友。</text><text x="154" y="147">问：杯盖怎么拆洗？</text><text x="154" y="204">答：先取下这一圈密封圈。</text><text x="154" y="259" style="opacity:.55">接下来看另一个颜色。</text></g>
+    <path class="rule" d="M27 283h586"/><text x="27" y="325" class="note">保留完整问答和演示，截到下一话题之前。</text>
+  </svg>
+
+  <svg id="workbench-flow" y="7560" width="640" height="360" viewBox="0 0 640 360" class="night">
+    <rect width="640" height="360" fill="#212929"/>
+    <svg x="20" y="16" width="600" height="256" viewBox="305 516 1700 728" preserveAspectRatio="xMidYMid slice"><image href="screenshots/canvas.jpg" width="3360" height="1848"/></svg>
+    <path class="rule" d="M20 285h600"/><text x="26" y="328" class="body">角色设定</text><text x="169" y="328" class="body">→</text><text x="229" y="328" class="body">镜头参考</text><text x="370" y="328" class="body">→</text><text x="431" y="328" class="body">画布编排</text>
+  </svg>
+</svg>

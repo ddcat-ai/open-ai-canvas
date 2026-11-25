@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 	"path"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -17,6 +21,25 @@ import (
 )
 
 var builtinSkillFiles = builtinAssets.FS
+
+var builtinCoverPath = regexp.MustCompile(`^/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(webp|png|jpe?g|avif)$`)
+
+var builtinSkillCovers = sync.OnceValues(func() (map[string]string, error) {
+	data, err := builtinSkillFiles.ReadFile("curated/covers.json")
+	if err != nil {
+		return nil, err
+	}
+	var covers map[string]string
+	if err := json.Unmarshal(data, &covers); err != nil {
+		return nil, err
+	}
+	for skillID, cover := range covers {
+		if !builtinCoverPath.MatchString(cover) {
+			return nil, fmt.Errorf("内置技能 %s 的封面路径无效: %q", skillID, cover)
+		}
+	}
+	return covers, nil
+})
 
 type builtinSkillMetadata struct {
 	Name             string
@@ -45,7 +68,7 @@ type builtinSkillPackage struct {
 // EnsureBuiltinSkills syncs embedded Markdown packages to the catalog and version tables.
 // User relationships remain in their own table and are not changed by catalog updates.
 func (s *Service) EnsureBuiltinSkills() error {
-	packages, err := loadBuiltinSkillPackages(s.repo)
+	packages, err := loadBuiltinSkillPackages(nil)
 	if err != nil {
 		return err
 	}
@@ -64,25 +87,41 @@ func (s *Service) EnsureBuiltinSkills() error {
 	if err != nil {
 		return fmt.Errorf("读取内置技能目录失败: %w", err)
 	}
-	edited := make(map[string]builtinSkillAdminEdits, len(existing))
+	stored := make(map[string]model.Skill, len(existing))
 	for _, skill := range existing {
-		edited[skill.ID] = builtinSkillAdminEdits{info: skill.AdminInfoEditedAt != nil, content: skill.AdminContentEditedAt != nil}
+		stored[skill.ID] = skill
 	}
-	groups := make(map[builtinSkillAdminEdits][]model.Skill, 4)
 	for _, item := range packages {
-		key := edited[item.skill.ID]
-		groups[key] = append(groups[key], item.skill)
-	}
-	for key, rows := range groups {
-		if err := s.repo.UpsertBuiltinSkills(rows, key.seedColumns()); err != nil {
-			return fmt.Errorf("同步内置技能目录失败: %w", err)
+		current, exists := stored[item.skill.ID]
+		if !exists {
+			deleted, err := s.repo.BuiltinSkillTombstoned(item.skill.ID)
+			if err != nil {
+				return err
+			}
+			if !deleted {
+				if err := s.createSeedSkill(item); err != nil {
+					return fmt.Errorf("初始化内置技能 %s 失败: %w", item.skill.ID, err)
+				}
+			}
+			continue
 		}
-	}
-	for _, item := range packages {
-		// 管理员下架的内置技能仍需读取，否则启动会因“技能不存在”失败。
-		current, err := s.repo.SkillAnyStatus(item.skill.ID)
-		if err != nil {
-			return fmt.Errorf("读取内置技能 %s 同步结果失败: %w", item.skill.ID, err)
+		if current.OwnerID != item.skill.OwnerID || current.Source != item.skill.Source || current.SourceType != item.skill.SourceType {
+			continue
+		}
+		if current.AdminInfoEditedAt == nil && current.ShowcaseMediaJSON != item.skill.ShowcaseMediaJSON {
+			if err := s.repo.BackfillBuiltinSkillShowcase(item.skill); err != nil {
+				return err
+			}
+		}
+		if item.skill.SourceType == "github" {
+			if err := s.repo.UpdateCuratedSkillInfo(item.skill); err != nil {
+				return err
+			}
+			continue
+		}
+		edits := builtinSkillAdminEdits{info: current.AdminInfoEditedAt != nil, content: current.AdminContentEditedAt != nil}
+		if err := s.repo.UpdateBuiltinSkill(&item.skill, edits.seedColumns()); err != nil {
+			return err
 		}
 		if current.ContentHash == item.archive.ContentHash && current.CurrentVersionID != "" {
 			continue
@@ -90,11 +129,31 @@ func (s *Service) EnsureBuiltinSkills() error {
 		if current.AdminContentEditedAt != nil && current.CurrentVersionID != "" {
 			continue
 		}
-		if err := s.addSkillArchiveVersion(current, item.archive, "builtin", "", "", "", "", false); err != nil {
+		current.Instruction = item.skill.Instruction
+		if err := s.addSkillArchiveVersion(&current, item.archive, "builtin", "", "", "", "", false); err != nil {
 			return fmt.Errorf("同步内置技能 %s 文件包失败: %w", item.skill.ID, err)
 		}
 	}
-	return nil
+	return s.repo.RetireBuiltinSkillCatalog("skills.retired-pre-curated-catalog-v1", retiredBuiltinSkillIDs)
+}
+
+func (s *Service) createSeedSkill(item builtinSkillPackage) error {
+	skill := &item.skill
+	packageKey, version, files, err := s.persistSkillArchive(skill.ID, kernel.NewID(), item.archive, skill.SourceCommit)
+	if err != nil {
+		return err
+	}
+	version.VersionLabel = item.archive.Metadata.Version
+	if version.VersionLabel == "" {
+		version.VersionLabel = shortCommit(skill.SourceCommit)
+	}
+	applySkillArchiveVersion(skill, version, item.archive, skill.SourceType, skill.SourceURL, skill.SourceRef, skill.SourceSubdir, skill.SourceCommit, skill.AutoUpdate)
+	skill.LastCheckedAt, skill.LastSyncedAt = nil, nil
+	created, err := s.repo.CreateSeedSkillWithPackage(skill, version, files)
+	if err != nil || !created {
+		_ = os.Remove(filepath.Join(s.dataDir, "skill-packages", filepath.FromSlash(packageKey)))
+	}
+	return err
 }
 
 // builtinSkillAdminEdits 标记管理员改过内置技能的哪一部分；被改过的列在启动同步时保留数据库里的值。
@@ -107,7 +166,7 @@ func (edits builtinSkillAdminEdits) seedColumns() []string {
 	// status 不在任何分组里：管理员下架的内置技能重启后保持下架，新技能插入时仍为上架。
 	columns := []string{"owner_id", "author_name", "author_avatar_url", "source", "sort_weight", "is_private", "initial_like_count", "initial_added_count", "created_at"}
 	if !edits.info {
-		columns = append(columns, "name", "description", "tag", "markdown_url", "showcase_media_json", "extra_info")
+		columns = append(columns, "name", "description", "tag", "markdown_url", "extra_info")
 	}
 	if !edits.content {
 		columns = append(columns, "instruction")
@@ -121,7 +180,62 @@ func (edits builtinSkillAdminEdits) seedColumns() []string {
 func loadBuiltinSkillPackages(tombstones interface {
 	BuiltinSkillTombstoned(string) (bool, error)
 }) ([]builtinSkillPackage, error) {
-	return loadBuiltinSkillPackagesFromFS(builtinSkillFiles, tombstones)
+	packages, err := loadBuiltinSkillPackagesFromFS(builtinSkillFiles, tombstones)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := builtinAssets.CuratedSkills()
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if tombstones != nil {
+			deleted, err := tombstones.BuiltinSkillTombstoned(entry.Key)
+			if err != nil {
+				return nil, err
+			}
+			if deleted {
+				continue
+			}
+		}
+		base := path.Join("curated/packages", entry.Key)
+		files, err := readBuiltinSkillFiles(builtinSkillFiles, base)
+		if err != nil {
+			return nil, fmt.Errorf("读取行业技能 %s 失败: %w", entry.Key, err)
+		}
+		if len(files["LICENSE"]) == 0 {
+			return nil, fmt.Errorf("行业技能 %s 缺少 LICENSE", entry.Key)
+		}
+		metadata := parseSkillPackageMetadata(files["SKILL.md"])
+		metadata.Name, metadata.Description = entry.Name, entry.Description
+		archive, err := finalizeSkillArchive(files, metadata)
+		if err != nil {
+			return nil, fmt.Errorf("行业技能 %s 文件包无效: %w", entry.Key, err)
+		}
+		source := "https://github.com/" + entry.Repo
+		packages = append(packages, builtinSkillPackage{skill: model.Skill{
+			ID: entry.Key, OwnerID: "yingce-system", AuthorName: strings.SplitN(entry.Repo, "/", 2)[0], Name: entry.Name, Description: entry.Description,
+			Instruction: string(files["SKILL.md"]), SourceType: "github", SourceURL: source, SourceRef: entry.Ref, SourceSubdir: entry.Subdir, SourceCommit: entry.Commit,
+			Status: skillStatusEnabled, Source: 3, Tag: entry.Category, AutoUpdate: true, MarkdownURL: source,
+		}, archive: archive})
+	}
+	covers, err := builtinSkillCovers()
+	if err != nil {
+		return nil, err
+	}
+	for index := range packages {
+		skill := &packages[index].skill
+		cover, ok := covers[skill.ID]
+		if !ok {
+			return nil, fmt.Errorf("内置技能 %s 缺少展示图", skill.ID)
+		}
+		media, err := json.Marshal([]SkillShowcaseMedia{{Type: "image", ShowcaseURL: cover}})
+		if err != nil {
+			return nil, err
+		}
+		skill.ShowcaseMediaJSON = string(media)
+	}
+	return packages, nil
 }
 
 func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
@@ -134,7 +248,7 @@ func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
 	packages := make([]builtinSkillPackage, 0, len(entries))
 	seen := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || entry.Name() == "curated" {
 			continue
 		}
 		skillID := strings.TrimSpace(entry.Name())
@@ -181,26 +295,8 @@ func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
 			return nil, err
 		}
 
-		files := make(map[string][]byte)
-		if err := fs.WalkDir(filesystem, base, func(filePath string, item fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if item.IsDir() {
-				return nil
-			}
-			relative := strings.TrimPrefix(filePath, base+"/")
-			filePath, err := normalizeSkillPath(relative)
-			if err != nil {
-				return err
-			}
-			content, err := fs.ReadFile(filesystem, path.Join(base, relative))
-			if err != nil {
-				return err
-			}
-			files[filePath] = content
-			return nil
-		}); err != nil {
+		files, err := readBuiltinSkillFiles(filesystem, base)
+		if err != nil {
 			return nil, fmt.Errorf("读取内置技能 %s 文件失败: %w", skillID, err)
 		}
 		archive, err := finalizeSkillArchive(files, skillPackageMetadata{Name: metadata.Name, Description: metadata.Description, Version: metadata.Version})
@@ -230,6 +326,22 @@ func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
 		})
 	}
 	return packages, nil
+}
+
+func readBuiltinSkillFiles(filesystem fs.FS, base string) (map[string][]byte, error) {
+	files := make(map[string][]byte)
+	err := fs.WalkDir(filesystem, base, func(filePath string, item fs.DirEntry, walkErr error) error {
+		if walkErr != nil || item.IsDir() {
+			return walkErr
+		}
+		relative, err := normalizeSkillPath(strings.TrimPrefix(filePath, base+"/"))
+		if err != nil {
+			return err
+		}
+		files[relative], err = fs.ReadFile(filesystem, filePath)
+		return err
+	})
+	return files, err
 }
 
 func parseBuiltinShowcaseMedia(raw string) ([]SkillShowcaseMedia, error) {
@@ -399,7 +511,7 @@ func parseBuiltinTime(value string) time.Time {
 	return parsed
 }
 
-func builtinSeedSkillIDs() ([]string, error) {
+var builtinSeedSkillIDs = sync.OnceValues(func() ([]string, error) {
 	packages, err := loadBuiltinSkillPackages(nil)
 	if err != nil {
 		return nil, err
@@ -412,4 +524,4 @@ func builtinSeedSkillIDs() ([]string, error) {
 		return nil, kernel.BadAuthRequest("内置技能不能为空")
 	}
 	return ids, nil
-}
+})

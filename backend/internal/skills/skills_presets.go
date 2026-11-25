@@ -11,12 +11,7 @@ import (
 //go:embed seed/presets.json
 var builtinSkillPresetsJSON []byte
 
-// 场景预设（Scene Presets）：把「说人话的场景」映射到一组已启用技能，
-// 让用户不必在 120+ 个技能里盲挑。v1 为只读目录，与技能种子同源发布。
-//
-// 分层契约：内容层（组合知识）在 judian-skills 的 presets.json 独立演进，
-// 本文件只做加载、校验与分发；preset 引用一律用 skillId（编号一编永不变），
-// 因此技能改名不影响预设有效性。
+// SkillPreset 以稳定的技能 ID 组合短剧与电商制作工序。
 type SkillPreset struct {
 	PresetID  string   `json:"presetId"`
 	Name      string   `json:"name"`

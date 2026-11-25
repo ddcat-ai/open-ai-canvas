@@ -1,87 +1,69 @@
 {
   "version": 1,
-  "updated": "2026-09-22",
-  "note": "技能目录来自 backend/builtin/ 下的 Markdown 技能包；此文件只保存场景组合，不保存技能正文。",
+  "updated": "2026-11-25",
   "presets": [
     {
       "presetId": "short-drama-starter",
-      "name": "短剧爆款起步",
+      "name": "小说改短剧与资产准备",
       "scene": "drama",
-      "skillIds": ["16000000000081", "16000000000077", "16000000000091", "14811816970508"],
-      "rationale": "新手第一站：实战手册管钩子/反转/爽点方法论，一镜到底流水线管单集秒级节奏，模型路由先答该用哪个模型，官方叙事分镜把节奏落地成表。一个预设覆盖从想法到分镜表。",
+      "skillIds": ["yingce-short-drama-workflow", "laoli-script-adaptation", "zen-drama-assets"],
+      "rationale": "把已选章节改成分集和场次，再从剧本提取角色、场景和道具约束。影策工作流负责将定稿和参考素材组织到画布。",
       "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "singles 上架后，用三张 E1 实测卡（短剧开篇八法与付费点/爽点与钩子设计/反转结尾写法）替换对应域包位，粒度更轻；若 #590 显示用户反复跨对话重挂同一预设，再评估项目级默认（需 schema）。"
+      "evidence": "E4"
     },
     {
-      "presetId": "short-drama-pilot",
-      "name": "短剧立项与大纲",
+      "presetId": "drama-story-pitch",
+      "name": "竖屏选题与分集悬念",
       "scene": "drama",
-      "skillIds": ["16000000000084", "16000000000073", "16000000000079", "16000000000075", "14811816983052"],
-      "rationale": "从零立项一部短剧：结构引擎给坐标系，角色工坊立人物，系列弧光规划跨集，对白工坊磨台词；官方故事开发兜底生产。适合还没动笔的阶段。",
+      "skillIds": ["emma-topic-development", "kunka-character-arc", "emma-episode-hooks"],
+      "rationale": "拿一个故事构思先做竖屏选题提案，选出会迫使主角改变做法的冲突，再把每集结尾的悬念和下集兑现写成对照表。适合立项和分集大纲阶段。",
       "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "视 #590 的 topCards 数据，把使用率低的域包换成同场景高命中单卡（待 singles 上架）。"
+      "evidence": "E4"
     },
     {
-      "presetId": "ad-full-chain",
-      "name": "广告全链路",
-      "scene": "ecommerce",
-      "skillIds": ["16000000000105", "16000000000098", "16000000000097", "16000000000095", "14519800321292"],
-      "rationale": "调研→概念→脚本→分镜一次配齐：全链路打法是主战，消费心理给卖点依据，文案四步打磨标题与长文案，视觉提示词工程管画面；官方波普广告导演做最终生产。",
+      "presetId": "drama-shot-design",
+      "name": "导演拆镜与视频提示词",
+      "scene": "drama",
+      "skillIds": ["laoli-camera-decisions", "zen-drama-storyboard", "zen-drama-video-prompts"],
+      "rationale": "拿一场已定稿的戏先确定镜头看谁、何时移动，再拆成首尾可衔接的镜头，把动作、运镜和声音写进逐镜视频提示词。",
       "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "电商场景模板包（分镜节点+batch-table）落地后，此预设可挂到模板上一并分发。"
+      "evidence": "E4"
     },
     {
       "presetId": "h3-video",
-      "name": "H3 视频出片",
-      "scene": "creative",
-      "skillIds": ["16000000000090", "16000000000091"],
-      "rationale": "即梦 H3 出片最小组合：提示词套件含六段式/首尾帧衔接/资产绑定，模型路由答该用哪个模型族。两个就够，不凑数。",
+      "name": "MiniMax H3 导演提示词",
+      "scene": "drama",
+      "skillIds": ["laoli-camera-decisions", "laoli-h3-director"],
+      "rationale": "已有场景或分镜，且目标模型为 MiniMax H3 时使用。先确认机位和调度意图，再把素材引用、时间、表演和声音组织成 H3 可用的片段提示词。",
       "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "若 H3 参考资产绑定类问题在 #590 的 readFailures 里占比高，把 singles 的 H3 参考资产绑定卡（E4 待测）纳入替换。"
+      "evidence": "E4"
     },
     {
-      "presetId": "seedance-video",
-      "name": "Seedance 生视频",
-      "scene": "creative",
-      "skillIds": ["16000000000093", "16000000000092"],
-      "rationale": "Seedance 出片：提示词工程给八块公式与参考图语法，2.5 导演工艺补模式选择与多镜连续性。单镜头用前者，多镜连续再加后者。",
+      "presetId": "drama-edit-review",
+      "name": "对白配音、精剪与审片",
+      "scene": "drama",
+      "skillIds": ["drama-dialogue-audio", "zen-drama-edit", "zen-drama-review"],
+      "rationale": "拿一场已拍的对话戏，先分配角色台词、字幕与声音轨，再核对镜头入出点和对白能否说完。审片时用镜号或时间码列返修项，并写明通过条件。",
       "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "Seedance 八块公式 single 已通过 E1 实测（2026-09-22），待 singles 上架后替换域包位。"
+      "evidence": "E4"
+    },
+    {
+      "presetId": "ad-full-chain",
+      "name": "商品卖点短视频",
+      "scene": "ecommerce",
+      "skillIds": ["commerce-three-second-hook", "commerce-selling-storyboard", "commerce-product-shots"],
+      "rationale": "用商品实物和可证实的卖点写前三秒开场，排出带时码的销售分镜，再为展示细节的镜头编写产品运镜提示词。",
+      "source": "hand-curated",
+      "evidence": "E4"
     },
     {
       "presetId": "ecom-image",
-      "name": "电商大图与系列图",
+      "name": "商品主图与展示镜头",
       "scene": "ecommerce",
-      "skillIds": ["16000000000095", "16000000000089", "16000000000105", "14811816982028"],
-      "rationale": "产品图/系列图：视觉提示词工程管四层结构与控色，风格库给模板与陷阱，全链路打法深读产品描述与商品图模式卡；官方系列套图生成做批量生产。",
+      "skillIds": ["commerce-product-image", "commerce-product-shots"],
+      "rationale": "有商品图时，先规划主图中需要保留的外观和展示角度，再把选定画面写成短视频镜头。适合需要同时交付主图和展示视频提示词的商品。",
       "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "singles 的生图五槽去油腻模板卡（E4 待测）上架后可作轻量替换项。"
-    },
-    {
-      "presetId": "ai-performer",
-      "name": "AI 角色表演",
-      "scene": "drama",
-      "skillIds": ["16000000000086", "16000000000073", "16000000000096", "14889899552012"],
-      "rationale": "IP 短片/数字人：表演实验室管表情/肢体/情绪节拍提示词，角色工坊保人设一致，视觉基调定全片气质；官方微表情导演做视频生产。",
-      "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "AI 角色表演分层写法 single 待 E1 实测后（下批灯塔卡候选），可作替换位。"
-    },
-    {
-      "presetId": "brand-positioning",
-      "name": "品牌定位与策略",
-      "scene": "ecommerce",
-      "skillIds": ["16000000000102", "16000000000104", "16000000000099"],
-      "rationale": "不写片不拍片的日子用这组：定位策略找心智空格，故事营销把目的讲成故事，决策模型格森做判断，STEPPS 设计传播。纯思考层，无生产技能。",
-      "source": "hand-curated",
-      "evidence": "E4",
-      "upgrade": "与官方技能无重叠冲突，可长期稳定；若定位类 singles（定位心智图等）上架，可拆出轻量版。"
+      "evidence": "E4"
     }
   ]
 }

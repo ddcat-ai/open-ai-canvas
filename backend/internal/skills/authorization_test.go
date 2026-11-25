@@ -411,7 +411,7 @@ func TestGitHubSyncSkipsOwnersWithoutCurrentActiveAdminAccess(t *testing.T) {
 		t.Fatalf("auto-updating rows=%d err=%v", len(rows), err)
 	}
 	for index := range rows {
-		err := svc.syncGitHubSkillWithContext(context.Background(), &rows[index])
+		err := svc.syncGitHubSkillWithContext(context.Background(), &rows[index], nil)
 		status := http.StatusForbidden
 		if rows[index].OwnerID == "missing-owner" {
 			status = http.StatusUnauthorized

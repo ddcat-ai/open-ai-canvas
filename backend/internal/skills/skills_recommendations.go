@@ -169,7 +169,9 @@ func (s *Service) SkillRecommendations(userID string) (*SkillRecommendationList,
 	}
 	byID := make(map[string]int, len(rows))
 	for index, row := range rows {
-		byID[row.ID] = index
+		if row.Status == skillStatusEnabled {
+			byID[row.ID] = index
+		}
 	}
 	states, err := s.repo.UserSkillStatesBySkillIDs(userID, ids)
 	if err != nil {
