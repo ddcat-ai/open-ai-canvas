@@ -87,6 +87,7 @@ type CardProps = {
  */
 const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRatio, castById, isSelected, focused, busy, reprocessing, defaultModelLabel, actions }: CardProps) {
     const state = segmentState(segment);
+    const videoDurationMs = segment.videoDurationMs ?? 0;
     const error = segment.promptStatus === "failed" ? segment.promptError : segment.videoStatus === "failed" ? segment.videoError : "";
     const act = () => actions.current;
     return (
@@ -138,19 +139,23 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
                             <Film className="size-4" aria-hidden />
                         </span>
                     )}
-                    <span className="drama-sg-cover-dur">{secondsLabel(segment.durationMs)}</span>
                     {segment.videoResourceId ? (
-                        <span className="drama-sg-cover-play">
-                            <Play className="size-3" aria-hidden />
-                        </span>
+                        <>
+                            {videoDurationMs > 0 ? <span className="drama-sg-cover-dur">实长 {secondsLabel(videoDurationMs)}</span> : null}
+                            <span className="drama-sg-cover-play">
+                                <Play className="size-3" aria-hidden />
+                            </span>
+                        </>
                     ) : null}
                 </button>
                 <div className="drama-sg-main">
                     <div className="drama-sg-meta">
                         <SegmentStatus segment={segment} />
                         <span>
-                            {segmentShots.length} 镜{segment.request.maxVideoSeconds ? ` · 上限 ${segment.request.maxVideoSeconds}s` : ""}
+                            {segmentShots.length} 镜 · 分镜合计 {secondsLabel(segment.durationMs)}
                         </span>
+                        {segment.request.seconds > 0 ? <span title="按当前分镜时长和视频模型支持的档位计算">请求时长 {segment.request.seconds}s</span> : null}
+                        {segment.request.maxVideoSeconds > 0 ? <span>模型上限 {segment.request.maxVideoSeconds}s</span> : null}
                     </div>
                     <SegmentInputs segment={segment} castById={castById} compact />
                     {segmentShots.length === 1 ? (
@@ -410,7 +415,7 @@ export function Storyboard({ shots, segments, aspectRatio, castById, defaultVide
                             <b>{shots.length}</b>镜
                         </span>
                         <span className="drama-board-stat">
-                            <b>{formatClock(totals.durationMs)}</b>时长
+                            <b>{formatClock(totals.durationMs)}</b>分镜合计
                         </span>
                         <span className="drama-board-meter" aria-label={`提示词 ${totals.prompts}/${segments.length}`}>
                             提示词

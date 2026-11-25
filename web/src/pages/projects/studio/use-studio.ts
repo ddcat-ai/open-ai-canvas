@@ -17,7 +17,10 @@ export function useDramaSummary(projectId: string) {
     return useQuery({
         ...dramaSummaryQuery(projectId),
         enabled: Boolean(projectId),
-        refetchInterval: (query) => (dramaIsWorking(query.state.data) ? 3_000 : 20_000),
+        refetchInterval: ({ state: { data } }) => {
+            const queuedRewrite = data?.jobCounts.queued && data.episodes.some((episode) => episode.rewriteReviewRequired && (episode.stage === "script" || episode.stage === "prompts"));
+            return dramaIsWorking(data) || queuedRewrite ? 3_000 : 20_000;
+        },
         refetchOnWindowFocus: true,
     });
 }
@@ -32,7 +35,7 @@ export function useDramaEpisode(projectId: string, episode: DramaEpisodeRow | un
         refetchInterval: (query) => {
             const detail = query.state.data;
             if (detail?.composeJob?.status === "queued" || detail?.composeJob?.status === "running") return 2_500;
-            if (!active || !detail) return false;
+            if (!detail || (!active && !detail.episode.rewriteReviewRequired)) return false;
             return detail.jobs.length || detail.segments.some((segment) => [segment.promptStatus, segment.videoStatus].some((status) => status === "queued" || status === "running")) ? 2_500 : false;
         },
     });

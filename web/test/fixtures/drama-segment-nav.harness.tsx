@@ -38,6 +38,7 @@ const { App, ConfigProvider } = await import("antd");
 const api = await import("../../src/services/api/drama");
 const resources = await import("../../src/services/api/resources");
 const { SegmentDialog } = await import("../../src/pages/projects/studio/segment-dialog");
+const { Storyboard } = await import("../../src/pages/projects/studio/storyboard");
 const { FinalView } = await import("../../src/pages/projects/studio/final-view");
 const cutMedia = await import("../../src/services/drama-cut-media");
 const mediaMetadata = await import("../../src/lib/media-metadata");
@@ -187,6 +188,68 @@ afterAll(() => {
 function toolbars() {
     return [...document.querySelectorAll('[aria-label="生成设置"]')];
 }
+
+test("剧情段卡片分别显示分镜合计、请求时长和已知的视频实长", async () => {
+    const segments: DramaSegment[] = [
+        { ...segment(0, "模型", 15, "720P"), durationMs: 13600, videoResourceId: undefined, videoSeconds: undefined, videoStatus: "draft" },
+        { ...segment(1, "模型", 15, "720P"), durationMs: 14800, videoDurationMs: 14200 },
+        { ...segment(2, "模型", 15, "720P"), durationMs: 11200, request: { ...request(0, ""), maxVideoSeconds: 0 } },
+    ];
+    const shots: DramaEpisodeDetail["shots"] = segments.map((segment) => ({
+        id: `shot-${segment.index}`,
+        projectId: "p1",
+        episodeId: "ep1",
+        position: segment.index,
+        segmentIndex: segment.index,
+        segmentTitle: segment.title,
+        scene: segment.title,
+        castIdsJson: "[]",
+        lookCastIdsJson: "[]",
+        propIdsJson: "[]",
+        speaker: "",
+        dialogue: "",
+        action: "推门",
+        shotSize: "中景",
+        camera: "固定",
+        transition: "cut",
+        durationMs: segment.durationMs,
+        imagePrompt: "",
+        videoPrompt: "",
+        sourceQuote: "",
+    }));
+    await act(async () =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <Storyboard
+                    shots={shots}
+                    segments={segments}
+                    aspectRatio="9:16"
+                    castById={new Map()}
+                    defaultVideoModel={segments[0].videoModel}
+                    busy={false}
+                    keyboardEnabled={false}
+                    empty={{ title: "", text: "", active: false }}
+                    onFocusSegment={() => {}}
+                    onOpen={() => {}}
+                    onGenerate={() => {}}
+                    onReprocess={() => {}}
+                    onWritePrompts={() => {}}
+                />
+            </QueryClientProvider>,
+        ),
+    );
+    const cards = host.querySelectorAll('[role="option"]');
+    expect(cards[0].textContent).toContain("分镜合计 13.6s");
+    expect(cards[0].textContent).toContain("请求时长 15s");
+    expect(cards[0].textContent).toContain("模型上限 15s");
+    expect(cards[0].textContent).not.toContain("实长");
+    expect(cards[1].textContent).toContain("分镜合计 14.8s");
+    expect(cards[1].textContent).toContain("请求时长 15s");
+    expect(cards[1].textContent).toContain("实长 14.2s");
+    expect(cards[2].textContent).not.toContain("实长");
+    expect(cards[2].textContent).not.toContain("请求时长");
+    expect(host.querySelector(".drama-board-toolbar")?.textContent).toContain("0:39.6分镜合计");
+});
 
 test("有素材可剪辑及按分镜合成，无素材只显示导入与片场入口", async () => {
     const onOpenStudio = mock(() => {});

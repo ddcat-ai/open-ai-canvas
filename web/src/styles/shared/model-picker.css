@@ -777,6 +777,9 @@ html:not(.dark) .creation-home .creation-chat-composer .creation-model-picker.ca
     overflow-x: hidden;
     overflow-y: auto;
 }
+.canvas-model-picker-return {
+    display: none;
+}
 @media (max-width: 720px) {
     .canvas-model-picker-menu:is(.is-brand-list, .is-model-list) {
         width: calc(100vw - 24px);
@@ -786,6 +789,28 @@ html:not(.dark) .creation-home .creation-chat-composer .creation-model-picker.ca
     }
     .canvas-model-picker-menu.is-model-list .canvas-model-picker-brand-rail {
         display: none;
+    }
+    .canvas-model-picker-return {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        min-height: var(--button-height);
+        margin-bottom: var(--space-2);
+        padding-inline: var(--space-3);
+        border: 0;
+        border-radius: var(--r-full);
+        background: var(--button-tonal-bg);
+        color: var(--text-primary);
+        font-size: var(--button-font-size);
+        cursor: pointer;
+    }
+    .canvas-model-picker-return svg {
+        width: var(--button-icon-size-sm);
+        height: var(--button-icon-size-sm);
+    }
+    .canvas-model-picker-return:focus-visible {
+        outline: var(--focus-ring-width) solid var(--ring);
+        outline-offset: 2px;
     }
 }
 .canvas-model-picker-option-heading {

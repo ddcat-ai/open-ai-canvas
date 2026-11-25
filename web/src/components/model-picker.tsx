@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Check, ChevronDown, Coins } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, Coins } from "lucide-react";
 import { Popover } from "antd";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 
@@ -39,7 +39,7 @@ type ModelPickerProps = {
     catalogSource?: "session" | "provided";
     /** 调用方额外的不可选原因（例如短剧只能用平台模型）；返回非空串时选项置灰并显示原因。 */
     modelDisabledReason?: (model: string) => string;
-    /** 窄宽度时渐进收纳触发器文案（全量→只留分组名→只留图标），由容器查询实现；仅画布 Agent 输入框启用。 */
+    /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
 };
 
@@ -103,9 +103,6 @@ export function ModelPicker({
     const creationVariant = variant === "creation";
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
-    // 触发器文案拆两段：primary 是模型显示名，secondary 是「· 渠道标签 /（渠道名）」。
-    // 仅 adaptiveTrigger 入口使用（其余入口仍走原来的 pickerModelDisplayName/pickerModelOptionLabel 整串）。
-    // 收纳本身由 canvas-cloud-agent.css 的容器查询完成，与同排「自动/技能/默认」控件同一套写法。
     const currentLabelParts = adaptiveTrigger && current ? triggerLabelParts(config, current, creationVariant, showConfiguredModelName) : null;
 
     useLayoutEffect(() => {
@@ -180,6 +177,10 @@ export function ModelPicker({
         setPickerOpen(true);
         focusMenuOption(event.key === "ArrowUp");
     };
+    const showModelGroups = () => {
+        setActiveGroupKey(null);
+        focusMenuOption();
+    };
     const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === "Escape") {
             event.preventDefault();
@@ -189,8 +190,7 @@ export function ModelPicker({
         }
         if (event.key === "ArrowLeft" && activeGroupKey !== null) {
             event.preventDefault();
-            setActiveGroupKey(null);
-            focusMenuOption();
+            showModelGroups();
             return;
         }
         if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -296,6 +296,10 @@ export function ModelPicker({
                             .filter((group) => group.key === activeGroupKey)
                             .map((group) => (
                                 <section key={group.key} className="canvas-model-picker-group canvas-model-picker-model-pane min-w-0">
+                                    <button type="button" className="canvas-model-picker-return" onClick={showModelGroups}>
+                                        <ChevronLeft aria-hidden="true" />
+                                        返回模型列表
+                                    </button>
                                     <div className="grid min-w-0 gap-1">
                                         {group.models.map((modelGroup) => {
                                             const selected = modelGroup.models.includes(current);

@@ -96,15 +96,6 @@ export function ScriptView({
             centered: true,
             onOk: () => onDeleteShot(shot),
         });
-    const confirmRescript = () =>
-        modal.confirm({
-            title: `重新改编第 ${episode.number} 集？`,
-            content: "会基于原文重新生成剧本、镜头与剧情段，各段视频提示词与视频都需要重新生成；已生成的段视频保留在版本记录中。",
-            okText: "重新改编",
-            cancelText: "取消",
-            centered: true,
-            onOk: onRescript,
-        });
 
     return (
         <div className={`drama-scriptv ${sourceOpen ? "" : "is-source-hidden"}`}>
@@ -121,7 +112,7 @@ export function ScriptView({
                                     改编过程
                                 </Button>
                             ) : null}
-                            <Button size="small" type="text" icon={<PenLine className="size-3.5" />} disabled={busy} onClick={confirmRescript}>
+                            <Button size="small" type="text" icon={<PenLine className="size-3.5" />} disabled={busy} onClick={onRescript}>
                                 重新改编
                             </Button>
                             <Tooltip title={sourceOpen ? "收起原文" : "对照原文"}>
@@ -154,7 +145,7 @@ export function ScriptView({
                             · 实际 {shots.length} 镜 · {(shots.reduce((sum, shot) => sum + shot.durationMs, 0) / 1000).toFixed(0)} 秒
                         </span>
                     </div>
-                    {detail.dialogueCheck ? <DialogueCheckNotice check={detail.dialogueCheck} busy={busy} onRescript={confirmRescript} /> : null}
+                    {detail.dialogueCheck ? <DialogueCheckNotice check={detail.dialogueCheck} busy={busy} onRescript={onRescript} /> : null}
                 </section>
 
                 {shots.length ? (
@@ -268,15 +259,21 @@ export function ScriptView({
     );
 }
 
-/** 原文台词逐句核对：列出没有逐字出现在镜头台词里的原文台词（被删或被改写）。 */
 function DialogueCheckNotice({ check, busy, onRescript }: { check: DramaDialogueCheck; busy: boolean; onRescript: () => void }) {
     const [expanded, setExpanded] = useState(false);
+    if (check.issue) {
+        return (
+            <div className="drama-dialogue-check" role="status">
+                原文台词暂无法核对。{check.issue}
+            </div>
+        );
+    }
     if (!check.sourceLines) return null;
     if (!check.missingCount) {
         return (
             <div className="drama-dialogue-check is-ok">
                 <CheckCircle2 className="size-3.5 shrink-0" />
-                原文 {check.sourceLines} 句台词都已逐字保留在镜头里
+                已按原文顺序核对 {check.sourceLines} 句台词及标明的说话人
             </div>
         );
     }
@@ -286,17 +283,17 @@ function DialogueCheckNotice({ check, busy, onRescript }: { check: DramaDialogue
             <div className="drama-dialogue-check-head">
                 <AlertTriangle className="size-4 shrink-0" />
                 <strong>
-                    原文 {check.sourceLines} 句台词中有 {check.missingCount} 句没有逐字出现在镜头里
+                    原文 {check.sourceLines} 句台词中有 {check.missingCount} 句未匹配
                 </strong>
                 <span className="flex-1" />
                 <Button size="small" disabled={busy} onClick={onRescript}>
                     重新改编
                 </Button>
             </div>
-            <span className="drama-dialogue-check-hint">可能被删掉或改写了。可以点镜头直接改台词、插入镜头补上，或重新改编本集。</span>
+            <span className="drama-dialogue-check-hint">请核对文字、出现次数、先后顺序和说话人。可点镜头修改，或插入镜头补上。</span>
             <ul>
-                {shown.map((line) => (
-                    <li key={line}>「{line}」</li>
+                {shown.map((line, index) => (
+                    <li key={`${index}-${line}`}>「{line}」</li>
                 ))}
             </ul>
             {check.missing.length > 3 ? (

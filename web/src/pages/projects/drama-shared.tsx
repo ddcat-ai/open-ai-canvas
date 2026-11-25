@@ -122,6 +122,7 @@ export function episodeTone(episode: DramaEpisodeRow): EpisodeTone {
 
 export function episodeStatusText(episode: DramaEpisodeRow) {
     if (episode.error) return "需要处理";
+    if (episode.rewriteReviewRequired && episode.stage === "review") return "新稿待确认";
     if (episode.awaitingMedia) return `剧本就绪 · ${episode.shotCount} 镜 · 待生成画面`;
     if (episode.stage === "done" && episode.finalStale) return "已修改 · 待重新合成";
     const { stats } = episode;

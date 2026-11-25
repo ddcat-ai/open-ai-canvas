@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 import { getDramaModels, type DramaCapability, type DramaModelChoice } from "@/services/api/drama";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
-export function useDramaModelCatalog() {
-    return useQuery({ queryKey: ["drama-models"], queryFn: getDramaModels, staleTime: 60_000 });
+export function useDramaModelCatalog(enabled = true) {
+    return useQuery({ queryKey: ["drama-models"], queryFn: getDramaModels, staleTime: 60_000, enabled });
 }
 
 /**
@@ -27,7 +27,9 @@ export function DramaModelPicker({
     requirements,
     size = "md",
     showPrice = true,
+    adaptiveTrigger,
     className,
+    popoverClassName,
 }: {
     capability: DramaCapability;
     value?: DramaModelChoice;
@@ -38,7 +40,9 @@ export function DramaModelPicker({
     requirements?: ModelRequirements;
     size?: "sm" | "md";
     showPrice?: boolean;
+    adaptiveTrigger?: boolean;
     className?: string;
+    popoverClassName?: string;
 }) {
     const config = useEffectiveConfig();
     const catalogQuery = useDramaModelCatalog();
@@ -77,10 +81,12 @@ export function DramaModelPicker({
             requirements={requirements}
             variant="creation"
             fullWidth
+            adaptiveTrigger={adaptiveTrigger}
             showSelectedPrice={showPrice}
             showOptionPrices
             modelDisabledReason={modelDisabledReason}
             className={cn("drama-model-picker", size === "sm" && "is-sm", className)}
+            popoverClassName={popoverClassName}
             placeholder={current ? placeholder || "选择模型" : value?.label || placeholder || "选择模型"}
             onChange={(model) => {
                 const choice = modelToDramaChoice(config, model);

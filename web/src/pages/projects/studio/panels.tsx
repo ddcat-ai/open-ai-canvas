@@ -1,34 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Input, InputNumber, Select, Switch } from "antd";
-import {
-    AlertCircle,
-    ArrowRight,
-    Brush,
-    CheckCheck,
-    Clapperboard,
-    Film,
-    FolderOpen,
-    Gem,
-    Inbox,
-    Lock,
-    MapPinned,
-    Maximize2,
-    PauseCircle,
-    RefreshCw,
-    RotateCcw,
-    ScrollText,
-    Upload,
-    UserRound,
-    UsersRound,
-    Cpu,
-    PackageCheck,
-    Play,
-    Plus,
-    Link2,
-    Shirt,
-    Trash2,
-} from "lucide-react";
+import { AlertCircle, Brush, Clapperboard, Film, FolderOpen, Gem, Inbox, Lock, MapPinned, Maximize2, RefreshCw, ScrollText, Upload, UserRound, UsersRound, Cpu, Play, Plus, Link2, Shirt, Trash2 } from "lucide-react";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoRatioIssue, dramaVideoResolutionIssue } from "@/lib/drama/model-choice";
@@ -48,8 +21,6 @@ import {
     type DramaCastKind,
     type DramaEpisodeMode,
     type DramaSettings,
-    formatDramaInboxCount,
-    type DramaInboxItem,
     type DramaMediaMode,
     type DramaModelChoice,
     type DramaReviewMode,
@@ -73,8 +44,6 @@ import { CastImageFields, type CastImageFieldsValue } from "./cast-image-fields"
 import { CastCreateDialog } from "./cast-create-dialog";
 import { castCategories, CastCategoryInput } from "./cast-category";
 import { CastProjectImport } from "./cast-project-import";
-
-// 制作台的三个整页视图：设定（角色 / 道具 / 场景）、待处理、制作设置。都在主区域内展示，不使用抽屉遮挡。
 
 // ===== 设定 =====
 
@@ -626,207 +595,6 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
             </div>
             {children}
         </div>
-    );
-}
-
-// ===== 待处理 =====
-
-type InboxGroup = {
-    key: string;
-    kind: DramaInboxItem["kind"];
-    severity: DramaInboxItem["severity"];
-    title: string;
-    reason: string;
-    items: DramaInboxItem[];
-};
-
-const KIND_ORDER: DramaInboxItem["kind"][] = ["paused", "media_ready", "review", "episode_error", "cast_failed", "segment_failed"];
-const MEDIA_LABEL: Record<NonNullable<DramaInboxItem["media"]>, string> = { prompt: "提示词", video: "视频" };
-
-/** 同类、同原因的问题折叠成一组：12 个角色同样的失败只占一张卡。 */
-function groupInbox(items: DramaInboxItem[]): InboxGroup[] {
-    const groups = new Map<string, InboxGroup>();
-    for (const item of items) {
-        const reason = item.kind === "review" ? "" : item.detail;
-        const key = [item.kind, item.castKind || "", item.media || "", reason].join("|");
-        const group = groups.get(key);
-        if (group) group.items.push(item);
-        else groups.set(key, { key, kind: item.kind, severity: item.severity, title: "", reason, items: [item] });
-    }
-    for (const group of groups.values()) {
-        const count = group.items.length;
-        const first = group.items[0];
-        if (group.kind === "paused") group.title = "制作已暂停";
-        else if (group.kind === "media_ready") group.title = first.title;
-        else if (group.kind === "review") group.title = count > 1 ? `${count} 集视频提示词等待审阅` : first.title;
-        else if (group.kind === "episode_error") group.title = count > 1 ? `${count} 集改编遇到问题` : first.title;
-        else if (group.kind === "cast_failed") group.title = `${count} 个${CAST_KIND_LABEL[first.castKind || "character"]}参考图生成失败`;
-        else group.title = `${count} 个剧情段${MEDIA_LABEL[first.media || "video"]}生成失败`;
-    }
-    return [...groups.values()].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.items.length - a.items.length);
-}
-
-const GROUP_ICON: Record<DramaInboxItem["kind"], ReactNode> = {
-    paused: <PauseCircle className="size-[18px]" />,
-    media_ready: <PackageCheck className="size-[18px]" />,
-    review: <CheckCheck className="size-[18px]" />,
-    episode_error: <ScrollText className="size-[18px]" />,
-    cast_failed: <UserRound className="size-[18px]" />,
-    segment_failed: <Film className="size-[18px]" />,
-};
-
-const MEDIA_ICON: Record<NonNullable<DramaInboxItem["media"]>, ReactNode> = {
-    prompt: <ScrollText className="size-3" />,
-    video: <Film className="size-3" />,
-};
-
-const CHIP_LIMIT = 24;
-
-export function InboxPanel({
-    items,
-    failureCount,
-    castById,
-    retrying,
-    releasing,
-    onRetryAll,
-    onOpen,
-    onOpenSettings,
-    onReleaseAll,
-}: {
-    items: DramaInboxItem[];
-    failureCount?: number;
-    castById: Map<string, DramaCast>;
-    retrying: boolean;
-    onRetryAll?: () => void;
-    onOpen: (item: DramaInboxItem) => void;
-    onOpenSettings: () => void;
-    releasing: boolean;
-    onReleaseAll: () => void;
-}) {
-    const groups = useMemo(() => groupInbox(items), [items]);
-    const listedFailures = items.filter((item) => item.severity === "error").length;
-    const failures = failureCount ?? listedFailures;
-    const reviews = items.filter((item) => item.kind === "review").length;
-    return (
-        <div className="drama-view">
-            <section className="drama-view-main">
-                <div className="drama-view-head">
-                    <h2 className="drama-view-title">待处理</h2>
-                    {items.length ? (
-                        <div className="drama-inbox-summary">
-                            {failures ? (
-                                <span className="is-err">
-                                    <AlertCircle className="size-3.5" />
-                                    {formatDramaInboxCount(failures)} 项失败
-                                </span>
-                            ) : null}
-                            {reviews ? (
-                                <span className="is-info">
-                                    <CheckCheck className="size-3.5" />
-                                    {reviews} 集待审阅
-                                </span>
-                            ) : null}
-                            <span>共 {groups.length} 类</span>
-                            {failures > listedFailures ? <span>已列出 {listedFailures} 项失败</span> : null}
-                        </div>
-                    ) : null}
-                    {failures && onRetryAll ? (
-                        <Button className="!ml-auto" icon={<RotateCcw className="size-4" />} loading={retrying} onClick={onRetryAll}>
-                            重试全剧 {failures} 项失败
-                        </Button>
-                    ) : null}
-                </div>
-                <div className="drama-view-scroll thin-scrollbar">
-                    {groups.length ? (
-                        <div className="drama-inbox">
-                            {groups.map((group) => {
-                                return (
-                                    <article key={group.key} className={`drama-inbox-card is-${group.severity}`}>
-                                        <header className="drama-inbox-card-head">
-                                            <span className={`drama-inbox-icon is-${group.severity}`}>{GROUP_ICON[group.kind]}</span>
-                                            <div className="min-w-0 flex-1">
-                                                <h3>{group.title}</h3>
-                                                {group.kind === "review" ? <p>{group.items[0].detail}</p> : group.kind === "cast_failed" ? <p>可修改外观描述后重新生成，或直接重试</p> : group.kind === "media_ready" ? <p>{group.items[0].detail}</p> : null}
-                                            </div>
-                                            <div className="drama-inbox-card-actions">
-                                                {group.kind === "paused" ? (
-                                                    <Button size="small" onClick={onOpenSettings}>
-                                                        去设置
-                                                    </Button>
-                                                ) : null}
-                                                {group.kind === "media_ready" ? (
-                                                    <Button size="small" type="primary" icon={<Play className="size-3.5" />} loading={releasing} onClick={onReleaseAll}>
-                                                        全部开始生成
-                                                    </Button>
-                                                ) : null}
-                                                {group.items.length === 1 && group.kind !== "paused" && group.kind !== "media_ready" ? (
-                                                    <Button size="small" type={group.kind === "review" ? "primary" : "default"} onClick={() => onOpen(group.items[0])}>
-                                                        {group.kind === "review" ? "去审阅" : "查看"}
-                                                        <ArrowRight className="size-3.5" />
-                                                    </Button>
-                                                ) : null}
-                                            </div>
-                                        </header>
-                                        {group.reason && group.kind !== "media_ready" ? (
-                                            <div className="drama-inbox-reason" title={group.reason}>
-                                                <span>原因</span>
-                                                <code>{group.reason}</code>
-                                            </div>
-                                        ) : null}
-                                        {group.items.length > 1 || group.kind === "cast_failed" ? (
-                                            <div className="drama-inbox-chips">
-                                                {group.items.slice(0, CHIP_LIMIT).map((item) => (
-                                                    <InboxChip key={item.id} item={item} cast={item.castId ? castById.get(item.castId) : undefined} onOpen={onOpen} />
-                                                ))}
-                                                {group.items.length > CHIP_LIMIT ? <span className="drama-inbox-more">另有 {group.items.length - CHIP_LIMIT} 项</span> : null}
-                                            </div>
-                                        ) : null}
-                                    </article>
-                                );
-                            })}
-                        </div>
-                    ) : (
-                        <div className="drama-empty is-tall">
-                            <Inbox className="size-8" />
-                            <strong>一切顺利</strong>
-                            <span>没有需要你处理的事项，流水线会在需要确认或出错时提醒你。</span>
-                        </div>
-                    )}
-                </div>
-            </section>
-        </div>
-    );
-}
-
-function InboxChip({ item, cast, onOpen }: { item: DramaInboxItem; cast?: DramaCast; onOpen: (item: DramaInboxItem) => void }) {
-    let content: ReactNode;
-    if (item.kind === "cast_failed") {
-        content = (
-            <>
-                <span className="drama-avatar">{cast?.imageResourceId ? <MediaThumb resourceId={cast.imageResourceId} alt="" /> : item.title.slice(0, 1)}</span>
-                {item.title}
-            </>
-        );
-    } else if (item.kind === "segment_failed") {
-        content = (
-            <>
-                {item.media ? MEDIA_ICON[item.media] : null}第 {item.episodeNumber} 集 · 第 {item.segmentIndex + 1} 段
-            </>
-        );
-    } else if (item.kind === "review") {
-        content = (
-            <>
-                <Clapperboard className="size-3" />
-                {item.title}
-            </>
-        );
-    } else {
-        content = item.title;
-    }
-    return (
-        <button type="button" className={`drama-inbox-chip ${item.kind === "cast_failed" ? "has-avatar" : ""}`} title={item.detail} onClick={() => onOpen(item)}>
-            {content}
-        </button>
     );
 }
 

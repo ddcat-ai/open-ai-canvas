@@ -56,11 +56,13 @@ function fallbackAction(summary: DramaSummaryResponse): DramaNextAction {
     const held = episodes.filter((episode) => episode.awaitingMedia);
     const base = { requiresConfirmation: false, failedCount: inboxFailureCount, awaitingMediaCount: held.length, recoverableCount: 0 };
     if (production.status === "draft") return { ...base, action: "start", reason: "开始后会生成剧本和分镜。" };
-    if (production.status === "paused") return production.pauseReason ? { ...base, action: "blocked", reason: production.pauseReason } : { ...base, action: "resume", reason: "继续后从已有进度接着制作。" };
+    const rewriteReview = episodes.find((episode) => episode.rewriteReviewRequired && episode.stage === "review" && !episode.approved);
+    if (production.status === "paused" && !rewriteReview) return production.pauseReason ? { ...base, action: "blocked", reason: production.pauseReason } : { ...base, action: "resume", reason: "继续后从已有进度接着制作。" };
     if (inboxFailureCount) return { ...base, action: "retry_failed", recoverableCount: inboxFailureCount, reason: inbox.find((item) => item.severity === "error")?.detail || "重试后从当前进度继续。" };
     const review = inbox.find((item) => item.kind === "review");
     const target = review && episodes.find((episode) => episode.id === review.episodeId);
     if (target && review) return { ...base, action: "review", reason: review.detail, requiresConfirmation: true, nextEpisodeId: target.id, nextEpisodeNumber: target.number, ...(review.media === "prompt" ? { nextSegmentIndex: review.segmentIndex } : {}) };
+    if (rewriteReview) return { ...base, action: "review", reason: "本集重写稿已就绪，等待确认。", requiresConfirmation: true, nextEpisodeId: rewriteReview.id, nextEpisodeNumber: rewriteReview.number };
     if (held.length) return { ...base, action: "release_media", reason: "本集的媒体生成需要你放行。", requiresConfirmation: true, nextEpisodeId: held[0].id, nextEpisodeNumber: held[0].number };
     const ready = episodes.find((episode) => episode.stage === "render");
     if (ready) return { ...base, action: "edit_final", reason: "段视频已就绪，可在本机剪辑并保存本集成片", nextEpisodeId: ready.id, nextEpisodeNumber: ready.number };
@@ -127,6 +129,8 @@ export function normalizeDramaSummary(raw: DramaSummaryResponse): DramaSummary {
         !Array.isArray(raw.episodes) ||
         !Array.isArray(raw.inbox) ||
         !count(raw.inboxFailureCount) ||
+        !count(raw.inboxRetryCounts?.images) ||
+        !count(raw.inboxRetryCounts?.videos) ||
         !count(raw.inboxCount) ||
         raw.episodes.some((episode) => !episode?.id || !episode.stats)
     )
@@ -140,7 +144,7 @@ export function normalizeDramaSummary(raw: DramaSummaryResponse): DramaSummary {
               const episode = raw.episodes.find((row) => row.id === item.episodeId);
               return (
                   episode &&
-                  ((raw.production.settings.reviewMode === "every" && episode.stage === "review" && !episode.approved) ||
+                  (((episode.rewriteReviewRequired || raw.production.settings.reviewMode === "every") && episode.stage === "review" && !episode.approved) ||
                       (raw.production.settings.reviewMode === "sample" && !raw.production.sampleApproved && episode.number === 1 && episodeStepDone(episode, "final")))
               );
           });

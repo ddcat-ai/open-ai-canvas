@@ -5,7 +5,16 @@ import { normalizeDramaSummary, type DramaSummaryResponse } from "../src/lib/dra
 function response(reviewMode: DramaSettings["reviewMode"] = "auto"): DramaSummaryResponse {
     const episode = { id: "episode", number: 2, stage: "review", awaitingMedia: true, approved: false, finalStale: false, stats: { segments: 2, promptReady: 2, videoReady: 0, videoGenerated: 0, failed: 0 } } as DramaEpisodeRow;
     const review = { id: "review:episode", kind: "review", title: "审阅本集", detail: "确认本集后继续", episodeId: episode.id } as DramaInboxItem;
-    return { project: { id: "project" }, production: { status: "running", settings: { reviewMode, mediaMode: "manual" } }, episodes: [episode], inbox: [review], inboxCount: 1, inboxFailureCount: 0, jobCounts: {} } as DramaSummaryResponse;
+    return {
+        project: { id: "project" },
+        production: { status: "running", settings: { reviewMode, mediaMode: "manual" } },
+        episodes: [episode],
+        inbox: [review],
+        inboxCount: 1,
+        inboxFailureCount: 0,
+        inboxRetryCounts: { images: 0, videos: 0 },
+        jobCounts: {},
+    } as DramaSummaryResponse;
 }
 
 test("missing action and snapshot retain the exact manual media target", () => {
@@ -42,6 +51,17 @@ test("an exact segment review takes precedence over releasing video", () => {
     const raw = response("every");
     Object.assign(raw.inbox[0], { media: "prompt", segmentIndex: 0 });
     expect(normalizeDramaSummary(raw).workflow.primaryAction).toMatchObject({ action: "review", nextSegmentIndex: 0, nextEpisodeId: "episode" });
+});
+
+test("a paused automatic production routes this episode's isolated rewrite to manuscript approval", () => {
+    const raw = response();
+    raw.production.status = "paused";
+    raw.production.settings.mediaMode = "auto";
+    raw.episodes[0].rewriteReviewRequired = true;
+    const summary = normalizeDramaSummary(raw);
+    expect(summary.inbox).toEqual(raw.inbox);
+    expect(summary.workflow.primaryAction).toMatchObject({ action: "review", nextEpisodeId: "episode", requiresConfirmation: true });
+    expect(summary.production.status).toBe("paused");
 });
 
 test("both readers and commands use the same server action", () => {

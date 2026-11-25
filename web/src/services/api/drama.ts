@@ -91,6 +91,10 @@ export type DramaDialogue = "dense" | "standard" | "sparse" | "custom";
 /** 用户技能库里的一个技能文件，作为文字步骤（资产提取、分镜拆分、视频提示词）的写作方法。 */
 export type DramaSkillRef = { skillId: string; skillName: string; path: string };
 
+export type DramaRewriteStep = { model: DramaModelChoice; skill?: DramaSkillRef | null };
+
+export type RewriteDramaEpisodeInput = { revision: number; prompt: DramaRewriteStep } & ({ scope: "storyboard_and_prompts"; script: DramaRewriteStep } | { scope: "prompts"; script?: never });
+
 export type DramaTextThinking = Partial<Record<"bible" | "plan" | "script" | "prompt", ThinkingRequest>>;
 
 export type DramaTransition = "cut" | "fadeblack" | "fadewhite";
@@ -226,6 +230,7 @@ export type DramaEpisodeRow = {
     approved: boolean;
     mediaReleased: boolean;
     awaitingMedia: boolean;
+    rewriteReviewRequired?: boolean;
     finalResourceId?: string;
     finalStale: boolean;
     stats: DramaEpisodeStats;
@@ -245,6 +250,8 @@ export type DramaInboxItem = {
     media?: "prompt" | "video";
 };
 
+export type DramaRetryScope = "all" | "images" | "videos";
+
 export type DramaSummary = {
     project: Project;
     production: DramaProductionView;
@@ -254,12 +261,9 @@ export type DramaSummary = {
     inbox: DramaInboxItem[];
     inboxCount: number;
     inboxFailureCount: number;
+    inboxRetryCounts: Record<Exclude<DramaRetryScope, "all">, number>;
     castCount: number;
 };
-
-export function formatDramaInboxCount(n: number): string {
-    return n > 99 ? "99+" : String(n);
-}
 
 export type DramaShot = {
     id: string;
@@ -301,6 +305,7 @@ export type DramaEpisode = {
     shotCount: number;
     durationMs: number;
     approved: boolean;
+    rewriteReviewRequired?: boolean;
     finalResourceId?: string;
     finalStale: boolean;
     subtitleSrt: string;
@@ -375,7 +380,7 @@ export type DramaEpisodeDetail = {
 };
 
 /** missing 是没有逐字出现在镜头台词里的原文台词（被删或被改写），最多 30 句；missingCount 是总数。 */
-export type DramaDialogueCheck = { sourceLines: number; missingCount: number; missing: string[] };
+export type DramaDialogueCheck = { sourceLines: number; missingCount: number; missing: string[]; issue?: string };
 
 /** 剧情段视频提示词的撰写状态：none 无记录、stale 镜头或设定改过后过期。 */
 export type DramaSegmentPromptStatus = "none" | "queued" | "running" | "ready" | "stale" | "failed" | "conflict" | "review";
@@ -521,6 +526,7 @@ export type DramaModelOption = {
     choice: DramaModelChoice;
     capability: DramaCapability;
     label: string;
+    icon?: string;
     priceLabel: string;
     maxVideoSeconds?: number;
     maxAudios?: number;
@@ -644,8 +650,9 @@ export function pauseDrama(projectId: string) {
     return http.post<DramaSummaryResponse>(`${base(projectId)}/pause`).then(normalizeDramaSummary);
 }
 
-export function retryFailedDrama(projectId: string) {
-    return http.post<{ segments: number; casts: number }>(`${base(projectId)}/retry-failed`);
+export function retryFailedDrama(projectId: string, scope: DramaRetryScope) {
+    const path = `${base(projectId)}/retry-failed`;
+    return http.post<{ segments: number; casts: number }>(scope === "all" ? path : `${path}/${scope}`);
 }
 
 export function listDramaJobs(projectId: string, limit = 60, signal?: AbortSignal) {
@@ -715,6 +722,10 @@ export function approveDramaEpisode(projectId: string, episodeId: string) {
 
 export function rescriptDramaEpisode(projectId: string, episodeId: string) {
     return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/rescript`);
+}
+
+export function rewriteDramaEpisode(projectId: string, episodeId: string, input: RewriteDramaEpisodeInput) {
+    return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/rewrite`, input);
 }
 
 export function saveDramaFinal(projectId: string, episodeId: string, resourceId: string, revision: number, signal: AbortSignal) {
