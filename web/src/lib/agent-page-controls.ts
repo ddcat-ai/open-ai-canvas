@@ -2,6 +2,9 @@ import { workspaceCommandLabel, type AgentPageContext, type WorkspacePageId } fr
 
 export const AGENT_LIST_SEARCH_EVENT = "yingce:agent:list-search";
 
+const MAX_OBSERVED_CONTROLS = 100;
+const MAX_OBSERVED_LABEL_LENGTH = 200;
+
 const commandButtons = new WeakMap<HTMLElement, string>();
 const draftNumbers = new WeakMap<HTMLInputElement, { page: WorkspacePageId; min: number; max: number; apply: (value: number) => void }>();
 
@@ -162,15 +165,15 @@ export function applyAgentPageControl(value: unknown, context?: AgentPageContext
             : "button,a[href],input:not([type=hidden]),select,textarea,[role=tab],[role=button],[role=combobox],[role=switch]";
     const controls = visiblePageControls(root, selector, (element) => (inspect ? true : invoke ? commandButtons.get(element) === label : !label || controlMatches(element, label)));
     if (inspect) {
-        const items = [
-            ...new Map(
-                controls.map((element) => {
-                    const item = inspectControl(element);
-                    return [`${item.label}\u0000${item.type}\u0000${item.executable}`, item];
-                }),
-            ),
-        ].map(([, item]) => item);
-        const message = inspectedControlsMessage(items);
+        const distinct = new Map<string, AgentPageControl>();
+        for (const element of controls) {
+            const item = inspectControl(element);
+            distinct.set(`${item.label}\u0000${item.type}\u0000${item.executable}`, item);
+        }
+        const eligible = Array.from(distinct.values()).filter((item) => item.label.length <= MAX_OBSERVED_LABEL_LENGTH || Array.from(item.label).length <= MAX_OBSERVED_LABEL_LENGTH);
+        const items = eligible.length > MAX_OBSERVED_CONTROLS ? eligible.sort((first, second) => Number(second.executable) - Number(first.executable)).slice(0, MAX_OBSERVED_CONTROLS) : eligible;
+        const omitted = distinct.size - items.length;
+        const message = omitted ? `页面上有 ${distinct.size} 个操作位置，本次列出 ${items.length} 个。` : inspectedControlsMessage(items);
         return { message, observation: { action: "inspect", message, controls: items } };
     }
     if (!controls.length) {

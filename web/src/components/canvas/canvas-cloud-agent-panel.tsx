@@ -9,7 +9,7 @@ import { dramaKeys } from "@/lib/drama/drama-query-keys";
 import { useLocation, useNavigate } from "react-router";
 import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Bot, EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
+import { EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { observeCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/lib/canvas/canvas-asset-dnd";
@@ -38,6 +38,7 @@ import { nanoid } from "nanoid";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { agentSubmissionErrorTitle } from "@/lib/canvas/agent-error-presentation";
+import { ApiError } from "@/services/api/request";
 import { CanvasSyncPendingError, waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import {
     cancelAgentRun,
@@ -69,6 +70,7 @@ import { reconcileSkillSelection } from "@/services/skill-runtime";
 import {
     clearCloudAgentPendingSubmission,
     cloudAgentConversationServerId,
+    reconcileAgentSubmissionErrors,
     cloudAgentPendingMatchesRun,
     cloudAgentConversationTitle,
     loadCloudAgentConversations,
@@ -347,6 +349,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const conversationSnapshots = useRef(conversations);
     conversationSnapshots.current = conversations;
     const [activeConversationId, setActiveConversationId] = useState(() => nanoid());
+    const selectedHistory = conversations.find((item) => item.id === activeConversationId);
+    const cloudMissing = selectedHistory?.cloudMissing === true;
     const [historyHydrated, setHistoryHydrated] = useState(false);
     const [pendingHydrated, setPendingHydrated] = useState(false);
     const [historyRestoreAttempt, setHistoryRestoreAttempt] = useState(0);
@@ -1222,7 +1226,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     }, [escapeArmedAt]);
 
     useEffect(() => {
-        if (!run?.id) return;
+        if (!run?.id || cloudMissing) return;
         cloudRunTransitionRef.current = run.id;
         const after = replayCursorRef.current.runId === run.id ? replayCursorRef.current.seq : 0;
         replayCursorRef.current = { runId: run.id, seq: after };
@@ -1317,9 +1321,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                             pageObservationInFlight.current.add(key);
                             void sendAgentPageObservation(run.id, { callId, ...observation })
                                 .then(() => pageObservationInFlight.current.delete(key))
-                                .catch(() => {
+                                .catch((error: unknown) => {
                                     pageObservationInFlight.current.delete(key);
-                                    recordNavigation("页面结果回传失败，请重新读取当前页面");
+                                    recordNavigation(error instanceof ApiError && error.status === 400 ? `页面结果未被接受：${error.message}` : "页面结果回传失败，请重新读取当前页面");
                                 });
                         };
                         if (!canUseCurrentPage) {
@@ -1400,10 +1404,10 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 },
             },
         );
-    }, [run?.id, connectionEpoch, accountScope, conversationScope]);
+    }, [run?.id, connectionEpoch, accountScope, conversationScope, cloudMissing]);
 
     useEffect(() => {
-        if (!run?.id || connectionStatus !== "disconnected") return;
+        if (!run?.id || cloudMissing || connectionStatus !== "disconnected") return;
         let queued = false;
         const reconnect = () => {
             if (queued || !accountIsCurrent() || currentScope.current !== conversationScope || cloudRunTransitionRef.current !== run.id) return;
@@ -1421,7 +1425,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             window.removeEventListener("focus", wake);
             document.removeEventListener("visibilitychange", wake);
         };
-    }, [run?.id, connectionStatus, conversationScope, accountScope]);
+    }, [run?.id, connectionStatus, conversationScope, accountScope, cloudMissing]);
 
     // ---- 本机发送队列：读写、入队、插话 ----
     const updateOutbox = (conversationId: string, updater: (current: AgentOutbox) => AgentOutbox) => {
@@ -1658,7 +1662,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         const submitLocationEpoch = currentLocation.current.epoch;
         const outboxItem = options?.outboxItem;
         const composerExtras = outboxItem ? undefined : options?.composerExtras;
-        if (!accountIsCurrent() || cloudOpeningRef.current || (canvasId && !cloudHistoryReady && !pendingSubmission.current?.request) || (modelRestoreError && !pendingSubmission.current?.request && !outboxItem)) return "skipped";
+        if (!accountIsCurrent() || cloudMissing || cloudOpeningRef.current || (canvasId && !cloudHistoryReady && !pendingSubmission.current?.request) || (modelRestoreError && !pendingSubmission.current?.request && !outboxItem)) return "skipped";
         const activity = canvasId ? canvasEditLeases.agent(canvasId) : null;
         if (activity && activity.runId !== run?.id && !pendingSubmission.current?.request) return "skipped";
         const draft = (outboxItem ? outboxItem.text : (override ?? prompt)).trim();
@@ -1832,6 +1836,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 replayCursorRef.current = { runId: result.run.id, seq: 0 };
                 cloudRunTransitionRef.current = result.run.id;
                 setRun(result.run);
+                setMessages((current) => reconcileAgentSubmissionErrors(current, activeConversationId, [result.run], pendingRequest?.key));
                 setConversations((current) => current.map((item) => (item.id === activeConversationId ? { ...item, serverConversationId: result.run.conversationId, run: result.run, lastEventSeq: 0 } : item)));
                 // 回答了 Agent 的提问：因提问暂停的队列自动恢复，在这一轮结束后继续发送。
                 updateOutbox(scope, (current) => clearAgentOutboxPause(current, "question"));
@@ -1914,7 +1919,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 // 结果不确定：输入框为空时回填，原样再发会走同一个幂等键。
                 setPrompt(pendingSubmission.current?.displayText || value);
             }
-            setMessages((current) => appendAgentError(current, `submit-error-${activeConversationId}`, cause, errorTitle));
+            const errorKey = ownedByPending && requestSent ? pendingSubmission.current?.key : undefined;
+            setMessages((current) => appendAgentError(current, errorKey ? `submit-error-${activeConversationId}-${errorKey}` : `submit-error-${activeConversationId}`, cause, errorTitle));
             return "failed";
         } finally {
             submissionRequestRef.current = false;
@@ -1938,7 +1944,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             outboxDispatchRef.current = false;
         }
     };
-    const outboxDispatchReady = historyHydrated && pendingHydrated && outboxReady && !cloudOpeningId && !profileLoading;
+    const outboxDispatchReady = historyHydrated && pendingHydrated && outboxReady && !cloudOpeningId && !profileLoading && !cloudMissing;
     const outboxDispatchBlocker = agentOutboxDispatchBlocker(outbox, {
         ready: outboxDispatchReady,
         requestInFlight: busy || Boolean(pendingSubmission.current?.request),
@@ -2165,8 +2171,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     };
 
     const canSwitchConversation = () => {
-        if (!accountIsCurrent() || !historyHydrated || !pendingHydrated || busy || running || submissionRequestRef.current || pendingSubmission.current || cloudOpeningRef.current) return false;
-        return true;
+        if (!accountIsCurrent() || !historyHydrated || !pendingHydrated || busy || submissionRequestRef.current || approvalSubmitting || cloudOpeningRef.current) return false;
+        return cloudMissing || (!running && !pendingSubmission.current);
     };
 
     const newConversation = () => {
@@ -2270,7 +2276,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const openConversation = async (conversation: CloudAgentConversation) => {
         if (!canSwitchConversation()) return;
         const id = cloudAgentConversationServerId(conversation);
-        if (!id) {
+        if (!id || conversation.cloudMissing) {
             const selected = { ...conversation, localSelectedCanvasId: canvasId || "global" };
             setConversations((current) => current.map((item) => (item.id === selected.id ? selected : item)));
             restoreConversation(selected);
@@ -2304,11 +2310,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         }
     };
     const deleteConversation = async (id: string) => {
-        if (!canSwitchConversation() || cloudDeletingId) return;
+        if (!canSwitchConversation() || cloudDeletingId || (id === activeConversationId && pendingSubmission.current)) return;
         const target = conversations.find((item) => item.id === id);
         if (!target) return;
         const serverId = cloudAgentConversationServerId(target);
-        if (serverId) {
+        if (serverId && !target.cloudMissing) {
             setCloudDeletingId(id);
             try {
                 await deleteAgentConversation(serverId);
@@ -2755,12 +2761,34 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             />
         ) : null;
 
+    const studioLauncherStatus = approval ? "待审批" : running ? statusLabel : "";
+    const studioLauncherLabel = `${open ? "收起" : "打开"}小影助手${studioLauncherStatus ? `（${studioLauncherStatus}）` : ""}`;
+
     return (
         <>
             {launcherHost ? (
                 createPortal(
-                    <Button icon={<Bot className="size-4" />} aria-label={open ? "收起创作助手" : approval ? "打开助手查看待审批事项" : "打开创作助手"} aria-expanded={open} onClick={open ? onCollapse : onOpen}>
-                        <span className="drama-topbar-action-label">{approval ? "助手待审批" : "小影助手"}</span>
+                    <Button
+                        type="text"
+                        className="drama-topbar-icon drama-topbar-command"
+                        data-agent-entry
+                        aria-label={studioLauncherLabel}
+                        title={studioLauncherLabel}
+                        aria-expanded={open}
+                        onClick={open ? onCollapse : onOpen}
+                        icon={
+                            <svg aria-hidden="true" focusable="false" className="size-4" viewBox="0 0 24 24" fill="none">
+                                <path d="M3 10h18v8.5A2.5 2.5 0 0 1 18.5 21h-13A2.5 2.5 0 0 1 3 18.5z" fill="var(--product-accent-blue)" />
+                                <g transform="rotate(-12 3 9)">
+                                    <rect x="3" y="4.5" width="18" height="4.5" rx="1" fill="var(--foreground)" />
+                                    <path d="m7 4.5 2.5 4.5m4-4.5L16 9" stroke="var(--workspace-surface)" strokeWidth="2" />
+                                </g>
+                                <path d="M9 14v2m5-2v2" stroke="var(--workspace-surface)" strokeWidth="2.2" strokeLinecap="round" />
+                                {studioLauncherStatus && <circle cx="20" cy="19" r="3" fill={approval ? "var(--status-warning)" : statusColor} stroke="var(--workspace-surface)" strokeWidth="1.5" />}
+                            </svg>
+                        }
+                    >
+                        小影
                     </Button>,
                     launcherHost,
                 )
@@ -2891,6 +2919,28 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         onCollapse={onCollapse}
                                     />
                                 </motion.div>
+                            ) : cloudMissing ? (
+                                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5" role="region" aria-label="对话恢复">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <strong>这段对话在云端已不可用</strong>
+                                        <Button size="small" onClick={onCollapse}>
+                                            收起
+                                        </Button>
+                                    </div>
+                                    {prompt ? (
+                                        <label className="grid gap-1 text-sm">
+                                            本机保留的草稿
+                                            <textarea className="resize-y rounded border bg-transparent p-2" readOnly value={prompt} />
+                                        </label>
+                                    ) : null}
+                                    {pendingSubmission.current ? <p role="status">上一条消息的结果待确认。请先到任务中心核对，再决定是否重新发送。</p> : null}
+                                    <div className="flex gap-2">
+                                        <Button type="primary" disabled={!canSwitchConversation()} onClick={newConversation}>
+                                            开始新对话
+                                        </Button>
+                                        <Button onClick={() => setView("history")}>查看历史对话</Button>
+                                    </div>
+                                </div>
                             ) : (
                                 <motion.div
                                     key="chat"
@@ -2906,7 +2956,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         statusLabel={statusLabel}
                                         statusColor={statusColor}
                                         live={running}
-                                        conversationTitle={conversations.find((conversation) => conversation.id === activeConversationId)?.title}
+                                        conversationTitle={selectedHistory?.title}
                                         onNew={newConversation}
                                         onHistory={() => setView("history")}
                                         exporting={exporting}

@@ -399,6 +399,12 @@ var schemaMigrations = []migration{
 		return tx.Migrator().AddColumn(&model.DramaCast{}, "Category")
 	}},
 	{version: 111, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v111", apply: seedCreativeMCPMarketTemplates},
+	{version: 112, name: "cloud_agent_history_archives", checksum: "sha256:cloud-agent-history-archives-v112", apply: func(tx *gorm.DB) error {
+		if err := tx.AutoMigrate(&model.CloudAgentExecution{}, &model.CloudAgentHistoryArchive{}); err != nil {
+			return err
+		}
+		return reconcileAgentStorageUsage(tx)
+	}},
 	{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
 }
 
