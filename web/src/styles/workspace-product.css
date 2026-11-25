@@ -441,21 +441,20 @@
 .app-product-workspace .skill-curation-browser { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: var(--space-2); }
 .app-product-workspace .skill-curation-browser-label { flex: 0 0 auto; color: var(--user-ink-muted); font-size: var(--fs-label); white-space: nowrap; }
 .app-product-workspace .skill-curation-browser-select { width: min(220px, 100%); min-width: 0; }
-/* 技能库：左侧一条导航（范围 → 当前范围的分类 / 我的分类），右侧结果标题 + 工具栏 + 卡片网格。
-   导航直接落在页面底色上，选中项用整块浅底，不画竖条、不加外框。 */
-.skills-browser { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: start; gap: var(--space-6); margin-top: var(--space-2); }
-.skills-rail { position: sticky; top: var(--space-3); display: flex; min-width: 0; max-height: calc(100dvh - 96px); flex-direction: column; gap: var(--space-5); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.skills-rail-group { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+/* 技能范围和分类横排，结果卡片铺满内容区。 */
+.skills-browser { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-2); }
+.skills-rail { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); }
+.skills-rail-group { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-1); }
 .skills-rail-section { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
 .skills-rail-heading { display: flex; min-height: 24px; align-items: center; justify-content: space-between; gap: var(--space-2); padding-left: 8px; }
-.skills-rail-item { display: flex; width: 100%; min-width: 0; height: 32px; align-items: center; gap: var(--space-2); padding: 0 8px; border: 0; border-radius: var(--user-radius-button); background: transparent; color: var(--user-ink-muted); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: background var(--user-motion), color var(--user-motion); }
+.skills-rail-item { display: flex; width: auto; min-width: 0; height: 32px; align-items: center; gap: var(--space-2); padding: 0 8px; border: 0; border-radius: var(--user-radius-button); background: transparent; color: var(--user-ink-muted); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: background var(--user-motion), color var(--user-motion); }
 .skills-rail-item svg { width: 15px; height: 15px; flex: 0 0 auto; color: var(--user-ink-soft); stroke-width: var(--user-button-icon-stroke); transition: color var(--user-motion); }
 .skills-rail-item-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skills-rail-count { flex: 0 0 auto; color: var(--user-ink-soft); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
 .skills-rail-item:hover { background: var(--user-surface-muted); color: var(--user-ink); }
 .skills-rail-item[aria-pressed="true"] { background: var(--user-surface-muted); color: var(--user-ink); font-weight: 500; }
 .skills-rail-item:is(:hover, [aria-pressed="true"]) svg { color: var(--user-ink); }
-.skills-rail-item.is-nested { height: 30px; padding-left: 32px; font-size: var(--fs-caption); }
+.skills-rail-item.is-nested { height: 30px; padding-left: 12px; font-size: var(--fs-caption); }
 .skills-rail-item.is-hint { color: var(--user-ink-soft); font-size: var(--fs-caption); }
 .skills-rail-item:focus:not(:focus-visible) { outline: none; }
 .skills-rail-item:focus-visible { outline: 2px solid var(--control-focus-ring); outline-offset: -2px; }
@@ -492,8 +491,10 @@
 .skill-tile[data-accent="violet"] { --category-accent: var(--product-accent-violet); }
 .skill-tile[data-accent="cyan"] { --category-accent: var(--product-accent-cyan); }
 .skill-tile-head { display: flex; min-width: 0; align-items: flex-start; gap: 8px; }
-.skill-tile:has(> .skill-tile-corner) .skill-tile-head { padding-right: 72px; }
-.skill-tile-glyph { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border-radius: var(--user-radius-button); background: color-mix(in srgb, var(--category-accent, var(--user-ink-muted)) 14%, var(--user-surface)); color: var(--category-accent, var(--user-ink-muted)); font-size: 14px; font-weight: 600; line-height: 1; }
+.skill-tile-cover { position: relative; display: grid; aspect-ratio: 16 / 9; place-items: center; overflow: hidden; border-radius: var(--user-radius-button); background: color-mix(in srgb, var(--category-accent, var(--user-ink-muted)) 14%, var(--user-surface-muted)); }
+.skill-tile-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.skill-description-modal-copy { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.skill-tile-glyph { display: grid; width: 56px; height: 56px; place-items: center; border-radius: var(--user-radius-button); background: var(--user-surface); color: var(--category-accent, var(--user-ink-muted)); font-size: 24px; font-weight: 600; line-height: 1; }
 .skill-tile-heading { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .skill-tile-name { margin: 0; color: var(--user-ink); font-size: 14px; font-weight: 600; line-height: 20px; }
 .skill-tile-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -525,7 +526,8 @@
 .skill-tile-actions { position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; margin-right: -4px; opacity: 0; transition: opacity var(--user-motion); }
 .skill-tile:is(:hover, :focus-within) .skill-tile-actions,
 .skill-tile-actions:has([aria-expanded="true"]) { opacity: 1; }
-.skill-tile-corner { position: absolute; top: var(--space-3); right: var(--space-3); z-index: 1; }
+.skill-tile-corner { position: absolute; top: calc(2 * var(--space-3)); right: calc(2 * var(--space-3)); z-index: 1; }
+.skill-tile-corner .skill-tile-add, .skill-tile-corner .skill-tile-own { background: var(--user-surface); }
 /* 作者本人角标：与「加入」按钮同尺寸同位置，只读、muted 底、无边框，用来替代原本不渲染的空白。 */
 .skill-tile-own { display: inline-flex; height: 24px; align-items: center; padding: 0 8px; border-radius: var(--user-radius-button-sm); background: var(--user-surface-muted); color: var(--user-ink-soft); font-size: var(--fs-caption); font-weight: 500; white-space: nowrap; }
 .skill-tile-add { display: inline-flex; height: 24px; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--user-border); border-radius: var(--user-radius-button-sm); background: transparent; color: var(--user-ink); font-size: var(--fs-caption); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background var(--user-motion), border-color var(--user-motion), color var(--user-motion); }
@@ -537,17 +539,10 @@
 .skill-tile-add:disabled { cursor: progress; opacity: .6; }
 .skill-tile-add:focus:not(:focus-visible) { outline: none; }
 .skill-tile-add:focus-visible { outline: 2px solid var(--control-focus-ring); outline-offset: 1px; }
-.skill-tile-skeleton { height: 148px; border-radius: var(--user-radius-card); background: var(--user-surface); animation: library-pulse 1.6s ease-in-out infinite; }
-@media (max-width: 900px) {
-    /* 窄屏：导航折成结果区上方的横向滚动条，范围与分类各一行。 */
-    .skills-browser { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-    .skills-rail { position: static; max-height: none; gap: var(--space-2); overflow: visible; }
-    .skills-rail-group { flex-direction: row; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
-    .skills-rail-group::-webkit-scrollbar { display: none; }
-    .skills-rail-heading { min-height: 20px; }
-    .skills-rail-item { width: auto; flex: 0 0 auto; height: 30px; }
-    .skills-rail-item.is-nested { height: 30px; padding-left: 8px; }
-    .skills-rail-row { display: flex; flex: 0 0 auto; }
+.skill-tile-skeleton { min-height: 230px; border-radius: var(--user-radius-card); background: var(--user-surface); animation: library-pulse 1.6s ease-in-out infinite; }
+@media (max-width: 720px) {
+    .skills-rail-group { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+    .skills-rail-group > * { flex: 0 0 auto; }
     .skills-rail-delete { opacity: 1; }
 }
 @media (hover: none) { .skill-tile-actions, .skills-rail-delete { opacity: 1; } }

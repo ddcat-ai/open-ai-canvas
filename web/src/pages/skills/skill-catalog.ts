@@ -1,12 +1,41 @@
 import { currentLocale, translate } from "@/i18n";
-import type { Skill, SkillCategory } from "@/services/api/skills";
+import type { Skill, SkillCategory, SkillShowcaseMedia } from "@/services/api/skills";
+
+export function skillCoverUrl(media: SkillShowcaseMedia[] | undefined) {
+    return media?.find((item) => item.type === "image" && /^https?:\/\//i.test(item.showcaseUrl?.trim()))?.showcaseUrl.trim() || "";
+}
 
 export const fallbackSkillCategories: SkillCategory[] = [
-    { value: "drama", get label() { return translate("library.skills.category.drama"); } },
-    { value: "ecommerce", get label() { return translate("library.skills.category.ecommerce"); } },
-    { value: "creative", get label() { return translate("library.skills.category.creative"); } },
-    { value: "social", get label() { return translate("library.skills.category.social"); } },
-    { value: "others", get label() { return translate("library.skills.category.others"); } },
+    {
+        value: "drama",
+        get label() {
+            return translate("library.skills.category.drama");
+        },
+    },
+    {
+        value: "ecommerce",
+        get label() {
+            return translate("library.skills.category.ecommerce");
+        },
+    },
+    {
+        value: "creative",
+        get label() {
+            return translate("library.skills.category.creative");
+        },
+    },
+    {
+        value: "social",
+        get label() {
+            return translate("library.skills.category.social");
+        },
+    },
+    {
+        value: "others",
+        get label() {
+            return translate("library.skills.category.others");
+        },
+    },
 ];
 
 export function skillCategoryLabel(value: string, categories: SkillCategory[] = fallbackSkillCategories) {
@@ -15,9 +44,7 @@ export function skillCategoryLabel(value: string, categories: SkillCategory[] = 
 
 export function groupSkills(skills: Skill[], categories: SkillCategory[]) {
     const ordered = categories.length ? categories : fallbackSkillCategories;
-    return ordered
-        .map((category) => ({ ...category, skills: skills.filter((skill) => skill.tag === category.value) }))
-        .filter((group) => group.skills.length > 0);
+    return ordered.map((category) => ({ ...category, skills: skills.filter((skill) => skill.tag === category.value) })).filter((group) => group.skills.length > 0);
 }
 
 /** 技能卡识别色：内置分类固定映射，自定义分类（平台策展根分类）按 id 稳定散列到同一组 accent token。 */
@@ -36,9 +63,7 @@ export function skillAccent(category: string | undefined) {
 /** 技能卡字形：取名称首个字素（兼容中文与组合 emoji），拉丁字母转大写；空名称回退「技」。 */
 export function skillGlyph(name: string | undefined) {
     const value = (name || "").trim();
-    const first = typeof Intl !== "undefined" && "Segmenter" in Intl
-        ? new Intl.Segmenter(currentLocale(), { granularity: "grapheme" }).segment(value)[Symbol.iterator]().next().value?.segment
-        : Array.from(value)[0];
+    const first = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(currentLocale(), { granularity: "grapheme" }).segment(value)[Symbol.iterator]().next().value?.segment : Array.from(value)[0];
     return first ? first.toLocaleUpperCase("en-US") : translate("library.skills.glyphFallback");
 }
 

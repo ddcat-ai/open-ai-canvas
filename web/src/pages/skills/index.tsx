@@ -40,7 +40,7 @@ import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/wo
 import { WorkspaceErrorState, WorkspaceState } from "@/components/layout/workspace-state";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
-import { fallbackSkillCategories, formatSkillCount, skillAccent, skillCategoryLabel, skillGlyph } from "@/pages/skills/skill-catalog";
+import { fallbackSkillCategories, formatSkillCount, skillAccent, skillCategoryLabel, skillCoverUrl, skillGlyph } from "@/pages/skills/skill-catalog";
 import { SkillDetailModal } from "@/pages/skills/skill-detail-drawer";
 import { SkillEditorDrawer } from "@/pages/skills/skill-editor-drawer";
 import { SkillInstallModal } from "@/pages/skills/skill-install-modal";
@@ -76,7 +76,7 @@ const scopeOptions: { label: string; value: SkillScope; icon: LucideIcon }[] = [
     { label: "我的收藏", value: "favorites", icon: Heart },
 ];
 
-/* 分类图标映射：左侧导航里的分类图标，未知分类回退 Boxes。 */
+/* 分类图标映射：分类导航里的图标，未知分类回退 Boxes。 */
 const categoryIcons: Record<string, LucideIcon> = {
     drama: Clapperboard,
     ecommerce: ShoppingBag,
@@ -93,7 +93,7 @@ const sortOptions: { label: string; value: SkillSort }[] = [
 ];
 
 /**
- * 技能库：左侧一条导航（范围 → 当前范围下的分类），右侧是结果标题、搜索排序和卡片网格。
+ * 技能库：范围与分类横排，下面是搜索、排序与卡片网格。
  * 范围切换会清空分类筛选，避免切到「我的技能」后仍带着广场分类这类看不见的过滤条件。
  */
 export default function SkillsPage() {
@@ -258,6 +258,7 @@ export default function SkillsPage() {
 
     const openSkill = async (skill: Skill) => {
         setActiveSkill(skill);
+        if (!isAdmin) return;
         setDetailLoading(true);
         try {
             const result = await getSkill(skill.skillId);
@@ -744,23 +745,29 @@ export default function SkillsPage() {
                         <p>
                             {categoryScope === "platform" && isAdmin
                                 ? "平台分类对所有用户可见、可分配，并可用于各自的技能库和画布 Agent；不会替换技能广场分类。"
-                                : "个人分类只影响你的技能库和画布 Agent。短剧影视、电商营销是技能广场的共享分类，可在左侧“技能广场”下的分类中筛选。"}
+                                : "个人分类只影响你的技能库和画布 Agent。短剧影视、电商营销是技能广场的共享分类，可在技能广场顶部的分类中筛选。"}
                         </p>
                     </div>
                 </div>
             </AppModal>
-            <SkillDetailModal
-                skill={activeSkill}
-                loading={detailLoading}
-                mutating={Boolean(activeSkill && mutatingID === activeSkill.skillId)}
-                categories={categories}
-                onClose={() => setActiveSkill(null)}
-                onAdd={(skill) => void toggleAdded(skill)}
-                onLike={(skill) => void toggleLiked(skill)}
-                onEdit={(skill) => void openEditor(skill)}
-                onOpenWorkbench={openWorkbench}
-                onSync={(skill) => void synchronizeSkill(skill)}
-            />
+            {isAdmin ? (
+                <SkillDetailModal
+                    skill={activeSkill}
+                    loading={detailLoading}
+                    mutating={Boolean(activeSkill && mutatingID === activeSkill.skillId)}
+                    categories={categories}
+                    onClose={() => setActiveSkill(null)}
+                    onAdd={(skill) => void toggleAdded(skill)}
+                    onLike={(skill) => void toggleLiked(skill)}
+                    onEdit={(skill) => void openEditor(skill)}
+                    onOpenWorkbench={openWorkbench}
+                    onSync={(skill) => void synchronizeSkill(skill)}
+                />
+            ) : (
+                <AppModal open={Boolean(activeSkill)} title={activeSkill?.skillName} onCancel={() => setActiveSkill(null)} centered footer={null} width={520}>
+                    <p className="skill-description-modal-copy">{activeSkill?.description?.trim() || "暂无技能描述"}</p>
+                </AppModal>
+            )}
             {isAdmin ? (
                 <SkillInstallModal
                     open={installOpen}
@@ -804,7 +811,7 @@ export default function SkillsPage() {
 }
 
 /**
- * 技能卡：分类色字形 tile + 名称（最多两行）+ 作者行，两行简介，底部是带标签的统计
+ * 技能卡：封面、名称、作者和两行简介，底部是带标签的统计
  * （likeCount = 收藏数，addedCount = 加入技能库的人数）。
  * 整卡由名称按钮的伸展点击区打开详情；右上角常显紧凑的加入开关，编辑/更多在底部 hover 出现。
  */
@@ -841,11 +848,13 @@ function SkillCard({
 }) {
     const currentLibraryCategory = libraryCategories.find((category) => category.id === skill.libraryCategoryId);
     const libraryCategoryLabel = currentLibraryCategory?.name || (skill.libraryCategoryId ? "已归类" : "未分类");
+    const coverUrl = skillCoverUrl(skill.showcaseMedia);
+    const [failedCover, setFailedCover] = useState("");
     const author = skill.effectiveUser.name || "未知用户";
     const workbenchLabel = skill.sourceType === "github" ? "在工作台查看" : "在工作台编辑";
     const likeLabel = `${skill.isLike ? "取消收藏" : "收藏"}，${skill.likeCount} 人已收藏`;
     const menuItems = [
-        { key: "detail", label: "查看详情" },
+        { key: "detail", label: canManage ? "查看详情" : "查看描述" },
         ...(canManage
             ? [{ key: "workbench", label: workbenchLabel }, { key: "edit", label: "编辑技能信息" }, { type: "divider" as const }, { key: "delete", label: "删除技能", danger: true }]
             : skill.isOwner
@@ -854,10 +863,11 @@ function SkillCard({
     ];
     return (
         <article className={cn("product-collection-card skill-tile", skill.isAdded && "is-added")} data-accent={skillAccent(accentKey)}>
+            <div className="skill-tile-cover" aria-hidden="true">
+                <span className="skill-tile-glyph">{skillGlyph(skill.skillName)}</span>
+                {coverUrl && coverUrl !== failedCover ? <img src={coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(coverUrl)} /> : null}
+            </div>
             <div className="skill-tile-head">
-                <span className="skill-tile-glyph" aria-hidden="true">
-                    {skillGlyph(skill.skillName)}
-                </span>
                 <div className="skill-tile-heading">
                     <h3 className="skill-tile-name">
                         <button type="button" className="skill-tile-open" title={skill.skillName} onClick={onOpen}>

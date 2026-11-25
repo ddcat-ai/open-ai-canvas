@@ -37,6 +37,8 @@ export function SkillEditorDrawer({
 }) {
     const { message, modal } = App.useApp();
     const [form] = Form.useForm<SkillFormValues>();
+    const showcaseMedia: SkillShowcaseMedia[] = Form.useWatch("showcaseMedia", form) || [];
+    const coverIndex = showcaseMedia.findIndex((item) => item?.type === "image");
     const [saving, setSaving] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [draftIdea, setDraftIdea] = useState("");
@@ -230,14 +232,14 @@ export function SkillEditorDrawer({
                 </div>
 
                 <Form.List name="showcaseMedia">
-                    {(fields, { add, remove }) => (
+                    {(fields, { add, move, remove }) => (
                         <section aria-labelledby="skill-media-title">
                             <div className="mb-3 flex items-center justify-between">
                                 <div>
                                     <h3 id="skill-media-title" className="text-sm font-medium">
                                         展示媒体
                                     </h3>
-                                    <p className="mt-1 text-xs text-foreground/50">可选，最多 8 个公开图片或视频链接。</p>
+                                    <p className="mt-1 text-xs text-foreground/50">第一张图片用作技能卡片封面。可添加最多 8 个公开图片或视频链接。</p>
                                 </div>
                                 <Button disabled={fields.length >= 8} icon={<Plus className="size-4" />} onClick={() => add(emptyMedia())}>
                                     添加媒体
@@ -266,6 +268,17 @@ export function SkillEditorDrawer({
                                             <Input type="url" inputMode="url" spellCheck={false} placeholder="https://example.com/media" />
                                         </Form.Item>
                                         <Button aria-label="移除媒体" title="移除媒体" icon={<Minus className="size-4" />} onClick={() => remove(field.name)} />
+                                        {showcaseMedia[field.name]?.type === "image" ? (
+                                            <div className="col-span-full">
+                                                {field.name === coverIndex ? (
+                                                    <span className="text-xs text-foreground/60">当前封面</span>
+                                                ) : (
+                                                    <Button type="link" size="small" htmlType="button" onClick={() => move(field.name, coverIndex)}>
+                                                        设为封面
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        ) : null}
                                         <Form.Item {...field} name={[field.name, "showcaseUri"]} hidden>
                                             <Input />
                                         </Form.Item>
