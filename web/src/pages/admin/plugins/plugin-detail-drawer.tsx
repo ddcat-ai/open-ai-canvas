@@ -66,6 +66,7 @@ export function AdminPluginDetailDrawer({ plugin, state, typeLabel, icon, onClos
 
 function PluginDetail({ plugin, state, typeLabel }: { plugin: AdminPluginDetail; state?: AdminPluginState; typeLabel: string }) {
     const { manifest, management } = plugin;
+    const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
     const contributions = contributionSummary(manifest);
     const hasPackage = Boolean(plugin.fileName || plugin.sha256 || plugin.installedAt);
     const managementFacts: Array<[string, ReactNode]> = [
@@ -110,9 +111,9 @@ function PluginDetail({ plugin, state, typeLabel }: { plugin: AdminPluginDetail;
                         ...contributions,
                         [
                             "权限",
-                            manifest.permissions.length ? (
+                            permissions.length ? (
                                 <div className="flex flex-wrap gap-1">
-                                    {manifest.permissions.map((permission) => (
+                                    {permissions.map((permission) => (
                                         <span key={permission} title={permission}>
                                             <AdminFieldTag>{pluginPermissionLabel(permission)}</AdminFieldTag>
                                         </span>
