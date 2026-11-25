@@ -325,7 +325,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | `kernel` | 结构化错误、错误码、ID 与通用字符串/配额换算 | **已抽出**：`internal/kernel` |
 | `generation` | 协议注册表和生成域边界 | **部分抽出**：`internal/generation` 提供协议注册入口；`provider_*` 执行簇仍在 `app` |
 | `outbound` | 出站 URL/Header 校验、SSRF 防护、HTTP 客户端 | **已抽出**：`internal/outbound` |
-| `skills` | 技能库、GitHub/ZIP 包、内置技能种子、后台同步 | **已抽出**：`internal/skills` |
+| `skills` | 技能库、GitHub/ZIP 包、内置技能种子、后台同步 | `internal/skills` 管理安装、版本和同步。画布精选来源在 `backend/builtin/curated/manifest.json`，电商工作台方法在 `internal/ecommerceskills/catalog.json`。 |
 | `prompts` | 提示词模板、用户定制、风格档案、JSON 抽取 | **已抽出**：`internal/prompts` |
 | `auth` | 登录注册、OAuth、邮件验证码、LibTV/TapNow 导入 | **已抽出**：`internal/auth` |
 | `canvas` | 画布公开分享、媒体引用守卫、用户画布/素材库同步 | **已抽出**：`internal/canvas` |
@@ -385,14 +385,13 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 
 `skill_curation_roots.go` 扩展动态根维护、有效根查询和空表回落；数据库迁移 47 接续 46。
 
-## 创作首页纵深画廊与灵感库
+## 创作首页与灵感库
 
-- `web/src/pages/create/creation-inspiration-tunnel.tsx`、`creation-inspiration-tunnel.css`：纵深画廊的排布、随机取样、封面就绪门控与样式。
-- `web/src/pages/inspirations/`：灵感页（`index.tsx`）、详情弹窗、编辑弹窗与 `inspirations.css`。
-- `web/src/lib/inspirations/catalog.ts`、`resolve.ts`、`source-revisions.ts`、`daily-order.ts`：来源登记表、条目类型与解析、原创条目、上游版本号、灵感大厅的每日推荐顺序。
-- `web/src/services/inspiration-catalog.ts`：全量目录与画廊池的运行时加载、内存缓存与失败退回。
+- `web/src/pages/inspirations/`：创作首页共用的灵感大厅、详情弹窗与编辑弹窗。
+- `web/src/lib/inspirations/catalog.ts`、`resolve.ts`、`daily-order.ts`：来源登记表、原创条目、用户改写与每日推荐顺序。
+- `web/src/services/inspiration-catalog.ts`：按需读取同源内容包，并与后端上新按条目 ID 合并。
 - `web/src/stores/use-inspiration-store.ts`：自建／覆盖／隐藏／收藏的本地持久化与导入导出。
-- `web/scripts/import-inspirations.mjs`：外部来源同步、等距抽取、缩略图生成与画廊池落盘；产物在 `web/public/inspirations/` 与 `web/public/inspiration-thumbs/`。
+- `web/scripts/import-inspirations.mjs` 在工作目录生成数据，`web/scripts/inspiration-content.mjs` 按 `web/inspiration-content.lock.json` 打包、校验和解包。Vite 和 Web 镜像使用同一份内容。[图库发布与回退](../overview/inspiration-content)
 - 灵感上新：`backend/internal/inspirations/`（`sources.go` 上游解析，与导入脚本同一套 ID 规则；`sync.go` 定时与手动同步；`feed.go` 公开接口与后台状态）、`app/inspiration_feed_bridge.go`、`handler/inspiration_feed.go`、`repository/inspiration_feed.go`；前端 `services/api/inspiration-feed.ts`、`services/inspiration-catalog.ts`（合并去重）、`pages/admin/components/inspiration-feed-row.tsx`（功能开放页的开关与立即同步）。
 
 ## 画布外观

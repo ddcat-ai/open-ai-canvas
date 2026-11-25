@@ -1039,7 +1039,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 | `POST /api/skills/recommendations/:industryId/install` | `{ skillIds }`，为空时安装该行业全部推荐，一次最多 12 个；不在该行业推荐里、已安装或不可用的技能计入 `skipped`，返回 `{ industryId, installed, skipped }` |
 | `PATCH /api/skills/:id/agent-mode` | `{ mode: "auto" \| "manual" }`，只能改自己已安装或自建的技能；`manual` 的技能不进 Agent 的自动发现目录，只在点名或为对话固定时使用。返回 `{ skill }` |
 
-推荐目录随后端发布（`backend/internal/skills/seed/recommendations.json`），启动时校验只引用内置技能。安装只写用户技能库，不会替用户把技能固定到对话。
+短剧影视与电商营销的推荐目录随后端发布（`backend/internal/skills/seed/recommendations.json`），启动时校验对内置技能的引用。安装写入用户技能库，会话固定技能由用户另行选择。精选 GitHub 技能的 `sourceUrl`、`sourceRef`、`sourceSubdir`、`sourceCommit` 分别标识仓库、跟踪分支、技能目录和当前提交。详见 [平台技能策展](./skill-curation)。
 
 ## 管理员系统渠道
 
@@ -1150,7 +1150,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/admin/skills?keyword=&status=&sourceType=&tag=&page=&pageSize=` | 按最近更新排序的分页列表。`status` 为 `enabled` / `disabled`；`sourceType` 为 `builtin` / `markdown`（含旧数据空来源）/ `zip` / `github`；`keyword` 匹配 ID、名称、简介、作者、所有者昵称和用户名、GitHub 地址。`pageSize` 默认 20、最大 100。返回 `{ skills, total, page, pageSize, categories }` |
+| GET | `/api/admin/skills?keyword=&status=&sourceType=&tag=&page=&pageSize=` | 按最近更新排序的分页列表。`status` 可选 `enabled`、`disabled`、`retired`。`sourceType` 为 `builtin` / `markdown`（含旧数据空来源）/ `zip` / `github`。`keyword` 匹配 ID、名称、简介、作者、所有者昵称和用户名、GitHub 地址。`pageSize` 默认 20、最大 100。返回 `{ skills, total, page, pageSize, categories }` |
 | GET | `/api/admin/skills/:id` | `{ skill }` |
 | PUT | `/api/admin/skills/:id` | 修改基本信息 `{ skillName, description, tag, markdownUrl, showcaseMedia, extraInfo }`，校验规则与作者编辑相同；`markdownUrl` 与原值相同时不按外链校验（内置技能保存的是包内相对路径）。不改正文、不重建文件包、不改公开状态。写入 `admin_info_edited_at` |
 | PATCH | `/api/admin/skills/:id/status` | `{ enabled: boolean }` 上架或下架，返回 `{ skill }`；不刷新 `updated_at` |
@@ -1160,12 +1160,12 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 | GET | `/api/admin/skills/:id/file/raw?path=` | 原始字节，响应头同作者接口 |
 | PUT | `/api/admin/skills/:id/files` | 请求、校验、乐观锁和错误与 `PUT /api/skills/:id/files` 相同；GitHub 技能同样返回 409 `failed_precondition`。生成新版本时写入 `admin_content_edited_at` |
 
-后台条目在技能字段之外增加 `enabled`、`contentEditable`（GitHub 技能为 `false`）、`adminInfoEditedAt`、`adminContentEditedAt`。`skills.status` 为 `1` 表示上架，`0` 表示下架。下架的技能对所有用户接口都按不存在处理，包括作者本人：技能广场、我的技能、`/api/skills/added`、Agent 目录和技能文件读取都看不到它；数据、版本和用户关系保留，重新上架后恢复。
+后台条目在技能字段之外增加 `enabled`、`contentEditable`（GitHub 技能为 `false`）、`adminInfoEditedAt`、`adminContentEditedAt`。`skills.status` 为 `1` 表示上架，`0` 表示下架，`2` 表示旧版保留。旧版保留的技能可按原 ID 和文件路径读取，保留个人加入、收藏和 Agent 使用权限，广场和行业推荐只展示上架技能。管理员主动下架后，包括作者在内的所有用户接口均按技能不存在处理。重新上架后恢复展示和使用。
 
 管理员修改会影响后续同步：
 
 - 内置技能：`admin_info_edited_at` 非空时，启动同步不再覆盖名称、简介、分类、`markdownUrl`、展示媒体和补充信息；`admin_content_edited_at` 非空时不再用内置文件包生成新版本，也不覆盖 `instruction`。启动同步从不修改 `status`，下架的内置技能重启后仍是下架。
-- GitHub 技能：`admin_info_edited_at` 非空时，同步发现新提交仍会更新文件内容，但保留后台填写的名称和简介。
+- GitHub 技能同步更新文件内容。内置精选沿用策展的中文名称和简介。管理员编辑过展示信息后，后续同步沿用管理员的版本。
 - 同步、编辑等整行保存都不写 `status`，上下架只经 `PATCH /api/admin/skills/:id/status` 修改。
 
 ## 画布工具 API
