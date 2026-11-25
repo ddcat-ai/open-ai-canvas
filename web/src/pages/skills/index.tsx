@@ -764,8 +764,26 @@ export default function SkillsPage() {
                     onSync={(skill) => void synchronizeSkill(skill)}
                 />
             ) : (
-                <AppModal open={Boolean(activeSkill)} title={activeSkill?.skillName} onCancel={() => setActiveSkill(null)} centered footer={null} width={520}>
-                    <p className="skill-description-modal-copy">{activeSkill?.description?.trim() || "暂无技能描述"}</p>
+                <AppModal
+                    open={Boolean(activeSkill)}
+                    title={<span className="sr-only">{activeSkill?.skillName}</span>}
+                    onCancel={() => setActiveSkill(null)}
+                    centered
+                    flush
+                    footer={null}
+                    width={840}
+                    className="skill-description-modal"
+                    classNames={{ header: "skill-description-modal-header", close: "skill-description-modal-close" }}
+                >
+                    {activeSkill ? (
+                        <div className="skill-description-modal-content" data-accent={skillAccent(activeSkill.tag)}>
+                            <SkillCover skill={activeSkill} />
+                            <div className="skill-description-modal-text">
+                                <h2>{activeSkill.skillName}</h2>
+                                <p className="skill-description-modal-copy">{activeSkill.description?.trim() || "暂无技能描述"}</p>
+                            </div>
+                        </div>
+                    ) : null}
                 </AppModal>
             )}
             {isAdmin ? (
@@ -848,8 +866,6 @@ function SkillCard({
 }) {
     const currentLibraryCategory = libraryCategories.find((category) => category.id === skill.libraryCategoryId);
     const libraryCategoryLabel = currentLibraryCategory?.name || (skill.libraryCategoryId ? "已归类" : "未分类");
-    const coverUrl = skillCoverUrl(skill.showcaseMedia);
-    const [failedCover, setFailedCover] = useState("");
     const author = skill.effectiveUser.name || "未知用户";
     const workbenchLabel = skill.sourceType === "github" ? "在工作台查看" : "在工作台编辑";
     const likeLabel = `${skill.isLike ? "取消收藏" : "收藏"}，${skill.likeCount} 人已收藏`;
@@ -863,10 +879,7 @@ function SkillCard({
     ];
     return (
         <article className={cn("product-collection-card skill-tile", skill.isAdded && "is-added")} data-accent={skillAccent(accentKey)}>
-            <div className="skill-tile-cover" aria-hidden="true">
-                <span className="skill-tile-glyph">{skillGlyph(skill.skillName)}</span>
-                {coverUrl && coverUrl !== failedCover ? <img src={coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(coverUrl)} /> : null}
-            </div>
+            <SkillCover skill={skill} lazy />
             <div className="skill-tile-head">
                 <div className="skill-tile-heading">
                     <h3 className="skill-tile-name">
@@ -964,6 +977,17 @@ function SkillCard({
                 </div>
             )}
         </article>
+    );
+}
+
+function SkillCover({ skill, lazy = false }: { skill: Skill; lazy?: boolean }) {
+    const coverUrl = skillCoverUrl(skill.showcaseMedia);
+    const [failedCover, setFailedCover] = useState("");
+    return (
+        <div className="skill-tile-cover" aria-hidden="true">
+            <span className="skill-tile-glyph">{skillGlyph(skill.skillName)}</span>
+            {coverUrl && coverUrl !== failedCover ? <img src={coverUrl} alt="" loading={lazy ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(coverUrl)} /> : null}
+        </div>
     );
 }
 

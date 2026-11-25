@@ -239,10 +239,10 @@ export function SkillEditorDrawer({
                                     <h3 id="skill-media-title" className="text-sm font-medium">
                                         展示媒体
                                     </h3>
-                                    <p className="mt-1 text-xs text-foreground/50">第一张图片用作技能卡片封面。可添加最多 8 个公开图片或视频链接。</p>
+                                    <p className="mt-1 text-xs text-foreground/50">第一张图片用作卡片和弹窗的封面。填写可公开访问的图片链接，最多可添加 8 个展示媒体。</p>
                                 </div>
                                 <Button disabled={fields.length >= 8} icon={<Plus className="size-4" />} onClick={() => add(emptyMedia())}>
-                                    添加媒体
+                                    {coverIndex < 0 ? "添加封面链接" : "添加媒体"}
                                 </Button>
                             </div>
                             <div className="space-y-2">
