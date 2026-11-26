@@ -120,6 +120,11 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
     useEffect(() => {
         const section = sectionRef.current;
         if (!section) return;
+        if (window.location.hash === "#" + section.id) {
+            section.scrollIntoView({ block: "start" });
+            setShouldLoadCatalog(true);
+            return;
+        }
         if (typeof IntersectionObserver === "undefined") {
             setShouldLoadCatalog(true);
             return;
