@@ -160,6 +160,9 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, fmt.Errorf("编译用户提示词失败：%w", compileErr)
 		}
 		input.Prompt = compiled.Content
+		if input.Mode == "image" && promptTemplateOperation == promptOperationStoryboardFirstFrame {
+			input.Prompt = appendStoryboardContinuity(input.Prompt, values["continuityFromPreviousShot"])
+		}
 	}
 	if strings.TrimSpace(input.Prompt) == "" {
 		return nil, errors.New("prompt is required")
