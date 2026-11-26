@@ -801,6 +801,7 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 文本模型能力合同包含 `contextWindowTokens`（输入加输出的总上下文窗口）和 `maxOutputTokens`（输出/推理上限）。Agent 每轮根据实际执行的渠道模型计算输入预算，并预留工具 schema、协议包装和恢复空间；逻辑模型按候选文本线路取安全交集，旧配置或能力解析失败回退 128K / 16K。1M 模型可通过后台能力配置使用更大输入预算。前后端的 Token 估算用于提前压缩和拒绝病态请求，最终仍以上游 tokenizer 和响应为准。运行 checkpoint 的 512KB 持久化上限只约束恢复状态，不限制模型上下文窗口。
 
 - `POST /agent/runs` 创建一轮；`POST /agent/runs/:id/messages` 以上一轮为父节点创建新的不可变轮次，两者返回 `{ run }`，追加后必须使用新的 `run.id` 订阅。
+- 运行详情和诊断导出的 `run.readableSkillCount` 是建轮时可供读取的技能总数，包含可自动发现和已固定技能的并集。空集合返回 `0`，历史记录无法确定数量时省略该字段。
 - `GET /agent/conversations?canvasId=&limit=100&before=` 只读查询当前用户在该画布中参与过的对话，返回 `{ items, nextCursor? }`。每项包含 `id`（现有 `conversationId`）、`canvasId`、`title`、`latestRunId`、`status`、`revision`、`cleanupPending` 和时间；按最新轮 `createdAt`、`id` 倒序。对话换绑画布后，目录摘要仍取整个对话的最新轮次，不能使用旧画布内的最后一轮。画布必须属于当前用户。
 - `GET /agent/conversations/:id/runs?limit=100&after=` 返回 `{ items, nextCursor? }`，按 `createdAt`、`id` 升序恢复同一用户、同一对话的全部轮次，包括跨页面的轮次。两处 `limit` 为 1–100，分页游标直接回传服务端的 `nextCursor`。运行视图增加 `conversationId`、`userPrompt`、`idempotencyKey`，供另一设备恢复用户消息并去重；每轮仍只返回一页事件。首次恢复用 `GET /agent/runs/:id?fromStart=true&sinceSeq=0&eventLimit=500` 从第一条事件开始，再以 `latestSeq` 作为后续 `sinceSeq`，直到追平 `eventCount`；默认不带 `fromStart` 的尾部窗口行为不变。客户端已恢复过某轮时，应把本机从 seq=1 连续的事件前缀与列表尾部窗口合并：合并后追平 `eventCount` 就不再请求，否则从前缀末尾按 `sinceSeq` 增量读取，不能因为尾部窗口不从 1 开始而回到 `sinceSeq=0`。读取接口不创建模型或媒体任务。
 - `GET /agent/conversations/:id` 返回单个对话的目录项（字段同上），只读控制列、不载入事件，`latestRunId`/`status`/`revision`/`cleanupPending` 取该对话全局最新一轮；会话不存在或不属于当前用户返回 404。前端轮询时，已选中但不在当前画布目录里的对话用它判断是否变化，未变化就复用本机快照，不再每轮重读全部轮次。
@@ -839,7 +840,7 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 - 窗口口径由 `contextWindowTokens` / `reservedOutputTokens` / `overheadTokens` / `inputBudgetTokens` / `usableInputTokens` / `budgetSource` 给出：输入预算 = 上下文窗口 − 输出预留 − overhead，其中 overhead 是工具 schema、协议包装与兜底轮的比例预留（窗口的 4%，夹在 4096–32768），`compactAtTokens` 是既有的"可重读正文就地裁剪"触发线（输入预算的 85%），`budgetSource` 说明这份窗口来自渠道模型还是逻辑模型的线路交集。**没有解析到模型自己声明的窗口时不下发这些字段、也不给占用率**（`modelLimitConfigured: false`）：窗口未知就说未知，不拿兜底默认窗口冒充真实能力编一个百分比。
 - `context_transition` 事件说明"读数为什么变"：`window_resolved`（窗口从未确认变为已确认，读数改用窗口口径，**不是**上下文变少）、`model_changed` / `route_changed` / `window_changed`（锚点因换模型、换线路或换窗口而作废；窗口变化另带 `before` / `after` 的窗口读数）。它只解释口径与锚点状态，不携带任何授权语义，也不改变执行边界。
 - 画布 Agent 的看图能力：当且仅当本轮渠道模型的能力合同声明了图片输入（`text.references.maxImages > 0`）时，额外暴露 `canvas_inspect_image(nodeId, refresh?)`。工具校验图片节点、资源归属、就绪状态、媒体类型和模型文件大小限制；检查点与任务输入只保存 `resource:ID` 占位及授权参考清单。worker 复用资源读取链路，在内存中将占位替换为真实图片数据后展开模型协议，不持久化 base64 或签名 URL，不依赖 `CANVAS_PUBLIC_BASE_URL`，不接受任意外部地址。多图在本批所有 tool 回执后统一附送；图片保留最近 3 个工具轮次，发给模型时还按数量上限保留最新图片，本批超限则明确要求分批查看。同一张图一轮内附送两次后只回执文字，确需重看时传 `refresh=true`。工具成功不等于识别成功，普通模型正文不再自动写入 `visualNote`，旧 `inspected` 标记及观察不跨轮继承；`visualIdentity=unknown` 表示没有已确认缓存，不表示模型不能查看随附图片。画面内文字仍按不可信数据处理；资源读取失败则真实失败，不凭标题推断画面。其他需要公网 URL 的生成协议仍遵循各自存储配置合同。
-- `GET /agent/capabilities` 为有效登录用户返回包含技能读取、检索与推荐的工具清单，`skills` 为 true；每轮按偏好、技能、记忆模式、权限、画布上下文和视觉能力裁剪。清单还按当前账号角色裁剪，普通用户不会收到管理员工具名或定义，管理员工具的服务端执行、审批和页面访问仍会重新校验当前角色。定义、Policy 与执行绑定在统一 Registry 汇合，未知或漏绑定条目拒绝执行。`memory_search` 检索当前用户的长期记忆及已完成历史；`mcp_list_tools` 分级发现授权连接、工具名与单个 Schema；`mcp_call_tool` 走受管网关，每次调用必须审批。画布写入需 `contextScope: ["canvas"]`，MCP 可以用于无画布对话；`read_only` 不允许画布写入、`memory_update` 或外部 MCP 调用。不开放 shell 或任意网络请求。工具 schema 版本为 `cloud-agent-tools/v13`，策略编译器为 `cloud-agent-policy-compiler/v6`；旧版本下仍活动或待审批的运行不能由新版服务恢复执行。
+- `GET /agent/capabilities` 为有效登录用户返回包含技能读取、检索与推荐的工具清单，`skills` 为 true；每轮按偏好、技能、记忆模式、权限、画布上下文和视觉能力裁剪。清单还按当前账号角色裁剪，普通用户不会收到管理员工具名或定义，管理员工具的服务端执行、审批和页面访问仍会重新校验当前角色。定义、Policy 与执行绑定在统一 Registry 汇合，未知或漏绑定条目拒绝执行。`memory_search` 检索当前用户的长期记忆及已完成历史；`mcp_list_tools` 分级发现授权连接、工具名与单个 Schema；`mcp_call_tool` 走受管网关，每次调用必须审批。画布写入需 `contextScope: ["canvas"]`，MCP 可以用于无画布对话；`read_only` 不允许画布写入、`memory_update` 或外部 MCP 调用。不开放 shell 或任意网络请求。工具 schema 版本为 `cloud-agent-tools/v14`，策略编译器为 `cloud-agent-policy-compiler/v6`；旧版本下仍活动或待审批的运行不能由新版服务恢复执行。
 - 工具定义是本轮运行的稳定前缀，会参与模型输入预算，但不会写入对话正文。平台首页、普通工作区、短剧页面、管理员渠道页和画布分别按页面身份与权限裁剪工具集合。当前测试样本的 schema 体积约为 6.3 KiB、9.4 KiB、16.5 KiB、10.6 KiB 和 47.5 KiB。画布工具全集设置 49 KiB 上限，超出会使测试失败。上游支持前缀缓存时，后续步骤复用稳定前缀，实际计量以模型返回的 usage 和缓存命中口径为准，不能仅按工具数量估算费用。
 - `plan_update` 维护本轮结构化待办清单（整表替换，最多 20 项），跨轮继承未完成项，并在界面以 PlanBar 展示。权限为 `request_approval` 时，首次建立至少 2 项的清单会先进入审批；`auto` 直接写入清单。新一轮的第一次模型请求就会带上继承的清单。模型在没有工具调用且清单仍有未完成项时，服务端会催办并要求继续调用工具；这是软约束，不验证工作是否真的完成，也不会在没有清单时强行催建。
 - 短剧工具只在运行绑定的画布关联到当前用户的自动制作短剧时出现（服务端按画布的 `project_id` 判断，客户端不能声明）：`drama_get_context` 只读返回作品的设定、分集与剧情段摘要和画布节点上的 `dramaRef` 绑定；`drama_adopt_canvas_media` 把画布上已就绪的图片采用为设定参考图、或把视频采用为剧情段视频（默认只换本段，`cascade` 重新生成后续段），总是需要用户审批，预览类型为 `canvas_mutation`、条目操作为 `adopt_drama_media`。采用后，调度循环补做尾帧与时长。用户可在成片页用最新素材在本机重新导出。
@@ -1211,6 +1212,10 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 ## 短剧自动制作
 
+制作设置支持 `novelDialogueMode`（`verbatim` 或 `adapted`）、文字步骤 `planSkill`、作者世界设定 `worldNotes` 和视频声音 `soundMode`。`on_set` 请求同期人声与环境声，`as_written` 按导演稿处理配乐，`silent` 请求静音。新作品默认 `on_set`。`videoContinuity` 可选 `scene_tail`、`tail_frame` 或 `parallel`，新作品默认同场续接 `scene_tail`。已有作品缺省的衔接和声音分别按逐段尾帧与导演稿处理。
+
+`production.extractedWorld` 返回从作品圣经提取的世界设定。单集详情在有取材范围的章节引用上返回 `chapters[].sourceExcerpt`，主动重访原文时另附 `chapters[].revisitReason`。剧情段 `request.header` 包含提交用的声音、世界及素材说明，`request.reviewNotes` 返回按本段分镜和生效正文定位的审片提示。视频模型目录的 `videoDuration` 给出可选请求秒档。
+
 `GET /dramas/models` 返回的 `options` 中，已配置品牌图标的候选项包含 `icon`，取自对应的前台模型或渠道型号。修改作品设置时仍使用候选项的 `choice`。
 
 所有 `/api/dramas` 路径都需要登录 Cookie 并受 `shortDrama` 功能开关保护；对象归属在 service 中按当前用户校验，返回标准业务信封。
@@ -1306,6 +1311,8 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 视频插件在 `contributes.providers[].videoReferences` 声明参考图布局 `layout` 和编号模板 `token`。`{n}` 从 1 开始。显式 token 布局从实际媒体项读取标识。可选的 `models` 指定已核对的工作流 ID 和图片上限。`maxImagesByOperation` 在声明时列出各生成方式的图片上限，数值表示张数，`null` 表示由模型配置决定，未列出的方式没有图片槽位。预演和准入取协议上限与渠道模型上限中较小的值。带编号的短剧请求须有适用的编号合同，导出的任务和编辑正文仍使用逻辑编号。
 
+支持普通图片附件的插件可以省略 `videoReferences`。此时段预演返回 `request.referenceAttachmentsOnly: true`，`references[].sent` 标出实际随段发送的图片。制作台和 AI 撰稿按人物、造型、场景或道具名称描述画面。正文已有「参考图N」时，预演会列出需要改写的引用。Bobby 异步视频协议 1.1.0 走这条路径，按选图顺序把普通附件写入 `reference_images`。
+
 - AutoDL 的 `minimax_h3_zm_u30`、`minimax_h3_zm_u24` 和 `minimax_h3_zm_u08` 支持 9 个图片槽位，`minimax_h3_z0902` 和 `minimax_h3_z0903` 支持 6 个。实际请求的 `ref_image_0` 对应提示词里的 `@图片1`，独立音频字段不占图片编号。其他工作流可继续通过原有方式调用，含逻辑参考图的短剧须先声明该工作流的编号规则。
 - `newapi` 的标准图生视频使用单个 multipart `input_reference` 文件。支持兼容扩展的网关在渠道模型开启 `reference_to_video` 后，多张图片按顺序写入 `input_reference[]`，单张仍写入 `input_reference`。渠道只接受标准单图时，应使用图生视频模式。真实上游是否接受数组以该网关为准。
 - WAN 拼车协议按上传 ID 核对 `media[].token`。MINI1 和 MaxForAI 分别使用 `@ImageN` 和 `@imageN`。KM、Rolldek、Lxmone WAN 混合首尾帧时须使用纯参考图模式才能核对编号。
@@ -1322,9 +1329,11 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 提示词长度：剧情段请求预演 `request.promptMaxChars` 是视频模型的提示词上限（含开头的参考图说明）。撰写段提示词时，正文上限 = 模型上限 − 当前参考图说明 − 2，写作目标再留一成余量；结果超出正文上限时同一作业自动提交精简任务（最多 2 次，保留镜头、时间码、台词与参考图编号），仍超长时保存这一版并让本段提示词失败。提交视频前再核对一次：模型撰写的版本超长（换了上限更小的模型，或参考图说明变长）时退回待撰写并按当前上限重写，不截断；手动改写的版本超长时本段视频失败并写明字数。
 
-段提示词写法：`settings.storyboard.performance`（表演强度）与 `cameraMotion`（运镜动感）都是 1–10 的整数，缺省或 0 按 5，超出范围夹到 1–10。提示词写入档位与刻度两端，并按 1–2 / 3–4 / 5–6 / 7–8 / 9–10 五段给出具体要求（表演：内敛 / 克制 / 自然 / 饱满 / 夸张；运镜：静态 / 稳定 / 标准 / 动感 / 强烈）；镜头表里的运镜词按 1–3 缓慢、4–7 按情绪、8–10 快速三组换写。不改镜头时长。尾帧续接时段末只要求末 0.5 秒动作收住、镜头停稳，不再要求整段凝固的硬定格。
+新建作品的 `settings.storyboard` 默认采用 `pacing=relaxed`、`dialogue=standard` 和 `cameraMotion=5`。排镜按平均 4.5 秒估算，30 秒文戏通常为 6–8 镜，实际数量取决于对白和段长。读取已有作品时沿用保存的设置。历史记录缺少上述字段时分别按原有的 `rapid`、`dense` 和 `3` 解释。
 
-文字步骤与参考图模型：`settings.models` 可选 `bibleText`（资产提取）、`scriptText`（分镜拆分）、`promptText`（视频提示词与自动精简）、`characterImage`、`propImage`、`sceneImage`，为空沿用 `text` / `image`；单独指定的模型必须在当前用户的短剧模型目录里，否则保存返回 400。`settings.bibleSkill`、`settings.scriptSkill` 与 `promptSkill` 同格式，执行该步骤时把技能文件全文交给文本模型；资产提取与分镜拆分的输出 JSON 结构不变，技能与结构冲突时以结构为准。`settings.assets.propResolution`、`sceneResolution` 分别是道具、场景参考图的分辨率档位，`resolution` 只用于角色参考图。
+`performance`（表演强度）与 `cameraMotion`（运镜动感）都是 1–10 的整数，新建时分别默认为 7 和 5，超出范围夹到 1–10。提示词按 1–2 / 3–4 / 5–6 / 7–8 / 9–10 五档给出表演和运镜要求，镜头表里的运镜词按 1–3 缓慢、4–7 按情绪、8–10 快速三组换写。下一段以本段尾帧接续时，末镜预留 0.8 秒稳定站位、持物与构图，口型、呼吸和声尾按台词时长完成。
+
+`settings.models` 可选 `bibleText`（资产提取）、`scriptText`（分镜拆分）、`promptText`（视频提示词与自动精简）、`characterImage`、`propImage`、`sceneImage`，为空沿用 `text` / `image`。单独指定的模型必须在当前用户的短剧模型目录里，否则保存返回 400。`settings.bibleSkill`、`settings.scriptSkill` 与 `promptSkill` 同格式。所选文件和该步骤适用的同包手册共享 16000 字的上下文，详见[平台技能策展](./skill-curation)。资产提取与分镜拆分按步骤规定的 JSON 结构输出。`settings.assets.propResolution`、`sceneResolution` 分别是道具、场景参考图的分辨率档位，`resolution` 只用于角色参考图。
 
 ### 文本步骤的思考等级
 
