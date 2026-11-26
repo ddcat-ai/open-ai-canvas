@@ -285,6 +285,8 @@ export type CanvasDramaRef = {
 };
 
 export type CanvasNodeMetadata = {
+    /** 同款副本中由使用者自行提供媒体的输入槽。 */
+    plazaReplacementInput?: boolean;
     /** Credential-free editable generation contract; submitted recipes live with tasks. */
     generationSpec?: GenerationSpec;
     dramaRef?: CanvasDramaRef;

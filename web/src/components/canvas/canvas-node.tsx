@@ -385,6 +385,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                     />
                 </div>
 
+                {data.metadata?.plazaReplacementInput && !hasMediaContent ? (
+                    <span className="pointer-events-none absolute left-2 top-2 z-[var(--node-z-overlay)] rounded px-2 py-1 text-xs" style={{ background: theme.node.fill, color: theme.node.text }}>
+                        待替换素材
+                    </span>
+                ) : null}
                 {showChrome && data.type === CanvasNodeType.Text && data.metadata?.workflowKind !== "character" && !readOnly ? (
                     <div
                         className={`absolute bottom-[10%] left-1/2 z-[var(--node-z-overlay)] -translate-x-1/2 motion-safe:transition motion-safe:duration-200 ${isSelected ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-3 opacity-0"}`}

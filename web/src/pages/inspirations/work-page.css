@@ -1,0 +1,165 @@
+.plaza-stage {
+    position: fixed;
+    inset: 0;
+    isolation: isolate;
+    overflow: hidden;
+    background: #080809;
+    color: #fff;
+    font-family: var(--font-sans, system-ui);
+}
+.plaza-stage > :is(video, img, .plaza-shade) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.plaza-stage video,
+.plaza-artwork {
+    object-fit: contain;
+}
+.plaza-poster {
+    object-fit: cover;
+}
+.plaza-shade {
+    pointer-events: none;
+    background: linear-gradient(180deg, #000b, transparent 22%, transparent 57%, #000c);
+}
+.plaza-stage-header,
+.plaza-actions,
+.plaza-rail,
+.plaza-rail-items {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+.plaza-stage-header {
+    position: absolute;
+    inset: 0 0 auto;
+    align-items: flex-start;
+    padding: clamp(14px, 2.5vw, 38px);
+    pointer-events: none;
+}
+.plaza-stage :is(button, .plaza-back) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 40px;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 24px;
+    background: rgb(28 29 31 / 82%);
+    color: white;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    pointer-events: auto;
+}
+.plaza-stage :is(button, .plaza-back):hover {
+    background: #404147;
+}
+.plaza-stage button:disabled {
+    opacity: 0.7;
+    cursor: wait;
+}
+.plaza-stage-header h1 {
+    margin: 0;
+    align-self: center;
+    font-size: clamp(14px, 2vw, 20px);
+    color: white;
+}
+.plaza-stage-header p {
+    max-width: min(40vw, 420px);
+    margin: 0 0 0 auto;
+    text-align: right;
+    line-height: 1.55;
+    white-space: pre-line;
+    max-height: 28vh;
+    overflow: auto;
+    pointer-events: auto;
+}
+.plaza-stage-header .plaza-remix {
+    margin-left: auto;
+}
+.plaza-stage-bottom {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 0 clamp(10px, 2vw, 32px) max(14px, env(safe-area-inset-bottom));
+}
+.plaza-actions {
+    justify-content: center;
+    margin: 0 auto 16px;
+}
+.plaza-actions .plaza-play {
+    color: #171819;
+    background: #fff;
+    border-radius: 50%;
+    width: 42px;
+    height: 42px;
+}
+.plaza-rail-items {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    flex: 1;
+    scrollbar-width: thin;
+}
+.plaza-rail-items a {
+    position: relative;
+    display: block;
+    flex: 0 0 clamp(124px, 15vw, 214px);
+    aspect-ratio: 16 / 9;
+    border: 2px solid transparent;
+    border-radius: 9px;
+    overflow: hidden;
+    color: white;
+    background: #222;
+}
+.plaza-rail-items img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.plaza-rail-items span {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 14px 8px 5px;
+    background: linear-gradient(transparent, #000c);
+    font-size: 12px;
+}
+.plaza-rail-items a[aria-current] {
+    border-color: #fff;
+}
+.plaza-media-error,
+.plaza-stage-status {
+    display: grid;
+    place-content: center;
+    text-align: center;
+}
+.plaza-media-error {
+    position: absolute;
+    inset: 40% 0 auto;
+    padding: 10px;
+    background: #18181ace;
+}
+.plaza-stage-status a {
+    color: white;
+    text-decoration: underline;
+}
+@media (max-width: 640px) {
+    .plaza-stage-header {
+        flex-wrap: wrap;
+    }
+    .plaza-stage-header p {
+        max-width: 100%;
+        flex-basis: 100%;
+        text-align: left;
+    }
+    .plaza-rail button {
+        display: none;
+    }
+    .plaza-actions {
+        gap: 6px;
+        margin-bottom: 10px;
+    }
+}

@@ -92,6 +92,7 @@ import {
 import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
+import { PublishedWorkCredits, usePublishedWorks } from "@/pages/inspirations/published-works";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { CreationRecentCanvases } from "./creation-recent-canvases";
 import { CreationAgentEntry } from "./creation-agent-entry";
@@ -186,6 +187,7 @@ export default function CreatePage() {
     const remoteHistorySnapshots = useRef(new WeakSet<CreationConversation[]>());
     const [historySync, setHistorySync] = useState<HistorySyncStatus>({ phase: "local" });
     const inspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const publishedWorks = usePublishedWorks(!workspaceTeamId);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationComposerMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
@@ -1790,23 +1792,25 @@ export default function CreatePage() {
                             >
                                 {!workspaceTeamId && <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />}
                             </Suspense>
-                            {inspirationSourcesVisible ? (
+                            {inspirationSourcesVisible || (!workspaceTeamId && Boolean(publishedWorks.data?.length)) ? (
                                 <div className="creation-source-notice">
                                     <details>
                                         <summary>{t("create.page.sourcesSummary")}</summary>
-                                        {declaredInspirationSources().map((source) => (
-                                            <p key={source.name ?? source.label}>
-                                                {source.notice}
-                                                {source.repository ? (
-                                                    <>
-                                                        {" "}
-                                                        <a href={source.repository} target="_blank" rel="noreferrer">
-                                                            {source.name} · {source.license}
-                                                        </a>
-                                                    </>
-                                                ) : null}
-                                            </p>
-                                        ))}
+                                        {!workspaceTeamId && <PublishedWorkCredits works={publishedWorks.data ?? []} />}
+                                        {inspirationSourcesVisible &&
+                                            declaredInspirationSources().map((source) => (
+                                                <p key={source.name ?? source.label}>
+                                                    {source.notice}
+                                                    {source.repository ? (
+                                                        <>
+                                                            {" "}
+                                                            <a href={source.repository} target="_blank" rel="noreferrer">
+                                                                {source.name} · {source.license}
+                                                            </a>
+                                                        </>
+                                                    ) : null}
+                                                </p>
+                                            ))}
                                     </details>
                                 </div>
                             ) : null}

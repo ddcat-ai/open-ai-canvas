@@ -163,6 +163,7 @@ func Models() []any {
 		&model.PoseLibrarySource{},
 		&model.PoseLibraryItem{},
 		&model.InspirationFeedEntry{},
+		&model.PlazaCandidate{}, &model.PlazaWork{}, &model.PlazaWorkResource{}, &model.PlazaCanvasOrigin{},
 		&model.OfficialAsset{},
 		&model.OfficialAssetImport{},
 		&model.OfficialAssetRecommendation{},
