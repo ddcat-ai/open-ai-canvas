@@ -170,6 +170,7 @@ type DramaSettings struct {
 	PromptSkill *DramaSkillRef `json:"promptSkill,omitempty"`
 	// BibleSkill / ScriptSkill 是资产提取与分镜拆分的写作技能，为空按内置规则；输出结构始终由系统固定。
 	BibleSkill   *DramaSkillRef    `json:"bibleSkill,omitempty"`
+	PlanSkill    *DramaSkillRef    `json:"planSkill,omitempty"`
 	ScriptSkill  *DramaSkillRef    `json:"scriptSkill,omitempty"`
 	ReviewMode   string            `json:"reviewMode"`
 	MediaMode    string            `json:"mediaMode"`
@@ -186,18 +187,32 @@ type DramaSettings struct {
 	VideoContinuity string `json:"videoContinuity"`
 	// VideoResolution 是剧情段视频的分辨率档位（取自视频模型声明的分辨率，如 720p、1080p）；空串按模型默认。
 	VideoResolution string `json:"videoResolution,omitempty"`
+	SoundMode       string `json:"soundMode,omitempty"`
+	WorldNotes      string `json:"worldNotes,omitempty"`
 }
 
 // 剧情段视频衔接方式：tail_frame 第 2 段起用上一段视频的最后一帧做首帧，同集各段按顺序生成；
 // parallel 每段只按角色/场景参考图独立生成，同集各段同时提交，适合按班次批量出片的渠道。
 const (
 	DramaContinuityTailFrame = "tail_frame"
+	DramaContinuityScene     = "scene_tail"
 	DramaContinuityParallel  = "parallel"
 )
 
 // parallelVideo 表示剧情段视频互不依赖：不等上一段、不带首帧，同集各段可同时生成。
 func (s DramaSettings) parallelVideo() bool {
 	return s.VideoContinuity == DramaContinuityParallel
+}
+
+func (s DramaSettings) worldDirection(meta dramaBibleMeta) string {
+	if notes := strings.TrimSpace(s.WorldNotes); notes != "" {
+		return notes
+	}
+	return meta.WorldAnchor.Direction()
+}
+
+func (s DramaSettings) generateAudio(supported bool) bool {
+	return supported && s.SoundMode != production.SoundSilent
 }
 
 // dramaMaxChaptersPerEpisode 是按章分集时每集最多合并的章数；dramaEpisodeSourceRunes 是合并后单集原文上限，
@@ -223,6 +238,7 @@ func (s DramaSettings) normalized() DramaSettings {
 	}
 	s.PromptSkill = normalizedDramaSkillRef(s.PromptSkill)
 	s.BibleSkill = normalizedDramaSkillRef(s.BibleSkill)
+	s.PlanSkill = normalizedDramaSkillRef(s.PlanSkill)
 	s.ScriptSkill = normalizedDramaSkillRef(s.ScriptSkill)
 	if s.Concurrency <= 0 {
 		s.Concurrency = 4
@@ -235,7 +251,7 @@ func (s DramaSettings) normalized() DramaSettings {
 	if isAutomaticVideoResolution(s.VideoResolution) {
 		s.VideoResolution = ""
 	}
-	if s.VideoContinuity != DramaContinuityParallel {
+	if s.VideoContinuity != DramaContinuityParallel && s.VideoContinuity != DramaContinuityScene {
 		// 早于该设置创建的作品一直按尾帧续接，保持原行为。
 		s.VideoContinuity = DramaContinuityTailFrame
 	}
@@ -255,6 +271,21 @@ func (s DramaSettings) normalized() DramaSettings {
 func parseDramaSettings(raw string) DramaSettings {
 	var settings DramaSettings
 	_ = json.Unmarshal([]byte(raw), &settings)
+	if settings.SoundMode == "" {
+		settings.SoundMode = production.SoundAsWritten
+	}
+	if settings.Storyboard.Pacing == "" {
+		settings.Storyboard.Pacing = production.PacingRapid
+	}
+	if settings.Storyboard.SegmentMode == "" {
+		settings.Storyboard.SegmentMode = production.SegmentFixed
+	}
+	if settings.Storyboard.Dialogue == "" {
+		settings.Storyboard.Dialogue = production.DialogueDense
+	}
+	if settings.Storyboard.CameraMotion == 0 {
+		settings.Storyboard.CameraMotion = 3
+	}
 	return settings.normalized()
 }
 
@@ -264,6 +295,7 @@ func encodeDramaSettings(settings DramaSettings) string {
 }
 
 type dramaBibleMeta struct {
+	production.WorldAnchor
 	Logline     string `json:"logline"`
 	Tone        string `json:"tone"`
 	VisualRules string `json:"visualRules"`
@@ -416,6 +448,7 @@ type DramaTakeView struct {
 
 // DramaDialogueCheck 给出按顺序和说话人核对的结果，最多展示 30 句未匹配台词。
 type DramaDialogueCheck struct {
+	Mode         string   `json:"mode"`
 	Issue        string   `json:"issue,omitempty"`
 	SourceLines  int      `json:"sourceLines"`
 	MissingCount int      `json:"missingCount"`
@@ -450,6 +483,7 @@ type DramaProductionView struct {
 	AssetsReleased bool   `json:"assetsReleased"`
 	Logline        string `json:"logline"`
 	Tone           string `json:"tone"`
+	ExtractedWorld string `json:"extractedWorld,omitempty"`
 	// ChapterCount / WordCount 只统计已加入制作的章节；Reserved* 是导入时未选中、尚未加入制作的原著章节。
 	ChapterCount         int `json:"chapterCount"`
 	WordCount            int `json:"wordCount"`
@@ -633,16 +667,19 @@ type DramaSummary struct {
 }
 
 type DramaChapterRef struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Position  int    `json:"position"`
-	WordCount int    `json:"wordCount"`
+	SourceExcerpt *string `json:"sourceExcerpt,omitempty"`
+	RevisitReason string  `json:"revisitReason,omitempty"`
+	ID            string  `json:"id"`
+	Title         string  `json:"title"`
+	Position      int     `json:"position"`
+	WordCount     int     `json:"wordCount"`
 	// Reserved 表示原著章节尚未加入制作；EpisodeNumber 是使用这一章的第一集（未分到集时为 0）。只在章节目录里给出。
 	Reserved      bool `json:"reserved,omitempty"`
 	EpisodeNumber int  `json:"episodeNumber,omitempty"`
 }
 
 type DramaEpisodeDetail struct {
+	SourceIssue     string             `json:"sourceIssue,omitempty"`
 	FinalDurationMs int64              `json:"finalDurationMs,omitempty"`
 	Episode         model.DramaEpisode `json:"episode"`
 	Shots           []model.DramaShot  `json:"shots"`
@@ -711,10 +748,11 @@ type DramaSegmentRequest struct {
 	// GenerateAudio 表示视频模型同步生成对白与音效；为 false 时本段视频没有声音。
 	GenerateAudio bool `json:"generateAudio"`
 	// FirstFrame 是上一段视频的最后一帧；第一段为空。FirstFramePending 表示上一段还没生成，生成后才能提交本段。
-	FirstFrameResourceID string                  `json:"firstFrameResourceId,omitempty"`
-	FirstFramePending    bool                    `json:"firstFramePending"`
-	TailFrameAsReference bool                    `json:"tailFrameAsReference,omitempty"`
-	References           []DramaSegmentReference `json:"references"`
+	FirstFrameResourceID     string                  `json:"firstFrameResourceId,omitempty"`
+	FirstFramePending        bool                    `json:"firstFramePending"`
+	TailFrameAsReference     bool                    `json:"tailFrameAsReference,omitempty"`
+	References               []DramaSegmentReference `json:"references"`
+	ReferenceAttachmentsOnly bool                    `json:"referenceAttachmentsOnly,omitempty"`
 	// ReferenceCapacity 扣除首帧并受每段上限约束，ModelMaxImages 是所选模型、工作流和生成方式共同允许的图片上限。
 	ReferenceCapacity int `json:"referenceCapacity"`
 	ModelMaxImages    int `json:"modelMaxImages"`
@@ -723,7 +761,8 @@ type DramaSegmentRequest struct {
 	// Header 是提交时放在提示词最前面的参考图对应说明，让模型知道每张图是谁。
 	Header string `json:"header"`
 	// Warning 说明请求的限制，例如模型不支持参考图、参考图超出模型上限。
-	Warning string `json:"warning,omitempty"`
+	Warning     string   `json:"warning,omitempty"`
+	ReviewNotes []string `json:"reviewNotes,omitempty"`
 	// UnknownReferences 是提示词正文里不属于本段的“参考图N”（编号超出本段参考图数量），存在时不能提交视频。
 	UnknownReferences []string `json:"unknownReferences,omitempty"`
 	// AudioReferences 为按对白自动选择或用户手动指定的角色；Sent 的作为“参考音频N”随请求发送。
@@ -874,8 +913,9 @@ type DramaModelOption struct {
 	Icon       string           `json:"icon,omitempty"`
 	PriceLabel string           `json:"priceLabel"`
 	// MaxVideoSeconds 仅视频模型：单次最长生成秒数，0 表示未声明。
-	MaxVideoSeconds int `json:"maxVideoSeconds,omitempty"`
-	MaxAudios       int `json:"maxAudios"`
+	MaxVideoSeconds int                  `json:"maxVideoSeconds,omitempty"`
+	VideoDuration   *VideoDurationConfig `json:"videoDuration,omitempty"`
+	MaxAudios       int                  `json:"maxAudios"`
 	// MinReferenceImages 仅视频模型：模型要求的最少参考图数（含首帧），0 表示不强制参考图。
 	MinReferenceImages int `json:"minReferenceImages,omitempty"`
 	// TailFrameChain 是模型是否可使用上一段尾帧续接。

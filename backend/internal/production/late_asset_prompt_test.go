@@ -14,7 +14,7 @@ func TestParseAssetBibleAllowsPropsAndScenesOnly(t *testing.T) {
 		t.Fatalf("props and scenes only must parse: %+v", bible)
 	}
 	if _, err := ParseBible(`{"characters":[],"props":[{"name":"铜壳收音机"}]}`); err == nil {
-		t.Fatal("full bible parse must still require a character")
+		t.Fatal("full bible must identify a character or a shooting location")
 	}
 }
 

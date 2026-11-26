@@ -103,7 +103,7 @@ func storyboardHeader(cell string) storyboardColumn {
 
 var (
 	markdownRule   = regexp.MustCompile(`^:?-{2,}:?$`)
-	durationNumber = regexp.MustCompile(`\d+(?:\.\d+)?`)
+	durationNumber = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)?)\s*(?:秒(?:钟)?|s)?$`)
 	speakerPrefix  = regexp.MustCompile(`^\s*([^：:“”"「」（）()\s，。！？,.!?]{1,10})\s*(?:（[^）]*）|\([^)]*\))?\s*[：:]\s*(.+)$`)
 	htmlBreak      = regexp.MustCompile(`(?i)<br\s*/?>`)
 	leadingCue     = regexp.MustCompile(`^\s*(?:（[^）]*）|\([^)]*\))`)
@@ -174,7 +174,7 @@ func parseStoryboardTable(text string) ([]ScriptShot, error) {
 		if err != nil {
 			return nil, fmt.Errorf("分镜表第 %d 行：%w", lineIndex+1, err)
 		}
-		shots = append(shots, row...)
+		shots = append(shots, row)
 	}
 	if columns == nil {
 		return nil, nil
@@ -191,8 +191,7 @@ func isMarkdownRule(cells []string) bool {
 	return true
 }
 
-// storyboardRow 把一行表格转成镜头；一格里有多句台词（<br> 分隔）时拆成连续镜头，每镜一句。
-func storyboardRow(columns []storyboardColumn, cells []string) ([]ScriptShot, error) {
+func storyboardRow(columns []storyboardColumn, cells []string) (ScriptShot, error) {
 	var shot ScriptShot
 	dialogue, narration := "", ""
 	for i, cell := range cells {
@@ -223,9 +222,18 @@ func storyboardRow(columns []storyboardColumn, cells []string) ([]ScriptShot, er
 		case columnCamera:
 			shot.Camera = cell
 		case columnDuration:
-			if value, err := strconv.ParseFloat(durationNumber.FindString(cell), 64); err == nil {
-				shot.DurationSeconds = value
+			if cell == "-" || cell == "—" {
+				continue
 			}
+			match := durationNumber.FindStringSubmatch(cell)
+			if match == nil {
+				return ScriptShot{}, errors.New("镜头时长请填写一个明确的秒数，未指定可留空")
+			}
+			value, err := strconv.ParseFloat(match[1], 64)
+			if err != nil || value == 0 {
+				return ScriptShot{}, errors.New("镜头时长须为正数，未指定可留空")
+			}
+			shot.DurationSeconds = value
 		case columnTransition:
 			shot.Transition = cell
 		}
@@ -238,39 +246,31 @@ func storyboardRow(columns []storyboardColumn, cells []string) ([]ScriptShot, er
 	}
 	if narration != "" {
 		if len(lines) > 0 {
-			return nil, errors.New("同一镜头同时填写了对白和旁白，请分别放在两行并指定时长")
+			return ScriptShot{}, errors.New("同一镜头同时填写了对白和旁白，请分别放在两行并指定时长")
 		}
 		shot.Speaker, shot.Dialogue = "旁白", trimQuotes(narration)
 	}
-	if len(lines) == 0 {
-		return []ScriptShot{shot}, nil
-	}
-	result := make([]ScriptShot, 0, len(lines))
 	for index, line := range lines {
-		item := shot
-		item.Characters = append([]string(nil), shot.Characters...)
-		item.Props = append([]string(nil), shot.Props...)
 		if match := speakerPrefix.FindStringSubmatch(line); match != nil && !isStoryboardMetaKey(match[1]) {
-			item.Speaker, line = match[1], match[2]
-		} else if item.Speaker == "" && len(item.Characters) == 1 {
-			item.Speaker = item.Characters[0]
-			item.speakerInferred = true
+			if index > 0 && NormalizeName(match[1]) != NormalizeName(shot.Speaker) {
+				return ScriptShot{}, errors.New("同一镜头只能记录一位说话人，请明确每句的说话人，多人对话请分别放在两行并指定镜头时长")
+			}
+			shot.Speaker, line = match[1], match[2]
+			shot.speakerInferred = false
+		} else if shot.Speaker == "" && len(shot.Characters) == 1 {
+			shot.Speaker = shot.Characters[0]
+			shot.speakerInferred = true
 		}
-		// “（冷笑）等我做什么”里的括号是表演提示，不是要说出口的台词，移到动作里。
 		if cue := leadingCue.FindString(line); cue != "" {
-			item.Action = joinField(item.Action, (item.Speaker + cue))
+			shot.Action = joinField(shot.Action, shot.Speaker+cue)
 			line = strings.TrimSpace(line[len(cue):])
 		}
-		item.Dialogue = trimQuotes(line)
-		if len(lines) > 1 {
-			item.DurationSeconds = shot.DurationSeconds / float64(len(lines))
-			if index > 0 {
-				item.Transition = ""
-			}
-		}
-		result = append(result, item)
+		lines[index] = trimQuotes(line)
 	}
-	return result, nil
+	if len(lines) > 0 {
+		shot.Dialogue = strings.Join(lines, "\n")
+	}
+	return shot, nil
 }
 
 func joinField(current, value string) string {

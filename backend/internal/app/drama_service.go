@@ -51,6 +51,12 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 		// 新作品默认先只跑文本：先看剧情、分镜与资产，确认后再花钱生图。
 		req.Settings.MediaMode = DramaMediaManual
 	}
+	if req.Settings.SoundMode == "" {
+		req.Settings.SoundMode = production.SoundOnSet
+	}
+	if req.Settings.VideoContinuity == "" {
+		req.Settings.VideoContinuity = DramaContinuityScene
+	}
 	format := production.NormalizeSourceFormat(req.SourceFormat)
 	// 分集方式随设置保存；请求顶层的 episodeMode 只在设置里没写时使用。
 	if req.Settings.EpisodeMode == "" {
@@ -61,6 +67,9 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 		req.Settings.EpisodeMode, req.Settings.ChaptersPerEpisode = DramaEpisodeModeChapter, 1
 	}
 	settings := req.Settings.normalized()
+	if settings.NovelDialogueMode != production.NovelDialogueVerbatim && settings.NovelDialogueMode != production.NovelDialogueAdapted {
+		return nil, BadAuthRequest("小说对白模式仅支持原文摘句或有出处的口语化改编")
+	}
 	if err := settings.TextThinking.validate(); err != nil {
 		return nil, err
 	}
@@ -450,7 +459,8 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 			SpentMicrocredits: spend.ChargedMicrocredits(), CanvasSpentMicrocredits: spend.CanvasChargedMicrocredits, HeldMicrocredits: spend.HeldMicrocredits(),
 			PlanDone: productionRow.PlanDone, PlanCursor: productionRow.PlanCursor, HasDraftForm: productionRow.Status == model.DramaStatusDraft && productionRow.DraftJSON != "",
 			SampleApproved: productionRow.SampleApproved, AssetsReleased: productionRow.AssetsReleased, Logline: meta.Logline, Tone: meta.Tone,
-			ChapterCount: chapterCount, WordCount: words, ReservedChapterCount: reservedCount, ReservedWordCount: reservedWords,
+			ExtractedWorld: meta.WorldAnchor.Direction(),
+			ChapterCount:   chapterCount, WordCount: words, ReservedChapterCount: reservedCount, ReservedWordCount: reservedWords,
 		},
 		Episodes:  make([]DramaEpisodeRow, 0, len(episodes)),
 		JobCounts: jobCounts,
@@ -564,8 +574,18 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 		return DramaEpisodeDetail{}, err
 	}
 	refs := make([]DramaChapterRef, 0, len(chapters))
+	var sourceIssue string
+	windows, sourceErr := applyEpisodeSourceWindows(episode, chapters)
+	if sourceErr != nil {
+		sourceIssue = sourceErr.Error()
+	}
 	for _, chapter := range chapters {
-		refs = append(refs, DramaChapterRef{ID: chapter.ID, Title: chapter.Title, Position: chapter.Position, WordCount: chapter.WordCount})
+		ref := DramaChapterRef{ID: chapter.ID, Title: chapter.Title, Position: chapter.Position, WordCount: chapter.WordCount}
+		if window, bounded := windows[chapter.ID]; bounded {
+			ref.SourceExcerpt = &chapter.SourceText
+			ref.RevisitReason = strings.TrimSpace(window.RevisitReason)
+		}
+		refs = append(refs, ref)
 	}
 	jobs, err := s.repo.ActiveDramaEpisodeJobs(project.ID, episode.ID, dramaEpisodeJobsLimit)
 	if err != nil {
@@ -578,7 +598,7 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 	if err := s.attachDramaProviderStages(project.UserID, views); err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	detail := DramaEpisodeDetail{Episode: *episode, Shots: shots, Chapters: refs, Jobs: views}
+	detail := DramaEpisodeDetail{Episode: *episode, Shots: shots, Chapters: refs, Jobs: views, SourceIssue: sourceIssue}
 	if job, jobErr := s.repo.LatestDramaJob(project.ID, model.DramaJobScript, episode.ID); jobErr == nil {
 		jobViews := []DramaJobView{dramaJobView(*job)}
 		if err := s.attachDramaProviderStages(project.UserID, jobViews); err != nil {
@@ -604,7 +624,9 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 	if err := s.fillDramaSegmentViews(project.ID, productionRow, &detail, casts); err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	if detail.DialogueCheck, err = s.dramaDialogueCheck(project.ID, episode, chapters, shots, casts); err != nil {
+	if sourceIssue != "" {
+		detail.DialogueCheck = &DramaDialogueCheck{Issue: sourceIssue}
+	} else if detail.DialogueCheck, err = s.dramaDialogueCheck(project.ID, episode, chapters, shots, casts); err != nil {
 		return DramaEpisodeDetail{}, err
 	}
 	return detail, nil
@@ -1024,6 +1046,7 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 
 // dramaSegmentDraft 是一个剧情段的镜头分组与撰写素材；预览与撰写任务共用。
 type dramaSegmentDraft struct {
+	world production.WorldAnchor
 	view  DramaSegmentView
 	input production.SegmentPromptInput
 	shots []model.DramaShot
@@ -1069,8 +1092,18 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 		input := production.SegmentPromptInput{
 			Index: position, Count: len(groups), Title: view.Title, AspectRatio: settings.AspectRatio,
 			StyleName: settings.StyleName, Style: settings.StylePrompt, VisualRules: meta.VisualRules, Language: settings.Language,
+			WorldDirection: settings.worldDirection(meta), SoundMode: settings.SoundMode,
 			PauseMs: settings.Storyboard.DialoguePauseMs(), CharsPerSecond: settings.Storyboard.CharsPerSecond(),
 			Independent: settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
+		}
+		if settings.VideoContinuity == DramaContinuityScene {
+			if position > 0 {
+				prior := groups[position-1]
+				input.NewScene = dramaSceneCut(prior[len(prior)-1], group[0])
+			}
+			if position+1 < len(groups) {
+				input.EndAtCut = dramaSceneCut(group[len(group)-1], groups[position+1][0])
+			}
 		}
 		for _, shot := range group {
 			view.ShotIDs = append(view.ShotIDs, shot.ID)
@@ -1126,7 +1159,11 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 			view.Request.References = append(view.Request.References, DramaSegmentReference{ResourceID: extra.ResourceID, Label: label, Kind: "image", Name: extra.Name})
 			input.References = append(input.References, production.SegmentReference{Label: label, Kind: "image", Name: extra.Name, Detail: "用户指定的参考图片"})
 		}
-		drafts = append(drafts, dramaSegmentDraft{view: view, input: input, shots: group})
+		draft := dramaSegmentDraft{view: view, input: input, shots: group}
+		if strings.TrimSpace(settings.WorldNotes) == "" {
+			draft.world = meta.WorldAnchor
+		}
+		drafts = append(drafts, draft)
 	}
 	return drafts
 }

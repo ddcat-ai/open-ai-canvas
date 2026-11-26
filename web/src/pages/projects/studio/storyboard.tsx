@@ -3,12 +3,12 @@ import { Button, Checkbox } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertCircle, Film, Play, RotateCcw, TriangleAlert, X, PenLine } from "lucide-react";
 
-import type { DramaCast, DramaModelChoice, DramaSegment, DramaShot } from "@/services/api/drama";
+import type { DramaCast, DramaModelChoice, DramaSegment, DramaShot, DramaVideoContinuity } from "@/services/api/drama";
 
 import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
 import { dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
-import { aspectRatioValue, formatClock, mediaBusy, MediaThumb } from "../drama-shared";
+import { aspectRatioValue, formatClock, mediaBusy, MediaThumb, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
 import { promptReady, secondsLabel, SegmentInputs, SegmentStatus, segmentState } from "./segment-parts";
 import { dramaVideoOptionFor } from "./segment-quote";
 import { isTypingTarget } from "./use-studio";
@@ -20,6 +20,7 @@ type Props = {
     aspectRatio: string;
     castById: Map<string, DramaCast>;
     defaultVideoModel: DramaModelChoice;
+    videoContinuity?: DramaVideoContinuity;
     /** 作品指定的视频分辨率；批量换模型时新模型给不出就按它自己的默认档出片。 */
     videoResolution?: string;
     busy: boolean;
@@ -226,7 +227,25 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
  * 完整内容在剧情段弹窗里。
  * 选择：单击聚焦，⌘/Ctrl 单击切换选择，Shift 单击连选；快捷键见底部提示。
  */
-export function Storyboard({ shots, segments, aspectRatio, castById, defaultVideoModel, videoResolution, busy, focused, onFocusSegment: setFocused, keyboardEnabled, onOpen, onGenerate, onReprocess, reprocessing, onWritePrompts, empty }: Props) {
+export function Storyboard({
+    shots,
+    segments,
+    aspectRatio,
+    castById,
+    defaultVideoModel,
+    videoContinuity = "tail_frame",
+    videoResolution,
+    busy,
+    focused,
+    onFocusSegment: setFocused,
+    keyboardEnabled,
+    onOpen,
+    onGenerate,
+    onReprocess,
+    reprocessing,
+    onWritePrompts,
+    empty,
+}: Props) {
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const [anchor, setAnchor] = useState<number>();
     const [batchModel, setBatchModel] = useState<DramaModelChoice>();
@@ -435,7 +454,9 @@ export function Storyboard({ shots, segments, aspectRatio, castById, defaultVide
                                 {totals.videos}/{segments.length}
                             </b>
                         </span>
-                        <span className="ml-auto drama-board-hint">段按顺序生成，第 2 段起以上一段最后一帧为首帧</span>
+                        <span className="ml-auto drama-board-hint" title={VIDEO_CONTINUITY_LABEL[videoContinuity].detail}>
+                            段落衔接 · {VIDEO_CONTINUITY_LABEL[videoContinuity].title}
+                        </span>
                     </>
                 )}
             </div>

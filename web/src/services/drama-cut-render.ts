@@ -6,6 +6,7 @@ import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overl
 import { paintCutCaption } from "@/lib/drama/cut-caption";
 import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { cutAssetBlob } from "./drama-cut-media";
+import { cutAudioFades, cutAudioMix, cutAudioSeam, sourceAudioFilters } from "@/lib/drama/cut-audio";
 
 async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal) {
     const spans = cutCaptionFrames(cues, duration);
@@ -80,7 +81,7 @@ export async function probeCutFiles(ids: string[], key: string, signal: AbortSig
     });
 }
 
-export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (text: string) => void) {
+export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (text: string) => void, audioOnly = false) {
     if (!cut.clips.length) throw new Error("时间线中没有画面");
     const frame = cutFrameSize(ratio);
     const layout = cutLayout(cut.clips);
@@ -91,7 +92,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         let source: { asset: CutAsset; hasAudio: boolean } | undefined;
         for (const [index, { clip, start, end }] of layout.entries()) {
             signal.throwIfAborted();
-            progress(`编码画面 ${index + 1} / ${layout.length}`);
+            progress(`编码${audioOnly ? "原声" : "画面"} ${index + 1} / ${layout.length}`);
             if (!source || source.asset.origin !== clip.asset.origin || source.asset.id !== clip.asset.id) {
                 if (source) await encoder.deleteFile("source");
                 const bytes = await (await cutAssetBlob(clip.asset, key)).arrayBuffer();
@@ -123,7 +124,9 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
                 `pad=${frame.width}:${frame.height}:(ow-iw)/2:(oh-ih)/2`,
                 "setsar=1",
             ];
-            const audioFilters = [`atrim=duration=${(clip.outMs - clip.inMs) / 1000}`, "asetpts=PTS-STARTPTS", `atempo=${speed}`, `volume=${clip.volume}`, "apad"];
+            const audioFilters = sourceAudioFilters(clip, hasAudio);
+            const seam = cutAudioSeam(cut.clips, index);
+            audioFilters.push(...cutAudioFades(end - start, seam.fadeIn, seam.fadeOut));
             const framing = clip.framing;
             if (clip.framingKeys?.length) {
                 const points = cutMotionPoints(clip);
@@ -153,10 +156,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             const result = await encoder.exec([
                 "-y",
                 ...inputs,
-                "-map",
-                "0:v:0",
-                "-vf",
-                scale,
+                ...(audioOnly ? ["-vn"] : ["-map", "0:v:0", "-vf", scale]),
                 "-map",
                 `${hasAudio ? 0 : 1}:a:0`,
                 "-af",
@@ -169,14 +169,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
                 "pcm_s16le",
                 "-t",
                 String(seconds),
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-preset",
-                "ultrafast",
-                "-threads",
-                "1",
+                ...(audioOnly ? [] : ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-threads", "1"]),
                 part,
             ]);
             if (result !== 0) throw new Error(`无法编码「${clip.asset.name}」`);
@@ -186,18 +179,16 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         progress("正在合并音轨与画面…");
         await encoder.writeFile("parts.txt", parts.join("\n"));
         const inputs = ["-f", "concat", "-safe", "0", "-i", "parts.txt"];
-        const filters: string[] = [];
-        let audio = "0:a:0";
-        if (cut.music) {
-            const { asset, startMs, volume } = cut.music;
-            await encoder.writeFile("music", new Uint8Array(await (await cutAssetBlob(asset, key)).arrayBuffer()));
-            inputs.push("-i", "music");
-            filters.push(`[1:a]volume=${volume},adelay=${startMs}:all=1[bg];[0:a][bg]amix=inputs=2:duration=first:normalize=0[out]`);
-            audio = "[out]";
+        const length = layout.at(-1)!.end;
+        const { filters, sources, audio } = cutAudioMix(cut, length);
+        for (const [index, asset] of sources.entries()) {
+            signal.throwIfAborted();
+            const file = `audio-${index}`;
+            await encoder.writeFile(file, new Uint8Array(await (await cutAssetBlob(asset, key)).arrayBuffer()));
+            inputs.push("-i", file);
         }
         const overlay = cut.overlay;
-        const length = layout.at(-1)!.end;
-        const showOverlay = overlay && overlay.startMs < length;
+        const showOverlay = !audioOnly && overlay && overlay.startMs < length;
         let picture = "0:v:0";
         if (showOverlay) {
             const { x, y } = overlayPosition(overlay);
@@ -207,15 +198,15 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             await encoder.writeFile("inset", new Uint8Array(await (await cutAssetBlob(overlay.asset, key)).arrayBuffer()));
             inputs.push("-i", "inset");
             filters.push(
-                `[${cut.music ? 2 : 1}:v:0]trim=duration=${overlay.durationMs / 1000},setpts=PTS-STARTPTS+${begin}/TB,scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease,setsar=1[pip];[0:v:0][pip]overlay=x=${frame.width * x + boxWidth / 2}-overlay_w/2:y=${frame.height * y + boxHeight / 2}-overlay_h/2:enable='gte(t,${begin})*lt(t,${begin + overlay.durationMs / 1000})':eof_action=pass:repeatlast=0[picture]`,
+                `[${1 + sources.length}:v:0]trim=duration=${overlay.durationMs / 1000},setpts=PTS-STARTPTS+${begin}/TB,scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease,setsar=1[pip];[0:v:0][pip]overlay=x=${frame.width * x + boxWidth / 2}-overlay_w/2:y=${frame.height * y + boxHeight / 2}-overlay_h/2:enable='gte(t,${begin})*lt(t,${begin + overlay.durationMs / 1000})':eof_action=pass:repeatlast=0[picture]`,
             );
             picture = "[picture]";
         }
         const cues = cutCaptionTrack(cut);
-        if (cues.some((cue) => cue.startMs < length)) {
+        if (!audioOnly && cues.some((cue) => cue.startMs < length)) {
             progress("正在合成字幕轨…");
             await writeCaptionSequence(encoder, cues, length, frame, signal);
-            const index = 1 + Number(Boolean(cut.music)) + Number(Boolean(showOverlay));
+            const index = 1 + sources.length + Number(Boolean(showOverlay));
             inputs.push("-f", "concat", "-safe", "0", "-i", "captions.txt");
             filters.push(`${showOverlay ? picture : "[0:v:0]"}[${index}:v]overlay[captioned]`);
             picture = "[captioned]";
@@ -226,15 +217,18 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             "-y",
             ...inputs,
             ...(filters.length ? ["-filter_complex", filters.join(";")] : []),
-            "-map",
-            picture,
+            ...(audioOnly ? ["-vn"] : ["-map", picture]),
             "-map",
             audio,
-            ...(picture !== "0:v:0" ? ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-threads", "1"] : ["-c:v", "copy"]),
+            ...(audioOnly ? [] : picture !== "0:v:0" ? ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-threads", "1"] : ["-c:v", "copy"]),
             "-c:a",
             "aac",
             "-b:a",
             "160k",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
             "-t",
             String(length / 1000),
             "-map_metadata",
@@ -250,7 +244,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         if (result !== 0) throw new Error("MP4 封装失败");
         const { durationMs } = await inspectCutFile(encoder, "cut.mp4");
         if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("无法确认本机导出文件的时长");
-        return { blob: new Blob([(await encoder.readFile("cut.mp4")) as BlobPart], { type: "video/mp4" }), durationMs };
+        return { blob: new Blob([(await encoder.readFile("cut.mp4")) as BlobPart], { type: audioOnly ? "audio/mp4" : "video/mp4" }), durationMs };
     });
 }
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/production"
@@ -69,5 +70,25 @@ func TestDramaDurationOptionsFollowDeclaredSelection(t *testing.T) {
 	}
 	if limits := (production.StoryboardSettings{SegmentMode: production.SegmentAuto}).SegmentLimits(options); limits.MinMs != 6000 || limits.MaxMs != 12000 {
 		t.Fatalf("auto segment limits must follow the model range: %+v", limits)
+	}
+}
+
+func TestDramaAuthoredCutsThroughScriptTiming(t *testing.T) {
+	profile := dramaVideoProfile{Durations: production.DurationOptions{Values: []int{5, 10}}}
+	settings := DramaSettings{Settings: production.Settings{EpisodeSeconds: 30, Storyboard: production.StoryboardSettings{Pacing: production.PacingRapid, SegmentMode: production.SegmentAuto}}}
+	shots := []production.ScriptShot{{Scene: "候车厅", DurationSeconds: 2}, {Scene: "候车厅", DurationSeconds: 2}, {Scene: "车厢", DurationSeconds: 9}}
+	for _, sample := range []struct {
+		source   string
+		imported bool
+		wantMS   int64
+	}{{production.SourceNovel, false, 3000}, {production.SourceScript, false, 3000}, {production.SourceStoryboard, true, 9000}, {production.SourceStoryboard, false, 9000}} {
+		durations, segments, err := dramaScriptTiming(settings, shots, sample.source, sample.imported, profile)
+		if err != nil || len(durations) != 3 || durations[2] != sample.wantMS || len(segments) != 2 || segments[0].End != 2 || segments[1].Start != 2 {
+			t.Fatalf("source %s (direct %t): %v, %+v, %v", sample.source, sample.imported, durations, segments, err)
+		}
+	}
+	shots[2].DurationSeconds = 12
+	if _, _, err := dramaScriptTiming(settings, shots, production.SourceStoryboard, false, profile); err == nil || !strings.Contains(err.Error(), "第 3 镜") {
+		t.Fatalf("transcription must keep the authored duration error: %v", err)
 	}
 }

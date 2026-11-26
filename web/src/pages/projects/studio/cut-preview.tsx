@@ -1,6 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Film } from "lucide-react";
-import { clipDuration, clipOffsetAt, CUT_FPS, cutFadeGain, cutFadeWindow, cutFrameSize, cutTransform, overlayPosition, sourceAt, type CutAsset, type CutClip, type CutFraming, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
+import {
+    clipDuration,
+    clipOffsetAt,
+    CUT_FPS,
+    cutFadeGain,
+    cutFadeWindow,
+    cutFrameSize,
+    cutTransform,
+    overlayPosition,
+    sourceAt,
+    type CutAsset,
+    type CutAudioLayer,
+    type CutClip,
+    type CutFraming,
+    type CutMusic,
+    type CutOverlay,
+} from "@/lib/drama/episode-cut";
+import { cutAudioSeam, musicFadeLength } from "@/lib/drama/cut-audio";
 import { paintCutCaption } from "@/lib/drama/cut-caption";
 import { cutAssetUrl } from "@/services/drama-cut-media";
 
@@ -45,6 +62,11 @@ export function CutPreview({
     seekSerial,
     playing,
     music,
+    layers,
+    mixUrl,
+    timelineDuration,
+    clips,
+    index,
     overlay,
     onTime,
     onEnd,
@@ -60,20 +82,23 @@ export function CutPreview({
     seekSerial: number;
     playing: boolean;
     music: CutMusic | null;
+    layers?: CutAudioLayer[];
+    mixUrl?: string;
+    timelineDuration: number;
+    clips: CutClip[];
+    index: number;
     overlay?: CutOverlay | null;
     onTime: (position: number) => void;
     onEnd: () => void;
     onError: (text: string) => void;
 }) {
     const video = useRef<HTMLVideoElement>(null);
-    const audio = useRef<HTMLAudioElement>(null);
     const insetVideo = useRef<HTMLVideoElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const clock = useRef(position);
     const handoff = useRef<{ clipId: string; seekSerial: number; url: string } | null>(null);
     clock.current = position;
     const videoSrc = useCutUrl(active?.clip.asset, storageKey);
-    const musicSrc = useCutUrl(music?.asset, storageKey);
     const insetSrc = useCutUrl(overlay?.asset, storageKey);
     const callbacks = useRef({ onTime, onEnd, onError });
     callbacks.current = { onTime, onEnd, onError };
@@ -84,6 +109,8 @@ export function CutPreview({
     const offset = Math.max(0, position - start);
     const duration = clip ? clipDuration(clip) : 0;
     const gain = clip ? cutFadeGain(cutFadeWindow(clip), offset) : 1;
+    const seam = clip ? cutAudioSeam(clips, index) : { fadeIn: 0, fadeOut: 0 };
+    const sourceGain = gain * Math.max(0, Math.min(1, seam.fadeIn ? offset / seam.fadeIn : 1, seam.fadeOut ? (duration - offset) / seam.fadeOut : 1));
     const transform = cutTransform(framing);
     const insetOffset = overlay ? position - overlay.startMs : 0;
     const insetVisible = !!overlay && insetOffset >= 0 && insetOffset < overlay.durationMs;
@@ -127,8 +154,8 @@ export function CutPreview({
         };
     }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, seekSerial, playing]);
     useEffect(() => {
-        if (video.current && clip) video.current.volume = clip.volume * gain;
-    }, [clip?.volume, clip?.id, videoSrc.url, gain]);
+        if (video.current && clip) video.current.volume = mixUrl ? 0 : clip.volume * sourceGain;
+    }, [clip?.volume, clip?.id, videoSrc.url, sourceGain, mixUrl]);
     useEffect(() => {
         const element = video.current;
         if (!element || !clip || !playing || !videoSrc.url) return;
@@ -156,22 +183,6 @@ export function CutPreview({
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
     }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, duration, contiguousNextId, playing, seekSerial]);
-    useEffect(() => {
-        const element = audio.current;
-        if (!element || !music || !musicSrc.url) return;
-        const offset = (position - music.startMs) / 1000;
-        const audible = offset >= 0 && offset < music.asset.durationMs / 1000 && playing && video.current && !video.current.paused && !video.current.seeking;
-        element.volume = music.volume;
-        if (!audible) {
-            if (!element.paused) element.pause();
-            return;
-        }
-        if (Math.abs(element.currentTime - offset) > 0.16 || element.paused) element.currentTime = offset;
-        if (element.paused)
-            void element.play().catch((reason) => {
-                if (reason?.name !== "AbortError") callbacks.current.onError("配乐播放失败");
-            });
-    }, [music, musicSrc.url, position, playing]);
     useEffect(() => {
         const element = insetVideo.current;
         if (!element || !insetSrc.url) return;
@@ -232,9 +243,72 @@ export function CutPreview({
                 )}
                 {caption && <canvas ref={canvas} width={width} height={height} aria-label={caption} />}
             </div>
-            {musicSrc.url && <audio ref={audio} src={musicSrc.url} preload="auto" />}
-            {musicSrc.error && <span role="alert">{musicSrc.error}</span>}
+            {mixUrl ? (
+                <CutAudioMonitor url={mixUrl} duration={timelineDuration} offset={position} volume={1} playing={playing} video={video} onError={onError} />
+            ) : (
+                <>
+                    {music && (
+                        <CutAudioMonitor
+                            track={music}
+                            storageKey={storageKey}
+                            duration={Math.min(music.asset.durationMs, timelineDuration - music.startMs)}
+                            offset={position - music.startMs}
+                            volume={music.volume}
+                            playing={playing}
+                            video={video}
+                            onError={onError}
+                        />
+                    )}
+                    {layers?.map((layer) => (
+                        <CutAudioMonitor key={layer.id} track={layer} storageKey={storageKey} duration={layer.asset.durationMs} offset={position - layer.startMs} volume={layer.volume} playing={playing} video={video} onError={onError} />
+                    ))}
+                </>
+            )}
             {insetSrc.error && <span role="alert">{insetSrc.error}</span>}
         </div>
     );
+}
+
+function CutAudioMonitor({
+    track,
+    url,
+    storageKey,
+    duration,
+    offset,
+    volume,
+    playing,
+    video,
+    onError,
+}: {
+    track?: CutMusic;
+    url?: string;
+    storageKey?: string;
+    duration: number;
+    offset: number;
+    volume: number;
+    playing: boolean;
+    video: React.RefObject<HTMLVideoElement | null>;
+    onError: (text: string) => void;
+}) {
+    const source = useCutUrl(track?.asset, storageKey ?? "");
+    const src = url ?? source.url;
+    const audio = useRef<HTMLAudioElement>(null);
+    const fade = musicFadeLength(track?.fadeMs, duration);
+    const gain = fade ? Math.max(0, Math.min(1, offset / fade, (duration - offset) / fade)) : 1;
+    useEffect(() => {
+        const element = audio.current;
+        if (!element || !src) return;
+        element.volume = volume * gain;
+        if (!playing || offset < 0 || offset >= duration || !video.current || video.current.paused || video.current.seeking) {
+            if (!element.paused) element.pause();
+            return;
+        }
+        if (Math.abs(element.currentTime - offset / 1000) > 0.16 || element.paused) element.currentTime = offset / 1000;
+        if (element.paused)
+            void element.play().catch((error) => {
+                if (error?.name !== "AbortError") onError("音轨播放失败");
+            });
+    }, [src, offset, duration, volume, gain, playing, video, onError]);
+    if (source.error) return <span role="alert">{source.error}</span>;
+    return src ? <audio ref={audio} src={src} preload="auto" onError={() => onError(`无法解码${track?.asset.name || "混音试听"}`)} /> : null;
 }

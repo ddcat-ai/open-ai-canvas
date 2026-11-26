@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/production"
 )
 
 const rewriteTestOwner = "usr-drama"
@@ -248,6 +249,95 @@ func TestDramaEpisodeRewriteFailedScriptKeepsPreviousBoard(t *testing.T) {
 	}
 	if !reflect.DeepEqual(after.Shots, original.Shots) || !reflect.DeepEqual(after.Segments, original.Segments) || len(fixture.backend.requests) != beforeRequests {
 		t.Fatal("failed script replaced the existing storyboard, media or submitted follow-up tasks")
+	}
+}
+
+func TestDramaEpisodeRewriteCorrectsTimingBeforeReplacingBoard(t *testing.T) {
+	fixture := newEpisodeRewriteFixture(t)
+	service, projectID, episodeID := fixture.service, fixture.project, fixture.episode.Episode.ID
+	row, err := service.repo.DramaProduction(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := parseDramaSettings(row.SettingsJSON)
+	settings.EpisodeSeconds = 120
+	settings.Storyboard.SegmentMode, settings.Storyboard.SegmentMinSeconds, settings.Storyboard.SegmentMaxSeconds = production.SegmentRange, 27, 30
+	video := dramaVideoFixture()
+	video.Duration = VideoDurationConfig{Selection: "range", Min: 27, Max: 30, Step: 1, Default: 27}
+	setDramaVideoCapability(t, service, fixture.backend, video)
+	if err := service.repo.UpdateDramaProduction(projectID, map[string]any{"settings_json": encodeDramaSettings(settings), "status": model.DramaStatusPaused}); err != nil {
+		t.Fatal(err)
+	}
+	before := fixture.detail(t, episodeID)
+	result := func(count int, dialogue string, seconds float64) string {
+		shots := make([]production.ScriptShot, count)
+		for index := range shots {
+			shots[index] = production.ScriptShot{Scene: "后山", Action: "少年抬头", Dialogue: dialogue, DurationSeconds: seconds}
+		}
+		script, err := json.Marshal(map[string]any{"shots": shots})
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := json.Marshal(map[string]string{"text": string(script)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(output)
+	}
+	modelResult := result(73, "快把守在桥头的人叫回来吧", 2.7)
+	var scriptTasks []string
+	promptCalls := 0
+	service.dramaTaskHook = func(userID string, req CreateTaskRequest, timeline *renderProject) (*model.Task, error) {
+		task, err := fixture.backend.submit(userID, req, timeline)
+		if err != nil {
+			return nil, err
+		}
+		switch req.Model {
+		case fixture.script.Model.ModelKey:
+			scriptTasks = append(scriptTasks, task.ID)
+			if len(scriptTasks) == 2 && (!strings.Contains(req.Prompt, "上一版分镜") || !strings.Contains(req.Prompt, "120")) {
+				t.Fatal("automatic script correction did not receive the rejected timing and target")
+			}
+			task.ResultJSON = modelResult
+			err = fixture.backend.db.Model(task).Update("result_json", modelResult).Error
+		case fixture.prompt.Model.ModelKey:
+			promptCalls++
+		}
+		return task, err
+	}
+	_, err = service.RewriteDramaEpisode(rewriteTestOwner, projectID, episodeID, RewriteDramaEpisodeRequest{Scope: "storyboard_and_prompts", Revision: &before.Episode.Revision, Script: fixture.script, Prompt: fixture.prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDramaTicks(t, service, projectID, 12)
+	failed := fixture.detail(t, episodeID)
+	if len(scriptTasks) != 2 || promptCalls != 0 || !strings.Contains(failed.Episode.Error, "120") || !reflect.DeepEqual(failed.Shots, before.Shots) || !reflect.DeepEqual(failed.Segments, before.Segments) {
+		t.Fatalf("failed rewrite should retain the previous board after one correction: scripts=%d prompts=%d error=%q", len(scriptTasks), promptCalls, failed.Episode.Error)
+	}
+	job, err := service.repo.LatestDramaJob(projectID, model.DramaJobScript, episodeID)
+	if err != nil || job.TaskID != "" || job.Status != model.DramaJobFailed || !dramaAttemptRecorded(job, scriptTasks[0]) || !dramaAttemptRecorded(job, scriptTasks[1]) {
+		t.Fatalf("failed result should retain paid attempts and release its task binding: %+v %v", job, err)
+	}
+	modelResult = result(48, "", 2.4)
+	if _, err := service.RetryFailedDrama(rewriteTestOwner, projectID, "all"); err != nil {
+		t.Fatal(err)
+	}
+	runDramaTicks(t, service, projectID, 12)
+	after := fixture.detail(t, episodeID)
+	if len(scriptTasks) != 3 || len(after.Shots) != 48 || after.Episode.Stage != model.DramaEpisodeReview || len(after.Segments) != promptCalls || promptCalls != 4 {
+		t.Fatalf("manual retry should accept a new timed board and write its prompts: scripts=%d shots=%d stage=%s prompts=%d segments=%d", len(scriptTasks), len(after.Shots), after.Episode.Stage, promptCalls, len(after.Segments))
+	}
+	var rawMs int64
+	var requestSeconds int
+	for _, segment := range after.Segments {
+		rawMs += segment.DurationMs
+		requestSeconds += segment.Request.Seconds
+		if segment.Request.Seconds < 27 || segment.Request.Seconds > 30 {
+			t.Fatalf("segment is outside the selected duration profile: %d", segment.Request.Seconds)
+		}
+	}
+	if rawMs > 120000 || after.Episode.DurationMs != rawMs || requestSeconds > 120 {
+		t.Fatalf("episode exceeded its budget: episode=%d raw=%d requests=%d", after.Episode.DurationMs, rawMs, requestSeconds)
 	}
 }
 

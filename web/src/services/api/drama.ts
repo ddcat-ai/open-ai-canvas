@@ -3,6 +3,7 @@ import { normalizeDramaSummary, type DramaSummaryResponse } from "@/lib/drama/wo
 import { compactApiParams, http } from "@/services/api/request";
 import type { Project } from "@/services/api/projects";
 import type { ThinkingRequest } from "@/lib/text-thinking";
+import type { VideoCapabilityConfig } from "@/lib/model-capabilities";
 
 // 短剧自动制作：章节只承载小说原文，集是剧本、分镜与成片的基石。编排全部在服务端完成。
 
@@ -22,6 +23,7 @@ export type DramaModelOverride = "bibleText" | "scriptText" | "promptText" | "ch
 export type DramaModels = Record<DramaCapability, DramaModelChoice> & Partial<Record<DramaModelOverride, DramaModelChoice>>;
 
 export type DramaReviewMode = "sample" | "every" | "auto";
+export type DramaSoundMode = "on_set" | "as_written" | "silent";
 
 /** manual：先只跑剧本、分镜、设定与视频提示词，确认后手动开始生成参考图与视频；auto：一路跑到成片。 */
 export type DramaMediaMode = "manual" | "auto";
@@ -99,7 +101,10 @@ export type DramaTextThinking = Partial<Record<"bible" | "plan" | "script" | "pr
 
 export type DramaTransition = "cut" | "fadeblack" | "fadewhite";
 
+export type DramaNovelDialogueMode = "verbatim" | "adapted";
+
 export type DramaSettings = {
+    novelDialogueMode?: DramaNovelDialogueMode;
     aspectRatio: string;
     episodeSeconds: number;
     stylePrompt: string;
@@ -111,9 +116,12 @@ export type DramaSettings = {
     promptSkill?: DramaSkillRef;
     /** 资产提取、分镜拆分的写作技能；为空按内置规则，输出结构始终由系统固定。 */
     bibleSkill?: DramaSkillRef;
+    planSkill?: DramaSkillRef;
     scriptSkill?: DramaSkillRef;
     /** 剧情段视频分辨率档位（取自视频模型声明的分辨率）；缺省按模型默认。 */
     videoResolution?: string;
+    soundMode?: DramaSoundMode;
+    worldNotes?: string;
     reviewMode: DramaReviewMode;
     mediaMode: DramaMediaMode;
     concurrency: number;
@@ -133,7 +141,7 @@ export type DramaSettings = {
  * 剧情段视频衔接方式：tail_frame 第 2 段起用上一段最后一帧做首帧，同集各段按顺序生成；
  * parallel 每段只按角色/场景参考图独立生成，同集各段同时提交，适合按班次批量出片的渠道。
  */
-export type DramaVideoContinuity = "tail_frame" | "parallel";
+export type DramaVideoContinuity = "scene_tail" | "tail_frame" | "parallel";
 
 export type DramaStatus = "draft" | "running" | "paused" | "completed";
 
@@ -206,6 +214,7 @@ export type DramaProductionView = {
     sampleApproved: boolean;
     assetsReleased: boolean;
     logline: string;
+    extractedWorld?: string;
     tone: string;
     /** 只统计已加入制作的章节；reserved* 是导入时未选中、尚未加入制作的原著章节。 */
     chapterCount: number;
@@ -300,6 +309,7 @@ export type DramaEpisode = {
     chapterIdsJson: string;
     /** 旧集为空串，按小说处理。 */
     sourceFormat: DramaSourceFormat | "";
+    novelDialogueMode?: DramaNovelDialogueMode;
     stage: DramaEpisodeStage;
     error: string;
     shotCount: number;
@@ -363,9 +373,10 @@ export type DramaJobAttempt = { taskId?: string; status: string; error?: string;
 export type DramaJobDetail = { job: DramaJob; target: string; attempts: DramaJobAttempt[] };
 
 /** reserved / episodeNumber 只在原著目录（listDramaChapters）里给出：尚未加入制作、以及使用这一章的第一集。 */
-export type DramaChapterRef = { id: string; title: string; position: number; wordCount: number; reserved?: boolean; episodeNumber?: number };
+export type DramaChapterRef = { id: string; title: string; position: number; wordCount: number; sourceExcerpt?: string; revisitReason?: string; reserved?: boolean; episodeNumber?: number };
 
 export type DramaEpisodeDetail = {
+    sourceIssue?: string;
     episode: DramaEpisode;
     finalDurationMs?: number;
     shots: DramaShot[];
@@ -379,8 +390,8 @@ export type DramaEpisodeDetail = {
     dialogueCheck?: DramaDialogueCheck;
 };
 
-/** missing 是没有逐字出现在镜头台词里的原文台词（被删或被改写），最多 30 句；missingCount 是总数。 */
-export type DramaDialogueCheck = { sourceLines: number; missingCount: number; missing: string[]; issue?: string };
+/** missing 按本集编写方式列出缺失的台词或原文出处，最多 30 句，missingCount 是总数。 */
+export type DramaDialogueCheck = { mode?: DramaNovelDialogueMode | "transcription"; sourceLines: number; missingCount: number; missing: string[]; issue?: string };
 
 /** 剧情段视频提示词的撰写状态：none 无记录、stale 镜头或设定改过后过期。 */
 export type DramaSegmentPromptStatus = "none" | "queued" | "running" | "ready" | "stale" | "failed" | "conflict" | "review";
@@ -409,7 +420,7 @@ export type DramaSegment = {
     /** 视频已生成，只是后处理（如抽尾帧）失败；可重新处理已有视频，不重新生成。 */
     videoReprocessable?: boolean;
     videoModel: DramaModelChoice;
-    /** auto 按本段镜头自动取参考图；custom 为手动指定（顺序即参考图编号）。 */
+    /** auto 按本段镜头自动取参考图；custom 为手动指定发送顺序。 */
     referenceMode: "auto" | "custom";
     audioReferenceMode: "auto" | "custom";
     request: DramaSegmentRequest;
@@ -431,6 +442,7 @@ export type DramaSegmentReferencePatch = { referenceCastIds?: string[]; autoRefe
  * firstFramePending：上一段视频还没生成，本段要等它完成后才能提交。
  */
 export type DramaSegmentRequest = {
+    reviewNotes?: string[];
     operation: "image_to_video" | "reference_to_video" | "text_to_video" | "";
     seconds: number;
     maxVideoSeconds: number;
@@ -446,6 +458,7 @@ export type DramaSegmentRequest = {
     firstFramePending: boolean;
     tailFrameAsReference?: boolean;
     references: DramaSegmentReference[];
+    referenceAttachmentsOnly?: boolean;
     /** 本段最多随请求发送的参考图张数（已扣除首帧并受每段上限约束）；modelMaxImages 是模型声明的图片上限。 */
     referenceCapacity: number;
     modelMaxImages: number;
@@ -529,6 +542,7 @@ export type DramaModelOption = {
     icon?: string;
     priceLabel: string;
     maxVideoSeconds?: number;
+    videoDuration?: VideoCapabilityConfig["duration"];
     maxAudios?: number;
     /** 仅视频模型：能使用上一段尾帧续接。 */
     tailFrameChain?: boolean;
@@ -595,7 +609,7 @@ export type DramaDraft = {
 
 function withoutRestrictedSkillRefs<T extends { settings?: Partial<DramaSettings> }>(input: T): T {
     if (hasSkillLibraryAccess() || !input.settings) return input;
-    const { bibleSkill, scriptSkill, promptSkill, ...settings } = input.settings;
+    const { bibleSkill, planSkill, scriptSkill, promptSkill, ...settings } = input.settings;
     return { ...input, settings };
 }
 

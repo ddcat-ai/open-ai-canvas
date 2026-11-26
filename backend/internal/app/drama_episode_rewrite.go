@@ -41,7 +41,11 @@ func (s *Service) prepareDramaRewriteSteps(userID string, req RewriteDramaEpisod
 		return nil, BadAuthRequest("请为所选范围的每个文字步骤指定模型")
 	}
 	steps := &dramaRewriteSteps{Script: req.Script, Prompt: req.Prompt}
-	for _, step := range []*DramaRewriteStep{steps.Script, steps.Prompt} {
+	for _, item := range []struct {
+		name string
+		step *DramaRewriteStep
+	}{{DramaStepScript, steps.Script}, {DramaStepPrompt, steps.Prompt}} {
+		step := item.step
 		if step == nil {
 			continue
 		}
@@ -58,7 +62,7 @@ func (s *Service) prepareDramaRewriteSteps(userID string, req RewriteDramaEpisod
 			return nil, BadAuthRequest("请选择有效的写作技能或使用内置写法")
 		}
 		step.Skill = normalizedDramaSkillRef(step.Skill)
-		if _, err := s.dramaWritingSkill(userID, step.Skill, "本集重写"); err != nil {
+		if _, err := s.dramaWritingSkillForStep(userID, step.Skill, item.name, "本集重写", nil); err != nil {
 			return nil, err
 		}
 	}

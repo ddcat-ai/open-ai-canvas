@@ -330,14 +330,14 @@ func (s *Service) dramaCanvasSourceTask(userID, taskID, resourceID string) *mode
 
 // dramaSegmentAdoption 是一次段视频采用的已校验输入；校验只读数据库，可在 Agent 检查点事务内执行。
 type dramaSegmentAdoption struct {
-	project    *model.Project
-	production *model.DramaProduction
-	episode    *model.DramaEpisode
-	segment    model.DramaSegment
-	resource   *model.Resource
-	task       *model.Task
-	cascade    bool
-	unchanged  bool
+	project        *model.Project
+	production     *model.DramaProduction
+	episode        *model.DramaEpisode
+	segment        model.DramaSegment
+	resource       *model.Resource
+	task           *model.Task
+	cascadeThrough int
+	unchanged      bool
 	// reuseTake 为 true 时只切换当前视频，不新建版本记录（用于把历史版本设为当前）。
 	reuseTake  bool
 	durationMs int64
@@ -387,8 +387,25 @@ func (s *Service) prepareDramaSegmentAdoption(userID, projectID, episodeID strin
 		return nil, BadAuthRequest("请选择已完成的视频")
 	}
 	// 并行出片的段不以上一段尾帧为首帧，换掉本段不影响后续段，级联重生成只会白白计费。
-	cascade := req.Cascade && !parseDramaSettings(productionRow.SettingsJSON).parallelVideo()
-	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, cascade: cascade, durationMs: resource.DurationMs}
+	settings := parseDramaSettings(productionRow.SettingsJSON)
+	cascadeThrough := index
+	if req.Cascade && !settings.parallelVideo() {
+		cascadeThrough = rows[len(rows)-1].SegmentIndex
+		if settings.VideoContinuity == DramaContinuityScene {
+			shots, err := s.repo.DramaShots(episodeID)
+			if err != nil {
+				return nil, err
+			}
+			for position := 1; position < len(shots); position++ {
+				previous, current := shots[position-1], shots[position]
+				if current.SegmentIndex > index && previous.SegmentIndex != current.SegmentIndex && dramaSceneCut(previous, current) {
+					cascadeThrough = previous.SegmentIndex
+					break
+				}
+			}
+		}
+	}
+	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, cascadeThrough: cascadeThrough, durationMs: resource.DurationMs}
 	plan.task = s.dramaCanvasSourceTask(userID, req.TaskID, resource.ID)
 	plan.unchanged = segment.VideoResourceID == resource.ID && segment.VideoStatus == model.DramaMediaReady
 	return plan, nil
@@ -527,7 +544,7 @@ func (s *Service) prepareDramaSegmentTakeRestore(userID, projectID, episodeID st
 	if durationMs <= 0 {
 		durationMs = take.DurationMs
 	}
-	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, cascade: false, reuseTake: true, durationMs: durationMs}
+	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, reuseTake: true, durationMs: durationMs}
 	if take.TaskID != "" {
 		plan.task = s.dramaCanvasSourceTask(userID, take.TaskID, resource.ID)
 	}
@@ -561,7 +578,7 @@ func (s *Service) applyDramaSegmentAdoption(plan *dramaSegmentAdoption, resume b
 		}
 	}
 	fields := map[string]any{"video_resource_id": plan.resource.ID, "video_seconds": seconds, "tail_frame_resource_id": "", "video_status": model.DramaMediaReady, "video_error": ""}
-	adopted, requeued, err := s.repo.AdoptDramaSegmentVideo(plan.segment, fields, plan.cascade)
+	adopted, requeued, err := s.repo.AdoptDramaSegmentVideo(plan.segment, fields, plan.cascadeThrough)
 	if err != nil {
 		return nil, err
 	}
@@ -667,10 +684,16 @@ func (s *Service) ensureDramaCanvasBudget(projectID string) error {
 }
 
 // dramaLinkedCanvas 判断画布是否关联到当前用户的短剧作品；Agent 只在这种画布上暴露短剧工具。
-func dramaLinkedCanvas(repo *repository.Repository, canvas *model.CanvasProject) bool {
+func dramaLinkedCanvas(repo *repository.Repository, canvas *model.CanvasProject) (bool, error) {
 	if canvas == nil || strings.TrimSpace(canvas.ProjectID) == "" {
-		return false
+		return false, nil
 	}
 	production, err := repo.DramaProduction(canvas.ProjectID)
-	return err == nil && production != nil && production.UserID == canvas.UserID
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return production.UserID == canvas.UserID, nil
 }

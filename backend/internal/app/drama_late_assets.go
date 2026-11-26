@@ -59,15 +59,18 @@ func (r *dramaRun) submitCastExtract(job *model.DramaJob) (*model.Task, bool, er
 	if len(assets) == 0 {
 		return nil, true, nil
 	}
-	chapters, err := r.loadChapters(decodeStringList(episode.ChapterIDsJSON))
+	chapters, err := r.loadEpisodeSources(episode)
 	if err != nil {
 		return nil, false, err
 	}
-	skill, err := r.s.dramaWritingSkill(r.project.UserID, r.settings.BibleSkill, "资产提取")
+	skill, err := r.s.dramaWritingSkillForStep(r.project.UserID, r.settings.BibleSkill, DramaStepBible, "资产提取", nil)
 	if err != nil {
 		return nil, false, err
 	}
 	prompt := production.LateAssetPrompt(r.project.Name, r.settings.Settings, assets, chapters, dramaShotExtractSummary(r, episode.ID), skill)
+	if direction := r.settings.worldDirection(r.meta); direction != "" {
+		prompt = "【作品世界锚卡】\n" + direction + "\n" + prompt
+	}
 	input := r.textInput(job, production.LateAssetSystemPrompt(), DramaStepBible)
 	task, err := r.createTaskWith(job, r.settings.Models.textFor(DramaStepBible), "text", "text", prompt, input)
 	return task, false, err

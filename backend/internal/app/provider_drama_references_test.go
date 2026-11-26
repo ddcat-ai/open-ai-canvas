@@ -144,7 +144,7 @@ func TestProviderDramaReferenceActualOrderAndMultiDigitReplacement(t *testing.T)
 		bindings[i] = dramaReferenceBinding{fmt.Sprintf("参考图%d", i+1), id}
 	}
 	input := dramaReferenceProviderInput("newapi-channel-2", images, bindings...)
-	input.Prompt = "@参考图1牵着参考图 2，背景是参考图10。"
+	input.Prompt = "@图片1牵着参考图 2，背景是@图片10。"
 	request := protocolRequestFromInput(input)
 	request.Images[0].Order, request.Images[1].Order, request.Images[9].Order = 10, 0, 1
 	spec := buildDramaReferenceSpec(t, input, request)
@@ -635,6 +635,7 @@ func TestDramaReferencePreviewUsesWorkflowAndOperationContract(t *testing.T) {
 		{"autodl-comfyui", "minimax_h3_z0902", "参考图7入画", "参考图7（asset-7）", nil, 6},
 		{"autodl-comfyui", "minimax_h3_lightx2v_no_pic", "参考图1入画", "minimax_h3_lightx2v_no_pic", nil, 0},
 		{"autodl-comfyui", "unknown-workflow", "参考图1入画", "unknown-workflow", nil, 0},
+		{"autodl-comfyui", "unknown-workflow", "人物入画", "unknown-workflow", nil, 0},
 		{"newapi", "video", "参考图7入画", "", nil, 9},
 		{"newapi", "video", "参考图1入画", "未附图", &model.DramaSegment{}, 0},
 	} {

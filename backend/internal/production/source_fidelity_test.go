@@ -7,9 +7,94 @@ import (
 	"testing"
 )
 
+func TestAdaptedNovelRequiresLiteralSourceAnchors(t *testing.T) {
+	chapters := []string{"她没有告诉他真相。门刚关上。", "火车已经开走。"}
+	shots := []ScriptShot{
+		{Speaker: "她", Dialogue: "我没说。", SourceQuote: "没有告诉他真相"},
+		{Action: "站台逐渐安静"},
+		{Speaker: "旁白", Dialogue: "已经来不及了。", SourceQuote: "火车已经开走。"},
+		{Speaker: "他", Dialogue: "错过了。", SourceQuote: "关上。火车"},
+		{Speaker: "她", Dialogue: "你等等。", SourceQuote: "。"},
+		{Speaker: "她", Dialogue: "我走了。"},
+	}
+	selected, missing := CheckAdaptedDialogueSources(chapters, shots)
+	if selected != 5 || len(missing) != 3 || !strings.Contains(missing[0], "第4镜") {
+		t.Fatalf("selected %d, invalid citations %v", selected, missing)
+	}
+	ctx := ScriptContext{Settings: Settings{NovelDialogueMode: NovelDialogueAdapted}, SourceFormat: SourceNovel}
+	adapted := ScriptSystemPrompt(SourceNovel, NovelDialogueAdapted) + ScriptPrompt(ctx)
+	if !strings.Contains(adapted, "有出处的口语化改编") || strings.Contains(adapted, "入选短句逐字引用") || !strings.Contains(adapted, "sourceQuote 必须逐字连续摘录") {
+		t.Fatalf("adaptation contract: %s", adapted)
+	}
+	for _, format := range []string{SourceScript, SourceStoryboard} {
+		ctx.SourceFormat = format
+		locked := ScriptSystemPrompt(format, NovelDialogueAdapted) + ScriptPrompt(ctx)
+		if !strings.Contains(locked, "每一句台词都必须逐字保留") || strings.Contains(locked, "有出处的口语化改编") {
+			t.Fatalf("%s contract: %s", format, locked)
+		}
+	}
+}
+
+func TestPlanAndScriptReadTheSameChapterTail(t *testing.T) {
+	source := []Chapter{{Index: 1, Text: strings.Repeat("春", 8500) + "雪后看见第一列火车"}}
+	plan := PlanPrompt("书", Settings{}, "", source, 2, "", &WritingSkill{Name: "试用分集", Content: "以事件容量估时"})
+	script := ScriptPrompt(ScriptContext{SourceChapters: source})
+	if !strings.Contains(plan, "以事件容量估时") || !strings.Contains(plan, "雪后看见第一列火车") || !strings.Contains(script, "雪后看见第一列火车") {
+		t.Fatal("chapter tail and planning method must reach their text steps")
+	}
+}
+
+func TestPlanValidatesSharedChapterExcerpts(t *testing.T) {
+	const first, second = "初雪落下。", "渡船离岸。"
+	chapters := []Chapter{{Index: 1, Text: first + "有人等候。有人等候。" + second}, {Index: 2, Text: "列车到站。"}}
+	window := func(start, end string) map[int]SourceWindow {
+		return map[int]SourceWindow{1: {StartQuote: start, EndQuote: end}}
+	}
+	for _, test := range []struct {
+		name   string
+		first  map[int]SourceWindow
+		second map[int]SourceWindow
+		issue  string
+	}{
+		{"ordered", window(first, first), window(second, second), ""},
+		{"missing", nil, window(second, second), "缺少"},
+		{"missing quote", window(first, ""), window(second, second), "含正文"},
+		{"punctuation only", window("。", "。"), window(second, second), "含正文"},
+		{"absent", window("从未写过。", first), window(second, second), "不存在"},
+		{"ambiguous", window(first, "有人等候。"), window(second, second), "不唯一"},
+		{"wrong chapter", map[int]SourceWindow{2: {StartQuote: "列车到站。", EndQuote: "列车到站。"}}, window(second, second), "不属于"},
+		{"reverse window", window(second, first), window(second, second), "之前"},
+		{"overlap", window(first, second), window(second, second), "重叠"},
+		{"viewpoint revisit", window(first, second), map[int]SourceWindow{1: {StartQuote: first, EndQuote: first, RevisitReason: "改由等船的人回看初雪。"}}, ""},
+		{"empty revisit reason", window(first, second), map[int]SourceWindow{1: {StartQuote: first, EndQuote: first, RevisitReason: "…"}}, "重叠"},
+		{"reversed episodes", window(second, second), window(first, first), "倒序"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"episodes": []any{
+				map[string]any{"chapters": []int{1}, "synopsis": "上集", "sourceWindows": test.first},
+				map[string]any{"chapters": []int{1, 2}, "synopsis": "下集", "sourceWindows": test.second},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = ParsePlan(string(raw), chapters)
+			if test.issue == "" && err != nil || test.issue != "" && (err == nil || !strings.Contains(err.Error(), test.issue)) {
+				t.Fatalf("ParsePlan returned %v, expected issue %q", err, test.issue)
+			}
+		})
+	}
+	if err := validatePlanWindows([]PlannedEpisode{
+		{Chapters: []int{1}, SourceWindows: window(first, second)},
+		{Chapters: []int{1}, SourceWindows: map[int]SourceWindow{1: {StartQuote: first, EndQuote: first, RevisitReason: "改用旁观者视角。"}}},
+		{Chapters: []int{1}, SourceWindows: window(second, second)},
+	}, chapters); err == nil {
+		t.Fatal("a flashback cannot reset the position for later unmarked episodes")
+	}
+}
+
 func TestPlanRecoversGapsInSourceOrder(t *testing.T) {
-	batch := []Chapter{{Index: 2, Text: "第二章原文"}, {Index: 4, Text: "第四章原文"}, {Index: 5}, {Index: 6}}
-	raw := `{"episodes":[{"chapters":[2],"synopsis":" "},{"chapters":[5],"synopsis":"上半"},{"chapters":[5,6],"synopsis":"下半"}]}`
+	batch := []Chapter{{Index: 2, Text: "第二章原文"}, {Index: 4, Text: "第四章原文"}, {Index: 5, Text: "来。去。"}, {Index: 6}}
+	raw := `{"episodes":[{"chapters":[2],"synopsis":" "},{"chapters":[5],"synopsis":"上半","sourceWindows":{"5":{"startQuote":"来。","endQuote":"来。"}}},{"chapters":[5,6],"synopsis":"下半","sourceWindows":{"5":{"startQuote":"去。","endQuote":"去。"}}}]}`
 	episodes, err := ParsePlan(raw, batch)
 	if err != nil || len(episodes) != 4 {
 		t.Fatalf("planned episodes: %+v, %v", episodes, err)
@@ -62,6 +147,26 @@ func TestStoryboardImportRejectsPartialResults(t *testing.T) {
 	}
 	if parsed, err := ParseScript(string(tooMany)); parsed != nil || err == nil {
 		t.Fatalf("over-limit generated script: %d shots, %v", len(parsed), err)
+	}
+}
+
+func TestStoryboardImportKeepsOneRowAsOneLockedShot(t *testing.T) {
+	raw := "动作\t对白\t时长\n推门\t甲：等等。<br>甲：先别走。\t8"
+	shots, err := ParseStoryboardSource(raw)
+	if err != nil || len(shots) != 1 {
+		t.Fatalf("one row must stay one shot: %#v, %v", shots, err)
+	}
+	if shots[0].DurationSeconds != 8 || shots[0].Speaker != "甲" || !strings.Contains(shots[0].Dialogue, "等等。\n先别走") {
+		t.Fatalf("row fields changed: %#v", shots[0])
+	}
+	_, err = ParseStoryboardSource("动作\t对白\t时长\n推门\t甲：等等。<br>乙：好。\t8")
+	if err == nil || !strings.Contains(err.Error(), "只能记录一位说话人") {
+		t.Fatalf("multiple speakers in one locked row must be rejected: %v", err)
+	}
+	for _, duration := range []string{"-3", "0", "3–5 秒"} {
+		if _, err := ParseStoryboardSource("动作\t时长\n推门\t" + duration); err == nil || !strings.Contains(err.Error(), "第 2 行") {
+			t.Fatalf("invalid authored duration %q must identify the row: %v", duration, err)
+		}
 	}
 }
 

@@ -3,11 +3,13 @@ import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useUserStore } from "@/stores/use-user-store";
 import { Button, Select } from "antd";
 import { TriangleAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 
 import { dramaChoiceKey, dramaVideoResolutionTiers, dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel, videoResolutionComparisonKey } from "@/lib/video-generation-options";
 import type { DramaAssetSettings, DramaCastKind, DramaModelChoice, DramaModelOption, DramaModelOverride, DramaModels, DramaSkillRef, DramaTextThinking } from "@/services/api/drama";
 import { THINKING_REQUEST_OPTIONS, type ThinkingRequest } from "@/lib/text-thinking";
+import { listAddedSkills } from "@/services/api/skills";
 
 import { DramaModelPicker, useDramaModelCatalog } from "./drama-model-picker";
 import { PromptSkillField, type DramaSkillStep } from "./prompt-skill";
@@ -27,10 +29,10 @@ const IMAGE_KINDS: Array<{ kind: DramaCastKind; override: DramaModelOverride; re
     { kind: "scene", override: "sceneImage", resolution: "sceneResolution", label: "场景", hint: "16:9 空间全景" },
 ];
 
-export type DramaStepSkills = { bible?: DramaSkillRef; script?: DramaSkillRef; prompt?: DramaSkillRef };
+export type DramaStepSkills = Partial<Record<DramaSkillStep, DramaSkillRef>>;
 type DramaTextStep = keyof NonNullable<DramaTextThinking>;
 
-const SKILL_FIELD: Record<DramaSkillStep, keyof DramaStepSkills> = { bible: "bible", script: "script", prompt: "prompt" };
+const DIRECTOR_SKILLS: Record<DramaSkillStep, string> = { bible: "zen-drama-assets", plan: "laoli-script-adaptation", script: "laoli-camera-decisions", prompt: "zen-drama-video-prompts" };
 
 function overrideOf(models: Partial<DramaModels> | undefined, key: DramaModelOverride) {
     const choice = models?.[key];
@@ -61,6 +63,7 @@ export function DramaTextSteps({
     onModelsChange,
     skills,
     onSkillChange,
+    onDirectorPreset,
     textThinking,
     onThinkingChange,
 }: {
@@ -68,18 +71,37 @@ export function DramaTextSteps({
     onModelsChange: (patch: Partial<DramaModels>) => void;
     skills: DramaStepSkills;
     onSkillChange: (step: DramaSkillStep, value?: DramaSkillRef) => void;
+    onDirectorPreset: (preset: Required<DramaStepSkills>) => void;
     textThinking: DramaTextThinking;
     onThinkingChange: (step: DramaTextStep, value: ThinkingRequest) => void;
 }) {
     const canUseSkills = useSkillLibraryAccess();
     const hydrated = useUserStore((state) => state.hydrated);
+    const added = useQuery({ queryKey: ["skills", "added"], queryFn: listAddedSkills, enabled: canUseSkills, staleTime: 30_000 });
+    const preset = useMemo(() => {
+        const references: DramaStepSkills = {};
+        for (const step of Object.keys(DIRECTOR_SKILLS) as DramaSkillStep[]) {
+            const skill = added.data?.skills.find((item) => item.skillId === DIRECTOR_SKILLS[step]);
+            if (!skill) return undefined;
+            references[step] = { skillId: skill.skillId, skillName: skill.skillName, path: "SKILL.md" };
+        }
+        return references as Required<DramaStepSkills>;
+    }, [added.data]);
     useEffect(() => {
         if (!hydrated || canUseSkills) return;
-        const selected = TEXT_STEPS.find((item) => skills[SKILL_FIELD[item.step]]);
-        if (selected) onSkillChange(selected.step, undefined);
+        const selected = (Object.keys(skills) as DramaSkillStep[]).find((step) => skills[step]);
+        if (selected) onSkillChange(selected, undefined);
     }, [canUseSkills, hydrated, skills, onSkillChange]);
     return (
         <div className="drama-steps" role="list" aria-label="文字步骤">
+            {canUseSkills && (
+                <div className="drama-step-field">
+                    <Button size="small" disabled={!preset} onClick={() => preset && onDirectorPreset(preset)}>
+                        应用老李与 Zen 导演预设
+                    </Button>
+                    {!preset && !added.isLoading && <small className="drama-step-note">{added.isError ? "技能库读取失败，可单独选择技能。" : "请先在技能库添加老李改编、老李机位、Zen 资产和视频提示词。"}</small>}
+                </div>
+            )}
             <div className="drama-step-row" role="listitem">
                 <div className="drama-step-label">
                     <strong>分集规划</strong>
@@ -92,7 +114,7 @@ export function DramaTextSteps({
                 {canUseSkills && (
                     <div className="drama-step-field">
                         <span className="drama-step-caption">技能</span>
-                        <small className="drama-step-note">系统内置分集规则</small>
+                        <PromptSkillField compact step="plan" value={skills.plan} onChange={(value) => onSkillChange("plan", value)} />
                     </div>
                 )}
                 <div className="drama-step-field">
@@ -113,7 +135,7 @@ export function DramaTextSteps({
                     {canUseSkills && (
                         <div className="drama-step-field">
                             <span className="drama-step-caption">技能</span>
-                            <PromptSkillField compact step={item.step} value={skills[SKILL_FIELD[item.step]]} onChange={(value) => onSkillChange(item.step, value)} />
+                            <PromptSkillField compact step={item.step} value={skills[item.step]} onChange={(value) => onSkillChange(item.step, value)} />
                         </div>
                     )}
                     <div className="drama-step-field">

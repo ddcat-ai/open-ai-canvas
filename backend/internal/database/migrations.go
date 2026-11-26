@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 114
+const CurrentSchemaVersion int64 = 116
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -417,6 +417,18 @@ var schemaMigrations = []migration{
 		return nil
 	}},
 	{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
+	{version: 115, name: "drama_episode_novel_dialogue_mode", checksum: "sha256:drama-episode-novel-dialogue-mode-v115", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "NovelDialogueMode") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "NovelDialogueMode")
+	}},
+	{version: 116, name: "drama_episode_source_windows", checksum: "sha256:drama-episode-source-windows-v116", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "SourceWindowsJSON") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "SourceWindowsJSON")
+	}},
 }
 
 func migrateAPILogProtocol(tx *gorm.DB) error {

@@ -24,6 +24,7 @@ import {
     type DramaCapability,
     type DramaEpisodeMode,
     type DramaMediaMode,
+    type DramaNovelDialogueMode,
     type DramaModels,
     type DramaReviewMode,
     type DramaSkillRef,
@@ -31,12 +32,14 @@ import {
     type DramaTextThinking,
     type DramaStoryboardSettings,
     type DramaVideoContinuity,
+    type DramaSoundMode,
 } from "@/services/api/drama";
 
-import { EpisodeGroupField, formatCount, formatCredits, MEDIA_MODE_LABEL, SOURCE_FORMAT_LABEL, SourceFormatPicker, VIDEO_CONTINUITY_LABEL } from "./drama-shared";
+import { EpisodeGroupField, formatCount, formatCredits, MEDIA_MODE_LABEL, NovelDialogueField, SOURCE_FORMAT_LABEL, SourceFormatPicker, VIDEO_CONTINUITY_LABEL } from "./drama-shared";
 import { AssetSchemePicker, defaultAssetSettings, useAssetSchemes } from "./asset-scheme";
 import { DramaModelPicker, useDramaModelCatalog } from "./drama-model-picker";
 import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "./step-settings";
+import { DramaSoundField, WorldNotesField } from "./drama-shared";
 import { EpisodeDurationInput, StoryboardRules } from "./storyboard-rules";
 import { DramaStylePicker } from "./style-picker";
 import { ChapterPickList } from "./chapter-pick-list";
@@ -79,6 +82,7 @@ export default function DramaCreatePage() {
     const [sourceFormat, setSourceFormat] = useState<DramaSourceFormat>("novel");
     // 默认逐集：一次只让流水线处理一集，长篇整本导入容易让改编任务超时。
     const [chapterMode, setChapterMode] = useState<DramaEpisodeMode>("chapter");
+    const [novelDialogueMode, setNovelDialogueMode] = useState<DramaNovelDialogueMode>("verbatim");
     const [groupSize, setGroupSize] = useState(1);
     const episodeMode: DramaEpisodeMode = sourceFormat === "novel" ? chapterMode : "chapter";
     const perEpisode = episodeMode === "chapter";
@@ -113,10 +117,13 @@ export default function DramaCreatePage() {
     const [reviewMode, setReviewMode] = useState<DramaReviewMode>("every");
     // 默认先只跑文本：先看剧情、镜头、设定和段提示词对不对，再决定花钱生成参考图与视频。
     const [mediaMode, setMediaMode] = useState<DramaMediaMode>("manual");
-    const [videoContinuity, setVideoContinuity] = useState<DramaVideoContinuity>("tail_frame");
+    const [videoContinuity, setVideoContinuity] = useState<DramaVideoContinuity>("scene_tail");
+    const [soundMode, setSoundMode] = useState<DramaSoundMode>("on_set");
+    const [worldNotes, setWorldNotes] = useState("");
     const [storyboard, setStoryboard] = useState<DramaStoryboardSettings>(DEFAULT_STORYBOARD);
     const [promptSkill, setPromptSkill] = useState<DramaSkillRef>();
     const [bibleSkill, setBibleSkill] = useState<DramaSkillRef>();
+    const [planSkill, setPlanSkill] = useState<DramaSkillRef>();
     const [scriptSkill, setScriptSkill] = useState<DramaSkillRef>();
     const [textThinking, setTextThinking] = useState<DramaTextThinking>({});
     const [videoResolution, setVideoResolution] = useState<string>();
@@ -153,7 +160,7 @@ export default function DramaCreatePage() {
     const unavailableCapabilities = missingCapabilities.filter((capability) => !(capability === "video" && noFittingVideo));
     const videoRatioProblem = dramaVideoRatioIssue(videoOption, aspectRatio);
     // 服务端只在支持图生视频时下发 tailFrameChain，缺省即不支持。
-    const tailFrameProblem = videoContinuity === "tail_frame" && Boolean(videoOption) && !videoOption?.tailFrameChain;
+    const tailFrameProblem = videoContinuity !== "parallel" && Boolean(videoOption) && !videoOption?.tailFrameChain;
     const settings = {
         aspectRatio,
         episodeSeconds,
@@ -163,10 +170,14 @@ export default function DramaCreatePage() {
         reviewMode,
         mediaMode,
         videoContinuity,
+        soundMode,
+        worldNotes,
         storyboard,
         ...(promptSkill ? { promptSkill } : {}),
         ...(bibleSkill ? { bibleSkill } : {}),
+        ...(planSkill ? { planSkill } : {}),
         ...(scriptSkill ? { scriptSkill } : {}),
+        novelDialogueMode,
         ...(Object.keys(textThinking).length ? { textThinking } : {}),
         ...(effectiveVideoResolution ? { videoResolution: effectiveVideoResolution } : {}),
         concurrency: 4,
@@ -185,6 +196,7 @@ export default function DramaCreatePage() {
             episodeSeconds,
             aspectRatio,
             videoContinuity,
+            soundMode,
             JSON.stringify(storyboard),
             [assets?.resolution, assets?.propResolution, assets?.sceneResolution, assets?.characterRatio].join("|"),
             effectiveVideoResolution || "",
@@ -253,6 +265,7 @@ export default function DramaCreatePage() {
         setName(draft.name);
         setSourceFormat(draft.sourceFormat);
         if (saved.episodeMode) setChapterMode(saved.episodeMode);
+        setNovelDialogueMode(saved.novelDialogueMode || "verbatim");
         if (saved.chaptersPerEpisode) setGroupSize(saved.chaptersPerEpisode);
         if (saved.aspectRatio) setAspectRatio(saved.aspectRatio);
         if (saved.episodeSeconds) setEpisodeSeconds(saved.episodeSeconds);
@@ -261,9 +274,12 @@ export default function DramaCreatePage() {
         if (saved.reviewMode) setReviewMode(saved.reviewMode);
         if (saved.mediaMode) setMediaMode(saved.mediaMode);
         if (saved.videoContinuity) setVideoContinuity(saved.videoContinuity);
+        setSoundMode(saved.soundMode || "as_written");
+        setWorldNotes(saved.worldNotes || "");
         if (saved.storyboard) setStoryboard(saved.storyboard);
         setPromptSkill(saved.promptSkill);
         setBibleSkill(saved.bibleSkill);
+        setPlanSkill(saved.planSkill);
         setScriptSkill(saved.scriptSkill);
         setTextThinking(saved.textThinking || {});
         setVideoResolution(saved.videoResolution || undefined);
@@ -419,7 +435,7 @@ export default function DramaCreatePage() {
                                 <h2>拖入{SOURCE_FORMAT_LABEL[sourceFormat].title}文件，剩下的交给流水线</h2>
                                 <p>
                                     TXT 或 Markdown，自动识别 GBK / UTF-8 编码与“第 N 章 / 第 N 集”标题。可以只放第 1 集，做完再在制作台追加下一集；
-                                    {sourceFormat === "novel" ? "引号里的对白会逐字保留为台词。" : "台词逐字保留，不会被改写。"}
+                                    {sourceFormat === "novel" ? "可按原文摘句，也可选择有原文出处的口语化改编。" : "台词逐字保留，不会被改写。"}
                                 </p>
                                 <Button type="primary" size="large" icon={<FileUp className="size-4" />} onClick={() => fileInputRef.current?.click()}>
                                     选择{SOURCE_FORMAT_LABEL[sourceFormat].title}文件
@@ -551,10 +567,11 @@ export default function DramaCreatePage() {
                     <section>
                         <div className="drama-section-title">
                             <h2>素材与分集</h2>
-                            <span>{sourceFormat === "novel" ? "引号里的对白逐字保留为台词，不会被改写" : "剧本与分镜每个标题就是一集，台词逐字保留"}</span>
+                            <span>{sourceFormat === "novel" ? "选择章节组织和对白处理方式" : "剧本与分镜每个标题就是一集，台词逐字保留"}</span>
                         </div>
                         <div className="grid gap-3">
                             <SourceFormatPicker value={sourceFormat} onChange={setSourceFormat} row />
+                            {sourceFormat === "novel" && <NovelDialogueField value={novelDialogueMode} onChange={setNovelDialogueMode} />}
                             {sourceFormat === "novel" ? (
                                 <div className="drama-media-modes is-row is-two" role="radiogroup" aria-label="分集方式">
                                     {EPISODE_MODES.map((mode) => (
@@ -590,8 +607,14 @@ export default function DramaCreatePage() {
                         <DramaTextSteps
                             models={resolvedModels}
                             onModelsChange={(patch) => setModels((current) => ({ ...current, ...patch }))}
-                            skills={{ bible: bibleSkill, script: scriptSkill, prompt: promptSkill }}
-                            onSkillChange={(step, value) => (step === "bible" ? setBibleSkill(value) : step === "script" ? setScriptSkill(value) : setPromptSkill(value))}
+                            skills={{ bible: bibleSkill, plan: planSkill, script: scriptSkill, prompt: promptSkill }}
+                            onSkillChange={(step, value) => ({ bible: setBibleSkill, plan: setPlanSkill, script: setScriptSkill, prompt: setPromptSkill })[step](value)}
+                            onDirectorPreset={(preset) => {
+                                setBibleSkill(preset.bible);
+                                setPlanSkill(preset.plan);
+                                setScriptSkill(preset.script);
+                                setPromptSkill(preset.prompt);
+                            }}
                             textThinking={textThinking}
                             onThinkingChange={(step, level) => setTextThinking((current) => ({ ...current, [step]: level === "auto" ? undefined : level }))}
                         />
@@ -611,7 +634,14 @@ export default function DramaCreatePage() {
                             <h2>分镜规则</h2>
                             <span>决定剧情段多长、段内镜头节奏、台词密度、表演与运镜</span>
                         </div>
-                        <StoryboardRules value={storyboard} onChange={setStoryboard} episodeSeconds={episodeSeconds} maxVideoSeconds={videoOption?.maxVideoSeconds} videoModelLabel={resolvedModels?.video?.label} />
+                        <StoryboardRules
+                            value={storyboard}
+                            onChange={setStoryboard}
+                            episodeSeconds={episodeSeconds}
+                            maxVideoSeconds={videoOption?.maxVideoSeconds}
+                            videoDuration={videoOption?.videoDuration}
+                            videoModelLabel={resolvedModels?.video?.label}
+                        />
                     </section>
                     {previewChapter ? (
                         <section className="drama-compose-preview">
@@ -656,6 +686,8 @@ export default function DramaCreatePage() {
                             </label>
                         </div>
                         <div>
+                            <WorldNotesField value={worldNotes} onChange={setWorldNotes} />
+                            <DramaSoundField value={soundMode} onChange={setSoundMode} supported={videoOption?.generateAudio} />
                             <div className="drama-option-label">段落衔接</div>
                             <div className="drama-media-modes" role="radiogroup" aria-label="段落衔接">
                                 {(Object.keys(VIDEO_CONTINUITY_LABEL) as DramaVideoContinuity[]).map((mode) => (
@@ -733,7 +765,7 @@ export default function DramaCreatePage() {
                         {noFittingVideo ? (
                             <p className="flex items-start gap-2 text-[var(--fs-tiny)] leading-5 text-[var(--status-error)]">
                                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                                {videoContinuity === "tail_frame" ? `没有能按 ${aspectRatio} 尾帧续接出片的视频模型，请换画幅、改用并行出片或联系管理员。` : `没有能按 ${aspectRatio} 出片的视频模型，请换画幅或联系管理员。`}
+                                {videoContinuity !== "parallel" ? `没有能按 ${aspectRatio} 尾帧续接出片的视频模型，请换画幅、改用并行出片或联系管理员。` : `没有能按 ${aspectRatio} 出片的视频模型，请换画幅或联系管理员。`}
                             </p>
                         ) : null}
                     </div>

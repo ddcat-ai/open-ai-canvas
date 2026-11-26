@@ -5,6 +5,12 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 短剧单集对白与取材（Schema 115–116）
+
+版本 115 `drama_episode_novel_dialogue_mode` 在 `drama_episodes.novel_dialogue_mode` 保存生成该版分镜时使用的小说对白模式。旧集缺省按原文摘句核对。版本 116 `drama_episode_source_windows` 增加 `drama_episodes.source_windows_json`，以本集章节 ID 为键保存 `startQuote`、`endQuote` 和可选的 `revisitReason`。使用方在原章中定位两端并校验唯一性。`revisitReason` 记录闪回、复述或换视角时再次采用这段原文的原因。每集每章支持一个连续区间，历史整章分集按 `chapter_ids_json` 读取。
+
+作品的声音模式、作者填写的世界锚卡和分集技能沿用作品设置 JSON。自动提取的世界锚卡随作品圣经 JSON 保存。升级先备份数据库，运行新版 `migrate-schema up` 和 `migrate-schema verify`。回退到旧版本时恢复匹配的数据库备份。
+
 ## 请求日志的协议插件（Schema 114）
 
 `api_log_protocol_snapshot` 为 `api_call_logs` 增加 `protocol_plugin_id`、`protocol_plugin_name`、`protocol_plugin_version` 和 `protocol_provider_id`。日志按实际调用保存插件发行版本及包内协议 ID。插件升级或重新绑定后，旧日志仍展示原值。历史未留痕和没有经过协议插件的请求保留空值。

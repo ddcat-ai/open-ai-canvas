@@ -118,6 +118,12 @@ func buildDramaCastImagePrompt(settings DramaSettings, meta dramaBibleMeta, cast
 			prompt = identity + "\n" + prompt
 		}
 	}
+	if direction := settings.worldDirection(meta); direction != "" {
+		world := "【作品世界锚卡】\n" + direction
+		if !strings.Contains(prompt, world) {
+			prompt = world + "\n" + prompt
+		}
+	}
 	ratio := production.AssetImageRatio
 	if cast.Kind == "character" {
 		ratio = assets.CharacterRatio

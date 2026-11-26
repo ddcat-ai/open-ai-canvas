@@ -1,6 +1,7 @@
 package production
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -30,6 +31,7 @@ func isStoryboardMetaKey(name string) bool {
 var (
 	parenthetical = regexp.MustCompile(`（[^）]*）|\([^)]*\)`)
 	listMarker    = regexp.MustCompile(`^\s*(?:[-*•△▲]+|\d+[.、)）])\s*`)
+	novelQuotes   = regexp.MustCompile(`“([^”]+)”|「([^」]+)」|『([^』]+)』|"([^"]+)"`)
 )
 
 // dialogueKey 只保留文字与数字，用于忽略标点和拆分差异的比较。
@@ -48,6 +50,115 @@ var quotePairs = map[rune]rune{'“': '”', '「': '」', '『': '』', '"': '"
 type DialogueLine struct {
 	Speaker string
 	Text    string
+}
+
+func CheckAdaptedDialogueSources(chapters []string, shots []ScriptShot) (int, []string) {
+	selected := 0
+	var missing []string
+	for index, shot := range shots {
+		if strings.TrimSpace(shot.Dialogue) == "" {
+			continue
+		}
+		selected++
+		quote := strings.TrimSpace(shot.SourceQuote)
+		found := false
+		if dialogueKey(quote) != "" && utf8.RuneCountInString(quote) <= 300 {
+			for _, chapter := range chapters {
+				if strings.Contains(chapter, quote) {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			missing = append(missing, fmt.Sprintf("第%d镜 %s：%s", index+1, shot.Speaker, shot.Dialogue))
+		}
+	}
+	return selected, missing
+}
+
+func novelSpeaker(label string, characters *CastIndex) string {
+	label = strings.TrimSpace(label)
+	for _, verb := range []string{"说道", "问道", "答道", "喊道", "回道", "说", "问", "答", "喊", "道", ""} {
+		if name, ok := strings.CutSuffix(label, verb); ok {
+			if IsNarrator(name) {
+				return "旁白"
+			}
+			if id, found := characters.Lookup(name); found {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func novelPassages(chapters []string, characters *CastIndex) []DialogueLine {
+	var passages []DialogueLine
+	add := func(speaker, text string) {
+		if key := dialogueKey(text); key != "" {
+			passages = append(passages, DialogueLine{Speaker: speaker, Text: key})
+		}
+	}
+	addNarration := func(text string) {
+		for _, paragraph := range strings.Split(text, "\n") {
+			if match := speakerPrefix.FindStringSubmatch(paragraph); match != nil {
+				if speaker := novelSpeaker(match[1], characters); speaker != "" {
+					add(speaker, match[2])
+					continue
+				}
+			}
+			add("旁白", paragraph)
+		}
+	}
+	for _, chapter := range chapters {
+		position := 0
+		for _, quote := range novelQuotes.FindAllStringIndex(chapter, -1) {
+			prefix := chapter[position:quote[0]]
+			addNarration(prefix)
+			label := strings.TrimRight(strings.TrimSpace(prefix), "：:,，")
+			if last := strings.LastIndexAny(label, "\n。？！；，,.!?;"); last >= 0 {
+				_, width := utf8.DecodeRuneInString(label[last:])
+				label = label[last+width:]
+			}
+			add(novelSpeaker(label, characters), chapter[quote[0]:quote[1]])
+			position = quote[1]
+		}
+		addNarration(chapter[position:])
+	}
+	return passages
+}
+
+func CheckNovelDialogue(chapters []string, shots []DialogueLine, characters *CastIndex) (int, []string) {
+	passages := novelPassages(chapters, characters)
+	selected := 0
+	missing := []string{}
+	for _, shot := range shots {
+		words := dialogueKey(shot.Text)
+		if words == "" {
+			continue
+		}
+		selected++
+		speaker := novelSpeaker(shot.Speaker, characters)
+		matched := false
+		for index, passage := range passages {
+			if passage.Speaker != "" && passage.Speaker != speaker {
+				continue
+			}
+			before, after, found := strings.Cut(passage.Text, words)
+			if found {
+				passages[index].Text = before
+				if after != "" {
+					passages = append(passages, DialogueLine{Speaker: passage.Speaker, Text: after})
+				}
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			missing = append(missing, strings.TrimPrefix(shot.Speaker+"："+shot.Text, "："))
+		}
+	}
+	return selected, missing
 }
 
 // quotedLines 返回引号内的话。不足 4 个字且不带句读的引号多是专有名词或强调（所谓的“天才”），不算台词。

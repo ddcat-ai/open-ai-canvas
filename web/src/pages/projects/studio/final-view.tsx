@@ -5,6 +5,7 @@ import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { canSplitClip, clipOffsetAt, CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRAMING, sourceAt, wholeClip, type CutEdit, type CutFraming } from "@/lib/drama/episode-cut";
 import { cutCaptionTrack, editedCueTrack } from "@/lib/drama/cut-captions";
+import { needsCutMixdown } from "@/lib/drama/cut-audio";
 import { assertCurrentUserSession } from "@/lib/user-scope";
 import { downloadCutFile, importCutFile } from "@/services/drama-cut-media";
 import { saveDramaFinal, type DramaEpisodeDetail } from "@/services/api/drama";
@@ -16,6 +17,7 @@ import { CutStart } from "./cut-start";
 import { CutCueTools } from "./cut-cue-tools";
 import { CutOverlayTools, CutPictureTools } from "./cut-picture-tools";
 import { CutTimeline } from "./cut-timeline";
+import { CutAudioTools } from "./cut-audio-tools";
 import { useEpisodeCut } from "./use-episode-cut";
 import "./episode-cut.css";
 
@@ -43,9 +45,17 @@ export function FinalView({
     const [previewChoice, setPreviewChoice] = useState<"original" | "cut">("original");
     const [editSource, setEditSource] = useState<"cut" | "segments">("cut");
     const reviewing = Boolean(episode.finalResourceId) && previewChoice === "original";
-    const [panel, setPanel] = useState<"picture" | "clip" | "captions" | "overlay" | "assets">("picture");
+    const [panel, setPanel] = useState<"picture" | "clip" | "audio" | "captions" | "overlay" | "assets">("picture");
     const editor = useEpisodeCut(projectId, detail, reviewing ? "original" : editSource, panel === "assets");
     const { cut } = editor;
+    const [mixPreview, setMixPreview] = useState<{ cut: typeof cut; url: string } | null>(null);
+    useEffect(
+        () => () => {
+            if (mixPreview) URL.revokeObjectURL(mixPreview.url);
+        },
+        [mixPreview],
+    );
+    const mixUrl = mixPreview?.cut === cut ? mixPreview.url : undefined;
     const layout = useMemo(() => cutLayout(cut.clips), [cut.clips]);
     const duration = layout.at(-1)?.end ?? 0;
     const [head, setHead] = useState(0);
@@ -105,6 +115,7 @@ export function FinalView({
         seek(Math.round(((Math.round((position * CUT_FPS) / 1000) + delta) * 1000) / CUT_FPS));
     }
     function change(edit: CutEdit) {
+        setMixPreview(null);
         setExported(null);
         setSaved(false);
         setFramingPreview(null);
@@ -119,6 +130,7 @@ export function FinalView({
         editor.change(edit);
     }
     function history(direction: "undo" | "redo") {
+        setMixPreview(null);
         setExported(null);
         setSaved(false);
         setFramingPreview(null);
@@ -156,7 +168,8 @@ export function FinalView({
                 signal.throwIfAborted();
                 assertCurrentUserSession(editor.session);
                 downloadCutFile(blob, `${fileBase}-剪辑版.timeline`);
-                if (hasPartialAudioFade(cut)) void message.info("工程已下载。切在淡入淡出中间的原声，请在 Timeline Studio 核对音量。本机导出的 MP4 保留完整淡化。", 8);
+                if (needsCutMixdown(cut)) void message.info("工程已下载，混音已合并为一条音轨。可在本机剪辑稿中继续调整各条声音。", 8);
+                else if (hasPartialAudioFade(cut)) void message.info("工程已下载。切在淡入淡出中间的原声，请在 Timeline Studio 核对音量。本机导出的 MP4 保留完整淡化。", 8);
                 return;
             }
             setExported(null);
@@ -189,15 +202,16 @@ export function FinalView({
             onFinalSaved();
         });
     }
-    function importFile(file: File | undefined, kind: "video" | "audio" | "overlay", dropTime?: number) {
+    function importFile(file: File | undefined, kind: "video" | "audio" | "voice" | "ambience" | "overlay", dropTime?: number) {
         if (!file) return;
         void runTask(`正在导入 ${file.name}`, async (signal) => {
-            const mediaType = kind === "audio" ? "audio" : "video";
-            if (!file.type.startsWith(`${mediaType}/`)) throw new Error(kind === "audio" ? "请选择音频文件" : "请选择视频文件");
+            const mediaType = kind === "video" || kind === "overlay" ? "video" : "audio";
+            if (!file.type.startsWith(`${mediaType}/`)) throw new Error(mediaType === "audio" ? "请选择音频文件" : "请选择视频文件");
             const asset = await importCutFile(file, editor.key);
             signal.throwIfAborted();
             assertCurrentUserSession(editor.session);
             if (kind === "audio") change({ type: "music", music: { asset, startMs: dropTime ?? 0, volume: 0.5 } });
+            else if (kind === "voice" || kind === "ambience") change({ type: "audioLayer", layer: { id: crypto.randomUUID(), role: kind, asset, startMs: dropTime ?? (position < duration ? position : 0), volume: kind === "voice" ? 1 : 0.35 } });
             else if (kind === "overlay") {
                 const startMs = dropTime ?? (position < duration ? position : 0);
                 change({ type: "overlay", overlay: { asset, startMs, durationMs: Math.min(duration - startMs, asset.durationMs), corner: "tr", scale: 0.35 } });
@@ -206,7 +220,7 @@ export function FinalView({
                 change({ type: "append", clip: wholeClip(asset, crypto.randomUUID()) });
                 seek(duration);
             }
-            setPanel(kind === "audio" ? "clip" : kind === "overlay" ? "overlay" : "picture");
+            setPanel(mediaType === "audio" ? "audio" : kind === "overlay" ? "overlay" : "picture");
             setDock(kind === "video" ? "timeline" : "properties");
         });
     }
@@ -425,6 +439,11 @@ export function FinalView({
                                     seekSerial={seekSerial}
                                     playing={playing}
                                     music={cut.music}
+                                    layers={cut.audioLayers}
+                                    mixUrl={mixUrl}
+                                    timelineDuration={duration}
+                                    clips={cut.clips}
+                                    index={index}
                                     overlay={cut.overlay}
                                     onTime={setHead}
                                     onEnd={() => {
@@ -479,6 +498,7 @@ export function FinalView({
                                         [
                                             ["picture", "画面"],
                                             ["clip", "精剪"],
+                                            ["audio", "混音"],
                                             ["captions", "字幕"],
                                             ["overlay", "画中画"],
                                             ["assets", "素材"],
@@ -502,6 +522,31 @@ export function FinalView({
                                         onChange={(edit) => {
                                             change(edit);
                                             if (edit.type === "speed") seek(active.start);
+                                        }}
+                                    />
+                                ) : panel === "audio" ? (
+                                    <CutAudioTools
+                                        cut={cut}
+                                        clip={selected}
+                                        first={index === 0}
+                                        duration={duration}
+                                        disabled={disabled}
+                                        rendered={!!mixUrl}
+                                        onChange={change}
+                                        onImport={importFile}
+                                        onMix={() => {
+                                            if (mixUrl) {
+                                                setPlaying(false);
+                                                setMixPreview(null);
+                                                return;
+                                            }
+                                            void runTask("正在渲染混音试听…", async (signal) => {
+                                                const { blob } = await (await import("@/services/drama-cut-render")).renderEpisodeCut(cut, editor.key, aspectRatio, signal, setOperation, true);
+                                                signal.throwIfAborted();
+                                                setMixPreview({ cut, url: URL.createObjectURL(blob) });
+                                                if (position >= duration) seek(0);
+                                                setPlaying(true);
+                                            });
                                         }}
                                     />
                                 ) : panel === "overlay" ? (
@@ -705,6 +750,7 @@ export function FinalView({
                         position={position}
                         duration={duration}
                         music={cut.music}
+                        layers={cut.audioLayers}
                         overlay={cut.overlay}
                         cues={cues}
                         onImport={importFile}
@@ -741,6 +787,12 @@ export function FinalView({
                             setDock("properties");
                         }}
                         onChange={change}
+                        onLayer={(layer) => {
+                            seek(layer.startMs);
+                            setPanel("audio");
+                            setDock("properties");
+                            requestAnimationFrame(() => document.getElementById(`cut-layer-${layer.id}`)?.focus());
+                        }}
                         onMusic={() => {
                             if (!cut.music) {
                                 audioInput.current?.click();

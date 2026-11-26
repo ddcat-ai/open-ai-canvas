@@ -132,15 +132,13 @@ func TestShotDurationFollowsDialogue(t *testing.T) {
 	if got := ShotDurationMs(3, "台词"); got != 3000 {
 		t.Fatalf("script hint wins over a short line, got %d", got)
 	}
-	if got := ShotDurationMs(0, ""); got != DefaultShotMs {
+	if got := ShotDurationMs(0, ""); got != 4500 {
 		t.Fatalf("default duration, got %d", got)
 	}
-	// 默认极快节奏，单镜上限 3 秒。
-	if got := ShotDurationMs(40, ""); got != 3000 {
+	if got := ShotDurationMs(40, ""); got != 8000 {
 		t.Fatalf("script hints are clamped to the pacing max, got %d", got)
 	}
-	// 台词比上限更长时以说完为准，不截断台词；仍受单镜绝对上限约束（默认对白密集气口 300ms）。
-	if got := ShotDurationMs(0, strings.Repeat("话", 90)); got != 20300 {
+	if got := ShotDurationMs(0, strings.Repeat("话", 90)); got != 20500 {
 		t.Fatalf("long dialogue must not be cut, got %d", got)
 	}
 	if got := ShotDurationMs(0, strings.Repeat("话", 400)); got != MaxStoryboardShotSeconds*1000 {
@@ -148,19 +146,16 @@ func TestShotDurationFollowsDialogue(t *testing.T) {
 	}
 }
 func TestImportedShotKeepsWrittenDuration(t *testing.T) {
-	// Pin legacy-standard defaults so this asserts duration fitting, not site-wide create defaults.
 	rules := StoryboardSettings{Pacing: PacingFast, Dialogue: DialogueStandard}
-	if got := rules.ImportedShotMs(8, ""); got != 8000 {
-		t.Fatalf("a storyboard's 8s shot must stay 8s instead of the 6s pacing cap, got %d", got)
+	model := DurationOptions{Values: []int{5, 10, 15}}
+	durations, _, err := rules.PlanWrittenTiming([]ScriptShot{{DurationSeconds: 8}, {}}, true, model)
+	if err != nil || len(durations) != 2 || durations[0] != 8000 || durations[1] != 2500 {
+		t.Fatalf("keep authored timing, infer only the missing duration: %v, %v", durations, err)
 	}
-	if got := rules.ImportedShotMs(1, strings.Repeat("话", 18)); got != 4500 {
-		t.Fatalf("written duration still grows to fit the verbatim line, got %d", got)
-	}
-	if got := rules.ImportedShotMs(0, ""); got != DefaultShotMs {
-		t.Fatalf("a missing duration falls back to the pacing estimate, got %d", got)
-	}
-	if got := rules.ImportedShotMs(90, ""); got != MaxStoryboardShotSeconds*1000 {
-		t.Fatalf("same 60s cap as manual edits, got %d", got)
+	for _, shot := range []ScriptShot{{DurationSeconds: 1, Dialogue: strings.Repeat("话", 18)}, {DurationSeconds: 90}, {DurationSeconds: -2}} {
+		if _, _, err := rules.PlanWrittenTiming([]ScriptShot{shot}, true, model); err == nil {
+			t.Fatalf("infeasible authored timing must be reported: %+v", shot)
+		}
 	}
 }
 
@@ -182,8 +177,8 @@ func TestStoryboardRules(t *testing.T) {
 	if got := (StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 30}).SegmentLimits(upTo15); got.MaxMs != 15000 {
 		t.Fatalf("fixed segment is capped by the model max: %+v", got)
 	}
-	if got := (StoryboardSettings{}).SegmentLimits(upTo15); got != (SegmentLimits{Mode: SegmentFixed, MinMs: 10000, MaxMs: 10000}) {
-		t.Fatalf("default fixed 10s segment under model max: %+v", got)
+	if got := (StoryboardSettings{}).SegmentLimits(upTo15); got != (SegmentLimits{Mode: SegmentRange, MinMs: 8000, MaxMs: 15000}) {
+		t.Fatalf("default range under model max: %+v", got)
 	}
 	if got := (StoryboardSettings{SegmentMode: SegmentRange, SegmentMinSeconds: 20, SegmentMaxSeconds: 8}).SegmentLimits(upTo15); got != (SegmentLimits{Mode: SegmentRange, MinMs: 8000, MaxMs: 15000}) {
 		t.Fatalf("range is ordered and capped by the model max: %+v", got)
@@ -202,11 +197,11 @@ func TestStoryboardRules(t *testing.T) {
 	if got := (StoryboardSettings{SegmentMode: SegmentRange, SegmentMinSeconds: 4, SegmentMaxSeconds: 4}).SegmentLimits(DurationOptions{Min: 5, Max: 30, Step: 1}); got != (SegmentLimits{Mode: SegmentRange, MinMs: 5000, MaxMs: 5000}) {
 		t.Fatalf("range below the model min becomes the model min: %+v", got)
 	}
-	if auto := (StoryboardSettings{SegmentMode: SegmentAuto}).PromptRules(300, (StoryboardSettings{SegmentMode: SegmentAuto}).SegmentLimits(fiveToTen)); !strings.Contains(auto, "单段 5–10 秒") || !strings.Contains(auto, "最短 5 秒") {
+	if auto := (StoryboardSettings{SegmentMode: SegmentAuto}).PromptRules(300, (StoryboardSettings{SegmentMode: SegmentAuto}).SegmentLimits(fiveToTen), SourceScript); !strings.Contains(auto, "单段 5–10 秒") || !strings.Contains(auto, "最短 5 秒") {
 		t.Fatalf("auto prompt rules must state the model minimum:\n%s", auto)
 	}
-	rules := fast.PromptRules(300, fast.SegmentLimits(upTo15))
-	for _, want := range []string{"每 10 秒一个剧情段", "3–6 个镜头", "每 3 秒有一句", "参考全集 100 句", "逐字取自原文"} {
+	rules := fast.PromptRules(300, fast.SegmentLimits(upTo15), SourceScript)
+	for _, want := range []string{"每 10 秒一个剧情段", "参考 4 镜", "每 3 秒有一句", "参考全集 100 句", "逐字取自原文"} {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("prompt rules missing %q:\n%s", want, rules)
 		}
@@ -218,7 +213,7 @@ func TestStoryboardRules(t *testing.T) {
 	if (StoryboardSettings{}).EffectiveTransition("闪白", false) != TransitionWhite {
 		t.Fatalf("auto mode keeps the script transition")
 	}
-	if !strings.Contains(ScriptPrompt(ScriptContext{Segment: fast.SegmentLimits(upTo15), Settings: Settings{EpisodeSeconds: 300, Storyboard: fast}}), "输出约 120 个镜头") {
+	if !strings.Contains(ScriptPrompt(ScriptContext{Segment: fast.SegmentLimits(upTo15), Settings: Settings{EpisodeSeconds: 300, Storyboard: fast}}), "建议最多 120 镜") {
 		t.Fatalf("script prompt must use the storyboard shot target")
 	}
 }
@@ -271,11 +266,7 @@ func TestSegmentShotsGroupsScenesIntoReviewableBlocks(t *testing.T) {
 	}
 	segments := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentAuto})
 	covered := 0
-	for i, segment := range segments {
-		size := segment.End - segment.Start
-		if size > MaxSegmentShots {
-			t.Fatalf("segment %d too large: %d", i, size)
-		}
+	for _, segment := range segments {
 		if segment.Start != covered {
 			t.Fatalf("segments must be contiguous: %+v", segments)
 		}
@@ -287,10 +278,9 @@ func TestSegmentShotsGroupsScenesIntoReviewableBlocks(t *testing.T) {
 	if segments[0].Title != "大厅" || segments[0].End != 4 {
 		t.Fatalf("first scene should be its own segment: %+v", segments[0])
 	}
-	// 尾部只有 1 镜的“门口”必须并入前一段，而不是单独成段。
 	last := segments[len(segments)-1]
-	if last.End-last.Start < MinSegmentShots {
-		t.Fatalf("tiny tail segment should be merged: %+v", segments)
+	if last.Title != "门口" || last.End-last.Start != 1 {
+		t.Fatalf("a single shot in a new scene starts its own segment: %+v", segments)
 	}
 }
 
@@ -306,7 +296,7 @@ func TestSegmentVideoPrompt(t *testing.T) {
 	for _, want := range []string{
 		"第3段视频《神丹入腹》", "11.5秒｜9:16｜国漫3D｜中文对白｜无字幕｜2个镜头",
 		"视频请求将以第2段尾帧作首帧", "陆沉（参考图1）：18岁少年", "演武台（参考图2）：汉白玉浮空台", "陆沉：低沉青年音",
-		"【00.00—05.50秒｜镜头一：特写·推】", "85mm特写，缓慢推近。", "二狗：“张嘴！”",
+		"【00.00—05.50秒｜镜头一：特写·推】", "85mm特写，随情绪推近。", "二狗：“张嘴！”",
 		"【05.50—11.50秒｜镜头二：中景】", "本镜从黑场淡入。", "作为第4段的接续基准",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -325,7 +315,7 @@ func TestSegmentVideoPrompt(t *testing.T) {
 
 func TestSegmentPromptKeepsDialogueAndNativeVoice(t *testing.T) {
 	prompt := SegmentVideoPrompt(SegmentPromptInput{Index: 0, Count: 2, Language: "中文", GenerateAudio: true, Shots: []SegmentShot{{Speaker: "林逸", Dialogue: "我来守护你。", DurationMs: 5000}}, References: []SegmentReference{{Kind: "character", Name: "林逸", Voice: "少年低沉", Label: "参考图1"}}})
-	for _, text := range []string{"我来守护你。", "少年低沉", "口型与台词同步", "末0.5秒"} {
+	for _, text := range []string{"我来守护你。", "少年低沉", "口型与台词同步", "末0.8秒"} {
 		if !strings.Contains(prompt, text) {
 			t.Fatalf("missing %s: %s", text, prompt)
 		}
@@ -380,10 +370,10 @@ func TestWriterUsesOneFrameSourceAndHonorsSilentVideo(t *testing.T) {
 		if strings.Contains(rules, "同一时空的开场") != hasPrevious || strings.Contains(rules, "换场或跳时") != hasPrevious || strings.Contains(rules, "【上一段末镜的文字记录】\n"+test.previous) != hasPrevious {
 			t.Fatalf("opening did not follow the available record: %s", rules)
 		}
-		if strings.Contains(rules, "末镜须保留") != test.tail || strings.Contains(draft, "末0.5秒动作收住、镜头停稳") != test.tail || strings.Contains(draft, "最终站位、朝向与情绪") != test.tail {
+		if strings.Contains(rules, "末镜须保留") != test.tail || strings.Contains(draft, "末0.8秒动作收住、镜头停稳") != test.tail || strings.Contains(draft, "最终站位、朝向与情绪") != test.tail {
 			t.Fatalf("tail handoff disagrees with the segment mode: %s", prompt)
 		}
-		for _, want := range []string{"静音出片", "甲：“等等。”", "00.00—02.50秒", "02.50—06.50秒", "本镜以短暂闪白切入", "3 秒及以内", "视线引导"} {
+		for _, want := range []string{"静音出片", "甲：“等等。”", "00.00—02.50秒", "02.50—06.50秒", "本镜以短暂闪白切入", "短镜优先选一个可见变化", "视线"} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("silent writer missing %q: %s", want, prompt)
 			}
@@ -406,24 +396,35 @@ func TestSegmentWriterKeepsTimingAndHonorsSilentSkillPriority(t *testing.T) {
 	for _, audio := range []bool{false, true} {
 		in.GenerateAudio = audio
 		rules, draft, _ := strings.Cut(SegmentWriterPrompt(in, "", skill), "【本段素材稿】\n")
-		if !strings.Contains(rules, skill.Content) || !strings.Contains(rules, "写明该镜标注的语速和气口时长") || strings.Contains(rules, "静音设置优先") != !audio {
+		if !strings.Contains(rules, skill.Content) || !strings.Contains(rules, "每秒约6.5字、句末余量0.3秒估算") || strings.Contains(rules, "静音设置优先") != !audio {
 			t.Fatalf("incorrect writer instructions with audio=%t: %s", audio, rules)
 		}
 		if strings.Contains(draft, "画中人物不对旁白做口型") != !audio || strings.Contains(draft, "旁白在画外") != audio {
 			t.Fatalf("incorrect narration mode with audio=%t: %s", audio, draft)
 		}
-		characterMode, narratorMode := "连续发声", "连续发声"
-		if !audio {
-			characterMode, narratorMode = "口型表演", "旁白计时"
-		}
-		const timing = "语速约每秒6.5字，句末留0.3秒气口。"
-		if strings.Count(draft, timing) != 2 || !strings.Contains(draft, "甲：“等等。”\n"+characterMode+"约0.46秒，"+timing) || !strings.Contains(draft, "旁白：“雨终于停了。”\n"+narratorMode+"约0.92秒，"+timing) {
-			t.Fatalf("timing must stay on each line, including the short shot: %s", draft)
+		if !strings.Contains(draft, "甲：“等等。”") || !strings.Contains(draft, "旁白：“雨终于停了。”") || strings.Contains(draft, "连续发声") || strings.Contains(draft, "每秒") || strings.Contains(draft, "句末留") {
+			t.Fatalf("draft must keep the lines and attribution without dictating identical delivery: %s", draft)
 		}
 	}
 	in.CharsPerSecond, in.PauseMs = DefaultCharsPerSecond, 325
-	if draft := SegmentVideoPrompt(in); strings.Contains(draft, "语速约") || !strings.Contains(draft, "句末留0.325秒气口") {
-		t.Fatalf("custom pause alone must retain its precision: %s", draft)
+	if prompt := SegmentWriterPrompt(in, "", nil); !strings.Contains(prompt, "句末余量0.325秒估算") {
+		t.Fatalf("custom pause must inform the writer's capacity estimate: %s", prompt)
+	}
+}
+
+func TestShortShotsKeepCinematographyInWriterAndCondense(t *testing.T) {
+	in := SegmentPromptInput{Shots: []SegmentShot{{DurationMs: 1500, ShotSize: "近景", Action: "纸角滑开，露出砖瓦用料栏"}}}
+	rules, draft, _ := strings.Cut(SegmentWriterPrompt(in, "", nil), "【本段素材稿】\n")
+	for _, want := range []string{"【视觉与首帧】", "【场景布局、人物站位与机位轴线】", "【角色、手部、衣物和道具归属】", "【道具与物理时空规则】", "【光源与声音】", "用镜内时间码", "短镜优先选一个可见变化"} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("short-shot writing instruction missing %q", want)
+		}
+	}
+	if !strings.Contains(draft, "00.00—01.50秒") || !strings.Contains(draft, in.Shots[0].Action) {
+		t.Fatal("short shot lost its time or source action")
+	}
+	if !strings.Contains(SegmentCondensePrompt(draft, 1500), "具体机位与对焦落点、可见动作和物体反馈") {
+		t.Fatal("condense step discarded the shooting detail requirement")
 	}
 }
 
@@ -434,7 +435,7 @@ func TestSegmentDraftSeparatesDialogueTimeFromPause(t *testing.T) {
 		{DurationMs: 4500},
 		{Speaker: "李浩", Dialogue: line, DurationMs: settings.ShotMs(2, line)},
 	}})
-	if !strings.Contains(prompt, "【04.50—07.02秒｜镜头二") || !strings.Contains(prompt, "李浩：“"+line+"”\n连续发声约2.22秒，句末留0.3秒气口。") {
+	if !strings.Contains(prompt, "【04.50—"+segmentClock(4500+settings.ShotMs(2, line))+"秒｜镜头二") || !strings.Contains(prompt, "李浩：“"+line+"”") || strings.Contains(prompt, "连续发声约") {
 		t.Fatalf("line timing does not match the allocated shot: %s", prompt)
 	}
 }
@@ -445,7 +446,7 @@ func TestSegmentCondenseKeepsShotAndHandoffConstraints(t *testing.T) {
 	if payload != original+"\n</prompt>\n" || strings.Contains(rules, "栏目") || strings.Contains(rules, "禁止项") {
 		t.Fatalf("condensing must use the supplied structure: %s%s", rules, payload)
 	}
-	for _, want := range []string{"段首背景说明", "起止时间码", "镜头数量与顺序", "逐字留在原镜头", "声音模式", "语速和气口时长", "收势时长和结束状态", "编号及其绑定对象"} {
+	for _, want := range []string{"段首背景说明", "起止时间码", "镜头数量与顺序", "逐字留在原镜头", "声音模式", "作品世界锚卡", "收势时长和结束状态", "编号及其绑定对象"} {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("condensing lost %q: %s", want, rules)
 		}
@@ -462,7 +463,7 @@ func TestAdaptationUsesConfiguredRatioCameraAndAssetEvidence(t *testing.T) {
 			t.Fatalf("inconsistent ratio or asset policy: %s", prompt)
 		}
 	}
-	if strings.Contains(BibleSystemPrompt()+PlanSystemPrompt()+ScriptSystemPrompt(), "竖屏") || !strings.Contains(script, "环绕/升降/手持") || !strings.Contains(script, "无需补充时留空") {
+	if strings.Contains(BibleSystemPrompt()+PlanSystemPrompt()+ScriptSystemPrompt(SourceNovel, NovelDialogueVerbatim), "竖屏") || !strings.Contains(script, "环绕/升降/手持") || !strings.Contains(script, "无需补充时留空") {
 		t.Fatalf("inconsistent script contract: %s", script)
 	}
 }
@@ -471,8 +472,7 @@ func TestSegmentShotsForVideoRespectsModelLimit(t *testing.T) {
 	scenes := []string{"大殿", "大殿", "大殿", "大殿", "后山", "后山"}
 	durations := []int64{5000, 5000, 5000, 5000, 4000, 4000}
 	segments := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentAuto, MaxMs: 15000})
-	// 大殿第 4 镜超出 15 秒被切出，只有 1 镜，可与后山合并（5+8=13 秒 ≤ 15 秒）。
-	want := []Segment{{Start: 0, End: 3, Title: "大殿"}, {Start: 3, End: 6, Title: "大殿 / 后山"}}
+	want := []Segment{{Start: 0, End: 3, Title: "大殿"}, {Start: 3, End: 4, Title: "大殿"}, {Start: 4, End: 6, Title: "后山"}}
 	if len(segments) != len(want) {
 		t.Fatalf("segments = %+v", segments)
 	}
@@ -482,23 +482,20 @@ func TestSegmentShotsForVideoRespectsModelLimit(t *testing.T) {
 		}
 	}
 	long := SegmentShotsForVideo([]string{"a", "a"}, []int64{20000, 3000}, SegmentLimits{Mode: SegmentAuto, MaxMs: 15000})
-	if len(long) != 2 || long[0].End != 1 {
-		t.Fatalf("a shot longer than the limit must stand alone: %+v", long)
+	if len(long) != 0 {
+		t.Fatalf("an indivisible shot longer than the limit cannot be generated: %+v", long)
 	}
-	// 固定 10 秒：跨场景也按时长装箱，不在场景切换处断开。
 	fixed := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentFixed, MinMs: 10000, MaxMs: 10000})
 	if len(fixed) != 3 || fixed[0].End != 2 || fixed[1].End != 4 || fixed[2].End != 6 || fixed[2].Title != "后山" {
 		t.Fatalf("fixed segments pack by duration: %+v", fixed)
 	}
-	// 范围 12–20 秒：大殿 20 秒成段；后山 8 秒不足下限且并入会超过上限，从大殿末尾挪一镜过来（15 秒 + 13 秒）。
 	ranged := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentRange, MinMs: 12000, MaxMs: 20000})
-	if len(ranged) != 2 || ranged[0].End != 3 || ranged[1].Start != 3 || ranged[1].Title != "大殿 / 后山" {
-		t.Fatalf("a short trailing range segment borrows shots from the previous one: %+v", ranged)
+	if len(ranged) != 2 || ranged[0].End != 4 || ranged[1].Start != 4 || ranged[1].Title != "后山" {
+		t.Fatalf("a short trailing scene keeps its own segment: %+v", ranged)
 	}
-	// 范围 12–20 秒、场景很碎：未达到下限时不在场景切换处断开。
 	choppy := SegmentShotsForVideo([]string{"a", "b", "c", "d", "e", "f"}, []int64{4000, 4000, 4000, 4000, 4000, 4000}, SegmentLimits{Mode: SegmentRange, MinMs: 12000, MaxMs: 20000})
-	if len(choppy) != 2 || choppy[0].End != 3 || choppy[0].Title != "a / b / c" {
-		t.Fatalf("range segments wait for the minimum before a scene break: %+v", choppy)
+	if len(choppy) != 6 || choppy[0].End != 1 || choppy[0].Title != "a" {
+		t.Fatalf("distinct scenes must be generated separately: %+v", choppy)
 	}
 }
 
@@ -509,20 +506,18 @@ func TestSegmentShotsForVideoRebalancesShortTrailingSegment(t *testing.T) {
 	if len(balanced) != 2 || balanced[0] != (Segment{Start: 0, End: 2, Title: "a"}) || balanced[1] != (Segment{Start: 2, End: 4, Title: "a"}) {
 		t.Fatalf("short trailing segment must borrow from the previous one: %+v", balanced)
 	}
-	// 挪走一镜会让前一段跌破 6 秒下限：保持原样，由提交时按模型档位补足。
-	kept := SegmentShotsForVideo(same[:3], []int64{5000, 5000, 1000}, SegmentLimits{Mode: SegmentRange, MinMs: 6000, MaxMs: 10000})
-	if len(kept) != 2 || kept[0].End != 2 || kept[1].Start != 2 {
-		t.Fatalf("rebalancing must not push the previous segment below the minimum: %+v", kept)
+	short := SegmentShotsForVideo(same[:3], []int64{5000, 5000, 1000}, SegmentLimits{Mode: SegmentRange, MinMs: 6000, MaxMs: 10000})
+	if len(short) != 2 || short[0].End != 1 || short[1].Start != 1 {
+		t.Fatalf("a 5s/6s split requires less padding than 10s/1s: %+v", short)
 	}
 	// 前一段 9 秒的单镜挪过来会超过 10 秒上限：保持原样。
 	overflow := SegmentShotsForVideo(same, []int64{5000, 5000, 9000, 2000}, SegmentLimits{Mode: SegmentRange, MinMs: 3000, MaxMs: 10000})
 	if len(overflow) != 3 || overflow[2] != (Segment{Start: 3, End: 4, Title: "a"}) {
 		t.Fatalf("rebalancing must not exceed the maximum: %+v", overflow)
 	}
-	// 智能模式同样按模型下限补足最后一段：后山 3 秒不足 4 秒下限，从前一段借一镜（4 秒 + 7 秒）。
 	auto := SegmentShotsForVideo([]string{"a", "a", "b", "b"}, []int64{4000, 4000, 2000, 1000}, SegmentLimits{Mode: SegmentAuto, MinMs: 4000, MaxMs: 10000})
-	if len(auto) != 2 || auto[0] != (Segment{Start: 0, End: 1, Title: "a"}) || auto[1] != (Segment{Start: 1, End: 4, Title: "a / b"}) {
-		t.Fatalf("auto mode must rebalance to the model minimum: %+v", auto)
+	if len(auto) != 2 || auto[0] != (Segment{Start: 0, End: 2, Title: "a"}) || auto[1] != (Segment{Start: 2, End: 4, Title: "b"}) {
+		t.Fatalf("auto mode must keep contiguous same-scene runs: %+v", auto)
 	}
 }
 
@@ -604,7 +599,7 @@ func TestSegmentWriterUsesSkill(t *testing.T) {
 		}
 	}
 	rules, _, _ := strings.Cut(withSkill, "【本段素材稿】")
-	for _, want := range []string{"逐字复制素材稿参数行", "按本段分镜与设定写，优先于画风举例和写作技能", "镜内细分也要留足", "句末气口只计一次", "道具转移须在对应镜头发生"} {
+	for _, want := range []string{"逐字复制素材稿参数行", "按本段分镜与设定写，优先于画风举例和写作技能", "对白在给定时间内说完整", "声音策略和作品世界锚卡优先于技能示例", "道具转移须在对应镜头发生"} {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("writer instructions with a skill missing %q", want)
 		}

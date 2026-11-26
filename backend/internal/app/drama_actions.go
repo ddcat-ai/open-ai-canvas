@@ -73,6 +73,12 @@ func dramaSettingsConflict() error {
 
 func (s *Service) prepareDramaSettings(userID string, row *model.DramaProduction, settings DramaSettings) (DramaSettings, error) {
 	current, next := parseDramaSettings(row.SettingsJSON), settings.normalized()
+	if next.SoundMode == "" {
+		next.SoundMode = current.SoundMode
+	}
+	if next.NovelDialogueMode != production.NovelDialogueVerbatim && next.NovelDialogueMode != production.NovelDialogueAdapted {
+		return next, BadAuthRequest("小说对白模式仅支持原文摘句或有出处的口语化改编")
+	}
 	if err := next.TextThinking.validate(); err != nil {
 		return next, err
 	}
@@ -908,6 +914,9 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	var segments, casts int
 	err = s.repo.Transaction(func(tx *repository.Repository) error {
 		if scope == "all" {
+			if err := retryInvalidDramaPlan(tx, p); err != nil {
+				return err
+			}
 			if err := retryEpisodeRewriteJobs(tx, project.ID); err != nil {
 				return err
 			}

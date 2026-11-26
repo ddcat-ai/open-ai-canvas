@@ -136,7 +136,7 @@ func (r *Repository) RunningTaskStages(userID string, ids []string) (map[string]
 //   - 已有成片标记过期；已完成或正在合成的集退回视频阶段，由调度重新合成。
 //
 // 返回是否写入，以及重新排队的后续段数量。
-func (r *Repository) AdoptDramaSegmentVideo(segment model.DramaSegment, fields map[string]any, cascade bool) (bool, int64, error) {
+func (r *Repository) AdoptDramaSegmentVideo(segment model.DramaSegment, fields map[string]any, cascadeThrough int) (bool, int64, error) {
 	adopted := false
 	var requeued int64
 	err := r.db.Transaction(func(tx *gorm.DB) error {
@@ -150,9 +150,9 @@ func (r *Repository) AdoptDramaSegmentVideo(segment model.DramaSegment, fields m
 		if result.RowsAffected != 1 {
 			return nil
 		}
-		if cascade {
+		if cascadeThrough > segment.SegmentIndex {
 			later := tx.Model(&model.DramaSegment{}).
-				Where("episode_id = ? AND segment_index > ? AND video_resource_id <> ''", segment.EpisodeID, segment.SegmentIndex).
+				Where("episode_id = ? AND segment_index > ? AND segment_index <= ? AND video_resource_id <> ''", segment.EpisodeID, segment.SegmentIndex, cascadeThrough).
 				Updates(map[string]any{"video_status": model.DramaMediaQueued, "video_error": "", "revision": gorm.Expr("revision + 1"), "updated_at": now})
 			if later.Error != nil {
 				return later.Error

@@ -2,7 +2,6 @@ package production
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -23,34 +22,39 @@ type SegmentShot struct {
 
 // SegmentReference 是段内出场的角色、道具或场景；Label 与提交时参考图的顺序一致（参考图1、参考图2…）。
 type SegmentReference struct {
-	Label  string
-	Kind   string
-	Name   string
-	Detail string
-	Voice  string
+	Label          string
+	AttachmentOnly bool
+	Kind           string
+	Name           string
+	Detail         string
+	Voice          string
 }
 
 // SegmentPromptInput 是组装一整段多镜头视频提示词的全部输入。
 type SegmentPromptInput struct {
-	Index         int
-	Count         int
-	Title         string
-	AspectRatio   string
-	StyleName     string
-	Style         string
-	VisualRules   string
-	Language      string
-	GenerateAudio bool
-	Shots         []SegmentShot
-	References    []SegmentReference
+	Index            int
+	Count            int
+	Title            string
+	AspectRatio      string
+	StyleName        string
+	Style            string
+	VisualRules      string
+	WorldDirection   string
+	SoundMode        string
+	TrailingHandleMs int64
+	Language         string
+	GenerateAudio    bool
+	Shots            []SegmentShot
+	References       []SegmentReference
 	// FirstFrame 表示请求会附带上一段视频的最后一帧作为本段首帧。
 	FirstFrame           bool
 	TailFrameAsReference bool
 	// Independent 表示各段并行独立生成：不带上一段画面，段尾也不需要为下一段做硬定格。
 	Independent bool
+	NewScene    bool
+	EndAtCut    bool
 	// PauseMs 是台词后的气口，已计入镜头时长；为 0 时按默认值。
-	PauseMs int64
-	// CharsPerSecond 是计算镜头时长用的语速；自定义语速时写进提示词，让视频模型按这个快慢说，台词才不会溢出镜头。
+	PauseMs        int64
 	CharsPerSecond float64
 	// Performance / CameraMotion 是作品的表演强度与运镜动感 1–10（见 StoryboardSettings），0 按默认档。
 	Performance  int
@@ -59,25 +63,25 @@ type SegmentPromptInput struct {
 	MaxChars int
 }
 
-// pauseText 是写进提示词的气口时长，例如“0.5”。
-func (in SegmentPromptInput) pauseText() string {
-	pause := in.PauseMs
-	if pause <= 0 {
-		pause = DialoguePadMs
-	}
-	return formatDecimal(float64(pause) / 1000)
-}
+const (
+	SoundOnSet     = "on_set"
+	SoundAsWritten = "as_written"
+	SoundSilent    = "silent"
+)
 
-// speechRateText 是写进提示词的语速，例如“语速约每秒6字”；默认语速不写，未自定义的作品提示词保持原样。
-func (in SegmentPromptInput) speechRateText() string {
-	if in.CharsPerSecond <= 0 || math.Abs(in.CharsPerSecond-DefaultCharsPerSecond) < 0.05 {
-		return ""
+func SegmentSoundDirection(generateAudio bool, mode string) string {
+	switch {
+	case !generateAudio || mode == SoundSilent:
+		return "静音出片。人物对白用于口型和表演，旁白只作画外计时。"
+	case mode == SoundAsWritten:
+		return "依导演稿安排声音，按明确的声源、配乐入点与收束出声。"
+	default:
+		return "无背景音乐。仅生成镜头表中的人声、连续环境底声与动作音效，配乐留给全片剪辑。"
 	}
-	return "语速约每秒" + formatDecimal(in.CharsPerSecond) + "字"
 }
 
 func (in SegmentPromptInput) continuesToNextSegment() bool {
-	return !in.Independent && in.Index < in.Count-1
+	return !in.Independent && !in.EndAtCut && in.Index < in.Count-1
 }
 
 var shotLens = map[string]string{"特写": "85mm", "近景": "50mm", "中景": "35mm", "全景": "24mm", "远景": "16mm"}
@@ -134,7 +138,7 @@ func secondsText(ms int64) string {
 
 // SegmentVideoPrompt 把一个剧情段组装成可整段生成的多镜头视频提示词：
 // 段头（承接、时长、画幅、风格）、视觉与首帧、场景与站位、角色参考、声音，以及按段内时间码切分的每个镜头。
-// 尾帧续接时段末镜头留 0.5 秒收势作为下一段的接续基准（不整段凝固，避免成片里出现静止画面）；并行出片（Independent）不留。
+// 尾帧续接时段末镜头预留收势作为下一段的接续基准；并行出片（Independent）不留。
 func SegmentVideoPrompt(in SegmentPromptInput) string {
 	var b strings.Builder
 	style := RenderStylePrompt(firstNonEmpty(in.Style, in.StyleName, "写实电影感"))
@@ -160,12 +164,14 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		audioMode = language + "对白"
 	}
 	fmt.Fprintf(&b, "第%d段视频《%s》\n", in.Index+1, firstNonEmpty(in.Title, "剧情段"))
-	fmt.Fprintf(&b, "%s秒｜%s｜%s｜%s｜无字幕｜%d个镜头\n", secondsText(total), firstNonEmpty(in.AspectRatio, "9:16"), styleName, audioMode, len(in.Shots))
+	fmt.Fprintf(&b, "%s秒｜%s｜%s｜%s｜无字幕｜%d个镜头\n", secondsText(total+in.TrailingHandleMs), firstNonEmpty(in.AspectRatio, "9:16"), styleName, audioMode, len(in.Shots))
 
 	b.WriteString("\n【视觉与首帧】\n")
 	if len(in.Shots) > 0 {
 		first := in.Shots[0]
 		switch {
+		case in.NewScene:
+			b.WriteString("新场重新起幅，以本段空间和登场设定为准：")
 		case in.TailFrameAsReference:
 			fmt.Fprintf(&b, "视频请求将以第%d段尾帧作开场参考图。本段起幅：", in.Index)
 		case in.FirstFrame:
@@ -185,10 +191,15 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	if rules := strings.TrimSpace(RenderStylePrompt(in.VisualRules)); rules != "" && rules != style {
 		b.WriteString(rules + "。\n")
 	}
+	if in.WorldDirection != "" {
+		b.WriteString("【作品世界锚卡】\n" + in.WorldDirection + "\n")
+	}
 	for _, ref := range in.References {
 		if ref.Kind == "image" {
 			if ref.Label != "" {
 				fmt.Fprintf(&b, "补充参考：%s（%s），结合本段剧情使用该图的视觉信息，不凭图片名称增加角色或台词。\n", ref.Name, ref.Label)
+			} else if ref.AttachmentOnly {
+				fmt.Fprintf(&b, "随段附图：%s，按本段动作使用其视觉特征。\n", ref.Name)
 			} else {
 				fmt.Fprintf(&b, "文字参考：%s，结合本段剧情使用这张图片所代表的视觉设定，不凭图片名称增加角色或台词。\n", ref.Name)
 			}
@@ -236,7 +247,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 			if detail := strings.TrimSpace(ref.Detail); detail != "" {
 				line += "：" + detail
 			}
-			if ref.Label != "" {
+			if ref.Label != "" || ref.AttachmentOnly {
 				line += "。外貌、服装与发型严格以参考图为准"
 			} else {
 				line += "。外貌、服装与发型按文字设定保持一致"
@@ -252,7 +263,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 			if detail := strings.TrimSpace(ref.Detail); detail != "" {
 				line += "：" + detail
 			}
-			if ref.Label != "" {
+			if ref.Label != "" || ref.AttachmentOnly {
 				line += "。外形与材质以参考图为准"
 			} else {
 				line += "。外形与材质按文字设定保持一致"
@@ -262,7 +273,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	}
 
 	if in.GenerateAudio {
-		b.WriteString("\n【声音】\n对白由视频模型生成，口型与台词同步。按人物当下情绪写重音与气息，旁白在画外。无对白的镜头按画面写具体的环境音或动作音。\n")
+		b.WriteString("\n【声音】\n" + SegmentSoundDirection(true, in.SoundMode) + "\n画内发话时口型与台词同步，旁白在画外。随人物在听谁、要对方做什么安排重音、停顿或接话。\n")
 		for _, ref := range characters {
 			if voice := strings.TrimSpace(ref.Voice); voice != "" {
 				b.WriteString(ref.Name + "：" + voice + "\n")
@@ -272,10 +283,6 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		b.WriteString("\n静音出片。人物对白原句用于口型和表演计时。旁白原句仅作计时，画中人物不对旁白做口型。镜头写可见的动作与环境变化。\n")
 	}
 
-	dialogueTiming := "句末留" + in.pauseText() + "秒气口。"
-	if rate := in.speechRateText(); rate != "" {
-		dialogueTiming = rate + "，" + dialogueTiming
-	}
 	var cursor int64
 	for index, shot := range in.Shots {
 		start, end := cursor, cursor+shot.DurationMs
@@ -309,21 +316,17 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		}
 		if dialogue := strings.TrimSpace(shot.Dialogue); dialogue != "" {
 			speaker := strings.TrimSpace(shot.Speaker)
-			timingMode := "连续发声"
 			if speaker == "" || IsNarrator(speaker) {
 				speaker = "旁白"
-				if !in.GenerateAudio {
-					timingMode = "旁白计时"
-				}
-			} else if !in.GenerateAudio {
-				timingMode = "口型表演"
 			}
-			speechMs := dialogueSpeechMs(dialogue, in.CharsPerSecond)
-			fmt.Fprintf(&b, "%s：“%s”\n%s约%.2f秒，%s\n", speaker, dialogue, timingMode, float64(speechMs)/1000, dialogueTiming)
+			fmt.Fprintf(&b, "%s：“%s”\n", speaker, dialogue)
 		}
 		if index == len(in.Shots)-1 && in.continuesToNextSegment() {
-			fmt.Fprintf(&b, "末0.5秒动作收住、镜头停稳，作为第%d段的接续基准。有人时交代最终站位、朝向与情绪，保留呼吸与眼神微动。空镜保留环境微动。\n", in.Index+2)
+			fmt.Fprintf(&b, "末%s秒动作收住、镜头停稳，作为第%d段的接续基准。交代最终站位、朝向与情绪，以及道具停在谁手里。台词延续至此时，保持构图稳定，让口型、呼吸和句末气口自然完成。\n", secondsText(min(800, shot.DurationMs)), in.Index+2)
 		}
+	}
+	if in.TrailingHandleMs > 0 {
+		fmt.Fprintf(&b, "\n原分镜于 %s 秒结束。其后至 %s 秒延续末镜自然余韵，作为剪辑尾柄。保留上述切点和对白结束时间。\n", secondsText(total), secondsText(total+in.TrailingHandleMs))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

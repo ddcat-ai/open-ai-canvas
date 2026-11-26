@@ -12,31 +12,37 @@ import type { DramaSkillRef } from "@/services/api/drama";
 import { getSkillFile, listAddedSkills, listSkillFiles } from "@/services/api/skills";
 
 /** 加载写作技能的文字步骤：资产提取（作品圣经）、分镜拆分（每集剧本）、剧情段视频提示词。 */
-export type DramaSkillStep = "bible" | "script" | "prompt";
+export type DramaSkillStep = "bible" | "plan" | "script" | "prompt";
 
 const STEP_COPY: Record<DramaSkillStep, { title: string; detail: string; empty: string; foot: string }> = {
+    plan: {
+        title: "选择分集规划技能",
+        detail: "选择分集方法，用于按目标时长安排事件与跨章节的分集界线。",
+        empty: "未选择技能，按内置规则分集。",
+        foot: "用于小说自动分集，只影响之后规划的章节。",
+    },
     bible: {
         title: "选择资产提取技能",
-        detail: "选择一篇资产方法，文本模型会用它提取角色、道具与场景。每次读取所选文件的前 16000 字。",
+        detail: "选择提取角色、道具与场景的方法。带有对应分步手册的技能会一并读取这些手册，单次总计最多 16000 字。",
         empty: "未选择技能，按内置规则提取角色、道具与场景。",
         foot: "只在建立作品圣经时使用；作品圣经建好后修改不会重新提取。",
     },
     script: {
         title: "选择分镜拆分技能",
-        detail: "选择一篇分镜方法，文本模型会按它拆镜，并填入制作台的镜头表。每次读取所选文件的前 16000 字。",
+        detail: "选择拆镜方法，用于填写制作台镜头表。配有制作台或导演机位手册的技能会同时读取同包方法，总计最多 16000 字。",
         empty: "未选择技能，按内置规则拆分镜头。",
         foot: "对之后改编的集生效；已改编的集可在剧本页“重新改编”。",
     },
     prompt: {
         title: "选择视频提示词技能",
-        detail: "选择一篇提示词写法或目标视频模型的格式说明，文本模型会按它撰写每个剧情段。每次读取所选文件的前 16000 字。",
+        detail: "选择提示词方法或指定模型的写作手册。制作台可搭配同包的表演、运镜和模型方法，总计最多 16000 字。",
         empty: "未选择技能，按内置格式撰写（视觉与首帧、站位轴线、角色道具、光源声音、逐镜时间码）。",
         foot: "修改后对之后撰写的剧情段生效；已写好的段可在分镜页多选后“重新撰写提示词”。",
     },
 };
 
 /**
- * 文字步骤的写作技能：选一个已添加技能里的文本文件，执行该步骤时把全文交给文本模型作为写作方法。
+ * 文字步骤通过技能 ID 和文件路径选择写作方法。
  * 保存的是技能与文件引用，在技能库里修改自己的技能后，下一次执行就会读到新内容。
  */
 export function PromptSkillField(props: Parameters<typeof AuthorizedPromptSkillField>[0]) {
@@ -116,6 +122,7 @@ function PromptSkillModal({ open, step, initial, onClose, onPick }: { open: bool
     }, [files, path, skillId]);
     const fileQuery = useQuery({ queryKey: ["skills", skillId, "file", path], queryFn: () => getSkillFile(skillId, path), enabled: open && Boolean(skillId && path), staleTime: 60_000 });
     const content = fileQuery.data?.file.content || "";
+    const charCount = [...content].length;
     return (
         <AppModal open={open} onCancel={onClose} footer={null} width={1080} flush title={null} centered>
             <div className="drama-skill-import">
@@ -164,7 +171,7 @@ function PromptSkillModal({ open, step, initial, onClose, onPick }: { open: bool
                             {path || "原文"}
                             {content ? (
                                 <span>
-                                    {content.length.toLocaleString("zh-CN")} 字{content.length > 16000 ? " · 超过 16000 字的部分不会发送" : ""}
+                                    原文 {charCount.toLocaleString("zh-CN")} 字{charCount > 16000 ? " · 发送时按字数上限截取" : ""}
                                 </span>
                             ) : null}
                         </div>

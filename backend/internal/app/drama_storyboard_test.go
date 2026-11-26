@@ -3,12 +3,28 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 )
+
+func TestDramaStoryboardDefaultsForStoredAndNewProjects(t *testing.T) {
+	old := parseDramaSettings(`{"storyboard":{"segmentSeconds":30}}`).Storyboard
+	if old.SegmentMode != production.SegmentFixed || old.SegmentSeconds != 30 || old.Pacing != production.PacingRapid || old.Dialogue != production.DialogueDense || old.CameraMotion != 3 || old.ShotTarget(30) != 15 {
+		t.Fatalf("previously saved project with missing fields: %+v", old)
+	}
+	fresh := parseDramaSettings(encodeDramaSettings(DramaSettings{})).Storyboard
+	if fresh.SegmentMode != production.SegmentRange || fresh.SegmentMinSeconds != 8 || fresh.SegmentMaxSeconds != 15 || fresh.ShotTarget(30) != 7 || fresh.Pacing != production.PacingRelaxed || fresh.Dialogue != production.DialogueStandard || fresh.CameraMotion != 5 {
+		t.Fatalf("new project after storing and reading: %+v", fresh)
+	}
+	chosen := parseDramaSettings(`{"storyboard":{"pacing":"fast","dialogue":"sparse","cameraMotion":1}}`).Storyboard
+	if chosen.Pacing != production.PacingFast || chosen.Dialogue != production.DialogueSparse || chosen.CameraMotion != 1 {
+		t.Fatalf("explicit project choices: %+v", chosen)
+	}
+}
 
 func TestDramaOversizedWriterDraftKeepsItsEnding(t *testing.T) {
 	for _, modelLimit := range []int{0, 24000, 6000} {
@@ -41,7 +57,7 @@ func TestDramaOversizedWriterDraftKeepsItsEnding(t *testing.T) {
 	payload, _ := json.Marshal(dramaRevisionPayload{Revision: segment.Revision, Condensed: dramaPromptCondenseAttempts})
 	run := &dramaRun{s: svc}
 	err = run.applySegmentPrompt(&model.DramaJob{ShotID: segment.ID, PayloadJSON: string(payload)}, &model.Task{ResultJSON: string(result)})
-	var issue *dramaPromptOutputIssue
+	var issue *dramaTextOutputIssue
 	if !errors.As(err, &issue) || !issue.condenseExhausted {
 		t.Fatalf("oversized draft did not fail explicitly: %v", err)
 	}
@@ -73,6 +89,25 @@ func TestDramaRecognizedStoryboardErrorStopsTranscription(t *testing.T) {
 	detail, err = svc.DramaEpisodeDetail("usr-drama", summary.Project.ID, detail.Episode.ID)
 	if err != nil || len(detail.Shots) != 2 || detail.Shots[1].Speaker != "旁白" || detail.DialogueCheck == nil || detail.DialogueCheck.SourceLines != 2 || detail.DialogueCheck.MissingCount != 0 || fake.byKind["script"] != 0 {
 		t.Fatalf("corrected source did not import both lines: %+v, %v", detail.DialogueCheck, err)
+	}
+}
+
+func TestDramaNovelDialogueAuditsSelectedLinesAndTheirSpeakers(t *testing.T) {
+	service, _ := newDramaTestService(t)
+	episode := model.DramaEpisode{ID: "episode", SourceFormat: production.SourceNovel}
+	chapters := []model.ProjectUnit{{SourceText: "甲说：“此句可略。”\n小乙：“开门，雨停了。”\n天边露出晨光。\n甲：守住桥头。"}}
+	casts := []model.DramaCast{{ID: "a", Kind: "character", Name: "甲"}, {ID: "b", Kind: "character", Name: "乙", AliasesJSON: `["小乙"]`}}
+	shots := []model.DramaShot{{Speaker: "旁白", Dialogue: "天边露出晨光。"}, {Speaker: "乙", Dialogue: "开门"}, {Speaker: "乙", Dialogue: "雨停了。"}, {Action: "门开"}, {Speaker: "甲", Dialogue: "守住桥头。"}}
+	check, err := service.dramaDialogueCheck("project", &episode, chapters, shots, casts)
+	if err != nil || check == nil || check.SourceLines != 4 || check.MissingCount != 0 {
+		t.Fatalf("selected novel excerpts with authorized speakers should match: %+v, %v", check, err)
+	}
+	shots[4].Speaker = "乙"
+	shots = append(shots, model.DramaShot{Speaker: "乙", Dialogue: "平白添出来的一句。"}, model.DramaShot{Speaker: "乙", Dialogue: "雨停了。"})
+	check, err = service.dramaDialogueCheck("project", &episode, chapters, shots, casts)
+	want := []string{"乙：守住桥头。", "乙：平白添出来的一句。", "乙：雨停了。"}
+	if err != nil || check == nil || check.SourceLines != 6 || check.MissingCount != len(want) || !slices.Equal(check.Missing, want) {
+		t.Fatalf("misattributed, invented and repeated excerpts must be reported: %+v, %v", check, err)
 	}
 }
 

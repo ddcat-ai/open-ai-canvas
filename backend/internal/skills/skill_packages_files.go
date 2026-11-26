@@ -37,6 +37,25 @@ func (s *Service) SkillPackageFile(userID string, skillID string, filePath strin
 	return s.skillPackageFileContent(snapshot, filePath)
 }
 
+func (s *Service) SkillPackageTextFiles(userID, skillID string, paths []string) ([]string, error) {
+	snapshot, err := s.loadSkillPackageSnapshot(userID, skillID)
+	if err != nil {
+		return nil, err
+	}
+	texts := make([]string, 0, len(paths))
+	for _, filePath := range paths {
+		file, err := s.skillPackageFileContent(snapshot, filePath)
+		if err != nil {
+			return nil, fmt.Errorf("%s：%w", filePath, err)
+		}
+		if file.Binary || strings.TrimSpace(file.Content) == "" {
+			return nil, kernel.BadAuthRequest("技能文件 " + filePath + " 不是文本或为空")
+		}
+		texts = append(texts, strings.TrimSpace(file.Content))
+	}
+	return texts, nil
+}
+
 func (s *Service) skillPackageFileContent(snapshot *skillPackageSnapshot, filePath string) (*SkillPackageFileContent, error) {
 	file, content, err := s.readSkillPackageSnapshotFile(snapshot, filePath)
 	if err != nil {

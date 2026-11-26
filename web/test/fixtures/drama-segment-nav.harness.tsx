@@ -189,6 +189,32 @@ function toolbars() {
     return [...document.querySelectorAll('[aria-label="生成设置"]')];
 }
 
+test("普通附图用资产名显示，编辑器只对正文里实际出现的编号提示改写", async () => {
+    const base = detail.segments[0];
+    const render = (videoPrompt: string) => {
+        const current: DramaSegment = {
+            ...base,
+            videoPrompt,
+            request: { ...base.request, referenceAttachmentsOnly: true, header: "随附参考图：雨衣造型", references: [{ castId: "cast-1", label: "参考图1", name: "雨衣造型", kind: "character", sent: true }] },
+        };
+        root.render(
+            <QueryClientProvider client={client}>
+                <App>
+                    <Host episodeDetail={{ ...detail, segments: [current] }} />
+                </App>
+            </QueryClientProvider>,
+        );
+    };
+    await act(async () => render("雨衣造型的林夏抬起手电。"));
+    const editor = document.querySelector('section[aria-label="完整视频提示词"]')!;
+    expect(editor.textContent).toContain("雨衣造型");
+    expect(editor.textContent).not.toContain("参考图1");
+    expect(editor.textContent).not.toContain("正文还没有引用");
+    expect(editor.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => render("@参考图 1抬起手电。"));
+    expect(editor.querySelector('[role="alert"]')?.textContent).toContain("参考图1 改为对应的人物、造型或素材名称");
+});
+
 test("剧情段卡片分别显示分镜合计、请求时长和已知的视频实长", async () => {
     const segments: DramaSegment[] = [
         { ...segment(0, "模型", 15, "720P"), durationMs: 13600, videoResourceId: undefined, videoSeconds: undefined, videoStatus: "draft" },

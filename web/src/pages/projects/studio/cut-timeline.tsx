@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "antd";
 import { AudioLines, Captions, Copy, Diamond, Film, Magnet, Music2, PictureInPicture2, Plus, Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
-import { CUT_FPS, clipOffsetAt, cutTimecode, type cutLayout, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
+import { CUT_FPS, clipOffsetAt, cutTimecode, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
 import { formatClock } from "../drama-shared";
 import { CutPictureLane } from "./cut-picture-lane";
 import { CutSplitTools } from "./cut-split-tools";
@@ -16,6 +16,7 @@ export function CutTimeline({
     position,
     duration,
     music,
+    layers,
     overlay,
     cues,
     onOverlay,
@@ -27,6 +28,7 @@ export function CutTimeline({
     onKeyframe,
     onChange,
     onMusic,
+    onLayer,
     onCaption,
     undo,
     redo,
@@ -40,6 +42,7 @@ export function CutTimeline({
     position: number;
     duration: number;
     music: CutMusic | null;
+    layers?: CutAudioLayer[];
     overlay?: CutOverlay | null;
     cues: CutCue[];
     onImport: (file: File, kind: "audio" | "overlay", time: number) => void;
@@ -51,6 +54,7 @@ export function CutTimeline({
     onKeyframe: (ms: number) => void;
     onChange: (edit: CutEdit) => void;
     onMusic: () => void;
+    onLayer: (layer: CutAudioLayer) => void;
     onCaption: (start: number, id?: string) => void;
     undo: () => void;
     redo: () => void;
@@ -277,6 +281,37 @@ export function CutTimeline({
                             </button>
                         )}
                     </div>
+                    {layers?.map((layer) => (
+                        <Fragment key={layer.id}>
+                            <div className="cut-lane-title">
+                                <AudioLines />
+                                {layer.role === "voice" ? "配音" : "环境"}
+                            </div>
+                            <div className="cut-aux-lane">
+                                {layer.startMs < duration ? (
+                                    <CutTimedBlock
+                                        className="cut-music-block"
+                                        start={layer.startMs}
+                                        length={layer.asset.durationMs}
+                                        duration={duration}
+                                        maxStart={duration - 1}
+                                        anchors={anchors}
+                                        disabled={disabled}
+                                        label={`调整${layer.role === "voice" ? "配音" : "环境声"} ${layer.asset.name}`}
+                                        onOpen={() => onLayer(layer)}
+                                        onMove={(startMs) => onChange({ type: "audioLayer", layer: { ...layer, startMs } })}
+                                    >
+                                        <CutWaveform asset={layer.asset} storageKey={storageKey} from={0} to={Math.min(layer.asset.durationMs, duration - layer.startMs)} />
+                                        <span>{layer.asset.name}</span>
+                                    </CutTimedBlock>
+                                ) : (
+                                    <button type="button" className="cut-lane-add" disabled={disabled} onClick={() => onLayer(layer)}>
+                                        调整{layer.asset.name}起点
+                                    </button>
+                                )}
+                            </div>
+                        </Fragment>
+                    ))}
                     {duration > 0 && (
                         <div aria-hidden className="cut-cursor-track">
                             <i style={{ left: `${(100 * position) / duration}%` }} />

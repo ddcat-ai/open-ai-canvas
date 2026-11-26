@@ -29,10 +29,11 @@ import {
     type DramaVideoContinuity,
 } from "@/services/api/drama";
 
-import { aspectRatioValue, CAST_KIND_LABEL, EpisodeGroupField, formatCredits, MEDIA_MODE_LABEL, mediaBusy, MediaThumb, parseList, REVIEW_LABEL, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
+import { aspectRatioValue, CAST_KIND_LABEL, EpisodeGroupField, formatCredits, MEDIA_MODE_LABEL, mediaBusy, MediaThumb, NovelDialogueField, parseList, REVIEW_LABEL, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
 import { AssetSchemePicker } from "../asset-scheme";
 import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
 import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "../step-settings";
+import { DramaSoundField, WorldNotesField } from "../drama-shared";
 import { StoryboardRules } from "../storyboard-rules";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { uploadResourceFile } from "@/services/api/resources";
@@ -693,12 +694,14 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                             <EpisodeModeCard summary={summary} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="分镜规则" detail="对之后改编的集生效；已改编的集可在剧本页“重新改编”" icon={<Clapperboard className="size-4" />} />
+                                <NovelDialogueField value={settings.novelDialogueMode} onChange={(novelDialogueMode) => setSettings({ ...settings, novelDialogueMode })} />
                                 <StoryboardRules
                                     value={settings.storyboard}
                                     onChange={(storyboard) => setSettings({ ...settings, storyboard })}
                                     episodeSeconds={settings.episodeSeconds}
                                     onEpisodeSecondsChange={(episodeSeconds) => setSettings({ ...settings, episodeSeconds })}
                                     maxVideoSeconds={videoOption?.maxVideoSeconds}
+                                    videoDuration={videoOption?.videoDuration}
                                     videoModelLabel={settings.models.video?.label}
                                     bare
                                 />
@@ -708,8 +711,9 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                 <DramaTextSteps
                                     models={settings.models}
                                     onModelsChange={setModels}
-                                    skills={{ bible: settings.bibleSkill, script: settings.scriptSkill, prompt: settings.promptSkill }}
-                                    onSkillChange={(step, value) => setSettings({ ...settings, [step === "bible" ? "bibleSkill" : step === "script" ? "scriptSkill" : "promptSkill"]: value })}
+                                    skills={{ bible: settings.bibleSkill, plan: settings.planSkill, script: settings.scriptSkill, prompt: settings.promptSkill }}
+                                    onSkillChange={(step, value) => setSettings({ ...settings, [`${step}Skill`]: value })}
+                                    onDirectorPreset={(preset) => setSettings({ ...settings, bibleSkill: preset.bible, planSkill: preset.plan, scriptSkill: preset.script, promptSkill: preset.prompt })}
                                     textThinking={settings.textThinking || {}}
                                     onThinkingChange={(step, level) => setSettings({ ...settings, textThinking: { ...settings.textThinking, [step]: level === "auto" ? undefined : level } as DramaTextThinking })}
                                 />
@@ -835,6 +839,10 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                 {settings.mediaMode !== current.mediaMode && settings.mediaMode === "manual" ? <p className="drama-cfg-note">改为手动后，未放行的集停在当前阶段，已提交的任务会做完。</p> : null}
                             </section>
                             <section className="drama-cfg-card">
+                                <WorldNotesField value={settings.worldNotes || ""} extracted={summary.production.extractedWorld} onChange={(worldNotes) => setSettings({ ...settings, worldNotes })} />
+                                <DramaSoundField value={settings.soundMode || "as_written"} supported={videoOption?.generateAudio} onChange={(soundMode) => setSettings({ ...settings, soundMode })} />
+                            </section>
+                            <section className="drama-cfg-card">
                                 <SettingsTitle title="段落衔接" detail="决定同一集的剧情段能否同时生成" />
                                 <CompactRadios
                                     label="段落衔接"
@@ -842,7 +850,7 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                     options={(Object.keys(VIDEO_CONTINUITY_LABEL) as DramaVideoContinuity[]).map((mode) => ({ value: mode, ...VIDEO_CONTINUITY_LABEL[mode] }))}
                                     onChange={(videoContinuity) => setSettings({ ...settings, videoContinuity })}
                                 />
-                                {continuity === "tail_frame" && videoOption && !videoOption.tailFrameChain ? <p className="drama-cfg-note">当前视频模型不支持图生视频，无法尾帧续接，请改用并行出片或换模型。</p> : null}
+                                {continuity !== "parallel" && videoOption && !videoOption.tailFrameChain ? <p className="drama-cfg-note">当前视频模型无法尾帧续接，请改用并行出片或换模型。</p> : null}
                                 {continuity !== (current.videoContinuity || "tail_frame") ? <p className="drama-cfg-note">已写好的段视频提示词按原方式撰写，切换后可在剧情段里重新撰写；已提交的视频会做完。</p> : null}
                             </section>
                             <section className="drama-cfg-card">

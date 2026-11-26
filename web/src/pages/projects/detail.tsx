@@ -504,7 +504,7 @@ export default function DramaStudioPage() {
         ? { title: "第 1 集样片已完成，确认画风与角色形象", text: "观看样片，确认后继续制作其余各集。" }
         : rewriteReview
           ? { title: "本集重写稿已就绪，等待你的确认", text: "核对各段视频提示词，确认新稿后可以继续生成视频。" }
-          : { title: "本集视频提示词已就绪，等待你的确认", text: "核对各段提示词与参考图，可改镜头脚本或直接改提示词；确认后按剧情段顺序生成视频。" };
+          : { title: "本集视频提示词已就绪，等待你的确认", text: "请核对各段提示词与参考图。你可以修改镜头脚本或提示词，确认后按作品设置生成各段视频。" };
     // 手动模式下流水线可能在“运行”却无事可做：明确告诉用户在等他放行。
     const waitingForMedia = awaitingCount > 0 && !(summary.jobCounts.running || summary.jobCounts.queued) && production.status === "running";
     // 本集还没有镜头时按真实状态说明：失败、暂停、未开始、排队都不能显示成“正在编写”。
@@ -871,7 +871,7 @@ export default function DramaStudioPage() {
                                         <div className="drama-banner is-info">
                                             <div className="drama-banner-text">
                                                 <strong>剧本已就绪，等待样片确认</strong>
-                                                <span>第 1 集样片确认后，本集会按剧情段顺序生成视频。</span>
+                                                <span>第 1 集样片确认后，即可生成本集的各段视频。</span>
                                             </div>
                                             <Button size="small" onClick={() => openReview(episodes[0].id)}>
                                                 去看样片
@@ -901,6 +901,7 @@ export default function DramaStudioPage() {
                                         aspectRatio={aspectRatio}
                                         castById={castById}
                                         defaultVideoModel={production.settings.models.video}
+                                        videoContinuity={production.settings.videoContinuity}
                                         videoResolution={production.settings.videoResolution}
                                         busy={busy}
                                         keyboardEnabled={openSegmentIndex === undefined && view === "production"}

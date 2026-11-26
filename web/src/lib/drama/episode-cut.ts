@@ -15,11 +15,14 @@ export type CutClip = {
     fadeOutMs?: number;
     fadeInAnchorMs?: number;
     fadeOutAnchorMs?: number;
+    matchLoudness?: boolean;
+    softenJoin?: boolean;
 };
-export type CutMusic = { asset: CutAsset; startMs: number; volume: number };
+export type CutMusic = { asset: CutAsset; startMs: number; volume: number; fadeMs?: number; duckVoice?: boolean };
+export type CutAudioLayer = { id: string; role: "voice" | "ambience"; asset: CutAsset; startMs: number; volume: number };
 export type CutCue = { id: string; startMs: number; endMs: number; text: string };
 export type CutOverlay = { asset: CutAsset; startMs: number; durationMs: number; corner: "tl" | "tr" | "bl" | "br"; scale: number };
-export type EpisodeCut = { clips: CutClip[]; music: CutMusic | null; overlay?: CutOverlay | null; captions?: CutCue[] };
+export type EpisodeCut = { clips: CutClip[]; music: CutMusic | null; audioLayers?: CutAudioLayer[]; overlay?: CutOverlay | null; captions?: CutCue[] };
 export type CutEdit =
     | { type: "append"; clip: CutClip }
     | { type: "remove"; id: string }
@@ -36,6 +39,9 @@ export type CutEdit =
     | { type: "captions"; cues: CutCue[] }
     | { type: "volume"; id: string; value: number }
     | { type: "music"; music: CutMusic | null }
+    | { type: "sourceAudio"; id: string; field: "matchLoudness" | "softenJoin"; enabled: boolean }
+    | { type: "audioLayer"; layer: CutAudioLayer }
+    | { type: "removeAudioLayer"; id: string }
     | { type: "overlay"; overlay: CutOverlay | null };
 
 export const MIN_CUT_MS = 100;
@@ -162,6 +168,13 @@ export function cutLayout(clips: CutClip[]) {
 export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
     if (edit.type === "captions") return { ...project, captions: edit.cues };
     if (edit.type === "music") return { ...project, music: edit.music };
+    if (edit.type === "audioLayer") {
+        const layer = edit.layer;
+        if (!Number.isSafeInteger(layer.startMs) || layer.startMs < 0 || !Number.isFinite(layer.volume) || layer.volume < 0 || layer.volume > 1) return project;
+        const layers = project.audioLayers ?? [];
+        return { ...project, audioLayers: layers.some(({ id }) => id === layer.id) ? layers.map((item) => (item.id === layer.id ? layer : item)) : [...layers, layer] };
+    }
+    if (edit.type === "removeAudioLayer") return { ...project, audioLayers: project.audioLayers?.filter(({ id }) => id !== edit.id) };
     if (edit.type === "overlay") {
         const overlay = edit.overlay;
         if (overlay && (!Number.isFinite(overlay.startMs) || overlay.startMs < 0 || !Number.isFinite(overlay.durationMs) || overlay.durationMs <= 0 || overlay.durationMs > overlay.asset.durationMs || ![0.25, 0.35, 0.5].includes(overlay.scale)))
@@ -202,6 +215,7 @@ export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
                     id,
                     inMs,
                     outMs,
+                    softenJoin: part === 0 && clip.softenJoin,
                     fadeInMs: keepIn ? fadeIn : 0,
                     fadeInAnchorMs: keepIn ? (clip.fadeInAnchorMs ?? clip.inMs) : undefined,
                     fadeOutMs: keepOut ? fadeOut : 0,
@@ -213,6 +227,9 @@ export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
         case "speed":
             if (!CUT_SPEEDS.includes(edit.speed) || (clip.speed ?? 1) === edit.speed) return project;
             clips[index] = { ...clip, speed: edit.speed };
+            break;
+        case "sourceAudio":
+            clips[index] = { ...clip, [edit.field]: edit.enabled };
             break;
         case "framing": {
             if (!validFraming(edit.framing)) return project;

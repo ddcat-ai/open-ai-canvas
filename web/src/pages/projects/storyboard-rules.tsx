@@ -29,7 +29,7 @@ import {
     type DialogueRule,
     type SegmentLimits,
 } from "@/lib/drama/storyboard";
-import type { DramaDialogue, DramaPacing, DramaSegmentMode, DramaStoryboardSettings } from "@/services/api/drama";
+import type { DramaDialogue, DramaModelOption, DramaPacing, DramaSegmentMode, DramaStoryboardSettings } from "@/services/api/drama";
 
 /** 单集时长：可直接输入“5分钟 / 300 / 2:30”，也可点右侧从常用时长里选。 */
 export function EpisodeDurationInput({ value, onChange, creationDraft }: { value: number; onChange: (seconds: number) => void; creationDraft?: boolean }) {
@@ -113,13 +113,14 @@ export function EpisodeDurationInput({ value, onChange, creationDraft }: { value
 }
 
 const SEGMENT_MODES: Array<{ value: DramaSegmentMode; label: string; detail: string }> = [
-    { value: "auto", label: "智能", detail: "按场景切换与冲突转折切段，单段不超过视频模型单次上限" },
-    { value: "fixed", label: "固定", detail: "每段固定秒数，跨场景也按时长切" },
-    { value: "range", label: "范围", detail: "每段在设定范围内，达到下限后在场景切换处断开" },
+    { value: "auto", label: "智能", detail: "换场另起一段，同场长戏按模型档位分段" },
+    { value: "fixed", label: "固定", detail: "换场另起一段，每段按固定档位生成" },
+    { value: "range", label: "范围", detail: "换场另起一段，每段选范围内能容纳分镜的模型档位" },
 ];
 
 /** 剧情段切法的一句话说明，分镜规则卡与剧本页共用。 */
 export function segmentRuleLabel(limits: SegmentLimits) {
+    if (limits.unavailable) return "当前范围内没有模型时长档位";
     if (limits.mode === "fixed") return `每段 ${limits.max} 秒`;
     if (limits.mode === "range") return `每段 ${limits.min}–${limits.max} 秒`;
     return limits.max ? `智能切段 · 单段不超过 ${limits.max} 秒` : "智能切段";
@@ -129,7 +130,7 @@ const PACING: Array<{ value: DramaPacing; label: string; detail: string }> = [
     { value: "rapid", label: "极快", detail: "1.5–3 秒短镜连切，冲突与反转处密集切换，几乎不用长镜头" },
     { value: "fast", label: "快", detail: "2–4 秒短镜为主，冲突处密集切换" },
     { value: "standard", label: "标准", detail: "2–5 秒为主，关键台词可到 6 秒" },
-    { value: "relaxed", label: "舒缓", detail: "3–6 秒为主，情绪戏可到 8 秒" },
+    { value: "relaxed", label: "舒缓", detail: "3–6 秒为主，留出完整表演和对手反应，30 秒约 7 镜" },
     { value: "slow", label: "慢", detail: "4–8 秒长镜，可用空镜营造情绪" },
 ];
 /** 具体数值由 dialogueRule 给出，这里只写适用场景。 */
@@ -155,10 +156,10 @@ const PERFORMANCE_BANDS: LevelBand[] = [
 ];
 const CAMERA_BANDS: LevelBand[] = [
     { label: "静态", detail: "固定机位为主，只做极缓慢的推近，靠构图和表演推动情绪" },
-    { label: "稳定", detail: "固定机位与缓慢推拉为主，对话正反打，情绪高点才推近特写" },
-    { label: "标准", detail: "推拉摇移服务于情绪，对话正反打与过肩，情绪升级时推近特写，不整段静止" },
+    { label: "稳定", detail: "以固定构图观察，视线或人物位置改变时可平缓移动" },
+    { label: "标准", detail: "根据当下的视线、走位和信息变化选择固定构图或移动机位" },
     { label: "动感", detail: "冲突与反转处快速推近、跟拍、低机位仰拍，多数镜头有机位运动或人物调度" },
-    { label: "强烈", detail: "频繁快速推拉、甩镜、手持跟拍与环绕，每个镜头都有明确运动，节奏紧凑" },
+    { label: "强烈", detail: "关键变化用快速推拉、手持跟拍或环绕突出冲击" },
 ];
 const TRANSITIONS: Array<{ value: DramaStoryboardSettings["transition"]; label: string; detail: string }> = [
     { value: "auto", label: "智能", detail: "默认硬切，场景跳转用黑场，回忆用闪白" },
@@ -248,6 +249,7 @@ export function StoryboardRules({
     episodeSeconds,
     onEpisodeSecondsChange,
     maxVideoSeconds,
+    videoDuration,
     videoModelLabel,
     bare,
 }: {
@@ -256,6 +258,7 @@ export function StoryboardRules({
     episodeSeconds: number;
     onEpisodeSecondsChange?: (seconds: number) => void;
     maxVideoSeconds?: number;
+    videoDuration?: DramaModelOption["videoDuration"];
     videoModelLabel?: string;
     bare?: boolean;
 }) {
@@ -286,7 +289,7 @@ export function StoryboardRules({
             }}
         />
     );
-    const limits = segmentLimits(rules, maxVideoSeconds);
+    const limits = segmentLimits(rules, maxVideoSeconds, videoDuration);
     const target = segmentTargetSeconds(limits);
     const modelName = videoModelLabel || "视频模型";
     // 用户填的秒数超过模型单次上限时按上限执行，明确告诉用户而不是静默改值。
@@ -332,8 +335,8 @@ export function StoryboardRules({
                     <span className="drama-sbrules-hint">
                         {rules.segmentMode === "auto"
                             ? maxVideoSeconds
-                                ? `按场景与冲突切段，单段不超过 ${maxVideoSeconds} 秒（${modelName}上限）`
-                                : "按场景与冲突切段，单段不超过视频模型单次上限"
+                                ? `换场另起一段，单段不超过 ${maxVideoSeconds} 秒（${modelName}上限）`
+                                : "换场另起一段，单段不超过视频模型单次上限"
                             : SEGMENT_MODES.find((item) => item.value === rules.segmentMode)?.detail}
                     </span>
                 </div>
@@ -388,7 +391,7 @@ export function StoryboardRules({
             <div className="drama-sbrules-summary">
                 <Film className="size-3.5" />
                 <span>
-                    每集约 <b>{shotTarget(rules, episodeSeconds)}</b> 个镜头、至少 <b>{lineTarget(rules, episodeSeconds)}</b> 句台词
+                    每集参考 <b>{shotTarget(rules, episodeSeconds)}</b> 个镜头、<b>{lineTarget(rules, episodeSeconds)}</b> 句台词
                     {target ? (
                         <>
                             {" "}
@@ -397,7 +400,11 @@ export function StoryboardRules({
                     ) : null}
                 </span>
             </div>
-            {capped ? (
+            {limits.unavailable ? (
+                <p className="drama-sbrules-warn" role="alert">
+                    所选分段范围内没有可生成的秒数，请调整范围或更换视频模型。
+                </p>
+            ) : capped ? (
                 <p className="drama-sbrules-warn">
                     <TriangleAlert className="size-3.5 shrink-0" />
                     {modelName}单次最长 {maxVideoSeconds} 秒，{rules.segmentMode === "fixed" ? `剧情段按 ${maxVideoSeconds} 秒切分` : `剧情段上限按 ${maxVideoSeconds} 秒执行`}。

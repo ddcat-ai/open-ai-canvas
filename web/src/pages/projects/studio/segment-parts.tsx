@@ -105,20 +105,21 @@ export function referenceMissingReason(segment: DramaSegment, cast: DramaCast | 
 
 export function SegmentInputs({ segment, castById, compact = false, frameOnly = false, onOpenCast }: { segment: DramaSegment; castById: Map<string, DramaCast>; compact?: boolean; frameOnly?: boolean; onOpenCast?: (id: string) => void }) {
     const { request } = segment;
-    const first = segment.index === 0 && !request.firstFrameResourceId && !request.firstFramePending;
     const frameLabel = request.tailFrameAsReference ? "开场参考" : "首帧";
+    const opening = segment.index === 0 ? "开场段" : "本段独立生成";
+    const frameSource = request.firstFrameResourceId ? `第 ${segment.index} 段视频最后一帧` : request.firstFramePending ? `等第 ${segment.index} 段视频生成后取最后一帧` : `${opening}，按提示词与参考图生成`;
     return (
         <div className={`drama-sg-inputs ${compact ? "is-compact" : ""}`}>
-            <Tooltip title={`${frameLabel}：${first ? "开场段，按提示词与参考图生成" : request.firstFrameResourceId ? `第 ${segment.index} 段视频最后一帧` : `等第 ${segment.index} 段视频生成后取最后一帧`}`} mouseEnterDelay={0.3}>
+            <Tooltip title={`${frameLabel}：${frameSource}`} mouseEnterDelay={0.3}>
                 <div className="drama-sg-input is-frame">
                     <span className="drama-sg-thumb is-frame">
-                        {request.firstFrameResourceId ? <MediaThumb resourceId={request.firstFrameResourceId} alt="上一段最后一帧" /> : <span className="drama-sg-thumb-empty">{first ? "开场" : "等待"}</span>}
+                        {request.firstFrameResourceId ? <MediaThumb resourceId={request.firstFrameResourceId} alt="上一段最后一帧" /> : <span className="drama-sg-thumb-empty">{request.firstFramePending ? "等待" : "开场"}</span>}
                         <em>{frameLabel}</em>
                     </span>
                     {compact ? null : (
                         <span className="drama-sg-input-text">
                             <b>{frameLabel}</b>
-                            <small>{first ? "开场段，按提示词生成" : request.firstFrameResourceId ? `第 ${segment.index} 段最后一帧` : `等第 ${segment.index} 段视频生成`}</small>
+                            <small>{frameSource}</small>
                         </span>
                     )}
                 </div>
@@ -130,7 +131,7 @@ export function SegmentInputs({ segment, castById, compact = false, frameOnly = 
                     <>
                         <span className={`drama-sg-thumb is-wide ${ref.sent ? "" : "is-missing"}`}>
                             {ref.resourceId || cast?.imageResourceId ? <MediaThumb resourceId={ref.resourceId || cast!.imageResourceId!} alt={ref.name} /> : <span className="drama-sg-thumb-empty">{CAST_KIND_LABEL[ref.kind]}</span>}
-                            <em>{ref.label.replace("参考图", "图")}</em>
+                            <em>{request.referenceAttachmentsOnly ? ref.name : ref.label.replace("参考图", "图")}</em>
                         </span>
                         {compact ? null : (
                             <span className="drama-sg-input-text">
@@ -143,7 +144,11 @@ export function SegmentInputs({ segment, castById, compact = false, frameOnly = 
                     </>
                 );
                 return (
-                    <Tooltip key={ref.castId || ref.resourceId} title={`${ref.label} · ${CAST_KIND_LABEL[ref.kind]} · ${ref.name}${ref.sent ? "" : `（未附图：${reason}，按文字设定生成）`}`} mouseEnterDelay={0.3}>
+                    <Tooltip
+                        key={ref.castId || ref.resourceId}
+                        title={`${request.referenceAttachmentsOnly ? "" : `${ref.label} · `}${CAST_KIND_LABEL[ref.kind]} · ${ref.name}${ref.sent ? "" : `（未附图：${reason}，按文字设定生成）`}`}
+                        mouseEnterDelay={0.3}
+                    >
                         {onOpenCast && ref.castId ? (
                             <button type="button" className={`drama-sg-input ${ref.sent ? "" : "is-missing"}`} onClick={() => onOpenCast(ref.castId)}>
                                 {body}
