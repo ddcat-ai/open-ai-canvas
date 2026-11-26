@@ -190,7 +190,6 @@ func TestNormalizeVideoCapabilityInheritsTotalReferenceDurationsFromPreset(t *te
 		{"volcengine-ark-video", "doubao-seedance-2-0-mini-260615", 15, 15},
 		{"volcengine-ark-seedance-25", "doubao-seedance-2-5-260628", 30, 30},
 		{"kling-v4-official", "kling-4.0-flash", 20, 0},
-		{"manchuang-seedance", "seedance2.0-mini（极速特价）", 15, 0},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			profile := DefaultModelCapabilityConfigForModel(tc.protocol, tc.model)

@@ -787,7 +787,7 @@ function normalizeRangeDuration(profile: VideoCapabilityConfig, value: number) {
     return min + Math.min(maxStep, Math.max(0, Math.round((clamped - min) / step))) * step;
 }
 
-export function videoDurationOptions(profile: VideoCapabilityConfig) {
+export function videoDurationOptions(profile: Pick<VideoCapabilityConfig, "duration">) {
     if (profile.duration.selection === "enum") return profile.duration.values || [];
     const min = profile.duration.min || 1;
     const max = profile.duration.max || min;

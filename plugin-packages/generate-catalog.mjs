@@ -96,7 +96,7 @@ function add(spec) {
 }
 
 add(klingV4Spec({ ref, omit, coalesce, addNumbers, multiply, map, filter, eq, ne, gt, gte, lte, and, len, trim, at, conditional, first, sorted }));
-add(manchuangSeedanceSpec({ ref, omit, coalesce, map, filter, eq, ne, gt, lte, and, len, trim, sorted, conditional, bearer, jsonCreate, asyncResponse }));
+add(manchuangSeedanceSpec({ ref, omit, coalesce, map, filter, eq, gt, len, trim, sorted, bearer, jsonCreate, asyncResponse }));
 
 add({
   id: "openai-images", providerId: "openai-image", name: "OpenAI Images", vendor: "OpenAI", capability: "image",

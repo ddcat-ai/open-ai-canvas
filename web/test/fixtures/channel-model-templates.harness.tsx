@@ -931,6 +931,63 @@ test("未绑定模型在协议目录迟到时预选当前发行版，点击保�
     }
 });
 
+test("漫创允许新增未列出的型号并编辑已有 Mini，保存手填的时长、比例、分辨率和参考数", async () => {
+    const bundle = await Bun.file(new URL("../../../plugin-packages/manchuang-seedance/manifest.json", import.meta.url)).json();
+    const provider = bundle.contributes.providers[0];
+    const presets: Array<{ provider: string; models: string[] }> = await Bun.file(new URL("../../../backend/internal/app/video_model_presets.json", import.meta.url)).json();
+    const mini = presets
+        .filter((item) => item.provider === provider.id)
+        .flatMap((item) => item.models)
+        .find((model) => model.includes("mini"))!;
+    expect(mini).toBeTruthy();
+    const catalog: ModelProtocolDefinition[] = [
+        { value: provider.id, label: provider.label, capability: "video", version: bundle.version, create: provider.create.path, contentType: "application/json", media: "video", videoModes: provider.videoModes, videoOutputs: provider.videoOutputs },
+    ];
+    for (const edit of [false, true]) {
+        const model = edit ? mini : "seedance2.5-flash";
+        const values = { ...draft(), modelKey: edit ? model : "", providerModelKey: edit ? model : "", capability: "video" as const, protocol: provider.id, capabilityConfig: defaultModelCapabilityConfig(provider.id, model) };
+        const fixture = await mountEditor(edit ? savedModel(values) : null, catalog, edit ? undefined : values);
+        try {
+            if (!edit) {
+                await tab("基本信息");
+                await inputValue('input[id="modelKey"]', model);
+                await inputValue('input[id="providerModelKey"]', model);
+            }
+            await tab("能力与参数");
+            for (const [label, value] of [
+                ["支持比例", "32:9"],
+                ["输出分辨率", "1800p"],
+            ]) {
+                await inputValue(`input[aria-label="新增${label}"]`, value);
+                await click(`添加${label}`);
+                await click(`设 ${label} ${value} 为默认`);
+            }
+            const editNumber = async (label: string, value: string) => {
+                const field = Array.from(document.querySelectorAll("label.admin-capability-number-field")).find((element) => element.querySelector("span")?.textContent === label);
+                const input = field?.querySelector("input");
+                expect(input).toBeTruthy();
+                await act(async () => {
+                    Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+                    input!.dispatchEvent(new dom.Event("input", { bubbles: true }));
+                });
+            };
+            await editNumber("最长（秒）", "35");
+            await editNumber("最大图片引用", "17");
+            await editNumber("参考视频总时长上限（秒，0 为不限）", "42");
+            await editNumber("参考视频总时长上限（秒，0 为不限）", "0");
+            await click(edit ? "保存修改" : "添加模型");
+            expect(fixture.saves).toHaveLength(1);
+            expect(fixture.saves[0]).toMatchObject({
+                providerModelKey: model,
+                protocol: provider.id,
+                capabilityConfig: { video: { duration: { max: 35 }, defaultRatio: "32:9", defaultResolution: "1800p", references: { maxImages: 17, maxTotalVideoDurationSeconds: 0 } } },
+            });
+        } finally {
+            await fixture.close();
+        }
+    }
+});
+
 test("Flash 的模式、分辨率和预设使用模型绑定的发行版，切换版本保留草稿直到显式应用", async () => {
     const bundle = await Bun.file(new URL("../../../plugin-packages/kling-v4-official/manifest.json", import.meta.url)).json();
     const provider = bundle.contributes.providers[0];

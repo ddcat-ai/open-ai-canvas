@@ -20,14 +20,14 @@
 
 | 统一字段 | 类型 | 必填 | 上游映射 | 说明 |
 | --- | --- | --- | --- | --- |
-| `model` | string | 是 | `model` | seedance2.0-fast（db渠道） 或 seedance2.0-mini（极速特价）。 |
-| `prompt` | string | 是 | `prompt` | 视频提示词。Mini 最多 10000 字。 |
-| `aspectRatio` | string | 否 | `metadata.ratio` | 可选 16:9、9:16、1:1、4:3、3:4、21:9，省略时使用 16:9。 |
-| `duration` | integer | 否 | `metadata.duration` | 固定 15 秒。 |
-| `resolution` | string | 否 | `metadata.resolution` | 固定 720p。 |
-| `images` | media[] | 否 | `metadata.referenceImages` | 最多 9 张普通参考图，按顺序编号。 |
-| `videos` | media[] | 否 | `metadata.referenceVideos` | 仅 Mini，最多 3 段，合计不超过 15 秒。 |
-| `audios` | media[] | 否 | `metadata.referenceAudios` | 仅 Mini，最多 3 段，须搭配参考图或参考视频。 |
+| `model` | string | 是 | `model` | 渠道中手填的上游模型 ID，按原值发送。 |
+| `prompt` | string | 是 | `prompt` | 视频提示词。 |
+| `aspectRatio` | string | 否 | `metadata.ratio` | 本次生成的画幅。 |
+| `duration` | integer | 否 | `metadata.duration` | 本次生成的时长（秒）。 |
+| `resolution` | string | 否 | `metadata.resolution` | 本次生成的分辨率。 |
+| `images` | media[] | 否 | `metadata.referenceImages` | 参考图片直链，按顺序编号。 |
+| `videos` | media[] | 否 | `metadata.referenceVideos` | 参考视频直链，按顺序发送。 |
+| `audios` | media[] | 否 | `metadata.referenceAudios` | 参考音频直链，按顺序发送。 |
 
 ## 上游请求模板逐字段清单
 
@@ -40,9 +40,9 @@
 | `create.contentType` | `"application/json"` |
 | `create.body.model` | `{"$ref":"request.model"}` |
 | `create.body.prompt` | `{"$ref":"request.prompt"}` |
-| `create.body.metadata.duration` | `15` |
-| `create.body.metadata.ratio` | `{"$coalesce":[{"$ref":"request.output.aspectRatio"},"16:9"]}` |
-| `create.body.metadata.resolution` | `"720p"` |
+| `create.body.metadata.duration` | `{"$omitEmpty":{"$ref":"request.output.duration"}}` |
+| `create.body.metadata.ratio` | `{"$omitEmpty":{"$ref":"request.output.aspectRatio"}}` |
+| `create.body.metadata.resolution` | `{"$omitEmpty":{"$ref":"request.output.resolution"}}` |
 | `create.body.metadata.referenceImages` | `{"$omitEmpty":{"$map":{"from":{"$sortByOrder":{"$ref":"request.images"}},"as":"item","in":{"$ref":"item.url"}}}}` |
 | `create.body.metadata.referenceVideos` | `{"$omitEmpty":{"$map":{"from":{"$sortByOrder":{"$ref":"request.videos"}},"as":"item","in":{"$ref":"item.url"}}}}` |
 | `create.body.metadata.referenceAudios` | `{"$omitEmpty":{"$map":{"from":{"$sortByOrder":{"$ref":"request.audios"}},"as":"item","in":{"$ref":"item.url"}}}}` |
@@ -74,7 +74,7 @@
 
 ## 兼容边界
 
-Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉参考的音频。宿主校验已知的参考视频时长，只有直链且缺少时长信息时，由漫创核验实际总长。参考素材通过公网 HTTPS 文件直链发送。短剧续接时，上一段尾帧占一个普通参考图名额。宿主用创建回执中的任务号和同一渠道凭据每 5 秒查询一次，取得结果后保存视频。[漫创模型接口文档](https://api.manchuangai.com/docs/)
+时长、画幅和分辨率取自本次生成请求，缺省字段交给上游处理。参考素材按顺序发为公网 HTTPS 文件直链。短剧续接把上一段尾帧作为一张参考图。宿主使用创建回执中的任务号每 5 秒查询一次，取得结果后保存视频。[漫创模型接口文档](https://api.manchuangai.com/docs/)
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -86,9 +86,9 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
   "apiVersion": "yingce.plugin/v2",
   "id": "manchuang-seedance",
   "name": "漫创 Seedance",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "漫创 AI / 影策",
-  "description": "漫创 Seedance 2.0 Fast（db渠道）与 Mini（极速特价）视频生成。",
+  "description": "通过漫创视频接口生成视频。模型 ID 和输出规格由渠道管理员配置。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
   "permissions": [
     "generation.run",
@@ -130,174 +130,80 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
           "token": "参考图{n}",
           "dramaTailFrame": "reference-image"
         },
-        "videoModes": {
-          "seedance2.0-fast（db渠道）": {
-            "text_to_video": {
-              "maxImages": 0,
-              "inputRoles": [],
-              "ratios": [
-                "16:9",
-                "9:16",
-                "1:1",
-                "4:3",
-                "3:4",
-                "21:9"
-              ]
-            },
-            "reference_to_video": {
-              "maxImages": 9,
-              "inputRoles": [
-                "reference_image"
-              ],
-              "ratios": [
-                "16:9",
-                "9:16",
-                "1:1",
-                "4:3",
-                "3:4",
-                "21:9"
-              ]
-            }
-          },
-          "seedance2.0-mini（极速特价）": {
-            "text_to_video": {
-              "maxImages": 0,
-              "inputRoles": [],
-              "ratios": [
-                "16:9",
-                "9:16",
-                "1:1",
-                "4:3",
-                "3:4",
-                "21:9"
-              ]
-            },
-            "reference_to_video": {
-              "maxImages": 9,
-              "inputRoles": [
-                "reference_image",
-                "reference_video",
-                "reference_audio"
-              ],
-              "ratios": [
-                "16:9",
-                "9:16",
-                "1:1",
-                "4:3",
-                "3:4",
-                "21:9"
-              ]
-            }
-          }
-        },
-        "videoOutputs": {
-          "seedance2.0-fast（db渠道）": {
-            "resolutions": [
-              "720p"
-            ],
-            "minSeconds": 15,
-            "maxSeconds": 15,
-            "generateAudio": false
-          },
-          "seedance2.0-mini（极速特价）": {
-            "resolutions": [
-              "720p"
-            ],
-            "minSeconds": 15,
-            "maxSeconds": 15,
-            "generateAudio": false
-          }
-        },
         "parameters": [
           {
             "name": "model",
             "type": "string",
             "required": true,
             "mapping": "model",
-            "description": "seedance2.0-fast（db渠道） 或 seedance2.0-mini（极速特价）。"
+            "description": "渠道中手填的上游模型 ID，按原值发送。"
           },
           {
             "name": "prompt",
             "type": "string",
             "required": true,
             "mapping": "prompt",
-            "description": "视频提示词。Mini 最多 10000 字。"
+            "description": "视频提示词。"
           },
           {
             "name": "aspectRatio",
             "type": "string",
             "required": false,
             "mapping": "metadata.ratio",
-            "description": "可选 16:9、9:16、1:1、4:3、3:4、21:9，省略时使用 16:9。"
+            "description": "本次生成的画幅。"
           },
           {
             "name": "duration",
             "type": "integer",
             "required": false,
             "mapping": "metadata.duration",
-            "description": "固定 15 秒。"
+            "description": "本次生成的时长（秒）。"
           },
           {
             "name": "resolution",
             "type": "string",
             "required": false,
             "mapping": "metadata.resolution",
-            "description": "固定 720p。"
+            "description": "本次生成的分辨率。"
           },
           {
             "name": "images",
             "type": "media[]",
             "required": false,
             "mapping": "metadata.referenceImages",
-            "description": "最多 9 张普通参考图，按顺序编号。"
+            "description": "参考图片直链，按顺序编号。"
           },
           {
             "name": "videos",
             "type": "media[]",
             "required": false,
             "mapping": "metadata.referenceVideos",
-            "description": "仅 Mini，最多 3 段，合计不超过 15 秒。"
+            "description": "参考视频直链，按顺序发送。"
           },
           {
             "name": "audios",
             "type": "media[]",
             "required": false,
             "mapping": "metadata.referenceAudios",
-            "description": "仅 Mini，最多 3 段，须搭配参考图或参考视频。"
-          }
-        ],
-        "requestBindings": [
-          {
-            "name": "operation",
-            "value": {
-              "$if": {
-                "condition": {
-                  "$gt": [
-                    {
-                      "$len": {
-                        "$concatArrays": [
-                          {
-                            "$ref": "request.images"
-                          },
-                          {
-                            "$ref": "request.videos"
-                          },
-                          {
-                            "$ref": "request.audios"
-                          }
-                        ]
-                      }
-                    },
-                    0
-                  ]
-                },
-                "then": "reference_to_video",
-                "else": "text_to_video"
-              }
-            }
+            "description": "参考音频直链，按顺序发送。"
           }
         ],
         "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.model"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "请填写上游模型 ID"
+          },
           {
             "assert": {
               "$gt": [
@@ -312,142 +218,6 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
               ]
             },
             "message": "请填写漫创 Seedance 视频提示词"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$not": {
-                    "$eq": [
-                      {
-                        "$ref": "request.model"
-                      },
-                      "seedance2.0-mini（极速特价）"
-                    ]
-                  }
-                },
-                {
-                  "$lte": [
-                    {
-                      "$len": {
-                        "$ref": "request.prompt"
-                      }
-                    },
-                    10000
-                  ]
-                }
-              ]
-            },
-            "message": "漫创 Mini 提示词最多 10000 字"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$ne": [
-                    {
-                      "$ref": "request.operation"
-                    },
-                    "text_to_video"
-                  ]
-                },
-                {
-                  "$eq": [
-                    {
-                      "$len": {
-                        "$concatArrays": [
-                          {
-                            "$ref": "request.images"
-                          },
-                          {
-                            "$ref": "request.videos"
-                          },
-                          {
-                            "$ref": "request.audios"
-                          }
-                        ]
-                      }
-                    },
-                    0
-                  ]
-                }
-              ]
-            },
-            "message": "携带参考素材时请选择参考生视频"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$ne": [
-                    {
-                      "$ref": "request.operation"
-                    },
-                    "reference_to_video"
-                  ]
-                },
-                {
-                  "$gt": [
-                    {
-                      "$len": {
-                        "$concatArrays": [
-                          {
-                            "$ref": "request.images"
-                          },
-                          {
-                            "$ref": "request.videos"
-                          },
-                          {
-                            "$ref": "request.audios"
-                          }
-                        ]
-                      }
-                    },
-                    0
-                  ]
-                }
-              ]
-            },
-            "message": "漫创参考生视频至少需要一项参考素材"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$eq": [
-                    {
-                      "$ref": "request.model"
-                    },
-                    "seedance2.0-mini（极速特价）"
-                  ]
-                },
-                {
-                  "$and": [
-                    {
-                      "$eq": [
-                        {
-                          "$len": {
-                            "$ref": "request.videos"
-                          }
-                        },
-                        0
-                      ]
-                    },
-                    {
-                      "$eq": [
-                        {
-                          "$len": {
-                            "$ref": "request.audios"
-                          }
-                        },
-                        0
-                      ]
-                    }
-                  ]
-                }
-              ]
-            },
-            "message": "漫创 Fast DB 只接受参考图片"
           },
           {
             "assert": {
@@ -480,7 +250,7 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
                 }
               ]
             },
-            "message": "漫创 Seedance 只接受普通参考图，请移除首尾帧或其他图片角色"
+            "message": "漫创参考图字段只接受普通参考图，无法指定首帧或尾帧"
           },
           {
             "assert": {
@@ -513,7 +283,7 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
                 }
               ]
             },
-            "message": "漫创 Mini 只接受普通参考视频"
+            "message": "请使用参考视频角色"
           },
           {
             "assert": {
@@ -547,7 +317,7 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
                 }
               ]
             },
-            "message": "漫创 Mini 只接受参考音频"
+            "message": "请使用参考音频角色"
           },
           {
             "assert": {
@@ -595,103 +365,6 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
               ]
             },
             "message": "漫创参考素材须使用公网 HTTPS 文件直链"
-          },
-          {
-            "assert": {
-              "$lte": [
-                {
-                  "$len": {
-                    "$ref": "request.videos"
-                  }
-                },
-                3
-              ]
-            },
-            "message": "漫创 Mini 最多接受 3 段参考视频"
-          },
-          {
-            "assert": {
-              "$lte": [
-                {
-                  "$sum": {
-                    "$map": {
-                      "from": {
-                        "$filter": {
-                          "from": {
-                            "$ref": "request.videos"
-                          },
-                          "as": "item",
-                          "where": {
-                            "$gt": [
-                              {
-                                "$ref": "item.metadata.durationMs"
-                              },
-                              0
-                            ]
-                          }
-                        }
-                      },
-                      "as": "item",
-                      "in": {
-                        "$ref": "item.metadata.durationMs"
-                      }
-                    }
-                  }
-                },
-                15000
-              ]
-            },
-            "message": "漫创 Mini 参考视频合计时长不能超过 15 秒"
-          },
-          {
-            "assert": {
-              "$lte": [
-                {
-                  "$len": {
-                    "$ref": "request.audios"
-                  }
-                },
-                3
-              ]
-            },
-            "message": "漫创 Mini 最多接受 3 段参考音频"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$eq": [
-                    {
-                      "$len": {
-                        "$ref": "request.audios"
-                      }
-                    },
-                    0
-                  ]
-                },
-                {
-                  "$gt": [
-                    {
-                      "$len": {
-                        "$ref": "request.images"
-                      }
-                    },
-                    0
-                  ]
-                },
-                {
-                  "$gt": [
-                    {
-                      "$len": {
-                        "$ref": "request.videos"
-                      }
-                    },
-                    0
-                  ]
-                }
-              ]
-            },
-            "message": "漫创 Mini 的参考音频须搭配参考图或参考视频"
           }
         ],
         "create": {
@@ -706,16 +379,21 @@ Fast DB 支持文生与参考图生成。Mini 另支持参考视频和带视觉�
               "$ref": "request.prompt"
             },
             "metadata": {
-              "duration": 15,
-              "ratio": {
-                "$coalesce": [
-                  {
-                    "$ref": "request.output.aspectRatio"
-                  },
-                  "16:9"
-                ]
+              "duration": {
+                "$omitEmpty": {
+                  "$ref": "request.output.duration"
+                }
               },
-              "resolution": "720p",
+              "ratio": {
+                "$omitEmpty": {
+                  "$ref": "request.output.aspectRatio"
+                }
+              },
+              "resolution": {
+                "$omitEmpty": {
+                  "$ref": "request.output.resolution"
+                }
+              },
               "referenceImages": {
                 "$omitEmpty": {
                   "$map": {
