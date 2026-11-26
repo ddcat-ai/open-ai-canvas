@@ -76,7 +76,8 @@ async function run(scenario: string) {
             super("upload failed");
         }
     }
-    let upload = async (): Promise<any> => {
+    type UploadMeta = { signal?: AbortSignal; expectedUserId?: string };
+    let upload = async (_file?: Blob, _kind?: string, _meta?: UploadMeta): Promise<any> => {
         throw new UploadError(true);
     };
     mock.module("../../src/services/api/resources", () => ({
@@ -87,7 +88,7 @@ async function run(scenario: string) {
             downloadCalls += 1;
             return download();
         },
-        uploadResourceFile: () => upload(),
+        uploadResourceFile: (file: Blob, kind: string, meta?: UploadMeta) => upload(file, kind, meta),
         ResourceUploadError: UploadError,
         getResourceAccess: async () => ({ url: "https://example.test/media" }),
         resolveResourceAccessURL: (url: string) => url,
@@ -218,6 +219,31 @@ async function run(scenario: string) {
         await tick();
         assert.ok(stored("resource_blobs").has("owner:first:file"));
         assert.equal(stored("resource_blobs").has("owner:skipped:file"), false);
+    } else if (scenario === "cancel-upload") {
+        const { uploadMediaFile } = await import("../../src/services/file-storage");
+        capture = async () => ({ width: 1, height: 1, hasAudio: false, poster: blob });
+        for (const stage of ["poster", "video", "disk"]) {
+            scope.setActiveUserScope("owner");
+            const cancel = new AbortController();
+            const requests: string[] = [];
+            upload = async (_file, kind, meta) => {
+                requests.push(kind!);
+                assert.equal(meta?.expectedUserId, "owner");
+                if (stage === "poster" && kind === "image") cancel.abort();
+                if (stage === "video" && kind === "video") scope.setActiveUserScope("other");
+                if (cancel.signal.aborted || scope.getActiveUserScope() === "other") assert.equal(meta?.signal?.aborted, true);
+                throw new UploadError(false);
+            };
+            hooks.write = async (store) => {
+                if (stage === "disk" && store === "media_files") cancel.abort();
+            };
+            const result = uploadMediaFile(new Blob(["video"], { type: "video/mp4" }), "video", undefined, cancel.signal);
+            await assert.rejects(result, { name: "AbortError" });
+            assert.deepEqual(requests, stage === "poster" ? ["image"] : ["image", "video"]);
+            assert.equal(stored("image_files").size, 0);
+            assert.equal(stored("media_files").size, 0);
+        }
+        assert.deepEqual([...revoked].sort(), [...created].sort());
     } else if (scenario === "local-ownership" || scenario === "local-scope" || scenario === "upload-errors") {
         const images = await import("../../src/services/image-storage");
         const media = await import("../../src/services/file-storage");

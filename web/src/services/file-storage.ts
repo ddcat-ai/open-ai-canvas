@@ -4,9 +4,9 @@ import { nanoid } from "nanoid";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { captureVideoPoster, detectVideoAudioTrackFromBlob } from "@/lib/video-poster";
 import { getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, ResourceUploadError, uploadResourceFile, type ResourceAccessVariant } from "@/services/api/resources";
-import { uploadImage, type UploadedImage } from "@/services/image-storage";
+import { deleteStoredImages, uploadImage, type UploadedImage } from "@/services/image-storage";
 import { getCachedResourceBlob, primeResourceBlobCache } from "@/services/resource-blob-cache";
-import { assertLocalMediaSession, localMediaSession, peekLocalMediaObjectUrl, releaseLocalMediaObjectUrls, storeLocalMediaObjectUrl } from "@/services/local-media-object-urls";
+import { assertLocalMediaSession, localMediaSession, localMediaUploadSession, peekLocalMediaObjectUrl, releaseLocalMediaObjectUrls, storeLocalMediaObjectUrl, storePendingLocalMedia } from "@/services/local-media-object-urls";
 
 export type UploadedFile = {
     url: string;
@@ -29,20 +29,22 @@ export type UploadedFile = {
 
 const store = localforage.createInstance({ name: "yingce", storeName: "media_files" });
 
-export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?: (uploadedBytes: number, totalBytes: number) => void): Promise<UploadedFile> {
+export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?: (uploadedBytes: number, totalBytes: number) => void, signal?: AbortSignal): Promise<UploadedFile> {
     // 直传和失败后的本地同步必须复用同一上传身份，避免响应丢失后创建第二个对象。
-    const session = localMediaSession();
+    const session = localMediaUploadSession(signal);
     const storageKey = `${prefix}:${session.scope}:${nanoid()}`;
     const blob = input;
     const previewUrl = URL.createObjectURL(blob);
     let retainPreviewUrl = false;
+    let poster: UploadedImage | undefined;
 
     try {
         let captured: Awaited<ReturnType<typeof captureVideoPoster>> | undefined;
         if (blob.type.startsWith("video/")) {
             try {
-                captured = await captureVideoPoster(previewUrl);
+                captured = await captureVideoPoster(previewUrl, { signal: session.signal });
             } catch (error) {
+                assertLocalMediaSession(session, error);
                 // 封面和轨道信息属于展示增强：失败不阻断原文件上传，但必须留下可诊断信号。
                 console.warn("读取视频封面与媒体信息失败，继续上传原文件", { mimeType: blob.type, bytes: blob.size, error });
             }
@@ -74,11 +76,12 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
             meta = { hasAudio: resolvedHasAudio };
         }
 
-        let poster: UploadedImage | undefined;
+        assertLocalMediaSession(session);
         if (captured?.poster) {
             try {
-                poster = await uploadImage(captured.poster);
+                poster = await uploadImage(captured.poster, undefined, undefined, session.signal);
             } catch (error) {
+                assertLocalMediaSession(session, error);
                 // 预览图失败不应把已经可用的视频降级成本地文件；视频本体仍按强校验上传。
                 console.warn("上传视频预览图失败，继续保存视频本体", { mimeType: blob.type, bytes: blob.size, error });
             }
@@ -87,7 +90,7 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
         let remoteUploadError = "";
         try {
             const kind = blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
-            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey }, onProgress);
+            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey, expectedUserId: session.scope, signal: session.signal }, onProgress);
             assertLocalMediaSession(session);
             try {
                 await primeResourceBlobCache(resourceStorageKey(resource.id), blob);
@@ -95,6 +98,7 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
                 // 缓存只影响后续读取性能，服务端资源已经成功落盘，不得把缓存失败误报为上传失败。
                 console.warn("预热媒体缓存失败，服务端资源已保存", { resourceId: resource.id, error });
             }
+            assertLocalMediaSession(session);
             return {
                 url: resource.publicUrl || resourceFileUrl(resource.id),
                 storageKey: resourceStorageKey(resource.id),
@@ -107,17 +111,19 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
                 preview: poster,
             };
         } catch (error) {
+            assertLocalMediaSession(session, error);
             // 与图片上传同一套判定：永久性失败必须当场暴露，不能混进“稍后自动同步”。
             if (error instanceof ResourceUploadError && error.permanent) throw error;
             remoteUploadError = error instanceof Error ? error.message : "媒体直传失败";
         }
 
         // 瞬时失败退回本机：文件仍可用，且云端数据同步会用同一幂等键重传。
-        assertLocalMediaSession(session);
-        await store.setItem(storageKey, blob);
-        storeLocalMediaObjectUrl("media", storageKey, blob, session, { replace: true, url: previewUrl });
+        await storePendingLocalMedia(store, "media", storageKey, blob, session, previewUrl);
         retainPreviewUrl = true;
         return { url: previewUrl, storageKey, bytes: blob.size, mimeType: blob.type || "application/octet-stream", ...meta, preview: poster, pendingRemoteUpload: true, remoteUploadError };
+    } catch (error) {
+        if (poster?.pendingRemoteUpload) await deleteStoredImages([poster.storageKey]);
+        throw error;
     } finally {
         // 只有本地降级结果需要把 objectURL 留给页面；成功上传和所有异常路径都及时释放。
         if (!retainPreviewUrl) URL.revokeObjectURL(previewUrl);

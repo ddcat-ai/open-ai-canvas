@@ -14,17 +14,16 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
     const target = nodes.find((node) => node.id === candidate.toNodeId);
     if (!target) return "找不到连线目标节点";
     if (target.type === CanvasNodeType.BatchTable && target.metadata?.locked) return "批量创作表已锁定";
-    const acceptedInputKinds = getNodeAcceptedInputKinds(target.type);
+    const isMediaConversion = target.type === CanvasNodeType.MediaConversion;
+    const depthCapture = isMediaConversion && target.metadata?.mediaConversion?.videoDepthOnly;
+    const acceptedInputKinds = depthCapture ? ["video" as const] : getNodeAcceptedInputKinds(target.type);
     if (acceptedInputKinds.length) {
         const source = nodes.find((node) => node.id === candidate.fromNodeId);
-        const sourceKind = source ? getNodeInputKind(source.type) : undefined;
-        const isMediaConversion = target.type === CanvasNodeType.MediaConversion;
-        const hasAcceptedSource = isMediaConversion
-            ? source?.type === CanvasNodeType.Image || source?.type === CanvasNodeType.Video
-            : Boolean(sourceKind && acceptedInputKinds.includes(sourceKind));
+        const sourceKind = source ? getNodeInputKind(source) : undefined;
+        const hasAcceptedSource = isMediaConversion ? (!depthCapture && source?.type === CanvasNodeType.Image) || source?.type === CanvasNodeType.Video : Boolean(sourceKind && acceptedInputKinds.includes(sourceKind));
         if (!sourceKind || !hasAcceptedSource) {
             const labels = acceptedInputKinds.map(acceptedInputKindLabel).join("或");
-            const targetLabel = isMediaConversion ? "转换" : target.type === CanvasNodeType.BatchTable ? "批量创作表" : labels;
+            const targetLabel = depthCapture ? "深度动作捕捉" : isMediaConversion ? "转换" : target.type === CanvasNodeType.BatchTable ? "批量创作表" : labels;
             return `${targetLabel}节点只接受${labels}输入`;
         }
         const maxInputCount = getNodeMaxInputCount(target.type);
@@ -89,7 +88,7 @@ export function connectionInputSummary(targetNodeId: string, nodes: CanvasNodeDa
         if (!source) return;
         // 生成配置与背板不是参考素材，不参与容量计数——这一步必须早于角色卡判定，
         // 否则一个带角色元数据的配置/背板节点会被多算成角色。
-        const inputKind = getNodeInputKind(source.type);
+        const inputKind = getNodeInputKind(source);
         if (!inputKind) return;
         // 角色卡是跨类型覆盖：落在可计数类型上时改记为角色。
         if (source.metadata?.workflowKind === "character") input.characterCount += 1;

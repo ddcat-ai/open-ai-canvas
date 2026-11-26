@@ -1,5 +1,6 @@
 import { Folder, FolderOpen, Layers3, Palette, PersonStanding, UploadCloud, UserRound, Workflow } from "lucide-react";
 
+import { translate } from "@/i18n";
 import { getNodeIcon, getNodeLabel } from "@/lib/canvas/node-registry";
 import { registerAddNodeMenuCommands, type AddNodeMenuCommand } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType } from "@/types/canvas";
@@ -23,6 +24,7 @@ export const addNodeMenuCommands: AddNodeMenuCommand[] = [
     nodeCommand(CanvasNodeType.Video, { defaultOrder: 60, run: (ctx) => ctx.handlers.onAddVideo() }),
     nodeCommand(CanvasNodeType.BatchTable, { defaultOrder: 66, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.BatchTable) }),
     nodeCommand(CanvasNodeType.MediaConversion, { badge: "本地", defaultOrder: 65, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.MediaConversion) }),
+    { id: "depth-capture", label: translate("canvasPage.depthCapture.title"), icon: <UserRound />, badge: translate("canvasPage.depthCapture.local"), section: "node", defaultOrder: 69, run: (ctx) => ctx.handlers.onAddExtensionNode("depth-capture") },
     // 世界引擎落在节点分区，但它开的是导演工作台、不是某种画布节点，故不走注册表。
     { id: "previs", label: "世界引擎", icon: <Layers3 />, badge: "3D", section: "node", defaultOrder: 70, applicable: (ctx) => ctx.workspaceMode !== "simple", run: (ctx) => ctx.handlers.onOpenPrevis() },
     nodeCommand(CanvasNodeType.Audio, { defaultOrder: 80, applicable: (ctx) => ctx.workspaceMode !== "simple", run: (ctx) => ctx.handlers.onAddAudio() }),

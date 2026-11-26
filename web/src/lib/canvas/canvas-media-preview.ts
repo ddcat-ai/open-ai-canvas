@@ -14,7 +14,7 @@ export type CanvasVideoPreviewReference = {
  * `/api/resources/:id/file` URL stored in older canvas data.
  */
 export function canvasNodeVideoPreviewReference(node: CanvasNodeData): CanvasVideoPreviewReference | null {
-    if (node.type !== CanvasNodeType.Video) return null;
+    if (node.type !== CanvasNodeType.Video && !(node.type === CanvasNodeType.MediaConversion && node.metadata?.mediaConversion?.outputKind === "video")) return null;
     const content = node.metadata?.content || "";
     const generatedPreview = node.metadata?.videoPreview;
     if (generatedPreview?.storageKey || (generatedPreview?.content && generatedPreview.content !== content)) {

@@ -1,4 +1,5 @@
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "@/constant/canvas";
+import { translate } from "@/i18n";
 import { PromptTemplateOperation } from "@/lib/prompts";
 import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
 import { normalizeStoryboardAssetBindings } from "@/lib/canvas/canvas-storyboard-assets";
@@ -51,6 +52,14 @@ export function createCanvasNode(type: CanvasNodeTypeId, position: Position, met
                   }
                 : { ...spec.metadata, ...metadata, ...(type === CanvasNodeType.Drawing ? { drawingId: metadata?.drawingId || `${id}-document` } : {}) },
     };
+}
+
+export function createDepthCaptureNode(position: Position): CanvasNodeData {
+    const node = createCanvasNode(CanvasNodeType.MediaConversion, position, {
+        mediaConversion: { schemaVersion: 1, operation: "depth", videoDepthOnly: true, status: "idle" },
+    });
+    node.title = translate("canvasPage.depthCapture.title");
+    return node;
 }
 
 export function createStoryboardRow(shotNumber: number, patch: Partial<StoryboardRow> = {}): StoryboardRow {

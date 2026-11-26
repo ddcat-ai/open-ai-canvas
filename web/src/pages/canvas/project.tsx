@@ -1057,6 +1057,7 @@ function CanvasViewportPage() {
         createFolder,
         createFrameAroundSelection,
         createNode,
+        addDepthCapture,
         createReferenceGroup,
         createStoryboardGroup,
         deleteConnection,
@@ -1079,6 +1080,7 @@ function CanvasViewportPage() {
         connectionsRef,
         selectedNodeIdsRef,
         getCanvasCenter,
+        fitCanvasSelection,
         setNodes,
         setConnections,
         setSelectedNodeIds,
@@ -3425,6 +3427,7 @@ function CanvasViewportPage() {
                                 onExtractVideoFrames={openVideoFrameExtractor}
                                 onExtractAudioFromVideo={(node) => void extractAudioFromVideo(node)}
                                 onRemakeVideo={remakeVideo}
+                                onCaptureVideoDepth={addDepthCapture}
                                 onTrimVideoSegments={openVideoSegmentExtractor}
                                 onEnhanceVideo={videoProcessingModels.enhance.length ? (node) => openVideoProcessing(node, "enhance") : undefined}
                                 onDepthVideo={videoProcessingModels.depth.length ? (node) => openVideoProcessing(node, "depth") : undefined}

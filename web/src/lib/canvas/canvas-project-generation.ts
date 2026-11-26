@@ -223,7 +223,7 @@ export function nodeReferenceImage(node: CanvasNodeData): ReferenceImage | null 
         // 转换结果只在成功物化后作为生成参考；运行中、跳过和失败状态都不能透传旧结果。
         const conversion = node.metadata?.mediaConversion;
         const storageKey = conversion?.resultStorageKey || node.metadata?.storageKey;
-        if (conversion?.status !== "completed" || !storageKey) return null;
+        if (conversion?.status !== "completed" || conversion.outputKind === "video" || !storageKey) return null;
         return {
             id: node.id,
             name: node.title || `conversion-${node.id}.png`,
@@ -376,12 +376,13 @@ export async function hydrateCanvasImages(nodes: CanvasNodeData[]) {
     return Promise.all(
         nodes.map(async (node) => {
             const content = node.metadata?.content;
+            const isVideo = node.type === CanvasNodeType.Video || (node.type === CanvasNodeType.MediaConversion && node.metadata?.mediaConversion?.outputKind === "video");
             const videoPreview =
-                node.type === CanvasNodeType.Video && node.metadata?.videoPreview?.storageKey
+                isVideo && node.metadata?.videoPreview?.storageKey
                     ? { ...node.metadata.videoPreview, content: await resolveImageUrl(node.metadata.videoPreview.storageKey, node.metadata.videoPreview.content, { cacheMiss: true }) }
                     : node.metadata?.videoPreview;
-            if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && node.metadata?.storageKey)
-                return { ...node, metadata: { ...node.metadata, content: node.type === CanvasNodeType.Video ? await resolveVideoMediaUrl(node.metadata.storageKey, content) : await resolveMediaUrl(node.metadata.storageKey, content), videoPreview } };
+            if ((isVideo || node.type === CanvasNodeType.Audio) && node.metadata?.storageKey)
+                return { ...node, metadata: { ...node.metadata, content: isVideo ? await resolveVideoMediaUrl(node.metadata.storageKey, content) : await resolveMediaUrl(node.metadata.storageKey, content), videoPreview } };
             if (videoPreview !== node.metadata?.videoPreview) return { ...node, metadata: { ...node.metadata, videoPreview } };
             if (node.type === CanvasNodeType.Image && node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveImageUrl(node.metadata.storageKey, content, { cacheMiss: true }) } };
             if (node.type !== CanvasNodeType.Image || !content) return node;

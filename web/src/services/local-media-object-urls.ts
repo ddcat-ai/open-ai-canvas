@@ -1,7 +1,7 @@
-import { getActiveUserScope } from "@/lib/user-scope";
+import { captureUserSession, getActiveUserScope } from "@/lib/user-scope";
 
 type LocalUrlEntry = { current: string; versions: Set<string> };
-type MediaSession = { scope: string; generation: number };
+type MediaSession = { scope: string; generation: number; signal?: AbortSignal };
 const entries = new Map<string, LocalUrlEntry>();
 let generation = 0;
 
@@ -9,7 +9,16 @@ export function localMediaSession(): MediaSession {
     return { scope: getActiveUserScope(), generation };
 }
 
-export function assertLocalMediaSession(session: MediaSession) {
+export function localMediaUploadSession(taskSignal?: AbortSignal) {
+    const user = captureUserSession();
+    const signal = taskSignal ? AbortSignal.any([taskSignal, user.signal]) : user.signal;
+    signal.throwIfAborted();
+    return { scope: user.scope, generation, signal };
+}
+
+export function assertLocalMediaSession(session: MediaSession, failure?: unknown) {
+    session.signal?.throwIfAborted();
+    if (failure instanceof DOMException && failure.name === "AbortError") throw failure;
     if (session.generation !== generation || session.scope !== getActiveUserScope()) throw new DOMException("媒体所属账号已切换", "AbortError");
 }
 
@@ -28,6 +37,18 @@ export function storeLocalMediaObjectUrl(kind: "image" | "media", key: string, b
     versions.add(url);
     entries.set(id, { current: url, versions });
     return url;
+}
+
+export async function storePendingLocalMedia(store: LocalForage, kind: "image" | "media", key: string, blob: Blob, session: MediaSession, url: string) {
+    assertLocalMediaSession(session);
+    await store.setItem(key, blob);
+    try {
+        return storeLocalMediaObjectUrl(kind, key, blob, session, { replace: true, url });
+    } catch (failure) {
+        // IndexedDB 写入已经提交。若等待期间任务取消，撤销这个上传独有的临时条目。
+        await store.removeItem(key);
+        throw failure;
+    }
 }
 
 export function releaseLocalMediaObjectUrls(kind: "image" | "media", key: string) {

@@ -4,7 +4,7 @@ import { App } from "antd";
 import { nanoid } from "nanoid";
 import { latchCanvasConnectionApproach, type CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
 
-import type { PendingConnectionCreate } from "@/components/canvas/canvas-workspace-overlays";
+import type { ConnectionCreateNodeType, PendingConnectionCreate } from "@/components/canvas/canvas-workspace-overlays";
 import { getNodeSpec } from "@/constant/canvas";
 import { batchCellSourcesError, batchConnectionRejectReason, batchSourceRestriction, buildBatchConnectionCreateRequest, hasBatchConnectionCandidate, planBatchConnections, type CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { batchCellConnectionError, batchCellHandle, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
@@ -13,7 +13,8 @@ import { canvasConnectionError, connectionInputSummary } from "@/lib/canvas/canv
 import { resolveCanvasConnectionTarget, type CanvasConnectionDropTarget as ConnectionDropTarget } from "@/lib/canvas/canvas-connection-hit";
 import { CANVAS_WHEEL_POPUP_SELECTOR } from "@/lib/canvas/canvas-wheel-intent";
 import { audioModelForConnectionInput } from "@/lib/model-selection";
-import { attachNodeToStoryboardRow, createCanvasNode, normalizeConnection, storyboardPromptTemplateMetadata, storyboardRowFromHandle, storyboardRowVideoPrompt } from "@/lib/canvas/canvas-project-domain";
+import { attachNodeToStoryboardRow, createCanvasNode, createDepthCaptureNode, normalizeConnection, storyboardPromptTemplateMetadata, storyboardRowFromHandle, storyboardRowVideoPrompt } from "@/lib/canvas/canvas-project-domain";
+import { prefillCanvasDepthReferencePrompt } from "@/lib/canvas/canvas-resource-references";
 import { canvasImageNodeDimensions } from "@/lib/canvas/canvas-reference-image-size";
 import { imageNodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { createCanvasDrawingFromImage } from "@/lib/canvas/canvas-drawing-storage";
@@ -61,6 +62,19 @@ const CONNECTION_SNAP_RADIUS = 56;
 // 松手后没有 click 到来时（指针移出窗口、触摸的 click 来得晚）守卫最多保留这么久。
 const BATCH_PRESS_GUARD_MS = 500;
 const NODE_STATUS_IDLE = "idle" as const;
+
+function canCreateDepthCapture(pending: PendingConnectionCreate, nodes: CanvasNodeData[]) {
+    return pending.connection.handleType === "source" && !pending.batchSourceNodeIds?.length && nodes.some((node) => node.id === pending.connection.nodeId && node.type === CanvasNodeType.Video);
+}
+
+function applyNodeConnection(nodes: CanvasNodeData[], connection: Pick<CanvasConnection, "fromNodeId" | "toNodeId" | "fromHandleId" | "toHandleId">) {
+    const linked = attachNodeToStoryboardRow(nodes, connection);
+    const source = linked.find((node) => node.id === connection.fromNodeId);
+    const target = linked.find((node) => node.id === connection.toNodeId);
+    if (!source || !target) return linked;
+    const updated = prefillCanvasDepthReferencePrompt(source, target);
+    return updated === target ? linked : linked.map((node) => (node.id === target.id ? updated : node));
+}
 
 function selectRunningHubWorkflow(config: AiConfig) {
     const capability = normalizeRunningHubCapability(config.runningHub.capability);
@@ -194,101 +208,114 @@ export function useCanvasConnectionController({
         return plan;
     }, [config, connectionsRef, nodesRef, updateBatchConnectionPreview]);
 
-    const commitBatchConnection = useCallback((sourceNodeIds: string[], targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number) => {
-        const plan = planBatchConnections({ sourceNodeIds, targetNodeId, targetHandleId, targetAnchorRatio, nodes: nodesRef.current, connections: connectionsRef.current, config });
-        const cell = parseBatchCellHandle(targetHandleId);
-        if (cell) {
-            const error = batchCellSourcesError(nodesRef.current, sourceNodeIds, targetNodeId, targetHandleId);
-            if (error) message.warning(error);
-            else onBatchCellConnect?.(targetNodeId, cell.rowId, cell.columnId, sourceNodeIds[0]);
-            return plan;
-        }
-        if (!plan.connections.length) {
-            const reason = plan.skipped[0]?.reason || translate("canvasPage.connection.noConnections");
-            message.warning(reason);
-            return plan;
-        }
-        setNodes((currentNodes) => plan.connections.reduce((current, connection) => attachNodeToStoryboardRow(current, connection), currentNodes));
-        setConnections((currentConnections) => [...currentConnections, ...plan.connections]);
-        setContextMenu(null);
-        const skippedCount = plan.skipped.length;
-        const duplicateCount = plan.duplicates.length;
-        const suffix = skippedCount || duplicateCount ? translate("canvasPage.connection.skippedSuffix", { count: skippedCount + duplicateCount }) : "";
-        if (skippedCount) message.warning(translate("canvasPage.connection.connectedWithReason", { count: plan.connected.length, suffix, reason: plan.skipped[0].reason }));
-        else message.success(translate("canvasPage.connection.connected", { count: plan.connected.length, suffix }));
-        return plan;
-    }, [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes]);
-
-    const connectNodes = useCallback((current: ConnectionHandle, targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number) => {
-        if (current.nodeId === targetNodeId) return;
-        const connection = normalizeConnection(current.nodeId, targetNodeId, nodesRef.current, current.handleType);
-        if (!connection) {
-            message.warning(translate("canvasPage.connection.configToConfig"));
-            return;
-        }
-        const { fromNodeId, toNodeId } = connection;
-        const fromHandleId = fromNodeId === current.nodeId ? current.handleId : targetHandleId;
-        const toHandleId = toNodeId === current.nodeId ? current.handleId : targetHandleId;
-        const fromAnchorRatio = fromNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
-        const toAnchorRatio = toNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
-        const cell = parseBatchCellHandle(toHandleId);
-        if (cell) {
-            const error = batchCellConnectionError(nodesRef.current, fromNodeId, toNodeId, toHandleId);
-            if (error) message.warning(error);
-            else onBatchCellConnect?.(toNodeId, cell.rowId, cell.columnId, fromNodeId);
+    const commitBatchConnection = useCallback(
+        (sourceNodeIds: string[], targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number) => {
+            const plan = planBatchConnections({ sourceNodeIds, targetNodeId, targetHandleId, targetAnchorRatio, nodes: nodesRef.current, connections: connectionsRef.current, config });
+            const cell = parseBatchCellHandle(targetHandleId);
+            if (cell) {
+                const error = batchCellSourcesError(nodesRef.current, sourceNodeIds, targetNodeId, targetHandleId);
+                if (error) message.warning(error);
+                else onBatchCellConnect?.(targetNodeId, cell.rowId, cell.columnId, sourceNodeIds[0]);
+                return plan;
+            }
+            if (!plan.connections.length) {
+                const reason = plan.skipped[0]?.reason || translate("canvasPage.connection.noConnections");
+                message.warning(reason);
+                return plan;
+            }
+            setNodes((currentNodes) => plan.connections.reduce(applyNodeConnection, currentNodes));
+            setConnections((currentConnections) => [...currentConnections, ...plan.connections]);
             setContextMenu(null);
-            return;
-        }
-        const policyError = canvasConnectionError(config, nodesRef.current, connectionsRef.current, { fromNodeId, toNodeId });
-        if (policyError) {
-            message.warning(policyError);
-            return;
-        }
-        const exists = connectionsRef.current.find((item) => item.fromNodeId === fromNodeId && item.toNodeId === toNodeId && item.fromHandleId === fromHandleId && item.toHandleId === toHandleId);
-        if (exists) {
-            setConnections((currentConnections) => currentConnections.map((item) => item.id === exists.id ? { ...item, fromAnchorRatio, toAnchorRatio } : item));
-        } else {
-            setConnections((currentConnections) => [...currentConnections, { id: `conn-${Date.now()}`, fromNodeId, toNodeId, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio }]);
-            setNodes((currentNodes) => attachNodeToStoryboardRow(currentNodes, { fromNodeId, toNodeId, fromHandleId, toHandleId }));
-        }
-        setContextMenu(null);
-    }, [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes]);
+            const skippedCount = plan.skipped.length;
+            const duplicateCount = plan.duplicates.length;
+            const suffix = skippedCount || duplicateCount ? translate("canvasPage.connection.skippedSuffix", { count: skippedCount + duplicateCount }) : "";
+            if (skippedCount) message.warning(translate("canvasPage.connection.connectedWithReason", { count: plan.connected.length, suffix, reason: plan.skipped[0].reason }));
+            else message.success(translate("canvasPage.connection.connected", { count: plan.connected.length, suffix }));
+            return plan;
+        },
+        [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes],
+    );
 
-    const createConnectedNode = useCallback(async (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
-        const nodeType = type;
-        if (nodeType === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
-            message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        const batchSourceNodeIds = pending.batchSourceNodeIds?.length ? Array.from(new Set(pending.batchSourceNodeIds)) : [];
-        const batchSourceNodes = batchSourceNodeIds
+    const connectNodes = useCallback(
+        (current: ConnectionHandle, targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number) => {
+            if (current.nodeId === targetNodeId) return;
+            const connection = normalizeConnection(current.nodeId, targetNodeId, nodesRef.current, current.handleType);
+            if (!connection) {
+                message.warning(translate("canvasPage.connection.configToConfig"));
+                return;
+            }
+            const { fromNodeId, toNodeId } = connection;
+            const fromHandleId = fromNodeId === current.nodeId ? current.handleId : targetHandleId;
+            const toHandleId = toNodeId === current.nodeId ? current.handleId : targetHandleId;
+            const fromAnchorRatio = fromNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
+            const toAnchorRatio = toNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
+            const cell = parseBatchCellHandle(toHandleId);
+            if (cell) {
+                const error = batchCellConnectionError(nodesRef.current, fromNodeId, toNodeId, toHandleId);
+                if (error) message.warning(error);
+                else onBatchCellConnect?.(toNodeId, cell.rowId, cell.columnId, fromNodeId);
+                setContextMenu(null);
+                return;
+            }
+            const policyError = canvasConnectionError(config, nodesRef.current, connectionsRef.current, { fromNodeId, toNodeId });
+            if (policyError) {
+                message.warning(policyError);
+                return;
+            }
+            const exists = connectionsRef.current.find((item) => item.fromNodeId === fromNodeId && item.toNodeId === toNodeId && item.fromHandleId === fromHandleId && item.toHandleId === toHandleId);
+            if (exists) {
+                setConnections((currentConnections) => currentConnections.map((item) => (item.id === exists.id ? { ...item, fromAnchorRatio, toAnchorRatio } : item)));
+            } else {
+                setConnections((currentConnections) => [...currentConnections, { id: `conn-${Date.now()}`, fromNodeId, toNodeId, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio }]);
+                setNodes((currentNodes) => applyNodeConnection(currentNodes, { fromNodeId, toNodeId, fromHandleId, toHandleId }));
+            }
+            setContextMenu(null);
+        },
+        [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes],
+    );
+
+    const createConnectedNode = useCallback(
+        async (type: ConnectionCreateNodeType, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
+            const nodeType = type === "depth-capture" ? CanvasNodeType.MediaConversion : type;
+            if (type === "depth-capture" && !canCreateDepthCapture(pending, nodesRef.current)) {
+                message.warning(translate("canvasPage.depthCapture.requiresVideo"));
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                return;
+            }
+            if (nodeType === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
+                message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                return;
+            }
+            const batchSourceNodeIds = pending.batchSourceNodeIds?.length ? Array.from(new Set(pending.batchSourceNodeIds)) : [];
+            const batchSourceNodes = batchSourceNodeIds
             .map((nodeId) => nodesRef.current.find((node) => node.id === nodeId))
             .filter((node): node is CanvasNodeData => Boolean(node));
-        const storyboardRow = batchSourceNodeIds.length ? undefined : nodeType === CanvasNodeType.Video ? storyboardRowFromHandle(nodesRef.current, pending.connection.nodeId, pending.connection.handleId) : undefined;
-        const videoPrompt = storyboardRow ? storyboardRowVideoPrompt(storyboardRow) : "";
-        const sourceNode = pending.connection.handleType === "source" ? nodesRef.current.find((node) => node.id === pending.connection.nodeId) : undefined;
-        const batchScriptPrompt = batchSourceNodes
+            const storyboardRow = batchSourceNodeIds.length ? undefined : nodeType === CanvasNodeType.Video ? storyboardRowFromHandle(nodesRef.current, pending.connection.nodeId, pending.connection.handleId) : undefined;
+            const videoPrompt = storyboardRow ? storyboardRowVideoPrompt(storyboardRow) : "";
+            const sourceNode = pending.connection.handleType === "source" ? nodesRef.current.find((node) => node.id === pending.connection.nodeId) : undefined;
+            const batchScriptPrompt = batchSourceNodes
             .filter((node) => node.type === CanvasNodeType.Text)
             .map((node) => (node.metadata?.content || node.metadata?.prompt || "").trim())
             .filter(Boolean)
             .join("\n\n");
-        const scriptPrompt = nodeType === CanvasNodeType.Script
+            const scriptPrompt = nodeType === CanvasNodeType.Script
             ? batchSourceNodeIds.length ? batchScriptPrompt : sourceNode?.type === CanvasNodeType.Text ? (sourceNode.metadata?.content || sourceNode.metadata?.prompt || "").trim() : ""
             : "";
-        const selectedWorkflowProvider = nodeType === CanvasNodeType.Config
+            const selectedWorkflowProvider = nodeType === CanvasNodeType.Config
             ? workflowProvider || (workflowProviderPluginEnabled(runtimeStatuses, "runninghub") ? "runninghub" : undefined)
             : undefined;
-        if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
-            message.error(translate("canvasPage.connection.runningHubDisabled"));
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        const runningHubWorkflow = selectedWorkflowProvider === "runninghub" ? selectRunningHubWorkflow(config) : undefined;
-        const workflowCapability = normalizeRunningHubCapability(runningHubWorkflow?.capability, normalizeRunningHubCapability(config.runningHub.capability));
-        const metadata: CanvasNodeMetadata | undefined = nodeType === CanvasNodeType.Config
+            if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
+                message.error(translate("canvasPage.connection.runningHubDisabled"));
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                return;
+            }
+            const runningHubWorkflow = selectedWorkflowProvider === "runninghub" ? selectRunningHubWorkflow(config) : undefined;
+            const workflowCapability = normalizeRunningHubCapability(runningHubWorkflow?.capability, normalizeRunningHubCapability(config.runningHub.capability));
+            const metadata: CanvasNodeMetadata | undefined = nodeType === CanvasNodeType.Config
             ? {
                 generationMode: selectedWorkflowProvider ? workflowCapability === "video" ? "video" as const : workflowCapability === "audio" ? "audio" as const : "image" as const : "image" as const,
                 workflowProvider: selectedWorkflowProvider || "model",
@@ -305,10 +332,10 @@ export function useCanvasConnectionController({
             : nodeType === CanvasNodeType.Video && storyboardRow
               ? { prompt: videoPrompt, composerContent: videoPrompt, ...storyboardPromptTemplateMetadata(storyboardRow, "video"), generationMode: "video" as const, videoEditOperation: "text_to_video" as const, workflowKind: "shot" as const, workflowTitle: translate("canvasPage.storyboard.shotVideoWorkflow", { shot: storyboardRow.shotNumber }), shotIndex: storyboardRow.shotNumber, seconds: String(storyboardRow.durationSeconds), status: NODE_STATUS_IDLE }
               : undefined;
-        const sourceNodeForQuickCreate = pending.quick ? nodesRef.current.find((node) => node.id === pending.connection.nodeId) : undefined;
-        const spec = getNodeSpec(nodeType);
-        const anchorY = sourceNodeForQuickCreate ? sourceNodeForQuickCreate.position.y + sourceNodeForQuickCreate.height * (pending.connection.anchorRatio ?? 0.5) : pending.position.y;
-        const position = sourceNodeForQuickCreate
+            const sourceNodeForQuickCreate = pending.quick ? nodesRef.current.find((node) => node.id === pending.connection.nodeId) : undefined;
+            const spec = getNodeSpec(nodeType);
+            const anchorY = sourceNodeForQuickCreate ? sourceNodeForQuickCreate.position.y + sourceNodeForQuickCreate.height * (pending.connection.anchorRatio ?? 0.5) : pending.position.y;
+            const position = sourceNodeForQuickCreate
             ? {
                   x: pending.connection.handleType === "source"
                       ? sourceNodeForQuickCreate.position.x + sourceNodeForQuickCreate.width + 96 + spec.width / 2
@@ -318,145 +345,167 @@ export function useCanvasConnectionController({
             : batchSourceNodeIds.length
               ? pending.position
               : connectedNodeCenterFromEdgeDrop(pending.position, spec, pending.connection.handleType);
-        const newNode = createCanvasNode(nodeType, position, metadata);
-        // 从图片拖出的新图片节点按来源比例占位；生成时未选尺寸也按这张参考图的比例。
-        const referenceSize = nodeType === CanvasNodeType.Image && !batchSourceNodeIds.length ? canvasImageNodeDimensions(sourceNode) : undefined;
-        const referenceNodeSize = referenceSize ? imageNodeSizeFromRatio(`${referenceSize.width}:${referenceSize.height}`) : null;
-        if (referenceNodeSize) {
-            // 新节点在来源右侧，保持靠近来源的左边缘和垂直中心。
-            newNode.position = { x: newNode.position.x, y: newNode.position.y + newNode.height / 2 - referenceNodeSize.height / 2 };
-            newNode.width = referenceNodeSize.width;
-            newNode.height = referenceNodeSize.height;
-        }
-        if (nodeType === CanvasNodeType.Audio) {
-            const probe = normalizeConnection(pending.connection.nodeId, newNode.id, [...nodesRef.current, newNode], pending.connection.handleType);
-            const input = probe ? connectionInputSummary(newNode.id, [...nodesRef.current, newNode], connectionsRef.current, probe) : undefined;
-            const model = input ? audioModelForConnectionInput(config, input) : audioModelForConnectionInput(config, { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 });
-            if (model) newNode.metadata = { ...newNode.metadata, model, generationMode: "audio" };
-        }
-        if (nodeType === CanvasNodeType.Config && selectedWorkflowProvider) newNode.title = translate("canvasPage.connection.runningHubWorkflow");
-        if (storyboardRow) newNode.title = translate("canvasPage.storyboard.shotVideoTitle", { shot: storyboardRow.shotNumber });
-        if (batchSourceNodeIds.length && nodeType === CanvasNodeType.Drawing) {
-            message.error(translate("canvasPage.connection.batchNoDrawing"));
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        const batchPlan = batchSourceNodeIds.length
+            const newNode = type === "depth-capture" ? createDepthCaptureNode(position) : createCanvasNode(nodeType, position, metadata);
+            // 从图片拖出的新图片节点按来源比例占位；生成时未选尺寸也按这张参考图的比例。
+            const referenceSize = nodeType === CanvasNodeType.Image && !batchSourceNodeIds.length ? canvasImageNodeDimensions(sourceNode) : undefined;
+            const referenceNodeSize = referenceSize ? imageNodeSizeFromRatio(`${referenceSize.width}:${referenceSize.height}`) : null;
+            if (referenceNodeSize) {
+                // 新节点在来源右侧，保持靠近来源的左边缘和垂直中心。
+                newNode.position = { x: newNode.position.x, y: newNode.position.y + newNode.height / 2 - referenceNodeSize.height / 2 };
+                newNode.width = referenceNodeSize.width;
+                newNode.height = referenceNodeSize.height;
+            }
+            if (nodeType === CanvasNodeType.Audio) {
+                const probe = normalizeConnection(pending.connection.nodeId, newNode.id, [...nodesRef.current, newNode], pending.connection.handleType);
+                const input = probe ? connectionInputSummary(newNode.id, [...nodesRef.current, newNode], connectionsRef.current, probe) : undefined;
+                const model = input ? audioModelForConnectionInput(config, input) : audioModelForConnectionInput(config, { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 });
+                if (model) newNode.metadata = { ...newNode.metadata, model, generationMode: "audio" };
+            }
+            if (nodeType === CanvasNodeType.Config && selectedWorkflowProvider) newNode.title = translate("canvasPage.connection.runningHubWorkflow");
+            if (storyboardRow) newNode.title = translate("canvasPage.storyboard.shotVideoTitle", { shot: storyboardRow.shotNumber });
+            if (batchSourceNodeIds.length && nodeType === CanvasNodeType.Drawing) {
+                message.error(translate("canvasPage.connection.batchNoDrawing"));
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                return;
+            }
+            const batchPlan = batchSourceNodeIds.length
             ? planBatchConnections({ sourceNodeIds: batchSourceNodeIds, targetNodeId: newNode.id, nodes: [...nodesRef.current, newNode], connections: connectionsRef.current, config, allowCapacityOverflow: true })
             : null;
-        if (batchPlan) {
-            if (!batchPlan.connections.length) {
-                const detail = batchPlan.skipped.slice(0, 3).map((item) => item.reason).join("；");
-                message.warning(detail ? translate("canvasPage.connection.noConnectionsWithReason", { reason: detail }) : translate("canvasPage.connection.noConnections"));
+            if (batchPlan) {
+                if (!batchPlan.connections.length) {
+                    const detail = batchPlan.skipped.slice(0, 3).map((item) => item.reason).join("；");
+                    message.warning(detail ? translate("canvasPage.connection.noConnectionsWithReason", { reason: detail }) : translate("canvasPage.connection.noConnections"));
+                    closeConnectionCreateMenu();
+                    setConnecting(null);
+                    return;
+                }
+                const nextConnections = [...connectionsRef.current, ...batchPlan.connections];
+                const nextNodes = batchPlan.connections.reduce(applyNodeConnection, [...nodesRef.current, newNode]);
+                nodesRef.current = nextNodes;
+                connectionsRef.current = nextConnections;
+                setNodes(nextNodes);
+                setConnections(nextConnections);
+                setSelectedNodeIds(new Set([newNode.id]));
+                setSelectedConnectionId(null);
+                if (nodeType === CanvasNodeType.Script) setDialogNodeId(null);
+                else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
+                const skippedCount = batchPlan.skipped.length;
+                const duplicateCount = batchPlan.duplicates.length;
+                const suffix = skippedCount || duplicateCount ? translate("canvasPage.connection.skippedSuffix", { count: skippedCount + duplicateCount }) : "";
+                if (skippedCount) message.warning(translate("canvasPage.connection.createdConnectedWithReason", { count: batchPlan.connections.length, suffix, reason: batchPlan.skipped[0].reason }));
+                else message.success(translate("canvasPage.connection.createdConnected", { count: batchPlan.connections.length, suffix }));
                 closeConnectionCreateMenu();
                 setConnecting(null);
                 return;
             }
-            const nextConnections = [...connectionsRef.current, ...batchPlan.connections];
-            const nextNodes = batchPlan.connections.reduce((currentNodes, connection) => attachNodeToStoryboardRow(currentNodes, connection), [...nodesRef.current, newNode]);
-            nodesRef.current = nextNodes;
-            connectionsRef.current = nextConnections;
-            setNodes(nextNodes);
-            setConnections(nextConnections);
-            setSelectedNodeIds(new Set([newNode.id]));
-            setSelectedConnectionId(null);
-            if (nodeType === CanvasNodeType.Script) setDialogNodeId(null);
-            else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
-            const skippedCount = batchPlan.skipped.length;
-            const duplicateCount = batchPlan.duplicates.length;
-            const suffix = skippedCount || duplicateCount ? translate("canvasPage.connection.skippedSuffix", { count: skippedCount + duplicateCount }) : "";
-            if (skippedCount) message.warning(translate("canvasPage.connection.createdConnectedWithReason", { count: batchPlan.connections.length, suffix, reason: batchPlan.skipped[0].reason }));
-            else message.success(translate("canvasPage.connection.createdConnected", { count: batchPlan.connections.length, suffix }));
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        const connection = normalizeConnection(pending.connection.nodeId, newNode.id, [...nodesRef.current, newNode], pending.connection.handleType);
-        if (!connection) {
-            message.warning(translate("canvasPage.connection.cannotConnect"));
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        const policyError = canvasConnectionError(config, [...nodesRef.current, newNode], connectionsRef.current, connection);
-        if (policyError) {
-            message.warning(policyError);
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        if (nodeType === CanvasNodeType.Drawing) {
-            const drawingSourceNode = nodesRef.current.find((node) => node.id === pending.connection.nodeId);
-            const sourceUrl = drawingSourceNode?.type === CanvasNodeType.Image ? drawingSourceNode.metadata?.content : "";
-            if (pending.connection.handleType !== "source" || !drawingSourceNode || !sourceUrl || !newNode.metadata?.drawingId) {
-                message.error(translate("canvasPage.connection.drawingNeedsImage"));
+            const connection = normalizeConnection(pending.connection.nodeId, newNode.id, [...nodesRef.current, newNode], pending.connection.handleType);
+            if (!connection) {
+                message.warning(translate("canvasPage.connection.cannotConnect"));
                 closeConnectionCreateMenu();
                 setConnecting(null);
                 return;
             }
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            try {
-                const saved = await createCanvasDrawingFromImage(projectId, newNode.metadata.drawingId, defaultDrawingEngine, {
+            const policyError = canvasConnectionError(config, [...nodesRef.current, newNode], connectionsRef.current, connection);
+            if (policyError) {
+                message.warning(policyError);
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                return;
+            }
+            if (nodeType === CanvasNodeType.Drawing) {
+                const drawingSourceNode = nodesRef.current.find((node) => node.id === pending.connection.nodeId);
+                const sourceUrl = drawingSourceNode?.type === CanvasNodeType.Image ? drawingSourceNode.metadata?.content : "";
+                if (pending.connection.handleType !== "source" || !drawingSourceNode || !sourceUrl || !newNode.metadata?.drawingId) {
+                    message.error(translate("canvasPage.connection.drawingNeedsImage"));
+                    closeConnectionCreateMenu();
+                    setConnecting(null);
+                    return;
+                }
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                try {
+                    const saved = await createCanvasDrawingFromImage(projectId, newNode.metadata.drawingId, defaultDrawingEngine, {
                     url: sourceUrl,
                     storageKey: drawingSourceNode.metadata?.storageKey,
                     name: drawingSourceNode.title || translate("canvasPage.connection.sourceImage"),
                     mimeType: drawingSourceNode.metadata?.mimeType,
                 });
-                newNode.title = translate("canvasPage.connection.drawingTitle", { title: drawingSourceNode.title || translate("canvasPage.common.image") });
-                newNode.metadata = {
-                    ...newNode.metadata,
-                    drawingEngine: saved.engine,
-                    drawingRevision: saved.revision,
-                    drawingUpdatedAt: saved.updatedAt,
-                    drawingShapeCount: saved.shapeCount,
-                    drawingPageCount: saved.pageCount,
-                };
-            } catch (error) {
-                message.error(error instanceof Error ? translate("canvasPage.connection.drawingFailedWithReason", { error: error.message }) : translate("canvasPage.connection.drawingFailed"));
-                return;
+                    newNode.title = translate("canvasPage.connection.drawingTitle", { title: drawingSourceNode.title || translate("canvasPage.common.image") });
+                    newNode.metadata = {
+                        ...newNode.metadata,
+                        drawingEngine: saved.engine,
+                        drawingRevision: saved.revision,
+                        drawingUpdatedAt: saved.updatedAt,
+                        drawingShapeCount: saved.shapeCount,
+                        drawingPageCount: saved.pageCount,
+                    };
+                } catch (error) {
+                    message.error(error instanceof Error ? translate("canvasPage.connection.drawingFailedWithReason", { error: error.message }) : translate("canvasPage.connection.drawingFailed"));
+                    return;
+                }
             }
-        }
-        const fromHandleId = connection.fromNodeId === pending.connection.nodeId ? pending.connection.handleId : undefined;
-        const toHandleId = connection.toNodeId === pending.connection.nodeId ? pending.connection.handleId : undefined;
-        const fromAnchorRatio = connection.fromNodeId === pending.connection.nodeId ? pending.connection.anchorRatio : 0.5;
-        const toAnchorRatio = connection.toNodeId === pending.connection.nodeId ? pending.connection.anchorRatio : 0.5;
-        const connected = { ...connection, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio };
-        setNodes((currentNodes) => attachNodeToStoryboardRow([...currentNodes, newNode], connected));
-        setConnections((currentConnections) => [...currentConnections, { id: nanoid(), ...connected }]);
-        setSelectedNodeIds(new Set([newNode.id]));
-        setSelectedConnectionId(null);
-        if (nodeType === CanvasNodeType.Drawing) setDrawingNodeId(newNode.id);
-        else if (nodeType === CanvasNodeType.Script) setDialogNodeId(null);
-        else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
-        closeConnectionCreateMenu();
-        setConnecting(null);
-    }, [closeConnectionCreateMenu, config, connectionsRef, defaultDrawingEngine, message, nodesRef, projectId, runtimeStatuses, setConnecting, setConnections, setDialogNodeId, setDrawingNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, tldrawLicenseKey]);
+            const fromHandleId = connection.fromNodeId === pending.connection.nodeId ? pending.connection.handleId : undefined;
+            const toHandleId = connection.toNodeId === pending.connection.nodeId ? pending.connection.handleId : undefined;
+            const fromAnchorRatio = connection.fromNodeId === pending.connection.nodeId ? pending.connection.anchorRatio : 0.5;
+            const toAnchorRatio = connection.toNodeId === pending.connection.nodeId ? pending.connection.anchorRatio : 0.5;
+            const connected = { ...connection, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio };
+            setNodes((currentNodes) => applyNodeConnection([...currentNodes, newNode], connected));
+            setConnections((currentConnections) => [...currentConnections, { id: nanoid(), ...connected }]);
+            setSelectedNodeIds(new Set([newNode.id]));
+            setSelectedConnectionId(null);
+            if (nodeType === CanvasNodeType.Drawing) setDrawingNodeId(newNode.id);
+            else if (nodeType === CanvasNodeType.Script || type === "depth-capture") setDialogNodeId(null);
+            else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
+            closeConnectionCreateMenu();
+            setConnecting(null);
+        },
+        [
+            closeConnectionCreateMenu,
+            config,
+            connectionsRef,
+            defaultDrawingEngine,
+            message,
+            nodesRef,
+            projectId,
+            runtimeStatuses,
+            setConnecting,
+            setConnections,
+            setDialogNodeId,
+            setDrawingNodeId,
+            setNodes,
+            setSelectedConnectionId,
+            setSelectedNodeIds,
+            tldrawLicenseKey,
+        ],
+    );
 
-    const getConnectionCreateDisabledReason = useCallback((type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
-        const nodeType = type;
-        if (nodeType === CanvasNodeType.Config) {
-            if (workflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, workflowProvider)) return translate("canvasPage.connection.runningHubDisabled");
-        }
-        if (pending.batchSourceNodeIds?.length) {
-            if (nodeType === CanvasNodeType.Drawing || nodeType === CanvasNodeType.Config) return translate("canvasPage.connection.batchTypeUnsupported");
-            const pendingNode: CanvasNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: getNodeSpec(nodeType).width, height: getNodeSpec(nodeType).height };
-            const plan = planBatchConnections({ sourceNodeIds: pending.batchSourceNodeIds, targetNodeId: pendingNode.id, nodes: [...nodesRef.current, pendingNode], connections: connectionsRef.current, config, allowCapacityOverflow: true });
-            return plan.connections.length ? "" : plan.skipped[0]?.reason || translate("canvasPage.connection.selectionIncompatible");
-        }
-        const spec = getNodeSpec(nodeType);
-        const basePendingNode: CanvasNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: spec.width, height: spec.height };
-        const connection = normalizeConnection(pending.connection.nodeId, basePendingNode.id, [...nodesRef.current, basePendingNode], pending.connection.handleType);
-        if (!connection) return translate("canvasPage.connection.typeIncompatible");
-        // 新建音频节点还没有模型，按这条连线的输入挑一个接得住的音频模型再校验。
-        const pendingAudioModel = nodeType === CanvasNodeType.Audio
+    const getConnectionCreateDisabledReason = useCallback(
+        (nodeType: ConnectionCreateNodeType, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
+            if (nodeType === "depth-capture") return canCreateDepthCapture(pending, nodesRef.current) ? "" : translate("canvasPage.depthCapture.requiresVideo");
+            if (nodeType === CanvasNodeType.Config) {
+                if (workflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, workflowProvider)) return translate("canvasPage.connection.runningHubDisabled");
+            }
+            if (pending.batchSourceNodeIds?.length) {
+                if (nodeType === CanvasNodeType.Drawing || nodeType === CanvasNodeType.Config) return translate("canvasPage.connection.batchTypeUnsupported");
+                const pendingNode: CanvasNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: getNodeSpec(nodeType).width, height: getNodeSpec(nodeType).height };
+                const plan = planBatchConnections({ sourceNodeIds: pending.batchSourceNodeIds, targetNodeId: pendingNode.id, nodes: [...nodesRef.current, pendingNode], connections: connectionsRef.current, config, allowCapacityOverflow: true });
+                return plan.connections.length ? "" : plan.skipped[0]?.reason || translate("canvasPage.connection.selectionIncompatible");
+            }
+            const spec = getNodeSpec(nodeType);
+            const basePendingNode: CanvasNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: spec.width, height: spec.height };
+            const connection = normalizeConnection(pending.connection.nodeId, basePendingNode.id, [...nodesRef.current, basePendingNode], pending.connection.handleType);
+            if (!connection) return translate("canvasPage.connection.typeIncompatible");
+            // 新建音频节点还没有模型，按这条连线的输入挑一个接得住的音频模型再校验。
+            const pendingAudioModel = nodeType === CanvasNodeType.Audio
             ? audioModelForConnectionInput(config, connectionInputSummary(basePendingNode.id, [...nodesRef.current, basePendingNode], connectionsRef.current, connection))
             : "";
-        const pendingNode: CanvasNodeData = pendingAudioModel ? { ...basePendingNode, metadata: { model: pendingAudioModel, generationMode: "audio" } } : basePendingNode;
-        const pendingNodes = [...nodesRef.current, pendingNode];
-        return canvasConnectionError(config, pendingNodes, connectionsRef.current, connection);
-    }, [config, connectionsRef, nodesRef, runtimeStatuses]);
+            const pendingNode: CanvasNodeData = pendingAudioModel ? { ...basePendingNode, metadata: { model: pendingAudioModel, generationMode: "audio" } } : basePendingNode;
+            const pendingNodes = [...nodesRef.current, pendingNode];
+            return canvasConnectionError(config, pendingNodes, connectionsRef.current, connection);
+        },
+        [config, connectionsRef, nodesRef, runtimeStatuses],
+    );
 
     const getConnectionDropTarget = useCallback((clientX: number, clientY: number, current: ConnectionHandle): ConnectionDropTarget => {
         const cell = batchCellAtPoint(clientX, clientY);
@@ -892,7 +941,20 @@ export function useCanvasConnectionController({
             window.removeEventListener("pointercancel", handlePointerCancel);
             window.removeEventListener("blur", cancel);
         };
-    }, [clearBatchConnection, finishConnection, getBatchConnectionDropTarget, getConnectionDropTarget, openBatchConnectionCreateMenu, previewBatchConnection, releaseBatchPressGuard, screenToCanvas, setConnecting, setContextMenu, submitBatchConnection, updateConnectionReplaceHover]);
+    }, [
+        clearBatchConnection,
+        finishConnection,
+        getBatchConnectionDropTarget,
+        getConnectionDropTarget,
+        openBatchConnectionCreateMenu,
+        previewBatchConnection,
+        releaseBatchPressGuard,
+        screenToCanvas,
+        setConnecting,
+        setContextMenu,
+        submitBatchConnection,
+        updateConnectionReplaceHover,
+    ]);
 
     // 守卫存在 ref 里：上面的 effect 每次渲染都会重新订阅，提交引起的渲染可能落在按下和 click 之间。只在卸载时清掉。
     useEffect(() => releaseBatchPressGuard, [releaseBatchPressGuard]);

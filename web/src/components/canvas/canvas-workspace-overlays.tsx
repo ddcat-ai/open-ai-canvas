@@ -1,7 +1,8 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { Clapperboard, Image as ImageIcon, List, Music2, Pencil, Table2, Video, Workflow as WorkflowIcon, ArrowRightLeft } from "lucide-react";
+import { Clapperboard, Image as ImageIcon, List, Music2, Pencil, Table2, UserRound, Video, Workflow as WorkflowIcon, ArrowRightLeft } from "lucide-react";
 
+import { translate } from "@/i18n";
 import { useCanvasOverlayLayer } from "@/components/canvas/canvas-overlay-layer";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { aceternityMotion } from "@/lib/aceternity-motion";
@@ -204,7 +205,8 @@ function resolveNodePanelWidth(node: CanvasNodeData, viewport: ViewportTransform
     return clamp(Math.round(node.width * viewport.k * 1.5), node.type === CanvasNodeType.Config ? 680 : 720, 920);
 }
 
-type ConnectionCreateNodeType = CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion;
+export type ConnectionCreateNodeType =
+    CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion | "depth-capture";
 
 const CONNECTION_CREATE_OPTIONS: Array<{ type: ConnectionCreateNodeType; title: string; description: string; icon: ReactNode }> = [
     { type: CanvasNodeType.Text, title: "文本生成", description: "引用当前内容，生成或改写文本", icon: <List /> },
@@ -216,6 +218,7 @@ const CONNECTION_CREATE_OPTIONS: Array<{ type: ConnectionCreateNodeType; title: 
     { type: CanvasNodeType.Video, title: "视频生成", description: "结合提示词与参考素材，生成动态视频", icon: <Video /> },
     { type: CanvasNodeType.Audio, title: "音频参考", description: "连接文本或角色卡，创建音频生成节点", icon: <Music2 /> },
     { type: CanvasNodeType.MediaConversion, title: "转换", description: "本地处理图片或视频", icon: <ArrowRightLeft /> },
+    { type: "depth-capture", title: translate("canvasPage.depthCapture.title"), description: translate("canvasPage.depthCapture.description"), icon: <UserRound /> },
 ];
 
 export function CanvasConnectionCreateMenu({
@@ -233,14 +236,8 @@ export function CanvasConnectionCreateMenu({
     viewportSize: { width: number; height: number };
     containerRef: RefObject<HTMLDivElement | null>;
     canCreateDrawing: boolean;
-    getDisabledReason: (
-        type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion,
-        provider?: "runninghub",
-    ) => string;
-    onCreate: (
-        type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion,
-        provider?: "runninghub",
-    ) => void;
+    getDisabledReason: (type: ConnectionCreateNodeType, provider?: "runninghub") => string;
+    onCreate: (type: ConnectionCreateNodeType, provider?: "runninghub") => void;
     onClose: () => void;
 }) {
     const theme = canvasThemes[useActiveTheme()];
@@ -249,7 +246,7 @@ export function CanvasConnectionCreateMenu({
     const [activeOption, setActiveOption] = useState<string | null>(null);
     const lastPointerRef = useRef<Position | null>(null);
     const { bringToFront, zIndex } = useCanvasOverlayLayer("connection-create-menu", "var(--z-modal-overlay)");
-    const options = CONNECTION_CREATE_OPTIONS.filter((option) => canCreateDrawing || option.type !== CanvasNodeType.Drawing);
+    const options = CONNECTION_CREATE_OPTIONS.filter((option) => (canCreateDrawing || option.type !== CanvasNodeType.Drawing) && (option.type !== "depth-capture" || !getDisabledReason(option.type)));
     const active = options.find((option) => option.title === activeOption);
     const activeDisabledReason = active ? getDisabledReason(active.type) : "";
     const menuWidth = Math.min(288, viewportSize.width - 24);

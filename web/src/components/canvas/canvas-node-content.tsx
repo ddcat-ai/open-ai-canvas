@@ -15,7 +15,7 @@ import type { CanvasTheme } from "@/lib/canvas-theme";
 import { formatBytes } from "@/lib/image-utils";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { isResourceUrl } from "@/services/api/resources";
-import { getNodeDefinition } from "@/lib/canvas/node-registry";
+import { getNodeDefinition, getNodeResourceKind } from "@/lib/canvas/node-registry";
 import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasVideoPreviewImage } from "./canvas-video-preview-image";
@@ -96,7 +96,7 @@ export function CanvasNodeContent(props: CanvasNodeContentProps) {
     const hasCustomContent = canvasNodeUsesCustomContent(props.node, props.isEditingContent);
     if (hasCustomContent && props.renderNodeContent) return props.renderNodeContent(props.node);
     if (props.node.type === ART_CRITIQUE_NODE_TYPE) return <ArtCritiqueNodeContent node={props.node} />;
-    if (props.node.type === MEDIA_CONVERSION_NODE_TYPE) return <MediaConversionNodeContent node={props.node} theme={props.theme} />;
+    if (props.node.type === MEDIA_CONVERSION_NODE_TYPE) return <MediaConversionNodeContent node={props.node} theme={props.theme} readOnly={props.contentReadOnly} />;
     if (props.isBatchRoot) return <ImageNodeContent {...props} />;
     if (props.node.metadata?.status === "loading") return <LoadingContent node={props.node} theme={props.theme} onOpenTaskDetails={props.onOpenTaskDetails} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} onReloadResource={props.onReloadResource} onOpenTaskDetails={props.onOpenTaskDetails} />;
@@ -135,7 +135,7 @@ function CanvasNodePreviewContent({ node, theme }: { node: CanvasNodeData; theme
             />
         );
     }
-    if (node.type === CanvasNodeType.Video && (node.metadata?.content || node.metadata?.storageKey)) {
+    if (getNodeResourceKind(node) === "video") {
         return (
             <CanvasVideoPreviewImage
                 node={node}

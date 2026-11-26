@@ -64,6 +64,7 @@
         "mammoth": "^1.12.0",
         "motion": "^12.42.2",
         "nanoid": "^6.0.0",
+        "onnxruntime-web": "1.24.3",
         "papaparse": "5.7.0",
         "pixi-live2d-display": "0.4.0",
         "pixi.js": "6.5.10",

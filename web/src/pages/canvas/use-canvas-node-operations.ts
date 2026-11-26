@@ -8,7 +8,7 @@ import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, getFrameChildIds, getFrameChildren, isFrameNode } from "@/lib/canvas/canvas-frame";
 import { alignCanvasNodes, layoutCanvasAuto, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
-import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
+import { createCanvasNode, createDepthCaptureNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
 import { createCanvasImageEditCopy } from "@/lib/canvas/canvas-image-edit-copy";
 import { copyImageLayerSources } from "@/lib/canvas/canvas-image-layers";
@@ -38,6 +38,7 @@ type UseCanvasNodeOperationsOptions = {
     connectionsRef: { current: CanvasConnection[] };
     selectedNodeIdsRef: { current: Set<string> };
     getCanvasCenter: () => Position;
+    fitCanvasSelection: () => void;
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
@@ -54,6 +55,7 @@ export function useCanvasNodeOperations({
     connectionsRef,
     selectedNodeIdsRef,
     getCanvasCenter,
+    fitCanvasSelection,
     setNodes,
     setConnections,
     setSelectedNodeIds,
@@ -133,31 +135,76 @@ export function useCanvasNodeOperations({
         setSelectedConnectionId(null);
     }, [selectedNodeIdsRef, setSelectedConnectionId, setSelectedNodeIds]);
 
-    const createNode = useCallback((type: CanvasNodeTypeId, position?: Position, workflowProvider?: "runninghub") => {
-        if (type === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
-            message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
-            return;
-        }
-        const selectedWorkflowProvider = type === CanvasNodeType.Config
+    const addDepthCapture = useCallback(
+        (source?: CanvasNodeData, position?: Position) => {
+            const center = position || (source ? { x: source.position.x + source.width + 96 + NODE_DEFAULT_SIZE[CanvasNodeType.MediaConversion].width / 2, y: source.position.y + source.height / 2 } : getCanvasCenter());
+            const node = createDepthCaptureNode(center);
+            commitNodes([...nodesRef.current, node]);
+            if (source) commitConnections([...connectionsRef.current, { id: nanoid(), fromNodeId: source.id, toNodeId: node.id }]);
+            selectNodes(new Set([node.id]));
+            setDialogNodeId(null);
+            if (source && !position) fitCanvasSelection();
+        },
+        [commitConnections, commitNodes, connectionsRef, fitCanvasSelection, getCanvasCenter, nodesRef, selectNodes, setDialogNodeId],
+    );
+
+    const createNode = useCallback(
+        (type: CanvasNodeTypeId, position?: Position, workflowProvider?: "runninghub") => {
+            if (type === "depth-capture") {
+                const selection = selectedNodeIdsRef.current;
+                const source = selection.size === 1 ? nodesRef.current.find((item) => selection.has(item.id) && item.type === CanvasNodeType.Video) : undefined;
+                addDepthCapture(source, position);
+                return;
+            }
+            if (type === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
+                message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
+                return;
+            }
+            const selectedWorkflowProvider = type === CanvasNodeType.Config
             ? workflowProvider || (workflowProviderPluginEnabled(runtimeStatuses, "runninghub") ? "runninghub" : undefined)
             : undefined;
-        if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
-            message.error(translate("canvasPage.connection.runningHubDisabled"));
-            return;
-        }
-        const workflowTitle = type === CanvasNodeType.Config && selectedWorkflowProvider === "runninghub" ? translate("canvasPage.connection.runningHubWorkflow") : undefined;
-        const metadata: CanvasNodeMetadata | undefined = type === CanvasNodeType.Drawing
+            if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
+                message.error(translate("canvasPage.connection.runningHubDisabled"));
+                return;
+            }
+            const workflowTitle = type === CanvasNodeType.Config && selectedWorkflowProvider === "runninghub" ? translate("canvasPage.connection.runningHubWorkflow") : undefined;
+            const metadata: CanvasNodeMetadata | undefined = type === CanvasNodeType.Drawing
             ? { drawingEngine: defaultDrawingEngine }
             : type === CanvasNodeType.Config
                 ? { generationMode: "image", workflowProvider: selectedWorkflowProvider || "model" }
                 : undefined;
-        const node = createCanvasNode(type, position || getCanvasCenter(), metadata);
-        if (workflowTitle) node.title = workflowTitle;
-        commitNodes([...nodesRef.current, node]);
-        selectNodes(new Set([node.id]));
-        if (type === CanvasNodeType.Script) setDialogNodeId(null);
-        if (type !== CanvasNodeType.Text && type !== CanvasNodeType.Script && type !== CanvasNodeType.BatchTable && type !== CanvasNodeType.Audio && type !== CanvasNodeType.Frame && type !== CanvasNodeType.Drawing && type !== CanvasNodeType.MediaConversion) setDialogNodeId(node.id);
-    }, [commitNodes, defaultDrawingEngine, effectiveConfig.runningHub.enabled, effectiveConfig.runningHub.workflows.length, getCanvasCenter, message, nodesRef, runtimeStatuses, selectNodes, setDialogNodeId, tldrawLicenseKey]);
+            const node = createCanvasNode(type, position || getCanvasCenter(), metadata);
+            if (workflowTitle) node.title = workflowTitle;
+            commitNodes([...nodesRef.current, node]);
+            selectNodes(new Set([node.id]));
+            if (type === CanvasNodeType.Script) setDialogNodeId(null);
+            if (
+                node.type !== CanvasNodeType.Text &&
+                node.type !== CanvasNodeType.Script &&
+                node.type !== CanvasNodeType.BatchTable &&
+                node.type !== CanvasNodeType.Audio &&
+                node.type !== CanvasNodeType.Frame &&
+                node.type !== CanvasNodeType.Drawing &&
+                node.type !== CanvasNodeType.MediaConversion
+            )
+                setDialogNodeId(node.id);
+        },
+        [
+            addDepthCapture,
+            commitNodes,
+            defaultDrawingEngine,
+            effectiveConfig.runningHub.enabled,
+            effectiveConfig.runningHub.workflows.length,
+            getCanvasCenter,
+            message,
+            nodesRef,
+            runtimeStatuses,
+            selectedNodeIdsRef,
+            selectNodes,
+            setDialogNodeId,
+            tldrawLicenseKey,
+        ],
+    );
 
     const createFolder = useCallback((position?: Position, linked?: { id: string; projectId: string; title: string; style: CanvasFolderStyle; theme: CanvasFolderTheme; createdAt: string }) => {
         const folder = createCanvasNode(CanvasNodeType.Frame, position || getCanvasCenter(), {
@@ -664,6 +711,7 @@ export function useCanvasNodeOperations({
         copySelectedNodes,
         createFolder,
         createFrameAroundSelection,
+        addDepthCapture,
         createNode,
         createReferenceGroup,
         createStoryboardGroup,

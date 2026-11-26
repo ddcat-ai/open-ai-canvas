@@ -1,3 +1,4 @@
+import { translate } from "@/i18n";
 import { createCanvasReferenceLabeler } from "@/lib/canvas/canvas-reference-slots";
 import { normalizeCharacterImageMentions } from "@/lib/canvas/canvas-character-reference";
 import { canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
@@ -104,6 +105,12 @@ export function applyToolMention(prompt: string, tool: { id: number; type: strin
 
 export function canvasNodeMentionToken(nodeId: string) {
     return `@[node:${nodeId}]`;
+}
+
+export function prefillCanvasDepthReferencePrompt(source: CanvasNodeData, target: CanvasNodeData) {
+    if (source.type !== CanvasNodeType.MediaConversion || !source.metadata?.mediaConversion?.videoDepthOnly || target.type !== CanvasNodeType.Video) return target;
+    if (nodeGenerationPrompt(target).trim() || target.metadata?.composerContent?.trim() || target.metadata?.prompt?.trim() || target.metadata?.promptTemplateOperation) return target;
+    return writeCanvasNodePrompt(target, translate("canvasPage.depthCapture.referencePrompt", { video: canvasNodeMentionToken(source.id) }));
 }
 
 export function canvasReferenceDisplayName(reference: CanvasResourceReference) {
@@ -321,10 +328,28 @@ export function applyCanvasConnectionPromptSync(previousNodes: CanvasNodeData[],
     nextNodes = detachRemovedBatchCellConnections(nextNodes, previousConnections, nextConnections);
     const previousMap = buildCanvasNodeMentionReferenceMap(previousNodes, previousConnections, nextNodes);
     const nextMap = buildCanvasNodeMentionReferenceMap(nextNodes, nextConnections, nextNodes);
+    // 未完成的捕捉还没有素材槽位，断线时也要清理预填的节点引用。
+    const pendingDepthIds = new Set(previousNodes.filter((node) => node.metadata?.mediaConversion?.videoDepthOnly && !getNodeResourceKind(node)).map((node) => node.id));
+    const detachedDepthByTarget = new Map<string, string[]>();
+    if (pendingDepthIds.size) {
+        const retainedIds = new Set(nextConnections.map((connection) => connection.id));
+        for (const edge of previousConnections) {
+            if (!pendingDepthIds.has(edge.fromNodeId) || retainedIds.has(edge.id)) continue;
+            const detached = detachedDepthByTarget.get(edge.toNodeId) || [];
+            detached.push(edge.fromNodeId);
+            detachedDepthByTarget.set(edge.toNodeId, detached);
+        }
+    }
     let changed = false;
     const mapped = nextNodes.map((node) => {
         const previousPrompt = nodeGenerationPrompt(node);
-        const nextPrompt = rewriteCanvasPromptAfterReferenceChange(previousPrompt, previousMap.get(node.id) || [], nextMap.get(node.id) || []);
+        let nextPrompt = rewriteCanvasPromptAfterReferenceChange(previousPrompt, previousMap.get(node.id) || [], nextMap.get(node.id) || []);
+        for (const detachedId of detachedDepthByTarget.get(node.id) || []) {
+            const token = canvasNodeMentionToken(detachedId);
+            if (nextPrompt.includes(token)) {
+                nextPrompt = nextPrompt === translate("canvasPage.depthCapture.referencePrompt", { video: token }) ? "" : compactRemovedCanvasMentionPrompt(removeCanvasMentionToken(nextPrompt, token));
+            }
+        }
         if (nextPrompt === previousPrompt) return node;
         changed = true;
         return writeCanvasNodePrompt(node, nextPrompt, options);
@@ -436,11 +461,11 @@ export function buildCanvasAgentMentionReferences(nodes: CanvasNodeData[]): Canv
                     ? node.metadata.characterCoverUrl
                     : node.type === CanvasNodeType.Drawing
                       ? node.metadata?.drawingPreviewUrl
-                      : node.type === CanvasNodeType.Video
+                      : kind === "video"
                         ? canvasNodeVideoPreviewUrl(node)
                         : node.metadata?.previewContent || node.metadata?.content,
             storageKey: node.metadata?.storageKey,
-            previewStorageKey: node.type === CanvasNodeType.Video ? node.metadata?.videoPreview?.storageKey : undefined,
+            previewStorageKey: kind === "video" ? node.metadata?.videoPreview?.storageKey : undefined,
             drawingId: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingId : undefined,
             drawingRevision: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingRevision : undefined,
             text: node.metadata?.content || nodeGenerationPrompt(node) || node.title,
@@ -601,11 +626,11 @@ function labelResourceNodes(nodes: CanvasNodeData[], active: boolean) {
                         ? node.metadata.characterCoverUrl
                         : node.type === CanvasNodeType.Drawing
                           ? node.metadata?.drawingPreviewUrl
-                          : node.type === CanvasNodeType.Video
+                          : kind === "video"
                             ? canvasNodeVideoPreviewUrl(node)
                             : node.metadata?.previewContent || node.metadata?.content,
                 storageKey: node.metadata?.storageKey,
-                previewStorageKey: node.type === CanvasNodeType.Video ? node.metadata?.videoPreview?.storageKey : undefined,
+                previewStorageKey: kind === "video" ? node.metadata?.videoPreview?.storageKey : undefined,
                 drawingId: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingId : undefined,
                 drawingRevision: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingRevision : undefined,
                 mediaUrl: kind === "audio" ? node.metadata?.content : undefined,

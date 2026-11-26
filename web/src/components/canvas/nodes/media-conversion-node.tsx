@@ -1,8 +1,10 @@
-import { Check, CheckCircle2, ChevronDown, CircleAlert, Download, Image as ImageIcon, LoaderCircle, RefreshCw, Video, ArrowRightLeft } from "lucide-react";
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, CheckCircle2, ChevronDown, CircleAlert, Download, Image as ImageIcon, LoaderCircle, RefreshCw, Video, ArrowRightLeft, PersonStanding } from "lucide-react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
 import { getNodeInputKind } from "@/lib/canvas/node-registry";
+import { videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import {
     createDefaultMediaConversionState,
@@ -16,14 +18,15 @@ import {
 } from "@/lib/media-conversion/contracts";
 import { convertImageLocally, LocalImageConversionError } from "@/lib/media-conversion/local-converter";
 import { getActiveUserScope } from "@/lib/user-scope";
+import { downloadBrowserMedia } from "@/services/browser-download";
 import { runLocalDepthEstimation } from "@/services/depth-runtime";
 import { runLocalLineartEstimation } from "@/services/lineart-runtime";
 import { runLocalPoseEstimation } from "@/services/pose-runtime";
 import { resolveImageUrl, setImageBlob } from "@/services/image-storage";
-import { resolveMediaUrl } from "@/services/file-storage";
+import { resolveMediaUrl, resolveVideoMediaUrl } from "@/services/file-storage";
 import { LocalRuntimeClientError } from "@/services/local-runtime-session";
 import { useLocalRuntimeStore } from "@/stores/use-local-runtime-store";
-import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 
 import { useCanvasNodeActions } from "../canvas-node-action-context";
 import { useUpstreamNodes } from "../canvas-node-graph-context";
@@ -31,13 +34,204 @@ import { useUpstreamNodes } from "../canvas-node-graph-context";
 type MediaConversionNodeContentProps = {
     node: CanvasNodeData;
     theme: CanvasTheme;
+    readOnly?: boolean;
 };
 
 const OPERATIONS = Object.keys(MEDIA_CONVERSION_OPERATION_LABELS) as MediaConversionOperation[];
 // 本机模型服务不随发行版提供，提示里不能指向不存在的启动脚本。
 const LOCAL_RUNTIME_UNAVAILABLE_NOTICE = "未检测到本机模型服务。AI 线稿、深度图和姿态骨架需要另行部署本机模型服务，当前发行版未附带；可先改用灰度图或 Canny 边缘";
 
-export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeContentProps) {
+export function MediaConversionNodeContent({ node, theme, readOnly }: MediaConversionNodeContentProps) {
+    if (node.metadata?.mediaConversion?.videoDepthOnly) return <DepthCaptureContent node={node} theme={theme} state={node.metadata.mediaConversion} readOnly={readOnly} />;
+    return <ConversionContent node={node} theme={theme} />;
+}
+
+function DepthCaptureContent({ node, theme, state, readOnly }: MediaConversionNodeContentProps & { state: MediaConversionNodeState }) {
+    const { t } = useTranslation();
+    const { updateNode } = useCanvasNodeActions();
+    const inputs = useUpstreamNodes(node.id).filter((upstream) => upstream.type === CanvasNodeType.Video);
+    const input = inputs.length === 1 ? inputs[0] : undefined;
+    const fingerprint = input ? mediaConversionSourceFingerprint(input, true) : "";
+    const active = useRef<AbortController | null>(null);
+    const [progress, setProgress] = useState(0);
+    const [showResult, setShowResult] = useState(true);
+    const [previewUrl, setPreviewUrl] = useState("");
+    const [previewError, setPreviewError] = useState("");
+    const resultMatchesInput = Boolean(input && state.sourceNodeId === input.id && state.sourceFingerprint === fingerprint);
+    const savedStatus = state.resultStorageKey ? (resultMatchesInput ? "completed" : "stale") : "idle";
+    const processing = !readOnly && state.status === "processing";
+    const stale = state.status === "stale" || (state.status === "completed" && !resultMatchesInput);
+    const displayResult = Boolean(showResult && state.resultStorageKey);
+    const resultKey = node.metadata?.storageKey || state.resultStorageKey;
+    const previewKey = displayResult ? resultKey : input?.metadata?.storageKey;
+    const previewContent = (displayResult ? node.metadata?.content : input?.metadata?.content) || "";
+
+    const update = useCallback(
+        (patch: Partial<MediaConversionNodeState>, metadata?: CanvasNodeMetadata, expectedStart?: string) => {
+            if (readOnly) return;
+            updateNode?.(node.id, (current) => {
+                const conversion = current.metadata?.mediaConversion;
+                if (!conversion?.videoDepthOnly || (expectedStart && (conversion.status !== "processing" || conversion.startedAt !== expectedStart))) return current;
+                const completedSource = patch.resultStorageKey && conversion.captureInput ? { sourceNodeId: conversion.captureInput.nodeId, sourceFingerprint: conversion.captureInput.fingerprint } : {};
+                const mediaConversion = { ...conversion, ...patch, ...completedSource, captureInput: patch.captureInput, updatedAt: new Date().toISOString() };
+                return { ...current, metadata: { ...current.metadata, ...metadata, mediaConversion } };
+            });
+        },
+        [node.id, readOnly, updateNode],
+    );
+
+    useLayoutEffect(
+        () => () => {
+            active.current?.abort();
+            active.current = null;
+        },
+        [node.id, readOnly],
+    );
+
+    // 同步提升存储键时，输入指纹和 captureInput 在同一画布快照中更新。
+    // 真正的换片、断线或撤销才使运行中的任务失效。
+    useLayoutEffect(() => {
+        if (active.current && (!processing || state.captureInput?.fingerprint !== fingerprint)) {
+            active.current.abort();
+            active.current = null;
+        }
+    }, [fingerprint, processing, state.captureInput?.fingerprint]);
+
+    useEffect(() => {
+        if (processing && !active.current) update({ status: savedStatus });
+        if (state.status === "completed" && !resultMatchesInput) update({ status: "stale" });
+    }, [fingerprint, processing, resultMatchesInput, savedStatus, state.captureInput?.fingerprint, state.status, update]);
+
+    useEffect(() => {
+        let current = true;
+        setPreviewUrl(previewContent);
+        setPreviewError("");
+        if (previewKey) {
+            void resolveVideoMediaUrl(previewKey, previewContent)
+                .then((url) => {
+                    if (current) setPreviewUrl(url);
+                })
+                .catch((error: unknown) => {
+                    if (current) setPreviewError(error instanceof Error ? error.message : String(error));
+                });
+        }
+        return () => {
+            current = false;
+        };
+    }, [previewKey, previewContent]);
+
+    const run = async () => {
+        if (!input || active.current || !updateNode || readOnly) return;
+        const controller = new AbortController();
+        active.current = controller;
+        const startedAt = new Date().toISOString();
+        setProgress(0);
+        update({ status: "processing", captureInput: { nodeId: input.id, fingerprint }, startedAt, errorCode: undefined, errorMessage: undefined });
+        try {
+            const { captureDepthFromNode } = await import("@/services/video-depth-capture");
+            if (controller.signal.aborted) return;
+            const video = await captureDepthFromNode(
+                input,
+                (percent) => {
+                    if (!controller.signal.aborted) setProgress(percent);
+                },
+                controller.signal,
+            );
+            if (controller.signal.aborted) return;
+            update(
+                {
+                    status: "completed",
+                    outputKind: "video",
+                    resultStorageKey: video.storageKey,
+                    resultWidth: video.width,
+                    resultHeight: video.height,
+                },
+                videoMetadata(video),
+                startedAt,
+            );
+            setShowResult(true);
+        } catch (error) {
+            if (!controller.signal.aborted) update({ status: "error", errorCode: "video_depth_capture_failed", errorMessage: error instanceof Error ? error.message : t("canvasPage.depthCapture.failed") }, undefined, startedAt);
+        } finally {
+            if (active.current === controller) active.current = null;
+        }
+    };
+
+    const cancel = () => {
+        active.current?.abort();
+        active.current = null;
+        update({ status: savedStatus });
+    };
+    const notice = state.errorMessage || previewError || (stale ? t("canvasPage.depthCapture.stale") : t("canvasPage.depthCapture.description"));
+    return (
+        <div
+            className="flex h-full w-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-[inherit] p-3"
+            style={{ background: theme.node.panel, color: theme.node.text }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onWheel={(event) => event.stopPropagation()}
+            data-canvas-no-zoom
+        >
+            <div className="flex min-w-0 items-center gap-2 pr-16">
+                <PersonStanding className="size-5 shrink-0" style={{ color: theme.accent.primary }} aria-hidden="true" />
+                <span className="truncate text-[var(--fs-label)] font-semibold">{t("canvasPage.depthCapture.localVideo")}</span>
+            </div>
+            <div className="relative min-h-0 flex-1 overflow-hidden rounded-[var(--r-md)] border" style={{ borderColor: theme.node.edge, background: theme.node.fill }}>
+                {previewUrl ? (
+                    <video
+                        key={previewUrl}
+                        src={previewUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="absolute inset-0 size-full object-contain"
+                        aria-label={t(displayResult ? "canvasPage.depthCapture.result" : "canvasPage.depthCapture.source")}
+                    />
+                ) : (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
+                        <Video className="size-8 opacity-50" aria-hidden="true" />
+                        {!input && t("canvasPage.depthCapture.connectVideo")}
+                    </div>
+                )}
+            </div>
+            {state.resultStorageKey && (
+                <div className="flex items-center gap-1">
+                    <PreviewToggle theme={theme} pressed={!displayResult} label={t("canvasPage.depthCapture.source")} onClick={() => setShowResult(false)} />
+                    <PreviewToggle theme={theme} pressed={displayResult} label={t("canvasPage.depthCapture.result")} onClick={() => setShowResult(true)} />
+                    <button
+                        type="button"
+                        aria-label={t("canvasPage.depthCapture.download")}
+                        title={t("canvasPage.depthCapture.download")}
+                        className="grid h-7 w-8 shrink-0 place-items-center rounded-[var(--r-sm)]"
+                        onClick={() => {
+                            void downloadBrowserMedia({ storageKey: resultKey, url: node.metadata?.content, fileName: `${node.title}.mp4` }).catch((error: unknown) =>
+                                setPreviewError(error instanceof Error ? error.message : t("canvasPage.nodeEditor.downloadFailed")),
+                            );
+                        }}
+                    >
+                        <Download className="size-3.5" aria-hidden="true" />
+                    </button>
+                </div>
+            )}
+            {resultKey?.startsWith("video:") && <small style={{ color: theme.node.muted }}>{t("create.historySync.local")}</small>}
+            {processing && <progress className="w-full" aria-label={t("canvasPage.depthCapture.start")} max={100} value={progress} style={{ accentColor: theme.accent.primary }} />}
+            <button
+                type="button"
+                disabled={readOnly || !updateNode || (!processing && !input)}
+                onClick={processing ? cancel : () => void run()}
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[var(--r-md)] px-3 text-[var(--fs-label)] font-semibold disabled:opacity-50"
+                style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}
+            >
+                {processing && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+                {processing ? `${t("canvasPage.depthCapture.cancel")} · ${Math.round(progress)}%` : t(state.resultStorageKey ? "canvasPage.depthCapture.rerun" : "canvasPage.depthCapture.start")}
+            </button>
+            <div role="status" className="text-[var(--fs-micro)] leading-snug" style={{ color: state.errorMessage || previewError ? "var(--status-error)" : stale ? "var(--status-warning)" : theme.node.muted }}>
+                {notice}
+            </div>
+        </div>
+    );
+}
+
+function ConversionContent({ node, theme }: MediaConversionNodeContentProps) {
     const { updateMetadata, updateNode } = useCanvasNodeActions();
     const upstream = useUpstreamNodes(node.id);
     const localRuntimeConnection = useLocalRuntimeStore((runtime) => runtime.connection);

@@ -22,6 +22,8 @@ const { act, useRef, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { App } = await import("antd");
 const { useCanvasConnectionController } = await import("../../src/pages/canvas/use-canvas-connection-controller");
+const { useCanvasNodeOperations } = await import("../../src/pages/canvas/use-canvas-node-operations");
+const { getAddNodeMenuCommands } = await import("../../src/lib/canvas/tool-registry");
 const { CanvasConnectionDrafts } = await import("../../src/components/canvas/canvas-connection-drafts");
 const { defaultConfig } = await import("../../src/stores/use-config-store");
 const { canvasThemes } = await import("../../src/lib/canvas-theme");
@@ -43,17 +45,22 @@ const nodes: CanvasNodeData[] = [
     { id: "back", title: "后景", type: CanvasNodeType.Text, position: { x: 300, y: 0 }, width: 200, height: 200 },
 ];
 
-async function mount() {
+async function mount(initialNodes = nodes, selected: string[] = []) {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     let controller!: ReturnType<typeof useCanvasConnectionController>;
+    let createNode!: ReturnType<typeof useCanvasNodeOperations>["createNode"];
+    let addDepthCapture!: ReturnType<typeof useCanvasNodeOperations>["addDepthCapture"];
     let edges: CanvasConnection[] = [];
+    let canvasNodes = initialNodes;
+    const fittedSelections: string[][] = [];
     let hit: Element | null = null;
     const originalHit = document.elementFromPoint;
     document.elementFromPoint = () => hit;
     function Harness() {
-        const [items, setNodes] = useState(nodes);
+        const [items, setNodes] = useState(initialNodes);
+        canvasNodes = items;
         const [connections, setConnections] = useState<CanvasConnection[]>([]);
         const nodesRef = useRef(items);
         nodesRef.current = items;
@@ -61,7 +68,26 @@ async function mount() {
         connectionsRef.current = connections;
         const viewportRef = useRef({ x: 0, y: 0, k: 1 });
         const containerRef = useRef<HTMLDivElement>(null);
+        const selectedNodeIdsRef = useRef(new Set(selected));
         edges = connections;
+        ({ createNode, addDepthCapture } = useCanvasNodeOperations({
+            projectId: "test",
+            defaultDrawingEngine: "excalidraw",
+            nodesRef,
+            connectionsRef,
+            selectedNodeIdsRef,
+            getCanvasCenter: () => ({ x: 200, y: 100 }),
+            setNodes,
+            setConnections,
+            setSelectedNodeIds: noop,
+            fitCanvasSelection: () => {
+                fittedSelections.push([...selectedNodeIdsRef.current]);
+            },
+            setSelectedConnectionId: noop,
+            setContextMenu: noop,
+            setDialogNodeId: noop,
+            onNodesDeleted: noop,
+        }));
         controller = useCanvasConnectionController({
             projectId: "test",
             config: defaultConfig,
@@ -112,6 +138,10 @@ async function mount() {
     return {
         host,
         controller: () => controller,
+        createNode: (...args: Parameters<typeof createNode>) => createNode(...args),
+        addDepthCapture: (video: CanvasNodeData) => addDepthCapture(video),
+        nodes: () => canvasNodes,
+        fittedSelections,
         edges: () => edges,
         hit: (id: string | null) => {
             hit = id ? host.querySelector(`[data-node-id="${id}"] span`) : null;
@@ -189,6 +219,84 @@ test("取消不提交连线，空白处释放仍可新增", async () => {
         await h.pointer("pointerup", 900, 900);
         expect(h.edges()).toHaveLength(0);
         expect(h.controller().pendingConnectionCreate).not.toBeNull();
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("从视频输出创建深度动作捕捉，再从深度输出创建视频时预填引用", async () => {
+    const h = await mount([...nodes, { ...nodes[0], id: "video", type: CanvasNodeType.Video }]);
+    try {
+        const pending = { position: { x: 600, y: 100 }, connection: { nodeId: "video", handleType: "source" as const } };
+        expect(h.controller().getConnectionCreateDisabledReason("depth-capture", pending)).toBe("");
+        expect(h.controller().getConnectionCreateDisabledReason("depth-capture", { ...pending, connection: { ...pending.connection, nodeId: "source" } })).not.toBe("");
+        expect(h.controller().getConnectionCreateDisabledReason("depth-capture", { ...pending, connection: { ...pending.connection, handleType: "target" } })).not.toBe("");
+        expect(h.controller().getConnectionCreateDisabledReason("depth-capture", { ...pending, batchSourceNodeIds: ["video", "source"] })).not.toBe("");
+
+        await act(async () => h.controller().createConnectedNode("depth-capture", pending));
+        const capture = h.nodes().at(-1)!;
+        expect(capture.type).toBe(CanvasNodeType.MediaConversion);
+        expect(capture.metadata?.mediaConversion).toEqual({ schemaVersion: 1, operation: "depth", videoDepthOnly: true, status: "idle" });
+        expect(h.edges()[0]).toMatchObject({ fromNodeId: "video", toNodeId: capture.id });
+
+        await act(async () => h.controller().createConnectedNode(CanvasNodeType.Video, { ...pending, connection: { ...pending.connection, nodeId: capture.id } }));
+        const target = h.nodes().at(-1)!;
+        expect(target.type).toBe(CanvasNodeType.Video);
+        expect(target.metadata?.prompt).toContain(`@[node:${capture.id}]`);
+        expect(h.edges()[1]).toMatchObject({ fromNodeId: capture.id, toNodeId: target.id });
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("添加菜单从选中的单个视频创建深度节点，保留右键指定的落点", async () => {
+    const command = getAddNodeMenuCommands().find((item) => item.id === "depth-capture")!;
+    expect(command.section).toBe("node");
+    const h = await mount([{ ...nodes[0], id: "video", type: CanvasNodeType.Video }], ["video"]);
+    try {
+        const position = { x: 900, y: 600 };
+        await act(async () => h.createNode(command.id, position));
+        const capture = h.nodes().at(-1)!;
+        expect(capture.title).toBe(command.label);
+        expect(capture.position).toEqual({ x: position.x - capture.width / 2, y: position.y - capture.height / 2 });
+        expect(h.edges()).toHaveLength(1);
+        expect(h.edges()[0]).toMatchObject({ fromNodeId: "video", toNodeId: capture.id });
+
+        await act(async () => h.createNode(command.id));
+        expect(h.nodes().at(-1)?.metadata?.mediaConversion?.videoDepthOnly).toBe(true);
+        expect(h.edges()).toHaveLength(1);
+        expect(h.fittedSelections).toEqual([]);
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("工具栏从选中视频旁创建深度节点后聚焦该节点", async () => {
+    const video = { ...nodes[0], id: "wide-video", type: CanvasNodeType.Video, width: 2400 };
+    const h = await mount([video], [video.id]);
+    try {
+        await act(async () => h.createNode("depth-capture"));
+        const capture = h.nodes().at(-1)!;
+        expect(capture.position.x).toBeGreaterThan(video.position.x + video.width);
+        expect(h.fittedSelections).toEqual([[capture.id]]);
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("视频快捷工具从实际点击的视频创建深度节点，即使当前选中另一个视频", async () => {
+    const selected = { ...nodes[0], id: "selected-video", type: CanvasNodeType.Video, metadata: { content: "selected.mp4" } };
+    const clicked = { ...selected, id: "clicked-video", position: { x: 1200, y: 500 }, metadata: { storageKey: "resource:clicked" } };
+    const h = await mount([selected, clicked], [selected.id]);
+    try {
+        await act(async () => h.addDepthCapture(clicked));
+        expect(h.nodes()).toHaveLength(3);
+        const capture = h.nodes()[2];
+        expect(capture.metadata?.mediaConversion).toMatchObject({ operation: "depth", videoDepthOnly: true, status: "idle" });
+        expect(h.edges()).toHaveLength(1);
+        expect(h.edges()[0]).toMatchObject({ fromNodeId: clicked.id, toNodeId: capture.id });
+        expect(capture.position.x).toBeGreaterThan(clicked.position.x + clicked.width);
+        expect(h.fittedSelections).toEqual([[capture.id]]);
     } finally {
         await h.dispose();
     }

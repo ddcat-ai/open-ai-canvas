@@ -30,6 +30,7 @@ import {
     Layers,
 } from "lucide-react";
 
+import { translate } from "@/i18n";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { registerToolbarTools, type ToolContext, type ToolDefinition } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType } from "@/types/canvas";
@@ -210,6 +211,19 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         run: (ctx) => ctx.handlers.onNodeRemakeVideo?.(ctx.node!),
     },
     {
+        id: "captureVideoDepth",
+        toolbar: "node-hover",
+        category: "node-state",
+        label: () => translate("canvasPage.depthCapture.description"),
+        displayLabel: () => translate("canvasPage.depthCapture.title"),
+        icon: <UserRound className="size-3.5" />,
+        defaultVisible: true,
+        defaultOrder: 43.5,
+        nodeToolbar: { group: "primary", order: 10 },
+        applicable: (ctx) => !simpleMode(ctx) && Boolean(ctx.handlers.onNodeCaptureVideoDepth) && canRemakeCanvasVideo(ctx.node),
+        run: (ctx) => ctx.handlers.onNodeCaptureVideoDepth?.(ctx.node!),
+    },
+    {
         id: "trimRegenerate",
         toolbar: "node-hover",
         category: "node-state",
@@ -218,7 +232,7 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         icon: (ctx) => (ctx.trimmingVideo ? <LoaderCircle className="size-3.5 animate-spin" /> : <Scissors className="size-3.5" />),
         defaultVisible: true,
         defaultOrder: 44,
-        nodeToolbar: { group: "primary", order: 10, description: "选择一个参考范围，创建待生成视频节点" },
+        nodeToolbar: { group: "primary", order: 11, description: "选择一个参考范围，创建待生成视频节点" },
         applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
         disabled: (ctx) => ctx.extractingAudio || ctx.trimmingVideo,
         run: (ctx) => ctx.handlers.onNodeTrimVideoSegments(ctx.node!),

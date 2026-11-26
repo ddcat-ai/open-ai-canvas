@@ -111,15 +111,22 @@ describe("canvas node toolbar model", () => {
         const ctx = createNodeContext({ id: "video", type: CanvasNodeType.Video, title: "视频", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { content: "video.mp4" } });
         const received: CanvasNodeData[] = [];
         ctx.handlers.onNodeRemakeVideo = (node) => received.push(node);
+        const captured: CanvasNodeData[] = [];
+        ctx.handlers.onNodeCaptureVideoDepth = (node) => captured.push(node);
         const tools = resolveToolbarTools("node-hover", ctx, null);
         const groups = new Map(tools.map((tool) => [tool.id, resolveNodeToolbarPlacement(tool, ctx).group]));
 
         const primary = tools.filter((tool) => groups.get(tool.id) === "primary").sort((left, right) => resolveNodeToolbarPlacement(left, ctx).order - resolveNodeToolbarPlacement(right, ctx).order);
-        expect(primary.map((tool) => tool.id)).toEqual(["remakeVideo", "trimRegenerate"]);
+        expect(primary.map((tool) => tool.id)).toEqual(["remakeVideo", "captureVideoDepth", "trimRegenerate"]);
         expect(primary[0].displayLabel).toBe("视频复刻");
+        const captureLabel = primary[1].displayLabel;
+        expect(typeof captureLabel === "function" ? captureLabel(ctx) : captureLabel).toBe("深度动作捕捉");
         expect(received).toEqual([]);
+        expect(captured).toEqual([]);
         primary[0].run(ctx);
+        primary[1].run(ctx);
         expect(received).toEqual([ctx.node!]);
+        expect(captured).toEqual([ctx.node!]);
         expect([...groups].filter(([, group]) => group === "process").map(([id]) => id)).toEqual(["extractFrames", "extractAudio"]);
         expect(groups.get("download")).toBe("utility");
         expect(groups.has("timeline")).toBe(false);
@@ -129,16 +136,22 @@ describe("canvas node toolbar model", () => {
         expect(groups.get("node-lock")).toBe("more");
     });
 
-    test("remake requires writable canvas and actual video media, not a preview or pending upload", () => {
+    test("remake and depth capture require their own write handlers and a ready source video", () => {
         const ctx = createNodeContext({ id: "upload", type: CanvasNodeType.Video, title: "上传视频", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { storageKey: "resource:original" } });
-        const hasRemake = (context: ToolContext) => resolveToolbarTools("node-hover", context, null).some((tool) => tool.id === "remakeVideo");
-        expect(hasRemake(ctx)).toBe(false);
+        const creationTools = (context: ToolContext) =>
+            resolveToolbarTools("node-hover", context, null)
+                .map((tool) => tool.id)
+                .filter((id) => id === "remakeVideo" || id === "captureVideoDepth");
+        expect(creationTools(ctx)).toEqual([]);
         ctx.handlers.onNodeRemakeVideo = () => {};
-        expect(hasRemake(ctx)).toBe(true);
-        expect(hasRemake({ ...ctx, workspaceMode: "simple" })).toBe(false);
+        expect(creationTools(ctx)).toEqual(["remakeVideo"]);
+        ctx.handlers.onNodeCaptureVideoDepth = () => {};
+        expect(creationTools(ctx)).toContain("captureVideoDepth");
+        expect(creationTools({ ...ctx, workspaceMode: "simple" })).toEqual([]);
         for (const nodeMetadata of [{}, { previewContent: "poster.jpg" }, { storageKey: "resource:old", fileUpload: "uploading" }, { content: "old.mp4", status: "loading" }] as const) {
-            expect(hasRemake({ ...ctx, node: { ...ctx.node!, metadata: nodeMetadata }, nodeMetadata })).toBe(false);
+            expect(creationTools({ ...ctx, node: { ...ctx.node!, metadata: nodeMetadata }, nodeMetadata })).toEqual([]);
         }
+        expect(creationTools({ ...ctx, node: { ...ctx.node!, type: CanvasNodeType.Image } })).toEqual([]);
     });
 
     test("uses the redesigned video terminology from the registry", () => {

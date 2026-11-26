@@ -11,6 +11,7 @@ const scenarios = [
     ["local-ownership", "本地同key替换保留旧读者，删除时回收全部版本且不删被引用原件"],
     ["local-scope", "会话清理只回收本地URL，迟到读取不能跨账号发布"],
     ["upload-errors", "图片永久失败和本地保存失败会回收预览，瞬时失败保留可恢复原件"],
+    ["cancel-upload", "封面上传、视频上传或本地写入期间取消或切换账号，回收临时文件和预览"],
     ["hook-lifecycle", "真实图片lease hook重渲染和减少可见度不破坏旧图，卸载释放"],
 ] as const;
 

@@ -11,9 +11,11 @@ export type MediaConversionOutputKind = "image" | "video";
 export type MediaConversionNodeState = {
     schemaVersion: typeof MEDIA_CONVERSION_SCHEMA_VERSION;
     operation: MediaConversionOperation;
+    videoDepthOnly?: boolean;
     status: MediaConversionStatus;
     sourceNodeId?: string;
     sourceFingerprint?: string;
+    captureInput?: { nodeId: string; fingerprint: string };
     outputKind?: MediaConversionOutputKind;
     resultStorageKey?: string;
     resultWidth?: number;
@@ -51,12 +53,13 @@ export function createDefaultMediaConversionState(): MediaConversionNodeState {
     };
 }
 
-export function mediaConversionSourceFingerprint(node: CanvasNodeData) {
+export function mediaConversionSourceFingerprint(node: CanvasNodeData, videoDepthOnly = false) {
     const metadata = node.metadata;
     const source = [
         node.id,
         metadata?.storageKey || "",
-        compactSource(metadata?.content || metadata?.previewContent || ""),
+        // 视频播放地址会在刷新时更新；已入库的视频使用稳定的资源标识。
+        videoDepthOnly && metadata?.storageKey ? "" : compactSource(metadata?.content || metadata?.previewContent || ""),
         metadata?.mimeType || "",
         metadata?.bytes || "",
         metadata?.naturalWidth || "",

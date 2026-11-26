@@ -89,6 +89,7 @@ export function useCanvasRenderModel({
     const nodeDerivedData = useMemo(() => {
         const collapsedBatchChildIds = new Set<string>();
         const renderHiddenNodeIds = new Set<string>();
+        const runningDepthCaptureIds = new Set<string>();
         const frameChildrenById = new Map<string, CanvasNodeData[]>();
         const canvasImageNodes: CanvasNodeData[] = [];
         const batchChildNodes: CanvasNodeData[] = [];
@@ -97,6 +98,7 @@ export function useCanvasRenderModel({
         const batchChildCountById = new Map<string, number>();
 
         for (const node of nodes) {
+            if (node.metadata?.mediaConversion?.videoDepthOnly && node.metadata.mediaConversion.status === "processing") runningDepthCaptureIds.add(node.id);
             const rootId = node.metadata?.batchRootId;
             const root = rootId ? nodeById.get(rootId) : undefined;
             if (root && !root.metadata?.imageBatchExpanded) {
@@ -136,9 +138,9 @@ export function useCanvasRenderModel({
             batchMotionById.set(node.id, { x: stackX - node.position.x, y: stackY - node.position.y, index: Math.max(index, 0) });
         }
 
-        return { batchChildCountById, batchMotionById, canvasImageNodes, collapsedBatchChildIds, frameChildrenById, renderHiddenNodeIds };
+        return { batchChildCountById, batchMotionById, canvasImageNodes, collapsedBatchChildIds, frameChildrenById, renderHiddenNodeIds, runningDepthCaptureIds };
     }, [collapsingBatchIds, nodeById, nodes]);
-    const { batchChildCountById, batchMotionById, canvasImageNodes, collapsedBatchChildIds, frameChildrenById, renderHiddenNodeIds } = nodeDerivedData;
+    const { batchChildCountById, batchMotionById, canvasImageNodes, collapsedBatchChildIds, frameChildrenById, renderHiddenNodeIds, runningDepthCaptureIds } = nodeDerivedData;
     const connectionLayerBounds = useMemo(() => {
         const padding = 144 / Math.max(viewport.k, 0.05);
         const left = -viewport.x / viewport.k - padding;
@@ -175,7 +177,8 @@ export function useCanvasRenderModel({
         return index;
     }, [layoutNodes]);
     const renderedNodeIdsRef = useRef<Set<string>>(new Set());
-    const forcedRenderNodeIds = useMemo(() => new Set([...selectedNodeIds, ...(dragPreview?.nodeIds || [])]), [dragPreview, selectedNodeIds]);
+    // 捕捉任务由节点持有。平移或缩放时保留执行中的节点，避免卸载并中断推理。
+    const forcedRenderNodeIds = useMemo(() => new Set([...selectedNodeIds, ...(dragPreview?.nodeIds || []), ...runningDepthCaptureIds]), [dragPreview, selectedNodeIds, runningDepthCaptureIds]);
     const candidateNodes = useMemo(() => {
         const frames: CanvasNodeData[] = [];
         const regular: CanvasNodeData[] = [];
@@ -210,13 +213,13 @@ export function useCanvasRenderModel({
         const result = new Map<string, CanvasNodeRenderLOD>();
         for (const node of candidateNodes) {
             // Selection/drag keeps every node visible, not every editor mounted.
-            const editing = selectedNodeIds.size === 1 && selectedNodeIds.has(node.id);
+            const editing = runningDepthCaptureIds.has(node.id) || (selectedNodeIds.size === 1 && selectedNodeIds.has(node.id));
             const inView = intersectsCanvasBounds(canvasNodeBounds(node), renderBounds.view);
             const inEntry = intersectsCanvasBounds(canvasNodeBounds(node), renderBounds.enter);
             result.set(node.id, resolveCanvasNodeLOD(overview, inView, inEntry, editing));
         }
         return result;
-    }, [overview, selectedNodeIds, renderBounds.enter, renderBounds.view, candidateNodes]);
+    }, [overview, selectedNodeIds, runningDepthCaptureIds, renderBounds.enter, renderBounds.view, candidateNodes]);
     useEffect(() => {
         renderedNodeIdsRef.current = new Set(candidateNodes.map((node) => node.id));
     }, [candidateNodes]);

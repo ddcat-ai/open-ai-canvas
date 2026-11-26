@@ -12,9 +12,9 @@ const manifest: PluginManifest = {
     version: "0.1.0",
     publishedAt: "2026-09-08",
     updatedAt: "2026-09-08",
-    description: "在画布中提供图片转换节点，支持灰度、Canny 边缘、AI 线稿、本地 Depth Anything V2 深度图和 OpenPose 姿态骨架。",
+    description: "支持灰度、Canny 边缘、AI 线稿、Depth Anything V2 深度图、OpenPose 姿态骨架，以及视频深度动作捕捉。",
     documentation:
-        "# 媒体转换节点\n\n连接图片到转换节点后，可以在节点内选择灰度图、Canny 边缘、AI 线稿、深度图或姿态骨架。AI 线稿使用本机 ControlNet Aux 预处理模型，深度图使用本机已安装的 Depth Anything V2 Small 模型，姿态骨架使用 ControlNet Aux 的 OpenPose 人体预处理模型运行；这些操作都不会加载 Stable Diffusion 重绘管线。姿态转换只绘制人体骨架，未检测到人物时会跳过并提示。视频转换和透明抠图模型仍在验证，暂时会明确提示不可用。\n\n该插件只读取当前节点的媒体输入，并把结果保存回当前画布节点的本地素材存储。",
+        "# 媒体转换节点\n\n连接图片到转换节点后，可以在节点内选择灰度图、Canny 边缘、AI 线稿、深度图或姿态骨架。AI 线稿使用本机 ControlNet Aux 预处理模型，深度图使用本机已安装的 Depth Anything V2 Small 模型，姿态骨架使用 ControlNet Aux 的 OpenPose 人体预处理模型运行；这些操作都不会加载 Stable Diffusion 重绘管线。姿态转换只绘制人体骨架，未检测到人物时会跳过并提示。透明抠图模型仍在验证。\n\n要从视频提取动作参考，请选中一个视频，在添加节点菜单选择「深度动作捕捉」，再点击「提取深度视频」。节点会在本地逐帧处理，将结果保存到当前画布。连接下游视频节点即可使用这段深度参考。",
     author: "影策团队",
     surfaces: ["node"],
     permissions: ["canvas.read", "canvas.write", "media.read"],

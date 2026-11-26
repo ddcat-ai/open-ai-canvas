@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { canvasConnectionError } from "../src/lib/canvas/canvas-connection-policy";
-import { findPendingMediaConversionInput } from "../src/components/canvas/canvas-node-generation";
+import { canvasConnectionError, connectionInputSummary } from "../src/lib/canvas/canvas-connection-policy";
+import { buildNodeGenerationContext, buildNodeGenerationInputs, findPendingMediaConversionInput } from "../src/components/canvas/canvas-node-generation";
+import { applyCanvasConnectionPromptSync, buildNodeMentionReferences, prefillCanvasDepthReferencePrompt } from "../src/lib/canvas/canvas-resource-references";
+import { nodeGenerationPrompt } from "../src/lib/canvas/generation-contract";
+import { ensureRemoteResourceReferences, normalizeKnownResourceReferences } from "../src/services/user-data-sync-media";
 import { getNodeAcceptedInputKinds, getNodeMaxInputCount, getNodeResourceKind } from "../src/lib/canvas/node-registry";
 import { mediaConversionSourceFingerprint } from "../src/lib/media-conversion/contracts";
 import { convertImageLocally, LocalImageConversionError, transformPixels } from "../src/lib/media-conversion/local-converter";
@@ -77,6 +80,92 @@ describe("本地转换节点注册", () => {
         expect(nodeReferenceImage(node(CanvasNodeType.MediaConversion, "conversion", {
             mediaConversion: { schemaVersion: 1, operation: "grayscale", status: "processing" },
         }))).toBeNull();
+    });
+
+    test("深度捕捉只接受视频，输出在执行前也占用一个视频参考位", () => {
+        const capture = node(CanvasNodeType.MediaConversion, "depth", { mediaConversion: { schemaVersion: 1, operation: "depth", videoDepthOnly: true, status: "idle" } });
+        const image = node(CanvasNodeType.Image, "image");
+        const video = node(CanvasNodeType.Video, "video");
+        const nodes = [capture, image, video];
+        expect(canvasConnectionError(config, nodes, [], { fromNodeId: image.id, toNodeId: capture.id })).toContain("只接受视频");
+        expect(canvasConnectionError(config, nodes, [], { fromNodeId: video.id, toNodeId: capture.id })).toBe("");
+        expect(connectionInputSummary(video.id, nodes, [], { fromNodeId: capture.id, toNodeId: video.id })).toMatchObject({ imageCount: 0, videoCount: 1 });
+        expect(canvasConnectionError(config, nodes, [], { fromNodeId: capture.id, toNodeId: image.id })).toContain("不能连接参考视频");
+        const target = prefillCanvasDepthReferencePrompt(capture, video);
+        const connected = [capture, target];
+        const detached = applyCanvasConnectionPromptSync(connected, [{ id: "link", fromNodeId: capture.id, toNodeId: target.id }], connected, []);
+        expect(nodeGenerationPrompt(detached[1])).not.toContain("@[node:");
+    });
+
+    test("深度输出携带视频和封面，刷新播放地址保留结果，替换输入会阻断下游", () => {
+        const video = node(CanvasNodeType.Video, "input", { storageKey: "file:source", content: "blob:first" });
+        const capture = node(CanvasNodeType.MediaConversion, "capture", {
+            mediaConversion: {
+                schemaVersion: 1,
+                operation: "depth",
+                videoDepthOnly: true,
+                status: "completed",
+                outputKind: "video",
+                resultStorageKey: "file:depth",
+                sourceNodeId: video.id,
+                sourceFingerprint: mediaConversionSourceFingerprint(video, true),
+            },
+            storageKey: "file:depth",
+            mimeType: "video/mp4",
+            durationMs: 500,
+            videoPreview: { content: "blob:poster", storageKey: "image:poster" },
+        });
+        const target = prefillCanvasDepthReferencePrompt(capture, node(CanvasNodeType.Video, "target"));
+        const nodes = [video, capture, target];
+        const edges = [
+            { id: "1", fromNodeId: video.id, toNodeId: capture.id },
+            { id: "2", fromNodeId: capture.id, toNodeId: target.id },
+        ];
+        const prompt = nodeGenerationPrompt(target);
+        expect(prompt).toContain("@[node:capture]");
+        const edited = node(CanvasNodeType.Video, "edited", { composerContent: "已有提示词" });
+        expect(prefillCanvasDepthReferencePrompt(capture, edited)).toBe(edited);
+        video.metadata!.content = "blob:reloaded";
+        expect(buildNodeGenerationInputs(target.id, nodes, edges)).toMatchObject([{ type: "video", video: { storageKey: "file:depth", durationMs: 500 } }]);
+        expect(buildNodeMentionReferences(target, nodes, edges)).toMatchObject([{ label: "视频1", previewUrl: "blob:poster", previewStorageKey: "image:poster" }]);
+        const context = buildNodeGenerationContext(target.id, nodes, edges, prompt, []);
+        expect(context.referenceVideos).toHaveLength(1);
+        expect(context.referenceImages).toHaveLength(0);
+        video.metadata!.storageKey = "file:replacement";
+        expect(() => buildNodeGenerationContext(target.id, nodes, edges, prompt, [])).toThrow("完成后才能执行下游生成");
+    });
+
+    test("同步上传处理中的源片与已完成的结果，同时保留真实的换片状态", async () => {
+        const source = node(CanvasNodeType.Video, "source", { storageKey: "video:scope:original", content: "blob:source" });
+        const fingerprint = mediaConversionSourceFingerprint(source, true);
+        const capture = node(CanvasNodeType.MediaConversion, "depth", {
+            storageKey: "video:scope:depth",
+            content: "blob:depth",
+            mediaConversion: {
+                schemaVersion: 1,
+                operation: "depth",
+                videoDepthOnly: true,
+                outputKind: "video",
+                status: "processing",
+                sourceNodeId: source.id,
+                sourceFingerprint: fingerprint,
+                captureInput: { nodeId: source.id, fingerprint },
+                resultStorageKey: "video:scope:depth",
+            },
+        });
+        const project = { nodes: [source, capture] };
+        const uploaded = new Map([
+            ["video:scope:original", "resource:source"],
+            ["video:scope:depth", "resource:depth"],
+        ]);
+        const promoted = await ensureRemoteResourceReferences(project, uploaded);
+        const state = promoted.nodes[1].metadata!.mediaConversion!;
+        const nextFingerprint = mediaConversionSourceFingerprint(promoted.nodes[0], true);
+        expect(state).toMatchObject({ sourceFingerprint: nextFingerprint, captureInput: { fingerprint: nextFingerprint }, resultStorageKey: "resource:depth" });
+        expect(normalizeKnownResourceReferences(project, uploaded)).toEqual(promoted);
+        expect(capture.metadata!.mediaConversion!.sourceFingerprint).toBe(fingerprint);
+        capture.metadata!.mediaConversion!.sourceFingerprint = "an-older-input";
+        expect(normalizeKnownResourceReferences(project, uploaded).nodes[1].metadata!.mediaConversion!.sourceFingerprint).toBe("an-older-input");
     });
 });
 

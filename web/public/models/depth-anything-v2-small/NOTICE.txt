@@ -1,0 +1,12 @@
+Depth Anything V2 Small
+
+Model authors: Lihe Yang, Bingyi Kang, Zilong Huang, Xiaogang Xu,
+Jiashi Feng and Hengshuang Zhao.
+Original project: https://github.com/DepthAnything/Depth-Anything-V2
+Model license: Apache License 2.0 (LICENSE.txt).
+
+This directory redistributes the unmodified quantized ONNX export from
+https://huggingface.co/onnx-community/depth-anything-v2-small
+Revision: 4472b7362082ad9968fee890ca0f1e5aca36b93d
+Source path: onnx/model_quantized.onnx
+SHA-256: fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d

@@ -1,4 +1,4 @@
-import type { CanvasNodeData, CanvasNodeTypeId } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeTypeId } from "@/types/canvas";
 import type { PluginCanvasNodeContribution } from "@/lib/plugins/plugin-types";
 
 import { canvasNodeDefinitionFromPlugin, type CanvasNodeDefinition } from "./node-definition";
@@ -107,8 +107,11 @@ export function getNodeGenerationMode(node: CanvasNodeData) {
 }
 
 /** 该节点作为上游输入被计数时的类别，不参与计数返回 undefined */
-export function getNodeInputKind(type: CanvasNodeTypeId) {
-    return definitions.get(type)?.inputKind;
+export function getNodeInputKind(node: CanvasNodeData | CanvasNodeTypeId) {
+    if (typeof node === "string") return definitions.get(node)?.inputKind;
+    const conversion = node.metadata?.mediaConversion;
+    if (node.type === CanvasNodeType.MediaConversion && (conversion?.videoDepthOnly || (conversion?.status === "completed" && conversion.outputKind === "video"))) return "video";
+    return definitions.get(node.type)?.inputKind;
 }
 
 export function getNodeAcceptedInputKind(type: CanvasNodeTypeId) {

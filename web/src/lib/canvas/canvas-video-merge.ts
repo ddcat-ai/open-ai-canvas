@@ -10,6 +10,7 @@ export type MergeVideoInput = { id: string; url?: string; storageKey?: string };
 export type MergeVideoProgress = { phase: "loading" | "reading" | "encoding"; progress: number };
 
 const FFMPEG_IDLE_MS = 30_000;
+export const canvasFFmpegAssets = { coreURL: ffmpegCoreURL, wasmURL: ffmpegWasmURL };
 const FFMPEG_LOAD_ERROR = "浏览器视频转码组件（FFmpeg.wasm）加载失败，请刷新页面后重试；自部署时确认前端 /assets 下的 ffmpeg-core 文件能访问（这一步在浏览器执行，与服务器是否安装 FFmpeg 无关）";
 
 let ffmpegInstance: FFmpeg | null = null;
@@ -24,7 +25,7 @@ export async function loadFFmpeg(onProgress?: (progress: MergeVideoProgress) => 
     const ffmpeg = new FFmpeg();
     try {
         onProgress?.({ phase: "loading", progress: 0 });
-        await ffmpeg.load({ coreURL: ffmpegCoreURL, wasmURL: ffmpegWasmURL });
+        await ffmpeg.load(canvasFFmpegAssets);
         ffmpegInstance = ffmpeg;
         return ffmpeg;
     } catch (cause) {

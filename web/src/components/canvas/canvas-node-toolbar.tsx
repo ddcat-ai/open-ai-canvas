@@ -66,6 +66,7 @@ type CanvasNodeToolbarProps = {
     onExtractVideoFrames: (node: CanvasNodeData) => void;
     onExtractAudioFromVideo: (node: CanvasNodeData) => void;
     onRemakeVideo?: (node: CanvasNodeData) => void;
+    onCaptureVideoDepth?: (node: CanvasNodeData) => void;
     onTrimVideoSegments: (node: CanvasNodeData) => void;
     onEnhanceVideo?: (node: CanvasNodeData) => void;
     onDepthVideo?: (node: CanvasNodeData) => void;
@@ -141,6 +142,7 @@ export function CanvasNodeToolbar({
     onExtractVideoFrames,
     onExtractAudioFromVideo,
     onRemakeVideo,
+    onCaptureVideoDepth,
     onTrimVideoSegments,
     onEnhanceVideo,
     onDepthVideo,
@@ -339,6 +341,7 @@ export function CanvasNodeToolbar({
         onNodeExtractVideoFrames: onExtractVideoFrames,
         onNodeExtractAudioFromVideo: onExtractAudioFromVideo,
         onNodeRemakeVideo: onRemakeVideo,
+        onNodeCaptureVideoDepth: onCaptureVideoDepth,
         onNodeTrimVideoSegments: onTrimVideoSegments,
         onNodeEnhanceVideo: onEnhanceVideo,
         onNodeDepthVideo: onDepthVideo,
@@ -397,7 +400,7 @@ export function CanvasNodeToolbar({
     const narrow = layoutLevel >= 2;
     const inGroup = (group: NodeToolbarGroup) => allTools.filter((tool) => tool.group === group).sort(compareToolbarTools);
     const primary = inGroup("primary");
-    const primaryTools = narrow ? primary.filter((tool, index) => index === 0 || tool.id === "rotateClockwise" || tool.id === "rotateCounterclockwise" || tool.id === "remakeVideo" || tool.id === "trimRegenerate") : primary;
+    const primaryTools = narrow ? primary.filter((tool, index) => index === 0 || ["rotateClockwise", "rotateCounterclockwise", "remakeVideo", "captureVideoDepth", "trimRegenerate"].includes(tool.id)) : primary;
     const adjustTools = compact ? [] : inGroup("adjust");
     const cameraTools = compact ? [] : inGroup("camera");
     const showImagePresets = hasImage && !simpleMode;

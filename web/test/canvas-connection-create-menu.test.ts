@@ -11,8 +11,12 @@ test("connection menu omits the header and provides descriptions for every optio
     expect(component).not.toContain("ChevronRight");
     expect(component).not.toContain("absolute inset-x-8 top-0 h-px");
     const list = component.slice(component.indexOf("const CONNECTION_CREATE_OPTIONS"), component.indexOf("export function CanvasConnectionCreateMenu("));
-    const options = list.match(/\{ type: CanvasNodeType\.\w+, title: "[^"]+", description: "[^"]+"/g) || [];
-    expect(options).toHaveLength(9);
+    const options = list.split("\n").filter((line) => line.trimStart().startsWith("{ type:"));
+    expect(options).toHaveLength(10);
+    for (const option of options) {
+        expect(option).toMatch(/title: (?:translate\()?"[^"]+"/);
+        expect(option).toMatch(/description: (?:translate\()?"[^"]+"/);
+    }
     expect(list).toContain('title: "批量创作表"');
     expect(list).toContain("type: CanvasNodeType.BatchTable");
     expect(component).toContain("onCreate(option.type)");

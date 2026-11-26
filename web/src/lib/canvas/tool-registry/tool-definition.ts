@@ -94,6 +94,7 @@ export type ToolbarHandlers = {
     onNodeVideoBreakdown: (node: CanvasNodeData, kind: "script" | "viral") => void;
     onNodeExtractAudioFromVideo: (node: CanvasNodeData) => void;
     onNodeRemakeVideo?: (node: CanvasNodeData) => void;
+    onNodeCaptureVideoDepth?: (node: CanvasNodeData) => void;
     onNodeTrimVideoSegments: (node: CanvasNodeData) => void;
     /** 视频画质增强；只在存在 processing 视频模型时由项目页提供。 */
     onNodeEnhanceVideo?: (node: CanvasNodeData) => void;

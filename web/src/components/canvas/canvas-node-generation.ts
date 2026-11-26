@@ -184,7 +184,13 @@ export function findPendingMediaConversionInput(nodeId: string, nodes: CanvasNod
                 .filter((input): input is CanvasNodeData => Boolean(input && (input.type === CanvasNodeType.Image || input.type === CanvasNodeType.Video)));
             const sourceInput = sourceInputs[0];
             const ready =
-                state?.status === "completed" && Boolean(state.resultStorageKey) && sourceInputs.length === 1 && Boolean(sourceInput) && state.sourceNodeId === sourceInput?.id && state.sourceFingerprint === mediaConversionSourceFingerprint(sourceInput!);
+                state?.status === "completed" &&
+                Boolean(state.resultStorageKey) &&
+                sourceInputs.length === 1 &&
+                sourceInput &&
+                (!state.videoDepthOnly || sourceInput.type === CanvasNodeType.Video) &&
+                state.sourceNodeId === sourceInput.id &&
+                state.sourceFingerprint === mediaConversionSourceFingerprint(sourceInput, state.videoDepthOnly);
             if (!ready) return source;
         }
         connections.filter((connection) => connection.toNodeId === sourceId).forEach((connection) => queue.push(connection.fromNodeId));
@@ -767,7 +773,7 @@ function readReferenceImage(node: CanvasNodeData, nodes: CanvasNodeData[], conne
 }
 
 function readReferenceVideo(node: CanvasNodeData): ReferenceVideo | null {
-    if (node.type !== CanvasNodeType.Video || (!node.metadata?.content && !node.metadata?.storageKey)) return null;
+    if (getNodeResourceKind(node) !== "video" || !node.metadata || (!node.metadata.content && !node.metadata.storageKey)) return null;
     return {
         id: node.id,
         name: `${node.title || node.id}.mp4`,

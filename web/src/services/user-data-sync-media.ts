@@ -6,6 +6,8 @@ import { getResourceBlob, isResourceUrl, resourceFileUrl, resourceIdFromStorageK
 import { getImageBlob } from "@/services/image-storage";
 import { getMediaBlob } from "@/services/file-storage";
 import { rebaseCanvasBatchInputSignatures } from "@/lib/canvas/canvas-batch-input-signature";
+import { mediaConversionSourceFingerprint } from "@/lib/media-conversion/contracts";
+import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 export function numberValue(value: unknown) {
     const number = Number(value);
@@ -75,7 +77,7 @@ export async function ensureRemoteResourceReferences<T>(value: T, uploaded = new
     assertSession?.();
     const prepared = await ensureRemoteResourceReferencesValue(value, uploaded, onUploaded, preserveTextContent, assertSession);
     assertSession?.();
-    return rebaseCanvasBatchInputSignatures(value, prepared, uploaded);
+    return rebaseCanvasMediaReferences(value, prepared, uploaded);
 }
 
 async function ensureRemoteResourceReferencesValue<T>(value: T, uploaded: Map<string, string>, onUploaded?: () => void, preserveTextContent = false, assertSession?: () => void): Promise<T> {
@@ -133,7 +135,41 @@ async function ensureRemoteResourceReferencesValue<T>(value: T, uploaded: Map<st
 // Compare live snapshots using known resource identities without uploading newer media.
 export function normalizeKnownResourceReferences<T>(value: T, uploaded: ReadonlyMap<string, string> = new Map(), preserveTextContent = false): T {
     const prepared = normalizeKnownResourceReferencesValue(value, uploaded, preserveTextContent);
-    return rebaseCanvasBatchInputSignatures(value, prepared, uploaded);
+    return rebaseCanvasMediaReferences(value, prepared, uploaded);
+}
+
+function hasCanvasNodes(value: unknown): value is { nodes: CanvasNodeData[] } {
+    return typeof value === "object" && value !== null && "nodes" in value && Array.isArray(value.nodes);
+}
+
+function rebaseCanvasMediaReferences<T>(before: T, prepared: T, uploaded: ReadonlyMap<string, string>): T {
+    const result = rebaseCanvasBatchInputSignatures(before, prepared, uploaded);
+    if (!uploaded.size || !hasCanvasNodes(before) || !hasCanvasNodes(result)) return result;
+    const captures = result.nodes.filter((node) => node?.type === CanvasNodeType.MediaConversion && node.metadata?.mediaConversion?.videoDepthOnly);
+    if (!captures.length) return result;
+    const beforeById = new Map(before.nodes.map((node) => [node.id, node]));
+    const afterById = new Map(result.nodes.map((node) => [node.id, node]));
+    for (const node of captures) {
+        const state = node.metadata!.mediaConversion!;
+        if (state.sourceNodeId && state.sourceFingerprint) state.sourceFingerprint = promotedFingerprint(state.sourceNodeId, state.sourceFingerprint);
+        if (state.captureInput) state.captureInput.fingerprint = promotedFingerprint(state.captureInput.nodeId, state.captureInput.fingerprint);
+        if (state.resultStorageKey && node.metadata?.storageKey && uploaded.get(state.resultStorageKey) === node.metadata.storageKey) {
+            state.resultStorageKey = node.metadata.storageKey;
+        }
+    }
+    return result;
+
+    function promotedFingerprint(sourceId: string, fingerprint: string) {
+        const source = beforeById.get(sourceId);
+        const promoted = afterById.get(sourceId);
+        const oldKey = source?.metadata?.storageKey || source?.metadata?.content;
+        const newKey = promoted?.metadata?.storageKey;
+        // 只为此次同步确认的同一份视频换指纹，不让已被替换的输入重新变为可用。
+        if (source && promoted && oldKey && newKey && uploaded.get(oldKey) === newKey && fingerprint === mediaConversionSourceFingerprint(source, true)) {
+            return mediaConversionSourceFingerprint(promoted, true);
+        }
+        return fingerprint;
+    }
 }
 
 function normalizeKnownResourceReferencesValue<T>(value: T, uploaded: ReadonlyMap<string, string>, preserveTextContent: boolean): T {
