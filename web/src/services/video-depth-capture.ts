@@ -65,6 +65,9 @@ async function renderDepthVideo(source: Blob, durationMs: number | undefined, pr
                 String(BATCH_FRAMES),
                 "-q:v",
                 "3",
+                // FFmpeg.wasm 的 MJPEG 最优 Huffman 编码会在部分视频帧上发生内存越界。
+                "-huffman",
+                "default",
                 "frame-%04d.jpg",
             ]);
             const frames = (await ffmpeg.listDir("/"))

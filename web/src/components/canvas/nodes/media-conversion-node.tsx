@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { getNodeInputKind } from "@/lib/canvas/node-registry";
 import { videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import type { CanvasTheme } from "@/lib/canvas-theme";
+import { sanitizeUserVisibleError } from "@/lib/generation-error";
 import {
     createDefaultMediaConversionState,
     isLocalImageOperation,
@@ -151,7 +152,11 @@ function DepthCaptureContent({ node, theme, state, readOnly }: MediaConversionNo
             );
             setShowResult(true);
         } catch (error) {
-            if (!controller.signal.aborted) update({ status: "error", errorCode: "video_depth_capture_failed", errorMessage: error instanceof Error ? error.message : t("canvasPage.depthCapture.failed") }, undefined, startedAt);
+            if (!controller.signal.aborted) {
+                const detail = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+                const errorMessage = sanitizeUserVisibleError(detail.trim()) || t("canvasPage.depthCapture.failed");
+                update({ status: "error", errorCode: "video_depth_capture_failed", errorMessage }, undefined, startedAt);
+            }
         } finally {
             if (active.current === controller) active.current = null;
         }
