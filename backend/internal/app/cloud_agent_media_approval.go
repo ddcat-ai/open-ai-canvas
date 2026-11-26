@@ -113,6 +113,9 @@ func applyCloudAgentMediaApprovalSettings(args *cloudAgentMediaArgs, settings Cl
 	args.Size, args.ImageResolution, args.Quality = settings.Size, settings.ImageResolution, settings.Quality
 	args.ImageParameters = settings.ImageParameters
 	if args.Mode == "video" {
+		if args.VideoTarget != nil && args.VideoTarget.Kind == "drama_segment" {
+			args.VideoTarget.Kind = "canvas_edit"
+		}
 		if settings.DurationSeconds != nil {
 			if *settings.DurationSeconds < 0 {
 				return BadAuthRequest("视频时长不能为负数")

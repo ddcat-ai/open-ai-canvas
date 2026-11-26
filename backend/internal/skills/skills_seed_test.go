@@ -5,9 +5,11 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"yingce/backend/builtin"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/production"
 
 	"gorm.io/gorm"
 )
@@ -70,6 +72,53 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 	}
 	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-1) {
 		t.Fatalf("deleted or disabled seeds returned: %d %v", active, err)
+	}
+}
+
+func TestInstalledDramaWorkflowUpgradeExposesStudioMethods(t *testing.T) {
+	svc, db := newCatalogTest(t)
+	const workflowID = "yingce-short-drama-workflow"
+	const oldBody = "# 影策短剧制作工作流\n\n制作短剧。\n"
+	oldArchive, err := archiveFromMarkdown([]byte(oldBody), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldArchive.Metadata.Version = "1.5.1"
+	if err := svc.createSeedSkill(builtinSkillPackage{skill: model.Skill{ID: workflowID, OwnerID: "yingce-system", SourceType: "builtin", Source: 3, Status: model.SkillStatusEnabled, Instruction: oldBody}, archive: oldArchive}); err != nil {
+		t.Fatal(err)
+	}
+	createSkillTestUser(t, db, "studio-reader", model.UserRoleUser, model.UserStatusActive)
+	previous, err := svc.SetSkillAdded("studio-reader", workflowID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := svc.AddedSkills("studio-reader")
+	if err != nil || len(installed) != 1 || installed[0].SkillID != workflowID || installed[0].VersionID == previous.VersionID || installed[0].Version == previous.Version {
+		t.Fatalf("installed workflow after upgrade: %+v, %v", installed, err)
+	}
+	version, err := svc.repo.SkillVersion(previous.VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFile, err := svc.readSkillArchiveEntry(version, "SKILL.md")
+	if err != nil || string(oldFile) != oldBody {
+		t.Fatalf("previous version after upgrade: %q, %v", oldFile, err)
+	}
+	files, err := svc.SkillPackageFiles("studio-reader", workflowID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"references/studio-storyboard.md", "references/studio-segment-prompt.md"} {
+		if !slices.ContainsFunc(files, func(file SkillPackageFileItem) bool { return file.Path == path && file.Kind == "markdown" }) {
+			t.Fatalf("writing method unavailable in file picker: %s", path)
+		}
+		file, err := svc.SkillPackageFile("studio-reader", workflowID, path)
+		if err != nil || file.Binary || file.Content == "" || utf8.RuneCountInString(file.Content) > production.MaxWritingSkillRunes {
+			t.Fatalf("writing method unreadable or too large for a studio step: %s, %v", path, err)
+		}
 	}
 }
 

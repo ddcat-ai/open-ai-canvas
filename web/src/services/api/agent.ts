@@ -114,6 +114,7 @@ export type AgentRun = {
     createdAt: string;
     updatedAt: string;
     skills?: Array<{ id: string; name: string; version: string; hash: string }>;
+    readableSkillCount?: number;
     events?: AgentEvent[];
     eventCount?: number;
     latestSeq?: number;

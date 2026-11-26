@@ -36,6 +36,7 @@ type cloudAgentPreparedMedia struct {
 	Input              map[string]any       `json:"input,omitempty"`
 	ResourceSignatures map[string]string    `json:"resourceSignatures,omitempty"`
 	CharacterVersions  map[string]string    `json:"characterVersions,omitempty"`
+	DramaVideoHash     string               `json:"dramaVideoHash,omitempty"`
 }
 
 func (p *cloudAgentPreparedMedia) publicView() *cloudAgentPreparedMedia {
@@ -202,6 +203,9 @@ func prepareCloudAgentMediaApproval(repo *repository.Repository, userID string, 
 	}
 	prepared := &cloudAgentPreparedMedia{Version: 1, GenerationID: newID(), DependencyHash: dependency, ResolvedHash: resolved, QuoteHash: cloudAgentQuoteHash(order), Input: request.Input, ResourceSignatures: map[string]string{}, Quote: cloudAgentMediaQuote{ID: newID(), ExpiresAt: time.Now().UTC().Add(cloudAgentMediaQuoteLifetime)}}
 	prepared.CharacterVersions = plan.Args.CharacterVersions
+	if plan.Args.dramaVideo != nil {
+		prepared.DramaVideoHash = plan.Args.dramaVideo.Hash
+	}
 	if order != nil {
 		prepared.Quote.AmountMicrocredits, prepared.Quote.BillingMode = order.AmountMicrocredits, order.BillingMode
 		prepared.Quote.PriceVersion, prepared.Quote.PriceTierID, prepared.Quote.PriceTierVersion = order.PriceVersion, order.PriceTierID, order.PriceTierVersion

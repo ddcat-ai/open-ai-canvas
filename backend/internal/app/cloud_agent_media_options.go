@@ -15,6 +15,9 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 	if err := validateCloudAgentMediaConfigurationChange(a, state); err != nil {
 		return err
 	}
+	if a.VideoTarget != nil && a.VideoTarget.Kind == "drama_segment" {
+		return validateCloudAgentModelSelection(raw, *a)
+	}
 	selection, options, err := cloudAgentMediaDraftConfiguration(*a, doc)
 	if err != nil {
 		return err

@@ -50,6 +50,26 @@ func TestCloudAgentMediaReferencePrompt(t *testing.T) {
 	}
 }
 
+func TestCloudAgentMediaReferenceAliasesResolveOnceAgainstActualSlots(t *testing.T) {
+	refs := map[string]any{
+		"referenceImages": []any{
+			map[string]any{"storageKey": "hall", "name": "李"},
+			map[string]any{"storageKey": "actor", "name": "李浩", "canvasReferenceKind": "character"},
+			map[string]any{"storageKey": "baton", "name": "图片2"},
+		},
+		"referenceAudios": []any{map[string]any{"storageKey": "voice", "name": "李浩"}},
+	}
+	for _, prompt := range []string{"看@角色1", "看@角色20", "画内@李浩停步"} {
+		if _, err := cloudAgentMediaReferencePrompt(prompt, refs); err == nil {
+			t.Fatalf("unknown or ambiguous alias accepted: %q", prompt)
+		}
+	}
+	got, err := cloudAgentMediaReferencePrompt("让@角色2靠近@李，听@音频1，沿用@图片3。", refs)
+	if err != nil || got != "让@图片2靠近@图片1，听@音频1，沿用@图片3。" {
+		t.Fatalf("resolved aliases = %q, %v", got, err)
+	}
+}
+
 func TestCloudAgentMediaComposerPromptUsesUnifiedImageSlots(t *testing.T) {
 	refs := map[string]any{
 		"referenceImages": []any{

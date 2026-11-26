@@ -32,7 +32,8 @@ var dramaStudioParameters = []dramaStudioParameter{
 	{name: "pacing", label: "镜头节奏", text: func(settings *DramaSettings) *string { return &settings.Storyboard.Pacing }, options: []string{production.PacingRapid, production.PacingFast, production.PacingStandard, production.PacingRelaxed, production.PacingSlow}},
 	{name: "reviewMode", label: "审阅方式", text: func(settings *DramaSettings) *string { return &settings.ReviewMode }, options: []string{DramaReviewSample, DramaReviewEvery, DramaReviewAuto}},
 	{name: "mediaMode", label: "素材生成方式", text: func(settings *DramaSettings) *string { return &settings.MediaMode }, options: []string{DramaMediaManual, DramaMediaAuto}},
-	{name: "videoContinuity", label: "段落衔接", text: func(settings *DramaSettings) *string { return &settings.VideoContinuity }, options: []string{DramaContinuityTailFrame, DramaContinuityParallel}},
+	{name: "videoContinuity", label: "段落衔接", text: func(settings *DramaSettings) *string { return &settings.VideoContinuity }, options: []string{DramaContinuityScene, DramaContinuityTailFrame, DramaContinuityParallel}},
+	{name: "soundMode", label: "视频声音", text: func(settings *DramaSettings) *string { return &settings.SoundMode }, options: []string{production.SoundOnSet, production.SoundAsWritten, production.SoundSilent}},
 	{name: "videoResolution", label: "视频分辨率", text: func(settings *DramaSettings) *string { return &settings.VideoResolution }},
 }
 

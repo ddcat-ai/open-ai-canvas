@@ -31,9 +31,7 @@ var cloudAgentStructuredProjectors = map[string]cloudAgentStructuredProjector{
 	},
 }
 
-// cloudAgentNodeHash 是单个节点内容的版本号。分镜/批量表的读写只作用在一个节点上，
-// 用它做并发校验：用户删改其它节点不会让 Agent 对这个节点的修改失效；
-// 这个节点本身被改过（或被删掉）时才拒绝写入。
+// cloudAgentNodeHash 为单节点内容编辑提供并发校验。跨节点的分镜绑定使用全画布快照。
 func cloudAgentNodeHash(doc map[string]any, nodeID string) string {
 	for _, node := range creationMaps(doc["nodes"]) {
 		if stringValue(node["id"]) == nodeID {
@@ -570,7 +568,7 @@ func cloudAgentStoryboardState(storyboard map[string]any, offset int, precise bo
 			break
 		}
 		item := map[string]any{}
-		fields := []string{"id", "shotNumber", "durationSeconds", "plotDescription", "imageNodeId", "videoNodeId"}
+		fields := []string{"id", "shotNumber", "durationSeconds", "plotDescription", "imageNodeId", "videoNodeId", "continuityFromRowId"}
 		if precise {
 			fields = append(fields, "videoMotionPrompt", "imageGenerationPrompt", "dialogue", "narrativeIntent", "viewerPOV", "performanceBlocking", "shotSize", "emotion", "lightingAndAtmosphere", "audioEffects", "camera", "motion", "timeBeats", "mustHave", "optionalDetails", "continuityOut", "negativePrompt")
 		}
