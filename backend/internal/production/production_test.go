@@ -1,6 +1,7 @@
 package production
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -412,6 +413,26 @@ func TestSegmentWriterKeepsTimingAndHonorsSilentSkillPriority(t *testing.T) {
 	}
 }
 
+func TestSegmentWriterBudgetsForTheVideoModel(t *testing.T) {
+	in := SegmentPromptInput{GenerateAudio: true, Count: 1, Shots: []SegmentShot{
+		{DurationMs: 2800, Camera: "固定", Speaker: "甲", Dialogue: "还有谁没领到？"},
+		{DurationMs: 2100, Camera: "固定", Speaker: "乙", Dialogue: "我娘。"},
+	}, References: []SegmentReference{{Name: "甲", Kind: "character", Label: "参考图1"}}}
+	for _, limit := range []int{0, 500, 10800} {
+		in.MaxChars = limit
+		in.References[0].Detail = "蓝色衣领"
+		rules, material, _ := strings.Cut(SegmentWriterPrompt(in, "", nil), "【本段素材稿】\n")
+		in.References[0].Detail += strings.Repeat("外衣领口缝线平整。", 80)
+		longRules, longMaterial, _ := strings.Cut(SegmentWriterPrompt(in, "", nil), "【本段素材稿】\n")
+		if rules != longRules || material == longMaterial || strings.TrimSpace(longMaterial) != SegmentVideoPrompt(in) {
+			t.Fatalf("asset descriptions should change only the material at limit %d", limit)
+		}
+		if strings.Contains(rules, "正文最多") != (limit > 0) || limit > 0 && (!strings.Contains(rules, fmt.Sprintf("正文最多 %d 个字符", limit)) || !strings.Contains(rules, "每镜时间码、定稿台词")) {
+			t.Fatalf("expected the model's limit and required output priorities at limit %d", limit)
+		}
+	}
+}
+
 func TestShortShotsKeepCinematographyInWriterAndCondense(t *testing.T) {
 	in := SegmentPromptInput{Shots: []SegmentShot{{DurationMs: 1500, ShotSize: "近景", Action: "纸角滑开，露出砖瓦用料栏"}}}
 	rules, draft, _ := strings.Cut(SegmentWriterPrompt(in, "", nil), "【本段素材稿】\n")
@@ -463,8 +484,100 @@ func TestAdaptationUsesConfiguredRatioCameraAndAssetEvidence(t *testing.T) {
 			t.Fatalf("inconsistent ratio or asset policy: %s", prompt)
 		}
 	}
-	if strings.Contains(BibleSystemPrompt()+PlanSystemPrompt()+ScriptSystemPrompt(SourceNovel, NovelDialogueVerbatim), "竖屏") || !strings.Contains(script, "环绕/升降/手持") || !strings.Contains(script, "无需补充时留空") {
+	if strings.Contains(BibleSystemPrompt()+PlanSystemPrompt()+ScriptSystemPrompt(SourceNovel, NovelDialogueVerbatim), "竖屏") || !strings.Contains(script, "摇/横移/跟/环绕/升降/手持") || !strings.Contains(script, "无需补充时留空") {
 		t.Fatalf("inconsistent script contract: %s", script)
+	}
+}
+
+func TestSegmentPromptCarriesWrittenCameraMoves(t *testing.T) {
+	written, err := ParseStoryboardSource("运镜\t动作\t景别\t时长\n横移\t沿案走两步\t中景\t3\n摇\t从门框看向桌面\t中景\t2\n环绕\t显露柱后的人\t中景\t3\n从门外俯拍\t推门\t全景\t2")
+	if err != nil || len(written) != 4 {
+		t.Fatalf("imported %d shots: %v", len(written), err)
+	}
+	var shots []SegmentShot
+	for _, shot := range written {
+		shots = append(shots, SegmentShot{ShotSize: shot.ShotSize, Camera: shot.Camera, Action: shot.Action, DurationMs: int64(shot.DurationSeconds * 1000)})
+	}
+	for _, level := range []int{2, 5, 9} {
+		draft := SegmentVideoPrompt(SegmentPromptInput{CameraMotion: level, Shots: shots})
+		for _, want := range []string{"镜头一：中景·横移", "沿直线横移", "镜头二：中景·摇", "35mm中景，原地", "镜头三：中景·环绕", "24mm全景，从门外俯拍"} {
+			if !strings.Contains(draft, want) {
+				t.Errorf("camera level %d lost %q", level, want)
+			}
+		}
+	}
+}
+
+func TestScriptCoverageHonorsTheSourceFormat(t *testing.T) {
+	for _, format := range []string{SourceNovel, SourceScript, SourceStoryboard} {
+		prompt := ScriptPrompt(ScriptContext{SourceFormat: format})
+		for _, rule := range []string{"先用全景同框", "固定近正面正反打或过肩中景"} {
+			if strings.Contains(prompt, rule) != (format != SourceStoryboard) {
+				t.Errorf("%s coverage instruction %q", format, rule)
+			}
+		}
+		for _, rule := range []string{"必要事实", "先排实际对白、必要旁白和气口", "无声动作场按动作本身推进"} {
+			if strings.Contains(prompt, rule) != (format == SourceNovel) {
+				t.Errorf("%s adaptation instruction %q", format, rule)
+			}
+		}
+	}
+}
+
+func TestSegmentPromptFollowsWrittenBlocking(t *testing.T) {
+	references := []SegmentReference{{Kind: "character", Name: "程姐", Label: "参考图1"}, {Kind: "character", Name: "阿元", Label: "参考图2"}}
+	for _, test := range []struct {
+		name  string
+		shots []SegmentShot
+	}{
+		{"独白", []SegmentShot{{ImagePrompt: "程姐独自数硬币", Speaker: "程姐", Dialogue: "还缺一枚。"}}},
+		{"电话两端", []SegmentShot{{Scene: "值班室", ImagePrompt: "程姐对着电话报数", Speaker: "程姐", Dialogue: "只剩三枚。"}, {Scene: "值班室", ImagePrompt: "仍在程姐手边的电话", Speaker: "阿元", Dialogue: "我听见了。"}}},
+		{"动作", []SegmentShot{{ImagePrompt: "车窗上的水珠", Action: "水珠沿裂纹滑落"}}},
+		{"旁白空镜", []SegmentShot{{ImagePrompt: "码头空无一人", Speaker: "旁白", Dialogue: "天已经亮了。"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := SegmentPromptInput{Shots: test.shots, References: references, GenerateAudio: true}
+			for _, prompt := range []string{SegmentVideoPrompt(input), SegmentWriterPrompt(input, "", nil)} {
+				for _, cue := range []string{"过肩", "肩侧", "双方视线"} {
+					if strings.Contains(prompt, cue) {
+						t.Fatalf("异场声源或跨镜参考引入了双人机位 %q", cue)
+					}
+				}
+				for _, shot := range test.shots {
+					if !strings.Contains(prompt, shot.ImagePrompt) || !strings.Contains(prompt, shot.Dialogue) {
+						t.Fatalf("镜头的既定取景或台词遗失：%+v", shot)
+					}
+				}
+			}
+		})
+	}
+	const framing = "从阿元的右肩过肩拍程姐，她从桌旁与他对视"
+	input := SegmentPromptInput{Shots: []SegmentShot{{ImagePrompt: framing, Camera: "固定", Speaker: "程姐", Dialogue: "你也看到了？"}}, References: references, CameraMotion: 9}
+	for _, prompt := range []string{SegmentVideoPrompt(input), SegmentWriterPrompt(input, "", nil)} {
+		if !strings.Contains(prompt, framing) || !strings.Contains(prompt, "固定机位") {
+			t.Fatal("高运镜档位遗失了分镜写明的同场过肩固定镜")
+		}
+	}
+}
+
+func TestScriptCoverageHonorsCameraAndPacing(t *testing.T) {
+	for _, test := range []struct {
+		level  int
+		pacing string
+		steady bool
+		cue    string
+	}{
+		{3, PacingRelaxed, true, "短横移"},
+		{5, PacingStandard, true, "发现线索"},
+		{5, PacingRapid, false, "视点与剪点"},
+		{7, PacingStandard, false, "低机位缓推"},
+		{10, PacingRapid, false, "绕过遮挡"},
+	} {
+		settings := Settings{Storyboard: StoryboardSettings{CameraMotion: test.level, Pacing: test.pacing}}
+		prompt := ScriptPrompt(ScriptContext{Settings: settings, SourceFormat: SourceScript})
+		if !strings.Contains(prompt, test.cue) || strings.Contains(prompt, "固定近正面正反打或过肩中景") != test.steady || strings.Contains(prompt, "同场面对面交谈、走位稳定且机位未定时") != test.steady {
+			t.Errorf("运镜 %d / 节奏 %s 未按场景给出机位选择", test.level, test.pacing)
+		}
 	}
 }
 
@@ -593,7 +706,7 @@ func TestSegmentWriterUsesSkill(t *testing.T) {
 		t.Fatal("no skill selected must not mention a skill")
 	}
 	withSkill := SegmentWriterPrompt(in, "", &WritingSkill{Name: "老李分镜", Path: "SKILL.md", Content: "每段先写承接，再写五镜"})
-	for _, want := range []string{"【写作技能：老李分镜】", "SKILL.md", "每段先写承接，再写五镜", "【硬性规则】始终适用"} {
+	for _, want := range []string{`<skill name="老李分镜" path="SKILL.md">`, "每段先写承接，再写五镜", "保留本段参数行、镜序和时间码，执行【输出格式】与【硬性规则】"} {
 		if !strings.Contains(withSkill, want) {
 			t.Fatalf("skill prompt missing %q", want)
 		}

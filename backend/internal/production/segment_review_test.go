@@ -43,3 +43,34 @@ func TestSegmentReviewRespectsIntentAcrossScenes(t *testing.T) {
 		t.Fatalf("slow intentional gestures and spoken numbers need no warning: %v", notes)
 	}
 }
+
+func TestSegmentReviewUsesDialogueSourceAndSelectedPacing(t *testing.T) {
+	in := SegmentPromptInput{GenerateAudio: true, SoundMode: SoundOnSet, AverageShotSeconds: StoryboardSettings{Pacing: PacingRelaxed}.AverageShotSeconds()}
+	for index := range 12 {
+		shot := SegmentShot{DurationMs: 2500}
+		switch {
+		case index < 5:
+			shot.Speaker, shot.Dialogue = "画外音", "他们出发了。"
+		case index >= 10:
+			shot.Speaker, shot.Dialogue = "李浩", "每个人都有。"
+		}
+		in.Shots = append(in.Shots, shot)
+	}
+	notes := strings.Join(SegmentReviewNotes(in, "", nil, nil), "\n")
+	for _, want := range []string{"7 个有词镜头中有 5 镜旁白、2 镜人物台词", "第 6–10 镜连续无词", "30 秒排了 12 镜，按作品所选节奏约 7 镜"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("missing %q in %s", want, notes)
+		}
+	}
+	in.SoundMode = SoundSilent
+	in.AverageShotSeconds = StoryboardSettings{Pacing: PacingFast}.AverageShotSeconds()
+	if notes := SegmentReviewNotes(in, "", nil, nil); len(notes) != 0 {
+		t.Fatalf("intentional fast, silent passage: %v", notes)
+	}
+	in.SoundMode = SoundOnSet
+	in.Shots = in.Shots[:10]
+	notes = strings.Join(SegmentReviewNotes(in, "", nil, nil), "\n")
+	if !strings.Contains(notes, "5 镜旁白、0 镜人物台词") || strings.Contains(notes, "连续无词") {
+		t.Fatalf("narrator sequence: %s", notes)
+	}
+}

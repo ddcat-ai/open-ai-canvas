@@ -1094,7 +1094,8 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 			StyleName: settings.StyleName, Style: settings.StylePrompt, VisualRules: meta.VisualRules, Language: settings.Language,
 			WorldDirection: settings.worldDirection(meta), SoundMode: settings.SoundMode,
 			PauseMs: settings.Storyboard.DialoguePauseMs(), CharsPerSecond: settings.Storyboard.CharsPerSecond(),
-			Independent: settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
+			AverageShotSeconds: settings.Storyboard.AverageShotSeconds(),
+			Independent:        settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
 		}
 		if settings.VideoContinuity == DramaContinuityScene {
 			if position > 0 {

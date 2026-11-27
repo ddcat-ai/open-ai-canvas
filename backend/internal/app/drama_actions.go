@@ -231,7 +231,12 @@ func (e *episodeRewind) commit() error {
 	return nil
 }
 
-func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (DramaEpisodeDetail, error) {
+type ApproveDramaEpisodeRequest struct {
+	UseExistingPrompts bool   `json:"useExistingPrompts"`
+	Revision           *int64 `json:"revision"`
+}
+
+func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string, req ApproveDramaEpisodeRequest) (DramaEpisodeDetail, error) {
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
@@ -240,9 +245,17 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
+	if req.UseExistingPrompts {
+		if req.Revision == nil || *req.Revision < 0 {
+			return DramaEpisodeDetail{}, BadAuthRequest("需要本集当前版本")
+		}
+		if !episode.RewriteReviewRequired {
+			return DramaEpisodeDetail{}, BadAuthRequest("本集当前无需处理重写失败")
+		}
+	}
 	settings := parseDramaSettings(p.SettingsJSON)
 	if episode.RewriteReviewRequired {
-		if err := s.approveEpisodeRewrite(project.ID, episode); err != nil {
+		if err := s.approveEpisodeRewrite(episode, req); err != nil {
 			return DramaEpisodeDetail{}, err
 		}
 		s.wakeDramaScheduler()
@@ -913,15 +926,20 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	}
 	var segments, casts int
 	err = s.repo.Transaction(func(tx *repository.Repository) error {
+		var timingEpisodes []string
 		if scope == "all" {
+			timingEpisodes, err = retryDramaScriptTiming(tx, userID, project.ID)
+			if err != nil {
+				return err
+			}
 			if err := retryInvalidDramaPlan(tx, p); err != nil {
 				return err
 			}
-			if err := retryEpisodeRewriteJobs(tx, project.ID); err != nil {
+			if err := retryEpisodeRewriteJobs(tx, project.ID, timingEpisodes); err != nil {
 				return err
 			}
 		}
-		if err := tx.RetryDramaResultJobs(project.ID, jobKind); err != nil {
+		if err := tx.RetryDramaResultJobs(project.ID, jobKind, timingEpisodes); err != nil {
 			return err
 		}
 		if scope != "images" {
@@ -937,7 +955,7 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 			}
 		}
 		if scope == "all" {
-			return tx.ClearDramaEpisodeErrors(project.ID)
+			return tx.ClearDramaEpisodeErrors(project.ID, timingEpisodes)
 		}
 		return nil
 	})

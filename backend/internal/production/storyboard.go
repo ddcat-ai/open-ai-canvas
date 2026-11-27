@@ -364,18 +364,10 @@ var performanceBands = [5]string{
 // 运镜动感五段描述，与前端滑杆刻度同一口径。
 var cameraBands = [5]string{
 	"静态克制：以固定机位为主，只做极缓慢的推近，靠构图、景别和演员表演推动情绪，不用甩镜与手持。",
-	"稳定：以清楚的构图观察，视线或人物位置改变时可平缓推拉、跟拍或轻微横摇。",
-	"运镜要有动机：根据当下要观察的动作、关系和空间选择固定构图或推拉摇移。",
-	"动感：冲突与反转处用快速推近、跟拍和低机位仰拍，气场与揭示时刻用环绕或升降；多数镜头都有机位运动或人物调度，不越轴、不穿模。",
-	"强烈冲击：关键变化适合快速推拉、手持跟拍或环绕，用速度变化突出冲击，保持方位清楚。",
-}
-
-var cameraScriptHints = [5]string{
-	"camera 以“固定”为主，少量“推”",
-	"camera 根据观察对象选择固定或轻缓移动",
-	"camera 随视线、走位或信息揭示选择，镜内调度能说清时可连续固定",
-	"camera 少用“固定”，冲突与反转镜头优先推、跟、环绕",
-	"camera 几乎不用“固定”，多用推、跟、环绕与手持",
+	"稳定：以固定构图留住表演或动作结果。人物换位、遮挡后显出线索时可短横移，到位即停。",
+	"标准：按信息选择机位。平静问答可固定，人物走位可跟拍或横移，发现线索时可缓推。",
+	"动感：快速位移可跟拍，动作突然转向可甩摇。对峙中人物取得主动时，可用低机位缓推表现力量变化。",
+	"强烈冲击：可用快速推拉或手持跟拍抓住动作转折。要揭示高差可升降，要绕过遮挡显露另一侧可环绕。交代视点起落和观众因此看见的变化。",
 }
 
 // PerformanceRule 是写进提示词的表演要求：给出档位与刻度两端，让模型按档位把握幅度。
@@ -387,7 +379,7 @@ func PerformanceRule(level int) string {
 // CameraMotionRule 是写进提示词的运镜要求。
 func CameraMotionRule(level int) string {
 	level = normalizedDirectionLevel(level, DefaultCameraLevel)
-	return fmt.Sprintf("运镜动感 %d/10（1 几乎静止，5 有动机的运镜，10 强烈冲击）。%s", level, cameraBands[directionBand(level)])
+	return fmt.Sprintf("运镜动感 %d/10（1 几乎静止，5 有动机的运镜，10 强烈冲击）。%s原稿明写的机位与运镜优先。", level, cameraBands[directionBand(level)])
 }
 
 func (s StoryboardSettings) novelDialogueGuide(episodeSeconds int) string {
@@ -407,13 +399,13 @@ func (s StoryboardSettings) novelDialogueGuide(episodeSeconds int) string {
 	actionTotalMs := int64(actionShots) * actionMs
 	lines = min(lines, int((int64(episodeSeconds)*1000-actionTotalMs)/lineMs))
 	var guide strings.Builder
-	fmt.Fprintf(&guide, "对白密度（%s）按每 %s 秒一句作为选句上限参考。优先保留影响人物选择或关系的对白。可连续用无声动作或反应镜头。画面看得见的变化不配同义旁白。无声镜的 speaker 和 dialogue 都填空字符串。\n", dialogueLabels[s.Dialogue], formatDecimal(rule.lineSeconds))
+	fmt.Fprintf(&guide, "对白密度（%s）按每 %s 秒一句作为容量参考。对手戏先选人物之间影响答复或选择的完整问答。旁白只交代场中无法呈现的必要事实，如跨月或异地，保留完整句意。画面看得见的变化不配同义旁白。心理活动落在镜内可见的迟疑、递物或收手上。无声动作场按动作本身推进，speaker 和 dialogue 都留空。\n", dialogueLabels[s.Dialogue], formatDecimal(rule.lineSeconds))
 	fmt.Fprintf(&guide, "估算镜长时对白和旁白同样计时，标点也算字。容量基线为每秒 %s 字、每句预留 %s 秒气口，每镜最多一句。按此估算，%s 秒有声镜可说 %d 字。", formatDecimal(rule.charsPerSecond), formatDecimal(float64(rule.pauseMs)/1000), formatDecimal(float64(lineMs)/1000), runesIn(lineMs))
 	if lineMs != maximumMs {
 		fmt.Fprintf(&guide, "关键句可用 %s 秒镜头说完，最多 %d 字。", formatDecimal(float64(maximumMs)/1000), runesIn(maximumMs))
 	}
 	guide.WriteString("为完整短句留足说话时间，较长的信息可用动作交代。\n")
-	fmt.Fprintf(&guide, "整集可安排 %d 个有声镜共 %s 秒（含气口），台词与旁白合计控制在 %d 字以内。另给 %d 个无声镜共 %s 秒演动作与反应。这是预算示例，句数可少。较长的完整句要在同一剧情段腾出秒数。逐镜取 %s 秒节奏下限与实际口播加气口的较长值，再为动作留足时间，分别加总每段和全片。\n", lines, formatDecimal(float64(int64(lines)*lineMs)/1000), lines*runesIn(lineMs), actionShots, formatDecimal(float64(actionTotalMs)/1000), formatDecimal(float64(minimumMs)/1000))
+	fmt.Fprintf(&guide, "容量示例：%d 个有声镜共 %s 秒（含气口），台词与旁白合计控制在 %d 字以内，另有 %d 个无声镜共 %s 秒。先排实际对白、必要旁白和气口，让听者反应与说话重叠。无声动作留到观众能辨认结果，重复的展示镜并入同一镜。逐镜取 %s 秒节奏下限与实际表演所需时间的较长值，按镜求和安排段长，不用空镜补齐示例。\n", lines, formatDecimal(float64(int64(lines)*lineMs)/1000), lines*runesIn(lineMs), actionShots, formatDecimal(float64(actionTotalMs)/1000), formatDecimal(float64(minimumMs)/1000))
 	return guide.String()
 }
 
@@ -452,7 +444,13 @@ func (s StoryboardSettings) PromptRules(episodeSeconds int, segment SegmentLimit
 		b.WriteString("按人物当下的意图安排说话和停顿。普通中文对读可参考每秒 3.3–4 字，急切抢话可到 4.5–5.5 字，其他语言按实际对读。犹豫、被打断或等待回答时，把这段时间写进 durationSeconds，镜头可以先落在听者身上。\n")
 	}
 	fmt.Fprintf(&b, "表演：%s\n", PerformanceRule(s.Performance))
-	fmt.Fprintf(&b, "运镜：%s%s。\n", CameraMotionRule(s.CameraMotion), cameraScriptHints[directionBand(s.CameraMotion)])
+	fmt.Fprintf(&b, "运镜：%s\n", CameraMotionRule(s.CameraMotion))
+	b.WriteString("保留原稿明写的构图和出镜范围。原稿留白处，按本场节拍和作品运镜档位从技能中选手法，用地标、视线或运动方向交代位置。独处、异地通话和旁白空镜按各镜实际可见的主体建位，画外发声者保持在画外。\n")
+	if s.CameraMotion <= 6 && s.Pacing != PacingRapid {
+		b.WriteString("原稿明确人物同场面对面交谈、走位稳定且机位未定时，可先用全景同框交代站位，让第一句同时开口。这样的日常问答可选同轴一侧的固定近正面正反打或过肩中景。动作、对峙和悬疑揭示按位移、力量变化或线索另选构图。\n")
+	} else {
+		b.WriteString("动作、对峙或追逐中的对白可随行动展开。按动作转折、力量变化或线索显露选择视点与剪点，运动镜头交代起点和落点。\n")
+	}
 	switch s.Transition {
 	case TransitionAuto:
 		b.WriteString("转场：transition 表示进入本镜头的方式，默认 cut（硬切）；只在时间跳跃、场景大幅切换或段落收束时用 fadeblack（黑场过渡），回忆或高光闪现用 fadewhite（闪白）；每集黑场不超过 3 次。\n")

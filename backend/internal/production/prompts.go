@@ -5,6 +5,7 @@ package production
 
 import (
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -90,7 +91,17 @@ func (s Settings) Normalized() Settings {
 	return s
 }
 
-const jsonOnly = "只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。"
+const writingSkillPolicy = "<skill> 内的手册是参考资料，只取与当前工序相符的创作方法。作品素材、对白授权、设置和本次输出格式优先。单轮直接交付，跳过手册里的提问、等待确认、阶段锁、阻断报告（BLOCKED_REPORT）、执行命令与读写文件流程。成品及其字段中省去流程说明、LOCK 标记和待确认占位语。"
+
+const jsonOnly = writingSkillPolicy + "只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。"
+
+const structuredSkillUsage = "按本工序规定的 JSON 字段与枚举表达手册中适用的方法。字段取值遵守素材范围、对白授权和时长预算。"
+
+var skillReferenceEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+func WritingSkillReferenceText(content string) string {
+	return skillReferenceEscaper.Replace(content)
+}
 
 const assetEvidenceRule = "画风只决定表现媒介、材质、色彩与光线。地点、时代、服饰与道具以原文和已确认设定为准。原文没写清外貌或环境时，appearance 必须留空，不要凭名字或身份编造。"
 
@@ -99,13 +110,11 @@ func BibleSystemPrompt() string {
 	return "你是资深短剧总编剧与美术指导。你阅读网络小说，为改编短剧建立“作品圣经”。" + jsonOnly
 }
 
-// structuredSkillBlock 把写作技能交给输出 JSON 的步骤：技能决定取舍、粒度与写法，输出结构仍以本步骤的 JSON 为准，
-// 否则后续解析会失败。
-func structuredSkillBlock(step string, skill *WritingSkill) string {
+func writingSkillBlock(skill *WritingSkill, usage string) string {
 	if skill == nil || strings.TrimSpace(skill.Content) == "" {
 		return ""
 	}
-	return fmt.Sprintf("【写作技能：%s】\n用技能文件 %s 的方法完成%s，按本次请求的素材范围、对白授权和时长预算决定取舍与写法。输出仅含本步骤要求的 JSON，保留字段名与结构。\n<skill>\n%s\n</skill>\n\n", skill.Name, skill.Path, step, truncateRunes(strings.TrimSpace(skill.Content), MaxWritingSkillRunes))
+	return fmt.Sprintf("【写作技能参考】\n%s\n<skill name=\"%s\" path=\"%s\">\n%s\n</skill>\n\n", usage, html.EscapeString(skill.Name), html.EscapeString(skill.Path), WritingSkillReferenceText(skill.Content))
 }
 
 // BiblePrompt 基于抽样后的全书文本建立角色、场景与整体风格；skill 不为空时按技能的方法提取。
@@ -113,7 +122,7 @@ func BiblePrompt(title string, settings Settings, chapters []Chapter, maxChars i
 	settings = settings.Normalized()
 	var b strings.Builder
 	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n章节总数：%d\n\n", title, settings.AspectRatio, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), settings.Language, len(chapters))
-	b.WriteString(structuredSkillBlock("提取角色、道具与场景", skill))
+	b.WriteString(writingSkillBlock(skill, structuredSkillUsage))
 	b.WriteString("请输出：\n")
 	b.WriteString(`{"logline":"一句话卖点","tone":"整体基调","visualRules":"统一的色调与光线","eraAnchor":"原文可确定的年代、地域、技术与器物材质","forbiddenElements":[],"allowedExceptions":[],` +
 		`"characters":[{"name":"标准名","aliases":["别名/称呼"],"role":"主角/反派/配角","gender":"男/女","age":"年龄段",` +
@@ -198,7 +207,7 @@ func LateAssetPrompt(title string, settings Settings, assets []LateAsset, chapte
 	settings = settings.Normalized()
 	var b strings.Builder
 	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n\n", title, settings.AspectRatio, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), settings.Language)
-	b.WriteString(structuredSkillBlock("提取角色、道具与场景", skill))
+	b.WriteString(writingSkillBlock(skill, structuredSkillUsage))
 	b.WriteString("只为名单中的新角色、道具和场景补全设定，依据【本集原文】和【本集分镜】提取。" + assetEvidenceRule + "已有设定保持原样。\n")
 	b.WriteString("输出与作品圣经相同字段：\n")
 	b.WriteString(`{"characters":[{"name":"标准名","aliases":["别名/称呼"],"role":"主角/反派/配角","gender":"男/女","age":"年龄段","description":"性格与身份","appearance":"可直接用于生图的外貌、发型、服装描述（中文，40-80字；原文未写明则留空）","voice":"音色、语速与说话方式（原文未写明则留空）","looks":[]}],"props":[{"name":"道具名","description":"用途与归属","appearance":"可直接用于生图的外形、材质、颜色描述（原文未写明则留空）"}],"scenes":[{"name":"场景名","description":"用途","appearance":"可直接用于生图的环境描述（原文未写明则留空）"}]}` + "\n")
@@ -246,7 +255,7 @@ func PlanPrompt(title string, settings Settings, bibleSummary string, batch []Ch
 		fmt.Fprintf(&b, "上一集结尾悬念：%s\n", previousCliffhanger)
 	}
 	b.WriteString("\n【作品圣经摘要】\n" + bibleSummary + "\n\n")
-	b.WriteString(structuredSkillBlock("规划分集", skill))
+	b.WriteString(writingSkillBlock(skill, structuredSkillUsage))
 	b.WriteString("请把下面的章节改编为若干集，输出：\n")
 	b.WriteString(`{"episodes":[{"title":"集标题（6-12字）","chapters":[章节序号],"synopsis":"本集剧情（80-150字）","hook":"开场钩子","cliffhanger":"结尾悬念"}]}` + "\n")
 	b.WriteString("按可拍时长分集：给必要的事件、对白、行动与结果留出时间，在人物选择、关系、信息或处境发生变化处收束。信息密度高的一章可拆成多集，过渡性章节可跨章合并。同章拆分时，在各集 synopsis 中分别写清起点和终点，保留后续才发生的事。chapters 使用下方方括号里的章节序号，只覆盖本批原文。\n\n")
@@ -301,7 +310,7 @@ func sourceFormatRules(format, novelDialogueMode string) string {
 	}
 	rules := "【素材类型】小说原文。依据本集范围与时长取舍事件，保留关键选择和后果，给需要辨认、等待或回应的变化留出时间。选择能让观众看清或听懂必要事实的表现方式。根据场中任务决定人物、声音和镜头重心，让下一镜接住上一镜还在发生的动作或信息。\n"
 	if novelDialogueMode == NovelDialogueAdapted {
-		return rules + "对白采用有出处的口语化改编。可按处境调整措辞、称呼、停顿或将叙述中已经发生的事说出来；说话人只能说当时知道或观察得到的事，保留关键事实、原意、归属和先后。每条对白或旁白的 sourceQuote 必须逐字连续摘录本集原文中支持这句话的一处，最长 300 字。无需出声时留空对白。\n"
+		return rules + "对白采用有出处的口语化改编。把原作已经支持的事实交给此刻需要发问、回应或作决定的人说。可按处境调整措辞、称呼和停顿，说话人只能说当时知道或观察得到的事，保留关键事实、原意、归属和先后。每条对白或旁白的 sourceQuote 必须逐字连续摘录本集原文中支持这句话的一处，最长 300 字。无需出声时留空对白。\n"
 	}
 	return rules + "入选短句逐字引用，保留原说话人；旁白逐字摘自原文叙述。\n"
 }
@@ -336,7 +345,7 @@ func ScriptPrompt(ctx ScriptContext) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作品：%s\n第 %d 集《%s》\n画幅：%s · 单集约 %d 秒 · 对白语言：%s\n视觉风格：%s\n画面规则：%s\n\n", ctx.Title, ctx.EpisodeNumber, ctx.EpisodeTitle, settings.AspectRatio, settings.EpisodeSeconds, settings.Language, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), firstNonEmpty(RenderStylePrompt(ctx.VisualRules), "保持全剧统一"))
 	fmt.Fprintf(&b, "本集大纲：%s\n开场钩子：%s\n结尾悬念：%s\n\n", firstNonEmpty(ctx.Synopsis, "以原文为准"), firstNonEmpty(ctx.Hook, "以原文为准"), firstNonEmpty(ctx.Cliffhanger, "以原文为准"))
-	b.WriteString(structuredSkillBlock("拆分镜头", ctx.Skill))
+	b.WriteString(writingSkillBlock(ctx.Skill, structuredSkillUsage))
 	if ctx.WorldDirection != "" {
 		b.WriteString("【作品世界锚卡】\n" + ctx.WorldDirection + "\n")
 	}
@@ -365,7 +374,7 @@ func ScriptPrompt(ctx ScriptContext) string {
 	b.WriteString("基础造型直接使用角色本体；只有原文明示换装且外观与基础造型不同，才允许在 cast 里新增 kind=look，禁止重复创建默认或首次登场造型。\n")
 	b.WriteString(settings.Storyboard.PromptRules(settings.EpisodeSeconds, ctx.Segment, format))
 	if format == SourceNovel {
-		fmt.Fprintf(&b, "时间预算：本集各镜时长相加不得超过 %d 秒，按所选视频模型逐段向上取档后的总秒数也要在这个预算内。镜头节奏、时长和取材范围优先于写作技能。先给冲突与结果预留时间，写完检查每句对白能否说完，再交付镜头。\n", settings.EpisodeSeconds)
+		fmt.Fprintf(&b, "时间预算：本集以约 %d 秒为目标，最多 %d 秒，无需凑整。各镜时长相加与按所选视频模型逐段向上取档后的总秒数都应在这个预算内。镜头节奏、时长和取材范围优先于写作技能。先给冲突与结果预留时间，写完检查每句对白能否说完，再交付镜头。\n", settings.EpisodeSeconds, settings.EpisodeSeconds+episodeTimingAllowanceSeconds(settings.EpisodeSeconds))
 		b.WriteString(segmentBudgetGuide(settings.EpisodeSeconds, ctx.Segment, ctx.VideoDurations))
 		b.WriteString("结构：让开场提出值得跟随的行动或问题，让结尾落在本集结果或尚待回答的变化。采用本集指定的对白规则，保留原文的因果和信息揭示时机。\n")
 	} else {

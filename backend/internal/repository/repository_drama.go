@@ -496,6 +496,15 @@ func (r *Repository) DramaChaptersByIDs(projectID string, ids []string) ([]model
 	return units, err
 }
 
+func (r *Repository) DramaChaptersUnchangedSince(projectID string, ids []string, since time.Time) (bool, error) {
+	if len(ids) == 0 {
+		return false, nil
+	}
+	var count int64
+	err := r.db.Model(&model.ProjectUnit{}).Where("project_id = ? AND kind = ? AND id IN ? AND updated_at <= ?", projectID, model.ProjectUnitKindChapter, ids, since).Count(&count).Error
+	return count == int64(len(ids)), err
+}
+
 func (r *Repository) DramaCasts(projectID string) ([]model.DramaCast, error) {
 	var casts []model.DramaCast
 	err := r.db.Where("project_id = ?", projectID).Order("kind asc, position asc").Find(&casts).Error
@@ -520,6 +529,13 @@ func (r *Repository) CreateDramaCasts(casts []model.DramaCast) error {
 func (r *Repository) DramaEpisodes(projectID string) ([]model.DramaEpisode, error) {
 	var episodes []model.DramaEpisode
 	err := r.db.Omit("subtitle_srt").Where("project_id = ?", projectID).Order("number asc").Find(&episodes).Error
+	return episodes, err
+}
+
+func (r *Repository) FailedDramaScriptEpisodes(projectID string) ([]model.DramaEpisode, error) {
+	var episodes []model.DramaEpisode
+	err := r.db.Select("id", "error", "revision", "rewrite_review_required").
+		Where("project_id = ? AND stage = ? AND error <> ''", projectID, model.DramaEpisodeScript).Find(&episodes).Error
 	return episodes, err
 }
 
@@ -892,9 +908,12 @@ func (r *Repository) UpdateDramaEpisodeUser(id string, fields map[string]any) er
 	return r.db.Model(&model.DramaEpisode{}).Where("id = ?", id).Updates(fields).Error
 }
 
-func (r *Repository) ClearDramaEpisodeErrors(projectID string) error {
-	return r.db.Model(&model.DramaEpisode{}).Where("project_id = ? AND error <> ''", projectID).
-		Updates(map[string]any{"error": "", "revision": gorm.Expr("revision + 1"), "updated_at": time.Now()}).Error
+func (r *Repository) ClearDramaEpisodeErrors(projectID string, keepEpisodes []string) error {
+	episodes := r.db.Model(&model.DramaEpisode{}).Where("project_id = ? AND error <> ''", projectID)
+	if len(keepEpisodes) > 0 {
+		episodes = episodes.Where("id NOT IN ?", keepEpisodes)
+	}
+	return episodes.Updates(map[string]any{"error": "", "revision": gorm.Expr("revision + 1"), "updated_at": time.Now()}).Error
 }
 
 // UpdateDramaShotIf 只在槽位状态仍为 allowed 之一时写入，防止旧任务结果覆盖用户刚发起的重做。
@@ -1383,9 +1402,12 @@ func (r *Repository) RequestDramaSegmentWork(projectID, episodeID string, indexe
 	return requested, err
 }
 
-func (r *Repository) RetryDramaResultJobs(projectID, jobKind string) error {
+func (r *Repository) RetryDramaResultJobs(projectID, jobKind string, skipScriptEpisodes []string) error {
 	paidTasks := r.db.Model(&model.Task{}).Select("id").Where("status = ?", model.TaskStatusSucceeded)
 	jobs := r.db.Model(&model.DramaJob{}).Where("project_id = ? AND status = ? AND task_id IN (?)", projectID, model.DramaJobFailed, paidTasks)
+	if len(skipScriptEpisodes) > 0 {
+		jobs = jobs.Where("(kind <> ? OR episode_id NOT IN ?)", model.DramaJobScript, skipScriptEpisodes)
+	}
 	switch jobKind {
 	case model.DramaJobCastImage:
 		casts := r.db.Model(&model.DramaCast{}).Select("id").Where("project_id = ? AND image_status = ?", projectID, model.DramaMediaFailed)
@@ -1393,6 +1415,8 @@ func (r *Repository) RetryDramaResultJobs(projectID, jobKind string) error {
 	case model.DramaJobSegmentVideo:
 		segments := r.db.Model(&model.DramaSegment{}).Select("id").Where("project_id = ? AND video_status = ?", projectID, model.DramaMediaFailed)
 		jobs = jobs.Where("kind = ? AND shot_id IN (?)", jobKind, segments)
+	default:
+		jobs = jobs.Where("(kind <> ? OR COALESCE(payload_json, '') NOT LIKE ?)", model.DramaJobScript, `%"timingFailed":true%`)
 	}
 	return jobs.Updates(map[string]any{"status": model.DramaJobRunning, "error": "", "finished_at": nil}).Error
 }

@@ -54,8 +54,9 @@ type SegmentPromptInput struct {
 	NewScene    bool
 	EndAtCut    bool
 	// PauseMs 是台词后的气口，已计入镜头时长；为 0 时按默认值。
-	PauseMs        int64
-	CharsPerSecond float64
+	PauseMs            int64
+	CharsPerSecond     float64
+	AverageShotSeconds float64
 	// Performance / CameraMotion 是作品的表演强度与运镜动感 1–10（见 StoryboardSettings），0 按默认档。
 	Performance  int
 	CameraMotion int
@@ -72,7 +73,7 @@ const (
 func SegmentSoundDirection(generateAudio bool, mode string) string {
 	switch {
 	case !generateAudio || mode == SoundSilent:
-		return "静音出片。人物对白用于口型和表演，旁白只作画外计时。"
+		return "静音出片。画内发话按台词做口型，画外对白与旁白只作表演计时。"
 	case mode == SoundAsWritten:
 		return "依导演稿安排声音，按明确的声源、配乐入点与收束出声。"
 	default:
@@ -91,7 +92,8 @@ var cameraMoves = [...]struct{ name, slow, medium, fast string }{
 	{"固定", "固定机位", "固定机位", "固定机位"},
 	{"推", "缓慢推近", "随情绪推近", "快速推近"},
 	{"拉", "缓慢拉远", "拉远交代环境", "快速拉远"},
-	{"摇", "缓慢横摇", "水平横摇", "快速甩摇"},
+	{"摇", "原地缓慢横摇", "原地水平横摇", "原地快速甩摇"},
+	{"横移", "机位缓慢沿直线横移", "机位平稳沿直线横移", "机位快速沿直线横移"},
 	{"跟", "平稳跟拍", "跟随主体移动", "手持跟拍"},
 	{"环绕", "小幅弧线环绕", "弧线环绕", "环绕运镜"},
 	{"升降", "缓慢升降", "垂直升降", "大幅升降"},
@@ -111,7 +113,7 @@ func cameraMoveText(level int, camera string) string {
 			}
 		}
 	}
-	return ""
+	return strings.TrimSpace(camera)
 }
 
 var chineseOrdinals = []string{"一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"}
@@ -229,7 +231,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	if len(scenes) > 0 {
 		b.WriteString("空间锁定：" + strings.Join(scenes, "；") + "。\n")
 	}
-	b.WriteString("切镜保持轴线与画面左右关系，不越轴，不穿模；人物按剧情走位。\n")
+	b.WriteString("按各镜的起幅、动作和机位呈现可见主体，沿地标保持轴线、画面左右与运动方向。角色参考图只用于核对出镜时的外形，画外来声保持在画外。\n")
 
 	characters, props := []SegmentReference{}, []SegmentReference{}
 	for _, ref := range in.References {
@@ -273,14 +275,14 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	}
 
 	if in.GenerateAudio {
-		b.WriteString("\n【声音】\n" + SegmentSoundDirection(true, in.SoundMode) + "\n画内发话时口型与台词同步，旁白在画外。随人物在听谁、要对方做什么安排重音、停顿或接话。\n")
+		b.WriteString("\n【声音】\n" + SegmentSoundDirection(true, in.SoundMode) + "\n画内发话时口型与台词同步，旁白在画外。声源位置与入点沿用分镜，按定稿台词安排重音和停顿。\n")
 		for _, ref := range characters {
 			if voice := strings.TrimSpace(ref.Voice); voice != "" {
 				b.WriteString(ref.Name + "：" + voice + "\n")
 			}
 		}
 	} else {
-		b.WriteString("\n静音出片。人物对白原句用于口型和表演计时。旁白原句仅作计时，画中人物不对旁白做口型。镜头写可见的动作与环境变化。\n")
+		b.WriteString("\n静音出片。仅画内发话按原句做口型。画外对白与旁白原句仅作计时，画中人物不对旁白做口型。镜头写可见的动作与环境变化。\n")
 	}
 
 	var cursor int64

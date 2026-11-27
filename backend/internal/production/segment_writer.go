@@ -10,31 +10,36 @@ import (
 // SegmentWriterSystemPrompt 让文本模型把一个剧情段写成可直接投喂多镜头视频模型的完整视频提示词。
 func SegmentWriterSystemPrompt() string {
 	return "你是 AI 短剧的分镜导演兼表演指导，专门为多镜头视频生成模型撰写整段视频提示词。" +
-		"从本段观众需要察觉的变化选择表演、机位与声音，保持角色和道具状态一致。只输出可发送给视频模型的提示词正文。"
+		"从本段观众需要察觉的变化选择表演、机位与声音，保持角色和道具状态一致。" + writingSkillPolicy + "只输出可发送给视频模型的提示词正文。"
 }
 
 // WritingSkill 是用户选定的视频提示词写作技能：技能文件全文作为写作方法交给文本模型。
 type WritingSkill struct {
-	Name    string
+	Name      string
+	Path      string
+	VersionID string
+	Content   string
+	Files     []WritingSkillFile
+}
+
+type WritingSkillFile struct {
 	Path    string
 	Content string
 }
 
-// MaxWritingSkillRunes 是写进撰写提示词的技能正文上限，超出部分截断。
-const MaxWritingSkillRunes = 16000
-
 // SegmentWriterPrompt 给出写作格式与本段素材，时间码与台词以镜头表生成的素材稿为准。
-// skill 不为空时按技能的方法与结构撰写，硬性规则仍然适用。
 func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *WritingSkill) string {
 	var b strings.Builder
+	draft := SegmentVideoPrompt(in)
 	fmt.Fprintf(&b, "请根据本段素材稿撰写第 %d 段的视频提示词（全集共 %d 段）。\n\n", in.Index+1, in.Count)
 	if in.MaxChars > 0 {
-		fmt.Fprintf(&b, "【篇幅】正文控制在 %d 个字符以内（含标点、空格与换行）。按本段场面和镜头复杂度给足拍摄细节，接近上限时先合并重复设定。\n\n", in.MaxChars)
+		fmt.Fprintf(&b, "【篇幅】正文最多 %d 个字符（含标点、空格与换行）。先给段标题、参数行、每镜时间码、定稿台词与必要的资产引用留足篇幅。余量用于关键动作、机位和承接，合并重复的外貌与环境描写。\n\n", in.MaxChars)
 	}
-	if skill != nil {
-		fmt.Fprintf(&b, "【写作技能：%s】\n下面是你必须遵循的视频提示词写作方法（来自技能文件 %s）。技能规定了结构、栏目或写法时，按技能输出，下方【输出格式】只作补充；【篇幅】与【硬性规则】始终适用。\n<skill>\n%s\n</skill>\n\n", skill.Name, skill.Path, truncateRunes(strings.TrimSpace(skill.Content), MaxWritingSkillRunes))
+	b.WriteString(writingSkillBlock(skill, "把适用的表演、调度和视频模型写法融入素材稿的既定镜头块。保留本段参数行、镜序和时间码，执行【输出格式】与【硬性规则】。"))
+	if in.GenerateAudio {
+		b.WriteString("本段只生成此时此地可听见的声音。跨场提前入声由后期剪辑完成，同一敲门或落案声只在声源所在段生成一次。\n")
 	}
-	fmt.Fprintf(&b, "【表演与运镜】\n%s\n%s\n\n", PerformanceRule(in.Performance), CameraMotionRule(in.CameraMotion))
+	fmt.Fprintf(&b, "【表演与运镜】\n%s\n%s\n本段机位已由分镜定稿。运镜档位只调节已选运动的速度与幅度，固定镜保持原构图。\n\n", PerformanceRule(in.Performance), CameraMotionRule(in.CameraMotion))
 	if in.CharsPerSecond > 0 {
 		fmt.Fprintf(&b, "排镜的对白容量按每秒约%s字、句末余量%s秒估算。估值只供核对镜长，不抄入正文。停连、轻重、抢话和留白跟着本场意图走。\n", formatDecimal(in.CharsPerSecond), formatDecimal(float64(in.PauseMs)/1000))
 	}
@@ -56,17 +61,17 @@ func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *Wr
 		fmt.Fprintf(&b, "【可发送参考图】本段只会附带%s。只有这些编号可以写成“参考图N”；没有编号的素材只能按文字设定使用，禁止补造编号。\n\n", strings.Join(available, "、"))
 	}
 	b.WriteString(`【输出格式】
-沿用素材稿的段标题、参数行和每个镜头块。段首交代本段的戏剧变化，再写五项拍摄依据。选用的技能有自己的栏目时将相应内容融入其格式。
+沿用素材稿的段标题、参数行和每个镜头块。共同设定只在段首写一次，下面五项按本段实际需要选写，可合并。
 【视觉与首帧】写出第一帧已在画面中的东西、焦点与景深，画风怎样落在皮肤、衣料和环境材质上，以及本段里观众先看到什么、何时才看到下一层信息。首帧来源以素材稿为准。
-【场景布局、人物站位与机位轴线】用本场的门、桌沿、道路等地标定左右与前后景，给出双方视线、摄影机所在一侧及换场后如何重新建立位置。
+【场景布局、人物站位与机位轴线】用本场的门、桌沿、道路等地标交代实际出镜的人物或物体的位置、视线或动线。摄影机按本镜分镜落位，换场按新画面建立位置，画外声源保持画外。
 【角色、手部、衣物和道具归属】按观众此刻需要辨认的角色安排构图和视线。保持原说话人和对白归属，按实际出镜造型写辨认特征、起始姿态与持物归属。外形与所附资产一致。
 【道具与物理时空规则】用起点、接触与结果交代关键动作。复杂交接可以放下再取，保持接触面与持物归属。若线索必须读清，留清楚构图并交给后期叠字，保留线索揭示时机。空镜按环境变化来写。
 【光源与声音】交代有来源的主光方向与阴影，按声音模式交代声场。出声时在台词前标出说话人音色与当下情绪重音，静音时用视线、口型、遮光或物体运动标出同一节拍，画内非说话人保持闭口。
-每镜用【起—止秒｜镜头名】开头。写出既定机位、构图、对焦对象及运镜动机。用镜内时间码标有剪辑意义的切点。短镜优先选一个可见变化。近景可选视线、唇或下颌的变化，中远景可选重心和走位。沉默、原分镜的固定机位和有意跳时都可保留。
+每镜用【起—止秒｜镜头名】开头。按既定构图写可见动作和剪点。同场听者入画时，其反应可接说话人的句尾。固定镜保留机位，横移镜只写直线移动的起点和停点。用镜内时间码标有剪辑意义的切点。短镜优先选一个可见变化。同一动作持续到下一镜时，让动作方向或现场声接过去。
 
 【硬性规则】
 段标题下一行逐字复制素材稿参数行。画风只决定表现媒介、材质、布光与色彩。建筑、陈设、人物身份、服装和道具按本段分镜与设定写，优先于画风举例和写作技能。
-逐镜保留素材稿的时间码、说话人、对白和旁白原句。对白在给定时间内说完整，让动作与听者反应自然重叠。画外音与可见口型按镜头表区分。声音策略和作品世界锚卡优先于技能示例。
+逐镜保留素材稿的时间码、机位、说话人、对白和旁白原句。对白在给定时间内说完整，旁白同样预留气口。无词镜以原定的动作或环境变化落拍。画外音与可见口型按镜头表区分。分镜、声音策略和作品世界锚卡优先于技能示例。
 首帧交代第一镜动作开始前的状态。人物走位和道具转移须在对应镜头发生，后续镜头从移动后的位置接起。空镜写可见的环境变化，有人在场时写具体动作。
 保留作品的画幅、画风和指定转场，按素材稿的声音模式处理对白与旁白。正文只写成片所需内容，不抄格式说明或堆列禁止项。
 `)
@@ -82,7 +87,7 @@ func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *Wr
 	if ending := strings.TrimSpace(previousEnding); ending != "" {
 		fmt.Fprintf(&b, "同一时空的开场须承接上段记录里已有的站位、朝向、动作、道具状态和情绪。换场或跳时按本段起幅。\n\n【上一段末镜的文字记录】\n%s\n", ending)
 	}
-	b.WriteString("\n【本段素材稿】\n" + SegmentVideoPrompt(in) + "\n")
+	b.WriteString("\n【本段素材稿】\n" + draft + "\n")
 	return b.String()
 }
 
@@ -103,7 +108,7 @@ func SegmentCondensePrompt(text string, maxChars int) string {
 1. 沿用原稿结构，原样保留段标题、参数行和各镜头块标题（含起止时间码），保持镜头数量与顺序。
 2. 每句对白和旁白连同说话人逐字留在原镜头，保留原稿的声音模式、表演节拍和作品世界锚卡。
 3. 保留段首背景说明里的起幅与承接，以及末镜已指定的收势时长和结束状态。
-4. 保留资产名称、原稿使用的图片编号及其绑定对象。各镜保留具体机位与对焦落点、可见动作和物体反馈、台词重音和对手反应，以及推动下一镜的光音剪点。
+4. 保留资产名称、原稿使用的图片编号及其绑定对象。各镜保留原有的具体机位与对焦落点、可见动作和物体反馈、台词重音、在画人物反应及光音剪点。
 
 【优先删减】
 1. 重复的画风、环境与质感修饰只留一处。

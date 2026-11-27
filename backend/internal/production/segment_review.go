@@ -2,6 +2,7 @@ package production
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 )
@@ -27,22 +28,53 @@ var handGesture = regexp.MustCompile(`按平|摊开|屈指|攥紧|收拢|比出|
 var writtenNumber = regexp.MustCompile(`(?:写着|显示|印着|字样|读清)[^。！？\n]{0,16}(?:[0-9]{5,}|[一二两三四五六七八九零〇十百千万亿]{4,})`)
 var scoreCue = regexp.MustCompile(`(?:BGM|背景音乐|配乐)(?:渐入|渐起|响起|骤起|切入|推高|起奏)`)
 
-func SegmentReviewNotes(in SegmentPromptInput, prompt string, forbidden, exceptions []string) []string {
+func segmentVoiceNotes(shots []SegmentShot) []string {
 	var notes []string
 	speakers := map[string]bool{}
-	lines, short, handRun := 0, 0, 0
+	lines, narrated, silentRun := 0, 0, 0
+	longestRun, silentEnd := 0, 0
+	for index, shot := range shots {
+		if strings.TrimSpace(shot.Dialogue) == "" {
+			silentRun++
+			if silentRun > longestRun {
+				longestRun, silentEnd = silentRun, index+1
+			}
+			continue
+		}
+		silentRun = 0
+		lines++
+		speaker := strings.TrimSpace(shot.Speaker)
+		if speaker == "" || IsNarrator(speaker) {
+			narrated++
+			speaker = "旁白"
+		}
+		speakers[speaker] = true
+	}
+	switch {
+	case narrated >= 3 && narrated*2 > lines:
+		notes = append(notes, fmt.Sprintf("本段 %d 个有词镜头中有 %d 镜旁白、%d 镜人物台词。若要拍成对手戏，在分镜核对哪些事实可交给当事人问答，跳时与必要叙述可保留。", lines, narrated, lines-narrated))
+	case lines >= 3 && len(speakers) == 1:
+		notes = append(notes, fmt.Sprintf("本段 %d 句集中在同一声源。若这场需要对手反应，试听对方何时影响说话人。", lines))
+	}
+	if lines > narrated && longestRun >= 3 {
+		notes = append(notes, fmt.Sprintf("第 %d–%d 镜连续无词。回看这些动作有没有改变下一句答复，重复的等待可并入听者反应。", silentEnd-longestRun+1, silentEnd))
+	}
+	return notes
+}
+
+func SegmentReviewNotes(in SegmentPromptInput, prompt string, forbidden, exceptions []string) []string {
+	var notes []string
+	short, handRun := 0, 0
+	var durationMs int64
 	var firstHand, sceneChange int
 	var crowdedHandShot int
 	for index, shot := range in.Shots {
+		durationMs += shot.DurationMs
 		if shot.DurationMs > 0 && shot.DurationMs < 2000 {
 			short++
 		}
 		if index > 0 && sceneChange == 0 && shot.Scene != "" && in.Shots[index-1].Scene != "" && shot.Scene != in.Shots[index-1].Scene {
 			sceneChange = index + 1
-		}
-		if shot.Dialogue != "" {
-			lines++
-			speakers[shot.Speaker] = true
 		}
 		if shot.ShotSize == "特写" && handDetail.MatchString(shot.ImagePrompt+shot.Action) {
 			handRun++
@@ -70,6 +102,11 @@ func SegmentReviewNotes(in SegmentPromptInput, prompt string, forbidden, excepti
 	}
 	if short >= 3 && short*2 >= len(in.Shots) {
 		notes = append(notes, fmt.Sprintf("%d 镜短于两秒。回看关键信息和动作在切出前能否看清。", short))
+	} else if in.AverageShotSeconds > 0 && durationMs > 0 && len(in.Shots) >= 4 {
+		target := int(math.Ceil(float64(durationMs) / 1000 / in.AverageShotSeconds))
+		if len(in.Shots) > target {
+			notes = append(notes, fmt.Sprintf("本段 %s 秒排了 %d 镜，按作品所选节奏约 %d 镜。检查台词、动作与反应能否在切出前完成，有意的快切可保留。", secondsText(durationMs), len(in.Shots), target))
+		}
 	}
 	if firstHand > 0 {
 		notes = append(notes, fmt.Sprintf("第 %d、%d 镜连续拍手部特写。检查持物、接触面和动作结果能否接上。", firstHand, firstHand+1))
@@ -77,8 +114,8 @@ func SegmentReviewNotes(in SegmentPromptInput, prompt string, forbidden, excepti
 	if crowdedHandShot > 0 {
 		notes = append(notes, fmt.Sprintf("第 %d 镜在三秒内安排了多次手部动作。回看哪次接触改变了人物或道具的状态，确认观众有时间看清。", crowdedHandShot))
 	}
-	if lines >= 3 && len(speakers) == 1 {
-		notes = append(notes, fmt.Sprintf("本段 %d 句集中在同一声源。若这场需要对手反应，试听对方何时影响说话人。", lines))
+	if in.GenerateAudio && in.SoundMode != SoundSilent {
+		notes = append(notes, segmentVoiceNotes(in.Shots)...)
 	}
 	body := strings.ReplaceAll(prompt, "【作品世界锚卡】\n"+in.WorldDirection, "")
 	if match := writtenNumber.FindString(body); match != "" {

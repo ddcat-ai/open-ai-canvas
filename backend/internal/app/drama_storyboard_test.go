@@ -270,7 +270,7 @@ func TestDramaShotScriptEditAndPromptRewrite(t *testing.T) {
 	if detail.Segments[0].PromptStatus != model.DramaPromptConflict || detail.Shots[0].Camera != camera {
 		t.Fatalf("shot edit must invalidate prompt: %+v", detail)
 	}
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, episode); err == nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, episode, ApproveDramaEpisodeRequest{}); err == nil {
 		t.Fatal("stale prompts cannot be approved")
 	}
 	if _, err := svc.RequestDramaSegmentPrompts("usr-drama", project, episode, GenerateDramaSegmentsRequest{Segments: []int{0}}); err != nil {

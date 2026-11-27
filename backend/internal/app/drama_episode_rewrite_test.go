@@ -167,7 +167,7 @@ func TestDramaEpisodeRewriteUsesSelectedModelsAndSkills(t *testing.T) {
 				t.Fatalf("auto production did not stop at episode review: %+v", after.Episode)
 			}
 			videoCalls := fixture.backend.byKind["video"]
-			if _, err := service.ApproveDramaEpisode(rewriteTestOwner, projectID, episodeID); err != nil {
+			if _, err := service.ApproveDramaEpisode(rewriteTestOwner, projectID, episodeID, ApproveDramaEpisodeRequest{}); err != nil {
 				t.Fatal(err)
 			}
 			runDramaTicks(t, service, projectID, 10)
@@ -221,6 +221,109 @@ func TestDramaEpisodeRewriteRejectsInvalidScopesAndConcurrentChanges(t *testing.
 	after := fixture.detail(t, episodeID)
 	if len(after.Shots) != len(fixture.episode.Shots) || after.Shots[0].ID != fixture.episode.Shots[0].ID || after.Shots[0].Action != action || len(fixture.backend.requests) != start+1 {
 		t.Fatal("late storyboard result replaced the user edit or dispatched dependent work")
+	}
+}
+
+func TestDramaEpisodeCanUseExistingPromptsAfterFailedRewrite(t *testing.T) {
+	fixture := newEpisodeRewriteFixture(t)
+	service, projectID, episode := fixture.service, fixture.project, fixture.episode.Episode
+	row, err := service.repo.DramaProduction(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := parseDramaSettings(row.SettingsJSON)
+	settings.MediaMode, settings.ReviewMode = DramaMediaManual, DramaReviewEvery
+	encoded, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.UpdateDramaProduction(projectID, map[string]any{"settings_json": string(encoded)}); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := service.RewriteDramaEpisode(rewriteTestOwner, projectID, episode.ID, RewriteDramaEpisodeRequest{
+		Scope: "storyboard_and_prompts", Revision: &episode.Revision, Script: fixture.script, Prompt: fixture.prompt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := ApproveDramaEpisodeRequest{UseExistingPrompts: true, Revision: &queued.Episode.Revision}
+	_, err = service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, req)
+	assertSkillRuntimeStatus(t, err, 400)
+	job, err := service.repo.LatestDramaJob(projectID, model.DramaJobScript, episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.Status, job.Error = model.DramaJobFailed, "自动重写后仍未通过"
+	if err := service.repo.SaveDramaJob(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"error": "", "media_released": false}); err != nil {
+		t.Fatal(err)
+	}
+	segments, err := service.repo.DramaSegments(episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := segments[1]
+	if err := service.repo.UpdateDramaSegmentFields(pending.ID, map[string]any{"video_status": "", "video_resource_id": "", "tail_frame_resource_id": ""}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, req)
+	assertSkillRuntimeStatus(t, err, 409)
+	current := fixture.detail(t, episode.ID).Episode
+	req.Revision = &current.Revision
+	if _, err := service.ApproveDramaEpisode("other-owner", projectID, episode.ID, req); err == nil {
+		t.Fatal("non-owner could confirm the existing prompts")
+	}
+	_, err = service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, ApproveDramaEpisodeRequest{})
+	assertSkillRuntimeStatus(t, err, 400)
+	promptJob := episodeRewriteJob(&current, model.DramaJobSegmentPrompt, pending.ID, pending.Revision, &dramaRewriteSteps{Prompt: fixture.prompt}, 0, "prompt in progress")
+	if err := service.repo.CreateDramaJobs([]model.DramaJob{promptJob}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, req)
+	assertSkillRuntimeStatus(t, err, 400)
+	promptJob.Status = model.DramaJobCanceled
+	if err := service.repo.SaveDramaJob(&promptJob); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.UpdateDramaSegmentFields(pending.ID, map[string]any{"prompt_status": model.DramaPromptConflict}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, req)
+	assertSkillRuntimeStatus(t, err, 400)
+	if err := service.repo.UpdateDramaSegmentFields(pending.ID, map[string]any{"prompt_status": model.DramaMediaReady}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := service.repo.DramaSegments(episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := approved.Episode; result.Stage != model.DramaEpisodeReview || !result.Approved || result.RewriteReviewRequired || result.MediaReleased || result.Error != "" {
+		t.Fatalf("expected recovered manual episode: %+v", result)
+	}
+	if !reflect.DeepEqual(approved.Shots, fixture.episode.Shots) || approved.ScriptJob == nil || approved.ScriptJob.Status != model.DramaJobFailed {
+		t.Fatal("recovering the old prompts changed the storyboard or erased the failed job")
+	}
+	after, err := service.repo.DramaSegments(episode.ID)
+	if err != nil || !reflect.DeepEqual(before, after) || after[0].VideoResourceID == "" {
+		t.Fatalf("recovering the old prompts changed the existing segments: %v", err)
+	}
+	videoCalls := fixture.backend.byKind["video"]
+	runDramaTicks(t, service, projectID, 3)
+	if fixture.backend.byKind["video"] != videoCalls {
+		t.Fatal("confirmation started video generation while manual media was held")
+	}
+	if _, err := service.GenerateDramaSegments(rewriteTestOwner, projectID, episode.ID, GenerateDramaSegmentsRequest{Segments: []int{pending.SegmentIndex}}); err != nil {
+		t.Fatalf("manual video generation remained blocked after confirmation: %v", err)
+	}
+	runDramaTicks(t, service, projectID, 5)
+	if fixture.backend.byKind["video"] != videoCalls+1 {
+		t.Fatal("the explicit video request did not generate the remaining segment")
 	}
 }
 
@@ -341,6 +444,104 @@ func TestDramaEpisodeRewriteCorrectsTimingBeforeReplacingBoard(t *testing.T) {
 	}
 }
 
+func TestDramaEpisodeRewriteDoesNotResubmitForSceneRounding(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		sceneSizes []int
+		request    int
+	}{
+		{"within allowance", []int{7, 9, 9, 9, 11}, 130},
+		{"requires a shorter model slot", []int{7, 7, 7, 8, 8, 8}, 150},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newEpisodeRewriteFixture(t)
+			service, projectID, episodeID := fixture.service, fixture.project, fixture.episode.Episode.ID
+			row, err := service.repo.DramaProduction(projectID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings := parseDramaSettings(row.SettingsJSON)
+			settings.EpisodeSeconds = 120
+			settings.Storyboard.Pacing = production.PacingRapid
+			settings.Storyboard.SegmentMode = production.SegmentAuto
+			video := dramaVideoFixture()
+			video.Duration = VideoDurationConfig{Selection: "range", Min: 25, Max: 30, Step: 1, Default: 25}
+			setDramaVideoCapability(t, service, fixture.backend, video)
+			if err := service.repo.UpdateDramaProduction(projectID, map[string]any{"settings_json": encodeDramaSettings(settings), "status": model.DramaStatusPaused}); err != nil {
+				t.Fatal(err)
+			}
+
+			sceneNames := []string{"桥头", "城门", "南街", "客栈", "院中", "书房"}
+			var shots []production.ScriptShot
+			for index, size := range test.sceneSizes {
+				seconds := 2.65
+				if index == 0 {
+					seconds = 2.6
+				}
+				for range size {
+					shots = append(shots, production.ScriptShot{Scene: sceneNames[index], Action: "少年停下脚步", DurationSeconds: seconds})
+				}
+			}
+			text, err := json.Marshal(map[string]any{"shots": shots})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := json.Marshal(map[string]string{"text": string(text)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var scriptTasks []string
+			promptCalls := 0
+			service.dramaTaskHook = func(userID string, req CreateTaskRequest, timeline *renderProject) (*model.Task, error) {
+				task, err := fixture.backend.submit(userID, req, timeline)
+				if err != nil {
+					return nil, err
+				}
+				switch req.Model {
+				case fixture.script.Model.ModelKey:
+					scriptTasks = append(scriptTasks, task.ID)
+					task.ResultJSON = string(result)
+					err = fixture.backend.db.Model(task).Update("result_json", task.ResultJSON).Error
+				case fixture.prompt.Model.ModelKey:
+					promptCalls++
+				}
+				return task, err
+			}
+			before := fixture.detail(t, episodeID)
+			if _, err := service.RewriteDramaEpisode(rewriteTestOwner, projectID, episodeID, RewriteDramaEpisodeRequest{
+				Scope: "storyboard_and_prompts", Revision: &before.Episode.Revision, Script: fixture.script, Prompt: fixture.prompt,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			runDramaTicks(t, service, projectID, 16)
+			after := fixture.detail(t, episodeID)
+			if len(scriptTasks) != 1 {
+				t.Fatalf("scene rounding should submit one storyboard request, got %d", len(scriptTasks))
+			}
+			if test.request > 135 {
+				job, err := service.repo.LatestDramaJob(projectID, model.DramaJobScript, episodeID)
+				if err != nil || job.TaskID != scriptTasks[0] || job.Status != model.DramaJobFailed || !dramaAttemptRecorded(job, scriptTasks[0]) {
+					t.Fatalf("the failed plan should retain the paid result: %+v, %v", job, err)
+				}
+				if !strings.Contains(after.Episode.Error, "150.0 秒") || promptCalls != 0 || !reflect.DeepEqual(after.Shots, before.Shots) {
+					t.Fatalf("the selected model needs 150 seconds: %q, %d prompt calls", after.Episode.Error, promptCalls)
+				}
+				return
+			}
+			if after.Episode.DurationMs != 118900 || len(after.Shots) != 45 || after.Episode.Stage != model.DramaEpisodeReview || promptCalls != len(test.sceneSizes) {
+				t.Fatalf("the original draft should advance to review: %d ms, %d shots, %s, %d prompt calls", after.Episode.DurationMs, len(after.Shots), after.Episode.Stage, promptCalls)
+			}
+			var requestedSeconds int
+			for _, segment := range after.Segments {
+				requestedSeconds += segment.Request.Seconds
+			}
+			if requestedSeconds != test.request {
+				t.Fatalf("model requests total %d seconds, want %d", requestedSeconds, test.request)
+			}
+		})
+	}
+}
+
 func TestDramaEpisodeRewriteOnInactiveProductionOnlySchedulesRequestedText(t *testing.T) {
 	for _, scenario := range []struct{ status, scope string }{
 		{model.DramaStatusPaused, "storyboard_and_prompts"},
@@ -445,7 +646,7 @@ func TestDramaEpisodeRewriteOnInactiveProductionOnlySchedulesRequestedText(t *te
 			if !reflect.DeepEqual(actual, expected) {
 				t.Fatalf("submitted %v, expected %v", actual, expected)
 			}
-			approved, err := service.ApproveDramaEpisode(rewriteTestOwner, projectID, original.ID)
+			approved, err := service.ApproveDramaEpisode(rewriteTestOwner, projectID, original.ID, ApproveDramaEpisodeRequest{})
 			if err != nil || !approved.Episode.Approved || approved.Episode.RewriteReviewRequired {
 				t.Fatalf("could not approve the rewrite independently: %v", err)
 			}

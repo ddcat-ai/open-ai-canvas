@@ -230,17 +230,17 @@ func TestDramaPipelineRunsNovelToFinalCutWithSampleGate(t *testing.T) {
 	if fake.byKind["video"] != 2 {
 		t.Fatalf("one video per sample segment: %v", fake.byKind)
 	}
-	if _, err := svc.ApproveDramaEpisode("someone", project, summary.Episodes[0].ID); err == nil {
+	if _, err := svc.ApproveDramaEpisode("someone", project, summary.Episodes[0].ID, ApproveDramaEpisodeRequest{}); err == nil {
 		t.Fatal("ownership")
 	}
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[1].ID); err == nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[1].ID, ApproveDramaEpisodeRequest{}); err == nil {
 		t.Fatal("a different episode cannot approve the sample")
 	}
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID); err == nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID, ApproveDramaEpisodeRequest{}); err == nil {
 		t.Fatal("sample approval requires a published local final")
 	}
 	saveTestDramaFinal(t, svc, fake, project, summary.Episodes[0])
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID); err != nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID, ApproveDramaEpisodeRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, svc, project, 24)
@@ -321,7 +321,7 @@ func TestDramaEveryEpisodeRequiresPromptApproval(t *testing.T) {
 	if fake.byKind["video"] != 0 {
 		t.Fatal("review must gate videos")
 	}
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID); err != nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, summary.Episodes[0].ID, ApproveDramaEpisodeRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, svc, project, 20)
@@ -359,7 +359,7 @@ func TestDramaEveryEpisodeSingleSegmentDoesNotApproveEpisode(t *testing.T) {
 	if len(rows) < 2 || mediaBusyStatus(rows[1].VideoStatus) || rows[1].VideoResourceID != "" {
 		t.Fatalf("other segments must stay ungenerated: %+v", rows)
 	}
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, episode); err != nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, episode, ApproveDramaEpisodeRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, svc, project, 20)

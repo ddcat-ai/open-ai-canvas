@@ -70,7 +70,7 @@ func TestDramaSourceExcerptAcrossPlanningWritingAndReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := &model.DramaJob{ID: newID(), ProjectID: project.ID, Kind: model.DramaJobScript, EpisodeID: episode.ID}
-	task, skip, err := run.submitScript(job)
+	task, skip, err := run.submit(job)
 	if err != nil || skip || task == nil || !strings.Contains(task.Prompt, first) || strings.Contains(task.Prompt, later) || !strings.Contains(job.PayloadJSON, `"novelDialogueMode":"adapted"`) {
 		t.Fatalf("episode prompt/snapshot failed, skip = %v, error = %v", skip, err)
 	}
@@ -86,7 +86,7 @@ func TestDramaSourceExcerptAcrossPlanningWritingAndReview(t *testing.T) {
 	if extract == nil {
 		t.Fatal("no extraction job after the script introduced the room and speaker")
 	}
-	extractionTask, skip, err := run.submitCastExtract(extract)
+	extractionTask, skip, err := run.submit(extract)
 	if err != nil || skip || extractionTask == nil || !strings.Contains(extractionTask.Prompt, first) || strings.Contains(extractionTask.Prompt, later) {
 		t.Fatalf("late extraction received the wrong excerpt, skip = %v, error = %v", skip, err)
 	}

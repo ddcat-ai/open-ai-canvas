@@ -1,6 +1,7 @@
 package production
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -162,10 +163,11 @@ func TestEpisodeBudgetPreservesWordsAndUsesModelSlots(t *testing.T) {
 	for index := range shots {
 		shots[index].Dialogue = "把这句话逐字说完再关门。"
 	}
-	if _, _, err := settings.PlanEpisodeTiming(shots, 120, model); err == nil || !strings.Contains(err.Error(), "120 秒") || !strings.Contains(err.Error(), "至少需") {
+	var timingErr *EpisodeModelTimingError
+	if _, _, err := settings.PlanEpisodeTiming(shots, 120, model); err == nil || errors.As(err, &timingErr) || !strings.Contains(err.Error(), "120 秒") || !strings.Contains(err.Error(), "至少需") {
 		t.Fatalf("impossible dialogue should return an actionable budget error, got %v", err)
 	}
-	if _, _, err := settings.PlanEpisodeTiming(shots[:1], 20, model); err == nil || !strings.Contains(err.Error(), "25.0 秒") {
+	if _, _, err := settings.PlanEpisodeTiming(shots[:1], 20, model); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "30.0 秒") {
 		t.Fatalf("request padding must count against even a short script, got %v", err)
 	}
 }
@@ -181,12 +183,249 @@ func TestSegmentPromptPaddingFollowsShotLengths(t *testing.T) {
 func TestEpisodeTimingRequiresEnoughActionForModelMinimum(t *testing.T) {
 	settings := StoryboardSettings{SegmentMode: SegmentRange, SegmentMinSeconds: 27, SegmentMaxSeconds: 30, Pacing: PacingRapid}
 	shot := []ScriptShot{{Action: "推开门", DurationSeconds: 3}}
-	if _, _, err := settings.PlanEpisodeTiming(shot, 120, DurationOptions{Min: 25, Max: 30}); err == nil || !strings.Contains(err.Error(), "25.0 秒") {
-		t.Fatalf("a single 3s cut cannot become 25s of material: %v", err)
+	var timingErr *EpisodeModelTimingError
+	if _, _, err := settings.PlanEpisodeTiming(shot, 120, DurationOptions{Min: 25, Max: 30}); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "至少 27 秒") {
+		t.Fatalf("a single 3s cut cannot become 27s of material: %v", err)
 	}
 	durations, parts, err := settings.PlanEpisodeTiming(shot, 120, DurationOptions{Values: []int{5}})
 	if err != nil || len(parts) != 1 || durations[0] != 3000 {
 		t.Fatalf("brief source can use a 5s request without lengthening the original shot: %v %+v %v", durations, parts, err)
+	}
+}
+
+func TestEpisodeTimingPreservesDraftNearTargetWithShortScene(t *testing.T) {
+	settings := StoryboardSettings{Pacing: PacingRapid, SegmentMode: SegmentAuto}
+	var shots []ScriptShot
+	for _, scene := range []struct {
+		name    string
+		count   int
+		seconds float64
+	}{
+		{"桥头", 7, 2.6}, {"城门", 9, 2.65}, {"南街", 9, 2.65}, {"客栈", 9, 2.65}, {"院中", 11, 2.65},
+	} {
+		for range scene.count {
+			shots = append(shots, ScriptShot{Scene: scene.name, DurationSeconds: scene.seconds})
+		}
+	}
+	for _, test := range []struct {
+		name           string
+		model          DurationOptions
+		requestSeconds int
+	}{
+		{"continuous", DurationOptions{Min: 25, Max: 30, Step: 1}, 130},
+		{"discrete", DurationOptions{Values: []int{26, 31}}, 135},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			durations, segments, err := settings.PlanEpisodeTiming(shots, 120, test.model)
+			if err != nil || len(segments) != 5 {
+				t.Fatalf("45-shot draft should fit in five model requests: %+v, %v", segments, err)
+			}
+			limits := settings.SegmentLimits(test.model)
+			var contentMs int64
+			var requestSeconds int
+			for _, segment := range segments {
+				var span int64
+				for index := segment.Start; index < segment.End; index++ {
+					shot := shots[index]
+					if shot.Scene != segment.Title || durations[index] != settings.ShotMs(shot.DurationSeconds, shot.Dialogue) {
+						t.Fatalf("segment crossed a scene cut or changed the draft: %+v, shot %d", segment, index)
+					}
+					span += durations[index]
+				}
+				seconds, err := limits.RequestSeconds(span, test.model)
+				if err != nil {
+					t.Fatal(err)
+				}
+				contentMs += span
+				requestSeconds += seconds
+			}
+			if contentMs != 118900 || requestSeconds != test.requestSeconds {
+				t.Fatalf("expected 118.9s of content in %ds of requests, got %dms and %ds", test.requestSeconds, contentMs, requestSeconds)
+			}
+		})
+	}
+}
+
+func TestEpisodeTimingCompressesLongSceneToAvoidAnotherRequest(t *testing.T) {
+	settings := StoryboardSettings{Pacing: PacingRapid, SegmentMode: SegmentRange, SegmentMinSeconds: 25, SegmentMaxSeconds: 30}
+	model := DurationOptions{Min: 25, Max: 30, Step: 1}
+	var shots []ScriptShot
+	for _, scene := range []struct {
+		name    string
+		count   int
+		seconds float64
+	}{
+		{"桥头", 7, 2.6}, {"城门", 11, 2.8}, {"南街", 8, 2.6}, {"南街", 1, 2.5}, {"客栈", 8, 2.6}, {"客栈", 1, 2.5}, {"院中", 8, 2.6}, {"院中", 1, 2.5},
+	} {
+		for range scene.count {
+			shots = append(shots, ScriptShot{Scene: scene.name, DurationSeconds: scene.seconds})
+		}
+	}
+	durations, segments, err := settings.PlanEpisodeTiming(shots, 120, model)
+	if err != nil || len(segments) != 5 {
+		t.Fatalf("the 30.8s scene should fit into one request after modest compression: %+v, %v", segments, err)
+	}
+	limits := settings.SegmentLimits(model)
+	var requestSeconds int
+	for _, segment := range segments {
+		var span int64
+		for index := segment.Start; index < segment.End; index++ {
+			if shots[index].Scene != segment.Title || durations[index] < MinShotMs {
+				t.Fatalf("segment crossed a scene cut or shortened a shot below its minimum: %+v, shot %d", segment, index)
+			}
+			span += durations[index]
+		}
+		seconds, err := limits.RequestSeconds(span, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if segment.Title == "城门" && (span < 29900 || span > 30000) {
+			t.Fatalf("expected the 30.8s scene to be shortened to about 30s, got %dms", span)
+		}
+		requestSeconds += seconds
+	}
+	if requestSeconds != 130 {
+		t.Fatalf("expected 130s of requests, got %ds", requestSeconds)
+	}
+}
+
+func TestEpisodeTimingAcceptsDraftAboveTarget(t *testing.T) {
+	settings := StoryboardSettings{Pacing: PacingRapid, SegmentMode: SegmentAuto}
+	model := DurationOptions{Min: 25, Max: 30, Step: 1}
+	var shots []ScriptShot
+	for _, scene := range []string{"码头", "栈桥", "渡船", "甲板", "岸上"} {
+		for range 9 {
+			shots = append(shots, ScriptShot{Scene: scene, DurationSeconds: 3})
+		}
+	}
+	durations, segments, err := settings.PlanEpisodeTiming(shots, 120, model)
+	if err != nil || len(segments) != 5 || len(durations) != 45 {
+		t.Fatalf("135s draft should fit within the allowed drift: %+v, %v", segments, err)
+	}
+	for index, duration := range durations {
+		if duration != 3000 {
+			t.Fatalf("shot %d lost its drafted duration: %dms", index, duration)
+		}
+	}
+}
+
+func TestEpisodeTimingCompressesDraftBeyondAllowance(testRun *testing.T) {
+	settings := StoryboardSettings{Pacing: PacingRapid, SegmentMode: SegmentAuto}
+	model := DurationOptions{Min: 25, Max: 30, Step: 1}
+	limits := settings.SegmentLimits(model)
+	minimumShot, _ := settings.BoundsMs()
+	sceneNames := []string{"码头", "栈桥", "渡船", "甲板", "岸上"}
+	for _, test := range []struct {
+		name           string
+		sceneCount     int
+		shotsPerScene  int
+		shotSeconds    float64
+		requestSeconds int
+	}{
+		{"fits target", 4, 14, 2.5, 120},
+		{"needs allowance", 5, 10, 2.8, 135},
+	} {
+		testRun.Run(test.name, func(testRun *testing.T) {
+			var shots []ScriptShot
+			for _, scene := range sceneNames[:test.sceneCount] {
+				for range test.shotsPerScene {
+					shots = append(shots, ScriptShot{Scene: scene, Dialogue: "等船。", DurationSeconds: test.shotSeconds})
+				}
+			}
+			durations, segments, err := settings.PlanEpisodeTiming(shots, 120, model)
+			if err != nil || len(segments) != test.sceneCount || len(durations) != len(shots) {
+				testRun.Fatalf("140s draft should fit in %d model requests: %+v, %v", test.sceneCount, segments, err)
+			}
+			var totalRequestSeconds int
+			for sceneIndex, segment := range segments {
+				if segment.Start != sceneIndex*test.shotsPerScene || segment.End != (sceneIndex+1)*test.shotsPerScene || segment.Title != sceneNames[sceneIndex] {
+					testRun.Fatalf("expected one request per scene, got %+v", segment)
+				}
+				var span int64
+				for index := segment.Start; index < segment.End; index++ {
+					if durations[index] < max(minimumShot, settings.SpokenMs(shots[index].Dialogue)) {
+						testRun.Fatalf("shot %d compressed below its minimum: %dms", index, durations[index])
+					}
+					span += durations[index]
+				}
+				seconds, err := limits.RequestSeconds(span, model)
+				if err != nil {
+					testRun.Fatal(err)
+				}
+				totalRequestSeconds += seconds
+			}
+			if totalRequestSeconds != test.requestSeconds {
+				testRun.Fatalf("requested %ds, want %ds", totalRequestSeconds, test.requestSeconds)
+			}
+		})
+	}
+}
+
+func TestEpisodeTimingUsesFullEpisodeAllowanceForShortScene(t *testing.T) {
+	settings := StoryboardSettings{Pacing: PacingRapid, SegmentMode: SegmentAuto}
+	model := DurationOptions{Min: 25, Max: 30, Step: 1}
+	var shots []ScriptShot
+	for _, scene := range []struct {
+		name    string
+		count   int
+		seconds float64
+	}{
+		{"码头", 5, 2.48}, {"栈桥", 10, 2.61}, {"渡船", 10, 2.61}, {"甲板", 10, 2.61}, {"岸上", 10, 2.82},
+	} {
+		for range scene.count {
+			shots = append(shots, ScriptShot{Scene: scene.name, DurationSeconds: scene.seconds})
+		}
+	}
+	durations, segments, err := settings.PlanEpisodeTiming(shots, 120, model)
+	if err != nil || len(durations) != 45 || len(segments) != 5 || segments[0].End != 5 {
+		t.Fatalf("a 12.4s scene should use the 25s slot if the full draft is near target: %+v, %v", segments, err)
+	}
+	var contentMs int64
+	var requestSeconds int
+	for _, segment := range segments {
+		var span int64
+		for index := segment.Start; index < segment.End; index++ {
+			span += durations[index]
+		}
+		contentMs += span
+		requestSeconds += SnapVideoSeconds(span, model)
+	}
+	if contentMs != 118900 || requestSeconds != 135 {
+		t.Fatalf("expected 118.9s of content in 135s of requests, got %dms and %ds", contentMs, requestSeconds)
+	}
+}
+
+func TestEpisodeTimingLimitsExtraRequestsAcrossScenes(t *testing.T) {
+	settings := StoryboardSettings{Pacing: PacingRapid, SegmentMode: SegmentAuto}
+	model := DurationOptions{Min: 25, Max: 30, Step: 1}
+	var shots []ScriptShot
+	for _, scene := range []string{"码头", "栈桥", "渡船", "甲板", "客舱", "岸上"} {
+		for range 7 {
+			shots = append(shots, ScriptShot{Scene: scene, DurationSeconds: 2.8})
+		}
+	}
+	var timingErr *EpisodeModelTimingError
+	if _, _, err := settings.PlanEpisodeTiming(shots, 120, model); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "最多可排 135 秒") || !strings.Contains(err.Error(), "至少需 150.0 秒") {
+		t.Fatalf("six separate 25s calls exceed the allowed drift: %v", err)
+	}
+}
+
+func TestEpisodeTimingReportsUnavailableModelTier(t *testing.T) {
+	settings := StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 8}
+	model := DurationOptions{Values: []int{5, 10, 15}}
+	var timingErr *EpisodeModelTimingError
+	if _, _, err := settings.PlanEpisodeTiming([]ScriptShot{{DurationSeconds: 4}}, 120, model); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "没有可用的模型时长档位") || strings.Contains(err.Error(), "分镜") {
+		t.Fatalf("an unavailable fixed tier should be classified as a model timing conflict: %v", err)
+	}
+}
+
+func TestEpisodeTimingReportsDialogueLongerThanAvailableModelTier(t *testing.T) {
+	settings := StoryboardSettings{SegmentMode: SegmentRange, SegmentMinSeconds: 25, SegmentMaxSeconds: 28}
+	model := DurationOptions{Values: []int{25, 30}}
+	shots := []ScriptShot{{Dialogue: strings.Repeat("等", 116)}}
+	var timingErr *EpisodeModelTimingError
+	if _, _, err := settings.PlanEpisodeTiming(shots, 120, model); err == nil || errors.As(err, &timingErr) || !strings.Contains(err.Error(), "第 1 镜对白含气口需 26.3 秒") {
+		t.Fatalf("a shot longer than the only available 25s tier should produce a dialogue error: %v", err)
 	}
 }
 
@@ -195,7 +434,7 @@ func TestNovelAndAuthoredScriptHaveDifferentTimingContracts(t *testing.T) {
 	model := DurationOptions{Min: 25, Max: 30, Step: 1}
 	ctx := ScriptContext{Settings: settings, Segment: settings.Storyboard.SegmentLimits(model), VideoDurations: model, SourceFormat: SourceNovel}
 	novel := ScriptSystemPrompt(SourceNovel, NovelDialogueVerbatim) + ScriptPrompt(ctx)
-	for _, want := range []string{"4 段 × 30 秒", "建议最多 60 镜", "逐字引用", "关键选择和后果", "接住上一镜", "总秒数也要在这个预算内", `"durationSeconds":2,`, "2 秒有声镜可说 7 字", "3 秒镜头说完，最多 12 字", "40 个有声镜共 80 秒", "合计控制在 280 字以内", "20 个无声镜共 40 秒", "画面看得见的变化不配同义旁白"} {
+	for _, want := range []string{"4 段 × 30 秒", "建议最多 60 镜", "逐字引用", "关键选择和后果", "接住上一镜", "本集以约 120 秒为目标，最多 135 秒，无需凑整", `"durationSeconds":2,`, "2 秒有声镜可说 7 字", "3 秒镜头说完，最多 12 字", "40 个有声镜共 80 秒", "合计控制在 280 字以内", "20 个无声镜共 40 秒", "画面看得见的变化不配同义旁白"} {
 		if !strings.Contains(novel, want) {
 			t.Errorf("missing novel adaptation rule %q", want)
 		}
