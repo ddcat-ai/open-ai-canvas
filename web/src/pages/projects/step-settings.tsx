@@ -1,15 +1,14 @@
-import { useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
+import { useRecommendedDramaSettingsPreset } from "@/lib/drama/platform-preset";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useUserStore } from "@/stores/use-user-store";
 import { Button, Select } from "antd";
 import { TriangleAlert } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
 
 import { dramaChoiceKey, dramaVideoResolutionTiers, dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel, videoResolutionComparisonKey } from "@/lib/video-generation-options";
 import type { DramaAssetSettings, DramaCastKind, DramaModelChoice, DramaModelOption, DramaModelOverride, DramaModels, DramaSkillRef, DramaTextThinking } from "@/services/api/drama";
 import { THINKING_REQUEST_OPTIONS, type ThinkingRequest } from "@/lib/text-thinking";
-import { listAddedSkills } from "@/services/api/skills";
 
 import { DramaModelPicker, useDramaModelCatalog } from "./drama-model-picker";
 import { PromptSkillField, type DramaSkillStep } from "./prompt-skill";
@@ -23,7 +22,9 @@ const TEXT_STEPS: Array<{ step: DramaSkillStep; override: DramaModelOverride; la
     { step: "prompt", override: "promptText", label: "视频提示词", hint: "按镜头表把每个剧情段写成完整视频提示词" },
 ];
 
-const IMAGE_KINDS: Array<{ kind: DramaCastKind; override: DramaModelOverride; resolution: "resolution" | "propResolution" | "sceneResolution"; label: string; hint: string }> = [
+export type DramaAssetResolutionField = "resolution" | "propResolution" | "sceneResolution";
+
+const IMAGE_KINDS: Array<{ kind: DramaCastKind; override: DramaModelOverride; resolution: DramaAssetResolutionField; label: string; hint: string }> = [
     { kind: "character", override: "characterImage", resolution: "resolution", label: "角色", hint: "画幅按参考图方案" },
     { kind: "prop", override: "propImage", resolution: "propResolution", label: "道具", hint: "16:9 单件展示" },
     { kind: "scene", override: "sceneImage", resolution: "sceneResolution", label: "场景", hint: "16:9 空间全景" },
@@ -31,8 +32,6 @@ const IMAGE_KINDS: Array<{ kind: DramaCastKind; override: DramaModelOverride; re
 
 export type DramaStepSkills = Partial<Record<DramaSkillStep, DramaSkillRef>>;
 type DramaTextStep = keyof NonNullable<DramaTextThinking>;
-
-const DIRECTOR_SKILLS: Record<DramaSkillStep, string> = { bible: "zen-drama-assets", plan: "laoli-script-adaptation", script: "laoli-camera-decisions", prompt: "zen-drama-video-prompts" };
 
 function overrideOf(models: Partial<DramaModels> | undefined, key: DramaModelOverride) {
     const choice = models?.[key];
@@ -58,7 +57,7 @@ function OverridePicker({ capability, value, fallback, onChange }: { capability:
 }
 
 /** 文字步骤：资产提取、分镜拆分、视频提示词各自的文本模型与写作技能。 */
-export function DramaTextSteps({
+export const DramaTextSteps = memo(function DramaTextSteps({
     models,
     onModelsChange,
     skills,
@@ -71,22 +70,19 @@ export function DramaTextSteps({
     onModelsChange: (patch: Partial<DramaModels>) => void;
     skills: DramaStepSkills;
     onSkillChange: (step: DramaSkillStep, value?: DramaSkillRef) => void;
-    onDirectorPreset: (preset: Required<DramaStepSkills>) => void;
+    onDirectorPreset: (preset: DramaStepSkills) => void;
     textThinking: DramaTextThinking;
     onThinkingChange: (step: DramaTextStep, value: ThinkingRequest) => void;
 }) {
     const canUseSkills = useSkillLibraryAccess();
     const hydrated = useUserStore((state) => state.hydrated);
-    const added = useQuery({ queryKey: ["skills", "added"], queryFn: listAddedSkills, enabled: canUseSkills, staleTime: 30_000 });
-    const preset = useMemo(() => {
-        const references: DramaStepSkills = {};
-        for (const step of Object.keys(DIRECTOR_SKILLS) as DramaSkillStep[]) {
-            const skill = added.data?.skills.find((item) => item.skillId === DIRECTOR_SKILLS[step]);
-            if (!skill) return undefined;
-            references[step] = { skillId: skill.skillId, skillName: skill.skillName, path: "SKILL.md" };
-        }
-        return references as Required<DramaStepSkills>;
-    }, [added.data]);
+    const recommendation = useRecommendedDramaSettingsPreset(false);
+    async function applyDirectorSkills() {
+        const result = await recommendation.refetch();
+        if (!result.isSuccess) return;
+        const { bibleSkill, scriptSkill, promptSkill } = result.data.settings;
+        onDirectorPreset({ bible: bibleSkill, script: scriptSkill, prompt: promptSkill });
+    }
     useEffect(() => {
         if (!hydrated || canUseSkills) return;
         const selected = (Object.keys(skills) as DramaSkillStep[]).find((step) => skills[step]);
@@ -96,10 +92,10 @@ export function DramaTextSteps({
         <div className="drama-steps" role="list" aria-label="文字步骤">
             {canUseSkills && (
                 <div className="drama-step-field">
-                    <Button size="small" disabled={!preset} onClick={() => preset && onDirectorPreset(preset)}>
-                        应用老李与 Zen 导演预设
+                    <Button size="small" loading={recommendation.isFetching} onClick={applyDirectorSkills}>
+                        应用短剧导演预设
                     </Button>
-                    {!preset && !added.isLoading && <small className="drama-step-note">{added.isError ? "技能库读取失败，可单独选择技能。" : "请先在技能库添加老李改编、老李机位、Zen 资产和视频提示词。"}</small>}
+                    <small className="drama-step-note">{recommendation.isError ? "平台推荐读取失败，可重试或单独选择技能。" : "按平台推荐设置这四步的写作技能。"}</small>
                 </div>
             )}
             <div className="drama-step-row" role="listitem">
@@ -146,19 +142,19 @@ export function DramaTextSteps({
             ))}
         </div>
     );
-}
+});
 
 /** 参考图：角色、道具、场景各自的图片模型与分辨率。分辨率档位取自该类实际使用的图片模型。 */
-export function DramaAssetImageModels({
+export const DramaAssetImageModels = memo(function DramaAssetImageModels({
     models,
     onModelsChange,
-    assets,
-    onAssetsChange,
+    resolutions,
+    onResolutionChange,
 }: {
     models?: Partial<DramaModels>;
     onModelsChange: (patch: Partial<DramaModels>) => void;
-    assets?: DramaAssetSettings;
-    onAssetsChange: (assets: DramaAssetSettings) => void;
+    resolutions?: Pick<DramaAssetSettings, DramaAssetResolutionField>;
+    onResolutionChange: (field: DramaAssetResolutionField, value?: string) => void;
 }) {
     const catalog = useDramaModelCatalog().data;
     const optionFor = (choice?: DramaModelChoice) => catalog?.options.image?.find((option) => dramaChoiceKey(option.choice) === dramaChoiceKey(choice));
@@ -168,7 +164,7 @@ export function DramaAssetImageModels({
                 const override = overrideOf(models, item.override);
                 const option = optionFor(override || models?.image);
                 const tiers = option?.imageResolutions || [];
-                const value = assets?.[item.resolution] || "";
+                const value = resolutions?.[item.resolution] || "";
                 return (
                     <div key={item.kind} className="drama-step-row is-image" role="listitem">
                         <div className="drama-step-label">
@@ -185,11 +181,11 @@ export function DramaAssetImageModels({
                                 <small className="drama-step-note">选好图片模型后可选</small>
                             ) : tiers.length ? (
                                 <div className="drama-tabs drama-res-tabs" role="radiogroup" aria-label={`${item.label}参考图分辨率`}>
-                                    <button type="button" role="radio" className="drama-tab" aria-checked={!value} disabled={!assets} onClick={() => assets && onAssetsChange({ ...assets, [item.resolution]: undefined })}>
+                                    <button type="button" role="radio" className="drama-tab" aria-checked={!value} disabled={!resolutions} onClick={() => onResolutionChange(item.resolution)}>
                                         默认{option.defaultImageResolution ? ` · ${tierLabel(option.defaultImageResolution)}` : ""}
                                     </button>
                                     {tiers.map((tier) => (
-                                        <button key={tier} type="button" role="radio" className="drama-tab" aria-checked={value === tier} disabled={!assets} onClick={() => assets && onAssetsChange({ ...assets, [item.resolution]: tier })}>
+                                        <button key={tier} type="button" role="radio" className="drama-tab" aria-checked={value === tier} disabled={!resolutions} onClick={() => onResolutionChange(item.resolution, tier)}>
                                             {tierLabel(tier)}
                                         </button>
                                     ))}
@@ -209,7 +205,7 @@ export function DramaAssetImageModels({
             })}
         </div>
     );
-}
+});
 
 /**
  * 剧情段视频分辨率：候选档位取当前作用域所有视频模型声明档位的并集，当前模型给不出的置灰。

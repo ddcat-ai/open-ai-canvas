@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Dropdown, Input, InputNumber, Slider, type InputRef } from "antd";
 import { registerAgentDraftNumber } from "@/lib/agent-page-controls";
 import { ChevronDown, Film, TriangleAlert } from "lucide-react";
@@ -156,10 +156,10 @@ const PERFORMANCE_BANDS: LevelBand[] = [
 ];
 const CAMERA_BANDS: LevelBand[] = [
     { label: "静态", detail: "固定机位为主，只做极缓慢的推近，靠构图和表演推动情绪" },
-    { label: "稳定", detail: "以固定构图观察，视线或人物位置改变时可平缓移动" },
-    { label: "标准", detail: "根据当下的视线、走位和信息变化选择固定构图或移动机位" },
-    { label: "动感", detail: "冲突与反转处快速推近、跟拍、低机位仰拍，多数镜头有机位运动或人物调度" },
-    { label: "强烈", detail: "关键变化用快速推拉、手持跟拍或环绕突出冲击" },
+    { label: "稳定", detail: "以固定构图留住表演，人物换位或显露线索时可短横移" },
+    { label: "标准", detail: "平静问答可固定，人物走位可跟拍或横移，发现线索时可缓推" },
+    { label: "动感", detail: "快速位移可跟拍，动作转向可甩摇，对峙占上风时可低机位缓推" },
+    { label: "强烈", detail: "快速推拉或手持跟拍抓动作转折，需要揭示高差或遮挡另一侧时可升降或环绕" },
 ];
 const TRANSITIONS: Array<{ value: DramaStoryboardSettings["transition"]; label: string; detail: string }> = [
     { value: "auto", label: "智能", detail: "默认硬切，场景跳转用黑场，回忆用闪白" },
@@ -243,7 +243,7 @@ function Segmented<V extends string | number>({ label, value, options, onChange 
  * 分镜规则：决定剧情段多长、段内镜头节奏、台词密度与转场。改编剧本前设置，之后修改对新改编的集生效。
  * onEpisodeSecondsChange 有值时把“单集时长”作为第一行放进来；bare 用于已有外框的卡片内。
  */
-export function StoryboardRules({
+export const StoryboardRules = memo(function StoryboardRules({
     value,
     onChange,
     episodeSeconds,
@@ -412,4 +412,4 @@ export function StoryboardRules({
             ) : null}
         </div>
     );
-}
+});

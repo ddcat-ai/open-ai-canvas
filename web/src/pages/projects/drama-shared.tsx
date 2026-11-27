@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Input, InputNumber, Select } from "antd";
 import { AlertTriangle } from "lucide-react";
 
@@ -53,15 +53,15 @@ export function DramaSoundField({ value, onChange, supported }: { value: DramaSo
     );
 }
 
-export function WorldNotesField({ value, extracted, onChange }: { value: string; extracted?: string; onChange: (value: string) => void }) {
+export const WorldNotesField = memo(function WorldNotesField({ value, extracted, onChange }: { value: string; extracted?: string; onChange: (value: string) => void }) {
     return (
         <label className="drama-field">
             <span>作品世界锚卡</span>
-            <Input.TextArea value={value} placeholder={extracted || "填写年代、地域、技术、器物及原作允许的例外"} maxLength={1500} autoSize={{ minRows: 2, maxRows: 8 }} onChange={(event) => onChange(event.target.value)} />
+            <Input.TextArea value={value} placeholder={extracted || "填写年代、地域、技术、器物及原作允许的例外"} maxLength={1500} rows={3} onChange={(event) => onChange(event.target.value)} />
             <small>填写后按这份设定制作。留空使用从原文提取的设定。</small>
         </label>
     );
-}
+});
 
 /** 生成节奏的文案：新建页与设置页共用。 */
 export const MEDIA_MODE_LABEL: Record<DramaMediaMode, { title: string; detail: string }> = {

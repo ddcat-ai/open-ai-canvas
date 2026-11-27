@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
+import type { DramaAssetSettings, DramaSkillRef } from "@/services/api/drama";
 import type { Skill } from "@/services/api/skills";
 
 const dom = new Window({ url: "https://skills.example.com/skills" });
@@ -37,6 +38,8 @@ const { useUserStore } = await import("@/stores/use-user-store");
 const { default: SkillsPage } = await import("@/pages/skills");
 const { SkillEditorDrawer } = await import("@/pages/skills/skill-editor-drawer");
 const { PromptSkillField } = await import("@/pages/projects/prompt-skill");
+const { DramaTextSteps } = await import("@/pages/projects/step-settings");
+const { AssetSchemePicker } = await import("@/pages/projects/asset-scheme");
 
 const skill: Skill = {
     skillId: "legacy-owned",
@@ -78,6 +81,7 @@ const skill: Skill = {
 const file = { path: "SKILL.md", kind: "markdown", mimeType: "text/markdown", size: 30, sha256: "hash" };
 const cover = { type: "image", showcaseUri: "", showcaseUrl: "/skill-covers/shot-board.webp" } as const;
 const clip = { type: "video", showcaseUri: "", showcaseUrl: "https://media.example.com/storyboard.mp4" } as const;
+const presetIds = { bible: "zen-drama-assets", script: "zen-drama-storyboard", prompt: "zen-drama-video-prompts" };
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 let request: ReturnType<typeof spyOn<typeof apiClient, "request">>;
@@ -88,12 +92,23 @@ beforeEach(() => {
     useUserStore.setState({ hydrated: true, user: { id: "member", username: "member", displayName: "Member", role: "user", status: "active" } });
     request = spyOn(apiClient, "request").mockImplementation((async (config) => {
         let data: unknown;
-        if (config.url?.startsWith("/skills?")) data = { skills: [catalogSkill], totalCount: 1, hasMore: false, nextOffset: 0, page: 1, pageSize: 20, categories: [] };
+        if (config.url?.startsWith("/skills?")) {
+            const params = new URLSearchParams(config.url.split("?")[1]);
+            const firstPage = params.get("scope") === "available" ? Array.from({ length: 20 }, (_, index) => ({ ...skill, skillId: `other-${index}`, skillName: `库内技能${index}` })) : [];
+            const rows = [...firstPage, catalogSkill].filter((item) => item.skillName.includes(params.get("search") || ""));
+            const page = Number(params.get("page") || 1);
+            const pageSize = Number(params.get("pageSize") || 20);
+            const hasMore = page * pageSize < rows.length;
+            data = { skills: rows.slice((page - 1) * pageSize, page * pageSize), totalCount: rows.length, hasMore, nextOffset: hasMore ? page * pageSize : 0, page, pageSize, categories: [] };
+        } else if (config.url === "/dramas/settings-presets/recommended")
+            data = { id: "dialogue-driven", name: "对白驱动 · 稳定叙事", settings: Object.fromEntries(Object.entries(presetIds).map(([step, skillId]) => [`${step}Skill`, { skillId, skillName: skillId, path: "SKILL.md" }])) };
+        else if (config.url === "/skills/recommendations") data = { industries: [] };
+        else if (config.url === "/dramas/models") data = { options: { text: [], image: [], video: [] } };
         else if (config.url === "/skills/added") data = { skills: [catalogSkill] };
         else if (config.url === "/skills/curation") data = { enabled: false, revision: 0, categories: [], assignments: [] };
         else if (config.url === "/skills/library-categories") data = { categories: [], totalCount: 1, uncategorizedCount: 1 };
-        else if (config.url === "/skills/legacy-owned/files") data = { files: [file, { ...file, path: "references/h3-format.md" }, { ...file, path: "scripts/tests/case05_general_bad.md" }] };
-        else if (config.url === "/skills/legacy-owned/file") data = { file: { file, content: "# 工作法正文", binary: false } };
+        else if (config.url === "/skills/legacy-owned/files") data = { files: [file, { ...file, path: "references/h3-format.md" }, { ...file, path: "references/long-guide.md", size: 600_000 }, { ...file, path: "scripts/tests/case05_general_bad.md" }] };
+        else if (config.url === "/skills/legacy-owned/file") data = { file: { file, content: config.params?.path === "references/h3-format.md" ? "字".repeat(3999) : "# 工作法正文", binary: false } };
         else if (config.url === "/skills/legacy-owned") data = { skill: catalogSkill };
         else if (config.method === "put" && config.url === "/admin/skills/legacy-owned") data = { skill: catalogSkill };
         else throw new Error(`Unexpected skill request: ${config.method} ${config.url}`);
@@ -149,7 +164,7 @@ test("普通用户能在真实技能页浏览正文，旧技能所有者也没�
 
 test("普通用户可更换短剧写作技能，编辑工作台只向管理员展示", async () => {
     const client = new QueryClient();
-    await client.fetchQuery({ queryKey: ["skills", skill.skillId, "files"], queryFn: () => listSkillFiles(skill.skillId) });
+    await client.fetchQuery({ queryKey: ["skills", "member", skill.skillId, "files"], queryFn: () => listSkillFiles(skill.skillId) });
     await act(async () =>
         root.render(
             <MemoryRouter>
@@ -168,6 +183,144 @@ test("普通用户可更换短剧写作技能，编辑工作台只向管理员�
     expect(methods.textContent).not.toContain("case05_general_bad");
     await act(async () => useUserStore.setState({ user: { ...useUserStore.getState().user!, role: "admin" } }));
     expect(host.querySelector(".drama-pskill-edit")?.getAttribute("href")).toBe("/skills/legacy-owned/edit");
+    client.clear();
+});
+
+const pickerButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".drama-skill-import button")).find((item) => item.textContent?.includes(label));
+
+async function clickPicker(label: string) {
+    const button = pickerButton(label);
+    expect(button?.disabled).toBe(false);
+    await act(async () => button!.click());
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+}
+
+test("短剧从技能库下一页直接选用未添加的公开大手册", async () => {
+    catalogSkill = { ...skill, isOwner: false, isAdded: false, ownerUid: "admin", skillName: "公开导演手册" };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let selection: DramaSkillRef | undefined;
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <PromptSkillField
+                        step="script"
+                        onChange={(choice) => {
+                            selection = choice;
+                        }}
+                    />
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    await act(async () => host.querySelector<HTMLButtonElement>(".drama-pskill-current button")!.click());
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector('input[placeholder="搜索技能库"]')).not.toBeNull();
+    expect(document.querySelector(".drama-skill-import-head")?.textContent).toContain("按用量计费");
+    await clickPicker("加载更多技能");
+    await clickPicker(catalogSkill.skillName);
+    await clickPicker("references/long-guide.md");
+    expect(document.querySelector(".drama-skill-import-content")?.textContent).toContain("可直接选用");
+    await clickPicker("使用这个文件");
+    expect(selection).toEqual({ skillId: catalogSkill.skillId, skillName: catalogSkill.skillName, path: "references/long-guide.md" });
+    expect(request.mock.calls.some(([config]) => config.url?.includes("scope=available") && config.url.includes("page=2"))).toBe(true);
+    expect(request.mock.calls.some(([config]) => config.url?.includes("/added") || config.method !== "get")).toBe(false);
+    client.clear();
+});
+
+test("导演预设使用内置分集与库内 Zen 资产、分镜和视频技能", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let selection: Partial<Record<string, DramaSkillRef>> | undefined;
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <DramaTextSteps
+                        onModelsChange={() => {}}
+                        skills={{ plan: { skillId: "laoli-script-adaptation", skillName: "六阶段", path: "SKILL.md" } }}
+                        onSkillChange={() => {}}
+                        onDirectorPreset={(preset) => {
+                            selection = preset;
+                        }}
+                        textThinking={{}}
+                        onThinkingChange={() => {}}
+                    />
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const apply = Array.from(host.querySelectorAll("button")).find((button) => button.textContent?.includes("应用短剧导演预设"));
+    expect(apply?.disabled).toBe(false);
+    await act(async () => {
+        apply!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(selection?.plan).toBeUndefined();
+    expect(selection).toEqual(Object.fromEntries(Object.entries(presetIds).map(([step, skillId]) => [step, { skillId, skillName: skillId, path: "SKILL.md" }])));
+    expect(request.mock.calls.some(([config]) => config.url === "/dramas/settings-presets/recommended")).toBe(true);
+    expect(request.mock.calls.some(([config]) => config.url === "/skills/added" || config.method !== "get")).toBe(false);
+    client.clear();
+});
+
+test("参考图模板从全库搜索文件，大文件给出原文入口，超长选段保留原提示词", async () => {
+    catalogSkill = { ...skill, isOwner: false, isAdded: false, skillName: "公开资产卡" };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const value: DramaAssetSettings = { mode: "portrait", characterRatio: "1:1", characterPrompt: "旧角色提示词", scenePrompt: "场景", propPrompt: "道具" };
+    client.setQueryData(["drama-asset-schemes"], { schemes: [{ mode: "portrait", name: "肖像", characterPrompt: value.characterPrompt, ratio: "1:1" }], scenePrompt: "场景", propPrompt: "道具" });
+    let imported: DramaAssetSettings | undefined;
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <App>
+                    <QueryClientProvider client={client}>
+                        <AssetSchemePicker
+                            value={value}
+                            onChange={(next) => {
+                                imported = next;
+                            }}
+                        />
+                    </QueryClientProvider>
+                </App>
+            </MemoryRouter>,
+        ),
+    );
+    await act(async () =>
+        Array.from(host.querySelectorAll("button"))
+            .find((button) => button.textContent?.trim() === "从技能导入")!
+            .click(),
+    );
+    const search = document.querySelector<HTMLInputElement>('input[placeholder="搜索技能库"]')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(search, catalogSkill.skillName);
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await clickPicker(catalogSkill.skillName);
+    await clickPicker("references/long-guide.md");
+    expect(pickerButton("导入整份文件")?.disabled).toBe(true);
+    expect(pickerButton("导入选中内容")?.disabled).toBe(true);
+    expect(document.querySelector(".drama-skill-import-caption a")?.getAttribute("href")).toContain("/file/raw?path=references%2Flong-guide.md");
+    await clickPicker("references/h3-format.md");
+    await clickPicker("导入整份文件");
+    expect(imported).toBeUndefined();
+    expect(document.body.textContent).toContain("请在原文中选择较短的段落");
+    await clickPicker("SKILL.md");
+    await clickPicker("导入整份文件");
+    expect(imported?.sourceSkillId).toBe(catalogSkill.skillId);
+    expect(imported?.characterPrompt).toContain("{{角色名称}}");
+    expect(request.mock.calls.some(([config]) => config.url === "/skills/added" || config.method !== "get")).toBe(false);
     client.clear();
 });
 

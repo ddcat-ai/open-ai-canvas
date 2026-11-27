@@ -61,7 +61,7 @@ export function DramaModelPicker({
             const keys = dramaChoiceKeys(config, model);
             if (!keys.length) return "个人渠道的密钥只保存在浏览器，短剧在服务端无人值守执行，只能使用平台模型";
             if (!catalogQuery.data) return "";
-            const matched = matchChoice(model);
+            const matched = keys.find((key) => allowed.has(key));
             if (matched) return capability === "video" && aspectRatio ? dramaVideoRatioIssue(allowed.get(matched), aspectRatio) : "";
             for (const key of keys) {
                 const reason = blocked.get(key);
@@ -69,9 +69,9 @@ export function DramaModelPicker({
             }
             return "模型列表已更新，请刷新页面后再选";
         },
-        [allowed, aspectRatio, blocked, capability, catalogQuery.data, config, matchChoice],
+        [allowed, aspectRatio, blocked, capability, catalogQuery.data, config],
     );
-    const current = dramaChoiceToModel(config, capability, value);
+    const current = useMemo(() => dramaChoiceToModel(config, capability, value), [capability, config, value]);
 
     return (
         <ModelPicker

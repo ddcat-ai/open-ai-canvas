@@ -10,11 +10,14 @@ import { DEFAULT_DRAMA_STYLE_ID, findDramaStyle } from "@/lib/drama/drama-styles
 import { decodeNovelText } from "@/lib/canvas/canvas-document";
 import { analyzeNovel, EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS, sourceChars, titleFromFileName, type NovelAnalysis } from "@/lib/drama/novel-parse";
 import { defaultChapterSelection, groupChapterEpisodes } from "@/lib/drama/chapter-selection";
+import { useRecommendedDramaSettingsPreset } from "@/lib/drama/platform-preset";
+import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { ApiError } from "@/services/api/request";
 import { linkCanvasToDrama } from "@/services/drama-canvas";
+import { useUserStore } from "@/stores/use-user-store";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoOptionFits, dramaVideoRatioIssue, dramaVideoResolutionIssue, dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
-import { DEFAULT_STORYBOARD } from "@/lib/drama/storyboard";
+import type { DramaRecommendedSettingsPreset } from "@/services/api/drama-settings-presets";
 import {
     createDrama,
     estimateDrama,
@@ -22,6 +25,7 @@ import {
     saveDramaDraft,
     type DramaAssetSettings,
     type DramaCapability,
+    type DramaDraft,
     type DramaEpisodeMode,
     type DramaMediaMode,
     type DramaNovelDialogueMode,
@@ -68,29 +72,49 @@ const EPISODE_MODES: Array<{ value: DramaEpisodeMode; title: string; detail: str
 ];
 
 export default function DramaCreatePage() {
+    const [searchParams] = useSearchParams();
+    const draftId = searchParams.get("draft") || "";
+    const userId = useUserStore((state) => state.user?.id);
+    const recommendation = useRecommendedDramaSettingsPreset(!draftId);
+    const draft = useQuery({ queryKey: ["drama-draft", userId, draftId], queryFn: ({ signal }) => getDramaDraft(draftId, signal), enabled: Boolean(draftId), staleTime: Infinity, gcTime: 0 });
+    if (draftId && draft.data) return <DramaCreateForm key={`${userId}/draft/${draftId}`} draft={draft.data} />;
+    if (!draftId && recommendation.data) return <DramaCreateForm key={`${userId}/new`} recommendation={recommendation.data} />;
+    const source = draftId ? draft : recommendation;
+    return (
+        <WorkspacePage fluid scroll={false}>
+            {source.isError ? (
+                <WorkspaceErrorState title={draftId ? "草稿不可用" : "平台推荐方案暂时不可用"} description={source.error.message} actionLabel="重新读取" onRetry={() => void source.refetch()} />
+            ) : (
+                <WorkspaceLoadingState label={draftId ? "正在打开草稿" : "正在读取平台推荐方案"} />
+            )}
+        </WorkspacePage>
+    );
+}
+
+function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recommendation?: never } | { draft?: never; recommendation: DramaRecommendedSettingsPreset }) {
     const navigate = useNavigate();
     const { message } = App.useApp();
+    const canUseSkills = useSkillLibraryAccess();
+    const initial = draft ? draft.settings : recommendation.settings;
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dragOver, setDragOver] = useState(false);
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const [pasteMode, setPasteMode] = useState(searchParams.get("paste") === "1");
     const [pasteText, setPasteText] = useState("");
-    // ?draft=<作品 ID>：回到创建页继续编辑草稿，保存时整体替换这个草稿而不是新建作品。
-    const draftId = searchParams.get("draft") || "";
-    const [sourceText, setSourceText] = useState("");
-    const [sourceFormat, setSourceFormat] = useState<DramaSourceFormat>("novel");
-    // 默认逐集：一次只让流水线处理一集，长篇整本导入容易让改编任务超时。
-    const [chapterMode, setChapterMode] = useState<DramaEpisodeMode>("chapter");
-    const [novelDialogueMode, setNovelDialogueMode] = useState<DramaNovelDialogueMode>("verbatim");
-    const [groupSize, setGroupSize] = useState(1);
+    const draftId = draft?.projectId;
+    const [sourceText, setSourceText] = useState(draft?.form.sourceText ?? "");
+    const [sourceFormat, setSourceFormat] = useState<DramaSourceFormat>(draft?.sourceFormat ?? "novel");
+    const [chapterMode, setChapterMode] = useState<DramaEpisodeMode>(initial.episodeMode ?? "chapter");
+    const [novelDialogueMode, setNovelDialogueMode] = useState<DramaNovelDialogueMode>(initial.novelDialogueMode ?? "verbatim");
+    const [groupSize, setGroupSize] = useState(initial.chaptersPerEpisode ?? 1);
     const episodeMode: DramaEpisodeMode = sourceFormat === "novel" ? chapterMode : "chapter";
     const perEpisode = episodeMode === "chapter";
     // 剧本与分镜每个标题就是一集；小说按章分集时可每 N 章合成一集。
     const chaptersPerEpisode = sourceFormat === "novel" && perEpisode ? groupSize : 1;
     const analysis = useMemo(() => (sourceText ? analyzeNovel(sourceText, { perEpisode }) : null), [perEpisode, sourceText]);
     // 选章跟随这一次的拆章结果：换素材或切换分集方式会重新拆章，选择回到默认（长篇只选前几章）。
-    const [picked, setPicked] = useState<{ source: NovelAnalysis; chapters: Set<number> } | null>(null);
+    const [picked, setPicked] = useState<{ source: NovelAnalysis; chapters: Set<number> } | null>(() => (draft && analysis?.chapters.length === draft.chapterCount ? { source: analysis, chapters: new Set(draft.selectedChapters) } : null));
     const selection = useMemo(() => (analysis ? (picked?.source === analysis ? picked.chapters : defaultChapterSelection(analysis.chapters.length)) : new Set<number>()), [analysis, picked]);
     const selectedIndexes = useMemo(() => [...selection].filter((index) => analysis && index < analysis.chapters.length).sort((left, right) => left - right), [analysis, selection]);
     const selectedWords = useMemo(() => selectedIndexes.reduce((sum, index) => sum + (analysis?.chapters[index]?.words || 0), 0), [analysis, selectedIndexes]);
@@ -109,28 +133,27 @@ export default function DramaCreatePage() {
     // 单章原文上限只约束选中的章节；预留章节加入制作时再检查。
     const longChapters = useMemo(() => (analysis && perEpisode ? analysis.chapters.flatMap((chapter, index) => (sourceChars(chapter.text) > EPISODE_SOURCE_CHARS ? [index] : [])) : []), [analysis, perEpisode]);
     const longSelected = longChapters.filter((index) => selection.has(index)).length;
-    const [name, setName] = useState("");
-    const [aspectRatio, setAspectRatio] = useState("9:16");
-    const [episodeSeconds, setEpisodeSeconds] = useState(90);
-    const [styleId, setStyleId] = useState(DEFAULT_DRAMA_STYLE_ID);
-    const [language, setLanguage] = useState(LANGUAGES[0]);
-    const [reviewMode, setReviewMode] = useState<DramaReviewMode>("every");
-    // 默认先只跑文本：先看剧情、镜头、设定和段提示词对不对，再决定花钱生成参考图与视频。
-    const [mediaMode, setMediaMode] = useState<DramaMediaMode>("manual");
-    const [videoContinuity, setVideoContinuity] = useState<DramaVideoContinuity>("scene_tail");
-    const [soundMode, setSoundMode] = useState<DramaSoundMode>("on_set");
-    const [worldNotes, setWorldNotes] = useState("");
-    const [storyboard, setStoryboard] = useState<DramaStoryboardSettings>(DEFAULT_STORYBOARD);
-    const [promptSkill, setPromptSkill] = useState<DramaSkillRef>();
-    const [bibleSkill, setBibleSkill] = useState<DramaSkillRef>();
-    const [planSkill, setPlanSkill] = useState<DramaSkillRef>();
-    const [scriptSkill, setScriptSkill] = useState<DramaSkillRef>();
-    const [textThinking, setTextThinking] = useState<DramaTextThinking>({});
-    const [videoResolution, setVideoResolution] = useState<string>();
-    const [models, setModels] = useState<Partial<DramaModels>>({});
-    const [budgetCredits, setBudgetCredits] = useState<number | null>(null);
+    const [name, setName] = useState(draft?.name ?? "");
+    const [aspectRatio, setAspectRatio] = useState(draft?.settings.aspectRatio ?? "9:16");
+    const [episodeSeconds, setEpisodeSeconds] = useState(initial.episodeSeconds);
+    const [styleId, setStyleId] = useState(() => (draft?.form.styleId && findDramaStyle(draft.form.styleId) ? draft.form.styleId : DEFAULT_DRAMA_STYLE_ID));
+    const [language, setLanguage] = useState(draft?.settings.language ?? LANGUAGES[0]);
+    const [reviewMode, setReviewMode] = useState<DramaReviewMode>(initial.reviewMode);
+    const [mediaMode, setMediaMode] = useState<DramaMediaMode>(initial.mediaMode);
+    const [videoContinuity, setVideoContinuity] = useState<DramaVideoContinuity>(initial.videoContinuity ?? "scene_tail");
+    const [soundMode, setSoundMode] = useState<DramaSoundMode>(initial.soundMode ?? "as_written");
+    const [worldNotes, setWorldNotes] = useState(draft?.settings.worldNotes ?? "");
+    const [storyboard, setStoryboard] = useState<DramaStoryboardSettings>(initial.storyboard);
+    const [promptSkill, setPromptSkill] = useState<DramaSkillRef | undefined>(canUseSkills ? initial.promptSkill : undefined);
+    const [bibleSkill, setBibleSkill] = useState<DramaSkillRef | undefined>(canUseSkills ? initial.bibleSkill : undefined);
+    const [planSkill, setPlanSkill] = useState<DramaSkillRef | undefined>(canUseSkills ? draft?.settings.planSkill : undefined);
+    const [scriptSkill, setScriptSkill] = useState<DramaSkillRef | undefined>(canUseSkills ? initial.scriptSkill : undefined);
+    const [textThinking, setTextThinking] = useState<DramaTextThinking>(draft?.settings.textThinking ?? {});
+    const [videoResolution, setVideoResolution] = useState<string | undefined>(draft?.settings.videoResolution);
+    const [models, setModels] = useState<Partial<DramaModels>>(draft?.settings.models ?? {});
+    const [budgetCredits, setBudgetCredits] = useState<number | null>(draft ? draft.budgetMicrocredits / 1_000_000 : null);
     const assetCatalog = useAssetSchemes();
-    const [assetDraft, setAssetDraft] = useState<DramaAssetSettings>();
+    const [assetDraft, setAssetDraft] = useState<DramaAssetSettings | undefined>(draft?.settings.assets);
     const assets = assetDraft || defaultAssetSettings(assetCatalog.data);
     const [previewIndex, setPreviewIndex] = useState(0);
 
@@ -173,14 +196,15 @@ export default function DramaCreatePage() {
         soundMode,
         worldNotes,
         storyboard,
-        ...(promptSkill ? { promptSkill } : {}),
-        ...(bibleSkill ? { bibleSkill } : {}),
-        ...(planSkill ? { planSkill } : {}),
-        ...(scriptSkill ? { scriptSkill } : {}),
+        promptSkill,
+        bibleSkill,
+        planSkill,
+        scriptSkill,
         novelDialogueMode,
         ...(Object.keys(textThinking).length ? { textThinking } : {}),
         ...(effectiveVideoResolution ? { videoResolution: effectiveVideoResolution } : {}),
-        concurrency: 4,
+        concurrency: draft?.settings.concurrency ?? 4,
+        referenceLimit: draft?.settings.referenceLimit ?? 0,
         models: resolvedModels,
         episodeMode,
         chaptersPerEpisode,
@@ -253,49 +277,6 @@ export default function DramaCreatePage() {
         // 文件与预填内容只用于首次进入，清掉路由状态避免刷新或返回时重复解析。
         navigate(".", { replace: true, state: null });
     }, [handedFile, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
-    const draftQuery = useQuery({ queryKey: ["drama-draft", draftId], queryFn: ({ signal }) => getDramaDraft(draftId, signal), enabled: Boolean(draftId), staleTime: Infinity, gcTime: 0 });
-    const hydratedRef = useRef("");
-    // 草稿选章要等原文按回填的分集方式拆好章后才能对上，先记下来，拆章结果出来后再套用。
-    const pendingSelectionRef = useRef<{ indexes: number[]; count: number } | null>(null);
-    useEffect(() => {
-        const draft = draftQuery.data;
-        if (!draft || hydratedRef.current === draft.projectId) return;
-        hydratedRef.current = draft.projectId;
-        const saved = draft.settings;
-        setName(draft.name);
-        setSourceFormat(draft.sourceFormat);
-        if (saved.episodeMode) setChapterMode(saved.episodeMode);
-        setNovelDialogueMode(saved.novelDialogueMode || "verbatim");
-        if (saved.chaptersPerEpisode) setGroupSize(saved.chaptersPerEpisode);
-        if (saved.aspectRatio) setAspectRatio(saved.aspectRatio);
-        if (saved.episodeSeconds) setEpisodeSeconds(saved.episodeSeconds);
-        if (draft.form.styleId && findDramaStyle(draft.form.styleId)) setStyleId(draft.form.styleId);
-        if (saved.language) setLanguage(saved.language);
-        if (saved.reviewMode) setReviewMode(saved.reviewMode);
-        if (saved.mediaMode) setMediaMode(saved.mediaMode);
-        if (saved.videoContinuity) setVideoContinuity(saved.videoContinuity);
-        setSoundMode(saved.soundMode || "as_written");
-        setWorldNotes(saved.worldNotes || "");
-        if (saved.storyboard) setStoryboard(saved.storyboard);
-        setPromptSkill(saved.promptSkill);
-        setBibleSkill(saved.bibleSkill);
-        setPlanSkill(saved.planSkill);
-        setScriptSkill(saved.scriptSkill);
-        setTextThinking(saved.textThinking || {});
-        setVideoResolution(saved.videoResolution || undefined);
-        if (saved.models) setModels(saved.models);
-        if (saved.assets) setAssetDraft(saved.assets);
-        setBudgetCredits(Math.ceil(draft.budgetMicrocredits / 1_000_000));
-        pendingSelectionRef.current = { indexes: draft.selectedChapters, count: draft.chapterCount };
-        setSourceText(draft.form.sourceText);
-    }, [draftQuery.data]);
-    useEffect(() => {
-        const pending = pendingSelectionRef.current;
-        if (!analysis || !pending) return;
-        pendingSelectionRef.current = null;
-        // 拆章规则变化导致章数对不上时回到默认选择，不按下标硬套到别的章节上。
-        if (analysis.chapters.length === pending.count) setPicked({ source: analysis, chapters: new Set(pending.indexes) });
-    }, [analysis]);
     const onDrop = (event: DragEvent<HTMLDivElement>) => {
         event.preventDefault();
         setDragOver(false);
@@ -334,7 +315,6 @@ export default function DramaCreatePage() {
             message.success("已保存为草稿，可在作品列表里继续编辑");
             // 新建的草稿换成草稿地址，再次保存时替换同一个草稿而不是再建一个。
             if (!draftId) {
-                hydratedRef.current = summary.project.id;
                 navigate(`/projects/new?draft=${encodeURIComponent(summary.project.id)}`, { replace: true });
             }
         },
@@ -376,19 +356,6 @@ export default function DramaCreatePage() {
         setPicked(null);
     };
 
-    // 刚保存的新草稿换成草稿地址时表单已在页面上，不再显示读取状态。
-    if (draftId && !draftQuery.data && hydratedRef.current !== draftId) {
-        return (
-            <WorkspacePage fluid scroll={false}>
-                {draftQuery.isError ? (
-                    <WorkspaceErrorState title="草稿不可用" description={draftQuery.error instanceof Error ? draftQuery.error.message : "草稿不存在或已开始制作"} actionLabel="返回作品列表" onRetry={() => navigate("/projects")} />
-                ) : (
-                    <WorkspaceLoadingState label="正在打开草稿" />
-                )}
-            </WorkspacePage>
-        );
-    }
-
     if (!analysis) {
         return (
             <WorkspacePage fluid scroll={false}>
@@ -398,6 +365,7 @@ export default function DramaCreatePage() {
                             <Button type="text" shape="circle" icon={<ArrowLeft className="size-4" />} aria-label="返回作品列表" />
                         </Link>
                         <h1>新建短剧</h1>
+                        {recommendation && <span className="drama-step-note">平台推荐 · {recommendation.name}</span>}
                     </header>
                     <div className="drama-compose-formats">
                         <SourceFormatPicker value={sourceFormat} onChange={setSourceFormat} row />
@@ -523,6 +491,7 @@ export default function DramaCreatePage() {
                     <section aria-label="制作路线">
                         <div className="drama-section-title">
                             <h2>制作路线</h2>
+                            {recommendation && <span>起始方案：{recommendation.name}（平台推荐）</span>}
                         </div>
                         <div className="drama-review-modes" role="group" aria-label="选择制作路线">
                             {PRODUCTION_ROUTES.map((route) => (
@@ -625,7 +594,14 @@ export default function DramaCreatePage() {
                             <span>参考图是每个镜头保持人物一致的锚点；角色、道具、场景可以用不同的图片模型与分辨率，开工后也能在设置里改</span>
                         </div>
                         <div className="grid gap-3">
-                            <DramaAssetImageModels models={resolvedModels} onModelsChange={(patch) => setModels((current) => ({ ...current, ...patch }))} assets={assets} onAssetsChange={setAssetDraft} />
+                            <DramaAssetImageModels
+                                models={resolvedModels}
+                                onModelsChange={(patch) => setModels((current) => ({ ...current, ...patch }))}
+                                resolutions={assets ? { resolution: assets.resolution, propResolution: assets.propResolution, sceneResolution: assets.sceneResolution } : undefined}
+                                onResolutionChange={(field, value) => {
+                                    if (assets) setAssetDraft({ ...assets, [field]: value });
+                                }}
+                            />
                             <AssetSchemePicker value={assets} onChange={setAssetDraft} sample={{ style: style?.prompt || "", characterName: "主角", sceneName: "主场景" }} layout="compact" imageModel={imageOption} />
                         </div>
                     </section>

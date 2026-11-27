@@ -632,7 +632,12 @@ export function estimateDrama(input: { chapterCount: number; wordCount: number; 
 }
 
 export function createDrama(input: CreateDramaInput) {
-    return http.post<DramaSummaryResponse>("/dramas", withoutRestrictedSkillRefs(input), { timeout: 120_000 }).then(normalizeDramaSummary);
+    const canUseSkills = hasSkillLibraryAccess();
+    const skillChoices: Record<string, DramaSkillRef | null> = {};
+    for (const key of ["bibleSkill", "planSkill", "scriptSkill", "promptSkill"] as const) {
+        if (!canUseSkills || Object.hasOwn(input.settings, key)) skillChoices[key] = canUseSkills ? (input.settings[key] ?? null) : null;
+    }
+    return http.post<DramaSummaryResponse>("/dramas", { ...input, settings: { ...input.settings, ...skillChoices } }, { timeout: 120_000 }).then(normalizeDramaSummary);
 }
 
 export function getDramaDraft(projectId: string, signal?: AbortSignal) {
@@ -730,8 +735,9 @@ export function deleteDramaShot(projectId: string, shotId: string) {
     return http.delete<{ deleted: boolean }>(`${base(projectId)}/shots/${encodeURIComponent(shotId)}`);
 }
 
-export function approveDramaEpisode(projectId: string, episodeId: string) {
-    return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/approve`);
+export function approveDramaEpisode(projectId: string, episodeId: string, input?: { useExistingPrompts: true; revision: number }) {
+    const path = `${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/approve`;
+    return input ? http.post<DramaEpisodeDetail>(path, input) : http.post<DramaEpisodeDetail>(path);
 }
 
 export function rescriptDramaEpisode(projectId: string, episodeId: string) {
