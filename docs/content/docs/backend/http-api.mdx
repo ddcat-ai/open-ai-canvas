@@ -1105,6 +1105,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
+| GET | `/api/skills?scope=available` | 制作台选择器分页查询当前用户可用的技能。包含公开上架项、自己的可用技能和已加入的公开旧版保留项，支持 `search`、`page`、`pageSize`。查询和选用不会更改个人技能库。 |
 | GET | `/api/skills/library-categories?scope=mine\|created` | 返回当前用户可见的个人分类和平台分类，以及所选视图下每类数量、全部技能数和未分类数量。`mine` 包含自己创建及已加入的公开技能；`created` 只统计自己创建的技能。 |
 | POST | `/api/skills/library-categories` | 请求 `{ "name": "分镜", "scope": "personal" }`。`scope` 可省略并默认为 `personal`；管理员可指定 `platform`，该分类对所有有效登录用户可见、可分配和筛选。同一用户可见范围内分类名唯一。 |
 | DELETE | `/api/skills/library-categories/:id` | 删除个人分类（仅分类所有者）或平台分类（仅管理员），只解除该分类与技能的关联，不删除技能。 |
@@ -1218,9 +1219,25 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 `GET /dramas/models` 返回的 `options` 中，已配置品牌图标的候选项包含 `icon`，取自对应的前台模型或渠道型号。修改作品设置时仍使用候选项的 `choice`。
 
+个人「设置方案」跨作品使用。方案数据为 `{ id, name, settings, budgetMicrocredits, createdAt, updatedAt }`，时间采用带时区的 RFC 3339 格式。
+
+| 路径 | 契约 |
+| --- | --- |
+| `GET /dramas/settings-presets/recommended` | 返回 `{ id, name, description, settings }`。这是所有短剧用户共用的新建默认方案。`settings` 仅包含分集、分镜、声音、制作方式及当前账号可用的官方写作技能。 |
+| `GET /dramas/settings-presets` | 返回 `{ presets: [...] }`，包含本人的完整方案，按最近修改时间倒序。 |
+| `POST /dramas/settings-presets` | 用 `{ name, settings, budgetMicrocredits }` 保存或导入，返回新方案。名称去除两端空白后为 1–80 字，预算为非负安全整数，单位为微积分。请求上限 256 KiB。服务端校验制作设置的结构和参数，并拒绝未知字段。 |
+| `PATCH /dramas/settings-presets/:presetId` | 用 `{ name }` 重命名，返回改名后的完整方案。创建或改名时，本账号内名称重复返回 `409 drama_settings_preset_name_conflict`。 |
+| `DELETE /dramas/settings-presets/:presetId` | 删除本人方案，返回 `{ deleted: true }`。修改或删除其他账号的方案与访问缺失 ID 均返回 404。 |
+
+JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID 和保存时间。模型与技能引用随方案保存，套用并保存作品时通过 `PATCH /dramas/:id/settings` 校验当前账号可用的资源、作品阶段和版本。
+
+`POST /dramas` 新建时，省略的推荐字段采用平台值。显式字段优先，包括分镜里的单个选项。传 `scriptSkill: null` 等可让该步骤使用制作台内置写法。模型仍通过作品传入的选择和账号模型目录解析。已有作品及草稿沿用保存的设置。
+
 所有 `/api/dramas` 路径都需要登录 Cookie 并受 `shortDrama` 功能开关保护；对象归属在 service 中按当前用户校验，返回标准业务信封。
 
 作品圣经遇到可确定的 JSON 分隔符错误时在本地恢复并完整校验，再写入设定；原任务响应保持不变。支持已知资产列表提前闭合、`description` 与 `appearance` 分隔符缺失和末尾多余逗号；截断或歧义结果仍失败。“全部重试”复用已成功任务的原结果，不重复提交资产提取；恢复后后续步骤按作品原有设置继续执行。
+
+小说改编以 `settings.episodeSeconds` 为目标时长，浮动量取目标的八分之一（向下取整），最多 15 秒。目标附近的分镜按视频模型实际支持的档位就近排时，保留镜序和换场切点。模型请求合计以目标加浮动量为上限。模型或分段档位冲突时保留已生成的分镜稿。「重试全部失败」按当前设置复用本集可用的分镜结果及原分镜订单。
 
 | 方法与路径 | 用途 |
 | --- | --- |
@@ -1257,7 +1274,7 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 | `POST /dramas/:id/episodes` | 新增一集 `{ title, text, sourceFormat, anchorEpisodeId?, position? }`：原文直接成为新的一集（≤ 1.2 万字），已有集的内容不受影响。不传 `anchorEpisodeId` 时追加到末尾；传了按 `position`（`before` / `after`）插到那一集之前或之后，后续集号顺延，新原文插到锚点集章节的前后，之后的章节与造型默认适用章节号一起后移。标题留空时取“第 N 集”，集号顺延时仍是默认标题的集与以“第 N 集”开头的作业标签一起改号。仍有章节等待分集规划、`position` 无效时返回 400，锚点集不存在返回 404。插入期间持有调度循环的作品租约，最多等 10 秒，拿不到返回 409。已完成的作品回到制作中，暂停中的保持暂停。返回新集详情 |
 | `DELETE /dramas/:id/episodes/:episodeId?confirm` | 删除一集：镜头、剧情段、段视频与成片的版本记录和本集调度作业一并删除，后续集号前移一位（默认标题与作业标签同步改号）；只属于这一集的章节退回预留状态（原文保留，可在原著目录重新加入制作），规划游标按已加入制作的章节数重算。本集生成过视频（成片、当前段视频、段视频或成片的历史版本、成功的段视频或合成作业）时 `confirm` 必须是“第 N 集”（不计空白），缺少或不一致返回 409 `drama_episode_confirm_required`，`details.confirmText` 是当前应输入的文字。仍有已提交的生成任务在进行时返回 409；作品只剩这一集或仍有章节在分集规划时返回 400。删除期间持有调度租约，规则同插入。返回 `{ deleted: true }` |
 | `PATCH /dramas/:id/episodes/:episodeId` | `{ title?, sourceFormat? }` 修改集标题或素材类型；素材类型在下次重新改编时生效，不递增集版本 |
-| `POST /dramas/:id/episodes/:episodeId/approve` · `/rescript` | 确认本集提示词（样片模式下确认第 1 集样片）/ 重新改编本集 |
+| `POST /dramas/:id/episodes/:episodeId/approve` · `/rescript` | 确认本集提示词（样片模式下确认第 1 集样片）/ 重新改编本集。分镜重写失败且原有提示词全部就绪时，可用 `{ useExistingPrompts: true, revision }` 确认沿用现有分镜和提示词。保留段视频、旧作业记录和原有生成放行状态。本集版本变化返回 409。 |
 | `POST /dramas/:id/episodes/:episodeId/rewrite` | 用 `{scope, revision, script?, prompt}` 排队重做本集文字，返回最新单集详情。`storyboard_and_prompts` 传 `script` 和 `prompt`，`prompts` 只传 `prompt`。每个步骤传 `{model, skill?}`，`model` 取当前账号可用的文本模型，`skill` 省略或为 `null` 时使用内置写法。配置仅用于本次重跑。`episode.rewriteReviewRequired` 标记本集需要确认出片。暂停或已完成的作品只派发本次文字作业，确认本集后可另行继续制作。 |
 | `PUT /dramas/:id/episodes/:episodeId/final` | 浏览器本机导出后，用户可选择上传，再以 `{ resourceId, revision }` 登记本人的 MP4。`render` 表示待本机合成，作品可返回 `edit_final` 与目标集。`render` 或 `done` 的集可保存成片。保存原子追加历史版本、更新成片引用和资源时长、递增版本，返回更新后的集。版本冲突返回 409。已有 `composeJob` 供查看历史记录。 |
 | `POST /dramas/:id/episodes/:episodeId/segments/prompts` | `{ segments: number[] }` 让文本模型（重新）撰写这些剧情段的完整视频提示词，正在撰写的段跳过；返回 `{ queued }` |
@@ -1333,7 +1350,7 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 `performance`（表演强度）与 `cameraMotion`（运镜动感）都是 1–10 的整数，新建时分别默认为 7 和 5，超出范围夹到 1–10。提示词按 1–2 / 3–4 / 5–6 / 7–8 / 9–10 五档给出表演和运镜要求，镜头表里的运镜词按 1–3 缓慢、4–7 按情绪、8–10 快速三组换写。下一段以本段尾帧接续时，末镜预留 0.8 秒稳定站位、持物与构图，口型、呼吸和声尾按台词时长完成。
 
-`settings.models` 可选 `bibleText`（资产提取）、`scriptText`（分镜拆分）、`promptText`（视频提示词与自动精简）、`characterImage`、`propImage`、`sceneImage`，为空沿用 `text` / `image`。单独指定的模型必须在当前用户的短剧模型目录里，否则保存返回 400。`settings.bibleSkill`、`settings.scriptSkill` 与 `promptSkill` 同格式。所选文件和该步骤适用的同包手册共享 16000 字的上下文，详见[平台技能策展](./skill-curation)。资产提取与分镜拆分按步骤规定的 JSON 结构输出。`settings.assets.propResolution`、`sceneResolution` 分别是道具、场景参考图的分辨率档位，`resolution` 只用于角色参考图。
+`settings.models` 可选 `bibleText`（资产提取）、`scriptText`（分镜拆分）、`promptText`（视频提示词与自动精简）、`characterImage`、`propImage`、`sceneImage`，为空沿用 `text` / `image`。单独指定的模型必须在当前用户的短剧模型目录里，否则保存返回 400。`settings.bibleSkill`、`settings.planSkill`、`settings.scriptSkill` 与 `promptSkill` 同格式。写作时按文本模型的输入预算带入所选文件及同包手册全文，超出窗口时先提交一次计费用量的文本任务，按完整目录选读原文章节。资产提取与分镜拆分按步骤规定的 JSON 结构输出。`settings.assets.propResolution`、`sceneResolution` 分别是道具、场景参考图的分辨率档位，`resolution` 只用于角色参考图。详见[平台技能策展](./skill-curation)。
 
 ### 文本步骤的思考等级
 

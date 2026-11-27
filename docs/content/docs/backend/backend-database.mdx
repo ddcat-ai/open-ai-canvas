@@ -5,6 +5,12 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 短剧制作设置方案（Schema 117）
+
+`drama_settings_presets` 为每个账号保存具名的制作设置。`user_id` 标识所有者，`name` 在账号内唯一。`settings_json` 保存完整制作参数和模型、技能引用，`budget_microcredits` 保存预算上限，`created_at` 与 `updated_at` 记录首次保存和最近修改时间。列表按账号和最近修改时间建索引。导入分享文件会在接收方账号下创建独立记录。
+
+升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。SQLite 和 PostgreSQL 均会增加一张空表，现有作品保留原设置。回退旧版本时恢复升级前的备份。
+
 ## 短剧单集对白与取材（Schema 115–116）
 
 版本 115 `drama_episode_novel_dialogue_mode` 在 `drama_episodes.novel_dialogue_mode` 保存生成该版分镜时使用的小说对白模式。旧集缺省按原文摘句核对。版本 116 `drama_episode_source_windows` 增加 `drama_episodes.source_windows_json`，以本集章节 ID 为键保存 `startQuote`、`endQuote` 和可选的 `revisitReason`。使用方在原章中定位两端并校验唯一性。`revisitReason` 记录闪回、复述或换视角时再次采用这段原文的原因。每集每章支持一个连续区间，历史整章分集按 `chapter_ids_json` 读取。
