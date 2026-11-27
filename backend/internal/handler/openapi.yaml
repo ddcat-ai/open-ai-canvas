@@ -307,6 +307,95 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "416": { description: Range 不满足原始媒体长度 }
+  /dramas/settings-presets:
+    get:
+      tags: [dramas]
+      summary: 按最近修改时间列出本人设置方案
+      responses:
+        "200":
+          description: 本账号的设置方案
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [presets]
+                        properties:
+                          presets: { type: array, items: { $ref: "#/components/schemas/DramaSettingsPreset" } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [dramas]
+      summary: 将制作设置保存为本人方案
+      description: 请求最大 256 KiB。模型及技能引用的可用性在实际保存到作品时校验。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDramaSettingsPreset" }
+      responses:
+        "200": &dramaSettingsPresetResponse
+          description: 已保存的设置方案
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DramaSettingsPreset" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/settings-presets/recommended:
+    get:
+      tags: [dramas]
+      summary: 读取新建短剧默认使用的平台推荐方案
+      responses:
+        "200":
+          description: 平台创作参数及当前账号可用的配套写作技能
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DramaRecommendedSettingsPreset" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /dramas/settings-presets/{presetId}:
+    parameters:
+      - { in: path, name: presetId, required: true, schema: { type: string } }
+    patch:
+      tags: [dramas]
+      summary: 重命名本人设置方案
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200": *dramaSettingsPresetResponse
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [dramas]
+      summary: 删除本人设置方案
+      responses:
+        "200": { description: 业务信封的 data.deleted 为 true }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /dramas/{id}/retry-failed:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -326,6 +415,29 @@ paths:
       tags: [dramas]
       summary: 按类别重试全剧失败参考图或分镜视频
       responses: *dramaRetryResponses
+  /dramas/{id}/episodes/{episodeId}/approve:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 确认本集提示词或样片
+      description: 分镜重写失败且原有提示词全部就绪时，可传 useExistingPrompts 和当前集 revision 确认沿用原稿。保留原有生成放行状态与段视频。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [useExistingPrompts, revision]
+              properties:
+                useExistingPrompts: { type: boolean, enum: [true] }
+                revision: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200": { description: 业务信封的 data 为更新后的单集详情 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/rewrite:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -1829,9 +1941,10 @@ paths:
             schema:
               {
                 type: string,
-                enum: [public, mine, created, favorites],
+                enum: [public, available, mine, created, favorites],
                 default: public,
               },
+            description: available 包含已上架的公开技能、本人可读的技能和已添加的退役公开技能,
           }
         - {
             in: query,
@@ -5591,6 +5704,86 @@ components:
         available: { type: boolean }
         unavailableReason: { type: string }
         mediaUrl: { type: string, description: 仅 available=true 提供的同源管理员媒体路径，不包含外部 URL 或访问凭据 }
+    CreateDramaSettingsPreset:
+      type: object
+      additionalProperties: false
+      required: [name, settings, budgetMicrocredits]
+      properties:
+        name: &dramaSettingsPresetName { type: string, minLength: 1, maxLength: 80 }
+        budgetMicrocredits: &dramaSettingsPresetBudget { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+        settings: &dramaSettingsPresetConfig
+          type: object
+          description: 制作设置页使用的完整 DramaSettings 快照。未知字段会被拒绝。模型仅保存逻辑模型或系统渠道型号标识及展示标签，技能仅保存引用。
+          additionalProperties: false
+          required: [aspectRatio, episodeSeconds, styleName, stylePrompt, language, reviewMode, mediaMode, concurrency, referenceLimit, assets, storyboard, models]
+          properties:
+            aspectRatio: { type: string, enum: ["9:16", "16:9", "1:1", "4:3", "3:4"] }
+            episodeSeconds: { type: integer, minimum: 30, maximum: 1200 }
+            styleName: { type: string, maxLength: 60 }
+            stylePrompt: { type: string, maxLength: 1200 }
+            language: { type: string, maxLength: 30 }
+            reviewMode: { type: string, enum: [sample, every, auto] }
+            mediaMode: { type: string, enum: [manual, auto] }
+            concurrency: { type: integer, minimum: 1, maximum: 16 }
+            referenceLimit: { type: integer, minimum: 0, maximum: 20 }
+            assets: { type: object, description: 参考图方案与提示词, required: [mode, characterPrompt, scenePrompt, characterRatio] }
+            storyboard: &dramaPresetStoryboard { type: object, description: 分段、节奏、对白与转场, required: [segmentMode, segmentSeconds, segmentMinSeconds, segmentMaxSeconds, pacing, dialogue, transition, transitionMs, performance, cameraMotion] }
+            models: { type: object, description: 默认模型及可选步骤覆盖, required: [text, image, video] }
+            episodeMode: { type: string, enum: [chapter, auto, ""] }
+            chaptersPerEpisode: { type: integer, minimum: 0, maximum: 12 }
+            novelDialogueMode: { type: string, enum: [verbatim, adapted, ""] }
+            videoResolution: { type: string, maxLength: 32 }
+            videoContinuity: { type: string, enum: [tail_frame, scene_tail, parallel, ""] }
+            textThinking: { type: object, description: 各文字步骤的思考意图 }
+            soundMode: { type: string, enum: [on_set, as_written, silent, ""] }
+            worldNotes: { type: string, maxLength: 1500 }
+            bibleSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            planSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            scriptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            promptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+    DramaRecommendedSettingsPreset:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, settings]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        settings:
+          type: object
+          additionalProperties: false
+          required: [episodeSeconds, novelDialogueMode, episodeMode, chaptersPerEpisode, reviewMode, mediaMode, videoContinuity, soundMode, storyboard]
+          properties:
+            episodeSeconds: { type: integer }
+            novelDialogueMode: { type: string, enum: [verbatim, adapted] }
+            episodeMode: { type: string, enum: [chapter, auto] }
+            chaptersPerEpisode: { type: integer }
+            reviewMode: { type: string, enum: [sample, every, auto] }
+            mediaMode: { type: string, enum: [manual, auto] }
+            videoContinuity: { type: string, enum: [tail_frame, scene_tail, parallel] }
+            soundMode: { type: string, enum: [on_set, as_written, silent] }
+            storyboard: *dramaPresetStoryboard
+            bibleSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            scriptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            promptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+    DramaPresetSkill:
+      type: object
+      additionalProperties: false
+      required: [skillId, skillName, path]
+      properties:
+        skillId: { type: string, minLength: 1, maxLength: 64 }
+        skillName: { type: string, maxLength: 120 }
+        path: { type: string, maxLength: 300 }
+    DramaSettingsPreset:
+      type: object
+      required: [id, name, settings, budgetMicrocredits, createdAt, updatedAt]
+      properties:
+        name: *dramaSettingsPresetName
+        budgetMicrocredits: *dramaSettingsPresetBudget
+        settings: *dramaSettingsPresetConfig
+        id: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     DramaCastImageSettings:
       type: object
       description: 图片提示词与画风独立于作品；三项画风字段全空时继承作品，任一非空时覆盖作品画风和 visualRules。更新传空串清空，省略保持原值。

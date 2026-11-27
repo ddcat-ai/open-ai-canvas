@@ -53,6 +53,7 @@ func bindDramaJSON(c *gin.Context, target any) error {
 }
 
 func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerDramaSettingsPresetRoutes(r, svc)
 	r.GET("/dramas", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		page, err := parsePositiveQueryInt(c.Query("page"), 1)
 		if err != nil {
@@ -79,7 +80,11 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 小说正文随创建请求一次提交；600 万字 UTF-8 约 18MB，留出 JSON 转义余量。保存草稿时还带一份原始正文，上限翻倍。
 	r.POST("/dramas", dramaRoute(svc, 64<<20, func(c *gin.Context, userID string) (any, error) {
-		var req service.CreateDramaRequest
+		preset, err := svc.RecommendedDramaSettingsPreset(userID)
+		if err != nil {
+			return nil, err
+		}
+		req := preset.NewCreationRequest()
 		if err := bindDramaJSON(c, &req); err != nil {
 			return nil, err
 		}
@@ -193,8 +198,14 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		episode, err := svc.UpdateDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 		return gin.H{"episode": episode}, err
 	}))
-	r.POST("/dramas/:id/episodes/:episodeId/approve", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		return svc.ApproveDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))
+	r.POST("/dramas/:id/episodes/:episodeId/approve", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
+		var req service.ApproveDramaEpisodeRequest
+		if c.Request.ContentLength != 0 {
+			if err := bindDramaJSON(c, &req); err != nil {
+				return nil, err
+			}
+		}
+		return svc.ApproveDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/rescript", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		return svc.RescriptDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))

@@ -379,6 +379,7 @@ func migrations() []tableMigration {
 		migrateTable[model.UserAvatar]("user_avatars"),
 		migrateTable[model.UserFeedback]("user_feedbacks"),
 		migrateTable[model.DramaProduction]("drama_productions"),
+		migrateTable[model.DramaSettingsPreset]("drama_settings_presets"),
 		migrateTable[model.DramaCast]("drama_casts"),
 		migrateTable[model.DramaEpisode]("drama_episodes"),
 		migrateTable[model.DramaShot]("drama_shots"),

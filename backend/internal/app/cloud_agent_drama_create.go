@@ -86,19 +86,14 @@ func splitCloudAgentDramaChapters(source string) []DramaChapterInput {
 	return chapters
 }
 
-func cloudAgentDramaProjectCreateRequest(args cloudAgentDramaProjectCreateArgs) CreateDramaRequest {
-	chapters := splitCloudAgentDramaChapters(args.SourceText)
-	request := CreateDramaRequest{
-		Name:         args.Title,
-		Chapters:     chapters,
-		SourceFormat: args.SourceFormat,
-		EpisodeMode:  args.EpisodeMode,
-		Start:        args.Start,
-		Settings: DramaSettings{
-			EpisodeMode:        args.EpisodeMode,
-			ChaptersPerEpisode: args.ChaptersPerEpisode,
-		},
-	}
+func cloudAgentDramaProjectCreateRequest(args cloudAgentDramaProjectCreateArgs, preset DramaRecommendedSettingsPreset) CreateDramaRequest {
+	request := preset.NewCreationRequest()
+	request.Name = args.Title
+	request.Chapters = splitCloudAgentDramaChapters(args.SourceText)
+	request.SourceFormat = args.SourceFormat
+	request.Start = args.Start
+	request.Settings.EpisodeMode = args.EpisodeMode
+	request.Settings.ChaptersPerEpisode = args.ChaptersPerEpisode
 	if !args.Start {
 		request.Draft = &DramaDraftForm{SourceText: args.SourceText}
 	}
@@ -131,7 +126,11 @@ func prepareCloudAgentDramaProjectCreate(repo *repository.Repository, userID str
 	if err := service.RequireFeature(FeatureShortDrama); err != nil {
 		return args, CreateDramaRequest{}, cloudAgentApprovalPreview{}, err
 	}
-	request := cloudAgentDramaProjectCreateRequest(args)
+	preset, err := service.RecommendedDramaSettingsPreset(userID)
+	if err != nil {
+		return args, CreateDramaRequest{}, cloudAgentApprovalPreview{}, err
+	}
+	request := cloudAgentDramaProjectCreateRequest(args, preset)
 	creation, err := service.prepareDramaCreation(userID, newID(), request)
 	if err != nil {
 		return args, request, cloudAgentApprovalPreview{}, err

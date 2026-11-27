@@ -86,6 +86,16 @@ type DramaProduction struct {
 	UpdatedAt  time.Time  `json:"updatedAt"`
 }
 
+type DramaSettingsPreset struct {
+	ID                 string `gorm:"primaryKey;size:36"`
+	UserID             string `json:"-" gorm:"not null;size:36;index:idx_drama_settings_presets_user_updated,priority:1;uniqueIndex:idx_drama_settings_presets_user_name,priority:1"`
+	Name               string `gorm:"not null;size:80;uniqueIndex:idx_drama_settings_presets_user_name,priority:2"`
+	SettingsJSON       string `json:"-" gorm:"not null;type:text"`
+	BudgetMicrocredits int64  `gorm:"not null"`
+	CreatedAt          time.Time
+	UpdatedAt          time.Time `gorm:"index:idx_drama_settings_presets_user_updated,priority:2,sort:desc"`
+}
+
 // DramaCast 是全剧设定（角色 / 场景），镜头引用它的参考图保持一致性。
 type DramaCast struct {
 	Revision    int64  `json:"revision"`

@@ -17,7 +17,7 @@ func TestCloudAgentDramaProjectCreateSplitsGeneratedNovel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := cloudAgentDramaProjectCreateRequest(args)
+	request := cloudAgentDramaProjectCreateRequest(args, DramaRecommendedSettingsPreset{})
 	if len(request.Chapters) != 2 || request.Chapters[0].Title != "第一章 雷种" || request.Chapters[1].Title != "第二章 旧账" {
 		t.Fatalf("chapters = %#v", request.Chapters)
 	}
@@ -48,6 +48,9 @@ func TestCloudAgentDramaProjectCreateWritesShortDrama(t *testing.T) {
 	}
 	if summary.Project.Name != "雷种归来" || summary.Project.SourceType != "novel" || summary.Production.ChapterCount != 2 {
 		t.Fatalf("summary = %#v", summary)
+	}
+	if summary.Production.Settings.EpisodeSeconds != 85 || summary.Production.Settings.Storyboard.CameraMotion != 3 {
+		t.Fatalf("agent creation missed platform defaults: %+v", summary.Production.Settings)
 	}
 	if summary.Production.Status != "draft" || summary.Production.HasDraftForm == false {
 		t.Fatalf("production = %#v", summary.Production)
