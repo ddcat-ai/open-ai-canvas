@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { DramaEpisodeRow, DramaSegment, DramaSettings, DramaSummary } from "../../src/services/api/drama";
+import type { DramaEpisodeDetail, DramaEpisodeRow, DramaJob, DramaSegment, DramaSettings, DramaSummary } from "../../src/services/api/drama";
 import type { EpisodeRewriteTarget } from "../../src/pages/projects/studio/episode-rewrite-modal";
 
 const dom = new Window({ url: "http://localhost/projects/p1/e/ep1" });
@@ -12,6 +12,7 @@ for (const [key, value] of Object.entries({
     CustomEvent: dom.CustomEvent,
     localStorage: dom.localStorage,
     HTMLElement: dom.HTMLElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
     Element: dom.Element,
@@ -329,19 +330,16 @@ test("重做分镜列出两个步骤和替换范围，继承各自模型与技�
     expect(post).toHaveBeenCalledWith("/dramas/p1/episodes/ep2/rewrite", { scope: "storyboard_and_prompts", revision: 14, script: { model: defaultModel, skill: inheritedSkill }, prompt: { model: promptModel, skill: inheritedSkill } });
 });
 
-test("暂停的自动制作作品可在实际分镜页确认第二集新稿", async () => {
-    const { default: DramaStudioPage } = await import("../../src/pages/projects/detail");
-    const { MemoryRouter, Route, Routes } = await import("react-router");
-    const episode = { ...episodes[1], rewriteReviewRequired: true, revision: 14 };
-    const segment: DramaSegment = {
-        id: "seg2",
+function rewriteSegment(index: number, changes: Partial<DramaSegment> = {}): DramaSegment {
+    return {
+        id: `seg-${index}`,
         revision: 4,
-        index: 0,
-        title: "对话",
-        shotIds: ["shot2"],
+        index,
+        title: `第 ${index + 1} 段对话`,
+        shotIds: [`shot-${index}`],
         durationMs: 5000,
-        videoPrompt: "第二集重写稿",
-        generated: "第二集重写稿",
+        videoPrompt: `第 ${index + 1} 段提示词正文`,
+        generated: `第 ${index + 1} 段提示词正文`,
         custom: false,
         promptStatus: "ready",
         videoModel: { logicalModelId: "video", label: "视频模型" },
@@ -349,22 +347,79 @@ test("暂停的自动制作作品可在实际分镜页确认第二集新稿", as
         referenceMode: "auto",
         audioReferenceMode: "auto",
         request: { operation: "text_to_video", seconds: 5, maxVideoSeconds: 15, aspectRatio: "9:16", generateAudio: true, firstFramePending: false, references: [], referenceCapacity: 5, modelMaxImages: 5, header: "" },
+        ...changes,
     };
-    const detail = { episode, shots: [{ id: "shot2", segmentIndex: 0, position: 0, durationMs: 5000, castIds: [], dialogue: "", action: "抬手" }], segments: [segment], chapters: [], jobs: [] };
+}
+
+function rewriteScriptJob(status: DramaJob["status"], changes: Partial<DramaJob> = {}): DramaJob {
+    const timestamp = "2026-11-26T08:54:00Z";
+    return { id: "rewrite-job", kind: "script", label: "第三集重新设计分镜", status, costMicrocredits: 100, attempt: 1, createdAt: timestamp, updatedAt: timestamp, ...changes };
+}
+
+function studioEpisodeDetail(episodeRow: DramaEpisodeRow, initialSegments: DramaSegment[]): DramaEpisodeDetail {
+    return {
+        episode: { ...episodeRow, projectId: "p1", hook: "", cliffhanger: "", chapterIdsJson: "[]", subtitleSrt: "", revision: 14 },
+        shots: initialSegments.map((segment) => ({
+            id: segment.shotIds[0],
+            projectId: "p1",
+            episodeId: episodeRow.id,
+            position: segment.index,
+            segmentIndex: segment.index,
+            segmentTitle: segment.title,
+            scene: segment.title,
+            castIdsJson: "[]",
+            lookCastIdsJson: "[]",
+            propIdsJson: "[]",
+            speaker: "",
+            dialogue: "",
+            action: "抬手",
+            shotSize: "中景",
+            camera: "固定",
+            transition: "cut",
+            durationMs: segment.durationMs,
+            imagePrompt: "",
+            videoPrompt: "",
+            sourceQuote: "",
+        })),
+        segments: initialSegments,
+        chapters: [],
+        jobs: [],
+    };
+}
+
+async function mountRewriteStudio(episodeRow: DramaEpisodeRow, initialSegments: DramaSegment[], options: { mode?: "auto" | "manual"; scriptJob?: DramaJob; jobs?: DramaJob[]; search?: string; rewriteReviewRequired?: boolean } = {}) {
+    const { default: DramaStudioPage } = await import("../../src/pages/projects/detail");
+    const { MemoryRouter, Route, Routes } = await import("react-router");
+    const { mode = "auto", scriptJob, jobs = [], search = "", rewriteReviewRequired = true } = options;
+    const path = `/dramas/p1/episodes/${episodeRow.id}`;
+    const previous = episodes.filter((episode) => episode.number < episodeRow.number);
+    const earlierDetails = new Map(previous.map((episode) => [`/dramas/p1/episodes/${episode.id}`, studioEpisodeDetail(episode, [rewriteSegment(0, { title: `${episode.title}分镜` })])]));
+    let detail = studioEpisodeDetail({ ...episodeRow, rewriteReviewRequired }, initialSegments);
+    detail = { ...detail, jobs, scriptJob };
     spyOn(http, "get").mockImplementation(async (path) => {
+        const prior = earlierDetails.get(path);
+        if (prior) return prior as never;
+        if (path.endsWith("/takes") && earlierDetails.has(path.slice(0, -6))) return { takes: [] } as never;
         switch (path) {
             case "/dramas/p1":
                 return {
                     project: { id: "p1", name: "本集重写" },
-                    production: { status: "paused", settings: { reviewMode: "auto", mediaMode: "auto", models: {}, assets: {}, storyboard: {}, aspectRatio: "9:16" }, planDone: true, chapterCount: 2, spentMicrocredits: 0, budgetMicrocredits: 0 },
-                    episodes: [episodes[0], episode],
+                    production: {
+                        status: mode === "manual" ? "running" : "paused",
+                        settings: { reviewMode: "auto", mediaMode: mode, models: { video: initialSegments[0].videoModel }, assets: {}, storyboard: {}, aspectRatio: "9:16" },
+                        planDone: true,
+                        chapterCount: 2,
+                        spentMicrocredits: 0,
+                        budgetMicrocredits: 0,
+                    },
+                    episodes: [...previous, { ...episodeRow, ...detail.episode, awaitingMedia: mode === "manual" && detail.episode.approved }],
                     jobCounts: {},
                     inbox: [],
                     inboxCount: 0,
                     inboxFailureCount: 0,
                     inboxRetryCounts: { images: 0, videos: 0 },
                 } as never;
-            case "/dramas/p1/episodes/ep2":
+            case `/dramas/p1/episodes/${episodeRow.id}`:
                 return detail as never;
             case "/dramas/p1/cast":
                 return { cast: [] } as never;
@@ -372,17 +427,25 @@ test("暂停的自动制作作品可在实际分镜页确认第二集新稿", as
                 return { jobs: [] } as never;
             case "/dramas/models":
                 return { options: { text: [], image: [], video: [] } } as never;
+            case `/dramas/p1/episodes/${episodeRow.id}/takes`:
+            case "/dramas/p1/takes":
+                return { takes: [] } as never;
             default:
                 throw new Error(`Unexpected request: ${path}`);
         }
     });
-    const post = spyOn(http, "post").mockImplementation(async () => detail as never);
+    const post = spyOn(http, "post").mockImplementation(async (requestedPath, body) => {
+        if (requestedPath.endsWith("/segments/generate")) return { queued: 1 } as never;
+        if (requestedPath !== `${path}/approve`) throw new Error(`Unexpected write: ${requestedPath}`);
+        detail = { ...detail, episode: { ...detail.episode, stage: body ? "review" : "video", approved: true, rewriteReviewRequired: false } };
+        return detail as never;
+    });
     await act(async () =>
         root.render(
             <QueryClientProvider client={client}>
                 <ConfigProvider theme={{ token: { motion: false } }}>
                     <App>
-                        <MemoryRouter initialEntries={["/projects/p1/e/ep2"]}>
+                        <MemoryRouter initialEntries={[`/projects/p1/e/${episodeRow.id}${search}`]}>
                             <Routes>
                                 <Route path="/projects/:projectId/e/:episodeId" element={<DramaStudioPage />} />
                             </Routes>
@@ -393,7 +456,21 @@ test("暂停的自动制作作品可在实际分镜页确认第二集新稿", as
         ),
     );
     const deadline = Date.now() + 3_000;
-    while (!host.textContent?.includes("本集重写稿已就绪") && Date.now() < deadline) await settle();
+    while (!host.querySelector("[data-segment]") && Date.now() < deadline) await settle();
+    expect(host.querySelector("[data-segment]")).not.toBeNull();
+    return {
+        post,
+        replaceDetail: async (update: Partial<DramaEpisodeDetail>) => {
+            detail = { ...detail, ...update };
+            await act(async () => client.setQueryData(dramaKeys.episode("p1", episodeRow.id), detail));
+            await settle();
+        },
+        episode: detail.episode,
+    };
+}
+
+test("暂停的自动制作作品可在实际分镜页确认第二集新稿", async () => {
+    const { post } = await mountRewriteStudio(episodes[1], [rewriteSegment(0)]);
     expect(host.textContent).toContain("本集重写稿已就绪");
     const actions = host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="制作操作"] button');
     expect(actions.length).toBeGreaterThan(0);
@@ -404,6 +481,263 @@ test("暂停的自动制作作品可在实际分镜页确认第二集新稿", as
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith("/dramas/p1/episodes/ep2/approve");
+});
+
+test("第三集重写失败后可沿用四段现有提示词并继续手动生成", async () => {
+    const scriptJob = rewriteScriptJob("failed", { error: "自动重写后仍未通过：换场后的模型时长不符" });
+    const row = { ...episodes[1], id: "ep3", number: 3, title: "第三章", stage: "script" as const, stats: { segments: 4, promptReady: 4, videoReady: 1, videoGenerated: 1, failed: 0 } };
+    const segments = [rewriteSegment(0, { videoStatus: "ready", videoResourceId: "old-video" }), rewriteSegment(1), rewriteSegment(2), rewriteSegment(3)];
+    const { post } = await mountRewriteStudio(row, segments, { mode: "manual", scriptJob });
+    expect(host.textContent).toContain("本集分镜重写失败");
+    expect(host.textContent).toContain(scriptJob.error!);
+    expect(host.textContent).toContain("沿用后可手动开始生成视频");
+    expect(host.textContent).not.toContain("确认本集新稿");
+    const card = host.querySelector<HTMLElement>('[data-segment="1"]')!;
+    const cardGenerate = card.querySelector<HTMLButtonElement>('button[title="请先处理本集分镜重写失败"]')!;
+    expect(cardGenerate.disabled).toBe(true);
+    await act(async () => card.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(button("生成视频 · 1 段").disabled).toBe(true);
+    expect(button("重新撰写提示词 · 1 段").disabled).toBe(false);
+    await act(async () => card.querySelector<HTMLButtonElement>('button[aria-label="打开第 2 段"]')!.click());
+    await settle();
+    expect(button("生成本段视频").disabled).toBe(true);
+    expect(button("AI 重新撰写（可选）").disabled).toBe(false);
+    await act(async () => button("查看本集处理进度").click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    await act(async () => button("沿用现有提示词").click());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenNthCalledWith(1, "/dramas/p1/episodes/ep3/approve", { useExistingPrompts: true, revision: 14 });
+    expect(host.textContent).not.toContain("沿用现有提示词");
+    expect(host.textContent).not.toContain("确认本集新稿");
+    expect(button("生成本集视频").disabled).toBe(false);
+    const generate = [...card.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.replace(/\s/g, "") === "生成")!;
+    expect(generate.disabled).toBe(false);
+    await act(async () => generate.click());
+    await settle();
+    expect(post).toHaveBeenNthCalledWith(2, "/dramas/p1/episodes/ep3/segments/generate", { segments: [1] });
+    await act(async () => button("第二章 入门").click());
+    await settle();
+    expect(host.textContent).toContain("第二章 入门分镜");
+    expect(host.textContent).not.toContain("已选 1 段");
+    await act(async () => host.querySelector<HTMLInputElement>('[data-segment="0"] input[type="checkbox"]')!.click());
+    await act(async () => button("生成视频 · 1 段").click());
+    await settle();
+    expect(post).toHaveBeenNthCalledWith(3, "/dramas/p1/episodes/ep2/segments/generate", { segments: [0] });
+});
+
+test("失败分镜仍有未就绪旧提示词时可定位修改", async () => {
+    const row = { ...episodes[1], id: "ep3", number: 3, title: "第三章", stage: "script" as const };
+    const pendingSegment = rewriteSegment(1, { promptStatus: "failed", videoPrompt: "", generated: "" });
+    const { post } = await mountRewriteStudio(row, [rewriteSegment(0), pendingSegment], { scriptJob: rewriteScriptJob("failed") });
+    expect(host.textContent).toContain("本集分镜重写失败");
+    expect(host.textContent).not.toContain("沿用现有提示词");
+    expect(host.textContent).not.toContain("重新提交分镜重写");
+    await act(async () => button("查看第 2 段提示词").click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("第 2 段对话");
+    expect(button("生成本段视频").disabled).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+});
+
+test("沿用后通过书签直接打开旧段时可以正常生成", async () => {
+    const row = { ...episodes[1], id: "ep3", number: 3, title: "第三章", approved: true };
+    const { post } = await mountRewriteStudio(row, [rewriteSegment(0), rewriteSegment(1)], { mode: "manual", scriptJob: rewriteScriptJob("failed"), rewriteReviewRequired: false, search: "?segment=1" });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("第 2 段对话");
+    expect(host.textContent).not.toContain("本集分镜重写失败");
+    const generate = button("生成本段视频");
+    expect(generate.disabled).toBe(false);
+    await act(async () => generate.click());
+    await settle();
+    expect(post).toHaveBeenCalledWith("/dramas/p1/episodes/ep3/segments/generate", { segments: [1] });
+});
+
+test("第三集只在重写分镜和每段有效提示词就绪后确认新稿", async () => {
+    const row = { ...episodes[1], id: "ep3", number: 3, title: "第三章", stage: "script" as const };
+    const scriptJob = rewriteScriptJob("running");
+    const segments = [rewriteSegment(0), rewriteSegment(1)];
+    const { post, replaceDetail, episode } = await mountRewriteStudio(row, segments, { scriptJob, jobs: [scriptJob] });
+    expect(host.textContent).toContain("正在重写本集分镜");
+    expect(host.textContent).not.toContain("确认本集新稿");
+    expect(host.textContent).not.toContain("沿用现有提示词");
+    await replaceDetail({ episode: { ...episode, stage: "prompts" }, segments: [segments[0], rewriteSegment(1, { promptStatus: "running" })], jobs: [] });
+    expect(host.textContent).toContain("1/2 段已就绪");
+    expect(host.textContent).not.toContain("确认本集新稿");
+    await act(async () => button("查看第 2 段提示词").click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("第 2 段对话");
+    await act(async () => button("查看本集处理进度").click());
+    await settle();
+    await replaceDetail({ episode: { ...episode, stage: "review" }, segments: [segments[0], rewriteSegment(1, { promptStatus: "ready", videoPrompt: " " })] });
+    expect(host.textContent).toContain("提示词缺少正文");
+    expect(host.textContent).not.toContain("确认本集新稿");
+    expect(post).not.toHaveBeenCalled();
+    await replaceDetail({ episode: { ...episode, stage: "prompts" }, segments: [segments[0], rewriteSegment(1, { promptStatus: "stale", custom: true })] });
+    expect(host.textContent).toContain("本集重写稿已就绪");
+    await act(async () => button("确认本集新稿").click());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/dramas/p1/episodes/ep3/approve");
+});
+
+test("分集设置页后台刷新保留草稿，配置版本变化后可载入最新设置", async () => {
+    const { default: DramaStudioPage } = await import("../../src/pages/projects/detail");
+    const { MemoryRouter, Route, Routes } = await import("react-router");
+    const summary = await getDrama("p1");
+    const assets = { mode: "fourview" as const, characterRatio: "16:9", characterPrompt: "人物参考", scenePrompt: "场景参考" };
+    const settings = { ...summary.production.settings, models: {}, assets, aspectRatio: "9:16", episodeSeconds: 60, concurrency: 2 };
+    let server = { ...summary, production: { ...summary.production, settings, revision: 5, planDone: true, chapterCount: episodes.length, budgetMicrocredits: 0, spentMicrocredits: 0 } };
+    const get = spyOn(http, "get").mockImplementation(async (path) => {
+        switch (path) {
+            case "/dramas/p1":
+                return server as never;
+            case "/dramas/p1/cast":
+                return { cast: [] } as never;
+            case "/dramas/models":
+                return { options: { text: [], image: [], video: [] } } as never;
+            case "/dramas/asset-schemes":
+                return { schemes: [{ mode: assets.mode, name: "角色四视图", ratio: assets.characterRatio, characterPrompt: assets.characterPrompt }], scenePrompt: assets.scenePrompt, propPrompt: "道具参考" } as never;
+            default:
+                throw new Error(`Unexpected request: ${path}`);
+        }
+    });
+    await act(async () =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <ConfigProvider theme={{ token: { motion: false } }}>
+                    <App>
+                        <MemoryRouter initialEntries={["/projects/p1/e/ep2?view=settings"]}>
+                            <Routes>
+                                <Route path="/projects/:projectId/e/:episodeId" element={<DramaStudioPage />} />
+                            </Routes>
+                        </MemoryRouter>
+                    </App>
+                </ConfigProvider>
+            </QueryClientProvider>,
+        ),
+    );
+    await settle();
+    const concurrency = (count: number) => {
+        const option = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="同时生成数"] [role="radio"]')].find((item) => item.textContent?.trim() === String(count));
+        expect(option).toBeDefined();
+        return option!;
+    };
+    const refreshSummary = async () => {
+        await act(async () => client.refetchQueries({ queryKey: dramaKeys.summary("p1"), exact: true }));
+        await settle();
+    };
+    expect(concurrency(2).getAttribute("aria-checked")).toBe("true");
+    await act(async () => concurrency(4).click());
+    server = { ...server, jobCounts: { succeeded: 1 } };
+    await refreshSummary();
+    expect(host.querySelector(".drama-queue-bar")?.textContent).toContain("已完成 1");
+    expect(concurrency(4).getAttribute("aria-checked")).toBe("true");
+    expect(button("保存设置").disabled).toBe(false);
+
+    server = { ...server, production: { ...server.production, revision: 6, settings: { ...settings, concurrency: 6 } } };
+    await refreshSummary();
+    expect(concurrency(4).getAttribute("aria-checked")).toBe("true");
+    expect(button("保存设置").disabled).toBe(true);
+    await act(async () => button("载入最新设置").click());
+    expect(concurrency(6).getAttribute("aria-checked")).toBe("true");
+    expect(button("保存设置").disabled).toBe(true);
+    expect(patch).not.toHaveBeenCalled();
+    expect(get.mock.calls.map(([path]) => path)).not.toContain("/dramas/p1/episodes/ep2");
+});
+
+test("项目设置从账号方案预览回填草稿，再由保存设置提交当前作品版本", async () => {
+    const { default: DramaStudioPage } = await import("../../src/pages/projects/detail");
+    const { MemoryRouter, Route, Routes } = await import("react-router");
+    const { DEFAULT_STORYBOARD } = await import("../../src/lib/drama/storyboard");
+    useUserStore.setState({ user: { id: "member", username: "member", displayName: "成员", role: "user", status: "active" }, hydrated: true });
+    const summary = await getDrama("p1");
+    const assets = { mode: "fourview" as const, characterRatio: "16:9", characterPrompt: "人物参考 {name}", scenePrompt: "场景参考 {name}" };
+    const settings: DramaSettings = {
+        ...summary.production.settings,
+        aspectRatio: "9:16",
+        language: "中文",
+        styleName: "实景",
+        stylePrompt: "自然光",
+        episodeSeconds: 60,
+        concurrency: 2,
+        referenceLimit: 0,
+        models: { text: {}, image: {}, video: {} },
+        assets,
+        storyboard: DEFAULT_STORYBOARD,
+        episodeMode: "auto",
+    };
+    let server = {
+        ...summary,
+        project: { ...summary.project, name: "渡口" },
+        production: { ...summary.production, revision: 7, stage: "produce" as const, planDone: true, chapterCount: episodes.length, settings, budgetMicrocredits: 0, spentMicrocredits: 0 },
+    };
+    const preset = {
+        id: "preset-1",
+        name: "对话戏样片",
+        createdAt: "2026-11-01T10:00:00Z",
+        updatedAt: "2026-11-05T10:00:00Z",
+        settings: { ...settings, aspectRatio: "16:9", language: "英语", episodeMode: "chapter", chaptersPerEpisode: 3, concurrency: 6, episodeSeconds: 90 },
+        budgetMicrocredits: 12_000_000,
+    };
+    spyOn(http, "get").mockImplementation(async (path) => {
+        switch (path) {
+            case "/dramas/p1":
+                return server as never;
+            case "/dramas/p1/cast":
+                return { cast: [] } as never;
+            case "/dramas/models":
+                return { options: { text: [], image: [], video: [] } } as never;
+            case "/dramas/asset-schemes":
+                return { schemes: [{ mode: assets.mode, name: "角色四视图", ratio: assets.characterRatio, characterPrompt: assets.characterPrompt }], scenePrompt: assets.scenePrompt, propPrompt: "道具参考" } as never;
+            case "/dramas/settings-presets":
+                return { presets: [preset] } as never;
+            case "/skills/recommendations":
+                return { industries: [], installedTotal: 0 } as never;
+            default:
+                throw new Error(`Unexpected request: ${path}`);
+        }
+    });
+    patch.mockImplementationOnce(async (_path, body) => {
+        const { settings, budgetMicrocredits } = body as { settings: DramaSettings; budgetMicrocredits: number };
+        server = { ...server, production: { ...server.production, revision: 8, settings, budgetMicrocredits } };
+        return server as never;
+    });
+    await act(async () =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <ConfigProvider theme={{ token: { motion: false } }}>
+                    <App>
+                        <MemoryRouter initialEntries={["/projects/p1?view=settings"]}>
+                            <Routes>
+                                <Route path="/projects/:projectId" element={<DramaStudioPage />} />
+                                <Route path="/projects/:projectId/e/:episodeId" element={<DramaStudioPage />} />
+                            </Routes>
+                        </MemoryRouter>
+                    </App>
+                </ConfigProvider>
+            </QueryClientProvider>,
+        ),
+    );
+    await settle();
+    const open = button("设置方案");
+    expect(open.nextElementSibling).toBe(button("保存设置"));
+    await act(async () => open.click());
+    await settle();
+    await act(async () => button("对话戏样片").click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("90");
+    await act(async () => button("套用到当前设置").click());
+    await settle();
+    expect(patch).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("有未保存的修改");
+    expect(host.querySelector<HTMLInputElement>('[aria-label="预算上限"]')?.value).toBe("12");
+    await act(async () => button("保存设置").click());
+    await settle();
+    expect(patch).toHaveBeenCalledWith(
+        "/dramas/p1/settings",
+        expect.objectContaining({ expectedRevision: 7, budgetMicrocredits: 12_000_000, settings: expect.objectContaining({ concurrency: 6, episodeSeconds: 90, aspectRatio: "9:16", language: "中文", episodeMode: "auto" }) }),
+    );
 });
 
 test("顶栏已知渠道图标直接显示，缺少本地映射的逻辑模型按需读取目录", async () => {

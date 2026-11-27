@@ -24,6 +24,7 @@ type Props = {
     /** 作品指定的视频分辨率；批量换模型时新模型给不出就按它自己的默认档出片。 */
     videoResolution?: string;
     busy: boolean;
+    videoBlockedReason?: string;
     focused?: number;
     onFocusSegment: (index: number) => void;
     /** 剧情段弹窗打开时暂停分镜页快捷键，避免和弹窗内的输入冲突。 */
@@ -77,6 +78,7 @@ type CardProps = {
     isSelected: boolean;
     focused: boolean;
     busy: boolean;
+    videoBlockedReason?: string;
     reprocessing: boolean;
     defaultModelLabel?: string;
     actions: RefObject<CardActions>;
@@ -86,7 +88,7 @@ type CardProps = {
  * 单个剧情段卡片。轮询刷新时 React Query 保留未变化段的对象引用，memo 让这些卡片跳过渲染，
  * 低配电脑上打开弹窗或轮询时不再整页重绘全部卡片。回调经 actions 引用读取，props 保持稳定。
  */
-const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRatio, castById, isSelected, focused, busy, reprocessing, defaultModelLabel, actions }: CardProps) {
+const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRatio, castById, isSelected, focused, busy, videoBlockedReason, reprocessing, defaultModelLabel, actions }: CardProps) {
     const state = segmentState(segment);
     const videoDurationMs = segment.videoDurationMs ?? 0;
     const error = segment.promptStatus === "failed" ? segment.promptError : segment.videoStatus === "failed" ? segment.videoError : "";
@@ -208,10 +210,10 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
                     ) : null}
                     <Button
                         size="small"
-                        type={generatable(segment) && !hasVideo(segment) ? "primary" : "default"}
+                        type={!videoBlockedReason && generatable(segment) && !hasVideo(segment) ? "primary" : "default"}
                         icon={<Play className="size-3" />}
-                        disabled={busy || !generatable(segment)}
-                        title={!promptReady(segment) ? "先撰写或确认本段视频提示词" : hasVideo(segment) ? "重新调用视频模型生成本段，会产生新的费用" : undefined}
+                        disabled={busy || Boolean(videoBlockedReason) || !generatable(segment)}
+                        title={videoBlockedReason ?? (!promptReady(segment) ? "先撰写或确认本段视频提示词" : hasVideo(segment) ? "重新调用视频模型生成本段，会产生新的费用" : undefined)}
                         onClick={() => act().onGenerate([segment.index])}
                     >
                         {mediaBusy(segment.videoStatus) ? (segment.videoStatus === "queued" && segment.videoWait ? "等待中" : segment.request.firstFramePending ? "等上一段" : "生成中") : hasVideo(segment) ? "重新生成" : "生成"}
@@ -236,6 +238,7 @@ export function Storyboard({
     videoContinuity = "tail_frame",
     videoResolution,
     busy,
+    videoBlockedReason,
     focused,
     onFocusSegment: setFocused,
     keyboardEnabled,
@@ -393,12 +396,12 @@ export function Storyboard({
                                 所选模型不支持 {videoResolution ? formatVideoResolutionLabel(videoResolution) : ""}，将按模型默认{batchOption?.defaultVideoResolution ? ` ${formatVideoResolutionLabel(batchOption.defaultVideoResolution)}` : ""}出片。
                             </span>
                         ) : null}
-                        <Tooltip title={toGenerate.length < selected.size ? `${selected.size - toGenerate.length} 段提示词未就绪或正在生成，会跳过` : undefined}>
+                        <Tooltip title={videoBlockedReason ?? (toGenerate.length < selected.size ? `${selected.size - toGenerate.length} 段提示词未就绪或正在生成，会跳过` : undefined)}>
                             <Button
                                 size="small"
-                                type="primary"
+                                type={videoBlockedReason ? "default" : "primary"}
                                 icon={<Play className="size-3.5" />}
-                                disabled={busy || !toGenerate.length}
+                                disabled={busy || Boolean(videoBlockedReason) || !toGenerate.length}
                                 onClick={() => {
                                     onGenerate(toGenerate, batchModel);
                                     setSelected(new Set());
@@ -471,6 +474,7 @@ export function Storyboard({
                         isSelected={selected.has(segment.index)}
                         focused={focused === segment.index}
                         busy={busy}
+                        videoBlockedReason={videoBlockedReason}
                         reprocessing={reprocessing === segment.index}
                         defaultModelLabel={defaultVideoModel?.label}
                         actions={actions}

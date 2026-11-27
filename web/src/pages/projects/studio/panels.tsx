@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Input, InputNumber, Select, Switch } from "antd";
-import { AlertCircle, Brush, Clapperboard, Film, FolderOpen, Gem, Inbox, Lock, MapPinned, Maximize2, RefreshCw, ScrollText, Upload, UserRound, UsersRound, Cpu, Play, Plus, Link2, Shirt, Trash2 } from "lucide-react";
+import { AlertCircle, BookCopy, Brush, Clapperboard, Film, FolderOpen, Gem, Inbox, Lock, MapPinned, Maximize2, RefreshCw, ScrollText, Upload, UserRound, UsersRound, Cpu, Play, Plus, Link2, Shirt, Trash2 } from "lucide-react";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoRatioIssue, dramaVideoResolutionIssue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import type { ThinkingRequest } from "@/lib/text-thinking";
 import {
     getDramaCastImpact,
     regenerateDramaCast,
@@ -16,6 +17,7 @@ import {
     updateDramaCastLook,
     deleteDramaCastLook,
     updateDramaSettings,
+    type DramaAssetSettings,
     type DramaCapability,
     type DramaCast,
     type DramaCastKind,
@@ -23,8 +25,9 @@ import {
     type DramaSettings,
     type DramaMediaMode,
     type DramaModelChoice,
+    type DramaProductionView,
     type DramaReviewMode,
-    type DramaSummary,
+    type DramaSkillRef,
     type DramaTextThinking,
     type DramaVideoContinuity,
 } from "@/services/api/drama";
@@ -32,7 +35,8 @@ import {
 import { aspectRatioValue, CAST_KIND_LABEL, EpisodeGroupField, formatCredits, MEDIA_MODE_LABEL, mediaBusy, MediaThumb, NovelDialogueField, parseList, REVIEW_LABEL, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
 import { AssetSchemePicker } from "../asset-scheme";
 import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
-import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "../step-settings";
+import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField, type DramaAssetResolutionField, type DramaStepSkills } from "../step-settings";
+import type { DramaSkillStep } from "../prompt-skill";
 import { DramaSoundField, WorldNotesField } from "../drama-shared";
 import { StoryboardRules } from "../storyboard-rules";
 import { progressFillStyle } from "@/lib/progress-fill";
@@ -45,6 +49,8 @@ import { CastImageFields, type CastImageFieldsValue } from "./cast-image-fields"
 import { CastCreateDialog } from "./cast-create-dialog";
 import { castCategories, CastCategoryInput } from "./cast-category";
 import { CastProjectImport } from "./cast-project-import";
+import { DramaSettingsSchemes } from "./settings-schemes";
+import type { DramaSettingsSnapshot } from "@/services/api/drama-settings-presets";
 
 // ===== 设定 =====
 
@@ -607,25 +613,52 @@ const CAPABILITY_META: Record<DramaCapability, { label: string; hint: string }> 
     video: { label: "剧情段视频", hint: "每段一个带对白与音效的视频，可按段换模型" },
 };
 const CONCURRENCY = [2, 4, 6, 8, 12, 16];
+const DEFAULT_TEXT_THINKING: DramaTextThinking = {};
+type SettingsDraft = DramaSettingsSnapshot & { revision: number };
+type SettingsUpdate = Partial<DramaSettings> | ((settings: DramaSettings) => Partial<DramaSettings>);
 
-export function SettingsPanel({ projectId, summary, cast, onChanged }: { projectId: string; summary: DramaSummary; cast: DramaCast[]; onChanged: () => void }) {
+export const SettingsPanel = memo(function SettingsPanel({
+    projectId,
+    production,
+    novel,
+    episodeCount,
+    awaitingMediaCount,
+    cast,
+    onChanged,
+}: {
+    projectId: string;
+    production: DramaProductionView;
+    novel: boolean;
+    episodeCount: number;
+    awaitingMediaCount: number;
+    cast: DramaCast[];
+    onChanged: () => void;
+}) {
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
-    const current = summary.production.settings;
-    const [draft, setDraft] = useState<{ revision: number; settings: DramaSettings; budget: number } | null>(null);
-    const source = { revision: summary.production.revision, settings: current, budget: summary.production.budgetMicrocredits / 1_000_000 };
-    const { settings, budget, revision } = draft || source;
-    const changeDraft = (patch: { settings?: DramaSettings; budget?: number }) =>
-        setDraft((previous) => {
-            const next = { ...(previous || source), ...patch };
-            return next.budget === source.budget && JSON.stringify(next.settings) === JSON.stringify(current) ? null : next;
-        });
-    const setSettings = (value: DramaSettings) => changeDraft({ settings: value });
-    const setBudget = (value: number) => changeDraft({ budget: value });
+    const { settings: current, revision: currentRevision, budgetMicrocredits } = production;
+    const [draft, setDraft] = useState<SettingsDraft | null>(null);
+    const [schemesOpen, setSchemesOpen] = useState(false);
+    const schemesTrigger = useRef<HTMLButtonElement>(null);
+    const source = useMemo(() => ({ revision: currentRevision, settings: current, budgetMicrocredits }), [currentRevision, current, budgetMicrocredits]);
+    const currentSettingsJson = useMemo(() => JSON.stringify(current), [current]);
+    const { settings, budgetMicrocredits: budgetMicro, revision } = draft || source;
+    const changeDraft = useCallback(
+        (update: (base: SettingsDraft) => Partial<SettingsDraft>) => {
+            setDraft((previous) => {
+                const base = previous || source;
+                const next = { ...base, ...update(base) };
+                return next.budgetMicrocredits === source.budgetMicrocredits && (next.settings === source.settings || JSON.stringify(next.settings) === currentSettingsJson) ? null : next;
+            });
+        },
+        [source, currentSettingsJson],
+    );
+    const setSettings = useCallback((update: SettingsUpdate) => changeDraft(({ settings }) => ({ settings: { ...settings, ...(typeof update === "function" ? update(settings) : update) } })), [changeDraft]);
+    const setBudget = (credits: number) => changeDraft(() => ({ budgetMicrocredits: Math.max(0, Math.round(credits * 1_000_000)) }));
     const dirty = draft !== null;
     const stale = dirty && revision !== source.revision;
     const save = useMutation({
-        mutationFn: () => updateDramaSettings(projectId, { settings, budgetMicrocredits: Math.max(0, Math.round((budget || 0) * 1_000_000)), expectedRevision: revision }),
+        mutationFn: () => updateDramaSettings(projectId, { settings, budgetMicrocredits: budgetMicro, expectedRevision: revision }),
         onSuccess: (result) => {
             queryClient.setQueryData(dramaKeys.summary(projectId), result);
             setDraft(null);
@@ -643,15 +676,23 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
         },
         onError: (error) => message.error(error instanceof Error ? error.message : "操作失败"),
     });
-    const catalogQuery = useDramaModelCatalog();
-    const videoOptionFor = (choice?: DramaModelChoice) => catalogQuery.data?.options.video?.find((option) => dramaChoiceKey(option.choice) === dramaChoiceKey(choice));
-    const videoOption = videoOptionFor(settings.models.video);
+    const catalog = useDramaModelCatalog().data;
+    const videoOptions = catalog?.options.video;
+    const videoOptionFor = useCallback(
+        (choice?: DramaModelChoice) => {
+            const key = dramaChoiceKey(choice);
+            return videoOptions?.find((option) => dramaChoiceKey(option.choice) === key);
+        },
+        [videoOptions],
+    );
+    const videoOption = useMemo(() => videoOptionFor(settings.models.video), [videoOptionFor, settings.models.video]);
     // 角色参考图用单独指定的模型，没有就用默认图片模型；参考图方案按它检查角色画幅。
-    const characterImage = dramaChoiceKey(settings.models.characterImage) ? settings.models.characterImage : settings.models.image;
-    const imageOption = catalogQuery.data?.options.image?.find((option) => dramaChoiceKey(option.choice) === dramaChoiceKey(characterImage));
+    const characterImageKey = dramaChoiceKey(settings.models.characterImage) || dramaChoiceKey(settings.models.image);
+    const imageOptions = catalog?.options.image;
+    const imageOption = useMemo(() => imageOptions?.find((option) => dramaChoiceKey(option.choice) === characterImageKey), [imageOptions, characterImageKey]);
     const videoRatioProblem = dramaVideoRatioIssue(videoOption, current.aspectRatio);
     const videoResolutionProblem = dramaVideoResolutionIssue(videoOption, settings.videoResolution);
-    const setModels = (patch: Partial<DramaSettings["models"]>) => setSettings({ ...settings, models: { ...settings.models, ...patch } });
+    const setModels = useCallback((patch: Partial<DramaSettings["models"]>) => setSettings((settings) => ({ models: { ...settings.models, ...patch } })), [setSettings]);
     const setModelChoice = (capability: DramaCapability, choice: DramaModelChoice) => {
         if (capability !== "video") {
             setModels({ [capability]: choice });
@@ -659,16 +700,49 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
         }
         // 视频模型与分辨率一起更新：新模型支持就保留，不支持就清空，按新模型默认档出片。
         const next = videoOptionFor(choice);
-        setSettings({ ...settings, models: { ...settings.models, video: choice }, ...(next ? { videoResolution: dramaResolutionAfterModelChange(next, settings.videoResolution) } : {}) });
+        setSettings((settings) => ({ models: { ...settings.models, video: choice }, ...(next ? { videoResolution: dramaResolutionAfterModelChange(next, settings.videoResolution) } : {}) }));
     };
+    const setStoryboard = useCallback((storyboard: DramaSettings["storyboard"]) => setSettings({ storyboard }), [setSettings]);
+    const setEpisodeSeconds = useCallback((episodeSeconds: number) => setSettings({ episodeSeconds }), [setSettings]);
+    const setSkill = useCallback((step: DramaSkillStep, value?: DramaSkillRef) => setSettings({ [`${step}Skill`]: value }), [setSettings]);
+    const setDirectorPreset = useCallback((preset: DramaStepSkills) => setSettings({ bibleSkill: preset.bible, planSkill: preset.plan, scriptSkill: preset.script, promptSkill: preset.prompt }), [setSettings]);
+    const setThinking = useCallback((step: keyof DramaTextThinking, level: ThinkingRequest) => setSettings((settings) => ({ textThinking: { ...settings.textThinking, [step]: level === "auto" ? undefined : level } })), [setSettings]);
+    const setAssets = useCallback((assets: DramaAssetSettings) => setSettings({ assets }), [setSettings]);
+    const setAssetResolution = useCallback((field: DramaAssetResolutionField, value?: string) => setSettings((settings) => ({ assets: { ...settings.assets, [field]: value } })), [setSettings]);
+    const setWorldNotes = useCallback((worldNotes: string) => setSettings({ worldNotes }), [setSettings]);
+    const { bibleSkill, planSkill, scriptSkill, promptSkill, assets, stylePrompt } = settings;
+    const skills = useMemo(() => ({ bible: bibleSkill, plan: planSkill, script: scriptSkill, prompt: promptSkill }), [bibleSkill, planSkill, scriptSkill, promptSkill]);
+    const { resolution, propResolution, sceneResolution } = assets || {};
+    const hasAssets = Boolean(assets);
+    const assetResolutions = useMemo(() => (hasAssets ? { resolution, propResolution, sceneResolution } : undefined), [hasAssets, resolution, propResolution, sceneResolution]);
     const continuity: DramaVideoContinuity = settings.videoContinuity || "tail_frame";
-    const sampleCharacter = cast.find((item) => item.kind === "character" && item.appearance);
-    const sampleScene = cast.find((item) => item.kind === "scene" && item.appearance);
-    const sampleProp = cast.find((item) => item.kind === "prop" && item.appearance);
-    const countOf = (kind: DramaCastKind) => cast.filter((item) => item.kind === kind).length;
-    const spent = summary.production.spentMicrocredits;
-    const held = summary.production.heldMicrocredits || 0;
-    const budgetMicro = Math.round((budget || 0) * 1_000_000);
+    const { counts, samples } = useMemo(() => {
+        const counts: Record<DramaCastKind, number> = { character: 0, scene: 0, prop: 0 };
+        const samples: Partial<Record<DramaCastKind, DramaCast>> = {};
+        for (const item of cast) {
+            counts[item.kind]++;
+            if (!samples[item.kind] && item.appearance) samples[item.kind] = item;
+        }
+        return { counts, samples };
+    }, [cast]);
+    const previewSample = useMemo(
+        () => ({
+            style: stylePrompt,
+            characterName: samples.character?.name,
+            characterAppearance: samples.character?.appearance,
+            sceneName: samples.scene?.name,
+            sceneAppearance: samples.scene?.appearance,
+            propName: samples.prop?.name,
+            propAppearance: samples.prop?.appearance,
+        }),
+        [samples, stylePrompt],
+    );
+    const spent = production.spentMicrocredits;
+    const held = production.heldMicrocredits || 0;
+    const schemeSnapshot = useMemo(() => ({ settings, budgetMicrocredits: budgetMicro }), [settings, budgetMicro]);
+    const applyScheme = (snapshot: DramaSettingsSnapshot) => {
+        changeDraft(() => snapshot);
+    };
     // 预算占用与后端判断同一口径：已扣费加冻结中的订单。
     const usage = budgetMicro > 0 ? Math.min(1, (spent + held) / budgetMicro) : 0;
     return (
@@ -683,23 +757,34 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                         <Button disabled={!dirty} onClick={() => setDraft(null)}>
                             {stale ? "载入最新设置" : "还原"}
                         </Button>
+                        <Button ref={schemesTrigger} icon={<BookCopy className="size-4" />} aria-haspopup="dialog" aria-expanded={schemesOpen} disabled={save.isPending} onClick={() => setSchemesOpen(true)}>
+                            设置方案
+                        </Button>
                         <Button type="primary" disabled={!dirty || stale} loading={save.isPending} onClick={() => save.mutate()}>
                             保存设置
                         </Button>
                     </div>
                 </div>
+                <DramaSettingsSchemes
+                    open={schemesOpen}
+                    onClose={() => setSchemesOpen(false)}
+                    afterClose={() => schemesTrigger.current?.focus({ preventScroll: true })}
+                    current={schemeSnapshot}
+                    canEditGrouping={novel && !production.planDone}
+                    onApply={applyScheme}
+                />
                 <div className="drama-view-scroll thin-scrollbar">
                     <div className="drama-cfg">
                         <div className="drama-cfg-main">
-                            <EpisodeModeCard summary={summary} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+                            <EpisodeModeCard production={production} settings={settings} novel={novel} episodeCount={episodeCount} onChange={setSettings} />
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="分镜规则" detail="对之后改编的集生效；已改编的集可在剧本页“重新改编”" icon={<Clapperboard className="size-4" />} />
-                                <NovelDialogueField value={settings.novelDialogueMode} onChange={(novelDialogueMode) => setSettings({ ...settings, novelDialogueMode })} />
+                                <NovelDialogueField value={settings.novelDialogueMode} onChange={(novelDialogueMode) => setSettings({ novelDialogueMode })} />
                                 <StoryboardRules
                                     value={settings.storyboard}
-                                    onChange={(storyboard) => setSettings({ ...settings, storyboard })}
+                                    onChange={setStoryboard}
                                     episodeSeconds={settings.episodeSeconds}
-                                    onEpisodeSecondsChange={(episodeSeconds) => setSettings({ ...settings, episodeSeconds })}
+                                    onEpisodeSecondsChange={setEpisodeSeconds}
                                     maxVideoSeconds={videoOption?.maxVideoSeconds}
                                     videoDuration={videoOption?.videoDuration}
                                     videoModelLabel={settings.models.video?.label}
@@ -711,35 +796,22 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                 <DramaTextSteps
                                     models={settings.models}
                                     onModelsChange={setModels}
-                                    skills={{ bible: settings.bibleSkill, plan: settings.planSkill, script: settings.scriptSkill, prompt: settings.promptSkill }}
-                                    onSkillChange={(step, value) => setSettings({ ...settings, [`${step}Skill`]: value })}
-                                    onDirectorPreset={(preset) => setSettings({ ...settings, bibleSkill: preset.bible, planSkill: preset.plan, scriptSkill: preset.script, promptSkill: preset.prompt })}
-                                    textThinking={settings.textThinking || {}}
-                                    onThinkingChange={(step, level) => setSettings({ ...settings, textThinking: { ...settings.textThinking, [step]: level === "auto" ? undefined : level } as DramaTextThinking })}
+                                    skills={skills}
+                                    onSkillChange={setSkill}
+                                    onDirectorPreset={setDirectorPreset}
+                                    textThinking={settings.textThinking || DEFAULT_TEXT_THINKING}
+                                    onThinkingChange={setThinking}
                                 />
                             </section>
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="参考图" detail="参考图随剧情段视频请求一起发送，是人物与道具保持一致的锚点；角色、道具、场景可以用不同的图片模型与分辨率，修改只影响之后生成的参考图" icon={<UsersRound className="size-4" />} />
-                                <DramaAssetImageModels models={settings.models} onModelsChange={setModels} assets={settings.assets} onAssetsChange={(assets) => setSettings({ ...settings, assets })} />
-                                <AssetSchemePicker
-                                    value={settings.assets}
-                                    onChange={(assets) => setSettings({ ...settings, assets })}
-                                    sample={{
-                                        style: settings.stylePrompt,
-                                        characterName: sampleCharacter?.name,
-                                        characterAppearance: sampleCharacter?.appearance,
-                                        sceneName: sampleScene?.name,
-                                        sceneAppearance: sampleScene?.appearance,
-                                        propName: sampleProp?.name,
-                                        propAppearance: sampleProp?.appearance,
-                                    }}
-                                    imageModel={imageOption}
-                                />
+                                <DramaAssetImageModels models={settings.models} onModelsChange={setModels} resolutions={assetResolutions} onResolutionChange={setAssetResolution} />
+                                <AssetSchemePicker value={assets} onChange={setAssets} sample={previewSample} imageModel={imageOption} />
                                 <div className="drama-settings-regen">
                                     <div>
                                         <strong>按当前方案重做已有参考图</strong>
                                         <span>
-                                            {CAST_KINDS.map((kind) => `${countOf(kind)} 个${CAST_KIND_LABEL[kind]}`).join(" · ")}；锁定的设定不会变。{dirty ? "请先保存设置。" : ""}
+                                            {CAST_KINDS.map((kind) => `${counts[kind]} 个${CAST_KIND_LABEL[kind]}`).join(" · ")}；锁定的设定不会变。{dirty ? "请先保存设置。" : ""}
                                         </span>
                                     </div>
                                     <Checkbox checked={restyleSegments} onChange={(event) => setRestyleSegments(event.target.checked)}>
@@ -748,11 +820,11 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                     {CAST_KINDS.map((kind) => (
                                         <Button
                                             key={kind}
-                                            disabled={dirty || !countOf(kind)}
+                                            disabled={dirty || !counts[kind]}
                                             loading={regenerateAll.isPending && regenerateAll.variables === kind}
                                             onClick={() =>
                                                 modal.confirm({
-                                                    title: `按当前方案重做 ${countOf(kind)} 个${CAST_KIND_LABEL[kind]}参考图？`,
+                                                    title: `按当前方案重做 ${counts[kind]} 个${CAST_KIND_LABEL[kind]}参考图？`,
                                                     content: `每张参考图都会重新生成并计费${restyleSegments ? "，引用它们且已生成的剧情段视频需要重新生成" : ""}。旧版本保留在版本记录中。`,
                                                     okText: "开始重做",
                                                     cancelText: "取消",
@@ -789,7 +861,7 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                             <strong>视频分辨率</strong>
                                             <small>对之后提交的剧情段视频生效</small>
                                         </div>
-                                        <VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => setSettings({ ...settings, videoResolution })} />
+                                        <VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => setSettings({ videoResolution })} />
                                     </div>
                                 </div>
                                 {videoRatioProblem ? <p className="drama-cfg-note">当前视频模型{videoRatioProblem}，剧情段视频无法提交，请换模型。</p> : null}
@@ -825,22 +897,22 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                     label="审阅方式"
                                     value={settings.reviewMode}
                                     options={(Object.keys(REVIEW_LABEL) as DramaReviewMode[]).map((mode) => ({ value: mode, ...REVIEW_LABEL[mode] }))}
-                                    onChange={(reviewMode) => setSettings({ ...settings, reviewMode })}
+                                    onChange={(reviewMode) => setSettings({ reviewMode })}
                                 />
                             </section>
                             <section className="drama-cfg-card">
-                                <SettingsTitle title="生成节奏" detail={settings.mediaMode === "manual" ? `${summary.episodes.filter((episode) => episode.awaitingMedia).length} 集等待生成视频` : undefined} />
+                                <SettingsTitle title="生成节奏" detail={settings.mediaMode === "manual" ? `${awaitingMediaCount} 集等待生成视频` : undefined} />
                                 <CompactRadios
                                     label="生成节奏"
                                     value={settings.mediaMode}
                                     options={(Object.keys(MEDIA_MODE_LABEL) as DramaMediaMode[]).map((mode) => ({ value: mode, ...MEDIA_MODE_LABEL[mode] }))}
-                                    onChange={(mediaMode) => setSettings({ ...settings, mediaMode })}
+                                    onChange={(mediaMode) => setSettings({ mediaMode })}
                                 />
                                 {settings.mediaMode !== current.mediaMode && settings.mediaMode === "manual" ? <p className="drama-cfg-note">改为手动后，未放行的集停在当前阶段，已提交的任务会做完。</p> : null}
                             </section>
                             <section className="drama-cfg-card">
-                                <WorldNotesField value={settings.worldNotes || ""} extracted={summary.production.extractedWorld} onChange={(worldNotes) => setSettings({ ...settings, worldNotes })} />
-                                <DramaSoundField value={settings.soundMode || "as_written"} supported={videoOption?.generateAudio} onChange={(soundMode) => setSettings({ ...settings, soundMode })} />
+                                <WorldNotesField value={settings.worldNotes || ""} extracted={production.extractedWorld} onChange={setWorldNotes} />
+                                <DramaSoundField value={settings.soundMode || "as_written"} supported={videoOption?.generateAudio} onChange={(soundMode) => setSettings({ soundMode })} />
                             </section>
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="段落衔接" detail="决定同一集的剧情段能否同时生成" />
@@ -848,7 +920,7 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                     label="段落衔接"
                                     value={continuity}
                                     options={(Object.keys(VIDEO_CONTINUITY_LABEL) as DramaVideoContinuity[]).map((mode) => ({ value: mode, ...VIDEO_CONTINUITY_LABEL[mode] }))}
-                                    onChange={(videoContinuity) => setSettings({ ...settings, videoContinuity })}
+                                    onChange={(videoContinuity) => setSettings({ videoContinuity })}
                                 />
                                 {continuity !== "parallel" && videoOption && !videoOption.tailFrameChain ? <p className="drama-cfg-note">当前视频模型无法尾帧续接，请改用并行出片或换模型。</p> : null}
                                 {continuity !== (current.videoContinuity || "tail_frame") ? <p className="drama-cfg-note">已写好的段视频提示词按原方式撰写，切换后可在剧情段里重新撰写；已提交的视频会做完。</p> : null}
@@ -859,7 +931,7 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                     {[...new Set([...CONCURRENCY, settings.concurrency])]
                                         .sort((left, right) => left - right)
                                         .map((value) => (
-                                            <button key={value} type="button" role="radio" className="drama-tab" aria-checked={settings.concurrency === value} onClick={() => setSettings({ ...settings, concurrency: value })}>
+                                            <button key={value} type="button" role="radio" className="drama-tab" aria-checked={settings.concurrency === value} onClick={() => setSettings({ concurrency: value })}>
                                                 {value}
                                             </button>
                                         ))}
@@ -867,12 +939,12 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                             </section>
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="每段最多参考图" detail="自动取参考图时的上限，人物优先；0 为按视频模型上限" />
-                                <InputNumber className="!w-full" min={0} max={20} precision={0} value={settings.referenceLimit || 0} onChange={(value) => setSettings({ ...settings, referenceLimit: value || 0 })} suffix="张" aria-label="每段最多参考图" />
+                                <InputNumber className="!w-full" min={0} max={20} precision={0} value={settings.referenceLimit || 0} onChange={(value) => setSettings({ referenceLimit: value || 0 })} suffix="张" aria-label="每段最多参考图" />
                                 <p className="drama-cfg-note">超出的设定按文字描述生成，不附图。个别段需要更多参考图时，在剧情段弹窗里手动指定，只受模型上限约束。</p>
                             </section>
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="预算上限" detail="0 表示不限，含精修画布花费；达到后暂停，画布上也不能再生成" />
-                                <InputNumber className="!w-full" min={0} precision={0} value={budget} onChange={(value) => setBudget(value || 0)} suffix="积分" aria-label="预算上限" />
+                                <InputNumber className="!w-full" min={0} value={budgetMicro / 1_000_000} onChange={(value) => setBudget(value || 0)} suffix="积分" aria-label="预算上限" />
                                 <div className="drama-budget-meter">
                                     <div className="drama-budget-track">
                                         <span className={usage >= 0.9 ? "is-warn" : ""} style={progressFillStyle(budgetMicro ? Math.max(usage * 100, spent + held ? 2 : 0) : 0)} />
@@ -883,9 +955,9 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                         {budgetMicro ? ` / ${formatCredits(budgetMicro)}` : " · 不限预算"}
                                     </span>
                                 </div>
-                                {summary.production.canvasSpentMicrocredits > 0 ? (
+                                {production.canvasSpentMicrocredits > 0 ? (
                                     <p className="drama-cfg-note">
-                                        其中流水线 {formatCredits(Math.max(0, spent - summary.production.canvasSpentMicrocredits))}，精修画布 {formatCredits(summary.production.canvasSpentMicrocredits)}。
+                                        其中流水线 {formatCredits(Math.max(0, spent - production.canvasSpentMicrocredits))}，精修画布 {formatCredits(production.canvasSpentMicrocredits)}。
                                     </p>
                                 ) : null}
                             </section>
@@ -895,7 +967,7 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
             </section>
         </div>
     );
-}
+});
 
 const EPISODE_MODE_OPTIONS: Array<{ value: DramaEpisodeMode; title: string; detail: string }> = [
     { value: "chapter", title: "按章分集", detail: "按章节顺序固定分集，每 N 章一集" },
@@ -906,9 +978,19 @@ const EPISODE_MODE_OPTIONS: Array<{ value: DramaEpisodeMode; title: string; deta
  * 分集方式：只影响还没分集的章节。分集完成后已有的集可能写好了剧本，不再重新分组，
  * 之后用“逐集追加”继续；剧本与分镜作品总是每章一集。
  */
-function EpisodeModeCard({ summary, settings, onChange }: { summary: DramaSummary; settings: DramaSettings; onChange: (patch: Pick<DramaSettings, "episodeMode" | "chaptersPerEpisode">) => void }) {
-    const { production, episodes } = summary;
-    const novel = (summary.project.sourceType || "novel") === "novel";
+function EpisodeModeCard({
+    production,
+    settings,
+    novel,
+    episodeCount,
+    onChange,
+}: {
+    production: Pick<DramaProductionView, "planDone" | "planCursor" | "chapterCount">;
+    settings: DramaSettings;
+    novel: boolean;
+    episodeCount: number;
+    onChange: (patch: Pick<DramaSettings, "episodeMode" | "chaptersPerEpisode">) => void;
+}) {
     const editable = novel && !production.planDone;
     const mode = settings.episodeMode || (production.planDone ? undefined : "auto");
     const perEpisode = settings.chaptersPerEpisode || 1;
@@ -922,13 +1004,13 @@ function EpisodeModeCard({ summary, settings, onChange }: { summary: DramaSummar
                     {mode === "chapter" ? <EpisodeGroupField value={perEpisode} onChange={(value) => onChange({ episodeMode: "chapter", chaptersPerEpisode: value })} chapterCount={Math.max(0, production.chapterCount - production.planCursor)} /> : null}
                     {production.planCursor > 0 ? (
                         <p className="drama-cfg-note">
-                            前 {production.planCursor} 章已分成 {episodes.length} 集，保持不变。
+                            前 {production.planCursor} 章已分成 {episodeCount} 集，保持不变。
                         </p>
                     ) : null}
                 </div>
             ) : (
                 <p className="drama-cfg-note">
-                    {current} · 共 {production.chapterCount} 章 {episodes.length} 集
+                    {current} · 共 {production.chapterCount} 章 {episodeCount} 集
                 </p>
             )}
         </section>

@@ -47,7 +47,7 @@ export function segmentState(segment: DramaSegment): { tone: SegmentTone; label:
 }
 
 export function promptReady(segment: DramaSegment) {
-    return segment.promptStatus === "ready" || (segment.promptStatus === "stale" && segment.custom);
+    return Boolean(segment.videoPrompt.trim()) && (segment.promptStatus === "ready" || (segment.promptStatus === "stale" && segment.custom));
 }
 
 export function SegmentStatus({ segment }: { segment: DramaSegment }) {

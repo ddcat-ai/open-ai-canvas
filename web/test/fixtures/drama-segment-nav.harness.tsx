@@ -37,7 +37,7 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { App, ConfigProvider } = await import("antd");
 const api = await import("../../src/services/api/drama");
 const resources = await import("../../src/services/api/resources");
-const { SegmentDialog } = await import("../../src/pages/projects/studio/segment-dialog");
+const { SegmentDialog, ShotEditor } = await import("../../src/pages/projects/studio/segment-dialog");
 const { Storyboard } = await import("../../src/pages/projects/studio/storyboard");
 const { FinalView } = await import("../../src/pages/projects/studio/final-view");
 const cutMedia = await import("../../src/services/drama-cut-media");
@@ -215,13 +215,8 @@ test("普通附图用资产名显示，编辑器只对正文里实际出现的�
     expect(editor.querySelector('[role="alert"]')?.textContent).toContain("参考图1 改为对应的人物、造型或素材名称");
 });
 
-test("剧情段卡片分别显示分镜合计、请求时长和已知的视频实长", async () => {
-    const segments: DramaSegment[] = [
-        { ...segment(0, "模型", 15, "720P"), durationMs: 13600, videoResourceId: undefined, videoSeconds: undefined, videoStatus: "draft" },
-        { ...segment(1, "模型", 15, "720P"), durationMs: 14800, videoDurationMs: 14200 },
-        { ...segment(2, "模型", 15, "720P"), durationMs: 11200, request: { ...request(0, ""), maxVideoSeconds: 0 } },
-    ];
-    const shots: DramaEpisodeDetail["shots"] = segments.map((segment) => ({
+function shotForSegment(segment: DramaSegment): DramaEpisodeDetail["shots"][number] {
+    return {
         id: `shot-${segment.index}`,
         projectId: "p1",
         episodeId: "ep1",
@@ -242,7 +237,27 @@ test("剧情段卡片分别显示分镜合计、请求时长和已知的视频�
         imagePrompt: "",
         videoPrompt: "",
         sourceQuote: "",
-    }));
+    };
+}
+
+test("镜头编辑器可以把固定机位改成横移", async () => {
+    const patch = mock(() => {});
+    await act(async () => root.render(<ShotEditor shot={shotForSegment(detail.segments[0])} onPatch={patch} />));
+    const camera = host.querySelector('[aria-label="运镜"]')!;
+    await act(async () => camera.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    const option = [...document.querySelectorAll<HTMLElement>(".ant-select-item-option")].find((item) => item.title === "横移");
+    expect(option).toBeDefined();
+    await act(async () => option!.click());
+    expect(patch).toHaveBeenCalledWith({ camera: "横移" });
+});
+
+test("剧情段卡片分别显示分镜合计、请求时长和已知的视频实长", async () => {
+    const segments: DramaSegment[] = [
+        { ...segment(0, "模型", 15, "720P"), durationMs: 13600, videoResourceId: undefined, videoSeconds: undefined, videoStatus: "draft" },
+        { ...segment(1, "模型", 15, "720P"), durationMs: 14800, videoDurationMs: 14200 },
+        { ...segment(2, "模型", 15, "720P"), durationMs: 11200, request: { ...request(0, ""), maxVideoSeconds: 0 } },
+    ];
+    const shots = segments.map(shotForSegment);
     await act(async () =>
         root.render(
             <QueryClientProvider client={client}>

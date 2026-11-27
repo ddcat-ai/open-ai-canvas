@@ -25,7 +25,7 @@ import { buildDramaPromptReferences, DRAMA_ASSET_KIND_LABEL, DRAMA_IMAGE_REFEREN
 import "./asset-kind.css";
 
 const SHOT_SIZES = ["特写", "近景", "中景", "全景", "远景"];
-const CAMERAS = ["固定", "推", "拉", "摇", "跟", "环绕", "升降", "手持"];
+const CAMERAS = ["固定", "推", "拉", "摇", "横移", "跟", "环绕", "升降", "手持"];
 
 const PROMPT_NOTICE: Record<DramaSegment["promptStatus"], string> = {
     none: "还没有撰写本段视频提示词",
@@ -53,6 +53,7 @@ type Props = {
     castById: Map<string, DramaCast>;
     aspectRatio: string;
     busy: boolean;
+    videoBlockedReason?: string;
     writing: boolean;
     onClose: () => void;
     onNavigate: (segmentIndex: number, shotId?: string) => void;
@@ -93,6 +94,7 @@ export function SegmentDialog({
     castById,
     aspectRatio,
     busy,
+    videoBlockedReason,
     writing,
     reprocessing,
     defaultVideoModel,
@@ -187,11 +189,13 @@ export function SegmentDialog({
                                 segment={segment}
                                 aspectRatio={aspectRatio}
                                 busy={busy}
+                                videoBlockedReason={videoBlockedReason}
                                 writing={writing}
                                 defaultVideoModel={defaultVideoModel}
                                 videoResolution={videoResolution}
                                 onGenerate={(model) => onGenerate(segment, model)}
                                 onWritePrompt={() => onWritePrompt(segment)}
+                                onViewEpisode={onClose}
                             />
                             <ReferenceBoard projectId={detail.episode.projectId} segment={segment} shots={shots} castById={castById} busy={busy} onSave={(patch) => onSaveReferences(segment, patch)} onOpenCast={onOpenCast} onOpenAssets={onOpenAssets} />
                             <SegmentPrompt
@@ -304,20 +308,24 @@ function SegmentToolbar({
     segment,
     aspectRatio,
     busy,
+    videoBlockedReason,
     writing,
     defaultVideoModel,
     videoResolution,
     onGenerate,
     onWritePrompt,
+    onViewEpisode,
 }: {
     segment: DramaSegment;
     aspectRatio: string;
     busy: boolean;
+    videoBlockedReason?: string;
     writing: boolean;
     defaultVideoModel: DramaModelChoice;
     videoResolution?: string;
     onGenerate: (model?: DramaModelChoice) => void;
     onWritePrompt: () => void;
+    onViewEpisode: () => void;
 }) {
     const { message } = App.useApp();
     const baseline = segment.videoModel?.logicalModelId || segment.videoModel?.modelKey ? segment.videoModel : defaultVideoModel;
@@ -381,16 +389,25 @@ function SegmentToolbar({
                 </Button>
                 <span className="drama-sdx-spacer" />
                 <Button
-                    type="primary"
+                    type={videoBlockedReason ? "default" : "primary"}
                     size="small"
                     icon={running ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Play className="size-3.5" />}
-                    disabled={busy || !promptReady(segment) || running || Boolean(segment.request.unknownReferences?.length) || (!changed && unsupportedNumbers) || quoteMissing}
+                    disabled={busy || Boolean(videoBlockedReason) || !promptReady(segment) || running || Boolean(segment.request.unknownReferences?.length) || (!changed && unsupportedNumbers) || quoteMissing}
                     onClick={() => onGenerate(changed ? choice : undefined)}
                 >
                     {generateLabel}
                 </Button>
             </div>
-            {!promptReady(segment) && !running ? <p className="drama-sdx-hint">提示词就绪后才能生成视频</p> : null}
+            {videoBlockedReason ? (
+                <p className="drama-sdx-hint flex items-center gap-2">
+                    {videoBlockedReason}
+                    <button type="button" className="drama-text-action" onClick={onViewEpisode}>
+                        查看本集处理进度
+                    </button>
+                </p>
+            ) : !promptReady(segment) && !running ? (
+                <p className="drama-sdx-hint">提示词就绪后才能生成视频</p>
+            ) : null}
             {changed && chosenAudioLimit !== undefined ? <p className="drama-sdx-hint">所选模型{chosenAudioLimit ? `最多支持 ${chosenAudioLimit} 个参考音色` : "不支持参考音色"}；参考面板的发送状态在模型应用后更新。</p> : null}
             {resolutionFallback ? (
                 <p className="drama-sdx-hint">
