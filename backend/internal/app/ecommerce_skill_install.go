@@ -247,7 +247,7 @@ func readEcommerceSkillPackage(filename, subdir string) ([]byte, string, error) 
 			return nil, "", BadAuthRequest("技能及引用正文超过 32KB 或 12 个文本文件")
 		}
 		blocks = append(blocks, "文件 "+name+"：\n"+body)
-		queue = append(queue, ecommerceSkillReferences(name, body, files)...)
+		queue = append(queue, skillTextReferences(name, body, files)...)
 	}
 	return []byte(strings.Join(blocks, "\n\n")), manifest, nil
 }

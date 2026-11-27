@@ -501,7 +501,7 @@ func normalizeSkillListRequest(req SkillListRequest) SkillListRequest {
 		req.PageSize = 80
 	}
 	switch req.Scope {
-	case "public", "mine", "created", "favorites":
+	case "public", "available", "mine", "created", "favorites":
 	default:
 		req.Scope = "public"
 	}

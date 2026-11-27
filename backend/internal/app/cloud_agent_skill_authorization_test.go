@@ -204,7 +204,7 @@ func TestCloudAgentSkillAuthorizationOrdinaryUserUsesInstalledSkills(t *testing.
 		t.Fatal(err)
 	}
 	ref := &DramaSkillRef{SkillID: skill.SkillID, SkillName: skill.SkillName, Path: "SKILL.md"}
-	if writing, err := s.dramaWritingSkill("user", ref, "分镜"); err != nil || writing == nil || !strings.Contains(writing.Content, "先确定镜头目标") {
+	if writing, err := s.dramaWritingSkillForStep("user", ref, DramaStepScript, "分镜", nil); err != nil || writing == nil || !strings.Contains(writing.Content, "先确定镜头目标") {
 		t.Fatalf("ordinary drama cannot read installed skill: %v, %v", writing, err)
 	}
 	for _, mode := range []string{"auto", "pinned", "mention"} {
@@ -301,7 +301,7 @@ func TestRetiredSkillWorksInExistingProjectAndInstalledAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := &DramaSkillRef{SkillID: skill.SkillID, Path: filePath}
-	writing, err := service.dramaWritingSkill("user", ref, "分镜")
+	writing, err := service.dramaWritingSkillForStep("user", ref, DramaStepScript, "分镜", nil)
 	if err != nil || writing.Content != reference {
 		t.Fatalf("project could not read its original skill file: %+v, %v", writing, err)
 	}
@@ -458,16 +458,16 @@ func TestCloudAgentSkillAuthorizationAdministratorEmptyLibraryCanUseMarket(t *te
 func TestCloudAgentSkillAuthorizationDramaSelectionPreservesForbidden(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	ref := &DramaSkillRef{SkillID: "missing-skill", SkillName: "missing", Path: "SKILL.md"}
-	_, err := s.dramaWritingSkill("user", ref, "test")
+	_, err := s.dramaWritingSkillForStep("user", ref, DramaStepScript, "test", nil)
 	assertSkillRuntimeStatus(t, err, 400)
 	for _, empty := range []*DramaSkillRef{nil, {}} {
-		if got, err := s.dramaWritingSkill("user", empty, "test"); err != nil || got != nil {
+		if got, err := s.dramaWritingSkillForStep("user", empty, DramaStepScript, "test", nil); err != nil || got != nil {
 			t.Fatalf("empty selection must stay available: %v", err)
 		}
 	}
 	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("status", model.UserStatusDisabled).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.dramaWritingSkill("user", ref, "test")
+	_, err = s.dramaWritingSkillForStep("user", ref, DramaStepScript, "test", nil)
 	assertSkillRuntimeStatus(t, err, 403)
 }

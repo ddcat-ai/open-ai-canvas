@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -262,14 +261,13 @@ func (s *Service) validateDramaModelOverrides(userID string, models DramaModels)
 	return nil
 }
 
-// validateDramaSkills 确认三个文字步骤选定的技能都可读。
+// validateDramaSkills 确认各文字步骤选定的技能文件都可读。
 func (s *Service) validateDramaSkills(userID string, settings DramaSettings) error {
 	for _, item := range []struct {
-		step  string
 		label string
 		ref   *DramaSkillRef
-	}{{DramaStepBible, "资产提取", settings.BibleSkill}, {DramaStepPlan, "分集规划", settings.PlanSkill}, {DramaStepScript, "分镜拆分", settings.ScriptSkill}, {DramaStepPrompt, "视频提示词", settings.PromptSkill}} {
-		if _, err := s.dramaWritingSkillForStep(userID, item.ref, item.step, item.label, nil); err != nil {
+	}{{"资产提取", settings.BibleSkill}, {"分集规划", settings.PlanSkill}, {"分镜拆分", settings.ScriptSkill}, {"视频提示词", settings.PromptSkill}} {
+		if err := s.validateDramaWritingSkill(userID, item.ref, item.label); err != nil {
 			return err
 		}
 	}
@@ -1120,54 +1118,23 @@ func dramaMaxVideoSeconds(options production.DurationOptions) int {
 	return longest
 }
 
-// dramaWritingSkill 读取作品为某个文字步骤选定的写作技能；技能不可读时报错，不悄悄退回内置写法。label 用于错误提示。
-func (s *Service) dramaWritingSkill(userID string, ref *DramaSkillRef, label string, guides ...string) (*production.WritingSkill, error) {
-	if ref == nil || strings.TrimSpace(ref.SkillID) == "" {
-		return nil, nil
+func dramaWritingSkillError(err error, ref *DramaSkillRef, label string) error {
+	var appErr *AppError
+	if errors.As(err, &appErr) && appErr.Status == 400 {
+		return BadAuthRequest(label + "技能「" + firstNonEmpty(ref.SkillName, ref.SkillID) + "」不可用：" + err.Error())
 	}
-	paths := []string{firstNonEmpty(ref.Path, "SKILL.md")}
-	for _, guide := range guides {
-		if guide != paths[0] {
-			paths = append(paths, guide)
-		}
-	}
-	name := firstNonEmpty(ref.SkillName, ref.SkillID)
-	texts, err := s.skillDomain().SkillPackageTextFiles(userID, ref.SkillID, paths)
-	if err != nil {
-		var appErr *AppError
-		if errors.As(err, &appErr) && appErr.Status == 400 {
-			return nil, BadAuthRequest(label + "技能「" + name + "」不可用：" + err.Error())
-		}
-		return nil, err
-	}
-	return &production.WritingSkill{Name: name, Path: paths[0], Content: composeDramaWritingMethod(paths, texts)}, nil
+	return err
 }
 
-func composeDramaWritingMethod(paths, texts []string) string {
-	headings := make([]string, len(paths))
-	available := production.MaxWritingSkillRunes
-	for index, guide := range paths[1:] {
-		heading := "\n\n【同包方法文件 " + guide + "】\n"
-		headings[index+1] = heading
-		available -= utf8.RuneCountInString(heading)
+func (s *Service) validateDramaWritingSkill(userID string, ref *DramaSkillRef, label string) error {
+	if ref == nil || strings.TrimSpace(ref.SkillID) == "" {
+		return nil
 	}
-	share := available / len(texts)
-	lengths := make([]int, len(texts))
-	for index, text := range texts {
-		lengths[index] = utf8.RuneCountInString(text)
-		available -= min(share, lengths[index])
+	reader, err := s.skillDomain().OpenWritingSkill(userID, ref.SkillID, "")
+	if err == nil {
+		_, err = reader.ReadText(firstNonEmpty(ref.Path, "SKILL.md"))
 	}
-	var result strings.Builder
-	for index, text := range texts {
-		size := min(lengths[index], share+available)
-		available -= max(0, size-share)
-		if size < lengths[index] {
-			text = string([]rune(text)[:size])
-		}
-		result.WriteString(headings[index])
-		result.WriteString(text)
-	}
-	return result.String()
+	return dramaWritingSkillError(err, ref, label)
 }
 
 const (
@@ -1175,41 +1142,54 @@ const (
 	zenCamera      = "references/camera-audio-continuity.md"
 	zenSeedance25  = "references/seedance-2.5.md"
 	zenSeedance20  = "references/seedance-2.0.md"
+	zenWan30       = "references/wan-3.0.md"
+	zenMiniMaxH3   = "references/minimax-h3.md"
+	laoliH3Skill   = "laoli-h3-director"
+	h3Format       = "references/h3-format.md"
+	h3Density      = "references/dialogue-density.md"
+	h3Camera       = "references/camera-four-axis-h3.md"
+	h3Movement     = "references/camera-movement.md"
 )
 
-var dramaSeedanceVersion = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])seedance[-_. ]?([0-9]+(?:[.-][0-9]+)?)(?:$|[^a-z0-9])`)
+var zenVideoModelVersion = regexp.MustCompile(`(?:^|[^a-z0-9])(seedance|wan|minimax)[-_. ]?(h?[0-9]+(?:[.-][0-9]+)?)(?:$|[^a-z0-9])`)
 
 func zenModelWritingGuide(profile *dramaVideoProfile) string {
 	if profile == nil || profile.video == nil {
 		return ""
 	}
-	if match := dramaSeedanceVersion.FindStringSubmatch(profile.video.providerModel); match != nil {
-		switch match[1] {
-		case "2.5", "2-5":
+	if match := zenVideoModelVersion.FindStringSubmatch(strings.ToLower(profile.video.providerModel)); match != nil {
+		switch match[1] + "/" + strings.ReplaceAll(match[2], "-", ".") {
+		case "seedance/2.5":
 			return zenSeedance25
-		case "2.0", "2-0":
+		case "seedance/2.0":
 			return zenSeedance20
+		case "wan/3.0":
+			return zenWan30
+		case "minimax/h3":
+			return zenMiniMaxH3
 		}
-	} else if profile.video.providerID == "volcengine-ark-seedance-25" {
+		return ""
+	}
+	switch profile.video.providerID {
+	case "volcengine-ark-seedance-25":
 		return zenSeedance25
+	case "dashscope-wan3-video", "coolhs-wan3-relay", "rolldek-wan-video":
+		return zenWan30
+	case "metaso-h3", "dashscope-minimax-video", "wenew-h3-video":
+		return zenMiniMaxH3
 	}
 	return ""
 }
 
-func (s *Service) dramaWritingSkillForStep(userID string, ref *DramaSkillRef, step, label string, profile *dramaVideoProfile) (*production.WritingSkill, error) {
-	if ref == nil {
-		return nil, nil
-	}
-	path := firstNonEmpty(ref.Path, "SKILL.md")
-	var guides []string
-	switch ref.SkillID {
+func dramaWritingGuides(skillID, path, step string, profile *dramaVideoProfile) (guides []string, curated bool) {
+	switch skillID {
 	case "laoli-script-adaptation":
 		if path == "SKILL.md" {
 			switch step {
 			case DramaStepBible:
 				guides = []string{"references/story-bible-and-ip.md"}
 			case DramaStepPlan:
-				guides = []string{"references/episode-planning.md", "references/six-stage-pipeline.md"}
+				guides = []string{"references/episode-planning.md"}
 			case DramaStepScript:
 				guides = []string{"references/dialogue-naturalization.md", "references/six-stage-pipeline.md"}
 			}
@@ -1228,6 +1208,20 @@ func (s *Service) dramaWritingSkillForStep(userID string, ref *DramaSkillRef, st
 		if step == DramaStepScript && (path == "SKILL.md" || slices.Contains(methods, path)) {
 			guides = methods
 		}
+	case "zen-drama-assets":
+		if step == DramaStepBible && path == "SKILL.md" {
+			guides = []string{"references/asset-design-guide.md"}
+		}
+	case "zen-drama-storyboard":
+		methods := []string{"references/shot-craft.md", "references/blocking-playbooks.md"}
+		if step == DramaStepScript && (path == "SKILL.md" || slices.Contains(methods, path)) {
+			guides = methods
+		}
+	case laoliH3Skill:
+		methods := []string{h3Format, h3Density, h3Camera, h3Movement}
+		if step == DramaStepPrompt && (path == "SKILL.md" || slices.Contains(methods, path)) {
+			guides = methods
+		}
 	case "zen-drama-video-prompts":
 		if step == DramaStepPrompt {
 			switch path {
@@ -1236,10 +1230,54 @@ func (s *Service) dramaWritingSkillForStep(userID string, ref *DramaSkillRef, st
 					guides = append(guides, modelGuide)
 				}
 				guides = append(guides, zenPerformance, zenCamera)
-			case zenSeedance25, zenSeedance20, "references/minimax-h3.md", "references/wan-3.0.md":
+			case zenSeedance25, zenSeedance20, zenMiniMaxH3, zenWan30:
 				guides = []string{zenPerformance, zenCamera}
 			}
 		}
+	default:
+		return nil, false
 	}
-	return s.dramaWritingSkill(userID, ref, label, guides...)
+	return guides, true
+}
+
+func (s *Service) dramaWritingSkillForStep(userID string, ref *DramaSkillRef, step, label string, profile *dramaVideoProfile) (*production.WritingSkill, error) {
+	if ref == nil || strings.TrimSpace(ref.SkillID) == "" {
+		return nil, nil
+	}
+	reader, err := s.skillDomain().OpenWritingSkill(userID, ref.SkillID, "")
+	if err != nil {
+		return nil, dramaWritingSkillError(err, ref, label)
+	}
+	path := firstNonEmpty(ref.Path, "SKILL.md")
+	result := &production.WritingSkill{Name: firstNonEmpty(ref.SkillName, ref.SkillID), Path: path, VersionID: reader.VersionID}
+	guides, curated := dramaWritingGuides(ref.SkillID, path, step, profile)
+	queue := append([]string{path}, guides...)
+	available := make(map[string]bool, len(reader.Paths))
+	for _, name := range reader.Paths {
+		available[name] = true
+	}
+	seen := make(map[string]bool)
+	var content strings.Builder
+	for len(queue) != 0 {
+		filePath := queue[0]
+		queue = queue[1:]
+		if seen[filePath] {
+			continue
+		}
+		seen[filePath] = true
+		text, err := reader.ReadText(filePath)
+		if err != nil {
+			return nil, dramaWritingSkillError(err, ref, label)
+		}
+		if len(result.Files) != 0 {
+			fmt.Fprintf(&content, "\n\n【同包方法文件 %s】\n", filePath)
+		}
+		content.WriteString(text)
+		result.Files = append(result.Files, production.WritingSkillFile{Path: filePath, Content: text})
+		if !curated {
+			queue = append(queue, skillTextReferences(filePath, text, available, ".mdx", ".csv")...)
+		}
+	}
+	result.Content = content.String()
+	return result, nil
 }

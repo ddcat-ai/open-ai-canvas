@@ -5,11 +5,9 @@ import (
 	"slices"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"yingce/backend/builtin"
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/production"
 
 	"gorm.io/gorm"
 )
@@ -79,11 +77,13 @@ func TestInstalledDramaWorkflowUpgradeExposesStudioMethods(t *testing.T) {
 	svc, db := newCatalogTest(t)
 	const workflowID = "yingce-short-drama-workflow"
 	const oldBody = "# 影策短剧制作工作流\n\n制作短剧。\n"
-	oldArchive, err := archiveFromMarkdown([]byte(oldBody), "", "")
+	const segmentPath = "references/studio-segment-prompt.md"
+	const oldSegment = "按已定分镜写视频提示词。"
+	oldArchive, err := archiveFromZip(skillZip(t, map[string]string{"SKILL.md": oldBody, segmentPath: oldSegment}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldArchive.Metadata.Version = "1.5.1"
+	oldArchive.Metadata.Version = "1.8.0"
 	if err := svc.createSeedSkill(builtinSkillPackage{skill: model.Skill{ID: workflowID, OwnerID: "yingce-system", SourceType: "builtin", Source: 3, Status: model.SkillStatusEnabled, Instruction: oldBody}, archive: oldArchive}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +91,14 @@ func TestInstalledDramaWorkflowUpgradeExposesStudioMethods(t *testing.T) {
 	previous, err := svc.SetSkillAdded("studio-reader", workflowID, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	reader, err := svc.OpenWritingSkill("studio-reader", workflowID, previous.VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := reader.ReadText(segmentPath)
+	if err != nil || selected != oldSegment {
+		t.Fatalf("selected guide before upgrade: %q, %v", selected, err)
 	}
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
@@ -111,14 +119,26 @@ func TestInstalledDramaWorkflowUpgradeExposesStudioMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"references/studio-storyboard.md", "references/studio-segment-prompt.md"} {
+	for _, path := range []string{"references/studio-storyboard.md", segmentPath} {
 		if !slices.ContainsFunc(files, func(file SkillPackageFileItem) bool { return file.Path == path && file.Kind == "markdown" }) {
 			t.Fatalf("writing method unavailable in file picker: %s", path)
 		}
 		file, err := svc.SkillPackageFile("studio-reader", workflowID, path)
-		if err != nil || file.Binary || file.Content == "" || utf8.RuneCountInString(file.Content) > production.MaxWritingSkillRunes {
-			t.Fatalf("writing method unreadable or too large for a studio step: %s, %v", path, err)
+		if err != nil || file.Binary || file.Content == "" {
+			t.Fatalf("writing method preview unreadable: %s, %v", path, err)
 		}
+	}
+	shipped, err := builtin.FS.ReadFile("影策短剧制作工作流/" + segmentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err = svc.OpenWritingSkill("studio-reader", workflowID, installed[0].VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err = reader.ReadText(segmentPath)
+	if err != nil || selected != string(shipped) {
+		t.Fatalf("selected guide after upgrade did not match embedded package: %v", err)
 	}
 }
 
@@ -219,7 +239,7 @@ func TestRetireOnlyUnmodifiedLegacyBuiltinSkillsOnce(t *testing.T) {
 	for _, check := range []struct {
 		userID, scope string
 		found         bool
-	}{{"reader", "mine", true}, {"reader", "favorites", true}, {"reader", "public", false}, {"fresh", "public", false}, {"fresh", "mine", false}} {
+	}{{"reader", "mine", true}, {"reader", "favorites", true}, {"reader", "public", false}, {"fresh", "public", false}, {"fresh", "mine", false}, {"reader", "available", true}, {"fresh", "available", false}} {
 		list, err := svc.Skills(check.userID, SkillListRequest{Scope: check.scope, PageSize: 100})
 		if err != nil || slices.ContainsFunc(list.Skills, func(item SkillItem) bool { return item.SkillID == retiredID }) != check.found {
 			t.Fatalf("%s / %s visibility should be %v: %v", check.userID, check.scope, check.found, err)

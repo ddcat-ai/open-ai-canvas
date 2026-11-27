@@ -149,6 +149,16 @@ type DramaSkillRef struct {
 	Path      string `json:"path"`
 }
 
+func (ref *DramaSkillRef) UnmarshalJSON(data []byte) error {
+	type fileRef DramaSkillRef
+	var replacement fileRef
+	if err := json.Unmarshal(data, &replacement); err != nil {
+		return err
+	}
+	*ref = DramaSkillRef(replacement)
+	return nil
+}
+
 // normalizedDramaSkillRef 截断字段长度；没有技能 ID 时视为未选择。
 func normalizedDramaSkillRef(value *DramaSkillRef) *DramaSkillRef {
 	if value == nil {

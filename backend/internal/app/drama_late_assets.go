@@ -38,7 +38,7 @@ func (r *dramaRun) enqueueLateAssetExtract(episode *model.DramaEpisode, created 
 	r.enqueue(model.DramaJobCastExtract, episode.ID, "", ids[0], dramaPriorityCastExtract, label, dramaCastExtractPayload{CastIDs: ids})
 }
 
-func (r *dramaRun) submitCastExtract(job *model.DramaJob) (*model.Task, bool, error) {
+func (r *dramaRun) submitCastExtract(job *model.DramaJob, reading *dramaSkillReading) (*model.Task, bool, error) {
 	episode, err := r.s.repo.DramaEpisode(r.project.ID, job.EpisodeID)
 	if err != nil {
 		return nil, true, nil
@@ -63,16 +63,16 @@ func (r *dramaRun) submitCastExtract(job *model.DramaJob) (*model.Task, bool, er
 	if err != nil {
 		return nil, false, err
 	}
-	skill, err := r.s.dramaWritingSkillForStep(r.project.UserID, r.settings.BibleSkill, DramaStepBible, "资产提取", nil)
+	method, err := r.writingMethod(r.settings.Models.textFor(DramaStepBible), r.settings.BibleSkill, DramaStepBible, "资产提取", nil, reading)
 	if err != nil {
 		return nil, false, err
 	}
-	prompt := production.LateAssetPrompt(r.project.Name, r.settings.Settings, assets, chapters, dramaShotExtractSummary(r, episode.ID), skill)
+	method.focus = fmt.Sprintf("补全第 %d 集《%s》中 %d 项新增资产的外观。%s", episode.Number, episode.Title, len(assets), dramaSkillExcerpt(episode.Synopsis))
+	prompt := production.LateAssetPrompt(r.project.Name, r.settings.Settings, assets, chapters, dramaShotExtractSummary(r, episode.ID), method.promptSkill())
 	if direction := r.settings.worldDirection(r.meta); direction != "" {
 		prompt = "【作品世界锚卡】\n" + direction + "\n" + prompt
 	}
-	input := r.textInput(job, production.LateAssetSystemPrompt(), DramaStepBible)
-	task, err := r.createTaskWith(job, r.settings.Models.textFor(DramaStepBible), "text", "text", prompt, input)
+	task, err := r.createWritingTask(job, method, prompt, production.LateAssetSystemPrompt())
 	return task, false, err
 }
 

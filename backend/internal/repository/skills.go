@@ -62,6 +62,9 @@ func readableSkills(query *gorm.DB) *gorm.DB {
 func (r *Repository) Skills(filter SkillListFilter) ([]model.Skill, int64, error) {
 	query := r.db.Model(&model.Skill{})
 	switch filter.Scope {
+	case "available":
+		query = query.Scopes(readableSkills).Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", filter.UserID).
+			Where("skills.owner_id = ? OR (skills.is_private = ? AND (skills.status = ? OR user_skill_states.added = ?))", filter.UserID, false, model.SkillStatusEnabled, true)
 	case "mine":
 		query = query.Scopes(readableSkills).Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", filter.UserID).
 			Where("skills.owner_id = ? OR (user_skill_states.added = ? AND skills.is_private = ?)", filter.UserID, true, false)
@@ -111,7 +114,7 @@ func (r *Repository) Skills(filter SkillListFilter) ([]model.Skill, int64, error
 		order = "(skills.initial_added_count + (SELECT COUNT(*) FROM user_skill_states metric_states WHERE metric_states.skill_id = skills.id AND metric_states.added = true)) desc, skills.updated_at desc"
 	}
 	var skills []model.Skill
-	err := query.Select("skills.*").Order(order).Limit(filter.Limit).Offset(filter.Offset).Find(&skills).Error
+	err := query.Select("skills.*").Order(order + ", skills.id").Limit(filter.Limit).Offset(filter.Offset).Find(&skills).Error
 	return skills, total, err
 }
 
