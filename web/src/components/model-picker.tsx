@@ -90,7 +90,11 @@ export function ModelPicker({
         // 按需加载，避免静态模型展示也初始化整个用户会话模块。
         void import("@/lib/user-session").then(({ refreshSystemChannels }) => refreshSystemChannels()).catch(() => {});
     };
-    const optionGroups = useMemo(() => groupModelsForPicker(config, options), [config, options]);
+    const getOptionGroups = useMemo(() => {
+        let groups: ModelPickerGroup[] | undefined;
+        return () => (groups ??= groupModelsForPicker(config, options));
+    }, [config, options]);
+    const optionGroups = open ? getOptionGroups() : [];
     const storedCurrent = value?.trim() || "";
     // 参数档位会在选中模型后由调用方归一到其能力配置，不能因为旧模型留下的参数而禁止切换。
     const selectionRequirements = requirements ? { ...requirements, videoSeconds: undefined, imageSize: undefined, options: undefined } : undefined;
@@ -160,6 +164,7 @@ export function ModelPicker({
         if (nextOpen && !options.length && !catalogPending) onMissingConfig?.();
         if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
         if (nextOpen) {
+            const optionGroups = getOptionGroups();
             setActiveGroupKey(optionGroups.find((group) => group.models.some((item) => item.models.includes(current)))?.key ?? null);
         }
         setOpen(nextOpen);
@@ -201,7 +206,7 @@ export function ModelPicker({
         const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowUp" ? Math.max(0, activeIndex - 1) : Math.min(buttons.length - 1, activeIndex + 1);
         focusPickerOption(buttons[nextIndex]);
     };
-    const content = (
+    const renderMenu = () => (
         <div
             ref={menuRef}
             data-canvas-no-zoom
@@ -377,7 +382,8 @@ export function ModelPicker({
                 align={{ overflow: { adjustY: true, shiftX: true } }}
                 arrow={false}
                 motion={{ motionName: "" }}
-                content={content}
+                destroyOnHidden
+                content={open ? renderMenu() : <></>}
                 classNames={{
                     root: cn("canvas-model-picker-popover", "creation-model-picker-popover", popoverClassName),
                     container: cn("canvas-composer-popover-surface", "creation-model-picker-surface"),
