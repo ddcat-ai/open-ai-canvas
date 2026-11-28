@@ -1781,8 +1781,12 @@ func (r *dramaRun) submitPlan(job *model.DramaJob) (*model.Task, bool, error) {
 	if last, err := r.s.repo.LastDramaEpisode(r.project.ID); err == nil && last != nil {
 		previous = last.Cliffhanger
 	}
-	prompt := production.PlanPrompt(r.project.Name, r.settings.Settings, r.bibleSummary(), chapters[payload.Start:payload.End], next+1, previous)
-	task, err := r.createTask(job, "text", "text", prompt, r.textInput(job, production.PlanSystemPrompt(), DramaStepPlan))
+	skill, err := r.s.dramaWritingSkill(r.project.UserID, r.settings.PlanSkill, "分集规划")
+	if err != nil {
+		return nil, false, err
+	}
+	prompt := production.PlanPrompt(r.project.Name, r.settings.Settings, r.bibleSummary(), chapters[payload.Start:payload.End], next+1, previous, skill)
+	task, err := r.createTaskWith(job, r.settings.Models.textFor(DramaStepPlan), "text", "text", prompt, r.textInput(job, production.PlanSystemPrompt(), DramaStepPlan))
 	return task, false, err
 }
 

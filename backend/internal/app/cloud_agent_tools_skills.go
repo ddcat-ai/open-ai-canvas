@@ -94,15 +94,6 @@ var cloudAgentSkillAliasRules = []cloudAgentSkillAliasRule{
 	},
 	{
 		SkillID:   "14811816983052",
-		Path:      "cards/story-structure-engine-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"故事结构引擎",
-			"16000000000084",
-		},
-	},
-	{
-		SkillID:   "14811816983052",
 		Path:      cloudAgentSkillEntryPath,
 		Exclusive: true,
 		Triggers: []string{
@@ -114,8 +105,6 @@ var cloudAgentSkillAliasRules = []cloudAgentSkillAliasRule{
 		Path:      "cards/short-narrative-structure.md",
 		Exclusive: true,
 		Triggers: []string{
-			"短片五阶段结构",
-			"16000000000080",
 			"五段式短片提示词",
 			"电影感短片提示词",
 			"竖屏短剧三件套",
@@ -123,82 +112,6 @@ var cloudAgentSkillAliasRules = []cloudAgentSkillAliasRule{
 			"多镜氛围锁定",
 			"21类型模板分支",
 			"IP安全处置",
-		},
-	},
-	{
-		SkillID:   "14811816982284",
-		Path:      "cards/character-forge-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"角色锻造工坊",
-			"16000000000073",
-		},
-	},
-	{
-		SkillID:   "14811816982796",
-		Path:      "cards/factory-script-machine-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"剧本工业化机器",
-			"16000000000076",
-		},
-	},
-	{
-		SkillID:   "14811816982796",
-		Path:      "cards/dialogue-workshop-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"对白工坊",
-			"16000000000075",
-		},
-	},
-	{
-		SkillID:   "16000000000095",
-		Path:      "cards/prompt-engineering-patterns-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"提示词工程模式",
-			"16000000000103",
-		},
-	},
-	{
-		SkillID:   "16000000000095",
-		Path:      "cards/freestyle-style-library-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"Freestyle 风格库",
-			"freestyle-风格库",
-			"16000000000089",
-		},
-	},
-	{
-		SkillID:   "16000000000095",
-		Path:      "cards/video-reversal-prompt-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"15秒极致夸张反转提示词",
-			"一五秒极致夸张反转提示词",
-			"14811816981260",
-		},
-	},
-	{
-		SkillID:   "16000000000095",
-		Path:      "cards/video-visual-effect-prompt-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"15秒视觉特效",
-			"一五秒视觉特效",
-			"14811816981004",
-		},
-	},
-	{
-		SkillID:   "16000000000086",
-		Path:      "cards/microexpression-director-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"AI演员微表情导演",
-			"AI 演员微表情导演",
-			"14889899552012",
 		},
 	},
 	{
@@ -230,60 +143,6 @@ var cloudAgentSkillAliasRules = []cloudAgentSkillAliasRule{
 		Triggers: []string{
 			"相声",
 			"捧逗",
-		},
-	},
-	{
-		SkillID:   "16000000000074",
-		Path:      "cards/sitcom-lab-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"情景喜剧工坊",
-			"16000000000082",
-		},
-	},
-	{
-		SkillID:   "16000000000074",
-		Path:      "cards/standup-craft-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"脱口秀手艺",
-			"16000000000083",
-		},
-	},
-	{
-		SkillID:   "16000000000074",
-		Path:      "cards/xiangsheng-craft-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"相声手艺",
-			"16000000000085",
-		},
-	},
-	{
-		SkillID:   "14811816969484",
-		Path:      "cards/evolution-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"珠宝设计进化",
-			"14811816969740",
-		},
-	},
-	{
-		SkillID:   "yingce-image-editing",
-		Path:      "cards/image-annotation-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"图片标注编辑",
-			"yingce-image-annotation",
-		},
-	},
-	{
-		SkillID:   "yingce-image-editing",
-		Path:      "cards/image-layer-split-migration.md",
-		Exclusive: true,
-		Triggers: []string{
-			"图片图层拆分",
-			"yingce-image-layer-split",
 		},
 	},
 	{

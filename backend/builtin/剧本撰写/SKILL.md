@@ -130,8 +130,6 @@ McKee：电影 80% 视觉、20% 听觉。能用动作表达的，就不写对白
 
 | 文件                                 | 内容                              | 何时读    |
 | ---------------------------------- | ------------------------------- | ------ |
-| cards/factory-script-machine-migration.md | 旧名「剧本工业化机器」与高频任务直达 | 明确提到旧名，或多集量产、规格、台账、机器自检时 |
-| cards/dialogue-workshop-migration.md | 旧名「对白工坊」与高频问题直达 | 明确提到旧名，或要诊断对白、人物声音、解释性台词时 |
 | cards/dialogue.md          | 对白：潜台词、人物声音、功能、on-the-nose 修法   | 第3步    |
 | cards/action-lines.md      | 动作描述：可视化写作、show don't tell、内在外化 | 第2步    |
 | cards/scene-craft.md       | 场景：晚进早出、每场冲突、场景结构与功能            | 第1-2步  |

@@ -17,6 +17,7 @@ import { PromptSkillField, type DramaSkillStep } from "./prompt-skill";
 
 const TEXT_STEPS: Array<{ step: DramaSkillStep; override: DramaModelOverride; label: string; hint: string }> = [
     { step: "bible", override: "bibleText", label: "资产提取", hint: "从原文提取角色、道具、场景与全剧画面规则" },
+    { step: "plan", override: "planText", label: "分集规划", hint: "小说自动分集时把章节组织为连续剧集" },
     { step: "script", override: "scriptText", label: "分镜拆分", hint: "每集改编为镜头表，输出最长、最慢的一步" },
     { step: "prompt", override: "promptText", label: "视频提示词", hint: "按镜头表把每个剧情段写成完整视频提示词" },
 ];
@@ -27,10 +28,10 @@ const IMAGE_KINDS: Array<{ kind: DramaCastKind; override: DramaModelOverride; re
     { kind: "scene", override: "sceneImage", resolution: "sceneResolution", label: "场景", hint: "16:9 空间全景" },
 ];
 
-export type DramaStepSkills = { bible?: DramaSkillRef; script?: DramaSkillRef; prompt?: DramaSkillRef };
+export type DramaStepSkills = { bible?: DramaSkillRef; plan?: DramaSkillRef; script?: DramaSkillRef; prompt?: DramaSkillRef };
 type DramaTextStep = keyof NonNullable<DramaTextThinking>;
 
-const SKILL_FIELD: Record<DramaSkillStep, keyof DramaStepSkills> = { bible: "bible", script: "script", prompt: "prompt" };
+const SKILL_FIELD: Record<DramaSkillStep, keyof DramaStepSkills> = { bible: "bible", plan: "plan", script: "script", prompt: "prompt" };
 
 function overrideOf(models: Partial<DramaModels> | undefined, key: DramaModelOverride) {
     const choice = models?.[key];
@@ -55,7 +56,7 @@ function OverridePicker({ capability, value, fallback, onChange }: { capability:
     );
 }
 
-/** 文字步骤：资产提取、分镜拆分、视频提示词各自的文本模型与写作技能。 */
+/** 文字步骤：资产提取、分集规划、分镜拆分、视频提示词各自的文本模型与写作技能。 */
 export function DramaTextSteps({
     models,
     onModelsChange,
@@ -80,26 +81,6 @@ export function DramaTextSteps({
     }, [canUseSkills, hydrated, skills, onSkillChange]);
     return (
         <div className="drama-steps" role="list" aria-label="文字步骤">
-            <div className="drama-step-row" role="listitem">
-                <div className="drama-step-label">
-                    <strong>分集规划</strong>
-                    <small>小说自动分集时把章节组织为连续剧集</small>
-                </div>
-                <div className="drama-step-field">
-                    <span className="drama-step-caption">文本模型</span>
-                    <small className="drama-step-note">跟随制作模型{models?.text?.label ? ` · ${models.text.label}` : ""}</small>
-                </div>
-                {canUseSkills && (
-                    <div className="drama-step-field">
-                        <span className="drama-step-caption">技能</span>
-                        <small className="drama-step-note">系统内置分集规则</small>
-                    </div>
-                )}
-                <div className="drama-step-field">
-                    <span className="drama-step-caption">思考等级</span>
-                    <Select aria-label="分集规划思考等级" value={textThinking.plan || "auto"} options={THINKING_REQUEST_OPTIONS} onChange={(value) => onThinkingChange("plan", value)} />
-                </div>
-            </div>
             {TEXT_STEPS.map((item) => (
                 <div key={item.step} className="drama-step-row" role="listitem">
                     <div className="drama-step-label">

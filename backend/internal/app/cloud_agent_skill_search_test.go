@@ -9,11 +9,26 @@ import (
 	"strings"
 	"testing"
 
-	"yingce/backend/internal/skills"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+	_ "modernc.org/sqlite"
 )
 
 // skill_search 的契约测试：注册、分词打分、索引兜底、边界与空集。
 // 沿用 #577 的同文件断言风格（含 sentinel 泄漏检查）。
+
+func newPureGoAppTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Dialector{
+		DriverName: "sqlite",
+		DSN:        "file:" + newID() + "?mode=memory&cache=shared",
+	}, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
 
 func skillSearchTestSkills() []cloudAgentSkill {
 	return []cloudAgentSkill{
@@ -375,7 +390,6 @@ func skillSearchConsolidatedPacks() []cloudAgentSkill {
 			Files: map[string]string{
 				cloudAgentSkillEntryPath:               "",
 				"cards/drama-character-asset-board.md": "",
-				"cards/character-forge-migration.md":   "",
 			},
 		},
 		{
@@ -416,65 +430,45 @@ func skillSearchConsolidatedPacks() []cloudAgentSkill {
 		{
 			ID: "14811816983052", Name: "consolidated-story", Description: "Consolidated package.",
 			Files: map[string]string{
-				cloudAgentSkillEntryPath:                    "",
-				"cards/story-structure-engine-migration.md": "",
-				"cards/short-narrative-structure.md":        "",
-				"cards/shortfilm-5stage-structure.md":       "",
-				"cards/shortfilm-micro-drama.md":            "",
-				"cards/shortfilm-multi-shot-lock.md":        "",
-				"cards/shortfilm-template-branch.md":        "",
-				"cards/shortfilm-ip-safety.md":              "",
+				cloudAgentSkillEntryPath:              "",
+				"cards/short-narrative-structure.md":  "",
+				"cards/shortfilm-5stage-structure.md": "",
+				"cards/shortfilm-micro-drama.md":      "",
+				"cards/shortfilm-multi-shot-lock.md":  "",
+				"cards/shortfilm-template-branch.md":  "",
+				"cards/shortfilm-ip-safety.md":        "",
 			},
 		},
 		{
 			ID: "14811816982796", Name: "剧本撰写",
 			Description: "把故事蓝图写成剧本文本：场景写作、对白、动作描述，以及对现成剧本与对白的诊断修复。",
 			Files: map[string]string{
-				cloudAgentSkillEntryPath:                    "",
-				"cards/factory-script-machine-migration.md": "",
-				"cards/dialogue-workshop-migration.md":      "",
-			},
-		},
-		{
-			ID: "16000000000095", Name: "consolidated-visual-prompt", Description: "Consolidated package.",
-			Files: map[string]string{
-				cloudAgentSkillEntryPath:                         "",
-				"cards/prompt-engineering-patterns-migration.md": "",
-				"cards/freestyle-style-library-migration.md":     "",
-				"cards/video-reversal-prompt-migration.md":       "",
-				"cards/video-visual-effect-prompt-migration.md":  "",
-				"cards/video-reversal-prompt.md":                 "",
-				"cards/video-visual-effect-prompt.md":            "",
+				cloudAgentSkillEntryPath: "",
 			},
 		},
 		{
 			ID: "16000000000086", Name: "consolidated-ai-performance", Description: "Consolidated package.",
 			Files: map[string]string{
-				cloudAgentSkillEntryPath:                      "",
-				"cards/microexpression-director-migration.md": "",
+				cloudAgentSkillEntryPath: "",
 			},
 		},
 		{
 			ID: "16000000000074", Name: "喜剧 Mechanics", Description: "把平淡素材磨成好笑的段子与喜剧桥段，覆盖通用段子、情景喜剧、脱口秀开放麦和相声捧逗。",
 			Files: map[string]string{
-				cloudAgentSkillEntryPath:              "",
-				"cards/comedy-general-index.md":       "",
-				"cards/sitcom-index.md":               "",
-				"cards/standup-index.md":              "",
-				"cards/xiangsheng-index.md":           "",
-				"cards/sitcom-lab-migration.md":       "",
-				"cards/standup-craft-migration.md":    "",
-				"cards/xiangsheng-craft-migration.md": "",
+				cloudAgentSkillEntryPath:        "",
+				"cards/comedy-general-index.md": "",
+				"cards/sitcom-index.md":         "",
+				"cards/standup-index.md":        "",
+				"cards/xiangsheng-index.md":     "",
 			},
 		},
 		{
 			ID: "14811816969484", Name: "珠宝设计出款", Description: "专业珠宝设计与批量出款技能，支持单款、批量出款和系列延展；纯电商上架素材（九图/详情页/短视频）请移交电商技能。",
 			Files: map[string]string{
-				cloudAgentSkillEntryPath:       "",
-				"cards/design-batch.md":        "",
-				"cards/design-evolution.md":    "",
-				"cards/design-presets.md":      "",
-				"cards/evolution-migration.md": "",
+				cloudAgentSkillEntryPath:    "",
+				"cards/design-batch.md":     "",
+				"cards/design-evolution.md": "",
+				"cards/design-presets.md":   "",
 			},
 		},
 		{
@@ -484,11 +478,9 @@ func skillSearchConsolidatedPacks() []cloudAgentSkill {
 		{
 			ID: "yingce-image-editing", Name: "图片编辑工作流", Description: "基于画布图片节点完成图片编辑：文字描述改图、标注点位批量修改、按主体拆分图层。",
 			Files: map[string]string{
-				cloudAgentSkillEntryPath:               "",
-				"cards/image-annotation.md":            "",
-				"cards/image-layer-split.md":           "",
-				"cards/image-annotation-migration.md":  "",
-				"cards/image-layer-split-migration.md": "",
+				cloudAgentSkillEntryPath:     "",
+				"cards/image-annotation.md":  "",
+				"cards/image-layer-split.md": "",
 			},
 		},
 		{
@@ -504,41 +496,26 @@ func skillSearchConsolidatedPacks() []cloudAgentSkill {
 
 func TestCloudAgentSkillAliasesRoutePreciseLegacyPrompts(t *testing.T) {
 	expected := map[string]string{
-		"14811816982284|cards/drama-character-asset-board.md":           "做角色三视图",
-		"16000000000094|cards/drama-shot-card-14.md":                    "写个分镜表",
-		"16000000000093|cards/drama-four-tier-prompt.md":                "提示词总是不稳定",
-		"16000000000092|cards/drama-frame-bridge.md":                    "两段怎么接",
-		"16000000000092|cards/sd25-continuity-locks.md":                 "把视频里的人换成另一个人",
-		"16000000000088|cards/drama-assembly-acceptance.md":             "帮我出剪辑单",
-		"14811816982028|cards/ec-product-image.md":                      "做三视图",
-		"14811816982028|cards/ec-detail-page.md":                        "做详情页",
-		"14811816982028|cards/ec-quality-scrub.md":                      "画质油腻",
-		"14811816981772|cards/ec-product-video.md":                      "让产品转起来",
-		"14811816983052|cards/story-structure-engine-migration.md":      "故事结构引擎",
-		"14811816983052|cards/short-narrative-structure.md":             "短片五阶段结构",
-		"14811816983052|SKILL.md":                                       "故事开发",
-		"14811816982284|cards/character-forge-migration.md":             "角色锻造工坊",
-		"14811816982796|cards/factory-script-machine-migration.md":      "剧本工业化机器",
-		"14811816982796|cards/dialogue-workshop-migration.md":           "对白工坊",
-		"16000000000095|cards/prompt-engineering-patterns-migration.md": "提示词工程模式",
-		"16000000000095|cards/freestyle-style-library-migration.md":     "Freestyle 风格库",
-		"16000000000095|cards/video-reversal-prompt-migration.md":       "15秒极致夸张反转提示词",
-		"16000000000095|cards/video-visual-effect-prompt-migration.md":  "15秒视觉特效",
-		"16000000000086|cards/microexpression-director-migration.md":    "AI演员微表情导演",
-		"16000000000074|cards/comedy-general-index.md":                  "段子结构",
-		"16000000000074|cards/sitcom-index.md":                          "情景喜剧",
-		"16000000000074|cards/standup-index.md":                         "脱口秀",
-		"16000000000074|cards/xiangsheng-index.md":                      "相声",
-		"16000000000074|cards/sitcom-lab-migration.md":                  "情景喜剧工坊",
-		"16000000000074|cards/standup-craft-migration.md":               "脱口秀手艺",
-		"16000000000074|cards/xiangsheng-craft-migration.md":            "相声手艺",
-		"14811816969484|cards/evolution-migration.md":                   "珠宝设计进化",
-		"yingce-image-editing|cards/image-annotation-migration.md":      "图片标注编辑",
-		"yingce-image-editing|cards/image-layer-split-migration.md":     "图片图层拆分",
-		"yingce-image-editing|SKILL.md":                                 "把这张图的背景换成纯白",
-		"yingce-image-editing|cards/image-layer-split.md":               "拆成独立图层",
-		"16000000000105|SKILL.md":                                       "广告全链路打法",
-		"16000000000107|SKILL.md":                                       "选包门房",
+		"14811816982284|cards/drama-character-asset-board.md": "做角色三视图",
+		"16000000000094|cards/drama-shot-card-14.md":          "写个分镜表",
+		"16000000000093|cards/drama-four-tier-prompt.md":      "提示词总是不稳定",
+		"16000000000092|cards/drama-frame-bridge.md":          "两段怎么接",
+		"16000000000092|cards/sd25-continuity-locks.md":       "把视频里的人换成另一个人",
+		"16000000000088|cards/drama-assembly-acceptance.md":   "帮我出剪辑单",
+		"14811816982028|cards/ec-product-image.md":            "做三视图",
+		"14811816982028|cards/ec-detail-page.md":              "做详情页",
+		"14811816982028|cards/ec-quality-scrub.md":            "画质油腻",
+		"14811816981772|cards/ec-product-video.md":            "让产品转起来",
+		"14811816983052|cards/short-narrative-structure.md":   "五段式短片提示词",
+		"14811816983052|SKILL.md":                             "故事开发",
+		"16000000000074|cards/comedy-general-index.md":        "段子结构",
+		"16000000000074|cards/sitcom-index.md":                "情景喜剧",
+		"16000000000074|cards/standup-index.md":               "脱口秀",
+		"16000000000074|cards/xiangsheng-index.md":            "相声",
+		"yingce-image-editing|SKILL.md":                       "把这张图的背景换成纯白",
+		"yingce-image-editing|cards/image-layer-split.md":     "拆成独立图层",
+		"16000000000105|SKILL.md":                             "广告全链路打法",
+		"16000000000107|SKILL.md":                             "选包门房",
 	}
 	if len(cloudAgentSkillAliasRules) != len(expected) {
 		t.Fatalf("alias rule count = %d, want %d", len(cloudAgentSkillAliasRules), len(expected))
@@ -590,71 +567,6 @@ func TestCloudAgentSkillAliasesRoutePreciseLegacyPrompts(t *testing.T) {
 	}
 }
 
-func TestCloudAgentSkillAliasesRouteLegacyIDs(t *testing.T) {
-	expected := map[string]string{
-		"14889899552012":           "16000000000086|cards/microexpression-director-migration.md",
-		"16000000000075":           "14811816982796|cards/dialogue-workshop-migration.md",
-		"16000000000076":           "14811816982796|cards/factory-script-machine-migration.md",
-		"16000000000084":           "14811816983052|cards/story-structure-engine-migration.md",
-		"16000000000080":           "14811816983052|cards/short-narrative-structure.md",
-		"16000000000073":           "14811816982284|cards/character-forge-migration.md",
-		"16000000000089":           "16000000000095|cards/freestyle-style-library-migration.md",
-		"16000000000103":           "16000000000095|cards/prompt-engineering-patterns-migration.md",
-		"14811816981260":           "16000000000095|cards/video-reversal-prompt-migration.md",
-		"14811816981004":           "16000000000095|cards/video-visual-effect-prompt-migration.md",
-		"16000000000082":           "16000000000074|cards/sitcom-lab-migration.md",
-		"16000000000083":           "16000000000074|cards/standup-craft-migration.md",
-		"16000000000085":           "16000000000074|cards/xiangsheng-craft-migration.md",
-		"14811816969740":           "14811816969484|cards/evolution-migration.md",
-		"yingce-image-annotation":  "yingce-image-editing|cards/image-annotation-migration.md",
-		"yingce-image-layer-split": "yingce-image-editing|cards/image-layer-split-migration.md",
-	}
-	for legacyID, target := range expected {
-		result, err := cloudAgentSearchSkills(skillSearchConsolidatedPacks(), legacyID, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		matches := result["matches"].([]map[string]any)
-		if len(matches) != 1 {
-			t.Errorf("legacy ID %s matched %d skills, want 1", legacyID, len(matches))
-			continue
-		}
-		got := matches[0]["skillId"].(string) + "|" + matches[0]["path"].(string)
-		if got != target {
-			t.Errorf("legacy ID %s routed to %s, want %s", legacyID, got, target)
-		}
-	}
-}
-
-func TestCloudAgentSkillAliasRulesCoverAllLegacyMigrations(t *testing.T) {
-	for _, migration := range skills.LegacySkillMigrations() {
-		byID := false
-		byName := false
-		for _, rule := range cloudAgentSkillAliasRules {
-			for _, trigger := range rule.Triggers {
-				if trigger == migration.LegacyID {
-					byID = true
-					if rule.SkillID != migration.TargetID {
-						t.Errorf("legacy ID %s routes to %s, want %s", migration.LegacyID, rule.SkillID, migration.TargetID)
-					}
-				}
-				if trigger == migration.LegacyName {
-					byName = true
-					if rule.SkillID != migration.TargetID {
-						t.Errorf("legacy name %s routes to %s, want %s", migration.LegacyName, rule.SkillID, migration.TargetID)
-					}
-				}
-			}
-		}
-		if !byID {
-			t.Errorf("legacy ID %s has no exact alias trigger", migration.LegacyID)
-		}
-		if !byName {
-			t.Errorf("legacy name %s has no exact alias trigger", migration.LegacyName)
-		}
-	}
-}
-
 func TestCloudAgentSkillAliasesRequireInstalledSkillAndExistingCard(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -671,7 +583,7 @@ func TestCloudAgentSkillAliasesRequireInstalledSkillAndExistingCard(t *testing.T
 			name: "configured card missing",
 			skills: []cloudAgentSkill{{
 				ID: "14811816982284", Name: "opaque", Description: "Opaque package.",
-				Files: map[string]string{cloudAgentSkillEntryPath: "", "cards/character-forge-migration.md": ""},
+				Files: map[string]string{cloudAgentSkillEntryPath: "", "cards/unrelated-card.md": ""},
 			}},
 		},
 	}
@@ -868,15 +780,6 @@ func TestCloudAgentSkillJewelryModesDoNotCrossRoute(t *testing.T) {
 		t.Fatalf("plain jewelry design must stay on the main entry, got %v", matches)
 	}
 
-	result, err = cloudAgentSearchSkills(skills, "珠宝设计进化", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	matches = result["matches"].([]map[string]any)
-	if len(matches) != 1 || matches[0]["path"] != "cards/evolution-migration.md" {
-		t.Fatalf("legacy jewelry evolution must route to its migration card, got %v", matches)
-	}
-
 	result, err = cloudAgentSearchSkills(skills, "珠宝设计定稿后做亚马逊九图", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -884,11 +787,6 @@ func TestCloudAgentSkillJewelryModesDoNotCrossRoute(t *testing.T) {
 	matches = result["matches"].([]map[string]any)
 	if len(matches) == 0 || matches[0]["skillId"] != "14811816969484" {
 		t.Fatalf("jewelry handoff query should keep the design pack first, got %v", matches)
-	}
-	for _, match := range matches {
-		if match["path"] == "cards/evolution-migration.md" {
-			t.Fatalf("handoff query must not fall into the evolution migration card: %v", matches)
-		}
 	}
 }
 
@@ -906,9 +804,6 @@ func TestCloudAgentSkillImageEditingModesDoNotCrossRoute(t *testing.T) {
 		if len(matches) == 0 || matches[0]["skillId"] != "yingce-image-editing" {
 			t.Errorf("%q should stay in the image editing pack, got %v", keyword, matches)
 			continue
-		}
-		if strings.Contains(matches[0]["path"].(string), "migration") {
-			t.Errorf("%q was captured by a migration card: %v", keyword, matches)
 		}
 	}
 }
@@ -1004,25 +899,6 @@ func TestCloudAgentSkillOrdinaryAliasHonorsExclusion(t *testing.T) {
 	for _, match := range result["matches"].([]map[string]any) {
 		if match["skillId"] == "yingce-image-editing" && match["direct"] == true {
 			t.Fatalf("background music request was treated as an image-editing alias: %v", match)
-		}
-	}
-}
-
-func TestCloudAgentSkillAliasNeedsMigrationCardToFire(t *testing.T) {
-	skills := []cloudAgentSkill{{
-		ID: "16000000000074", Name: "喜剧 Mechanics", Description: "喜剧与段子方法。",
-		Files: map[string]string{
-			cloudAgentSkillEntryPath: "",
-			"cards/sitcom-index.md":  "",
-		},
-	}}
-	result, err := cloudAgentSearchSkills(skills, "情景喜剧工坊", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, match := range result["matches"].([]map[string]any) {
-		if strings.Contains(match["path"].(string), "migration") {
-			t.Fatalf("missing migration card must not be advertised: %v", result["matches"])
 		}
 	}
 }

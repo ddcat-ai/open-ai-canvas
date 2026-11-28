@@ -30,6 +30,7 @@ type DramaModels struct {
 	Video DramaModelChoice `json:"video"`
 
 	BibleText      DramaModelChoice `json:"bibleText"`
+	PlanText       DramaModelChoice `json:"planText"`
 	ScriptText     DramaModelChoice `json:"scriptText"`
 	PromptText     DramaModelChoice `json:"promptText"`
 	CharacterImage DramaModelChoice `json:"characterImage"`
@@ -37,8 +38,8 @@ type DramaModels struct {
 	SceneImage     DramaModelChoice `json:"sceneImage"`
 }
 
-// 文字步骤：bible 资产提取（作品圣经），script 分镜拆分（每集剧本与镜头表），prompt 剧情段视频提示词。
-// 分集规划沿用默认文本模型。
+// 文字步骤：bible 资产提取（作品圣经），plan 分集规划，script 分镜拆分（每集剧本与镜头表），
+// prompt 剧情段视频提示词。
 const (
 	DramaStepBible  = "bible"
 	DramaStepPlan   = "plan"
@@ -88,6 +89,8 @@ func (m DramaModels) textFor(step string) DramaModelChoice {
 	switch step {
 	case DramaStepBible:
 		override = m.BibleText
+	case DramaStepPlan:
+		override = m.PlanText
 	case DramaStepScript:
 		override = m.ScriptText
 	case DramaStepPrompt:
@@ -142,7 +145,7 @@ const (
 	DramaReviewAuto   = "auto"
 )
 
-// DramaSkillRef 指向用户技能库里的一个技能文件，用作文字步骤（资产提取、分镜拆分、视频提示词）的写作方法。
+// DramaSkillRef 指向用户技能库里的一个技能文件，用作文字步骤（资产提取、分集规划、分镜拆分、视频提示词）的写作方法。
 type DramaSkillRef struct {
 	SkillID   string `json:"skillId"`
 	SkillName string `json:"skillName"`
@@ -168,6 +171,8 @@ type DramaSettings struct {
 	production.Settings
 	// PromptSkill 为空时按内置格式撰写段视频提示词。
 	PromptSkill *DramaSkillRef `json:"promptSkill,omitempty"`
+	// PlanSkill 是分集规划技能；为空时沿用系统内置分集规则。
+	PlanSkill *DramaSkillRef `json:"planSkill,omitempty"`
 	// BibleSkill / ScriptSkill 是资产提取与分镜拆分的写作技能，为空按内置规则；输出结构始终由系统固定。
 	BibleSkill   *DramaSkillRef    `json:"bibleSkill,omitempty"`
 	ScriptSkill  *DramaSkillRef    `json:"scriptSkill,omitempty"`
@@ -222,6 +227,7 @@ func (s DramaSettings) normalized() DramaSettings {
 		s.MediaMode = DramaMediaAuto
 	}
 	s.PromptSkill = normalizedDramaSkillRef(s.PromptSkill)
+	s.PlanSkill = normalizedDramaSkillRef(s.PlanSkill)
 	s.BibleSkill = normalizedDramaSkillRef(s.BibleSkill)
 	s.ScriptSkill = normalizedDramaSkillRef(s.ScriptSkill)
 	if s.Concurrency <= 0 {

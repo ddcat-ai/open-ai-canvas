@@ -87,7 +87,6 @@ var cloudAgentSkillProfiles = []cloudAgentSkillProfile{
 	{ID: "16000000000092", Name: "Seedance 2.5 导演工艺", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupVideoModel, Scope: "Seedance 2.5 资产锁定与连续性"},
 	{ID: "16000000000093", Name: "Seedance 提示词工程", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupVideoModel, Scope: "Seedance 1.x 八块公式与参考图语法"},
 	{ID: "16000000000091", Name: "模型路由交互", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupVideoModel, Scope: "模型未定时的选型与兜底"},
-	{ID: "16000000000095", Name: "视觉提示词工程", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupPromptSchema, Scope: "四层结构、五槽模板与反向解构"},
 	{ID: "14811816960524", Name: "名导十五秒视频风格资产引擎", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupPromptSchema, Scope: "参考图视觉基因到 15 秒提示词资产"},
 	{ID: "15507072002828", Name: "人像捏脸导演", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupPromptSchema, Scope: "脸谱与五官细项的生图提示词"},
 	{ID: "15434297644556", Name: "先锋服装商拍视觉指导", Role: cloudAgentSkillRolePrompt, Group: cloudAgentSkillGroupPromptSchema, Scope: "先锋时装大片的五段短 Prompt"},

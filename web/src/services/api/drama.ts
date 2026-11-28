@@ -16,7 +16,7 @@ export type DramaModelChoice = {
 export type DramaCapability = "text" | "image" | "video";
 
 /** 按文字步骤或参考图类型单独指定的模型；为空沿用同能力的默认模型。 */
-export type DramaModelOverride = "bibleText" | "scriptText" | "promptText" | "characterImage" | "propImage" | "sceneImage";
+export type DramaModelOverride = "bibleText" | "planText" | "scriptText" | "promptText" | "characterImage" | "propImage" | "sceneImage";
 
 export type DramaModels = Record<DramaCapability, DramaModelChoice> & Partial<Record<DramaModelOverride, DramaModelChoice>>;
 
@@ -87,7 +87,7 @@ export type DramaStoryboardSettings = {
 export type DramaPacing = "rapid" | "fast" | "standard" | "relaxed" | "slow";
 export type DramaDialogue = "dense" | "standard" | "sparse" | "custom";
 
-/** 用户技能库里的一个技能文件，作为文字步骤（资产提取、分镜拆分、视频提示词）的写作方法。 */
+/** 用户技能库里的一个技能文件，作为文字步骤（资产提取、分集规划、分镜拆分、视频提示词）的写作方法。 */
 export type DramaSkillRef = { skillId: string; skillName: string; path: string };
 
 export type DramaTextThinking = Partial<Record<"bible" | "plan" | "script" | "prompt", ThinkingRequest>>;
@@ -104,8 +104,9 @@ export type DramaSettings = {
     storyboard: DramaStoryboardSettings;
     /** 为空时按内置格式撰写段视频提示词。 */
     promptSkill?: DramaSkillRef;
-    /** 资产提取、分镜拆分的写作技能；为空按内置规则，输出结构始终由系统固定。 */
+    /** 资产提取、分集规划、分镜拆分的写作技能；为空按内置规则，输出结构始终由系统固定。 */
     bibleSkill?: DramaSkillRef;
+    planSkill?: DramaSkillRef;
     scriptSkill?: DramaSkillRef;
     /** 剧情段视频分辨率档位（取自视频模型声明的分辨率）；缺省按模型默认。 */
     videoResolution?: string;
@@ -538,7 +539,7 @@ export type DramaDraft = {
 
 function withoutRestrictedSkillRefs<T extends { settings?: Partial<DramaSettings> }>(input: T): T {
     if (hasSkillLibraryAccess() || !input.settings) return input;
-    const { bibleSkill, scriptSkill, promptSkill, ...settings } = input.settings;
+    const { bibleSkill, planSkill, scriptSkill, promptSkill, ...settings } = input.settings;
     return { ...input, settings };
 }
 

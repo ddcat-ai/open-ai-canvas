@@ -62,7 +62,6 @@ metadata:
 
 ## 包内卡片名录
 
-- `cards/microexpression-director-migration.md` — 旧名「AI演员微表情导演」直达现有微表情时间轴卡
 - `cards/microexpression-timeline-director.md` — 三轮表单生成15秒时间轴微表情提示词、原禁忌与自审、参数建议与情绪基底库；只出提示词，成片交给视频生产主控
 - `cards/afa-acting-fundamentals.md` — Ed Hooks 核心理论：动画角色的「表演」不是画得好不好看，而是角色是否有思维过程(Thinking)、身体行动(P
 - `cards/afa-character-movement.md` — 动画角色每动作须传递信息

@@ -24,9 +24,6 @@ metadata:
 | 替换背景、换材质、调构图、清理物体等文字描述编辑 | 直接按下方执行规则处理 |
 | 在图上标编号点位、按多个位置批量修改 | `cards/image-annotation.md` |
 | 拆人物/衣服/商品图层、主体提取、透明背景 | `cards/image-layer-split.md` |
-| 用户明确提到旧名或旧 ID「图片标注编辑」`yingce-image-annotation` | `cards/image-annotation-migration.md` |
-| 用户明确提到旧名或旧 ID「图片图层拆分」`yingce-image-layer-split` | `cards/image-layer-split-migration.md` |
-
 ## 文字编辑执行规则
 
 1. 先用 canvas_get_state 精读目标图片节点，确认它确实存在且已有可用图片资源。

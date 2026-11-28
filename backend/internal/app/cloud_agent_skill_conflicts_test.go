@@ -626,13 +626,12 @@ func TestCloudAgentSkillSearchKeepsModelPromptPacksExclusive(t *testing.T) {
 func TestCloudAgentSkillSearchKeepsPromptSchemaExclusive(t *testing.T) {
 	packs := loadBuiltinPacksForTest(t)
 	pool := searchPacksSubset(t, packs,
-		"16000000000095", "14811816960524", "15507072002828", "15434297644556")
+		"14811816960524", "15507072002828", "15434297644556")
 
 	cases := []struct {
 		keyword string
 		want    string
 	}{
-		{"视觉提示词的四层结构怎么拆", "16000000000095"},
 		{"把参考图的视觉基因延展成十五秒提示词资产", "14811816960524"},
 		{"按脸谱和三庭五眼做一套人像捏脸 prompt", "15507072002828"},
 		{"先锋服装商拍的五段短 prompt", "15434297644556"},

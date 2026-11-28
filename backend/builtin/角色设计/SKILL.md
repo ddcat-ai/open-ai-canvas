@@ -190,7 +190,6 @@ metadata:
 
 | 文件                                   | 内容                                         | 何时读   |
 | ------------------------------------ | ------------------------------------------ | ----- |
-| cards/character-forge-migration.md | 旧名「角色锻造工坊」与高频人物问题直达 | 明确提到旧名，或要查弧光、维度、关系网、角色资产时 |
 | cards/core-and-mechanisms.md | 根的推导、表里关系详解、三层刻度、魅力五机制+在乎六机制设计版            | 第1-2步 |
 | cards/visual-encoding.md     | 内核→视觉编码对照、shape/比例/色彩/服装、群像规则、三测试          | 第3步   |
 | cards/sheet-prompts.md       | 六种设定图全套prompt模板、抗趋同详表、与visual-director协作流程 | 第4步   |

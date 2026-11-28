@@ -10,8 +10,8 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import type { DramaSkillRef } from "@/services/api/drama";
 import { getSkillFile, listAddedSkills, listSkillFiles } from "@/services/api/skills";
 
-/** 加载写作技能的文字步骤：资产提取（作品圣经）、分镜拆分（每集剧本）、剧情段视频提示词。 */
-export type DramaSkillStep = "bible" | "script" | "prompt";
+/** 加载写作技能的文字步骤：资产提取（作品圣经）、分集规划、分镜拆分（每集剧本）、剧情段视频提示词。 */
+export type DramaSkillStep = "bible" | "plan" | "script" | "prompt";
 
 const STEP_COPY: Record<DramaSkillStep, { title: string; detail: string; empty: string; foot: string }> = {
     bible: {
@@ -19,6 +19,12 @@ const STEP_COPY: Record<DramaSkillStep, { title: string; detail: string; empty: 
         detail: "建立作品圣经时，会把所选文件全文交给文本模型，按其中的方法提取角色、道具与场景；输出结构由系统固定。",
         empty: "未选择技能，按内置规则提取角色、道具与场景。",
         foot: "只在建立作品圣经时使用；作品圣经建好后修改不会重新提取。",
+    },
+    plan: {
+        title: "选择分集规划技能",
+        detail: "把小说章节规划成连续剧集时，会把所选文件全文交给文本模型，按其中的方法组织钩子、信息密度与结尾悬念；输出结构由系统固定。",
+        empty: "未选择技能，按内置分集规则规划剧集。",
+        foot: "对之后的分集规划生效；已完成分集的旧项目保持原结果。",
     },
     script: {
         title: "选择分镜拆分技能",

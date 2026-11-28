@@ -92,33 +92,6 @@ func TestCoreProductionEntryPointsStayCompact(t *testing.T) {
 	}
 }
 
-// 迁移卡是旧名和旧 ID 唯一的落点，必须保留来源与许可，不能变成匿名空壳。
-func TestConsolidatedMigrationCardsPreserveSourceAndLicense(t *testing.T) {
-	packages, err := loadBuiltinSkillPackages(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := 0
-	for _, item := range packages {
-		for name, body := range item.archive.Files {
-			if !strings.HasSuffix(name, "-migration.md") {
-				continue
-			}
-			found++
-			text := string(body)
-			if !strings.Contains(text, "\nsource:") {
-				t.Errorf("%s/%s is missing a source field", item.skill.ID, name)
-			}
-			if !strings.Contains(strings.ToLower(text), "mit") {
-				t.Errorf("%s/%s is missing a license declaration", item.skill.ID, name)
-			}
-		}
-	}
-	if found == 0 {
-		t.Fatal("no migration cards were found")
-	}
-}
-
 func TestConsolidatedBuiltinMarkdownHasNoNumberedReferencePaths(t *testing.T) {
 	packages, err := loadBuiltinSkillPackages(nil)
 	if err != nil {
@@ -129,7 +102,6 @@ func TestConsolidatedBuiltinMarkdownHasNoNumberedReferencePaths(t *testing.T) {
 		"剧本撰写":       true,
 		"故事与影像制作-源起": true,
 		"角色设计":       true,
-		"视觉提示词工程":    true,
 	}
 	legacyReference := regexp.MustCompile(`references/0[1-4]`)
 	for _, item := range packages {
@@ -220,26 +192,11 @@ func TestConsolidatedLegacyIndexCardsAreCompactAndResolvable(t *testing.T) {
 		skillID string
 		path    string
 	}{
-		{"16000000000086", "cards/microexpression-director-migration.md"},
-		{"14811816982796", "cards/dialogue-workshop-migration.md"},
-		{"14811816982796", "cards/factory-script-machine-migration.md"},
-		{"14811816983052", "cards/story-structure-engine-migration.md"},
 		{"14811816983052", "cards/shortfilm-5stage-structure.md"},
 		{"14811816983052", "cards/shortfilm-micro-drama.md"},
 		{"14811816983052", "cards/shortfilm-multi-shot-lock.md"},
 		{"14811816983052", "cards/shortfilm-template-branch.md"},
 		{"14811816983052", "cards/shortfilm-ip-safety.md"},
-		{"14811816982284", "cards/character-forge-migration.md"},
-		{"16000000000095", "cards/freestyle-style-library-migration.md"},
-		{"16000000000095", "cards/prompt-engineering-patterns-migration.md"},
-		{"16000000000095", "cards/video-reversal-prompt-migration.md"},
-		{"16000000000095", "cards/video-visual-effect-prompt-migration.md"},
-		{"16000000000074", "cards/sitcom-lab-migration.md"},
-		{"16000000000074", "cards/standup-craft-migration.md"},
-		{"16000000000074", "cards/xiangsheng-craft-migration.md"},
-		{"14811816969484", "cards/evolution-migration.md"},
-		{"yingce-image-editing", "cards/image-annotation-migration.md"},
-		{"yingce-image-editing", "cards/image-layer-split-migration.md"},
 	}
 	reference := regexp.MustCompile("`(cards/[^`<>\\s]+\\.md)`")
 	// These cards retain the original shortfilm text byte-for-byte for old
@@ -288,7 +245,6 @@ func TestConsolidatedEntryPointsUseDirectNavigationLanguage(t *testing.T) {
 		"14811816982796",
 		"14811816983052",
 		"14811816982284",
-		"16000000000095",
 		"16000000000074",
 		"14811816969484",
 		"yingce-image-editing",
@@ -341,12 +297,6 @@ func TestConsolidatedCardsShipInBuiltinPackages(t *testing.T) {
 	}
 	want := map[string][]string{
 		"14811816982284": {"cards/drama-character-asset-board.md"},
-		"16000000000095": {
-			"cards/video-reversal-prompt.md",
-			"cards/video-visual-effect-prompt.md",
-			"cards/video-reversal-prompt-migration.md",
-			"cards/video-visual-effect-prompt-migration.md",
-		},
 		"14811816983052": {
 			"cards/short-narrative-structure.md",
 			"cards/shortfilm-5stage-structure.md",
@@ -394,23 +344,6 @@ func TestConsolidatedThirdPartyLicensesPreserveSources(t *testing.T) {
 	for _, item := range packages {
 		byID[item.skill.ID] = item
 	}
-	item, ok := byID["16000000000095"]
-	if !ok {
-		t.Fatal("visual prompt skill is missing")
-	}
-	license := string(item.archive.Files["THIRD-PARTY-LICENSES.md"])
-	for _, source := range []string{
-		"visual-skills",
-		"CC BY 4.0",
-		"Serge Shima — github.com/smixs/visual-skills",
-		"awesome-gpt-image-2",
-		"freestylefly",
-	} {
-		if !strings.Contains(license, source) {
-			t.Errorf("consolidated visual prompt license is missing source marker %q", source)
-		}
-	}
-
 	story, ok := byID["14811816983052"]
 	if !ok {
 		t.Fatal("story skill is missing")
