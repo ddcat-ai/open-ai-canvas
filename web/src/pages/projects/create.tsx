@@ -116,6 +116,7 @@ export default function DramaCreatePage() {
     const [storyboard, setStoryboard] = useState<DramaStoryboardSettings>(DEFAULT_STORYBOARD);
     const [promptSkill, setPromptSkill] = useState<DramaSkillRef>();
     const [bibleSkill, setBibleSkill] = useState<DramaSkillRef>();
+    const [planSkill, setPlanSkill] = useState<DramaSkillRef>();
     const [scriptSkill, setScriptSkill] = useState<DramaSkillRef>();
     const [textThinking, setTextThinking] = useState<DramaTextThinking>({});
     const [videoResolution, setVideoResolution] = useState<string>();
@@ -165,6 +166,7 @@ export default function DramaCreatePage() {
         storyboard,
         ...(promptSkill ? { promptSkill } : {}),
         ...(bibleSkill ? { bibleSkill } : {}),
+        ...(planSkill ? { planSkill } : {}),
         ...(scriptSkill ? { scriptSkill } : {}),
         ...(Object.keys(textThinking).length ? { textThinking } : {}),
         ...(effectiveVideoResolution ? { videoResolution: effectiveVideoResolution } : {}),
@@ -263,6 +265,7 @@ export default function DramaCreatePage() {
         if (saved.storyboard) setStoryboard(saved.storyboard);
         setPromptSkill(saved.promptSkill);
         setBibleSkill(saved.bibleSkill);
+        setPlanSkill(saved.planSkill);
         setScriptSkill(saved.scriptSkill);
         setTextThinking(saved.textThinking || {});
         setVideoResolution(saved.videoResolution || undefined);
@@ -544,8 +547,8 @@ export default function DramaCreatePage() {
                         <DramaTextSteps
                             models={resolvedModels}
                             onModelsChange={(patch) => setModels((current) => ({ ...current, ...patch }))}
-                            skills={{ bible: bibleSkill, script: scriptSkill, prompt: promptSkill }}
-                            onSkillChange={(step, value) => (step === "bible" ? setBibleSkill(value) : step === "script" ? setScriptSkill(value) : setPromptSkill(value))}
+                            skills={{ bible: bibleSkill, plan: planSkill, script: scriptSkill, prompt: promptSkill }}
+                            onSkillChange={(step, value) => (step === "bible" ? setBibleSkill(value) : step === "plan" ? setPlanSkill(value) : step === "script" ? setScriptSkill(value) : setPromptSkill(value))}
                             textThinking={textThinking}
                             onThinkingChange={(step, level) => setTextThinking((current) => ({ ...current, [step]: level === "auto" ? undefined : level }))}
                         />

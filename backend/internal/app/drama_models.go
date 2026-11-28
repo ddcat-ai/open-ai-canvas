@@ -214,7 +214,7 @@ func (s *Service) validateDramaModelOverrides(userID string, models DramaModels)
 	for _, item := range []struct {
 		capability string
 		choice     DramaModelChoice
-	}{{"text", models.BibleText}, {"text", models.ScriptText}, {"text", models.PromptText}, {"image", models.CharacterImage}, {"image", models.PropImage}, {"image", models.SceneImage}} {
+	}{{"text", models.BibleText}, {"text", models.PlanText}, {"text", models.ScriptText}, {"text", models.PromptText}, {"image", models.CharacterImage}, {"image", models.PropImage}, {"image", models.SceneImage}} {
 		if item.choice.Empty() {
 			continue
 		}
@@ -225,12 +225,12 @@ func (s *Service) validateDramaModelOverrides(userID string, models DramaModels)
 	return nil
 }
 
-// validateDramaSkills 确认三个文字步骤选定的技能都可读。
+// validateDramaSkills 确认四个文字步骤选定的技能都可读。
 func (s *Service) validateDramaSkills(userID string, settings DramaSettings) error {
 	for _, item := range []struct {
 		label string
 		ref   *DramaSkillRef
-	}{{"资产提取", settings.BibleSkill}, {"分镜拆分", settings.ScriptSkill}, {"视频提示词", settings.PromptSkill}} {
+	}{{"资产提取", settings.BibleSkill}, {"分集规划", settings.PlanSkill}, {"分镜拆分", settings.ScriptSkill}, {"视频提示词", settings.PromptSkill}} {
 		if _, err := s.dramaWritingSkill(userID, item.ref, item.label); err != nil {
 			return err
 		}

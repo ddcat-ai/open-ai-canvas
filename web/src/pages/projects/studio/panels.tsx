@@ -922,8 +922,13 @@ export function SettingsPanel({ projectId, summary, cast, onChanged }: { project
                                 <DramaTextSteps
                                     models={settings.models}
                                     onModelsChange={setModels}
-                                    skills={{ bible: settings.bibleSkill, script: settings.scriptSkill, prompt: settings.promptSkill }}
-                                    onSkillChange={(step, value) => setSettings({ ...settings, [step === "bible" ? "bibleSkill" : step === "script" ? "scriptSkill" : "promptSkill"]: value })}
+                                    skills={{ bible: settings.bibleSkill, plan: settings.planSkill, script: settings.scriptSkill, prompt: settings.promptSkill }}
+                                    onSkillChange={(step, value) =>
+                                        setSettings({
+                                            ...settings,
+                                            [step === "bible" ? "bibleSkill" : step === "plan" ? "planSkill" : step === "script" ? "scriptSkill" : "promptSkill"]: value,
+                                        })
+                                    }
                                     textThinking={settings.textThinking || {}}
                                     onThinkingChange={(step, level) => setSettings({ ...settings, textThinking: { ...settings.textThinking, [step]: level === "auto" ? undefined : level } as DramaTextThinking })}
                                 />
