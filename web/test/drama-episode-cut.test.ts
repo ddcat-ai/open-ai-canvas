@@ -21,6 +21,16 @@ import {
 } from "../src/lib/drama/episode-cut";
 import { hasPartialAudioFade } from "../src/services/drama-timeline-studio";
 
+test("新建剧情段以正片作为初始出点，手动剪点仍可用完整素材", () => {
+    const asset = { id: "video", origin: "episode" as const, name: "来信", durationMs: 15000, contentDurationMs: 9200 };
+    const clip = wholeClip(asset, "scene");
+    expect([clip.inMs, clip.outMs, clip.asset.durationMs]).toEqual([0, 9200, 15000]);
+    const edited = applyCutEdit({ clips: [clip], music: null }, { type: "trim", id: clip.id, inMs: 800, outMs: 14800 });
+    expect([edited.clips[0].inMs, edited.clips[0].outMs]).toEqual([800, 14800]);
+    expect(wholeClip({ ...asset, contentDurationMs: 0 }, "legacy").outMs).toBe(15000);
+    expect(wholeClip({ ...asset, durationMs: 8400 }, "shorter").outMs).toBe(8400);
+});
+
 test("trim, split and reorder keep the original media range, caption and gain", () => {
     const asset = { id: "video", origin: "episode" as const, name: "镜头", durationMs: 6000 };
     const original: EpisodeCut = { clips: [wholeClip(asset, "first")], music: null };

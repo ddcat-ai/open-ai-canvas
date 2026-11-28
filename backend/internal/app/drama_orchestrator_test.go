@@ -103,7 +103,7 @@ func newDramaTestService(t *testing.T) (*Service, *fakeDramaBackend) {
 	svc, db := newTimelineTaskTestService(t)
 	fake := &fakeDramaBackend{t: t, db: db, byKind: map[string]int{}}
 	svc.dramaTaskHook = fake.submit
-	svc.dramaTailFrameHook = func(userID, resourceID string) (string, error) {
+	svc.dramaTailFrameHook = func(userID, resourceID string, _ int64) (string, error) {
 		return fake.resource(userID, "image", "image/png"), nil
 	}
 	// 尾帧抽取在生产里走后台 worker；测试同步执行，固定轮数的调度断言不受 goroutine 时序影响。
@@ -409,7 +409,7 @@ func TestDramaFailedSegmentSurfacesAndRetries(t *testing.T) {
 
 func TestDramaTailFailureRetriesPaidOutputWithoutNewGeneration(t *testing.T) {
 	svc, fake := newDramaTestService(t)
-	svc.dramaTailFrameHook = func(string, string) (string, error) { return "", fmt.Errorf("tail failed") }
+	svc.dramaTailFrameHook = func(string, string, int64) (string, error) { return "", fmt.Errorf("tail failed") }
 	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
 	runDramaTicks(t, svc, project, 20)
 	if fake.byKind["video"] != 2 || fake.byKind["render"] != 0 {
@@ -420,7 +420,9 @@ func TestDramaTailFailureRetriesPaidOutputWithoutNewGeneration(t *testing.T) {
 	if segs[0].VideoResourceID == "" || segs[0].VideoStatus != "failed" {
 		t.Fatalf("paid output must be retained: %+v", segs)
 	}
-	svc.dramaTailFrameHook = func(userID, id string) (string, error) { return fake.resource(userID, "image", "image/png"), nil }
+	svc.dramaTailFrameHook = func(userID, id string, _ int64) (string, error) {
+		return fake.resource(userID, "image", "image/png"), nil
+	}
 	if _, err := svc.RetryFailedDrama("usr-drama", project, "videos"); err != nil {
 		t.Fatal(err)
 	}

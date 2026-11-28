@@ -1,4 +1,4 @@
-export type CutAsset = { id: string; origin: "episode" | "file"; name: string; durationMs: number; segmentIndex?: number; posterId?: string };
+export type CutAsset = { id: string; origin: "episode" | "file"; name: string; durationMs: number; contentDurationMs?: number; segmentIndex?: number; posterId?: string };
 export type CutFraming = { scale: number; panX: number; panY: number };
 export type CutFramingKey = { sourceMs: number; framing: CutFraming };
 export type CutClip = {
@@ -152,8 +152,12 @@ export function overlayPosition(overlay: CutOverlay) {
     return { x: right ? 0.96 - overlay.scale : 0.04, y: bottom ? 0.96 - overlay.scale : 0.04 };
 }
 
+export function initialCutOutMs(durationMs: number, contentDurationMs = 0) {
+    return contentDurationMs > 0 ? Math.min(durationMs, contentDurationMs) : durationMs;
+}
+
 export function wholeClip(asset: CutAsset, id: string): CutClip {
-    return { id, asset, inMs: 0, outMs: asset.durationMs, volume: 1, caption: "" };
+    return { id, asset, inMs: 0, outMs: initialCutOutMs(asset.durationMs, asset.contentDurationMs), volume: 1, caption: "" };
 }
 
 export function cutLayout(clips: CutClip[]) {

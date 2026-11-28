@@ -15,7 +15,16 @@ export function useEpisodeCut(projectId: string, detail: DramaEpisodeDetail, mod
     const key = JSON.stringify([session.scope, projectId, episode.id]);
     const sources = useMemo(() => segments.filter((item) => item.videoResourceId && (item.videoStatus === "ready" || item.videoStatus === "stale")).sort((left, right) => left.index - right.index), [segments]);
     const segmentAssets = useMemo<CutAsset[]>(
-        () => sources.map((source) => ({ id: source.videoResourceId!, origin: "episode", name: `第 ${source.index + 1} 段 · ${source.title}`, segmentIndex: source.index, posterId: source.tailFrameResourceId, durationMs: source.videoDurationMs || 0 })),
+        () =>
+            sources.map((source) => ({
+                id: source.videoResourceId!,
+                origin: "episode",
+                name: `第 ${source.index + 1} 段 · ${source.title}`,
+                segmentIndex: source.index,
+                posterId: source.tailFrameResourceId,
+                durationMs: source.videoDurationMs || 0,
+                contentDurationMs: source.videoContentDurationMs,
+            })),
         [sources],
     );
     const finalDuration = detail.finalDurationMs || (episode.stage === "done" && !episode.finalStale ? episode.durationMs : 0);

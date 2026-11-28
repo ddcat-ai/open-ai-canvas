@@ -89,7 +89,7 @@ func TestDramaPausedSegmentRequiresExplicitPromptRewriteWhenOverLimit(t *testing
 
 func TestDramaPausedSegmentReprocessOnlyRecoversPaidResult(t *testing.T) {
 	service, upstream := newDramaTestService(t)
-	service.dramaTailFrameHook = func(string, string) (string, error) { return "", errors.New("尾帧读取失败") }
+	service.dramaTailFrameHook = func(string, string, int64) (string, error) { return "", errors.New("尾帧读取失败") }
 	const owner = "usr-drama"
 	projectID := createTestDrama(t, service, DramaReviewAuto).Project.ID
 	runDramaTicks(t, service, projectID, 20)
@@ -99,7 +99,7 @@ func TestDramaPausedSegmentReprocessOnlyRecoversPaidResult(t *testing.T) {
 	}
 	before := len(upstream.requests)
 	episodeID := summary.Episodes[0].ID
-	service.dramaTailFrameHook = func(userID, resourceID string) (string, error) {
+	service.dramaTailFrameHook = func(userID, resourceID string, _ int64) (string, error) {
 		return upstream.resource(userID, "image", "image/png"), nil
 	}
 	if _, err := service.ReprocessDramaSegmentVideo(owner, projectID, episodeID, 0); err != nil {

@@ -747,7 +747,7 @@ func (r *dramaRun) advanceEpisode(e *model.DramaEpisode, loadedStage string) err
 			continue
 		}
 		s, userID, segment := r.s, r.project.UserID, segment
-		started = s.startDramaTail(segment.VideoResourceID, func() error {
+		started = s.startDramaTail(dramaTailSourceKey(segment.VideoResourceID, segment.VideoContentDurationMs), func() error {
 			if err := s.backfillDramaSegmentTail(userID, segment); err != nil {
 				slog.Warn("drama tail backfill failed", "project", segment.ProjectID, "segment", segment.ID, "error", err)
 			}
@@ -1716,16 +1716,10 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		if err != nil {
 			return nil, false, err
 		}
-		if extra := int64(seconds)*1000 - draft.view.DurationMs; extra > 0 {
-			episode, err := r.s.repo.DramaEpisode(r.project.ID, segment.EpisodeID)
-			if err != nil {
-				return nil, false, err
-			}
-			if production.NormalizeSourceFormat(episode.SourceFormat) == production.SourceStoryboard {
-				draft.input.TrailingHandleMs = extra
-			} else {
-				production.FitSegmentPromptTiming(draft.input.Shots, seconds, r.settings.Storyboard)
-			}
+		draft.input.TrailingHandleMs = int64(seconds)*1000 - draft.view.DurationMs
+		payload.ContentDurationMs = 0
+		if draft.input.TrailingHandleMs > 0 {
+			payload.ContentDurationMs = draft.view.DurationMs
 		}
 		preview := r.segmentPromptPreview(draft, segment, rows, castByID)
 		draft.input = segmentPromptInputWithAvailableReferences(draft.input, preview)
@@ -1829,17 +1823,18 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 	if payload.MaxChars <= 0 || payload.MaxChars > dramaMaxSegmentPromptRunes {
 		payload.MaxChars = dramaMaxSegmentPromptRunes
 	}
+	fields := map[string]any{"video_prompt": prompt, "prompt_seconds": payload.Seconds, "prompt_content_duration_ms": production.ConfirmedSegmentEditPoint(prompt, payload.ContentDurationMs)}
 	if chars := utf8.RuneCountInString(prompt); chars > payload.MaxChars {
 		if payload.Condensed < dramaPromptCondenseAttempts {
 			return r.condenseSegmentPrompt(job, payload, prompt, chars)
 		}
 		// 自动精简后仍超长：保存这一版供手动精简，本段标记失败；不截断，也不提交注定被拒的视频。
-		if _, err := r.s.repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_prompt": prompt, "prompt_seconds": payload.Seconds}); err != nil {
+		if _, err := r.s.repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, fields); err != nil {
 			return err
 		}
 		return &dramaTextOutputIssue{message: fmt.Sprintf("视频提示词 %d 个字符，自动精简 %d 次后仍超过本段上限 %d 个字符，请手动精简或重新撰写", chars, payload.Condensed, payload.MaxChars), condenseExhausted: true}
 	}
-	fields := map[string]any{"video_prompt": prompt, "prompt_status": model.DramaMediaReady, "prompt_error": "", "prompt_seconds": payload.Seconds}
+	fields["prompt_status"], fields["prompt_error"] = model.DramaMediaReady, ""
 	current, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
 	if err != nil {
 		return err

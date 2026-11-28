@@ -441,17 +441,18 @@ type DramaCanvasAssetInput struct {
 
 // DramaTakeView 是一个产物版本；Source 区分流水线生成（pipeline）、直接上传（upload）与画布采用（canvas）。
 type DramaTakeView struct {
-	ID         string `json:"id"`
-	OwnerID    string `json:"ownerId"`
-	Kind       string `json:"kind"`
-	Version    int    `json:"version"`
-	ResourceID string `json:"resourceId"`
-	TaskID     string `json:"taskId,omitempty"`
-	Prompt     string `json:"prompt"`
-	DurationMs int64  `json:"durationMs,omitempty"`
-	Source     string `json:"source"`
-	Current    bool   `json:"current"`
-	CreatedAt  string `json:"createdAt"`
+	ID                string `json:"id"`
+	OwnerID           string `json:"ownerId"`
+	Kind              string `json:"kind"`
+	Version           int    `json:"version"`
+	ResourceID        string `json:"resourceId"`
+	TaskID            string `json:"taskId,omitempty"`
+	Prompt            string `json:"prompt"`
+	DurationMs        int64  `json:"durationMs,omitempty"`
+	ContentDurationMs int64  `json:"contentDurationMs,omitempty"`
+	Source            string `json:"source"`
+	Current           bool   `json:"current"`
+	CreatedAt         string `json:"createdAt"`
 	// Model 是产出该版本的任务模型标识（若能关联到任务）；仅用于展示。
 	Model string `json:"model,omitempty"`
 }
@@ -721,11 +722,12 @@ type DramaSegmentView struct {
 	PromptStatus string `json:"promptStatus"`
 	PromptError  string `json:"promptError,omitempty"`
 	// VideoStatus：空串待生成、running、ready、stale（提示词或上一段已变）、failed。
-	VideoStatus         string `json:"videoStatus"`
-	VideoResourceID     string `json:"videoResourceId,omitempty"`
-	VideoDurationMs     int64  `json:"videoDurationMs,omitempty"`
-	TailFrameResourceID string `json:"tailFrameResourceId,omitempty"`
-	// VideoSeconds 是当前视频进入成片的时长（秒），与成片时间线一致。
+	VideoStatus            string `json:"videoStatus"`
+	VideoResourceID        string `json:"videoResourceId,omitempty"`
+	VideoDurationMs        int64  `json:"videoDurationMs,omitempty"`
+	VideoContentDurationMs int64  `json:"videoContentDurationMs,omitempty"`
+	TailFrameResourceID    string `json:"tailFrameResourceId,omitempty"`
+	// VideoSeconds 优先取素材时长的向上取整秒数，生成结果缺少实长时取请求秒数。
 	VideoSeconds int    `json:"videoSeconds,omitempty"`
 	VideoError   string `json:"videoError,omitempty"`
 	// VideoReprocessable：视频已生成并入库，只是结果回写（如抽尾帧）失败；可重新处理已有视频，不重新生成。

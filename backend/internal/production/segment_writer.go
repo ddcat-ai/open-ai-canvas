@@ -131,6 +131,23 @@ func SegmentCondensePrompt(text string, maxChars int) string {
 
 var referenceTokenPattern = regexp.MustCompile(`(?:@?参考图|@图片)\s*([0-9]+)`)
 
+var shotTimeHeader = regexp.MustCompile(`(?m)^[ \t]*【[0-9]+(?:\.[0-9]+)?\s*[—–-]\s*([0-9]+(?:\.[0-9]+)?)\s*秒\s*[｜|]`)
+
+func ConfirmedSegmentEditPoint(prompt string, plannedMs int64) int64 {
+	if plannedMs <= 0 {
+		return 0
+	}
+	headings := shotTimeHeader.FindAllStringSubmatch(prompt, -1)
+	if len(headings) == 0 {
+		return 0
+	}
+	end, err := strconv.ParseFloat(headings[len(headings)-1][1], 64)
+	if err != nil || fmt.Sprintf("%05.2f", end) != segmentClock(plannedMs) {
+		return 0
+	}
+	return plannedMs
+}
+
 // NormalizeReferenceTokens 把参考图引用统一写成“参考图N”：与系统追加的参考图说明逐字一致，视频模型才能把名称与图片对上。
 func NormalizeReferenceTokens(text string) string {
 	return referenceTokenPattern.ReplaceAllString(text, "参考图$1")

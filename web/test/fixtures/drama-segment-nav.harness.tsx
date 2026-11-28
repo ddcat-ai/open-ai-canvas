@@ -405,11 +405,11 @@ test("查看成片和恢复空草稿不会探测后台分镜或用原片填回�
     expect(read).not.toHaveBeenCalled();
 });
 
-test("已有成片可显式按分镜顺序打开时间线，直接使用素材实际时长", async () => {
+test("从分镜打开时间线时使用各段已标记出点，旧素材使用实长", async () => {
     spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
     const read = spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/test/segment-video", release: () => {} });
     const probe = spyOn(mediaMetadata, "probeMediaUrlDurationMs");
-    const segments = [detail.segments[1], detail.segments[0]].map((segment) => ({ ...segment, videoDurationMs: segment.index === 0 ? 1700 : 2300 }));
+    const segments = [detail.segments[1], detail.segments[0]].map((segment) => ({ ...segment, videoDurationMs: segment.index === 0 ? 1700 : 2300, videoContentDurationMs: segment.index === 0 ? 1400 : undefined }));
     await act(async () =>
         root.render(
             <App>
@@ -430,8 +430,30 @@ test("已有成片可显式按分镜顺序打开时间线，直接使用素材�
     await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "从分镜开始剪辑")!.click());
     const clips = [...host.querySelectorAll('[aria-label^="选择片段 "]')];
     expect(clips.map((clip) => clip.getAttribute("aria-label"))).toEqual(["选择片段 1 第 1 段 · 场景1", "选择片段 2 第 2 段 · 场景2"]);
-    expect(host.querySelector('[aria-label="时间线播放头"]')?.getAttribute("max")).toBe("4000");
+    expect(host.querySelector('[aria-label="时间线播放头"]')?.getAttribute("max")).toBe("3700");
     expect(probe).not.toHaveBeenCalled();
+});
+
+test("段详情区分同一素材的历史剪点、当前入片时长和待测实长", async () => {
+    const sample = { ...detail.segments[0], videoSeconds: 15, videoDurationMs: 14970, videoContentDurationMs: 9200 };
+    const take = { id: "old-cut", ownerId: sample.id, kind: "video" as const, resourceId: sample.videoResourceId!, version: 1, prompt: "", source: "pipeline" as const, current: false, createdAt: "2026-01-01", durationMs: 14970, contentDurationMs: 7600 };
+    spyOn(api, "listDramaTakes").mockResolvedValue({ takes: [take] });
+    const render = (value: DramaSegment) =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <App>
+                    <Host episodeDetail={{ ...detail, segments: [value] }} />
+                </App>
+            </QueryClientProvider>,
+        );
+    await act(async () => render(sample));
+    expect(document.querySelector(".drama-sdx-facts dd")?.textContent).toBe("9.2 秒");
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="预览 V1，不切换当前版本"]')!.click());
+    expect(document.querySelector(".drama-sdx-preview-banner")?.textContent).toContain("正片标记 7.6 秒");
+    await act(async () => render({ ...sample, videoDurationMs: undefined }));
+    expect(document.querySelector(".drama-sdx-facts dd")?.textContent).toBe("已标记 9.2 秒（素材实长待测）");
+    await act(async () => render({ ...sample, videoDurationMs: undefined, videoContentDurationMs: undefined }));
+    expect(document.querySelector(".drama-sdx-facts dd")?.textContent).toBe("素材实长待测");
 });
 
 test("冲突保留正文并可人工确认，AI 新稿不会自动替换手写稿", async () => {

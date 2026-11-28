@@ -1,5 +1,6 @@
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertCircle, Check, Film, Loader2 } from "lucide-react";
+import { initialCutOutMs } from "@/lib/drama/episode-cut";
 
 import type { DramaCast, DramaSegment } from "@/services/api/drama";
 
@@ -10,6 +11,12 @@ import { aspectRatioValue, CAST_KIND_LABEL, mediaBusy, MediaThumb, useResourceMe
 export function secondsLabel(ms: number) {
     const seconds = Math.round(ms / 100) / 10;
     return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`;
+}
+
+export function segmentCutDurationLabel(segment: DramaSegment) {
+    if (!segment.videoResourceId) return "—";
+    if (!segment.videoDurationMs) return segment.videoContentDurationMs ? `已标记 ${segment.videoContentDurationMs / 1000} 秒（素材实长待测）` : "素材实长待测";
+    return `${initialCutOutMs(segment.videoDurationMs, segment.videoContentDurationMs) / 1000} 秒`;
 }
 
 export type SegmentTone = "idle" | "busy" | "ready" | "stale" | "failed" | "blocked";
@@ -89,7 +96,7 @@ export function SegmentVideo({ segment, aspectRatio, className = "", previewReso
 }
 
 /**
- * 生成依据：首帧（第 2 段起是上一段视频的最后一帧）和随请求发送的参考图。
+ * 生成依据：本段续接使用的正片尾帧和随请求发送的参考图。
  * 参考图编号与提示词里的“参考图N”一致；未附图的设定说明原因。
  */
 /** 参考图未随请求发送的原因；与后端 prepareDramaSegment 的判断一致。 */
@@ -107,13 +114,13 @@ export function SegmentInputs({ segment, castById, compact = false, frameOnly = 
     const { request } = segment;
     const frameLabel = request.tailFrameAsReference ? "开场参考" : "首帧";
     const opening = segment.index === 0 ? "开场段" : "本段独立生成";
-    const frameSource = request.firstFrameResourceId ? `第 ${segment.index} 段视频最后一帧` : request.firstFramePending ? `等第 ${segment.index} 段视频生成后取最后一帧` : `${opening}，按提示词与参考图生成`;
+    const frameSource = request.firstFrameResourceId ? `第 ${segment.index} 段正片尾帧` : request.firstFramePending ? `等待第 ${segment.index} 段正片尾帧` : `${opening}，按提示词与参考图生成`;
     return (
         <div className={`drama-sg-inputs ${compact ? "is-compact" : ""}`}>
             <Tooltip title={`${frameLabel}：${frameSource}`} mouseEnterDelay={0.3}>
                 <div className="drama-sg-input is-frame">
                     <span className="drama-sg-thumb is-frame">
-                        {request.firstFrameResourceId ? <MediaThumb resourceId={request.firstFrameResourceId} alt="上一段最后一帧" /> : <span className="drama-sg-thumb-empty">{request.firstFramePending ? "等待" : "开场"}</span>}
+                        {request.firstFrameResourceId ? <MediaThumb resourceId={request.firstFrameResourceId} alt="上一段正片尾帧" /> : <span className="drama-sg-thumb-empty">{request.firstFramePending ? "等待" : "开场"}</span>}
                         <em>{frameLabel}</em>
                     </span>
                     {compact ? null : (

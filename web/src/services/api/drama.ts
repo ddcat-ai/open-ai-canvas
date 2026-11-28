@@ -413,6 +413,7 @@ export type DramaSegment = {
     videoStatus: DramaMediaStatus;
     videoResourceId?: string;
     videoDurationMs?: number;
+    videoContentDurationMs?: number;
     tailFrameResourceId?: string;
     /** 当前视频进入成片的秒数，与成片时间线一致。 */
     videoSeconds?: number;
@@ -879,6 +880,7 @@ export type DramaTake = {
     taskId?: string;
     prompt: string;
     durationMs?: number;
+    contentDurationMs?: number;
     source: DramaTakeSource;
     current: boolean;
     createdAt: string;

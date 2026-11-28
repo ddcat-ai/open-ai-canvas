@@ -18,7 +18,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { dramaSegmentQuoteMissing, dramaSegmentVideoRequirements, dramaVideoOptionFor, SEGMENT_NO_QUOTE_HINT } from "./segment-quote";
 
 import { CAST_KIND_LABEL, formatCredits, mediaBusy, MediaThumb } from "../drama-shared";
-import { promptReady, secondsLabel, SegmentStatus, SegmentVideo, videoWaitLabel } from "./segment-parts";
+import { promptReady, secondsLabel, segmentCutDurationLabel, SegmentStatus, SegmentVideo, videoWaitLabel } from "./segment-parts";
 import { DramaTakeList, shortModelName } from "./take-list";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { buildDramaPromptReferences, DRAMA_ASSET_KIND_LABEL, DRAMA_IMAGE_REFERENCE_TOKEN } from "@/lib/drama/asset-references";
@@ -125,7 +125,7 @@ export function SegmentDialog({
     useEffect(() => {
         setPreviewTake(undefined);
     }, [segment?.id]);
-    const previewResourceId = previewTake && segment && previewTake.resourceId !== segment.videoResourceId ? previewTake.resourceId : undefined;
+    const previewResourceId = previewTake && !previewTake.current ? previewTake.resourceId : undefined;
     return (
         <AppModal
             open={Boolean(segment)}
@@ -246,7 +246,7 @@ export function SegmentDialog({
                                 <div className="drama-sdx-preview-banner" role="status">
                                     <span>
                                         正在预览 V{previewTake.version}
-                                        {previewTake.durationMs ? ` · ${secondsLabel(previewTake.durationMs).replace(/s$/, " 秒")}` : ""}
+                                        {previewTake.contentDurationMs ? ` · 正片标记 ${previewTake.contentDurationMs / 1000} 秒` : " · 全段素材"}
                                         {previewTake.model ? ` · ${shortModelName(previewTake.model)}` : ""}
                                         ，当前版本未改
                                     </span>
@@ -279,8 +279,8 @@ export function SegmentDialog({
                             ) : null}
                             <dl className="drama-sdx-facts">
                                 <div>
-                                    <dt>进入成片</dt>
-                                    <dd>{segment.videoSeconds ? `${segment.videoSeconds} 秒` : "—"}</dd>
+                                    <dt>当前版默认入片</dt>
+                                    <dd>{segmentCutDurationLabel(segment)}</dd>
                                 </div>
                                 <div>
                                     <dt>上次花费</dt>
@@ -450,7 +450,7 @@ function SegmentReceipt({ segment }: { segment: DramaSegment }) {
         {
             tone: request.firstFramePending ? "warn" : "ok",
             label: request.tailFrameAsReference ? "开场参考" : "首帧",
-            value: independent ? (segment.index === 0 ? "开场段，无首帧" : "本段独立生成，无首帧") : request.firstFrameResourceId ? `第 ${segment.index} 段视频最后一帧` : `等第 ${segment.index} 段视频生成`,
+            value: independent ? (segment.index === 0 ? "开场段，无首帧" : "本段独立生成，无首帧") : request.firstFrameResourceId ? `第 ${segment.index} 段正片尾帧` : `等待第 ${segment.index} 段正片尾帧`,
         },
         { tone: "info", label: "生成方式", value: OPERATION_LABEL[request.operation] },
         { tone: "info", label: "时长", value: `${request.seconds || Math.round(segment.durationMs / 1000)} 秒${request.maxVideoSeconds ? `（模型单次最长 ${request.maxVideoSeconds} 秒）` : ""}` },
@@ -741,7 +741,7 @@ function SegmentPrompt({
                         </button>
                     </div>
                     <div className="drama-sdx-prefix-refs">
-                        {request.firstFramePending || request.firstFrameResourceId ? <span className="drama-sdx-prefix-ref is-frame">{request.tailFrameAsReference ? "开场参考" : "首帧"} · 上一段最后一帧</span> : null}
+                        {request.firstFramePending || request.firstFrameResourceId ? <span className="drama-sdx-prefix-ref is-frame">{request.tailFrameAsReference ? "开场参考" : "首帧"} · 上一段正片尾帧</span> : null}
                         {request.references.map((ref, index) => {
                             const resourceId = ref.resourceId || castById.get(ref.castId)?.imageResourceId;
                             const caption = `${attachmentsOnly ? ref.name : `${ref.label}：${ref.name}`} · ${ref.sent ? "随请求发送" : "未附图，按文字设定生成"}`;

@@ -30,6 +30,7 @@ type dramaRevisionPayload struct {
 	NovelDialogueMode string `json:"novelDialogueMode,omitempty"`
 	TimingFailed      bool   `json:"timingFailed,omitempty"`
 	Seconds           int    `json:"seconds,omitempty"`
+	ContentDurationMs int64  `json:"contentDurationMs,omitempty"`
 	// MaxChars 是本次撰稿的实际正文上限，已扣除请求头并受制作台字数上限约束。
 	MaxChars int `json:"maxChars,omitempty"`
 	// Condensed 是本次撰写已做的自动精简次数。
@@ -194,7 +195,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 			role = "reference_image"
 			header = append(header, dramaTailReferenceHeader)
 		} else {
-			header = append(header, "首帧图为上一段视频的最后一帧。")
+			header = append(header, "首帧图为上一段正片的尾帧。")
 		}
 		request.FirstFramePending = previous.VideoStatus != model.DramaMediaReady || previous.TailFrameResourceID == ""
 		if !request.FirstFramePending {
@@ -644,7 +645,11 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 			}
 			return nil, true, nil
 		}
-		payload, _ := json.Marshal(dramaRevisionPayload{Revision: segment.Revision, Seconds: request.Seconds})
+		videoTiming := dramaRevisionPayload{Revision: segment.Revision, Seconds: request.Seconds}
+		if strings.TrimSpace(segment.VideoPromptOverride) == "" {
+			videoTiming.ContentDurationMs = segment.PromptContentDurationMs
+		}
+		payload, _ := json.Marshal(videoTiming)
 		job.PayloadJSON = string(payload)
 		input := map[string]any{"config": config, "referenceImages": refs, "metadata": metadata}
 		if len(audios) > 0 {
@@ -665,7 +670,7 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
 		return err
 	}
-	// 入库秒数与成片拼接优先跟资源实测时长对齐（与画布采用路径一致）；探测不到时回退请求秒数。
+	// 入库时优先记素材实长，探测不到时保留请求时长。
 	durationMs := int64(payload.Seconds) * 1000
 	seconds := payload.Seconds
 	if resource, resErr := r.s.repo.ResourceForUser(r.project.UserID, resourceID); resErr == nil && resource != nil && resource.DurationMs > 0 {
@@ -679,34 +684,35 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 		return err
 	}
 	current := err == nil && segment.Revision == payload.Revision
-	// 抽尾帧在后台进行，本函数每轮都会重入：段视频已是这条结果时说明版本记录与入库已经做过。
-	if !current || segment.VideoResourceID != resourceID {
-		if err := r.s.repo.CreateDramaTake(&model.DramaTake{ID: newID(), ProjectID: r.project.ID, OwnerID: job.ShotID, Kind: "video", ResourceID: resourceID, TaskID: task.ID, Prompt: task.Prompt, DurationMs: durationMs, CreatedAt: time.Now()}); err != nil {
+	sameOutput := current && segment.VideoResourceID == resourceID && segment.VideoContentDurationMs == payload.ContentDurationMs
+	if !sameOutput {
+		if err := r.s.repo.CreateDramaTake(&model.DramaTake{ID: newID(), ProjectID: r.project.ID, OwnerID: job.ShotID, Kind: "video", ResourceID: resourceID, TaskID: task.ID, Prompt: task.Prompt, DurationMs: durationMs, ContentDurationMs: payload.ContentDurationMs, CreatedAt: time.Now()}); err != nil {
 			return err
 		}
 	}
 	if !current {
 		return nil
 	}
-	if segment.VideoResourceID != resourceID {
+	if !sameOutput {
 		// Persist the paid output before local post-processing. Retrying only reopens this task's result.
 		// 换成新视频时清掉旧尾帧，旧尾帧不能当作新视频的最后一帧。
-		if _, err := r.s.repo.UpdateDramaSegmentRevision(segment.ID, payload.Revision, map[string]any{"video_resource_id": resourceID, "video_seconds": seconds, "tail_frame_resource_id": ""}); err != nil {
+		if _, err := r.s.repo.UpdateDramaSegmentRevision(segment.ID, payload.Revision, map[string]any{"video_resource_id": resourceID, "video_seconds": seconds, "video_content_duration_ms": payload.ContentDurationMs, "tail_frame_resource_id": ""}); err != nil {
 			return err
 		}
-		segment.VideoResourceID, segment.TailFrameResourceID = resourceID, ""
+		segment.VideoResourceID, segment.VideoContentDurationMs, segment.TailFrameResourceID = resourceID, payload.ContentDurationMs, ""
 	}
 	if segment.TailFrameResourceID == "" {
-		if err := r.s.takeDramaTailFailure(resourceID); err != nil {
+		tailKey := dramaTailSourceKey(resourceID, payload.ContentDurationMs)
+		if err := r.s.takeDramaTailFailure(tailKey); err != nil {
 			return err
 		}
-		s, userID, segmentID, revision := r.s, r.project.UserID, segment.ID, payload.Revision
-		s.startDramaTail(resourceID, func() error {
-			tail, err := s.extractDramaTailFrame(userID, resourceID)
+		s, userID, source := r.s, r.project.UserID, *segment
+		s.startDramaTail(tailKey, func() error {
+			tail, err := s.extractDramaTailFrame(userID, resourceID, payload.ContentDurationMs)
 			if err != nil {
 				return err
 			}
-			_, err = s.repo.SetDramaSegmentTail(segmentID, revision, resourceID, tail)
+			_, err = s.repo.UpdateDramaSegmentTail(source, map[string]any{"tail_frame_resource_id": tail})
 			return err
 		})
 		// 后台执行器可能已同步跑完（测试），或上一轮已抽好：重读一次，抽完就在本轮收尾。
@@ -715,11 +721,11 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 		} else if err != nil {
 			return err
 		}
-		if segment.Revision != payload.Revision || segment.VideoResourceID != resourceID {
+		if segment.Revision != payload.Revision || segment.VideoResourceID != resourceID || segment.VideoContentDurationMs != payload.ContentDurationMs {
 			return nil
 		}
 		if segment.TailFrameResourceID == "" {
-			if err := r.s.takeDramaTailFailure(resourceID); err != nil {
+			if err := r.s.takeDramaTailFailure(tailKey); err != nil {
 				return err
 			}
 			return &dramaSyncDeferred{err: &dramaPendingTail{resourceID: resourceID}}
@@ -800,14 +806,21 @@ func (s *Service) ReprocessDramaSegmentVideo(userID, projectID, episodeID string
 // dramaTailDownloadTimeout 是抽尾帧前读取段视频的上限；超时转为可重新处理的失败，而不是一直“生成中”。
 const dramaTailDownloadTimeout = 3 * time.Minute
 
-func (s *Service) extractDramaTailFrame(userID, resourceID string) (string, error) {
+func dramaTailSourceKey(resourceID string, contentDurationMs int64) string {
+	if contentDurationMs > 0 {
+		return resourceID + ":cut:" + strconv.FormatInt(contentDurationMs, 10)
+	}
+	return resourceID
+}
+
+func (s *Service) extractDramaTailFrame(userID, resourceID string, contentDurationMs int64) (string, error) {
 	if s.dramaTailFrameHook != nil {
-		return s.dramaTailFrameHook(userID, resourceID)
+		return s.dramaTailFrameHook(userID, resourceID, contentDurationMs)
 	}
 	var tail string
 	err := s.withDramaVideoFile(userID, resourceID, func(resource *model.Resource, input string) error {
 		var saveErr error
-		tail, saveErr = s.saveDramaTailFrame(userID, resource, input)
+		tail, saveErr = s.saveDramaTailFrame(userID, resource, input, contentDurationMs)
 		return saveErr
 	})
 	return tail, err
@@ -821,15 +834,15 @@ type dramaVideoFacts struct {
 }
 
 // inspectDramaVideo 下载一次视频，抽取尾帧并探测时长与音轨；用于把画布上的视频采用为剧情段。
-func (s *Service) inspectDramaVideo(userID string, resource *model.Resource) (dramaVideoFacts, error) {
+func (s *Service) inspectDramaVideo(userID string, resource *model.Resource, contentDurationMs int64) (dramaVideoFacts, error) {
 	facts := dramaVideoFacts{DurationMs: resource.DurationMs}
 	if s.dramaTailFrameHook != nil {
-		tail, err := s.dramaTailFrameHook(userID, resource.ID)
+		tail, err := s.dramaTailFrameHook(userID, resource.ID, contentDurationMs)
 		facts.TailResourceID = tail
 		return facts, err
 	}
 	err := s.withDramaVideoFile(userID, resource.ID, func(opened *model.Resource, input string) error {
-		tail, err := s.saveDramaTailFrame(userID, opened, input)
+		tail, err := s.saveDramaTailFrame(userID, opened, input, contentDurationMs)
 		if err != nil {
 			return err
 		}
@@ -889,8 +902,7 @@ func (s *Service) withDramaVideoFile(userID, resourceID string, fn func(resource
 	return fn(resource, input)
 }
 
-// saveDramaTailFrame 用 ffmpeg 取本地视频的最后一帧并保存为图片资源。
-func (s *Service) saveDramaTailFrame(userID string, resource *model.Resource, input string) (string, error) {
+func (s *Service) saveDramaTailFrame(userID string, resource *model.Resource, input string, contentDurationMs int64) (string, error) {
 	ffmpegBin, err := renderFfmpegBinary()
 	if err != nil {
 		return "", fmt.Errorf("抽取尾帧失败：%w", err)
@@ -903,8 +915,15 @@ func (s *Service) saveDramaTailFrame(userID string, resource *model.Resource, in
 	output := filepath.Join(dir, "tail.png")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	// Decode every remaining frame and update the same output, so the saved image is the actual final frame.
-	cmd := exec.CommandContext(ctx, ffmpegBin, "-hide_banner", "-loglevel", "error", "-sseof", "-1", "-i", input, "-an", "-update", "1", "-y", output)
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if contentDurationMs > 0 {
+		end := strconv.FormatFloat(float64(contentDurationMs)/1000, 'f', 3, 64)
+		filter := "trim=end=" + end + ",tpad=stop_mode=clone:stop=-1,trim=start=" + end
+		args = append(args, "-i", input, "-vf", filter, "-frames:v", "1")
+	} else {
+		args = append(args, "-sseof", "-1", "-i", input)
+	}
+	cmd := exec.CommandContext(ctx, ffmpegBin, append(args, "-an", "-update", "1", "-y", output)...)
 	hideCommandWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		detail := strings.TrimSpace(string(out))
@@ -922,7 +941,7 @@ func (s *Service) saveDramaTailFrame(userID string, resource *model.Resource, in
 	if err != nil {
 		return "", err
 	}
-	saved, err := s.UploadResourceFile(userID, "tail.png", info.Size(), "image", resource.Width, resource.Height, 0, image, "drama-tail:"+resource.ID)
+	saved, err := s.UploadResourceFile(userID, "tail.png", info.Size(), "image", resource.Width, resource.Height, 0, image, "drama-tail:"+dramaTailSourceKey(resource.ID, contentDurationMs))
 	if err != nil {
 		return "", err
 	}

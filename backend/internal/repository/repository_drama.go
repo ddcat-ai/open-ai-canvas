@@ -606,7 +606,11 @@ func (r *Repository) DramaShot(projectID string, id string) (*model.DramaShot, e
 func (r *Repository) CreateDramaTake(take *model.DramaTake) error {
 	if take.TaskID != "" {
 		var count int64
-		if err := r.db.Model(&model.DramaTake{}).Where("task_id = ? AND owner_id = ? AND kind = ?", take.TaskID, take.OwnerID, take.Kind).Count(&count).Error; err != nil {
+		query := r.db.Model(&model.DramaTake{}).Where("task_id = ? AND owner_id = ? AND kind = ?", take.TaskID, take.OwnerID, take.Kind)
+		if take.Kind == "video" {
+			query = query.Where("resource_id = ? AND COALESCE(content_duration_ms, 0) = ?", take.ResourceID, take.ContentDurationMs)
+		}
+		if err := query.Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
@@ -1266,12 +1270,11 @@ func (r *Repository) UpdateDramaSegmentRevision(id string, revision int64, field
 	return result.RowsAffected > 0, result.Error
 }
 
-// SetDramaSegmentTail 写入后台抽好的尾帧：只在段版本未变、段视频仍是抽取的那一条且尚无尾帧时生效，
-// 迟到的旧视频尾帧不会落到新视频上。
-func (r *Repository) SetDramaSegmentTail(id string, revision int64, videoResourceID string, tailResourceID string) (bool, error) {
+func (r *Repository) UpdateDramaSegmentTail(source model.DramaSegment, fields map[string]any) (bool, error) {
+	fields["updated_at"] = time.Now()
 	result := r.db.Model(&model.DramaSegment{}).
-		Where("id = ? AND revision = ? AND video_resource_id = ? AND tail_frame_resource_id = ''", id, revision, videoResourceID).
-		Updates(map[string]any{"tail_frame_resource_id": tailResourceID, "updated_at": time.Now()})
+		Where("id = ? AND revision = ? AND video_resource_id = ? AND COALESCE(video_content_duration_ms, 0) = ? AND tail_frame_resource_id = ''", source.ID, source.Revision, source.VideoResourceID, source.VideoContentDurationMs).
+		Updates(fields)
 	return result.RowsAffected > 0, result.Error
 }
 

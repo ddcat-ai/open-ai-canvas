@@ -173,28 +173,3 @@ func (settings StoryboardSettings) PlanWrittenTiming(shots []ScriptShot, locked 
 	}
 	return durations, segments, nil
 }
-
-func FitSegmentPromptTiming(shots []SegmentShot, seconds int, settings StoryboardSettings) {
-	_, ceiling := settings.BoundsMs()
-	var total, room int64
-	for _, shot := range shots {
-		total += shot.DurationMs
-		room += max(0, ceiling-shot.DurationMs)
-	}
-	padding := int64(seconds)*1000 - total
-	if total <= 0 || padding <= 0 {
-		return
-	}
-	withinPacing := min(room, padding)
-	var elapsed, elapsedRoom, allocated int64
-	for index := range shots {
-		elapsed += shots[index].DurationMs
-		elapsedRoom += max(0, ceiling-shots[index].DurationMs)
-		next := (padding - withinPacing) * elapsed / total
-		if room > 0 {
-			next += withinPacing * elapsedRoom / room
-		}
-		shots[index].DurationMs += next - allocated
-		allocated = next
-	}
-}

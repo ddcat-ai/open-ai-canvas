@@ -52,6 +52,21 @@ func TestSceneBoundariesApplyAcrossSourcesAndModelSlots(t *testing.T) {
 	}
 }
 
+func TestConfirmedSegmentEditPointUsesFinalWrittenCut(t *testing.T) {
+	for _, sample := range []struct {
+		prompt string
+		want   int64
+	}{
+		{"【00.00—02.00秒｜镜头一】\n【2–7.5秒｜镜头二】\n其后至10秒是尾柄。", 7500},
+		{"【00.00—07.50秒｜镜头一】\n【07.50—10.00秒｜镜头二】", 0},
+		{"镜中人物看向站台，列车在7.5秒离开。", 0},
+	} {
+		if got := ConfirmedSegmentEditPoint(sample.prompt, 7500); got != sample.want {
+			t.Fatalf("confirmed edit point %d, want %d for %q", got, sample.want, sample.prompt)
+		}
+	}
+}
+
 func TestSceneBoundaryChargesBothRequestsAndKeepsWrittenCuts(t *testing.T) {
 	model := DurationOptions{Values: []int{5, 10, 15}}
 	settings := StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 10}
@@ -262,14 +277,6 @@ func TestEpisodeBudgetPreservesWordsAndUsesModelSlots(t *testing.T) {
 	}
 	if _, _, err := settings.PlanEpisodeTiming(shots[:1], 20, model); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "30.0 秒") {
 		t.Fatalf("request padding must count against even a short script, got %v", err)
-	}
-}
-
-func TestSegmentPromptPaddingFollowsShotLengths(t *testing.T) {
-	shots := []SegmentShot{{DurationMs: 2000}, {DurationMs: 3000}, {DurationMs: 1000}}
-	FitSegmentPromptTiming(shots, 9, StoryboardSettings{Pacing: PacingRapid})
-	if shots[0].DurationMs != 3000 || shots[1].DurationMs != 3000 || shots[2].DurationMs != 3000 {
-		t.Fatalf("head, dialogue, and reaction beats must share model padding: %+v", shots)
 	}
 }
 

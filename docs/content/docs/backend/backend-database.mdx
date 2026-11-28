@@ -5,6 +5,12 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 短剧段视频剪辑出点（Schema 118）
+
+`drama_segments.prompt_content_duration_ms` 记录自动段稿中与分镜吻合的末镜出点，`video_content_duration_ms` 对应当前采用的视频。`drama_takes.content_duration_ms` 随视频版本保存，切换版本时一并恢复。单位为毫秒，媒体实长仍取自资源。已有记录字段可空，创建剪辑时沿用其完整素材时长。
+
+升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。SQLite 和 PostgreSQL 均只增加可空列。回退时恢复匹配旧版的备份。
+
 ## 短剧制作设置方案（Schema 117）
 
 `drama_settings_presets` 为每个账号保存具名的制作设置。`user_id` 标识所有者，`name` 在账号内唯一。`settings_json` 保存完整制作参数和模型、技能引用，`budget_microcredits` 保存预算上限，`created_at` 与 `updated_at` 记录首次保存和最近修改时间。列表按账号和最近修改时间建索引。导入分享文件会在接收方账号下创建独立记录。

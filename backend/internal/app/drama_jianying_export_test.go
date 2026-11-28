@@ -38,7 +38,7 @@ func jianyingExportFixture(t *testing.T) (*Service, *gorm.DB) {
 		&model.DramaProduction{ProjectID: "project", UserID: "owner", SettingsJSON: `{"aspectRatio":"9:16"}`},
 		&model.DramaEpisode{ID: "episode", ProjectID: "project", Number: 1},
 		&model.DramaEpisode{ID: "foreign-episode", ProjectID: "other", Number: 1},
-		&model.DramaSegment{ID: "s0", ProjectID: "project", EpisodeID: "episode", SegmentIndex: 0, VideoStatus: model.DramaMediaReady, VideoResourceID: "r0", VideoSeconds: 3},
+		&model.DramaSegment{ID: "s0", ProjectID: "project", EpisodeID: "episode", SegmentIndex: 0, VideoStatus: model.DramaMediaReady, VideoResourceID: "r0", VideoSeconds: 3, VideoContentDurationMs: 2000},
 		&model.DramaSegment{ID: "s1", ProjectID: "project", EpisodeID: "episode", SegmentIndex: 1, VideoStatus: model.DramaMediaFailed},
 		&model.DramaSegment{ID: "s2", ProjectID: "project", EpisodeID: "episode", SegmentIndex: 2, VideoStatus: model.DramaMediaStale, VideoResourceID: "r2", VideoSeconds: 3},
 		&model.DramaSegment{ID: "s3", ProjectID: "project", EpisodeID: "episode", SegmentIndex: 3, VideoStatus: model.DramaMediaReady, VideoResourceID: "r3", VideoSeconds: 4},
@@ -77,7 +77,7 @@ func TestDramaJianyingPreviewAndStreamMatchReviewedMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.TotalSegments != 4 || preview.AvailableSegments != 3 || preview.MissingSegments != 1 || preview.StaleSegments != 1 || preview.DurationMs != 12500 || preview.MediaBytes != 21 || preview.CaptionCount != 4 {
+	if preview.TotalSegments != 4 || preview.AvailableSegments != 3 || preview.MissingSegments != 1 || preview.StaleSegments != 1 || preview.DurationMs != 12000 || preview.MediaBytes != 21 || preview.CaptionCount != 4 {
 		t.Fatalf("preview: %+v", preview)
 	}
 	if preview.DraftRoot != `C:\Users\导演\Drafts` || !preview.Segments[3].DurationEstimated || len(preview.Warnings) != 4 {
@@ -137,7 +137,7 @@ func TestDramaJianyingPreviewAndStreamMatchReviewedMedia(t *testing.T) {
 	if err := json.Unmarshal(files[folder+"/draft_content.json"], &content); err != nil {
 		t.Fatal(err)
 	}
-	if content.Duration != 12_500_000 || len(content.Materials.Videos) != 3 {
+	if content.Duration != 12_000_000 || len(content.Materials.Videos) != 3 {
 		t.Fatal("duration or clip count mismatch")
 	}
 	for index, material := range content.Materials.Videos {
@@ -153,7 +153,7 @@ func TestDramaJianyingPreviewAndStreamMatchReviewedMedia(t *testing.T) {
 		}
 	}
 	srt := string(files[folder+"/台词字幕.srt"])
-	for _, want := range []string{"00:00:00,000 --> 00:00:01,875\n先一句", "00:00:01,875 --> 00:00:02,500\n后一句", "00:00:02,500 --> 00:00:08,500\n旧版本台词", "00:00:08,500 --> 00:00:12,500\n估算"} {
+	for _, want := range []string{"00:00:00,000 --> 00:00:01,500\n先一句", "00:00:01,500 --> 00:00:02,000\n后一句", "00:00:02,000 --> 00:00:08,000\n旧版本台词", "00:00:08,000 --> 00:00:12,000\n估算"} {
 		if !strings.Contains(srt, want) {
 			t.Fatalf("SRT range mismatch: %s", srt)
 		}

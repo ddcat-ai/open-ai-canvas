@@ -244,6 +244,7 @@ func (s *Service) DramaTakes(userID, projectID, ownerID, kind string) (map[strin
 		return nil, BadAuthRequest("请指定要查看版本的对象")
 	}
 	current := ""
+	var currentContentMs int64
 	switch kind {
 	case "cast":
 		cast, err := s.repo.DramaCast(project.ID, ownerID)
@@ -256,7 +257,7 @@ func (s *Service) DramaTakes(userID, projectID, ownerID, kind string) (map[strin
 		if err != nil {
 			return nil, err
 		}
-		current = segment.VideoResourceID
+		current, currentContentMs = segment.VideoResourceID, segment.VideoContentDurationMs
 	case "final":
 		episode, err := s.repo.DramaEpisode(project.ID, ownerID)
 		if err != nil {
@@ -289,11 +290,11 @@ func (s *Service) DramaTakes(userID, projectID, ownerID, kind string) (map[strin
 	for _, take := range takes {
 		view := DramaTakeView{
 			ID: take.ID, OwnerID: take.OwnerID, Kind: take.Kind, Version: take.Version, ResourceID: take.ResourceID, TaskID: take.TaskID,
-			Prompt: truncateRunes(take.Prompt, 300), DurationMs: take.DurationMs, Source: dramaTakeSource(take, taskProjects, project.ID),
+			Prompt: truncateRunes(take.Prompt, 300), DurationMs: take.DurationMs, ContentDurationMs: take.ContentDurationMs, Source: dramaTakeSource(take, taskProjects, project.ID),
 			CreatedAt: take.CreatedAt.Format(time.RFC3339), Model: taskModels[take.TaskID],
 		}
 		// 同一资源可能有多条版本记录（例如重复采用），只把最新一条标为当前。
-		if !currentMarked && current != "" && take.ResourceID == current {
+		if !currentMarked && current != "" && take.ResourceID == current && take.ContentDurationMs == currentContentMs {
 			view.Current, currentMarked = true, true
 		}
 		views = append(views, view)
@@ -337,10 +338,14 @@ type dramaSegmentAdoption struct {
 	resource       *model.Resource
 	task           *model.Task
 	cascadeThrough int
-	unchanged      bool
 	// reuseTake 为 true 时只切换当前视频，不新建版本记录（用于把历史版本设为当前）。
-	reuseTake  bool
-	durationMs int64
+	reuseTake         bool
+	durationMs        int64
+	contentDurationMs int64
+}
+
+func (plan *dramaSegmentAdoption) unchanged() bool {
+	return plan.segment.VideoStatus == model.DramaMediaReady && plan.segment.VideoResourceID == plan.resource.ID && plan.segment.VideoContentDurationMs == plan.contentDurationMs
 }
 
 func (s *Service) prepareDramaSegmentAdoption(userID, projectID, episodeID string, index int, req AdoptDramaSegmentVideoRequest) (*dramaSegmentAdoption, error) {
@@ -407,7 +412,6 @@ func (s *Service) prepareDramaSegmentAdoption(userID, projectID, episodeID strin
 	}
 	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, cascadeThrough: cascadeThrough, durationMs: resource.DurationMs}
 	plan.task = s.dramaCanvasSourceTask(userID, req.TaskID, resource.ID)
-	plan.unchanged = segment.VideoResourceID == resource.ID && segment.VideoStatus == model.DramaMediaReady
 	return plan, nil
 }
 
@@ -425,7 +429,7 @@ func (s *Service) AdoptDramaSegmentVideo(userID, projectID, episodeID string, in
 		return nil, err
 	}
 	result, err := s.applyDramaSegmentAdoption(plan, true)
-	if err != nil || plan.unchanged {
+	if err != nil || plan.unchanged() {
 		return result, err
 	}
 	segment, err := s.repo.DramaSegment(plan.project.ID, plan.segment.ID)
@@ -461,7 +465,7 @@ func (s *Service) RestoreDramaSegmentTake(userID, projectID, episodeID string, i
 			result["restored"] = adopted
 		}
 	}
-	if err != nil || plan.unchanged {
+	if err != nil || plan.unchanged() {
 		return result, err
 	}
 	segment, err := s.repo.DramaSegment(plan.project.ID, plan.segment.ID)
@@ -544,11 +548,10 @@ func (s *Service) prepareDramaSegmentTakeRestore(userID, projectID, episodeID st
 	if durationMs <= 0 {
 		durationMs = take.DurationMs
 	}
-	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, reuseTake: true, durationMs: durationMs}
+	plan := &dramaSegmentAdoption{project: project, production: productionRow, episode: episode, segment: *segment, resource: resource, reuseTake: true, durationMs: durationMs, contentDurationMs: take.ContentDurationMs}
 	if take.TaskID != "" {
 		plan.task = s.dramaCanvasSourceTask(userID, take.TaskID, resource.ID)
 	}
-	plan.unchanged = segment.VideoResourceID == resource.ID && segment.VideoStatus == model.DramaMediaReady
 	return plan, nil
 }
 
@@ -556,7 +559,7 @@ func (s *Service) prepareDramaSegmentTakeRestore(userID, projectID, episodeID st
 // 只唤醒调度；暂停中的作品在用户继续制作后补抽尾帧并重新合成。
 func (s *Service) applyDramaSegmentAdoption(plan *dramaSegmentAdoption, resume bool) (map[string]any, error) {
 	result := map[string]any{"adopted": false, "requeued": 0, "paused": plan.production.Status == model.DramaStatusPaused}
-	if plan.unchanged {
+	if plan.unchanged() {
 		result["unchanged"] = true
 		return result, nil
 	}
@@ -577,7 +580,7 @@ func (s *Service) applyDramaSegmentAdoption(plan *dramaSegmentAdoption, resume b
 			return nil, err
 		}
 	}
-	fields := map[string]any{"video_resource_id": plan.resource.ID, "video_seconds": seconds, "tail_frame_resource_id": "", "video_status": model.DramaMediaReady, "video_error": ""}
+	fields := map[string]any{"video_resource_id": plan.resource.ID, "video_seconds": seconds, "video_content_duration_ms": plan.contentDurationMs, "tail_frame_resource_id": "", "video_status": model.DramaMediaReady, "video_error": ""}
 	adopted, requeued, err := s.repo.AdoptDramaSegmentVideo(plan.segment, fields, plan.cascadeThrough)
 	if err != nil {
 		return nil, err
@@ -616,7 +619,7 @@ func (s *Service) backfillDramaSegmentTail(userID string, segment model.DramaSeg
 	var fields map[string]any
 	if resource == nil || err != nil {
 		fields = map[string]any{"video_status": model.DramaMediaFailed, "video_error": "采用的视频已不存在，请重新采用或重新生成本段"}
-	} else if facts, inspectErr := s.inspectDramaVideo(userID, resource); inspectErr != nil {
+	} else if facts, inspectErr := s.inspectDramaVideo(userID, resource, segment.VideoContentDurationMs); inspectErr != nil {
 		fields = map[string]any{"video_status": model.DramaMediaFailed, "video_error": truncateRunes("采用的视频处理失败："+inspectErr.Error(), 500)}
 	} else {
 		seconds := segment.VideoSeconds
@@ -629,7 +632,7 @@ func (s *Service) backfillDramaSegmentTail(userID string, segment model.DramaSeg
 			fields = map[string]any{"tail_frame_resource_id": facts.TailResourceID, "video_seconds": seconds, "video_error": ""}
 		}
 	}
-	_, err = s.repo.UpdateDramaSegmentRevision(segment.ID, segment.Revision, fields)
+	_, err = s.repo.UpdateDramaSegmentTail(segment, fields)
 	return err
 }
 

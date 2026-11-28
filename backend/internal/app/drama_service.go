@@ -1195,7 +1195,7 @@ func buildDramaSegmentViews(settings DramaSettings, drafts []dramaSegmentDraft, 
 			view.ID, view.Revision, view.UpdatedAt = row.ID, row.Revision, row.UpdatedAt.Format(time.RFC3339)
 			view.Generated, view.PromptError = strings.TrimSpace(row.VideoPrompt), row.PromptError
 			view.VideoStatus, view.VideoResourceID, view.TailFrameResourceID, view.VideoError = row.VideoStatus, row.VideoResourceID, row.TailFrameResourceID, row.VideoError
-			view.VideoSeconds = row.VideoSeconds
+			view.VideoSeconds, view.VideoContentDurationMs = row.VideoSeconds, row.VideoContentDurationMs
 			view.VideoModel = segmentVideoChoice(row, settings.Models.Video)
 			view.PromptStatus = firstNonEmpty(row.PromptStatus, "queued")
 			if override := strings.TrimSpace(row.VideoPromptOverride); override != "" {

@@ -214,12 +214,14 @@ const DramaPromptConflict = "conflict"
 const DramaPromptReview = "review"
 
 type DramaSegment struct {
-	PromptSeconds int    `json:"promptSeconds"`
-	Revision      int64  `json:"revision"`
-	ID            string `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID     string `json:"projectId" gorm:"index;size:36"`
-	EpisodeID     string `json:"episodeId" gorm:"size:36;uniqueIndex:idx_drama_segments_episode_index,priority:1"`
-	SegmentIndex  int    `json:"segmentIndex" gorm:"uniqueIndex:idx_drama_segments_episode_index,priority:2"`
+	PromptContentDurationMs int64  `json:"-"`
+	VideoContentDurationMs  int64  `json:"videoContentDurationMs,omitempty"`
+	PromptSeconds           int    `json:"promptSeconds"`
+	Revision                int64  `json:"revision"`
+	ID                      string `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID               string `json:"projectId" gorm:"index;size:36"`
+	EpisodeID               string `json:"episodeId" gorm:"size:36;uniqueIndex:idx_drama_segments_episode_index,priority:1"`
+	SegmentIndex            int    `json:"segmentIndex" gorm:"uniqueIndex:idx_drama_segments_episode_index,priority:2"`
 	// VideoPrompt 是文本模型按镜头表撰写的完整视频提示词；PromptStatus 为空表示待撰写。
 	VideoPrompt  string `json:"videoPrompt" gorm:"type:text"`
 	PromptStatus string `json:"promptStatus" gorm:"size:16;index"`
@@ -251,16 +253,17 @@ type DramaReferenceImage struct {
 
 // DramaTake 保存每个产物的全部版本：角色/场景参考图（cast）、剧情段视频（video）与成片（final）。
 type DramaTake struct {
-	ID         string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID  string    `json:"projectId" gorm:"index;size:36"`
-	OwnerID    string    `json:"ownerId" gorm:"size:36;index:idx_drama_takes_owner_kind,priority:1"`
-	Kind       string    `json:"kind" gorm:"size:16;index:idx_drama_takes_owner_kind,priority:2"`
-	Version    int       `json:"version"`
-	ResourceID string    `json:"resourceId" gorm:"size:36"`
-	TaskID     string    `json:"taskId" gorm:"size:36"`
-	Prompt     string    `json:"prompt" gorm:"type:text"`
-	DurationMs int64     `json:"durationMs"`
-	CreatedAt  time.Time `json:"createdAt"`
+	ID                string    `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID         string    `json:"projectId" gorm:"index;size:36"`
+	OwnerID           string    `json:"ownerId" gorm:"size:36;index:idx_drama_takes_owner_kind,priority:1"`
+	Kind              string    `json:"kind" gorm:"size:16;index:idx_drama_takes_owner_kind,priority:2"`
+	Version           int       `json:"version"`
+	ResourceID        string    `json:"resourceId" gorm:"size:36"`
+	TaskID            string    `json:"taskId" gorm:"size:36"`
+	Prompt            string    `json:"prompt" gorm:"type:text"`
+	DurationMs        int64     `json:"durationMs"`
+	ContentDurationMs int64     `json:"contentDurationMs,omitempty"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 // DramaJob 是调度队列中的一项工作；任务创建延迟到派发时，保证使用最新数据。
