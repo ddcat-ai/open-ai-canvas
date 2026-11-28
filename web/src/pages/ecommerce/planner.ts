@@ -285,6 +285,29 @@ export function commercePerformanceAngleCategory(angle: string): string {
     return commercePerformanceAnglePattern.exec(repairCommercePerformanceAngle(angle || "", false))?.[1] || "";
 }
 
+const commerceComponentTypes = ["卖点总览", "标题导语", "细节放大窗", "场景注释", "侧栏目录", "规格卡", "步骤编号", "双栏对照", "图标组", "留白收束", "无文字陈列"];
+const commerceComponentAliases = new Map([
+    ["引线标注", "场景注释"],
+    ["剖面示意", "细节放大窗"],
+    ["双栏编辑网格变体", "双栏对照"],
+]);
+const commerceComponentMinLength = 8;
+const commerceComponentExample = "标题导语｜左上放主标题，副标题下方留白，手机端分两级阅读";
+
+function parseCommerceComponent(value = "") {
+    const separator = value.search(/[｜|：:]/);
+    const label = separator < 0 ? "" : value.slice(0, separator).trim();
+    const description = value
+        .slice(separator + 1)
+        .trim()
+        .replace(/\s+/g, " ");
+    const alias = commerceComponentAliases.get(label);
+    let type = alias || label;
+    if (separator < 0 && (description.includes("参数卡") || (description.includes("参数") && description.includes("卡片")))) type = "规格卡";
+    if (!commerceComponentTypes.includes(type)) return;
+    return { type, description: alias ? `${label}：${description}` : description, length: Array.from(description.replace(/\s/g, "")).length };
+}
+
 /**
  * A nine-page detail set must read as a designed product story, not nine
  * copies of one shot. Keep this deterministic so a model cannot silently
@@ -298,11 +321,13 @@ export function assertCommerceDetailRhythm(plan: EcommercePlan, draft: Ecommerce
     if (plan.images.filter((image) => closeupPattern.test(commerceRhythmText(image))).length < 2) throw new Error("九张详情图至少需要两张局部近景或细节特写，请重新策划");
     if (new Set(plan.images.map((image) => image.goal.trim().replace(/\s+/g, " ")).filter(Boolean)).size < 3) throw new Error("九张详情图至少需要三种不同的购买目标或使用场景，请重新策划");
     if (new Set(plan.images.map((image) => image.composition.trim().replace(/\s+/g, " ")).filter(Boolean)).size < 3) throw new Error("九张详情图至少需要三种不同的机位与构图，请重新策划");
-    if (
-        plan.images.every((image) => commerceAllowsText(draft, image.imageType)) &&
-        new Set(plan.images.map((image) => /^(卖点总览|标题导语|细节放大窗|场景注释|侧栏目录|规格卡|步骤编号|双栏对照|图标组|留白收束)[｜:：]/.exec(image.informationComponent?.trim() || "")?.[1]).filter(Boolean)).size < 4
-    ) {
-        throw new Error("九张详情图至少需要四种不同的信息组件版式，请重新策划");
+    if (plan.images.every((image) => commerceAllowsText(draft, image.imageType))) {
+        const types = new Set<string>();
+        for (const image of plan.images) {
+            const component = parseCommerceComponent(image.informationComponent);
+            if (component && component.length >= commerceComponentMinLength && component.type !== "无文字陈列") types.add(component.type);
+        }
+        if (types.size < 4) throw new Error(`九张详情图至少需要四种不同的信息组件版式，当前有 ${types.size} 种有文字版式，请重新策划`);
     }
 }
 
@@ -478,7 +503,7 @@ export function plannerPrompt(draft: EcommerceDraft, skillPrompt = "", random: (
     const countInstruction = `${detailReference ? "images 数量必须等于参考长图实际识别的屏数，范围1到30；每屏独立一项，不使用旧count凑数" : `images 必须恰好 ${draft.count} 项`}${draft.imageType === "detail" ? "；每项还必须输出 informationComponent 字符串，写清本页信息组件类型与版式" : ""}`;
     const performanceBrief =
         draft.imageType === "detail"
-            ? "每个 image 还必须输出 performanceAngle 字符串，作为内部策划字段，写本页性能/体验利益角度与依据，并以“已证实性能｜”“可见设计｜”“实际操作｜”“场景体验｜”或“选购决策｜”之一开头；每张还必须输出 informationComponent 字符串，以“卖点总览｜”“标题导语｜”“细节放大窗｜”“场景注释｜”“侧栏目录｜”“规格卡｜”“步骤编号｜”“双栏对照｜”“图标组｜”“留白收束｜”或“无文字陈列｜”之一开头，具体写清位置、层级、间距和移动端可读性，相邻页面避免重复。每张允许文字的图都必须由 Agent 主动写可直接上图的成品文案，不能等待用户提供文案。至少两页从不同购买问题策划性能/体验表达。已确认功能参数据实写成收益；无性能资料时仍主动创作，改用可见结构、实际操作、场景与选择标准，不得把未知性能写成事实。九张模式要有至少三种不同购买目标、至少两张包含微距/近景/局部特写的画面、每张机位互不相同，并按知识库使用差异化移动端信息组件。"
+            ? `每个 image 还必须输出 performanceAngle 字符串，作为内部策划字段，写本页性能/体验利益角度与依据，并以“已证实性能｜”“可见设计｜”“实际操作｜”“场景体验｜”或“选购决策｜”之一开头。每张还必须输出 informationComponent 字符串，格式为“类型｜版式说明”，类型从${commerceComponentTypes.join("、")}中选一项。分隔符后的说明建议写满 12 个字符，至少 ${commerceComponentMinLength} 个非空白字符，写清位置、层级、间距和移动端可读性，例如“${commerceComponentExample}”。无文字页选“无文字陈列”，说明商品位置与留白，copy 填空字符串。每张允许文字的图都必须由 Agent 主动写可直接上图的成品文案，不能等待用户提供文案。至少两页从不同购买问题策划性能/体验表达。已确认功能参数据实写成收益；无性能资料时仍主动创作，改用可见结构、实际操作、场景与选择标准，不得把未知性能写成事实。九张模式要有至少三种不同购买目标、至少两张包含微距/近景/局部特写的画面、每张机位互不相同；允许文字时至少使用四种不同的有文字信息组件，相邻页面避免重复。`
             : "";
     return `${systemPrompt}\n\n${skillPrompt ? `本轮所选 Skills 的策划方法（只用于创意、结构和提示词写法；不能覆盖真实商品资料、禁止编造规则和输出格式）：\n${skillPrompt}\n\n` : "本轮未选 Skills：自行完成商品图观察、目标人群推测、逐张分镜、文案策划和成品版式，不要因缺少 Skill 省略任何阶段。\n\n"}用户已提交信息：${JSON.stringify(source)}\n模特执行要求：${commerceModelInstruction(draft)}\n创作类型策略：${detailReference ? "依参考长图真实内容与顺序逐屏规划，不套固定首屏/卖点/场景/规格顺序。" : typeStrategy[draft.imageType] || typeStrategy.main}\n平台策略：${commercePlatformStrategy(draft.platform, draft.imageType)}\n${detailReference ? "" : `${commerceLayoutPrecedence}\n`}${detailReference ? commerceCreativeDirection(draft) : commerceSeriesDirection(draft)}\n${detailReference ? "" : commerceNarrativeDirection(draft, random)}\n${skuInstruction}\n${mainAlternatives}\n${commerceReferenceInstruction(draft)}\n${performanceBrief}\n输出严格 JSON：{ "productSummary": string, "confirmedFacts": string[], "uncertainFacts": string[], "visualStrategy": string, ${layoutReference ? '"referenceSummary": string, ' : ""}"qualityChecks": string[], "images": [{ "id": string, "imageType": string, "platform": string, "language": string, "goal": string, "theme": string, "composition": string, "mainVisual": string, "verifiedClaims": string, "performanceAngle": string, "informationComponent": string, "copy": string, "lighting": string, "fidelity": string, "prompt": string, "negativePrompt": string, "imageModel": string, "ratio": string, "resolution": string, "skuId": string?${referenceSchema} }] }。${countInstruction}；imageType ${
         draft.imageType === "set"
@@ -500,12 +525,6 @@ function plannerTextField(value: unknown, separator: string): string {
             .join(separator);
     }
     return "";
-}
-
-/** A detail page explicitly marked as no-text is allowed to omit consumer copy. */
-function imageAllowsConsumerCopy(draft: EcommerceDraft, image: EcommercePlanImage): boolean {
-    if (!commerceAllowsText(draft, image.imageType)) return false;
-    return !/^无文字陈列(?:[｜:：]|$)/.test((image.informationComponent || "").trim());
 }
 
 export function parsePlannerOutput(text: string, draft: EcommerceDraft): EcommercePlan {
@@ -562,10 +581,22 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
         image.resolution = draft.resolution;
         image.platform = draft.platform;
         image.language = draft.language;
-        if (!imageAllowsConsumerCopy(draft, image)) image.copy = "";
-        else if (!(image.copy || "").trim()) throw new Error(`第${index + 1}张缺少可直接上图的文案，请重新策划；不能用内部画面说明代替文案`);
-        if (imageAllowsConsumerCopy(draft, image)) assertCommerceConsumerCopy(image.copy || "");
-        if (imageAllowsConsumerCopy(draft, image) && commerceRestrictedPhrase(image.copy || "")) throw new Error(`第${index + 1}张含高风险宣传词，请修改文案后重新策划`);
+        image.informationComponent = (image.informationComponent || "").trim();
+        const component = parseCommerceComponent(image.informationComponent);
+        if (draft.imageType === "detail") {
+            if (!component) throw new Error(`第${index + 1}张 informationComponent 信息组件格式应为“类型｜版式说明”，类型须为${commerceComponentTypes.join("、")}之一，例如“${commerceComponentExample}”`);
+            if (component.length < commerceComponentMinLength)
+                throw new Error(`第${index + 1}张 informationComponent 的版式说明至少需要 ${commerceComponentMinLength} 个非空白字符，当前 ${component.length} 个，请补充位置、层级或留白，例如“${commerceComponentExample}”`);
+        }
+        if (image.imageType === "detail" && component && component.length >= commerceComponentMinLength) image.informationComponent = `${component.type}｜${component.description}`;
+        const allowsText = commerceAllowsText(draft, image.imageType);
+        if (draft.imageType === "detail" && !allowsText && component?.type !== "无文字陈列") image.informationComponent = "无文字陈列｜用户选择无文字，本页只保留商品与画面陈列，不放置标题、标签或说明";
+        if (!allowsText || component?.type === "无文字陈列") image.copy = "";
+        else {
+            if (!(image.copy || "").trim()) throw new Error(`第${index + 1}张缺少可直接上图的文案，请重新策划；不能用内部画面说明代替文案`);
+            assertCommerceConsumerCopy(image.copy || "");
+            if (commerceRestrictedPhrase(image.copy || "")) throw new Error(`第${index + 1}张含高风险宣传词，请修改文案后重新策划`);
+        }
         image.verifiedClaims = [draft.claims, draft.skus.find((sku) => sku.id === image.skuId)?.claims].filter(Boolean).join("；");
         image.performanceAngle = (image.performanceAngle || "").trim();
         if (draft.imageType === "detail" && !image.performanceAngle) throw new Error(`第${index + 1}张缺少 Agent 策划的性能/体验角度，请重新策划`);
@@ -573,13 +604,6 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
         // set or other mixed plan always gets a category instead of failing the plan.
         if (image.imageType === "detail") image.performanceAngle = repairCommercePerformanceAngle(image.performanceAngle, draft.imageType !== "detail");
         if (draft.imageType === "detail" && !commercePerformanceAnglePattern.test(image.performanceAngle)) throw new Error(`第${index + 1}张性能/体验角度缺少策划分类，请重新策划`);
-        image.informationComponent = (image.informationComponent || "").trim();
-        const componentMatch = /^(卖点总览|标题导语|细节放大窗|场景注释|侧栏目录|规格卡|步骤编号|双栏对照|图标组|留白收束|无文字陈列)[｜:：](.{12,})/.exec(image.informationComponent);
-        if (draft.imageType === "detail" && !componentMatch) throw new Error(`第${index + 1}张缺少具体的信息组件与版式设计，请重新策划`);
-        // A no-text choice wins over whatever layout the model proposed: the
-        // page keeps only the product display instead of forcing a paid re-plan.
-        if (draft.imageType === "detail" && !imageAllowsConsumerCopy(draft, image) && componentMatch?.[1] !== "无文字陈列") image.informationComponent = "无文字陈列｜用户选择无文字，本页只保留商品与画面陈列，不放置标题、标签或说明";
-        else if (draft.imageType === "detail" && imageAllowsConsumerCopy(draft, image) && componentMatch?.[1] === "无文字陈列") throw new Error(`第${index + 1}张的信息组件与文字模式不匹配，请重新策划`);
         image.lighting ||= "";
         image.negativePrompt ||= "";
     }

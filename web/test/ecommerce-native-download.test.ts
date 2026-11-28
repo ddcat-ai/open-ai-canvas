@@ -3,14 +3,16 @@ import { Window } from "happy-dom";
 import type { EcommerceExportItem } from "../src/pages/ecommerce/export";
 
 test("ZIP download submits its native request synchronously and preserves selection order", async () => {
-    const dom = new Window({ url: "http://localhost/ecommerce" });
+    const dom = new Window({ url: "http://localhost:3000/ecommerce" });
     const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
     Object.defineProperty(globalThis, "document", { value: dom.document, configurable: true });
     const { startEcommerceDownload } = await import("../src/pages/ecommerce/export");
     let requested: string[] = [];
     const submit = spyOn(dom.HTMLFormElement.prototype, "submit").mockImplementation(function (this: HTMLFormElement) {
+        expect(this.ownerDocument).not.toBe(dom.document as unknown as Document);
+        expect(this.ownerDocument.querySelector('meta[name="referrer"]')?.getAttribute("content")).toBe("strict-origin");
         expect(this.method).toBe("post");
-        expect(this.action).toContain("/api/ecommerce/download");
+        expect(this.action).toBe("http://localhost:3000/api/ecommerce/download");
         requested = Array.from(this.querySelectorAll("input")).map((field) => field.value);
     });
     try {

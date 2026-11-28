@@ -710,6 +710,52 @@ func TestEcommerceWorkbenchRepairsDetailAnglesInsideSetPlans(t *testing.T) {
 	}
 }
 
+func TestEcommerceWorkbenchInformationComponent(t *testing.T) {
+	svc, _ := mockEcommerceAgentService(t)
+	draft := EcommerceDraft{ImageType: "detail", Count: 1, Platform: "taobao", Language: "zh-CN", ImageModel: "image-model", Ratio: "1:1", Resolution: "2K"}
+	page := func(component string) model.EcommercePlanTask {
+		return ecommerceWorkbenchTestPage("image-1", "detail", "可见设计｜看见结构", component, "看见设计")
+	}
+	for _, category := range strings.Fields("卖点总览 标题导语 细节放大窗 场景注释 侧栏目录 规格卡 步骤编号 双栏对照 图标组 留白收束 无文字陈列") {
+		for _, separator := range []string{"|", "｜", ":", "："} {
+			raw := "\n" + category + "　\t" + separator + "\r\n  左上标题\n\t 正文：分栏排版  "
+			got, err := validateEcommerceWorkbenchTestPlan(t, svc, draft, page(raw))
+			if err != nil || got.Images[0].InformationComponent != category+"｜左上标题 正文：分栏排版" {
+				t.Fatalf("component %q returned %v, %v", raw, got.Images, err)
+			}
+		}
+	}
+	for _, tc := range []struct{ input, want string }{
+		{"引线标注｜细线从瓶身引到右侧文字区", "场景注释｜引线标注：细线从瓶身引到右侧文字区"},
+		{"剖面示意｜右侧放大剖面展示细部结构", "细节放大窗｜剖面示意：右侧放大剖面展示细部结构"},
+		{"双栏编辑网格变体：左栏商品右栏分层排列要点", "双栏对照｜双栏编辑网格变体：左栏商品右栏分层排列要点"},
+		{"居中悬浮半透明磨砂卡片承载参数", "规格卡｜居中悬浮半透明磨砂卡片承载参数"},
+		{"标题导语｜居中大标题+底部引导语", "标题导语｜居中大标题+底部引导语"},
+		{"规格卡:" + strings.Repeat("🎥", 8), "规格卡｜" + strings.Repeat("🎥", 8)},
+	} {
+		got, err := validateEcommerceWorkbenchTestPlan(t, svc, draft, page(tc.input))
+		if err != nil || got.Images[0].InformationComponent != tc.want {
+			t.Errorf("component %q returned %v, %v", tc.input, got.Images, err)
+		}
+	}
+	for _, tc := range []struct{ input, reason string }{
+		{"", "分隔符"}, {"标题导语 左上标题", "分隔符"}, {"未知分类：说明", "分类无效"}, {"｜说明", "分类无效"},
+		{"标题导语｜\r\n", "8 个非空白字符"}, {"标题导语｜" + strings.Repeat("🎥 \t", 7), "8 个非空白字符"}, {"引线标注｜说明", "8 个非空白字符"},
+	} {
+		_, err := validateEcommerceWorkbenchTestPlan(t, svc, draft, page(tc.input))
+		if err == nil || !strings.Contains(err.Error(), "第 1 张") || !strings.Contains(err.Error(), tc.reason) {
+			t.Errorf("component %q error = %v, want page and %q", tc.input, err, tc.reason)
+		}
+	}
+	draft.ImageType = "set"
+	for _, input := range []string{"标题导语: " + strings.Repeat("🎥", 12), "自由排版"} {
+		got, err := validateEcommerceWorkbenchTestPlan(t, svc, draft, page(input))
+		if err != nil || got.Images[0].InformationComponent != strings.Replace(input, ": ", "｜", 1) {
+			t.Fatalf("set detail component %q returned %v, %v", input, got.Images, err)
+		}
+	}
+}
+
 func TestEcommerceWorkbenchListingMainImagesNeedNoCopy(t *testing.T) {
 	svc, _ := mockEcommerceAgentService(t)
 	page := func(id, kind, copy string) model.EcommercePlanTask {

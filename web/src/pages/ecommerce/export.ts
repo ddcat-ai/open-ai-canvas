@@ -39,9 +39,20 @@ export function startEcommerceDownload(items: EcommerceExportItem[]): boolean {
             }
         };
         document.body.append(frame);
-        const form = document.createElement("form");
+        const downloadDocument = frame.contentDocument;
+        if (!downloadDocument) {
+            frame.remove();
+            return false;
+        }
+        // A native POST from the site's no-referrer document sends Origin: null.
+        // Scope the origin-only policy to this download navigation.
+        const policy = downloadDocument.createElement("meta");
+        policy.name = "referrer";
+        policy.content = "strict-origin";
+        downloadDocument.head.append(policy);
+        const form = downloadDocument.createElement("form");
         form.method = "post";
-        form.action = `${String(apiBaseURL).replace(/\/+$/, "")}/ecommerce/download`;
+        form.action = new URL(`${String(apiBaseURL).replace(/\/+$/, "")}/ecommerce/download`, document.baseURI).href;
         form.hidden = true;
         form.target = frame.name;
         for (const item of items) {
@@ -51,7 +62,7 @@ export function startEcommerceDownload(items: EcommerceExportItem[]): boolean {
             field.value = item.resourceId!;
             form.append(field);
         }
-        document.body.append(form);
+        downloadDocument.body.append(form);
         form.submit();
         form.remove();
         return true;

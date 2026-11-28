@@ -160,6 +160,41 @@ test("nine-page detail plans reject repeated performance angles and missing clos
     expect(() => assertCommerceDetailRhythm(noCloseups, draft)).toThrow("两张局部近景");
 });
 
+test("detail components retain layout instructions from production variants and normalize separators", () => {
+    const { draft, plan } = imageOnlyFixture(1);
+    const parse = (value: string) => {
+        plan.images[0].informationComponent = value;
+        return parsePlannerOutput(JSON.stringify(plan), draft).images[0];
+    };
+    const description = "左上放主标题，副标题下方留白";
+    for (const [input, expected] of [
+        ["标题导语｜居中大标题+底部引导语", "标题导语｜居中大标题+底部引导语"],
+        [` 引线标注\n | \n${description}`, `场景注释｜引线标注：${description}`],
+        [`剖面示意｜${description}`, `细节放大窗｜剖面示意：${description}`],
+        [`双栏编辑网格变体：${description}`, `双栏对照｜双栏编辑网格变体：${description}`],
+        ["居中悬浮半透明磨砂卡片承载参数", "规格卡｜居中悬浮半透明磨砂卡片承载参数"],
+        ["规格卡 : 上排参数\r\n   下排图示", "规格卡｜上排参数 下排图示"],
+        ["规格卡｜布局图示参数卡📌", "规格卡｜布局图示参数卡📌"],
+    ])
+        expect(parse(input).informationComponent).toBe(expected);
+    for (const input of ["未知类型｜" + description, description, "未知｜居中悬浮半透明磨砂卡片承载参数"]) expect(() => parse(input)).toThrow(/第1张 informationComponent.*类型｜版式说明/);
+    for (const input of ["细节放大窗｜\n ", "引线标注｜", "剖面示意｜画面清楚", "规格卡｜上排 \n   下排📌📌📌"]) expect(() => parse(input)).toThrow(/第1张 informationComponent.*8 个非空白字符/);
+});
+
+test("nine-page text layouts count normalized categories and exclude no-text displays", () => {
+    const { draft, plan } = imageOnlyFixture();
+    const types = ["标题导语", "引线标注", "剖面示意", "双栏编辑网格变体"];
+    for (const [i, image] of plan.images.entries()) image.informationComponent = `${types[i % 4]} \n| 左上放主标题，右侧留白`;
+    expect(() => assertCommerceDetailRhythm(plan, draft)).not.toThrow();
+    for (const image of plan.images.filter((_, i) => i % 4 === 3)) image.informationComponent = "无文字陈列 \n| 左上是商品，右侧留白";
+    expect(() => parsePlannerOutput(JSON.stringify(plan), draft)).toThrow("四种不同的信息组件");
+    const noText = parsePlannerOutput(JSON.stringify(plan), { ...draft, noText: true });
+    expect(noText.images.every((image) => image.copy === "" && image.informationComponent?.startsWith("无文字陈列｜"))).toBe(true);
+    const single = parsePlannerOutput(JSON.stringify({ ...plan, images: [plan.images[3]] }), { ...draft, count: 1 });
+    expect(single.images[0].copy).toBe("");
+    expect(single.images[0].informationComponent).toBe("无文字陈列｜左上是商品，右侧留白");
+});
+
 test("near-miss performance labels are repaired like the server, and a set's detail pages never fail the plan", () => {
     // Same table as the server's TestRepairEcommercePerformanceAngleFilesNearMisses.
     const parity: Array<[string, string]> = [

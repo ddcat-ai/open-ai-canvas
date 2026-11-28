@@ -93,7 +93,7 @@ func ecommercePlanningBatchPrompt(prompt string, outline []string, span [2]int) 
 		}
 		fmt.Fprintf(&b, "%d. %s%s\n", i+1, page, marker)
 	}
-	b.WriteString("本次每一页的 informationComponent 以大纲中对应的分类开头。")
+	b.WriteString("本次每一页的 informationComponent 按“分类｜版式说明”填写，沿用大纲中对应的分类，分隔符后建议用 12 个以上字符写清版式说明。")
 	return b.String()
 }
 
