@@ -548,9 +548,7 @@ export default function DramaCreatePage() {
                             models={resolvedModels}
                             onModelsChange={(patch) => setModels((current) => ({ ...current, ...patch }))}
                             skills={{ bible: bibleSkill, plan: planSkill, script: scriptSkill, prompt: promptSkill }}
-                            onSkillChange={(step, value) =>
-                                step === "bible" ? setBibleSkill(value) : step === "plan" ? setPlanSkill(value) : step === "script" ? setScriptSkill(value) : setPromptSkill(value)
-                            }
+                            onSkillChange={(step, value) => (step === "bible" ? setBibleSkill(value) : step === "plan" ? setPlanSkill(value) : step === "script" ? setScriptSkill(value) : setPromptSkill(value))}
                             textThinking={textThinking}
                             onThinkingChange={(step, level) => setTextThinking((current) => ({ ...current, [step]: level === "auto" ? undefined : level }))}
                         />
