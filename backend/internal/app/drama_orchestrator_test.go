@@ -558,7 +558,7 @@ func TestDramaSegmentVideoUsesResolutionLabelAndSilentModel(t *testing.T) {
 			t.Fatalf("a vertical work must pick the vertical label and turn audio off: %+v", config)
 		}
 	}
-	sawPreviousScene := false
+	sawNewScene := false
 	for _, req := range fake.requests {
 		rules, draft, ok := strings.Cut(req.Prompt, "【本段素材稿】\n")
 		if req.Type != "canvas_text" || !ok {
@@ -567,12 +567,15 @@ func TestDramaSegmentVideoUsesResolutionLabelAndSilentModel(t *testing.T) {
 		if !strings.Contains(draft, "｜纸本水墨｜静音画面｜") || !strings.Contains(draft, "画风："+settings.StylePrompt) || !strings.Contains(draft, "静音出片") || strings.Contains(draft, "对白由视频模型生成") {
 			t.Fatalf("writer did not receive the work style and the video model's audio mode: %s", draft)
 		}
-		if strings.Contains(rules, "【上一段末镜的文字记录】\n萧家大厅；她抬手") {
-			sawPreviousScene = true
+		if strings.Contains(draft, "少年在后山握紧拳头") {
+			sawNewScene = true
+			if strings.Contains(rules, "【上一段末镜的文字记录】") || !strings.Contains(draft, "第1段尾帧作首帧") {
+				t.Fatal("new location must use its own shot while retaining the requested first-frame chain")
+			}
 		}
 	}
-	if !sawPreviousScene {
-		t.Fatal("expected a segment writer request with the preceding shot's scene and action")
+	if !sawNewScene {
+		t.Fatal("expected a writer request for the mountain scene")
 	}
 }
 

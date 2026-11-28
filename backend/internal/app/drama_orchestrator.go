@@ -1702,8 +1702,8 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		}
 		previous := ""
 		if position > 0 && !draft.input.NewScene {
-			last := drafts[position-1].shots[len(drafts[position-1].shots)-1]
-			previous = strings.Join(nonEmpty(last.Scene, last.Action, last.VideoPrompt, last.Dialogue), "；")
+			priorShots := drafts[position-1].input.Shots
+			previous = priorShots[len(priorShots)-1].ContinuityRecord()
 		}
 		profile, err := r.s.dramaVideoProfile(segmentVideoChoice(*segment, r.settings.Models.Video))
 		if err != nil {

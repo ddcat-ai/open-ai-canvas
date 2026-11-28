@@ -72,7 +72,7 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.DramaModelCatalog(userID)
 	}))
 	r.POST("/dramas/estimate", dramaRoute(svc, 64<<10, func(c *gin.Context, userID string) (any, error) {
-		var req service.DramaEstimateRequest
+		req := service.NewDramaEstimateRequest()
 		if err := bindDramaJSON(c, &req); err != nil {
 			return nil, err
 		}

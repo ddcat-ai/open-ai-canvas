@@ -290,7 +290,7 @@ func NormalizeSourceFormat(value string) string {
 const ScriptSourceChapterRunes = 12000
 
 func ScriptSystemPrompt(sourceFormat, novelDialogueMode string) string {
-	role := "你是短剧导演兼分镜师。你把单集素材拆成可直接拍摄的镜头表，每个镜头都写清人物的行动及其可见后果。"
+	role := "你是短剧导演兼分镜师。你把单集素材拆成可直接拍摄的镜头表，写清每镜的起幅与变化。"
 	if NormalizeSourceFormat(sourceFormat) == SourceNovel {
 		if novelDialogueMode == NovelDialogueAdapted {
 			return role + "依据原文事实把小说写成可表演的场次。对白允许口语化，每句提供可核对的原文出处，保持人物动机、信息边界和事件因果。" + jsonOnly
@@ -308,7 +308,7 @@ func sourceFormatRules(format, novelDialogueMode string) string {
 	case SourceStoryboard:
 		return "【素材类型】用户已做好的分镜。原文的每个镜头对应输出一个镜头，顺序和数量保持一致，不合并、不删除、不新增；台词、说话人、动作、景别、运镜、时长、转场按原文转录，原文没写的字段再按画面补全。\n"
 	}
-	rules := "【素材类型】小说原文。依据本集范围与时长取舍事件，保留关键选择和后果，给需要辨认、等待或回应的变化留出时间。选择能让观众看清或听懂必要事实的表现方式。根据场中任务决定人物、声音和镜头重心，让下一镜接住上一镜还在发生的动作或信息。\n"
+	rules := "【素材类型】小说原文。按本集范围与时长选择前后有因果的事件。一件事讲清后接它引起的行动、决定或后果。重复或停顿改变了含义、关系或观众预期时，留足这一拍。\n"
 	if novelDialogueMode == NovelDialogueAdapted {
 		return rules + "对白采用有出处的口语化改编。把原作已经支持的事实交给此刻需要发问、回应或作决定的人说。可按处境调整措辞、称呼和停顿，说话人只能说当时知道或观察得到的事，保留关键事实、原意、归属和先后。每条对白或旁白的 sourceQuote 必须逐字连续摘录本集原文中支持这句话的一处，最长 300 字。无需出声时留空对白。\n"
 	}
@@ -351,8 +351,8 @@ func ScriptPrompt(ctx ScriptContext) string {
 	}
 	b.WriteString(sourceFormatRules(format, settings.NovelDialogueMode))
 	b.WriteString("【角色表】（name 必须从这里选；新出现的人物用其原文称呼）\n" + firstNonEmpty(ctx.CastSummary, "无") + "\n")
-	b.WriteString("【道具表】（props 从这里选；新出现的关键道具用原文称呼）\n" + firstNonEmpty(ctx.PropSummary, "无") + "\n")
-	b.WriteString("【场景表】\n" + firstNonEmpty(ctx.SceneSummary, "无") + "\n\n")
+	b.WriteString("【道具表】（props 只列本镜实际入画的关键物件，没有则给空数组。新道具用原文称呼）\n" + firstNonEmpty(ctx.PropSummary, "无") + "\n")
+	b.WriteString("【场景表】（scene 沿用场景名称或已登记别名，同一场使用同一名称。按原稿保留换场及明确的转场）\n" + firstNonEmpty(ctx.SceneSummary, "无") + "\n\n")
 	switch format {
 	case SourceStoryboard:
 		b.WriteString("镜头数与原分镜一致，输出：\n")
@@ -376,11 +376,11 @@ func ScriptPrompt(ctx ScriptContext) string {
 	if format == SourceNovel {
 		fmt.Fprintf(&b, "时间预算：本集以约 %d 秒为目标，最多 %d 秒，无需凑整。各镜时长相加与按所选视频模型逐段向上取档后的总秒数都应在这个预算内。镜头节奏、时长和取材范围优先于写作技能。先给冲突与结果预留时间，写完检查每句对白能否说完，再交付镜头。\n", settings.EpisodeSeconds, settings.EpisodeSeconds+episodeTimingAllowanceSeconds(settings.EpisodeSeconds))
 		b.WriteString(segmentBudgetGuide(settings.EpisodeSeconds, ctx.Segment, ctx.VideoDurations))
-		b.WriteString("结构：让开场提出值得跟随的行动或问题，让结尾落在本集结果或尚待回答的变化。采用本集指定的对白规则，保留原文的因果和信息揭示时机。\n")
+		b.WriteString("保留原文的因果和信息揭示顺序，选择值得展开的场次，并交代它对后续剧情的影响。\n")
 	} else {
 		b.WriteString("结构：保持原文的剧情顺序，不为钩子或悬念改动内容。\n")
 	}
-	b.WriteString("imagePrompt 中用角色名、道具名指代，不要重复外貌描述；cast 只列表里没有的新设定，没有则给空数组。\n")
+	b.WriteString("imagePrompt 用资产名称描述动作开始前的画面，action 写本镜发生的变化。cast 只列表里没有的新设定，没有则给空数组。\n")
 	if strings.TrimSpace(ctx.Synopsis) == "" {
 		b.WriteString(`本集还没有梗概：在 JSON 顶层另给 "episode":{"synopsis":"本集剧情梗概（80-150字）","hook":"开场钩子","cliffhanger":"结尾悬念"}，按原文概括。` + "\n")
 	}

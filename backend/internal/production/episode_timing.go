@@ -45,6 +45,9 @@ func segmentBudgetGuide(episodeSeconds int, limits SegmentLimits, model Duration
 		label = strings.Join(values, "、")
 	}
 	guide := fmt.Sprintf("当前分段范围内模型可生成 %s 秒的剧情段。", label)
+	if limits.Mode == SegmentAuto {
+		return guide + "\n"
+	}
 	for index := len(allowed) - 1; index >= 0; index-- {
 		seconds := allowed[index]
 		if episodeSeconds%seconds == 0 {
@@ -86,7 +89,7 @@ func (settings StoryboardSettings) PlanEpisodeTiming(shots []ScriptShot, episode
 	if minimumTotal > budget || len(shots) == 0 {
 		return nil, nil, fmt.Errorf("目标 %d 秒，最多可排 %d 秒，%d 镜按当前对白、气口与镜头节奏至少需 %.1f 秒。请精简次要节拍或调整本集时长", episodeSeconds, budget/1000, len(shots), float64(minimumTotal)/1000)
 	}
-	segments, requestedMs := partitionShots(scenes, preferred, limits, &render)
+	segments, requestedMs := partitionShots(scenes, preferred, limits, &render, targetMs)
 	if len(segments) != 0 && requestedMs <= targetMs {
 		return preferred, segments, nil
 	}
@@ -94,14 +97,14 @@ func (settings StoryboardSettings) PlanEpisodeTiming(shots []ScriptShot, episode
 	modelTiming := segmentRenderTiming{model: model}
 	nearTarget := preferredTotal >= targetMs-allowanceMs && preferredTotal <= budget
 	if nearTarget {
-		parts, cost := partitionShots(scenes, preferred, limits, &modelTiming)
+		parts, cost := partitionShots(scenes, preferred, limits, &modelTiming, budget)
 		if len(parts) > 0 && cost <= budget {
 			return preferred, parts, nil
 		}
 	}
 
 	compress := func(timing *segmentRenderTiming, requestBudget int64) ([]int64, []Segment) {
-		bestSegments, leastMs := partitionShots(scenes, minimums, limits, timing)
+		bestSegments, leastMs := partitionShots(scenes, minimums, limits, timing, requestBudget)
 		if len(bestSegments) == 0 || leastMs > requestBudget {
 			return nil, nil
 		}
@@ -113,7 +116,7 @@ func (settings StoryboardSettings) PlanEpisodeTiming(shots []ScriptShot, episode
 			for index, minimum := range minimums {
 				candidate[index] = minimum + (preferred[index]-minimum)*available/room
 			}
-			parts, cost := partitionShots(scenes, candidate, limits, timing)
+			parts, cost := partitionShots(scenes, candidate, limits, timing, requestBudget)
 			if len(parts) > 0 && cost <= requestBudget {
 				bestSegments, bestDurations, low = parts, candidate, available+1
 			} else {
@@ -133,7 +136,7 @@ func (settings StoryboardSettings) PlanEpisodeTiming(shots []ScriptShot, episode
 		return durations, parts, nil
 	}
 
-	_, leastMs := partitionShots(scenes, minimums, limits, &modelTiming)
+	_, leastMs := partitionShots(scenes, minimums, limits, &modelTiming, budget)
 	if leastMs > budget {
 		return nil, nil, &EpisodeModelTimingError{Message: fmt.Sprintf("目标 %d 秒，最多可排 %d 秒，%d 镜按场景分段并计入模型档位后至少需 %.1f 秒。请调整场次、分段档位或本集时长", episodeSeconds, budget/1000, len(shots), float64(leastMs)/1000)}
 	}
@@ -164,7 +167,7 @@ func (settings StoryboardSettings) PlanWrittenTiming(shots []ScriptShot, locked 
 		}
 		durations[index] = duration
 	}
-	segments, _ := partitionShots(scenes, durations, limits, &segmentRenderTiming{model: model})
+	segments, _ := partitionShots(scenes, durations, limits, &segmentRenderTiming{model: model}, 0)
 	if len(segments) == 0 {
 		return nil, nil, fmt.Errorf("当前分镜无法按场景和所选模型档位切段，请核对分镜")
 	}

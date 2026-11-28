@@ -2,6 +2,8 @@ package service
 
 import "yingce/backend/internal/app"
 
+var NewDramaEstimateRequest = app.NewDramaEstimateRequest
+
 type (
 	CreateDramaRequest               = app.CreateDramaRequest
 	CreateDramaSettingsPresetRequest = app.CreateDramaSettingsPresetRequest

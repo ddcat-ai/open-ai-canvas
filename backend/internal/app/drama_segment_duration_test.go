@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 )
 
@@ -70,6 +71,65 @@ func TestDramaDurationOptionsFollowDeclaredSelection(t *testing.T) {
 	}
 	if limits := (production.StoryboardSettings{SegmentMode: production.SegmentAuto}).SegmentLimits(options); limits.MinMs != 6000 || limits.MaxMs != 12000 {
 		t.Fatalf("auto segment limits must follow the model range: %+v", limits)
+	}
+}
+
+func TestDramaEstimateUsesRecommendedTimingAndSelectedVideoContract(t *testing.T) {
+	const userID = "usr-drama"
+	service, upstream := newDramaTestService(t)
+	if err := upstream.db.Model(&model.User{}).Where("id = ?", userID).Update("status", model.UserStatusActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	preset, err := service.RecommendedDramaSettingsPreset(userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creation := preset.NewCreationRequest()
+	quote := NewDramaEstimateRequest()
+	if creation.Settings.Models != (DramaModels{}) || quote.Settings.Models != (DramaModels{}) || quote.Settings.EpisodeSeconds != 85 || quote.EpisodeMode != DramaEpisodeModeChapter || quote.Settings.Storyboard != creation.Settings.Storyboard {
+		t.Fatal("the estimate and creation should start with the same model-independent recommended timing")
+	}
+	continuous := VideoDurationConfig{Selection: "range", Min: 4, Max: 30, Step: 1, Default: 4}
+	chapters := []DramaChapterInput{{Title: "归来", Text: "两人在站台重逢。"}, {Title: "送别", Text: "列车开出了站台。"}}
+	for _, test := range []struct {
+		name               string
+		duration           VideoDurationConfig
+		fixedSeconds       int
+		chaptersPerEpisode int
+		videos             int
+	}{
+		{"连续档", continuous, 0, 1, 6},
+		{"短离散档", VideoDurationConfig{Selection: "enum", Values: []int{5, 10}, Default: 5}, 0, 1, 9},
+		{"仅长离散档", VideoDurationConfig{Selection: "enum", Values: []int{25, 30}, Default: 25}, 0, 1, 4},
+		{"作者指定固定档", continuous, 30, 1, 3},
+		{"按章合并两章", continuous, 0, 2, 6},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			video := dramaVideoFixture()
+			video.Duration = test.duration
+			setDramaVideoCapability(t, service, upstream, video)
+			request, estimateRequest := creation, quote
+			request.Settings.Models, estimateRequest.Settings.Models = fakeDramaModels, fakeDramaModels
+			if test.fixedSeconds != 0 {
+				request.Settings.Storyboard.SegmentMode, request.Settings.Storyboard.SegmentSeconds = production.SegmentFixed, test.fixedSeconds
+				estimateRequest.Settings.Storyboard = request.Settings.Storyboard
+			}
+			request.Name = test.name
+			request.Settings.ChaptersPerEpisode, estimateRequest.Settings.ChaptersPerEpisode = test.chaptersPerEpisode, test.chaptersPerEpisode
+			request.Chapters = chapters[:test.chaptersPerEpisode]
+			work, err := service.CreateDrama(userID, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			estimateRequest.ChapterCount, estimateRequest.WordCount = work.Production.ChapterCount, work.Production.WordCount
+			estimate, err := service.EstimateDrama(userID, estimateRequest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !work.Production.PlanDone || work.Production.Settings.EpisodeSeconds != estimateRequest.Settings.EpisodeSeconds || work.Production.Settings.Storyboard != estimateRequest.Settings.Storyboard || estimate.Episodes != len(work.Episodes) || estimate.Videos != test.videos || estimate.TextCalls != test.videos+2 {
+				t.Fatalf("created settings %+v, estimate %+v, want one episode, %d videos and %d text calls", work.Production.Settings.Storyboard, estimate, test.videos, test.videos+2)
+			}
+		})
 	}
 }
 

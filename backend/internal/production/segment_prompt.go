@@ -9,6 +9,7 @@ import (
 // SegmentShot 是剧情段提示词需要的单镜信息。
 type SegmentShot struct {
 	Scene       string
+	Props       []string
 	ShotSize    string
 	Camera      string
 	ImagePrompt string
@@ -46,7 +47,7 @@ type SegmentPromptInput struct {
 	GenerateAudio    bool
 	Shots            []SegmentShot
 	References       []SegmentReference
-	// FirstFrame 表示请求会附带上一段视频的最后一帧作为本段首帧。
+	// FirstFrame 表示请求会附带上一段正片的尾帧作为本段首帧。
 	FirstFrame           bool
 	TailFrameAsReference bool
 	// Independent 表示各段并行独立生成：不带上一段画面，段尾也不需要为下一段做硬定格。
@@ -131,11 +132,8 @@ func segmentClock(ms int64) string {
 }
 
 func secondsText(ms int64) string {
-	seconds := float64(ms) / 1000
-	if seconds == float64(int64(seconds)) {
-		return fmt.Sprint(int64(seconds))
-	}
-	return fmt.Sprintf("%.1f", seconds)
+	seconds := fmt.Sprintf("%.2f", float64(ms)/1000)
+	return strings.TrimSuffix(strings.TrimRight(seconds, "0"), ".")
 }
 
 // SegmentVideoPrompt 把一个剧情段组装成可整段生成的多镜头视频提示词：
@@ -151,8 +149,16 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	}
 	language := firstNonEmpty(in.Language, "中文")
 	var total int64
+	var characterSpeech, narration bool
 	for _, shot := range in.Shots {
 		total += shot.DurationMs
+		if strings.TrimSpace(shot.Dialogue) != "" {
+			if speaker := strings.TrimSpace(shot.Speaker); speaker == "" || IsNarrator(speaker) {
+				narration = true
+			} else {
+				characterSpeech = true
+			}
+		}
 	}
 	withRef := func(ref SegmentReference) string {
 		if ref.Label != "" {
@@ -161,9 +167,14 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		return ref.Name
 	}
 
-	audioMode := "静音画面"
-	if in.GenerateAudio {
+	audioMode := "有声·无台词"
+	switch {
+	case !in.GenerateAudio || in.SoundMode == SoundSilent:
+		audioMode = "静音画面"
+	case characterSpeech:
 		audioMode = language + "对白"
+	case narration:
+		audioMode = language + "旁白"
 	}
 	fmt.Fprintf(&b, "第%d段视频《%s》\n", in.Index+1, firstNonEmpty(in.Title, "剧情段"))
 	fmt.Fprintf(&b, "%s秒｜%s｜%s｜%s｜无字幕｜%d个镜头\n", secondsText(total+in.TrailingHandleMs), firstNonEmpty(in.AspectRatio, "9:16"), styleName, audioMode, len(in.Shots))
@@ -171,9 +182,10 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	b.WriteString("\n【视觉与首帧】\n")
 	if len(in.Shots) > 0 {
 		first := in.Shots[0]
+		if in.NewScene {
+			b.WriteString("换场按本段首镜重新建立空间。")
+		}
 		switch {
-		case in.NewScene:
-			b.WriteString("新场重新起幅，以本段空间和登场设定为准：")
 		case in.TailFrameAsReference:
 			fmt.Fprintf(&b, "视频请求将以第%d段尾帧作开场参考图。本段起幅：", in.Index)
 		case in.FirstFrame:
@@ -259,7 +271,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	}
 
 	if len(props) > 0 {
-		b.WriteString("\n【道具与参考图】\n")
+		b.WriteString("\n【道具与参考图】\n道具按各镜的关联与动作入画。以下设定供出镜时核对外形。\n")
 		for _, ref := range props {
 			line := withRef(ref)
 			if detail := strings.TrimSpace(ref.Detail); detail != "" {
@@ -274,15 +286,14 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		}
 	}
 
-	if in.GenerateAudio {
-		b.WriteString("\n【声音】\n" + SegmentSoundDirection(true, in.SoundMode) + "\n画内发话时口型与台词同步，旁白在画外。声源位置与入点沿用分镜，按定稿台词安排重音和停顿。\n")
+	b.WriteString("\n【声音】\n" + SegmentSoundDirection(in.GenerateAudio, in.SoundMode) + "\n")
+	if in.GenerateAudio && in.SoundMode != SoundSilent && characterSpeech {
+		b.WriteString("画内发话时口型与台词同步，画外声源保持画外。\n")
 		for _, ref := range characters {
 			if voice := strings.TrimSpace(ref.Voice); voice != "" {
 				b.WriteString(ref.Name + "：" + voice + "\n")
 			}
 		}
-	} else {
-		b.WriteString("\n静音出片。仅画内发话按原句做口型。画外对白与旁白原句仅作计时，画中人物不对旁白做口型。镜头写可见的动作与环境变化。\n")
 	}
 
 	var cursor int64
@@ -301,6 +312,9 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		}
 		if framing != "" {
 			b.WriteString(strings.TrimPrefix(framing, "，") + "。\n")
+		}
+		if len(shot.Props) > 0 {
+			b.WriteString("本镜关联道具：" + strings.Join(shot.Props, "、") + "。\n")
 		}
 		if index > 0 && shot.Transition == TransitionBlack {
 			b.WriteString("本镜从黑场淡入。\n")
@@ -324,7 +338,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 			fmt.Fprintf(&b, "%s：“%s”\n", speaker, dialogue)
 		}
 		if index == len(in.Shots)-1 && in.continuesToNextSegment() {
-			fmt.Fprintf(&b, "末%s秒动作收住、镜头停稳，作为第%d段的接续基准。交代最终站位、朝向与情绪，以及道具停在谁手里。台词延续至此时，保持构图稳定，让口型、呼吸和句末气口自然完成。\n", secondsText(min(800, shot.DurationMs)), in.Index+2)
+			fmt.Fprintf(&b, "末%s秒动作收住、镜头停稳，作为第%d段的接续基准。保留本镜结束状态与声尾。\n", secondsText(min(800, shot.DurationMs)), in.Index+2)
 		}
 	}
 	if in.TrailingHandleMs > 0 {

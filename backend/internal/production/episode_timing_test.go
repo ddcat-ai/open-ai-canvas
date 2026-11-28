@@ -17,6 +17,7 @@ func TestShotSceneAliasesAndExplicitSlate(t *testing.T) {
 		{ShotScene{CastID: "station", Name: "总站（日）"}, ShotScene{CastID: "station", Name: "老车站（夜）"}, true},
 		{ShotScene{CastID: "station", Name: "总站（内景）"}, ShotScene{CastID: "station", Name: "老车站（外景）"}, true},
 		{ShotScene{CastID: "station", Name: "总站"}, ShotScene{CastID: "station", Name: "老车站（三年后）"}, true},
+		{ShotScene{CastID: "cinema", Name: "五月影院"}, ShotScene{CastID: "cinema", Name: "放映厅（五月）"}, false},
 		{ShotScene{CastID: "city-a", Name: "总站"}, ShotScene{CastID: "city-b", Name: "总站"}, true},
 		{ShotScene{Name: "总站"}, ShotScene{Name: "渡口"}, true},
 	} {
@@ -67,10 +68,102 @@ func TestSceneBoundaryChargesBothRequestsAndKeepsWrittenCuts(t *testing.T) {
 	if _, err := (StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 8}).SegmentLimits(model).RequestSeconds(5000, model); err == nil {
 		t.Fatal("a fixed duration between model tiers must not silently change")
 	}
-	prompt := SegmentVideoPrompt(SegmentPromptInput{Shots: []SegmentShot{{DurationMs: 3000}, {DurationMs: 4000}}, TrailingHandleMs: 3000})
-	for _, want := range []string{"10秒｜", "03.00—07.00秒", "原分镜于 7 秒结束", "至 10 秒", "剪辑尾柄"} {
+	prompt := SegmentVideoPrompt(SegmentPromptInput{Shots: []SegmentShot{{DurationMs: 3000}, {DurationMs: 4570}}, TrailingHandleMs: 2430})
+	for _, want := range []string{"10秒｜", "03.00—07.57秒", "原分镜于 7.57 秒结束", "至 10 秒", "剪辑尾柄"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("authored timings missing %q: %s", want, prompt)
+		}
+	}
+}
+
+func TestSmartSegmentsFitEditableSpansAndModelTiers(t *testing.T) {
+	continuous := DurationOptions{Min: 4, Max: 30, Step: 1}
+	auto := StoryboardSettings{SegmentMode: SegmentAuto}
+	shots := make([]ScriptShot, 8)
+	for index := range shots {
+		shots[index] = ScriptShot{Scene: "甲", DurationSeconds: 3.75}
+	}
+	for _, test := range []struct {
+		name     string
+		settings StoryboardSettings
+		model    DurationOptions
+		ends     []int
+	}{
+		{"continuous", auto, continuous, []int{4, 8}},
+		{"short model", auto, DurationOptions{Values: []int{5, 10}}, []int{2, 4, 6, 8}},
+		{"long slots only", auto, DurationOptions{Values: []int{25, 30}}, []int{8}},
+		{"no slot in preferred interval", auto, DurationOptions{Values: []int{4, 30}}, []int{8}},
+		{"fixed", StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 30}, continuous, []int{8}},
+		{"range", StoryboardSettings{SegmentMode: SegmentRange, SegmentMinSeconds: 25, SegmentMaxSeconds: 30}, continuous, []int{8}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			durations, parts, err := test.settings.PlanWrittenTiming(shots, true, test.model)
+			if err != nil || len(parts) != len(test.ends) {
+				t.Fatalf("segments = %+v, error = %v", parts, err)
+			}
+			for index, end := range test.ends {
+				if parts[index].End != end {
+					t.Fatalf("segments = %+v, want ends %v", parts, test.ends)
+				}
+			}
+			for _, duration := range durations {
+				if duration != 3750 {
+					t.Fatalf("written shot changed to %d ms", duration)
+				}
+			}
+		})
+	}
+	longTake := []ScriptShot{{DurationSeconds: 18, Dialogue: strings.Repeat("词", 70)}}
+	if durations, parts, err := auto.PlanWrittenTiming(longTake, true, continuous); err != nil || len(parts) != 1 || durations[0] != 18000 {
+		t.Fatalf("long dialogue: %v %+v %v", durations, parts, err)
+	}
+}
+
+func TestSmartSegmentsKeepDraftWhenPreferredCutsExceedBudget(t *testing.T) {
+	settings := StoryboardSettings{SegmentMode: SegmentAuto}
+	model := DurationOptions{Min: 4, Max: 30, Step: 1}
+	shots := make([]ScriptShot, 8)
+	for index := range shots {
+		shots[index] = ScriptShot{DurationSeconds: 3.55, Dialogue: "请坐。"}
+	}
+	for _, test := range []struct{ target, parts int }{{30, 2}, {29, 1}} {
+		durations, segments, err := settings.PlanEpisodeTiming(shots, test.target, model)
+		if err != nil || len(segments) != test.parts {
+			t.Fatalf("%ds budget: %+v, %v", test.target, segments, err)
+		}
+		for _, duration := range durations {
+			if duration != 3550 {
+				t.Fatalf("budget changed an affordable shot to %d ms", duration)
+			}
+		}
+	}
+	guide := segmentBudgetGuide(30, settings.SegmentLimits(model), model)
+	if strings.Contains(guide, "1 段 × 30 秒") || !strings.Contains(guide, "4–30 秒") {
+		t.Fatalf("smart grouping should describe available tiers without dictating a cut: %s", guide)
+	}
+}
+
+func TestSegmentEstimateUsesRequestableDuration(t *testing.T) {
+	auto := StoryboardSettings{SegmentMode: SegmentAuto}
+	for _, test := range []struct {
+		settings StoryboardSettings
+		model    DurationOptions
+		want     int
+	}{
+		{auto, DurationOptions{Min: 4, Max: 30}, 15},
+		{auto, DurationOptions{Min: 4, Max: 30, Step: 4}, 12},
+		{auto, DurationOptions{Values: []int{30, 5, 10}}, 10},
+		{auto, DurationOptions{Values: []int{4, 30}}, 30},
+		{auto, DurationOptions{Values: []int{5, 17, 30}}, 17},
+		{auto, DurationOptions{Values: []int{4, 6}}, 6},
+		{auto, DurationOptions{Values: []int{25, 30}}, 25},
+		{auto, DurationOptions{}, 10},
+		{StoryboardSettings{SegmentMode: SegmentRange, SegmentMinSeconds: 8, SegmentMaxSeconds: 25}, DurationOptions{Values: []int{8, 30}}, 8},
+		{StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 8}, DurationOptions{Values: []int{5, 10}}, 0},
+	} {
+		duration, err := test.settings.SegmentLimits(test.model).TargetRequestSeconds(test.model)
+		if duration != test.want || (err != nil) != (test.want == 0) {
+			t.Errorf("%s %+v: got %d, %v; want %d", test.settings.SegmentMode, test.model, duration, err, test.want)
 		}
 	}
 }
@@ -434,12 +527,12 @@ func TestNovelAndAuthoredScriptHaveDifferentTimingContracts(t *testing.T) {
 	model := DurationOptions{Min: 25, Max: 30, Step: 1}
 	ctx := ScriptContext{Settings: settings, Segment: settings.Storyboard.SegmentLimits(model), VideoDurations: model, SourceFormat: SourceNovel}
 	novel := ScriptSystemPrompt(SourceNovel, NovelDialogueVerbatim) + ScriptPrompt(ctx)
-	for _, want := range []string{"4 段 × 30 秒", "建议最多 60 镜", "逐字引用", "关键选择和后果", "接住上一镜", "本集以约 120 秒为目标，最多 135 秒，无需凑整", `"durationSeconds":2,`, "2 秒有声镜可说 7 字", "3 秒镜头说完，最多 12 字", "40 个有声镜共 80 秒", "合计控制在 280 字以内", "20 个无声镜共 40 秒", "画面看得见的变化不配同义旁白"} {
+	for _, want := range []string{"4 段 × 30 秒", "建议最多 60 镜", "逐字引用", "前后有因果的事件", "它引起的行动、决定或后果", "本集以约 120 秒为目标，最多 135 秒，无需凑整", `"durationSeconds":2,`, "2 秒有声镜可说 7 字", "3 秒镜头说完，最多 12 字", "画面看得见的变化不配同义旁白"} {
 		if !strings.Contains(novel, want) {
 			t.Errorf("missing novel adaptation rule %q", want)
 		}
 	}
-	for _, forbidden := range []string{"3–6 个镜头", "每一句台词都必须逐字保留", "短剧靠台词推动", "依次拼回原句"} {
+	for _, forbidden := range []string{"3–6 个镜头", "按本集镜头节奏参考", "个有声镜共", "个无声镜共", "每一句台词都必须逐字保留", "短剧靠台词推动", "依次拼回原句"} {
 		if strings.Contains(novel, forbidden) {
 			t.Errorf("novel adaptation conflicts with %q", forbidden)
 		}
@@ -484,14 +577,14 @@ func TestNovelDialogueGuideFitsActualModelSlots(t *testing.T) {
 func TestNovelDialogueGuideUsesCustomSpeechAndPacing(t *testing.T) {
 	settings := StoryboardSettings{Pacing: PacingFast, Dialogue: DialogueCustom, SpeechRate: 3.5, LinePauseMs: 500, LineMaxRunes: 20, LineSeconds: 5}
 	prompt := ScriptPrompt(ScriptContext{Settings: Settings{EpisodeSeconds: 100, Storyboard: settings}, SourceFormat: SourceNovel})
-	for _, want := range []string{`"durationSeconds":2.5,`, "每秒 3.5 字", "0.5 秒气口", "2.5 秒有声镜可说 7 字", "4 秒镜头说完，最多 12 字", "20 个有声镜共 50 秒", "合计控制在 140 字以内", "20 个无声镜共 50 秒"} {
+	for _, want := range []string{`"durationSeconds":2.5,`, "每秒 3.5 字", "0.5 秒气口", "2.5 秒有声镜可说 7 字", "4 秒镜头说完，最多 12 字"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("custom settings missing %q", want)
 		}
 	}
 	settings.Pacing, settings.SpeechRate, settings.LinePauseMs = PacingRapid, 2, 2000
 	prompt = ScriptPrompt(ScriptContext{Settings: Settings{EpisodeSeconds: 100, Storyboard: settings}, SourceFormat: SourceNovel})
-	for _, want := range []string{"3 秒有声镜可说 2 字", "13 个有声镜共 39 秒", "30 个无声镜共 60 秒"} {
+	for _, want := range []string{"3 秒有声镜可说 2 字", "2 秒气口"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("long custom pause needs longer speaking shots: missing %q", want)
 		}

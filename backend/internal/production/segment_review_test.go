@@ -74,3 +74,16 @@ func TestSegmentReviewUsesDialogueSourceAndSelectedPacing(t *testing.T) {
 		t.Fatalf("narrator sequence: %s", notes)
 	}
 }
+
+func TestSegmentReviewAllowsOneSpeakerToHoldTheFloor(t *testing.T) {
+	in := SegmentPromptInput{GenerateAudio: true, Shots: []SegmentShot{
+		{Speaker: "甲", Dialogue: "我记得。"}, {Speaker: "甲", Dialogue: "那天是周一。"}, {Speaker: "甲", Dialogue: "我在值班。"},
+	}}
+	if notes := SegmentReviewNotes(in, "", nil, nil); len(notes) > 0 {
+		t.Fatalf("monologue: %v", notes)
+	}
+	in.Shots = append(in.Shots, SegmentShot{Speaker: "乙", Dialogue: "然后呢？"})
+	if notes := SegmentReviewNotes(in, "", nil, nil); len(notes) > 0 {
+		t.Fatalf("dialogue: %v", notes)
+	}
+}

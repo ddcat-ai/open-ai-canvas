@@ -544,6 +544,7 @@ func (s *Service) quoteDramaChoice(userID string, choice DramaModelChoice, inten
 
 // EstimateDrama 依据真实报价估算整部剧的费用区间；数量按经验比例推算，结果只用于预算决策。
 func (s *Service) EstimateDrama(userID string, req DramaEstimateRequest) (DramaEstimate, error) {
+	req.Settings.EpisodeMode = firstNonEmpty(req.Settings.EpisodeMode, req.EpisodeMode)
 	settings := req.Settings.normalized()
 	models, err := s.resolveDramaModels(userID, settings)
 	if err != nil {
@@ -553,9 +554,12 @@ func (s *Service) EstimateDrama(userID string, req DramaEstimateRequest) (DramaE
 	words := max(req.WordCount, chapters*1000)
 	// 竖屏短剧每集约 90 秒，对应原文 2000-3000 字；章节过短时按字数折算。
 	episodes := int(math.Round(float64(words) / 2500 * 90 / float64(settings.EpisodeSeconds)))
-	if mode := firstNonEmpty(settings.EpisodeMode, req.EpisodeMode); mode == DramaEpisodeModeChapter {
-		perEpisode := max(1, settings.ChaptersPerEpisode)
+	planCalls := 0
+	if settings.EpisodeMode == DramaEpisodeModeChapter {
+		perEpisode := settings.ChaptersPerEpisode
 		episodes = (chapters + perEpisode - 1) / perEpisode
+	} else {
+		planCalls = max((chapters+dramaPlanBatchChapters-1)/dramaPlanBatchChapters, (words+dramaPlanBatchRunes-1)/dramaPlanBatchRunes)
 	}
 	episodes = max(episodes, 1)
 	shotsPerEpisode := settings.Storyboard.ShotTarget(settings.EpisodeSeconds)
@@ -563,14 +567,10 @@ func (s *Service) EstimateDrama(userID string, req DramaEstimateRequest) (DramaE
 	if err != nil {
 		return DramaEstimate{}, err
 	}
-	// 一个剧情段一次视频调用；智能模式按模型上限估算，是调用次数的下限。
 	limits := settings.Storyboard.SegmentLimits(profile.Durations)
-	segmentSeconds, err := limits.RequestSeconds(int64(max(limits.TargetSeconds(), 1))*1000, profile.Durations)
+	segmentSeconds, err := limits.TargetRequestSeconds(profile.Durations)
 	if err != nil {
-		segmentSeconds, err = limits.RequestSeconds(1, profile.Durations)
-		if err != nil {
-			return DramaEstimate{}, err
-		}
+		return DramaEstimate{}, err
 	}
 	segmentsPerEpisode := max(1, int(math.Ceil(float64(settings.EpisodeSeconds)/float64(segmentSeconds))))
 	casts := min(60, 12+episodes/3)
@@ -579,7 +579,7 @@ func (s *Service) EstimateDrama(userID string, req DramaEstimateRequest) (DramaE
 		Shots:           episodes * shotsPerEpisode,
 		Images:          casts,
 		Videos:          episodes * segmentsPerEpisode,
-		TextCalls:       1 + (chapters+9)/10 + episodes*(1+segmentsPerEpisode),
+		TextCalls:       1 + planCalls + episodes*(1+segmentsPerEpisode),
 		DurationMinutes: episodes * settings.EpisodeSeconds / 60,
 	}
 	textCost, okText := s.quoteDramaChoice(userID, models.textFor(DramaStepScript), ModelRequestIntent{Capability: "text"})

@@ -4,7 +4,7 @@ import { registerAgentDraftNumber } from "@/lib/agent-page-controls";
 import { ChevronDown, Film, TriangleAlert } from "lucide-react";
 
 import {
-    averageShotSeconds,
+    AUTO_SEGMENT_WINDOW,
     clampEpisodeSeconds,
     DIALOGUE_LIMITS,
     DIALOGUE_PRESETS,
@@ -23,7 +23,6 @@ import {
     normalizeStoryboard,
     parseEpisodeSeconds,
     segmentLimits,
-    segmentTargetSeconds,
     shotTarget,
     TRANSITION_LABEL,
     type DialogueRule,
@@ -113,7 +112,7 @@ export function EpisodeDurationInput({ value, onChange, creationDraft }: { value
 }
 
 const SEGMENT_MODES: Array<{ value: DramaSegmentMode; label: string; detail: string }> = [
-    { value: "auto", label: "智能", detail: "换场另起一段，同场长戏按模型档位分段" },
+    { value: "auto", label: "智能", detail: `换场另起一段，同场优先 ${AUTO_SEGMENT_WINDOW.min}–${AUTO_SEGMENT_WINDOW.max} 秒，按完整镜头和可用档位调整` },
     { value: "fixed", label: "固定", detail: "换场另起一段，每段按固定档位生成" },
     { value: "range", label: "范围", detail: "换场另起一段，每段选范围内能容纳分镜的模型档位" },
 ];
@@ -290,7 +289,7 @@ export const StoryboardRules = memo(function StoryboardRules({
         />
     );
     const limits = segmentLimits(rules, maxVideoSeconds, videoDuration);
-    const target = segmentTargetSeconds(limits);
+    const target = limits.targetSeconds;
     const modelName = videoModelLabel || "视频模型";
     // 用户填的秒数超过模型单次上限时按上限执行，明确告诉用户而不是静默改值。
     const requested = rules.segmentMode === "fixed" ? rules.segmentSeconds : rules.segmentMode === "range" ? rules.segmentMaxSeconds : 0;
@@ -332,13 +331,7 @@ export const StoryboardRules = memo(function StoryboardRules({
                             {number(rules.segmentMaxSeconds, (segmentMaxSeconds) => set({ segmentMaxSeconds }), "每段最长", { min: rules.segmentMinSeconds, max: MAX_SEGMENT_SECONDS })}
                         </>
                     ) : null}
-                    <span className="drama-sbrules-hint">
-                        {rules.segmentMode === "auto"
-                            ? maxVideoSeconds
-                                ? `换场另起一段，单段不超过 ${maxVideoSeconds} 秒（${modelName}上限）`
-                                : "换场另起一段，单段不超过视频模型单次上限"
-                            : SEGMENT_MODES.find((item) => item.value === rules.segmentMode)?.detail}
-                    </span>
+                    <span className="drama-sbrules-hint">{SEGMENT_MODES.find((item) => item.value === rules.segmentMode)?.detail}</span>
                 </div>
             </div>
             <div className="drama-sbrules-row">
@@ -391,11 +384,11 @@ export const StoryboardRules = memo(function StoryboardRules({
             <div className="drama-sbrules-summary">
                 <Film className="size-3.5" />
                 <span>
-                    每集参考 <b>{shotTarget(rules, episodeSeconds)}</b> 个镜头、<b>{lineTarget(rules, episodeSeconds)}</b> 句台词
+                    单集容量参考 <b>{shotTarget(rules, episodeSeconds)}</b> 镜 · 对白容量约 <b>{lineTarget(rules, episodeSeconds)}</b> 句
                     {target ? (
                         <>
                             {" "}
-                            · {segmentRuleLabel(limits)}，{limits.mode === "auto" ? "至少" : "约"} <b>{Math.max(1, Math.ceil(episodeSeconds / target))}</b> 段 · 每段约 <b>{Math.max(1, Math.round(target / averageShotSeconds(rules)))}</b> 镜
+                            · {segmentRuleLabel(limits)}，按 {target} 秒估算约 <b>{Math.max(1, Math.ceil(episodeSeconds / target))}</b> 段
                         </>
                     ) : null}
                 </span>

@@ -299,7 +299,7 @@ func TestDramaCuratedH3ReferenceReachesSegmentWriter(t *testing.T) {
 	settings.AspectRatio, settings.StyleName = "16:9", "冷色胶片"
 	summary, err := service.CreateDrama(member.ID, CreateDramaRequest{
 		Name: "放映室", SourceFormat: production.SourceStoryboard, Start: true, Settings: settings,
-		Chapters: []DramaChapterInput{{Title: "开场", Text: "场景\t角色\t动作\t对白\n放映室\t萧炎\t抬头\t萧炎：" + dialogue}},
+		Chapters: []DramaChapterInput{{Title: "开场", Text: "场景\t角色\t动作\t时长\t对白\n放映室\t萧炎\t抬头\t10\t萧炎：" + dialogue}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func TestDramaCuratedH3ReferenceReachesSegmentWriter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, required := range []string{referencePath, production.WritingSkillReferenceText(strings.TrimSpace(selected.Content)), "## 五、写法纪律", "## 一、八档镜头档位", "## 十四、文戏运镜收敛铁律", "逐镜保留素材稿的时间码", "16:9｜冷色胶片", dialogue} {
+		for _, required := range []string{referencePath, production.WritingSkillReferenceText(strings.TrimSpace(selected.Content)), "## 五、写法纪律", "## 一、八档镜头档位", "## 十四、文戏运镜收敛铁律", "【00.00—10.00秒｜镜头一", "16:9｜冷色胶片", dialogue} {
 			if !strings.Contains(task.Prompt, required) {
 				t.Errorf("segment writer prompt is missing %q", required)
 			}

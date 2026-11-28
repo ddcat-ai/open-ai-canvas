@@ -58,8 +58,8 @@ const updatedAt = "2026-11-05T10:00:00Z";
 const preset: DramaSettingsPreset = { ...snapshot, id: "p1", name: "固定机位", createdAt, updatedAt, settings: { ...settings, episodeSeconds: 60 } };
 const recommended: DramaRecommendedSettingsPreset = {
     id: "dialogue-driven",
-    name: "对白驱动 · 稳定叙事",
-    description: "用对白推进剧情，同场问答优先固定机位。",
+    name: "自然叙事 · 智能分段",
+    description: "换场另起一段，同场按完整镜头分段。",
     settings: {
         episodeSeconds: 85,
         novelDialogueMode: "adapted",
@@ -69,7 +69,7 @@ const recommended: DramaRecommendedSettingsPreset = {
         mediaMode: "manual",
         videoContinuity: "scene_tail",
         soundMode: "on_set",
-        storyboard: { ...DEFAULT_STORYBOARD, pacing: "standard", cameraMotion: 3, dialogue: "custom", speechRate: 4, linePauseMs: 500, lineSeconds: 4.5, lineMaxRunes: 14 },
+        storyboard: { ...DEFAULT_STORYBOARD, segmentMode: "auto", pacing: "standard", performance: 5, cameraMotion: 3, dialogue: "custom", speechRate: 4, linePauseMs: 500, lineSeconds: 4.5, lineMaxRunes: 16 },
     },
 };
 const base = "/dramas/settings-presets";
@@ -211,6 +211,9 @@ test("打开方案库先预览平台推荐，个人库读取失败仍可套用�
     expect(applied.settings.episodeSeconds).toBe(recommended.settings.episodeSeconds);
     expect(applied.settings.episodeMode).toBe(settings.episodeMode);
     expect(applied.settings.storyboard.cameraMotion).toBe(recommended.settings.storyboard.cameraMotion);
+    expect(applied.settings.storyboard.lineSeconds).toBe(recommended.settings.storyboard.lineSeconds);
+    expect(applied.settings.storyboard.pacing).toBe(recommended.settings.storyboard.pacing);
+    expect(applied.settings.storyboard.segmentMode).toBe("auto");
     expect(close).toHaveBeenCalledTimes(1);
     expect(writes).toEqual([]);
 });

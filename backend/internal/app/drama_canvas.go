@@ -398,7 +398,7 @@ func (s *Service) prepareDramaSegmentAdoption(userID, projectID, episodeID strin
 			}
 			for position := 1; position < len(shots); position++ {
 				previous, current := shots[position-1], shots[position]
-				if current.SegmentIndex > index && previous.SegmentIndex != current.SegmentIndex && dramaSceneCut(previous, current) {
+				if current.SegmentIndex > index && previous.SegmentIndex != current.SegmentIndex && dramaSceneCut(shots, position) {
 					cascadeThrough = previous.SegmentIndex
 					break
 				}

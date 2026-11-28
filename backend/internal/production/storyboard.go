@@ -57,8 +57,10 @@ const (
 	// MaxStoryboardShotSeconds 是单镜手动可设的上限；实际还受剧情段时长约束。
 	MaxStoryboardShotSeconds = 60
 	// MinSegmentSeconds / MaxSegmentSeconds 是剧情段可设的时长范围；实际还要受视频模型单次上限收紧。
-	MinSegmentSeconds = 4
-	MaxSegmentSeconds = 60
+	MinSegmentSeconds     = 4
+	MaxSegmentSeconds     = 60
+	autoSegmentMinSeconds = 8
+	autoSegmentMaxSeconds = 15
 )
 
 type StoryboardSettings struct {
@@ -92,13 +94,22 @@ type SegmentLimits struct {
 	MaxMs int64
 }
 
-// TargetSeconds 是一段的典型时长，供剧本提示词与费用预估使用。
-func (l SegmentLimits) TargetSeconds() int {
-	switch l.Mode {
-	case SegmentRange:
-		return int((l.MinMs + l.MaxMs) / 2000)
+// TargetRequestSeconds 选择预估单段生成费用时实际可请求的模型档位。
+func (limits SegmentLimits) TargetRequestSeconds(model DurationOptions) (int, error) {
+	targetMs := (limits.MinMs + limits.MaxMs) / 2000 * 1000
+	if limits.Mode == SegmentAuto {
+		for seconds := autoSegmentMaxSeconds; seconds >= autoSegmentMinSeconds; seconds-- {
+			span := int64(seconds) * 1000
+			if span >= limits.MinMs && (limits.MaxMs == 0 || span <= limits.MaxMs) && SnapVideoSeconds(span, model) == seconds {
+				return seconds, nil
+			}
+		}
+		targetMs = int64(SnapVideoSeconds(autoSegmentMinSeconds*1000, model)) * 1000
 	}
-	return int(l.MaxMs / 1000)
+	if seconds, err := limits.RequestSeconds(targetMs, model); err == nil {
+		return seconds, nil
+	}
+	return limits.RequestSeconds(1, model)
 }
 
 func clampInt(value, low, high int) int {
@@ -116,10 +127,10 @@ func (s StoryboardSettings) Normalized() StoryboardSettings {
 		s.SegmentSeconds = 10
 	}
 	if s.SegmentMinSeconds <= 0 {
-		s.SegmentMinSeconds = 8
+		s.SegmentMinSeconds = autoSegmentMinSeconds
 	}
 	if s.SegmentMaxSeconds <= 0 {
-		s.SegmentMaxSeconds = 15
+		s.SegmentMaxSeconds = autoSegmentMaxSeconds
 	}
 	s.SegmentSeconds = clampInt(s.SegmentSeconds, MinSegmentSeconds, MaxSegmentSeconds)
 	s.SegmentMinSeconds = clampInt(s.SegmentMinSeconds, MinSegmentSeconds, MaxSegmentSeconds)
@@ -266,7 +277,7 @@ func (s StoryboardSettings) dialogue() dialogueRule {
 // CharsPerSecond 是计算台词时长的语速（每秒字数）。
 func (s StoryboardSettings) CharsPerSecond() float64 { return s.dialogue().charsPerSecond }
 
-// LineEverySeconds 是对白密度：平均每隔多少秒至少一句台词或旁白。
+// LineEverySeconds 返回估算对白容量时使用的每句间隔。
 func (s StoryboardSettings) LineEverySeconds() float64 { return s.dialogue().lineSeconds }
 
 // MaxLineRunes 是一句台词的字数上限，更长的台词在原文标点处拆到连续镜头。
@@ -280,7 +291,7 @@ func (s StoryboardSettings) ShotTarget(episodeSeconds int) int {
 	return clampInt(int(math.Round(float64(episodeSeconds)/s.AverageShotSeconds())), 4, MaxScriptShots)
 }
 
-// LineTarget 是一集至少应有的台词与旁白条数。
+// LineTarget 按单集时长估算台词与旁白容量。
 func (s StoryboardSettings) LineTarget(episodeSeconds int) int {
 	return max(1, int(math.Round(float64(episodeSeconds)/s.LineEverySeconds())))
 }
@@ -382,30 +393,23 @@ func CameraMotionRule(level int) string {
 	return fmt.Sprintf("运镜动感 %d/10（1 几乎静止，5 有动机的运镜，10 强烈冲击）。%s原稿明写的机位与运镜优先。", level, cameraBands[directionBand(level)])
 }
 
-func (s StoryboardSettings) novelDialogueGuide(episodeSeconds int) string {
+func (s StoryboardSettings) novelDialogueGuide() string {
 	rule := s.dialogue()
 	minimumMs, maximumMs := s.BoundsMs()
-	actionMs := int64(s.AverageShotSeconds() * 1000)
 	runesIn := func(slotMs int64) int {
 		return min(rule.maxRunes, max(0, int(float64(slotMs-rule.pauseMs)*rule.charsPerSecond/1000)))
 	}
-	lineMs := actionMs
+	lineMs := int64(s.AverageShotSeconds() * 1000)
 	if runesIn(lineMs) <= 1 {
 		lineMs = maximumMs
 	}
-	shots := s.ShotTarget(episodeSeconds)
-	lines := min(shots-1, s.LineTarget(episodeSeconds))
-	actionShots := shots - lines
-	actionTotalMs := int64(actionShots) * actionMs
-	lines = min(lines, int((int64(episodeSeconds)*1000-actionTotalMs)/lineMs))
 	var guide strings.Builder
-	fmt.Fprintf(&guide, "对白密度（%s）按每 %s 秒一句作为容量参考。对手戏先选人物之间影响答复或选择的完整问答。旁白只交代场中无法呈现的必要事实，如跨月或异地，保留完整句意。画面看得见的变化不配同义旁白。心理活动落在镜内可见的迟疑、递物或收手上。无声动作场按动作本身推进，speaker 和 dialogue 都留空。\n", dialogueLabels[s.Dialogue], formatDecimal(rule.lineSeconds))
-	fmt.Fprintf(&guide, "估算镜长时对白和旁白同样计时，标点也算字。容量基线为每秒 %s 字、每句预留 %s 秒气口，每镜最多一句。按此估算，%s 秒有声镜可说 %d 字。", formatDecimal(rule.charsPerSecond), formatDecimal(float64(rule.pauseMs)/1000), formatDecimal(float64(lineMs)/1000), runesIn(lineMs))
+	fmt.Fprintf(&guide, "对白密度（%s）按每 %s 秒一句作为容量参考。按原文情境选择对白、旁白或无声动作。对白保留人物此刻的意图和回应。画面看得见的变化不配同义旁白。无词镜的 speaker 和 dialogue 留空。\n", dialogueLabels[s.Dialogue], formatDecimal(rule.lineSeconds))
+	fmt.Fprintf(&guide, "估算镜长时对白和旁白同样计时，标点也算字。容量基线为每秒 %s 字、每句预留 %s 秒气口。按此估算，%s 秒有声镜可说 %d 字。", formatDecimal(rule.charsPerSecond), formatDecimal(float64(rule.pauseMs)/1000), formatDecimal(float64(lineMs)/1000), runesIn(lineMs))
 	if lineMs != maximumMs {
 		fmt.Fprintf(&guide, "关键句可用 %s 秒镜头说完，最多 %d 字。", formatDecimal(float64(maximumMs)/1000), runesIn(maximumMs))
 	}
-	guide.WriteString("为完整短句留足说话时间，较长的信息可用动作交代。\n")
-	fmt.Fprintf(&guide, "容量示例：%d 个有声镜共 %s 秒（含气口），台词与旁白合计控制在 %d 字以内，另有 %d 个无声镜共 %s 秒。先排实际对白、必要旁白和气口，让听者反应与说话重叠。无声动作留到观众能辨认结果，重复的展示镜并入同一镜。逐镜取 %s 秒节奏下限与实际表演所需时间的较长值，按镜求和安排段长，不用空镜补齐示例。\n", lines, formatDecimal(float64(int64(lines)*lineMs)/1000), lines*runesIn(lineMs), actionShots, formatDecimal(float64(actionTotalMs)/1000), formatDecimal(float64(minimumMs)/1000))
+	fmt.Fprintf(&guide, "先排实际对白、必要旁白和气口。动作可与台词同时发生，无词镜按动作或环境变化估时。镜长取实际所需与 %s 秒节奏下限的较长值。\n", formatDecimal(float64(minimumMs)/1000))
 	return guide.String()
 }
 
@@ -417,8 +421,8 @@ func (s StoryboardSettings) PromptRules(episodeSeconds int, segment SegmentLimit
 	}
 	s = s.Normalized()
 	var b strings.Builder
-	fmt.Fprintf(&b, "镜头时长：%s；不要平均分配时长，快慢交替。\n", pacingRules[s.Pacing].label)
-	const unit = "一段一次生成视频，段内多个镜头连续切换"
+	fmt.Fprintf(&b, "镜头节奏：%s，镜长按本镜的内容分配。\n", pacingRules[s.Pacing].label)
+	const unit = "一段一次生成视频，段长按同场镜头累加"
 	switch {
 	case segment.Mode == SegmentFixed:
 		fmt.Fprintf(&b, "剧情段：每 %d 秒一个剧情段（%s），遇到换场从新段开始。每段按固定档位计入生成预算。\n", segment.MaxMs/1000, unit)
@@ -429,31 +433,19 @@ func (s StoryboardSettings) PromptRules(episodeSeconds int, segment SegmentLimit
 	case segment.MaxMs > 0:
 		fmt.Fprintf(&b, "剧情段：按剧情节拍切段（%s），在场景切换或冲突转折处断开，单段不超过 %d 秒。\n", unit, segment.MaxMs/1000)
 	}
-	if typical := segment.TargetSeconds(); typical > 0 {
-		fmt.Fprintf(&b, "一段约 %d 秒，按本集镜头节奏参考 %d 镜。每次切镜要揭示新的动作、关系或信息。\n", typical, max(1, int(math.Round(float64(typical)/s.AverageShotSeconds()))))
-	}
+	b.WriteString("各段镜数按事件决定。同场从上一镜的落点接起，按接下来要看清的反应、行动或空间变化选择视点。每条有词分镜记录一位说话人，换人接话也可以沿用当前构图和动作。\n")
 	if format == SourceNovel {
-		b.WriteString(s.novelDialogueGuide(episodeSeconds))
+		b.WriteString(s.novelDialogueGuide())
 	} else {
 		fmt.Fprintf(&b, "对白密度选档为%s。本档的容量示例按每 %s 秒有一句估算（参考全集 %d 句）。台词与旁白逐字取自原文，保留说话人和顺序。剧本中的沉默、停顿与画外音都可承接叙事。\n", dialogueLabels[s.Dialogue], formatDecimal(s.LineEverySeconds()), s.LineTarget(episodeSeconds))
-		fmt.Fprintf(&b, "每镜最多一句，单镜台词参考 %d 字。长句可按原文标点拆到同一声源的连续镜头，依次拼回原句。以每秒 %s 个字和 %s 秒余量估算排镜容量。\n", s.MaxLineRunes(), formatDecimal(s.CharsPerSecond()), formatDecimal(float64(s.DialoguePauseMs())/1000))
-	}
-	if s.Dialogue == DialogueCustom {
-		b.WriteString("按作者的容量参数排镜，具体停连、重音和留白跟着说话人与听者的反应走。\n")
-	} else {
-		b.WriteString("按人物当下的意图安排说话和停顿。普通中文对读可参考每秒 3.3–4 字，急切抢话可到 4.5–5.5 字，其他语言按实际对读。犹豫、被打断或等待回答时，把这段时间写进 durationSeconds，镜头可以先落在听者身上。\n")
+		fmt.Fprintf(&b, "单镜台词参考 %d 字。长句可按原文标点拆到同一声源的连续镜头，依次拼回原句。以每秒 %s 个字和 %s 秒余量估算排镜容量。\n", s.MaxLineRunes(), formatDecimal(s.CharsPerSecond()), formatDecimal(float64(s.DialoguePauseMs())/1000))
 	}
 	fmt.Fprintf(&b, "表演：%s\n", PerformanceRule(s.Performance))
 	fmt.Fprintf(&b, "运镜：%s\n", CameraMotionRule(s.CameraMotion))
-	b.WriteString("保留原稿明写的构图和出镜范围。原稿留白处，按本场节拍和作品运镜档位从技能中选手法，用地标、视线或运动方向交代位置。独处、异地通话和旁白空镜按各镜实际可见的主体建位，画外发声者保持在画外。\n")
-	if s.CameraMotion <= 6 && s.Pacing != PacingRapid {
-		b.WriteString("原稿明确人物同场面对面交谈、走位稳定且机位未定时，可先用全景同框交代站位，让第一句同时开口。这样的日常问答可选同轴一侧的固定近正面正反打或过肩中景。动作、对峙和悬疑揭示按位移、力量变化或线索另选构图。\n")
-	} else {
-		b.WriteString("动作、对峙或追逐中的对白可随行动展开。按动作转折、力量变化或线索显露选择视点与剪点，运动镜头交代起点和落点。\n")
-	}
+	b.WriteString("保留原稿明写的构图和出镜范围。用可见主体的站位、视线或运动交代空间关系，画外声源保持画外。\n")
 	switch s.Transition {
 	case TransitionAuto:
-		b.WriteString("转场：transition 表示进入本镜头的方式，默认 cut（硬切）；只在时间跳跃、场景大幅切换或段落收束时用 fadeblack（黑场过渡），回忆或高光闪现用 fadewhite（闪白）；每集黑场不超过 3 次。\n")
+		b.WriteString("转场：transition 表示进入本镜头的方式，默认 cut（硬切）。需要淡黑或闪白时分别用 fadeblack、fadewhite。\n")
 	default:
 		b.WriteString("转场：由后期统一处理，transition 一律填 cut。\n")
 	}

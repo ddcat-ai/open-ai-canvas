@@ -27,6 +27,21 @@ type WritingSkillFile struct {
 	Content string
 }
 
+func (shot SegmentShot) ContinuityRecord() string {
+	var record []string
+	for _, field := range []struct{ label, text string }{
+		{"场景", shot.Scene}, {"景别", shot.ShotSize}, {"运镜", shot.Camera}, {"起幅", shot.ImagePrompt}, {"动作", shot.Action}, {"运动或收势", shot.VideoPrompt},
+	} {
+		if value := strings.TrimSpace(field.text); value != "" {
+			record = append(record, field.label+"："+value)
+		}
+	}
+	if line := strings.TrimSpace(shot.Dialogue); line != "" {
+		record = append(record, firstNonEmpty(shot.Speaker, "旁白")+"：“"+line+"”")
+	}
+	return strings.Join(record, "\n")
+}
+
 // SegmentWriterPrompt 给出写作格式与本段素材，时间码与台词以镜头表生成的素材稿为准。
 func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *WritingSkill) string {
 	var b strings.Builder
@@ -36,9 +51,6 @@ func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *Wr
 		fmt.Fprintf(&b, "【篇幅】正文最多 %d 个字符（含标点、空格与换行）。先给段标题、参数行、每镜时间码、定稿台词与必要的资产引用留足篇幅。余量用于关键动作、机位和承接，合并重复的外貌与环境描写。\n\n", in.MaxChars)
 	}
 	b.WriteString(writingSkillBlock(skill, "把适用的表演、调度和视频模型写法融入素材稿的既定镜头块。保留本段参数行、镜序和时间码，执行【输出格式】与【硬性规则】。"))
-	if in.GenerateAudio {
-		b.WriteString("本段只生成此时此地可听见的声音。跨场提前入声由后期剪辑完成，同一敲门或落案声只在声源所在段生成一次。\n")
-	}
 	fmt.Fprintf(&b, "【表演与运镜】\n%s\n%s\n本段机位已由分镜定稿。运镜档位只调节已选运动的速度与幅度，固定镜保持原构图。\n\n", PerformanceRule(in.Performance), CameraMotionRule(in.CameraMotion))
 	if in.CharsPerSecond > 0 {
 		fmt.Fprintf(&b, "排镜的对白容量按每秒约%s字、句末余量%s秒估算。估值只供核对镜长，不抄入正文。停连、轻重、抢话和留白跟着本场意图走。\n", formatDecimal(in.CharsPerSecond), formatDecimal(float64(in.PauseMs)/1000))
@@ -61,31 +73,24 @@ func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *Wr
 		fmt.Fprintf(&b, "【可发送参考图】本段只会附带%s。只有这些编号可以写成“参考图N”；没有编号的素材只能按文字设定使用，禁止补造编号。\n\n", strings.Join(available, "、"))
 	}
 	b.WriteString(`【输出格式】
-沿用素材稿的段标题、参数行和每个镜头块。共同设定只在段首写一次，下面五项按本段实际需要选写，可合并。
-【视觉与首帧】写出第一帧已在画面中的东西、焦点与景深，画风怎样落在皮肤、衣料和环境材质上，以及本段里观众先看到什么、何时才看到下一层信息。首帧来源以素材稿为准。
-【场景布局、人物站位与机位轴线】用本场的门、桌沿、道路等地标交代实际出镜的人物或物体的位置、视线或动线。摄影机按本镜分镜落位，换场按新画面建立位置，画外声源保持画外。
-【角色、手部、衣物和道具归属】按观众此刻需要辨认的角色安排构图和视线。保持原说话人和对白归属，按实际出镜造型写辨认特征、起始姿态与持物归属。外形与所附资产一致。
-【道具与物理时空规则】用起点、接触与结果交代关键动作。复杂交接可以放下再取，保持接触面与持物归属。若线索必须读清，留清楚构图并交给后期叠字，保留线索揭示时机。空镜按环境变化来写。
-【光源与声音】交代有来源的主光方向与阴影，按声音模式交代声场。出声时在台词前标出说话人音色与当下情绪重音，静音时用视线、口型、遮光或物体运动标出同一节拍，画内非说话人保持闭口。
-每镜用【起—止秒｜镜头名】开头。按既定构图写可见动作和剪点。同场听者入画时，其反应可接说话人的句尾。固定镜保留机位，横移镜只写直线移动的起点和停点。用镜内时间码标有剪辑意义的切点。短镜优先选一个可见变化。同一动作持续到下一镜时，让动作方向或现场声接过去。
+沿用素材稿的段标题，下一行逐字复制参数行。按需在段首交代共用的空间、光线、造型与声源。各镜以【起—止秒｜镜头名】开头。
 
 【硬性规则】
-段标题下一行逐字复制素材稿参数行。画风只决定表现媒介、材质、布光与色彩。建筑、陈设、人物身份、服装和道具按本段分镜与设定写，优先于画风举例和写作技能。
-逐镜保留素材稿的时间码、机位、说话人、对白和旁白原句。对白在给定时间内说完整，旁白同样预留气口。无词镜以原定的动作或环境变化落拍。画外音与可见口型按镜头表区分。分镜、声音策略和作品世界锚卡优先于技能示例。
-首帧交代第一镜动作开始前的状态。人物走位和道具转移须在对应镜头发生，后续镜头从移动后的位置接起。空镜写可见的环境变化，有人在场时写具体动作。
-保留作品的画幅、画风和指定转场，按素材稿的声音模式处理对白与旁白。正文只写成片所需内容，不抄格式说明或堆列禁止项。
+分镜决定镜序、时间码、可见主体、机位和转场。首帧从素材稿给定的状态起拍，镜内动作连续完成，保持原分镜指定的切点。资产参考决定外观，逐镜动作决定登场、走位与持物归属。
+定稿台词和旁白按说话人逐字留在原镜，按当下处境安排停连。遵循素材稿的声音模式与声源，画外音保持画外，跨场声画剪接留给后期。无词镜按已定的动作或环境变化执行。
+保持作品画幅和世界设定，画风用于材质、布光与色彩。正文只写本段实际需要的内容。
 `)
 	if len(available) > 0 {
 		b.WriteString("有图的素材在段内首次出现时写“名称（参考图N）”，角色重新入画、换造型、切近景或多人易混时也标明对应的“参考图N”，只用可发送编号。仅有文字设定的素材按文字写。\n")
 	}
 	if in.continuesToNextSegment() {
-		b.WriteString("末镜须保留素材稿指定的收势时长与结束状态，交代在场者的站位、手中物最终位置与光音收束。收势计入镜内，若台词还在说，让身体和构图先稳住，口型和声音持续到句末。\n")
+		b.WriteString("末镜须保留素材稿指定的收势时长与结束状态。收势计入镜内，若台词还在说，口型与声音持续到句末。\n")
 	}
-	if skill != nil && !in.GenerateAudio {
+	if skill != nil && (!in.GenerateAudio || in.SoundMode == SoundSilent) {
 		b.WriteString("作品的静音设置优先，忽略写作技能里的语音生成、配音情绪和音色要求。\n")
 	}
 	if ending := strings.TrimSpace(previousEnding); ending != "" {
-		fmt.Fprintf(&b, "同一时空的开场须承接上段记录里已有的站位、朝向、动作、道具状态和情绪。换场或跳时按本段起幅。\n\n【上一段末镜的文字记录】\n%s\n", ending)
+		fmt.Fprintf(&b, "从上镜结束时的视线、动作和持物状态接戏，使用本段首镜定稿的机位。上镜台词仅供衔接。\n\n【上一段末镜的文字记录】\n%s\n", ending)
 	}
 	b.WriteString("\n【本段素材稿】\n" + draft + "\n")
 	return b.String()
@@ -108,12 +113,12 @@ func SegmentCondensePrompt(text string, maxChars int) string {
 1. 沿用原稿结构，原样保留段标题、参数行和各镜头块标题（含起止时间码），保持镜头数量与顺序。
 2. 每句对白和旁白连同说话人逐字留在原镜头，保留原稿的声音模式、表演节拍和作品世界锚卡。
 3. 保留段首背景说明里的起幅与承接，以及末镜已指定的收势时长和结束状态。
-4. 保留资产名称、原稿使用的图片编号及其绑定对象。各镜保留原有的具体机位与对焦落点、可见动作和物体反馈、台词重音、在画人物反应及光音剪点。
+4. 保留资产名称、原稿使用的图片编号及其绑定对象。各镜沿用已定的出镜资产、机位、动作结果和切点。
 
 【优先删减】
 1. 重复的画风、环境与质感修饰只留一处。
 2. 合并段首背景说明与镜头块重复的站位、服装、外貌和光线描述，保留镜头内的变化。
-3. 删去同一镜头内堆叠的形容词与同义反复。
+3. 相同的音色与语气只交代一次。镜内同一动作的细分时码可并为连续表演，保留同步所需的具体时刻。
 
 不要新增内容，不要改写剧情。
 

@@ -81,7 +81,12 @@ const skill: Skill = {
 const file = { path: "SKILL.md", kind: "markdown", mimeType: "text/markdown", size: 30, sha256: "hash" };
 const cover = { type: "image", showcaseUri: "", showcaseUrl: "/skill-covers/shot-board.webp" } as const;
 const clip = { type: "video", showcaseUri: "", showcaseUrl: "https://media.example.com/storyboard.mp4" } as const;
-const presetIds = { bible: "zen-drama-assets", script: "zen-drama-storyboard", prompt: "zen-drama-video-prompts" };
+const workflow = { skillId: "yingce-short-drama-workflow", skillName: "影策短剧制作工作流" };
+const presetMethods = {
+    bible: { skillId: "zen-drama-assets", skillName: "ZenStory 资产", path: "SKILL.md" },
+    script: { ...workflow, path: "references/studio-storyboard.md" },
+    prompt: { ...workflow, path: "references/studio-segment-prompt.md" },
+};
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 let request: ReturnType<typeof spyOn<typeof apiClient, "request">>;
@@ -100,8 +105,7 @@ beforeEach(() => {
             const pageSize = Number(params.get("pageSize") || 20);
             const hasMore = page * pageSize < rows.length;
             data = { skills: rows.slice((page - 1) * pageSize, page * pageSize), totalCount: rows.length, hasMore, nextOffset: hasMore ? page * pageSize : 0, page, pageSize, categories: [] };
-        } else if (config.url === "/dramas/settings-presets/recommended")
-            data = { id: "dialogue-driven", name: "对白驱动 · 稳定叙事", settings: Object.fromEntries(Object.entries(presetIds).map(([step, skillId]) => [`${step}Skill`, { skillId, skillName: skillId, path: "SKILL.md" }])) };
+        } else if (config.url === "/dramas/settings-presets/recommended") data = { id: "dialogue-driven", name: "自然叙事 · 智能分段", settings: Object.fromEntries(Object.entries(presetMethods).map(([step, method]) => [`${step}Skill`, method])) };
         else if (config.url === "/skills/recommendations") data = { industries: [] };
         else if (config.url === "/dramas/models") data = { options: { text: [], image: [], video: [] } };
         else if (config.url === "/skills/added") data = { skills: [catalogSkill] };
@@ -232,7 +236,7 @@ test("短剧从技能库下一页直接选用未添加的公开大手册", async
     client.clear();
 });
 
-test("导演预设使用内置分集与库内 Zen 资产、分镜和视频技能", async () => {
+test("导演预设使用内置分集和资产技能，并分别采用分镜与视频子文件", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let selection: Partial<Record<string, DramaSkillRef>> | undefined;
     await act(async () =>
@@ -263,7 +267,7 @@ test("导演预设使用内置分集与库内 Zen 资产、分镜和视频技能
         await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(selection?.plan).toBeUndefined();
-    expect(selection).toEqual(Object.fromEntries(Object.entries(presetIds).map(([step, skillId]) => [step, { skillId, skillName: skillId, path: "SKILL.md" }])));
+    expect(selection).toEqual(presetMethods);
     expect(request.mock.calls.some(([config]) => config.url === "/dramas/settings-presets/recommended")).toBe(true);
     expect(request.mock.calls.some(([config]) => config.url === "/skills/added" || config.method !== "get")).toBe(false);
     client.clear();

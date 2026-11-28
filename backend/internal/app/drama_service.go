@@ -1074,6 +1074,7 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 		groups = append(groups, []model.DramaShot{shot})
 	}
 	drafts := make([]dramaSegmentDraft, 0, len(groups))
+	groupStart := 0
 	for position, group := range groups {
 		view := DramaSegmentView{Index: group[0].SegmentIndex, Title: firstNonEmpty(group[0].SegmentTitle, group[0].Scene, "剧情段"), ShotIDs: []string{}, Request: DramaSegmentRequest{References: []DramaSegmentReference{}}}
 		characterIDs, propIDs, sceneIDs := []string{}, []string{}, []string{}
@@ -1097,15 +1098,11 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 			AverageShotSeconds: settings.Storyboard.AverageShotSeconds(),
 			Independent:        settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
 		}
-		if settings.VideoContinuity == DramaContinuityScene {
-			if position > 0 {
-				prior := groups[position-1]
-				input.NewScene = dramaSceneCut(prior[len(prior)-1], group[0])
-			}
-			if position+1 < len(groups) {
-				input.EndAtCut = dramaSceneCut(group[len(group)-1], groups[position+1][0])
-			}
+		if position > 0 {
+			input.NewScene = dramaSceneCut(shots, groupStart)
+			drafts[position-1].input.EndAtCut = settings.VideoContinuity == DramaContinuityScene && input.NewScene
 		}
+		groupStart += len(group)
 		for _, shot := range group {
 			view.ShotIDs = append(view.ShotIDs, shot.ID)
 			view.DurationMs += shot.DurationMs
@@ -1118,15 +1115,26 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 					characterIDs = append(characterIDs, id)
 				}
 			}
+			var shotProps []string
 			for _, id := range decodeStringList(shot.PropIDsJSON) {
-				if _, ok := castByID[id]; ok && !containsString(propIDs, id) {
+				prop, ok := castByID[id]
+				if !ok {
+					continue
+				}
+				shotProps = append(shotProps, prop.Name)
+				if !containsString(propIDs, id) {
 					propIDs = append(propIDs, id)
 				}
 			}
 			if _, ok := castByID[shot.SceneCastID]; ok && !containsString(sceneIDs, shot.SceneCastID) {
 				sceneIDs = append(sceneIDs, shot.SceneCastID)
 			}
-			input.Shots = append(input.Shots, production.SegmentShot{Scene: shot.Scene, ShotSize: shot.ShotSize, Camera: shot.Camera, ImagePrompt: shot.ImagePrompt, Action: shot.Action, VideoPrompt: shot.VideoPrompt, Speaker: shot.Speaker, Dialogue: shot.Dialogue, DurationMs: shot.DurationMs, Transition: settings.Storyboard.EffectiveTransition(shot.Transition, shot.Position == 0)})
+			input.Shots = append(input.Shots, production.SegmentShot{
+				Scene: shot.Scene, Props: shotProps, ShotSize: shot.ShotSize, Camera: shot.Camera,
+				ImagePrompt: shot.ImagePrompt, Action: shot.Action, VideoPrompt: shot.VideoPrompt,
+				Speaker: shot.Speaker, Dialogue: shot.Dialogue, DurationMs: shot.DurationMs,
+				Transition: settings.Storyboard.EffectiveTransition(shot.Transition, shot.Position == 0),
+			})
 		}
 		referenceIDs := append(append(characterIDs, propIDs...), sceneIDs...)
 		view.ReferenceMode = "auto"

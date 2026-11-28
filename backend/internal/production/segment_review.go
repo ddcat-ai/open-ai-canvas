@@ -30,14 +30,13 @@ var scoreCue = regexp.MustCompile(`(?:BGM|背景音乐|配乐)(?:渐入|渐起|�
 
 func segmentVoiceNotes(shots []SegmentShot) []string {
 	var notes []string
-	speakers := map[string]bool{}
 	lines, narrated, silentRun := 0, 0, 0
-	longestRun, silentEnd := 0, 0
+	longestSilence, silentEnd := 0, 0
 	for index, shot := range shots {
 		if strings.TrimSpace(shot.Dialogue) == "" {
 			silentRun++
-			if silentRun > longestRun {
-				longestRun, silentEnd = silentRun, index+1
+			if silentRun > longestSilence {
+				longestSilence, silentEnd = silentRun, index+1
 			}
 			continue
 		}
@@ -46,18 +45,13 @@ func segmentVoiceNotes(shots []SegmentShot) []string {
 		speaker := strings.TrimSpace(shot.Speaker)
 		if speaker == "" || IsNarrator(speaker) {
 			narrated++
-			speaker = "旁白"
 		}
-		speakers[speaker] = true
 	}
-	switch {
-	case narrated >= 3 && narrated*2 > lines:
-		notes = append(notes, fmt.Sprintf("本段 %d 个有词镜头中有 %d 镜旁白、%d 镜人物台词。若要拍成对手戏，在分镜核对哪些事实可交给当事人问答，跳时与必要叙述可保留。", lines, narrated, lines-narrated))
-	case lines >= 3 && len(speakers) == 1:
-		notes = append(notes, fmt.Sprintf("本段 %d 句集中在同一声源。若这场需要对手反应，试听对方何时影响说话人。", lines))
+	if narrated >= 3 && narrated*2 > lines {
+		notes = append(notes, fmt.Sprintf("本段 %d 个有词镜头中有 %d 镜旁白、%d 镜人物台词。核对声音与画面是否重复交代同一信息。", lines, narrated, lines-narrated))
 	}
-	if lines > narrated && longestRun >= 3 {
-		notes = append(notes, fmt.Sprintf("第 %d–%d 镜连续无词。回看这些动作有没有改变下一句答复，重复的等待可并入听者反应。", silentEnd-longestRun+1, silentEnd))
+	if lines > narrated && longestSilence >= 3 {
+		notes = append(notes, fmt.Sprintf("第 %d–%d 镜连续无词。核对这段动作或留白的起止是否清楚。", silentEnd-longestSilence+1, silentEnd))
 	}
 	return notes
 }

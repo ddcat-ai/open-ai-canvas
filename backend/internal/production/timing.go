@@ -131,6 +131,10 @@ func (shot ScriptShot) shotScene() ShotScene {
 	return ShotScene{Name: shot.Scene, CastID: shot.SceneCastID, Transition: shot.Transition}
 }
 
+func (scene ShotScene) HasLocation() bool {
+	return scene.CastID != "" || NormalizeName(scene.Name) != ""
+}
+
 func (current ShotScene) CutsAfter(previous ShotScene) bool {
 	if NormalizeTransition(current.Transition) != TransitionCut {
 		return true
@@ -185,18 +189,22 @@ func SegmentShotsForVideo(scenes []string, durations []int64, limits SegmentLimi
 	for index, name := range scenes {
 		anchors[index] = ShotScene{Name: name}
 	}
-	segments, _ := partitionShots(anchors, durations, limits, nil)
+	segments, _ := partitionShots(anchors, durations, limits, nil, 0)
 	return segments
 }
 
 type segmentCost struct {
 	requestMs int64
+	outsideMs int64
 	shortMs   int64
 	segments  int
 }
 
 func (cost segmentCost) better(other segmentCost) bool {
+	score, otherScore := cost.requestMs+cost.outsideMs, other.requestMs+other.outsideMs
 	switch {
+	case score != otherScore:
+		return score < otherScore
 	case cost.requestMs != other.requestMs:
 		return cost.requestMs < other.requestMs
 	case cost.shortMs != other.shortMs:
@@ -222,7 +230,7 @@ type segmentRenderTiming struct {
 	roundingRoomMs int64
 }
 
-func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits, render *segmentRenderTiming) ([]Segment, int64) {
+func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits, render *segmentRenderTiming, budgetMs int64) ([]Segment, int64) {
 	if len(scenes) == 0 || len(durations) != len(scenes) {
 		return nil, 0
 	}
@@ -230,15 +238,47 @@ func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits,
 	var previous ShotScene
 	for index, scene := range scenes {
 		breaks[index] = scene.CutsAfter(previous)
-		if scene.CastID != "" || NormalizeName(scene.Name) != "" {
+		if scene.HasLocation() {
 			previous = scene
 		}
 	}
-	best := make([]segmentCost, len(scenes)+1)
-	next := make([]int, len(scenes)+1)
-	for start := len(scenes) - 1; start >= 0; start-- {
+	var preferredMin, preferredMax int64
+	if limits.Mode == SegmentAuto {
+		preferredMax = max(autoSegmentMaxSeconds*1000, limits.MinMs)
+		if render != nil {
+			seconds, err := limits.TargetRequestSeconds(render.model)
+			if err != nil {
+				return nil, 0
+			}
+			preferredMax = int64(seconds) * 1000
+		} else if limits.MaxMs > 0 {
+			preferredMax = min(preferredMax, limits.MaxMs)
+		}
+		preferredMin = max(autoSegmentMinSeconds*1000, limits.MinMs)
+		if preferredMax < preferredMin || preferredMax > autoSegmentMaxSeconds*1000 {
+			preferredMax = 0
+		}
+	}
+	next, cost := bestShotPartition(durations, breaks, limits, render, preferredMin, preferredMax)
+	if preferredMax > 0 && budgetMs > 0 && cost.requestMs > budgetMs {
+		next, cost = bestShotPartition(durations, breaks, limits, render, 0, 0)
+	}
+	if next[0] == 0 {
+		return nil, 0
+	}
+	segments := make([]Segment, 0, cost.segments)
+	for start := 0; start < len(scenes); start = next[start] {
+		segments = append(segments, Segment{Start: start, End: next[start], Title: segmentTitle(scenes[start:next[start]])})
+	}
+	return segments, cost.requestMs
+}
+
+func bestShotPartition(durations []int64, breaks []bool, limits SegmentLimits, render *segmentRenderTiming, preferredMin, preferredMax int64) ([]int, segmentCost) {
+	best := make([]segmentCost, len(durations)+1)
+	next := make([]int, len(durations)+1)
+	for start := len(durations) - 1; start >= 0; start-- {
 		var span, capacity int64
-		for end := start + 1; end <= len(scenes); end++ {
+		for end := start + 1; end <= len(durations); end++ {
 			if end > start+1 && breaks[end-1] {
 				break
 			}
@@ -249,7 +289,7 @@ func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits,
 			if render != nil && render.shotCeilings != nil {
 				capacity += render.shotCeilings[end-1]
 			}
-			if end != len(scenes) && next[end] == 0 {
+			if end != len(durations) && next[end] == 0 {
 				continue
 			}
 			requested := span
@@ -265,6 +305,9 @@ func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits,
 			}
 			cost := best[end]
 			cost.requestMs += requested
+			if preferredMax > 0 {
+				cost.outsideMs += max(preferredMin-span, span-preferredMax, 0)
+			}
 			cost.shortMs += max(limits.MinMs-span, 0)
 			cost.segments++
 			if next[start] == 0 || cost.better(best[start]) {
@@ -272,14 +315,7 @@ func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits,
 			}
 		}
 	}
-	if next[0] == 0 {
-		return nil, 0
-	}
-	segments := make([]Segment, 0, best[0].segments)
-	for start := 0; start < len(scenes); start = next[start] {
-		segments = append(segments, Segment{Start: start, End: next[start], Title: segmentTitle(scenes[start:next[start]])})
-	}
-	return segments, best[0].requestMs
+	return next, best[0]
 }
 
 // segmentTitle 用段内依次出现的场景命名，最多 3 个。

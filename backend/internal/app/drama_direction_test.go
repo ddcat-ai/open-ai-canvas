@@ -63,6 +63,55 @@ func TestDramaSceneDirectionReachesOverriddenVideoRequest(t *testing.T) {
 	}
 }
 
+func TestDramaSegmentWriterUsesPreviousCompositionOnlyWithinScene(t *testing.T) {
+	const board = `[{"scene":"站台","shotSize":"中景","camera":"推","imagePrompt":"阿岚面向窗边","action":"阿岚递车票","videoPrompt":"推到她指尖的缺口停住","speaker":"阿岚","dialogue":"你看。","durationSeconds":5},
+		{"scene":"站台","imagePrompt":"小董低头看着车票","action":"小董捏住缺口","durationSeconds":5},
+		{"scene":"船舱","imagePrompt":"两把空椅面对舷窗","action":"光线扫过空椅","durationSeconds":5}]`
+	for _, continuity := range []string{DramaContinuityScene, DramaContinuityParallel, DramaContinuityTailFrame} {
+		t.Run(continuity, func(t *testing.T) {
+			service, upstream := newDramaTestService(t)
+			settings := DramaSettings{Models: fakeDramaModels, MediaMode: DramaMediaManual, ReviewMode: DramaReviewAuto, VideoContinuity: continuity}
+			settings.Storyboard.SegmentMode, settings.Storyboard.SegmentSeconds = production.SegmentFixed, 5
+			work, err := service.CreateDrama("usr-drama", CreateDramaRequest{Name: "缺口", SourceFormat: production.SourceStoryboard, Settings: settings, Start: true, Chapters: []DramaChapterInput{{Title: "起航", Text: board}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runDramaTicks(t, service, work.Project.ID, 18)
+			var sawSameScene, sawCut bool
+			for _, task := range upstream.requests {
+				rules, draft, ok := strings.Cut(task.Prompt, "【本段素材稿】\n")
+				if task.Type != "canvas_text" || !ok {
+					continue
+				}
+				switch {
+				case strings.Contains(draft, "小董低头看着车票"):
+					sawSameScene = true
+					_, handoff, ok := strings.Cut(rules, "【上一段末镜的文字记录】\n")
+					if !ok {
+						t.Fatal("same scene lost its previous shot")
+					}
+					for _, fact := range []string{"景别：中景", "运镜：推", "阿岚面向窗边", "阿岚递车票", "推到她指尖的缺口停住", "阿岚：“你看。”"} {
+						if !strings.Contains(handoff, fact) {
+							t.Errorf("same-scene handoff lost %q in %s", fact, handoff)
+						}
+					}
+				case strings.Contains(draft, "两把空椅面对舷窗"):
+					sawCut = true
+					if strings.Contains(rules, "【上一段末镜的文字记录】") || !strings.Contains(draft, "换场") || strings.Contains(draft, "小董捏住缺口") {
+						t.Fatal("new location must start from its own shot")
+					}
+					if strings.Contains(draft, "第2段尾帧作首帧") != (continuity == DramaContinuityTailFrame) {
+						t.Fatalf("actual first-frame handoff disagrees with %s", continuity)
+					}
+				}
+			}
+			if !sawSameScene || !sawCut {
+				t.Fatalf("missing segment writer calls: same scene=%t, scene change=%t", sawSameScene, sawCut)
+			}
+		})
+	}
+}
+
 func TestDramaWorldAndSoundTravelThroughProductionTasks(t *testing.T) {
 	service, upstream := newDramaTestService(t)
 	const direction = "小镇广播站，只有播音室有录音机。"

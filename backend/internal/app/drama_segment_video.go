@@ -53,9 +53,17 @@ func dramaSegmentVideoDone(segment model.DramaSegment) bool {
 	return segment.VideoStatus == model.DramaMediaReady && segment.VideoResourceID != "" && segment.TailFrameResourceID != ""
 }
 
-func dramaSceneCut(previous, current model.DramaShot) bool {
-	previousScene := production.ShotScene{Name: previous.Scene, CastID: previous.SceneCastID}
+func dramaSceneCut(shots []model.DramaShot, position int) bool {
+	current := shots[position]
 	currentScene := production.ShotScene{Name: current.Scene, CastID: current.SceneCastID, Transition: current.Transition}
+	var previousScene production.ShotScene
+	for index := position - 1; index >= 0; index-- {
+		previous := shots[index]
+		previousScene = production.ShotScene{Name: previous.Scene, CastID: previous.SceneCastID}
+		if previousScene.HasLocation() {
+			break
+		}
+	}
 	return currentScene.CutsAfter(previousScene)
 }
 
@@ -76,8 +84,8 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 	}
 	if index > 0 && !settings.parallelVideo() && !dramaSegmentVideoDone(segments[index-1]) {
 		start := slices.IndexFunc(shots, func(shot model.DramaShot) bool { return shot.SegmentIndex == segments[index].SegmentIndex })
-		if settings.VideoContinuity != DramaContinuityScene || start <= 0 || !dramaSceneCut(shots[start-1], shots[start]) {
-			return "等待上一段视频生成（需要它的最后一帧）"
+		if settings.VideoContinuity != DramaContinuityScene || start <= 0 || !dramaSceneCut(shots, start) {
+			return "等待上一段视频生成（需要正片尾帧）"
 		}
 	}
 	if !dramaPromptReady(segments[index]) {
@@ -139,7 +147,7 @@ func segmentVideoChoice(segment model.DramaSegment, fallback DramaModelChoice) D
 // Logical reference numbering stays stable for editing; the provider compiles it against the actual payload.
 // 返回值依次是请求预演、随请求发送的参考图与参考音频（任务输入的媒体项）。
 func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
-	if settings.parallelVideo() || draft.input.NewScene {
+	if settings.parallelVideo() || (settings.VideoContinuity == DramaContinuityScene && draft.input.NewScene) {
 		// 并行出片：每段只按参考图独立生成，不带上一段尾帧，也就不依赖上一段完成。
 		previous = nil
 	}
