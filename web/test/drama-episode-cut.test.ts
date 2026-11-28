@@ -9,6 +9,7 @@ import {
     cutFades,
     cutFadeWindow,
     cutFramingAt,
+    cutInsertionTime,
     cutLayout,
     cutMotionPoints,
     cutTimecode,
@@ -29,6 +30,53 @@ test("新建剧情段以正片作为初始出点，手动剪点仍可用完整�
     expect([edited.clips[0].inMs, edited.clips[0].outMs]).toEqual([800, 14800]);
     expect(wholeClip({ ...asset, contentDurationMs: 0 }, "legacy").outMs).toBe(15000);
     expect(wholeClip({ ...asset, durationMs: 8400 }, "shorter").outMs).toBe(8400);
+});
+
+test("在变速片段中手动插字卡，字幕让开字卡，后续音画同步后移", () => {
+    const asset = { id: "source", origin: "episode" as const, name: "院外", durationMs: 7000 };
+    const take = { ...wholeClip(asset, "scene"), inMs: 1000, speed: 2, caption: "原片台词" };
+    const card = wholeClip({ id: "title", origin: "file", name: "字卡 · 次日", durationMs: 1500 }, "card");
+    const cut: EpisodeCut = {
+        clips: [take],
+        music: { asset, startMs: 0, volume: 0.3 },
+        audioLayers: [{ id: "voice", role: "voice", asset, startMs: 1000, volume: 1 }],
+        overlay: { asset, startMs: 2000, durationMs: 500, scale: 0.35, corner: "tr" },
+        captions: [
+            { id: "crossing", startMs: 400, endMs: 1400, text: "过门" },
+            { id: "after", startMs: 1500, endMs: 2000, text: "进屋" },
+        ],
+    };
+    const edit = { type: "insert" as const, clip: card, atMs: 1000, rightId: "right" };
+    const result = applyCutEdit(cut, edit);
+    expect(result.clips.map(({ id, inMs, outMs }) => [id, inMs, outMs])).toEqual([
+        ["scene", 1000, 3000],
+        ["card", 0, 1500],
+        ["right", 3000, 7000],
+    ]);
+    expect(cutLayout(result.clips).at(-1)?.end).toBe(4500);
+    expect(result.captions?.map(({ startMs, endMs, text }) => [startMs, endMs, text])).toEqual([
+        [400, 1000, "过门"],
+        [2500, 2900, "过门"],
+        [3000, 3500, "进屋"],
+    ]);
+    expect(result.music).toBe(cut.music);
+    expect(result.audioLayers?.[0].startMs).toBe(2500);
+    expect(result.overlay?.startMs).toBe(3500);
+    const withoutTrack = applyCutEdit({ ...cut, captions: undefined }, edit);
+    expect(cutCaptionTrack(withoutTrack).map(({ startMs, endMs }) => [startMs, endMs])).toEqual([
+        [0, 1000],
+        [2500, 4500],
+    ]);
+    const [row] = cutLayout(cut.clips);
+    for (const [position, exact, ids] of [
+        [10, 0, ["card", "scene"]],
+        [2999, 3000, ["scene", "card"]],
+    ] as const) {
+        const atMs = cutInsertionTime(row, position);
+        expect(atMs).toBe(exact);
+        expect(applyCutEdit(cut, { ...edit, atMs }).clips.map(({ id }) => id)).toEqual([...ids]);
+    }
+    expect(applyCutEdit(cut, { ...edit, atMs: 3001 })).toBe(cut);
 });
 
 test("trim, split and reorder keep the original media range, caption and gain", () => {

@@ -25,6 +25,7 @@ export type CutOverlay = { asset: CutAsset; startMs: number; durationMs: number;
 export type EpisodeCut = { clips: CutClip[]; music: CutMusic | null; audioLayers?: CutAudioLayer[]; overlay?: CutOverlay | null; captions?: CutCue[] };
 export type CutEdit =
     | { type: "append"; clip: CutClip }
+    | { type: "insert"; clip: CutClip; atMs: number; rightId: string }
     | { type: "remove"; id: string }
     | { type: "move"; id: string; to: number }
     | { type: "split"; id: string; offsetMs: number; newId: string }
@@ -169,7 +170,48 @@ export function cutLayout(clips: CutClip[]) {
     });
 }
 
+export function cutInsertionTime(row: ReturnType<typeof cutLayout>[number], position: number) {
+    const offset = position - row.start;
+    if (canSplitClip(row.clip, offset)) return row.start + clipOffsetAt(row.clip, sourceAt(row.clip, offset));
+    return position - row.start < row.end - position ? row.start : row.end;
+}
+
+function insertCutClip(project: EpisodeCut, edit: Extract<CutEdit, { type: "insert" }>): EpisodeCut {
+    const { clip, atMs, rightId } = edit;
+    const duration = clipDuration(clip);
+    const layout = cutLayout(project.clips);
+    if (!Number.isSafeInteger(atMs) || atMs < 0 || atMs > (layout.at(-1)?.end ?? 0) || duration <= 0) return project;
+    let clips = project.clips;
+    let index = layout.findIndex(({ end }) => end > atMs);
+    if (index === -1) index = clips.length;
+    const row = layout[index];
+    if (row && atMs > row.start) {
+        const divided = applyCutEdit(project, { type: "split", id: row.clip.id, offsetMs: atMs - row.start, newId: rightId });
+        if (divided === project) return project;
+        clips = divided.clips;
+        index++;
+    }
+    const shiftStart = <T extends { startMs: number }>(item: T): T => (item.startMs < atMs ? item : { ...item, startMs: item.startMs + duration });
+    const captions = project.captions?.flatMap((cue) => {
+        if (cue.endMs <= atMs) return [cue];
+        if (cue.startMs >= atMs) return [{ ...cue, startMs: cue.startMs + duration, endMs: cue.endMs + duration }];
+        return [
+            { ...cue, endMs: atMs },
+            { ...cue, id: `${cue.id}-${clip.id}`, startMs: atMs + duration, endMs: cue.endMs + duration },
+        ].filter(({ startMs, endMs }) => Math.ceil((startMs * CUT_FPS) / 1000) < Math.ceil((endMs * CUT_FPS) / 1000));
+    });
+    return {
+        ...project,
+        clips: [...clips.slice(0, index), clip, ...clips.slice(index)],
+        captions,
+        music: project.music && shiftStart(project.music),
+        audioLayers: project.audioLayers?.map(shiftStart),
+        overlay: project.overlay && shiftStart(project.overlay),
+    };
+}
+
 export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
+    if (edit.type === "insert") return insertCutClip(project, edit);
     if (edit.type === "captions") return { ...project, captions: edit.cues };
     if (edit.type === "music") return { ...project, music: edit.music };
     if (edit.type === "audioLayer") {

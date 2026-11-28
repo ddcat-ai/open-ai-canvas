@@ -3,10 +3,15 @@ import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
 import coreUrl from "@ffmpeg/core?url";
 import wasmUrl from "@ffmpeg/core/wasm?url";
 import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type EpisodeCut } from "@/lib/drama/episode-cut";
-import { paintCutCaption } from "@/lib/drama/cut-caption";
+import { paintCutCaption, paintCutTitleCard } from "@/lib/drama/cut-caption";
 import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { cutAssetBlob } from "./drama-cut-media";
 import { cutAudioFades, cutAudioMix, cutAudioSeam, sourceAudioFilters } from "@/lib/drama/cut-audio";
+
+async function writeCanvasPng(encoder: FFmpeg, canvas: HTMLCanvasElement, file: string) {
+    const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("文字画面绘制失败"))), "image/png"));
+    await encoder.writeFile(file, new Uint8Array(await png.arrayBuffer()));
+}
 
 async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal) {
     const spans = cutCaptionFrames(cues, duration);
@@ -20,9 +25,8 @@ async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cut
         let file = files.get(text);
         if (!file) {
             paintCutCaption(canvas, text);
-            const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("字幕绘制失败"))), "image/png"));
             file = `caption-${files.size}.png`;
-            await encoder.writeFile(file, new Uint8Array(await png.arrayBuffer()));
+            await writeCanvasPng(encoder, canvas, file);
             files.set(text, file);
         }
         lines.push(`file '${file}'`, `option framerate ${CUT_FPS}`, `duration ${frames / CUT_FPS}`);
@@ -54,6 +58,44 @@ async function withCutEncoder<T>(signal: AbortSignal, work: (encoder: FFmpeg) =>
         signal.removeEventListener("abort", terminate);
         terminate();
     }
+}
+
+export async function createCutTitleCard(text: string, durationMs: number, ratio: string, signal: AbortSignal) {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, cutFrameSize(ratio));
+    paintCutTitleCard(canvas, text);
+    return withCutEncoder(signal, async (encoder) => {
+        await writeCanvasPng(encoder, canvas, "title.png");
+        const result = await encoder.exec([
+            "-loop",
+            "1",
+            "-framerate",
+            String(CUT_FPS),
+            "-i",
+            "title.png",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo",
+            "-t",
+            String(durationMs / 1000),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-tune",
+            "stillimage",
+            "-preset",
+            "ultrafast",
+            "-threads",
+            "1",
+            "-c:a",
+            "aac",
+            "title.mp4",
+        ]);
+        if (result !== 0) throw new Error("黑底字卡编码失败");
+        return new File([(await encoder.readFile("title.mp4")) as BlobPart], `字卡 · ${text}.mp4`, { type: "video/mp4" });
+    });
 }
 
 async function inspectCutFile(encoder: FFmpeg, input: string) {

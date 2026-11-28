@@ -1,10 +1,11 @@
 import { Fragment, useState } from "react";
 import { Button } from "antd";
 import { AudioLines, Captions, Copy, Diamond, Film, Magnet, Music2, PictureInPicture2, Plus, Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
-import { CUT_FPS, clipOffsetAt, cutTimecode, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
+import { CUT_FPS, clipOffsetAt, cutInsertionTime, cutTimecode, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
 import { formatClock } from "../drama-shared";
 import { CutPictureLane } from "./cut-picture-lane";
 import { CutSplitTools } from "./cut-split-tools";
+import { CutTitleCardTool } from "./cut-title-card-tool";
 import { CutTimedBlock, CutWaveform } from "./cut-track-block";
 
 type Layout = ReturnType<typeof cutLayout>;
@@ -24,6 +25,7 @@ export function CutTimeline({
     onSourceAudio,
     onSetKey,
     onMoveCue,
+    onTitleCard,
     onSeek,
     onKeyframe,
     onChange,
@@ -49,6 +51,7 @@ export function CutTimeline({
     onSourceAudio: (time: number) => void;
     onSetKey: () => void;
     onMoveCue: (cue: CutCue, startMs: number) => void;
+    onTitleCard: (atMs: number, text: string, durationMs: number) => void;
     onOverlay: () => void;
     onSeek: (ms: number) => void;
     onKeyframe: (ms: number) => void;
@@ -67,6 +70,7 @@ export function CutTimeline({
     const [fileOver, setFileOver] = useState("");
     const [waveRequests, setWaveRequests] = useState<string[]>([]);
     const anchors = snap ? [0, ...layout.map((row) => row.end), position] : [];
+    const insertionTime = active ? cutInsertionTime(active, position) : position;
     function fileDrop(kind: "overlay" | "audio") {
         return {
             onDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -113,6 +117,14 @@ export function CutTimeline({
                 <Button size="small" type="text" icon={<Redo2 />} aria-label="重做" title="重做（Ctrl / ⌘ + Shift + Z）" aria-keyshortcuts="Control+Shift+z Meta+Shift+z Control+y" disabled={!canRedo || disabled} onClick={redo} />
                 <Button size="small" type="text" icon={<Copy />} aria-label="复制片段" title="复制片段" disabled={!active || disabled} onClick={() => active && onChange({ type: "duplicate", id: active.clip.id, newId: crypto.randomUUID() })} />
                 <CutSplitTools active={active} position={position} disabled={disabled} onSeek={onSeek} onChange={onChange} />
+                <CutTitleCardTool
+                    atMs={insertionTime}
+                    disabled={disabled || !active}
+                    crossingAudio={[...(layers ?? []), ...(music ? [music] : [])].some((layer) => layer.volume > 0 && layer.startMs < insertionTime && insertionTime < layer.startMs + layer.asset.durationMs)}
+                    crossingOverlay={Boolean(overlay && overlay.startMs < insertionTime && insertionTime < overlay.startMs + overlay.durationMs)}
+                    onSeek={onSeek}
+                    onInsert={onTitleCard}
+                />
                 <Button
                     size="small"
                     type="text"

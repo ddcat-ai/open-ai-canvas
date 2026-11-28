@@ -753,6 +753,18 @@ export function FinalView({
                         layers={cut.audioLayers}
                         overlay={cut.overlay}
                         cues={cues}
+                        onTitleCard={(atMs, text, durationMs) => {
+                            void runTask("正在本机制作黑底字卡…", async (signal) => {
+                                const { createCutTitleCard } = await import("@/services/drama-cut-render");
+                                const file = await createCutTitleCard(text, durationMs, aspectRatio, signal);
+                                signal.throwIfAborted();
+                                const asset = await importCutFile(file, editor.key);
+                                signal.throwIfAborted();
+                                change({ type: "insert", atMs, clip: wholeClip(asset, crypto.randomUUID()), rightId: crypto.randomUUID() });
+                                seek(atMs);
+                                setDock("timeline");
+                            });
+                        }}
                         onImport={importFile}
                         onSetKey={() => {
                             if (!selected) return;
