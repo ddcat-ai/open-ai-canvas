@@ -314,7 +314,7 @@ export function generate({ttsOnly=false} = {}) {
     if (ttsOnly && provider.id !== TTS_ID) {
       compact = fs.readFileSync(target,'utf8');
     } else {
-      const single={...manifest,id:provider.id,name:provider.label,version:provider.id===TTS_ID?TTS_VERSION:'1.0.0',contributes:{providers:[provider]}};
+      const single={...manifest,id:provider.id,name:provider.label,version:provider.id===TTS_ID?TTS_VERSION:'1.0.1',contributes:{providers:[provider]}};
       const documented={...single,documentation:'<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>'};
       const singleDoc=interfaceDoc.trim()+'\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n```json\n'+JSON.stringify(documented)+'\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n';
       single.documentation=readme.trim()+'\n\n---\n\n'+singleDoc.trim();
