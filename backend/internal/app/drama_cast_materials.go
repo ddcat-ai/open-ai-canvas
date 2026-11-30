@@ -57,6 +57,7 @@ func (s *Service) CreateDramaCast(userID, projectID string, req CreateDramaCastR
 		return model.DramaCast{}, err
 	}
 	kind, name, appearance := strings.TrimSpace(req.Kind), strings.TrimSpace(req.Name), strings.TrimSpace(req.Appearance)
+	category := strings.TrimSpace(req.Category)
 	if !validDramaCastKind(kind) {
 		return model.DramaCast{}, BadAuthRequest("设定类型必须为 character、scene 或 prop")
 	}
@@ -65,13 +66,13 @@ func (s *Service) CreateDramaCast(userID, projectID string, req CreateDramaCastR
 		limit        int
 		required     bool
 	}{
-		{name, "名称", 60, true}, {appearance, "外观描述", 1000, true}, {strings.TrimSpace(req.Description), "说明", 1000, false},
+		{name, "名称", 60, true}, {appearance, "外观描述", 1000, true}, {strings.TrimSpace(req.Description), "说明", 1000, false}, {category, "创作分类", 32, false},
 	} {
 		if err := validateDramaCastText(field.value, field.label, field.limit, field.required); err != nil {
 			return model.DramaCast{}, err
 		}
 	}
-	cast := model.DramaCast{ID: newID(), ProjectID: project.ID, Kind: kind, Name: name, Appearance: appearance, Description: strings.TrimSpace(req.Description), AliasesJSON: "[]", ImageStatus: model.DramaMediaDraft, Revision: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	cast := model.DramaCast{ID: newID(), ProjectID: project.ID, Kind: kind, Category: category, Name: name, Appearance: appearance, Description: strings.TrimSpace(req.Description), AliasesJSON: "[]", ImageStatus: model.DramaMediaDraft, Revision: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	if _, err := applyDramaCastImageFields(&cast, &req.ImagePrompt, &req.ImageStyleID, &req.ImageStyleName, &req.ImageStylePrompt); err != nil {
 		return model.DramaCast{}, err
 	}
@@ -102,17 +103,25 @@ func buildDramaCastImagePrompt(settings DramaSettings, meta dramaBibleMeta, cast
 	if independentStyle {
 		style, rules = firstNonEmpty(cast.ImageStylePrompt, cast.ImageStyleName, "写实电影感"), ""
 	}
-	style, rules = production.StripFrameDirectives(style), production.StripFrameDirectives(rules)
 	prompt := strings.TrimSpace(cast.ImagePrompt)
 	if prompt == "" {
 		prompt = production.CastImagePrompt(assets, cast.Kind, cast.Name, firstNonEmpty(cast.Appearance, cast.Description, cast.Role), style, rules)
-	} else if independentStyle && style != "" && !strings.Contains(prompt, style) {
-		prompt = "本素材画风以以下设定为准，覆盖正文中的旧画风要求：" + style + "。\n" + prompt
+	} else if independentStyle {
+		style = production.StripFrameDirectives(production.RenderStylePrompt(style))
+		if style != "" && !strings.Contains(prompt, style) {
+			prompt = "本素材画风以以下设定为准，覆盖正文中的旧画风要求：" + style + "。\n" + prompt
+		}
 	}
 	if cast.ParentID != "" {
 		identity := "参考图1仅用于识别同一角色的身份与五官特征，不照搬其年龄、体态、服装或背景。按本次造型描述表现年龄与身体比例，允许幼年、成年等年龄变化；服装、发型、妆容和背景以本次造型为准。输出仍须遵循下述作品角色参考图方案的视图与排版。"
 		if !strings.Contains(prompt, identity) {
 			prompt = identity + "\n" + prompt
+		}
+	}
+	if direction := settings.worldDirection(meta); direction != "" {
+		world := "【作品世界锚卡】\n" + direction
+		if !strings.Contains(prompt, world) {
+			prompt = world + "\n" + prompt
 		}
 	}
 	ratio := production.AssetImageRatio

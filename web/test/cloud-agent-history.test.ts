@@ -216,6 +216,41 @@ describe("Agent cloud conversation history", () => {
         await expect(refreshCloudAgentConversations({ canvasId: "canvas-1", scope, client: client({ listConversations: midway }) })).rejects.toThrow("画布不存在");
     });
 
+    test("已删除的选中对话只核对一次，保留草稿及同画布的其他对话", async () => {
+        const cached = { ...projectCloudAgentConversation(conversationId, [run("first")]), draft: "本机草稿" };
+        const otherId = "other-conversation";
+        const other = projectCloudAgentConversation(otherId, [run("second", { conversationId: otherId })]);
+        let reads = 0;
+        const api = client({
+            listConversations: async () => ({ items: [summary({ id: otherId, latestRunId: "second" })] }),
+            getConversation: async () => {
+                reads++;
+                throw new ApiError("对话不存在", { status: 404, code: 404, reason: "not_found" });
+            },
+        });
+        const options = { canvasId: "canvas-1", observedConversationIds: [conversationId], client: api };
+        const result = await refreshCloudAgentConversations({ ...options, existing: [cached, other] });
+        expect(result).toContain(other);
+        const merged = mergeCloudAgentConversations([{ ...cached, draft: "读取期间的新草稿" }, other], result);
+        expect(merged.find((item) => item.id === cached.id)).toMatchObject({ draft: "读取期间的新草稿", cloudMissing: true, messages: cached.messages });
+        await refreshCloudAgentConversations({ ...options, existing: merged });
+        expect(reads).toBe(1);
+        for (const error of [new ApiError("代理 404", { status: 404 }), new ApiError("拒绝", { status: 403 }), new ApiError("系统处理失败", { status: 500 })]) {
+            await expect(
+                refreshCloudAgentConversations({
+                    ...options,
+                    existing: [cached, other],
+                    client: {
+                        ...api,
+                        getConversation: async () => {
+                            throw error;
+                        },
+                    },
+                }),
+            ).rejects.toBe(error);
+        }
+    });
+
     test("keeps local IDs, drafts, rendered user text and ambiguous POST rows", () => {
         const remote = projectCloudAgentConversation(conversationId, [run("first", { idempotencyKey: "submitted-key", events: [event("first", 1, "assistant_message", { messageId: "answer", text: "服务器新回复" })] })]);
         const local: CloudAgentConversation = {

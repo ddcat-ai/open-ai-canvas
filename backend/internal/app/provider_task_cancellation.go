@@ -216,7 +216,7 @@ func declarativeCancellationAdapter(ctx context.Context, config providerConfig) 
 		return ctx, nil, false
 	}
 	metadata := adapter.Metadata()
-	return ctx, adapter, (metadata.DetachedPolling || supportsProviderCancellation(config.InterfaceType)) && metadata.Cancel != "" && metadata.Poll != ""
+	return withProviderProtocol(ctx, metadata), adapter, (metadata.DetachedPolling || supportsProviderCancellation(config.InterfaceType)) && metadata.Cancel != "" && metadata.Poll != ""
 }
 
 func (s *Service) cancelProviderTask(ctx context.Context, input canvasGenerationInput, providerRequestID string) error {

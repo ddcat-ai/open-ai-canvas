@@ -31,6 +31,7 @@ import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminRowActions, AdminStatTile, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { AdminModal } from "../ui/overlays";
 import { AdminCheckbox, AdminSwitch, Callout } from "../ui/controls";
+import { AdminFieldTag, AdminRecordCell } from "../ui/record";
 
 const SYNC_BATCH = 12;
 const statusLabels: Record<AdminPoseLibraryItem["status"], { label: string; tone: "success" | "warning" | "error" }> = {
@@ -191,30 +192,31 @@ export default function PoseLibraryAdminPage() {
 
     const columns: ColumnsType<AdminPoseLibraryItem> = [
         {
-            title: "图片",
-            width: 76,
-            render: (_, item) =>
-                item.status === "ready" ? (
-                    <img className="h-14 w-[42px] rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] object-contain" src={poseLibraryFileUrl(item)} alt={item.name} loading="lazy" />
-                ) : (
-                    <span className="grid h-14 w-[42px] place-items-center rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] text-[var(--fs-label)] text-[var(--text-tertiary)]">—</span>
-                ),
-        },
-        {
             title: "姿势",
             render: (_, item) => (
-                <div className="min-w-0">
-                    <div className="truncate font-medium">
-                        {item.code ? <span className="mr-2 font-mono text-xs text-[var(--text-tertiary)]">{item.code}</span> : null}
-                        {item.name}
-                    </div>
-                    <div className="mt-1 truncate text-xs text-[var(--text-secondary)]">
-                        {item.system} · {item.category} · {sourceName.get(item.sourceKey) || item.sourceKey}
-                    </div>
+                <div className="flex min-w-0 items-center gap-3">
+                    {item.status === "ready" ? (
+                        <img className="h-14 w-[42px] shrink-0 rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] object-contain" src={poseLibraryFileUrl(item)} alt="" loading="lazy" />
+                    ) : (
+                        <span aria-hidden="true" className="grid h-14 w-[42px] shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] text-[var(--fs-label)] text-[var(--text-tertiary)]">
+                            —
+                        </span>
+                    )}
+                    <AdminRecordCell
+                        primary={
+                            <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate" title={item.name}>
+                                    {item.name}
+                                </span>
+                                {item.code && <AdminFieldTag>{item.code}</AdminFieldTag>}
+                            </span>
+                        }
+                        secondary={[item.system, item.category, sourceName.get(item.sourceKey) || item.sourceKey].filter(Boolean).join(" · ")}
+                    />
                 </div>
             ),
         },
-        { title: "视角", dataIndex: "angle", width: 80, align: "center" },
+        { title: "视角", dataIndex: "angle", width: 80, align: "center", render: (angle: string) => <AdminFieldTag>{angle}</AdminFieldTag> },
         {
             title: "同步",
             width: 110,
@@ -383,7 +385,7 @@ export default function PoseLibraryAdminPage() {
                         }}
                     />
                 }
-                table={{ rowKey: "id", dataSource: data?.items || [], columns, loading: query.isLoading, pagination: false, size: "small", scroll: { x: 860 } }}
+                table={{ rowKey: "id", dataSource: data?.items || [], columns, loading: query.isLoading, pagination: false, size: "small", tableLayout: "fixed", scroll: { x: 860 } }}
             />
 
             <PoseLibraryImportModal

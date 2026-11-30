@@ -1,0 +1,285 @@
+[data-admin-root] .admin-log-page .admin-page-header {
+    margin-bottom: var(--space-4);
+}
+
+.admin-log-page .admin-page-title-block {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-1) var(--space-4);
+}
+
+[data-admin-root] .admin-log-page .admin-page-location {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+}
+
+.admin-log-page .admin-page-location-separator {
+    display: none;
+}
+
+[data-admin-root] .admin-log-page .admin-page-title {
+    font-size: var(--fs-title);
+    font-weight: 650;
+    line-height: var(--lh-heading);
+}
+
+[data-admin-root] .admin-log-page .admin-page-description {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-1);
+    color: var(--admin-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-log-range,
+.admin-log-total,
+.admin-log-commands {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.admin-log-range svg {
+    color: var(--admin-text-muted);
+}
+
+.admin-log-total::before {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--admin-text-muted);
+    content: "";
+}
+
+.admin-log-commands {
+    padding-inline-end: var(--space-3);
+    border-inline-end: var(--stroke-1) solid var(--admin-border);
+}
+
+.admin-log-toolbar {
+    min-width: 0;
+    flex: none;
+    border: var(--stroke-1) solid var(--admin-border);
+    border-bottom: none;
+    border-radius: var(--admin-radius-lg) var(--admin-radius-lg) 0 0;
+    background: var(--admin-surface);
+}
+
+.admin-log-toolbar-line {
+    display: flex;
+    min-height: 52px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--space-4);
+    padding-inline: var(--space-4);
+    border-bottom: var(--stroke-1) solid var(--admin-divider);
+}
+
+.admin-log-views {
+    display: flex;
+    min-width: 0;
+    align-self: stretch;
+    gap: var(--space-4);
+}
+
+.admin-log-view {
+    position: relative;
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    color: var(--admin-text-secondary);
+    cursor: pointer;
+}
+
+.admin-log-view > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1);
+    border-radius: var(--admin-radius-sm);
+    font-size: var(--fs-ui);
+    white-space: nowrap;
+}
+
+.admin-log-view:hover > span,
+.admin-log-view input:checked + span {
+    color: var(--admin-text);
+}
+
+.admin-log-view input:checked + span {
+    font-weight: 600;
+}
+
+.admin-log-view input:checked + span::after {
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--admin-accent);
+    content: "";
+}
+
+.admin-log-view input:focus-visible + span,
+.admin-log-page .admin-page-theme-toggle:focus-visible {
+    outline: var(--focus-ring-width) solid var(--admin-text-secondary);
+    outline-offset: 2px;
+}
+
+.admin-log-query {
+    display: flex;
+    min-width: 0;
+    flex: 0 1 370px;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+}
+
+.admin-log-query .list-search-field {
+    min-width: 0;
+    flex: 1;
+}
+
+.admin-log-query .admin-log-filter-toggle {
+    flex: none;
+}
+
+.admin-log-filter-toggle[aria-expanded="true"] {
+    border-color: var(--admin-text-secondary);
+}
+
+.admin-log-filter-count {
+    padding-inline: var(--space-1);
+    border-radius: var(--admin-radius-sm);
+    background: var(--admin-accent);
+    color: var(--admin-accent-fg);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-log-filter-fields:not([hidden]) {
+    display: grid;
+    max-height: 36dvh;
+    grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+    gap: var(--space-3);
+    overflow: auto;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: var(--stroke-1) solid var(--admin-divider);
+}
+
+.admin-log-filter-field {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-1);
+    color: var(--admin-text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.admin-log-filter-field:first-child {
+    grid-column: span 2;
+}
+
+.admin-log-filter-field > :last-child {
+    width: 100%;
+    min-width: 0;
+}
+
+.admin-log-active-filters {
+    display: flex;
+    min-width: 0;
+    max-height: 16dvh;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    overflow: auto;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: var(--stroke-1) solid var(--admin-divider);
+}
+
+.admin-log-active-filters .admin-filter-chip {
+    max-width: 100%;
+}
+
+.admin-log-active-filters .admin-filter-chip > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+[data-admin-root] .admin-log-page .admin-data-table {
+    overflow: hidden;
+    border: var(--stroke-1) solid var(--admin-border);
+    border-top: 0;
+    border-radius: 0 0 var(--admin-radius-lg) var(--admin-radius-lg);
+    background: var(--admin-surface);
+}
+
+[data-admin-root] .admin-log-page .admin-table-frame {
+    margin: 0;
+    border-radius: 0;
+}
+
+[data-admin-root] .admin-request-logs .ant-table-thead > tr > th {
+    height: calc(var(--admin-head-h) + var(--space-1));
+    border-start-start-radius: 0 !important;
+    border-start-end-radius: 0 !important;
+    background: color-mix(in srgb, var(--admin-surface-2) 66%, var(--admin-surface)) !important;
+    color: var(--admin-text-secondary) !important;
+}
+
+@media (max-width: 767px) {
+    [data-admin-root] .admin-log-page .admin-page-frame {
+        padding: var(--space-3);
+    }
+
+    [data-admin-root] .admin-log-page .admin-page-header {
+        flex-direction: row;
+        align-items: flex-start;
+        justify-content: space-between;
+        margin-bottom: var(--space-3);
+    }
+
+    [data-admin-root] .admin-log-page .admin-page-actions {
+        width: auto;
+        flex: none;
+        gap: var(--space-1) !important;
+    }
+
+    .admin-log-page .admin-page-title-block {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .admin-log-page .admin-page-location-section,
+    .admin-log-page .admin-density-label {
+        display: none;
+    }
+
+    .admin-log-commands {
+        gap: var(--space-1);
+        padding-inline-end: var(--space-1);
+    }
+
+    .admin-log-toolbar-line {
+        gap: 0;
+        padding-inline: var(--space-3);
+    }
+
+    .admin-log-views {
+        gap: var(--space-3);
+    }
+
+    .admin-log-query {
+        flex-basis: 100%;
+        border-top: var(--stroke-1) solid var(--admin-divider);
+    }
+
+    .admin-log-filter-fields:not([hidden]) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding-inline: var(--space-3);
+    }
+}

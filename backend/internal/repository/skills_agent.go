@@ -13,6 +13,7 @@ import (
 // AgentSkillCatalogRow 是 Agent 技能目录需要的最小字段集：不取正文，避免每轮建目录时搬运整份 SKILL.md。
 type AgentSkillCatalogRow struct {
 	ID                string     `gorm:"column:id"`
+	Status            int        `gorm:"column:status"`
 	Name              string     `gorm:"column:name"`
 	Description       string     `gorm:"column:description"`
 	Tag               string     `gorm:"column:tag"`
@@ -38,7 +39,7 @@ type SkillFilePathRow struct {
 	Size           int64  `gorm:"column:size"`
 }
 
-const agentSkillCatalogColumns = "skills.id, skills.name, skills.description, skills.tag, skills.current_version_id, skills.version_label, " +
+const agentSkillCatalogColumns = "skills.id, skills.status, skills.name, skills.description, skills.tag, skills.current_version_id, skills.version_label, " +
 	"skills.content_hash, skills.file_count, skills.sort_weight, skills.owner_id, skills.initial_added_count, " +
 	"COALESCE(user_skill_states.added, false) AS added, " +
 	"user_skill_states.agent_mode, COALESCE(user_skill_states.agent_use_count, 0) AS agent_use_count, " +
@@ -60,7 +61,7 @@ func (r *Repository) AgentSkillCatalogRows(userID string) ([]AgentSkillCatalogRo
 func (r *Repository) installedAgentSkills(userID string) *gorm.DB {
 	return r.db.Model(&model.Skill{}).
 		Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", userID).
-		Where("skills.status = ?", 1).
+		Scopes(readableSkills).
 		Where("skills.owner_id = ? OR (user_skill_states.added = ? AND skills.is_private = ?)", userID, true, false)
 }
 
@@ -93,7 +94,7 @@ func (r *Repository) AgentSkillCatalogRowsByIDs(userID string, ids []string) ([]
 	err := r.db.Model(&model.Skill{}).
 		Select(agentSkillCatalogColumns).
 		Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", userID).
-		Where("skills.status = ? AND skills.id IN ?", 1, ids).
+		Scopes(readableSkills).Where("skills.id IN ?", ids).
 		Where("skills.owner_id = ? OR skills.is_private = ?", userID, false).
 		Scan(&rows).Error
 	return rows, err

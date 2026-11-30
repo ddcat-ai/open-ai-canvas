@@ -64,6 +64,40 @@ func TestCanvasHistoryCompositeKeyMigration(t *testing.T) {
 	}
 }
 
+func TestDramaSettingsPresetMigration(t *testing.T) {
+	open := func() *gorm.DB {
+		t.Helper()
+		db, err := database.Open(database.Config{Driver: "sqlite", DSN: t.TempDir() + "/presets.db"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		if err := db.AutoMigrate(&model.DramaSettingsPreset{}); err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	source, target := open(), open()
+	preset := model.DramaSettingsPreset{ID: "saved", UserID: "owner", Name: "固定机位", SettingsJSON: `{"aspectRatio":"16:9"}`, BudgetMicrocredits: 12500}
+	if err := source.Create(&preset).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations() {
+		if migration.name == "drama_settings_presets" {
+			count, err := migration.run(source, target, true)
+			if err != nil || count != 1 {
+				t.Fatalf("settings preset copy: %d rows, %v", count, err)
+			}
+			return
+		}
+	}
+	t.Fatal("settings preset migration not registered")
+}
+
 func TestMigrationDependencyOrder(t *testing.T) {
 	positions := make(map[string]int)
 	for i, migration := range migrations() {

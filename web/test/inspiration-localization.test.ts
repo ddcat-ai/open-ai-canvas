@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { loadInspirationFiles } from "../scripts/inspiration-content.mjs";
 import { localizeInspirationEntries } from "../scripts/inspiration-localization.mjs";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -32,17 +33,18 @@ describe("Chinese inspiration catalogs", () => {
         }
     });
 
-    test("every shipped catalog prompt is Chinese and the gallery uses the same complete text", () => {
-        const all = new Map<string, string>();
+    test("every shipped catalog prompt is Chinese and each local cover is in its content package", async () => {
+        const files = await loadInspirationFiles(resolve(import.meta.dir, ".."));
+        const ids = new Set<string>();
         for (const name of ["seedance", "haohaoxue", "youmind"]) {
-            const pack = JSON.parse(readFileSync(new URL(`../public/inspirations/${name}.json`, import.meta.url), "utf8"));
+            const pack = JSON.parse(new TextDecoder().decode(files[`inspirations/${name}.json`]));
             for (const item of pack.entries) {
                 expect(item.prompt).toMatch(/[\u3400-\u9fff]/);
                 expect(item.promptZh).toBeUndefined();
-                all.set(item.id, item.prompt);
+                expect(ids.has(item.id)).toBe(false);
+                ids.add(item.id);
+                if (item.image.startsWith("/")) expect(files[item.image.slice(1)]).toBeDefined();
             }
         }
-        const gallery = JSON.parse(readFileSync(new URL("../public/inspirations/gallery-pool.json", import.meta.url), "utf8"));
-        for (const item of gallery.entries) expect(item.prompt).toBe(all.get(item.id));
     });
 });

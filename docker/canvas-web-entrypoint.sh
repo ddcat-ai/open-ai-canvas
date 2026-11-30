@@ -3,11 +3,20 @@ set -eu
 
 release_dir=${CANVAS_WEB_RELEASE_DIR:-/opt/canvas-release}
 html_dir=${CANVAS_WEB_HTML_DIR:-/usr/share/nginx/html}
+content_dir=${CANVAS_INSPIRATION_BUNDLE_DIR:-/opt/canvas-inspiration-content}
+case "${1:-}" in
+    install-inspirations) test "$#" -eq 2 || { echo 'Expected install-inspirations <sha256> and ZIP on stdin' >&2; exit 1; }; exec canvas-inspiration-store install "$html_dir" "$2";;
+    rollback-inspirations) test "$#" -eq 1 || { echo 'Expected rollback-inspirations' >&2; exit 1; }; exec canvas-inspiration-store rollback "$html_dir";;
+    '') ;;
+    *) echo "Unknown web command: $1" >&2; exit 1;;
+esac
 retention_days=${CANVAS_WEB_ASSET_RETENTION_DAYS:-7}
 case "$retention_days" in ''|*[!0-9]*|0) echo 'Invalid asset retention days' >&2; exit 1;; esac
 test -s "$release_dir/index.html"
 
 mkdir -p "$html_dir"
+read -r content_digest _ < "$content_dir/SHA256SUMS"
+canvas-inspiration-store baseline "$html_dir" "$content_digest" "$content_dir/inspiration-content-v1.zip"
 # One writer per volume; do not serve a partial publication after a copy error.
 lock="$html_dir/.canvas-publish-lock"
 mkdir "$lock" || { echo 'Another publication is active; inspect the publication lock' >&2; exit 1; }

@@ -24,6 +24,23 @@ func TestVideoReferencesWithTopLevelPrompt(t *testing.T) {
 	}
 }
 
+func TestVideoReferencesWithMetadataImages(t *testing.T) {
+	rule := VideoReferenceContract{Layout: "metadata-reference-images", Token: "参考图{n}"}
+	request := GenerationRequest{Prompt: "角色走入场景", Images: []MediaReference{
+		{ID: "actor", URL: "actor.png", Order: 1}, {ID: "scene", URL: "scene.png", Order: 2},
+	}}
+	metadata := map[string]any{"referenceImages": []any{"scene.png", "actor.png"}}
+	body := map[string]any{"prompt": request.Prompt, "metadata": metadata}
+	bound, err := rule.Bind(request, &RequestSpec{Body: body})
+	if err != nil || bound.Tokens["scene"] != "参考图1" || bound.Tokens["actor"] != "参考图2" {
+		t.Fatalf("reference binding=%v err=%v", bound.Tokens, err)
+	}
+	bound.Set("参考图2走入参考图1")
+	if body["prompt"] != "参考图2走入参考图1" || metadata["prompt"] != nil {
+		t.Fatalf("wrong prompt slot: %v", body)
+	}
+}
+
 func TestIndexedVideoReferenceSlots(t *testing.T) {
 	rule := VideoReferenceContract{Layout: "indexed-images", Token: "@图片{n}"}
 	request := GenerationRequest{Prompt: "参考图1和参考图2", Images: []MediaReference{{ID: "one", URL: "one.png"}, {ID: "two", URL: "two.png"}}}

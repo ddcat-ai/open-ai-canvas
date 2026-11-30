@@ -11,6 +11,42 @@ description: 影策后端核心持久化表与状态边界
 
 同时为 `credit_accounts` 增加图片专享与视频专享余额/冻结分桶列（`image_available_microcredits`、`image_reserved_microcredits`、`video_available_microcredits`、`video_reserved_microcredits`，均非空默认 0），并为 `billing_orders` 增加 `image_reserved_microcredits`、`video_reserved_microcredits`、`image_actual_microcredits`、`video_actual_microcredits`（均非空默认 0）。图片/视频任务优先消耗对应能力专享积分，不足时再扣通用余额，退款严格按锁定拆分布局原路返还对应池；Agent 对话步骤（`cloud_agent` / `cloud_agent_step` / `cloud_agent_context_compaction`）优先扣通用余额、不受专用券限制，而 Agent 内部触发的图片/视频生成订单仍按媒体能力隔离。
 
+## 短剧段视频剪辑出点（Schema 118）
+
+`drama_segments.prompt_content_duration_ms` 记录自动段稿中与分镜吻合的末镜出点，`video_content_duration_ms` 对应当前采用的视频。`drama_takes.content_duration_ms` 随视频版本保存，切换版本时一并恢复。单位为毫秒，媒体实长仍取自资源。已有记录字段可空，创建剪辑时沿用其完整素材时长。
+
+升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。SQLite 和 PostgreSQL 均只增加可空列。回退时恢复匹配旧版的备份。
+
+## 短剧制作设置方案（Schema 117）
+
+`drama_settings_presets` 为每个账号保存具名的制作设置。`user_id` 标识所有者，`name` 在账号内唯一。`settings_json` 保存完整制作参数和模型、技能引用，`budget_microcredits` 保存预算上限，`created_at` 与 `updated_at` 记录首次保存和最近修改时间。列表按账号和最近修改时间建索引。导入分享文件会在接收方账号下创建独立记录。
+
+升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。SQLite 和 PostgreSQL 均会增加一张空表，现有作品保留原设置。回退旧版本时恢复升级前的备份。
+
+## 短剧单集对白与取材（Schema 115–116）
+
+版本 115 `drama_episode_novel_dialogue_mode` 在 `drama_episodes.novel_dialogue_mode` 保存生成该版分镜时使用的小说对白模式。旧集缺省按原文摘句核对。版本 116 `drama_episode_source_windows` 增加 `drama_episodes.source_windows_json`，以本集章节 ID 为键保存 `startQuote`、`endQuote` 和可选的 `revisitReason`。使用方在原章中定位两端并校验唯一性。`revisitReason` 记录闪回、复述或换视角时再次采用这段原文的原因。每集每章支持一个连续区间，历史整章分集按 `chapter_ids_json` 读取。
+
+作品的声音模式、作者填写的世界锚卡和分集技能沿用作品设置 JSON。自动提取的世界锚卡随作品圣经 JSON 保存。升级先备份数据库，运行新版 `migrate-schema up` 和 `migrate-schema verify`。回退到旧版本时恢复匹配的数据库备份。
+
+## 请求日志的协议插件（Schema 114）
+
+`api_log_protocol_snapshot` 为 `api_call_logs` 增加 `protocol_plugin_id`、`protocol_plugin_name`、`protocol_plugin_version` 和 `protocol_provider_id`。日志按实际调用保存插件发行版本及包内协议 ID。插件升级或重新绑定后，旧日志仍展示原值。历史未留痕和没有经过协议插件的请求保留空值。
+
+升级前备份数据库，运行新版 `migrate-schema up` 和 `migrate-schema verify`。回退数据库时恢复升级前的备份。
+
+## 短剧单集重写（Schema 113）
+
+版本 113 `drama_episode_rewrite_review` 新增两个默认值为 `false` 的布尔列。`drama_episodes.rewrite_review_required` 在整集重写时置为 `true`，确认本集后清除。`drama_jobs.run_while_paused` 允许调度器单独派发该条作业。作品暂停时，用户指定的剧情段提示词、段视频以及整集文字重写使用该标记。已完成作品的整集文字重写也使用该标记。重写所选的模型和技能随作业保存。现有部署升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。回退使用与旧版本匹配的备份。
+
+## 创作 MCP 市场模板（Schema 119）
+
+`creative_mcp_market_templates` 按固定 ID 向 `mcp_server_templates` 补入缺少的四个[创作服务模板](/docs/backend/agent-mcp#创作相关的预置条目)，不增加表或列，也不改写版本 100。已有同 ID 模板的内容和发布状态保留；不创建连接、写入凭据或改变已有工具授权。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`；回退使用与旧版本匹配的备份，不删除迁移记录。
+
+## 短剧资产创作分类（Schema 112）
+
+`drama_cast_category` 为 `drama_casts` 增加可空的 `category` 列，最多 32 个字符。已有资产在界面显示为「未分类」。基础设定保存分类，造型从所属角色读取。单独调整分类只更新该字段与修改时间，生成任务仍使用原先的素材版本。升级现有库时先备份，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。需要还原旧数据库版本时使用升级前的备份。
+
 ## 模型请求插件发行版（Schema 109）
 
 `model_protocol_releases` 增加 `channel_models.protocol_release` 及索引，保存模型绑定的请求包 SHA-256。`tasks.protocol_binding_json` 和 `route_attempts.protocol_binding_json` 在新任务入队、路由尝试时记录版本、上游型号、能力与报价修订，以及渠道连接的 HMAC。快照仅在服务端使用。历史记录的新增列保持空值。
@@ -252,7 +288,7 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 | `admin_info_edited_at` | 管理员最近一次修改基本信息的时间。非空时内置技能启动同步不覆盖名称、简介、分类、`markdown_url`、`showcase_media_json`、`extra_info`；GitHub 同步保留名称和简介 |
 | `admin_content_edited_at` | 管理员最近一次在后台保存文件并生成新版本的时间。非空时内置技能启动同步不再用内置文件包生成新版本，也不覆盖 `instruction` |
 
-`skills.status` 为 `1` 表示上架、`0` 表示下架，只由后台上下架接口修改；内置技能启动同步和整行保存都不写该列。
+`skills.status` 为 `1` 表示上架，`0` 表示管理员下架，`2` 表示旧版保留。升级时一次性将符合退休清单且未经后台编辑、仍上架的旧内置技能转为 `2`，保留原文件、归属与用户关系。后台可将其上架或下架，后续启动沿用该决定。
 
 ## 文本 Token 缓存写入价（Schema 82）
 
@@ -514,7 +550,7 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 `auth_sessions.reauthenticated_at` 记录当前会话的 Linux.do 重新核验时间，有效 5 分钟；`o_auth_states.reauth_user_id/reauth_session_id` 绑定发起重新核验的账号及会话。重新核验只允许原绑定的第三方身份，不创建账号或新登录会话。`auth_verifications.session_id/credential_hash` 将 `profile_email` 用途的验证码绑定到当前用户、当前会话和密码状态。密码、邮箱修改及旧会话撤销在同一事务提交；登录会话签发同时检查账号凭据，阻止并发旧密码登录在撤销之后再创建会话。升级执行 `migrate-schema up` / `verify`，禁止手工修改既有迁移记录。
 
-当前结构版本为 107。版本 107 增加公司与小组关系，106 引入团队空间与积分账户，105 增加图片用量计费，104 增加 Agent 存储账本，103 增加 MCP 用户授权、工具参数策略和存储账本，102 增加微信 OAuth 状态字段，101 为创作对话同步，100 为 MCP 基础连接，99 为匿名访问事件。升级影响与回退约束见本页对应节。
+当前结构版本为 111。版本 111 补入创作 MCP 市场模板，110 增加短剧资产分类，109 记录模型请求插件发行版，108 迁移旧编辑器内容，107 增加公司与小组关系，106 引入团队空间与积分账户，105 增加图片用量计费，104 增加 Agent 存储账本，103 增加 MCP 用户授权、工具参数策略和存储账本，102 增加微信 OAuth 状态字段，101 为创作对话同步，100 为 MCP 基础连接，99 为匿名访问事件。升级影响与回退约束见本页对应节。
 
 版本 98 的视频请求生成快照、版本 97 的渠道网站与独立 Key、版本 96 的画布统一文本节点、版本 95 的方舟可信素材绑定唯一索引与版本 94 的短剧独立风格与跨作品素材见本页对应节；版本 87 的灵感上新、版本 86 的方舟素材组与版本 85 的站点姿势库见本页首节；版本 77 的记忆文件列补齐、版本 76 的 Agent 记忆文件与技能自动发现、版本 75 的用户分组与多币种计价、版本 74 的剧情段参考图指定、版本 73 的短剧单集素材类型与版本 72 的推广中心表见本页首节；版本 61–67 的短剧自动制作表与版本 70 的作品补传表见本页首节；版本 59 `channel_model_protocol_length` 将 `channel_models.protocol` 从 `varchar(32)` 扩为 `varchar(64)`，保留既有记录并允许存储 33 字符的 MediaKit 协议 ID。版本 58 的记忆提案与恢复结构见本页首节。版本 56 `sql_perf_indexes` 为 `api_call_logs` 与 `tasks` 增加 `created_at_epoch`（Unix 秒），回填既有 `created_at` 并分别创建 `idx_api_logs_created_epoch`、`idx_tasks_created_epoch`，SQLite 时间范围查询使用裸列以命中索引；新记录通过 `BeforeCreate` 从 `created_at` 派生该值。另增加 `api_call_logs(request_kind, status, created_at)` 与 `credit_ledger_entries(user_id, type)` 复合索引。版本 55 `provider_catalog_source` 为 `model_channels` 增加 `catalog_provider_id`（最长 64 字、非空、默认空字符串、带索引），为 `channel_models` 增加 `catalog_model_key`（最长 120 字、非空、默认空字符串），记录一键接入的目录服务商与推荐模型，仅用于来源展示和“已接入”计数，不参与路由、启停或计费。版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
 
@@ -538,13 +574,15 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 | --- | --- | --- |
 | `schema_migrations` | 保存已成功应用的结构版本、名称、校验和与时间 | 已应用版本的校验和发生变化时拒绝启动；数据库版本高于当前二进制支持版本时拒绝旧程序连接 |
 | `cloud_agent_executions` | 保存 Agent 每轮的持久化执行状态、修订号和运行状态 | `(id, user_id)` 归属受服务端校验；状态通过 revision CAS 更新；`state_json` 包含技能快照、工具调用、审批、活动子任务、事件、最近一次语义压缩检查点与"正在压缩"的压缩态，不保存浏览器密钥 |
-| `cloud_agent_history_archives` | 保存已结束 Agent 轮次的 gzip 冷归档 | `(run_id, user_id)` 归属受服务端校验；归档不计入账号热 Agent 历史账本，读取接口按需回退；删除对话时连同归档删除，任务、画布、素材和账务记录不受影响 |
+| `cloud_agent_history_archives` | 保存已结束 Agent 轮次的 gzip 冷归档，跨库导入逐字段核对压缩载荷 | `(run_id, user_id)` 归属受服务端校验；归档不计入账号热 Agent 历史账本，读取接口按需回退；删除对话时连同归档删除，任务、画布、素材和账务记录不受影响 |
 | `agent_profiles` | 保存用户、项目和画布层的 Agent 常驻偏好、哈希和独立 revision | `(user_id, scope, project_id, canvas_id)` 唯一；归属由 service 校验，写入使用 revision CAS；正文不能授权新能力 |
 | `agent_memory_documents` / `agent_memory_document_revisions` | 用户长期记忆文件及其修订（Schema 76） | 见本页首节；每轮开始时冻结快照，以带来源的 user 数据消息注入，不进 system |
 | `agent_lessons` | 旧版用户经验（Schema 16/58） | Agent 已不再注入、召回或写入；首次打开记忆文件时已批准条目导入为可撤销修订；表与导出、管理员巡查暂留，计划后续移除 |
 | `agent_memory_settings` | 旧版经验的压缩周期、文本模型、最近任务/提案及轮转游标 | 压缩调度已不再启动；手动压缩接口仍按原提案审批合同工作，计划随旧经验一起移除 |
 
-版本 110 `cloud_agent_history_archives` 为终态 Agent 运行增加 gzip 冷归档、压缩标记和归档时间，并回填升级前尚未初始化的 Agent 热历史账本。归档不计入账号热 Agent 历史账本，读取接口按需回退；`resource.agentHistoryGlobalMB` 通过全局存储锁限制所有账号热账本总量，超限先整理旧终态。用户删除对话时删除全部热、冷历史，但保留任务、画布、素材和账务记录。
+`ddcat` 版本 112 `cloud_agent_history_archives` 为终态 Agent 运行增加 gzip 冷归档、压缩标记和归档时间，并补齐缺少的账号热历史用量。已有对话和已记录的用量保留。升级后，用测试账号发送一条消息，确认收到回复，重新打开对话后仍可读取，再删除该测试对话。
+
+归档不计入账号热 Agent 历史账本，读取接口按需回退。`resource.agentHistoryGlobalMB` 通过全局存储锁限制所有账号热账本总量，超限先整理旧终态。用户删除对话时删除全部热、冷历史，但保留任务、画布、素材和账务记录。
 
 容器内命令 `migrate-schema up` 应用缺失迁移，`migrate-schema status` 输出当前和期望版本，`migrate-schema verify` 只检查兼容性。`CANVAS_AUTO_MIGRATE=true` 仅用于开发和旧部署兼容；受管生产部署设置为 `false`，并由 Compose 的一次性 `migrate` 服务先完成迁移。后续迁移必须新增版本，不得修改已经发布迁移的实现或校验和。
 
@@ -787,6 +825,8 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 `storage_locations.value_json` 中的 Secret Key 和 Session Token 使用后端设置密钥加密。启用 S3 前，关键位置字段和凭据摘要必须与最近一次 Put、Range Get、Delete 连接测试结果一致；历史资源继续按绑定的位置读取和删除，不随当前配置切换。
 
 `resources.upload_key` 保存客户端 `X-Idempotency-Key` 的 SHA-256 摘要。相同用户重复提交同一逻辑上传时复用已有资源；失败重试继续使用原对象路径，避免对象存储已经接收请求但响应丢失时产生第二份物理对象。未提供幂等标识的后台生成资源保持 `NULL`，不参与该唯一约束。
+
+图片首次请求缩略图时，后台按需生成 JPEG，原图和缩略图共用一条 `resources` 记录。版本 41 已有的 `thumbnail_status`、`thumbnail_mime_type`、`thumbnail_size`、`thumbnail_width` 和 `thumbnail_height` 记录生成结果。缩略图与原图位于同一存储位置，对象键为原图键加 `.thumb-v1.jpg`。最后一个物理引用删除后，通过 `resource_deletion_jobs` 清理派生图。本地原图补传至对象存储后会重置缩略图状态，下次访问时在新位置生成。
 
 个人画布中的图片、视频和音频采用 `Asset -> Resource` 所有权约束：前端先提交素材，再提交带 `assetId` 的画布节点或时间线直连媒体；后端保存画布前校验资源属于当前用户、状态为 `ready`、素材存在且引用同一资源。素材更新、全量替换和删除也会反向检查已有画布，不能把仍在使用的资源从素材库中移除或替换成其他资源。登录历史账号时，前端会按资源键补建缺失素材并回写 `assetId`。这项修复复用现有表和 Outbox，不新增结构迁移。
 

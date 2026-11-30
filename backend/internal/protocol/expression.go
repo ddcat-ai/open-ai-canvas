@@ -251,9 +251,9 @@ func evaluateManifestOperator(operator string, operand any, env map[string]any) 
 		default:
 			return 0, nil
 		}
-	case "$publicHttpsUrl":
+	case "$publicHttpsUrl", "$publicMediaUrl":
 		value, err := evaluateManifestValue(operand, env)
-		return outbound.IsPublicHTTPSMediaURL(manifestString(value)), err
+		return outbound.IsPublicMediaURL(manifestString(value), operator == "$publicMediaUrl"), err
 	case "$sum":
 		value, err := evaluateManifestValue(operand, env)
 		if err != nil {

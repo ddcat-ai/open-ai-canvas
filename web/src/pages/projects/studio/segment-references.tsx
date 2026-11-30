@@ -181,7 +181,7 @@ export function ReferenceBoard({
                 kind={KIND_LABEL[cast.kind]}
                 assetKind={cast.kind}
                 resourceId={ref?.resourceId || cast.imageResourceId}
-                badge={ref?.label}
+                badge={request.referenceAttachmentsOnly ? undefined : ref?.label}
                 checked={Boolean(ref)}
                 disabled={busy}
                 note={ref ? (ref.sent ? "随请求发送" : `未附图：${referenceMissingReason(segment, cast, ref.resourceId)}`) : "未选用参考图"}
@@ -204,7 +204,7 @@ export function ReferenceBoard({
                 kind={KIND_LABEL.image}
                 assetKind="image"
                 resourceId={ref.resourceId}
-                badge={ref.label}
+                badge={request.referenceAttachmentsOnly ? undefined : ref.label}
                 checked
                 disabled={busy}
                 note={ref.sent ? "随请求发送" : `未附图：${referenceMissingReason(segment, undefined, ref.resourceId)}`}
@@ -215,7 +215,7 @@ export function ReferenceBoard({
             />
         );
     };
-    const first = segment.index === 0 && !request.firstFrameResourceId && !request.firstFramePending;
+    const independent = !request.firstFrameResourceId && !request.firstFramePending;
     const voiceActions = (
         <>
             {segment.audioReferenceMode === "custom" ? (
@@ -349,7 +349,7 @@ export function ReferenceBoard({
                                 className="drama-reference-tile"
                                 data-asset-kind={ref.kind}
                                 disabled={!resourceId}
-                                aria-label={`${name} · ${ref.label} · ${ref.sent ? "随请求发送" : "未附图"}`}
+                                aria-label={[name, request.referenceAttachmentsOnly ? "" : ref.label, ref.sent ? "随请求发送" : "未附图"].filter(Boolean).join(" · ")}
                                 title={ref.sent ? `放大查看${name}` : referenceMissingReason(segment, cast, ref.resourceId)}
                                 onClick={() => resourceId && openPreview({ resourceId, name })}
                             >
@@ -359,7 +359,7 @@ export function ReferenceBoard({
                                 <strong>{name}</strong>
                                 <span>
                                     <span className="drama-asset-kind">{KIND_LABEL[ref.kind]}</span>
-                                    <span>{ref.label}</span>
+                                    {request.referenceAttachmentsOnly ? null : <span>{ref.label}</span>}
                                 </span>
                                 {!ref.sent ? <small>未附图</small> : null}
                             </button>
@@ -375,7 +375,13 @@ export function ReferenceBoard({
                         <MediaThumb resourceId={request.firstFrameResourceId} alt="上一段尾帧" />
                     </button>
                 ) : null}
-                <span>{first ? "开场段：无首帧，按提示词与参考图生成" : `${request.tailFrameAsReference ? "开场参考" : "首帧"}：${request.firstFrameResourceId ? `第 ${segment.index} 段尾帧` : `等待第 ${segment.index} 段视频生成`}`}</span>
+                <span>
+                    {independent
+                        ? segment.index === 0
+                            ? "开场段：无首帧，按提示词与参考图生成"
+                            : "本段独立生成，按提示词与参考图起幅"
+                        : `${request.tailFrameAsReference ? "开场参考" : "首帧"}：${request.firstFrameResourceId ? `第 ${segment.index} 段尾帧` : `等待第 ${segment.index} 段视频生成`}`}
+                </span>
             </div>
             <details className="drama-reference-settings">
                 <summary>参考顺序与角色音色{voiceDraft !== null ? " · 音色调整未保存" : ""}</summary>
@@ -414,7 +420,7 @@ export function ReferenceBoard({
                         <div className="drama-sdx-assets">{request.references.filter((ref) => !ref.castId).map(renderImage)}</div>
                     </section>
                 ) : null}
-                <small className="drama-sdx-hint">顺序变化会更新参考图编号。模型撰写的提示词需重新撰写；手写提示词请核对编号。</small>
+                <small className="drama-sdx-hint">{request.referenceAttachmentsOnly ? "按此顺序发送图片。正文按资产名称描述。" : "顺序变化会更新参考图编号。模型撰写的提示词需重新撰写；手写提示词请核对编号。"}</small>
             </details>
             <input
                 ref={fileRef}

@@ -7,8 +7,9 @@ import "errors"
 // non-Agent task callers.
 type modelCapabilityArgumentError struct {
 	*AppError
-	Field string
-	Issue string
+	Field         string
+	Issue         string
+	AllowedValues any
 }
 
 func (e *modelCapabilityArgumentError) Unwrap() error {
@@ -18,11 +19,16 @@ func (e *modelCapabilityArgumentError) Unwrap() error {
 	return e.AppError
 }
 
-func newModelCapabilityArgumentError(field, issue string, cause error) error {
+func newModelCapabilityArgumentError(field, issue string, cause error) *modelCapabilityArgumentError {
 	if cause == nil {
 		cause = BadAuthRequest("模型能力参数无效")
 	}
 	return &modelCapabilityArgumentError{AppError: BadAuthRequest(cause.Error()), Field: field, Issue: issue}
+}
+
+func (e *modelCapabilityArgumentError) withAllowed(values any) *modelCapabilityArgumentError {
+	e.AllowedValues = values
+	return e
 }
 
 func modelCapabilityMismatchError(match CapabilityMatch) error {
@@ -32,12 +38,18 @@ func modelCapabilityMismatchError(match CapabilityMatch) error {
 			continue
 		}
 		field := issue.Name
-		if field == "vquality" {
+		switch field {
+		case "vquality":
 			field = "quality"
+		case "videoSeconds":
+			field = "durationSeconds"
 		}
 		details["field"] = field
 		details["issue"] = "unsupported_value"
 		details["message"] = issue.Reason
+		if issue.Allowed != nil {
+			details["allowedValues"] = issue.Allowed
+		}
 		break
 	}
 	return NewModelError(ErrCodeModelCapabilityNotSupported, "所选模型不支持当前请求").WithDetails(details)
@@ -49,7 +61,7 @@ func cloudAgentMediaCapabilityArgumentError(err error) error {
 	}
 	var argumentErr *modelCapabilityArgumentError
 	if errors.As(err, &argumentErr) && argumentErr != nil && argumentErr.Field != "" {
-		return cloudAgentFieldError(argumentErr.Field, argumentErr.Issue, argumentErr.Error())
+		return cloudAgentFieldErrorWithAllowed(argumentErr.Field, argumentErr.Issue, argumentErr.Error(), argumentErr.AllowedValues)
 	}
 	var modelErr *ModelError
 	if errors.As(err, &modelErr) && modelErr != nil {
@@ -60,7 +72,7 @@ func cloudAgentMediaCapabilityArgumentError(err error) error {
 			if message == "" {
 				message = modelErr.Error()
 			}
-			return cloudAgentFieldError(field, issue, message+"；请按本回合 model_list 返回的能力参数修正后重试")
+			return cloudAgentFieldErrorWithAllowed(field, issue, message+"；请按本回合 model_list 返回的能力参数修正后重试", modelErr.Details["allowedValues"])
 		}
 	}
 	return nil

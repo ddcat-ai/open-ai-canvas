@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { App, Button, Checkbox, Grid, Input, Popconfirm, Space } from "antd";
+import { App, Button, Checkbox, Grid, Input, Space } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import type { ColumnsType } from "antd/es/table";
 import { Copy, Pencil, Plus, Power, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
-import { ModelIcon } from "@/components/model-picker";
+import { ChannelModelIdentity } from "../channels/channel-model-identity";
+import { AdminRecordCell } from "../ui/record";
 import { modelProtocolDefinition, modelProtocolLabel, type ModelProtocol } from "@/lib/model-protocols";
 import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
 import {
@@ -25,7 +25,7 @@ import {
 import { ChannelModelHealthCell, channelModelHealthKey } from "./channel-model-health";
 import type { ModelChannel } from "@/stores/use-config-store";
 import { ChannelModelEditor } from "./channel-model-editor";
-import { AdminBatchBar, AdminDataTable, AdminFilterChip, AdminStatusBadge, AdminTableEmpty } from "./admin-ui";
+import { AdminBatchBar, AdminDataTable, AdminFilterChip, AdminRowActions, AdminStatusBadge, AdminTableEmpty } from "./admin-ui";
 import { ChannelOrderDialog } from "./channel-order-dialog";
 import { ChannelModelCostSummary } from "./channel-model-cost-summary";
 import { ChannelModelDetailsCell } from "./channel-model-details-cell";
@@ -189,6 +189,7 @@ export function ChannelModelManager({
             const result = await fetchAdminChannelModels(channel.id);
             if (sequence !== fetchSequence.current) return;
             setCatalogDiff(result);
+            if (result.disabled?.length) await reload();
             setCatalogStatus({ models: result.models, readAt: result.readAt, stale: false });
             setFetchPreviewModels(result.models);
             setSelectedFetchModels(
@@ -325,62 +326,44 @@ export function ChannelModelManager({
     const columns: ColumnsType<ChannelModel> = [
         {
             title: "模型",
-            width: 240,
-            render: (_, item) => (
-                <div className="flex min-w-0 items-center gap-2">
-                    <span className="admin-channel-model-icon">
-                        <ModelIcon model={item.modelKey} icon={item.icon} />
-                    </span>
-                    <div className="min-w-0">
-                        <div className="truncate font-medium" title={item.displayName || item.modelKey}>
-                            {item.displayName || item.modelKey}
-                        </div>
-                        <div className="admin-monospace truncate text-xs text-foreground/45">{item.modelKey}</div>
-                        {item.channelLabel ? <div className="truncate text-xs text-foreground/60">渠道展示名：{item.channelLabel}</div> : null}
-                        {item.providerModelKey && item.providerModelKey !== item.modelKey ? <div className="admin-monospace truncate text-xs text-foreground/35">上游：{item.providerModelKey}</div> : null}
-                    </div>
-                </div>
-            ),
+            width: 260,
+            render: (_, item) => <ChannelModelIdentity item={item} />,
         },
-        { title: "描述 / 标签", key: "details", width: 220, render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
-        { title: "能力", dataIndex: "capability", width: 80, render: capabilityLabel },
-        { title: "稳定性（24h）", key: "health", width: 150, render: (_, item) => <ChannelModelHealthCell health={health?.get(channelModelHealthKey(channel.id, item.modelKey))} loading={healthLoading} /> },
+        { title: "描述 / 标签", key: "details", width: 200, render: (_, item) => <ChannelModelDetailsCell description={item.description} tags={item.tags} /> },
         {
             title: "请求协议",
             dataIndex: "protocol",
             width: 190,
             render: (value: ModelProtocol) =>
-                value ? (
-                    <div>
-                        <div className="text-xs font-medium">{modelProtocolLabel(value, availableProtocols)}</div>
-                        <div className="truncate text-[var(--fs-tiny)] text-foreground/45">{modelProtocolDefinition(value, availableProtocols)?.create}</div>
-                    </div>
-                ) : (
-                    <AdminStatusBadge label="待配置" tone="warning" />
-                ),
+                value ? <AdminRecordCell primary={modelProtocolLabel(value, availableProtocols)} secondary={modelProtocolDefinition(value, availableProtocols)?.create} /> : <AdminStatusBadge label="待配置" tone="warning" />,
         },
+        { title: "稳定性（24h）", key: "health", width: 140, render: (_, item) => <ChannelModelHealthCell health={health?.get(channelModelHealthKey(channel.id, item.modelKey))} loading={healthLoading} /> },
         { title: "规格成本价 / 销售价 / 加价", width: 310, render: (_, item) => <ChannelModelCostSummary item={item} /> },
-        { title: "价格版本", dataIndex: "priceVersion", width: 84, render: (value) => `v${value}` },
-        { title: "状态", dataIndex: "enabled", width: 85, render: (enabled) => <AdminStatusBadge label={enabled ? "启用" : "停用"} tone={enabled ? "success" : "neutral"} /> },
+        { title: "价格版本", dataIndex: "priceVersion", width: 80, render: (value) => `v${value}` },
+        { title: "状态", dataIndex: "enabled", width: 80, render: (enabled) => <AdminStatusBadge label={enabled ? "启用" : "停用"} tone={enabled ? "success" : "neutral"} /> },
         {
             title: "操作",
-            width: screens.md ? 248 : 148,
-            fixed: "right",
+            width: 146,
+            align: "right",
+            fixed: screens.md ? "right" : undefined,
             render: (_, item) => (
-                <Space size={4} wrap>
-                    <Button size="small" icon={<Pencil className="size-3.5" />} disabled={deletingSelected} onClick={() => startEdit(item)}>
-                        {opensModelParameters(item) ? "编辑参数" : "编辑"}
-                    </Button>
-                    <Button size="small" danger={item.enabled} icon={<Power className="size-3.5" />} loading={togglingId === item.id} disabled={deletingSelected || (togglingId !== null && togglingId !== item.id)} onClick={() => toggleEnabled(item)}>
-                        {item.enabled ? "停用" : "启用"}
-                    </Button>
-                    <Tooltip title="复制模型">
-                        <Button size="small" aria-label={`复制模型 ${item.displayName || item.modelKey}`} disabled={deletingSelected} icon={<Copy className="size-3.5" />} onClick={() => startCopy(item)} />
-                    </Tooltip>
-                    <Popconfirm title="删除模型" description="已被前台供应线路或进行中任务使用的模型不能删除；删除后模型不再显示，且不能在页面恢复。" okText="删除" cancelText="取消" onConfirm={() => void remove(item)}>
-                        <Button size="small" danger disabled={deletingSelected} title="删除模型" aria-label="删除模型" icon={<Trash2 className="size-3.5" />} />
-                    </Popconfirm>
-                </Space>
+                <AdminRowActions
+                    primary={{ label: opensModelParameters(item) ? "编辑参数" : "编辑", icon: <Pencil className="size-3.5" />, disabled: deletingSelected, onClick: () => startEdit(item) }}
+                    visibleActionCount={0}
+                    actions={[
+                        { key: "toggle", label: togglingId === item.id ? "更新中…" : item.enabled ? "停用" : "启用", icon: <Power className="size-3.5" />, disabled: deletingSelected || togglingId !== null, onClick: () => toggleEnabled(item) },
+                        { key: "copy", label: "复制模型", icon: <Copy className="size-3.5" />, disabled: deletingSelected, onClick: () => startCopy(item) },
+                        {
+                            key: "remove",
+                            label: "删除模型",
+                            icon: <Trash2 className="size-3.5" />,
+                            danger: true,
+                            disabled: deletingSelected,
+                            confirm: { title: "删除模型", description: "已被前台供应线路或进行中任务使用的模型不能删除；删除后模型不再显示，且不能在页面恢复。", okText: "删除" },
+                            onClick: () => remove(item),
+                        },
+                    ]}
+                />
             ),
         },
     ];
@@ -587,7 +570,8 @@ export function ChannelModelManager({
                     columns,
                     dataSource: pagedItems,
                     pagination: false,
-                    scroll: { x: 1650 },
+                    tableLayout: "fixed",
+                    scroll: { x: 1455 },
                 }}
                 footer={
                     filteredItems.length > pageSize ? (
@@ -658,9 +642,11 @@ export function ChannelModelManager({
                                 读取时间：{new Date(catalogDiff.readAt).toLocaleString()} · {catalogDiff.firstRead ? "首次读取" : catalogDiff.baselineReset ? "Key 或连接变化，已重新建立基线" : "与上次成功读取比较"}
                             </p>
                             <p>
-                                新增 {catalogDiff.added?.length || 0} · 仍在目录 {catalogDiff.retained?.length || 0} · 本次未返回 {catalogDiff.missing?.length || 0}
+                                新增 {catalogDiff.added?.length || 0} · 仍在目录 {catalogDiff.retained?.length || 0} · 失效／未返回 {catalogDiff.unavailable?.length || 0}
                             </p>
-                            {Boolean(catalogDiff.missing?.length) && <p className="break-words">本次未返回：{catalogDiff.missing.join("、")}。不代表确认下架，已有模型配置和启用状态保留。</p>}
+                            {!!catalogDiff.missing?.length && <p className="break-words">本次未返回：{catalogDiff.missing.join("、")}</p>}
+                            {!!catalogDiff.unavailable?.length && <p className="break-words">已配置但上游未返回：{catalogDiff.unavailable.join("、")}</p>}
+                            {!!catalogDiff.disabled?.length && <p className="break-words">已自动停用：{catalogDiff.disabled.join("、")}</p>}
                             <p className="text-xs text-foreground/50">目录可见不代表能够生成；协议、能力参数及价格仍按本组单独配置。</p>
                         </div>
                     )}
@@ -731,8 +717,4 @@ export function ChannelModelManager({
             )}
         </div>
     );
-}
-
-function capabilityLabel(value: ChannelModel["capability"]) {
-    return { text: "文本", image: "图片", video: "视频", audio: "音频", "": "待配置" }[value];
 }

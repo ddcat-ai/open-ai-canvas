@@ -153,6 +153,12 @@ type UserDailyUploadUsage struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+const (
+	SkillStatusDisabled = 0
+	SkillStatusEnabled  = 1
+	SkillStatusRetired  = 2
+)
+
 type Skill struct {
 	ID                string     `json:"id" gorm:"primaryKey;size:36"`
 	OwnerID           string     `json:"ownerId" gorm:"index;size:36"`

@@ -11,6 +11,7 @@ const MAX_MANIFEST_BYTES = 20 << 20;
 
 export type DramaAssetManifestCast = {
     kind: DramaCastKind;
+    category?: string;
     name: string;
     aliases?: string[];
     role?: string;
@@ -51,7 +52,7 @@ export type DramaAssetImportOptions = { castImages: boolean; castText: boolean; 
 
 export type DramaAssetImportOperation =
     | { kind: "cast-image"; label: string; castId: string; entry: ZipEntry; fileName: string; mime: string }
-    | { kind: "cast-text"; label: string; castId: string; look: boolean; appearance?: string; description?: string }
+    | { kind: "cast-text"; label: string; castId: string; look: boolean; appearance?: string; description?: string; category?: string }
     | { kind: "shot-prompt"; label: string; shotId: string; patch: DramaShotPatch }
     | { kind: "segment-prompt"; label: string; episodeId: string; index: number; prompt: string };
 
@@ -122,7 +123,8 @@ export async function planDramaAssetImport(projectId: string, pkg: DramaAssetPac
             if (options.castText) {
                 const appearance = item.appearance?.trim() && item.appearance.trim() !== target.appearance.trim() ? item.appearance.trim() : undefined;
                 const description = !target.parentId && item.description?.trim() && item.description.trim() !== target.description.trim() ? item.description.trim() : undefined;
-                if (appearance || description) operations.push({ kind: "cast-text", label: `${label} 外观与简介`, castId: target.id, look: Boolean(target.parentId), appearance, description });
+                const category = !target.parentId && item.category?.trim() !== target.category ? item.category?.trim() : undefined;
+                if (appearance || description || category) operations.push({ kind: "cast-text", label: `${label} 设定资料`, castId: target.id, look: Boolean(target.parentId), appearance, description, category });
             }
         }
     }
@@ -182,7 +184,7 @@ export async function applyDramaAssetImport(projectId: string, pkg: DramaAssetPa
                 await setDramaCastImage(projectId, operation.castId, resource.id, false);
             } else if (operation.kind === "cast-text") {
                 if (operation.look) await updateDramaCastLook(projectId, operation.castId, { appearance: operation.appearance });
-                else await updateDramaCast(projectId, operation.castId, { ...(operation.appearance ? { appearance: operation.appearance } : {}), ...(operation.description ? { description: operation.description } : {}) });
+                else await updateDramaCast(projectId, operation.castId, { appearance: operation.appearance, description: operation.description, category: operation.category });
             } else if (operation.kind === "shot-prompt") {
                 await updateDramaShot(projectId, operation.shotId, operation.patch);
             } else {

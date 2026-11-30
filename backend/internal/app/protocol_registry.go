@@ -17,6 +17,7 @@ type PluginProviderCatalogItem struct {
 	Version           string                      `json:"version"`
 	Name              string                      `json:"name"`
 	Vendor            string                      `json:"vendor"`
+	UpstreamKind      string                      `json:"upstreamKind"`
 	Categories        []protocol.Capability       `json:"categories"`
 	Scopes            []protocol.Surface          `json:"scopes"`
 	Kind              protocol.ProviderKind       `json:"kind,omitempty"`
@@ -51,13 +52,16 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 	wantCapability := protocol.Capability(strings.TrimSpace(capability))
 	items := make([]PluginProviderCatalogItem, 0)
 	registry := s.protocolRegistry()
+	sourceByPluginID := make(map[string]string)
 	for _, plugin := range s.Plugins() {
+		sourceByPluginID[plugin.Manifest.ID] = plugin.Source
 		for _, provider := range plugin.Manifest.Contributes.Providers {
 			if !containsPluginSurface(provider.Scopes, wantScope) || (wantCapability != "" && !containsPluginCapability(provider.Capabilities, wantCapability)) {
 				continue
 			}
 			item := PluginProviderCatalogItem{ID: provider.ID, Version: plugin.Manifest.Version, Name: provider.Label, Vendor: plugin.Manifest.Author, Categories: provider.Capabilities, Scopes: provider.Scopes, BaseURL: provider.BaseURL, Enabled: plugin.Status == "enabled", UnavailableReason: plugin.Error, Parameters: provider.Parameters, Workflows: workflowsForProvider(plugin.Manifest.Contributes.Workflows, provider.ID)}
 			item.Create, item.Poll, item.ContentType = operationSummary(provider.Create), operationSummaryPtr(provider.Poll), provider.Create.ContentType
+			item.UpstreamKind = plugin.Manifest.UpstreamKind
 			item.ImageParameters = provider.ImageParameters
 			item.Kind = provider.Kind
 			// The registry metadata is the canonical provider projection. This keeps
@@ -90,7 +94,7 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 				if !exists {
 					index = len(items)
 					byID[id] = index
-					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true})
+					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true, UpstreamKind: protocolUpstreamKind(release.PluginID, sourceByPluginID[release.PluginID])})
 				}
 				option := providerReleaseOption{ProviderRelease: release, Create: info.Create, Poll: info.Poll, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
 				items[index].Releases = append(items[index].Releases, option)
@@ -154,15 +158,18 @@ func (s *Service) protocolRegistry() *protocol.Registry {
 	return loadOfficialFallbackRegistry()
 }
 
-func selectModelRelease(registry *protocol.Registry, id, digest string, chooseCurrent bool) (protocol.ProviderRelease, error) {
+func modelProtocolReleases(registry *protocol.Registry, id string) []protocol.ProviderRelease {
+	if adapter, installed := registry.Resolve(id); installed {
+		id = adapter.Metadata().ID
+	}
+	return registry.Releases(id)
+}
+
+func selectModelRelease(registry *protocol.Registry, id, digest string) (protocol.ProviderRelease, error) {
 	if registry == emptyProtocolRegistry {
 		return protocol.ProviderRelease{}, BadAuthRequest("请求插件运行时不可用")
 	}
-	adapter, installed := registry.Resolve(id)
-	if installed {
-		id = adapter.Metadata().ID
-	}
-	releases := registry.Releases(id)
+	releases := modelProtocolReleases(registry, id)
 	if len(releases) == 0 && digest == "" {
 		return protocol.ProviderRelease{Registry: registry}, nil
 	}
@@ -170,10 +177,7 @@ func selectModelRelease(registry *protocol.Registry, id, digest string, chooseCu
 		if !release.Selectable {
 			continue
 		}
-		// An empty digest means the model follows the instance's current
-		// selectable release. A non-empty digest remains an explicit pin to
-		// that package, including an archived release.
-		if release.SHA256 == digest || digest == "" && release.Current {
+		if digest == "" && release.Current || digest != "" && release.SHA256 == digest {
 			return release, nil
 		}
 	}
@@ -181,11 +185,10 @@ func selectModelRelease(registry *protocol.Registry, id, digest string, chooseCu
 }
 
 func selectEditedModelRelease(registry *protocol.Registry, current *model.ChannelModel, id, digest string) (protocol.ProviderRelease, error) {
-	changedProtocol := string(current.Protocol) != id
-	if digest == "" && !changedProtocol {
+	if digest == "" && string(current.Protocol) == id {
 		digest = current.ProtocolRelease
 	}
-	return selectModelRelease(registry, id, digest, changedProtocol)
+	return selectModelRelease(registry, id, digest)
 }
 
 func (s *Service) protocolMetadata(id string) (protocol.Metadata, bool) {
@@ -249,43 +252,43 @@ func (s *Service) PluginsForUser(actor *model.User) ([]PluginView, error) {
 }
 
 func (s *Service) InstallPlugin(data []byte, fileName string) (PluginView, error) {
+	result, err := s.installPlugin(data, fileName)
+	return result.PluginView, err
+}
+
+func (s *Service) installPlugin(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
 	if s.pluginRuntime == nil {
-		return PluginView{}, fmt.Errorf("插件运行时未初始化")
+		return pluginInstallResult{}, fmt.Errorf("插件运行时未初始化")
 	}
-	parsed, err := protocol.ParsePluginPackage(data)
-	if err != nil {
-		return PluginView{}, err
-	}
-	if err := s.ensurePaymentPluginLifecycle(parsed.Manifest); err != nil {
-		return PluginView{}, err
-	}
-	plugin, err := s.pluginRuntime.install(data, fileName)
-	if err == nil {
+	result, err := s.pluginRuntime.install(data, fileName, append(checks, s.ensurePaymentPluginLifecycle)...)
+	if err == nil && result.changed {
 		s.invalidateRouteCatalog()
 		s.refreshPaymentRegistry()
 	}
-	return plugin, err
+	return result, err
 }
 
 func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName string) (PluginView, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return PluginView{}, err
 	}
-	parsed, err := protocol.ParsePluginPackage(data)
+	result, err := s.installPlugin(data, fileName, func(manifest protocol.Manifest) error {
+		if _, reserved := officialApplicationPolicies[manifest.Metadata.ID]; reserved {
+			return NewAppError(CodeConflict, "该插件 ID 由官方应用保留。")
+		}
+		if _, reserved := systemPaymentPolicies[manifest.Metadata.ID]; reserved && !isPaymentPluginManifest(manifest) {
+			return NewAppError(CodeConflict, "该插件 ID 由系统支付插件保留。")
+		}
+		return nil
+	})
 	if err != nil {
 		return PluginView{}, err
 	}
-	if _, reserved := officialApplicationPolicies[parsed.Manifest.Metadata.ID]; reserved {
-		return PluginView{}, fmt.Errorf("插件 ID %q 由官方应用保留", parsed.Manifest.Metadata.ID)
-	}
-	if _, reserved := systemPaymentPolicies[parsed.Manifest.Metadata.ID]; reserved && !isPaymentPluginManifest(parsed.Manifest) {
-		return PluginView{}, fmt.Errorf("插件 ID %q 由系统支付插件保留", parsed.Manifest.Metadata.ID)
-	}
-	plugin, err := s.InstallPlugin(data, fileName)
-	if err != nil {
-		return PluginView{}, err
-	}
+	plugin := result.PluginView
 	plugin.Management = pluginManagementFromView(plugin)
+	if !result.changed {
+		return plugin, nil
+	}
 	now := time.Now()
 	state := &model.PluginPlatformState{PluginID: plugin.Manifest.ID, Available: plugin.Status == "enabled", UpdatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}
 	if err := s.repo.SavePluginPlatformState(state); err != nil {

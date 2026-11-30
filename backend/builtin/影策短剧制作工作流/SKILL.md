@@ -1,8 +1,8 @@
 ---
 name: 影策短剧制作工作流
-description: 将小说、故事素材或剧本整理为短剧剧本、分镜和可复用资产，并按实际能力与授权生成、核验视频。
+description: 把小说章节、故事大纲或剧本交给小影，在影策画布上整理原作事实、改编场次，并把每一镜关联到角色卡、场景和道具。可停在文字剧本、分镜表或多宫格分镜板，也可在素材就绪并获授权后逐段生成视频，按镜核对动作和接戏。
 metadata:
-  version: "1.4.0"
+  version: "1.8.2"
   author: 影策
   owner: yingce-system
   skillId: "yingce-short-drama-workflow"
@@ -15,11 +15,15 @@ metadata:
 
 ## 系统执行合同
 
-画布工具的完整参数、权限模式、审批、快照、失败恢复和结果状态以 `backend/internal/prompts/AGENTS.md` 为系统级唯一说明；本技能只负责短剧领域的输入、剧本、资产、分镜和交付编排。调用前先读取该系统合同和本轮真实工具 schema，不在技能内复制或发明另一套工具参数。
+调用前查看本轮实际提供的工具和参数。系统指令决定权限与审批，工具回执提供节点、快照和任务状态。本技能指导剧本、资产、分镜和交付，所需方法可通过 `skill_read_file` 读取本包内的 `references/` 文件。
 
 ## 适用范围
 
 当用户上传小说并以短剧制作为目标时，默认沿完整制作主线推进；用户明确只要文本分析、改编建议、剧本或提示词时，在对应阶段停止，不擅自生成媒体。
+
+用户指定已有镜头时，从该行和相关节点开始，直接处理本次改词、绑定或关键帧请求。用户要写入短剧制作台时，使用本轮工具清单里的 `drama_project_create` 建档并保留正文，只有明确要求立即制作时才传 `start=true`。
+
+当前画布关联已有短剧、用户要试跑其中一段时，参见 [已有短剧项目的设定与分集](references/existing-project.md)。
 
 ## 制作主线
 
@@ -67,7 +71,8 @@ metadata:
 
 - 从已读取原文提炼事件、人物、地点、对白、物件状态与未知项；长文本说明处理范围。把设计提案与原文事实分开，事实冲突先标出，不擅自修补。
 - 先写剧本和草分镜；检查人物关系、时间、服装、伤势、道具与镜头连续性。正式制作版分镜须绑定已验收并锁定的角色、场景和关键道具资产；核心角色引用角色卡。
-- 通过 `canvas_create_storyboard` 创建结构化分镜，修改前读取最新行与快照。下一镜 `startState` 继承上一镜 `endState`。引用缺失、角色识别冲突、主要场景/关键道具未锁定或引用不可读时，停在草案/补资产阶段。
+- 通过 `canvas_create_storyboard` 写入镜头文本和时长，再用 `canvas_read_storyboard` 取得各行的真实 `rowId`。制作版需要的角色、场景和道具用 `canvas_edit_storyboard` 的 `bind_assets` 关联。引用缺失、角色冲突或资源不可读时，指出受影响的镜头，先交付可用的草案。
+- 每镜默认独立构图。剧本明确要求同一动作接戏时，读取当前行及其直接前镜，在当前行的 `patch` 中设置 `continueFromPrevious: true`。保存后通过只读字段 `continuityFromRowId` 核对接到哪一镜，并核对需延续的站位、动作和光线。可执行示例见 `references/artifact-schemas.md`。
 - 完整制作请求且用户接受制作简报/授权采用推荐方案后，验收合格的资产可按该授权锁定，不逐张追问；无法实际查看、角色身份冲突或关键设计歧义时保持待确认，不进入制作版分镜和视频。
 - 黑白多宫格板和视频都按实际模型能力生成；使用真实引用。每批任务先核对能力、参数和费用，按系统流程取得审批。失败、取消或超时不自动换模型或重试。
 - 只有任务成功且结果资源可访问、内容经过核验，才标记片段完成。成片只有在平台真实提供合成/导出能力并完成核验时才可宣称交付。
@@ -99,6 +104,8 @@ metadata:
 状态、节点 ID、模型、费用和任务结果必须来自真实上下文或工具返回。未做、未读、未核验的内容明确标注；长镜头表或资产台账只在对应交付需要时写入节点，不在每次回复中重复。
 
 ## 参考文件
+
+短剧制作台可以按文字步骤单独选本包内的文件。分镜拆分选 [制作台逐镜拆分](references/studio-storyboard.md)，按集时长与原文安排镜头。视频提示词选 [制作台剧情段视频提示词](references/studio-segment-prompt.md)，把该段已定镜头写成可发送的正文。
 
 只读取当前阶段需要的资料：小说与改编读 `references/source-and-script.md`；门禁读 `references/state-machine.md`；资产与角色卡读 `references/assets.md`、`references/character-cards.md`；分镜字段和连续性读 `references/artifact-schemas.md`、`references/continuity-rules.md`；真实工具和交付读 `references/canvas-execution.md`、`references/state-and-delivery.md`。提示词模板和 `methods/` 仅在当前产物需要时读取。
 

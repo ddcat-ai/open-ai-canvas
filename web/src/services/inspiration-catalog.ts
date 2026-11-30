@@ -22,7 +22,6 @@ export type InspirationCatalog = {
     entries: CreationInspiration[];
     /** 各来源的分类选项，只保留有条目的那些。 */
     categoriesBySource: Record<InspirationSourceId, InspirationCategoryOption[]>;
-    /** 未知分类码的兜底译名表，页面直接用 code 显示。 */
     revisions: Record<string, string>;
     loadedAt: number;
 };
@@ -146,26 +145,4 @@ export function loadInspirationCatalog(): Promise<InspirationCatalog> {
         });
     }
     return pending;
-}
-
-/** 首页画廊的池子：带本地缩略图的精选条目，正文一并带着，点卡片就能直接填词。 */
-const GALLERY_POOL_FILE = "/inspirations/gallery-pool.json";
-
-let galleryPool: Promise<CreationInspiration[]> | null = null;
-
-/**
- * 池子有几百条、几百 KB，是全量目录之外的单独一份，只服务画廊一处。
- * 拿不到就退回打包的原创条目——画廊宁可少几张，也不该空着。
- */
-export function loadGalleryPool(): Promise<CreationInspiration[]> {
-    if (!galleryPool) {
-        galleryPool = fetchJson<unknown>(GALLERY_POOL_FILE)
-            .then((payload) => [...curatedInspirations, ...readEntries(payload, GALLERY_POOL_FILE)])
-            .catch((error) => {
-                console.warn("画廊池加载失败，退回打包的原创条目", error);
-                galleryPool = null;
-                return curatedInspirations;
-            });
-    }
-    return galleryPool;
 }

@@ -50,6 +50,17 @@ test("MiniMax H3 and METASO offer every duration from 4 to 30 seconds", () => {
     }
 });
 
+test("video order profiles follow the protocol across upstream model renames", () => {
+    for (const model of ["", "Studio/Cut-V3", "新档位-Preview"]) {
+        const video = defaultModelCapabilityConfig("video-order-v1", model).video!;
+        assert.deepEqual(video.duration, { selection: "range", min: 4, max: 15, step: 1, default: 5 });
+        assert.deepEqual(video.resolutions, ["480p", "720p"]);
+        assert.equal(video.defaultResolution, "480p");
+        assert.deepEqual(video.operations, ["text_to_video", "reference_to_video", "audio_to_video"]);
+        assert.deepEqual([video.references.maxImages, video.references.maxVideos, video.references.maxAudios], [9, 3, 3]);
+    }
+});
+
 test("switching to MiniMax H3 replaces an unsupported 720p value with 768P", () => {
     const profile = defaultModelCapabilityConfig("minimax-video", "MiniMax-H3").video!;
 

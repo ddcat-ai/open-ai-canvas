@@ -223,6 +223,29 @@ paths:
           description: 未登录
         "400":
           description: 分页参数无效
+  /admin/api-logs:
+    get:
+      tags: [admin]
+      summary: 分页读取模型请求日志
+      description: 按记录创建时间倒序。支持 UTC 日期范围、用户、模型、渠道、能力、关键词、请求阶段分类和结果筛选。记录可含预览作品的原始像素尺寸。
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { in: query, name: recordType, schema: { type: string, enum: [request, download, all], default: request } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: userId, schema: { type: string } }
+        - { in: query, name: channelId, schema: { type: string } }
+        - { in: query, name: model, schema: { type: string } }
+        - { in: query, name: capability, schema: { type: string } }
+        - { in: query, name: keyword, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [succeeded, failed] } }
+      responses:
+        "200":
+          description: data 包含 logs、total、page、pageSize。logs 条目中的 mediaWidth 和 mediaHeight 只有在日志、任务与预览资源同属一个用户且宽高完整时才成对返回。protocolPluginId、protocolPluginName、protocolPluginVersion 和 protocolProviderId 记录调用时使用的插件包和协议入口。历史记录或无插件的请求省略这些字段。
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /admin/api-logs/{id}:
     get:
       tags: [admin]
@@ -246,6 +269,12 @@ paths:
                           log:
                             type: object
                             properties:
+                              protocolPluginId: { type: string, description: 调用时所用插件包 ID }
+                              protocolPluginName: { type: string, description: 调用时所用插件包名称 }
+                              protocolPluginVersion: { type: string, description: 调用时所用插件包版本 }
+                              protocolProviderId: { type: string, description: 此次调用使用的包内协议入口 ID }
+                              mediaWidth: { type: integer, minimum: 1, description: 预览作品的原始宽度，单位为像素 }
+                              mediaHeight: { type: integer, minimum: 1, description: 预览作品的原始高度，单位为像素 }
                               generationContent: { $ref: "#/components/schemas/APICallGenerationContent" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -278,6 +307,232 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "416": { description: Range 不满足原始媒体长度 }
+  /dramas/settings-presets:
+    get:
+      tags: [dramas]
+      summary: 按最近修改时间列出本人设置方案
+      responses:
+        "200":
+          description: 本账号的设置方案
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [presets]
+                        properties:
+                          presets: { type: array, items: { $ref: "#/components/schemas/DramaSettingsPreset" } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [dramas]
+      summary: 将制作设置保存为本人方案
+      description: 请求最大 256 KiB。模型及技能引用的可用性在实际保存到作品时校验。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDramaSettingsPreset" }
+      responses:
+        "200": &dramaSettingsPresetResponse
+          description: 已保存的设置方案
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DramaSettingsPreset" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/settings-presets/recommended:
+    get:
+      tags: [dramas]
+      summary: 读取新建短剧默认使用的平台推荐方案
+      responses:
+        "200":
+          description: 平台创作参数及当前账号可用的配套写作技能
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DramaRecommendedSettingsPreset" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /dramas/settings-presets/{presetId}:
+    parameters:
+      - { in: path, name: presetId, required: true, schema: { type: string } }
+    patch:
+      tags: [dramas]
+      summary: 重命名本人设置方案
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200": *dramaSettingsPresetResponse
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [dramas]
+      summary: 删除本人设置方案
+      responses:
+        "200": { description: 业务信封的 data.deleted 为 true }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/retry-failed:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 重试全剧失败项
+      responses: &dramaRetryResponses
+        "200": { description: 业务信封的 data 返回本次提交的 segments 与 casts 数量 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/retry-failed/{scope}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: scope, required: true, schema: { type: string, enum: [images, videos, all] } }
+    post:
+      tags: [dramas]
+      summary: 按类别重试全剧失败参考图或分镜视频
+      responses: *dramaRetryResponses
+  /dramas/{id}/jobs/{jobId}/cancel:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: jobId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 撤出排队中的作业
+      description: 仅作品所有者可撤出尚未派发的作业或绑定了仍在队列且未向上游提交的生成任务。已取消的作业保留在历史中，重复取消返回同一状态。
+      responses:
+        "200": { description: 业务信封的 data 为状态 canceled 的作业 }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: 作业已离开队列，reason 为 drama_job_not_cancelable }
+  /dramas/{id}/episodes/{episodeId}/approve:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 确认本集提示词或样片
+      description: 分镜重写失败且原有提示词全部就绪时，可传 useExistingPrompts 和当前集 revision 确认沿用原稿。保留原有生成放行状态与段视频。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [useExistingPrompts, revision]
+              properties:
+                useExistingPrompts: { type: boolean, enum: [true] }
+                revision: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200": { description: 业务信封的 data 为更新后的单集详情 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/episodes/{episodeId}/rewrite:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 按本次选择的模型和技能重新设计整集分镜或重写全部段提示词
+      description: storyboard_and_prompts 要求提供 script 和 prompt 两步，prompts 只提供 prompt。提交时校验本集版本。暂停或已完成的作品只运行本次文字作业，新稿就绪后可单独确认本集。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, revision, prompt]
+              properties:
+                scope: { type: string, enum: [storyboard_and_prompts, prompts] }
+                revision: { type: integer, format: int64, minimum: 0 }
+                script: { $ref: "#/components/schemas/DramaRewriteStep" }
+                prompt: { $ref: "#/components/schemas/DramaRewriteStep" }
+      responses:
+        "200": { description: 文字任务已排队，业务信封的 data 为目标集详情 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/episodes/{episodeId}/segments/generate:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 请求指定剧情段生成视频
+      description: 逐段检查有效提示词、当前生成状态和模型规格。样片确认、整集重写审阅与尾帧依赖按作品设置执行。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [segments]
+              properties:
+                segments: { type: array, minItems: 1, maxItems: 240, items: { type: integer, minimum: 0 } }
+                videoModel:
+                  type: object
+                  description: 当前账号可用的视频模型，可以选择逻辑模型或系统渠道模型。传空对象恢复作品默认模型。
+                  properties:
+                    logicalModelId: { type: string }
+                    channelId: { type: string }
+                    modelKey: { type: string }
+                onlySelected: { type: boolean, default: false, description: 仅放行所选段及所需参考图 }
+      responses:
+        "200": { description: 业务信封的 data.queued 为本次入队段数 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/episodes/{episodeId}/final:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    put:
+      tags: [dramas]
+      summary: 保存浏览器已合成的本集 MP4
+      description: 用户主动上传 MP4 后，登记本人已就绪且有时长的视频资源。单集处于 render 或 done 时可保存。成功后追加成片版本、更新时长并递增集版本，样片仍须单独确认。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, revision]
+              properties:
+                resourceId: { type: string }
+                revision: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200": { description: 业务信封的 data 为更新后的剧集 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/jianying-draft/preview:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -1730,9 +1985,10 @@ paths:
             schema:
               {
                 type: string,
-                enum: [public, mine, created, favorites],
+                enum: [public, available, mine, created, favorites],
                 default: public,
               },
+            description: available 包含已上架的公开技能、本人可读的技能和已添加的退役公开技能,
           }
         - {
             in: query,
@@ -3360,6 +3616,51 @@ paths:
           description: 插话不存在
         "409":
           description: reason=agent_interjection_already_delivered 表示已送达模型或本轮已结束，不能撤回；reason=agent_run_state_busy 表示并发写入冲突，可重试
+  /agent/runs/{id}/page-observations:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    post:
+      tags: [agent]
+      summary: 回传浏览器页面操作结果
+      description: 页面导航、读取、定位、筛选和获批表单操作由发起运行的浏览器标签页回传实际结果。服务端只接受当前运行正在等待的原始页面调用，并按原始调用校验动作类型。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [callId, action, message]
+              properties:
+                callId:
+                  type: string
+                  maxLength: 160
+                action:
+                  type: string
+                  enum: [inspect, locate, search, invoke, form, navigate]
+                message:
+                  type: string
+                  maxLength: 4000
+                controls:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [label, type, executable]
+                    properties:
+                      label: { type: string, maxLength: 200 }
+                      type: { type: string, maxLength: 40 }
+                      executable: { type: boolean }
+      responses:
+        "200":
+          description: 信封 data.accepted 为 true
+        "400":
+          description: 回执格式无效、当前运行未等待对应页面调用，或动作类型与原始调用不一致
+        "404":
+          description: 运行不存在或不属于当前用户
+        "409":
+          description: 页面回执与运行状态并发冲突，可在确认页面状态后重试
   /agent/runs/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/AgentRunID"
@@ -4563,7 +4864,7 @@ paths:
     post:
       tags: [resources]
       summary: 批量签发当前用户资源访问描述
-      description: 统一处理展示、下载、复制、浏览器字节处理和模型输入；客户端不能通过查询参数选择 direct/proxy。每项独立成功或失败。
+      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。
       requestBody:
         required: true
         content:
@@ -4586,14 +4887,14 @@ paths:
                           copy,
                           download,
                           browser-process,
-                          provider-input,
+                          ecommerce-export,
                         ],
                       default: display,
                     }
                   variant:
                     {
                       type: string,
-                      enum: [original, playback],
+                      enum: [original, playback, thumbnail],
                       default: original,
                     }
       responses:
@@ -4620,7 +4921,7 @@ paths:
         - in: query
           name: variant
           schema:
-            { type: string, enum: [original, playback], default: original }
+            { type: string, enum: [original, playback, thumbnail], default: original }
         - in: query
           name: purpose
           schema:
@@ -5447,6 +5748,86 @@ components:
         available: { type: boolean }
         unavailableReason: { type: string }
         mediaUrl: { type: string, description: 仅 available=true 提供的同源管理员媒体路径，不包含外部 URL 或访问凭据 }
+    CreateDramaSettingsPreset:
+      type: object
+      additionalProperties: false
+      required: [name, settings, budgetMicrocredits]
+      properties:
+        name: &dramaSettingsPresetName { type: string, minLength: 1, maxLength: 80 }
+        budgetMicrocredits: &dramaSettingsPresetBudget { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+        settings: &dramaSettingsPresetConfig
+          type: object
+          description: 制作设置页使用的完整 DramaSettings 快照。未知字段会被拒绝。模型仅保存逻辑模型或系统渠道型号标识及展示标签，技能仅保存引用。
+          additionalProperties: false
+          required: [aspectRatio, episodeSeconds, styleName, stylePrompt, language, reviewMode, mediaMode, concurrency, referenceLimit, assets, storyboard, models]
+          properties:
+            aspectRatio: { type: string, enum: ["9:16", "16:9", "1:1", "4:3", "3:4"] }
+            episodeSeconds: { type: integer, minimum: 30, maximum: 1200 }
+            styleName: { type: string, maxLength: 60 }
+            stylePrompt: { type: string, maxLength: 1200 }
+            language: { type: string, maxLength: 30 }
+            reviewMode: { type: string, enum: [sample, every, auto] }
+            mediaMode: { type: string, enum: [manual, auto] }
+            concurrency: { type: integer, minimum: 1, maximum: 16 }
+            referenceLimit: { type: integer, minimum: 0, maximum: 20 }
+            assets: { type: object, description: 参考图方案与提示词, required: [mode, characterPrompt, scenePrompt, characterRatio] }
+            storyboard: &dramaPresetStoryboard { type: object, description: 分段、节奏、对白与转场, required: [segmentMode, segmentSeconds, segmentMinSeconds, segmentMaxSeconds, pacing, dialogue, transition, transitionMs, performance, cameraMotion] }
+            models: { type: object, description: 默认模型及可选步骤覆盖, required: [text, image, video] }
+            episodeMode: { type: string, enum: [chapter, auto, ""] }
+            chaptersPerEpisode: { type: integer, minimum: 0, maximum: 12 }
+            novelDialogueMode: { type: string, enum: [verbatim, adapted, ""] }
+            videoResolution: { type: string, maxLength: 32 }
+            videoContinuity: { type: string, enum: [tail_frame, scene_tail, parallel, ""] }
+            textThinking: { type: object, description: 各文字步骤的思考意图 }
+            soundMode: { type: string, enum: [on_set, as_written, silent, ""] }
+            worldNotes: { type: string, maxLength: 1500 }
+            bibleSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            planSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            scriptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            promptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+    DramaRecommendedSettingsPreset:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, settings]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        settings:
+          type: object
+          additionalProperties: false
+          required: [episodeSeconds, novelDialogueMode, episodeMode, chaptersPerEpisode, reviewMode, mediaMode, videoContinuity, soundMode, storyboard]
+          properties:
+            episodeSeconds: { type: integer }
+            novelDialogueMode: { type: string, enum: [verbatim, adapted] }
+            episodeMode: { type: string, enum: [chapter, auto] }
+            chaptersPerEpisode: { type: integer }
+            reviewMode: { type: string, enum: [sample, every, auto] }
+            mediaMode: { type: string, enum: [manual, auto] }
+            videoContinuity: { type: string, enum: [tail_frame, scene_tail, parallel] }
+            soundMode: { type: string, enum: [on_set, as_written, silent] }
+            storyboard: *dramaPresetStoryboard
+            bibleSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            scriptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+            promptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
+    DramaPresetSkill:
+      type: object
+      additionalProperties: false
+      required: [skillId, skillName, path]
+      properties:
+        skillId: { type: string, minLength: 1, maxLength: 64 }
+        skillName: { type: string, maxLength: 120 }
+        path: { type: string, maxLength: 300 }
+    DramaSettingsPreset:
+      type: object
+      required: [id, name, settings, budgetMicrocredits, createdAt, updatedAt]
+      properties:
+        name: *dramaSettingsPresetName
+        budgetMicrocredits: *dramaSettingsPresetBudget
+        settings: *dramaSettingsPresetConfig
+        id: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     DramaCastImageSettings:
       type: object
       description: 图片提示词与画风独立于作品；三项画风字段全空时继承作品，任一非空时覆盖作品画风和 visualRules。更新传空串清空，省略保持原值。
@@ -5462,14 +5843,39 @@ components:
           required: [kind, name, appearance]
           properties:
             kind: { type: string, enum: [character, scene, prop] }
+            category: { type: string, maxLength: 32, description: 自定义创作分类 }
             name: { type: string, minLength: 1, maxLength: 60 }
             appearance: { type: string, minLength: 1, maxLength: 1000 }
             description: { type: string, maxLength: 1000 }
+    DramaRewriteStep:
+      type: object
+      required: [model]
+      properties:
+        model:
+          type: object
+          description: 当前账号可用的文本模型，指定逻辑模型或系统渠道模型。
+          oneOf:
+            - required: [logicalModelId]
+            - required: [channelId, modelKey]
+          properties:
+            logicalModelId: { type: string }
+            channelId: { type: string }
+            modelKey: { type: string }
+        skill:
+          type: object
+          nullable: true
+          description: 本步的技能文件，省略或传 null 使用内置写法。
+          required: [skillId]
+          properties:
+            skillId: { type: string }
+            skillName: { type: string }
+            path: { type: string, default: SKILL.md }
     UpdateDramaCastRequest:
       allOf:
         - { $ref: "#/components/schemas/DramaCastImageSettings" }
         - type: object
           properties:
+            category: { type: string, maxLength: 32, description: 仅基础设定可设置，传空串清除，造型继承所属角色 }
             name: { type: string, minLength: 1, maxLength: 60 }
             appearance: { type: string, minLength: 1, maxLength: 1000 }
             description: { type: string, maxLength: 1000 }
@@ -5517,6 +5923,7 @@ components:
             id: { type: string }
             projectId: { type: string }
             kind: { type: string, enum: [character, scene, prop] }
+            category: { type: string, maxLength: 32 }
             name: { type: string }
             aliasesJson: { type: string, description: 别名数组的 JSON 字符串 }
             role: { type: string }
@@ -5705,13 +6112,14 @@ components:
           items: { $ref: "#/components/schemas/RequestProtocolBinding" }
     RequestProtocolView:
       type: object
-      required: [id, providerId, version, sha256, source, readOnly, enabled, updatedAt, manifest, bindings, releases]
+      required: [id, providerId, version, sha256, source, upstreamKind, readOnly, enabled, updatedAt, manifest, bindings, releases]
       properties:
         id: { type: string }
         providerId: { type: string }
         version: { type: string }
         sha256: { type: string }
         source: { type: string }
+        upstreamKind: { type: string, enum: [official, relay], default: relay }
         readOnly: { type: boolean }
         enabled: { type: boolean }
         updatedAt: { type: string, format: date-time }
@@ -6344,26 +6752,25 @@ components:
         canvasId:
           type: string
           maxLength: 80
-          description: 可选，与 pageContext 互斥。为空时不占画布锁，contextScope 和 focusNodeIds 必须为空；可用 pageContext 绑定短剧页面，否则为平台级对话。续轮可切换目标，服务端会注入切换说明。
+          description: 可选，与 pageContext 互斥。为空时 contextScope 和 focusNodeIds 必须为空。可用 pageContext 绑定个人工作区、后台或短剧页面。续轮可以切换目标。
         pageContext:
-          type: object
-          additionalProperties: false
-          required: [kind, projectId]
-          description: 本轮冻结的短剧页面身份。服务端校验项目、集和镜头归属；指定 shotId 时必须同时指定 episodeId。内容通过工具读取，不接收客户端镜头正文。
-          properties:
-            kind:
-              type: string
-              enum: [drama]
-            projectId:
-              type: string
-              minLength: 1
-              maxLength: 80
-            episodeId:
-              type: string
-              maxLength: 80
-            shotId:
-              type: string
-              maxLength: 80
+          description: 本轮绑定的页面。服务端核验账号、页面权限、功能开放状态和短剧对象归属。指定 shotId 时须同时指定 episodeId。
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, pageId]
+              properties:
+                kind: {type: string, enum: [workspace]}
+                pageId: {type: string, description: 已登记的页面标识}
+            - type: object
+              additionalProperties: false
+              required: [kind, projectId]
+              properties:
+                kind: {type: string, enum: [drama]}
+                projectId: {type: string, minLength: 1, maxLength: 80}
+                view: {type: string, enum: [overview, script, board, final, cast, inbox, settings]}
+                episodeId: {type: string, maxLength: 80}
+                shotId: {type: string, maxLength: 80}
         prompt:
           type: string
           description: 非空，最多 16000 字节

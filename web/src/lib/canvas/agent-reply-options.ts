@@ -43,6 +43,7 @@ const STATEMENT = /(我会|我将|我已|已经|已完成|完成了|如下|以�
 const RHETORICAL = /(为什么|为何|原因|怎么回事|是什么|什么是|有哪些|区别)/u;
 const TAIL_CHOICE = /((?:回复|输入|发送)[^。！？!?]{0,6}(?:数字|编号|序号|字母|对应)|选哪|选一|选择哪|哪一个|哪个|哪种|哪条|哪一项|哪一版)/u;
 const REPLY_INSTRUCTION_PARENS = /[（(][^（）()]*(?:回复|输入|发送)[^（）()]*[）)]/gu;
+const ACTION_OPTION = /^(?:先|继续|查看|检查|恢复|修改|调整|直接|重新|补充|返回|进入|打开|创建|删除|开始|暂停|停止|把|让|优先|正文|剧本|内容)/u;
 
 type ParsedItem = { kind: "number" | "letter" | "circled"; value: number; raw: string };
 
@@ -67,13 +68,18 @@ function parseListItem(line: string): ParsedItem | null {
     let value: number;
     let text: string;
     const numbered = /^(\d{1,2})\s*[.、．)）]\s*(.*)$/u.exec(rest);
-    const lettered = numbered ? null : /^([A-F])\s*[.、．)）]\s*(.*)$/u.exec(rest);
-    const circled = numbered || lettered ? null : /^([①-⑨])\s*(.*)$/u.exec(rest);
-    const keycap = numbered || lettered || circled ? null : /^([1-9])\uFE0F?\u20E3\s*(.*)$/u.exec(rest);
+    const bareNumbered = numbered ? null : /^(\d{1,2})\s{2,}(.+)$/u.exec(rest);
+    const lettered = numbered || bareNumbered ? null : /^([A-F])\s*[.、．)）]\s*(.*)$/u.exec(rest);
+    const circled = numbered || bareNumbered || lettered ? null : /^([①-⑨])\s*(.*)$/u.exec(rest);
+    const keycap = numbered || bareNumbered || lettered || circled ? null : /^([1-9])\uFE0F?\u20E3\s*(.*)$/u.exec(rest);
     if (numbered) {
         kind = "number";
         value = Number(numbered[1]);
         text = numbered[2];
+    } else if (bareNumbered) {
+        kind = "number";
+        value = Number(bareNumbered[1]);
+        text = bareNumbered[2];
     } else if (lettered) {
         kind = "letter";
         value = lettered[1].charCodeAt(0) - 64;
@@ -169,6 +175,15 @@ function isReplyInstruction(line: string) {
     return Array.from(text).length <= 40 && /(回复|输入|发送|直接说)/u.test(text) && /(数字|编号|序号|字母|选项|[1１一]\s*[/、,，]\s*[2２二])/u.test(text);
 }
 
+function isActionOption(text: string) {
+    const plain = stripInlineMarkdown(text)
+        .replace(/^[-*+]\s+/u, "")
+        .trim();
+    if (!plain || Array.from(plain).length > MAX_OPTION_CHARS) return false;
+    if (ACTION_OPTION.test(plain)) return true;
+    return /^(?:正文|剧本|内容).*(?:还想|再).*(?:调|改)/u.test(plain);
+}
+
 function insideCodeFence(lines: readonly string[]) {
     return lines.filter((line) => /^\s*(```|~~~)/.test(line)).length % 2 === 1;
 }
@@ -213,6 +228,30 @@ function extractBlockOptions(lines: readonly string[], last: number): AgentReply
     return { body: joinBody(before, tail), options };
 }
 
+/** 状态说明后常直接接一组无引导语的下一步动作；只接受末尾连续的动作句。 */
+function extractActionTailOptions(lines: readonly string[], last: number): AgentReplyOptions | null {
+    const items: ParsedItem[] = [];
+    let cursor = last;
+    while (cursor >= 0) {
+        const line = lines[cursor];
+        if (!line.trim()) {
+            cursor -= 1;
+            continue;
+        }
+        const parsed = parseListItem(line);
+        const raw = parsed?.raw || line.replace(/^\s*[-*+]\s+/u, "").trim();
+        if (!isActionOption(raw)) break;
+        items.unshift({ kind: "number", value: 0, raw });
+        cursor -= 1;
+    }
+    const options = toOptions(
+        items.map((item, index) => ({ ...item, value: index + 1 })),
+        MAX_OPTION_CHARS,
+    );
+    if (!options || insideCodeFence(lines.slice(0, cursor + 1))) return null;
+    return { body: joinBody(lines.slice(0, cursor + 1), undefined), options };
+}
+
 /** 同一行里的“你可以：1. A；2. B；3. C”。 */
 function extractInlineOptions(lines: readonly string[], last: number): AgentReplyOptions | null {
     let cursor = last;
@@ -255,5 +294,5 @@ export function extractAgentReplyOptions(markdown: string): AgentReplyOptions | 
     if (!source || source.length > MAX_SOURCE_CHARS) return null;
     const lines = source.split("\n");
     const last = lines.length - 1;
-    return extractBlockOptions(lines, last) || extractInlineOptions(lines, last);
+    return extractBlockOptions(lines, last) || extractInlineOptions(lines, last) || extractActionTailOptions(lines, last);
 }

@@ -72,7 +72,8 @@ export function mergeFetchedChannelModelCosts(channel: ModelChannel, catalog: Ch
             const protocol = inferredProtocol || existing.protocol;
             const capability = inferredCapability || existing.capability;
             const capabilityChanged = capability !== existing.capability;
-            const patchCapabilityConfig = hasCatalogCapabilityConfig(item) && (capability === "image" || capability === "video");
+            const initializeVideo = capability === "video" && (capabilityChanged || !existing.capabilityConfig?.video);
+            const patchCapabilityConfig = hasCatalogCapabilityConfig(item) && (capability === "image" || initializeVideo);
             const capabilityConfig = patchCapabilityConfig
                 ? catalogCapabilityConfig(item, protocol || channel.interfaceType, capability, capabilityChanged ? undefined : existing.capabilityConfig, false)
                 : capabilityChanged

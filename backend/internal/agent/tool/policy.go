@@ -60,6 +60,13 @@ type Policy struct {
 	RequiresDrama bool
 	// RequiresDramaPageContext 只在当前 Agent 请求冻结了短剧页面对象身份时暴露。
 	RequiresDramaPageContext bool
+	RequiresWorkspace        bool
+	// RequiresWorkspacePage 只在指定工作区页面暴露。页面身份来自服务端冻结的请求上下文，不能由模型声明。
+	RequiresWorkspacePage string
+	// RequiresWorkspacePageContext 只在浏览器当前绑定了一个真实页面时暴露控件操作。
+	// 画布对话仍可导航和读取工作区，但不会携带无效的页面控件工具 schema。
+	RequiresWorkspacePageContext bool
+	RequiresWorkspaceAdmin       bool
 	// AlwaysApprove 让写入在 auto 模式下也先审批：写入会改变画布以外的业务对象（如短剧版本）。
 	AlwaysApprove bool
 	// OutsideTransaction performs storage IO before the checkpoint transaction.
@@ -76,7 +83,11 @@ type Scope struct {
 	// Drama 表示本轮画布关联了当前用户的短剧作品，由服务端建 run 时推导。
 	Drama bool
 	// DramaPageContext 表示本轮请求带有服务端校验所需的短剧页面身份。
-	DramaPageContext bool
+	DramaPageContext     bool
+	Workspace            bool
+	WorkspacePageID      string
+	WorkspacePageContext bool
+	WorkspaceAdmin       bool
 	// Memory 表示本轮长期记忆处于开启状态（自动生效或需确认），由服务端建 run 时冻结。
 	Memory bool
 }
@@ -88,9 +99,17 @@ func (p Policy) Allowed(scope Scope) bool {
 		(!p.RequiresMemory || scope.Memory) &&
 		(!p.RequiresDrama || scope.Drama) &&
 		(!p.RequiresDramaPageContext || scope.DramaPageContext) &&
+		p.workspaceAllowed(scope) &&
 		(!p.Vision || scope.Vision) &&
 		(!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly) &&
 		(p.Name != AgentProfileRead || scope.IncludeProfile)
+}
+
+func (p Policy) workspaceAllowed(scope Scope) bool {
+	return (!p.RequiresWorkspace || scope.Workspace) &&
+		(p.RequiresWorkspacePage == "" || (scope.Workspace && scope.WorkspacePageID == p.RequiresWorkspacePage)) &&
+		(!p.RequiresWorkspacePageContext || scope.WorkspacePageContext) &&
+		(!p.RequiresWorkspaceAdmin || (scope.Workspace && scope.WorkspaceAdmin))
 }
 
 // Write 表示该工具会产生画布写入或收费任务。
@@ -149,6 +168,21 @@ const (
 	DramaAdoptCanvasMedia  = "drama_adopt_canvas_media"
 	DramaShotRead          = "drama_shot_read"
 	DramaShotUpdate        = "drama_shot_update"
+	DramaStudioRead        = "drama_studio_read"
+	DramaSettingsUpdate    = "drama_settings_update"
+	DramaOpenView          = "drama_open_view"
+	DramaModelList         = "drama_model_list"
+	DramaProjectCreate     = "drama_project_create"
+	DramaEpisodeCreate     = "drama_episode_create"
+	DramaChapterRead       = "drama_chapter_read"
+	DramaChapterUpdate     = "drama_chapter_update"
+	WorkspaceRead          = "workspace_read"
+	WorkspaceOpen          = "workspace_open"
+	WorkspaceControl       = "workspace_page_control"
+	WorkspaceFormAction    = "workspace_form_action"
+	WorkspaceCanvasCreate  = "workspace_canvas_create"
+	AdminChannelRead       = "admin_channel_read"
+	AdminChannelUpdate     = "admin_channel_update"
 )
 
 var offsets = []string{"offset", "connectionOffset", "storyboardOffset"}
@@ -213,6 +247,21 @@ func policies() []Policy {
 		{Name: DramaAdoptCanvasMedia, Kind: KindWrite, RequiresCanvas: true, RequiresDrama: true, AlwaysApprove: true},
 		{Name: DramaShotRead, Kind: KindRead, RequiresDramaPageContext: true},
 		{Name: DramaShotUpdate, Kind: KindWrite, RequiresDramaPageContext: true, AlwaysApprove: true},
+		{Name: DramaStudioRead, Kind: KindRead, RequiresDramaPageContext: true},
+		{Name: DramaSettingsUpdate, Kind: KindWrite, RequiresDramaPageContext: true, AlwaysApprove: true},
+		{Name: DramaOpenView, Kind: KindControl, RequiresDramaPageContext: true},
+		{Name: DramaModelList, Kind: KindRead, Cacheable: true, RequiresDramaPageContext: true},
+		{Name: DramaProjectCreate, Kind: KindWrite, RequiresWorkspace: true, AlwaysApprove: true},
+		{Name: DramaEpisodeCreate, Kind: KindWrite, RequiresDramaPageContext: true, AlwaysApprove: true},
+		{Name: DramaChapterRead, Kind: KindRead, RequiresDramaPageContext: true},
+		{Name: DramaChapterUpdate, Kind: KindWrite, RequiresDramaPageContext: true, AlwaysApprove: true},
+		{Name: WorkspaceRead, Kind: KindRead, RequiresWorkspace: true},
+		{Name: WorkspaceOpen, Kind: KindControl, RequiresWorkspace: true},
+		{Name: WorkspaceControl, Kind: KindControl, RequiresWorkspace: true, RequiresWorkspacePageContext: true},
+		{Name: WorkspaceFormAction, Kind: KindWrite, RequiresWorkspace: true, RequiresWorkspacePageContext: true, AlwaysApprove: true},
+		{Name: WorkspaceCanvasCreate, Kind: KindWrite, RequiresWorkspace: true, AlwaysApprove: true},
+		{Name: AdminChannelRead, Kind: KindRead, Cacheable: true, RequiresWorkspaceAdmin: true},
+		{Name: AdminChannelUpdate, Kind: KindWrite, RequiresWorkspaceAdmin: true, AlwaysApprove: true},
 	}
 }
 

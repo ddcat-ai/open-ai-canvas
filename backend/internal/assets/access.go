@@ -1,6 +1,8 @@
 package assets
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"time"
 
@@ -91,6 +93,23 @@ func NormalizeAccessOptions(options AccessOptions, allowProvider bool) (AccessOp
 	return options, nil
 }
 
+func ThumbnailObjectKey(original string) string {
+	if original == "" {
+		return ""
+	}
+	return original + ".thumb-v1.jpg"
+}
+
+func ThumbnailVariant(resource *model.Resource) (ResourceVariant, string) {
+	if resource.ThumbnailStatus == model.ThumbnailStatusFailed {
+		return VariantOriginal, "thumbnail_failed"
+	}
+	if resource.ThumbnailStatus == model.ThumbnailStatusReady && resource.ObjectKey != "" {
+		return VariantThumbnail, ""
+	}
+	return VariantOriginal, "thumbnail_not_needed"
+}
+
 // ResolveAccess is the sole delivery policy. The caller must authorize resource ownership/scene first.
 // Local URL signing is injected by the composition root; storage adapters never know application keys.
 func ResolveAccess(resource *model.Resource, setting storage.Settings, options AccessOptions, now time.Time,
@@ -139,8 +158,14 @@ func ResolveAccess(resource *model.Resource, setting storage.Settings, options A
 			access.FallbackReason = "playback_not_ready"
 		}
 	}
+	objectKey := resource.ObjectKey
 	if options.Variant == VariantThumbnail {
-		access.FallbackReason = "thumbnail_not_ready"
+		access.ActualVariant, access.FallbackReason = ThumbnailVariant(resource)
+		if access.ActualVariant == VariantThumbnail {
+			objectKey = ThumbnailObjectKey(objectKey)
+		}
+		keyDigest := sha256.Sum256([]byte(objectKey))
+		access.Revision += ":" + resource.ThumbnailStatus + ":" + string(access.ActualVariant) + ":" + hex.EncodeToString(keyDigest[:8])
 	}
 	if options.Purpose == PurposeEcommerceExport {
 		access.Delivery = DeliveryProxy
@@ -170,7 +195,7 @@ func ResolveAccess(resource *model.Resource, setting storage.Settings, options A
 		access.URL, err = storage.SignedOriginObjectDownloadURL(setting, resource.ObjectKey, expires, options.DownloadName)
 		access.Delivery = DeliveryOrigin
 	} else if storage.CDNEnabled(setting) {
-		access.URL, err = storage.SignCDNURL(setting, resource.ObjectKey, expires)
+		access.URL, err = storage.SignCDNURL(setting, objectKey, expires)
 		access.Delivery = DeliveryCDN
 		if setting.Delivery.CDNAuthMode == "public" {
 			access.ExpiresAt = nil
@@ -179,12 +204,12 @@ func ResolveAccess(resource *model.Resource, setting storage.Settings, options A
 		return nil, AccessError(503, "resource_cdn_unconfigured", "CDN 访问鉴权未配置，请检查存储分发设置")
 	} else if storage.PublicOrigin(setting) {
 		if signedAt.IsZero() {
-			access.URL, err = storage.SignedOriginObjectURL(setting, resource.ObjectKey, expires)
+			access.URL, err = storage.SignedOriginObjectURL(setting, objectKey, expires)
 		} else {
-			access.URL, err = storage.SignedOriginObjectDisplayURL(setting, resource.ObjectKey, signedAt, expires)
+			access.URL, err = storage.SignedOriginObjectDisplayURL(setting, objectKey, signedAt, expires)
 		}
 		access.Delivery = DeliveryOrigin
-		if setting.CDNBaseURL != "" {
+		if setting.CDNBaseURL != "" && (options.Variant != VariantThumbnail || access.FallbackReason == "") {
 			access.FallbackReason = "cdn_auth_unconfigured"
 		}
 	} else if options.Purpose == PurposeProvider && setting.Delivery.AllowPrivateProxy {

@@ -186,7 +186,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const generationRevealing = useGenerationReveal(generationStatus, disableMediaEffects);
     const statusShownInContent = canvasNodeRendersStatusContent(data, { isBatchRoot, isEditingContent, hasCustomRenderer: Boolean(renderNodeContent) });
     const statusBadge = generationStatus === "success" ? (generationRevealing ? generationStatus : undefined) : (generationStatus === "loading" || generationStatus === "error") && !statusShownInContent ? generationStatus : undefined;
-    const canResyncTask = canvasNodeCanResyncTask(data.metadata);
+    const canResyncTask = canvasNodeCanResyncTask(data.metadata, data.type);
 
     useEffect(() => {
         const textarea = textareaRef.current;

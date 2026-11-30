@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"sort"
@@ -34,17 +35,18 @@ type RequestProtocolRelease struct {
 }
 
 type RequestProtocolView struct {
-	ID         string                   `json:"id"`
-	ProviderID string                   `json:"providerId"`
-	Version    string                   `json:"version"`
-	SHA256     string                   `json:"sha256"`
-	Source     string                   `json:"source"`
-	ReadOnly   bool                     `json:"readOnly"`
-	Enabled    bool                     `json:"enabled"`
-	UpdatedAt  time.Time                `json:"updatedAt"`
-	Manifest   protocol.Manifest        `json:"manifest"`
-	Bindings   []RequestProtocolBinding `json:"bindings"`
-	Releases   []RequestProtocolRelease `json:"releases"`
+	ID           string                   `json:"id"`
+	ProviderID   string                   `json:"providerId"`
+	Version      string                   `json:"version"`
+	SHA256       string                   `json:"sha256"`
+	Source       string                   `json:"source"`
+	UpstreamKind string                   `json:"upstreamKind"`
+	ReadOnly     bool                     `json:"readOnly"`
+	Enabled      bool                     `json:"enabled"`
+	UpdatedAt    time.Time                `json:"updatedAt"`
+	Manifest     protocol.Manifest        `json:"manifest"`
+	Bindings     []RequestProtocolBinding `json:"bindings"`
+	Releases     []RequestProtocolRelease `json:"releases"`
 }
 
 type RequestProtocolCheck struct {
@@ -140,6 +142,9 @@ func managedRequestProtocol(raw []byte) (protocol.Manifest, protocol.Adapter, er
 		return manifest, nil, BadAuthRequest("不支持该鉴权类型")
 	}
 	operations := []*protocol.ManifestOperation{&provider.Create, provider.Poll, provider.Result, provider.Cancel, provider.Agent}
+	if provider.Receipt != nil {
+		operations = append(operations, &provider.Receipt.ManifestOperation)
+	}
 	if provider.Upload != nil {
 		operations = append(operations, &provider.Upload.ManifestOperation)
 	}
@@ -178,6 +183,10 @@ func checkDeclarativeRequestProtocol(ctx context.Context, check RequestProtocolC
 	}
 	// Build and parse through the production adapter. Never execute the request,
 	// resolve a channel credential, or download a URL during sample validation.
+	sampleExtra := make(map[string]any, len(check.Request.Extra)+1)
+	maps.Copy(sampleExtra, check.Request.Extra)
+	sampleExtra["idempotencyKey"] = "00000000-0000-4000-8000-000000000001"
+	check.Request.Extra = sampleExtra
 	create, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: "https://example.com", Request: check.Request})
 	if err != nil {
 		return nil, BadAuthRequest("请求参数映射失败：" + err.Error())
@@ -331,17 +340,18 @@ func (s *Service) AdminRequestProtocols(actor *model.User) ([]RequestProtocolVie
 				}
 			}
 			items = append(items, RequestProtocolView{
-				ID:         manifest.Metadata.ID,
-				ProviderID: provider.ID,
-				Version:    manifest.Metadata.Version,
-				SHA256:     record.SHA256,
-				Source:     record.Source,
-				ReadOnly:   !(editable && manifest.Metadata.ID == provider.ID),
-				Enabled:    record.Status == "enabled",
-				UpdatedAt:  record.UpdatedAt,
-				Manifest:   currentManifest,
-				Bindings:   []RequestProtocolBinding{},
-				Releases:   releases,
+				ID:           manifest.Metadata.ID,
+				ProviderID:   provider.ID,
+				Version:      manifest.Metadata.Version,
+				SHA256:       record.SHA256,
+				Source:       record.Source,
+				UpstreamKind: view.Manifest.UpstreamKind,
+				ReadOnly:     !(editable && manifest.Metadata.ID == provider.ID),
+				Enabled:      record.Status == "enabled",
+				UpdatedAt:    record.UpdatedAt,
+				Manifest:     currentManifest,
+				Bindings:     []RequestProtocolBinding{},
+				Releases:     releases,
 			})
 		}
 	}
@@ -543,7 +553,8 @@ func (c *pluginRuntime) publishDeclarativeProtocol(id, expectedSHA256 string, pr
 	if err != nil {
 		return PluginView{}, err
 	}
-	return c.installLocked(pkgBytes, id+".yingce-plugin")
+	result, err := c.installLocked(pkgBytes, id+".yingce-plugin")
+	return result.PluginView, err
 }
 
 func ensureDeclarativeProviderIDAvailable(id string, otherPlugins []pluginRecord, stored []pluginRegistryRecord, registry *protocol.Registry) error {

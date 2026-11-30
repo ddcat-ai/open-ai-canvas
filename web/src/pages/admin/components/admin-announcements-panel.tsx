@@ -11,9 +11,17 @@ import {
     listAdminAnnouncements,
     type AnnouncementLevel,
     type AnnouncementStatus,
-    type SystemAnnouncement, discardAdminAnnouncementImage, uploadAdminAnnouncementImage, announcementImageUrl, updateAdminAnnouncement, createAdminAnnouncement, closeAdminAnnouncement } from "@/services/api/announcements";
+    type SystemAnnouncement,
+    discardAdminAnnouncementImage,
+    uploadAdminAnnouncementImage,
+    announcementImageUrl,
+    updateAdminAnnouncement,
+    createAdminAnnouncement,
+    closeAdminAnnouncement,
+} from "@/services/api/announcements";
 import { readAnnouncementPendingReview, type AnnouncementPendingReview, writeAnnouncementPendingReview, clearAnnouncementPendingReview } from "./admin-announcement-safety";
 import { AdminStatusBadge, AdminRowActions, AdminDataTable, AdminTableEmpty, PaginationBar } from "./admin-ui";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import { assertAnnouncementListResult, inspectPendingReview, DEFAULT_ANNOUNCEMENT, levelOptions, isKnownAnnouncementStatus, assertAnnouncementMutationResult, isMutationResultUncertain, formatPendingReviewOperation } from "./admin-announcement-results";
 import { type AnnouncementFormValues, type PendingAnnouncement, formatDateTime, levelMeta } from "./admin-announcement-results";
 
@@ -372,6 +380,7 @@ export default function AdminAnnouncementsPanel({
     };
 
     const columns: ColumnsType<SystemAnnouncement> = [
+        { title: "发布时间", dataIndex: "publishedAt", width: 125, render: (value: string) => <AdminRecordTime value={value} /> },
         {
             title: "公告",
             dataIndex: "title",
@@ -379,12 +388,7 @@ export default function AdminAnnouncementsPanel({
             render: (_, announcement) => (
                 <div className="flex min-w-0 items-center gap-3 py-0.5">
                     {announcement.imageUrl ? <img src={announcementImageUrl(announcement)} alt="" loading="lazy" decoding="async" className="size-12 shrink-0 rounded-md border border-border/70 bg-muted/20 object-contain p-0.5" /> : null}
-                    <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-foreground" title={announcement.title}>
-                            {announcement.title}
-                        </div>
-                        <AnnouncementContent content={announcement.content} className="admin-announcement-list-content mt-1 text-xs leading-5 text-foreground/50" />
-                    </div>
+                    <AdminRecordCell primary={announcement.title} secondary={<AnnouncementContent content={announcement.content} className="admin-announcement-list-content" />} />
                 </div>
             ),
         },
@@ -393,7 +397,7 @@ export default function AdminAnnouncementsPanel({
             dataIndex: "pinned",
             width: 90,
             align: "center",
-            render: (pinned: boolean) => (pinned ? <AdminStatusBadge label="置顶" tone="warning" /> : <span className="text-xs text-foreground/35">普通</span>),
+            render: (pinned: boolean) => (pinned ? <AdminFieldTag>置顶</AdminFieldTag> : <span className="text-xs text-foreground/50">普通</span>),
         },
         {
             title: "类型",
@@ -404,8 +408,7 @@ export default function AdminAnnouncementsPanel({
         },
         {
             title: "发布状态",
-            width: 225,
-            align: "center",
+            width: 160,
             render: (_, announcement) => <AnnouncementLifecycle announcement={announcement} />,
         },
         {
@@ -572,7 +575,7 @@ export default function AdminAnnouncementsPanel({
                             刷新
                         </Button>
                     }
-                    table={{ rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: announcements }}
+                    table={{ rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: announcements, tableLayout: "fixed", scroll: { x: 1070 } }}
                     empty={
                         <AdminTableEmpty
                             filtered={hasFilters}
@@ -641,7 +644,6 @@ function AnnouncementLifecycle({ announcement }: { announcement: SystemAnnouncem
     return (
         <div className="admin-announcement-lifecycle">
             <AdminStatusBadge label={active ? "发布中" : closed ? "已关闭" : "未知状态"} tone={active ? "success" : "neutral"} />
-            <span>发布 {formatDateTime(announcement.publishedAt)}</span>
             {closed ? <span>关闭 {formatDateTime(announcement.closedAt)}</span> : null}
         </div>
     );

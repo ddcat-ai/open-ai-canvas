@@ -41,6 +41,7 @@ const (
 type cloudAgentInterjection struct {
 	ID        string    `json:"id"`
 	Text      string    `json:"text"`
+	Source    string    `json:"source,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -127,7 +128,7 @@ func (s *Service) InterjectCloudAgent(userID, id, messageID, text string) (int, 
 			return 0, cloudAgentInterjectionConflict(ReasonAgentInterjectionRunFinished, "本轮已经结束，这条消息会作为下一轮发送")
 		}
 		err = s.repo.MutateCloudAgent(userID, id, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
-			state.PendingInterjections = append(state.PendingInterjections, cloudAgentInterjection{ID: messageID, Text: text, CreatedAt: time.Now()})
+			state.PendingInterjections = append(state.PendingInterjections, cloudAgentInterjection{ID: messageID, Text: text, Source: "user", CreatedAt: time.Now()})
 			// 立刻发一条事件：用户点了发送就该在时间线上看到自己的话，
 			// 也让多标签页/多设备对齐（另一个页签靠 SSE 收到这条）。
 			state.event(id, "user_interjection", map[string]any{"messageId": messageID, "text": text})

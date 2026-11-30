@@ -1,0 +1,414 @@
+.drama-schemes {
+    overflow: hidden;
+    border-radius: inherit;
+    color: var(--text-primary);
+    background: var(--background);
+}
+
+.drama-schemes h2,
+.drama-schemes h3,
+.drama-schemes h4,
+.drama-schemes p,
+.drama-schemes dl,
+.drama-schemes dd {
+    margin: 0;
+}
+
+.drama-schemes-head,
+.drama-schemes-library-head,
+.drama-schemes-title-row,
+.drama-schemes-section-title,
+.drama-schemes-footer,
+.drama-schemes-apply,
+.drama-schemes-inline-actions,
+.drama-schemes-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.drama-schemes-head {
+    min-height: 56px;
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--drama-line);
+}
+.drama-schemes-head > svg {
+    width: 18px;
+    height: 18px;
+    color: var(--text-secondary);
+}
+.drama-schemes-head h2 {
+    flex: 1;
+    font-size: var(--fs-heading);
+    font-weight: 600;
+}
+
+.drama-schemes-workspace {
+    display: grid;
+    grid-template-columns: minmax(208px, 26%) minmax(0, 1fr);
+    height: min(560px, calc(100dvh - 120px));
+}
+.drama-schemes-library,
+.drama-schemes-detail {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+}
+.drama-schemes-library {
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-3) var(--space-3);
+    border-right: 1px solid var(--drama-line);
+    background: var(--drama-sunken);
+}
+.drama-schemes-library-head {
+    padding-inline: var(--space-2);
+}
+.drama-schemes-platform {
+    flex: none;
+    display: grid;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--drama-line);
+}
+.drama-schemes-library-head h3,
+.drama-schemes-section-title h4 {
+    font-size: var(--fs-ui);
+    font-weight: 600;
+}
+.drama-schemes-library-head > span,
+.drama-schemes-section-title > span,
+.drama-schemes-group summary > span {
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+}
+.drama-schemes-library-head > span {
+    min-width: 20px;
+    padding-inline: var(--space-1);
+    border: 1px solid var(--drama-line);
+    border-radius: var(--r-sm);
+    text-align: center;
+}
+.drama-schemes-source-actions {
+    display: grid;
+    gap: var(--space-2);
+}
+.drama-schemes-source-actions .ant-btn {
+    justify-content: flex-start;
+}
+.drama-schemes-list,
+.drama-schemes-scroll {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.drama-schemes-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border-top: 1px solid var(--drama-line);
+}
+.drama-schemes-record {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+}
+.drama-schemes-record:not(:disabled):hover {
+    background: var(--library-surface-hover);
+}
+.drama-schemes-record:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+}
+.drama-schemes-record[aria-pressed="true"] {
+    border-color: var(--control-selected-border);
+    background: var(--control-selected-bg);
+}
+.drama-schemes-record > span {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-half);
+}
+.drama-schemes-record strong {
+    overflow: hidden;
+    font-size: var(--fs-ui);
+    font-weight: 550;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.drama-schemes-record time,
+.drama-schemes-record small,
+.drama-schemes-eyebrow,
+.drama-schemes-timestamp,
+.drama-schemes-caption,
+.drama-schemes-list-notice,
+.drama-schemes-apply > span,
+.drama-schemes-privacy {
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+    line-height: var(--lh-body);
+}
+.drama-schemes-record > svg {
+    flex: none;
+    color: var(--text-secondary);
+    visibility: hidden;
+}
+.drama-schemes-record[aria-pressed="true"] > svg {
+    visibility: visible;
+}
+.drama-schemes-list-notice {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-1);
+}
+.drama-schemes-scroll {
+    flex: 1;
+    padding: var(--space-6);
+    overflow-wrap: anywhere;
+}
+.drama-schemes-empty {
+    display: flex;
+    height: 100%;
+    min-height: 140px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    text-align: center;
+}
+.drama-schemes-empty h3,
+.drama-schemes-title-row h3 {
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    line-height: var(--lh-heading);
+}
+.drama-schemes-empty p {
+    max-width: 32ch;
+    color: var(--text-secondary);
+    font-size: var(--fs-ui);
+}
+.drama-schemes-eyebrow,
+.drama-schemes-timestamp,
+.drama-schemes-match,
+.drama-schemes-locked {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+.drama-schemes-eyebrow > svg,
+.drama-schemes-timestamp > svg,
+.drama-schemes-match > svg,
+.drama-schemes-locked > svg {
+    flex: none;
+    align-self: flex-start;
+    margin-top: var(--space-half);
+}
+.drama-schemes-title-row {
+    justify-content: space-between;
+    margin-block: var(--space-1);
+}
+.drama-schemes-tools {
+    flex: none;
+    gap: 0;
+}
+.drama-schemes-name,
+.drama-schemes-confirm {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+.drama-schemes-name label,
+.drama-schemes-confirm strong {
+    font-size: var(--fs-ui);
+    font-weight: 600;
+}
+.drama-schemes-name > input {
+    max-width: 420px;
+}
+.drama-schemes-name > small,
+.drama-schemes-error {
+    color: var(--status-error);
+    font-size: var(--fs-caption);
+}
+.drama-schemes-error,
+.drama-schemes-confirm {
+    border-radius: var(--r-md);
+    padding: var(--space-3);
+    background: color-mix(in srgb, var(--status-error) 8%, var(--background));
+}
+.drama-schemes p.drama-schemes-error {
+    margin-bottom: var(--space-3);
+}
+.drama-schemes-confirm p {
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+}
+.drama-schemes-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-block: 1px solid var(--drama-line);
+    padding-block: var(--space-3);
+    gap: var(--space-3);
+}
+.drama-schemes dl.drama-schemes-summary {
+    margin-block: var(--space-5);
+}
+.drama-schemes-summary dt {
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+}
+.drama-schemes-summary dd {
+    margin-top: var(--space-1);
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.drama-schemes-comparison {
+    display: grid;
+    gap: var(--space-2);
+}
+.drama-schemes-section-title {
+    justify-content: space-between;
+    margin-bottom: var(--space-1);
+}
+.drama-schemes-group {
+    border: 1px solid var(--drama-line);
+    border-radius: var(--r-md);
+    overflow: clip;
+}
+.drama-schemes-group summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--drama-sunken);
+    cursor: pointer;
+    font-size: var(--fs-ui);
+    list-style: none;
+}
+.drama-schemes-group summary::-webkit-details-marker {
+    display: none;
+}
+.drama-schemes-group summary:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+}
+.drama-schemes-group[open] summary > svg {
+    transform: rotate(90deg);
+}
+.drama-schemes-group summary > span {
+    margin-left: auto;
+}
+.drama-schemes-group table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    text-align: left;
+    font-size: var(--fs-caption);
+}
+.drama-schemes-group :is(th, td) {
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--drama-line);
+    vertical-align: top;
+    font-weight: 400;
+}
+.drama-schemes-group thead,
+.drama-schemes-group tbody td:nth-child(2) {
+    color: var(--text-secondary);
+}
+.drama-schemes-group th:first-child {
+    width: 26%;
+}
+.drama-schemes-group td > div {
+    max-height: 7em;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+.drama-schemes-match,
+.drama-schemes-locked {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--drama-sunken);
+    font-size: var(--fs-caption);
+    color: var(--text-secondary);
+}
+.drama-schemes p.drama-schemes-privacy {
+    margin-top: var(--space-4);
+}
+.drama-schemes-footer {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-5);
+    border-top: 1px solid var(--drama-line);
+}
+.drama-schemes-apply {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    margin-left: auto;
+}
+
+@media (max-width: 700px) {
+    .drama-schemes-workspace {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        height: min(720px, calc(100dvh - 104px));
+    }
+    .drama-schemes-library {
+        gap: var(--space-2);
+        padding: var(--space-3) var(--space-4);
+        border-right: 0;
+        border-bottom: 1px solid var(--drama-line);
+    }
+    .drama-schemes-library-head {
+        padding: 0;
+    }
+    .drama-schemes-platform {
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        padding-bottom: var(--space-2);
+    }
+    .drama-schemes-platform .drama-schemes-record {
+        width: auto;
+        justify-content: flex-start;
+    }
+    .drama-schemes-source-actions {
+        display: flex;
+        flex-wrap: wrap;
+    }
+    .drama-schemes-list {
+        flex-direction: row;
+        border-top: 0;
+        margin: calc(-1 * var(--space-1));
+    }
+    .drama-schemes-record {
+        flex: none;
+        width: min(44vw, 190px);
+    }
+    .drama-schemes-list-notice {
+        padding-block: var(--space-1);
+    }
+    .drama-schemes-scroll,
+    .drama-schemes-footer {
+        padding: var(--space-3) var(--space-4);
+    }
+    .drama-schemes-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .drama-schemes-apply {
+        flex-direction: column-reverse;
+        align-items: flex-end;
+        gap: var(--space-1);
+    }
+}

@@ -304,6 +304,45 @@ func TestActiveMemberCanUseSkillsWithoutManagingThem(t *testing.T) {
 	}
 }
 
+func TestAvailableSkillsSelectPublicWithoutAdding(t *testing.T) {
+	svc, _, admin, member, added := newSkillAuthorizationTest(t)
+	public := createEditableSkill(t, svc, admin.ID, false)
+	createEditableSkill(t, svc, admin.ID, true)
+	want := map[string]bool{added.SkillID: true, public.SkillID: false, "legacy-skill": true}
+	seen := map[string]bool{}
+	for page := 1; page <= 3; page++ {
+		result, err := svc.Skills(member.ID, SkillListRequest{Scope: "available", Page: page, PageSize: 1})
+		if err != nil || result.TotalCount != 3 || len(result.Skills) != 1 || result.HasMore != (page < 3) {
+			t.Fatalf("page %d: %#v, %v", page, result, err)
+		}
+		item := result.Skills[0]
+		wantAdded, ok := want[item.SkillID]
+		if !ok || seen[item.SkillID] || item.IsAdded != wantAdded {
+			t.Fatalf("unexpected choice on page %d: %+v", page, item)
+		}
+		seen[item.SkillID] = true
+	}
+	filtered, err := svc.Skills(member.ID, SkillListRequest{Scope: "available", Search: "Legacy"})
+	if err != nil || filtered.TotalCount != 1 || filtered.Skills[0].SkillID != "legacy-skill" {
+		t.Fatalf("private search result: %+v, %v", filtered, err)
+	}
+	file, err := svc.SkillPackageFile(member.ID, public.SkillID, "SKILL.md")
+	if err != nil || file.Content != public.Instruction {
+		t.Fatalf("unadded public file: %+v, %v", file, err)
+	}
+	state, err := svc.repo.UserSkillState(member.ID, public.SkillID)
+	if err != nil || state != nil {
+		t.Fatalf("selecting created personal state: %+v, %v", state, err)
+	}
+	if _, err := svc.AdminSetSkillEnabled(admin, public.SkillID, false); err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.Skills(member.ID, SkillListRequest{Scope: "available"})
+	if err != nil || list.TotalCount != 2 {
+		t.Fatalf("disabled skill in picker: %+v, %v", list, err)
+	}
+}
+
 func TestActiveAdministratorSkillLifecycleAndIsolation(t *testing.T) {
 	svc, db, admin, member, created := newSkillAuthorizationTest(t)
 	other := createSkillTestUser(t, db, "other-admin", model.UserRoleAdmin, model.UserStatusActive)
@@ -411,7 +450,7 @@ func TestGitHubSyncSkipsOwnersWithoutCurrentActiveAdminAccess(t *testing.T) {
 		t.Fatalf("auto-updating rows=%d err=%v", len(rows), err)
 	}
 	for index := range rows {
-		err := svc.syncGitHubSkillWithContext(context.Background(), &rows[index])
+		err := svc.syncGitHubSkillWithContext(context.Background(), &rows[index], nil)
 		status := http.StatusForbidden
 		if rows[index].OwnerID == "missing-owner" {
 			status = http.StatusUnauthorized

@@ -10,7 +10,7 @@ export type AdminSkill = Skill & {
     adminContentEditedAt?: string;
 };
 
-export type AdminSkillStatusFilter = "" | "enabled" | "disabled";
+export type AdminSkillStatusFilter = "" | "enabled" | "disabled" | "retired";
 export type AdminSkillSourceFilter = "" | "builtin" | "markdown" | "zip" | "github";
 
 export type AdminSkillListParams = {

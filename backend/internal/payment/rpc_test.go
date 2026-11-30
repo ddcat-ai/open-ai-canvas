@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"yingce/backend/internal/protocol"
 )
 
 func TestRPCProviderUsesPaymentV1Contract(t *testing.T) {
@@ -134,20 +136,27 @@ func TestResolveRPCBackendPathPrefersHostTaggedBinary(t *testing.T) {
 	}
 }
 
+func officialHostPackage(t *testing.T) protocol.PluginPackage {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "official-payment-xunhupay.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := protocol.ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
 func TestRPCProviderStartsOfficialHostArtifact(t *testing.T) {
 	artifact := "provider-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		artifact += ".exe"
 	}
-	sourceDir := filepath.Join("..", "..", "..", "plugin-packages", "official-payment-xunhupay", "backend")
-	hostBinary, err := os.ReadFile(filepath.Join(sourceDir, artifact))
-	if err != nil {
-		t.Fatalf("read host artifact: %v", err)
-	}
-	fallback, err := os.ReadFile(filepath.Join(sourceDir, "provider"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	pkg := officialHostPackage(t)
+	hostBinary := pkg.Files["backend/"+artifact]
+	fallback := pkg.Files["backend/provider"]
 	dir := t.TempDir()
 	backend := filepath.Join(dir, "backend")
 	if err := os.MkdirAll(backend, 0o700); err != nil {
@@ -178,11 +187,7 @@ func TestRPCProviderStartsFromRelativePackageDir(t *testing.T) {
 		t.Skip("relative package directories are asserted against POSIX path resolution")
 	}
 	artifact := "provider-" + runtime.GOOS + "-" + runtime.GOARCH
-	source := filepath.Join("..", "..", "..", "plugin-packages", "official-payment-xunhupay", "backend", artifact)
-	hostBinary, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatalf("read host artifact: %v", err)
-	}
+	hostBinary := officialHostPackage(t).Files["backend/"+artifact]
 	absDir := t.TempDir()
 	relDir, err := filepath.Rel(mustWorkingDir(t), absDir)
 	if err != nil {

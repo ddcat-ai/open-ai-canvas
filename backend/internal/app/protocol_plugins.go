@@ -1,6 +1,7 @@
 package app
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -54,6 +55,7 @@ type PluginManifestView struct {
 	Author        string                         `json:"author,omitempty"`
 	Permissions   []string                       `json:"permissions"`
 	Trusted       bool                           `json:"trusted"`
+	UpstreamKind  string                         `json:"upstreamKind,omitempty"`
 	Runtime       protocol.ManifestRuntime       `json:"runtime,omitempty"`
 	Configuration protocol.ManifestConfiguration `json:"configuration,omitempty"`
 	Contributes   protocol.ManifestContributions `json:"contributes"`
@@ -115,19 +117,19 @@ func retainRequestPackage(record pluginRegistryRecord, next protocol.Manifest, d
 		return history, nil
 	}
 	if len(next.Contributes.Providers) == 0 {
-		return nil, fmt.Errorf("请求插件 %s 的新版本必须提供请求协议", record.ID)
+		return nil, NewAppError(CodeConflict, "已安装请求插件的新版本必须继续提供请求协议。")
 	}
 	if previous.Metadata.Version != next.Metadata.Version {
 		history = append(history, requestPackageVersion{Version: previous.Metadata.Version, SHA256: record.PackageSHA256})
 	} else if record.PackageSHA256 != digest {
-		return nil, fmt.Errorf("请求插件 %s@%s 已安装，但包摘要不同；请发布新版本", record.ID, next.Metadata.Version)
+		return nil, NewAppError(CodeConflict, "该版本的请求插件已安装，但包摘要不同。请发布新版本。")
 	}
 	for index, release := range history {
 		if release.Version != next.Metadata.Version {
 			continue
 		}
 		if release.SHA256 != digest {
-			return nil, fmt.Errorf("请求插件 %s@%s 已安装，但包摘要不同；请发布新版本", record.ID, release.Version)
+			return nil, NewAppError(CodeConflict, "该版本的请求插件已安装，但包摘要不同。请发布新版本。")
 		}
 		return append(history[:index], history[index+1:]...), nil
 	}
@@ -844,46 +846,64 @@ func (c *pluginRuntime) paymentRegistrySnapshot() *payment.Registry {
 	return c.paymentRegistry
 }
 
-func (c *pluginRuntime) install(data []byte, fileName string) (PluginView, error) {
-	c.mutationMu.Lock()
-	defer c.mutationMu.Unlock()
-	return c.installLocked(data, fileName)
+type pluginInstallResult struct {
+	PluginView
+	changed bool
 }
 
-func (c *pluginRuntime) installLocked(data []byte, fileName string) (PluginView, error) {
-	if len(data) == 0 || len(data) > protocol.PluginPackageMaxBytes {
-		return PluginView{}, fmt.Errorf("plugin package must be between 1 and %d bytes", protocol.PluginPackageMaxBytes)
+func (c *pluginRuntime) install(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
+	c.mutationMu.Lock()
+	defer c.mutationMu.Unlock()
+	return c.installLocked(data, fileName, checks...)
+}
+
+func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
+	if len(data) == 0 {
+		return pluginInstallResult{}, BadAuthRequest("上传的插件包为空，请选择完整的 .yingce-plugin 文件。")
+	}
+	if len(data) > protocol.PluginPackageMaxBytes {
+		return pluginInstallResult{}, BadAuthRequest("上传的插件包超过大小限制。")
 	}
 	pkg, err := protocol.ParsePluginPackage(data)
 	if err != nil {
-		return PluginView{}, err
+		if errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrAlgorithm) {
+			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "无法读取插件 ZIP 包，请重新选择完整的 .yingce-plugin 文件。", err)
+		}
+		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前影策后端支持该参考图布局。", err)
 	}
 	manifest := pkg.Manifest
 	if strings.HasPrefix(strings.TrimSpace(manifest.Runtime.Backend), "host:") {
-		return PluginView{}, errors.New("上传插件不能使用宿主内置执行器")
+		return pluginInstallResult{}, BadAuthRequest("上传插件不能使用宿主内置执行器")
 	}
 	if len(manifest.Contributes.PaymentProviders) == 0 {
 		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
-			return PluginView{}, err
+			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件声明的请求协议无法加载，请检查 manifest.json 与后端版本。", err)
 		}
 	}
 	c.mu.RLock()
 	existing, exists := c.plugins[manifest.Metadata.ID]
 	c.mu.RUnlock()
-	if exists && isBuiltInPluginSource(existing.Source) && !isPaymentPluginManifest(manifest) {
-		return PluginView{}, fmt.Errorf("内置插件 %q 不能通过上传覆盖", manifest.Metadata.ID)
-	}
 	hash := pluginHash(data)
 	if exists && len(manifest.Contributes.Providers) != 0 && existing.Metadata.Version == manifest.Metadata.Version {
 		if existing.PackageSHA256 != hash {
-			return PluginView{}, fmt.Errorf("请求插件 %s@%s 已安装，但包摘要不同；请发布新版本", manifest.Metadata.ID, manifest.Metadata.Version)
+			return pluginInstallResult{}, NewAppError(CodeConflict, "该版本的请求插件已安装，但包摘要不同。请发布新版本。")
 		}
-		return existing.view(), nil
+		return pluginInstallResult{PluginView: existing.view()}, nil
+	}
+	if exists {
+		if err := checkBuiltInPluginReplacement(existing.Source, existing.Raw, manifest); err != nil {
+			return pluginInstallResult{}, err
+		}
+	}
+	for _, check := range checks {
+		if err := check(manifest); err != nil {
+			return pluginInstallResult{}, err
+		}
 	}
 	manifest.Metadata.Enabled = !exists || existing.Metadata.Enabled
 	manifestData, err := json.Marshal(manifest)
 	if err != nil {
-		return PluginView{}, err
+		return pluginInstallResult{}, err
 	}
 	packageName := filepath.Base(strings.TrimSpace(fileName))
 	if packageName == "." || packageName == "" || packageName == string(filepath.Separator) {
@@ -892,7 +912,7 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string) (PluginView,
 	packagePath := filepath.Join(c.packageDir, hash+".yingce-plugin")
 	stored, err := c.readRegistry()
 	if err != nil {
-		return PluginView{}, err
+		return pluginInstallResult{}, err
 	}
 	previousStored := append([]pluginRegistryRecord(nil), stored...)
 	now := time.Now().UTC()
@@ -902,19 +922,19 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string) (PluginView,
 		if old.ID != newRecord.ID {
 			continue
 		}
-		if isBuiltInPluginSource(old.Source) && !isPaymentPluginManifest(manifest) {
-			return PluginView{}, fmt.Errorf("内置插件 %q 不能通过上传覆盖", old.ID)
+		if err := checkBuiltInPluginReplacement(old.Source, old.Raw, manifest); err != nil {
+			return pluginInstallResult{}, err
 		}
 		if !old.Withdrawn && exists {
 			for _, release := range existing.History {
 				if release.Version == manifest.Metadata.Version && release.SHA256 == hash {
-					return existing.view(), nil
+					return pluginInstallResult{PluginView: existing.view()}, nil
 				}
 			}
 		}
 		newRecord.History, err = retainRequestPackage(old, manifest, hash)
 		if err != nil {
-			return PluginView{}, err
+			return pluginInstallResult{}, err
 		}
 		newRecord.InstalledAt = old.InstalledAt
 		stored[index], replaced = newRecord, true
@@ -924,30 +944,46 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string) (PluginView,
 		stored = append(stored, newRecord)
 	}
 	if err := writePluginFile(packagePath, data); err != nil {
-		return PluginView{}, fmt.Errorf("保存插件包失败：%w", err)
+		return pluginInstallResult{}, fmt.Errorf("保存插件包失败：%w", err)
 	}
 	if err := c.writeRegistry(stored); err != nil {
-		return PluginView{}, fmt.Errorf("保存插件失败：%w", err)
+		return pluginInstallResult{}, fmt.Errorf("保存插件失败：%w", err)
 	}
 	if err := c.reload(); err != nil {
 		_ = c.writeRegistry(previousStored)
 		_ = c.reload()
-		return PluginView{}, err
+		return pluginInstallResult{}, err
 	}
 	if len(newRecord.History) == 0 && exists && existing.PackagePath != "" && existing.PackagePath != filepath.Base(packagePath) {
 		_ = os.Remove(filepath.Join(c.packageDir, filepath.Base(existing.PackagePath)))
 	}
 	for _, item := range c.list() {
 		if item.Manifest.ID == manifest.Metadata.ID {
-			return item, nil
+			return pluginInstallResult{PluginView: item, changed: true}, nil
 		}
 	}
-	return PluginView{}, errors.New("插件保存后未加载")
+	return pluginInstallResult{}, errors.New("插件保存后未加载")
 }
 
 func isPaymentPluginManifest(manifest protocol.Manifest) bool {
 	backend := strings.TrimSpace(manifest.Runtime.Backend)
 	return len(manifest.Contributes.PaymentProviders) > 0 && (backend == "rpc" || backend == "wasm")
+}
+
+func checkBuiltInPluginReplacement(source string, previousRaw []byte, next protocol.Manifest) error {
+	if !isBuiltInPluginSource(source) {
+		return nil
+	}
+	if isPaymentPluginManifest(next) {
+		var previous protocol.Manifest
+		if err := json.Unmarshal(previousRaw, &previous); err != nil {
+			return err
+		}
+		if len(previous.Contributes.PaymentProviders) > 0 {
+			return nil
+		}
+	}
+	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随影策版本更新。")
 }
 
 func (c *pluginRuntime) setEnabled(id string, enabled bool) (PluginView, error) {
@@ -1010,11 +1046,15 @@ func pluginManifestView(raw []byte, metadata protocol.Metadata, source string) P
 			manifest.Contributes.Providers[index].Scopes = []protocol.Surface{}
 		}
 	}
+	var upstreamKind string
+	if len(manifest.Contributes.Providers) > 0 {
+		upstreamKind = protocolUpstreamKind(metadata.ID, source)
+	}
 	return PluginManifestView{
 		ID: metadata.ID, Name: metadata.Name, Version: metadata.Version, APIVersion: manifest.APIVersion, Entry: manifest.Entry, Surfaces: manifest.Surfaces,
 		Description: metadata.Description, Documentation: metadata.Documentation, Author: metadata.Vendor,
 		Permissions: permissions, Trusted: isBuiltInPluginSource(source), Runtime: manifest.Runtime,
-		Configuration: manifest.Configuration, Contributes: manifest.Contributes,
+		Configuration: manifest.Configuration, Contributes: manifest.Contributes, UpstreamKind: upstreamKind,
 	}
 }
 

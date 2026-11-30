@@ -27,10 +27,10 @@ function optionValue(value: unknown, kind: string, path: string) {
         if (value === true || value === "true") return true;
         if (value === false || value === "false") return false;
     } else if (kind === "number") {
-        const number = typeof value === "number" ? value : typeof value === "string" && /^-?\d+$/.test(value) ? Number(value) : NaN;
-        if (Number.isSafeInteger(number)) return number;
+        const number = typeof value === "number" ? value : typeof value === "string" && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
+        if (Number.isFinite(number)) return number;
     } else if (typeof value === "string") return value;
-    return fieldError(path, `必须是${kind === "boolean" ? "布尔值" : kind === "number" ? "整数" : "文本"}`);
+    return fieldError(path, `必须是${kind === "boolean" ? "布尔值" : kind === "number" ? "有限数值" : "文本"}`);
 }
 
 export function validateGenerationSpec(value: unknown): GenerationSpec {
@@ -69,7 +69,7 @@ export function validateGenerationSpec(value: unknown): GenerationSpec {
         options[field.name] = optionValue(current, field.kind, `options.${field.name}`);
     }
     if (typeof options.durationSeconds === "number" && options.durationSeconds < 0) fieldError("options.durationSeconds", "不能为负数");
-    if (typeof options.count === "number" && options.count < 1) fieldError("options.count", "必须为正整数");
+    if (typeof options.count === "number" && (!Number.isSafeInteger(options.count) || options.count < 1)) fieldError("options.count", "必须为正整数");
     if (!Array.isArray(raw.referenceBindings)) fieldError("referenceBindings", "必须是数组");
     const ids = new Set<string>();
     const orders = new Set<number>();

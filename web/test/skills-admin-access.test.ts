@@ -275,7 +275,16 @@ describe("skill usage and administration access", () => {
         let body: unknown;
         const request = spyOn(apiClient, "request").mockImplementation((async (config) => {
             body = config.data;
-            return envelope({});
+            return envelope({
+                project: { id: "draft-project" },
+                production: { status: "draft", settings: config.data.settings },
+                episodes: [],
+                inbox: [],
+                inboxCount: 0,
+                inboxFailureCount: 0,
+                inboxRetryCounts: { images: 0, videos: 0 },
+                jobCounts: {},
+            });
         }) as typeof apiClient.request);
         try {
             await createDrama({ name: "普通短剧", chapters: [], settings: { promptSkill: { skillId: "private", path: "SKILL.md" }, bibleSkill: { skillId: "private", path: "SKILL.md" } }, budgetMicrocredits: 0, start: false });

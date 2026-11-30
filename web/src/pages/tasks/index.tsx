@@ -1,4 +1,5 @@
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
+import { agentCommandRef } from "@/lib/agent-page-controls";
 import { App, Button, Form, Input } from "antd";
 import { Switch } from "@/components/ui/base/switch";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -354,7 +355,6 @@ export default function TasksPage() {
             setTasks((items) => items.map((item) => (item.id === task.id ? { ...item, ...result.task } : item)));
             setTaskLogs(await listTaskLogs(task.id));
             await syncGenerationTaskToCanvasStore(result.task);
-            window.dispatchEvent(new CustomEvent("wallet:updated"));
             void loadTasks(false);
             if (result.billingSettled) message.success(t("library.tasks.page.upstreamRecoveredSettled"));
             else message.warning(t("library.tasks.page.upstreamRecoveredUnsettled"));
@@ -437,7 +437,7 @@ export default function TasksPage() {
                             </span>
                         }
                         actions={
-                            <Button type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
+                            <Button ref={agentCommandRef("taskForm")} type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
                                 {t("library.tasks.page.newTask")}
                             </Button>
                         }

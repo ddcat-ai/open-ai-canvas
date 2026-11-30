@@ -31,7 +31,9 @@
 | [OnlyShot：分镜图工序](https://github.com/A-cat-with-carrots/OnlyShot/blob/86cbc3285070d97137ecb1ac8980ebae993299ad/SKILL.md#L128) | 每格先出候选分镜图，人工选择构图，再把选图真正当视频首帧；只有要控制动作落点的关键格才另做尾帧，也有多关键帧路径。 | 角色定妆照回答“是谁”，批准的分镜首帧回答“这一镜从哪里看他”。可先给反打、道具交接等高风险镜头做图，不要求所有镜头都多一道人工审批。 |
 | [社区 Skill：seedance-sequence](https://github.com/Emily2040/seedance-2.0/blob/4668457e560eee06e95d7fcfdf441c8c0bba802e/skills/seedance-sequence/SKILL.md#L59) · [接续规则](https://github.com/Emily2040/seedance-2.0/blob/4668457e560eee06e95d7fcfdf441c8c0bba802e/references/continuation-handoff.md#L22) | 全片先规划，后续段先留意图；拿到采用的视频或帧，区分“原计划”和“实际拍到”，再定需要续演的下一段。还明确区分无缝续拍、有意换镜、两状态间的桥接。单帧看不出的运动、运镜、声音不写成观察事实。 | 这是最贴合我们撰写断点的做法。学习它“已发生、本段才发生、留给后段”的区分；不必把互不依赖的场景也全部串行。它是社区方法，不是字节官方 API 承诺。 |
 
-影策不是缺少相关 Skill。[内置连续性规则](../../backend/builtin/影策短剧制作工作流/references/continuity-rules.md#L5)已经要求显式的开场、动作、结束状态，以及站位、道具、轴线；[剪辑与镜头组接验证](../../backend/builtin/影视剧作工坊/影视剧作工坊-10-剪辑与镜头组接验证/SKILL.md#L52)还讲反应镜头、动作匹配、声音提前或延后入镜。画布分镜工具也有[叙事目的和连续性出口](../../backend/internal/app/cloud_agent_storyboard.go#L63)。但制作台的[技能读取](../../backend/internal/app/drama_models.go#L1054)是把选中的一个文本文件交给模型，[结构化拆镜规则](../../backend/internal/production/prompts.go#L81)明确要求以既有 JSON 为准。这条调用不会因为选了 Skill 就递归运行它的参考文档、生成分镜图、观看前段成片或改变调度。**有方法库、能写一段好提示词、流水线真的执行了方法，是三件不同的事。**
+影策的内置连续性规则要求写明开场、动作和结束状态，以及站位、道具和轴线。画布分镜工具也记录叙事目的和连续性出口。[内置连续性规则](../../backend/builtin/影策短剧制作工作流/references/continuity-rules.md#L5) · [画布分镜工具](../../backend/internal/app/cloud_agent_storyboard.go#L63)
+
+制作台把选中的一个文本文件交给模型，结构化拆镜仍按既有 JSON 返回。生成分镜图、回看成片和调整调度各有自己的执行步骤。[技能读取](../../backend/internal/app/drama_models.go) · [结构化拆镜规则](../../backend/internal/production/prompts.go)
 
 一个不应整套照搬的例子：另行比对的本地 `cinematic-video-prompts` Skill 一方面要求记录站位、朝向和道具归属，另一方面要求每段末尾固定 1 秒“绝对硬定格”。前者有利于接戏，后者与制作台“收势但保留微动”的规则相反，更不适合正在递物或抢话的镜头。它不是制作台的默认规则，也没有证据表明反馈者选用了它。
 

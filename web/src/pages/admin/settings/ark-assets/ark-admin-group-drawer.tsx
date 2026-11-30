@@ -121,7 +121,7 @@ export function ArkAdminGroupDrawer({ groupId, onClose, onChanged }: { groupId: 
     return (
         <AdminDrawer
             open={Boolean(groupId)}
-            width={760}
+            detail
             title={group ? group.name : "素材组详情"}
             onClose={onClose}
             extra={
@@ -144,70 +144,71 @@ export function ArkAdminGroupDrawer({ groupId, onClose, onChanged }: { groupId: 
                     <Skeleton active paragraph={{ rows: 8 }} />
                 )
             ) : (
-                <div className="admin-ark-detail">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <AdminStatusBadge label={ARK_KIND_LABEL[group.kind]} tone="info" />
-                        <AdminStatusBadge label={group.scope === "platform" ? "平台素材组" : "用户自建"} />
-                        <AdminStatusBadge label={ARK_SOURCE_LABEL[group.source] || group.source} />
-                        <ArkExpiryBadge group={group} />
-                        {!group.available ? <AdminStatusBadge label="站点或项目已变更，不可用" tone="error" /> : null}
-                    </div>
-                    <dl className="admin-ark-detail-facts">
-                        <div>
-                            <dt>方舟素材组 ID</dt>
-                            <dd>
-                                <button type="button" className="font-mono" title="复制" onClick={() => copyText(group.groupId)}>
-                                    {group.groupId}
-                                </button>
-                            </dd>
+                <div className="admin-record-layout">
+                    <div className="admin-ark-detail">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <AdminStatusBadge label={ARK_KIND_LABEL[group.kind]} tone="info" />
+                            <AdminStatusBadge label={group.scope === "platform" ? "平台素材组" : "用户自建"} />
+                            <AdminStatusBadge label={ARK_SOURCE_LABEL[group.source] || group.source} />
+                            <ArkExpiryBadge group={group} />
+                            {!group.available ? <AdminStatusBadge label="站点或项目已变更，不可用" tone="error" /> : null}
                         </div>
-                        <div>
-                            <dt>{group.scope === "platform" ? "创建管理员" : "所属用户"}</dt>
-                            <dd>{arkUserLabel(group.owner)}</dd>
-                        </div>
-                        <div>
-                            <dt>创建时间</dt>
-                            <dd>{formatArkAdminDate(group.createdAt, true)}</dd>
-                        </div>
-                        {group.kind === "real" ? (
+                        <dl className="admin-ark-detail-facts">
                             <div>
-                                <dt>认证时间</dt>
-                                <dd>{formatArkAdminDate(group.authorizedAt, true)}</dd>
+                                <dt>方舟素材组 ID</dt>
+                                <dd>
+                                    <button type="button" className="font-mono" title="复制" onClick={() => copyText(group.groupId)}>
+                                        {group.groupId}
+                                    </button>
+                                </dd>
                             </div>
-                        ) : null}
-                    </dl>
+                            <div>
+                                <dt>{group.scope === "platform" ? "创建管理员" : "所属用户"}</dt>
+                                <dd>{arkUserLabel(group.owner)}</dd>
+                            </div>
+                            <div>
+                                <dt>创建时间</dt>
+                                <dd>{formatArkAdminDate(group.createdAt, true)}</dd>
+                            </div>
+                            {group.kind === "real" ? (
+                                <div>
+                                    <dt>认证时间</dt>
+                                    <dd>{formatArkAdminDate(group.authorizedAt, true)}</dd>
+                                </div>
+                            ) : null}
+                        </dl>
 
-                    <section className="admin-ark-detail-section">
-                        <h3>基本信息</h3>
-                        <label className="admin-ark-field">
-                            <span>名称</span>
-                            <Input maxLength={40} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-                        </label>
-                        <label className="admin-ark-field">
-                            <span>说明</span>
-                            <Input.TextArea maxLength={200} autoSize={{ minRows: 2, maxRows: 4 }} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-                        </label>
-                        {group.kind === "real" ? (
-                            <label className="admin-ark-field">
-                                <span>授权到期</span>
-                                <DatePicker value={draft.expiresAt} allowClear={false} onChange={(value) => setDraft({ ...draft, expiresAt: value })} />
-                                <small>到期后不能继续上传或用于生成。真人重新授权后可在这里延长。</small>
-                            </label>
-                        ) : null}
-                    </section>
-
-                    {group.scope === "platform" ? (
                         <section className="admin-ark-detail-section">
-                            <h3>授权使用</h3>
-                            <label className="flex items-center gap-2 text-sm">
-                                <Switch checked={draft.grantAll} onChange={(checked) => setDraft({ ...draft, grantAll: checked })} aria-label="授权给全部用户" />
-                                授权给全部用户
+                            <h3>基本信息</h3>
+                            <label className="admin-ark-field">
+                                <span>名称</span>
+                                <Input maxLength={40} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
                             </label>
-                            {draft.grantAll ? null : <ArkGrantUsersField value={draft.grantUserIds} known={group.grantUsers} onChange={(ids) => setDraft({ ...draft, grantUserIds: ids })} />}
-                            <small>被授权的用户在设置页「方舟素材库」看到该组，手动把需要的图片加入素材库后使用。</small>
+                            <label className="admin-ark-field">
+                                <span>说明</span>
+                                <Input.TextArea maxLength={200} autoSize={{ minRows: 2, maxRows: 4 }} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+                            </label>
+                            {group.kind === "real" ? (
+                                <label className="admin-ark-field">
+                                    <span>授权到期</span>
+                                    <DatePicker value={draft.expiresAt} allowClear={false} onChange={(value) => setDraft({ ...draft, expiresAt: value })} />
+                                    <small>到期后不能继续上传或用于生成。真人重新授权后可在这里延长。</small>
+                                </label>
+                            ) : null}
                         </section>
-                    ) : null}
 
+                        {group.scope === "platform" ? (
+                            <section className="admin-ark-detail-section">
+                                <h3>授权使用</h3>
+                                <label className="flex items-center gap-2 text-sm">
+                                    <Switch checked={draft.grantAll} onChange={(checked) => setDraft({ ...draft, grantAll: checked })} aria-label="授权给全部用户" />
+                                    授权给全部用户
+                                </label>
+                                {draft.grantAll ? null : <ArkGrantUsersField value={draft.grantUserIds} known={group.grantUsers} onChange={(ids) => setDraft({ ...draft, grantUserIds: ids })} />}
+                                <small>被授权的用户在设置页「方舟素材库」看到该组，手动把需要的图片加入素材库后使用。</small>
+                            </section>
+                        ) : null}
+                    </div>
                     <section className="admin-ark-detail-section">
                         <div className="flex items-center justify-between gap-2">
                             <h3>组内素材（{group.assets.length}）</h3>

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"yingce/backend/internal/assets"
 	"yingce/backend/internal/database"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -212,10 +213,10 @@ func TestAnnouncementImageReplacementQueuesOldResourceDeletionAtomically(t *test
 		t.Fatalf("old resource count = %d, want 0", oldResourceCount)
 	}
 	var deletionJobs []model.ResourceDeletionJob
-	if err := db.Where("resource_id = ?", oldResource.ID).Find(&deletionJobs).Error; err != nil {
+	if err := db.Where("resource_id = ?", oldResource.ID).Order("object_key").Find(&deletionJobs).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(deletionJobs) != 1 || deletionJobs[0].ObjectKey != oldResource.ObjectKey {
+	if len(deletionJobs) != 2 || deletionJobs[0].ObjectKey != oldResource.ObjectKey || deletionJobs[1].ObjectKey != assets.ThumbnailObjectKey(oldResource.ObjectKey) {
 		t.Fatalf("deletion jobs = %+v", deletionJobs)
 	}
 	var draftCount int64
@@ -242,12 +243,12 @@ func TestDiscardAnnouncementImageDraftRemovesRecordAndQueuesDeletion(t *testing.
 	if resourceCount != 0 {
 		t.Fatalf("resource count = %d, want 0", resourceCount)
 	}
-	var jobCount int64
-	if err := db.Model(&model.ResourceDeletionJob{}).Where("resource_id = ?", resource.ID).Count(&jobCount).Error; err != nil {
+	var keys []string
+	if err := db.Model(&model.ResourceDeletionJob{}).Where("resource_id = ?", resource.ID).Order("object_key").Pluck("object_key", &keys).Error; err != nil {
 		t.Fatal(err)
 	}
-	if jobCount != 1 {
-		t.Fatalf("deletion job count = %d, want 1", jobCount)
+	if len(keys) != 2 || keys[0] != resource.ObjectKey || keys[1] != assets.ThumbnailObjectKey(resource.ObjectKey) {
+		t.Fatalf("deletion job keys = %v", keys)
 	}
 }
 

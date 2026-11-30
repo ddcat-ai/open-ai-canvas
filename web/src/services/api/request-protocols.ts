@@ -1,4 +1,5 @@
 import { http } from "./request";
+import type { ProtocolUpstreamKind } from "@/lib/plugins/protocol-upstream";
 
 export type RequestProtocolOperation = {
     method: string;
@@ -56,6 +57,7 @@ export type RequestProtocol = {
     version: string;
     sha256: string;
     source: string;
+    upstreamKind?: ProtocolUpstreamKind;
     readOnly: boolean;
     enabled: boolean;
     updatedAt: string;

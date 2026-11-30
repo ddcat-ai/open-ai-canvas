@@ -20,15 +20,20 @@ func (e *cloudAgentArgumentError) Unwrap() error { return e.error }
 
 type cloudAgentFieldArgumentError struct {
 	error
-	Field string
-	Issue string
+	Field         string
+	Issue         string
+	AllowedValues any
 }
 
 func (e *cloudAgentFieldArgumentError) Unwrap() error { return e.error }
 
 func cloudAgentFieldError(field, issue, message string) error {
+	return cloudAgentFieldErrorWithAllowed(field, issue, message, nil)
+}
+
+func cloudAgentFieldErrorWithAllowed(field, issue, message string, allowedValues any) error {
 	return &cloudAgentFieldArgumentError{
-		error: &cloudAgentArgumentError{BadAuthRequest(message)}, Field: field, Issue: issue,
+		error: &cloudAgentArgumentError{BadAuthRequest(message)}, Field: field, Issue: issue, AllowedValues: allowedValues,
 	}
 }
 

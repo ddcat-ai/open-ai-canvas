@@ -1,15 +1,17 @@
 import { useSkillLibraryAccess } from "@/lib/skill-access";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { BookMarked, Check, Eye, FileText, PenLine, RotateCcw, Search, TriangleAlert, Blocks } from "lucide-react";
+import { BookMarked, Check, Eye, FileText, PenLine, RotateCcw, TriangleAlert, Blocks } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { CHARACTER_VARIABLES, PROP_VARIABLES, renderAssetPrompt, SCENE_VARIABLES, unknownAssetVariables } from "@/lib/drama/asset-prompt";
 import { cn } from "@/lib/utils";
 import { getDramaAssetSchemes, type DramaAssetMode, type DramaAssetSchemeCatalog, type DramaAssetSettings, type DramaModelOption } from "@/services/api/drama";
-import { getSkillFile, listAddedSkills, listSkillFiles } from "@/services/api/skills";
+import { skillFileRawURL } from "@/services/api/skills";
+import { SkillLibraryColumn, type SkillChoice } from "./skill-library-column";
+import { useSkillMethodFile } from "./use-skill-method-file";
 
 // 角色/场景/道具参考图方案：开工前选定，设置页可改。保存的是全文提示词，预览就是实际发送的内容。
 
@@ -78,7 +80,7 @@ function SchemeGlyph({ mode }: { mode: DramaAssetMode }) {
 /**
  * imageModel 是当前选中的图片模型：用来只列出它能给出的画幅与分辨率档位，并提前提示保存时会被拒绝的组合。
  */
-export function AssetSchemePicker({
+export const AssetSchemePicker = memo(function AssetSchemePicker({
     value,
     onChange,
     sample,
@@ -91,7 +93,7 @@ export function AssetSchemePicker({
     layout?: "wide" | "compact";
     imageModel?: DramaModelOption;
 }) {
-    const { modal } = App.useApp();
+    const { modal, message } = App.useApp();
     const canUseSkills = useSkillLibraryAccess();
     const catalogQuery = useAssetSchemes();
     const catalog = catalogQuery.data;
@@ -244,7 +246,7 @@ export function AssetSchemePicker({
                     value={prompt}
                     maxLength={PROMPT_LIMIT}
                     showCount
-                    autoSize={{ minRows: layout === "compact" ? 5 : 6, maxRows: 16 }}
+                    rows={layout === "compact" ? 5 : 8}
                     onChange={(event) => setPrompt(event.target.value)}
                     aria-label={`${subject}参考图提示词`}
                     status={unknown.length ? "error" : undefined}
@@ -276,13 +278,16 @@ export function AssetSchemePicker({
                     subject={subject}
                     onClose={() => setImportOpen(false)}
                     onImport={({ text, skillId, skillName, path }) => {
-                        // 导入到当前所在的页；来源技能只记录角色约束（角色页显示），场景、道具页只替换本页提示词。
+                        const hasSubject = text.includes(`{{${subject}名称}}`) || text.includes(`{{${subject}设定}}`);
+                        const next = hasSubject ? text : `${text.trim()}\n\n【本${subject}】{{${subject}名称}}：{{${subject}设定}}。画风：{{项目画风}}。${tab === "character" ? "{{画面规则}}" : ""}`;
+                        if ([...next].length > PROMPT_LIMIT) {
+                            message.warning(`补齐变量后的参考图提示词最多 ${PROMPT_LIMIT} 字，请在原文中选择较短的段落。`);
+                            return;
+                        }
                         if (tab === "character") {
-                            const next = /\{\{角色名称\}\}|\{\{角色设定\}\}/.test(text) ? text : `${text.trim()}\n\n【本角色】{{角色名称}}：{{角色设定}}。画风：{{项目画风}}。{{画面规则}}`;
-                            onChange({ ...value, mode: value.mode === "custom" ? "custom" : value.mode, characterPrompt: next.slice(0, PROMPT_LIMIT), sourceSkillId: skillId, sourceSkillName: skillName, sourcePath: path });
+                            onChange({ ...value, characterPrompt: next, sourceSkillId: skillId, sourceSkillName: skillName, sourcePath: path });
                         } else {
-                            const next = text.includes(`{{${subject}名称}}`) || text.includes(`{{${subject}设定}}`) ? text : `${text.trim()}\n\n【本${subject}】{{${subject}名称}}：{{${subject}设定}}。画风：{{项目画风}}。`;
-                            onChange(tab === "scene" ? { ...value, scenePrompt: next.slice(0, PROMPT_LIMIT) } : { ...value, propPrompt: next.slice(0, PROMPT_LIMIT) });
+                            setPrompt(next);
                         }
                         setImportOpen(false);
                     }}
@@ -290,22 +295,16 @@ export function AssetSchemePicker({
             )}
         </section>
     );
-}
+});
 
-/** 从已添加技能里挑一份文本，选中段落导入为当前页（角色、场景或道具）的参考图提示词。 */
 function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: boolean; subject: "角色" | "场景" | "道具"; onClose: () => void; onImport: (input: { text: string; skillId: string; skillName: string; path: string }) => void }) {
     const { message } = App.useApp();
-    const [keyword, setKeyword] = useState("");
-    const [skillId, setSkillId] = useState("");
+    const [skill, setSkill] = useState<SkillChoice>();
+    const skillId = skill?.skillId || "";
     const [path, setPath] = useState("");
     const contentRef = useRef<HTMLPreElement>(null);
-    const skillsQuery = useQuery({ queryKey: ["skills", "added"], queryFn: listAddedSkills, enabled: open, staleTime: 30_000 });
-    const skills = useMemo(() => (skillsQuery.data?.skills || []).filter((skill) => !keyword.trim() || `${skill.skillName} ${skill.description}`.toLowerCase().includes(keyword.trim().toLowerCase())), [keyword, skillsQuery.data]);
-    const skill = skillsQuery.data?.skills.find((item) => item.skillId === skillId);
-    const filesQuery = useQuery({ queryKey: ["skills", skillId, "files"], queryFn: () => listSkillFiles(skillId), enabled: open && Boolean(skillId), staleTime: 60_000 });
-    const files = (filesQuery.data?.files || []).filter((file) => file.kind === "markdown" || file.kind === "text");
-    const fileQuery = useQuery({ queryKey: ["skills", skillId, "file", path], queryFn: () => getSkillFile(skillId, path), enabled: open && Boolean(skillId && path), staleTime: 60_000 });
-    const content = fileQuery.data?.file.content || "";
+    const { filesQuery, files, largeFile, content, preview, canReference } = useSkillMethodFile(open, skillId, path);
+    const canImport = canReference && !largeFile;
 
     const importText = (whole: boolean) => {
         const selection = window.getSelection();
@@ -315,8 +314,7 @@ function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: bo
             message.info("先在右侧原文中选中要导入的段落");
             return;
         }
-        if (text.length > PROMPT_LIMIT) message.warning(`内容超过 ${PROMPT_LIMIT} 字，已截断；建议只选中资产卡相关的段落`);
-        onImport({ text: text.slice(0, PROMPT_LIMIT), skillId, skillName: skill?.skillName || "", path });
+        if (skill) onImport({ text, skillId, skillName: skill.skillName, path });
     };
 
     return (
@@ -329,26 +327,14 @@ function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: bo
                     </div>
                 </header>
                 <div className="drama-skill-import-body">
-                    <aside>
-                        <Input size="small" prefix={<Search className="size-3.5" />} allowClear placeholder="搜索已添加的技能" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-                        <div className="drama-skill-import-list thin-scrollbar">
-                            {skills.map((item) => (
-                                <button
-                                    key={item.skillId}
-                                    type="button"
-                                    aria-pressed={item.skillId === skillId}
-                                    onClick={() => {
-                                        setSkillId(item.skillId);
-                                        setPath("");
-                                    }}
-                                >
-                                    <strong>{item.skillName}</strong>
-                                    <span>{item.description || "—"}</span>
-                                </button>
-                            ))}
-                            {!skillsQuery.isLoading && !skills.length ? <ImportEmpty>还没有添加技能，可在「技能」页面添加后再导入。</ImportEmpty> : null}
-                        </div>
-                    </aside>
+                    <SkillLibraryColumn
+                        open={open}
+                        selectedId={skillId}
+                        onSelect={(choice) => {
+                            setSkill(choice);
+                            setPath("");
+                        }}
+                    />
                     <aside>
                         <div className="drama-skill-import-caption">{skill ? `${skill.skillName} · ${files.length} 份文本` : "文件"}</div>
                         <div className="drama-skill-import-list thin-scrollbar">
@@ -358,7 +344,8 @@ function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: bo
                                     <span title={file.path}>{file.path}</span>
                                 </button>
                             ))}
-                            {skillId && !filesQuery.isLoading && !files.length ? <ImportEmpty>这个技能没有可导入的文本文件。</ImportEmpty> : null}
+                            {filesQuery.isError && <ImportEmpty>{filesQuery.error.message}</ImportEmpty>}
+                            {skillId && filesQuery.isSuccess && !files.length ? <ImportEmpty>这个技能没有可导入的文本文件。</ImportEmpty> : null}
                             {!skillId ? <ImportEmpty>先在左侧选择技能</ImportEmpty> : null}
                         </div>
                     </aside>
@@ -366,9 +353,14 @@ function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: bo
                         <div className="drama-skill-import-caption">
                             {path || "原文"}
                             {content ? <span>{content.length.toLocaleString("zh-CN")} 字</span> : null}
+                            {largeFile && (
+                                <a href={skillFileRawURL(skillId, path)} target="_blank" rel="noreferrer">
+                                    打开原始文件
+                                </a>
+                            )}
                         </div>
                         <pre ref={contentRef} className="drama-skill-import-content thin-scrollbar">
-                            {fileQuery.isLoading ? "正在读取…" : content || "选择文件后在这里查看原文，用鼠标选中需要的段落。"}
+                            {largeFile ? "文件超过 512 KB。请打开原始文件，复制所需段落到参考图提示词。" : preview || "选择文件后在这里查看原文，用鼠标选中需要的段落。"}
                         </pre>
                     </section>
                 </div>
@@ -377,10 +369,10 @@ function SkillPromptImportModal({ open, subject, onClose, onImport }: { open: bo
                         导入到{subject}提示词；未包含 {`{{${subject}名称}}`} / {`{{${subject}设定}}`} 时，会在末尾自动补上本{subject}信息。
                     </span>
                     <Button onClick={onClose}>取消</Button>
-                    <Button disabled={!content} onClick={() => importText(true)}>
+                    <Button disabled={!canImport} onClick={() => importText(true)}>
                         导入整份文件
                     </Button>
-                    <Button type="primary" disabled={!content} onClick={() => importText(false)}>
+                    <Button type="primary" disabled={!canImport} onClick={() => importText(false)}>
                         导入选中内容
                     </Button>
                 </footer>

@@ -610,7 +610,8 @@ async function mountEditor(editing: ChannelModel | null, catalog = protocols, dr
     return {
         saves,
         suggestions,
-        setProtocolLoading: async (value: boolean) => {
+        setProtocolLoading: async (value: boolean, nextCatalog = catalog) => {
+            catalog = nextCatalog;
             protocolLoading = value;
             await act(async () => render());
         },
@@ -909,6 +910,81 @@ test("视频编辑从生成参数打开，预览跟随草稿，切换素材与�
         expect(fixture.saves[0]).toMatchObject({ protocol, providerModelKey: model, priceCurrency: "USD", capabilityConfig: { video: { defaultRatio: "9:16" } }, priceTiers: [{ unitPriceMicrocredits: 17_000_000 }] });
     } finally {
         await fixture.close();
+    }
+});
+
+test("未绑定模型在协议目录迟到时预选当前发行版，点击保存才绑定", async () => {
+    const family = protocols[0];
+    const previous = { pluginId: family.value, version: "1", sha256: "a".repeat(64), create: family.create, current: false };
+    const current = { ...previous, version: "2", sha256: "b".repeat(64), current: true };
+    const fixture = await mountEditor(savedModel(), [], undefined, true);
+    try {
+        await fixture.setProtocolLoading(false, [{ ...family, releases: [previous, current] }]);
+        await tab("基本信息");
+        expect(document.querySelector('input[aria-label="插件发行版本"]')?.closest(".ant-select")?.textContent).toContain("v2 · bbbbbbbbbbbb（当前发行版）");
+        expect(fixture.saves).toHaveLength(0);
+        await click("保存修改");
+        expect(fixture.saves).toHaveLength(1);
+        expect(fixture.saves[0].protocolRelease).toBe(current.sha256);
+    } finally {
+        await fixture.close();
+    }
+});
+
+test("漫创允许新增未列出的型号并编辑已有 Mini，保存手填的时长、比例、分辨率和参考数", async () => {
+    const bundle = await Bun.file(new URL("../../../plugin-packages/manchuang-seedance/manifest.json", import.meta.url)).json();
+    const provider = bundle.contributes.providers[0];
+    const presets: Array<{ provider: string; models: string[] }> = await Bun.file(new URL("../../../backend/internal/app/video_model_presets.json", import.meta.url)).json();
+    const mini = presets
+        .filter((item) => item.provider === provider.id)
+        .flatMap((item) => item.models)
+        .find((model) => model.includes("mini"))!;
+    expect(mini).toBeTruthy();
+    const catalog: ModelProtocolDefinition[] = [
+        { value: provider.id, label: provider.label, capability: "video", version: bundle.version, create: provider.create.path, contentType: "application/json", media: "video", videoModes: provider.videoModes, videoOutputs: provider.videoOutputs },
+    ];
+    for (const edit of [false, true]) {
+        const model = edit ? mini : "seedance2.5-flash";
+        const values = { ...draft(), modelKey: edit ? model : "", providerModelKey: edit ? model : "", capability: "video" as const, protocol: provider.id, capabilityConfig: defaultModelCapabilityConfig(provider.id, model) };
+        const fixture = await mountEditor(edit ? savedModel(values) : null, catalog, edit ? undefined : values);
+        try {
+            if (!edit) {
+                await tab("基本信息");
+                await inputValue('input[id="modelKey"]', model);
+                await inputValue('input[id="providerModelKey"]', model);
+            }
+            await tab("能力与参数");
+            for (const [label, value] of [
+                ["支持比例", "32:9"],
+                ["输出分辨率", "1800p"],
+            ]) {
+                await inputValue(`input[aria-label="新增${label}"]`, value);
+                await click(`添加${label}`);
+                await click(`设 ${label} ${value} 为默认`);
+            }
+            const editNumber = async (label: string, value: string) => {
+                const field = Array.from(document.querySelectorAll("label.admin-capability-number-field")).find((element) => element.querySelector("span")?.textContent === label);
+                const input = field?.querySelector("input");
+                expect(input).toBeTruthy();
+                await act(async () => {
+                    Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+                    input!.dispatchEvent(new dom.Event("input", { bubbles: true }));
+                });
+            };
+            await editNumber("最长（秒）", "35");
+            await editNumber("最大图片引用", "17");
+            await editNumber("参考视频总时长上限（秒，0 为不限）", "42");
+            await editNumber("参考视频总时长上限（秒，0 为不限）", "0");
+            await click(edit ? "保存修改" : "添加模型");
+            expect(fixture.saves).toHaveLength(1);
+            expect(fixture.saves[0]).toMatchObject({
+                providerModelKey: model,
+                protocol: provider.id,
+                capabilityConfig: { video: { duration: { max: 35 }, defaultRatio: "32:9", defaultResolution: "1800p", references: { maxImages: 17, maxTotalVideoDurationSeconds: 0 } } },
+            });
+        } finally {
+            await fixture.close();
+        }
     }
 });
 

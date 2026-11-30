@@ -242,6 +242,15 @@ func (s *Service) recoverCloudAgentPiRunners() {
 
 		for _, run := range runs {
 			cursor = run.ID
+			if run.Status == "waiting_user" {
+				state, decodeErr := cloudAgentDecode(&run)
+				if decodeErr == nil && cloudAgentPageObservationExpired(&run, &state, time.Now()) {
+					if expireErr := s.expireCloudAgentPageObservation(&run, &state); expireErr != nil && !errors.Is(expireErr, repository.ErrCreationConflict) {
+						log.Printf("[Agent] page observation timeout run=%s: %v", run.ID, expireErr)
+					}
+				}
+				continue
+			}
 			if cloudAgentRunTerminal(run.Status) {
 				// Cleanup is resumable after HTTP cancellation times out or a worker
 				// exits. The terminal branch never starts a model/session again.
@@ -540,6 +549,19 @@ func (s *Service) completeCloudAgentPiRun(userID, runID string) error {
 				state.ActionNudged = true
 				state.PiResumePrompt = cloudAgentPiPlanNudgePrompt(&state, pending[0])
 				resumed = true
+				return cloudAgentSave(current, &state)
+			}
+
+			if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
+				state.RequiredActionNudged = true
+				state.PiResumePrompt = cloudAgentPiRequiredActionNudge(&state)
+				resumed = true
+				return cloudAgentSave(current, &state)
+			}
+			if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) {
+				current.Status = "failed"
+				current.FailureMessage = "用户要求的实际操作尚未完成，Agent 未获得真实成功回执"
+				state.event(runID, "run_failed", map[string]any{"text": current.FailureMessage, "reason": "required_action_not_completed"})
 				return cloudAgentSave(current, &state)
 			}
 

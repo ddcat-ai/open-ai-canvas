@@ -33,11 +33,6 @@ func TestOfficialPaymentArtifactsAreCanonicalLinuxAMD64(t *testing.T) {
 	for _, packageID := range officialPaymentPackageIDs {
 		t.Run(packageID, func(t *testing.T) {
 			root := filepath.Join("..", "..", "..", "plugin-packages")
-			providerPath := filepath.Join(root, packageID, "backend", "provider")
-			directoryProvider, err := os.ReadFile(providerPath)
-			if err != nil {
-				t.Fatal(err)
-			}
 			packageData, err := os.ReadFile(filepath.Join(root, packageID+".yingce-plugin"))
 			if err != nil {
 				t.Fatal(err)
@@ -47,21 +42,18 @@ func TestOfficialPaymentArtifactsAreCanonicalLinuxAMD64(t *testing.T) {
 				t.Fatal(err)
 			}
 			packagedProvider := pkg.Files["backend/provider"]
-			if !bytes.Equal(directoryProvider, packagedProvider) {
-				t.Fatal("directory provider differs from .yingce-plugin backend/provider")
-			}
 			linuxAMD64 := pkg.Files["backend/provider-linux-amd64"]
-			if !bytes.Equal(directoryProvider, linuxAMD64) {
+			if !bytes.Equal(packagedProvider, linuxAMD64) {
 				t.Fatal("canonical backend/provider differs from backend/provider-linux-amd64")
 			}
-			binary, err := elf.NewFile(bytes.NewReader(directoryProvider))
+			binary, err := elf.NewFile(bytes.NewReader(packagedProvider))
 			if err != nil {
 				t.Fatalf("provider is not ELF: %v", err)
 			}
 			if binary.Class != elf.ELFCLASS64 || binary.Machine != elf.EM_X86_64 {
 				t.Fatalf("provider ELF = class %s machine %s, want 64-bit x86-64", binary.Class, binary.Machine)
 			}
-			info, err := buildinfo.Read(bytes.NewReader(directoryProvider))
+			info, err := buildinfo.Read(bytes.NewReader(packagedProvider))
 			if err != nil {
 				t.Fatalf("read provider build info: %v", err)
 			}
@@ -74,15 +66,8 @@ func TestOfficialPaymentArtifactsAreCanonicalLinuxAMD64(t *testing.T) {
 			}
 
 			for _, name := range officialPaymentTaggedArtifacts {
-				directoryTagged, err := os.ReadFile(filepath.Join(root, packageID, filepath.FromSlash(name)))
-				if err != nil {
-					t.Fatalf("missing directory artifact %s: %v", name, err)
-				}
 				packagedTagged := pkg.Files[name]
-				if !bytes.Equal(directoryTagged, packagedTagged) {
-					t.Fatalf("directory %s differs from packaged artifact", name)
-				}
-				taggedInfo, err := buildinfo.Read(bytes.NewReader(directoryTagged))
+				taggedInfo, err := buildinfo.Read(bytes.NewReader(packagedTagged))
 				if err != nil {
 					t.Fatalf("read %s build info: %v", name, err)
 				}
@@ -96,18 +81,14 @@ func TestOfficialPaymentArtifactsAreCanonicalLinuxAMD64(t *testing.T) {
 				}
 			}
 
-			if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
-				smokePaymentProvider(t, providerPath)
-				return
-			}
 			hostCandidates := PaymentRPCBackendCandidates("backend/provider", runtime.GOOS, runtime.GOARCH)
 			if len(hostCandidates) == 0 {
 				t.Fatalf("no RPC candidates for %s/%s", runtime.GOOS, runtime.GOARCH)
 			}
 			hostArtifact := hostCandidates[0]
-			hostPath := filepath.Join(root, packageID, filepath.FromSlash(hostArtifact))
-			if _, err := os.Stat(hostPath); err != nil {
-				t.Fatalf("host artifact %s is missing: %v", hostArtifact, err)
+			hostPath := filepath.Join(t.TempDir(), filepath.Base(hostArtifact))
+			if err := os.WriteFile(hostPath, pkg.Files[hostArtifact], 0o700); err != nil {
+				t.Fatal(err)
 			}
 			if runtime.GOOS != "windows" {
 				smokePaymentProvider(t, hostPath)

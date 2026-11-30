@@ -100,6 +100,9 @@ func TestCloudAgentSkillEntryDocumentIsReadableFromSnapshot(t *testing.T) {
 	if data["path"] != cloudAgentSkillEntryPath || !strings.HasPrefix(data["content"].(string), "# 剧本撰写") || data["skillName"] != "剧本撰写" {
 		t.Fatalf("skill entry did not come from the frozen version: %+v", data)
 	}
+	if guidance, _ := data["guidance"].(string); !strings.Contains(guidance, "校验脚本") {
+		t.Fatalf("entry must distinguish reading the method from running its scripts: %q", guidance)
+	}
 }
 
 func TestCloudAgentSkillMissingAndDistinctPaths(t *testing.T) {

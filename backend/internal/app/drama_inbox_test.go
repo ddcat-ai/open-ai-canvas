@@ -81,4 +81,95 @@ func TestDramaInboxCapsFailedSegmentsAndReportsTotal(t *testing.T) {
 	if casts != 1 || segmentsListed != 98 {
 		t.Fatalf("keep non-segment items and fill the rest with failed segments: casts=%d segments=%d inbox=%+v", casts, segmentsListed, view.Inbox[:3])
 	}
+	if view.InboxRetryCounts.Images != 1 || view.InboxRetryCounts.Videos != 120 {
+		t.Fatalf("wrong full-project media counts: %+v", view.InboxRetryCounts)
+	}
+	result, err := svc.RetryFailedDrama("usr-drama", summary.Project.ID, "videos")
+	if err != nil || result["segments"] != 120 || result["casts"] != 0 {
+		t.Fatalf("video retry must include unlisted segments: %v %v", result, err)
+	}
+	view, err = svc.DramaSummary("usr-drama", summary.Project.ID)
+	if err != nil || view.InboxRetryCounts.Images != 1 || view.InboxRetryCounts.Videos != 0 || view.InboxFailureCount != 1 {
+		t.Fatalf("unexpected remaining failures: %+v %v", view.InboxRetryCounts, err)
+	}
+}
+
+func TestDramaScopedRetryPreservesOtherFailuresAndPaidResults(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	episode := model.DramaEpisode{ID: newID(), ProjectID: project, Number: 42, Error: "剧本错误"}
+	cast := model.DramaCast{ID: newID(), ProjectID: project, ImageStatus: model.DramaMediaFailed}
+	segment := model.DramaSegment{ID: newID(), EpisodeID: episode.ID, ProjectID: project, PromptStatus: model.DramaMediaFailed, PromptError: "提示词错误", VideoStatus: model.DramaMediaFailed, VideoError: "视频错误", VideoResourceID: "paid-video"}
+	for _, row := range []any{&episode, &cast, &segment} {
+		if err := fake.db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs := map[string]string{}
+	for _, kind := range []string{model.DramaJobCastImage, model.DramaJobSegmentVideo, model.DramaJobSegmentPrompt} {
+		task := model.Task{ID: newID(), ProjectID: project, UserID: "usr-drama", Status: model.TaskStatusSucceeded}
+		job := model.DramaJob{ID: newID(), ProjectID: project, Kind: kind, Status: model.DramaJobFailed, TaskID: task.ID, EpisodeID: episode.ID}
+		if kind == model.DramaJobCastImage {
+			job.CastID = cast.ID
+		} else {
+			job.ShotID = segment.ID
+		}
+		for _, row := range []any{&task, &job} {
+			if err := fake.db.Create(row).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		jobs[kind] = job.ID
+	}
+	for _, denied := range []struct{ user, scope string }{{"other", "images"}, {"usr-drama", "unknown"}} {
+		if _, err := svc.RetryFailedDrama(denied.user, project, denied.scope); err == nil {
+			t.Fatalf("unexpected retry for %+v", denied)
+		}
+	}
+	checkJob := func(kind, want string) {
+		t.Helper()
+		job, err := svc.repo.DramaJob(project, jobs[kind])
+		if err != nil || job.Status != want || job.TaskID == "" {
+			t.Fatalf("%s job: %+v %v, want %s with original task", kind, job, err, want)
+		}
+	}
+	if err := svc.repo.UpdateDramaProduction(project, map[string]any{"status": model.DramaStatusPaused, "pause_reason": ""}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.RetryFailedDrama("usr-drama", project, "images")
+	if err != nil || result["casts"] != 1 || result["segments"] != 0 {
+		t.Fatalf("image retry: %v %v", result, err)
+	}
+	production, err := svc.repo.DramaProduction(project)
+	if err != nil || production.Status != model.DramaStatusRunning {
+		t.Fatalf("paused image retry: %+v %v", production, err)
+	}
+	checkJob(model.DramaJobCastImage, model.DramaJobRunning)
+	checkJob(model.DramaJobSegmentVideo, model.DramaJobFailed)
+	checkJob(model.DramaJobSegmentPrompt, model.DramaJobFailed)
+	result, err = svc.RetryFailedDrama("usr-drama", project, "videos")
+	if err != nil || result["casts"] != 0 || result["segments"] != 1 {
+		t.Fatalf("video retry: %v %v", result, err)
+	}
+	checkJob(model.DramaJobSegmentVideo, model.DramaJobRunning)
+	checkJob(model.DramaJobSegmentPrompt, model.DramaJobFailed)
+	current, err := svc.repo.DramaSegments(episode.ID)
+	if err != nil || len(current) != 1 || current[0].PromptError != segment.PromptError || current[0].PromptStatus != model.DramaMediaFailed || current[0].VideoStatus != model.DramaMediaRunning || current[0].VideoResourceID != segment.VideoResourceID {
+		t.Fatalf("scoped segment update: %+v %v", current, err)
+	}
+	saved, err := svc.repo.DramaEpisode(project, episode.ID)
+	if err != nil || saved.Error != episode.Error || saved.Revision != episode.Revision {
+		t.Fatalf("scoped retry changed episode: %+v %v", saved, err)
+	}
+	if err := svc.repo.UpdateDramaProduction(project, map[string]any{"status": model.DramaStatusPaused}); err != nil {
+		t.Fatal(err)
+	}
+	result, err = svc.RetryFailedDrama("usr-drama", project, "videos")
+	if err != nil || result["segments"] != 0 {
+		t.Fatalf("repeat video retry: %v %v", result, err)
+	}
+	production, err = svc.repo.DramaProduction(project)
+	if err != nil || production.Status != model.DramaStatusPaused {
+		t.Fatalf("empty scoped retry resumed work: %+v %v", production, err)
+	}
 }

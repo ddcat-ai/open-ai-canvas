@@ -59,7 +59,7 @@ func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *mod
 	if id != stringValue(config["interfaceType"]) || selected.ChannelID != channelID || selected.ProtocolRelease != stringValue(config["protocolRelease"]) || !hasPrice || !hasProfile || selected.PriceVersion != priceRevision || selected.CapabilityVersion != profileRevision {
 		return "", InvalidModelSelection("模型配置已更新，请重新选择")
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease, false)
+	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease)
 	if err != nil || release.SHA256 == "" {
 		return "", err
 	}
@@ -104,9 +104,17 @@ func (s *Service) boundChannelModel(binding taskProtocolBinding, channel *model.
 	if connection != binding.ConnectionRef {
 		return nil, errors.New("原任务的渠道地址或凭据已更换，请核对原账号")
 	}
-	release, err := s.protocolRegistry().BoundRelease(binding.ProviderID, binding.Digest)
+	registry := s.protocolRegistry()
+	release, err := registry.BoundRelease(binding.ProviderID, binding.Digest)
 	if err != nil {
 		return nil, err
+	}
+	if binding.Capability == "video" && string(item.Protocol) == binding.ProviderID && item.ProtocolRelease != binding.Digest {
+		selected, selectErr := selectModelRelease(registry, binding.ProviderID, item.ProtocolRelease)
+		if selectErr == nil && selected.PluginID == release.PluginID && selected.SHA256 != release.SHA256 && selected.Registry.IsCapability(binding.ProviderID, protocol.CapabilityVideo) {
+			adapter, _ := selected.Registry.Get(binding.ProviderID)
+			config.videoResultParser = adapter.ParsePoll
+		}
 	}
 	item.Protocol, item.Capability, item.CapabilityConfigJSON = model.ChannelInterfaceType(binding.ProviderID), binding.Capability, binding.CapabilityConfig
 	item.ProviderModelKey = binding.ProfileModel

@@ -22,7 +22,7 @@ func cloudAgentDramaPageFixture(t *testing.T) (*Service, *gorm.DB, *CloudAgentPa
 		&model.ChannelModel{ID: "page-video", ChannelID: "channel", ModelKey: "page-video", Capability: "video", Protocol: model.ChannelInterfaceVolcengineArkVideo, Enabled: true, CapabilityConfigJSON: videoCapability},
 		&model.Project{ID: "page-project", UserID: "user", Name: "分镜优化", Type: "drama"},
 		&model.Project{ID: "foreign-project", UserID: "other", Name: "他人的短剧", Type: "drama"},
-		&model.DramaProduction{ProjectID: "page-project", UserID: "user", Status: model.DramaStatusPaused, SettingsJSON: `{"mediaMode":"manual","videoContinuity":"parallel","models":{"video":{"channelId":"channel","modelKey":"page-video"}}}`},
+		&model.DramaProduction{ProjectID: "page-project", UserID: "user", Status: model.DramaStatusPaused, PlanDone: true, PlanCursor: 2, SettingsJSON: `{"mediaMode":"manual","videoContinuity":"parallel","models":{"video":{"channelId":"channel","modelKey":"page-video"}}}`},
 		&model.DramaProduction{ProjectID: "foreign-project", UserID: "other", Status: model.DramaStatusPaused},
 		&model.DramaEpisode{ID: "page-episode", ProjectID: "page-project", Number: 1, Revision: 7, Stage: model.DramaEpisodeReview, ShotCount: 2, Approved: true},
 		&model.DramaEpisode{ID: "other-episode", ProjectID: "page-project", Number: 2, Revision: 3},
@@ -66,6 +66,9 @@ func TestCloudAgentDramaPageToolsUsePageScopeAndApproval(t *testing.T) {
 		if !advertised[agenttool.DramaShotRead] || advertised[agenttool.DramaShotUpdate] != (mode != "read_only") {
 			t.Fatalf("wrong page tools for %s: %v", mode, advertised)
 		}
+		if !advertised[agenttool.DramaStudioRead] || !advertised[agenttool.DramaOpenView] || advertised[agenttool.DramaSettingsUpdate] != (mode != "read_only") || !agenttool.Of(agenttool.DramaSettingsUpdate).ApprovalRequired(mode) {
+			t.Fatalf("unexpected studio permissions for %s", mode)
+		}
 		if !agenttool.Of(agenttool.DramaShotUpdate).ApprovalRequired(mode) {
 			t.Fatalf("page mutation bypassed approval in %s", mode)
 		}
@@ -75,6 +78,106 @@ func TestCloudAgentDramaPageToolsUsePageScopeAndApproval(t *testing.T) {
 	}
 	if cloudAgentToolAllowed(CloudAgentRequest{PermissionMode: "auto"}, agenttool.DramaShotUpdate) || cloudAgentToolAllowed(CloudAgentRequest{PageContext: &CloudAgentPageContext{Kind: "unknown"}}, agenttool.DramaShotRead) {
 		t.Fatal("unbound or invalid page exposed page tools")
+	}
+}
+
+func TestCloudAgentStudioOverviewAndNavigation(t *testing.T) {
+	service, _, shot := cloudAgentDramaPageFixture(t)
+	page := &CloudAgentPageContext{Kind: "drama", ProjectID: shot.ProjectID, View: "overview"}
+	state := &cloudAgentRuntime{Request: CloudAgentRequest{PageContext: page}}
+	read := cloudAgentStoryboardCall(t, agenttool.DramaStudioRead, "overview", map[string]any{})
+	response, err := cloudAgentReadDramaStudio(service.repo, "user", state, read, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := response.(map[string]any)
+	if data["settingsRevision"] != int64(0) || data["status"] != model.DramaStatusPaused || data["settings"].(map[string]any)["mediaMode"] != "manual" || data["episode"] != nil {
+		t.Fatalf("wrong project summary: %+v", data)
+	}
+	page.EpisodeID, page.View = shot.EpisodeID, "script"
+	response, err = cloudAgentReadDramaStudio(service.repo, "user", state, read, service)
+	if err != nil || response.(map[string]any)["episode"].(DramaEpisodeRow).ID != shot.EpisodeID {
+		t.Fatalf("missing current episode: %v %v", response, err)
+	}
+	open := cloudAgentStoryboardCall(t, agenttool.DramaOpenView, "open-episode", map[string]any{"view": "script", "episodeNumber": 2})
+	response, err = cloudAgentOpenDramaView(service.repo, "user", state, open)
+	if err != nil || response.(map[string]any)["destination"].(CloudAgentPageContext).EpisodeID != "other-episode" {
+		t.Fatalf("wrong route: %v %v", response, err)
+	}
+	for _, args := range []map[string]any{{"view": "script", "episodeId": "foreign-episode"}, {"view": "script", "episodeNumber": 0}, {"view": "https://elsewhere.invalid"}, {"view": "inbox", "episodeNumber": 2}} {
+		if _, err := cloudAgentOpenDramaView(service.repo, "user", state, cloudAgentStoryboardCall(t, agenttool.DramaOpenView, "invalid-route", args)); err == nil {
+			t.Fatalf("accepted route %v", args)
+		}
+	}
+	if _, err := cloudAgentReadDramaStudio(service.repo, "other", state, read); err == nil {
+		t.Fatal("read another owner's settings")
+	}
+}
+
+func TestCloudAgentStudioSettingsApprovalAndConflicts(t *testing.T) {
+	service, _, shot := cloudAgentDramaPageFixture(t)
+	page := &CloudAgentPageContext{Kind: "drama", ProjectID: shot.ProjectID, View: "overview"}
+	call := cloudAgentStoryboardCall(t, agenttool.DramaSettingsUpdate, "studio-edit", map[string]any{"expectedRevision": 0, "fields": map[string]any{"concurrency": 2, "pacing": "slow"}})
+	root, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(page, "studio-edit-approval", "auto"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _ := service.repo.CloudAgent("user", root.ID)
+	state, _ := cloudAgentDecode(run)
+	state.ActiveTaskID, state.Calls, state.CallIndex = "", []cloudAgentCall{call}, 0
+	if err := service.repo.MutateCloudAgent("user", run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+		current.Status = "running"
+		return cloudAgentSave(current, &state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, _ = service.repo.CloudAgent("user", run.ID)
+	if err := service.advanceCloudAgentTool(run, &state); err != nil {
+		t.Fatal(err)
+	}
+	run, _ = service.repo.CloudAgent("user", run.ID)
+	state, _ = cloudAgentDecode(run)
+	before, _ := service.repo.DramaProduction(page.ProjectID)
+	if run.Status != "waiting_approval" || state.Approval == nil || before.Revision != 0 || parseDramaSettings(before.SettingsJSON).Concurrency == 2 {
+		t.Fatalf("not waiting for approval: %s %+v", run.Status, state.Approval)
+	}
+	preview, err := previewCloudAgentDramaSettings(service.repo, "user", page, call, service)
+	if err != nil || len(preview.Items) != 1 || len(preview.Items[0].Details) != 2 || !strings.Contains(preview.Items[0].Details[0], "4 → 2") {
+		t.Fatalf("incorrect before/after: %+v %v", preview, err)
+	}
+	for range 2 {
+		if err := service.DecideCloudAgentApproval("user", root.ID, state.Approval.ID, "approve", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := service.repo.DramaProduction(page.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := parseDramaSettings(before.SettingsJSON)
+	want.Concurrency, want.Storyboard.Pacing = 2, "slow"
+	if after.Revision != 1 || !reflect.DeepEqual(parseDramaSettings(after.SettingsJSON), want) || after.Status != before.Status {
+		t.Fatalf("unexpected settings after approving twice: %+v", after)
+	}
+	if _, err := applyCloudAgentDramaSettings(service.repo, "user", page, call, service); err == nil {
+		t.Fatal("stale Agent request overwrote settings")
+	}
+	if _, err := service.UpdateDramaSettings("user", page.ProjectID, UpdateDramaSettingsRequest{ExpectedRevision: &before.Revision, Settings: &want}); err == nil {
+		t.Fatal("outdated settings form overwrote Agent revision")
+	}
+	fresh := func(fields map[string]any) cloudAgentCall {
+		return cloudAgentStoryboardCall(t, agenttool.DramaSettingsUpdate, "settings", map[string]any{"expectedRevision": 1, "fields": fields})
+	}
+	for _, fields := range []map[string]any{{"concurrency": 17}, {"reviewMode": "unknown"}, {"referenceLimit": nil}, {"budgetMicrocredits": 0}, {"videoResolution": "unknown"}, {}} {
+		if _, err := applyCloudAgentDramaSettings(service.repo, "user", page, fresh(fields), service); err == nil {
+			t.Fatalf("invalid fields accepted: %v", fields)
+		}
+	}
+	if _, err := applyCloudAgentDramaSettings(service.repo, "other", page, fresh(map[string]any{"concurrency": 6}), service); err == nil {
+		t.Fatal("foreign project settings were writable")
+	}
+	if applied, err := service.repo.UpdateDramaSettingsIfRevision("user", page.ProjectID, before.Revision, map[string]any{"settings_json": "{}"}); err != nil || applied {
+		t.Fatalf("stale conditional write: %v %v", applied, err)
 	}
 }
 
@@ -374,5 +477,64 @@ func TestCloudAgentDramaPageAutoRunStillApprovesAndCommitsOnce(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("write committed without a matching tool receipt")
+	}
+}
+
+func TestCloudAgentDramaChapterReadCreateAndUpdate(t *testing.T) {
+	s, db, page := cloudAgentDramaPageFixture(t)
+	chapter := &model.ProjectUnit{ID: "page-chapter", ProjectID: page.ProjectID, Kind: model.ProjectUnitKindChapter, Title: "第一章", SourceText: "原始正文", WordCount: 4, Status: model.ProjectUnitStatusReady, Position: 0}
+	if err := db.Create(chapter).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.DramaEpisode{}).Where("id = ?", page.EpisodeID).Update("chapter_ids_json", `["page-chapter"]`).Error; err != nil {
+		t.Fatal(err)
+	}
+	state := &cloudAgentRuntime{Request: CloudAgentRequest{PageContext: page}}
+	readCall := cloudAgentStoryboardCall(t, agenttool.DramaChapterRead, "chapter-directory", map[string]any{})
+	value, err := cloudAgentHandleDramaChapterRead(s.repo, "user", state, readCall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := value.(map[string]any)["chapters"].([]map[string]any)
+	if len(directory) != 1 || directory[0]["chapterId"] != chapter.ID {
+		t.Fatalf("chapter directory did not expose the real ID: %+v", directory)
+	}
+	value, err = cloudAgentHandleDramaChapterRead(s.repo, "user", state, cloudAgentStoryboardCall(t, agenttool.DramaChapterRead, "chapter-detail", map[string]any{"chapterId": chapter.ID}))
+	if err != nil || value.(map[string]any)["chapter"].(map[string]any)["sourceText"] != chapter.SourceText {
+		t.Fatalf("chapter detail: %+v %v", value, err)
+	}
+	createCall := cloudAgentStoryboardCall(t, agenttool.DramaEpisodeCreate, "create-episode", map[string]any{"title": "第二章", "text": "第二章正文", "sourceFormat": "script"})
+	if _, err := previewCloudAgentDramaEpisodeCreate(s.repo, "user", page, createCall, s); err != nil {
+		t.Fatal(err)
+	}
+	if episodes, err := s.repo.DramaEpisodes(page.ProjectID); err != nil || len(episodes) != 2 {
+		t.Fatalf("preview changed episodes: %d %v", len(episodes), err)
+	}
+	created, err := applyCloudAgentDramaEpisodeCreate(s.repo, "user", page, createCall, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.(map[string]any)["episodeNumber"] != 3 {
+		t.Fatalf("new episode number: %+v", created)
+	}
+	updateCall := cloudAgentStoryboardCall(t, agenttool.DramaChapterUpdate, "update-chapter", map[string]any{"chapterId": chapter.ID, "title": "第一章·修订", "text": "修订后的正文"})
+	preview, err := previewCloudAgentDramaChapterUpdate(s.repo, "user", page, updateCall, s)
+	if err != nil || len(preview.Items) != 1 || !strings.Contains(preview.Description, "不会自动重写") {
+		t.Fatalf("chapter preview: %+v %v", preview, err)
+	}
+	before, _ := s.repo.ProjectUnit(page.ProjectID, chapter.ID)
+	if before.Title != "第一章" || before.SourceText != "原始正文" {
+		t.Fatal("chapter preview mutated the source")
+	}
+	updated, err := applyCloudAgentDramaChapterUpdate(s.repo, "user", page, updateCall, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultChapter := updated.(map[string]any)["chapter"].(model.ProjectUnit)
+	if resultChapter.Title != "第一章·修订" || resultChapter.SourceText != "修订后的正文" {
+		t.Fatalf("chapter was not updated: %+v", resultChapter)
+	}
+	if _, err := applyCloudAgentDramaChapterUpdate(s.repo, "other", page, updateCall, s); err == nil {
+		t.Fatal("foreign user updated a chapter")
 	}
 }

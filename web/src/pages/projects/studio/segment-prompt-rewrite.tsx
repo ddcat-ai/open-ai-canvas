@@ -75,7 +75,7 @@ export function SegmentPromptRewrite({
                     rows={3}
                     disabled={busy || applying}
                     onChange={(event) => setInstruction(event.target.value)}
-                    placeholder="例如：把打斗改为对峙，用人物反应和镜头切换表现冲突，去掉血腥描写，保留台词和参考图编号。"
+                    placeholder="例如，把打斗改为对峙，用人物反应和镜头切换表现冲突，保留原台词。"
                 />
                 {candidate ? <Input.TextArea aria-label="AI 修改候选" value={candidate} readOnly rows={8} /> : null}
                 {stale ? (

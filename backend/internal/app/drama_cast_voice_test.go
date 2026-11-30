@@ -115,18 +115,18 @@ func TestDramaCastVoiceSkippedWithReason(t *testing.T) {
 		"hero": {ID: "hero", Kind: "character", Name: "萧炎", AliasesJSON: `["炎儿"]`, VoiceSampleResourceID: "voice"},
 		"look": {ID: "look", Kind: "character", Name: "萧炎", ParentID: "hero", LookName: "斗帝"},
 	}
-	voiced := dramaSegmentVoicedSpeakers(speakers, casts)
-	if len(voiced) != 1 || voiced[0].ID != "hero" {
+	preparation := dramaSegmentPreparation{speakerIndex: dramaSpeakerIndex(casts)}
+	voiced, err := dramaSegmentAudioSpeakers(speakers, casts, preparation.speakerIndex, "")
+	if err != nil || len(voiced) != 1 || voiced[0].ID != "hero" {
 		t.Fatalf("aliases resolve to the base character, narrator ignored: %+v", voiced)
 	}
-	svc := &Service{}
 	request := DramaSegmentRequest{Operation: "image_to_video"}
-	media, err := svc.dramaSegmentAudioReferences(&request, dramaVideoProfile{MaxAudios: 3}, speakers, casts, true, "")
+	media, err := preparation.audioReferences(&request, dramaVideoProfile{MaxAudios: 3}, speakers, casts, true, "")
 	if err != nil || len(media) != 0 || len(request.AudioReferences) != 1 || request.AudioReferences[0].Sent || !strings.Contains(request.AudioReferences[0].Note, "尾帧") {
 		t.Fatalf("tail-frame segments skip audio with a reason: %+v %v", request.AudioReferences, err)
 	}
 	request = DramaSegmentRequest{Operation: "reference_to_video"}
-	if _, err := svc.dramaSegmentAudioReferences(&request, dramaVideoProfile{}, speakers, casts, true, ""); err != nil || !strings.Contains(request.AudioReferences[0].Note, "不支持参考音频") {
+	if _, err := preparation.audioReferences(&request, dramaVideoProfile{}, speakers, casts, true, ""); err != nil || !strings.Contains(request.AudioReferences[0].Note, "不支持参考音频") {
 		t.Fatalf("models without audio references explain why: %+v %v", request.AudioReferences, err)
 	}
 }
@@ -142,7 +142,8 @@ func TestDramaCastVoiceUsesSharedAudioDurationLimit(t *testing.T) {
 		casts[id] = model.DramaCast{ID: id, Kind: "character", Name: id, VoiceSampleResourceID: resourceID}
 	}
 	request := DramaSegmentRequest{Operation: "reference_to_video"}
-	media, err := svc.dramaSegmentAudioReferences(&request, dramaVideoProfile{MaxAudios: 3, MaxTotalAudioDuration: ptr(15)}, nil, casts, true, `["first","over-limit","fits"]`)
+	preparation := dramaSegmentPreparation{resource: svc.repo.Resource, speakerIndex: dramaSpeakerIndex(casts)}
+	media, err := preparation.audioReferences(&request, dramaVideoProfile{MaxAudios: 3, MaxTotalAudioDuration: ptr(15)}, nil, casts, true, `["first","over-limit","fits"]`)
 	if err != nil || len(media) != 2 || len(request.AudioReferences) != 3 {
 		t.Fatalf("expected two audio inputs from three candidates: %+v, %+v, %v", media, request.AudioReferences, err)
 	}

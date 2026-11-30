@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { App, Button, Form, Input, InputNumber } from "antd";
 import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import type { ColumnsType } from "antd/es/table";
 import { BadgeCheck, Coins, Plus, RefreshCw, Search, Trash2, Undo2 } from "lucide-react";
 
@@ -359,40 +360,28 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
     };
 
     const columns: ColumnsType<BillingOrder> = [
-        { title: "创建时间", dataIndex: "createdAt", width: 170, align: "center", render: formatTime },
+        { title: "创建时间", dataIndex: "createdAt", width: 125, render: (value: string) => <AdminRecordTime value={value} /> },
         {
             title: "用户",
             dataIndex: "userId",
             width: 150,
-            render: (id: string, order) => (
-                <div>
-                    <div className="font-medium">{billingOrderUserLabel(order) || "未知用户"}</div>
-                    <div className="mt-0.5 truncate text-xs text-foreground/50" title={id}>
-                        {order.userAccount ? `@${order.userAccount}` : id}
-                    </div>
-                </div>
-            ),
+            render: (id: string, order) => <AdminRecordCell primary={billingOrderUserLabel(order) || "未知用户"} secondary={order.userAccount ? `@${order.userAccount}` : id} />,
         },
         {
             title: "模型 / 场景",
             width: 220,
-            render: (_, order) => (
-                <div>
-                    <div className="font-medium">{order.model}</div>
-                    <div className="mt-0.5 text-xs text-foreground/50">{order.scene || order.capability}</div>
-                </div>
-            ),
+            render: (_, order) => <AdminRecordCell primary={order.model} secondary={<AdminFieldTag>{order.scene || order.capability}</AdminFieldTag>} />,
         },
         {
             title: "预授权积分",
             width: 125,
-            align: "center",
+            align: "right",
             render: (_, order) => <span className="font-medium tabular-nums">{formatCredits(getReservedAmount(order))}</span>,
         },
         {
             title: "实际结算 / 用量",
             width: 205,
-            align: "center",
+            align: "right",
             render: (_, order) =>
                 order.billingMode === "image_usage" ? (
                     <div className="text-xs leading-5">
@@ -976,8 +965,4 @@ function toPolicyFormValues(policy: CreditPolicy): PolicyFormValues {
         defaultMultiplier: policy.defaultMultiplierBasisPoints / 10_000,
         modelMultipliers: Object.entries(policy.modelMultiplierBasisPoints).map(([model, value]) => ({ model, multiplier: value / 10_000 })),
     };
-}
-
-function formatTime(value?: string) {
-    return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "--";
 }

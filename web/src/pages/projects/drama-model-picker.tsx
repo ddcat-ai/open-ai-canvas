@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 import { getDramaModels, type DramaCapability, type DramaModelChoice } from "@/services/api/drama";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
-export function useDramaModelCatalog() {
-    return useQuery({ queryKey: ["drama-models"], queryFn: getDramaModels, staleTime: 60_000 });
+export function useDramaModelCatalog(enabled = true) {
+    return useQuery({ queryKey: ["drama-models"], queryFn: getDramaModels, staleTime: 60_000, enabled });
 }
 
 /**
@@ -27,7 +27,9 @@ export function DramaModelPicker({
     requirements,
     size = "md",
     showPrice = true,
+    adaptiveTrigger,
     className,
+    popoverClassName,
 }: {
     capability: DramaCapability;
     value?: DramaModelChoice;
@@ -38,7 +40,9 @@ export function DramaModelPicker({
     requirements?: ModelRequirements;
     size?: "sm" | "md";
     showPrice?: boolean;
+    adaptiveTrigger?: boolean;
     className?: string;
+    popoverClassName?: string;
 }) {
     const config = useEffectiveConfig();
     const catalogQuery = useDramaModelCatalog();
@@ -57,7 +61,7 @@ export function DramaModelPicker({
             const keys = dramaChoiceKeys(config, model);
             if (!keys.length) return "个人渠道的密钥只保存在浏览器，短剧在服务端无人值守执行，只能使用平台模型";
             if (!catalogQuery.data) return "";
-            const matched = matchChoice(model);
+            const matched = keys.find((key) => allowed.has(key));
             if (matched) return capability === "video" && aspectRatio ? dramaVideoRatioIssue(allowed.get(matched), aspectRatio) : "";
             for (const key of keys) {
                 const reason = blocked.get(key);
@@ -65,9 +69,9 @@ export function DramaModelPicker({
             }
             return "模型列表已更新，请刷新页面后再选";
         },
-        [allowed, aspectRatio, blocked, capability, catalogQuery.data, config, matchChoice],
+        [allowed, aspectRatio, blocked, capability, catalogQuery.data, config],
     );
-    const current = dramaChoiceToModel(config, capability, value);
+    const current = useMemo(() => dramaChoiceToModel(config, capability, value), [capability, config, value]);
 
     return (
         <ModelPicker
@@ -77,10 +81,12 @@ export function DramaModelPicker({
             requirements={requirements}
             variant="creation"
             fullWidth
+            adaptiveTrigger={adaptiveTrigger}
             showSelectedPrice={showPrice}
             showOptionPrices
             modelDisabledReason={modelDisabledReason}
             className={cn("drama-model-picker", size === "sm" && "is-sm", className)}
+            popoverClassName={popoverClassName}
             placeholder={current ? placeholder || "选择模型" : value?.label || placeholder || "选择模型"}
             onChange={(model) => {
                 const choice = modelToDramaChoice(config, model);

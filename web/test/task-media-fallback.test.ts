@@ -34,10 +34,12 @@ describe("media fallback", () => {
 
     test("uses the fallback in admin log thumbnails and enlarged previews", () => {
         const page = source("../src/pages/admin/logs/logs-page.tsx");
+        const columns = source("../src/pages/admin/logs/log-columns.tsx");
 
-        expect(page.match(/<MediaPreview/g)).toHaveLength(2);
-        expect(page).toContain("disabled={previewUnavailable}");
-        expect(page).toContain("onUnavailable={() => setUnavailableUrl(url)}");
+        expect(page).toContain("<MediaPreview");
+        expect(columns).toContain("<MediaPreview");
+        expect(columns).toContain("disabled={previewUnavailable}");
+        expect(columns).toContain("onUnavailable={() => setUnavailableUrl(url)}");
     });
 });
 

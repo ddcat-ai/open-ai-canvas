@@ -16,12 +16,26 @@ type SystemProxyContract struct {
 	metadata   protocol.Metadata
 }
 
+func apiCallProtocol(metadata protocol.Metadata) model.APICallProtocol {
+	if metadata.PluginID == "" {
+		return model.APICallProtocol{}
+	}
+	return model.APICallProtocol{
+		ProtocolPluginID: metadata.PluginID, ProtocolPluginName: metadata.Name,
+		ProtocolPluginVersion: metadata.Version, ProtocolProviderID: metadata.ID,
+	}
+}
+
+func (contract SystemProxyContract) LogProtocol() model.APICallProtocol {
+	return apiCallProtocol(contract.metadata)
+}
+
 func (s *Service) ResolveSystemProxyContract(protocolID model.ChannelInterfaceType, digest string) (SystemProxyContract, error) {
 	contract := SystemProxyContract{protocolID: protocolID}
 	if protocolID == "" {
 		return contract, nil
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), string(protocolID), digest, false)
+	release, err := selectModelRelease(s.protocolRegistry(), string(protocolID), digest)
 	if err != nil {
 		return contract, err
 	}

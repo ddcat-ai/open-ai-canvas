@@ -8,6 +8,8 @@ export type EcommerceManagedSkill = {
     version: string;
     domain: string;
     sourceUrl: string;
+    sourceRef: string;
+    sourceSubdir: string;
     sourceCommit: string;
     license: string;
     origin: string;

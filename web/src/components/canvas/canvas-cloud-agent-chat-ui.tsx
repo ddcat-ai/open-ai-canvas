@@ -11,14 +11,26 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
 import { AgentMemoryUpdateCard, AgentSkillSuggestionCard } from "./canvas-cloud-agent-memory-cards";
 import { AgentReplyOptionCards } from "./canvas-agent-reply-options";
-import type { AgentReplyOptions } from "@/lib/canvas/agent-reply-options";
+import { extractAgentReplyOptions, type AgentReplyOptions } from "@/lib/canvas/agent-reply-options";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { Components } from "streamdown";
-import { agentToolCategory, agentToolCategoryLabel, agentToolErrorClassLabel, agentToolName, agentToolRetryLabel, agentToolStatus, friendlyAgentToolSummary, isAgentCanvasReadTool, type AgentToolCategory } from "@/lib/canvas/agent-tool-presentation";
+import {
+    agentPageReceiptTools,
+    agentToolCategory,
+    agentToolCategoryLabel,
+    agentToolErrorClassLabel,
+    agentToolName,
+    agentToolRetryLabel,
+    agentToolStatus,
+    friendlyAgentToolSummary,
+    humanizeAgentText,
+    isAgentCanvasReadTool,
+    type AgentToolCategory,
+} from "@/lib/canvas/agent-tool-presentation";
 import { AgentChevronGlyph, AgentThinkGlyph, agentActivityGlyph } from "./agent-activity-icons";
 import { agentOperationCategory, agentOperationFailed, agentOperationSegmentLabel } from "@/lib/canvas/agent-operation-feed";
-import { markdownPlainText } from "@/lib/markdown-plain-text";
 import { agentToolRetry, type AgentToolRetryAttempt } from "@/lib/canvas/agent-tool-retry";
+import { AgentPageTrail, AgentStatusCard, parseAgentStatusCard } from "./agent-page-trail";
 import { agentErrorContent } from "@/lib/canvas/agent-error-presentation";
 import { agentCanvasUndoKey, agentCanvasUndoTarget, type AgentCanvasUndoState, type AgentCanvasUndoTarget } from "@/lib/canvas/agent-canvas-undo";
 import type { CloudAgentMediaBatchProgress } from "@/lib/canvas/cloud-agent-media-batch";
@@ -247,24 +259,13 @@ function agentToolCategoryIcon(toolName: string, category: AgentToolCategory, re
 export type CloudAgentQuickAction = { label: string; prompt: string };
 
 /**
- * Turn the short numbered choices the Agent already emits into real UI actions.
- * This deliberately stays conservative: only assistant messages with 1–4
- * numbered lines are eligible, and code blocks are ignored.
+ * Compatibility helper for callers that still use the old quick-action name.
+ * Numbered prose only becomes interactive when the shared parser confirms an
+ * explicit choice prompt and a complete trailing option list.
  */
 export function extractCloudAgentQuickActions(text: string): CloudAgentQuickAction[] {
-    if (!text.trim() || text.includes("```")) return [];
-    const actions: CloudAgentQuickAction[] = [];
-    const seen = new Set<string>();
-    for (const line of text.split(/\r?\n/u)) {
-        const match = /^\s*(?:[-*]\s*)?(\d{1,2})[.)、]\s*(.+?)\s*$/u.exec(line);
-        if (!match) continue;
-        const label = match[2].replace(/^[*_\s]+|[*_\s]+$/gu, "").trim();
-        if (!label || label.length > 96 || seen.has(label)) continue;
-        seen.add(label);
-        actions.push({ label, prompt: label });
-        if (actions.length >= 4) break;
-    }
-    return actions;
+    const parsed = extractAgentReplyOptions(text);
+    return parsed?.options.map((option) => ({ label: option.text, prompt: option.text })) || [];
 }
 
 const WORKING_TEXT = "正在处理";
@@ -458,7 +459,9 @@ export const AgentChatMessage = memo(function AgentChatMessage({
     const formAnswer = item.formAnswer ?? (isUser ? parseCloudAgentFormAnswer(item.text) : undefined);
     const markdownComponents = useMemo(() => createAgentMessageMarkdownComponents(references, onFocusNode), [onFocusNode, references]);
     const showReplyOptions = Boolean(replyOptions && onReplyOption && item.role === "assistant" && !isStreaming);
-    const agentMarkdownText = rewriteAgentNodeLinks(showReplyOptions && replyOptions ? replyOptions.body : displayedText, references);
+    const statusCard = item.role === "assistant" && !isStreaming ? parseAgentStatusCard(item.text) : null;
+    const assistantBody = humanizeAgentText(statusCard ? [statusCard.before, statusCard.after].filter(Boolean).join("\n\n") : displayedText);
+    const agentMarkdownText = rewriteAgentNodeLinks(showReplyOptions && replyOptions ? replyOptions.body : assistantBody, references);
     const canvasReference = item.canvasReferenceNodeId ? references.find((reference) => reference.nodeId === item.canvasReferenceNodeId) : undefined;
     const userCanvasMarkdown = canvasReference ? item.text.replace("此图", createAgentNodeLink(canvasReference.nodeId, canvasReference)) : item.text;
     const errorTone = item.errorSeverity === "warning" ? "warning" : "error";
@@ -603,6 +606,7 @@ export const AgentChatMessage = memo(function AgentChatMessage({
                     ) : null}
                     {item.role === "assistant" ? (
                         <>
+                            {statusCard ? <AgentStatusCard data={statusCard} /> : null}
                             {agentMarkdownText ? (
                                 <AIMessageMarkdown className="agent-answer-prose" isStreaming={isStreaming} streamingAnimation="none" components={markdownComponents}>
                                     {agentMarkdownText}
@@ -1078,6 +1082,7 @@ export const AgentActivityFeed = memo(function AgentActivityFeed({
     const latest = items[items.length - 1];
     if (!latest) return null;
     const operations = items.filter((item) => item.role === "tool");
+    if (operations.length && operations.every((item) => agentPageReceiptTools.has(agentToolName(item.title || "", item.detail)))) return <AgentPageTrail items={operations} />;
     const thoughts = items.length - operations.length;
     const failures = operations.filter(agentOperationFailed).length;
     const thinking = latest.reasoning === true;
@@ -1087,7 +1092,7 @@ export const AgentActivityFeed = memo(function AgentActivityFeed({
     const toolName = agentToolName(latest.title || "工具执行", latest.detail);
     const retry = agentToolRetry(latest.detail);
     const title = thinking ? (active ? "正在思考" : "思考过程") : retry ? "自动纠正" : agentToolCategoryLabel(toolName, category);
-    const preview = thinking ? markdownPlainText(latest.text).slice(0, 160) : agentOperationSegmentLabel(operations);
+    const preview = thinking ? "" : agentOperationSegmentLabel(operations);
     const counts = [operations.length > 0 && `${operations.length} 步操作`, thoughts > 0 && `${thoughts} 段思考`].filter(Boolean).join(" · ");
     return (
         <div className={`agent-activity${expanded ? " is-open" : ""}${active ? " is-live" : ""}`} data-agent-category={thinking ? "think" : category} data-agent-tone={failed ? "error" : thinking ? "think" : category}>

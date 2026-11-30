@@ -270,6 +270,34 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"accepted": true, "pending": pending})
 	})
+	r.POST("/agent/runs/:id/page-observations", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if _, err = svc.CloudAgentRun(user.ID, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
+		var req service.CloudAgentPageObservationRequest
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
+			return
+		}
+		if err := svc.ObserveCloudAgentPage(user.ID, c.Param("id"), req); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"accepted": true})
+	})
 	// 撤回尚未送达的插话；只改待送队列，不停止本轮，也不取消已提交的生成任务。
 	r.DELETE("/agent/runs/:id/interjections/:messageId", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

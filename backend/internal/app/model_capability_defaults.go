@@ -35,6 +35,9 @@ var videoModelPresets = func() map[[2]string]VideoCapabilityConfig {
 
 func officialVideoPreset(provider, modelName string) *VideoCapabilityConfig {
 	profile, ok := videoModelPresets[[2]string{provider, strings.TrimSpace(modelName)}]
+	if !ok {
+		profile, ok = videoModelPresets[[2]string{provider, "*"}]
+	}
 	if !ok && provider == "volcengine-ark-seedance-25" {
 		profile, ok = videoModelPresets[[2]string{provider, ""}]
 	}

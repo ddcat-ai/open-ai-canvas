@@ -62,7 +62,7 @@ export function initialChannelModelValues(item: ChannelModel | null, protocols: 
                   return normalized.image ? { ...normalized, image: normalizeLegacyImageResolutionConfig(protocol, normalized.image) } : normalized;
               })();
     const family = protocols.find((p) => p.value === protocol);
-    const protocolRelease = item?.protocolRelease || (!item || family?.releases?.length === 1 ? family?.releases?.find((release) => release.current)?.sha256 : undefined);
+    const protocolRelease = item?.protocolRelease || family?.releases?.find((release) => release.current)?.sha256;
     const target = definitionForRelease(family, protocolRelease);
     if (capability === "video" && capabilityConfig?.video && target) {
         const preset = !item?.capabilityConfig && officialVideoCapabilityPreset(protocol, upstreamModel, target);

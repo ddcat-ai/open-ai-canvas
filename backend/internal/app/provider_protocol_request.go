@@ -26,6 +26,9 @@ func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRe
 		resolution = strings.TrimSpace(input.Config.ImageResolution)
 	}
 	if input.Mode == "video" {
+		if !videoDurationSupported(input.VideoCapability) && input.VideoCapability.Processing == nil {
+			input.Config.VideoSeconds = ""
+		}
 		if declared := videoResolutionNameRequest(input.VideoCapability, resolution); declared != "" {
 			resolution = declared
 		}
