@@ -4,6 +4,7 @@ import { App, Button } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertTriangle, ArrowDownToLine, ArrowUpToLine, BookOpen, BookOpenText, CheckCircle2, Clapperboard, MessageCircle, PanelRightClose, PanelRightOpen, Pencil, PenLine, Quote, ScanSearch, Trash2 } from "lucide-react";
 
+import { reviewScriptScene } from "@/lib/drama/scene-review";
 import { averageShotSeconds, normalizeStoryboard, PACING_LABEL, TRANSITION_LABEL } from "@/lib/drama/storyboard";
 import { getDramaChapter, type DramaDialogueCheck, type DramaEpisodeDetail, type DramaShot, type DramaShotPatch, type DramaStoryboardSettings } from "@/services/api/drama";
 
@@ -24,14 +25,14 @@ function storyboardSummary(value: DramaStoryboardSettings) {
 
 type SceneGroup = { key: string; scene: string; shots: DramaShot[] };
 
-function groupScenes(shots: DramaShot[]): SceneGroup[] {
+function groupScenes(shots: DramaShot[]) {
     const groups: SceneGroup[] = [];
     for (const shot of shots) {
         const last = groups[groups.length - 1];
         if (last && last.scene === shot.scene) last.shots.push(shot);
         else groups.push({ key: shot.id, scene: shot.scene, shots: [shot] });
     }
-    return groups;
+    return groups.map((group) => ({ ...group, reviewNotes: group.scene.trim() ? reviewScriptScene(group.shots) : [] }));
 }
 
 /** 在原文里定位镜头出处；整句找不到时退回前 16 个字，仍找不到就不标注。 */
@@ -96,15 +97,6 @@ export function ScriptView({
             centered: true,
             onOk: () => onDeleteShot(shot),
         });
-    const confirmRescript = () =>
-        modal.confirm({
-            title: `重新改编第 ${episode.number} 集？`,
-            content: "会基于原文重新生成剧本、镜头与剧情段，各段视频提示词与视频都需要重新生成；已生成的段视频保留在版本记录中。",
-            okText: "重新改编",
-            cancelText: "取消",
-            centered: true,
-            onOk: onRescript,
-        });
 
     return (
         <div className={`drama-scriptv ${sourceOpen ? "" : "is-source-hidden"}`}>
@@ -121,7 +113,7 @@ export function ScriptView({
                                     改编过程
                                 </Button>
                             ) : null}
-                            <Button size="small" type="text" icon={<PenLine className="size-3.5" />} disabled={busy} onClick={confirmRescript}>
+                            <Button size="small" type="text" icon={<PenLine className="size-3.5" />} disabled={busy} onClick={onRescript}>
                                 重新改编
                             </Button>
                             <Tooltip title={sourceOpen ? "收起原文" : "对照原文"}>
@@ -154,7 +146,7 @@ export function ScriptView({
                             · 实际 {shots.length} 镜 · {(shots.reduce((sum, shot) => sum + shot.durationMs, 0) / 1000).toFixed(0)} 秒
                         </span>
                     </div>
-                    {detail.dialogueCheck ? <DialogueCheckNotice check={detail.dialogueCheck} busy={busy} onRescript={confirmRescript} /> : null}
+                    {detail.dialogueCheck ? <DialogueCheckNotice check={detail.dialogueCheck} busy={busy} onRescript={onRescript} /> : null}
                 </section>
 
                 {shots.length ? (
@@ -168,6 +160,14 @@ export function ScriptView({
                                         {group.shots.length} 镜 · {(group.shots.reduce((sum, shot) => sum + shot.durationMs, 0) / 1000).toFixed(0)} 秒
                                     </span>
                                 </header>
+                                {group.reviewNotes.length > 0 && (
+                                    <aside className="drama-cfg-note" aria-label="跨段审片">
+                                        <strong>跨段审片</strong>
+                                        {group.reviewNotes.map((note) => (
+                                            <p key={note}>{note}</p>
+                                        ))}
+                                    </aside>
+                                )}
                                 {group.shots.map((shot) => (
                                     <div
                                         key={shot.id}
@@ -251,7 +251,7 @@ export function ScriptView({
                 )}
             </div>
             <JobDetailModal projectId={projectId} job={processOpen ? detail.scriptJob : undefined} onClose={() => setProcessOpen(false)} onLocate={() => undefined} />
-            {sourceOpen ? <SourcePane projectId={projectId} chapters={chapters} quote={current?.sourceQuote || ""} onEdit={setEditingChapterId} /> : null}
+            {sourceOpen ? <SourcePane projectId={projectId} chapters={chapters} sourceIssue={detail.sourceIssue} quote={current?.sourceQuote || ""} onEdit={setEditingChapterId} /> : null}
             <SourceEditModal
                 open={Boolean(editingChapterId)}
                 projectId={projectId}
@@ -268,15 +268,23 @@ export function ScriptView({
     );
 }
 
-/** 原文台词逐句核对：列出没有逐字出现在镜头台词里的原文台词（被删或被改写）。 */
 function DialogueCheckNotice({ check, busy, onRescript }: { check: DramaDialogueCheck; busy: boolean; onRescript: () => void }) {
     const [expanded, setExpanded] = useState(false);
+    if (check.issue) {
+        return (
+            <div className="drama-dialogue-check" role="status">
+                原文台词暂无法核对。{check.issue}
+            </div>
+        );
+    }
     if (!check.sourceLines) return null;
+    const adapted = check.mode === "adapted";
+    const selected = check.mode === "verbatim";
     if (!check.missingCount) {
         return (
             <div className="drama-dialogue-check is-ok">
                 <CheckCircle2 className="size-3.5 shrink-0" />
-                原文 {check.sourceLines} 句台词都已逐字保留在镜头里
+                {adapted ? `已定位 ${check.sourceLines} 句改编台词的原文引句。可逐镜对照原意。` : selected ? `已核对 ${check.sourceLines} 句入选台词的原文与已标明的说话人。` : `已按原文顺序核对 ${check.sourceLines} 句台词及标明的说话人。`}
             </div>
         );
     }
@@ -285,18 +293,16 @@ function DialogueCheckNotice({ check, busy, onRescript }: { check: DramaDialogue
         <div className="drama-dialogue-check" role="status">
             <div className="drama-dialogue-check-head">
                 <AlertTriangle className="size-4 shrink-0" />
-                <strong>
-                    原文 {check.sourceLines} 句台词中有 {check.missingCount} 句没有逐字出现在镜头里
-                </strong>
+                <strong>{adapted ? `${check.sourceLines} 句改编台词中有 ${check.missingCount} 句无法定位原文引句` : `${selected ? "入选" : "原文"} ${check.sourceLines} 句台词中有 ${check.missingCount} 句未匹配`}</strong>
                 <span className="flex-1" />
                 <Button size="small" disabled={busy} onClick={onRescript}>
                     重新改编
                 </Button>
             </div>
-            <span className="drama-dialogue-check-hint">可能被删掉或改写了。可以点镜头直接改台词、插入镜头补上，或重新改编本集。</span>
+            <span className="drama-dialogue-check-hint">{adapted ? "请对照本集章节核实改编的原句与原意。" : selected ? "请核对入选句子及说话人。" : "请核对文字、出现次数、先后顺序和说话人。可点镜头修改，或插入镜头补上。"}</span>
             <ul>
-                {shown.map((line) => (
-                    <li key={line}>「{line}」</li>
+                {shown.map((line, index) => (
+                    <li key={`${index}-${line}`}>「{line}」</li>
                 ))}
             </ul>
             {check.missing.length > 3 ? (
@@ -308,12 +314,13 @@ function DialogueCheckNotice({ check, busy, onRescript }: { check: DramaDialogue
     );
 }
 
-function SourcePane({ projectId, chapters, quote, onEdit }: { projectId: string; chapters: DramaEpisodeDetail["chapters"]; quote: string; onEdit: (chapterId: string) => void }) {
+function SourcePane({ projectId, chapters, sourceIssue, quote, onEdit }: { projectId: string; chapters: DramaEpisodeDetail["chapters"]; sourceIssue?: string; quote: string; onEdit: (chapterId: string) => void }) {
     const [chapterId, setChapterId] = useState(chapters[0]?.id || "");
     const activeChapter = chapters.find((chapter) => chapter.id === chapterId) || chapters[0];
     const activeId = activeChapter?.id || "";
-    const query = useQuery({ queryKey: ["drama", projectId, "chapter", activeId], queryFn: ({ signal }) => getDramaChapter(projectId, activeId, signal), enabled: Boolean(activeId), staleTime: 300_000 });
-    const text = query.data?.chapter.sourceText || "";
+    const bounded = activeChapter?.sourceExcerpt !== undefined;
+    const query = useQuery({ queryKey: ["drama", projectId, "chapter", activeId], queryFn: ({ signal }) => getDramaChapter(projectId, activeId, signal), enabled: Boolean(activeId) && !bounded && !sourceIssue, staleTime: 300_000 });
+    const text = sourceIssue ? "" : (activeChapter?.sourceExcerpt ?? query.data?.chapter.sourceText ?? "");
     const hit = text && quote ? locateQuote(text, quote) : -1;
     const markRef = useRef<HTMLElement>(null);
     const needleLength = hit >= 0 ? Math.min(quote.trim().length, text.length - hit) : 0;
@@ -353,14 +360,23 @@ function SourcePane({ projectId, chapters, quote, onEdit }: { projectId: string;
                     {chapters.map((chapter) => (
                         <button key={chapter.id} type="button" role="tab" aria-selected={chapter.id === activeId} onClick={() => setChapterId(chapter.id)}>
                             {chapter.title}
-                            <span>{formatCount(chapter.wordCount)} 字</span>
+                            <span>{chapter.sourceExcerpt === undefined ? `${formatCount(chapter.wordCount)} 字` : `本集取材 ${formatCount([...chapter.sourceExcerpt].length)} 字`}</span>
                         </button>
                     ))}
                 </div>
+                {activeChapter?.revisitReason && <p className="drama-source-foot">本集回看用途：{activeChapter.revisitReason}</p>}
             </header>
             <div className="drama-source-text thin-scrollbar">
-                {query.isLoading ? (
+                {sourceIssue ? (
+                    <div className="drama-source-empty" role="alert">
+                        {sourceIssue}
+                    </div>
+                ) : !bounded && query.isLoading ? (
                     <div className="drama-source-empty">正在读取原文…</div>
+                ) : !bounded && query.isError ? (
+                    <div className="drama-source-empty" role="alert">
+                        {query.error.message}
+                    </div>
                 ) : hit >= 0 ? (
                     <>
                         {text.slice(0, hit)}
@@ -371,9 +387,9 @@ function SourcePane({ projectId, chapters, quote, onEdit }: { projectId: string;
                     text
                 )}
             </div>
-            {quote && hit < 0 && text ? (
+            {sourceIssue || (!bounded && (query.isLoading || query.isError)) ? null : quote && hit < 0 && text ? (
                 <footer className="drama-source-foot">当前镜头的出处不在这一章，可切换章节查看</footer>
-            ) : quote ? (
+            ) : hit >= 0 ? (
                 <footer className="drama-source-foot is-hit">已高亮当前镜头的原文出处</footer>
             ) : (
                 <footer className="drama-source-foot">点选左侧镜头，自动定位对应原文</footer>

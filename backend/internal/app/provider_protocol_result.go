@@ -14,6 +14,33 @@ import (
 	"yingce/backend/internal/protocol"
 )
 
+type protocolPollParser func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error)
+
+func parseProtocolPoll(ctx context.Context, poll protocol.PollContext, body []byte, original protocol.Adapter, videoResultParser protocolPollParser) (protocol.PollResult, error) {
+	parse := func(parser protocolPollParser) (protocol.PollResult, error) {
+		state, err := parser(ctx, poll, body)
+		if err == nil && state.TaskID != "" && state.TaskID != poll.TaskID {
+			return protocol.PollResult{}, errors.New("上游回查返回了不匹配的任务 ID，请核对原任务")
+		}
+		return state, err
+	}
+	state, err := parse(original.ParsePoll)
+	if err != nil || videoResultParser == nil || state.Status != protocol.StatusSucceeded || protocolResultReady("video", state.Result, original) {
+		return state, err
+	}
+	reparsed, err := parse(videoResultParser)
+	if err != nil {
+		return protocol.PollResult{}, err
+	}
+	if reparsed.TaskID == poll.TaskID && reparsed.Status == protocol.StatusSucceeded && protocolResultHasOutput("video", reparsed.Result) {
+		if state.Result == nil {
+			state.Result = &protocol.Result{}
+		}
+		state.Result.Videos = reparsed.Result.Videos
+	}
+	return state, nil
+}
+
 func appendProtocolQuery(rawURL string, values map[string][]string) (string, error) {
 	if len(values) == 0 {
 		return rawURL, nil

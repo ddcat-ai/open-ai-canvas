@@ -33,6 +33,7 @@ type TaskSummary struct {
 	ProviderCancelAttempts    int                        `json:"providerCancelAttempts,omitempty"`
 	ProviderCancelRequestedAt *time.Time                 `json:"providerCancelRequestedAt,omitempty"`
 	ProviderCancelledAt       *time.Time                 `json:"providerCancelledAt,omitempty"`
+	Error                     string                     `json:"error,omitempty"`
 	ErrorCode                 string                     `json:"errorCode,omitempty"`
 	PreviewURL                string                     `json:"previewUrl,omitempty"`
 	PreviewKind               string                     `json:"previewKind,omitempty"`
@@ -124,10 +125,18 @@ func taskBillingTaskIDs(tasks []model.Task) []string {
 func taskSummaryForOutput(task model.Task) TaskSummary {
 	task.PromptHidden = taskPromptIsHidden(task)
 	if task.PromptHidden {
+		if task.Prompt != "" {
+			task.Error = strings.ReplaceAll(task.Error, task.Prompt, "内部提示词已隐藏")
+			task.Stage = strings.ReplaceAll(task.Stage, task.Prompt, "内部提示词已隐藏")
+		}
 		task.Prompt = ""
 		if strings.TrimSpace(task.ProviderCancelError) != "" {
 			task.ProviderCancelError = "上游取消状态暂未确认，请稍后查看"
 		}
+	}
+	errorText := ""
+	if task.Status == model.TaskStatusFailed && strings.TrimSpace(task.Error) != "" {
+		errorText = userFacingTaskError(task.Error)
 	}
 	errorCode := ""
 	if isContentModerationFailure(task.Error) {
@@ -154,6 +163,7 @@ func taskSummaryForOutput(task model.Task) TaskSummary {
 		ProviderCancelAttempts:    task.ProviderCancelAttempts,
 		ProviderCancelRequestedAt: task.ProviderCancelRequestedAt,
 		ProviderCancelledAt:       task.ProviderCancelledAt,
+		Error:                     errorText,
 		ErrorCode:                 errorCode,
 		PreviewURL:                previewURL,
 		PreviewKind:               previewKind,

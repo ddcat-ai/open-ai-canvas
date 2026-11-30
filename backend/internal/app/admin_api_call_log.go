@@ -75,6 +75,7 @@ func (s *Service) LogAPICall(log model.ApiCallLog) error {
 		return err
 	}
 	incomingBytes := int64(len(log.Path) + len(log.Model) + len(log.ProviderRequestID) + len(log.ErrorCode) + len(log.Error) + len(log.UpstreamURL) + len(log.RequestContentType) + len(log.RequestBody) + len(log.ResponseBody) + len(log.GenerationContentJSON))
+	incomingBytes += int64(len(log.ProtocolPluginID) + len(log.ProtocolPluginName) + len(log.ProtocolPluginVersion) + len(log.ProtocolProviderID))
 	if err := validateAPICallLogQuotaWithPolicy(usage, incomingBytes, policy.Resource); err != nil {
 		return err
 	}

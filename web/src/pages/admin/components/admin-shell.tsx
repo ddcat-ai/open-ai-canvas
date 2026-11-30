@@ -124,6 +124,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "模型与渠道",
         items: [
             { path: "/admin/channels", keywords: "渠道 模型 API Key 密钥 上游 定价 协议", label: "渠道与模型", shortLabel: "渠道", icon: <RadioTower className="size-4" /> },
+            { path: "/admin/request-protocols", keywords: "请求协议 接口 供应商 映射 声明式 插件 版本", label: "请求协议", shortLabel: "协议", icon: <PlugZap className="size-4" /> },
             { path: "/admin/settings/native-video-protocols", keywords: "原生视频 视频拆解 协议 能力 URL Base64 音轨 多模态", label: "视频输入能力", shortLabel: "视频能力", icon: <Video className="size-4" /> },
             { path: "/admin/models", keywords: "前台模型 逻辑模型 能力", label: "前台模型", shortLabel: "模型", icon: <Layers3 className="size-4" />, requireFeature: "frontendModelsEnabled" },
         ],
@@ -321,12 +322,28 @@ function AdminShellLayout() {
     );
 }
 
-export function AdminPageFrame({ title, description, actions, back, scroll = false, children }: { title: string; description?: string; actions?: ReactNode; back?: { label: string; onClick: () => void }; scroll?: boolean; children: ReactNode }) {
+export function AdminPageFrame({
+    title,
+    description,
+    actions,
+    back,
+    scroll = false,
+    className,
+    children,
+}: {
+    title: string;
+    description?: ReactNode;
+    actions?: ReactNode;
+    back?: { label: string; onClick: () => void };
+    scroll?: boolean;
+    className?: string;
+    children: ReactNode;
+}) {
     const location = useLocation();
     const current = findAdminNavigation(location.pathname);
 
     return (
-        <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable")}>
+        <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable", className)}>
             <div className={cn("admin-page-frame", scroll && "admin-page-frame-scrollable")}>
                 <header className="admin-page-header flex shrink-0 flex-col sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-2">
@@ -376,7 +393,7 @@ function AdminDensityButton() {
         <AdminTooltip title={density === "compact" ? "切换为舒适行距" : "切换为紧凑行距"}>
             <button type="button" className="admin-density-toggle" onClick={toggleDensity} aria-label="紧凑表格行距" aria-pressed={density === "compact"}>
                 <Rows3 className="size-4" aria-hidden="true" />
-                {density === "compact" ? "紧凑" : "舒适"}
+                <span className="admin-density-label">{density === "compact" ? "紧凑" : "舒适"}</span>
             </button>
         </AdminTooltip>
     );

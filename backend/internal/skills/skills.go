@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	skillStatusEnabled = 1
+	skillStatusEnabled = model.SkillStatusEnabled
 	skillSourceUser    = 1
 )
 
@@ -501,7 +501,7 @@ func normalizeSkillListRequest(req SkillListRequest) SkillListRequest {
 		req.PageSize = 80
 	}
 	switch req.Scope {
-	case "public", "mine", "created", "favorites":
+	case "public", "available", "mine", "created", "favorites":
 	default:
 		req.Scope = "public"
 	}
@@ -556,8 +556,8 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 		if media.Type != "image" && media.Type != "video" {
 			return req, "", kernel.BadAuthRequest("展示媒体类型仅支持图片或视频")
 		}
-		if !validSkillURL(media.ShowcaseURL) {
-			return req, "", kernel.BadAuthRequest("展示媒体必须填写有效的 HTTP(S) 链接")
+		if err := validateSkillShowcaseURL(*media); err != nil {
+			return req, "", err
 		}
 		if utf8.RuneCountInString(media.ShowcaseURI) > 500 || utf8.RuneCountInString(media.ShowcaseURL) > 2000 {
 			return req, "", kernel.BadAuthRequest("展示媒体地址过长")
@@ -573,6 +573,24 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 func validSkillURL(value string) bool {
 	target, err := url.ParseRequestURI(value)
 	return err == nil && (target.Scheme == "http" || target.Scheme == "https") && target.Host != ""
+}
+
+func validateSkillShowcaseURL(media SkillShowcaseMedia) error {
+	if validSkillURL(media.ShowcaseURL) {
+		return nil
+	}
+	if media.Type == "image" && strings.HasPrefix(media.ShowcaseURL, "/") {
+		covers, err := builtinSkillCovers()
+		if err != nil {
+			return err
+		}
+		for _, cover := range covers {
+			if media.ShowcaseURL == cover {
+				return nil
+			}
+		}
+	}
+	return kernel.BadAuthRequest("展示媒体需要使用内置展示图或有效的 HTTP(S) 链接")
 }
 
 func skillCategories() []SkillCategory {

@@ -326,11 +326,19 @@ test("video-only workflows show readable summaries and edit the video prompt wit
 });
 
 test("detail tabs update prompts and route assets and existing output to the current shot", async () => {
+    latest.metadata!.storyboard!.rows[0].continuityOut = "B 左手拿红信。";
     latest.metadata!.storyboard!.rows[1].imageNodeId = "image-2";
     outputNodes = [mediaNode("image-2", CanvasNodeType.Image, { status: "error" })];
     await render();
     await click("编辑镜头 2");
     await selectTab("生成提示");
+    const continuity = detail().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(continuity.checked).toBe(false);
+    await act(async () => continuity.click());
+    expect(latest.metadata!.storyboard!.rows[1].continuityFromRowId).toBe("row-1");
+    expect(detail().textContent).toContain("B 左手拿红信。");
+    await act(async () => continuity.click());
+    expect(latest.metadata!.storyboard!.rows[1].continuityFromRowId).toBeUndefined();
     await typeValue("镜头 2 视频提示词", "镜头沿走廊缓慢推进");
     await typeValue("镜头 2 图片提示词", "雨夜走廊，中景");
     expect(latest.metadata!.storyboard!.rows[1].videoMotionPrompt).toBe("镜头沿走廊缓慢推进");
@@ -477,6 +485,7 @@ test("reopening and renaming preserve the current shot but a different script cl
 
 test("copying a shot retains its content and assets without sharing output or previs identities", async () => {
     Object.assign(latest.metadata!.storyboard!.rows[1], {
+        continuityFromRowId: "row-1",
         imageNodeId: "image-2",
         videoNodeId: "video-2",
         previsSceneId: "previs-2",
@@ -500,6 +509,7 @@ test("copying a shot retains its content and assets without sharing output or pr
     expect(rows[2].id).not.toBe(original.id);
     expect(rows[2].plotDescription).toBe(original.plotDescription);
     expect(rows[2].assetBindings).toEqual(original.assetBindings);
+    expect(rows[2].continuityFromRowId).toBeUndefined();
     expect(rows[2].imageNodeId).toBeUndefined();
     expect(rows[2].videoNodeId).toBeUndefined();
     expect(rows[2].previsSceneId).toBeUndefined();

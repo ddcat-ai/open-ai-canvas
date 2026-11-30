@@ -73,13 +73,13 @@ func (r *Repository) SyncExpiringCredits(userID string, now time.Time) (*model.C
 			return nil
 		}
 
+		// 订单金额可能包含图片或视频专享积分，只有通用账户的可用与预留变动能消耗签到积分。
 		var netConsumed int64
 		if err := tx.Raw(`SELECT COALESCE(SUM(CASE
-			WHEN type = 'consume' THEN -amount_microcredits
-			WHEN type = 'refund' THEN -amount_microcredits
-			ELSE 0 END), 0)
+			WHEN COALESCE(billing_order_id, '') = '' AND available_delta_microcredits = 0 AND reserved_delta_microcredits = 0 THEN -amount_microcredits
+			ELSE -COALESCE(available_delta_microcredits, 0) - COALESCE(reserved_delta_microcredits, 0) END), 0)
 			FROM credit_ledger_entries
-			WHERE user_id = ? AND created_at >= ? AND type IN ('consume', 'refund')`,
+			WHERE user_id = ? AND COALESCE(team_id, '') = '' AND created_at >= ? AND type IN ('consume', 'refund')`,
 			userID, grants[0].CreatedAt).Scan(&netConsumed).Error; err != nil {
 			return err
 		}

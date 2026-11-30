@@ -379,12 +379,14 @@ class ProductionConfigTests(unittest.TestCase):
                 self.check_config(config, self.project, False, "malformed-database-url")
 
     def test_schema_status_gate_requires_separate_old_database_upgrade(self):
+        fused = {"current": 128, "expected": 128, "yingceCurrent": 5, "yingceExpected": 5, "ready": True}
         cases = [
-            ("empty-database", {"current": 0, "expected": 57, "ready": False}, True),
-            ("ready-official-database", {"current": 57, "expected": 57, "ready": True}, True),
-            ("ready-fork-database", {"current": 62, "expected": 62, "ready": True, "lineage": "mirror-v2.6.0"}, True),
-            ("old-fork-needs-upgrade", {"current": 40, "expected": 62, "ready": False, "lineage": "mirror-v2.6.0"}, False),
-            ("unknown-lineage", {"current": 62, "expected": 62, "ready": True, "lineage": "unknown-fork"}, False),
+            ("empty-database", {**fused, "current": 0, "yingceCurrent": 0, "ready": False}, True),
+            ("ready-fused-database", fused, True),
+            ("wrong-second-ledger", {**fused, "yingceCurrent": 4}, False),
+            ("wrong-migration-image", {**fused, "yingceExpected": 4}, False),
+            ("old-fork-needs-upgrade", {**fused, "current": 40, "ready": False, "lineage": "mirror-v2.6.0"}, False),
+            ("unknown-lineage", {**fused, "lineage": "unknown-fork"}, False),
         ]
         for case, status, expected in cases:
             with self.subTest(case=case):

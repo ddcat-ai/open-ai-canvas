@@ -168,11 +168,11 @@ func (r *Repository) CloudAgent(userID, id string) (*model.CloudAgentExecution, 
 const CloudAgentJournalWindow = 40
 
 func (r *Repository) hydrateCloudAgent(run *model.CloudAgentExecution) error {
-	if run.CheckpointVersion < 2 {
-		return nil
-	}
 	if run.HistoryCompacted {
 		payload, err := r.cloudAgentHistoryArchive(run.UserID, run.ID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("Agent 运行已归档，但暂时无法读取归档")
+		}
 		if err != nil {
 			return err
 		}
@@ -185,6 +185,9 @@ func (r *Repository) hydrateCloudAgent(run *model.CloudAgentExecution) error {
 		if payload.StateJSON != "" {
 			run.StateJSON = payload.StateJSON
 		}
+		return nil
+	}
+	if run.CheckpointVersion < 2 {
 		return nil
 	}
 	// 只取最近一窗，再翻回升序：与 EventCount 的尾部对齐（不变量见 app 侧解码）。
@@ -319,7 +322,7 @@ func (r *Repository) ActiveCloudAgentsAfter(after string, limit int) ([]model.Cl
 		limit = 50
 	}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("(status IN ? OR cleanup_pending = ?) AND id > ?", []string{"running", "queued"}, true, after).Order("id").Limit(limit).Find(&runs).Error; err != nil {
+		if err := tx.Where("(status IN ? OR cleanup_pending = ?) AND id > ?", []string{"running", "queued", "waiting_user"}, true, after).Order("id").Limit(limit).Find(&runs).Error; err != nil {
 			return err
 		}
 		scoped := New(tx)

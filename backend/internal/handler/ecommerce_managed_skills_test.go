@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"yingce/backend/internal/ecommerceskills"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/service"
@@ -25,7 +26,8 @@ func TestEcommerceManagedSkillsHTTPRequiresAdministratorAndPersistsSwitch(t *tes
 	githubSkillHTTPRequest(t, router, http.MethodPost, endpoint+"/install", "", true, http.StatusForbidden)
 	githubSkillHTTPRequest(t, router, http.MethodPost, endpoint+"/install/github", `{"url":"https://github.com/example/repo"}`, true, http.StatusForbidden)
 	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+"/unknown/name", `{"name":"test"}`, true, http.StatusForbidden)
-	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+"/ecom-copywriting", `{"enabled":false}`, true, http.StatusForbidden)
+	const saleImage = "/ecom-selling-point-infographic"
+	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+saleImage, `{"enabled":false}`, true, http.StatusForbidden)
 	if err := db.Model(&model.User{}).Where("id = ?", "github-owner").Update("role", model.UserRoleAdmin).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -40,17 +42,17 @@ func TestEcommerceManagedSkillsHTTPRequiresAdministratorAndPersistsSwitch(t *tes
 	if err := json.Unmarshal(githubSkillHTTPRequest(t, router, http.MethodGet, endpoint, "", true, http.StatusOK), &page); err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Data.Skills) != 61 {
+	if len(page.Data.Skills) != len(ecommerceskills.ManagedCatalog()) {
 		t.Fatal("installed skill catalog missing")
 	}
-	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+"/ecom-copywriting", `{}`, true, http.StatusBadRequest)
+	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+saleImage, `{}`, true, http.StatusBadRequest)
 	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+"/unknown", `{"enabled":true}`, true, http.StatusBadRequest)
-	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+"/ecom-copywriting", `{"enabled":false}`, true, http.StatusOK)
+	githubSkillHTTPRequest(t, router, http.MethodPatch, endpoint+saleImage, `{"enabled":false}`, true, http.StatusOK)
 	if err := json.Unmarshal(githubSkillHTTPRequest(t, router, http.MethodGet, endpoint, "", true, http.StatusOK), &page); err != nil {
 		t.Fatal(err)
 	}
 	for _, skill := range page.Data.Skills {
-		if skill.ID == "ecom-copywriting" && skill.Enabled {
+		if "/"+skill.ID == saleImage && skill.Enabled {
 			t.Fatal("disabled state did not survive reload")
 		}
 	}

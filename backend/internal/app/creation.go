@@ -108,6 +108,10 @@ func validateCreationJSON(value any) error {
 	}
 	var decoded any
 	_ = json.Unmarshal(b, &decoded)
+	return validateCreationContent(decoded)
+}
+
+func validateCreationContent(decoded any) error {
 	var visit func(any) bool
 	visit = func(v any) bool {
 		switch item := v.(type) {

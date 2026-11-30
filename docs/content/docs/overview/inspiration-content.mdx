@@ -1,0 +1,62 @@
+---
+title: 灵感内容更新
+description: 自部署升级、单独更新灵感目录与维护者发布步骤
+---
+
+## 安装与升级
+
+使用原有的 Host Updater 或 Compose 升级即可。Web 镜像携带已校验的内容包，首次启动会自动写入现有 Web 数据卷，离线也可使用。旧站升级会继续使用原来的目录和封面 URL。条目 ID 延用原值，已有收藏、隐藏、自建条目和改写仍归原账号。
+
+首包收录 1,319 条外部案例和 355 张本地封面。其余封面沿用作者提供的远程地址，浏览器显示这些封面时需要联网。后台原有的「灵感上新」开关仍控制定时同步，关闭上新时仍能浏览本地内容包。
+
+## 单独更新图库
+
+在官方部署目录执行以下可选命令，刷新页面后查看。更新器从公共 GitHub 仓库读取版本清单，只在内容发生变化时下载 ZIP。大小、SHA-256 和包结构全部通过校验后才切换目录。下载失败时命令返回错误，当前图库可继续使用。
+
+```bash
+docker compose -f docker-compose.deploy.yml exec -T web canvas-inspiration-update
+```
+
+管理员单独选择的内容版本会保留到后续重启。一直使用镜像配套内容的站点随新镜像切换。数据卷保留上一个选中的版本，可用以下命令回退。
+
+```bash
+docker compose -f docker-compose.deploy.yml exec -T web canvas-web-entrypoint rollback-inspirations
+```
+
+离线服务器可以在联网机器下载该版本的包，核对发行清单中的 SHA-256 后将文件带到服务器，运行 `docker compose -f docker-compose.deploy.yml exec -T web canvas-web-entrypoint install-inspirations "$SHA256" < inspiration-content-v1.zip`。
+
+## 源码构建
+
+`cd web && bun run dev`、`bun run build` 使用同一份 `inspiration-content.lock.json`。仓库保留一份冻结的首包用于源码 ZIP、浅克隆和 fork 离线启动。后续版本从锁定的 Release 获取并缓存于 `.local/cache/inspiration-content/`。离线构建后续版本时可先运行 `bun scripts/inspiration-content.mjs prepare --archive /path/to/inspiration-content-v1.zip`。普通静态构建会把已校验的 JSON 和封面写入 `dist`，可直接部署。
+
+## 维护者发布
+
+1. 在 `web/` 下准备当前包，再刷新需要的来源。`--out` 使用专用工作目录。按需更新 `scripts/data/inspiration-prompts-zh.json` 中的译稿，并核对来源授权与署名。
+
+```bash
+work=../.local/inspiration-release
+bun scripts/inspiration-content.mjs prepare --out "$work/content"
+bun scripts/import-inspirations.mjs --out "$work/content" --only seedance
+```
+
+2. 设定版本号并生成包和新锁文件。同日多次发布可以在日期末尾加 `.1`、`.2`。`repository` 是实际发布资产的 GitHub 公共仓库。维护高频内容的项目可将它指向独立的资产仓库。仍在使用旧 Host Updater 的站点只检查最近 30 个 Release，分仓可为这些站点保留产品版本的发现入口。
+
+```bash
+version=$(date -u +%Y.%m.%d)
+repository=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+bun scripts/inspiration-content.mjs pack --input "$work/content" \
+  --out "$work/inspiration-content-v1.zip" --version "$version" \
+  --repository "$repository" --write-lock "$work/next.lock.json"
+bun scripts/inspiration-content.mjs prepare --offline --archive "$work/inspiration-content-v1.zip" \
+  --lock "$work/next.lock.json" --out "$work/verified"
+```
+
+3. 先发布带唯一标签的内容资产，再把生成的 `next.lock.json` 作为 `web/inspiration-content.lock.json` 提交评审。合并到默认分支后，站点即可单独更新。内容发行使用预发行标记，GitHub 的 Latest 继续指向应用版本。
+
+```bash
+gh release create "inspirations-v1-$version" --repo "$repository" --prerelease --latest=false \
+  --title "影策灵感内容 $version" --notes "目录与署名见包内 inspirations/manifest.json 和 credits.txt。" \
+  "$work/inspiration-content-v1.zip" "$work/inspiration-content-v1.zip.sha256"
+```
+
+普通 fork 默认使用官方内容。希望运营自己更新频道的维护者可在构建 Web 镜像时设置 `INSPIRATION_CONTENT_REPOSITORY=owner/repo` 这个构建参数，使更新命令读取 fork 默认分支的锁文件。使用该镜像的部署者沿用原有配置。

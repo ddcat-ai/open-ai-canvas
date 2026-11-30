@@ -15,7 +15,7 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-const skillStatusDisabled = 0
+const skillStatusDisabled = model.SkillStatusDisabled
 
 type AdminSkillListRequest struct {
 	Page       int
@@ -121,9 +121,9 @@ func (s *Service) AdminSkills(actor *model.User, req AdminSkillListRequest) (*Ad
 	}
 	req.Keyword = strings.TrimSpace(req.Keyword)
 	switch req.Status {
-	case "", "enabled", "disabled":
+	case "", "enabled", "disabled", "retired":
 	default:
-		return nil, kernel.BadAuthRequest("状态筛选仅支持 enabled 或 disabled")
+		return nil, kernel.BadAuthRequest("状态筛选仅支持 enabled、disabled 或 retired")
 	}
 	switch req.SourceType {
 	case "", "builtin", "markdown", "zip", "github":

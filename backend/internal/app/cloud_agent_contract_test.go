@@ -153,7 +153,7 @@ func TestCloudAgentCanvasSummaryReportsOmittedFocusedNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := cloudAgentCanvasSummaryWithOmitted(&model.CanvasProject{PayloadJSON: string(raw)}, 4, "focus")
+	summary, err := cloudAgentCanvasCatalog(&model.CanvasProject{PayloadJSON: string(raw)}, CloudAgentRequest{FocusNodeOmittedCount: 4, FocusNodeIDs: []string{"focus"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +164,134 @@ func TestCloudAgentCanvasSummaryReportsOmittedFocusedNodes(t *testing.T) {
 	selection := result["selection"].(map[string]any)
 	if selection["omittedFocusCount"] != float64(4) || !strings.Contains(stringValue(selection["note"]), "4 个节点未附带") {
 		t.Fatalf("selection overflow count was not disclosed: %+v", selection)
+	}
+}
+
+func TestCloudAgentEmptyDramaCanvasStartsWithProjectIdentity(t *testing.T) {
+	for _, linked := range []bool{true, false} {
+		t.Run(fmt.Sprint(linked), func(t *testing.T) {
+			service, db, _, _ := creationTestService(t)
+			canvas := model.CanvasProject{ID: "agent-canvas", UserID: "user", ProjectID: "production", Title: "精修画布", PayloadJSON: `{"nodes":[],"connections":[]}`}
+			if err := db.Create(&model.Project{ID: canvas.ProjectID, UserID: canvas.UserID, Name: "序章"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Create(&canvas).Error; err != nil {
+				t.Fatal(err)
+			}
+			if linked {
+				if err := db.Create(&model.DramaProduction{ProjectID: canvas.ProjectID, UserID: canvas.UserID, Status: model.DramaStatusPaused}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			request := agentTestRequest()
+			request.DramaLinked = !linked
+			run, err := service.CreateCloudAgentRun(canvas.UserID, request, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, state := agentInterjectionState(t, service, run.ID)
+			for _, message := range state.Canonical.Messages {
+				if message[cloudAgentContextSourceKey] != "canvas_catalog" {
+					continue
+				}
+				var catalog struct {
+					TotalNodes int               `json:"totalNodes"`
+					Workspace  map[string]string `json:"workspace"`
+				}
+				_, data, found := strings.Cut(stringValue(message["content"]), "\n")
+				if !found || json.Unmarshal([]byte(data), &catalog) != nil || catalog.TotalNodes != 0 || state.Request.DramaLinked != linked {
+					t.Fatalf("invalid empty canvas catalog: %s", data)
+				}
+				if linked && (catalog.Workspace["kind"] != "drama_refinement_canvas" || catalog.Workspace["projectId"] != canvas.ProjectID || catalog.Workspace["projectReadTool"] != "drama_get_context") || !linked && catalog.Workspace != nil {
+					t.Fatalf("wrong project identity: %v (linked %t)", catalog.Workspace, linked)
+				}
+				return
+			}
+			t.Fatal("missing opening canvas catalog")
+		})
+	}
+}
+
+func TestCloudAgentCanvasSummaryIndexesStoryboardsOutsideFocusedCatalog(t *testing.T) {
+	nodes := []map[string]any{
+		{"id": "actor", "type": "text", "metadata": map[string]any{"workflowKind": "character"}},
+		{"id": "linked", "type": "script", "title": "已连接的分镜"},
+		{"id": "selected", "type": "script", "title": "另一个焦点"},
+		{"id": "table", "type": "batch-table", "title": "私人批量表"},
+	}
+	for index := 0; index < 10; index++ {
+		rows := make([]map[string]any, index)
+		for row := range rows {
+			rows[row] = map[string]any{"id": fmt.Sprintf("row-%d", row), "imageGenerationPrompt": "镜头正文不可进入索引"}
+		}
+		nodes = append(nodes, map[string]any{
+			"id": fmt.Sprintf("remote-%d", index), "type": "script", "title": strings.Repeat("镜", 100),
+			"metadata": map[string]any{"storyboard": map[string]any{"rows": rows}},
+		})
+	}
+	raw, err := json.Marshal(map[string]any{"nodes": nodes, "connections": []map[string]any{{"fromNodeId": "actor", "toNodeId": "linked"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas := &model.CanvasProject{PayloadJSON: string(raw)}
+	summary, err := cloudAgentCanvasSummary(canvas, "actor", "selected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		TotalNodes         int              `json:"totalNodes"`
+		Nodes              []map[string]any `json:"nodes"`
+		IncludedNodes      int              `json:"includedNodes"`
+		StoryboardIndex    []map[string]any `json:"storyboardIndex"`
+		OmittedStoryboards int              `json:"omittedStoryboards"`
+	}
+	if err := json.Unmarshal([]byte(summary), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if catalog.TotalNodes != len(nodes) || catalog.IncludedNodes != 3 || len(catalog.Nodes) != 3 || catalog.Nodes[0]["id"] != "actor" || catalog.Nodes[1]["id"] != "selected" || catalog.Nodes[2]["id"] != "linked" {
+		t.Fatalf("局部节点或计数错误: %s", summary)
+	}
+	if len(catalog.StoryboardIndex) != 8 || catalog.OmittedStoryboards != 2 || strings.Contains(summary, "镜头正文不可进入索引") || strings.Contains(summary, "私人批量表") {
+		t.Fatalf("分镜索引范围或正文投影错误: %s", summary)
+	}
+	for index, item := range catalog.StoryboardIndex {
+		if len(item) != 3 || item["id"] != fmt.Sprintf("remote-%d", index) || item["rowCount"] != float64(index) || item["title"] != strings.Repeat("镜", 80)+"..." {
+			t.Fatalf("分镜索引条目 %d 错误: %#v", index, item)
+		}
+	}
+	global, err := cloudAgentCanvasSummary(canvas)
+	if err != nil || strings.Contains(global, `"storyboardIndex"`) || strings.Contains(global, `"omittedStoryboards"`) {
+		t.Fatalf("全局目录意外携带焦点索引: %s, %v", global, err)
+	}
+}
+
+func TestCloudAgentCanvasSummaryIndexesStoryboardOmittedByNeighborhoodLimit(t *testing.T) {
+	nodes := []map[string]any{{"id": "focus", "type": "text"}}
+	var edges []map[string]any
+	for index := 1; index < cloudAgentCanvasSummaryMaxNodes; index++ {
+		id := fmt.Sprintf("neighbor-%d", index)
+		nodes = append(nodes, map[string]any{"id": id, "type": "text"})
+		edges = append(edges, map[string]any{"fromNodeId": "focus", "toNodeId": id})
+	}
+	nodes = append(nodes, map[string]any{"id": "story", "type": "script", "metadata": map[string]any{"storyboard": map[string]any{"rows": []any{map[string]any{"id": "row-1"}, "非结构化记录", nil}}}})
+	edges = append(edges, map[string]any{"fromNodeId": "focus", "toNodeId": "story"})
+	raw, err := json.Marshal(map[string]any{"nodes": nodes, "connections": edges})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := cloudAgentCanvasSummary(&model.CanvasProject{PayloadJSON: string(raw)}, "focus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		IncludedNodes   int              `json:"includedNodes"`
+		StoryboardIndex []map[string]any `json:"storyboardIndex"`
+	}
+	if err := json.Unmarshal([]byte(summary), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if catalog.IncludedNodes != cloudAgentCanvasSummaryMaxNodes || len(catalog.StoryboardIndex) != 1 || catalog.StoryboardIndex[0]["id"] != "story" || catalog.StoryboardIndex[0]["rowCount"] != float64(1) {
+		t.Fatalf("超出节点上限的邻接分镜应保留可读取行数: %s", summary)
 	}
 }
 
@@ -304,7 +432,7 @@ func TestCloudAgentAnnotationRenderFeedsControlledTransientReference(t *testing.
 		t.Fatal(err)
 	}
 	args := cloudAgentMediaArgs{Mode: "image", Prompt: "按标注编辑", SnapshotHash: cloudAgentMediaContentHash(doc), NodeID: "result-image", Title: "编辑结果", Size: "1:1", ReferenceTransientIDs: []string{refID}}
-	_, _, refs, err := cloudAgentMediaDocument(s.repo, "user", canvas.ID, args, state.TransientReferences)
+	_, _, refs, err := cloudAgentMediaDocument(s.repo, "user", canvas.ID, &args, state.TransientReferences)
 	if err != nil {
 		t.Fatal(err)
 	}

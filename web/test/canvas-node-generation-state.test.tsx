@@ -132,6 +132,13 @@ describe("画布节点失败态按下一步动作分类", () => {
         expect(markup).not.toContain("重新获取");
     });
 
+    test("上游完成但旧协议漏读视频地址时可以取回原任务", () => {
+        const metadata = { status: "error", taskId: "video-task", taskStatus: "failed", errorDetails: "声明式协议已完成但没有返回结果" } as const;
+        expect(canvasNodeCanResyncTask(metadata, CanvasNodeType.Video)).toBe(true);
+        expect(canvasNodeCanResyncTask(metadata, CanvasNodeType.Image)).toBe(false);
+        expect(renderNode(metadata, CanvasNodeType.Video)).toContain("视频结果待取回");
+    });
+
     test("可重新获取的判定只认后端没确认失败的任务", () => {
         expect(canvasNodeCanResyncTask({ status: "error", taskId: "task", taskStatus: "running" })).toBe(true);
         expect(canvasNodeCanResyncTask({ status: "error", taskId: "task", taskStatus: "queued" })).toBe(true);

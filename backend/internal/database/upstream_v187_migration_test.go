@@ -39,8 +39,8 @@ func TestUpstreamV187MigrationIdentities(t *testing.T) {
 			t.Fatalf("missing migration %d", want.version)
 		}
 	}
-	if CurrentSchemaVersion != 119 {
-		t.Fatalf("CurrentSchemaVersion = %d, want 119", CurrentSchemaVersion)
+	if CurrentSchemaVersion < 119 {
+		t.Fatalf("CurrentSchemaVersion = %d, want at least 119", CurrentSchemaVersion)
 	}
 }
 

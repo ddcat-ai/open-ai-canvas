@@ -176,7 +176,7 @@ def pg_query(container, query):
     return output.decode().strip()
 
 
-def database_inventory(container, projection=None):
+def database_inventory(container, projection=None, new_mcp_templates=()):
     version = int(pg_query(container, "SHOW server_version_num"))
     ledger = json.loads(pg_query(container, """
 SELECT COALESCE(json_agg(t ORDER BY version), '[]'::json)
@@ -201,9 +201,13 @@ FROM information_schema.columns WHERE table_schema='public' AND table_name='""" 
         )
         # Hash only original columns inside PostgreSQL; no user or financial row leaves the database.
         quoted = ", ".join('"' + column.replace('"', '""') + '"' for column in columns)
+        table_sql = '"' + table.replace('"', '""') + '"'
+        if table == "mcp_server_templates" and new_mcp_templates:
+            placeholders = ", ".join("'" + name.replace("'", "''") + "'" for name in new_mcp_templates)
+            table_sql += " WHERE id NOT IN (" + placeholders + ")"
         metric = json.loads(pg_query(container, """
 WITH rows AS (
-  SELECT md5(to_jsonb(t)::text) AS h FROM (SELECT """ + quoted + ' FROM "' + table.replace('"', '""') + """") t
+  SELECT md5(to_jsonb(t)::text) AS h FROM (SELECT """ + quoted + " FROM " + table_sql + """) t
 )
 SELECT json_build_object('count', COUNT(*), 'hash', md5(COALESCE(string_agg(h, '' ORDER BY h), '')))
 FROM rows
@@ -652,32 +656,35 @@ def rehearse(args):
         )
         before = database_inventory(pg, previous["database"]["businessDigests"])
         require(before == previous["database"], "Restored database differs from the backup snapshot")
-        report["before"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "check"))
+        report["before"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "status"))
+        original_ledger = previous["database"]["ledger"]
+        original_version = report["before"]["current"]
+        original_identities = {row["version"]: (row["name"], row["checksum"]) for row in original_ledger}
+        require(
+            original_version == 119 and report["before"].get("yingceCurrent") == 5
+            and original_identities.get(72) == ("subscription_plans", "sha256:mirror-subscription-plans-v55")
+            and original_identities.get(119) == ("cloud_agent_history_archives", "sha256:cloud-agent-history-archives-v110-20261123"),
+            "This rehearsal accepts the released fused 119/5 ledger. Old-site ledger conversion and feature review require a separate rehearsal",
+        )
+        # Migration 128 may insert four templates. Compare every existing row,
+        # including local overrides using the same IDs as the built-in templates.
+        seed_ids = {"builtin-exa", "builtin-va-collections", "builtin-brollvia", "builtin-mapbox"}
+        existing_ids = set(json.loads(pg_query(pg, "SELECT COALESCE(json_agg(id), '[]'::json) FROM mcp_server_templates")))
+        new_templates = sorted(seed_ids - existing_ids)
         compose("run", "--rm", "--no-deps", names["migrate"], "up")
         report["after"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "verify"))
-        CONFIG_CHECK.validate_schema_status(report["after"])
-        after = database_inventory(pg, previous["database"]["businessDigests"])
-        original_ledger = previous["database"]["ledger"]
-        original_version = max((row["version"] for row in original_ledger), default=0)
+        require(CONFIG_CHECK.validate_schema_status(report["after"])["state"] == "ready",
+                "Migrated ledgers do not match the custom release manifest")
+        current_ids = set(json.loads(pg_query(pg, "SELECT COALESCE(json_agg(id), '[]'::json) FROM mcp_server_templates")))
+        require(current_ids == existing_ids | seed_ids, "Unexpected MCP template changes after migration")
+        after = database_inventory(pg, previous["database"]["businessDigests"], new_templates)
         retained_ledger = [row for row in after["ledger"] if row["version"] <= original_version]
         require(retained_ledger == original_ledger, "Migration rewrote a published ledger record")
         require(after["postgresMajor"] == original_major, "Rehearsal database major unexpectedly changed")
         require(after["businessDigests"] == previous["database"]["businessDigests"], "An original business row or column changed; inspect the rehearsal privately")
         report["businessDataPreserved"] = True
         report["originalBusinessTableCount"] = len(previous["database"]["businessDigests"])
-        report["smsConversion"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "migrate-sms-settings"))
-        report["compatibility"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "check"))
-        policy = json.loads((SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8")).get("legacyUpgrade", {})
-        report["featureReview"] = legacy_feature_review(report["compatibility"], policy)
-        for module in report["featureReview"]["modulesRequiringCompatibility"]:
-            report["blockingChecks"].append("Existing legacy feature requires compatibility implementation and acceptance: " + module)
-        if report["featureReview"]["unclassifiedLegacyReviewRequired"]:
-            report["blockingChecks"].append("Unclassified or incomplete legacy feature checks require compatibility review")
-        if report["featureReview"]["pendingPreservationModules"]:
-            report["remainingChecks"].append(
-                "Preserve and accept the remaining legacy modules: "
-                + ", ".join(report["featureReview"]["pendingPreservationModules"])
-            )
+        report["newMCPTemplates"] = new_templates
         report["databaseRehearsalPassed"] = True
         report["success"] = True
         return report

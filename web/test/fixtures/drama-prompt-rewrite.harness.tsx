@@ -29,7 +29,7 @@ const { defaultConfig, createModelChannel, useConfigStore } = await import("@/st
 const channel = createModelChannel({ id: "text-channel", scope: "system", models: ["text-model"], modelCosts: [{ model: "text-model", capability: "text", billingMode: "fixed_request", unitPriceMicrocredits: 0 }] });
 const config = { ...defaultConfig, channels: [channel] };
 const model = { channelId: channel.id, modelKey: "text-model" };
-const segment = { id: "segment-1", revision: 1, request: { seconds: 5, header: "参考图1：主角", promptMaxChars: 500, references: [{ label: "参考图1", name: "主角" }] } } as DramaSegment;
+const segment = { id: "segment-1", revision: 1, request: { seconds: 5, header: "参考图1：主角", promptMaxChars: 500, references: [{ label: "参考图1", name: "主角", sent: true }] } } as DramaSegment;
 
 test("候选保留原稿、按新要求继续修改、显式采用及过期结果阻止覆盖", async () => {
     useConfigStore.setState({ config });
@@ -186,6 +186,20 @@ test("空结果、超长结果、越界引用和模型不可用明确失败", as
         upstream.mockRejectedValue(new Error("渠道不可用"));
         await expect(rewriteDramaVideoPrompt(input)).rejects.toThrow("渠道不可用");
         await expect(rewriteDramaVideoPrompt({ ...input, model: { channelId: "missing", modelKey: "missing" } })).rejects.toThrow("文本模型不可用");
+    } finally {
+        upstream.mockRestore();
+    }
+});
+
+test("按附件发送图片时只向改写模型提供名称和发送状态，拒绝候选中的编号", async () => {
+    const references = [{ castId: "cast-1", label: "参考图1", name: "雨衣造型", kind: "character" as const, sent: true }];
+    const current = { ...segment, request: { ...segment.request, referenceAttachmentsOnly: true, header: "随附参考图：雨衣造型", references } };
+    const input = { projectId: "project-1", episodeId: "episode-1", segment: current, prompt: "雨衣造型的林夏侧身。", instruction: "改为近景", model, config, signal: new AbortController().signal };
+    const upstream = spyOn(generation, "runBackendGenerationTask").mockResolvedValueOnce({ text: "雨衣造型的林夏侧身，切近景。" }).mockResolvedValueOnce({ text: "@图片 1转身。" });
+    try {
+        await expect(rewriteDramaVideoPrompt(input)).resolves.toContain("雨衣造型");
+        expect(JSON.parse(upstream.mock.calls[0][0].prompt).references).toEqual([{ name: "雨衣造型", sent: true }]);
+        await expect(rewriteDramaVideoPrompt(input)).rejects.toThrow("按资产名称重新修改");
     } finally {
         upstream.mockRestore();
     }

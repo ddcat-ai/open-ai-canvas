@@ -56,7 +56,7 @@ beforeEach(() => {
     useModelCatalogStore.setState({ status: "ready" });
 });
 
-async function mount(initial = "picker-test::image-a", settings: { config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; catalogSource?: "provided" } = {}) {
+async function mount(initial = "picker-test::image-a", settings: { config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; catalogSource?: "provided"; startClosed?: boolean } = {}) {
     const changes: string[] = [];
     function Harness() {
         const [value, setValue] = useState(initial);
@@ -89,7 +89,7 @@ async function mount(initial = "picker-test::image-a", settings: { config?: type
         ),
     );
     const trigger = host.querySelector<HTMLButtonElement>("button")!;
-    await act(async () => trigger.click());
+    if (!settings.startClosed) await act(async () => trigger.click());
     return { trigger, changes };
 }
 function menu() {
@@ -156,4 +156,38 @@ test("已成功读取的空目录仍保留原有缺少配置回调", async () =>
     expect(menu().querySelector('[role="option"]')).toBeNull();
     expect(button("重新加载")).toBeUndefined();
     expect(changes).toEqual([]);
+});
+
+test("模型菜单仅在打开时计算目录，键盘重新打开定位到新选中的模型", async () => {
+    let otherModelLabelReads = 0;
+    const [selectedModel, otherModel] = channel.modelCosts!;
+    const measuredChannel = {
+        ...channel,
+        modelCosts: [
+            selectedModel,
+            {
+                ...otherModel,
+                get displayName() {
+                    otherModelLabelReads++;
+                    return otherModel.displayName;
+                },
+            },
+        ],
+    };
+    const { trigger, changes } = await mount(undefined, { config: { ...config, channels: [measuredChannel] }, startClosed: true });
+
+    expect(otherModelLabelReads).toBe(0);
+    await act(async () => trigger.click());
+    expect(otherModelLabelReads).toBeGreaterThan(0);
+    expect(button("线路A").getAttribute("aria-selected")).toBe("true");
+    await click("分组B");
+    await click("线路B");
+    expect(changes).toEqual(["picker-test::image-b"]);
+    expect(document.querySelector(".canvas-model-picker-menu")).toBeNull();
+
+    await act(async () => trigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as unknown as KeyboardEvent));
+    expect(button("线路B").getAttribute("aria-selected")).toBe("true");
+    await act(async () => menu().dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as KeyboardEvent));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
 });

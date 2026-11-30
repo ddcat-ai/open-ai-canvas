@@ -27,6 +27,21 @@ export const AGENT_TOOL_NAMES = [
     "drama_adopt_canvas_media",
     "drama_get_context",
     "drama_shot_read",
+    "drama_studio_read",
+    "drama_settings_update",
+    "drama_open_view",
+    "drama_model_list",
+    "drama_episode_create",
+    "drama_chapter_read",
+    "drama_chapter_update",
+    "workspace_read",
+    "workspace_open",
+    "workspace_page_control",
+    "workspace_form_action",
+    "workspace_canvas_create",
+    "drama_project_create",
+    "admin_channel_read",
+    "admin_channel_update",
     "drama_shot_update",
     "finish_run",
     "generate_media",
@@ -57,6 +72,15 @@ export type AgentToolMetadataEntry = {
 };
 
 export const AGENT_TOOL_METADATA: Record<string, AgentToolMetadataEntry> = {
+    workspace_form_action: { summary: ({ pending }) => (pending ? "准备操作页面控件" : "页面操作已获准"), failureMessage: "页面操作未获准" },
+    workspace_page_control: { summary: ({ pending }) => (pending ? "定位页面控件" : "已请求操作当前页面"), failureMessage: "页面操作失败" },
+    drama_model_list: { summary: ({ pending }) => (pending ? "查询作品可用模型" : "已读取作品模型目录"), failureMessage: "读取作品模型目录失败" },
+    workspace_read: { summary: ({ pending }) => (pending ? "查询工作区" : "已查询工作区"), failureMessage: "查询工作区失败" },
+    workspace_open: { summary: ({ pending }) => (pending ? "定位目标页面" : "已请求打开页面"), failureMessage: "打开页面失败" },
+    workspace_canvas_create: { summary: ({ pending }) => (pending ? "准备新建个人画布" : "个人画布已创建"), failureMessage: "创建个人画布失败" },
+    drama_project_create: { summary: ({ pending }) => (pending ? "准备创建短剧作品" : "短剧作品已创建，正文已写入制作台"), failureMessage: "创建短剧作品失败" },
+    admin_channel_read: { summary: ({ pending }) => (pending ? "查询系统渠道" : "已读取系统渠道"), failureMessage: "查询系统渠道失败" },
+    admin_channel_update: { summary: ({ pending }) => (pending ? "准备修改系统渠道" : "系统渠道已更新"), failureMessage: "系统渠道修改失败" },
     canvas_list_node_types: { summary: "已读取可用节点类型", failureMessage: "获取可用节点类型失败" },
     // 清单 ≠ 画面：这个工具只读到节点存在/类型/标题/规模。说成"已读取当前画布"会被读成看过图。
     canvas_get_state: { summary: "已读取画布清单（未查看画面）", failureMessage: "获取画布清单失败" },
@@ -71,7 +95,13 @@ export const AGENT_TOOL_METADATA: Record<string, AgentToolMetadataEntry> = {
     drama_get_context: { summary: "已读取短剧设定与分集", failureMessage: "读取短剧信息失败" },
     drama_adopt_canvas_media: { summary: ({ pending }) => (pending ? "准备采用到短剧" : "已采用到短剧，成为新的当前版本"), failureMessage: "采用到短剧失败" },
     drama_shot_read: { summary: ({ pending }) => (pending ? "准备读取当前短剧分镜" : "已读取最新短剧分镜"), failureMessage: "读取短剧分镜失败" },
+    drama_studio_read: { summary: ({ pending }) => (pending ? "正在读取制作进度和参数" : "已读取制作进度和参数"), failureMessage: "读取作品制作信息失败" },
+    drama_settings_update: { summary: ({ pending }) => (pending ? "准备修改全剧制作参数" : "已保存全剧制作参数"), failureMessage: "保存制作参数失败" },
+    drama_open_view: { summary: ({ pending }) => (pending ? "正在定位制作页面" : "已向制作台发送跳转请求"), failureMessage: "定位制作页面失败" },
     drama_shot_update: { summary: ({ pending }) => (pending ? "准备修改短剧分镜" : "短剧分镜已保存，本段提示词与视频需重新确认"), failureMessage: "短剧分镜未保存" },
+    drama_episode_create: { summary: ({ pending }) => (pending ? "准备新增短剧集" : "短剧集已创建并写入正文"), failureMessage: "新增短剧集失败" },
+    drama_chapter_read: { summary: ({ pending }) => (pending ? "准备读取章节目录" : "已读取章节目录"), failureMessage: "读取章节目录失败" },
+    drama_chapter_update: { summary: ({ pending }) => (pending ? "准备修改章节正文" : "章节正文已保存"), failureMessage: "章节正文未保存" },
     generate_media: { summary: ({ pending, detail }) => (pending ? "准备创建媒体节点并生成" : field(detail, "eventType") === "tool_completed" ? "生成结果已回写画布节点" : "媒体节点已创建，生成任务已提交"), failureMessage: "媒体生成未完成" },
     // 批量生成：一次审批，后台并发提交；回执里是本批的完成情况。
     generate_media_batch: {
@@ -182,8 +212,12 @@ function toolArguments(detail?: unknown) {
  * 未登记的工具落 `other`（"其他操作"）：兜底不能让任何工具看起来像在写画布。
  */
 export function agentToolCategory(toolName: string, detail?: unknown): AgentToolCategory {
-    if (toolName === "drama_shot_read") return "read";
-    if (toolName === "drama_shot_update") return "operate";
+    if (["workspace_read", "admin_channel_read", "drama_model_list", "drama_chapter_read"].includes(toolName)) return "read";
+    if (["workspace_open", "workspace_page_control", "workspace_form_action", "admin_channel_update"].includes(toolName)) return "operate";
+    if (toolName === "workspace_canvas_create") return "create";
+    if (toolName === "drama_project_create") return "create";
+    if (toolName === "drama_shot_read" || toolName === "drama_studio_read") return "read";
+    if (toolName === "drama_shot_update" || toolName === "drama_settings_update" || toolName === "drama_open_view") return "operate";
     if (AGENT_VISION_TOOLS.has(toolName)) return "vision";
     if (AGENT_CANVAS_READ_TOOLS.has(toolName) || AGENT_INFO_READ_TOOLS.has(toolName)) return "read";
     if (AGENT_CREATE_TOOLS.has(toolName)) return "create";
@@ -204,12 +238,85 @@ export function isAgentCanvasReadTool(toolName: string): boolean {
 }
 
 export function agentToolCategoryLabel(toolName: string, category: AgentToolCategory): string {
+    if (toolName === "workspace_open") return "打开页面";
+    if (toolName === "workspace_page_control" || toolName === "workspace_form_action") return "操作页面";
+    if (toolName === "workspace_canvas_create") return "新建画布";
+    if (toolName === "drama_project_create") return "创建短剧作品";
+    if (toolName === "admin_channel_update") return "配置渠道";
     if (toolName === "drama_shot_update") return "修改分镜";
+    if (toolName === "drama_settings_update") return "修改制作参数";
+    if (toolName === "drama_open_view") return "打开制作页面";
     if (category === "vision") return "查看画面";
     if (category === "read") return AGENT_CANVAS_READ_TOOLS.has(toolName) ? "读取清单" : "读取信息";
     if (category === "create") return "创建节点";
     if (category === "operate") return "修改画布";
     return "其他操作";
+}
+
+export const agentPageReceiptTools = new Set([
+    "workspace_read",
+    "workspace_open",
+    "workspace_page_control",
+    "workspace_form_action",
+    "workspace_canvas_create",
+    "admin_channel_read",
+    "admin_channel_update",
+    "drama_model_list",
+    "drama_open_view",
+    "drama_settings_update",
+    "drama_shot_update",
+    "drama_episode_create",
+    "drama_chapter_read",
+    "drama_chapter_update",
+]);
+
+export function agentPageReceiptLines(tool: string, detail: unknown): string[] {
+    const payload = record(detail);
+    const result = record(payload.result);
+    if (!agentPageReceiptTools.has(tool) || (payload.eventType !== "tool_completed" && payload.eventType !== "page_observation")) return [];
+    const lines: string[] = [];
+    if (result.cacheReplay === true) lines.push("沿用了刚才查到的信息");
+    if (typeof result.title === "string") lines.push(humanizeAgentText(result.title));
+    if (typeof result.summary === "string") lines.push(humanizeAgentText(result.summary));
+    if (typeof result.message === "string" && !lines.includes(result.message)) lines.push(humanizeAgentText(result.message));
+    if (result.reachability === "not_tested") lines.push("公网访问地址还没有验证");
+    if (typeof result.sourceFormat === "string") lines.push(`内容类型：${sourceFormatLabel(result.sourceFormat)}`);
+    if (Array.isArray(result.options)) {
+        lines.push(`找到 ${result.options.length} 个可用模型`);
+        for (const entry of result.options.slice(0, 5)) {
+            const option = record(entry);
+            if (typeof option.label === "string") lines.push([humanizeAgentText(option.label), typeof option.priceLabel === "string" ? option.priceLabel : ""].filter(Boolean).join(" · "));
+        }
+    }
+    if (Array.isArray(result.channels)) lines.push(`找到 ${result.total ?? result.channels.length} 个可用模型渠道`);
+    if (Array.isArray(result.canvases)) lines.push(`找到 ${result.total ?? result.canvases.length} 个个人画布`);
+    if (Array.isArray(result.entries)) {
+        const consumed = typeof result.consumedMicrocredits === "number" ? result.consumedMicrocredits / 1_000_000 : undefined;
+        const refunded = typeof result.refundedMicrocredits === "number" ? result.refundedMicrocredits / 1_000_000 : undefined;
+        lines.push(`读取了 ${result.total ?? result.entries.length} 条消费与退款记录`);
+        if (consumed !== undefined) lines.push(`消费 ${consumed.toFixed(6)} 积分${refunded ? `，退款 ${refunded.toFixed(6)} 积分` : ""}`);
+        if (result.truncated === true) lines.push("记录较多，只展示最近 200 条");
+    }
+    if (result.pages) lines.push(`可以进入 ${Object.keys(record(result.pages)).length} 个页面`);
+    const items = record(result.preview).items;
+    for (const item of Array.isArray(items) ? items : []) {
+        const data = record(item);
+        if (typeof data.nodeTitle === "string" && !lines.includes(data.nodeTitle)) lines.push(humanizeAgentText(data.nodeTitle));
+        if (Array.isArray(data.details)) lines.push(...data.details.filter((entry): entry is string => typeof entry === "string").map(humanizeAgentText));
+    }
+    if (typeof payload.navigation === "string") lines.push(humanizeAgentText(payload.navigation));
+    return lines;
+}
+
+export function sourceFormatLabel(value: string): string {
+    return { novel: "小说原文", script: "剧本正文", storyboard: "已有分镜" }[value] || value;
+}
+
+export function humanizeAgentText(value: string): string {
+    return value
+        .replace(/sourceFormat\s*[:=]\s*script/gu, "内容类型：剧本正文")
+        .replace(/sourceFormat\s*[:=]\s*novel/gu, "内容类型：小说原文")
+        .replace(/sourceFormat\s*[:=]\s*storyboard/gu, "内容类型：已有分镜");
 }
 
 type ToolStatus = "completed" | "failed" | "noop" | "rejected" | "pending" | "retrying";

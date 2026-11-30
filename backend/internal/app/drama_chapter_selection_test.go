@@ -1,11 +1,40 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
 )
+
+func TestDramaAutoPlanUsesOriginalChapterNumbers(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	settings := DramaSettings{Models: fakeDramaModels, EpisodeMode: DramaEpisodeModeAuto, MediaMode: DramaMediaManual}
+	chapters := []DramaChapterInput{{Title: "预留", Text: "甲"}, {Title: "二", Text: "乙"}, {Title: "三", Text: "丙"}, {Title: "四", Text: "丁"}}
+	summary, err := svc.CreateDrama("usr-drama", CreateDramaRequest{Name: "分集顺序", Start: true, Settings: settings, Chapters: chapters, SelectedChapters: []int{1, 2, 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := summary.Project.ID
+	runDramaTicks(t, svc, project, 12)
+	episodes, err := svc.repo.DramaEpisodes(project)
+	if err != nil || len(episodes) != 3 || fake.byKind["plan"] != 1 {
+		t.Fatalf("planned episodes: %+v, %v", episodes, err)
+	}
+	outline, err := svc.repo.DramaChapterOutline(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, episode := range episodes {
+		if !slices.Equal(decodeStringList(episode.ChapterIDsJSON), []string{outline[index+1].ID}) {
+			t.Fatalf("episode %d associated with wrong source: %+v", index+1, episode)
+		}
+	}
+	if episodes[2].Synopsis != "丁" {
+		t.Fatalf("fallback synopsis lost its source: %+v", episodes[2])
+	}
+}
 
 // 导入长篇时只选部分章节：未选中的章节原文保存为预留章节，不进入资产提取与分集；之后可在制作台加入。
 func TestDramaSelectedChaptersReserveTheRest(t *testing.T) {

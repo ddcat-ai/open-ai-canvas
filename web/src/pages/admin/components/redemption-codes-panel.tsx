@@ -8,19 +8,22 @@ import { formatCredits } from "@/constant/credits";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { listSubscriptionPlans, type PublicSubscriptionPlan } from "@/services/api/subscriptions";
 import { ApiError } from "@/services/api/request";
-import { createAdminRedeemBatch, disableAdminRedeemBatch, listAdminRedeemBatches, type AdminRedeemCode, type RedeemBatch } from "@/services/api/wallet";
+import { createAdminRedeemBatch, disableAdminRedeemBatch, listAdminRedeemBatches, redeemCapabilityLabel, type AdminRedeemCode, type RedeemAllowedCapability, type RedeemBatch } from "@/services/api/wallet";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, type AdminStatusTone } from "./admin-ui";
 import { Select } from "@/components/ui/base/select";
-import { BatchStatusDistribution, CreateRedeemBatchDrawer, GeneratedCodesModal, RedeemBatchCodesModal } from "./redemption-codes-modals";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
+import { BatchStatusDistribution, CreateRedeemBatchDrawer, GeneratedCodesModal, RedeemBatchCodesDrawer } from "./redemption-codes-modals";
 
 export type RedeemPrizeType = "credits" | "plan";
-export type RedeemFormValues = { prizeType?: RedeemPrizeType; amount?: number | null; count?: number | null; note?: string; expiresAt?: string; planId?: string; specId?: string };
+export type RedeemFormValues = { prizeType?: RedeemPrizeType; amount?: number | null; count?: number | null; note?: string; onePerUser?: boolean; allowedCapability?: RedeemAllowedCapability; expiresAt?: string; planId?: string; specId?: string };
 export type PendingRedeemBatch = {
     prizeType: RedeemPrizeType;
     amountMicrocredits: number;
     count: number;
     totalMicrocredits: number;
     note?: string;
+    onePerUser: boolean;
+    allowedCapability: RedeemAllowedCapability;
     expiresAt?: string;
     planId?: string;
     specId?: string;
@@ -31,7 +34,7 @@ type BatchValidity = "all" | "active" | "expired";
 export type DetailStatus = "all" | "available" | "redeemed" | "expired" | "disabled";
 
 export const MICRO_CREDITS_PER_CREDIT = 1_000_000;
-export const DEFAULT_CREATE_VALUES: RedeemFormValues = { prizeType: "credits", amount: 10, count: 10 };
+export const DEFAULT_CREATE_VALUES: RedeemFormValues = { prizeType: "credits", amount: 10, count: 10, onePerUser: false, allowedCapability: "" };
 export const GENERATED_PREVIEW_LIMIT = 200;
 export const DETAIL_STATUS_LABELS: Record<DetailStatus, string> = {
     all: "全部状态",
@@ -76,9 +79,15 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
         const controller = new AbortController();
         setPrizePlansLoading(true);
         listSubscriptionPlans(controller.signal)
-            .then(({ plans }) => { if (!controller.signal.aborted) setPrizePlans(plans); })
-            .catch((error) => { if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "读取订阅套餐失败"); })
-            .finally(() => { if (!controller.signal.aborted) setPrizePlansLoading(false); });
+            .then(({ plans }) => {
+                if (!controller.signal.aborted) setPrizePlans(plans);
+            })
+            .catch((error) => {
+                if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "读取订阅套餐失败");
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setPrizePlansLoading(false);
+            });
         return () => controller.abort();
     }, [createOpen, message]);
 
@@ -156,7 +165,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
             }
             expiresAt = timestamp.toISOString();
         }
-        const note = values.note?.trim() || undefined;
+        const batchFields = { count, note: values.note?.trim() || undefined, expiresAt, onePerUser: Boolean(values.onePerUser) };
         if (values.prizeType === "plan") {
             const plan = prizePlans.find((item) => item.id === values.planId);
             const spec = plan?.specs.find((item) => item.id === values.specId);
@@ -164,7 +173,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 message.error("请选择可用的套餐和规格");
                 return;
             }
-            setPendingCreate({ prizeType: "plan", amountMicrocredits: 0, count, totalMicrocredits: 0, note, expiresAt, planId: plan.id, specId: spec.id, planName: plan.name, specName: spec.name });
+            setPendingCreate({ prizeType: "plan", amountMicrocredits: 0, totalMicrocredits: 0, ...batchFields, allowedCapability: "", planId: plan.id, specId: spec.id, planName: plan.name, specName: spec.name });
             return;
         }
         const amount = Number(values.amount);
@@ -174,7 +183,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
             message.error("积分面额或生成数量超出可安全处理的范围");
             return;
         }
-        setPendingCreate({ prizeType: "credits", amountMicrocredits, count, totalMicrocredits, note, expiresAt });
+        setPendingCreate({ prizeType: "credits", amountMicrocredits, totalMicrocredits, ...batchFields, allowedCapability: values.allowedCapability || "" });
     };
 
     const createBatch = async () => {
@@ -186,6 +195,8 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 amountMicrocredits: pendingCreate.amountMicrocredits,
                 count: pendingCreate.count,
                 note: pendingCreate.note,
+                onePerUser: pendingCreate.onePerUser,
+                allowedCapability: pendingCreate.allowedCapability,
                 expiresAt: pendingCreate.expiresAt,
                 prizeType: pendingCreate.prizeType,
                 planId: pendingCreate.planId,
@@ -245,20 +256,35 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
     };
 
     const columns: ColumnsType<RedeemBatch> = [
+        { title: "创建时间", dataIndex: "createdAt", width: 120, render: (value: string) => <AdminRecordTime value={value} /> },
         {
             title: "批次",
-            width: 240,
+            width: 210,
             render: (_, batch) => (
-                <div className="min-w-0">
-                    <div className="truncate font-medium">{batch.note || "未备注批次"}</div>
-                    <div className="mt-0.5 text-xs text-foreground/45">{formatTime(batch.createdAt)}</div>
-                </div>
+                <AdminRecordCell
+                    primary={
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <button type="button" className="admin-table-primary-link" onClick={() => setSelectedBatch(batch)}>
+                                {batch.note || "未备注批次"}
+                            </button>
+                            {batch.allowedCapability ? <AdminStatusBadge label={redeemCapabilityLabel(batch.allowedCapability)} tone={batch.allowedCapability === "image" ? "warning" : "info"} /> : null}
+                            {batch.onePerUser ? <AdminStatusBadge label="限兑 1 次" tone="info" /> : null}
+                        </div>
+                    }
+                    secondary={batch.id}
+                />
             ),
         },
-        { title: "单码内容", width: 150, align: "center", render: (_, batch) => batch.prizeType === "plan" ? <span className="text-xs">{[batch.planName, batch.specName].filter(Boolean).join(" · ") || "订阅套餐"}</span> : <span className="font-medium tabular-nums">{formatCredits(batch.amountMicrocredits)} 积分</span> },
-        { title: "总数", dataIndex: "count", width: 80, align: "center", render: (value) => <span className="tabular-nums">{value}</span> },
+        {
+            title: "单码内容",
+            width: 150,
+            align: "right",
+            render: (_, batch) =>
+                batch.prizeType === "plan" ? <span className="text-xs">{[batch.planName, batch.specName].filter(Boolean).join(" · ") || "订阅套餐"}</span> : <span className="font-medium tabular-nums">{formatCredits(batch.amountMicrocredits)} 积分</span>,
+        },
+        { title: "总数", dataIndex: "count", width: 72, align: "right", render: (value) => <span className="tabular-nums">{value}</span> },
         { title: "状态分布", width: 300, align: "center", render: (_, batch) => <BatchStatusDistribution batch={batch} /> },
-        { title: "过期时间", dataIndex: "expiresAt", width: 180, align: "center", render: (value) => (value ? formatTime(value) : <AdminStatusBadge label="永久有效" tone="info" />) },
+        { title: "过期时间", dataIndex: "expiresAt", width: 125, render: (value?: string) => (value ? <AdminRecordTime value={value} /> : <AdminFieldTag>永久有效</AdminFieldTag>) },
         {
             title: "操作",
             width: 220,
@@ -367,7 +393,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                             刷新
                         </Button>
                     }
-                    table={{ className: "app-data-table", rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: batches }}
+                    table={{ className: "app-data-table", rowKey: "id", size: "small", loading, pagination: false, columns, dataSource: batches, tableLayout: "fixed", scroll: { x: 1152 } }}
                     empty={
                         <AdminTableEmpty
                             filtered={hasFilters}
@@ -423,22 +449,10 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                     setGeneratedBatchId("");
                 }}
             />
-            <RedeemBatchCodesModal key={selectedBatch?.id || "closed"} batch={selectedBatch} onClose={() => setSelectedBatch(null)} onBatchChanged={() => reload(page, pageSize)} />
+            <RedeemBatchCodesDrawer key={selectedBatch?.id || "closed"} batch={selectedBatch} onClose={() => setSelectedBatch(null)} onBatchChanged={() => reload(page, pageSize)} />
         </div>
     );
 }
-
-export const emptyBatchSummary: RedeemBatch = {
-    id: "",
-    amountMicrocredits: 0,
-    count: 0,
-    createdBy: "",
-    createdAt: "",
-    availableCount: 0,
-    redeemedCount: 0,
-    disabledCount: 0,
-    expiredCount: 0,
-};
 
 export function renderCodeStatus(status: AdminRedeemCode["status"]) {
     const config: Record<AdminRedeemCode["status"], { label: string; tone: AdminStatusTone }> = {
@@ -458,6 +472,7 @@ export function isMutationResultUncertain(error: unknown) {
 
 function formatBatchDisableImpact(batch: RedeemBatch) {
     const availableCount = batch.availableCount ?? 0;
+    if (batch.prizeType === "plan") return `将禁用当前 ${availableCount} 个可用的套餐兑换码`;
     const affectedMicrocredits = batch.amountMicrocredits * availableCount;
     const total = Number.isSafeInteger(affectedMicrocredits) ? `，面值合计 ${formatCredits(affectedMicrocredits)} 积分` : "";
     return `将禁用当前 ${availableCount} 个可用兑换码（单码 ${formatCredits(batch.amountMicrocredits)} 积分${total}）`;

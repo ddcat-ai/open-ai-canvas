@@ -47,26 +47,32 @@ func (s *Service) EcommerceManagedSkills(actor *model.User) ([]EcommerceManagedS
 	if err != nil {
 		return nil, err
 	}
+	items, err := s.ecommerceAvailableSkills()
+	if err != nil {
+		return nil, err
+	}
+	for index := range items {
+		enabled, set := policy[items[index].ID]
+		items[index].Enabled = !set || enabled
+	}
+	return items, nil
+}
+
+func (s *Service) ecommerceAvailableSkills() ([]EcommerceManagedSkill, error) {
+	items, err := s.ecommerceCuratedSkills()
+	if err != nil {
+		return nil, err
+	}
 	installed, err := s.ecommerceInstalledSkills()
 	if err != nil {
 		return nil, err
 	}
-	result := []EcommerceManagedSkill{}
-	for _, skill := range ecommerceskills.ManagedCatalog() {
-		enabled, exists := policy[skill.ID]
-		if !exists {
-			enabled = true
-		}
-		result = append(result, EcommerceManagedSkill{ManagedSkill: skill, Enabled: enabled})
+	for _, installedSkill := range installed {
+		installedSkill.ManagedSkill.SourceRef = installedSkill.SourceRef
+		installedSkill.SourceSubdir = installedSkill.Subdir
+		items = append(items, EcommerceManagedSkill{ManagedSkill: installedSkill.ManagedSkill, AutoUpdate: installedSkill.AutoUpdate, LastCheckedAt: installedSkill.LastCheckedAt.Format("2006-01-02 15:04 UTC"), SyncError: installedSkill.SyncError})
 	}
-	for _, item := range installed {
-		enabled, exists := policy[item.ID]
-		if !exists {
-			enabled = true
-		}
-		result = append(result, EcommerceManagedSkill{ManagedSkill: item.ManagedSkill, Enabled: enabled, AutoUpdate: item.AutoUpdate, LastCheckedAt: item.LastCheckedAt.Format("2006-01-02 15:04 UTC"), SyncError: item.SyncError})
-	}
-	return result, nil
+	return items, nil
 }
 
 func (s *Service) SetEcommerceManagedSkillEnabled(actor *model.User, id string, enabled bool) error {
@@ -140,12 +146,12 @@ func (s *Service) ecommerceManagedSkillBlock(draft EcommerceDraft, strategy map[
 	}
 	noText := draft.NoText || draft.ImageType == "white" || draft.ImageType == "three-view" || (draft.CreativeOptions != nil && draft.CreativeOptions.TextMode == "none")
 	match := ecommercecatalog.ResolveProduct(category, draft.ProductName)
-	installed, err := s.ecommerceInstalledSkills()
+	available, err := s.ecommerceAvailableSkills()
 	if err != nil {
 		return "", nil, err
 	}
-	catalog := ecommerceskills.ManagedCatalog()
-	for _, item := range installed {
+	catalog := make([]ecommerceskills.ManagedSkill, 0, len(available))
+	for _, item := range available {
 		catalog = append(catalog, item.ManagedSkill)
 	}
 	calls, block := ecommerceskills.SelectCatalog(ecommerceskills.ManagedInput{RootID: match.Node.RootID, Category: ecommerceProductCategory(query), Text: text, ImageType: draft.ImageType, Platform: draft.Platform, ReferenceMode: draft.ReferenceMode, ReferenceRoles: roles, Style: style, PeopleAllowed: ecommercePeopleAllowed(draft), NoText: noText, HasSpecs: strings.TrimSpace(draft.Specifications+draft.Dimensions) != ""}, policy, catalog)

@@ -15,7 +15,7 @@ const normalize = (value) => value.replace(/\r\n?/g, "\n").trimEnd();
 async function fixture(t) {
   const temp = await mkdtemp(join(tmpdir(), "yingce-catalog-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
-  for (const name of ["generate-catalog.mjs", "embed-documentation.mjs", "package-directories.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json"]) {
+  for (const name of ["generate-catalog.mjs", "embed-documentation.mjs", "package-directories.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json", "manchuang-seedance/protocol.mjs", "naonao/protocol.mjs", "video-order-v1/protocol.mjs"]) {
     await cp(join(root, name), join(temp, name));
   }
   const ids = [];
@@ -114,6 +114,18 @@ test("unknown selections fail before writing any package", async (t) => {
   const before = await snapshot(temp);
   assert.throws(() => generate(temp, ["ollama-chat", "does-not-exist"]), /unknown protocol package/);
   assert.deepEqual(await snapshot(temp), before);
+});
+
+test("video order regeneration preserves the published idempotency and receipt contract", async (context) => {
+  const { temp } = await fixture(context);
+  const id = "video-order-v1";
+  generate(temp, [id]);
+  const generated = await json(join(temp, id, "manifest.json"));
+  assert.deepEqual(generated, await json(join(root, id, "manifest.json")));
+  const [provider] = generated.contributes.providers;
+  assert.equal(provider.idempotentCreate, true);
+  assert.deepEqual(provider.receipt.headers, provider.create.headers);
+  assert.ok(generated.documentation.includes("receipt.headers.Idempotency-Key"));
 });
 
 test("Seedream regeneration preserves the published layer decomposition contract", async (t) => {

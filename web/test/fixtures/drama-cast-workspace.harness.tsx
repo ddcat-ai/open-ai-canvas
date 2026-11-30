@@ -11,6 +11,7 @@ for (const [key, value] of Object.entries({
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
     Element: dom.Element,
@@ -161,14 +162,13 @@ function PanelHarness({ onFocus = () => {}, items = [hero, evening, childhood] }
             cast={items}
             ratios={{ character: "16:9" }}
             focusId={focusId}
-            retrying={false}
             assetsPending={false}
             releasing={false}
             onFocus={(id) => {
                 setFocusId(id);
                 onFocus(id);
             }}
-            onRetry={() => {}}
+            onOpenInbox={() => {}}
             onChanged={() => {}}
             onReleaseAssets={() => {}}
             onOpenCanvas={() => {}}
@@ -201,6 +201,17 @@ test("character thumbnails select the look id and save only that look from the s
     await click("切换到基础造型", host);
     expect(focused).toHaveBeenLastCalledWith(hero.id);
     expect(editor.querySelector<HTMLInputElement>('[aria-label="名称"]')?.value).toBe(hero.name);
+});
+
+test("a creator can enter a new category and save it independently of generated media", async () => {
+    const update = spyOn(api, "updateDramaCast").mockResolvedValue({ cast: { ...hero, category: "契约灵兽" } });
+    const generation = spyGeneration();
+    await render(<PanelHarness />);
+    const editor = host.querySelector(".drama-view-side")!;
+    await fill("创作分类", "契约灵兽", editor);
+    await click("保存设定", editor);
+    expect(update).toHaveBeenCalledWith("current", hero.id, { category: "契约灵兽" });
+    expectNoGeneration(generation);
 });
 
 test("the separate appearance tab selects and edits an appearance without a base card", async () => {
@@ -299,7 +310,8 @@ for (const [kind, name] of [
         const generation = spyGeneration();
         const onCreated = mock();
         const onClose = mock();
-        await render(<CastCreateDialog projectId="current" initialKind={kind} onCreated={onCreated} onClose={onClose} />);
+        const category = { character: "灵宠", scene: "秘境", prop: "系统" }[kind];
+        await render(<CastCreateDialog projectId="current" initialKind={kind} initialCategory={category} cast={[]} onCreated={onCreated} onClose={onClose} />);
         const dialog = document.querySelector('[role="dialog"]')!;
         expect(button("保存设定", dialog).disabled).toBe(true);
         await fill("新设定名称", `  ${name}  `, dialog);
@@ -307,7 +319,7 @@ for (const [kind, name] of [
         await fill("参考图生成提示词", "柔和侧光，保留细节", dialog);
         expect(save).not.toHaveBeenCalled();
         await click("保存设定", dialog);
-        expect(save).toHaveBeenCalledWith("current", { kind, name, appearance: `${name}的具体外观`, imagePrompt: "柔和侧光，保留细节" });
+        expect(save).toHaveBeenCalledWith("current", { kind, category, name, appearance: `${name}的具体外观`, imagePrompt: "柔和侧光，保留细节" });
         expect(onCreated).toHaveBeenCalledWith(created);
         expect(onClose).toHaveBeenCalledTimes(1);
         expectNoGeneration(generation);

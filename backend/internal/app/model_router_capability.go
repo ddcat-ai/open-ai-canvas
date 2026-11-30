@@ -156,9 +156,10 @@ func normalizeModelRequestOption(name string, value any) any {
 }
 
 type CapabilityIssue struct {
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Reason  string `json:"reason"`
+	Allowed any    `json:"allowed,omitempty"`
 }
 
 type CapabilityMatch struct {
@@ -304,9 +305,13 @@ func decodeLogicalDefaults(raw string, spec CapabilitySpec) (map[string]any, err
 func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityMatch {
 	reasons := make([]string, 0)
 	issues := make([]CapabilityIssue, 0)
-	addIssue := func(kind, name, reason string) {
+	addIssue := func(kind, name, reason string, allowed ...any) {
 		reasons = append(reasons, reason)
-		issues = append(issues, CapabilityIssue{Kind: kind, Name: name, Reason: reason})
+		var allowedValue any
+		if len(allowed) > 0 {
+			allowedValue = allowed[0]
+		}
+		issues = append(issues, CapabilityIssue{Kind: kind, Name: name, Reason: reason, Allowed: allowedValue})
 	}
 	if spec.Capability == "image" && spec.ImageParameters != nil {
 		values := make(map[string]any, len(intent.Options))
@@ -337,7 +342,7 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 					if message == "" {
 						message = modelErr.Error()
 					}
-					addIssue("image_parameter", field, message)
+					addIssue("image_parameter", field, message, modelErr.Details["allowedValues"])
 				} else {
 					addIssue("image_parameter", "imageParameters", err.Error())
 				}
@@ -384,10 +389,30 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 			continue
 		}
 		if !matchOptionConstraint(name, constraint, value) {
-			addIssue("option", canonical, "参数 "+capabilityOptionLabel(name)+"超出支持范围")
+			addIssue("option", canonical, "参数 "+capabilityOptionLabel(name)+"超出支持范围", optionConstraintAllowed(constraint))
 		}
 	}
 	return CapabilityMatch{Matched: len(reasons) == 0, Reasons: reasons, Issues: issues}
+}
+
+func optionConstraintAllowed(constraint OptionConstraint) any {
+	if len(constraint.Values) > 0 {
+		return append([]any(nil), constraint.Values...)
+	}
+	if constraint.Min != nil || constraint.Max != nil || constraint.Step != nil {
+		allowed := map[string]any{}
+		if constraint.Min != nil {
+			allowed["min"] = *constraint.Min
+		}
+		if constraint.Max != nil {
+			allowed["max"] = *constraint.Max
+		}
+		if constraint.Step != nil {
+			allowed["step"] = *constraint.Step
+		}
+		return allowed
+	}
+	return nil
 }
 
 // Image size intent and provider encoding share explicit preset mappings.

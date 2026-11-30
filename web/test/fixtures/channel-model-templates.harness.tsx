@@ -261,12 +261,12 @@ test("视频能力模板：引用卡片独立滚动区与数量、大小、时�
         for (const [label, value] of [
             ["最大图片引用", "1"],
             ["单张图片上限 MB", "10"],
-            ["最大视频引用", "2"],
+            ["参考视频最多段数", "2"],
             ["单个视频上限 MB", "25"],
-            ["单个视频最长秒数", "8"],
-            ["最大音频引用", "1"],
+            ["参考视频总时长上限", "8"],
+            ["参考音频最多段数", "1"],
             ["单个音频上限 MB", "12"],
-            ["单个音频最长秒数", "9"],
+            ["参考音频总时长上限", "9"],
         ]) {
             const field = [...content.querySelectorAll("label.admin-capability-number-field")].find((node) => node.textContent?.includes(label))!;
             expect(field).toBeTruthy();
@@ -276,7 +276,7 @@ test("视频能力模板：引用卡片独立滚动区与数量、大小、时�
         }
         await click("保存");
         const saved = readCapabilityTemplates("template-test")[0].config.capabilityConfig!.video!.references;
-        expect(saved).toMatchObject({ maxImages: 1, maxImageBytes: 10 * 1024 * 1024, maxVideos: 2, maxVideoBytes: 25 * 1024 * 1024, maxVideoDurationSeconds: 8, maxAudios: 1, maxAudioBytes: 12 * 1024 * 1024, maxAudioDurationSeconds: 9 });
+        expect(saved).toMatchObject({ maxImages: 1, maxImageBytes: 10 * 1024 * 1024, maxVideos: 2, maxVideoBytes: 25 * 1024 * 1024, maxTotalVideoDurationSeconds: 8, maxAudios: 1, maxAudioBytes: 12 * 1024 * 1024, maxTotalAudioDurationSeconds: 9 });
         await click("应用能力模板");
         expect(fixture.form.getFieldValue(["capabilityConfig", "video", "references"])).toEqual(saved);
         expect(fixture.form.getFieldValue("protocol")).toBe("agnes-video");
@@ -610,7 +610,8 @@ async function mountEditor(editing: ChannelModel | null, catalog = protocols, dr
     return {
         saves,
         suggestions,
-        setProtocolLoading: async (value: boolean) => {
+        setProtocolLoading: async (value: boolean, nextCatalog = catalog) => {
+            catalog = nextCatalog;
             protocolLoading = value;
             await act(async () => render());
         },
@@ -912,6 +913,81 @@ test("视频编辑从生成参数打开，预览跟随草稿，切换素材与�
     }
 });
 
+test("未绑定模型在协议目录迟到时预选当前发行版，点击保存才绑定", async () => {
+    const family = protocols[0];
+    const previous = { pluginId: family.value, version: "1", sha256: "a".repeat(64), create: family.create, current: false };
+    const current = { ...previous, version: "2", sha256: "b".repeat(64), current: true };
+    const fixture = await mountEditor(savedModel(), [], undefined, true);
+    try {
+        await fixture.setProtocolLoading(false, [{ ...family, releases: [previous, current] }]);
+        await tab("基本信息");
+        expect(document.querySelector('input[aria-label="插件发行版本"]')?.closest(".ant-select")?.textContent).toContain("v2 · bbbbbbbbbbbb（当前发行版）");
+        expect(fixture.saves).toHaveLength(0);
+        await click("保存修改");
+        expect(fixture.saves).toHaveLength(1);
+        expect(fixture.saves[0].protocolRelease).toBe(current.sha256);
+    } finally {
+        await fixture.close();
+    }
+});
+
+test("漫创允许新增未列出的型号并编辑已有 Mini，保存手填的时长、比例、分辨率和参考数", async () => {
+    const bundle = await Bun.file(new URL("../../../plugin-packages/manchuang-seedance/manifest.json", import.meta.url)).json();
+    const provider = bundle.contributes.providers[0];
+    const presets: Array<{ provider: string; models: string[] }> = await Bun.file(new URL("../../../backend/internal/app/video_model_presets.json", import.meta.url)).json();
+    const mini = presets
+        .filter((item) => item.provider === provider.id)
+        .flatMap((item) => item.models)
+        .find((model) => model.includes("mini"))!;
+    expect(mini).toBeTruthy();
+    const catalog: ModelProtocolDefinition[] = [
+        { value: provider.id, label: provider.label, capability: "video", version: bundle.version, create: provider.create.path, contentType: "application/json", media: "video", videoModes: provider.videoModes, videoOutputs: provider.videoOutputs },
+    ];
+    for (const edit of [false, true]) {
+        const model = edit ? mini : "seedance2.5-flash";
+        const values = { ...draft(), modelKey: edit ? model : "", providerModelKey: edit ? model : "", capability: "video" as const, protocol: provider.id, capabilityConfig: defaultModelCapabilityConfig(provider.id, model) };
+        const fixture = await mountEditor(edit ? savedModel(values) : null, catalog, edit ? undefined : values);
+        try {
+            if (!edit) {
+                await tab("基本信息");
+                await inputValue('input[id="modelKey"]', model);
+                await inputValue('input[id="providerModelKey"]', model);
+            }
+            await tab("能力与参数");
+            for (const [label, value] of [
+                ["支持比例", "32:9"],
+                ["输出分辨率", "1800p"],
+            ]) {
+                await inputValue(`input[aria-label="新增${label}"]`, value);
+                await click(`添加${label}`);
+                await click(`设 ${label} ${value} 为默认`);
+            }
+            const editNumber = async (label: string, value: string) => {
+                const field = Array.from(document.querySelectorAll("label.admin-capability-number-field")).find((element) => element.querySelector("span")?.textContent === label);
+                const input = field?.querySelector("input");
+                expect(input).toBeTruthy();
+                await act(async () => {
+                    Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+                    input!.dispatchEvent(new dom.Event("input", { bubbles: true }));
+                });
+            };
+            await editNumber("最长（秒）", "35");
+            await editNumber("最大图片引用", "17");
+            await editNumber("参考视频总时长上限（秒，0 为不限）", "42");
+            await editNumber("参考视频总时长上限（秒，0 为不限）", "0");
+            await click(edit ? "保存修改" : "添加模型");
+            expect(fixture.saves).toHaveLength(1);
+            expect(fixture.saves[0]).toMatchObject({
+                providerModelKey: model,
+                protocol: provider.id,
+                capabilityConfig: { video: { duration: { max: 35 }, defaultRatio: "32:9", defaultResolution: "1800p", references: { maxImages: 17, maxTotalVideoDurationSeconds: 0 } } },
+            });
+        } finally {
+            await fixture.close();
+        }
+    }
+});
+
 test("Flash 的模式、分辨率和预设使用模型绑定的发行版，切换版本保留草稿直到显式应用", async () => {
     const bundle = await Bun.file(new URL("../../../plugin-packages/kling-v4-official/manifest.json", import.meta.url)).json();
     const provider = bundle.contributes.providers[0];
@@ -968,6 +1044,51 @@ test("视频支持模式平铺多选，默认模式只能取已勾选值，最�
         expect(fixture.saves).toHaveLength(0);
         await click("保存修改");
         expect(fixture.saves[0]).toMatchObject({ protocol, capabilityConfig: { video: { operations: ["image_to_video", "reference_to_video"], defaultOperation: "image_to_video" } } });
+    } finally {
+        await fixture.close();
+    }
+});
+
+test("价卡分页保留全部 48 档，定位隐藏错误并支持模板跨页增删", async () => {
+    const capabilityConfig = defaultModelCapabilityConfig("video-test");
+    const resolutions = Array.from({ length: 48 }, (_, i) => `${480 + i * 16}p`);
+    capabilityConfig.video!.resolutions = resolutions;
+    const editing = savedModel({ ...draft(), capability: "video", protocol: "video-test", capabilityConfig });
+    const tiers = resolutions.map((resolution, i) => ({
+        ...editing.priceTiers![0],
+        id: `tier-${i}`,
+        resolution,
+        selector: { vquality: resolution },
+        unitPriceMicrocredits: (i + 1) * 1000000,
+    }));
+    const catalog = [{ ...protocols[0], capability: "video" as const, value: "video-test", imageParameters: undefined }];
+    const broken = await mountEditor({ ...editing, priceTiers: tiers.map((tier, i) => (i === 46 ? { ...tier, unitPriceMicrocredits: -1 } : tier)) }, catalog);
+    try {
+        await click("保存修改");
+        expect(broken.saves).toHaveLength(0);
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("价格档 47");
+    } finally {
+        await broken.close();
+    }
+    const fixture = await mountEditor({ ...editing, priceTiers: tiers }, catalog);
+    try {
+        await tab("积分定价");
+        expect(document.querySelectorAll(".admin-price-tier-card")).toHaveLength(4);
+        const lastPage = document.querySelector<HTMLElement>('.ant-pagination-item[title="12"]')!;
+        await act(async () => lastPage.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true })));
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("价格档 45");
+        await click("将当前配置保存为模板");
+        await inputValue('input[aria-label="积分模板名称"]', "全量四十八档");
+        await click("新增价格档");
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("价格档 49");
+        await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="删除价格档 49"]')!.click());
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("价格档 48");
+        await click("保存模板");
+        await click("应用定价模板");
+        await click("保存修改");
+        expect(fixture.saves).toHaveLength(1);
+        expect(fixture.saves[0].priceTiers.map((tier: { unitPriceMicrocredits: number }) => tier.unitPriceMicrocredits)).toEqual(tiers.map((tier) => tier.unitPriceMicrocredits));
+        expect(fixture.saves[0].priceTiers.map((tier: { resolution: string }) => tier.resolution)).toEqual(resolutions);
     } finally {
         await fixture.close();
     }

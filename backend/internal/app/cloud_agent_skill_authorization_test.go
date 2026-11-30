@@ -82,8 +82,34 @@ func TestCloudAgentSkillAuthorizationOrdinaryFreshConversation(t *testing.T) {
 	if !foundSkill {
 		t.Fatal("ordinary capabilities omit skill reading")
 	}
+	for _, name := range names {
+		if name == "admin_channel_read" || name == "admin_channel_update" {
+			t.Fatalf("ordinary capabilities expose administrator tool %q", name)
+		}
+	}
 	if prompt, err := s.EcommerceSkillPrompt("user", nil); err != nil || prompt != "" {
 		t.Fatalf("ordinary ecommerce without skills failed: %q, %v", prompt, err)
+	}
+}
+
+func TestCloudAgentSkillCapabilitiesUseCurrentRoleToolkit(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	_, ordinary, err := s.CloudAgentSkillCapabilities("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containsString(ordinary, "admin_channel_read") || containsString(ordinary, "admin_channel_update") {
+		t.Fatalf("ordinary toolkit contains administrator tools: %v", ordinary)
+	}
+	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("role", model.UserRoleAdmin).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, administrator, err := s.CloudAgentSkillCapabilities("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsString(administrator, "admin_channel_read") || !containsString(administrator, "admin_channel_update") {
+		t.Fatalf("administrator toolkit omits administrator tools: %v", administrator)
 	}
 }
 
@@ -178,7 +204,7 @@ func TestCloudAgentSkillAuthorizationOrdinaryUserUsesInstalledSkills(t *testing.
 		t.Fatal(err)
 	}
 	ref := &DramaSkillRef{SkillID: skill.SkillID, SkillName: skill.SkillName, Path: "SKILL.md"}
-	if writing, err := s.dramaWritingSkill("user", ref, "分镜"); err != nil || writing == nil || !strings.Contains(writing.Content, "先确定镜头目标") {
+	if writing, err := s.dramaWritingSkillForStep("user", ref, DramaStepScript, "分镜", nil); err != nil || writing == nil || !strings.Contains(writing.Content, "先确定镜头目标") {
 		t.Fatalf("ordinary drama cannot read installed skill: %v, %v", writing, err)
 	}
 	for _, mode := range []string{"auto", "pinned", "mention"} {
@@ -251,6 +277,53 @@ func TestCloudAgentSkillCachedReadChecksCurrentAvailability(t *testing.T) {
 			_, err = cloudAgentReadToolCached(s.repo, "user", state, call, s)
 			assertSkillRuntimeStatus(t, err, want)
 		})
+	}
+}
+
+func TestRetiredSkillWorksInExistingProjectAndInstalledAgent(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	skillAdministratorFixture(t, db, "author")
+	const body = "# 分镜方法\n\n逐镜检查动线"
+	const filePath, reference = "cards/old-shot.md", "同场戏沿用上一镜的运动方向"
+	skill, err := service.CreateSkill("author", SkillMutationRequest{SkillName: "旧版分镜方法", Description: "旧项目指定的文件", Instruction: body, Tag: "drama"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := reference
+	edited, err := service.EditSkillPackageFiles("author", skill.SkillID, SkillPackageEditRequest{BaseVersionID: skill.VersionID, Operations: []SkillPackageFileOperation{{Op: "write", Path: filePath, Content: &text}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetSkillAdded("user", skill.SkillID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.UpdateSkillStatus(skill.SkillID, model.SkillStatusRetired); err != nil {
+		t.Fatal(err)
+	}
+	ref := &DramaSkillRef{SkillID: skill.SkillID, Path: filePath}
+	writing, err := service.dramaWritingSkillForStep("user", ref, DramaStepScript, "分镜", nil)
+	if err != nil || writing.Content != reference {
+		t.Fatalf("project could not read its original skill file: %+v, %v", writing, err)
+	}
+	pool, err := service.cloudAgentBuildSkillPool("user", "", []string{skill.SkillID})
+	if err != nil || pool.Versions[skill.SkillID] != edited.Skill.VersionID {
+		t.Fatalf("pinned retired skill unavailable: %+v, %v", pool, err)
+	}
+	state := &cloudAgentRuntime{SkillVersions: pool.Versions}
+	call := skillFeedbackCall(skill.SkillID, filePath)
+	result, err := cloudAgentReadToolCached(service.repo, "user", state, call, service)
+	if err != nil || result.(map[string]any)["content"] != reference {
+		t.Fatalf("Agent could not use installed reference: %+v, %v", result, err)
+	}
+	prompt, err := service.EcommerceSkillPrompt("user", []string{skill.SkillID})
+	if err != nil || !strings.Contains(prompt, body) {
+		t.Fatalf("ecommerce did not receive the installed skill: %q, %v", prompt, err)
+	}
+	if err := service.repo.UpdateSkillStatus(skill.SkillID, model.SkillStatusDisabled); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloudAgentReadToolCached(service.repo, "user", state, call, service); err == nil {
+		t.Fatal("cached Agent reference remained available after administrator disabled the retired skill")
 	}
 }
 
@@ -385,16 +458,16 @@ func TestCloudAgentSkillAuthorizationAdministratorEmptyLibraryCanUseMarket(t *te
 func TestCloudAgentSkillAuthorizationDramaSelectionPreservesForbidden(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	ref := &DramaSkillRef{SkillID: "missing-skill", SkillName: "missing", Path: "SKILL.md"}
-	_, err := s.dramaWritingSkill("user", ref, "test")
+	_, err := s.dramaWritingSkillForStep("user", ref, DramaStepScript, "test", nil)
 	assertSkillRuntimeStatus(t, err, 400)
 	for _, empty := range []*DramaSkillRef{nil, {}} {
-		if got, err := s.dramaWritingSkill("user", empty, "test"); err != nil || got != nil {
+		if got, err := s.dramaWritingSkillForStep("user", empty, DramaStepScript, "test", nil); err != nil || got != nil {
 			t.Fatalf("empty selection must stay available: %v", err)
 		}
 	}
 	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("status", model.UserStatusDisabled).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.dramaWritingSkill("user", ref, "test")
+	_, err = s.dramaWritingSkillForStep("user", ref, DramaStepScript, "test", nil)
 	assertSkillRuntimeStatus(t, err, 403)
 }

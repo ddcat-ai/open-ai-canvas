@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, App, Button, Input, Progress, Select, Space, Switch, Table, Tag, Typography, Upload } from "antd";
+import { Alert, App, Button, Input, Progress, Select, Space, Switch, Tag, Typography, Upload } from "antd";
 import { Download, RefreshCw, Sparkles } from "lucide-react";
+import { GitHubSkillSource } from "@/components/skills/github-skill-source";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { EcommerceLibraryPanel } from "./ecommerce-library-panel";
+import { AdminDataTable } from "./components/admin-ui";
+import { AdminFieldTag } from "./ui/record";
 import { installEcommerceSkillFile, installEcommerceSkillGitHub, renameEcommerceSkill, listEcommerceManagedSkills, setEcommerceManagedSkillEnabled, type EcommerceManagedSkill } from "@/services/api/ecommerce-skills";
 import "./ecommerce-skills.css";
 
@@ -44,7 +47,7 @@ export default function EcommerceSkillsPage() {
                     (!origin || skill.origin === origin) &&
                     (!group || skill.group === group) &&
                     (!status || skill.enabled === (status === "enabled")) &&
-                    [skill.name, skill.description, skill.group, skill.sourceUrl, ...skill.terms].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
+                    [skill.name, skill.description, skill.group, skill.sourceUrl, skill.sourceSubdir, ...skill.terms].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
             ),
         [skills, group, status, search, origin],
     );
@@ -121,7 +124,7 @@ export default function EcommerceSkillsPage() {
                 <Tag icon={<Sparkles size={12} />}>已安装 {skills.length}</Tag>
                 <Typography.Text>已启用 {skills.filter((skill) => skill.enabled).length}</Typography.Text>
                 <Typography.Text type="secondary">
-                    GitHub 适配 {skills.filter((skill) => skill.origin === "github-adapted").length} · 原创 {skills.filter((skill) => skill.origin === "first-party").length}
+                    内置精选 {skills.filter((skill) => skill.origin === "github-curated").length} · 用户安装 {skills.filter((skill) => skill.origin === "user-installed").length}
                 </Typography.Text>
             </Space>
             <Alert type="info" showIcon message="安装后默认启用，Agent 从全部已启用 Skills 中分析匹配，每轮按需调用最多 8 项。GitHub 安装自动跟随来源分支更新；已提交任务保留当时的技能快照。" />
@@ -135,8 +138,7 @@ export default function EcommerceSkillsPage() {
                     options={[
                         { value: "", label: "全部来源" },
                         { value: "user-installed", label: "用户安装" },
-                        { value: "github-adapted", label: "GitHub 适配" },
-                        { value: "first-party", label: "原创" },
+                        { value: "github-curated", label: "GitHub 内置精选" },
                     ]}
                 />
                 <Select value={group} onChange={setGroup} style={{ width: 160 }} options={[{ value: "", label: "全部用途" }, ...[...new Set(skills.map((skill) => skill.group))].map((value) => ({ value, label: value }))]} />
@@ -151,83 +153,85 @@ export default function EcommerceSkillsPage() {
                     ]}
                 />
             </Space>
-            <Table<EcommerceManagedSkill>
-                rowKey="id"
-                size="small"
-                loading={loading}
-                dataSource={filtered}
-                rowClassName={(skill) => (skill.origin === "user-installed" ? "ecommerce-skill-installed" : "")}
-                pagination={{ pageSize: 15, showSizeChanger: false }}
-                expandable={{ expandedRowRender: (skill) => <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>{skill.instructions}</Typography.Paragraph> }}
-                columns={[
-                    {
-                        title: "技能与用途",
-                        key: "skill",
-                        render: (_, skill) => (
-                            <div>
-                                <Typography.Text strong editable={skill.origin === "user-installed" ? { onChange: (name) => void rename(skill, name), tooltip: "编辑技能名称", maxLength: 80 } : false}>
-                                    {skill.name}
-                                </Typography.Text>
-                                {skill.origin === "user-installed" ? (
-                                    <Tag color="cyan" icon={<Sparkles size={12} />}>
-                                        用户安装
-                                    </Tag>
-                                ) : null}
-                                <br />
-                                <Typography.Text type="secondary">{skill.description}</Typography.Text>
-                                <br />
-                                <Space wrap size={4}>
-                                    <Tag>{skill.origin === "user-installed" ? "电商自装技能" : skill.group}</Tag>
-                                    {skill.types.map((type) => (
-                                        <Tag key={type}>{type}</Tag>
-                                    ))}
-                                </Space>
-                            </div>
-                        ),
-                    },
-                    {
-                        title: "来源与版本",
-                        key: "source",
-                        width: 230,
-                        render: (_, skill) => (
-                            <div>
-                                {skill.origin === "user-installed" ? (
-                                    <>
-                                        <Typography.Text>{skill.autoUpdate ? "GitHub · 自动更新" : "本地文件 · 重新上传更新"}</Typography.Text>
-                                        <br />
-                                        {skill.sourceUrl ? (
-                                            <a href={skill.sourceUrl} target="_blank" rel="noreferrer">
-                                                查看上游
-                                            </a>
-                                        ) : null}
-                                        <Typography.Text type="secondary">{skill.lastCheckedAt ? ` 最近检查：${skill.lastCheckedAt}` : ""}</Typography.Text>
-                                        {skill.syncError ? <Alert type="warning" title="更新失败，继续使用上次版本" description={skill.syncError} /> : null}
-                                    </>
-                                ) : skill.origin === "github-adapted" ? (
-                                    <a href={skill.sourceUrl} target="_blank" rel="noreferrer">
-                                        GitHub · 固定版本
-                                    </a>
-                                ) : (
-                                    <Typography.Text>魅夜原创</Typography.Text>
-                                )}
-                                <br />
-                                <Typography.Text type="secondary">
-                                    {skill.license ? `${skill.license} · ` : ""}v{skill.version}
-                                </Typography.Text>
-                                <br />
-                                <Typography.Text code>{skill.sourceCommit.slice(0, 12)}</Typography.Text>
-                            </div>
-                        ),
-                    },
-                    {
-                        title: "调用状态",
-                        key: "enabled",
-                        width: 120,
-                        render: (_, skill) => (
-                            <Switch checked={skill.enabled} checkedChildren="启用" unCheckedChildren="关闭" loading={saving === skill.id} disabled={loading || Boolean(saving && saving !== skill.id)} onChange={(enabled) => void toggle(skill, enabled)} />
-                        ),
-                    },
-                ]}
+            <AdminDataTable<EcommerceManagedSkill>
+                table={{
+                    rowKey: "id",
+                    size: "small",
+                    loading,
+                    dataSource: filtered,
+                    scroll: { x: 740 },
+                    rowClassName: (skill) => (skill.origin === "user-installed" ? "ecommerce-skill-installed" : ""),
+                    pagination: { pageSize: 15, showSizeChanger: false },
+                    expandable: { expandedRowRender: (skill) => <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>{skill.instructions}</Typography.Paragraph> },
+                    columns: [
+                        {
+                            title: "技能与用途",
+                            key: "skill",
+                            render: (_, skill) => (
+                                <div>
+                                    <Typography.Text strong editable={skill.origin === "user-installed" ? { onChange: (name) => void rename(skill, name), tooltip: "编辑技能名称", maxLength: 80 } : false}>
+                                        {skill.name}
+                                    </Typography.Text>
+                                    {skill.origin === "user-installed" ? (
+                                        <Tag color="cyan" icon={<Sparkles size={12} />}>
+                                            用户安装
+                                        </Tag>
+                                    ) : null}
+                                    <br />
+                                    <Typography.Text type="secondary">{skill.description}</Typography.Text>
+                                    <br />
+                                    <Space wrap size={4}>
+                                        <AdminFieldTag>{skill.origin === "user-installed" ? "电商自装技能" : skill.group}</AdminFieldTag>
+                                        {skill.types.map((type) => (
+                                            <AdminFieldTag key={type}>{type}</AdminFieldTag>
+                                        ))}
+                                    </Space>
+                                </div>
+                            ),
+                        },
+                        {
+                            title: "来源与版本",
+                            key: "source",
+                            width: 230,
+                            render: (_, skill) => (
+                                <div>
+                                    {skill.autoUpdate ? (
+                                        <>
+                                            <Typography.Text>GitHub · 跟踪 {skill.sourceRef}</Typography.Text>
+                                            <br />
+                                            <GitHubSkillSource skill={skill} />
+                                            <Typography.Text type="secondary">{skill.lastCheckedAt ? ` 最近检查：${skill.lastCheckedAt}` : ""}</Typography.Text>
+                                            {skill.syncError ? <Alert type="warning" title="更新失败，继续使用上次版本" description={skill.syncError} /> : null}
+                                        </>
+                                    ) : (
+                                        <Typography.Text>本地文件 · 重新上传更新</Typography.Text>
+                                    )}
+                                    <br />
+                                    <Typography.Text type="secondary">
+                                        {skill.license ? `${skill.license} · ` : ""}v{skill.version}
+                                    </Typography.Text>
+                                    <br />
+                                    <Typography.Text code>{skill.sourceCommit.slice(0, 12)}</Typography.Text>
+                                </div>
+                            ),
+                        },
+                        {
+                            title: "调用状态",
+                            key: "enabled",
+                            width: 120,
+                            render: (_, skill) => (
+                                <Switch
+                                    checked={skill.enabled}
+                                    checkedChildren="启用"
+                                    unCheckedChildren="关闭"
+                                    loading={saving === skill.id}
+                                    disabled={loading || Boolean(saving && saving !== skill.id)}
+                                    onChange={(enabled) => void toggle(skill, enabled)}
+                                />
+                            ),
+                        },
+                    ],
+                }}
             />
             <AppModal title="安装电商 Skills" open={installOpen} onCancel={() => !installing && setInstallOpen(false)} closable={!installing} maskClosable={!installing} footer={null}>
                 <Space orientation="vertical" size={16} style={{ width: "100%" }}>

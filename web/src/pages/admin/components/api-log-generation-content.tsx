@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Typography } from "antd";
-import { FileImage, Film, ImageOff, Music2 } from "lucide-react";
+import { Check, Copy, FileImage, Film, ImageOff, Music2 } from "lucide-react";
 
 import { adminApiLogReferenceMediaURL, type ApiLogGenerationContent as GenerationContent, type ApiLogGenerationReference } from "@/services/api/auth";
 import { AdminModal } from "@/pages/admin/ui/overlays";
@@ -24,14 +24,28 @@ export function ApiLogGenerationContent({ logId, content }: { logId: string; con
     return (
         <section className="api-log-detail-section api-log-generation-section" aria-labelledby={`${prefix}-title`}>
             <div className="api-log-detail-section-heading">
-                <div>
-                    <div className="api-log-detail-eyebrow">GENERATED CONTENT</div>
-                    <h2 id={`${prefix}-title`}>生成内容</h2>
-                </div>
-                {content?.prompt ? <Typography.Text copyable={{ text: content.prompt, tooltips: ["复制提示词", "已复制"] }}>复制提示词</Typography.Text> : null}
+                <h2 id={`${prefix}-title`}>提示词</h2>
+                {content?.prompt ? (
+                    <Typography.Text
+                        className="api-log-copy-action"
+                        copyable={{
+                            text: content.prompt,
+                            tooltips: ["复制提示词", "已复制"],
+                            icon: [
+                                <>
+                                    <Copy aria-hidden="true" />
+                                    复制提示词
+                                </>,
+                                <>
+                                    <Check aria-hidden="true" />
+                                    已复制
+                                </>,
+                            ],
+                        }}
+                    />
+                ) : null}
             </div>
             <div className="api-log-generation-body">
-                <div className="api-log-generation-label">提示词</div>
                 <div className="api-log-generation-prompt">
                     {content?.prompt ? (
                         splitApiLogPrompt(content.prompt, references).map((part, index) =>
@@ -48,36 +62,38 @@ export function ApiLogGenerationContent({ logId, content }: { logId: string; con
                         <span className="api-log-generation-muted">该历史请求未保存可还原的提示词</span>
                     )}
                 </div>
-                {content?.incomplete || content?.note || !content ? <p className="api-log-generation-note">{content?.note || "该历史请求未完整保存原始参考素材，仅展示可以确认的内容。"}</p> : null}
-                <div className="api-log-generation-reference-heading">
-                    <span className="api-log-generation-label">参考素材</span>
-                    <span className="api-log-generation-muted">共 {references.length} 件 · 编号与提示词对应</span>
-                </div>
                 {references.length ? (
-                    <div className="api-log-generation-references">
-                        {references.map((reference) => (
-                            <article
-                                key={reference.id}
-                                className="api-log-generation-reference"
-                                tabIndex={-1}
-                                ref={(element) => {
-                                    if (element) cards.current.set(reference.id, element);
-                                    else cards.current.delete(reference.id);
-                                }}
-                                aria-label={`${reference.label} ${reference.name || mediaNames[reference.kind]}`}
-                            >
-                                <ReferenceMedia key={`${logId}:${reference.id}`} logId={logId} reference={reference} onPreview={() => setPreview(reference)} />
-                                <div className="api-log-generation-reference-meta">
-                                    <span className="api-log-generation-reference-label">@{reference.label.replace(/^@/, "")}</span>
-                                    <span className="api-log-generation-reference-name" title={reference.name}>
-                                        {reference.name || mediaNames[reference.kind]}
-                                    </span>
-                                </div>
-                            </article>
-                        ))}
-                    </div>
+                    <>
+                        <div className="api-log-generation-reference-heading">
+                            <h3>参考素材</h3>
+                            <span className="api-log-generation-muted">共 {references.length} 件 · 编号与提示词对应</span>
+                        </div>
+                        <div className="api-log-generation-references">
+                            {references.map((reference) => (
+                                <article
+                                    key={reference.id}
+                                    className="api-log-generation-reference"
+                                    tabIndex={-1}
+                                    ref={(element) => {
+                                        if (element) cards.current.set(reference.id, element);
+                                        else cards.current.delete(reference.id);
+                                    }}
+                                    aria-label={`${reference.label} ${reference.name || mediaNames[reference.kind]}`}
+                                >
+                                    <ReferenceMedia key={`${logId}:${reference.id}`} logId={logId} reference={reference} onPreview={() => setPreview(reference)} />
+                                    <div className="api-log-generation-reference-meta">
+                                        <span className="api-log-generation-reference-label">@{reference.label.replace(/^@/, "")}</span>
+                                        <span className="api-log-generation-reference-name" title={reference.name}>
+                                            {reference.name || mediaNames[reference.kind]}
+                                        </span>
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
+                        {(content?.incomplete || content?.note) && <p className="api-log-generation-note">{content.note || "部分原始参考素材未保存。"}</p>}
+                    </>
                 ) : (
-                    <p className="api-log-generation-muted">{content?.incomplete || !content ? "没有保存可还原的原始参考素材" : "本次请求未使用参考素材"}</p>
+                    <p className="api-log-generation-note">{content?.note || (!content || content.incomplete ? "没有保存可还原的原始参考素材" : "本次请求未使用参考素材")}</p>
                 )}
             </div>
             {preview ? (

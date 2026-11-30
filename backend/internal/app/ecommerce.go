@@ -120,7 +120,7 @@ func (s *Service) EcommerceSkillPrompt(userID string, ids []string) (string, err
 		if err != nil {
 			return "", err
 		}
-		if !skill.IsAdded || skill.Status != 1 {
+		if !skill.IsAdded {
 			return "", BadAuthRequest("只能使用已安装且启用的技能")
 		}
 		file, err := s.SkillPackageFile(userID, id, "SKILL.md")
@@ -135,7 +135,7 @@ func (s *Service) EcommerceSkillPrompt(userID string, ids []string) (string, err
 		if err != nil {
 			return "", err
 		}
-		if !latest.IsAdded || latest.Status != 1 || latest.VersionID != skill.VersionID || latest.ContentHash != skill.ContentHash {
+		if !latest.IsAdded || latest.VersionID != skill.VersionID || latest.ContentHash != skill.ContentHash {
 			return "", creationConflict("技能在读取时已更新，请重新策划")
 		}
 		total += len(body)

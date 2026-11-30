@@ -277,8 +277,7 @@ func (r *Repository) RouteAttempts(taskID string, routeRun int) ([]model.RouteAt
 	return items, query.Order("attempt_number asc").Find(&items).Error
 }
 
-// SwitchTaskLogicalRoute 同时更新任务执行目标和账单。跟随供应价格时会原子调整预留积分，
-// 保证明确未创建上游任务后的故障切线不会沿用上一条线路的价格快照。
+// SwitchTaskLogicalRoute 同时更新任务执行目标、账单快照以及新线路所需的套餐和钱包预留。
 func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID string, routeID string, inputJSON string, billingOrderID string, channelID string, channelModelID string, replacement *model.BillingOrder, cost model.BillingCostSnapshot, binding string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		updated := tx.Model(&model.Task{}).
@@ -315,6 +314,11 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		updates["cost_billing_mode"] = cost.CostBillingMode
 		updates["cost_quantity"] = cost.CostQuantity
 		updates["cost_video_formula_tokens"] = cost.CostVideoFormulaTokens
+		reserved := order.ReservedAmountMicrocredits
+		if reserved <= 0 {
+			reserved = order.AmountMicrocredits
+		}
+		nextReserved := reserved
 		if replacement != nil {
 			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.AmountMicrocredits <= 0 {
 				return ErrBillingStateConflict
@@ -323,53 +327,6 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			// Keep the existing cap; replacement is a price snapshot, not a new grant.
 			if err := validateBillingChargeLimit(order, replacement.AmountMicrocredits); err != nil {
 				return err
-			}
-			reserved := order.ReservedAmountMicrocredits
-			if reserved <= 0 {
-				reserved = order.AmountMicrocredits
-			}
-			delta := replacement.AmountMicrocredits - reserved
-			accountUpdates := map[string]any{"version": gorm.Expr("version + 1"), "updated_at": now}
-			accountQuery := billingAccountQuery(tx, order)
-			if delta > 0 {
-				accountQuery = accountQuery.Where("available_microcredits >= ?", delta)
-				accountUpdates["available_microcredits"] = gorm.Expr("available_microcredits - ?", delta)
-				accountUpdates["reserved_microcredits"] = gorm.Expr("reserved_microcredits + ?", delta)
-			} else if delta < 0 {
-				release := -delta
-				accountQuery = accountQuery.Where("reserved_microcredits >= ?", release)
-				accountUpdates["available_microcredits"] = gorm.Expr("available_microcredits + ?", release)
-				accountUpdates["reserved_microcredits"] = gorm.Expr("reserved_microcredits - ?", release)
-			}
-			if delta != 0 {
-				accountUpdated := accountQuery.Updates(accountUpdates)
-				if accountUpdated.Error != nil {
-					return accountUpdated.Error
-				}
-				if accountUpdated.RowsAffected != 1 {
-					if delta > 0 {
-						return ErrInsufficientCredits
-					}
-					return errors.New("reserved credit balance is inconsistent")
-				}
-				var account model.CreditAccount
-				if err := billingAccountQuery(tx, order).First(&account).Error; err != nil {
-					return err
-				}
-				entryType := model.CreditLedgerReserve
-				if delta < 0 {
-					entryType = model.CreditLedgerRefund
-				}
-				if err := tx.Create(&model.CreditLedgerEntry{
-					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
-					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-					AvailableDeltaMicrocredits: -delta, ReservedDeltaMicrocredits: delta,
-					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
-					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
-					Note: "备用供应线路价格调整",
-				}).Error; err != nil {
-					return err
-				}
 			}
 			updates["billing_mode"] = replacement.BillingMode
 			imagePricing, err := json.Marshal(replacement.ImagePricing)
@@ -385,8 +342,9 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			updates["unit_price_microcredits"] = replacement.UnitPriceMicrocredits
 			updates["multiplier_basis_points"] = replacement.MultiplierBasisPoints
 			updates["quantity"] = replacement.Quantity
-			updates["amount_microcredits"] = replacement.AmountMicrocredits
-			updates["reserved_amount_microcredits"] = replacement.AmountMicrocredits
+			nextReserved = replacement.AmountMicrocredits
+			updates["amount_microcredits"] = nextReserved
+			updates["reserved_amount_microcredits"] = nextReserved
 			updates["input_token_price_microcredits"] = replacement.InputTokenPriceMicrocredits
 			updates["output_token_price_microcredits"] = replacement.OutputTokenPriceMicrocredits
 			updates["cached_token_price_microcredits"] = replacement.CachedTokenPriceMicrocredits
@@ -398,6 +356,43 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			updates["reference_video_count"] = replacement.ReferenceVideoCount
 			updates["reference_video_millis"] = replacement.ReferenceVideoMillis
 			updates["reference_video_billed"] = replacement.ReferenceVideoBilled
+		}
+		planReserved := clampPlanReserved(&order, reserved)
+		if nextReserved != reserved || (planReserved > 0 && (order.ChannelID != channelID || order.ChannelModelID != channelModelID)) {
+			var wallet model.CreditAccount
+			// Match the wallet-before-subscription lock order used when reserving a task.
+			if err := billingAccountQuery(tx, order).Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet).Error; err != nil {
+				return err
+			}
+			walletDelta, err := replacePlanBillingReservation(tx, &order, nextReserved, channelID, channelModelID)
+			if err != nil {
+				return err
+			}
+			updates["plan_subscription_id"] = order.PlanSubscriptionID
+			updates["plan_reserved_microcredits"] = order.PlanReservedMicrocredits
+			if walletDelta != 0 {
+				oldWalletReserved := reserved - planReserved
+				account, resDelta, newRes, err := adjustOrderReservation(tx, order, wallet, oldWalletReserved, oldWalletReserved+walletDelta)
+				if err != nil {
+					return err
+				}
+				entryType := model.CreditLedgerReserve
+				if walletDelta < 0 {
+					entryType = model.CreditLedgerRefund
+				}
+				if err := tx.Create(&model.CreditLedgerEntry{
+					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
+					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
+					AvailableDeltaMicrocredits: -resDelta.General, ReservedDeltaMicrocredits: resDelta.General,
+					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
+					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
+					Note: "备用供应线路预留调整",
+				}).Error; err != nil {
+					return err
+				}
+				updates["image_reserved_microcredits"] = newRes.Image
+				updates["video_reserved_microcredits"] = newRes.Video
+			}
 		}
 		billingUpdated := tx.Model(&model.BillingOrder{}).
 			Where("id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).

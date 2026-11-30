@@ -40,6 +40,7 @@ export type CloudAgentInterjectionState = "sending" | "sent" | "delivered" | "un
 export type CloudAgentConversation = {
     id: string;
     serverConversationId?: string;
+    cloudMissing?: true;
     runs?: AgentRun[];
     lastEventSeq?: number;
     /** 未发送草稿和主动选中的会话只属于本机，不由云端覆盖。 */
@@ -161,6 +162,18 @@ export function cloudAgentConversationServerId(conversation: CloudAgentConversat
 
 export function cloudAgentPendingMatchesRun(pending: CloudAgentPendingSubmission | null, run: AgentRun | null) {
     return Boolean(pending?.key && run?.idempotencyKey && pending.key === run.idempotencyKey);
+}
+
+export function reconcileAgentSubmissionErrors<Message extends Pick<CloudAgentConversationMessage, "id" | "role">>(messages: Message[], conversationId: string, confirmedRuns: AgentRun[], replayedKey?: string) {
+    const confirmed = new Set(confirmedRuns.flatMap((run) => (run.idempotencyKey ? [`submit-error-${conversationId}-${run.idempotencyKey}`] : [])));
+    const replay = replayedKey && confirmedRuns.find((run) => run.idempotencyKey === replayedKey);
+    let userId: string | undefined;
+    return messages.filter((message) => {
+        if (message.role === "user") userId = message.id;
+        if (message.role !== "error") return true;
+        if (confirmed.has(message.id)) return false;
+        return !(replay && message.id === `submit-error-${conversationId}` && (userId === `user-${replay.id}` || userId === `user-${replayedKey}`));
+    });
 }
 
 export function cloudAgentConversationTitle(messages: CloudAgentConversationMessage[]) {

@@ -1,9 +1,9 @@
 {
   "distribution": "mirror-canvas-custom",
-  "version": "1.8.7.2-custom.3",
-  "upstreamTag": "v1.8.7.2",
-  "upstreamCommit": "7da665512f30efeb46fa6f9703aa6472dedadcf1",
-  "upstreamMainCommit": "c8262a2594277f1d75fe300e5aeac698ee8bdb6e",
+  "version": "1.9.0-custom.1",
+  "upstreamTag": "v1.9.0",
+  "upstreamCommit": "a2ecc6a083431886a9b78b5d78dce047fd7c6cc2",
+  "upstreamMainCommit": "a2ecc6a083431886a9b78b5d78dce047fd7c6cc2",
   "deployment": {
     "compose": "docker-compose.server.yml",
     "legacyCompose": "docker-compose.server.legacy.yml",
@@ -62,7 +62,7 @@
   },
   "schemaLineage": {
     "lineage": "fused",
-    "version": 119,
+    "version": 128,
     "yingceVersion": 5,
     "mirrorRemoved": true
   }

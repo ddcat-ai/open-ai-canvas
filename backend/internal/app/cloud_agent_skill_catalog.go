@@ -199,7 +199,7 @@ func insertCloudAgentContextMessage(canonical *canonicalAgentRequest, source, co
 	insertAt := len(messages)
 	for i := len(messages) - 1; i >= 0; i-- {
 		messageSource := stringField(messages[i], cloudAgentContextSourceKey)
-		if stringField(messages[i], "role") == "user" && (messageSource == "" || messageSource == "user_interjection") {
+		if stringField(messages[i], "role") == "user" && (messageSource == "user_interjection" || (messageSource == "" && !cloudAgentIsInspectedImageMessage(messages[i]))) {
 			insertAt = i
 			break
 		}

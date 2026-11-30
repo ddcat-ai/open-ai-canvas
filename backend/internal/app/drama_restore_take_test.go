@@ -1,11 +1,92 @@
 package app
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/production"
 )
+
+func TestDramaVideoEditPointFollowsGeneratedAndAdoptedTake(t *testing.T) {
+	const owner = "usr-drama"
+	const board = "场景\t角色\t动作\t时长\t对白\n萧家大厅\t纳兰嫣然\t抬手\t3\t纳兰嫣然：我今日来，是要退婚。"
+	service, upstream := newDramaTestService(t)
+	var frameCuts []int64
+	service.dramaTailFrameHook = func(userID, resourceID string, contentMs int64) (string, error) {
+		frameCuts = append(frameCuts, contentMs)
+		return upstream.resource(userID, "image", "image/png"), nil
+	}
+	settings := DramaSettings{Models: fakeDramaModels, MediaMode: DramaMediaAuto, ReviewMode: DramaReviewAuto}
+	settings.Storyboard.SegmentMode = production.SegmentAuto
+	work, err := service.CreateDrama(owner, CreateDramaRequest{Name: "登门", SourceFormat: production.SourceStoryboard, Settings: settings, Start: true, Chapters: []DramaChapterInput{{Title: "第一集", Text: board}}})
+	if err != nil || len(work.Episodes) != 1 {
+		t.Fatalf("create storyboard: %v", err)
+	}
+	project, episode := work.Project.ID, work.Episodes[0].ID
+	readSegment := func() model.DramaSegment {
+		t.Helper()
+		rows, err := service.repo.DramaSegments(episode)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("read segments: %v, %v", rows, err)
+		}
+		return rows[0]
+	}
+	checkGeneration := func(wantContentMs int64) model.DramaTake {
+		t.Helper()
+		runDramaTicks(t, service, project, 20)
+		segment := readSegment()
+		takes, err := service.repo.DramaTakes(project, segment.ID, "video", 1)
+		if err != nil || len(takes) != 1 || takes[0].DurationMs != 5000 || takes[0].ContentDurationMs != wantContentMs || segment.VideoContentDurationMs != wantContentMs || segment.VideoStatus != model.DramaMediaReady || segment.VideoResourceID != takes[0].ResourceID {
+			t.Fatalf("expected %dms cut of a 5s video, got status %s, cut %dms, takes %d, error %v", wantContentMs, segment.VideoStatus, segment.VideoContentDurationMs, len(takes), err)
+		}
+		var job model.DramaJob
+		if err := upstream.db.Where("task_id = ?", takes[0].TaskID).First(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+		var timing dramaRevisionPayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &timing); err != nil || timing.ContentDurationMs != wantContentMs || timing.Seconds != 5 {
+			t.Fatalf("submitted video timing %s, %v", job.PayloadJSON, err)
+		}
+		return takes[0]
+	}
+	generated := checkGeneration(3000)
+	if err := upstream.db.Model(&model.Resource{}).Where("id = ?", generated.ResourceID).Update("duration_ms", 5000).Error; err != nil {
+		t.Fatal(err)
+	}
+	full, err := service.AdoptDramaSegmentVideo(owner, project, episode, 0, AdoptDramaSegmentVideoRequest{ResourceID: generated.ResourceID, TaskID: generated.TaskID})
+	if err != nil || full["adopted"] != true || readSegment().VideoContentDurationMs != 0 {
+		t.Fatalf("adopt full source: %v, %v", full, err)
+	}
+	restored, err := service.RestoreDramaSegmentTake(owner, project, episode, 0, RestoreDramaSegmentTakeRequest{TakeID: generated.ID})
+	if err != nil || restored["restored"] != true || readSegment().VideoContentDurationMs != 3000 {
+		t.Fatalf("restore generated cut: %v, %v", restored, err)
+	}
+	listed, err := service.DramaTakes(owner, project, generated.OwnerID, "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := listed["takes"].([]DramaTakeView)
+	if len(versions) != 2 || versions[0].Current || !versions[1].Current || versions[1].ID != generated.ID || versions[0].ResourceID != versions[1].ResourceID {
+		t.Fatalf("full source and restored cut must be distinct versions: %+v", versions)
+	}
+	if versions[0].ContentDurationMs != 0 || versions[1].ContentDurationMs != 3000 || versions[0].DurationMs != 5000 || versions[1].DurationMs != 5000 {
+		t.Fatalf("preview must expose each cut independently of the shared source duration: %+v", versions)
+	}
+	manual := "大厅窗旁，纳兰嫣然缓缓开口：我今日来，是要退婚。她等到对方抬头。"
+	if err := service.UpdateDramaSegment(owner, project, episode, 0, UpdateDramaSegmentRequest{VideoPromptOverride: &manual}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.GenerateDramaSegments(owner, project, episode, GenerateDramaSegmentsRequest{Segments: []int{0}}); err != nil {
+		t.Fatal(err)
+	}
+	checkGeneration(0)
+	if !slices.Equal(frameCuts, []int64{3000, 0, 3000, 0}) {
+		t.Fatalf("tail extraction did not follow the active cut: %v", frameCuts)
+	}
+}
 
 func TestRestoreDramaSegmentTakeSwitchesCurrentWithoutDuplicatingTakes(t *testing.T) {
 	svc, fake := newDramaTestService(t)
@@ -17,6 +98,7 @@ func TestRestoreDramaSegmentTakeSwitchesCurrentWithoutDuplicatingTakes(t *testin
 		t.Fatal(err)
 	}
 	episodeID := summary.Episodes[0].ID
+	saveTestDramaFinal(t, svc, fake, project, summary.Episodes[0])
 	detail, err := svc.DramaEpisodeDetail("usr-drama", project, episodeID)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +225,7 @@ func TestRestoreDramaSegmentTakeSwitchesCurrentWithoutDuplicatingTakes(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.VideoResourceID != historyResourceID || updated.VideoStatus != model.DramaMediaReady || updated.VideoSeconds != 9 {
+	if updated.VideoResourceID != historyResourceID || updated.VideoStatus != model.DramaMediaReady || updated.VideoSeconds != 9 || updated.VideoContentDurationMs != 0 {
 		t.Fatalf("segment current video not updated: %+v", updated)
 	}
 	if updated.TailFrameResourceID == "" || updated.TailFrameResourceID == segment.TailFrameResourceID {

@@ -1,8 +1,9 @@
 import { useDeferredValue, useEffect, useRef, useState, type DragEvent } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown } from "antd";
-import { BookOpenText, ClipboardPaste, Clapperboard, ExternalLink, FileUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, BookOpenText, ClipboardPaste, Clapperboard, ExternalLink, FileUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { ListSearchInput } from "@/components/ui/base/list-search-input";
+import { agentCommandRef } from "@/lib/agent-page-controls";
 import { Link, useNavigate } from "react-router";
 
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
@@ -11,7 +12,6 @@ import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState } f
 import { deleteDrama, listDramas, type DramaListItem, type DramaStatus } from "@/services/api/drama";
 
 import { formatCredits, MediaThumb, STATUS_LABEL } from "./drama-shared";
-import { progressFillStyle } from "@/lib/progress-fill";
 import { dramaSummaryQuery } from "@/lib/drama/drama-summary-query";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { RelativeTime } from "@/components/ui/product/relative-time";
@@ -105,7 +105,7 @@ export default function DramaListPage() {
 
     const actions = (
         <div className="collection-header-actions">
-            <Button icon={<ClipboardPaste />} onClick={() => navigate("/projects/new?paste=1")}>
+            <Button ref={agentCommandRef("pasteScript")} icon={<ClipboardPaste />} onClick={() => navigate("/projects/new?paste=1")}>
                 粘贴正文
             </Button>
             <Button type="primary" icon={<Plus />} onClick={() => fileRef.current?.click()}>
@@ -256,7 +256,7 @@ function DramaCover({ item }: { item: DramaListItem }) {
 
 function DramaCard({ item, onDelete }: { item: DramaListItem; onDelete: () => void }) {
     const queryClient = useQueryClient();
-    const progress = item.episodeCount ? Math.round((item.doneCount / item.episodeCount) * 100) : 0;
+    const slots = Math.min(20, item.episodeCount);
     const needsAction = item.status === "paused" && Boolean(item.pauseReason);
     // 保存了创建页表单的草稿回到创建页继续编辑，其余进入制作台。
     const href = item.hasDraftForm ? `/projects/new?draft=${encodeURIComponent(item.project.id)}` : `/projects/${item.project.id}`;
@@ -267,7 +267,7 @@ function DramaCard({ item, onDelete }: { item: DramaListItem; onDelete: () => vo
     const stage = item.episodeCount ? `${item.doneCount}/${item.episodeCount} 集成片` : item.status === "running" ? "正在改编小说" : item.status === "draft" ? "尚未开始" : "等待分集";
     return (
         <article className={`drama-library-card is-${item.status}`}>
-            <Link to={href} viewTransition onPointerEnter={preload} onFocus={preload} onPointerDown={preload} className="drama-library-open" aria-label={`打开《${item.project.name}》`}>
+            <Link to={href} viewTransition onPointerEnter={preload} onFocus={preload} onPointerDown={preload} className="drama-library-open" aria-label={`打开《${item.project.name}》，${stage}`}>
                 <DramaCover item={item} />
                 <span className={`drama-chip drama-library-badge is-${needsAction ? "paused" : item.status}`}>
                     <span className="drama-dot" />
@@ -281,19 +281,29 @@ function DramaCard({ item, onDelete }: { item: DramaListItem; onDelete: () => vo
                         <RelativeTime value={item.updatedAt || item.project.updatedAt} />
                     </div>
                     <div className="drama-library-progress">
-                        <span className="drama-library-progress-bar">
-                            <span style={progressFillStyle(Math.max(progress, item.episodeCount && progress === 0 ? 2 : progress))} />
-                        </span>
                         <span className="drama-library-progress-text">
                             <b>{stage}</b>
                             {item.spentMicrocredits ? <span>{formatCredits(item.spentMicrocredits)} 积分</span> : null}
                         </span>
+                        {slots > 0 && (
+                            <span className="drama-library-segments" aria-hidden>
+                                {Array.from({ length: slots }, (_, index) => (
+                                    <span key={index}>
+                                        <i style={{ transform: `scaleX(${Math.min(1, Math.max(0, (item.doneCount * slots) / item.episodeCount - index))})` }} />
+                                    </span>
+                                ))}
+                            </span>
+                        )}
                     </div>
                     {needsAction ? (
                         <p className="drama-library-alert" title={item.pauseReason}>
                             {item.pauseReason}
                         </p>
                     ) : null}
+                    <span className="drama-library-entry">
+                        {item.hasDraftForm ? "继续编辑草稿" : "进入制作台"}
+                        <ArrowUpRight className="size-3.5" />
+                    </span>
                 </div>
             </Link>
             <div className="drama-library-menu">

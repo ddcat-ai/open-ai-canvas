@@ -113,13 +113,15 @@ describe("逻辑模型选择", () => {
             },
         };
 
-        const edited = synchronizeGenerationSpec(original, { seconds: "9", generateAudio: "true", composerContent: "after" });
+        const edited = synchronizeGenerationSpec(original, { seconds: "9.375", generateAudio: "true", composerContent: "after" });
         const spec = readNodeGenerationSpec(edited);
 
         expect(spec?.prompt).toBe("after");
-        expect(spec?.options.durationSeconds).toBe(9);
+        expect(spec?.options.durationSeconds).toBe(9.375);
+        expect(readNodeGenerationSpec({ type: CanvasNodeType.Video, metadata: { seconds: "9.375" } })?.options.durationSeconds).toBe(9.375);
+        expect(() => readNodeGenerationSpec({ type: CanvasNodeType.Image, metadata: { count: 1.5 } })).toThrow("正整数");
         expect(spec?.options.generateAudio).toBe(true);
-        expect(edited.metadata?.seconds).toBe("9");
+        expect(edited.metadata?.seconds).toBe("9.375");
         expect(edited.metadata?.generateAudio).toBe("true");
     });
 

@@ -1,6 +1,8 @@
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { DramaCast, DramaSegmentReference } from "@/services/api/drama";
 
+export const DRAMA_IMAGE_REFERENCE_TOKEN = /(?:@?参考图|@图片)\s*(\d+)/g;
+
 export const DRAMA_ASSET_KIND_LABEL = {
     character: "角色",
     scene: "环境",

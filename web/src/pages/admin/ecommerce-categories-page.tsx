@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Alert, Breadcrumb, Button, Input, Space, Table, Tag, Typography } from "antd";
+import { Alert, Breadcrumb, Button, Input, Space, Typography } from "antd";
 import { FolderTree, RefreshCw } from "lucide-react";
 import { EcommerceLibraryPanel } from "./ecommerce-library-panel";
+import { AdminDataTable } from "./components/admin-ui";
+import { AdminFieldTag, AdminRecordCell, AdminRecordFacts } from "./ui/record";
 import { getIndustryCategories, type IndustryCategoryPage, type IndustryCategoryMatch } from "@/services/api/ecommerce-categories";
 
 export default function EcommerceCategoriesPage() {
@@ -111,69 +113,77 @@ export default function EcommerceCategoriesPage() {
                     })),
                 ]}
             />
-            <Table<IndustryCategoryMatch>
-                rowKey={(entry) => entry.node.id}
-                size="small"
-                loading={loading}
-                dataSource={data?.nodes ?? []}
-                pagination={{ current: page, pageSize: 40, total: data?.total ?? 0, showSizeChanger: false, onChange: setPage }}
-                expandable={{
-                    expandedRowRender: ({ node, playbook }) => (
-                        <Space direction="vertical">
-                            <Typography.Text>分类 ID：{node.id}</Typography.Text>
-                            <Typography.Text>场景：{playbook.scene}</Typography.Text>
-                            <Typography.Text>观察重点：{playbook.focus}</Typography.Text>
-                            <Typography.Text>字体：{playbook.typography}</Typography.Text>
-                            <Typography.Text>排版：{playbook.layout}</Typography.Text>
-                            <Typography.Text>叙事：{playbook.story}</Typography.Text>
-                        </Space>
-                    ),
+            <AdminDataTable<IndustryCategoryMatch>
+                table={{
+                    rowKey: (entry) => entry.node.id,
+                    size: "small",
+                    loading,
+                    dataSource: data?.nodes ?? [],
+                    scroll: { x: 700 },
+                    tableLayout: "fixed",
+                    pagination: { current: page, pageSize: 40, total: data?.total ?? 0, showSizeChanger: false, onChange: setPage },
+                    expandable: {
+                        expandedRowRender: ({ node, playbook }) => (
+                            <div className="grid gap-6 lg:grid-cols-2">
+                                <AdminRecordFacts
+                                    title="行业场景"
+                                    entries={[
+                                        ["分类 ID", node.id],
+                                        ["场景", playbook.scene],
+                                        ["观察重点", playbook.focus],
+                                    ]}
+                                />
+                                <AdminRecordFacts
+                                    title="创作方法"
+                                    entries={[
+                                        ["字体", playbook.typography],
+                                        ["排版", playbook.layout],
+                                        ["叙事", playbook.story],
+                                    ]}
+                                />
+                            </div>
+                        ),
+                    },
+                    columns: [
+                        {
+                            title: "行业 / 品类 / 子品类",
+                            key: "node",
+                            render: (_, { node }) => (
+                                <div>
+                                    {node.children > 0 ? (
+                                        <Button type="link" size="small" onClick={() => open(node.id)}>
+                                            {node.name}
+                                        </Button>
+                                    ) : (
+                                        <Typography.Text strong>{node.name}</Typography.Text>
+                                    )}
+                                    <br />
+                                    <Typography.Text type="secondary">{node.path}</Typography.Text>
+                                    <br />
+                                    <Typography.Text type="secondary">{node.pathEn}</Typography.Text>
+                                </div>
+                            ),
+                        },
+                        {
+                            title: "下级分类",
+                            width: 140,
+                            key: "children",
+                            render: (_, { node }) => (
+                                <span>
+                                    {node.children} 个直接下级
+                                    <br />
+                                    <Typography.Text type="secondary">共 {node.descendants} 个后代</Typography.Text>
+                                </span>
+                            ),
+                        },
+                        {
+                            title: "创作方法",
+                            width: 210,
+                            key: "scope",
+                            render: (_, entry) => <AdminRecordCell primary={<AdminFieldTag>{entry.methodScope === "specific" ? "本级方法" : "继承上级方法"}</AdminFieldTag>} secondary={`方法祖先：${entry.methodAncestorId}`} />,
+                        },
+                    ],
                 }}
-                columns={[
-                    {
-                        title: "行业 / 品类 / 子品类",
-                        key: "node",
-                        render: (_, { node }) => (
-                            <div>
-                                {node.children > 0 ? (
-                                    <Button type="link" size="small" onClick={() => open(node.id)}>
-                                        {node.name}
-                                    </Button>
-                                ) : (
-                                    <Typography.Text strong>{node.name}</Typography.Text>
-                                )}
-                                <br />
-                                <Typography.Text type="secondary">{node.path}</Typography.Text>
-                                <br />
-                                <Typography.Text type="secondary">{node.pathEn}</Typography.Text>
-                            </div>
-                        ),
-                    },
-                    {
-                        title: "下级分类",
-                        width: 140,
-                        key: "children",
-                        render: (_, { node }) => (
-                            <span>
-                                {node.children} 个直接下级
-                                <br />
-                                <Typography.Text type="secondary">共 {node.descendants} 个后代</Typography.Text>
-                            </span>
-                        ),
-                    },
-                    {
-                        title: "创作方法",
-                        width: 210,
-                        key: "scope",
-                        render: (_, entry) => (
-                            <div>
-                                <Tag color={entry.methodScope === "specific" ? "blue" : "default"}>{entry.methodScope === "specific" ? "本级方法" : "继承上级方法"}</Tag>
-                                <br />
-                                <Typography.Text type="secondary">方法祖先：{entry.methodAncestorId}</Typography.Text>
-                            </div>
-                        ),
-                    },
-                ]}
             />
         </EcommerceLibraryPanel>
     );

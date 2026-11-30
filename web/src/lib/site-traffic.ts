@@ -41,7 +41,7 @@ export function resolveSiteTrafficPage(pathname: string): SiteTrafficPage | null
     if (path === "/ecommerce") return "ecommerce";
     if (/^\/projects(?:\/[^/]+(?:\/e\/[^/]+)?)?$/.test(path)) return "drama";
     if (/^\/skills(?:\/[^/]+\/edit)?$/.test(path)) return "skills";
-    if (path === "/referral") return "referral";
+    if (path === "/invite") return "referral";
     if (path === "/toolbox/image") return "tools_image";
     if (path === "/toolbox/video") return "tools_video";
     return null;

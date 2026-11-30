@@ -69,6 +69,44 @@ func TestImageBillingPersistsUsageRefundsDifferenceAndIsIdempotent(t *testing.T)
 	}
 }
 
+func TestImageBillingSettlesSubscriptionAndImagePool(t *testing.T) {
+	repo, db := newSubscriptionBillingRepository(t)
+	_, sub := seedPlanWithQuota(t, db)
+	if err := db.Create(&model.CreditAccount{UserID: sub.UserID, ImageAvailableMicrocredits: 5_000_000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	order := imageTestOrder()
+	order.UserID = sub.UserID
+	order.AmountMicrocredits, order.ReservedAmountMicrocredits = 12_000_000, 12_000_000
+	order.ImagePricing.OutputTiers[0].UnitPriceMicrocredits = 11_000_000
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return reserveBillingOrder(tx, order, &PlanQuotaDirective{SubscriptionID: sub.ID})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if order.PlanReservedMicrocredits != 10_000_000 || order.ImageReservedMicrocredits != 2_000_000 {
+		t.Fatalf("reserved order = %+v", order)
+	}
+	usage := &model.ImageBillingUsage{Source: "provider", Outputs: []model.ImageOutputUsage{{Width: 1024, Height: 1024}}}
+	if err := repo.RecordImageBillingUsage(order.ID, usage); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SettleBillingOrder(order.ID, "provider"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := repo.BillingOrder(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.PlanConsumedMicrocredits != 10_000_000 || saved.ImageActualMicrocredits != 1_000_000 || saved.RefundedAmountMicrocredits != 1_000_000 {
+		t.Fatalf("settled order = %+v", saved)
+	}
+	account := accountFor(t, db, order.UserID)
+	if account.ImageAvailableMicrocredits != 4_000_000 || account.ImageReservedMicrocredits != 0 || account.ReservedMicrocredits != 0 || account.AvailableMicrocredits != 0 {
+		t.Fatalf("settled account = %+v", account)
+	}
+}
+
 func TestImageBillingUnknownUsageAndExceededAuthorizationDoNotCharge(t *testing.T) {
 	for _, capped := range []bool{false, true} {
 		repo, db := imageBillingTestRepo(t)

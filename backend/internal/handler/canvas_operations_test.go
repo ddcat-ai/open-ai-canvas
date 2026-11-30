@@ -132,6 +132,24 @@ func TestCanvasOperationsHTTPCreateRenameAndReload(t *testing.T) {
 	}
 }
 
+func TestCanvasOperationsHTTPLargeDocument(t *testing.T) {
+	router, db := newCanvasOperationsHTTPTest(t)
+	content := strings.Repeat("x", 9<<20)
+	body := `{"mutationId":"large","operations":[{"type":"create_canvas","id":"large","patch":{"title":"大画布"}},{"type":"create_node","node":{"id":"script","type":"text","metadata":{"content":"` + content + `"}}}]}`
+	req := httptest.NewRequest(http.MethodPatch, "/api/canvas-projects/large/operations", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "session.test-token"})
+	out := httptest.NewRecorder()
+	router.ServeHTTP(out, req)
+	if out.Code != http.StatusOK {
+		t.Fatalf("large canvas rejected: %d %s", out.Code, out.Body.String())
+	}
+	var stored model.CanvasProject
+	if err := db.First(&stored, "id = ?", "large").Error; err != nil || !strings.Contains(stored.PayloadJSON, content) {
+		t.Fatalf("large node content not persisted: %v", err)
+	}
+}
+
 func TestCanvasOperationsHTTPFailureDiagnostics(t *testing.T) {
 	router, db := newCanvasOperationsHTTPTest(t)
 	var logs bytes.Buffer
@@ -150,7 +168,6 @@ func TestCanvasOperationsHTTPFailureDiagnostics(t *testing.T) {
 		{"invalid patch type", `{"mutationId":"rejected","operations":[{"type":"create_canvas","patch":"private-sentinel"}]}`, "decode_request", "operations.patch", "JSON 字段类型不匹配"},
 		{"unknown create field", `{"mutationId":"rejected","editProofs":[{"nodeId":"node","sessionId":"window","token":"private-sentinel"}],"operations":[{"type":"create_canvas","patch":{"title":"private-sentinel","unknownField":true}}]}`, "apply_operations", "", "unknownField"},
 		{"invalid projectId type", `{"mutationId":"rejected","operations":[{"type":"create_canvas","patch":{"title":"private-sentinel","projectId":{"apiKey":"private-sentinel"}}}]}`, "apply_operations", "projectId", "JSON 字段类型不匹配"},
-		{"oversized JSON", `{"mutationId":"rejected","operations":[],"padding":"` + strings.Repeat("x", 5<<20) + `"}`, "decode_request", "", "画布操作请求超过大小限制"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs.Reset()

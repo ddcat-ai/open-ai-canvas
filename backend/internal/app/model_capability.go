@@ -102,6 +102,7 @@ type VideoCapabilityConfig struct {
 	providerID        string
 	providerModel     string
 	referenceContract *protocolcontract.VideoReferenceContract
+	attachmentsOnly   bool
 	References        VideoReferenceConfig                       `json:"references"`
 	Duration          VideoDurationConfig                        `json:"duration"`
 	DurationSupported *bool                                      `json:"durationSupported,omitempty"`
@@ -161,17 +162,19 @@ type VideoScreenSpecConfig struct {
 }
 
 type VideoReferenceConfig struct {
-	DurationBudgetMode string `json:"durationBudgetMode,omitempty"`
-	PromptMaxChars     int    `json:"promptMaxChars"`
-	MinImages          int    `json:"minImages"`
-	MaxImages          int    `json:"maxImages"`
-	MaxImageBytes      int64  `json:"maxImageBytes"`
-	MaxVideos          int    `json:"maxVideos"`
-	MaxVideoBytes      int64  `json:"maxVideoBytes"`
-	MaxVideoDuration   int    `json:"maxVideoDurationSeconds"`
-	MaxAudios          int    `json:"maxAudios"`
-	MaxAudioBytes      int64  `json:"maxAudioBytes"`
-	MaxAudioDuration   int    `json:"maxAudioDurationSeconds"`
+	DurationBudgetMode    string `json:"durationBudgetMode,omitempty"`
+	PromptMaxChars        int    `json:"promptMaxChars"`
+	MinImages             int    `json:"minImages"`
+	MaxImages             int    `json:"maxImages"`
+	MaxImageBytes         int64  `json:"maxImageBytes"`
+	MaxVideos             int    `json:"maxVideos"`
+	MaxVideoBytes         int64  `json:"maxVideoBytes"`
+	MaxVideoDuration      int    `json:"maxVideoDurationSeconds"`
+	MaxAudios             int    `json:"maxAudios"`
+	MaxAudioBytes         int64  `json:"maxAudioBytes"`
+	MaxAudioDuration      int    `json:"maxAudioDurationSeconds"`
+	MaxTotalVideoDuration *int   `json:"maxTotalVideoDurationSeconds,omitempty"`
+	MaxTotalAudioDuration *int   `json:"maxTotalAudioDurationSeconds,omitempty"`
 }
 
 // DefaultVideoPromptMaxChars 是普通视频模型提示词字符数的默认上限。
@@ -211,7 +214,7 @@ func normalizedChannelModelCapability(channelModel *model.ChannelModel, registri
 	}
 	var registry *protocolcontract.Registry
 	if len(registries) > 0 && registries[0] != nil {
-		release, err := selectModelRelease(registries[0], string(channelModel.Protocol), channelModel.ProtocolRelease, false)
+		release, err := selectModelRelease(registries[0], string(channelModel.Protocol), channelModel.ProtocolRelease)
 		if err != nil {
 			return nil, err
 		}
@@ -340,12 +343,39 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 	}
 	resolvedVideo := *video
+	refs := &resolvedVideo.References
+	// 已保存的旧字段为零时表示未配置，显式的新字段（含零）优先。
+	if refs.MaxTotalVideoDuration == nil && refs.MaxVideoDuration != 0 {
+		refs.MaxTotalVideoDuration = ptr(refs.MaxVideoDuration)
+	}
+	if refs.MaxTotalAudioDuration == nil && refs.MaxAudioDuration != 0 {
+		refs.MaxTotalAudioDuration = ptr(refs.MaxAudioDuration)
+	}
+	if refs.MaxTotalVideoDuration == nil || refs.MaxTotalAudioDuration == nil {
+		if preset := officialVideoPreset(strings.TrimSpace(protocol), modelName); preset != nil && strings.TrimSpace(protocol) != "manchuang-seedance" {
+			if refs.MaxTotalVideoDuration == nil {
+				refs.MaxTotalVideoDuration = preset.References.MaxTotalVideoDuration
+			}
+			if refs.MaxTotalAudioDuration == nil {
+				refs.MaxTotalAudioDuration = preset.References.MaxTotalAudioDuration
+			}
+		}
+	}
+	// 商品视频复刻仍使用旧字段读取音视频预算。
+	if refs.MaxTotalVideoDuration != nil {
+		refs.MaxVideoDuration = *refs.MaxTotalVideoDuration
+	}
+	if refs.MaxTotalAudioDuration != nil {
+		refs.MaxAudioDuration = *refs.MaxTotalAudioDuration
+	}
 	resolvedVideo.ModeLimits = nil
+	resolvedVideo.attachmentsOnly = false
 	resolvedVideo.providerID, resolvedVideo.providerModel = protocol, modelName
 	if registry != nil {
 		if adapter, ok := registry.Resolve(protocol); ok {
 			metadata := adapter.Metadata()
 			resolvedVideo.referenceContract = metadata.VideoReferences
+			resolvedVideo.attachmentsOnly = metadata.VideoReferences == nil
 			resolvedVideo.ModeLimits = metadata.VideoModes[modelName]
 			if err := validateDeclaredVideoProfile(&resolvedVideo, metadata, modelName); err != nil {
 				return nil, err
@@ -493,14 +523,11 @@ func applyModelSpecificVideoCapability(profile *VideoCapabilityConfig, protocol 
 	value.References.MaxVideos = 3
 	value.References.MaxAudios = 3
 	value.References.MaxVideoBytes = 200 * 1024 * 1024
-	value.References.MaxVideoDuration = 15
 	value.References.MaxAudioBytes = 15 * 1024 * 1024
-	value.References.MaxAudioDuration = 15
 	if flash {
 		value.References.MaxImages = 5
 		value.References.MaxVideos = 0
 		value.References.MaxVideoBytes = 0
-		value.References.MaxVideoDuration = 0
 	}
 	value.Duration = VideoDurationConfig{Selection: "range", Min: 4, Max: 12, Step: 1, Default: 5}
 	value.Ratios = []string{"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
@@ -587,15 +614,6 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		addInputConstraint(spec.Inputs, "image", video.References.MinImages, video.References.MaxImages)
 		addInputConstraint(spec.Inputs, "video", 0, video.References.MaxVideos)
 		addInputConstraint(spec.Inputs, "audio", 0, video.References.MaxAudios)
-		if video.Duration.Selection == "enum" {
-			values := make([]any, 0, len(video.Duration.Values))
-			for _, value := range video.Duration.Values {
-				values = append(values, value)
-			}
-			spec.Options["videoSeconds"] = OptionConstraint{Values: values}
-		} else {
-			spec.Options["videoSeconds"] = numericRange(float64(video.Duration.Min), float64(video.Duration.Max), float64(video.Duration.Step))
-		}
 		if len(video.Ratios) > 0 {
 			spec.Options["size"] = anyValues(video.Ratios)
 		}
@@ -607,6 +625,16 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			spec.Options["videoSeconds"] = numericRange(1, float64(videoProcessingMaxSourceSeconds(video)), 1)
 			if video.DefaultOperation != VideoProcessingOperationDepth {
 				spec.Options["fpsBand"] = anyValues(videoProcessingFPSBands)
+			}
+		} else if videoDurationSupported(video) {
+			if video.Duration.Selection == "enum" {
+				values := make([]any, 0, len(video.Duration.Values))
+				for _, value := range video.Duration.Values {
+					values = append(values, value)
+				}
+				spec.Options["videoSeconds"] = OptionConstraint{Values: values}
+			} else {
+				spec.Options["videoSeconds"] = numericRange(float64(video.Duration.Min), float64(video.Duration.Max), float64(video.Duration.Step))
 			}
 		}
 		if video.GenerateAudio.Supported {

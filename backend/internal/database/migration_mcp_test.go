@@ -34,6 +34,7 @@ func agentMCPMigrationFixture(t *testing.T) (*gorm.DB, migration, []schemaMigrat
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	createUnrelatedUpgradeTables(t, db)
 	if err := db.AutoMigrate(&schemaMigration{}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestAgentMCPMigration100Upgrades99WithUnconfiguredCatalog(t *testing.T) {
 		}
 	}
 	var templates []model.MCPServerTemplate
-	if err := db.Order("id").Find(&templates).Error; err != nil {
+	if err := db.Where("id IN ?", []string{"builtin-feishu", "builtin-github"}).Order("id").Find(&templates).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(templates) != 2 || templates[0].ID != "builtin-feishu" || templates[1].ID != "builtin-github" {
@@ -152,12 +153,15 @@ func TestAgentMCPMigration100Upgrades99WithUnconfiguredCatalog(t *testing.T) {
 	}
 }
 
-func TestAgentMCPMigration100RepeatPreservesAdminDataAndLedger(t *testing.T) {
+func TestAgentMCPMarketMigrationsPreserveAdminDataOnUpgradeAndRepeat(t *testing.T) {
 	db, target, _ := agentMCPMigrationFixture(t)
-	if err := MigrateSchema(db); err != nil {
+	if err := db.Transaction(target.apply); err != nil {
 		t.Fatal(err)
 	}
 	stamp := time.Date(2026, 11, 11, 5, 6, 7, 123456000, time.UTC)
+	if err := db.Create(&schemaMigration{Version: target.version, Name: target.name, Checksum: target.checksum, AppliedAt: stamp}).Error; err != nil {
+		t.Fatal(err)
+	}
 	customDefinition := `{"name":"管理员自定义服务","description":"保留管理员选择","transport":"sse","serverUrl":"https://mcp.example.invalid/events","headers":{},"parameters":[],"published":false}`
 	if err := db.Model(&model.MCPServerTemplate{}).Where("id = ?", "builtin-github").Updates(map[string]any{
 		"definition": customDefinition, "published": false, "updated_at": stamp,
@@ -166,6 +170,24 @@ func TestAgentMCPMigration100RepeatPreservesAdminDataAndLedger(t *testing.T) {
 	}
 	if err := db.Create(&model.MCPServerTemplate{ID: "admin-custom", Definition: customDefinition, Published: false, CreatedAt: stamp, UpdatedAt: stamp}).Error; err != nil {
 		t.Fatal(err)
+	}
+	var oldTemplates []model.MCPServerTemplate
+	if err := db.Find(&oldTemplates).Error; err != nil || len(oldTemplates) != 3 {
+		t.Fatalf("expected the two v100 templates and the admin addition: count=%d err=%v", len(oldTemplates), err)
+	}
+	if err := MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, before := range oldTemplates {
+		var after model.MCPServerTemplate
+		if err := db.First(&after, "id = ?", before.ID).Error; err != nil || !reflect.DeepEqual(before, after) {
+			t.Fatalf("upgrade changed existing template %q: err=%v", before.ID, err)
+		}
+	}
+	if result := db.Model(&model.MCPServerTemplate{}).Where("id = ?", "builtin-exa").Updates(map[string]any{
+		"definition": customDefinition, "published": false, "updated_at": stamp,
+	}); result.Error != nil || result.RowsAffected != 1 {
+		t.Fatalf("could not unpublish the newly seeded Exa template: rows=%d err=%v", result.RowsAffected, result.Error)
 	}
 	connection := model.MCPConnection{
 		ID: "installed", UserID: "fixture-user", Scope: "user", TemplateID: "admin-custom", Name: "已安装连接",
@@ -189,6 +211,9 @@ func TestAgentMCPMigration100RepeatPreservesAdminDataAndLedger(t *testing.T) {
 	if err := db.Order("id").Find(&templatesBefore).Error; err != nil {
 		t.Fatal(err)
 	}
+	if len(templatesBefore) != len(oldTemplates)+4 {
+		t.Fatalf("upgrade did not add exactly four market templates: got %d", len(templatesBefore))
+	}
 	if err := db.Order("version").Find(&ledgerBefore).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +227,9 @@ func TestAgentMCPMigration100RepeatPreservesAdminDataAndLedger(t *testing.T) {
 	for range 2 {
 		if err := db.Transaction(target.apply); err != nil {
 			t.Fatalf("repeat MCP DDL/seeding: %v", err)
+		}
+		if err := db.Transaction(seedCreativeMCPMarketTemplates); err != nil {
+			t.Fatalf("repeat creative MCP market seeding: %v", err)
 		}
 		if err := MigrateSchema(db); err != nil {
 			t.Fatalf("repeat schema migration: %v", err)

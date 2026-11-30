@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,66 +11,103 @@ import (
 	"yingce/backend/internal/production"
 )
 
-func TestDramaTimelineUsesWholeSegmentAudioAndRejectsMissingMedia(t *testing.T) {
-	segments := []model.DramaSegment{{ID: "a", VideoStatus: "ready", VideoResourceID: "video-a", VideoSeconds: 5}, {ID: "b", VideoStatus: "ready", VideoResourceID: "video-b", VideoSeconds: 10}}
-	timeline, incomplete, err := buildDramaTimeline(segments, "9:16", nil, false)
-	if err != nil {
-		t.Fatal(err)
+func TestDramaStoryboardDefaultsForStoredAndNewProjects(t *testing.T) {
+	old := parseDramaSettings(`{"storyboard":{"segmentSeconds":30}}`).Storyboard
+	if old.SegmentMode != production.SegmentFixed || old.SegmentSeconds != 30 || old.Pacing != production.PacingRapid || old.Dialogue != production.DialogueDense || old.CameraMotion != 3 || old.ShotTarget(30) != 15 {
+		t.Fatalf("previously saved project with missing fields: %+v", old)
 	}
-	if incomplete || len(timeline.Clips) != 2 || timeline.DurationMs != 15000 || timeline.Clips[1].StartMs != 5000 || timeline.Tracks[0].Muted || timeline.Clips[0].Volume != 1 {
-		t.Fatalf("timeline: %+v", timeline)
+	fresh := parseDramaSettings(encodeDramaSettings(DramaSettings{})).Storyboard
+	if fresh.SegmentMode != production.SegmentRange || fresh.SegmentMinSeconds != 8 || fresh.SegmentMaxSeconds != 15 || fresh.ShotTarget(30) != 7 || fresh.Pacing != production.PacingRelaxed || fresh.Dialogue != production.DialogueStandard || fresh.CameraMotion != 5 {
+		t.Fatalf("new project after storing and reading: %+v", fresh)
 	}
-	for _, status := range []string{"", "failed", "running", "stale"} {
-		segments[1].VideoStatus = status
-		if _, _, err := buildDramaTimeline(segments, "9:16", nil, false); err == nil {
-			t.Fatalf("must reject %q", status)
+	chosen := parseDramaSettings(`{"storyboard":{"pacing":"fast","dialogue":"sparse","cameraMotion":1}}`).Storyboard
+	if chosen.Pacing != production.PacingFast || chosen.Dialogue != production.DialogueSparse || chosen.CameraMotion != 1 {
+		t.Fatalf("explicit project choices: %+v", chosen)
+	}
+}
+
+func TestDramaOversizedWriterDraftKeepsItsEnding(t *testing.T) {
+	for _, modelLimit := range []int{0, 24000, 6000} {
+		limit, err := segmentPromptBudget(dramaVideoProfile{PromptMaxChars: modelLimit}, DramaSegmentRequest{Header: "甲乙"})
+		want := dramaMaxSegmentPromptRunes
+		if modelLimit == 6000 {
+			want = 5996
+		}
+		if err != nil || limit != want {
+			t.Fatalf("model limit %d: budget %d, want %d, err %v", modelLimit, limit, want, err)
 		}
 	}
+	svc, _ := newDramaTestService(t)
+	project := createTestDramaWithMedia(t, svc, DramaReviewAuto, DramaMediaManual).Project.ID
+	runDramaTicks(t, svc, project, 20)
+	episodes, err := svc.repo.DramaEpisodes(project)
+	if err != nil || len(episodes) == 0 {
+		t.Fatalf("episodes: %v, %v", episodes, err)
+	}
+	rows, err := svc.repo.DramaSegments(episodes[0].ID)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("segments: %v, %v", rows, err)
+	}
+	segment := rows[0]
+	if err := svc.repo.UpdateDramaSegmentFields(segment.ID, map[string]any{"prompt_status": model.DramaMediaRunning}); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Repeat("字", dramaMaxSegmentPromptRunes) + "最后一句"
+	result, _ := json.Marshal(map[string]string{"text": text})
+	payload, _ := json.Marshal(dramaRevisionPayload{Revision: segment.Revision, Condensed: dramaPromptCondenseAttempts})
+	run := &dramaRun{s: svc}
+	err = run.applySegmentPrompt(&model.DramaJob{ShotID: segment.ID, PayloadJSON: string(payload)}, &model.Task{ResultJSON: string(result)})
+	var issue *dramaTextOutputIssue
+	if !errors.As(err, &issue) || !issue.condenseExhausted {
+		t.Fatalf("oversized draft did not fail explicitly: %v", err)
+	}
+	stored, err := svc.repo.DramaSegment(project, segment.ID)
+	if err != nil || stored.VideoPrompt != text || dramaPromptReady(*stored) {
+		t.Fatalf("unusable draft must stay available in full: %v", err)
+	}
 }
 
-func TestDramaManualTimelineSkipsMissingAndKeepsOldVideosInOrder(t *testing.T) {
-	segments := []model.DramaSegment{
-		{ID: "first", VideoStatus: "ready", VideoResourceID: "new", VideoSeconds: 5},
-		{ID: "middle", VideoStatus: "running"},
-		{ID: "last", VideoStatus: "stale", VideoResourceID: "old", VideoSeconds: 7},
-	}
-	timeline, incomplete, err := buildDramaTimeline(segments, "9:16", map[string]int64{"new": 4820}, true)
-	if err != nil || !incomplete || len(timeline.Clips) != 2 || timeline.DurationMs != 11820 {
-		t.Fatalf("partial timeline: %+v, incomplete=%v err=%v", timeline, incomplete, err)
-	}
-	if timeline.Clips[0].DirectMedia.ID != "new" || timeline.Clips[1].DirectMedia.ID != "old" || timeline.Clips[1].StartMs != 4820 {
-		t.Fatalf("unexpected clips: %+v", timeline.Clips)
-	}
-	if _, _, err := buildDramaTimeline(segments[1:2], "9:16", nil, true); err == nil {
-		t.Fatal("cannot render an empty timeline")
-	}
-}
-
-func TestDramaTimelinePrefersActualSourceDurationOverPlannedSeconds(t *testing.T) {
-	segments := []model.DramaSegment{
-		{ID: "a", VideoStatus: "ready", VideoResourceID: "video-a", VideoSeconds: 10},
-		{ID: "b", VideoStatus: "ready", VideoResourceID: "video-b", VideoSeconds: 10},
-	}
-	// 实测略长于/短于设定秒：成片应按文件时长拼接，而不是裁到 10s。
-	actual := map[string]int64{"video-a": 10420, "video-b": 9580}
-	timeline, _, err := buildDramaTimeline(segments, "9:16", actual, false)
+func TestDramaRecognizedStoryboardErrorStopsTranscription(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	summary, err := svc.CreateDrama("usr-drama", CreateDramaRequest{Name: "双声列", SourceFormat: "storyboard", Start: true, Settings: DramaSettings{Models: fakeDramaModels}, Chapters: []DramaChapterInput{{Title: "原表", Text: "动作\t对白\t旁白\n推门\t甲：我回来了\t那天下着雨"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if timeline.DurationMs != 20000 || timeline.Clips[0].DurationMs != 10420 || timeline.Clips[1].DurationMs != 9580 || timeline.Clips[1].StartMs != 10420 {
-		t.Fatalf("expected actual-duration stitch, got %+v", timeline)
+	runDramaTicks(t, svc, summary.Project.ID, 12)
+	detail, err := svc.DramaEpisodeDetail("usr-drama", summary.Project.ID, summary.Episodes[0].ID)
+	if err != nil || len(detail.Shots) != 0 || !strings.Contains(detail.Episode.Error, "第 2 行") || fake.byKind["script"] != 0 {
+		t.Fatalf("invalid board must stop at the source row: shots=%d error=%q tasks=%v err=%v", len(detail.Shots), detail.Episode.Error, fake.byKind, err)
 	}
-	if timeline.Clips[0].SourceDurationMs != 10420 || timeline.Clips[1].SourceDurationMs != 9580 {
-		t.Fatalf("source duration must match clip duration: %+v", timeline.Clips)
-	}
-	// 缺探测时长时回退 video_seconds。
-	partial := map[string]int64{"video-a": 10420}
-	timeline, _, err = buildDramaTimeline(segments, "9:16", partial, false)
-	if err != nil {
+	corrected := "动作\t对白\t旁白\n推门\t甲：我回来了\t—\n窗外落雨\t—\t那天下着雨"
+	if _, err := svc.UpdateDramaChapter("usr-drama", summary.Project.ID, detail.Chapters[0].ID, UpdateDramaChapterRequest{Text: &corrected}); err != nil {
 		t.Fatal(err)
 	}
-	if timeline.DurationMs != 20420 || timeline.Clips[1].DurationMs != 10000 {
-		t.Fatalf("missing probe must fall back to planned seconds: %+v", timeline)
+	if _, err := svc.RescriptDramaEpisode("usr-drama", summary.Project.ID, detail.Episode.ID); err != nil {
+		t.Fatal(err)
+	}
+	runDramaTicks(t, svc, summary.Project.ID, 8)
+	detail, err = svc.DramaEpisodeDetail("usr-drama", summary.Project.ID, detail.Episode.ID)
+	if err != nil || len(detail.Shots) != 2 || detail.Shots[1].Speaker != "旁白" || detail.DialogueCheck == nil || detail.DialogueCheck.SourceLines != 2 || detail.DialogueCheck.MissingCount != 0 || fake.byKind["script"] != 0 {
+		t.Fatalf("corrected source did not import both lines: %+v, %v", detail.DialogueCheck, err)
+	}
+}
+
+func TestDramaNovelDialogueAuditsSelectedLinesAndTheirSpeakers(t *testing.T) {
+	service, _ := newDramaTestService(t)
+	episode := model.DramaEpisode{ID: "episode", SourceFormat: production.SourceNovel}
+	chapters := []model.ProjectUnit{{SourceText: "甲说：“此句可略。”\n小乙：“开门，雨停了。”\n天边露出晨光。\n甲：守住桥头。"}}
+	casts := []model.DramaCast{{ID: "a", Kind: "character", Name: "甲"}, {ID: "b", Kind: "character", Name: "乙", AliasesJSON: `["小乙"]`}}
+	shots := []model.DramaShot{{Speaker: "旁白", Dialogue: "天边露出晨光。"}, {Speaker: "乙", Dialogue: "开门"}, {Speaker: "乙", Dialogue: "雨停了。"}, {Action: "门开"}, {Speaker: "甲", Dialogue: "守住桥头。"}}
+	check, err := service.dramaDialogueCheck("project", &episode, chapters, shots, casts)
+	if err != nil || check == nil || check.SourceLines != 4 || check.MissingCount != 0 {
+		t.Fatalf("selected novel excerpts with authorized speakers should match: %+v, %v", check, err)
+	}
+	shots[4].Speaker = "乙"
+	shots = append(shots, model.DramaShot{Speaker: "乙", Dialogue: "平白添出来的一句。"}, model.DramaShot{Speaker: "乙", Dialogue: "雨停了。"})
+	check, err = service.dramaDialogueCheck("project", &episode, chapters, shots, casts)
+	want := []string{"乙：守住桥头。", "乙：平白添出来的一句。", "乙：雨停了。"}
+	if err != nil || check == nil || check.SourceLines != 6 || check.MissingCount != len(want) || !slices.Equal(check.Missing, want) {
+		t.Fatalf("misattributed, invented and repeated excerpts must be reported: %+v, %v", check, err)
 	}
 }
 
@@ -78,6 +117,7 @@ func TestDramaSegmentEditInvalidatesDescendantsAndRejectsLateResult(t *testing.T
 	runDramaTicks(t, svc, project, 24)
 	summary, _ := svc.DramaSummary("usr-drama", project)
 	episode := summary.Episodes[0].ID
+	saveTestDramaFinal(t, svc, fake, project, summary.Episodes[0])
 	detail, err := svc.DramaEpisodeDetail("usr-drama", project, episode)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +270,7 @@ func TestDramaShotScriptEditAndPromptRewrite(t *testing.T) {
 	if detail.Segments[0].PromptStatus != model.DramaPromptConflict || detail.Shots[0].Camera != camera {
 		t.Fatalf("shot edit must invalidate prompt: %+v", detail)
 	}
-	if _, err := svc.ApproveDramaEpisode("usr-drama", project, episode); err == nil {
+	if _, err := svc.ApproveDramaEpisode("usr-drama", project, episode, ApproveDramaEpisodeRequest{}); err == nil {
 		t.Fatal("stale prompts cannot be approved")
 	}
 	if _, err := svc.RequestDramaSegmentPrompts("usr-drama", project, episode, GenerateDramaSegmentsRequest{Segments: []int{0}}); err != nil {

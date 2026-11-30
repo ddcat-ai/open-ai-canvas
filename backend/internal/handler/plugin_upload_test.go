@@ -157,27 +157,34 @@ func TestPluginUploadHTTPClassifiesInvalidPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	missingEntry := []byte(`{"apiVersion":"yingce.plugin/v1","id":"missing-web-entry","version":"1.0.0","name":"Missing entry","entry":"web/entry.js","runtime":{"web":"sandbox"},"contributes":{"commands":[{"id":"missing-web-entry/open","label":"Open"}]}}`)
+	const privateMarker = "private-upload-fixture-marker"
+	missingEntry := []byte(`{"apiVersion":"yingce.plugin/v1","id":"missing-web-entry","version":"1.0.0","name":"Missing entry","entry":"web/` + privateMarker + `.js","runtime":{"web":"sandbox"},"contributes":{"commands":[{"id":"missing-web-entry/open","label":"Open"}]}}`)
 	hostRuntime := []byte(`{"apiVersion":"yingce.plugin/v1","id":"uploaded-host-runtime","version":"1.0.0","name":"Uploaded host runtime","runtime":{"backend":"host:untrusted-payment"},"contributes":{"paymentProviders":[{"id":"untrusted-payment","label":"Untrusted Payment","icon":"brand:untrusted","checkoutMode":"redirect","expiryPolicy":{"defaultMinutes":30,"minMinutes":5,"maxMinutes":1440}}]}}`)
+	invalidLayout := []byte(`{"apiVersion":"yingce.plugin/v2","id":"` + privateMarker + `","name":"Upload fixture","version":"1.0.0","contributes":{"providers":[{"id":"` + privateMarker + `","label":"Upload fixture","capabilities":["video"],"scopes":["admin.system-channel"],"videoReferences":{"layout":"unknown","token":"参考图{n}"},"create":{"method":"POST","path":"/videos"}}]}}`)
 	for _, tt := range []struct {
 		name   string
 		data   []byte
 		status int
 		detail string
 	}{
-		{"bad zip", []byte("not a ZIP plugin"), http.StatusBadRequest, "decode plugin package"},
+		{"empty", nil, http.StatusBadRequest, "插件包为空"},
+		{"bad zip", []byte(privateMarker), http.StatusBadRequest, "无法读取插件 ZIP 包"},
+		{"malformed manifest", pluginUploadPackage(t, map[string][]byte{"manifest.json": []byte(`{"` + privateMarker + `":`)}), http.StatusBadRequest, "manifest.json"},
+		{"unsupported schema", pluginUploadPackage(t, map[string][]byte{"manifest.json": bytes.Replace(pluginUploadManifest("upload-fixture", "1.0.0"), []byte("yingce.plugin/v1"), []byte(privateMarker), 1)}), http.StatusBadRequest, "manifest.json"},
+		{"unsupported reference layout", pluginUploadPackage(t, map[string][]byte{"manifest.json": invalidLayout}), http.StatusBadRequest, "videoReferences"},
 		{"missing manifest", pluginUploadPackage(t, map[string][]byte{"README.md": []byte("No manifest")}), http.StatusBadRequest, "manifest.json"},
-		{"missing web entry", pluginUploadPackage(t, map[string][]byte{"manifest.json": missingEntry}), http.StatusBadRequest, "web/entry.js"},
+		{"missing web entry", pluginUploadPackage(t, map[string][]byte{"manifest.json": missingEntry}), http.StatusBadRequest, "manifest.json"},
 		{"host runtime", pluginUploadPackage(t, map[string][]byte{"manifest.json": hostRuntime}), http.StatusBadRequest, "宿主内置执行器"},
-		{"reserved application ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("prompt-optimizer", "1.0.0")}), http.StatusConflict, "prompt-optimizer"},
-		{"reserved payment ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("official-payment-wechat-native", "1.0.0")}), http.StatusConflict, "official-payment-wechat-native"},
-		{"official same version with different contents", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest(pluginUploadOfficialID, "1.0.0"), "README.md": []byte("Different package")}), http.StatusConflict, pluginUploadOfficialID},
-		{"official protocol overwrite", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest(pluginUploadOfficialID, "2.0.0")}), http.StatusConflict, pluginUploadOfficialID},
+		{"reserved application ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("prompt-optimizer", "1.0.0")}), http.StatusConflict, "官方应用保留"},
+		{"reserved payment ID", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest("official-payment-wechat-native", "1.0.0")}), http.StatusConflict, "系统支付插件保留"},
+		{"official same version with different contents", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest(pluginUploadOfficialID, "1.0.0"), "README.md": []byte("Different package")}), http.StatusConflict, "内置插件不能通过上传覆盖"},
+		{"official protocol overwrite", pluginUploadPackage(t, map[string][]byte{"manifest.json": pluginUploadManifest(pluginUploadOfficialID, "2.0.0")}), http.StatusConflict, "内置插件不能通过上传覆盖"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			response := fixture.upload(t, tt.data)
 			envelope := decodeFailureEnvelope(t, response)
-			if response.Code != tt.status || envelope.Code != tt.status || envelope.Msg == internalErrorMessage || !strings.Contains(envelope.Msg, tt.detail) {
+			if response.Code != tt.status || envelope.Code != tt.status || envelope.Msg == internalErrorMessage ||
+				!strings.Contains(envelope.Msg, tt.detail) || strings.Contains(response.Body.String(), privateMarker) {
 				t.Fatalf("upload failure: status=%d want=%d body=%s", response.Code, tt.status, response.Body.String())
 			}
 			wantReason := "invalid_argument"
@@ -433,6 +440,15 @@ func TestPluginUploadHTTPInstallsAndUpdatesCustomPlugin(t *testing.T) {
 		if response.Code != http.StatusOK || envelope.Code != 0 || envelope.Data.Plugin.Manifest.Version != version || envelope.Data.Plugin.Status != "enabled" ||
 			envelope.Data.Plugin.AlreadyInstalled || strings.Contains(response.Body.String(), `"alreadyInstalled"`) {
 			t.Fatalf("install %s: status=%d body=%s", version, response.Code, response.Body.String())
+		}
+		modified := pluginUploadPackage(t, map[string][]byte{
+			"manifest.json": pluginUploadManifest("custom-upload-fixture", version),
+			"README.md":     []byte("Different package"),
+		})
+		response = fixture.upload(t, modified)
+		failure := decodeFailureEnvelope(t, response)
+		if response.Code != http.StatusConflict || failure.Code != http.StatusConflict || failure.Reason != "conflict" {
+			t.Fatalf("upload different package for %s: status=%d body=%s", version, response.Code, response.Body.String())
 		}
 		stored, _, err := fixture.svc.PluginPackage("custom-upload-fixture")
 		if err != nil || !bytes.Equal(stored, data) {

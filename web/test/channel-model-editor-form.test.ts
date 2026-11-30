@@ -146,6 +146,17 @@ describe("channel model editor drafts", () => {
         expect(second.modelKey).toBe("");
         expect(second.tags).toEqual([]);
     });
+    test("未绑定的旧模型预选当前发行版，显式绑定不因缺失或升级被替换", () => {
+        const family = definition("autodl-comfyui", "video");
+        const previous = { pluginId: family.value, version: "2.5.0", create: family.create, sha256: "a".repeat(64), current: false };
+        const current = { ...previous, version: "2.5.1", sha256: "b".repeat(64), current: true };
+        const catalog = [{ ...family, releases: [previous, current] }];
+        const model = { modelKey: "minimax_h3_zm_u30", capability: "video", protocol: family.value, priceTiers: [] } as ChannelModel;
+        expect(initialChannelModelValues(model, catalog).protocolRelease).toBe(current.sha256);
+        for (const digest of [previous.sha256, "c".repeat(64)]) {
+            expect(initialChannelModelValues({ ...model, protocolRelease: digest }, catalog).protocolRelease).toBe(digest);
+        }
+    });
     test("duplicate drafts clear model IDs and inherited tier IDs while preserving custom routing and configuration", () => {
         const tier = (id: string, providerModelKey: string, unitPriceMicrocredits: number): ChannelModelPriceTier => ({
             id,

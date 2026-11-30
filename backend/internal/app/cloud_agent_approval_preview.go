@@ -497,6 +497,9 @@ func cloudAgentMediaApprovalPreview(plan *cloudAgentMediaPlan, modelName string)
 		nodeTitle = "未命名" + descriptor.Label
 	}
 	details := make([]string, 0, 6)
+	if label := args.dramaVideoApprovalLabel(); label != "" {
+		details = append(details, label)
+	}
 	if modelName != "" {
 		details = append(details, "模型："+truncateRunes(modelName, 120))
 	}
@@ -536,9 +539,18 @@ func cloudAgentMediaApprovalPreview(plan *cloudAgentMediaPlan, modelName string)
 		}
 		details = append(details, "音频："+value)
 	}
+	draft := descriptor.Label + "草稿节点已创建"
+	if len(args.ReferenceNodeIDs) > 0 || args.SourceNodeID != "" {
+		draft += "并建立引用连线"
+	}
+	title := "确认生成" + descriptor.Label
+	if args.VideoTarget != nil && args.VideoTarget.Kind == "standalone" {
+		title = "确认生成独立画布视频"
+		draft += "，未采用项目剧情段的生成依据"
+	}
 	return cloudAgentApprovalPreview{
-		Kind: "media_generation", Title: "确认生成" + descriptor.Label,
-		Description: descriptor.Label + "草稿节点和引用连线已创建，尚未提交生成。确认规格后批准才会提交收费任务；拒绝则保留草稿，结果自动回写画布。",
+		Kind: "media_generation", Title: title,
+		Description: draft + "，尚未提交生成。确认规格后批准才会提交收费任务；拒绝则保留草稿，结果自动回写画布。",
 		Items: []cloudAgentApprovalPreviewItem{{
 			Operation: "generate_media", NodeID: args.NodeID, NodeTitle: nodeTitle,
 			NodeType: descriptor.Type, NodeTypeLabel: descriptor.Label, Details: details,

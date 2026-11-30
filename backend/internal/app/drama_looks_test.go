@@ -83,7 +83,7 @@ func TestDramaScriptDoesNotCreateDuplicateBaseLook(t *testing.T) {
 		shots = append(shots, production.ScriptShot{Characters: []string{hero.Name}, Looks: production.LookChoices{hero.Name: look.name}, Action: "走过院子"})
 		hints = append(hints, production.ScriptCast{Kind: "look", Name: hero.Name, Look: look.name, Appearance: look.appearance})
 	}
-	if err := run.applyScriptShots(episode, shots, hints, production.ScriptEpisode{}, false); err != nil {
+	if err := run.applyScriptShots(episode, shots, hints, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := svc.repo.DramaCasts(summary.Project.ID)

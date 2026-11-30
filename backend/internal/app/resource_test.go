@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc64"
 	"io"
 	"net/http"
@@ -444,6 +445,49 @@ func TestResourceAccessChecksOwnershipAndSignsOSSResource(t *testing.T) {
 	other, err := svc.ResourceAccessBatch("other-user", []ResourceAccessRequest{{ResourceID: resource.ID, AccessOptions: ResourceAccessOptions{Purpose: assets.PurposeCopy}}})
 	if err != nil || len(other) != 1 || other[0].Access != nil {
 		t.Fatalf("ResourceAccessBatch() allowed another user's resource: %#v, %v", other, err)
+	}
+}
+
+func TestResourceAccessBatchReadsOwnedResourcesOnce(t *testing.T) {
+	svc, db := newTimelineTaskTestService(t)
+	svc.dataDir = t.TempDir()
+	var requests []ResourceAccessRequest
+	for index := range 18 {
+		resource := &model.Resource{ID: fmt.Sprintf("frame-%d", index), UserID: "owner", Kind: "image", MimeType: "image/png", Status: model.ResourceStatusReady, Provider: "local"}
+		if err := svc.repo.CreateResource(resource); err != nil {
+			t.Fatal(err)
+		}
+		requests = append(requests, ResourceAccessRequest{ResourceID: resource.ID})
+	}
+	var reads int
+	if err := db.Callback().Query().After("gorm:query").Register("test:count_resource_access", func(query *gorm.DB) {
+		if query.Statement.Table == "resources" {
+			reads++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := svc.ResourceAccessBatch("owner", requests)
+	if err != nil || len(results) != len(requests) {
+		t.Fatalf("access batch = %d items, error %v", len(results), err)
+	}
+	for index, item := range results {
+		if item.Access == nil || item.Access.ResourceID != requests[index].ResourceID || item.Access.Delivery != assets.DeliveryLocal {
+			t.Fatalf("item %d = %+v", index, item)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("owned resource queries = %d, want 1 for %d images", reads, len(requests))
+	}
+	if err := db.AutoMigrate(&model.OfficialAsset{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.OfficialAsset{ID: "published", ResourceID: requests[1].ResourceID, Status: model.OfficialAssetStatusPublished}).Error; err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.ResourceAccessBatch("viewer", requests[:2])
+	if err != nil || len(other) != 2 || other[0].Access != nil || other[0].Error == nil || other[1].Access == nil || other[1].Access.ResourceID != requests[1].ResourceID {
+		t.Fatalf("private and published resources = %+v, error %v", other, err)
 	}
 }
 

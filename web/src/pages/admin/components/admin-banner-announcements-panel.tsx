@@ -6,22 +6,12 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import {
-    createAdminBanner,
-    deleteAdminBanner,
-    listAdminBanners,
-    updateAdminBanner,
-    type BannerAnnouncement,
-} from "@/services/api/announcements";
-import {
-    BANNER_NOTICE_DEFAULT_TYPE,
-    bannerNoticeTypeLabel,
-    normalizeBannerNoticeType,
-    type BannerNoticeType,
-} from "@/lib/announcements/banner-notice";
+import { createAdminBanner, deleteAdminBanner, listAdminBanners, updateAdminBanner, type BannerAnnouncement } from "@/services/api/announcements";
+import { BANNER_NOTICE_DEFAULT_TYPE, bannerNoticeTypeLabel, normalizeBannerNoticeType, type BannerNoticeType } from "@/lib/announcements/banner-notice";
 import { bannerAnnouncementBarStyle } from "@/components/layout/banner-announcement-content";
 import { BANNER_TITLE_MAX_CHARS, bannerTitleCharCount, bannerTitlePlainText, normalizeBannerTitleRuns, type BannerTitleRun } from "@/lib/announcements/banner-title";
 import { AdminDataTable } from "./admin-ui";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import { BannerNoticeTypeSelector } from "./banner-notice-type-selector";
 import { BannerNoticePreview, BannerTitleEditor } from "./banner-title-editor";
 import { Select } from "@/components/ui/base/select";
@@ -36,13 +26,7 @@ type FormValues = {
 
 type BannerDialog = { mode: "create" } | { mode: "edit"; banner: BannerAnnouncement };
 
-export default function AdminBannerAnnouncementsPanel({
-    createOpen,
-    onCreateOpenChange,
-}: {
-    createOpen: boolean;
-    onCreateOpenChange: (open: boolean) => void;
-}) {
+export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpenChange }: { createOpen: boolean; onCreateOpenChange: (open: boolean) => void }) {
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
     const [form] = Form.useForm<FormValues>();
@@ -215,20 +199,12 @@ export default function AdminBannerAnnouncementsPanel({
     };
 
     const columns: ColumnsType<BannerAnnouncement> = [
+        { title: "创建时间", dataIndex: "createdAt", key: "createdAt", width: 125, render: (date: string) => <AdminRecordTime value={date} /> },
         {
             title: "通知标题",
             dataIndex: "title",
             key: "title",
-            render: (text: string, record) => (
-                <div className="flex flex-col gap-0.5">
-                    <span className="font-medium text-foreground">{text}</span>
-                    {record.link ? (
-                        <span className="font-mono text-[var(--fs-label)] text-foreground/45" title={record.link}>
-                            {record.link.length > 44 ? `${record.link.slice(0, 44)}…` : record.link}
-                        </span>
-                    ) : null}
-                </div>
-            ),
+            render: (text: string, record) => <AdminRecordCell primary={text} secondary={record.link} />,
         },
         {
             title: "类型",
@@ -236,10 +212,7 @@ export default function AdminBannerAnnouncementsPanel({
             width: 92,
             // 用真实底色渲染类型，和前台/预览看到的是同一个 token。
             render: (_, record) => (
-                <span
-                    className="inline-flex items-center rounded-full px-2 py-0.5 text-[var(--fs-micro)] font-semibold text-white"
-                    style={bannerAnnouncementBarStyle(record.noticeType)}
-                >
+                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[var(--fs-micro)] font-semibold text-white" style={bannerAnnouncementBarStyle(record.noticeType)}>
                     {bannerNoticeTypeLabel(record.noticeType)}
                 </span>
             ),
@@ -249,13 +222,7 @@ export default function AdminBannerAnnouncementsPanel({
             dataIndex: "status",
             key: "status",
             width: 110,
-            render: (value: string, record) => (
-                <Switch
-                    size="small"
-                    checked={value === "active"}
-                    onChange={(checked) => void handleToggleStatus(record, checked)}
-                />
-            ),
+            render: (value: string, record) => <Switch size="small" aria-label={`启用通知 ${record.title}`} checkedChildren="启用" unCheckedChildren="停用" checked={value === "active"} onChange={(checked) => void handleToggleStatus(record, checked)} />,
         },
         {
             title: "有效期",
@@ -263,23 +230,12 @@ export default function AdminBannerAnnouncementsPanel({
             width: 280,
             render: (_, record) => {
                 if (!record.startsAt && !record.endsAt) {
-                    return <span className="text-foreground/45">长期有效</span>;
+                    return <AdminFieldTag>长期有效</AdminFieldTag>;
                 }
                 const startStr = record.startsAt ? dayjs(record.startsAt).format("YYYY-MM-DD HH:mm") : "不限";
                 const endStr = record.endsAt ? dayjs(record.endsAt).format("YYYY-MM-DD HH:mm") : "不限";
-                return (
-                    <span className="text-xs text-foreground/75 font-mono">
-                        {startStr} 至 {endStr}
-                    </span>
-                );
+                return <AdminRecordCell primary={`起 ${startStr}`} secondary={`止 ${endStr}`} />;
             },
-        },
-        {
-            title: "创建时间",
-            dataIndex: "createdAt",
-            key: "createdAt",
-            width: 160,
-            render: (date: string) => <span className="text-xs text-foreground/60 font-mono">{dayjs(date).format("YYYY-MM-DD HH:mm")}</span>,
         },
         {
             title: "操作",
@@ -350,6 +306,8 @@ export default function AdminBannerAnnouncementsPanel({
                     loading,
                     columns,
                     dataSource: banners,
+                    tableLayout: "fixed",
+                    scroll: { x: 960 },
                     pagination: {
                         current: page,
                         pageSize,
@@ -396,13 +354,7 @@ export default function AdminBannerAnnouncementsPanel({
                         label="通知标题"
                         required
                         validateStatus={titleMissing || titleTooLong ? "error" : undefined}
-                        help={
-                            titleMissing
-                                ? "请输入常驻通知标题"
-                                : titleTooLong
-                                  ? `已超出 ${BANNER_TITLE_MAX_CHARS} 个字符上限`
-                                  : "支持按选区设置字号、字重、字体与颜色，用「图标」插入 emoji 素材；标题在通知条内固定单行展示"
-                        }
+                        help={titleMissing ? "请输入常驻通知标题" : titleTooLong ? `已超出 ${BANNER_TITLE_MAX_CHARS} 个字符上限` : "支持按选区设置字号、字重、字体与颜色，用「图标」插入 emoji 素材；标题在通知条内固定单行展示"}
                     >
                         <BannerTitleEditor
                             key={dialog?.mode === "edit" ? dialog.banner.id : "create"}
@@ -420,12 +372,7 @@ export default function AdminBannerAnnouncementsPanel({
                         <BannerNoticePreview runs={titleRuns} hasLink={Boolean(linkValue?.trim())} noticeType={noticeType} />
                     </div>
 
-                    <Form.Item
-                        name="link"
-                        label="跳转链接（可选）"
-                        extra="支持 https:// 外链或以 / 开头的站内路径（如 /projects）；留空表示不可点击"
-                        rules={[{ max: 500, message: "链接最多 500 字符" }]}
-                    >
+                    <Form.Item name="link" label="跳转链接（可选）" extra="支持 https:// 外链或以 / 开头的站内路径（如 /projects）；留空表示不可点击" rules={[{ max: 500, message: "链接最多 500 字符" }]}>
                         <Input maxLength={500} placeholder="https://… 或 /projects" />
                     </Form.Item>
 

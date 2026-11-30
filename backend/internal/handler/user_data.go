@@ -254,10 +254,12 @@ func registerAccountResourceExtras(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		serveResourceDelivery(c, delivery, "public, max-age=0, must-revalidate", "")
+		serveResourceDelivery(c, delivery, publicResourceCacheControl(c, delivery, time.Now().UTC()), "")
 	}
 	r.GET("/public/resources/:id/file", publicResourceHandler)
+	r.HEAD("/public/resources/:id/file", publicResourceHandler)
 	r.GET("/public/resources/:id/file/:filename", publicResourceHandler)
+	r.HEAD("/public/resources/:id/file/:filename", publicResourceHandler)
 }
 
 func registerWorkspaceResourceFiles(r *gin.RouterGroup, svc *service.Service) {
@@ -655,7 +657,7 @@ func registerWorkspaceContentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !available || !enforceRateLimit(c, "canvas-write:"+ownerKey, policy.Request.CanvasWritePerMinute, time.Minute) {
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 5<<20)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, (2*policy.Resource.StructuredDataMB+1)<<20)
 		var req service.CanvasOperationsRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			logCanvasOperationsFailure(c, "decode_request", nil, err)

@@ -194,14 +194,14 @@ func (s *Service) CommitCreationCanvas(userID, id string, req CreationRequest) (
 	if err := validateSyncedPayload(req.Document, "画布"); err != nil {
 		return nil, err
 	}
-	if err := validateCreationJSON(req.Document); err != nil {
+	doc, err := creationDocument(string(req.Document))
+	if err != nil {
+		return nil, err
+	}
+	if err := validateCreationContent(doc); err != nil {
 		return nil, err
 	}
 	if err := s.validateCanvasMediaAssets(userID, req.Document); err != nil {
-		return nil, err
-	}
-	doc, err := creationDocument(string(req.Document))
-	if err != nil {
 		return nil, err
 	}
 	var out map[string]any

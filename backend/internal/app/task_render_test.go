@@ -194,3 +194,62 @@ func TestTimelineRenderCropsNearAspectAndWritesProvenance(t *testing.T) {
 		t.Fatalf("output comment = %q: source metadata leaked or label missing", got)
 	}
 }
+
+func TestTimelineRenderConcatsMixedVideoSources(t *testing.T) {
+	requireFFmpegTools(t)
+	svc, db := newTimelineTaskTestService(t)
+	svc.dataDir = t.TempDir()
+	sources := []*model.Resource{
+		seedLocalVideoResource(t, svc, "usr-render-test", 768, 1344, nil),
+		seedLocalVideoResource(t, svc, "usr-render-test", 1920, 1080, nil),
+		seedLocalVideoResource(t, svc, "usr-render-test", 1080, 1920, nil),
+	}
+	visible := true
+	project := renderProject{
+		Version:    2,
+		Width:      1080,
+		Height:     1920,
+		DurationMs: 3000,
+		Tracks:     []renderTrack{{ID: "track-v1", Kind: "video", Visible: &visible}},
+	}
+	for index, source := range sources {
+		project.Clips = append(project.Clips, renderClip{
+			ID: fmt.Sprintf("clip-v%d", index), Kind: "video", TrackID: "track-v1", StartMs: int64(index) * 1000, DurationMs: 1000, Volume: 1,
+			DirectMedia: &struct {
+				ID         string `json:"id"`
+				Kind       string `json:"kind"`
+				StorageKey string `json:"storageKey"`
+			}{ID: source.ID, Kind: "video", StorageKey: "resource:" + source.ID},
+		})
+	}
+	task := seedRunningRenderTask(t, db, renderInputJSON(t, project))
+
+	if err := newTaskWorkerCoordinator(svc).processTimelineRender(task, context.Background()); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	var stored model.Task
+	if err := db.First(&stored, "id = ?", task.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != model.TaskStatusSucceeded {
+		t.Fatalf("status = %s, error = %s", stored.Status, stored.Error)
+	}
+	var result timelineRenderOutput
+	if err := json.Unmarshal([]byte(stored.ResultJSON), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.DurationMs != 3000 || result.Width != 1080 || result.Height != 1920 || len(result.Sources) != len(sources) {
+		t.Fatalf("result = %+v", result)
+	}
+	output, err := svc.repo.ResourceForUser("usr-render-test", result.ResourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := probeMediaFile(context.Background(), filepath.Join(svc.dataDir, "resources", filepath.FromSlash(output.ObjectKey)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Width != 1080 || info.Height != 1920 || info.DurationMs < 2800 {
+		t.Fatalf("output = %dx%d %dms", info.Width, info.Height, info.DurationMs)
+	}
+}

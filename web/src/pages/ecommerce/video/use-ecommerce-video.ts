@@ -320,8 +320,8 @@ export function useEcommerceVideo() {
     const voiceSupported = referenceMode.mode === "reference" && (profile?.references.maxAudios || 0) > 0;
     // 原片编辑：模型能接收参考视频时，每段把原视频片段发给模型，只替换目标，场景与动作沿用原片。
     const editMode = referenceMode.mode === "reference" && (profile?.references.maxVideos || 0) > 0;
-    const editSeconds = editMode ? Math.max(0, Math.floor(profile?.references.maxVideoDurationSeconds || 0)) : 0;
-    const maxVoiceSeconds = profile?.references.maxAudioDurationSeconds || 15;
+    const editSeconds = editMode ? Math.max(0, Math.floor(profile?.references.maxTotalVideoDurationSeconds || 0)) : 0;
+    const maxVoiceSeconds = profile?.references.maxTotalAudioDurationSeconds || 15;
     const maxVoiceAudios = Math.min(VOICE_SLOT.max, profile?.references.maxAudios || 0);
     const uploadedVoices = images.filter((image) => image.slot === VOICE_SLOT.key && image.category === VOICE_SLOT.category && image.resourceId).length;
     // 上传参考音色时优先使用它；商品 / 服饰台词另按实际替换目标改写，保留音乐不等于保留旧商品台词。
@@ -729,7 +729,7 @@ export function useEcommerceVideo() {
             // 参考图 / 音频 / 视频数量、时长和提示词字数都按后台给所选模型配的能力，不另设上限（后端开始生成时还会按模型配置重写）。
             maxReferenceImages: referenceMode.max,
             maxReferenceAudios: Math.max(0, profile?.references.maxAudios || 0),
-            maxReferenceAudioSeconds: Math.max(0, profile?.references.maxAudioDurationSeconds || 0),
+            maxReferenceAudioSeconds: Math.max(0, profile?.references.maxTotalAudioDurationSeconds || 0),
             referenceDurationBudgetMode: profile?.references.durationBudgetMode || "combined",
             maxReferenceVideos: editMode ? Math.max(0, profile?.references.maxVideos || 0) : 0,
             maxReferenceVideoSeconds: editMode ? editSeconds : 0,

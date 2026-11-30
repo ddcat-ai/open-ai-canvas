@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,9 +74,12 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		return row
 	}
 	userID := testGroupUserID(svc)
+	taskRequest := func(key string) CreateTaskRequest {
+		return CreateTaskRequest{Type: "canvas_video", Prompt: "test", Input: map[string]any{"mode": "video", "config": map[string]any{"channelId": channel.ID, "model": key, "protocolRelease": "client-value"}}}
+	}
 	create := func(key string) *model.Task {
 		t.Helper()
-		job, err := svc.CreateTask(userID, CreateTaskRequest{Type: "canvas_video", Prompt: "test", Input: map[string]any{"mode": "video", "config": map[string]any{"channelId": channel.ID, "model": key, "protocolRelease": "client-value"}}})
+		job, err := svc.CreateTask(userID, taskRequest(key))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,6 +99,10 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	first := install("1.0.0", "first")
 	oldSKU := save("standard", "", nil)
+	unboundSKU := save("legacy-unbound", "", nil)
+	if err := db.Model(unboundSKU).UpdateColumn("protocol_release", "").Error; err != nil {
+		t.Fatal(err)
+	}
 	oldJob := create(oldSKU.ModelKey)
 	var binding taskProtocolBinding
 	if err := json.Unmarshal([]byte(oldJob.ProtocolBindingJSON), &binding); err != nil || binding.Digest != first.SHA256 || binding.PluginID != "release-family" || binding.ProviderID != providerID {
@@ -108,28 +117,42 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	if _, err := svc.InstallPlugin(archive("1.0.0", "modified"), "changed.yingce-plugin"); err == nil {
 		t.Fatal("replaced archived release")
 	}
-	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256, false); err == nil {
+	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256); err == nil {
 		t.Fatal("accepted unrelated provider")
 	}
-	legacySKU := save("follows-current", "", nil)
-	if err := db.Model(&model.ChannelModel{}).Where("id = ?", legacySKU.ID).Update("protocol_release", "").Error; err != nil {
-		t.Fatal(err)
+	if _, err := svc.ResolveSystemProxyContract(providerID, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("unknown release fell back to the current version")
 	}
-	legacyJob := create(legacySKU.ModelKey)
-	var legacyBinding taskProtocolBinding
-	if err := json.Unmarshal([]byte(legacyJob.ProtocolBindingJSON), &legacyBinding); err != nil {
-		t.Fatal(err)
-	}
-	if legacyBinding.Digest != second.SHA256 || legacyBinding.Version != "2.0.0" {
-		t.Fatalf("unversioned model did not bind current release: %+v", legacyBinding)
+	historical := *oldJob
+	historical.ProtocolBindingJSON, historical.ProviderRequestID, historical.Status = "", "original-job", model.TaskStatusFailed
+	if _, err := svc.queryFailedVideoTask(t.Context(), &historical, userID); err == nil || !strings.Contains(err.Error(), "历史任务缺少可核验的插件版本") {
+		t.Fatalf("historical receipt without a snapshot used an ambiguous release: %v", err)
 	}
 	newSKU := save("flash", second.SHA256, nil)
 	if first.SHA256 != save(oldSKU.ModelKey, "", oldSKU).ProtocolRelease {
 		t.Fatal("ordinary edit upgraded the old model")
 	}
 	run(create(oldSKU.ModelKey))
-	run(create(newSKU.ModelKey))
-	queued := create(newSKU.ModelKey)
+	newJob := create(newSKU.ModelKey)
+	run(newJob)
+	catalog, err := svc.ModelCatalogForGuest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Channels) != 1 || !slices.ContainsFunc(catalog.Channels[0].Models, func(item PublicChannelModel) bool {
+		return item.ID == unboundSKU.ID && item.Available
+	}) {
+		t.Fatal("available unbound video model missing from public catalog")
+	}
+	queued := create(unboundSKU.ModelKey)
+	queuedBinding, err := decodeTaskProtocolBinding(queued.ProtocolBindingJSON)
+	if err != nil || queuedBinding.Digest != second.SHA256 || queuedBinding.Version != "2.0.0" {
+		t.Fatalf("unbound model task did not pin the current release: %v, %v", queuedBinding, err)
+	}
+	storedSKU, err := svc.repo.ChannelModel(unboundSKU.ID)
+	if err != nil || storedSKU.ProtocolRelease != "" {
+		t.Fatalf("reading the catalog or admitting a task changed the unbound model: %v", err)
+	}
 	for _, target := range []struct {
 		digest string
 		path   string
@@ -137,6 +160,13 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		contract, err := svc.ResolveSystemProxyContract(providerID, target.digest)
 		if err != nil || !slices.Equal(contract.DeclaredPostPaths(), []string{target.path}) {
 			t.Fatalf("proxy uses wrong release: %v %v", contract.DeclaredPostPaths(), err)
+		}
+		wantVersion := "1.0.0"
+		if target.digest == second.SHA256 {
+			wantVersion = "2.0.0"
+		}
+		if trace := contract.LogProtocol(); trace.ProtocolPluginVersion != wantVersion || trace.ProtocolPluginID != "release-family" || trace.ProtocolProviderID != providerID || trace.ProtocolPluginName != "Release test" {
+			t.Fatalf("proxy protocol for %s = %+v", target.path, trace)
 		}
 	}
 	oldSKU, err = svc.repo.ChannelModel(oldSKU.ID)
@@ -152,6 +182,33 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	run(resumed)
 	if want := []string{"POST /v1/first/jobs", "POST /v1/first/jobs", "POST /v1/second/jobs", "GET /v1/first/jobs/original-job"}; !slices.Equal(requests, want) {
 		t.Fatal(requests)
+	}
+	page, err := svc.AdminAPICallLogs(admin, APICallLogQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct{ taskID, version string }{{oldJob.ID, "1.0.0"}, {newJob.ID, "2.0.0"}} {
+		index := slices.IndexFunc(page.Logs, func(log model.ApiCallLog) bool { return log.TaskID == sample.taskID && log.RequestKind == "create" })
+		if index < 0 {
+			t.Fatalf("missing request for task %s", sample.taskID)
+		}
+		entry := page.Logs[index]
+		want := model.APICallProtocol{ProtocolPluginID: "release-family", ProtocolPluginName: "Release test", ProtocolPluginVersion: sample.version, ProtocolProviderID: providerID}
+		if entry.APICallProtocol != want || sample.taskID == oldJob.ID && entry.PollCount != 1 {
+			t.Fatalf("request after upgrade and poll: protocol=%+v, polls=%d", entry.APICallProtocol, entry.PollCount)
+		}
+		detail, err := svc.AdminAPICallLog(admin, entry.ID)
+		if err != nil || detail.APICallProtocol != want {
+			t.Fatalf("request detail lost original release: %v, %v", detail, err)
+		}
+		data, err := svc.AdminAPICallLogsCSV(admin, APICallLogQuery{IDs: []string{entry.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+		if err != nil || len(rows) != 2 || len(rows[1]) < 4 || !slices.Equal(rows[1][len(rows[1])-4:], []string{want.ProtocolPluginID, want.ProtocolPluginName, want.ProtocolPluginVersion, want.ProtocolProviderID}) {
+			t.Fatalf("CSV lost original release: %v, %v", rows, err)
+		}
 	}
 	cancelInput, err := svc.providerCancellationInput(resumed)
 	if err != nil {
@@ -174,6 +231,9 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	if err := svc.UninstallPlugin("release-family"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := svc.CreateTask(userID, taskRequest(unboundSKU.ModelKey)); err == nil {
+		t.Fatal("unbound model admitted a new task after the plugin was withdrawn")
 	}
 	if _, _, err := svc.processTask(t.Context(), *queued); err == nil || !strings.Contains(err.Error(), "已撤下") {
 		t.Fatalf("withdrawn release submitted queued task: %v", err)

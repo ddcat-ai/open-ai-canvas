@@ -5,6 +5,7 @@ import type { CreateTaskInput } from "../src/services/api/task-center";
 import { buildGenerationConfig, buildAudioGenerationMetadata } from "../src/lib/canvas/canvas-project-generation";
 import { CanvasNodeType } from "../src/types/canvas";
 import { audioReferenceCapacity, resolveCompatibleModel } from "../src/lib/model-selection";
+import { canvasAudioTaskInput } from "../src/pages/canvas/canvas-media-generation-executors";
 
 describe("MiMo model-native task parameters", () => {
     const sample = { id: "sample", name: "sample.mp3", type: "audio/mpeg", storageKey: "resource:sample" };
@@ -79,7 +80,9 @@ describe("audio mode reference delivery", () => {
                 referenceAudios: [{ id: "sample", name: "sample.mp3", type: "audio/mpeg", storageKey: "resource:sample" }],
             };
             const expectedCount = audioMode === "tts" ? 0 : 1;
-            const prepared = await prepareBackendGenerationTask(options);
+            const audioInput = canvasAudioTaskInput(options.config, options.prompt, { referenceImages: [], referenceAudios: options.referenceAudios });
+            const prepared = await prepareBackendGenerationTask({ ...options, ...audioInput });
+            expect(prepared.prompt).toBe(audioMode === "tts" ? options.prompt : `@Audio1 ${options.prompt}`);
             expect((prepared.input as { referenceAudios: unknown[] }).referenceAudios).toHaveLength(expectedCount);
             let submitted: CreateTaskInput | undefined;
             const dependencies = {

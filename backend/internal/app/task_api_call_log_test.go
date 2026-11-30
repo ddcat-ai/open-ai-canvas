@@ -31,6 +31,10 @@ func TestVideoPollLogSchedulesNextCheckThirtySecondsLater(t *testing.T) {
 	if err := db.Create(&root).Error; err != nil {
 		t.Fatal(err)
 	}
+	failure := model.ApiCallLog{ID: "task-state-log", TaskID: task.ID, Capability: "video", RequestKind: "create", Method: "INTERNAL", Path: "/task/provider-state", Status: model.ApiCallStatusFailed, ErrorCode: "provider_state_unlogged", CreatedAt: root.CreatedAt.Add(time.Millisecond)}
+	if err := db.Create(&failure).Error; err != nil {
+		t.Fatal(err)
+	}
 	service := &Service{repo: repository.New(db)}
 	startedAt := time.Now()
 	if err := service.LogAPICall(model.ApiCallLog{
@@ -49,6 +53,12 @@ func TestVideoPollLogSchedulesNextCheckThirtySecondsLater(t *testing.T) {
 	delay := stored.NextPollAt.Sub(startedAt)
 	if delay < 30*time.Second || delay > 31*time.Second {
 		t.Fatalf("next poll delay = %s, want approximately 30s", delay)
+	}
+	if err := db.First(&root, "id = ?", root.ID).Error; err != nil || root.PollCount != 1 {
+		t.Fatalf("poll did not update the original request: %v", err)
+	}
+	if err := db.First(&failure, "id = ?", failure.ID).Error; err != nil || failure.Status != model.ApiCallStatusFailed || failure.ErrorCode != "provider_state_unlogged" {
+		t.Fatalf("successful poll overwrote the task failure: %+v, %v", failure, err)
 	}
 }
 
@@ -70,6 +80,7 @@ func TestImagePollLogMergesIntoCreateLog(t *testing.T) {
 	service := &Service{repo: repository.New(db)}
 	if err := service.LogAPICall(model.ApiCallLog{
 		ID: "image-poll-1", UserID: task.UserID, TaskID: task.ID, Capability: "image", RequestKind: "poll",
+		APICallProtocol:   model.APICallProtocol{ProtocolPluginID: "current-package", ProtocolPluginVersion: "2.0.0"},
 		ProviderRequestID: "image-provider-1", ProviderStatus: "completed", Status: model.ApiCallStatusSucceeded,
 		StatusCode: 200, CreatedAt: time.Now(), ResponseBody: `{"status":"completed"}`,
 	}); err != nil {
@@ -81,6 +92,9 @@ func TestImagePollLogMergesIntoCreateLog(t *testing.T) {
 	}
 	if root.PollCount != 1 || root.ProviderStatus != "completed" || root.Status != model.ApiCallStatusSucceeded {
 		t.Fatalf("image create log was not merged: %#v", root)
+	}
+	if root.APICallProtocol != (model.APICallProtocol{}) {
+		t.Fatalf("poll overwrote historical creation protocol: %+v", root.APICallProtocol)
 	}
 }
 
@@ -164,6 +178,9 @@ func TestEnsureFailedProviderAttemptLoggedFillsPreflightGapOnce(t *testing.T) {
 		t.Fatalf("api call log count = %d, want 1", len(logs))
 	}
 	logged := logs[0]
+	if logged.APICallProtocol != (model.APICallProtocol{}) {
+		t.Fatalf("preflight recorded an unexecuted protocol: %+v", logged.APICallProtocol)
+	}
 	if logged.ErrorCode != "request_not_sent" || logged.Status != model.ApiCallStatusFailed || logged.StatusCode != 0 {
 		t.Fatalf("unexpected preflight log state: %#v", logged)
 	}

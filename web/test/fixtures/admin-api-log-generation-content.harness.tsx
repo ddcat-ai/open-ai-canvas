@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { ApiLogGenerationContent as GenerationContent } from "../../src/services/api/auth";
+import type { ApiCallLog, ApiLogGenerationContent as GenerationContent } from "../../src/services/api/auth";
 
 const dom = new Window({ url: "http://localhost/admin/logs" });
 for (const [key, value] of Object.entries({
@@ -9,6 +9,7 @@ for (const [key, value] of Object.entries({
     navigator: dom.navigator,
     localStorage: dom.localStorage,
     HTMLElement: dom.HTMLElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
     Element: dom.Element,
@@ -56,7 +57,8 @@ async function render(value: GenerationContent | undefined = content, logId = "l
 
 test("shows three original media kinds through controlled log URLs", async () => {
     await render();
-    expect(host.textContent).toContain("生成内容");
+    expect(host.querySelector("h2")?.textContent).toBe("提示词");
+    expect(host.querySelector('button[aria-label="复制提示词"]')?.textContent).toBe("复制提示词");
     expect(host.textContent).toContain("共 3 件");
     expect(host.querySelector("img")?.getAttribute("src")).toBe(adminApiLogReferenceMediaURL("log-1", "image-1"));
     for (const kind of ["video", "audio"]) {
@@ -125,4 +127,53 @@ test("text-only requests and unavailable history have distinct empty states", as
     await act(async () => root.render(<ApiLogGenerationContent key="missing" logId="missing" />));
     expect(host.textContent).toContain("该历史请求未保存可还原的提示词");
     expect(host.textContent).toContain("没有保存可还原的原始参考素材");
+});
+
+test("request details show the user, provider outcome, billing and copyable trace IDs", async () => {
+    const { ApiLogDetailDrawer } = await import("../../src/pages/admin/components/api-log-detail-drawer");
+    const { http } = await import("../../src/services/api/request");
+    const log = {
+        id: "request-42",
+        taskId: "task-13",
+        providerRequestId: "provider-98",
+        userDisplayName: "运营测试员",
+        userAccount: "creator",
+        model: "image-model",
+        channelName: "图片渠道",
+        capability: "image",
+        requestKind: "create",
+        createdAt: "2026-01-10T10:00:00Z",
+        durationMs: 1220,
+        status: "succeeded",
+        statusCode: 200,
+        providerStatus: "canceled",
+        billable: true,
+        billingAvailable: true,
+        billingStatus: "refunded",
+        billingReservedMicrocredits: 3_000_000,
+    } satisfies Partial<ApiCallLog>;
+    const read = spyOn(http, "get").mockResolvedValue({ log });
+    await act(async () => root.render(<ApiLogDetailDrawer logId={log.id} onClose={() => {}} />));
+    expect(read).toHaveBeenCalledWith("/admin/api-logs/request-42");
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("失败");
+    expect(dialog.textContent).toContain("HTTP 200");
+    const field = (label: string) => Array.from(dialog.querySelectorAll("dt")).find((term) => term.textContent === label)!.nextElementSibling!;
+    expect(field("用户").textContent).toContain("运营测试员@creator");
+    expect(field("请求阶段").textContent).toBe("模型生成");
+    expect(field("计费").textContent).toContain("已退回");
+    expect(field("计费").textContent).toContain("预授权 3 积分");
+    expect(field("计费").textContent).toContain("未结算");
+    await act(async () => dialog.querySelector("summary")!.click());
+    const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    for (const [label, id] of [
+        ["请求 ID", log.id],
+        ["任务 ID", log.taskId],
+        ["供应商任务 ID", log.providerRequestId],
+    ]) {
+        const value = field(label);
+        expect(value.textContent).toContain(id);
+        await act(async () => value.querySelector<HTMLElement>('[aria-label="复制"]')!.click());
+        expect(copy).toHaveBeenLastCalledWith(id);
+    }
 });

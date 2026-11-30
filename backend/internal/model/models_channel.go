@@ -121,7 +121,15 @@ type ChannelModelPriceTier struct {
 	DeletedAt                                  gorm.DeletedAt `json:"-" gorm:"index"`
 }
 
+type APICallProtocol struct {
+	ProtocolPluginID      string `json:"protocolPluginId,omitempty"`
+	ProtocolPluginName    string `json:"protocolPluginName,omitempty"`
+	ProtocolPluginVersion string `json:"protocolPluginVersion,omitempty"`
+	ProtocolProviderID    string `json:"protocolProviderId,omitempty"`
+}
+
 type ApiCallLog struct {
+	APICallProtocol
 	ID                     string        `json:"id" gorm:"primaryKey;size:36"`
 	UserID                 string        `json:"userId" gorm:"index;size:36;index:idx_api_logs_user_created,priority:1"`
 	TraceID                string        `json:"traceId,omitempty" gorm:"index;size:96"`
@@ -163,6 +171,8 @@ type ApiCallLog struct {
 	MediaCount            int                       `json:"mediaCount"`
 	MediaPreviewURL       string                    `json:"mediaPreviewUrl,omitempty" gorm:"-"`
 	MediaPreviewKind      string                    `json:"mediaPreviewKind,omitempty" gorm:"-"`
+	MediaWidth            int                       `json:"mediaWidth,omitempty" gorm:"-"`
+	MediaHeight           int                       `json:"mediaHeight,omitempty" gorm:"-"`
 	VideoSeconds          int                       `json:"videoSeconds"`
 	ProviderRequestID     string                    `json:"providerRequestId" gorm:"size:160"`
 	EstimatedCostMicros   int64                     `json:"estimatedCostMicros"`

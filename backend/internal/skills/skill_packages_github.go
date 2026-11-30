@@ -187,17 +187,19 @@ func fetchGitHubSkillArchiveWithClient(ctx context.Context, client *http.Client,
 	if err != nil {
 		return skillPackageArchive{}, "", "", "", err
 	}
-	var archive skillPackageArchive
-	if spec.Subdir != "" {
-		archive, err = fetchGitHubSkillSubdir(ctx, client, spec, commit)
-	} else {
-		archive, err = fetchGitHubSkillZip(ctx, client, spec, commit)
-	}
+	archive, err := fetchGitHubSkillAtCommit(ctx, client, spec, commit)
 	if err != nil {
 		return skillPackageArchive{}, "", "", "", err
 	}
 	canonicalURL := fmt.Sprintf("https://github.com/%s/%s", spec.Owner, spec.Repo)
 	return archive, commit, canonicalURL, resolvedRef, nil
+}
+
+func fetchGitHubSkillAtCommit(ctx context.Context, client *http.Client, spec githubSkillSpec, commit string) (skillPackageArchive, error) {
+	if spec.Subdir == "" {
+		return fetchGitHubSkillZip(ctx, client, spec, commit)
+	}
+	return fetchGitHubSkillSubdir(ctx, client, spec, commit)
 }
 
 func resolveGitHubSkillRef(ctx context.Context, client *http.Client, spec githubSkillSpec) (string, string, error) {
@@ -429,21 +431,24 @@ func fetchGitHubSkillSubdir(ctx context.Context, client *http.Client, spec githu
 	if err != nil {
 		return skillPackageArchive{}, err
 	}
-	return fetchGitHubSkillTree(ctx, client, spec, commit, subdir)
-}
-
-func fetchGitHubSkillTree(ctx context.Context, client *http.Client, spec githubSkillSpec, commit string, subdir string) (skillPackageArchive, error) {
 	tree, err := fetchGitHubRepositoryTree(ctx, client, spec, commit)
 	if err != nil {
 		return skillPackageArchive{}, err
 	}
+	return fetchGitHubSkillTree(ctx, client, spec, commit, subdir, tree)
+}
+
+func fetchGitHubSkillTree(ctx context.Context, client *http.Client, spec githubSkillSpec, commit, subdir string, tree *githubSkillTree) (skillPackageArchive, error) {
 	type skillTreeFile struct {
 		relative string
 		full     string
 	}
 	selected := make([]skillTreeFile, 0)
 	var total int64
-	prefix := subdir + "/"
+	prefix := subdir
+	if prefix != "" {
+		prefix += "/"
+	}
 	paths := make([]string, 0)
 	for _, entry := range tree.Tree {
 		if strings.HasPrefix(entry.Path, prefix) && entry.Type != "tree" {

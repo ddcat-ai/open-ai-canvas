@@ -79,7 +79,8 @@ func cloudAgentMediaOptions(a cloudAgentMediaArgs) contract.Options {
 	}
 	if a.Mode == "video" {
 		if a.Duration > 0 {
-			options.DurationSeconds = &a.Duration
+			duration := float64(a.Duration)
+			options.DurationSeconds = &duration
 		}
 		options.GenerateAudio = a.VideoGenerateAudio
 		options.Watermark = a.VideoWatermark

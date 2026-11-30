@@ -25,11 +25,12 @@ const CoverFile = "draft_cover.jpg"
 // Clip 是主视频轨上按顺序首尾相接的一段视频。
 type Clip struct {
 	// FileName 是 materials 目录内的文件名。
-	FileName   string
-	Name       string
-	DurationUs int64
-	Width      int
-	Height     int
+	FileName         string
+	Name             string
+	SourceDurationUs int64
+	DurationUs       int64
+	Width            int
+	Height           int
 }
 
 // Caption 是字幕轨上的一条文字。
@@ -265,7 +266,7 @@ func Build(d Draft) ([]byte, []byte, error) {
 	var cursor int64
 	fileNames := map[string]bool{}
 	for _, clip := range d.Clips {
-		if clip.DurationUs <= 0 || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
+		if clip.DurationUs <= 0 || clip.DurationUs > clip.SourceDurationUs || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
 			return nil, nil, fmt.Errorf("视频片段 %q 的时长或文件名无效", clip.Name)
 		}
 		if fileNames[strings.ToLower(clip.FileName)] {
@@ -280,7 +281,7 @@ func Build(d Draft) ([]byte, []byte, error) {
 		videos = append(videos, map[string]any{
 			"audio_fade": nil, "category_id": "", "category_name": "local", "check_flag": 63487,
 			"crop":       map[string]any{"upper_left_x": 0.0, "upper_left_y": 0.0, "upper_right_x": 1.0, "upper_right_y": 0.0, "lower_left_x": 0.0, "lower_left_y": 1.0, "lower_right_x": 1.0, "lower_right_y": 1.0},
-			"crop_ratio": "free", "crop_scale": 1.0, "duration": clip.DurationUs, "height": height, "width": width,
+			"crop_ratio": "free", "crop_scale": 1.0, "duration": clip.SourceDurationUs, "height": height, "width": width,
 			"id": materialID, "local_material_id": "", "material_id": materialID, "material_name": firstNonEmpty(clip.Name, clip.FileName),
 			"media_path": "", "path": d.MaterialPath(clip.FileName), "type": "video",
 		})

@@ -21,7 +21,7 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 	if err != nil {
 		return nil, err
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease, true)
+	release, err := selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +91,10 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 	case "video":
 		input.VideoCapability = profile.Video
 		input.Config.Size, input.Config.VQuality = profile.Video.DefaultRatio, profile.Video.DefaultResolution
-		videoSeconds = profile.Video.Duration.Default
-		input.Config.VideoSeconds = strconv.Itoa(videoSeconds)
+		if videoDurationSupported(profile.Video) {
+			videoSeconds = profile.Video.Duration.Default
+			input.Config.VideoSeconds = strconv.Itoa(videoSeconds)
+		}
 	}
 
 	// 测试复用真实生成协议、运行时并发和熔断策略，但不创建用户任务或计费订单。

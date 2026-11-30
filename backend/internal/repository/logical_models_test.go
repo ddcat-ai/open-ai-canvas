@@ -52,6 +52,167 @@ func TestSwitchTaskLogicalRouteUpdatesCostWithoutChangingUnifiedSales(t *testing
 	}
 }
 
+func TestSwitchTaskLogicalRouteWithPlanAndDedicatedPool(t *testing.T) {
+	const million = int64(1_000_000)
+	tests := []struct {
+		name           string
+		channelModelID string
+		nextPrice      int64 // Zero keeps the original fixed sales price.
+		plan           int64
+		general        int64
+		video          int64
+		insufficient   bool
+		unchangedPlan  bool
+		planOnly       bool
+	}{
+		{name: "cheaper eligible route releases only its own wallet holds", channelModelID: "new-model", nextPrice: 3, plan: 3},
+		{name: "higher eligible price reserves only new wallet remainder", channelModelID: "new-model", nextPrice: 14, plan: 4, general: 5, video: 5},
+		{name: "fixed price leaves plan scope", channelModelID: "outside", general: 7, video: 5},
+		{name: "entirely plan funded order enters the wallet", channelModelID: "outside", video: 4, planOnly: true},
+		{name: "plan release without wallet change", channelModelID: "outside", nextPrice: 8, general: 3, video: 5},
+		{name: "cheaper out of scope price increases wallet reservation", channelModelID: "outside", nextPrice: 10, general: 5, video: 5},
+		{name: "fixed price remains plan eligible", channelModelID: "new-model", plan: 4, general: 3, video: 5, unchangedPlan: true},
+		{name: "unchanged price and scope", channelModelID: "old-model", nextPrice: 12, plan: 4, general: 3, video: 5, unchangedPlan: true},
+		{name: "insufficient eligible wallet rolls back route and quota", channelModelID: "outside", plan: 4, general: 3, video: 5, insufficient: true, unchangedPlan: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, db := newSubscriptionBillingRepository(t)
+			plan, sub := seedPlanWithQuota(t, db)
+			if err := db.Model(plan).Update("allowed_scope_json", `{"channelModelIds":["old-model","new-model"]}`).Error; err != nil {
+				t.Fatal(err)
+			}
+			wallet := model.CreditAccount{UserID: sub.UserID, AvailableMicrocredits: 9 * million,
+				VideoAvailableMicrocredits: 8 * million, ImageAvailableMicrocredits: 20 * million}
+			if tc.insufficient {
+				wallet.AvailableMicrocredits = 5 * million
+			}
+			task := model.Task{ID: "route-task", UserID: sub.UserID, Status: model.TaskStatusRunning,
+				RouteID: "old-route", ChannelModelID: "old-model", BillingOrderID: "target"}
+			for _, item := range []any{&wallet, &task} {
+				if err := db.Create(item).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			otherPlan := model.BillingOrder{ID: "other-plan", IdempotencyKey: "other-plan", UserID: sub.UserID, ChannelModelID: "old-model", AmountMicrocredits: 6 * million, Status: model.BillingStatusReserved}
+			otherVideo := model.BillingOrder{ID: "other-video", IdempotencyKey: "other-video", UserID: sub.UserID, Capability: "video", AmountMicrocredits: 3 * million, Status: model.BillingStatusReserved}
+			otherGeneral := model.BillingOrder{ID: "other-general", IdempotencyKey: "other-general", UserID: sub.UserID, AmountMicrocredits: 2 * million, Status: model.BillingStatusReserved}
+			order := model.BillingOrder{ID: task.BillingOrderID, IdempotencyKey: task.ID, TaskID: task.ID, UserID: sub.UserID, Capability: "video", Status: model.BillingStatusRunning,
+				ChannelID: "channel", ChannelModelID: task.ChannelModelID}
+			oldGeneral, oldVideo, initialPrice := 3*million, 5*million, 12*million
+			if tc.planOnly {
+				oldGeneral, oldVideo, initialPrice = 0, 0, 4*million
+			}
+			order.AmountMicrocredits, order.UnitPriceMicrocredits = initialPrice, initialPrice
+			directive := &PlanQuotaDirective{SubscriptionID: sub.ID}
+			if err := db.Transaction(func(tx *gorm.DB) error {
+				for _, other := range []*model.BillingOrder{&otherVideo, &otherGeneral} {
+					if err := reserveBillingOrder(tx, other); err != nil {
+						return err
+					}
+				}
+				if err := reserveBillingOrder(tx, &otherPlan, directive); err != nil {
+					return err
+				}
+				return reserveBillingOrder(tx, &order, directive)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			before := accountFor(t, db, sub.UserID)
+			if order.PlanReservedMicrocredits != 4*million || order.VideoReservedMicrocredits != oldVideo ||
+				before.ReservedMicrocredits != 2*million+oldGeneral || before.VideoReservedMicrocredits != 3*million+oldVideo {
+				t.Fatalf("unexpected initial split: order=%+v wallet=%+v", order, before)
+			}
+			var originalGrants []model.SubscriptionQuotaGrant
+			if err := db.Order("id").Find(&originalGrants).Error; err != nil {
+				t.Fatal(err)
+			}
+			var replacement *model.BillingOrder
+			if tc.nextPrice != 0 {
+				next := order
+				next.AmountMicrocredits, next.UnitPriceMicrocredits = tc.nextPrice*million, tc.nextPrice*million
+				replacement = &next
+			}
+			cost := model.BillingCostSnapshot{CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: million}}
+			err := repo.SwitchTaskLogicalRoute(task.ID, task.RouteID, "new-route", `{"next":true}`, order.ID, "channel", tc.channelModelID, replacement, cost, "new-binding")
+			if tc.insufficient && !errors.Is(err, ErrInsufficientCredits) || !tc.insufficient && err != nil {
+				t.Fatalf("switch error = %v, insufficient = %v", err, tc.insufficient)
+			}
+			wantRoute, wantModel, wantAmount, wantCost := "new-route", tc.channelModelID, order.AmountMicrocredits, cost
+			if tc.insufficient {
+				wantRoute, wantModel, wantCost = task.RouteID, task.ChannelModelID, order.BillingCostSnapshot
+			} else if replacement != nil {
+				wantAmount = replacement.AmountMicrocredits
+			}
+			savedTask, err := repo.Task(task.ID)
+			if err != nil || savedTask.RouteID != wantRoute || savedTask.ChannelModelID != wantModel {
+				t.Fatalf("task route = %+v, err = %v", savedTask, err)
+			}
+			saved, err := repo.BillingOrder(order.ID)
+			wantSubscriptionID := sub.ID
+			if tc.plan == 0 {
+				wantSubscriptionID = ""
+			}
+			if err != nil || saved.ChannelModelID != wantModel || saved.BillingCostSnapshot != wantCost ||
+				saved.AmountMicrocredits != wantAmount || saved.ReservedAmountMicrocredits != wantAmount || saved.UnitPriceMicrocredits != wantAmount ||
+				saved.PlanReservedMicrocredits != tc.plan*million || saved.PlanSubscriptionID != wantSubscriptionID ||
+				saved.VideoReservedMicrocredits != tc.video*million || saved.ImageReservedMicrocredits != 0 {
+				t.Fatalf("saved billing order = %+v, err = %v", saved, err)
+			}
+			generalDelta, videoDelta := tc.general*million-oldGeneral, tc.video*million-oldVideo
+			after := accountFor(t, db, sub.UserID)
+			if after.ReservedMicrocredits != before.ReservedMicrocredits+generalDelta || after.AvailableMicrocredits != before.AvailableMicrocredits-generalDelta ||
+				after.VideoReservedMicrocredits != before.VideoReservedMicrocredits+videoDelta || after.VideoAvailableMicrocredits != before.VideoAvailableMicrocredits-videoDelta ||
+				after.ImageReservedMicrocredits != 0 || after.ImageAvailableMicrocredits != before.ImageAvailableMicrocredits {
+				t.Fatalf("wallet split = %+v, was %+v", after, before)
+			}
+			var ledger []model.CreditLedgerEntry
+			if err := db.Where("billing_order_id = ?", order.ID).Order("created_at").Find(&ledger).Error; err != nil {
+				t.Fatal(err)
+			}
+			initialLedgerCount := 1
+			if tc.planOnly {
+				initialLedgerCount = 0
+			}
+			if generalDelta == 0 && videoDelta == 0 {
+				if len(ledger) != initialLedgerCount || after.Version != before.Version {
+					t.Fatalf("unchanged wallet moved: ledger=%+v versions=%d → %d", ledger, before.Version, after.Version)
+				}
+			} else {
+				wantType := model.CreditLedgerReserve
+				if generalDelta+videoDelta < 0 {
+					wantType = model.CreditLedgerRefund
+				}
+				if len(ledger) != initialLedgerCount+1 {
+					t.Fatalf("wallet adjustment ledger = %+v", ledger)
+				}
+				adjustment := ledger[initialLedgerCount]
+				if adjustment.Type != wantType || adjustment.ReservedDeltaMicrocredits != generalDelta || adjustment.AvailableDeltaMicrocredits != -generalDelta {
+					t.Fatalf("wallet adjustment = %+v", adjustment)
+				}
+			}
+			for _, original := range originalGrants {
+				var grant model.SubscriptionQuotaGrant
+				if err := db.First(&grant, "id = ?", original.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if grant.UsedMicrocredits != (6+tc.plan)*million || tc.unchangedPlan && !grant.UpdatedAt.Equal(original.UpdatedAt) {
+					t.Fatalf("%s grant = %+v, was %+v", grant.PeriodType, grant, original)
+				}
+				for orderID, expected := range map[string]int64{otherPlan.ID: 6 * million, order.ID: tc.plan * million} {
+					var allocation model.SubscriptionQuotaAllocation
+					if err := db.First(&allocation, "billing_order_id = ? AND grant_id = ?", orderID, grant.ID).Error; err != nil {
+						t.Fatal(err)
+					}
+					if allocation.AppliedMicrocredits != expected {
+						t.Fatalf("applied quota = %d, want %d for %s", allocation.AppliedMicrocredits, expected, orderID)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestSaveLogicalModelBundleAllocatesMonotonicRevisionSequence(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:logical-model-revision-sequence?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {

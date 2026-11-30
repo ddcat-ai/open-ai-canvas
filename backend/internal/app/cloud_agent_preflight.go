@@ -70,6 +70,10 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 			}
 		}
 		a, argErr := cloudAgentMediaBatchItemArgs(doc, args, index)
+		if argErr == nil && (a.Mode == "video" || a.VideoTarget != nil) {
+			a.dramaService = s
+			argErr = cloudAgentResolveDramaVideo(repo, canvas, nodes, &a)
+		}
 		if argErr != nil {
 			fail(cloudAgentSafeToolError(argErr))
 		} else {

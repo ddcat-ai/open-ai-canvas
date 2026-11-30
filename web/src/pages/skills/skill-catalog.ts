@@ -2,7 +2,11 @@ import { currentLocale, translate } from "@/i18n";
 import type { Skill, SkillCategory, SkillShowcaseMedia } from "@/services/api/skills";
 
 export function skillCoverUrl(media: SkillShowcaseMedia[] | undefined) {
-    return media?.find((item) => item.type === "image" && /^https?:\/\//i.test(item.showcaseUrl?.trim()))?.showcaseUrl.trim() || "";
+    for (const item of media || []) {
+        const url = item.showcaseUrl?.trim();
+        if (item.type === "image" && url && (/^https?:\/\/[^/\s\\][^\s\\]*$/i.test(url) || /^\/(?![/\\])[^\s\\]+$/.test(url))) return url;
+    }
+    return "";
 }
 
 export const fallbackSkillCategories: SkillCategory[] = [

@@ -14,12 +14,13 @@ export type CanvasAppearance = {
     avatarHeight: number;
 };
 
-export type AgentAvatarState = "idle" | "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
+export type AgentAvatarState = "idle" | "queued" | "running" | "waiting_approval" | "waiting_user" | "completed" | "failed" | "cancelled" | "rejected";
 export const AGENT_AVATAR_STATES: { id: AgentAvatarState; label: string }[] = [
     { id: "idle", label: "待命" },
     { id: "queued", label: "排队中" },
     { id: "running", label: "运行中" },
     { id: "waiting_approval", label: "等待审批" },
+    { id: "waiting_user", label: "等待页面" },
     { id: "completed", label: "已完成" },
     { id: "failed", label: "异常" },
     { id: "cancelled", label: "已停止" },
@@ -38,6 +39,7 @@ export const DEFAULT_AGENT_AVATAR_CLIP_STATES: Record<AgentAvatarState, string> 
     queued: "sleep_loop",
     running: "working_loop",
     waiting_approval: "think",
+    waiting_user: "think",
     completed: "wave",
     failed: "wipe_sweat",
     cancelled: "lie_down",
@@ -75,6 +77,7 @@ export function suggestedAgentAvatarClipStates(manifest: AgentAvatarBundleManife
         queued: suggest(["queued", "pending", "sleeploop", "sleep", "think", "idle"]),
         running: suggest(["workingloop", "runningloop", "working", "running", "workstart", "work"]),
         waiting_approval: suggest(["think", "thinking", "waiting", "wait", "idle"]),
+        waiting_user: suggest(["think", "thinking", "waiting", "wait", "idle"]),
         completed: suggest(["wave", "celebrate", "completed", "complete", "jump"]),
         failed: suggest(["wipesweat", "failed", "failure", "error", "think"]),
         cancelled: suggest(["cancelled", "canceled", "liedown", "sleep", "idle"]),
@@ -98,6 +101,7 @@ export const DEFAULT_CANVAS_APPEARANCE: CanvasAppearance = {
         queued: "sleep_loop",
         running: "working_loop",
         waiting_approval: "think",
+        waiting_user: "think",
         completed: "wave",
         failed: "wipe_sweat",
         cancelled: "lie_down",

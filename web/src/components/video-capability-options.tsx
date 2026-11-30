@@ -14,6 +14,8 @@ const inputRoleLabels: Record<string, string> = {
     middle_frame: "中间帧",
     last_frame: "尾帧",
     refer_image: "参考图",
+    reference_image: "参考图",
+    reference_video: "参考视频",
     feature_video: "特征参考视频",
     base_video: "待编辑视频",
     element: "主体",

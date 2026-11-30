@@ -24,7 +24,7 @@ func ecommerceManagedSkillKnowledge() []model.EcommerceKnowledgeEntry {
 			{"KB17", "交付核对", "quality_rule", skill.Review},
 		} {
 			content, _ := json.Marshal(map[string]string{"guidance": part.guidance, "skillId": skill.ID, "sourceCommit": skill.SourceCommit, "scope": "reviewed creative method; not SKU facts or current platform policy"})
-			entries = append(entries, model.EcommerceKnowledgeEntry{ID: strings.ToLower(part.domain) + "-" + skill.ID, SourceID: ecommerceBuiltinSourceID(part.domain), KnowledgeDomain: part.domain, KnowledgeType: part.kind, Title: skill.Name + " · " + part.title, ContentJSON: string(content), Category: category, PlatformsJSON: string(platforms), TagsJSON: string(tags), SourceURL: skill.SourceURL, SourceCommit: skill.SourceCommit, Version: strings.ToLower(part.domain) + "-v1-20261101", License: skill.License, TrustLevel: "first_party", ReviewStatus: "approved"})
+			entries = append(entries, model.EcommerceKnowledgeEntry{ID: strings.ToLower(part.domain) + "-" + skill.ID, SourceID: ecommerceBuiltinSourceID(part.domain), KnowledgeDomain: part.domain, KnowledgeType: part.kind, Title: skill.Name + " · " + part.title, ContentJSON: string(content), Category: category, PlatformsJSON: string(platforms), TagsJSON: string(tags), SourceURL: skill.SourceURL + "/blob/" + skill.SourceCommit + "/" + skill.SourcePath, SourceCommit: skill.SourceCommit, Version: strings.ToLower(part.domain) + "-v2-20261125", License: skill.License, TrustLevel: "first_party", ReviewStatus: "approved"})
 		}
 	}
 	return entries
@@ -40,6 +40,9 @@ func ecommerceKnowledgeSkillEnabled(entry model.EcommerceKnowledgeEntry, policy 
 	enabled, exists := policy[data.SkillID]
 	if exists && !enabled {
 		return false
+	}
+	if entry.KnowledgeDomain == "KB19" && strings.HasPrefix(data.SkillID, "ecom-industry-") {
+		return data.SkillID == "ecom-industry-"+ecommercecatalog.ResolveProduct(req.Category, req.ProductName).Node.RootID
 	}
 	for _, skill := range ecommerceskills.ManagedCatalog() {
 		if skill.ID != data.SkillID {

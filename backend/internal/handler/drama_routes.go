@@ -53,6 +53,7 @@ func bindDramaJSON(c *gin.Context, target any) error {
 }
 
 func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerDramaSettingsPresetRoutes(r, svc)
 	r.GET("/dramas", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		page, err := parsePositiveQueryInt(c.Query("page"), 1)
 		if err != nil {
@@ -71,7 +72,7 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.DramaModelCatalog(userID)
 	}))
 	r.POST("/dramas/estimate", dramaRoute(svc, 64<<10, func(c *gin.Context, userID string) (any, error) {
-		var req service.DramaEstimateRequest
+		req := service.NewDramaEstimateRequest()
 		if err := bindDramaJSON(c, &req); err != nil {
 			return nil, err
 		}
@@ -79,7 +80,11 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 小说正文随创建请求一次提交；600 万字 UTF-8 约 18MB，留出 JSON 转义余量。保存草稿时还带一份原始正文，上限翻倍。
 	r.POST("/dramas", dramaRoute(svc, 64<<20, func(c *gin.Context, userID string) (any, error) {
-		var req service.CreateDramaRequest
+		preset, err := svc.RecommendedDramaSettingsPreset(userID)
+		if err != nil {
+			return nil, err
+		}
+		req := preset.NewCreationRequest()
 		if err := bindDramaJSON(c, &req); err != nil {
 			return nil, err
 		}
@@ -116,7 +121,10 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.SetDramaRunning(userID, c.Param("id"), false)
 	}))
 	r.POST("/dramas/:id/retry-failed", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		return svc.RetryFailedDrama(userID, c.Param("id"))
+		return svc.RetryFailedDrama(userID, c.Param("id"), "all")
+	}))
+	r.POST("/dramas/:id/retry-failed/:scope", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		return svc.RetryFailedDrama(userID, c.Param("id"), c.Param("scope"))
 	}))
 	r.GET("/dramas/:id/jobs", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		limit, err := parsePositiveQueryInt(c.Query("limit"), 60)
@@ -135,6 +143,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	r.GET("/dramas/:id/jobs/:jobId", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		return svc.DramaJobDetail(userID, c.Param("id"), c.Param("jobId"))
+	}))
+	r.POST("/dramas/:id/jobs/:jobId/cancel", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		return svc.CancelDramaJob(userID, c.Param("id"), c.Param("jobId"))
 	}))
 	r.POST("/dramas/:id/cast/regenerate-all", dramaRoute(svc, 16<<10, func(c *gin.Context, userID string) (any, error) {
 		var req service.RegenerateDramaCastsRequest
@@ -190,14 +201,31 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		episode, err := svc.UpdateDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 		return gin.H{"episode": episode}, err
 	}))
-	r.POST("/dramas/:id/episodes/:episodeId/approve", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		return svc.ApproveDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))
+	r.POST("/dramas/:id/episodes/:episodeId/approve", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
+		var req service.ApproveDramaEpisodeRequest
+		if c.Request.ContentLength != 0 {
+			if err := bindDramaJSON(c, &req); err != nil {
+				return nil, err
+			}
+		}
+		return svc.ApproveDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/rescript", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		return svc.RescriptDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))
 	}))
-	r.POST("/dramas/:id/episodes/:episodeId/compose", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		return svc.ComposeDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))
+	r.POST("/dramas/:id/episodes/:episodeId/rewrite", dramaRoute(svc, 16<<10, func(c *gin.Context, userID string) (any, error) {
+		var req service.RewriteDramaEpisodeRequest
+		if err := bindDramaJSON(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.RewriteDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
+	}))
+	r.PUT("/dramas/:id/episodes/:episodeId/final", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
+		var req service.SaveDramaFinalRequest
+		if err := bindDramaJSON(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.SaveDramaFinal(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/segments/generate", dramaRoute(svc, 16<<10, func(c *gin.Context, userID string) (any, error) {
 		var req service.GenerateDramaSegmentsRequest

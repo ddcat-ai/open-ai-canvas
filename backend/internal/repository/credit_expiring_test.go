@@ -37,6 +37,15 @@ func TestSyncExpiringCreditsClearsOnlyUnusedCheckinBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	entries := []model.CreditLedgerEntry{
+		{ID: "consume-image", UserID: "user", Type: model.CreditLedgerConsume, BillingOrderID: "image-order", AmountMicrocredits: -50_000_000, CreatedAt: now.Add(-time.Hour)},
+		{ID: "consume-team", UserID: "user", TeamID: "team", Type: model.CreditLedgerConsume, BillingOrderID: "team-order", AmountMicrocredits: -40_000_000, ReservedDeltaMicrocredits: -40_000_000, CreatedAt: now.Add(-time.Hour)},
+		{ID: "refund-hold", UserID: "user", Type: model.CreditLedgerRefund, BillingOrderID: "cancelled-order", AmountMicrocredits: 20_000_000, AvailableDeltaMicrocredits: 20_000_000, ReservedDeltaMicrocredits: -20_000_000, CreatedAt: now.Add(-time.Hour)},
+	}
+	if err := db.Create(&entries).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	account, err := New(db).SyncExpiringCredits("user", now)
 	if err != nil {
 		t.Fatal(err)

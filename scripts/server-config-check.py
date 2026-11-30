@@ -3,6 +3,7 @@
 
 import argparse
 import json
+from pathlib import Path
 import re
 import sys
 from urllib.parse import unquote, urlsplit
@@ -182,16 +183,24 @@ def validate_config(config, project):
 
 
 def validate_schema_status(status):
+    release_path = Path(__file__).resolve().parent.parent / "SOURCE_RELEASE.json"
+    schema = json.loads(release_path.read_text(encoding="utf-8"))["schemaLineage"]
     current = status.get("current")
     expected = status.get("expected")
+    yingce_current = status.get("yingceCurrent")
+    yingce_expected = status.get("yingceExpected")
     ready = status.get("ready")
-    require(type(current) is int and current >= 0, "Database status has an invalid current version")
-    require(type(expected) is int and expected > 0 and type(ready) is bool, "Database status is incomplete")
-    require(status.get("lineage", "") in ("", "mirror-v2.6.0"), "Unknown database migration lineage")
-    if current == 0 and ready is False:
-        return {"state": "empty", "current": current, "expected": expected}
-    require(ready is True and current == expected, "Existing database requires the separate backup and upgrade rehearsal workflow")
-    return {"state": "ready", "current": current, "expected": expected, "lineage": status.get("lineage", "official")}
+    require(type(current) is int and current >= 0 and type(yingce_current) is int and yingce_current >= 0,
+            "Database status has invalid current ledger versions")
+    require(expected == schema["version"] and yingce_expected == schema["yingceVersion"] and type(ready) is bool,
+            "Migration binary ledger versions differ from the custom release")
+    require(status.get("lineage", "") in ("", schema["lineage"]), "Unknown database migration lineage")
+    result = {"current": current, "expected": expected, "yingceCurrent": yingce_current, "yingceExpected": yingce_expected}
+    if current == 0 and yingce_current == 0 and ready is False:
+        return {"state": "empty", **result}
+    require(ready is True and current == expected and yingce_current == yingce_expected,
+            "Existing database requires the separate backup and upgrade rehearsal workflow")
+    return {"state": "ready", "lineage": schema["lineage"], **result}
 
 
 def new_install_volumes(config, project):

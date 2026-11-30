@@ -6,6 +6,28 @@ export function normalizeLogView(value: string | null): LogView {
     return value === "billing" || value === "all" ? value : "troubleshoot";
 }
 
+const capabilityLabels: Record<string, string> = { text: "文本", image: "图片", video: "视频", audio: "音频" };
+const requestKindLabels = {
+    create: "模型生成",
+    poll: "状态查询",
+    download: "结果下载",
+    upload: "上传 OSS",
+    local_save: "保存文件",
+    local_fallback: "本地兜底保存",
+    offload: "同步 OSS",
+    register: "登记素材",
+    repair: "结果修复",
+    "": "上游请求",
+};
+
+export function capabilityText(value: string) {
+    return capabilityLabels[value] || "未知";
+}
+
+export function requestKindText(value: ApiCallLog["requestKind"]) {
+    return requestKindLabels[value] || "上游请求";
+}
+
 export function logStatus(log: Pick<ApiCallLog, "status" | "providerStatus">) {
     const providerStatus = log.providerStatus?.toLowerCase();
     if (log.status === "failed" || ["failed", "cancelled", "canceled", "expired"].includes(providerStatus || "")) return { label: "失败", tone: "error" as const };

@@ -81,6 +81,8 @@ func billingOrderForUpdate(tx *gorm.DB, id string, order *model.BillingOrder) er
 	return tx.First(order, "id = ?", id).Error
 }
 
+// replacePlanBillingReservation recalculates the order's existing plan reservation and returns the wallet delta.
+// The caller holds the wallet lock and persists the updated order in the same transaction.
 func replacePlanBillingReservation(tx *gorm.DB, order *model.BillingOrder, amount int64, channelID, channelModelID string) (int64, error) {
 	reserved := order.ReservedAmountMicrocredits
 	if reserved <= 0 {
@@ -91,83 +93,29 @@ func replacePlanBillingReservation(tx *gorm.DB, order *model.BillingOrder, amoun
 	if originalPlan == 0 {
 		return amount - accountReserved, nil
 	}
-	if err := releaseSubscriptionQuota(tx, order.ID, originalPlan); err != nil {
-		return 0, err
-	}
 	next := *order
 	next.ChannelID, next.ChannelModelID = channelID, channelModelID
-	next.ReservedAmountMicrocredits = amount
-	next.PlanSubscriptionID, next.PlanReservedMicrocredits = "", 0
-	planReserved, err := reserveTaskPlanQuota(tx, &next, &PlanQuotaDirective{SubscriptionID: order.PlanSubscriptionID})
+	now := time.Now()
+	sub, plan, err := activeBillingSubscription(tx, &next, order.PlanSubscriptionID, now)
 	if err != nil {
 		return 0, err
 	}
-	order.PlanReservedMicrocredits, order.PlanSubscriptionID = planReserved, next.PlanSubscriptionID
-	return amount - planReserved - accountReserved, nil
-}
-
-type billingSettlementFunds struct {
-	PlanConsumed    int64
-	AccountConsumed int64
-	AccountReserved int64
-	AccountRefund   int64
-	Supplement      int64
-	Account         model.CreditAccount
-}
-
-// Keep account and subscription movements atomic for both token and duration billing.
-func settleBillingFunds(tx *gorm.DB, order *model.BillingOrder, actual int64, requireAvailable bool, extendPlan bool) (*billingSettlementFunds, error) {
-	reserved := order.ReservedAmountMicrocredits
-	if reserved <= 0 {
-		reserved = order.AmountMicrocredits
+	if sub != nil && amount == reserved {
+		return 0, nil
 	}
-	planReserved := clampPlanReserved(order, reserved)
-	planConsumed := min(planReserved, actual)
-	if extendPlan && actual > planConsumed {
-		extra, err := extendSettledPlanQuota(tx, order, actual-planConsumed)
+	if err := releaseSubscriptionQuota(tx, order.ID, originalPlan); err != nil {
+		return 0, err
+	}
+	var planReserved int64
+	if sub != nil {
+		planReserved, err = reserveSubscriptionQuota(tx, sub, plan, order.ID, amount, now)
 		if err != nil {
-			return nil, err
-		}
-		planConsumed += extra
-	}
-	if planRelease := planReserved - min(planReserved, actual); planRelease > 0 {
-		if err := releaseSubscriptionQuota(tx, order.ID, planRelease); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
-	funds := &billingSettlementFunds{
-		PlanConsumed: planConsumed, AccountConsumed: actual - planConsumed,
-		AccountReserved: reserved - planReserved,
+	order.PlanReservedMicrocredits = planReserved
+	if planReserved == 0 {
+		order.PlanSubscriptionID = ""
 	}
-	accountDelta := funds.AccountReserved - funds.AccountConsumed
-	funds.AccountRefund, funds.Supplement = max(accountDelta, int64(0)), max(-accountDelta, int64(0))
-	if funds.AccountReserved == 0 && accountDelta == 0 && planReserved > 0 {
-		return funds, nil
-	}
-	if order.BillingAccountID == "" {
-		account := model.CreditAccount{UserID: order.UserID}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
-			return nil, err
-		}
-	}
-	query := billingAccountQuery(tx, *order).
-		Where("reserved_microcredits >= ?", funds.AccountReserved)
-	if requireAvailable {
-		query = query.Where("available_microcredits >= ?", funds.Supplement)
-	}
-	updated := query.Updates(map[string]any{
-		"available_microcredits": gorm.Expr("available_microcredits + ?", accountDelta),
-		"reserved_microcredits":  gorm.Expr("reserved_microcredits - ?", funds.AccountReserved),
-		"version":                gorm.Expr("version + 1"), "updated_at": time.Now(),
-	})
-	if updated.Error != nil {
-		return nil, updated.Error
-	}
-	if updated.RowsAffected != 1 {
-		return nil, ErrInsufficientCredits
-	}
-	if err := billingAccountQuery(tx, *order).First(&funds.Account).Error; err != nil {
-		return nil, err
-	}
-	return funds, nil
+	return amount - planReserved - accountReserved, nil
 }

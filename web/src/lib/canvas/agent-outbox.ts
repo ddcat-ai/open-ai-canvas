@@ -77,7 +77,7 @@ export function agentRunTerminal(status: AgentRun["status"] | undefined) {
 
 /** 运行还能不能收插话，与后端 cloudAgentAcceptsInterjection 一致；收尾中的已停止运行不再接收。 */
 export function agentRunAcceptsInterjection(run: RunState | null | undefined) {
-    return Boolean(run && (run.status === "running" || run.status === "queued" || run.status === "waiting_approval") && !run.cleanupPending);
+    return Boolean(run && (run.status === "running" || run.status === "queued" || run.status === "waiting_approval" || run.status === "waiting_user") && !run.cleanupPending);
 }
 
 /** 本轮结束时队列该不该暂停；正常完成且没有提问时返回 null，队列照常续发。 */

@@ -228,6 +228,24 @@ func TestCloudAgentSkillSearchChineseKeywordSkipsStraightToCardIndex(t *testing.
 	}
 }
 
+func TestCloudAgentSkillSearchSkipsPackagedScriptFixtures(t *testing.T) {
+	pack := cloudAgentSkill{ID: "h3", Name: "H3 提示词", Files: map[string]string{
+		"SKILL.md": "", "references/h3-format.md": "", "scripts/tests/case23_payload_overflow_bad.json": "",
+	}}
+	result, err := cloudAgentSearchSkills([]cloudAgentSkill{pack}, "payload", 1)
+	if err != nil || result["total"] != 0 {
+		t.Fatalf("script fixture matched a writing method: %v %v", result, err)
+	}
+	result, err = cloudAgentSearchSkills([]cloudAgentSkill{pack}, "提示词", 1)
+	if err != nil || result["total"] != 1 {
+		t.Fatalf("missing writing method: %v %v", result, err)
+	}
+	cards := result["matches"].([]map[string]any)[0]["cards"].([]string)
+	if len(cards) != 1 || cards[0] != "references/h3-format.md" {
+		t.Fatalf("unexpected writing references: %v", cards)
+	}
+}
+
 func TestCloudAgentSkillSearchCardIndexRespectsBudget(t *testing.T) {
 	// 大包不能把上下文撑爆：卡索引跨条目共享预算，且永远不超过预算总量。
 	big := cloudAgentSkill{ID: "b1", Name: "big-pack", Description: "覆盖大量卡片的包", Files: map[string]string{cloudAgentSkillEntryPath: ""}}

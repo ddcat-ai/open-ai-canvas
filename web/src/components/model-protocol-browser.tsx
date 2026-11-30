@@ -1,5 +1,7 @@
 import { ChoiceBrowser } from "./choice-browser";
+import { ProtocolUpstreamTag } from "./protocol-upstream-tag";
 import type { ModelProtocolDefinition, ProtocolCapability } from "@/lib/model-protocols";
+import { protocolUpstreamKind, protocolUpstreamLabels } from "@/lib/plugins/protocol-upstream";
 
 export function ModelProtocolBrowser({
     capability,
@@ -20,9 +22,10 @@ export function ModelProtocolBrowser({
         .map((protocol) => ({
             value: protocol.value,
             label: protocol.label,
+            badge: <ProtocolUpstreamTag kind={protocol.upstreamKind} />,
             subtitle: protocol.create,
             vendor: protocol.vendor,
-            searchText: [protocol.value, protocol.version].filter(Boolean).join(" "),
+            searchText: [protocol.value, protocol.version, protocolUpstreamLabels[protocolUpstreamKind(protocol.upstreamKind)]].filter(Boolean).join(" "),
             details: [
                 ...(protocol.version ? [{ label: "当前安装版本", value: protocol.version }] : []),
                 { label: "请求", value: <code>{protocol.create}</code> },

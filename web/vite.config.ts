@@ -1,11 +1,13 @@
 import { dirname, resolve } from "node:path";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 import { startupChunks } from "./build/startup-chunks";
 import { resilientPreload } from "./build/resilient-preload";
+import { inspirationContent } from "./build/inspiration-content";
 
 const webDir = dirname(fileURLToPath(import.meta.url));
 const appVersion = process.env.CANVAS_BUILD_VERSION?.trim() || readFileSync(resolve(webDir, "../VERSION"), "utf8").trim();
@@ -14,8 +16,40 @@ const buildTime = process.env.CANVAS_BUILD_TIME?.trim() || process.env.VITE_BUIL
 const appChangelog = readFileSync(resolve(webDir, "../CHANGELOG.md"), "utf8");
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET?.trim() || "http://127.0.0.1:8080";
 
+function customInspirationContent(): Plugin {
+    const catalogs = /^\/inspirations\/(?:banana-quicker|gpt-image2-freestyle)\.json$/;
+    const thumbnails = /^\/inspiration-thumbs\/(?:banana-quicker|gpt-image2-freestyle)\/[\w.-]+\.webp$/;
+    return {
+        name: "canvas-custom-inspiration-content",
+        configureServer(server) {
+            // The upstream content plugin intercepts both URL prefixes before Vite serves public files.
+            server.middlewares.use(async (request, response, next) => {
+                const path = (request.url ?? "").split("?", 1)[0];
+                const isCatalog = catalogs.test(path);
+                if (!isCatalog && !thumbnails.test(path)) return next();
+                if (request.method !== "HEAD" && request.method !== "GET") {
+                    response.statusCode = 405;
+                    response.setHeader("Allow", "GET, HEAD");
+                    return response.end();
+                }
+                try {
+                    const bytes = await readFile(resolve(webDir, "public", path.slice(1)));
+                    response.setHeader("Content-Type", isCatalog ? "application/json; charset=utf-8" : "image/webp");
+                    response.setHeader("Cache-Control", "no-cache");
+                    response.setHeader("Content-Length", bytes.byteLength);
+                    response.end(request.method === "HEAD" ? undefined : bytes);
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return next(error);
+                    response.statusCode = 404;
+                    response.end();
+                }
+            });
+        },
+    };
+}
+
 export default defineConfig({
-    plugins: [react(), resilientPreload(), startupChunks()],
+    plugins: [react(), resilientPreload(), startupChunks(), customInspirationContent(), inspirationContent(webDir)],
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
         __APP_CHANGELOG__: JSON.stringify(appChangelog),

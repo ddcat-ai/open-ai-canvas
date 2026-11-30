@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -101,6 +104,66 @@ func TestCurrentVersionRejectsLatest(t *testing.T) {
 	manager := &Manager{config: Config{InstallDir: installDir, EnvFile: ".env"}}
 	if _, err := manager.currentVersion(); err == nil {
 		t.Fatal("latest tag was accepted")
+	}
+}
+
+func TestLatestReleaseSkipsContentOnlyPages(t *testing.T) {
+	const repository = "example-org/canvas"
+	requests := 0
+	transport := sourceTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		wantPage := ""
+		if requests > 1 {
+			wantPage = strconv.Itoa(requests)
+		}
+		query := request.URL.Query()
+		if request.URL.Scheme != "https" || request.URL.Host != "api.github.com" || request.URL.Path != "/repos/"+repository+"/releases" || query.Get("per_page") != "30" || query.Get("page") != wantPage {
+			return nil, fmt.Errorf("unexpected URL for page %d: %s", requests, request.URL)
+		}
+		var body string
+		switch requests {
+		case 1, 2:
+			content := make([]string, 30)
+			for index := range content {
+				content[index] = fmt.Sprintf(`{"tag_name":"inspirations-v1-%d"}`, (requests-1)*30+index+1)
+			}
+			body = "[" + strings.Join(content, ",") + "]"
+		case 3:
+			body = `[{"tag_name":"v2.9.0"},{"tag_name":"v3.0.0-preview.2","prerelease":true},
+				{"tag_name":"v8.0.0","draft":true},{"tag_name":"9.0.0"},
+				{"tag_name":"v3.0.0-preview.10","prerelease":true}]`
+		default:
+			return nil, fmt.Errorf("requested page %d after finding an application release", requests)
+		}
+		response := sourceResponse(http.StatusOK, body)
+		response.Header.Set("Link", `<https://untrusted.example/page/100>; rel="last", <https://untrusted.example/page/99>; rel="next"`)
+		return response, nil
+	})
+	manager := &Manager{config: Config{Repository: repository}, httpClient: &http.Client{Transport: transport}}
+	release, err := manager.latestRelease(context.Background(), Sources{"direct", "ghcr"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 3 || release == nil || release.Version != "v3.0.0-preview.10" || !release.Prerelease {
+		t.Fatalf("after %d requests, got release %#v", requests, release)
+	}
+}
+
+func TestLatestReleaseStopsWithoutNextLink(t *testing.T) {
+	requests := 0
+	transport := sourceTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		if requests > 1 {
+			return nil, fmt.Errorf("requested another page without a next link: %s", request.URL)
+		}
+		response := sourceResponse(http.StatusOK, `[{"tag_name":"inspirations-v1-1"}]`)
+		response.Header.Set("Link", `<https://api.github.com/repos/example-org/canvas/releases?page=3>; rel="last"`)
+		return response, nil
+	})
+	manager := &Manager{config: Config{Repository: "example-org/canvas"}, httpClient: &http.Client{Transport: transport}}
+	release, err := manager.latestRelease(context.Background(), Sources{"direct", "ghcr"})
+	if release != nil || err == nil || err.Error() != "GitHub 尚未发布可用 Release" || requests != 1 {
+		t.Fatalf("after %d requests, got release %#v and error %v", requests, release, err)
 	}
 }
 

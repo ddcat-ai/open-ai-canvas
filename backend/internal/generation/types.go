@@ -222,17 +222,19 @@ type VideoCapabilityConfig struct {
 }
 
 type VideoReferenceConfig struct {
-	DurationBudgetMode string `json:"durationBudgetMode,omitempty"`
-	PromptMaxChars     int    `json:"promptMaxChars"`
-	MinImages          int    `json:"minImages"`
-	MaxImages          int    `json:"maxImages"`
-	MaxImageBytes      int64  `json:"maxImageBytes"`
-	MaxVideos          int    `json:"maxVideos"`
-	MaxVideoBytes      int64  `json:"maxVideoBytes"`
-	MaxVideoDuration   int    `json:"maxVideoDurationSeconds"`
-	MaxAudios          int    `json:"maxAudios"`
-	MaxAudioBytes      int64  `json:"maxAudioBytes"`
-	MaxAudioDuration   int    `json:"maxAudioDurationSeconds"`
+	DurationBudgetMode    string `json:"durationBudgetMode,omitempty"`
+	PromptMaxChars        int    `json:"promptMaxChars"`
+	MinImages             int    `json:"minImages"`
+	MaxImages             int    `json:"maxImages"`
+	MaxImageBytes         int64  `json:"maxImageBytes"`
+	MaxVideos             int    `json:"maxVideos"`
+	MaxVideoBytes         int64  `json:"maxVideoBytes"`
+	MaxVideoDuration      int    `json:"maxVideoDurationSeconds"`
+	MaxAudios             int    `json:"maxAudios"`
+	MaxAudioBytes         int64  `json:"maxAudioBytes"`
+	MaxAudioDuration      int    `json:"maxAudioDurationSeconds"`
+	MaxTotalVideoDuration *int   `json:"maxTotalVideoDurationSeconds,omitempty"`
+	MaxTotalAudioDuration *int   `json:"maxTotalAudioDurationSeconds,omitempty"`
 }
 
 type VideoDurationConfig struct {

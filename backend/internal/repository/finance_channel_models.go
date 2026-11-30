@@ -117,6 +117,24 @@ func (r *Repository) ChannelModelByKey(channelID string, modelKey string) (*mode
 	return &item, nil
 }
 
+type ChannelModelKey struct {
+	ChannelID string
+	ModelKey  string
+}
+
+func (r *Repository) ChannelModelCapabilitiesByKeys(keys []ChannelModelKey) ([]model.ChannelModel, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	pairs := make([][]any, 0, len(keys))
+	for _, key := range keys {
+		pairs = append(pairs, []any{key.ChannelID, key.ModelKey})
+	}
+	var items []model.ChannelModel
+	err := r.db.Where("enabled = ? AND (channel_id, model_key) IN ?", true, pairs).Find(&items).Error
+	return items, err
+}
+
 func (r *Repository) ChannelModelByKeyIncludingDisabled(channelID string, modelKey string) (*model.ChannelModel, error) {
 	var item model.ChannelModel
 	if err := r.db.First(&item, "channel_id = ? AND model_key = ?", channelID, modelKey).Error; err != nil {

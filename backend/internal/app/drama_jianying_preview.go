@@ -157,8 +157,12 @@ func (s *Service) planDramaJianyingDraft(userID, projectID, episodeID string, re
 		if item.Stale {
 			preview.StaleSegments++
 		}
+		sourceDurationMs := item.DurationMs
+		if segment.VideoContentDurationMs > 0 {
+			item.DurationMs = min(sourceDurationMs, segment.VideoContentDurationMs)
+		}
 		fileName := fmt.Sprintf("%02d-%s%s", index+1, jianying.SafeName(item.Title, "剧情段", 40), dramaResourceExtension(resource, ".mp4"))
-		clip := jianying.Clip{FileName: fileName, Name: fileName, DurationUs: item.DurationMs * 1000, Width: resource.Width, Height: resource.Height}
+		clip := jianying.Clip{FileName: fileName, Name: fileName, SourceDurationUs: sourceDurationMs * 1000, DurationUs: item.DurationMs * 1000, Width: resource.Width, Height: resource.Height}
 		plan.Media = append(plan.Media, dramaJianyingMedia{Resource: resource, Clip: clip})
 		if req.Captions {
 			plan.Captions = append(plan.Captions, dramaSegmentCaptions(segmentShots, preview.DurationMs*1000, clip.DurationUs)...)

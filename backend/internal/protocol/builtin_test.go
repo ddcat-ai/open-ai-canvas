@@ -461,6 +461,26 @@ func TestDeclarativeManifestRequiresDocumentation(t *testing.T) {
 	}
 }
 
+func TestManifestPollIntervalValidation(t *testing.T) {
+	const source = `{"apiVersion":"yingce.plugin/v2","id":"test-poll","name":"Poll","version":"1.0.0","contributes":{"providers":[{"id":"test-poll","label":"Video","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks"},"poll":{"method":"GET","path":"/tasks/{{taskId}}","intervalSeconds":5}}]}}`
+	for _, test := range []struct{ name, old, replacement string }{
+		{"zero", `"intervalSeconds":5`, `"intervalSeconds":0`},
+		{"too frequent", `"intervalSeconds":5`, `"intervalSeconds":4`},
+		{"too slow", `"intervalSeconds":5`, `"intervalSeconds":301`},
+		{"fraction", `"intervalSeconds":5`, `"intervalSeconds":5.5`},
+		{"create", `"method":"POST"`, `"method":"POST","intervalSeconds":5`},
+		{"image", `["video"]`, `["image"]`},
+		{"detached", `"poll":`, `"detachedPolling":true,"poll":`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := LoadManifest([]byte(strings.Replace(source, test.old, test.replacement, 1)))
+			if err == nil || !strings.Contains(err.Error(), "intervalSeconds") {
+				t.Fatalf("manifest error = %v, want invalid intervalSeconds", err)
+			}
+		})
+	}
+}
+
 func TestBuiltinDocumentationMatchesTextRequestShape(t *testing.T) {
 	cases := []struct {
 		id, mapping, requestField string

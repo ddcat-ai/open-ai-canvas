@@ -28,8 +28,9 @@ useUserStore.subscribe((state, previous) => {
     if (state.hydrated !== previous.hydrated || state.user?.id !== previous.user?.id || state.user?.role !== previous.user?.role || state.user?.status !== previous.user?.status) invalidateAddedSkillsCache();
 });
 
+export const SKILL_STATUS_RETIRED = 2;
 export type SkillSort = "popular" | "new" | "updated";
-export type SkillScope = "public" | "mine" | "created" | "favorites";
+export type SkillScope = "public" | "available" | "mine" | "created" | "favorites";
 export type SkillMediaType = "image" | "video";
 
 export type SkillShowcaseMedia = {
@@ -233,9 +234,9 @@ export type InstallGitHubSkillInput = {
     autoUpdate?: boolean;
 };
 
-export function listSkills(input: ListSkillsInput = {}) {
+export function listSkills(input: ListSkillsInput = {}, signal?: AbortSignal) {
     const params = serializeApiParams(compactApiParams(input as ApiParams));
-    return withSkillLibraryAccess(() => http.get<SkillList>(`/skills?${params.toString()}`));
+    return withSkillLibraryAccess(() => http.get<SkillList>(`/skills?${params.toString()}`, { signal }));
 }
 
 export function listSkillLibraryCategories(scope: "mine" | "created" = "mine") {

@@ -81,7 +81,7 @@ func TestDramaReferenceRemapUsesCastIDsAndRejectsUnknownTokens(t *testing.T) {
 func TestDramaSegmentReferenceControls(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	video := dramaVideoFixture()
-	video.References.MaxAudios, video.References.MaxAudioDuration = 1, 15
+	video.References.MaxAudios, video.References.MaxTotalAudioDuration = 1, ptr(15)
 	setDramaVideoCapability(t, svc, fake, video)
 	summary := createTestDrama(t, svc, DramaReviewSample)
 	project := summary.Project.ID
@@ -189,8 +189,9 @@ func TestDramaManualAudioSubmission(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	sample := fake.resource("usr-drama", "audio", "audio/wav")
 	casts := map[string]model.DramaCast{"hero": {ID: "hero", Kind: "character", Name: "主角", VoiceSampleResourceID: sample}}
+	preparation := dramaSegmentPreparation{resource: svc.repo.Resource, speakerIndex: dramaSpeakerIndex(casts)}
 	request := DramaSegmentRequest{Operation: "reference_to_video"}
-	media, err := svc.dramaSegmentAudioReferences(&request, dramaVideoProfile{MaxAudios: 1}, nil, casts, true, `["hero"]`)
+	media, err := preparation.audioReferences(&request, dramaVideoProfile{MaxAudios: 1}, nil, casts, true, `["hero"]`)
 	if err != nil || len(media) != 1 || !request.AudioReferences[0].Sent {
 		t.Fatalf("manual voices can include non-speakers: %+v %v", request, err)
 	}
@@ -199,7 +200,7 @@ func TestDramaManualAudioSubmission(t *testing.T) {
 		t.Fatal("selected sample must reach provider input")
 	}
 	request = DramaSegmentRequest{Operation: "reference_to_video"}
-	media, err = svc.dramaSegmentAudioReferences(&request, dramaVideoProfile{MaxAudios: 1}, []model.DramaShot{{Speaker: "主角", Dialogue: "你好"}}, casts, true, `[]`)
+	media, err = preparation.audioReferences(&request, dramaVideoProfile{MaxAudios: 1}, []model.DramaShot{{Speaker: "主角", Dialogue: "你好"}}, casts, true, `[]`)
 	if err != nil || len(media) != 0 {
 		t.Fatalf("manual off must override dialogue: %+v %v", media, err)
 	}

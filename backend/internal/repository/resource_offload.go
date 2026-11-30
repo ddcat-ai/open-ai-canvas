@@ -90,6 +90,7 @@ func (r *Repository) SwitchResourceToObjectStorage(job *model.ResourceOffloadJob
 			"storage_setting_id": job.TargetStorageSettingID, "object_key": job.TargetObjectKey, "e_tag": etag,
 			// 播放副本只服务本地资源；切到对象存储后与其他远端视频一致，按原片播放。
 			"playback_status": model.PlaybackStatusNone, "playback_object_key": "", "playback_error": "",
+			"thumbnail_status": "", "thumbnail_mime_type": "", "thumbnail_size": 0, "thumbnail_width": 0, "thumbnail_height": 0,
 			"updated_at": time.Now(),
 		})
 	return result.RowsAffected == 1, result.Error

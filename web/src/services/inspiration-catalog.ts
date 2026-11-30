@@ -10,6 +10,7 @@ import { getPublicInspirationFeed, type InspirationFeed } from "@/services/api/i
 /** manifest.json 里每个来源带的分类码译名表。 */
 type SourceManifest = { revision?: string; count?: number; categories?: Record<string, string> };
 type CatalogManifest = { generatedAt?: string; sources?: Record<string, SourceManifest> };
+type CatalogPack = SourceManifest & { entries: CreationInspiration[] };
 
 export type InspirationCategoryOption = {
     id: string;
@@ -22,7 +23,6 @@ export type InspirationCatalog = {
     entries: CreationInspiration[];
     /** 各来源的分类选项，只保留有条目的那些。 */
     categoriesBySource: Record<InspirationSourceId, InspirationCategoryOption[]>;
-    /** 未知分类码的兜底译名表，页面直接用 code 显示。 */
     revisions: Record<string, string>;
     loadedAt: number;
 };
@@ -44,11 +44,10 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /** 目录文件是构建期生成的，但仍然是外部数据：形状不对就抛错，不能当成空目录糊过去。 */
-function readEntries(payload: unknown, file: string): CreationInspiration[] {
+function readCatalogPack(payload: unknown, file: string): CatalogPack {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error(`${file} 结构不是目录格式`);
-    const entries = (payload as { entries?: unknown }).entries;
-    if (!Array.isArray(entries)) throw new Error(`${file} 缺少 entries 列表`);
-    return entries as CreationInspiration[];
+    if (!Array.isArray((payload as Partial<CatalogPack>).entries)) throw new Error(`${file} 缺少 entries 列表`);
+    return payload as CatalogPack;
 }
 
 /** 后端定时同步的上新条目只来自这两个来源；其他 sourceId 一律忽略。 */
@@ -103,20 +102,21 @@ async function buildCatalog(): Promise<InspirationCatalog> {
     const [manifest, feed, ...packs] = await Promise.all([
         fetchJson<CatalogManifest>("/inspirations/manifest.json").catch(() => ({ sources: {} }) as CatalogManifest),
         loadFeed(),
-        ...CATALOG_SOURCES.map((source) => fetchJson<unknown>(source.file).then((payload) => readEntries(payload, source.file))),
+        ...CATALOG_SOURCES.map((source) => fetchJson<unknown>(source.file).then((payload) => readCatalogPack(payload, source.file))),
     ]);
 
-    const entriesBySource = new Map<InspirationSourceId, CreationInspiration[]>();
-    CATALOG_SOURCES.forEach((source, index) => entriesBySource.set(source.key, [...packs[index]]));
-    entriesBySource.set("original", curatedInspirations);
-    // 静态目录的分类名优先，上游新增的分类码再用上新接口带回的名称。
-    const labelsOf = (sourceId: InspirationSourceId) => ({ ...(feed?.categories?.[sourceId] ?? {}), ...(manifest.sources?.[sourceId]?.categories ?? {}) });
+    const packsBySource = new Map(CATALOG_SOURCES.map((source, index) => [source.key, packs[index]] as const));
+    const entriesBySource = new Map<InspirationSourceId, CreationInspiration[]>([...packsBySource].map(([sourceId, pack]) => [sourceId, [...pack.entries]]));
+    entriesBySource.set("original", [...curatedInspirations]);
+    // 二开来源各自携带版本和分类。官方来源以内容包清单为准，分类再由上新接口补充。
+    const labelsOf = (sourceId: InspirationSourceId) => ({ ...feed?.categories?.[sourceId], ...packsBySource.get(sourceId)?.categories, ...manifest.sources?.[sourceId]?.categories });
     mergeFeed(entriesBySource, feed, labelsOf);
 
     const categoriesBySource = {} as Record<InspirationSourceId, InspirationCategoryOption[]>;
     const revisions: Record<string, string> = {};
     for (const [sourceId, sourceEntries] of entriesBySource) {
-        if (manifest.sources?.[sourceId]?.revision) revisions[sourceId] = manifest.sources[sourceId]!.revision!;
+        const revision = manifest.sources?.[sourceId]?.revision ?? packsBySource.get(sourceId)?.revision;
+        if (revision) revisions[sourceId] = revision;
         const labels = labelsOf(sourceId);
         const counts = new Map<string, number>();
         for (const entry of sourceEntries) {
@@ -148,26 +148,4 @@ export function loadInspirationCatalog(): Promise<InspirationCatalog> {
         });
     }
     return pending;
-}
-
-/** 首页画廊的池子：带本地缩略图的精选条目，正文一并带着，点卡片就能直接填词。 */
-const GALLERY_POOL_FILE = "/inspirations/gallery-pool.json";
-
-let galleryPool: Promise<CreationInspiration[]> | null = null;
-
-/**
- * 池子有几百条、几百 KB，是全量目录之外的单独一份，只服务画廊一处。
- * 拿不到就退回打包的原创条目——画廊宁可少几张，也不该空着。
- */
-export function loadGalleryPool(): Promise<CreationInspiration[]> {
-    if (!galleryPool) {
-        galleryPool = fetchJson<unknown>(GALLERY_POOL_FILE)
-            .then((payload) => [...curatedInspirations, ...readEntries(payload, GALLERY_POOL_FILE)])
-            .catch((error) => {
-                console.warn("画廊池加载失败，退回打包的原创条目", error);
-                galleryPool = null;
-                return curatedInspirations;
-            });
-    }
-    return galleryPool;
 }

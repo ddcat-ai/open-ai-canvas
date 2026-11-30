@@ -1,3 +1,4 @@
+import { DRAMA_IMAGE_REFERENCE_TOKEN } from "@/lib/drama/asset-references";
 import { dramaChoiceToModel } from "@/lib/drama/model-choice";
 import type { DramaModelChoice, DramaSegment } from "@/services/api/drama";
 import { runBackendGenerationTask } from "@/services/api/generation-task";
@@ -13,6 +14,8 @@ export async function rewriteDramaVideoPrompt(input: { projectId: string; episod
     const { request } = input.segment;
     const maxChars = Math.min(12000, request.promptMaxChars ? request.promptMaxChars - Array.from(request.header || "").length - (request.header ? 2 : 0) : 12000);
     if (maxChars <= 0) throw new Error("参考说明已超出模型提示词上限，请先减少本段参考素材");
+    const referenceRule = request.referenceAttachmentsOnly ? "图片按普通附件发送。用人物、造型或道具名称指代图片，将原文中的参考图编号改为对应名称。" : "只使用本段实际发送的参考图编号，其余素材按名称和文字设定描述。";
+    const references = request.references.map(({ label, name, sent }) => (request.referenceAttachmentsOnly ? { name, sent } : { label, name, sent }));
     const result = await runBackendGenerationTask({
         projectId: input.projectId,
         mode: "text",
@@ -20,10 +23,9 @@ export async function rewriteDramaVideoPrompt(input: { projectId: string; episod
             ...input.config,
             model,
             taskWorkflowProvider: "model",
-            systemPrompt:
-                "你是短剧视频提示词编辑。按用户修改要求改写当前提示词，只输出修改后的完整正文。保留未要求改变的剧情、人物身份、镜头顺序、时长、台词和参考图编号，不添加不存在的参考图。用户要求弱化暴力或敏感描写时，改成非血腥、含蓄、适合公开呈现的镜头表达，不用谐音、编码或暗语规避审核。不输出解释、Markdown 代码围栏或系统自动附加的参考图说明。",
+            systemPrompt: `你是短剧视频提示词编辑。按用户修改要求改写当前提示词，只输出修改后的完整正文。保留未要求改变的剧情、人物身份、镜头顺序、时长和台词。${referenceRule}用户要求弱化暴力或敏感描写时，改成非血腥、含蓄、适合公开呈现的镜头表达，不用谐音、编码或暗语规避审核。不输出解释、Markdown 代码围栏或系统自动附加的参考图说明。`,
         },
-        prompt: JSON.stringify({ currentPrompt: prompt, instruction, seconds: request.seconds, maxChars, references: request.references.map(({ label, name }) => ({ label, name })) }),
+        prompt: JSON.stringify({ currentPrompt: prompt, instruction, seconds: request.seconds, maxChars, references }),
         metadata: { source: "drama-prompt-rewrite", domainProjectId: input.projectId, episodeId: input.episodeId, segmentId: input.segment.id },
         signal: input.signal,
     });
@@ -33,9 +35,12 @@ export async function rewriteDramaVideoPrompt(input: { projectId: string; episod
         .trim();
     if (!rewritten) throw new Error("AI 未返回提示词，请重新修改");
     if (Array.from(rewritten).length > maxChars) throw new Error(`AI 返回的提示词超过本段 ${maxChars} 字上限，请要求精简后重试`);
-    const labels = new Set(request.references.map((reference) => reference.label.replace(/\s/g, "")));
-    for (const match of rewritten.matchAll(/参考图\s*(\d+)/g)) {
-        if (!labels.has(`参考图${Number(match[1])}`)) throw new Error(`AI 返回了本段不存在的参考图${match[1]}，请重新修改`);
+    const slots = new Map(request.references.map((reference) => [reference.label.replace(/\s/g, ""), reference]));
+    for (const match of rewritten.matchAll(DRAMA_IMAGE_REFERENCE_TOKEN)) {
+        if (request.referenceAttachmentsOnly) throw new Error(`AI 返回了参考图${match[1]}，当前协议按附件发送图片，请按资产名称重新修改`);
+        const ref = slots.get(`参考图${Number(match[1])}`);
+        if (!ref) throw new Error(`AI 返回了本段不存在的参考图${match[1]}，请重新修改`);
+        if (!ref.sent) throw new Error(`AI 引用了本段未附图的${ref.label}（${ref.name}），请按资产名称重新修改`);
     }
     return rewritten;
 }

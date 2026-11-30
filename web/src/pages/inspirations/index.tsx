@@ -681,7 +681,7 @@ function InspirationCard({
         <article className={`inspiration-card${landscape ? " is-landscape" : ""}`} style={{ "--cover-ratio": coverRatio } as CSSProperties}>
             <button type="button" className="inspiration-card-open" aria-label={`查看灵感：${item.title}`} aria-haspopup="dialog" onClick={onOpen}>
                 <span className={`inspiration-card-cover${coverRatio ? " has-ratio" : ""}`}>
-                    <InspirationCover key={item.image} image={item.image} />
+                    <InspirationCover key={item.image} image={item.image} defer />
                     {item.mode === "video" ? (
                         <span className="inspiration-video-mark" title="视频灵感">
                             <Clapperboard aria-hidden />

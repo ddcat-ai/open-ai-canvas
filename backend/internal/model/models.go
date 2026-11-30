@@ -102,6 +102,10 @@ const (
 	PlaybackStatusReady      = "ready"
 	PlaybackStatusFailed     = "failed"
 
+	ThumbnailStatusNone   = "none"
+	ThumbnailStatusReady  = "ready"
+	ThumbnailStatusFailed = "failed"
+
 	ResourceDeletionStatusPending    ResourceDeletionStatus = "pending"
 	ResourceDeletionStatusProcessing ResourceDeletionStatus = "processing"
 

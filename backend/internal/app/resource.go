@@ -75,11 +75,21 @@ func (s *Service) publicResourceBaseURL() (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw := firstNonEmpty(setting.PublicBaseURL, os.Getenv("CANVAS_PUBLIC_BASE_URL"))
+	raw, _ := resourceBaseAddress(setting.PublicBaseURL)
 	if raw == "" {
 		return nil, BadAuthRequest("服务器本地存储尚未配置服务器访问地址，请设置 CANVAS_PUBLIC_BASE_URL 或在存储设置中配置公网访问地址（或改用 OSS 存储）")
 	}
 	return validatePublicResourceBaseURL(raw)
+}
+
+func resourceBaseAddress(configured string) (string, string) {
+	if value := strings.TrimSpace(configured); value != "" {
+		return value, "settings"
+	}
+	if value := strings.TrimSpace(os.Getenv("CANVAS_PUBLIC_BASE_URL")); value != "" {
+		return value, "environment"
+	}
+	return "", "none"
 }
 
 // 服务器访问地址是本服务对外暴露的根地址，由管理员自行决定，

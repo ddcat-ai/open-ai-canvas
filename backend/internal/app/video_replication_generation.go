@@ -361,7 +361,7 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 			targetVoices = fitted
 		}
 		if target.tailOf != "" {
-			tail, err := s.extractDramaTailFrame(userID, target.tailOf)
+			tail, err := s.extractDramaTailFrame(userID, target.tailOf, 0)
 			if err != nil {
 				return submitted, "上一段尾帧抽取失败：" + err.Error(), nil
 			}

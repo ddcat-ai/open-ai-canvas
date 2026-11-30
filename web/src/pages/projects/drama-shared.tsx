@@ -1,10 +1,11 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { InputNumber } from "antd";
+import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Input, InputNumber, Select } from "antd";
 import { AlertTriangle } from "lucide-react";
 
 import { CachedResourceImage } from "@/components/cached-resource-image";
+import type { DramaSoundMode } from "@/services/api/drama";
 import { getResourceAccess, resolveResourceAccessURL, resourceFileUrl, type ResourceAccessVariant } from "@/services/api/resources";
-import type { DramaEpisodeRow, DramaEpisodeStage, DramaMediaMode, DramaMediaStatus, DramaSourceFormat, DramaVideoContinuity } from "@/services/api/drama";
+import type { DramaEpisodeRow, DramaEpisodeStage, DramaMediaMode, DramaMediaStatus, DramaNovelDialogueMode, DramaSourceFormat, DramaVideoContinuity } from "@/services/api/drama";
 
 export const PIPELINE_STEPS: Array<{ key: Exclude<DramaEpisodeStage, "queued" | "review" | "done">; label: string }> = [
     { key: "script", label: "剧本" },
@@ -21,7 +22,7 @@ export const STAGE_LABEL: Record<DramaEpisodeStage, string> = {
     prompts: "撰写段提示词",
     review: "等待审阅",
     video: "生成视频",
-    render: "合成成片",
+    render: "待本机合成",
     done: "已完成",
 };
 
@@ -29,23 +30,58 @@ export { DRAMA_CAST_KIND_LABEL as CAST_KIND_LABEL, DRAMA_STATUS_LABEL as STATUS_
 
 /** 段落衔接方式的文案：新建页与设置页共用。 */
 export const VIDEO_CONTINUITY_LABEL: Record<DramaVideoContinuity, { title: string; detail: string }> = {
-    tail_frame: { title: "尾帧续接", detail: "第 2 段起用上一段最后一帧做首帧，同集按顺序逐段生成，画面衔接更稳" },
+    scene_tail: { title: "同场续接", detail: "同场接上段尾帧，换场重新起幅。部分模型用尾帧时只能按文字声线出声" },
+    tail_frame: { title: "逐段尾帧续接", detail: "每段都接上一段的尾帧，适合整集需要连续动作或有意匹配切点的作品" },
     parallel: { title: "并行出片", detail: "每段只按角色与场景参考图独立生成，同集各段一起提交，适合按班次批量出片的渠道" },
 };
+
+export function DramaSoundField({ value, onChange, supported }: { value: DramaSoundMode; onChange: (value: DramaSoundMode) => void; supported?: boolean }) {
+    return (
+        <label className="drama-field">
+            <span>视频声音</span>
+            <Select<DramaSoundMode>
+                value={value}
+                onChange={onChange}
+                options={[
+                    { value: "on_set", label: "同期人声与环境声，后期统一配乐" },
+                    { value: "as_written", label: "按导演稿安排配乐与声源" },
+                    { value: "silent", label: "生成静音画面，独立配音" },
+                ]}
+            />
+            {supported === false && <small>当前视频模型输出静音画面。</small>}
+        </label>
+    );
+}
+
+export const WorldNotesField = memo(function WorldNotesField({ value, extracted, onChange }: { value: string; extracted?: string; onChange: (value: string) => void }) {
+    return (
+        <label className="drama-field">
+            <span>作品世界锚卡</span>
+            <Input.TextArea value={value} placeholder={extracted || "填写年代、地域、技术、器物及原作允许的例外"} maxLength={1500} rows={3} onChange={(event) => onChange(event.target.value)} />
+            <small>填写后按这份设定制作。留空使用从原文提取的设定。</small>
+        </label>
+    );
+});
 
 /** 生成节奏的文案：新建页与设置页共用。 */
 export const MEDIA_MODE_LABEL: Record<DramaMediaMode, { title: string; detail: string }> = {
     manual: { title: "先出剧本与提示词，手动生成", detail: "只跑文本：作品圣经、分集、剧本、分镜、设定与各段视频提示词。确认后再逐集或全部生成参考图与视频" },
-    auto: { title: "全自动出片", detail: "剧本写好后直接生成参考图和带原声的段视频，一路跑到成片" },
+    auto: { title: "自动生成素材", detail: "剧本写好后自动生成参考图和带原声的段视频，完成后可在本机剪辑成片" },
+};
+
+export const REVIEW_LABEL = {
+    sample: { title: "先看样片", detail: "第 1 集成片确认后继续其余集" },
+    every: { title: "每集确认", detail: "每集生成视频前停下来审阅段视频提示词" },
+    auto: { title: "全自动", detail: "自动生成到段视频，成片在本机导出" },
 };
 
 /** 素材类型文案：新建页、追加单集与原文编辑共用。placeholder 是粘贴框的格式提示。 */
 export const SOURCE_FORMAT_LABEL: Record<DramaSourceFormat, { title: string; detail: string; placeholder: string; guide: string[] }> = {
     novel: {
         title: "小说原文",
-        detail: "按原文改编成镜头，引号里的对白逐字保留",
-        placeholder: "粘贴小说正文。对白放在引号里，会逐字保留为台词。",
-        guide: ["引号“”「」里的对白逐字保留为台词", "叙述与心理描写改成可拍到的动作和表情", "需要旁白时只摘原文句子，不另写"],
+        detail: "按原文改编为镜头，可选择对白处理方式",
+        placeholder: "粘贴小说正文，引号内写角色对白。",
+        guide: ["作品设置中可选择原文摘句或有出处的口语化改编", "叙述与心理描写可改成可拍到的动作和表情"],
     },
     script: {
         title: "剧本",
@@ -57,7 +93,7 @@ export const SOURCE_FORMAT_LABEL: Record<DramaSourceFormat, { title: string; det
         title: "分镜",
         detail: "已做好的分镜表，按原镜头转录；表格可直接导入",
         placeholder: "粘贴分镜表（Markdown 表格或从表格软件复制的内容），第一行为表头，例如：\n| 场景 | 角色 | 景别 | 画面 | 台词 | 时长 |\n| 客厅 | 林晚 | 近景 | 林晚推门而入 | 林晚：你怎么还在这里？ | 3 |",
-        guide: ["第一行是表头：场景、角色、景别、运镜、画面、台词、时长、转场", "Markdown 表格或从 Excel 复制的内容直接导入，不经过模型", "一格多句台词用 <br> 分开，会拆成连续镜头"],
+        guide: ["第一行是表头：场景、角色、景别、运镜、画面、台词、时长、转场", "Markdown 表格或从 Excel 复制的内容直接导入，不经过模型", "一行对应一个镜头，同一人的台词可用 <br> 换行。多人对白请分别写明镜头和时长"],
     },
 };
 
@@ -80,6 +116,23 @@ export function EpisodeGroupField({ value, onChange, chapterCount, error, disabl
                 </p>
             ) : null}
         </div>
+    );
+}
+
+export function NovelDialogueField({ value = "verbatim", onChange }: { value?: DramaNovelDialogueMode; onChange: (value: DramaNovelDialogueMode) => void }) {
+    return (
+        <label className="drama-step-field">
+            <span className="drama-step-caption">小说对白</span>
+            <Select
+                aria-label="小说对白"
+                value={value}
+                onChange={onChange}
+                options={[
+                    { value: "verbatim", label: "原文摘句" },
+                    { value: "adapted", label: "有原文出处的口语化改编" },
+                ]}
+            />
+        </label>
     );
 }
 
@@ -116,6 +169,7 @@ export function episodeTone(episode: DramaEpisodeRow): EpisodeTone {
 
 export function episodeStatusText(episode: DramaEpisodeRow) {
     if (episode.error) return "需要处理";
+    if (episode.rewriteReviewRequired && episode.stage === "review") return "新稿待确认";
     if (episode.awaitingMedia) return `剧本就绪 · ${episode.shotCount} 镜 · 待生成画面`;
     if (episode.stage === "done" && episode.finalStale) return "已修改 · 待重新合成";
     const { stats } = episode;

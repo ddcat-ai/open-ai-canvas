@@ -194,6 +194,7 @@ type MediaInputCapability struct {
 
 type Metadata struct {
 	InputMedia              map[string]MediaInputCapability `json:"inputMedia,omitempty"`
+	PluginID                string                          `json:"-"`
 	ID                      string                          `json:"id"`
 	Version                 string                          `json:"version"`
 	Name                    string                          `json:"name"`
@@ -209,6 +210,7 @@ type Metadata struct {
 	Create                  string                          `json:"-"`
 	Agent                   string                          `json:"-"`
 	Poll                    string                          `json:"-"`
+	PollIntervalSeconds     int                             `json:"-"`
 	Cancel                  string                          `json:"-"`
 	ContentType             string                          `json:"-"`
 	Documentation           string                          `json:"documentation,omitempty"`
@@ -260,6 +262,7 @@ type Manifest struct {
 	// They are never serialized; provider execution is described only under
 	// contributes.providers.
 	Create          ManifestOperation      `json:"-"`
+	Receipt         *ManifestReceipt       `json:"-"`
 	Upload          *ManifestUpload        `json:"-"`
 	Agent           *ManifestOperation     `json:"-"`
 	Poll            *ManifestOperation     `json:"-"`
@@ -420,6 +423,7 @@ type ManifestProvider struct {
 	Validations             []ManifestValidation            `json:"validations,omitempty"`
 	RequestBindings         []ManifestBinding               `json:"requestBindings,omitempty"`
 	Create                  ManifestOperation               `json:"create"`
+	Receipt                 *ManifestReceipt                `json:"receipt,omitempty"`
 	Upload                  *ManifestUpload                 `json:"upload,omitempty"`
 	Agent                   *ManifestOperation              `json:"agent,omitempty"`
 	Poll                    *ManifestOperation              `json:"poll,omitempty"`

@@ -140,24 +140,42 @@ func (s *Service) loadSkillPackageSnapshot(userID string, skillID string) (*skil
 
 // skillPackageSnapshot 读取技能当前版本的文件快照；调用方负责先完成可见性或管理员校验。
 func (s *Service) skillPackageSnapshot(skill *model.Skill) (*skillPackageSnapshot, error) {
-	version, err := s.repo.SkillVersion(skill.CurrentVersionID)
+	snapshot, err := s.skillPackageManifest(skill, skill.CurrentVersionID)
+	if err != nil || snapshot.legacy {
+		return snapshot, err
+	}
+	if err := s.verifySkillPackageContents(skill, snapshot.version, snapshot.files); err != nil {
+		return nil, err
+	}
+	return snapshot, nil
+}
+
+func (s *Service) skillPackageManifest(skill *model.Skill, versionID string) (*skillPackageSnapshot, error) {
+	current := versionID == skill.CurrentVersionID
+	version, err := s.repo.SkillVersion(versionID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if !current {
+			return nil, writingVersionUnavailable()
+		}
 		return legacySkillPackageSnapshot(skill)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if version.SkillID != skill.ID {
+		if !current {
+			return nil, writingVersionUnavailable()
+		}
 		return nil, fmt.Errorf("技能 %s 当前版本归属不一致", skill.ID)
 	}
 	files, err := s.repo.SkillFiles(version.ID)
 	if err != nil {
 		return nil, err
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && current {
 		return legacySkillPackageSnapshot(skill)
 	}
-	if err := validateSkillPackageSnapshot(s, skill, version, files); err != nil {
+	if err := validateSkillPackageManifest(skill, version, files); err != nil {
 		return nil, err
 	}
 	return &skillPackageSnapshot{skill: skill, version: version, files: files}, nil
@@ -217,7 +235,10 @@ func (s *Service) skillPackageHealth(skill *model.Skill) (*model.SkillVersion, [
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := validateSkillPackageSnapshot(s, skill, version, files); err != nil {
+	if err := validateSkillPackageManifest(skill, version, files); err != nil {
+		return nil, nil, err
+	}
+	if err := s.verifySkillPackageContents(skill, version, files); err != nil {
 		return nil, nil, err
 	}
 	return version, files, nil
@@ -236,51 +257,66 @@ func (s *Service) syncSkillPackageMetadata(skill *model.Skill, version *model.Sk
 	return s.repo.SaveSkill(skill)
 }
 
-func validateSkillPackageSnapshot(s *Service, skill *model.Skill, version *model.SkillVersion, files []model.SkillFile) error {
+func validateSkillPackageManifest(skill *model.Skill, version *model.SkillVersion, files []model.SkillFile) error {
 	if len(files) == 0 || version.FileCount != len(files) || version.TotalBytes < 0 {
 		return fmt.Errorf("技能 %s 文件元数据不完整", skill.ID)
 	}
-	if skill.ContentHash != "" && skill.ContentHash != version.ContentHash {
-		return fmt.Errorf("技能 %s 内容摘要与当前版本不一致", skill.ID)
-	}
-	if skill.FileCount != 0 && skill.FileCount != len(files) {
-		return fmt.Errorf("技能 %s 文件数量与当前版本不一致", skill.ID)
-	}
-	if skill.TotalBytes != 0 && skill.TotalBytes != version.TotalBytes {
-		return fmt.Errorf("技能 %s 文件大小与当前版本不一致", skill.ID)
+	if version.ID == skill.CurrentVersionID {
+		if skill.ContentHash != "" && skill.ContentHash != version.ContentHash {
+			return fmt.Errorf("技能 %s 内容摘要与当前版本不一致", skill.ID)
+		}
+		if skill.FileCount != 0 && skill.FileCount != len(files) {
+			return fmt.Errorf("技能 %s 文件数量与当前版本不一致", skill.ID)
+		}
+		if skill.TotalBytes != 0 && skill.TotalBytes != version.TotalBytes {
+			return fmt.Errorf("技能 %s 文件大小与当前版本不一致", skill.ID)
+		}
 	}
 	if version.PackageKey == "" {
 		return fmt.Errorf("技能 %s 当前版本缺少 ZIP 包", skill.ID)
 	}
-	contents, err := readSkillArchiveEntries(s.dataDir, version.PackageKey)
-	if err != nil {
-		return fmt.Errorf("读取技能 %s ZIP 包失败: %w", skill.ID, err)
+	if version.EntryPath != "" && version.EntryPath != "SKILL.md" {
+		return fmt.Errorf("技能 %s 当前入口不是 SKILL.md", skill.ID)
 	}
-	byPath := make(map[string]model.SkillFile, len(files))
-	var total int64
+	seen := make(map[string]bool, len(files))
 	for _, file := range files {
 		if strings.TrimSpace(file.Path) == "" {
 			return fmt.Errorf("技能 %s 文件清单存在空路径", skill.ID)
 		}
-		if version.EntryPath != "" && version.EntryPath != "SKILL.md" {
-			return fmt.Errorf("技能 %s 当前入口不是 SKILL.md", skill.ID)
-		}
-		if _, exists := byPath[file.Path]; exists {
+		if seen[file.Path] {
 			return fmt.Errorf("技能 %s 文件清单包含重复路径 %s", skill.ID, file.Path)
 		}
-		byPath[file.Path] = file
+		seen[file.Path] = true
+	}
+	if !seen["SKILL.md"] {
+		return fmt.Errorf("技能 %s 文件清单缺少 SKILL.md", skill.ID)
+	}
+	return nil
+}
+
+func verifySkillFileContents(skillID string, file model.SkillFile, content []byte) error {
+	digest := sha256.Sum256(content)
+	if file.Size != int64(len(content)) || file.SHA256 != hex.EncodeToString(digest[:]) {
+		return fmt.Errorf("技能 %s 文件 %s 元数据与 ZIP 不一致", skillID, file.Path)
+	}
+	return nil
+}
+
+func (s *Service) verifySkillPackageContents(skill *model.Skill, version *model.SkillVersion, files []model.SkillFile) error {
+	contents, err := readSkillArchiveEntries(s.dataDir, version.PackageKey)
+	if err != nil {
+		return fmt.Errorf("读取技能 %s ZIP 包失败: %w", skill.ID, err)
+	}
+	var total int64
+	for _, file := range files {
 		content, ok := contents[file.Path]
 		if !ok {
 			return fmt.Errorf("技能 %s ZIP 缺少数据库文件 %s", skill.ID, file.Path)
 		}
-		digest := sha256.Sum256(content)
-		if file.Size != int64(len(content)) || file.SHA256 != hex.EncodeToString(digest[:]) {
-			return fmt.Errorf("技能 %s 文件 %s 元数据与 ZIP 不一致", skill.ID, file.Path)
+		if err := verifySkillFileContents(skill.ID, file, content); err != nil {
+			return err
 		}
 		total += int64(len(content))
-	}
-	if _, ok := byPath["SKILL.md"]; !ok {
-		return fmt.Errorf("技能 %s 文件清单缺少 SKILL.md", skill.ID)
 	}
 	if len(contents) != len(files) || total != version.TotalBytes {
 		return fmt.Errorf("技能 %s ZIP 文件数量或大小与版本元数据不一致", skill.ID)

@@ -3,11 +3,75 @@ package app
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
 
 var cloudAgentMediaMention = regexp.MustCompile(`@(图片|视频|音频)[0-9]+`)
+var cloudAgentSlotAtStart = regexp.MustCompile(`^@(角色|图片|视频|音频)[0-9]+`)
+
+func cloudAgentNormalizeReferenceMentions(prompt string, refs map[string]any) (string, error) {
+	charSlots := map[string]string{}
+	byName := map[string][]string{}
+	for _, kind := range []struct{ field, label string }{
+		{"referenceImages", "图片"}, {"referenceVideos", "视频"}, {"referenceAudios", "音频"},
+	} {
+		for index, ref := range creationMaps(refs[kind.field]) {
+			token := fmt.Sprintf("@%s%d", kind.label, index+1)
+			if stringValue(ref["storageKey"]) == "" {
+				continue
+			}
+			if kind.field == "referenceImages" && stringValue(ref["canvasReferenceKind"]) == "character" {
+				charSlots[fmt.Sprintf("@角色%d", index+1)] = token
+			}
+			if name := strings.TrimSpace(stringValue(ref["name"])); name != "" {
+				byName["@"+name] = append(byName["@"+name], token)
+			}
+		}
+	}
+	names := make([]string, 0, len(byName))
+	for name := range byName {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(left, right int) bool { return len(names[left]) > len(names[right]) })
+	var result strings.Builder
+	for {
+		start := strings.IndexByte(prompt, '@')
+		if start < 0 {
+			result.WriteString(prompt)
+			return result.String(), nil
+		}
+		result.WriteString(prompt[:start])
+		prompt = prompt[start:]
+		alias := cloudAgentSlotAtStart.FindString(prompt)
+		token := alias
+		switch {
+		case strings.HasPrefix(alias, "@角色"):
+			token = charSlots[alias]
+			if token == "" {
+				return "", cloudAgentFieldError("prompt", "invalid_reference", alias+" 未绑定角色图，请按 referenceNodeIds 中图片的实际顺序选择角色槽位")
+			}
+		case alias == "":
+			alias, token = "@", "@"
+			for _, name := range names {
+				if strings.HasPrefix(prompt, name) {
+					slots := byName[name]
+					if len(slots) != 1 {
+						return "", cloudAgentFieldErrorWithAllowed("prompt", "ambiguous_reference", name+" 对应多份素材，请使用明确的素材编号", slots)
+					}
+					alias, token = name, slots[0]
+					break
+				}
+			}
+		}
+		result.WriteString(token)
+		prompt = prompt[len(alias):]
+		if token != alias && len(prompt) > 0 && prompt[0] >= '0' && prompt[0] <= '9' {
+			result.WriteByte(' ')
+		}
+	}
+}
 
 func cloudAgentMediaComposerPrompt(prompt string, refs map[string]any) string {
 	labels := map[string]string{}
@@ -37,6 +101,10 @@ func cloudAgentMediaComposerPrompt(prompt string, refs map[string]any) string {
 // Slot labels follow each media array's order, matching the canvas editor and
 // provider inputs. Text source edges do not consume a media slot.
 func cloudAgentMediaReferencePrompt(prompt string, refs map[string]any) (string, error) {
+	prompt, err := cloudAgentNormalizeReferenceMentions(prompt, refs)
+	if err != nil {
+		return "", err
+	}
 	type reference struct{ token, title string }
 	references := []reference{}
 	available := map[string]bool{}

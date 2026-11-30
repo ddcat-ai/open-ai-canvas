@@ -450,23 +450,13 @@ class UpgradeTest(unittest.TestCase):
             report = UPGRADE.backup_project(args)
         return Path(args.destination), inventory, report
 
-    def rehearsal(self, *, mode="success", major=16, legacy=True, compatibility=None):
+    def rehearsal(self, *, mode="success", major=16, legacy=True):
         inventory = self.prepared_inventory(major=major, legacy=legacy)
-        if compatibility is not None:
-            inventory["database"]["businessDigests"].update({
-                "inspirations": {
-                    "columns": ["id", "review_status"], "count": compatibility.get("legacyInspirationCount", 0),
-                    "hash": "preserved-legacy-inspirations",
-                },
-                "canvas_projects": {
-                    "columns": ["id", "linked_inspiration_id", "canvas_read_only"],
-                    "count": compatibility.get("legacyLinkedCanvasCount", 0), "hash": "preserved-linked-canvases",
-                },
-                "canvas_drawing_documents": {
-                    "columns": ["id", "document"], "count": compatibility.get("legacyCanvasDrawingDocumentCount", 0),
-                    "hash": "preserved-server-drawing-documents",
-                },
-            })
+        if mode != "old-mirror-ledger":
+            inventory["database"]["ledger"] += [
+                {"version": 72, "name": "subscription_plans", "checksum": "sha256:mirror-subscription-plans-v55", "applied_at": "2026-11-08T00:00:00Z"},
+                {"version": 119, "name": "cloud_agent_history_archives", "checksum": "sha256:cloud-agent-history-archives-v110-20261123", "applied_at": "2026-11-27T00:00:00Z"},
+            ]
         backup, previous, _ = self.backup(inventory=inventory)
         self.calls.clear()
         private_env = self.base / "custom.env"
@@ -485,25 +475,19 @@ class UpgradeTest(unittest.TestCase):
         after = copy.deepcopy(before)
         after["ledger"] += [
             {"version": version, "name": "new-" + str(version), "checksum": "new-hash",
-             "applied_at": "2026-10-14T00:00:00Z"} for version in range(41, 63)
+             "applied_at": "2026-10-14T00:00:00Z"} for version in range(120, 129)
         ]
         if mode == "restore-changed":
             before["businessDigests"]["users"]["hash"] = "changed"
         if mode == "business-changed":
             after["businessDigests"]["fork_only_business"]["hash"] = "changed"
-        if mode == "replacement-data-changed":
-            after["businessDigests"]["canvas_drawing_documents"]["hash"] = "changed"
         if mode == "ledger-changed":
             after["ledger"][0]["checksum"] = "changed"
         restores = []
-        expected_version = json.loads((UPGRADE.SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))["version"]
-        compatibility = compatibility if compatibility is not None else legacy_preflight_fixture(
-            legacyFeatureReviewRequired=mode == "legacy-features",
-        )
-        check_count = 0
-
+        release = json.loads((UPGRADE.SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))
+        expected_version = release["version"]
+        seed_ids = ["builtin-exa", "builtin-va-collections", "builtin-brollvia", "builtin-mapbox"]
         def fake_run(command, *, environment=None, **kwargs):
-            nonlocal check_count
             self.calls.append(command)
             if command[1] == "compose":
                 self.assertEqual(command[command.index("--project-name") + 1], REHEARSAL_PROJECT)
@@ -522,20 +506,17 @@ class UpgradeTest(unittest.TestCase):
                     self.assertEqual(arguments[-2:], ["postgres", "redis"])
                     return b""
                 self.assertEqual(arguments[0], "run")
-                if arguments[-1] == "check":
-                    check_count += 1
+                if arguments[-1] == "status":
                     return json.dumps({
-                        "current": 40 if check_count == 1 else 62, "expected": 62,
-                        "ready": check_count > 1, "lineage": "mirror-v2.6.0",
-                        **copy.deepcopy(compatibility),
+                        "current": 40 if mode == "old-mirror-ledger" else 119,
+                        "expected": 128, "yingceCurrent": 0 if mode == "old-mirror-ledger" else 5,
+                        "yingceExpected": 5, "ready": False,
                     }).encode()
                 if arguments[-1] == "verify":
                     return json.dumps({
-                        "current": 62, "expected": 62, "ready": mode != "not-ready",
-                        "lineage": "mirror-v2.6.0",
+                        "current": 128, "expected": 128, "ready": mode != "not-ready",
+                        "yingceCurrent": 4 if mode == "wrong-yingce-version" else 5, "yingceExpected": 5,
                     }).encode()
-                if arguments[-1] == "migrate-sms-settings":
-                    return b'{"migrated":true}'
                 return b""
             if command[1:3] == ["volume", "ls"]:
                 return (REHEARSAL_PROJECT + "_backend-data").encode() if mode == "existing-volume" else b""
@@ -582,14 +563,17 @@ class UpgradeTest(unittest.TestCase):
              patch.object(UPGRADE.subprocess, "run", side_effect=fake_restore), \
              patch.object(UPGRADE, "source_identity", return_value={"version": expected_version, "sourceCommit": SOURCE_COMMIT}), \
              patch.object(UPGRADE.uuid, "uuid4", return_value=SimpleNamespace(hex="111111111111abcdef")), \
-             patch.object(UPGRADE, "database_inventory", side_effect=[before, after]):
-            if mode in ("success", "legacy-features"):
+             patch.object(UPGRADE, "database_inventory", side_effect=[before, after]), \
+             patch.object(UPGRADE, "pg_query", side_effect=[json.dumps(["builtin-exa"]), json.dumps(seed_ids)]) as query:
+            if mode == "success":
                 report = UPGRADE.rehearse(args)
             else:
                 with self.assertRaises((RuntimeError, ValueError)):
                     UPGRADE.rehearse(args)
                 report_file = backup / "rehearsal.json"
                 report = json.loads(report_file.read_text(encoding="utf-8")) if report_file.exists() else None
+            if mode == "old-mirror-ledger":
+                query.assert_not_called()
         return report, restores
 
     def test_backup_pg16_mt_no_env_preserves_all_images_and_web_data(self):
@@ -702,6 +686,7 @@ class UpgradeTest(unittest.TestCase):
         self.assertEqual(report["serviceMapping"]["backend"], "mt-backend")
         self.assertEqual(report["appIdentity"], {"uid": 100, "gid": 101})
         self.assertEqual(report["originalBusinessTableCount"], 3)
+        self.assertEqual(report["newMCPTemplates"], ["builtin-brollvia", "builtin-mapbox", "builtin-va-collections"])
         self.assertEqual(len(restores), 1)
         self.assertTrue(any("chown -R 100:101 /data" in command[-1] for command in self.calls))
         self.assertFalse(any("down" in command or "--remove-orphans" in command for command in self.calls))
@@ -712,77 +697,13 @@ class UpgradeTest(unittest.TestCase):
         self.assertEqual(report["postgresMajor"], 17)
         self.assertEqual(report["serviceMapping"]["backend"], "backend")
 
-    def test_legacy_feature_gate_survives_successful_database_rehearsal(self):
-        report, _ = self.rehearsal(mode="legacy-features")
-        self.assertTrue(report["databaseRehearsalPassed"])
-        self.assertFalse(report["productionSwitchAllowed"])
-        self.assertTrue(report["blockingChecks"])
-
-    def test_approved_replacements_preserve_raw_report_data_and_remaining_module_checks(self):
-        compatibility = legacy_preflight_fixture(
-            legacyInspirationCount=2, legacyLinkedCanvasCount=3, legacyCanvasDrawingDocumentCount=4,
-        )
-        report, restores = self.rehearsal(compatibility=compatibility)
-        self.assertTrue(report["databaseRehearsalPassed"])
-        self.assertTrue(report["businessDataPreserved"])
-        self.assertEqual(report["originalBusinessTableCount"], 6)
-        self.assertTrue(report["compatibility"]["legacyFeatureReviewRequired"])
-        self.assertEqual(
-            report["compatibility"],
-            {"current": 62, "expected": 62, "ready": True, "lineage": "mirror-v2.6.0", **compatibility},
-        )
-        self.assertFalse(report["featureReview"]["legacyFeatureReviewRequired"])
-        self.assertEqual(report["featureReview"]["detectedLegacyModules"], UPSTREAM_REPLACEMENTS)
-        self.assertEqual(report["featureReview"]["upstreamReplacementModules"], UPSTREAM_REPLACEMENTS)
-        self.assertEqual(report["blockingChecks"], [])
-        self.assertEqual(report["featureReview"]["pendingPreservationModules"], PRESERVATION_MODULES)
-        for module in PRESERVATION_MODULES:
-            self.assertTrue(any(module in check for check in report["remainingChecks"]))
-        self.assertFalse(report["productionSwitchAllowed"])
-        self.assertFalse(report["liveServerChanged"])
-        self.assertFalse(report["workersStarted"])
-        self.assertFalse(report["externalServicesCalled"])
-        self.assertTrue(report["rehearsalStopped"])
-        self.assertEqual(len(restores), 1)
-        self.assertFalse(any("down" in command or "--remove-orphans" in command for command in self.calls))
-        saved = json.loads((self.backups / "snapshot" / "rehearsal.json").read_text(encoding="utf-8"))
-        self.assertEqual(saved, report)
-        self.assertNotIn(SECRET, json.dumps(report))
-
-    def test_github_remains_blocking_after_rehearsal_with_approved_replacement_data(self):
-        compatibility = legacy_preflight_fixture(
-            legacyInspirationCount=1, legacyLinkedCanvasCount=1, legacyCanvasDrawingDocumentCount=1,
-            legacyGithubIdentityCount=1, legacyGithubEnabled=True,
-        )
-        report, restores = self.rehearsal(compatibility=compatibility)
-        self.assertTrue(report["databaseRehearsalPassed"])
-        self.assertTrue(report["businessDataPreserved"])
-        self.assertEqual(report["featureReview"]["modulesRequiringCompatibility"], [GITHUB_MODULE])
-        self.assertEqual(len(report["blockingChecks"]), 1)
-        self.assertIn(GITHUB_MODULE, report["blockingChecks"][0])
-        self.assertEqual(report["compatibility"]["legacyGithubIdentityCount"], 1)
-        self.assertTrue(report["compatibility"]["legacyGithubEnabled"])
-        self.assertFalse(report["productionSwitchAllowed"])
-        self.assertFalse(report["liveServerChanged"])
-        self.assertEqual(len(restores), 1)
-
-    def test_incomplete_preflight_still_blocks_after_successful_data_rehearsal(self):
-        compatibility = legacy_preflight_fixture()
-        compatibility.pop("legacyGithubEnabled")
-        report, _ = self.rehearsal(compatibility=compatibility)
-        self.assertTrue(report["databaseRehearsalPassed"])
-        self.assertTrue(report["featureReview"]["legacyFeatureReviewRequired"])
-        self.assertTrue(report["featureReview"]["unclassifiedLegacyReviewRequired"])
-        self.assertTrue(report["blockingChecks"])
-        self.assertFalse(report["productionSwitchAllowed"])
-
-    def test_replacement_authorization_never_allows_original_drawing_data_to_change(self):
-        compatibility = legacy_preflight_fixture(legacyCanvasDrawingDocumentCount=1)
-        report, _ = self.rehearsal(mode="replacement-data-changed", compatibility=compatibility)
+    def test_old_mirror_ledger_remains_blocked_before_migration(self):
+        report, restores = self.rehearsal(mode="old-mirror-ledger")
         self.assertFalse(report["databaseRehearsalPassed"])
         self.assertFalse(report["productionSwitchAllowed"])
         self.assertFalse(report["liveServerChanged"])
-        self.assertFalse(any(command[-1] == "migrate-sms-settings" for command in self.calls))
+        self.assertEqual(len(restores), 1)
+        self.assertFalse(any(command[-1] in ("up", "convert-legacy-ledger", "migrate-sms-settings") for command in self.calls))
 
     def test_pg16_to_pg17_rejected_before_start_or_restore(self):
         report, restores = self.rehearsal(mode="different-major")
@@ -824,7 +745,7 @@ class UpgradeTest(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_changed_business_or_ledger_blocks_sms_conversion(self):
-        for mode in ("restore-changed", "business-changed", "ledger-changed", "not-ready"):
+        for mode in ("restore-changed", "business-changed", "ledger-changed", "not-ready", "wrong-yingce-version"):
             with self.subTest(mode=mode):
                 with tempfile.TemporaryDirectory() as directory:
                     previous_backups = self.backups

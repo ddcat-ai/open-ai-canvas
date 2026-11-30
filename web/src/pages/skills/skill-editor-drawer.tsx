@@ -246,9 +246,9 @@ export function SkillEditorDrawer({
                                 </Button>
                             </div>
                             <div className="space-y-2">
-                                {fields.map((field) => (
-                                    <div key={field.key} className="grid grid-cols-[112px_minmax(0,1fr)_36px] gap-2">
-                                        <Form.Item {...field} name={[field.name, "type"]} className="mb-0" rules={[{ required: true, message: "选择类型" }]}>
+                                {fields.map(({ key, name, ...field }) => (
+                                    <div key={key} className="grid grid-cols-[112px_minmax(0,1fr)_36px] gap-2">
+                                        <Form.Item {...field} name={[name, "type"]} className="mb-0" rules={[{ required: true, message: "选择类型" }]}>
                                             <Select
                                                 options={[
                                                     { value: "image", label: "图片" },
@@ -258,28 +258,36 @@ export function SkillEditorDrawer({
                                         </Form.Item>
                                         <Form.Item
                                             {...field}
-                                            name={[field.name, "showcaseUrl"]}
+                                            name={[name, "showcaseUrl"]}
                                             className="mb-0"
+                                            dependencies={[["showcaseMedia", name, "type"]]}
                                             rules={[
                                                 { required: true, message: "请填写媒体链接" },
-                                                { type: "url", message: "链接格式无效" },
+                                                ({ getFieldValue }) => ({
+                                                    async validator(_, value?: string) {
+                                                        if (!value) return;
+                                                        const isImage = getFieldValue(["showcaseMedia", name, "type"]) === "image";
+                                                        if (isImage && /^\/(?!\/)/.test(value) && skill?.showcaseMedia.some((item) => item.type === "image" && item.showcaseUrl === value)) return;
+                                                        if (!/^https?:\/\/[^/\s\\][^\s\\]*$/i.test(value) || !URL.canParse(value)) throw new Error("请输入有效的 HTTP(S) 媒体链接");
+                                                    },
+                                                }),
                                             ]}
                                         >
-                                            <Input type="url" inputMode="url" spellCheck={false} placeholder="https://example.com/media" />
+                                            <Input inputMode="url" spellCheck={false} placeholder="https://example.com/media" />
                                         </Form.Item>
-                                        <Button aria-label="移除媒体" title="移除媒体" icon={<Minus className="size-4" />} onClick={() => remove(field.name)} />
-                                        {showcaseMedia[field.name]?.type === "image" ? (
+                                        <Button aria-label="移除媒体" title="移除媒体" icon={<Minus className="size-4" />} onClick={() => remove(name)} />
+                                        {showcaseMedia[name]?.type === "image" ? (
                                             <div className="col-span-full">
-                                                {field.name === coverIndex ? (
+                                                {name === coverIndex ? (
                                                     <span className="text-xs text-foreground/60">当前封面</span>
                                                 ) : (
-                                                    <Button type="link" size="small" htmlType="button" onClick={() => move(field.name, coverIndex)}>
+                                                    <Button type="link" size="small" htmlType="button" onClick={() => move(name, coverIndex)}>
                                                         设为封面
                                                     </Button>
                                                 )}
                                             </div>
                                         ) : null}
-                                        <Form.Item {...field} name={[field.name, "showcaseUri"]} hidden>
+                                        <Form.Item {...field} name={[name, "showcaseUri"]} hidden>
                                             <Input />
                                         </Form.Item>
                                     </div>

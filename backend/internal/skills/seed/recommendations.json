@@ -1,78 +1,50 @@
 {
   "version": 1,
-  "note": "按行业推荐的内置技能。只引用内置技能 skillId；被删除或停用的技能在运行时自动跳过。",
   "industries": [
     {
       "industryId": "drama",
       "name": "短剧影视",
-      "description": "从故事、剧本到分镜、表演和剪辑，覆盖短剧与影视短片的主要环节。",
+      "description": "从选题、人物抉择和分集悬念开始，安排喜剧动作和导演机位，将分镜编写为通用、H3 或 Seedance 视频提示词。",
       "icon": "film",
       "skills": [
-        {"skillId": "yingce-short-drama-workflow", "reason": "把小说或剧本整理成短剧剧本、分镜和资产，再按能力生成视频"},
-        {"skillId": "16000000000081", "reason": "一句话选题编成可拍的分集方案，开篇钩子和反转结尾"},
-        {"skillId": "16000000000084", "reason": "搭故事结构：幕、节拍、高潮与结尾"},
-        {"skillId": "16000000000073", "reason": "把扁平人物写成有欲望、有矛盾的角色"},
-        {"skillId": "16000000000075", "reason": "改对白：带动作和潜台词"},
-        {"skillId": "16000000000094", "reason": "把剧本拆成可拍的分镜和机位"},
-        {"skillId": "16000000000086", "reason": "调 AI 演员的微表情、眼神和表演"},
-        {"skillId": "16000000000088", "reason": "剪辑节奏、连续性与转场"}
+        {"skillId": "yingce-short-drama-workflow", "reason": "在影策画布把原文、角色卡、分镜和生成结果接成一轮制作"},
+        {"skillId": "emma-topic-development", "reason": "把出海竖屏故事的受众、三次冲突升级和制作风险整理成选题提案"},
+        {"skillId": "laoli-script-adaptation", "reason": "把故事或已有剧本改成可拍的分集场次，细化台词和表演"},
+        {"skillId": "kunka-character-arc", "reason": "人物转变生硬时，对照前后抉择与关系变化，找出缺少铺垫的那场戏"},
+        {"skillId": "emma-episode-hooks", "reason": "检查结尾留下的问题，为下一集安排能承接它的动作或揭示"},
+        {"skillId": "guagua-visual-comedy", "reason": "用动作、停顿和反应镜头讲清笑点，形成可拍的无对白分镜"},
+        {"skillId": "zen-drama-assets", "reason": "开拍前锁定反复出现的角色、服装、场景和道具"},
+        {"skillId": "laoli-camera-decisions", "reason": "根据场面关系与情绪选择机位和镜头运动，交代镜头为何要动"},
+        {"skillId": "zen-drama-storyboard", "reason": "给每场戏拆镜号、首尾画面和相邻镜头的衔接"},
+        {"skillId": "zen-drama-video-prompts", "reason": "将已定分镜写成逐镜生成提示词，交代主体动作、声音与连续性"},
+        {"skillId": "laoli-h3-director", "reason": "使用 MiniMax H3 时，把参考素材、表演节奏与镜头运动写进专用提示词"},
+        {"skillId": "seedance-reference-director", "reason": "用 Seedance 2.0 时，指定每份图像、视频、声音参考的用途，再按时间段写动作"}
+      ]
+    },
+    {
+      "industryId": "drama-postproduction",
+      "name": "短剧拉片与后期",
+      "description": "有样片或已拍素材时，按需拉片、编配对白、制定剪辑单，并用审片单定位需要返修的镜头。",
+      "icon": "film",
+      "skills": [
+        {"skillId": "zen-drama-breakdown", "reason": "给一段参考片标记时长、对白和留钩点，得到下一集可参考的节奏表"},
+        {"skillId": "drama-dialogue-audio", "reason": "把对白按角色分句，安排字幕时间段、对白轨与环境声的衔接"},
+        {"skillId": "zen-drama-edit", "reason": "给现有镜头定入点和出点，把裁切、字幕和衔接记在同一张剪辑单"},
+        {"skillId": "zen-drama-review", "reason": "在剧本或成片中标出具体问题、证据和验收条件，形成逐条返修单"}
       ]
     },
     {
       "industryId": "ecommerce",
       "name": "电商营销",
-      "description": "商品图、带货视频、广告脚本和转化文案。",
+      "description": "用商品实物和卖点证据规划主图、广告和开箱对比，也可从已有直播转写中挑出独立成片的演示段。",
       "icon": "shopping-bag",
       "skills": [
-        {"skillId": "16000000000105", "reason": "从竞品分析到投放的广告全链路"},
-        {"skillId": "16000000000097", "reason": "把卖点写成能转化的广告文案"},
-        {"skillId": "16000000000098", "reason": "价格锚点、选择架构等转化设计"},
-        {"skillId": "16000000000101", "reason": "一条素材做多平台、多画幅的发布片"},
-        {"skillId": "14811816962572", "reason": "服装电商的高转化模特图"},
-        {"skillId": "14811816962316", "reason": "竖版穿搭试穿视频"},
-        {"skillId": "14811816961036", "reason": "TikTok 风格的达人带货短视频脚本"},
-        {"skillId": "14811816962060", "reason": "电子产品的电影感广告视频"}
-      ]
-    },
-    {
-      "industryId": "creative",
-      "name": "创意设计",
-      "description": "生图与生视频的提示词工艺、视觉基调和图片编辑。",
-      "icon": "palette",
-      "skills": [
-        {"skillId": "16000000000095", "reason": "让生图、生视频提示词可控、可复现"},
-        {"skillId": "16000000000096", "reason": "统一画面基调：色彩、光线与运动"},
-        {"skillId": "yingce-image-editing", "reason": "用自然语言和参考图编辑画布图片"},
-        {"skillId": "yingce-image-annotation", "reason": "按编号标注多处位置再统一编辑"},
-        {"skillId": "yingce-image-layer-split", "reason": "把主体或区域拆成独立图层"},
-        {"skillId": "14811816982028", "reason": "按母版提示词批量出系列套图"},
-        {"skillId": "16000000000093", "reason": "Seedance 提示词工艺与参考图语法"},
-        {"skillId": "16000000000090", "reason": "MiniMax H3 视频提示词套件"}
-      ]
-    },
-    {
-      "industryId": "social",
-      "name": "社媒内容",
-      "description": "小红书、抖音、TikTok 等平台的内容与 IP 运营。",
-      "icon": "megaphone",
-      "skills": [
-        {"skillId": "16000000000104", "reason": "用故事营销让内容有人看"},
-        {"skillId": "14811816960268", "reason": "小红书风格的素人穿搭图"},
-        {"skillId": "15215320902412", "reason": "从零孵化治愈系原创 IP"},
-        {"skillId": "14811816980748", "reason": "数字人搞笑采访视频"},
-        {"skillId": "14811816961804", "reason": "竖版沉浸式 ASMR 开箱视频"},
-        {"skillId": "14889292802060", "reason": "UGC 风格的 App 宣传视频"}
-      ]
-    },
-    {
-      "industryId": "general",
-      "name": "通用",
-      "description": "不分行业都用得上的提示词方法与选型帮助。",
-      "icon": "shapes",
-      "skills": [
-        {"skillId": "16000000000103", "reason": "让提示词效果稳定、可复现"},
-        {"skillId": "16000000000091", "reason": "多个模型不知道怎么选时用"},
-        {"skillId": "16000000000107", "reason": "需求模糊、不知道该用哪些技能时帮你选"}
+        {"skillId": "commerce-product-image", "reason": "根据商品照片和平台要求，规划每张主图的构图和提示词"},
+        {"skillId": "commerce-three-second-hook", "reason": "围绕同一条真实卖点，比较不同开场的台词、画面和屏幕文字"},
+        {"skillId": "commerce-selling-storyboard", "reason": "把卖点与展示证据安排进带时码的广告分镜，交付画面、台词和字幕"},
+        {"skillId": "commerce-product-shots", "reason": "把静态商品图转成产品镜头提示词，保留外观并指定机位与运动"},
+        {"skillId": "commerce-unboxing-review", "reason": "把实测条件、结果和缺点排进开箱或对比口播，并列出需要同框拍摄的镜头"},
+        {"skillId": "commerce-live-clips", "reason": "从直播转写挑出演示和问答，交付每条切片的起止时间、开场和标题"}
       ]
     }
   ]

@@ -61,7 +61,7 @@ export function videoModelCapability(model: string, label: string, profile: Vide
         referenceMode: reference.mode,
         maxReferenceImages: reference.max,
         referenceVideoInput: (profile.references.maxVideos || 0) > 0,
-        maxReferenceVideoSeconds: profile.references.maxVideoDurationSeconds || 0,
+        maxReferenceVideoSeconds: profile.references.maxTotalVideoDurationSeconds || 0,
         firstFrame: operations.includes("image_to_video") && (profile.references.maxImages || 0) > 0,
         lastFrame: false,
         nativeAudio: profile.generateAudio.supported,

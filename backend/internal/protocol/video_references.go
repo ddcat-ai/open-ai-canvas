@@ -45,6 +45,7 @@ var videoReferenceReaders = map[string]videoReferenceReader{
 	"reference-images":            arrayReferences("", "reference_images", "", false),
 	"reference-only-images":       arrayReferences("", "reference_images", "reference_image", false),
 	"images":                      arrayReferences("", "images", "", false),
+	"metadata-reference-images":   metadataReferenceImages,
 	"input-reference-images":      arrayReferences("input", "reference_images", "reference_image", false),
 	"input-reference":             arrayReferences("", "input_reference", "reference_image", false),
 	"role-images":                 arrayReferences("", "images", "reference_image", true),
@@ -269,6 +270,12 @@ func singleOrArrayReferences(body map[string]any, files []RequestFilePart) (vide
 		}
 	}
 	return arrayReferences("", "reference_images", "", false)(body, files)
+}
+
+func metadataReferenceImages(body map[string]any, files []RequestFilePart) (videoWirePrompt, error) {
+	wire, err := arrayReferences("metadata", "referenceImages", "", false)(body, files)
+	wire.body = body
+	return wire, err
 }
 
 func inputsImagesReferences(body map[string]any, _ []RequestFilePart) (videoWirePrompt, error) {

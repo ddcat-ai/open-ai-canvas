@@ -37,17 +37,6 @@
     height: 100%;
     object-fit: cover;
 }
-.admin-workbench-tool-main strong,
-.admin-workbench-tool-main small {
-    display: block;
-}
-.admin-workbench-tool-main small {
-    max-width: 420px;
-    overflow: hidden;
-    color: var(--admin-text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 .admin-workbench-tool-status {
     display: flex;
     align-items: center;

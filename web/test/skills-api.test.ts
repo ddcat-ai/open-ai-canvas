@@ -5,6 +5,13 @@ import { addSkill, listAddedSkills } from "@/services/api/skills";
 
 test("added Skills retries a transient backend proxy failure", async () => {
     const original = apiClient.request;
+    const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const browser = new EventTarget();
+    let maintenanceEvents = 0;
+    browser.addEventListener("yingce:maintenance", () => {
+        maintenanceEvents += 1;
+    });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
     let attempts = 0;
     apiClient.request = (async () => {
         attempts += 1;
@@ -21,8 +28,11 @@ test("added Skills retries a transient backend proxy failure", async () => {
     try {
         await expect(listAddedSkills()).resolves.toEqual({ skills: [] });
         expect(attempts).toBe(2);
+        expect(maintenanceEvents).toBe(1);
     } finally {
         apiClient.request = original;
+        if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor);
+        else Reflect.deleteProperty(globalThis, "window");
     }
 });
 

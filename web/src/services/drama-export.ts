@@ -1,16 +1,14 @@
-import { createClientUUID } from "@/lib/client-id";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import { apiBaseURL } from "@/services/api/request";
 import type { JianyingDraftOptions } from "@/services/api/drama-export";
 
-// 短剧导出由后端校验后流式返回 ZIP。用隐藏表单提交到 iframe：大文件交给浏览器下载管理器，
-// 不在页面内存里拼包；校验失败时 iframe 收到 JSON 信封，读出 msg 交给调用方提示。
+// 在同源空白 iframe 内提交表单，仅对这个下载文档使用 strict-origin，避免站点 no-referrer 将 POST 的 Origin 置为 null。
+// 浏览器下载管理器接收流式 ZIP；校验失败时 iframe 收到 JSON 信封，由调用方提示。
 
 const JIANYING_ROOT_KEY = "yingce.drama.jianyingDraftRoot";
 
 function submitArchiveForm(path: string, fields: Array<[string, string]>, onError: (message: string) => void) {
     const frame = document.createElement("iframe");
-    frame.name = `drama-export-${createClientUUID()}`;
     frame.hidden = true;
     frame.title = "短剧导出下载";
     frame.onload = () => {
@@ -32,11 +30,15 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
         }
     };
     document.body.append(frame);
+    const downloadDocument = frame.contentDocument!;
+    const referrer = downloadDocument.createElement("meta");
+    referrer.name = "referrer";
+    referrer.content = "strict-origin";
+    downloadDocument.head.append(referrer);
     const form = document.createElement("form");
     form.method = "post";
-    form.action = `${String(apiBaseURL).replace(/\/+$/, "")}${path}`;
+    form.action = new URL(`${String(apiBaseURL).replace(/\/+$/, "")}${path}`, document.baseURI).href;
     form.hidden = true;
-    form.target = frame.name;
     for (const [name, value] of fields) {
         const input = document.createElement("input");
         input.type = "hidden";
@@ -44,7 +46,7 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
         input.value = value;
         form.append(input);
     }
-    document.body.append(form);
+    downloadDocument.body.append(form);
     try {
         form.submit();
     } catch (error) {

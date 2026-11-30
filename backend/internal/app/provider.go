@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -16,8 +15,6 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 )
-
-var sseFrameBoundaryPattern = regexp.MustCompile(`\r?\n\r?\n`)
 
 type canvasGenerationInput struct {
 	Mode             string                 `json:"mode"`
@@ -66,6 +63,7 @@ type providerTextMessage struct {
 
 type providerConfig struct {
 	registry              *protocol.Registry
+	videoResultParser     protocolPollParser
 	pinned                bool
 	releaseWithdrawn      bool
 	mediaTransport        ReferenceMediaTransport // resolved from administrator settings; never deserialized from task input
@@ -160,6 +158,9 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, fmt.Errorf("编译用户提示词失败：%w", compileErr)
 		}
 		input.Prompt = compiled.Content
+		if input.Mode == "image" && promptTemplateOperation == promptOperationStoryboardFirstFrame {
+			input.Prompt = appendStoryboardContinuity(input.Prompt, values["continuityFromPreviousShot"])
+		}
 	}
 	if strings.TrimSpace(input.Prompt) == "" {
 		return nil, errors.New("prompt is required")
@@ -419,11 +420,11 @@ func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task)
 	if binding.Digest != "" {
 		config.registry, err = s.boundChannelModel(binding, channel, channelModel, &config)
 	} else {
-		if task != nil && (len(config.registry.Releases(string(channelModel.Protocol))) > 1 || config.InterfaceType != "" && config.InterfaceType != string(channelModel.Protocol)) {
+		if task != nil && (len(modelProtocolReleases(config.registry, string(channelModel.Protocol))) > 1 || config.InterfaceType != "" && config.InterfaceType != string(channelModel.Protocol)) {
 			return providerConfig{}, errors.New("历史任务缺少可核验的插件版本，请核对原始请求")
 		}
 		var release protocol.ProviderRelease
-		release, err = selectModelRelease(config.registry, string(channelModel.Protocol), channelModel.ProtocolRelease, false)
+		release, err = selectModelRelease(config.registry, string(channelModel.Protocol), channelModel.ProtocolRelease)
 		config.registry = release.Registry
 	}
 	if err != nil {

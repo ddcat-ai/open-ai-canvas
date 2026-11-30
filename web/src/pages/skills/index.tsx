@@ -40,10 +40,11 @@ import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/wo
 import { WorkspaceErrorState, WorkspaceState } from "@/components/layout/workspace-state";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
-import { fallbackSkillCategories, formatSkillCount, skillAccent, skillCategoryLabel, skillCoverUrl, skillGlyph } from "@/pages/skills/skill-catalog";
+import { fallbackSkillCategories, formatSkillCount, skillAccent, skillCategoryLabel } from "@/pages/skills/skill-catalog";
 import { SkillDetailModal } from "@/pages/skills/skill-detail-drawer";
 import { SkillEditorDrawer } from "@/pages/skills/skill-editor-drawer";
 import { SkillInstallModal } from "@/pages/skills/skill-install-modal";
+import { SkillShowcaseCover } from "@/pages/skills/skill-showcase-cover";
 import {
     addSkill,
     createSkillLibraryCategory,
@@ -777,7 +778,7 @@ export default function SkillsPage() {
                 >
                     {activeSkill ? (
                         <div className="skill-description-modal-content" data-accent={skillAccent(activeSkill.tag)}>
-                            <SkillCover skill={activeSkill} />
+                            <SkillShowcaseCover skill={activeSkill} variant="description" />
                             <div className="skill-description-modal-text">
                                 <h2>{activeSkill.skillName}</h2>
                                 <p className="skill-description-modal-copy">{activeSkill.description?.trim() || "暂无技能描述"}</p>
@@ -879,7 +880,7 @@ function SkillCard({
     ];
     return (
         <article className={cn("product-collection-card skill-tile", skill.isAdded && "is-added")} data-accent={skillAccent(accentKey)}>
-            <SkillCover skill={skill} lazy />
+            <SkillShowcaseCover skill={skill} variant="card" />
             <div className="skill-tile-head">
                 <div className="skill-tile-heading">
                     <h3 className="skill-tile-name">
@@ -977,17 +978,6 @@ function SkillCard({
                 </div>
             )}
         </article>
-    );
-}
-
-function SkillCover({ skill, lazy = false }: { skill: Skill; lazy?: boolean }) {
-    const coverUrl = skillCoverUrl(skill.showcaseMedia);
-    const [failedCover, setFailedCover] = useState("");
-    return (
-        <div className="skill-tile-cover" aria-hidden="true">
-            <span className="skill-tile-glyph">{skillGlyph(skill.skillName)}</span>
-            {coverUrl && coverUrl !== failedCover ? <img src={coverUrl} alt="" loading={lazy ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(coverUrl)} /> : null}
-        </div>
     );
 }
 

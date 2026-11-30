@@ -41,6 +41,7 @@ import { SkillQuickOpen } from "@/pages/skills/workbench/skill-quick-open";
 import { SkillWorkbenchExplorer, fileIconFor, type ExplorerInput } from "@/pages/skills/workbench/skill-workbench-explorer";
 import { ApiError } from "@/services/api/request";
 import {
+    SKILL_STATUS_RETIRED,
     SKILL_VERSION_CONFLICT_REASON,
     addSkill,
     getSkill,
@@ -708,7 +709,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
                         <h1>{skill.skillName}</h1>
                         <span className="skill-wb-chip">v{skill.version || "1"}</span>
                         <span className="skill-wb-chip">{sourceLabel(skill.sourceType)}</span>
-                        {skill.status !== 1 ? <span className="skill-wb-chip is-readonly">已下架</span> : null}
+                        {skill.status !== 1 ? <span className="skill-wb-chip is-readonly">{skill.status === SKILL_STATUS_RETIRED ? "旧版保留" : "已下架"}</span> : null}
                         {readOnly ? (
                             <span className="skill-wb-chip is-readonly">
                                 <Lock className="size-3" aria-hidden="true" />

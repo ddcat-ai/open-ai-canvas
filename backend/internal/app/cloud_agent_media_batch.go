@@ -147,9 +147,10 @@ type cloudAgentMediaBatchArgs struct {
 	Canary                     bool   `json:"canary"`
 	MaxRetries                 *int   `json:"maxRetriesPerItem"`
 	Items                      []struct {
-		NodeID   string `json:"nodeId"`
-		Prompt   string `json:"prompt"`
-		Duration int    `json:"durationSeconds"`
+		NodeID      string                      `json:"nodeId"`
+		Prompt      string                      `json:"prompt"`
+		Duration    int                         `json:"durationSeconds"`
+		VideoTarget *cloudAgentDramaVideoTarget `json:"videoTarget,omitempty"`
 	} `json:"items"`
 }
 
@@ -231,13 +232,15 @@ func cloudAgentMediaBatchItemArgs(doc map[string]any, args cloudAgentMediaBatchA
 	if prompt == "" {
 		prompt = cloudAgentMediaBatchNodePrompt(node)
 	}
-	if prompt == "" {
+	bound, isBound := cloudAgentDramaRefOf(node, nodes)
+	if prompt == "" && !(args.Mode == "video" && ((item.VideoTarget != nil && item.VideoTarget.Kind == "drama_segment") || (isBound && bound.Kind == "segment"))) {
 		return cloudAgentMediaArgs{}, cloudAgentFieldError(field("prompt"), "required", "占位节点没有提示词；请在条目里提供 prompt，或先用 canvas_apply_ops 写入节点提示词")
 	}
 	a := cloudAgentMediaArgs{
 		Mode: args.Mode, Prompt: prompt, LogicalModelID: args.LogicalModelID, ChannelID: args.ChannelID, ChannelModelKey: args.ChannelModelKey,
 		Size: args.Size, Quality: args.Quality, ImageResolution: args.ImageResolution, ImageParameters: args.ImageParameters, NodeID: item.NodeID,
 		Title: strings.TrimSpace(stringValue(node["title"])), ReferenceNodeIDs: []string{},
+		VideoTarget: item.VideoTarget,
 	}
 	if a.Title == "" {
 		a.Title = map[string]string{"image": "图片创作", "video": "视频创作", "audio": "音频创作"}[args.Mode]
@@ -357,7 +360,7 @@ func cloudAgentMediaBatchItemAdmissionError(index int, err error) error {
 	if errors.As(err, &argumentErr) {
 		var fieldErr *cloudAgentFieldArgumentError
 		if errors.As(err, &fieldErr) && !strings.HasPrefix(fieldErr.Field, "items[") {
-			return cloudAgentFieldError(fmt.Sprintf("items[%d].%s", index, fieldErr.Field), fieldErr.Issue, cloudAgentSafeToolError(err))
+			return cloudAgentFieldErrorWithAllowed(fmt.Sprintf("items[%d].%s", index, fieldErr.Field), fieldErr.Issue, cloudAgentSafeToolError(err), fieldErr.AllowedValues)
 		}
 		return err
 	}
@@ -556,6 +559,9 @@ func cloudAgentMediaBatchApprovalPreview(batch *cloudAgentMediaBatch, prepared [
 		total += entry.item.Amount
 		args := entry.plan.Args
 		details := []string{fmt.Sprintf("单价：%s", cloudAgentCreditsLabel(entry.item.Amount))}
+		if label := args.dramaVideoApprovalLabel(); label != "" {
+			details = append(details, label)
+		}
 		if entry.model != batch.ModelName {
 			details = append(details, "模型："+truncateRunes(entry.model, 80))
 		}

@@ -24,6 +24,7 @@
     "system-update",
     "custom-server-deployment",
     "protocol-plugins",
+    "request-protocols",
     "official-video-protocols",
     "canvas-data-structure",
     "canvas-operations-sync"

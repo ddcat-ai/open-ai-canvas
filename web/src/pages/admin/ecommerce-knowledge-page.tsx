@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Input, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, Button, Input, Select, Space, Tabs, Tag, Typography } from "antd";
 import { Database, RefreshCw, Search } from "lucide-react";
-import { AdminStatTile } from "./components/admin-ui";
+import { AdminDataTable, AdminStatTile, AdminStatusBadge } from "./components/admin-ui";
+import { AdminRecordCell, AdminRecordTime } from "./ui/record";
 import { EcommerceLibraryPanel } from "./ecommerce-library-panel";
 import { commerceKnowledgeDomainRows } from "./knowledge-domain-coverage";
 import {
@@ -13,6 +14,7 @@ import {
     type CommerceKnowledgeEntry,
     type CommerceKnowledgePage,
     type CommerceKnowledgeStats,
+    type CommerceKnowledgeSource,
 } from "@/services/api/ecommerce-knowledge";
 
 export default function EcommerceKnowledgePage() {
@@ -125,41 +127,52 @@ export default function EcommerceKnowledgePage() {
                         children: (
                             <div className="eal-stack">
                                 <Input allowClear prefix={<Search size={14} />} value={sourceSearch} onChange={(event) => setSourceSearch(event.target.value)} placeholder="搜索知识源名称、仓库、许可或状态" style={{ maxWidth: 430, marginBottom: 14 }} />
-                                <Table
-                                    rowKey="id"
-                                    size="small"
-                                    loading={loading}
-                                    dataSource={visibleSources}
-                                    pagination={false}
-
-                                    columns={[
-                                        {
-                                            title: "知识源",
-                                            dataIndex: "name",
-                                            render: (_: unknown, source) =>
-                                                source.repository && source.commit ? (
-                                                    <a href={`https://github.com/${source.repository}/tree/${source.commit}`} target="_blank" rel="noreferrer">
-                                                        {source.name}
-                                                    </a>
-                                                ) : (
-                                                    <span>{source.name}</span>
+                                <AdminDataTable<CommerceKnowledgeSource>
+                                    table={{
+                                        rowKey: "id",
+                                        size: "small",
+                                        loading,
+                                        dataSource: visibleSources,
+                                        pagination: false,
+                                        scroll: { x: 760 },
+                                        columns: [
+                                            {
+                                                title: "知识源",
+                                                dataIndex: "name",
+                                                render: (_: unknown, source) =>
+                                                    source.repository && source.commit ? (
+                                                        <a href={`https://github.com/${source.repository}/tree/${source.commit}`} target="_blank" rel="noreferrer">
+                                                            {source.name}
+                                                        </a>
+                                                    ) : (
+                                                        <span>{source.name}</span>
+                                                    ),
+                                            },
+                                            { title: "固定版本", dataIndex: "commit", render: (value: string) => <code title={value}>{value.slice(0, 12)}</code> },
+                                            { title: "许可", dataIndex: "license" },
+                                            {
+                                                title: "状态",
+                                                dataIndex: "status",
+                                                render: (value: string) => (
+                                                    <AdminStatusBadge
+                                                        label={value === "ready" ? "就绪" : value === "partial" ? "部分就绪" : value === "disabled" ? "已停用" : value}
+                                                        tone={value === "ready" ? "success" : value === "partial" ? "warning" : "neutral"}
+                                                    />
                                                 ),
-                                        },
-                                        { title: "固定版本", dataIndex: "commit", render: (value: string) => value.slice(0, 12) },
-                                        { title: "许可", dataIndex: "license" },
-                                        { title: "状态", dataIndex: "status", render: (value: string) => <Tag color={value === "ready" ? "green" : value === "partial" ? "gold" : "default"}>{value}</Tag> },
-                                        { title: "最后同步", dataIndex: "lastSyncedAt", render: (value?: string) => (value ? new Date(value).toLocaleString() : "未同步") },
-                                        {
-                                            title: "操作",
-                                            key: "actions",
-                                            render: (_: unknown, source) => (
-                                                <Button size="small" onClick={() => void toggleSource(source.id, source.status === "disabled")}>
-                                                    {source.status === "disabled" ? "启用" : "停用"}
-                                                </Button>
-                                            ),
-                                        },
-                                    ]}
-                                    expandable={{ expandedRowRender: (source) => <Typography.Paragraph style={{ whiteSpace: "pre-wrap", maxWidth: 760 }}>{source.licenseText || source.errorMessage || "暂无许可证文本"}</Typography.Paragraph> }}
+                                            },
+                                            { title: "最后同步", dataIndex: "lastSyncedAt", render: (value?: string) => (value ? <AdminRecordTime value={value} /> : "未同步") },
+                                            {
+                                                title: "操作",
+                                                key: "actions",
+                                                render: (_: unknown, source) => (
+                                                    <Button size="small" onClick={() => void toggleSource(source.id, source.status === "disabled")}>
+                                                        {source.status === "disabled" ? "启用" : "停用"}
+                                                    </Button>
+                                                ),
+                                            },
+                                        ],
+                                        expandable: { expandedRowRender: (source) => <Typography.Paragraph className="whitespace-pre-wrap break-words">{source.licenseText || source.errorMessage || "暂无许可证文本"}</Typography.Paragraph> },
+                                    }}
                                 />
                             </div>
                         ),
@@ -194,52 +207,56 @@ export default function EcommerceKnowledgePage() {
                                     />
                                 </Space>
                                 {!loading && data?.total === 0 ? <Alert type="info" showIcon message="当前筛选没有匹配条目。可切换为“有效”或“全部”，或清空搜索词查看已有知识。" /> : null}
-                                <Table
-                                    rowKey="id"
-                                    size="small"
-                                    loading={loading}
-                                    dataSource={data?.entries || []}
-                                    pagination={{ current: page, pageSize: 20, total: data?.total || 0, onChange: setPage }}
-                                    columns={[
-                                        {
-                                            title: "知识",
-                                            dataIndex: "title",
-                                            render: (_: unknown, item) => (
-                                                <div>
-                                                    <strong>{item.title}</strong>
-                                                    <br />
-                                                    <Typography.Text type="secondary">
-                                                        {item.knowledgeType} · {item.category}
-                                                    </Typography.Text>
-                                                </div>
-                                            ),
-                                        },
-                                        {
-                                            title: "来源",
-                                            dataIndex: "sourceUrl",
-                                            render: (value: string, item) => (
-                                                <a href={value} target="_blank" rel="noreferrer">
-                                                    {item.sourceId} · {item.license}
-                                                </a>
-                                            ),
-                                        },
-                                        { title: "状态", dataIndex: "reviewStatus", render: (value: string) => <Tag color={value === "approved" ? "green" : value === "pending" ? "gold" : "default"}>{value}</Tag> },
-                                        {
-                                            title: "审核",
-                                            key: "actions",
-                                            render: (_: unknown, item) => (
-                                                <Space>
-                                                    <Button size="small" onClick={() => void review(item, "approved")}>
-                                                        通过
-                                                    </Button>
-                                                    <Button size="small" danger onClick={() => void review(item, "rejected")}>
-                                                        拒绝
-                                                    </Button>
-                                                </Space>
-                                            ),
-                                        },
-                                    ]}
-                                    expandable={{ expandedRowRender: (item) => <Typography.Paragraph style={{ whiteSpace: "pre-wrap", maxWidth: 760 }}>{item.contentJson}</Typography.Paragraph> }}
+                                <AdminDataTable<CommerceKnowledgeEntry>
+                                    table={{
+                                        rowKey: "id",
+                                        size: "small",
+                                        loading,
+                                        dataSource: data?.entries || [],
+                                        scroll: { x: 740 },
+                                        pagination: { current: page, pageSize: 20, total: data?.total || 0, onChange: setPage },
+                                        columns: [
+                                            {
+                                                title: "知识",
+                                                dataIndex: "title",
+                                                render: (_: unknown, item) => <AdminRecordCell primary={item.title} secondary={`${item.knowledgeType} · ${item.category}`} />,
+                                            },
+                                            {
+                                                title: "来源",
+                                                dataIndex: "sourceUrl",
+                                                render: (value: string, item) => (
+                                                    <a href={value} target="_blank" rel="noreferrer">
+                                                        {item.sourceId} · {item.license}
+                                                    </a>
+                                                ),
+                                            },
+                                            {
+                                                title: "状态",
+                                                dataIndex: "reviewStatus",
+                                                render: (value: string) => (
+                                                    <AdminStatusBadge
+                                                        label={value === "approved" ? "已通过" : value === "pending" ? "待审核" : value === "rejected" ? "已拒绝" : value}
+                                                        tone={value === "approved" ? "success" : value === "pending" ? "warning" : value === "rejected" ? "error" : "neutral"}
+                                                    />
+                                                ),
+                                            },
+                                            {
+                                                title: "审核",
+                                                key: "actions",
+                                                render: (_: unknown, item) => (
+                                                    <Space>
+                                                        <Button size="small" onClick={() => void review(item, "approved")}>
+                                                            通过
+                                                        </Button>
+                                                        <Button size="small" danger onClick={() => void review(item, "rejected")}>
+                                                            拒绝
+                                                        </Button>
+                                                    </Space>
+                                                ),
+                                            },
+                                        ],
+                                        expandable: { expandedRowRender: (item) => <Typography.Paragraph className="whitespace-pre-wrap break-words">{item.contentJson}</Typography.Paragraph> },
+                                    }}
                                 />
                             </div>
                         ),

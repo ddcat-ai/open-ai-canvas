@@ -77,8 +77,8 @@ export async function reviewOfficialAssetRecommendation(
     return http.patch<OfficialAssetRecommendation>(`/admin/official-asset-recommendations/${encodeURIComponent(id)}/review`, body);
 }
 
-export async function fetchAdminOfficialAssetRecommendation(id: string) {
-    return http.get<OfficialAssetRecommendation>(`/admin/official-asset-recommendations/${encodeURIComponent(id)}`);
+export async function fetchAdminOfficialAssetRecommendation(id: string, signal?: AbortSignal) {
+    return http.get<OfficialAssetRecommendation>(`/admin/official-asset-recommendations/${encodeURIComponent(id)}`, { signal });
 }
 
 export async function resubmitOfficialAssetRecommendation(id: string, body: { note?: string; consentVersion: string }) {

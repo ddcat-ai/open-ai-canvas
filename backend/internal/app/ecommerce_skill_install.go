@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -21,10 +22,12 @@ import (
 	"yingce/backend/internal/ecommerceskills"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/outbound"
 )
 
 const ecommerceInstalledPrefix = "ecommerce_installed_skill."
 const EcommerceSkillMaxBytes int64 = 1 << 30
+const ecommerceSkillSyncInterval = 6 * time.Hour
 
 func ecommerceInstalledTerms(text string) []string {
 	result := []string{}
@@ -244,7 +247,7 @@ func readEcommerceSkillPackage(filename, subdir string) ([]byte, string, error) 
 			return nil, "", BadAuthRequest("技能及引用正文超过 32KB 或 12 个文本文件")
 		}
 		blocks = append(blocks, "文件 "+name+"：\n"+body)
-		queue = append(queue, ecommerceSkillReferences(name, body, files)...)
+		queue = append(queue, skillTextReferences(name, body, files)...)
 	}
 	return []byte(strings.Join(blocks, "\n\n")), manifest, nil
 }
@@ -412,16 +415,21 @@ func (s *Service) RenameEcommerceSkill(actor *model.User, id, name string) error
 
 func (s *Service) startEcommerceSkillSyncWorker(ctx context.Context) {
 	s.runWorkerLoop(func(ctx context.Context) {
+		client := outbound.OutboundHTTPClient(30 * time.Second)
+		client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
+			if err := s.syncEcommerceCuratedSkills(ctx, client, time.Now().UTC()); err != nil && ctx.Err() == nil {
+				slog.Error("电商内置技能同步失败", "error", err)
+			}
 			items, err := s.ecommerceInstalledSkills()
 			if err == nil {
 				for _, item := range items {
 					if ctx.Err() != nil {
 						return
 					}
-					if !item.AutoUpdate || time.Since(item.LastCheckedAt) < 6*time.Hour {
+					if !item.AutoUpdate || time.Since(item.LastCheckedAt) < ecommerceSkillSyncInterval {
 						continue
 					}
 					discovery, err := s.DiscoverGitHubSkills(ctx, item.InstalledBy, SkillGitHubDiscoverRequest{URL: item.SourceURL, Ref: item.SourceRef, Subdir: item.Subdir})

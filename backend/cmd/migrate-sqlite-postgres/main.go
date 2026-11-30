@@ -64,8 +64,18 @@ func main() {
 			if err := database.MigrateSchema(tx); err != nil {
 				return fmt.Errorf("创建目标表结构：%w", err)
 			}
-		} else if err := validateTargetTableNames(tableNames); err != nil {
-			return err
+			// Schema migrations seed this table on a new database. Copy the source's
+			// exact catalog, including local edits and intentionally removed templates.
+			if err := tx.Where("1 = 1").Delete(&model.MCPServerTemplate{}).Error; err != nil {
+				return fmt.Errorf("清空新库预置 MCP 模板：%w", err)
+			}
+		} else {
+			if err := validateTargetTableNames(tableNames); err != nil {
+				return err
+			}
+			if err := database.RequireSchemaVersion(tx); err != nil {
+				return fmt.Errorf("核对目标库迁移账本：%w", err)
+			}
 		}
 
 		total := 0
@@ -379,6 +389,7 @@ func migrations() []tableMigration {
 		migrateTable[model.UserAvatar]("user_avatars"),
 		migrateTable[model.UserFeedback]("user_feedbacks"),
 		migrateTable[model.DramaProduction]("drama_productions"),
+		migrateTable[model.DramaSettingsPreset]("drama_settings_presets"),
 		migrateTable[model.DramaCast]("drama_casts"),
 		migrateTable[model.DramaEpisode]("drama_episodes"),
 		migrateTable[model.DramaShot]("drama_shots"),
@@ -527,6 +538,7 @@ func migrations() []tableMigration {
 		migrateTable[model.PoseLibrarySource]("pose_library_sources"),
 		migrateTable[model.PoseLibraryItem]("pose_library_items"),
 		migrateTable[model.CloudAgentExecution]("cloud_agent_executions"),
+		migrateTable[model.CloudAgentHistoryArchive]("cloud_agent_history_archives"),
 		migrateTable[model.CloudAgentEventRecord]("cloud_agent_event_records"),
 		migrateTable[model.CloudAgentMessageRecord]("cloud_agent_message_records"),
 		migrateTable[model.CloudAgentCanvasMutation]("cloud_agent_canvas_mutations"),

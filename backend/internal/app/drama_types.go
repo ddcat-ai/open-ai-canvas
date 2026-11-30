@@ -149,6 +149,16 @@ type DramaSkillRef struct {
 	Path      string `json:"path"`
 }
 
+func (ref *DramaSkillRef) UnmarshalJSON(data []byte) error {
+	type fileRef DramaSkillRef
+	var replacement fileRef
+	if err := json.Unmarshal(data, &replacement); err != nil {
+		return err
+	}
+	*ref = DramaSkillRef(replacement)
+	return nil
+}
+
 // normalizedDramaSkillRef 截断字段长度；没有技能 ID 时视为未选择。
 func normalizedDramaSkillRef(value *DramaSkillRef) *DramaSkillRef {
 	if value == nil {
@@ -170,6 +180,7 @@ type DramaSettings struct {
 	PromptSkill *DramaSkillRef `json:"promptSkill,omitempty"`
 	// BibleSkill / ScriptSkill 是资产提取与分镜拆分的写作技能，为空按内置规则；输出结构始终由系统固定。
 	BibleSkill   *DramaSkillRef    `json:"bibleSkill,omitempty"`
+	PlanSkill    *DramaSkillRef    `json:"planSkill,omitempty"`
 	ScriptSkill  *DramaSkillRef    `json:"scriptSkill,omitempty"`
 	ReviewMode   string            `json:"reviewMode"`
 	MediaMode    string            `json:"mediaMode"`
@@ -186,18 +197,32 @@ type DramaSettings struct {
 	VideoContinuity string `json:"videoContinuity"`
 	// VideoResolution 是剧情段视频的分辨率档位（取自视频模型声明的分辨率，如 720p、1080p）；空串按模型默认。
 	VideoResolution string `json:"videoResolution,omitempty"`
+	SoundMode       string `json:"soundMode,omitempty"`
+	WorldNotes      string `json:"worldNotes,omitempty"`
 }
 
 // 剧情段视频衔接方式：tail_frame 第 2 段起用上一段视频的最后一帧做首帧，同集各段按顺序生成；
 // parallel 每段只按角色/场景参考图独立生成，同集各段同时提交，适合按班次批量出片的渠道。
 const (
 	DramaContinuityTailFrame = "tail_frame"
+	DramaContinuityScene     = "scene_tail"
 	DramaContinuityParallel  = "parallel"
 )
 
 // parallelVideo 表示剧情段视频互不依赖：不等上一段、不带首帧，同集各段可同时生成。
 func (s DramaSettings) parallelVideo() bool {
 	return s.VideoContinuity == DramaContinuityParallel
+}
+
+func (s DramaSettings) worldDirection(meta dramaBibleMeta) string {
+	if notes := strings.TrimSpace(s.WorldNotes); notes != "" {
+		return notes
+	}
+	return meta.WorldAnchor.Direction()
+}
+
+func (s DramaSettings) generateAudio(supported bool) bool {
+	return supported && s.SoundMode != production.SoundSilent
 }
 
 // dramaMaxChaptersPerEpisode 是按章分集时每集最多合并的章数；dramaEpisodeSourceRunes 是合并后单集原文上限，
@@ -223,6 +248,7 @@ func (s DramaSettings) normalized() DramaSettings {
 	}
 	s.PromptSkill = normalizedDramaSkillRef(s.PromptSkill)
 	s.BibleSkill = normalizedDramaSkillRef(s.BibleSkill)
+	s.PlanSkill = normalizedDramaSkillRef(s.PlanSkill)
 	s.ScriptSkill = normalizedDramaSkillRef(s.ScriptSkill)
 	if s.Concurrency <= 0 {
 		s.Concurrency = 4
@@ -235,7 +261,7 @@ func (s DramaSettings) normalized() DramaSettings {
 	if isAutomaticVideoResolution(s.VideoResolution) {
 		s.VideoResolution = ""
 	}
-	if s.VideoContinuity != DramaContinuityParallel {
+	if s.VideoContinuity != DramaContinuityParallel && s.VideoContinuity != DramaContinuityScene {
 		// 早于该设置创建的作品一直按尾帧续接，保持原行为。
 		s.VideoContinuity = DramaContinuityTailFrame
 	}
@@ -255,6 +281,21 @@ func (s DramaSettings) normalized() DramaSettings {
 func parseDramaSettings(raw string) DramaSettings {
 	var settings DramaSettings
 	_ = json.Unmarshal([]byte(raw), &settings)
+	if settings.SoundMode == "" {
+		settings.SoundMode = production.SoundAsWritten
+	}
+	if settings.Storyboard.Pacing == "" {
+		settings.Storyboard.Pacing = production.PacingRapid
+	}
+	if settings.Storyboard.SegmentMode == "" {
+		settings.Storyboard.SegmentMode = production.SegmentFixed
+	}
+	if settings.Storyboard.Dialogue == "" {
+		settings.Storyboard.Dialogue = production.DialogueDense
+	}
+	if settings.Storyboard.CameraMotion == 0 {
+		settings.Storyboard.CameraMotion = 3
+	}
 	return settings.normalized()
 }
 
@@ -264,6 +305,7 @@ func encodeDramaSettings(settings DramaSettings) string {
 }
 
 type dramaBibleMeta struct {
+	production.WorldAnchor
 	Logline     string `json:"logline"`
 	Tone        string `json:"tone"`
 	VisualRules string `json:"visualRules"`
@@ -399,39 +441,45 @@ type DramaCanvasAssetInput struct {
 
 // DramaTakeView 是一个产物版本；Source 区分流水线生成（pipeline）、直接上传（upload）与画布采用（canvas）。
 type DramaTakeView struct {
-	ID         string `json:"id"`
-	OwnerID    string `json:"ownerId"`
-	Kind       string `json:"kind"`
-	Version    int    `json:"version"`
-	ResourceID string `json:"resourceId"`
-	TaskID     string `json:"taskId,omitempty"`
-	Prompt     string `json:"prompt"`
-	DurationMs int64  `json:"durationMs,omitempty"`
-	Source     string `json:"source"`
-	Current    bool   `json:"current"`
-	CreatedAt  string `json:"createdAt"`
+	ID                string `json:"id"`
+	OwnerID           string `json:"ownerId"`
+	Kind              string `json:"kind"`
+	Version           int    `json:"version"`
+	ResourceID        string `json:"resourceId"`
+	TaskID            string `json:"taskId,omitempty"`
+	Prompt            string `json:"prompt"`
+	DurationMs        int64  `json:"durationMs,omitempty"`
+	ContentDurationMs int64  `json:"contentDurationMs,omitempty"`
+	Source            string `json:"source"`
+	Current           bool   `json:"current"`
+	CreatedAt         string `json:"createdAt"`
 	// Model 是产出该版本的任务模型标识（若能关联到任务）；仅用于展示。
 	Model string `json:"model,omitempty"`
 }
 
-// DramaDialogueCheck 是原文台词与镜头台词的逐句核对结果；Missing 是被删掉或改写的原文台词（最多展示 30 句）。
+// DramaDialogueCheck 给出按顺序和说话人核对的结果，最多展示 30 句未匹配台词。
 type DramaDialogueCheck struct {
+	Mode         string   `json:"mode"`
+	Issue        string   `json:"issue,omitempty"`
 	SourceLines  int      `json:"sourceLines"`
 	MissingCount int      `json:"missingCount"`
 	Missing      []string `json:"missing"`
 }
 
 type UpdateDramaSettingsRequest struct {
+	ExpectedRevision   *int64         `json:"expectedRevision,omitempty"`
 	Settings           *DramaSettings `json:"settings"`
 	BudgetMicrocredits *int64         `json:"budgetMicrocredits"`
 }
 
 type DramaProductionView struct {
-	Status             string        `json:"status"`
-	Stage              string        `json:"stage"`
-	PauseReason        string        `json:"pauseReason"`
-	Settings           DramaSettings `json:"settings"`
-	BudgetMicrocredits int64         `json:"budgetMicrocredits"`
+	Revision           int64           `json:"revision"`
+	Status             string          `json:"status"`
+	Stage              string          `json:"stage"`
+	PauseReason        string          `json:"pauseReason"`
+	NextAction         DramaNextAction `json:"nextAction"`
+	Settings           DramaSettings   `json:"settings"`
+	BudgetMicrocredits int64           `json:"budgetMicrocredits"`
 	// SpentMicrocredits 是作品已实际扣费的总额：流水线任务加关联画布上的精修任务，按订单结算实收计（退回不计）。
 	// CanvasSpentMicrocredits 是其中画布精修的部分；HeldMicrocredits 是尚未结算订单的冻结额（冻结中）。
 	// 预算按 SpentMicrocredits + HeldMicrocredits 保守判断。
@@ -446,11 +494,54 @@ type DramaProductionView struct {
 	AssetsReleased bool   `json:"assetsReleased"`
 	Logline        string `json:"logline"`
 	Tone           string `json:"tone"`
+	ExtractedWorld string `json:"extractedWorld,omitempty"`
 	// ChapterCount / WordCount 只统计已加入制作的章节；Reserved* 是导入时未选中、尚未加入制作的原著章节。
 	ChapterCount         int `json:"chapterCount"`
 	WordCount            int `json:"wordCount"`
 	ReservedChapterCount int `json:"reservedChapterCount"`
 	ReservedWordCount    int `json:"reservedWordCount"`
+}
+
+// DramaNextAction 是作品级制作入口展示的下一步。动作只引用已有服务端能力，
+// 页面不再根据集状态自行拼出互相冲突的主按钮。
+type DramaNextAction struct {
+	Action               string `json:"action"`
+	Reason               string `json:"reason"`
+	NextEpisodeID        string `json:"nextEpisodeId,omitempty"`
+	NextEpisodeNumber    int    `json:"nextEpisodeNumber,omitempty"`
+	NextSegmentIndex     *int   `json:"nextSegmentIndex,omitempty"`
+	RequiresConfirmation bool   `json:"requiresConfirmation"`
+	RecoverableCount     int    `json:"recoverableCount"`
+	FailedCount          int    `json:"failedCount"`
+	AwaitingMediaCount   int    `json:"awaitingMediaCount"`
+}
+
+// DramaWorkflowStep 是项目总览里的固定工序状态。状态由服务端按当前作品数据计算，
+// 前端只负责把它呈现成导航和可点击的进度表。
+type DramaWorkflowStep struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	State  string `json:"state"`
+	Done   int    `json:"done"`
+	Total  int    `json:"total"`
+	Detail string `json:"detail"`
+}
+
+// DramaWorkflowSnapshot 是项目级工作流读模型。它把“现在进行到哪、系统在做什么、
+// 用户是否需要介入”收敛成一个响应，避免每个页面自己拼状态。
+type DramaWorkflowSnapshot struct {
+	Phase              string              `json:"phase"`
+	PhaseLabel         string              `json:"phaseLabel"`
+	Progress           int                 `json:"progress"`
+	CompletedEpisodes  int                 `json:"completedEpisodes"`
+	TotalEpisodes      int                 `json:"totalEpisodes"`
+	RunningJobs        int64               `json:"runningJobs"`
+	QueuedJobs         int64               `json:"queuedJobs"`
+	FailedItems        int                 `json:"failedItems"`
+	ReviewItems        int                 `json:"reviewItems"`
+	AwaitingMediaCount int                 `json:"awaitingMediaCount"`
+	Steps              []DramaWorkflowStep `json:"steps"`
+	PrimaryAction      DramaNextAction     `json:"primaryAction"`
 }
 
 // DramaEpisodeStats 按剧情段统计进度：视频提示词写好几段、视频生成几段、失败几段。
@@ -464,21 +555,22 @@ type DramaEpisodeStats struct {
 }
 
 type DramaEpisodeRow struct {
-	ID              string            `json:"id"`
-	Number          int               `json:"number"`
-	Title           string            `json:"title"`
-	Synopsis        string            `json:"synopsis"`
-	Stage           string            `json:"stage"`
-	SourceFormat    string            `json:"sourceFormat"`
-	Error           string            `json:"error"`
-	ShotCount       int               `json:"shotCount"`
-	DurationMs      int64             `json:"durationMs"`
-	Approved        bool              `json:"approved"`
-	MediaReleased   bool              `json:"mediaReleased"`
-	AwaitingMedia   bool              `json:"awaitingMedia"`
-	FinalResourceID string            `json:"finalResourceId,omitempty"`
-	FinalStale      bool              `json:"finalStale"`
-	Stats           DramaEpisodeStats `json:"stats"`
+	ID                    string            `json:"id"`
+	Number                int               `json:"number"`
+	Title                 string            `json:"title"`
+	Synopsis              string            `json:"synopsis"`
+	Stage                 string            `json:"stage"`
+	SourceFormat          string            `json:"sourceFormat"`
+	Error                 string            `json:"error"`
+	ShotCount             int               `json:"shotCount"`
+	DurationMs            int64             `json:"durationMs"`
+	Approved              bool              `json:"approved"`
+	MediaReleased         bool              `json:"mediaReleased"`
+	RewriteReviewRequired bool              `json:"rewriteReviewRequired"`
+	AwaitingMedia         bool              `json:"awaitingMedia"`
+	FinalResourceID       string            `json:"finalResourceId,omitempty"`
+	FinalStale            bool              `json:"finalStale"`
+	Stats                 DramaEpisodeStats `json:"stats"`
 	// Revision / UpdatedAt 是集记录的版本与最后更新时间（RFC3339），用于判断读到的状态是否最新。
 	Revision  int64  `json:"revision"`
 	UpdatedAt string `json:"updatedAt"`
@@ -510,12 +602,17 @@ type DramaJobView struct {
 	TaskID           string `json:"taskId,omitempty"`
 	CostMicrocredits int64  `json:"costMicrocredits"`
 	Attempt          int    `json:"attempt"`
+	Cancelable       bool   `json:"cancelable,omitempty"`
 	CreatedAt        string `json:"createdAt"`
 	StartedAt        string `json:"startedAt,omitempty"`
 	FinishedAt       string `json:"finishedAt,omitempty"`
 	UpdatedAt        string `json:"updatedAt"`
 	// ProviderStage 是生成中任务的上游进度文案（如“候车 · 前面 3 条”），只在上游已接收任务时给出。
 	ProviderStage string `json:"providerStage,omitempty"`
+	// TaskStage 是任务当前阶段；TextChars 是流式文字任务已经输出的字符数。
+	TaskStage string `json:"taskStage,omitempty"`
+	Progress  int    `json:"progress,omitempty"`
+	TextChars int    `json:"textChars,omitempty"`
 	// Wait 是排队作业还没提交的原因（作品暂停、账号同时任务已满、本池同时生成数已满）；下一轮就会提交时为空。
 	Wait string `json:"wait,omitempty"`
 }
@@ -541,6 +638,8 @@ type DramaJobTaskView struct {
 	Params      map[string]string `json:"params"`
 	Error       string            `json:"error,omitempty"`
 	MediaStage  string            `json:"mediaStage,omitempty"`
+	Progress    int               `json:"progress,omitempty"`
+	TextChars   int               `json:"textChars,omitempty"`
 	CreatedAt   string            `json:"createdAt"`
 	StartedAt   string            `json:"startedAt,omitempty"`
 	CompletedAt string            `json:"completedAt,omitempty"`
@@ -560,34 +659,45 @@ type DramaJobDetail struct {
 	Attempts []DramaJobAttemptView `json:"attempts"`
 }
 
+type DramaInboxRetryCounts struct {
+	Images int `json:"images"`
+	Videos int `json:"videos"`
+}
+
 type DramaSummary struct {
-	Project    model.Project       `json:"project"`
-	Production DramaProductionView `json:"production"`
-	Episodes   []DramaEpisodeRow   `json:"episodes"`
-	JobCounts  map[string]int64    `json:"jobCounts"`
-	Inbox      []DramaInboxItem    `json:"inbox"`
+	Project    model.Project         `json:"project"`
+	Production DramaProductionView   `json:"production"`
+	Workflow   DramaWorkflowSnapshot `json:"workflow"`
+	Episodes   []DramaEpisodeRow     `json:"episodes"`
+	JobCounts  map[string]int64      `json:"jobCounts"`
+	Inbox      []DramaInboxItem      `json:"inbox"`
 	// InboxCount 是待处理条目的真实总数（含未列入列表的失败剧情段）；InboxFailureCount 是其中的失败项总数。
-	InboxCount        int `json:"inboxCount"`
-	InboxFailureCount int `json:"inboxFailureCount"`
-	CastCount         int `json:"castCount"`
+	InboxCount        int                   `json:"inboxCount"`
+	InboxFailureCount int                   `json:"inboxFailureCount"`
+	InboxRetryCounts  DramaInboxRetryCounts `json:"inboxRetryCounts"`
+	CastCount         int                   `json:"castCount"`
 }
 
 type DramaChapterRef struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Position  int    `json:"position"`
-	WordCount int    `json:"wordCount"`
+	SourceExcerpt *string `json:"sourceExcerpt,omitempty"`
+	RevisitReason string  `json:"revisitReason,omitempty"`
+	ID            string  `json:"id"`
+	Title         string  `json:"title"`
+	Position      int     `json:"position"`
+	WordCount     int     `json:"wordCount"`
 	// Reserved 表示原著章节尚未加入制作；EpisodeNumber 是使用这一章的第一集（未分到集时为 0）。只在章节目录里给出。
 	Reserved      bool `json:"reserved,omitempty"`
 	EpisodeNumber int  `json:"episodeNumber,omitempty"`
 }
 
 type DramaEpisodeDetail struct {
-	Episode  model.DramaEpisode `json:"episode"`
-	Shots    []model.DramaShot  `json:"shots"`
-	Segments []DramaSegmentView `json:"segments"`
-	Chapters []DramaChapterRef  `json:"chapters"`
-	Jobs     []DramaJobView     `json:"jobs"`
+	SourceIssue     string             `json:"sourceIssue,omitempty"`
+	FinalDurationMs int64              `json:"finalDurationMs,omitempty"`
+	Episode         model.DramaEpisode `json:"episode"`
+	Shots           []model.DramaShot  `json:"shots"`
+	Segments        []DramaSegmentView `json:"segments"`
+	Chapters        []DramaChapterRef  `json:"chapters"`
+	Jobs            []DramaJobView     `json:"jobs"`
 	// ScriptJob 是本集最近一次改编剧本的调度工作，可查看改编提示词与模型返回。
 	ScriptJob  *DramaJobView `json:"scriptJob,omitempty"`
 	ComposeJob *DramaJobView `json:"composeJob,omitempty"`
@@ -613,10 +723,12 @@ type DramaSegmentView struct {
 	PromptStatus string `json:"promptStatus"`
 	PromptError  string `json:"promptError,omitempty"`
 	// VideoStatus：空串待生成、running、ready、stale（提示词或上一段已变）、failed。
-	VideoStatus         string `json:"videoStatus"`
-	VideoResourceID     string `json:"videoResourceId,omitempty"`
-	TailFrameResourceID string `json:"tailFrameResourceId,omitempty"`
-	// VideoSeconds 是当前视频进入成片的时长（秒），与成片时间线一致。
+	VideoStatus            string `json:"videoStatus"`
+	VideoResourceID        string `json:"videoResourceId,omitempty"`
+	VideoDurationMs        int64  `json:"videoDurationMs,omitempty"`
+	VideoContentDurationMs int64  `json:"videoContentDurationMs,omitempty"`
+	TailFrameResourceID    string `json:"tailFrameResourceId,omitempty"`
+	// VideoSeconds 优先取素材时长的向上取整秒数，生成结果缺少实长时取请求秒数。
 	VideoSeconds int    `json:"videoSeconds,omitempty"`
 	VideoError   string `json:"videoError,omitempty"`
 	// VideoReprocessable：视频已生成并入库，只是结果回写（如抽尾帧）失败；可重新处理已有视频，不重新生成。
@@ -649,10 +761,11 @@ type DramaSegmentRequest struct {
 	// GenerateAudio 表示视频模型同步生成对白与音效；为 false 时本段视频没有声音。
 	GenerateAudio bool `json:"generateAudio"`
 	// FirstFrame 是上一段视频的最后一帧；第一段为空。FirstFramePending 表示上一段还没生成，生成后才能提交本段。
-	FirstFrameResourceID string                  `json:"firstFrameResourceId,omitempty"`
-	FirstFramePending    bool                    `json:"firstFramePending"`
-	TailFrameAsReference bool                    `json:"tailFrameAsReference,omitempty"`
-	References           []DramaSegmentReference `json:"references"`
+	FirstFrameResourceID     string                  `json:"firstFrameResourceId,omitempty"`
+	FirstFramePending        bool                    `json:"firstFramePending"`
+	TailFrameAsReference     bool                    `json:"tailFrameAsReference,omitempty"`
+	References               []DramaSegmentReference `json:"references"`
+	ReferenceAttachmentsOnly bool                    `json:"referenceAttachmentsOnly,omitempty"`
 	// ReferenceCapacity 扣除首帧并受每段上限约束，ModelMaxImages 是所选模型、工作流和生成方式共同允许的图片上限。
 	ReferenceCapacity int `json:"referenceCapacity"`
 	ModelMaxImages    int `json:"modelMaxImages"`
@@ -661,7 +774,8 @@ type DramaSegmentRequest struct {
 	// Header 是提交时放在提示词最前面的参考图对应说明，让模型知道每张图是谁。
 	Header string `json:"header"`
 	// Warning 说明请求的限制，例如模型不支持参考图、参考图超出模型上限。
-	Warning string `json:"warning,omitempty"`
+	Warning     string   `json:"warning,omitempty"`
+	ReviewNotes []string `json:"reviewNotes,omitempty"`
 	// UnknownReferences 是提示词正文里不属于本段的“参考图N”（编号超出本段参考图数量），存在时不能提交视频。
 	UnknownReferences []string `json:"unknownReferences,omitempty"`
 	// AudioReferences 为按对白自动选择或用户手动指定的角色；Sent 的作为“参考音频N”随请求发送。
@@ -739,6 +853,7 @@ type DramaCastLookRequest struct {
 }
 
 type UpdateDramaCastRequest struct {
+	Category          *string   `json:"category"`
 	Name              *string   `json:"name"`
 	Aliases           *[]string `json:"aliases"`
 	Appearance        *string   `json:"appearance"`
@@ -753,6 +868,7 @@ type UpdateDramaCastRequest struct {
 
 type CreateDramaCastRequest struct {
 	Kind             string `json:"kind"`
+	Category         string `json:"category"`
 	Name             string `json:"name"`
 	Appearance       string `json:"appearance"`
 	Description      string `json:"description"`
@@ -807,10 +923,12 @@ type DramaModelOption struct {
 	Choice     DramaModelChoice `json:"choice"`
 	Capability string           `json:"capability"`
 	Label      string           `json:"label"`
+	Icon       string           `json:"icon,omitempty"`
 	PriceLabel string           `json:"priceLabel"`
 	// MaxVideoSeconds 仅视频模型：单次最长生成秒数，0 表示未声明。
-	MaxVideoSeconds int `json:"maxVideoSeconds,omitempty"`
-	MaxAudios       int `json:"maxAudios"`
+	MaxVideoSeconds int                  `json:"maxVideoSeconds,omitempty"`
+	VideoDuration   *VideoDurationConfig `json:"videoDuration,omitempty"`
+	MaxAudios       int                  `json:"maxAudios"`
 	// MinReferenceImages 仅视频模型：模型要求的最少参考图数（含首帧），0 表示不强制参考图。
 	MinReferenceImages int `json:"minReferenceImages,omitempty"`
 	// TailFrameChain 是模型是否可使用上一段尾帧续接。

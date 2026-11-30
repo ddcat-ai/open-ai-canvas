@@ -48,6 +48,7 @@ mock.module("../../src/pages/projects/step-settings", () => ({ DramaAssetImageMo
 mock.module("../../src/pages/projects/storyboard-rules", () => ({ EpisodeDurationInput: () => null, StoryboardRules: () => null }));
 const { default: DramaCreatePage } = await import("../../src/pages/projects/create");
 const api = await import("../../src/services/api/drama");
+const { useUserStore } = await import("../../src/stores/use-user-store");
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let client: InstanceType<typeof QueryClient>;
@@ -181,7 +182,9 @@ test("composition details expose the matching name and prompt", async () => {
     await click("查看风格详情");
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain(style.name);
-    expect(dialog.textContent).toContain(style.prompt);
+    expect(dialog.textContent).toContain(style.detail.world);
+    expect(dialog.textContent).toContain(style.detail.wardrobe);
+    expect(dialog.querySelector(".is-prompt")?.textContent).toBe(style.prompt);
     expect(dialog.textContent).toContain("自由组合");
     expect(dialog.textContent).not.toContain("真人短剧");
     await click("关闭", dialog);
@@ -214,7 +217,7 @@ function savedDraft(styleId: string): DramaDraft {
     };
 }
 async function renderDraft(draft: DramaDraft) {
-    client.setQueryData(["drama-draft", draft.projectId], draft);
+    client.setQueryData(["drama-draft", useUserStore.getState().user?.id, draft.projectId], draft);
     spyOn(api, "estimateDrama").mockResolvedValue({ episodes: 1, shots: 6, images: 0, videos: 0, textCalls: 1, minMicrocredits: 0, maxMicrocredits: 0, sampleMicrocredits: 0, priced: false, note: "", durationMinutes: 1 });
     await act(async () =>
         root.render(
@@ -259,6 +262,7 @@ test("create page hydrates a composed draft and persists both style settings and
 
 test("starting a restored draft uses the composition in settings", async () => {
     const draft = savedDraft(composeDramaStyleId("semi-realistic", "apocalypse"));
+    draft.settings.stylePrompt = "题材场景：废弃的街道。服化道：破损的防护服";
     const save = spyOn(api, "saveDramaDraft").mockResolvedValue({ project: { id: draft.projectId } } as DramaSummary);
     await renderDraft(draft);
     await click("开始改编剧本与分镜");
