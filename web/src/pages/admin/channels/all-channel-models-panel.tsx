@@ -13,12 +13,12 @@ import { AdminBatchBar, AdminDataTable, AdminStatusBadge, AdminTableEmpty, Pagin
 import { AdminSearchInput } from "../components/admin-search-input";
 import { ChannelModelCostSummary } from "../components/channel-model-cost-summary";
 import { ChannelModelDetailsCell } from "../components/channel-model-details-cell";
+import { ChannelModelIdentity } from "./channel-model-identity";
 import { ChannelModelEditor } from "../components/channel-model-editor";
 import { opensModelParameters } from "../components/channel-model-editor-form";
 import { ChannelModelHealthCell, channelModelHealthKey } from "../components/channel-model-health";
 import { ChannelModelRepriceDialog } from "../components/channel-model-reprice-dialog";
 import { ChannelModelBatchEditDialog } from "../components/channel-model-batch-edit-dialog";
-import { ChannelModelIdentity } from "./channel-model-identity";
 
 type StatusFilter = "all" | "enabled" | "disabled" | "unhealthy";
 
@@ -299,11 +299,11 @@ export function AllChannelModelsPanel({
                             setSelectedIds(next.slice(0, 100));
                         },
                     },
+                    tableLayout: "fixed",
                     columns,
                     dataSource: paged,
                     pagination: false,
-                    tableLayout: "fixed",
-                    scroll: { x: 1340 },
+                    scroll: { x: 1440 },
                 }}
                 empty={
                     loadError ? (
