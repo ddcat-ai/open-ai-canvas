@@ -516,6 +516,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         () => null,
     );
     const otherAgentRunning = Boolean(canvasAgent && canvasAgent.runId !== run?.id);
+    const observesCloudHistory = open || Boolean(canvasId) || running || busy || outbox.items.length > 0;
     const cloudLiveState = useRef({ activeConversationId, run, prompt, messages, busy, running, approvalSubmitting, canvasId, pendingHydrated, outboxCount: outbox.items.length });
     cloudLiveState.current = { activeConversationId, run, prompt, messages, busy, running, approvalSubmitting, canvasId, pendingHydrated, outboxCount: outbox.items.length };
     const canvasCloudConversation = useMemo(() => canvasCloudAgentConversation(conversations, canvasId, canvasAgent?.runId), [conversations, canvasId, canvasAgent?.runId]);
@@ -1003,7 +1004,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     }, [userId, accountScope, historyRestoreAttempt]);
 
     useEffect(() => {
-        if (!historyHydrated || !pendingHydrated || !userId || hydratedAccount.current !== `${userId}:${accountScope}`) return;
+        if (!observesCloudHistory || !historyHydrated || !pendingHydrated || !userId || hydratedAccount.current !== `${userId}:${accountScope}`) return;
         let active = true;
         let refreshing = false;
         let timer: ReturnType<typeof setTimeout>;
@@ -1111,7 +1112,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             window.removeEventListener("online", wake);
             document.removeEventListener("visibilitychange", wake);
         };
-    }, [historyHydrated, pendingHydrated, userId, accountScope, canvasId, cloudRefreshEpoch]);
+    }, [historyHydrated, pendingHydrated, userId, accountScope, canvasId, cloudRefreshEpoch, observesCloudHistory]);
 
     useEffect(() => {
         if (!historyHydrated || !pendingHydrated || hydratedAccount.current !== `${userId}:${accountScope}`) return;

@@ -38,7 +38,15 @@ func RegisterCreationRoutes(r *gin.RouterGroup, svc *service.Service) {
 				failService(c, err)
 				return
 			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+			bodyLimit := int64(2 << 20)
+			if action == "commit" {
+				policy, available := loadRuntimePolicy(c, svc)
+				if !available {
+					return
+				}
+				bodyLimit = (policy.Resource.StructuredDataMB + 1) << 20
+			}
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit)
 			var req service.CreationRequest
 			if err = c.ShouldBindJSON(&req); err != nil {
 				fail(c, http.StatusBadRequest, err)

@@ -552,6 +552,9 @@ func (s *Service) DeleteUserCanvasProject(userID string, id string) error {
 }
 
 func AssetFromJSON(userID string, raw json.RawMessage) (model.Asset, error) {
+	if len(raw) > 4<<20 {
+		return model.Asset{}, kernel.BadAuthRequest("素材数据超过 4MB，请先把媒体文件保存到资源存储")
+	}
 	if err := ValidateSyncedPayload(raw, "素材"); err != nil {
 		return model.Asset{}, err
 	}
@@ -653,9 +656,6 @@ func canvasProjectFromJSONWithValidation(userID string, raw json.RawMessage, val
 }
 
 func ValidateSyncedPayload(raw json.RawMessage, label string) error {
-	if len(raw) > 4<<20 {
-		return kernel.BadAuthRequest(label + "数据超过 4MB，请先把媒体文件保存到资源存储")
-	}
 	var payload interface{}
 	if err := json.Unmarshal(raw, &payload); err == nil && ContainsInlineMediaDataURL(payload) {
 		return kernel.BadAuthRequest(label + "数据包含内嵌媒体，请先上传到资源存储")

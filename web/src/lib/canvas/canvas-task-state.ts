@@ -33,6 +33,10 @@ export function markCanvasTaskRecoveryUnconfirmed(node: CanvasNodeData, expected
     return { ...node, metadata: { ...node.metadata, errorDetails: detail } };
 }
 
+export function isInterruptedCanvasPreparation(node: CanvasNodeData) {
+    return node.metadata?.status === "loading" && node.metadata.taskStage === "正在准备参考素材" && !node.metadata.taskId && !node.metadata.agentGenerationContinuation;
+}
+
 // 失败节点再次提交前必须移除旧任务绑定，否则批次调度会把它误判为仍在处理。
 export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undefined, status: CanvasNodeMetadata["status"] = "idle"): CanvasNodeMetadata {
     const next = {
