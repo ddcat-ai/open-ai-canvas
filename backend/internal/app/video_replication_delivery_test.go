@@ -38,6 +38,7 @@ func TestVideoReplicationDeliveryReadsActualVisionResult(t *testing.T) {
 	})
 	cfg := f.cfg("vision-test")
 	cfg.TextProvider.InterfaceType = "a6api-chat"
+	cfg.TextProvider.registry = f.svc.protocolRegistry()
 	cfg.TextProvider.CapabilityConfig = DefaultModelCapabilityConfigForModel("a6api-chat", "gemini-test")
 	cfg.TextProvider.CapabilityConfig.Text.References.MaxVideos = 1
 	analysis := &VideoReplicationAnalysis{Voice: &VideoReplicationVoice{HasAudio: true}, Videos: []VideoReplicationVideoAnalysis{{Primary: true, HasAudio: true, Shots: []VideoReplicationSourceShot{{Index: 0, EndMs: 5000}}}}}
