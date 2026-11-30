@@ -42,6 +42,11 @@ describe("canvas generation node commits", () => {
     test("task lookup errors preserve unknown state and cannot undo success or a new binding", () => {
         const pending = image("a");
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "task-a", "network unavailable").metadata).toMatchObject({ status: "loading", taskId: "task-a", errorDetails: "network unavailable" });
+        const unsubmitted: CanvasNodeData = { ...pending, id: "unsubmitted", metadata: { status: "loading", taskStage: "正在准备参考素材", taskCreatedAt: "2026-01-01T00:00:00Z" } };
+        const recovered = markCanvasTaskRecoveryUnconfirmed(unsubmitted, undefined, "任务未提交");
+        expect(recovered.metadata).toMatchObject({ status: "error", errorDetails: "任务未提交" });
+        expect(recovered.metadata?.taskStage).toBeUndefined();
+        expect(recovered.metadata?.taskCreatedAt).toBeUndefined();
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "old-task", "missing")).toBe(pending);
         const success: CanvasNodeData = { ...pending, metadata: { ...pending.metadata, status: "success", storageKey: "resource:a" } };
         expect(markCanvasTaskRecoveryUnconfirmed(success, "task-a", "missing")).toBe(success);

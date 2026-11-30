@@ -18,13 +18,14 @@ import { generationErrorMessage, generationFailureMetadata } from "@/lib/generat
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { modelCompatibilityError, modelGroupReferenceLimits, modelPromptLengthError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
+import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime } from "@/services/skill-runtime";
 import { loadPromptMentionedAssets } from "@/services/user-data-sync";
 import type { GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
-import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 
 import { executeImageGeneration } from "./canvas-image-generation-executor";
 import { executeAudioGeneration, executeVideoGeneration } from "./canvas-media-generation-executors";
@@ -150,6 +151,15 @@ export function useCanvasGenerationExecutor({
                     const preparationController = startGenerationRequest(nodeId, nodeId, nodeId, options?.controller);
                     setRunningNodeId(nodeId);
 
+                    const resetUnsubmittedNode = (status: CanvasNodeMetadata["status"] = NODE_STATUS_IDLE, patch?: Partial<CanvasNodeMetadata>, nodeIds = [nodeId]) => {
+                        setNodes((current) =>
+                            current.map((node) => {
+                                if (!nodeIds.includes(node.id) || node.metadata?.status !== NODE_STATUS_LOADING || node.metadata?.taskId) return node;
+                                return { ...node, metadata: { ...resetGenerationTaskMetadata(node.metadata, status), ...patch } };
+                            }),
+                        );
+                    };
+
                     let rawGenerationContext: Awaited<ReturnType<typeof hydrateNodeGenerationContext>>;
                     // AutoDL/其他声明式视频协议需要结构化参考素材；只有普通
                     // 模型视频接口才把提示词视为纯文本输入。
@@ -174,6 +184,7 @@ export function useCanvasGenerationExecutor({
                     } catch (error) {
                         const errorDetails = generationErrorMessage(error);
                         message.error(errorDetails);
+                        resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(error, prompt));
                         finishGenerationRequest(nodeId, preparationController);
                         setRunningNodeId(null);
                         return;
@@ -184,6 +195,7 @@ export function useCanvasGenerationExecutor({
                         skillExecution = await skillRuntime.prepare({ profile: "canvas", prompt: rawGenerationContext.prompt, skills: addedSkills });
                     } catch (error) {
                         message.error(error instanceof Error ? error.message : translate("canvasPage.generation.skillContextFailed"));
+                        resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(error, prompt));
                         finishGenerationRequest(nodeId, preparationController);
                         setRunningNodeId(null);
                         return;
@@ -200,6 +212,7 @@ export function useCanvasGenerationExecutor({
                         } catch (error) {
                             const errorDetails = generationErrorMessage(error);
                             message.error(errorDetails);
+                            resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(error, prompt));
                             finishGenerationRequest(nodeId, preparationController);
                             setRunningNodeId(null);
                             return;
@@ -208,6 +221,7 @@ export function useCanvasGenerationExecutor({
                     const promptLengthError = mode === "video" ? modelPromptLengthError(generationConfig, generationConfig.model, mode, effectivePrompt) : "";
                     if (promptLengthError) {
                         message.error(promptLengthError);
+                        resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(new Error(promptLengthError), prompt));
                         finishGenerationRequest(nodeId, preparationController);
                         setRunningNodeId(null);
                         return;
@@ -220,6 +234,7 @@ export function useCanvasGenerationExecutor({
                         const referenceImageCount = generationContext.referenceImages?.length ?? 0;
                         if (referenceImageCount < minReferenceImages) {
                             message.error(translate("canvasPage.generation.videoRequiresReferenceImages", { count: minReferenceImages }));
+                            resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(new Error("缺少视频参考图片"), prompt));
                             finishGenerationRequest(nodeId, preparationController);
                             setRunningNodeId(null);
                             return;
@@ -228,6 +243,7 @@ export function useCanvasGenerationExecutor({
                     if (mode === "audio" && generationContext.characterReferences.length) {
                         if (generationContext.characterReferences.length !== 1) {
                             message.error(translate("canvasPage.generation.voiceOneCharacter"));
+                            resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(new Error("音频生成需要一个角色参考"), prompt));
                             finishGenerationRequest(nodeId, preparationController);
                             setRunningNodeId(null);
                             return;
@@ -235,6 +251,7 @@ export function useCanvasGenerationExecutor({
                         const voice = generationContext.resolvedCharacterVoices[0];
                         if (!voice) {
                             message.error(translate("canvasPage.generation.voiceNotBound"));
+                            resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(new Error("角色未绑定音色"), prompt));
                             finishGenerationRequest(nodeId, preparationController);
                             setRunningNodeId(null);
                             return;
@@ -242,6 +259,7 @@ export function useCanvasGenerationExecutor({
                         generationConfig = { ...generationConfig, audioVoice: voice.voiceKey, audioInstructions: [voice.instructions, generationConfig.audioInstructions].filter(Boolean).join("；") };
                     }
                     if (!effectivePrompt && (mode === "text" || mode === "audio")) {
+                        resetUnsubmittedNode();
                         finishGenerationRequest(nodeId, preparationController);
                         setRunningNodeId(null);
                         return;
@@ -282,6 +300,7 @@ export function useCanvasGenerationExecutor({
                     });
                     const duplicateConfirmationRequired = !options?.skipDuplicateConfirmation && !options?.retryContext && sourceNode?.metadata?.lastGenerationRequestFingerprint === requestFingerprint;
                     if (duplicateConfirmationRequired && !(await confirmDuplicateSubmission())) {
+                        resetUnsubmittedNode();
                         finishGenerationRequest(nodeId, preparationController);
                         setRunningNodeId(null);
                         return;
@@ -289,6 +308,7 @@ export function useCanvasGenerationExecutor({
 
                     const controller = preparationController;
                     if (controller.signal.aborted) {
+                        resetUnsubmittedNode();
                         finishGenerationRequest(nodeId, controller);
                         setRunningNodeId(null);
                         return;
@@ -385,8 +405,12 @@ export function useCanvasGenerationExecutor({
                         else if (mode === "video") await executeVideoGeneration(execution);
                         else if (mode === "audio") await executeAudioGeneration(execution);
                         else await executeTextGeneration(execution);
+                        resetUnsubmittedNode();
                     } catch (error) {
-                        if (isGenerationCanceled(error)) return;
+                        if (isGenerationCanceled(error)) {
+                            resetUnsubmittedNode(NODE_STATUS_IDLE, undefined, [nodeId, ...pendingNodeIds]);
+                            return;
+                        }
                         const failure = generationFailureMetadata(error, prompt);
                         if (options?.waitForTaskCapacity && isGenerationTaskCapacityError(error)) {
                             setNodes((current) =>
