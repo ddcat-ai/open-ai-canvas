@@ -134,6 +134,76 @@
     flex: none;
     min-height: 30px;
 }
+.cut-task-progress {
+    --cut-progress-violet: var(--cn-type-script);
+    --cut-progress-blue: var(--status-loading);
+    --cut-progress-speck: color-mix(in srgb, var(--color-neutral-0) 72%, transparent);
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    display: grid;
+    flex: none;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--cut-progress-violet) 10%, var(--surface));
+}
+.cut-task-progress-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-body);
+    line-height: var(--lh-heading);
+}
+.cut-task-progress-heading strong {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+.cut-task-progress-heading > span {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+.cut-task-progress-track {
+    overflow: hidden;
+    height: var(--space-4);
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--cut-progress-blue) 12%, var(--surface));
+}
+.cut-task-progress-fill {
+    position: relative;
+    overflow: hidden;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(105deg, var(--cut-progress-violet), var(--cut-progress-blue));
+}
+.cut-task-progress-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0 -88px 0 0;
+    background-image:
+        radial-gradient(circle at 12px 64%, var(--cut-progress-speck) 1.5px, transparent 2.6px), radial-gradient(circle at 20px 39%, var(--cut-progress-speck) 1px, transparent 2px),
+        radial-gradient(circle at 61px 29%, var(--cut-progress-speck) 1.5px, transparent 2.5px), radial-gradient(circle at 67px 57%, var(--cut-progress-speck) 1px, transparent 2px);
+    background-size: 88px 100%;
+    animation: cut-progress-flow 1.8s linear infinite;
+}
+@keyframes cut-progress-flow {
+    from {
+        transform: translateX(-88px);
+    }
+    to {
+        transform: translateX(0);
+    }
+}
+.no-motion .cut-task-progress-fill::after {
+    animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .cut-task-progress-fill::after {
+        animation: none;
+    }
+}
 .cut-start {
     display: grid;
     gap: var(--space-6);

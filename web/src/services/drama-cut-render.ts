@@ -8,9 +8,20 @@ import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { cutAssetBlob } from "./drama-cut-media";
 import { cutAudioFades, cutAudioMix, cutAudioSeam, sourceAudioFilters } from "@/lib/drama/cut-audio";
 
-async function writeCanvasPng(encoder: FFmpeg, canvas: HTMLCanvasElement, file: string) {
+export type CutRenderProgress = { kind: "indeterminate"; label: string } | { kind: "determinate"; label: string; percent: number };
+
+const CUT_PROGRESS_INTERVAL_MS = 250;
+
+async function writeCutBlob(encoder: FFmpeg, file: string, blob: Blob, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    signal.throwIfAborted();
+    await encoder.writeFile(file, bytes);
+}
+
+async function writeCanvasPng(encoder: FFmpeg, canvas: HTMLCanvasElement, file: string, signal: AbortSignal) {
     const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("文字画面绘制失败"))), "image/png"));
-    await encoder.writeFile(file, new Uint8Array(await png.arrayBuffer()));
+    await writeCutBlob(encoder, file, png, signal);
 }
 
 async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal) {
@@ -26,7 +37,7 @@ async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cut
         if (!file) {
             paintCutCaption(canvas, text);
             file = `caption-${files.size}.png`;
-            await writeCanvasPng(encoder, canvas, file);
+            await writeCanvasPng(encoder, canvas, file, signal);
             files.set(text, file);
         }
         lines.push(`file '${file}'`, `option framerate ${CUT_FPS}`, `duration ${frames / CUT_FPS}`);
@@ -47,25 +58,71 @@ function motionExpression(points: ReturnType<typeof cutMotionPoints>, property: 
 }
 
 async function withCutEncoder<T>(signal: AbortSignal, work: (encoder: FFmpeg) => Promise<T>) {
-    const encoder = new FFmpeg();
-    const terminate = () => encoder.terminate();
     signal.throwIfAborted();
-    signal.addEventListener("abort", terminate, { once: true });
+    const encoder = new FFmpeg();
+    let cancel!: () => void;
+    const cancelled = new Promise<never>((_resolve, reject) => {
+        cancel = () => {
+            reject(signal.reason);
+            encoder.terminate();
+        };
+        signal.addEventListener("abort", cancel, { once: true });
+    });
     try {
-        await encoder.load({ classWorkerURL: workerUrl, coreURL: coreUrl, wasmURL: wasmUrl });
-        return await work(encoder);
+        const render = encoder.load({ classWorkerURL: workerUrl, coreURL: coreUrl, wasmURL: wasmUrl }).then(() => {
+            signal.throwIfAborted();
+            return work(encoder);
+        });
+        const output = await Promise.race([cancelled, render]);
+        signal.throwIfAborted();
+        return output;
     } finally {
-        signal.removeEventListener("abort", terminate);
-        terminate();
+        signal.removeEventListener("abort", cancel);
+        if (!signal.aborted) encoder.terminate();
+    }
+}
+
+async function encodeWithCutProgress(encoder: FFmpeg, args: string[], label: string, span: { start: number; end: number; total: number }, progress: (value: CutRenderProgress) => void, signal: AbortSignal) {
+    const { start, end, total } = span;
+    if (!Number.isFinite(total) || total <= 0 || end <= start) {
+        progress({ kind: "indeterminate", label });
+        signal.throwIfAborted();
+        return encoder.exec(args);
+    }
+    const report = (percent: number) => progress({ kind: "determinate", label, percent });
+    let percent = Math.floor((start / total) * 100);
+    let lastUpdate = performance.now();
+    report(percent);
+    signal.throwIfAborted();
+    const listener = ({ time }: { time: number }) => {
+        if (signal.aborted || !Number.isFinite(time) || time <= 0) return;
+        const encodedMs = Math.min(end, start + time / 1000);
+        const measured = Math.min(99, Math.floor((encodedMs / total) * 100));
+        const now = performance.now();
+        if (measured <= percent || now - lastUpdate < CUT_PROGRESS_INTERVAL_MS) return;
+        percent = measured;
+        lastUpdate = now;
+        report(percent);
+    };
+    encoder.on("progress", listener);
+    try {
+        const result = await encoder.exec(args);
+        signal.throwIfAborted();
+        const completed = Math.floor((end / total) * 100);
+        if (result === 0 && completed > percent) report(completed);
+        return result;
+    } finally {
+        encoder.off("progress", listener);
     }
 }
 
 export async function createCutTitleCard(text: string, durationMs: number, ratio: string, signal: AbortSignal) {
+    signal.throwIfAborted();
     const canvas = document.createElement("canvas");
     Object.assign(canvas, cutFrameSize(ratio));
     paintCutTitleCard(canvas, text);
     return withCutEncoder(signal, async (encoder) => {
-        await writeCanvasPng(encoder, canvas, "title.png");
+        await writeCanvasPng(encoder, canvas, "title.png", signal);
         const result = await encoder.exec([
             "-loop",
             "1",
@@ -111,9 +168,7 @@ export async function probeCutFiles(ids: string[], key: string, signal: AbortSig
         const durations = new Map<string, number>();
         for (const id of ids) {
             signal.throwIfAborted();
-            const blob = await cutAssetBlob({ origin: "episode", id, name: id }, key);
-            signal.throwIfAborted();
-            await encoder.writeFile("source", new Uint8Array(await blob.arrayBuffer()));
+            await writeCutBlob(encoder, "source", await cutAssetBlob({ origin: "episode", id, name: id }, key), signal);
             const { durationMs, streams } = await inspectCutFile(encoder, "source");
             await encoder.deleteFile("source");
             if (!streams.some((stream) => stream.codec_type === "video") || !Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("源文件缺少可读取的视频轨或时长");
@@ -123,23 +178,23 @@ export async function probeCutFiles(ids: string[], key: string, signal: AbortSig
     });
 }
 
-export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (text: string) => void, audioOnly = false) {
+export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (value: CutRenderProgress) => void, audioOnly = false) {
+    signal.throwIfAborted();
     if (!cut.clips.length) throw new Error("时间线中没有画面");
     const frame = cutFrameSize(ratio);
     const layout = cutLayout(cut.clips);
-    progress("正在载入本机编码器…");
+    const length = layout.at(-1)!.end;
+    progress({ kind: "indeterminate", label: "正在载入本机编码器…" });
     return withCutEncoder(signal, async (encoder) => {
         const parts: string[] = [];
         const label = { Label: "", ContentProducer: "", ProduceID: "", ReservedCode1: "", ContentPropagator: "yingce", PropagateID: crypto.randomUUID(), ReservedCode2: "" };
         let source: { asset: CutAsset; hasAudio: boolean } | undefined;
         for (const [index, { clip, start, end }] of layout.entries()) {
             signal.throwIfAborted();
-            progress(`编码${audioOnly ? "原声" : "画面"} ${index + 1} / ${layout.length}`);
             if (!source || source.asset.origin !== clip.asset.origin || source.asset.id !== clip.asset.id) {
+                progress({ kind: "indeterminate", label: `正在读取素材 ${index + 1} / ${layout.length}…` });
                 if (source) await encoder.deleteFile("source");
-                const bytes = await (await cutAssetBlob(clip.asset, key)).arrayBuffer();
-                signal.throwIfAborted();
-                await encoder.writeFile("source", new Uint8Array(bytes));
+                await writeCutBlob(encoder, "source", await cutAssetBlob(clip.asset, key), signal);
                 const { streams, tags } = await inspectCutFile(encoder, "source");
                 if (!streams.some((stream) => stream.codec_type === "video")) throw new Error(`无法识别「${clip.asset.name}」的视频轨`);
                 source = { asset: clip.asset, hasAudio: streams.some((stream) => stream.codec_type === "audio") };
@@ -195,7 +250,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             }
             const scale = videoFilters.join(",");
             const part = `part-${index}.mkv`;
-            const result = await encoder.exec([
+            const args = [
                 "-y",
                 ...inputs,
                 ...(audioOnly ? ["-vn"] : ["-map", "0:v:0", "-vf", scale]),
@@ -213,31 +268,31 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
                 String(seconds),
                 ...(audioOnly ? [] : ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-threads", "1"]),
                 part,
-            ]);
+            ];
+            const result = await encodeWithCutProgress(encoder, args, `编码${audioOnly ? "原声" : "画面"} ${index + 1} / ${layout.length}`, { start, end, total: length }, progress, signal);
             if (result !== 0) throw new Error(`无法编码「${clip.asset.name}」`);
             parts.push(`file '${part}'\nduration ${seconds}`);
         }
         await encoder.deleteFile("source");
-        progress("正在合并音轨与画面…");
         await encoder.writeFile("parts.txt", parts.join("\n"));
         const inputs = ["-f", "concat", "-safe", "0", "-i", "parts.txt"];
-        const length = layout.at(-1)!.end;
         const { filters, sources, audio } = cutAudioMix(cut, length);
+        const overlay = cut.overlay;
+        const showOverlay = !audioOnly && overlay && overlay.startMs < length;
+        if (sources.length || showOverlay) progress({ kind: "indeterminate", label: "正在读取音轨和叠加素材…" });
         for (const [index, asset] of sources.entries()) {
             signal.throwIfAborted();
             const file = `audio-${index}`;
-            await encoder.writeFile(file, new Uint8Array(await (await cutAssetBlob(asset, key)).arrayBuffer()));
+            await writeCutBlob(encoder, file, await cutAssetBlob(asset, key), signal);
             inputs.push("-i", file);
         }
-        const overlay = cut.overlay;
-        const showOverlay = !audioOnly && overlay && overlay.startMs < length;
         let picture = "0:v:0";
         if (showOverlay) {
             const { x, y } = overlayPosition(overlay);
             const boxWidth = 2 * Math.round((frame.width * overlay.scale) / 2);
             const boxHeight = 2 * Math.round((frame.height * overlay.scale) / 2);
             const begin = overlay.startMs / 1000;
-            await encoder.writeFile("inset", new Uint8Array(await (await cutAssetBlob(overlay.asset, key)).arrayBuffer()));
+            await writeCutBlob(encoder, "inset", await cutAssetBlob(overlay.asset, key), signal);
             inputs.push("-i", "inset");
             filters.push(
                 `[${1 + sources.length}:v:0]trim=duration=${overlay.durationMs / 1000},setpts=PTS-STARTPTS+${begin}/TB,scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease,setsar=1[pip];[0:v:0][pip]overlay=x=${frame.width * x + boxWidth / 2}-overlay_w/2:y=${frame.height * y + boxHeight / 2}-overlay_h/2:enable='gte(t,${begin})*lt(t,${begin + overlay.durationMs / 1000})':eof_action=pass:repeatlast=0[picture]`,
@@ -246,7 +301,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         }
         const cues = cutCaptionTrack(cut);
         if (!audioOnly && cues.some((cue) => cue.startMs < length)) {
-            progress("正在合成字幕轨…");
+            progress({ kind: "indeterminate", label: "正在合成字幕轨…" });
             await writeCaptionSequence(encoder, cues, length, frame, signal);
             const index = 1 + sources.length + Number(Boolean(showOverlay));
             inputs.push("-f", "concat", "-safe", "0", "-i", "captions.txt");
@@ -255,7 +310,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         }
         signal.throwIfAborted();
         if (!label.Label) label.Label = "1";
-        const result = await encoder.exec([
+        const args = [
             "-y",
             ...inputs,
             ...(filters.length ? ["-filter_complex", filters.join(";")] : []),
@@ -282,8 +337,10 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             "-movflags",
             "+faststart+use_metadata_tags",
             "cut.mp4",
-        ]);
+        ];
+        const result = await encodeWithCutProgress(encoder, args, audioOnly ? "正在合并音轨…" : "正在合并音轨与画面…", { start: 0, end: length, total: length }, progress, signal);
         if (result !== 0) throw new Error("MP4 封装失败");
+        progress({ kind: "indeterminate", label: "正在校验导出文件…" });
         const { durationMs } = await inspectCutFile(encoder, "cut.mp4");
         if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("无法确认本机导出文件的时长");
         return { blob: new Blob([(await encoder.readFile("cut.mp4")) as BlobPart], { type: audioOnly ? "audio/mp4" : "video/mp4" }), durationMs };

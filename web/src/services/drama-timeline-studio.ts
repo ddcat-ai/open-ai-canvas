@@ -1,6 +1,7 @@
 import { Zip, ZipPassThrough } from "fflate";
 import { CUT_FPS, cutFadeGain, cutFadeWindow, cutFramingAt, cutLayout, cutMotionPoints, cutTransform, overlayPosition, type CutAsset, type CutClip, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { cutAssetBlob } from "./drama-cut-media";
+import type { CutRenderProgress } from "./drama-cut-render";
 import { cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { needsCutMixdown } from "@/lib/drama/cut-audio";
 
@@ -31,7 +32,7 @@ export function hasPartialAudioFade(cut: EpisodeCut) {
     return cut.clips.some((clip) => clip.volume > 0 && timelineFades(clip).partial);
 }
 
-export async function createTimelineStudioProject(cut: EpisodeCut, key: string, ratioId: string, signal: AbortSignal, progress: (text: string) => void) {
+export async function createTimelineStudioProject(cut: EpisodeCut, key: string, ratioId: string, signal: AbortSignal, progress: (state: CutRenderProgress) => void) {
     const mixed = needsCutMixdown(cut) ? (await (await import("./drama-cut-render")).renderEpisodeCut(cut, key, ratioId, signal, progress, true)).blob : null;
     const chunks: Blob[] = [];
     const zip = new Zip((error, bytes) => {
@@ -39,7 +40,7 @@ export async function createTimelineStudioProject(cut: EpisodeCut, key: string, 
         chunks.push(new Blob([bytes as BlobPart]));
     });
     async function pack(asset: Pick<CutAsset, "name" | "origin" | "id">, folder: string, index: number, rendered?: Blob) {
-        progress(`正在打包「${asset.name}」`);
+        progress({ kind: "indeterminate", label: `正在打包「${asset.name}」` });
         const blob = rendered ?? (await cutAssetBlob(asset, key));
         const extension = blob.type.split("/")[1]?.split(";")[0] || "bin";
         const path = `media/${folder}/${index}.${extension.replace(/[^a-z0-9]/gi, "")}`;

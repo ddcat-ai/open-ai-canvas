@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Input, InputNumber } from "antd";
+import { createStore, useStore } from "zustand";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload } from "lucide-react";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -8,12 +9,14 @@ import { cutCaptionTrack, editedCueTrack } from "@/lib/drama/cut-captions";
 import { needsCutMixdown } from "@/lib/drama/cut-audio";
 import { assertCurrentUserSession } from "@/lib/user-scope";
 import { downloadCutFile, importCutFile } from "@/services/drama-cut-media";
+import type { CutRenderProgress } from "@/services/drama-cut-render";
 import { saveDramaFinal, type DramaEpisodeDetail } from "@/services/api/drama";
 import { uploadResourceFile } from "@/services/api/resources";
 import { downloadResource, formatClock, MediaThumb, useResourceMediaUrl } from "../drama-shared";
 import { JianyingDraftPanel } from "./asset-transfer";
 import { CutPreview } from "./cut-preview";
 import { CutStart } from "./cut-start";
+import { CutTaskProgress } from "./cut-task-progress";
 import { CutCueTools } from "./cut-cue-tools";
 import { CutOverlayTools, CutPictureTools } from "./cut-picture-tools";
 import { CutTimeline } from "./cut-timeline";
@@ -65,7 +68,8 @@ export function FinalView({
     const [dock, setDock] = useState<"timeline" | "properties">("timeline");
     const [cueTarget, setCueTarget] = useState<{ id?: string; startMs: number; serial: number }>({ startMs: 0, serial: 0 });
     const cues = useMemo(() => cutCaptionTrack(cut), [cut.captions, cut.clips]);
-    const [operation, setOperation] = useState("");
+    const [progressStore] = useState(() => createStore<CutRenderProgress | null>(() => null));
+    const busy = useStore(progressStore, Boolean);
     const [error, setError] = useState("");
     const [draftOpen, setDraftOpen] = useState(false);
     const [exported, setExported] = useState<{ blob: Blob; fileName: string; revision: number; durationMs: number; uploadKey: string; resourceId?: string } | null>(null);
@@ -85,13 +89,12 @@ export function FinalView({
     const selected = active?.clip;
     const sourceMs = active ? sourceAt(active.clip, position - active.start) : 0;
     const framing = framingPreview ?? (selected ? cutFramingAt(selected, sourceMs) : ORIGINAL_FRAMING);
-    const busy = !!operation;
     const disabled = busy || !editor.ready;
     const stale = editor.sources.filter((item) => item.videoStatus === "stale").length;
     const missing = detail.segments.length - editor.sources.length;
     const hasVideo = duration > 0 || reviewing;
     const loadingCut = !hasVideo && (editor.readingDraft || (!editor.hasDraft && editor.measuring));
-    const saveLabel = operation || (!reviewing && (editor.measuring && !editor.hasDraft && duration > 0 ? `正在读取镜头 ${editor.assets.length} / ${editor.sources.length}` : editor.storageStatus));
+    const saveLabel = !busy && !reviewing && (editor.measuring && !editor.hasDraft && duration > 0 ? `正在读取镜头 ${editor.assets.length} / ${editor.sources.length}` : editor.storageStatus);
     function seek(ms: number) {
         setFramingPreview(null);
         setPreviewChoice("cut");
@@ -142,29 +145,32 @@ export function FinalView({
         setPlaying(false);
         setError(reason instanceof Error ? reason.message : String(reason));
     }
-    async function runTask(label: string, task: (signal: AbortSignal) => Promise<void>) {
+    async function runTask(label: string, task: (signal: AbortSignal, report: (progress: CutRenderProgress) => void) => Promise<void>) {
         if (pending.current) return;
         const controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, editor.session.signal]);
         pending.current = controller;
         setPlaying(false);
         setError("");
-        setOperation(label);
+        progressStore.setState({ kind: "indeterminate", label }, true);
         try {
             assertCurrentUserSession(editor.session);
-            await task(AbortSignal.any([controller.signal, editor.session.signal]));
+            await task(signal, (progress) => {
+                if (!signal.aborted && pending.current === controller) progressStore.setState(progress, true);
+            });
         } catch (reason) {
             if (!controller.signal.aborted) fail(reason);
         } finally {
             pending.current = null;
-            setOperation("");
+            progressStore.setState(null, true);
         }
     }
     function exportCut(format: "mp4" | "timeline" | "storyboard") {
-        void runTask("正在准备本机导出…", async (signal) => {
+        void runTask("正在准备本机导出…", async (signal, report) => {
             const fileBase = `${title}-第${episode.number}集`;
             if (format === "timeline") {
                 const { createTimelineStudioProject, hasPartialAudioFade } = await import("@/services/drama-timeline-studio");
-                const blob = await createTimelineStudioProject(cut, editor.key, aspectRatio, signal, setOperation);
+                const blob = await createTimelineStudioProject(cut, editor.key, aspectRatio, signal, report);
                 signal.throwIfAborted();
                 assertCurrentUserSession(editor.session);
                 downloadCutFile(blob, `${fileBase}-剪辑版.timeline`);
@@ -175,26 +181,32 @@ export function FinalView({
             setExported(null);
             setSaved(false);
             const sequence = format === "storyboard" ? await editor.storyboardCut(signal) : cut;
-            const { blob, durationMs } = await (await import("@/services/drama-cut-render")).renderEpisodeCut(sequence, editor.key, aspectRatio, signal, setOperation);
+            const { blob, durationMs } = await (await import("@/services/drama-cut-render")).renderEpisodeCut(sequence, editor.key, aspectRatio, signal, report);
             signal.throwIfAborted();
             assertCurrentUserSession(editor.session);
             const fileName = `${fileBase}-${format === "storyboard" ? "分镜版" : "剪辑版"}.mp4`;
             downloadCutFile(blob, fileName);
             if (episode.stage === "render" || episode.stage === "done") setExported({ blob, fileName, revision: episode.revision, durationMs, uploadKey: crypto.randomUUID() });
+            else void message.success(`已在本机导出 ${fileName}`);
         });
     }
     function publish() {
         if (!exported) return;
-        void runTask("正在保存本集成片…", async (signal) => {
+        void runTask("正在保存本集成片…", async (signal, report) => {
             let resourceId = exported.resourceId;
             if (exported.revision !== episode.revision && !(resourceId && resourceId === episode.finalResourceId)) throw new Error("本集已修改，请重新导出后保存。");
             if (!resourceId) {
-                const resource = await uploadResourceFile(exported.blob, "video", { fileName: exported.fileName, durationMs: exported.durationMs, expectedUserId: editor.session.userId, signal, idempotencyKey: exported.uploadKey });
+                report({ kind: "indeterminate", label: "正在上传本集成片…" });
+                const resource = await uploadResourceFile(exported.blob, "video", { fileName: exported.fileName, durationMs: exported.durationMs, expectedUserId: editor.session.userId, signal, idempotencyKey: exported.uploadKey }, (loaded, total) => {
+                    if (loaded < total) report({ kind: "determinate", label: "正在上传本集成片…", percent: Math.floor((loaded / total) * 100) });
+                    else report({ kind: "indeterminate", label: "正在等待上传确认…" });
+                });
                 resourceId = resource.id;
                 setExported({ ...exported, resourceId });
             }
             signal.throwIfAborted();
             assertCurrentUserSession(editor.session);
+            report({ kind: "indeterminate", label: "正在登记本集成片…" });
             await saveDramaFinal(projectId, episode.id, resourceId, exported.revision, signal);
             setExported(null);
             setSaved(true);
@@ -308,7 +320,7 @@ export function FinalView({
                                 <Button size="small" disabled={disabled} icon={<FileVideo />} aria-label="下载工程" title="下载工程" onClick={() => exportCut("timeline")}>
                                     <span className="cut-action-label">下载工程</span>
                                 </Button>
-                                <Button size="small" type="primary" disabled={disabled} loading={busy} icon={<ArrowDownToLine />} onClick={() => exportCut("mp4")}>
+                                <Button size="small" type="primary" disabled={disabled} icon={<ArrowDownToLine />} onClick={() => exportCut("mp4")}>
                                     本机导出 MP4
                                 </Button>
                             </>
@@ -316,11 +328,7 @@ export function FinalView({
                     </div>
                 )}
             </header>
-            {busy && (
-                <Button size="small" onClick={() => pending.current?.abort()}>
-                    取消操作
-                </Button>
-            )}
+            <CutTaskProgress store={progressStore} onCancel={() => pending.current?.abort()} />
             {exported && (
                 <div className="cut-actions" role="status">
                     <span>已在本机导出 {exported.fileName}</span>
@@ -540,8 +548,8 @@ export function FinalView({
                                                 setMixPreview(null);
                                                 return;
                                             }
-                                            void runTask("正在渲染混音试听…", async (signal) => {
-                                                const { blob } = await (await import("@/services/drama-cut-render")).renderEpisodeCut(cut, editor.key, aspectRatio, signal, setOperation, true);
+                                            void runTask("正在渲染混音试听…", async (signal, report) => {
+                                                const { blob } = await (await import("@/services/drama-cut-render")).renderEpisodeCut(cut, editor.key, aspectRatio, signal, report, true);
                                                 signal.throwIfAborted();
                                                 setMixPreview({ cut, url: URL.createObjectURL(blob) });
                                                 if (position >= duration) seek(0);
