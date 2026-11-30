@@ -452,7 +452,8 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 资源展示、播放、下载、复制地址和模型输入统一消费资源访问合同，不在客户端通过 `direct=1`、`proxy=1` 或存储厂商规则选择出口。
 
-- `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。`purpose` 支持 `display`、`copy`、`download`、`browser-process`、`provider-input`；`variant` 支持 `original`、`playback`、`thumbnail`（缩略图未生成前回落原件，`fallbackReason` 为 `thumbnail_not_ready`）。每项独立返回 `access` 或结构化 `error`。
+- `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。浏览器用途包括 `display`、`copy`、`download`、`browser-process`、`ecommerce-export`，`provider-input` 由服务端使用。`variant` 支持 `original`、`playback`、`thumbnail`。每项独立返回 `access` 或结构化 `error`。
+- `display` 请求 `thumbnail` 时，就绪的派生图返回 `actualVariant=thumbnail`。JPEG、PNG 和 WebP 在首次访问时按需生成最长边 512 像素的 JPEG，每个后端实例最多同时处理两张。生成期间响应提供原图地址、`fallbackReason=thumbnail_processing` 和建议的 `refreshAt`。队列满时返回 `thumbnail_queue_full`。分镜卡片在可见时按建议时间有限次复查，再使用可用地址。尺寸和体积已足够小、超出解码限制或生成失败时使用原图。下载和模型输入使用原件。
 - `access.delivery` 为 `cdn`、`origin`、`platform-local` 或 `platform-proxy`。媒体配置了可用 CDN 时返回 CDN 地址；OSS 源站签名是源站直连，不等于 CDN。媒体的 `requireCDN` 开启且 CDN 鉴权不完整时失败，不静默回源。浏览器媒体的展示、复制、下载和本地处理不使用 `platform-proxy`，正文由 OSS/CDN 直接发送；`allowPrivateProxy` 允许服务端在 `provider-input` 场景读取私有媒体源站。非媒体附件始终通过平台控制响应头，不受上述媒体直连规则影响。
 - 绑定历史存储位置的资源仍使用原位置和凭据；provider、Endpoint、Bucket 与当前配置一致时，平台资源沿用管理员当前的 CDN 域名、鉴权和回退策略，个人资源沿用个人当前策略。此规则同时适用于展示、复制、下载、本地处理与模型输入，个人配置不会覆盖平台资源的 CDN 出口。
 - `expiresAt` / `refreshAt` 只描述当前授权有效期。有效期来自后台「资源与请求策略」（`provider-input` 与其余签名访问分别配置，默认均为 4 小时）；公开 CDN 可没有 `expiresAt`。签名地址不写入画布或服务端持久化内容。
@@ -468,7 +469,7 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 ## 画布资源完整性与 operations 写入
 
-`PATCH /canvas-projects/:id/operations` 每次接受 1–500 条操作。前端超限变更按原顺序分批提交，每批发送前保存准确的请求 ID、请求正文和未提交操作；只有全部确认并读回后，界面才标记整份画布已保存。响应丢失时重放同一批 ID 和正文，依靠服务端事务回执去重；冲突停止在当前批，不放宽字段基线。大变更由多笔事务组成，中途失败可能已有部分批次落库，本地仍保留完整待提交快照与后续操作，不能将部分成功显示成全部完成。
+`PATCH /canvas-projects/:id/operations` 每次接受 1–500 条操作。单份画布 JSON 的大小按账号结构化数据总配额管理，媒体文件仍须单独上传。操作请求体按该配额的两倍加 1 MiB 接收，以容纳修改前后的字段值。前端超限变更按原顺序分批提交，每批发送前保存准确的请求 ID、请求正文和未提交操作；只有全部确认并读回后，界面才标记整份画布已保存。响应丢失时重放同一批 ID 和正文，依靠服务端事务回执去重；冲突停止在当前批，不放宽字段基线。大变更由多笔事务组成，中途失败可能已有部分批次落库，本地仍保留完整待提交快照与后续操作，不能将部分成功显示成全部完成。
 
 画布 operations 应用前校验当前文档中的资源引用；引用须属于当前用户且处于 `ready`。引用收集器递归遍历受支持的资源字段，因此 `nodes[节点 ID].metadata.videoPreview.storageKey` 等嵌套派生封面也会参与检查。对于已有画布，仅当旧文档与待保存文档在相同 JSON 路径保留同一资源 ID，且数据库中该资源记录已被彻底删除时，operations 会解除这条失效引用；主媒体失效时保留节点、提示词和布局并清理任务恢复绑定，共享的就绪资源则可重绑到同用户仍持有它的素材。新加或移动的失效引用、仍存在但不属于当前用户或未就绪的资源继续严格拒绝。
 
@@ -1268,8 +1269,9 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| `GET /dramas/:id/jobs?limit` | 最近的调度工作（类型、状态、错误、实际花费、重试次数、入队/开始/结束时间） |
+| `GET /dramas/:id/jobs?limit` | 调度工作（类型、状态、错误、实际花费、重试次数、入队/开始/结束时间）。优先返回仍活跃的作业。`cancelable` 表示当前可撤出队列。 |
 | `GET /dramas/:id/jobs/:jobId` | 单项工作详情：历次提交（最新在前），每次含任务状态、模型、请求参数白名单（尺寸、时长、是否同步生成声音等，不含渠道配置）、提示词、错误、花费与产出资源；只限作品所有者 |
+| `POST /dramas/:id/jobs/:jobId/cancel` | 作品所有者可撤出尚未派发的作业，或已绑定但仍在下游队列且未向上游提交的生成任务。撤出后释放关联任务冻结的积分，返回 `status=canceled` 的作业并保留历史。作业已离开队列时返回 409 `drama_job_not_cancelable`。 |
 | `GET /dramas/:id/episodes/:episodeId` | 单集详情：镜头脚本、剧情段、改编来源章节、进行中的工作与 `scriptJob`。有镜头且原文章节不与其他集共用时附 `dialogueCheck`。`sourceLines` 按原文出现次数计数，`missingCount` 和 `missing` 给出按顺序及明确说话人未匹配的句数和前 30 句。核对忽略标点与空白，支持角色别名及同一说话人的跨镜拆句。原分镜无法核对时 `issue` 说明原因。每个剧情段含 `videoPrompt`（生效内容，手动改写优先）、`generated`、`custom`、`promptStatus`、`videoStatus`、`videoResourceId`、`tailFrameResourceId`、`videoModel`、`promptJob` / `videoJob`，以及 `request`：生成本段视频时实际发送的生成方式 `operation`、秒数、模型上限、作品画幅 `aspectRatio` 与实际画面参数（`size` 或 `resolution`，见“剧情段视频画面”）、是否同步生成声音 `generateAudio`、首帧（`firstFrameResourceId`，上一段未生成时 `firstFramePending=true`）、参考图列表（编号、类型、名称、资源、是否随请求发送）、追加在提示词开头的 `header` 与限制说明 `warning`（模型不支持参考图生视频、退到文生视频时写明“只按文字设定”；给不出作品画幅时写明原因）；与提交时同一函数计算 |
 | `POST /dramas/:id/episodes` | 新增一集 `{ title, text, sourceFormat, anchorEpisodeId?, position? }`：原文直接成为新的一集（≤ 1.2 万字），已有集的内容不受影响。不传 `anchorEpisodeId` 时追加到末尾；传了按 `position`（`before` / `after`）插到那一集之前或之后，后续集号顺延，新原文插到锚点集章节的前后，之后的章节与造型默认适用章节号一起后移。标题留空时取“第 N 集”，集号顺延时仍是默认标题的集与以“第 N 集”开头的作业标签一起改号。仍有章节等待分集规划、`position` 无效时返回 400，锚点集不存在返回 404。插入期间持有调度循环的作品租约，最多等 10 秒，拿不到返回 409。已完成的作品回到制作中，暂停中的保持暂停。返回新集详情 |
 | `DELETE /dramas/:id/episodes/:episodeId?confirm` | 删除一集：镜头、剧情段、段视频与成片的版本记录和本集调度作业一并删除，后续集号前移一位（默认标题与作业标签同步改号）；只属于这一集的章节退回预留状态（原文保留，可在原著目录重新加入制作），规划游标按已加入制作的章节数重算。本集生成过视频（成片、当前段视频、段视频或成片的历史版本、成功的段视频或合成作业）时 `confirm` 必须是“第 N 集”（不计空白），缺少或不一致返回 409 `drama_episode_confirm_required`，`details.confirmText` 是当前应输入的文字。仍有已提交的生成任务在进行时返回 409；作品只剩这一集或仍有章节在分集规划时返回 400。删除期间持有调度租约，规则同插入。返回 `{ deleted: true }` |
@@ -1279,7 +1281,7 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 | `PUT /dramas/:id/episodes/:episodeId/final` | 浏览器本机导出后，用户可选择上传，再以 `{ resourceId, revision }` 登记本人的 MP4。`render` 表示待本机合成，作品可返回 `edit_final` 与目标集。`render` 或 `done` 的集可保存成片。保存原子追加历史版本、更新成片引用和资源时长、递增版本，返回更新后的集。版本冲突返回 409。已有 `composeJob` 供查看历史记录。 |
 | `POST /dramas/:id/episodes/:episodeId/segments/prompts` | `{ segments: number[] }` 让文本模型（重新）撰写这些剧情段的完整视频提示词，正在撰写的段跳过；返回 `{ queued }` |
 | `PATCH /dramas/:id/episodes/:episodeId/segments/:index` | 保存剧情段视频提示词改写 `{ videoPromptOverride }`，最多 12000 字，空串恢复为模型撰写的版本；正文里的参考图引用统一写作“参考图N”（“@参考图N”“参考图 N”保存时归一，模型撰写的提示词同样归一）。段视图 `request.unknownReferences` 列出正文里编号超出本段参考图数量的引用，此时 `request.warning` 说明原因，生成本段视频被拒绝；本段与后续已生成的段视频标记过期。也可以 `{ referenceCastIds: string[] }` 手动指定本段参考图（本作品的设定 ID，最多 20 个，顺序即“参考图N”编号，空数组表示不发参考图），或 `{ autoReferences: true }` 恢复按镜头自动取；参考图变化时模型撰写的提示词标记过期、视频过期。段视图的 `referenceMode` 为 auto/custom，`request` 附 `referenceCapacity`（本段最多发送张数，已扣除首帧并受每段上限约束）、`modelMaxImages` 与 `referenceLimited` |
-| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。提示词缺失或过期、视频正在生成时返回 400。样片模式下第 1 集样片确认前，其他集返回 400。尾帧续接模式从第 2 段起等待上一段最后一帧。返回 `{ queued }` |
+| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。`onlySelected=true` 仅放行指定段及所需参考图。请求段缺少可用提示词或视频正在排队或生成时返回 400。样片模式下第 1 集样片确认前，其他集返回 400。尾帧续接模式从第 2 段起等待上一段最后一帧。返回 `{ queued }` |
 | `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | 段视频已生成、结果回写（如抽尾帧）失败时，只重放该段最近一次已成功的生成结果，沿用原订单。作品暂停时也可重处理该段。返回 `{ reprocessing: true }`。段视频不是 failed、没有已入库视频或最近一次作业不可重放时返回 400。段视图的 `videoReprocessable` 为 true 时可调用 |
 | `POST /dramas/:id/shots/:shotId/insert` · `DELETE /dramas/:id/shots/:shotId` | `{ position: "before" \| "after" }` 在镜头前后插入空镜头（沿用场景与出场角色、归入同一剧情段，本段合计不能超过视频模型单次上限）/ 删除镜头（剧情段唯一的镜头不能删）；本段提示词与视频标记过期 |
 | `PATCH /dramas/:id/shots/:shotId` | 修改镜头脚本：说话人、台词（≤ 500 字）、动作、景别、运镜、起幅画面、运动描述、转场、时长（1–60 秒，且本段合计不超过视频模型单次上限）；所在段的提示词改写被清空、视频标记过期；已写好的提示词标记过期，尚未写完的退回待撰写并自动按新镜头重写 |

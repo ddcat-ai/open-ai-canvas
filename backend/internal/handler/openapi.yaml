@@ -415,6 +415,19 @@ paths:
       tags: [dramas]
       summary: 按类别重试全剧失败参考图或分镜视频
       responses: *dramaRetryResponses
+  /dramas/{id}/jobs/{jobId}/cancel:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: jobId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 撤出排队中的作业
+      description: 仅作品所有者可撤出尚未派发的作业或绑定了仍在队列且未向上游提交的生成任务。已取消的作业保留在历史中，重复取消返回同一状态。
+      responses:
+        "200": { description: 业务信封的 data 为状态 canceled 的作业 }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: 作业已离开队列，reason 为 drama_job_not_cancelable }
   /dramas/{id}/episodes/{episodeId}/approve:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -463,6 +476,37 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/episodes/{episodeId}/segments/generate:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 请求指定剧情段生成视频
+      description: 逐段检查有效提示词、当前生成状态和模型规格。样片确认、整集重写审阅与尾帧依赖按作品设置执行。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [segments]
+              properties:
+                segments: { type: array, minItems: 1, maxItems: 240, items: { type: integer, minimum: 0 } }
+                videoModel:
+                  type: object
+                  description: 当前账号可用的视频模型，可以选择逻辑模型或系统渠道模型。传空对象恢复作品默认模型。
+                  properties:
+                    logicalModelId: { type: string }
+                    channelId: { type: string }
+                    modelKey: { type: string }
+                onlySelected: { type: boolean, default: false, description: 仅放行所选段及所需参考图 }
+      responses:
+        "200": { description: 业务信封的 data.queued 为本次入队段数 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/final:
@@ -4820,7 +4864,7 @@ paths:
     post:
       tags: [resources]
       summary: 批量签发当前用户资源访问描述
-      description: 统一处理展示、下载、复制、浏览器字节处理和模型输入；客户端不能通过查询参数选择 direct/proxy。每项独立成功或失败。
+      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。
       requestBody:
         required: true
         content:
@@ -4843,14 +4887,14 @@ paths:
                           copy,
                           download,
                           browser-process,
-                          provider-input,
+                          ecommerce-export,
                         ],
                       default: display,
                     }
                   variant:
                     {
                       type: string,
-                      enum: [original, playback],
+                      enum: [original, playback, thumbnail],
                       default: original,
                     }
       responses:
@@ -4877,7 +4921,7 @@ paths:
         - in: query
           name: variant
           schema:
-            { type: string, enum: [original, playback], default: original }
+            { type: string, enum: [original, playback, thumbnail], default: original }
         - in: query
           name: purpose
           schema:
@@ -6068,13 +6112,14 @@ components:
           items: { $ref: "#/components/schemas/RequestProtocolBinding" }
     RequestProtocolView:
       type: object
-      required: [id, providerId, version, sha256, source, readOnly, enabled, updatedAt, manifest, bindings, releases]
+      required: [id, providerId, version, sha256, source, upstreamKind, readOnly, enabled, updatedAt, manifest, bindings, releases]
       properties:
         id: { type: string }
         providerId: { type: string }
         version: { type: string }
         sha256: { type: string }
         source: { type: string }
+        upstreamKind: { type: string, enum: [official, relay], default: relay }
         readOnly: { type: boolean }
         enabled: { type: boolean }
         updatedAt: { type: string, format: date-time }
