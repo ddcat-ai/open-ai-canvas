@@ -5,6 +5,10 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 对外模型 API
+
+对外模型调用使用独立 Bearer Key。签发、列出和吊销 Key 使用站内登录 Cookie。请求参数、异步响应和 curl 示例见[对外模型 API 与 API Key](./external-model-api)。
+
 ## 团队空间
 
 以下接口均在 `/api` 下，使用登录 Cookie。`teamId`、`membershipId`、素材 ID 只用于定位；操作权限由服务端根据当前账号及其有效成员关系决定。成员不能访问其他团队或冒用所有者，待处理邀请不授予读取权限。
