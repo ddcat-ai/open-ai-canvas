@@ -139,6 +139,7 @@ test("插件中心收到 permissions 为 null 的后端插件时正常渲染列�
 
     const openDetails = host.querySelector<HTMLButtonElement>('button[aria-label="查看自定义视频请求协议文档"]');
     expect(openDetails).not.toBeNull();
+    expect(openDetails?.textContent).toContain("中转");
     await act(async () => openDetails!.click());
     expect(document.body.textContent).toContain("能力：未声明");
 });
@@ -171,4 +172,35 @@ test("管理后台可进入请求协议工作台，权限为空的插件可从�
     const drawer = document.querySelector('[role="dialog"]');
     expect(drawer?.textContent).toContain("自定义视频请求协议");
     expect(drawer?.textContent).toContain("未声明权限");
+    expect(drawer?.textContent).toContain("中转");
+});
+
+test("插件中心按协议上游筛选，缺省协议归入中转", async () => {
+    const official = {
+        ...customProtocolWithNullPermissions,
+        source: "official",
+        manifest: { ...customProtocolWithNullPermissions.manifest, id: "kling-video", name: "Kling Video", upstreamKind: "official" },
+    };
+    request.mockImplementation((async () => ({ data: { code: 0, data: { plugins: [official, customProtocolWithNullPermissions], states: {} }, msg: "ok" }, status: 200, headers: {} })) as typeof apiClient.request);
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <App>
+                    <PluginsPage />
+                </App>
+            </MemoryRouter>,
+        ),
+    );
+    const filter = host.querySelector<HTMLElement>('[aria-label="按协议上游筛选"]')!;
+    for (const [label, visible, hidden] of [
+        ["官方", "Kling Video", "自定义视频请求协议"],
+        ["中转", "自定义视频请求协议", "Kling Video"],
+    ]) {
+        await act(async () => filter.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+        const option = [...document.querySelectorAll<HTMLElement>(".ant-select-item-option")].find((item) => item.textContent?.trim() === label);
+        expect(option).toBeDefined();
+        await act(async () => option!.click());
+        expect(host.querySelector(`button[aria-label="查看${visible}文档"]`)?.textContent).toContain(label);
+        expect(host.querySelector(`button[aria-label="查看${hidden}文档"]`)).toBeNull();
+    }
 });

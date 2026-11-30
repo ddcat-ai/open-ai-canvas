@@ -34,6 +34,18 @@ type ManifestUpload struct {
 	ID    any      `json:"id"`
 }
 
+type ManifestReceipt struct {
+	ManifestOperation
+	ReceiptPolicy
+	TaskID any `json:"taskId"`
+	State  any `json:"state"`
+}
+
+type ReceiptPolicy struct {
+	PendingConflictCode string `json:"pendingConflictCode,omitempty"`
+	RetryAfterNotFound  bool   `json:"retryAfterNotFound,omitempty"`
+}
+
 type ManifestFilePart struct {
 	Name     string `json:"name"`
 	Source   any    `json:"source"`
@@ -350,6 +362,14 @@ func ValidateManifest(manifest Manifest) error {
 		if err := validateManifestOperation(provider.Create, false); err != nil {
 			return fmt.Errorf("provider %q create operation: %w", provider.ID, err)
 		}
+		if receipt := provider.Receipt; receipt != nil {
+			if !provider.IdempotentCreate || provider.Poll == nil || !strings.EqualFold(receipt.Method, http.MethodGet) || receipt.TaskID == nil || receipt.State == nil {
+				return fmt.Errorf("provider %q receipt requires idempotentCreate, poll, GET, taskId and state mappings", provider.ID)
+			}
+			if err := validateManifestOperation(receipt.ManifestOperation, false); err != nil {
+				return fmt.Errorf("provider %q receipt operation: %w", provider.ID, err)
+			}
+		}
 		if provider.Agent != nil {
 			if err := validateManifestOperation(*provider.Agent, false); err != nil {
 				return fmt.Errorf("provider %q agent operation: %w", provider.ID, err)
@@ -547,6 +567,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.Kind = provider.Kind
 	manifest.Metadata.Execution = manifest.Runtime.Backend
 	manifest.Create = provider.Create
+	manifest.Receipt = provider.Receipt
 	manifest.Upload = provider.Upload
 	manifest.Agent = provider.Agent
 	manifest.Poll = provider.Poll

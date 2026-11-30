@@ -39,8 +39,9 @@ const (
 )
 
 type videoPollOutcome struct {
-	Done   bool
-	Result map[string]interface{}
+	Done       bool
+	Result     map[string]interface{}
+	RetryAfter time.Duration
 }
 
 type videoDownloadError struct {
@@ -129,7 +130,7 @@ func runVideoPollLoop(ctx context.Context, taskID string, policy videoPollPolicy
 		notFoundMisses = 0
 		malformedResponses = 0
 		transientFailures = 0
-		nextDelay = policy.PendingInterval
+		nextDelay = max(policy.PendingInterval, outcome.RetryAfter)
 		if retrying {
 			retrying = false
 			policy.Notify(ctx, taskID, videoPollEventRecovered, nil)

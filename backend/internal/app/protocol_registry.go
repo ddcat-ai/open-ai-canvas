@@ -17,6 +17,7 @@ type PluginProviderCatalogItem struct {
 	Version           string                      `json:"version"`
 	Name              string                      `json:"name"`
 	Vendor            string                      `json:"vendor"`
+	UpstreamKind      string                      `json:"upstreamKind"`
 	Categories        []protocol.Capability       `json:"categories"`
 	Scopes            []protocol.Surface          `json:"scopes"`
 	Kind              protocol.ProviderKind       `json:"kind,omitempty"`
@@ -51,13 +52,16 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 	wantCapability := protocol.Capability(strings.TrimSpace(capability))
 	items := make([]PluginProviderCatalogItem, 0)
 	registry := s.protocolRegistry()
+	sourceByPluginID := make(map[string]string)
 	for _, plugin := range s.Plugins() {
+		sourceByPluginID[plugin.Manifest.ID] = plugin.Source
 		for _, provider := range plugin.Manifest.Contributes.Providers {
 			if !containsPluginSurface(provider.Scopes, wantScope) || (wantCapability != "" && !containsPluginCapability(provider.Capabilities, wantCapability)) {
 				continue
 			}
 			item := PluginProviderCatalogItem{ID: provider.ID, Version: plugin.Manifest.Version, Name: provider.Label, Vendor: plugin.Manifest.Author, Categories: provider.Capabilities, Scopes: provider.Scopes, BaseURL: provider.BaseURL, Enabled: plugin.Status == "enabled", UnavailableReason: plugin.Error, Parameters: provider.Parameters, Workflows: workflowsForProvider(plugin.Manifest.Contributes.Workflows, provider.ID)}
 			item.Create, item.Poll, item.ContentType = operationSummary(provider.Create), operationSummaryPtr(provider.Poll), provider.Create.ContentType
+			item.UpstreamKind = plugin.Manifest.UpstreamKind
 			item.ImageParameters = provider.ImageParameters
 			item.Kind = provider.Kind
 			// The registry metadata is the canonical provider projection. This keeps
@@ -90,7 +94,7 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 				if !exists {
 					index = len(items)
 					byID[id] = index
-					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true})
+					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true, UpstreamKind: protocolUpstreamKind(release.PluginID, sourceByPluginID[release.PluginID])})
 				}
 				option := providerReleaseOption{ProviderRelease: release, Create: info.Create, Poll: info.Poll, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
 				items[index].Releases = append(items[index].Releases, option)

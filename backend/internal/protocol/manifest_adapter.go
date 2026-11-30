@@ -29,6 +29,44 @@ func (a manifestAdapter) AgentAvailable() bool {
 
 func (a manifestAdapter) ResultAvailable() bool { return a.manifest.ResultOperation != nil }
 
+func (a manifestAdapter) ReceiptPolicy() *ReceiptPolicy {
+	if a.manifest.Receipt == nil {
+		return nil
+	}
+	return &a.manifest.Receipt.ReceiptPolicy
+}
+
+func (a manifestAdapter) BuildReceipt(_ context.Context, c RequestContext) (RequestSpec, error) {
+	if a.manifest.Receipt == nil {
+		return RequestSpec{}, fmt.Errorf("protocol %s has no receipt operation", a.manifest.Metadata.ID)
+	}
+	return buildManifestOperation(a.manifest.Receipt.ManifestOperation, a.manifest.Auth, c.Request, "")
+}
+
+func (a manifestAdapter) ParseReceipt(_ context.Context, body []byte) (ReceiptResult, error) {
+	if a.manifest.Receipt == nil {
+		return ReceiptResult{}, fmt.Errorf("protocol %s has no receipt operation", a.manifest.Metadata.ID)
+	}
+	payload, err := decodeObject(body)
+	if err != nil {
+		return ReceiptResult{}, err
+	}
+	env := map[string]any{"response": payload}
+	state := manifestResponseString(a.manifest.Receipt.State, env)
+	switch state {
+	case ReceiptProcessing, ReceiptRejected:
+		return ReceiptResult{State: state}, nil
+	case ReceiptAccepted:
+		id := manifestResponseString(a.manifest.Receipt.TaskID, env)
+		if id == "" {
+			return ReceiptResult{}, fmt.Errorf("上游已受理的回执缺少任务 ID")
+		}
+		return ReceiptResult{State: state, TaskID: id}, nil
+	default:
+		return ReceiptResult{}, fmt.Errorf("上游回执未返回可识别的受理状态")
+	}
+}
+
 func (a manifestAdapter) UploadKinds() []string {
 	if a.manifest.Upload == nil {
 		return nil

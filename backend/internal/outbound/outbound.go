@@ -520,8 +520,12 @@ func blockedCustomRelayIP(ip net.IP) bool {
 }
 
 func IsPublicHTTPSMediaURL(raw string) bool {
+	return IsPublicMediaURL(raw, false)
+}
+
+func IsPublicMediaURL(raw string, allowHTTP bool) bool {
 	parsed, err := url.ParseRequestURI(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil {
+	if err != nil || parsed.User != nil || (parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http")) {
 		return false
 	}
 	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))

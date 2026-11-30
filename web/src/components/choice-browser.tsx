@@ -6,6 +6,7 @@ import "./choice-browser.css";
 export type BrowserChoice = {
     value: string;
     label: string;
+    badge?: ReactNode;
     subtitle?: string;
     vendor?: string;
     searchText?: string;
@@ -58,7 +59,9 @@ export function ChoiceBrowser({
                         {visible.map((option) => (
                             <label key={option.value} className="choice-browser-option" data-selected={option.value === value}>
                                 <span className="choice-browser-main">
-                                    <strong>{option.label}</strong>
+                                    <strong>
+                                        {option.label} {option.badge}
+                                    </strong>
                                     <span title={option.subtitle}>{option.subtitle}</span>
                                 </span>
                                 <span className="choice-browser-vendor" title={option.vendor}>

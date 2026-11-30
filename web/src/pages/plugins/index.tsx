@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { EmptyState } from "@/components/ui/product/empty-state";
+import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
+import { protocolUpstreamKind, protocolUpstreamLabels, type ProtocolUpstreamKind } from "@/lib/plugins/protocol-upstream";
 import { PageHeader } from "@/components/layout/workspace-page";
 import { listRegisteredPlugins } from "@/lib/plugins/plugin-registry";
 import { pluginMatchesSearch } from "@/lib/plugins/plugin-search";
@@ -91,6 +93,7 @@ export default function PluginsPage() {
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
     const [trustFilter, setTrustFilter] = useState<"all" | "trusted">("all");
+    const [upstreamFilter, setUpstreamFilter] = useState<"all" | ProtocolUpstreamKind>("all");
     const [eagleBaseUrl, setEagleBaseUrl] = useState("http://localhost:41595");
     const [eagleAutoUploadGenerated, setEagleAutoUploadGenerated] = useState(false);
     const [eagleGeneratedFolderId, setEagleGeneratedFolderId] = useState("");
@@ -148,13 +151,14 @@ export default function PluginsPage() {
             const enabled = state?.effectiveEnabled ?? Boolean(installation?.enabled);
             const manifest = plugin.manifest;
             if (!pluginMatchesSearch(manifest, search)) return false;
+            if (upstreamFilter !== "all" && (!manifest.contributes?.providers?.length || protocolUpstreamKind(manifest.upstreamKind) !== upstreamFilter)) return false;
             if (categoryFilter !== "all" && !pluginMatchesCategory(manifest, categoryFilter)) return false;
             if (trustFilter === "trusted" && !manifest.trusted) return false;
             if (statusFilter === "enabled" && !enabled) return false;
             if (statusFilter === "disabled" && enabled) return false;
             return true;
         });
-    }, [backendPluginById, categoryFilter, features.systemPluginsVisibleToUsers, installations, pluginStates, registeredPlugins, search, statusFilter, trustFilter, user?.role]);
+    }, [backendPluginById, categoryFilter, features.systemPluginsVisibleToUsers, installations, pluginStates, registeredPlugins, search, statusFilter, trustFilter, upstreamFilter, user?.role]);
 
     const pluginSections = useMemo(
         () =>
@@ -322,6 +326,17 @@ export default function PluginsPage() {
                                 onChange={(value) => setTrustFilter(value as "all" | "trusted")}
                                 aria-label="按来源筛选"
                             />
+                            <Select
+                                className="plugins-filter"
+                                value={upstreamFilter}
+                                options={[
+                                    { value: "all", label: "全部协议上游" },
+                                    { value: "official", label: protocolUpstreamLabels.official },
+                                    { value: "relay", label: protocolUpstreamLabels.relay },
+                                ]}
+                                onChange={setUpstreamFilter}
+                                ariaLabel="按协议上游筛选"
+                            />
                         </CollectionToolbar>
 
                         {filteredPlugins.length ? (
@@ -378,6 +393,7 @@ export default function PluginsPage() {
                                                                                 <span className="plugin-version">v{plugin.manifest.version}</span>
                                                                             </div>
                                                                             <div className="plugin-card-labels">
+                                                                                {Boolean(plugin.manifest.contributes?.providers?.length) && <ProtocolUpstreamTag kind={plugin.manifest.upstreamKind} />}
                                                                                 <span className={`plugin-source-label${sourceLabel === "系统插件" ? " is-system" : ""}`}>{sourceLabel}</span>
                                                                                 {trusted ? (
                                                                                     <span className="plugin-trust-label">
@@ -480,6 +496,7 @@ export default function PluginsPage() {
                                             setCategoryFilter("all");
                                             setStatusFilter("all");
                                             setTrustFilter("all");
+                                            setUpstreamFilter("all");
                                         }}
                                     >
                                         清除筛选

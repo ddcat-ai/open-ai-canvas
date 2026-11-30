@@ -1,5 +1,16 @@
 [
   {
+    "provider": "video-order-v1", "models": ["*"],
+    "video": {
+      "references":{"promptMaxChars":10000,"minImages":0,"maxImages":9,"maxImageBytes":0,"maxVideos":3,"maxVideoBytes":0,"maxAudios":3,"maxAudioBytes":0},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["16:9","9:16","4:3","3:4","1:1"],"defaultRatio":"16:9",
+      "resolutions":["480p","720p"],"defaultResolution":"480p",
+      "generateAudio":{"supported":false,"default":false},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","reference_to_video","audio_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
     "provider": "dashscope-wan3-video", "models": ["", "wan3.0-video", "wan3.0-video-prime"],
     "video": {
       "references": {"promptMaxChars":20000,"minImages":0,"maxImages":10,"maxImageBytes":20000000,"maxVideos":5,"maxVideoBytes":100000000,"maxTotalVideoDurationSeconds":15,"maxAudios":5,"maxAudioBytes":15000000,"maxTotalAudioDurationSeconds":15},

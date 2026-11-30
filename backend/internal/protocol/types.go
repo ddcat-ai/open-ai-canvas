@@ -247,6 +247,7 @@ type Manifest struct {
 	// They are never serialized; provider execution is described only under
 	// contributes.providers.
 	Create          ManifestOperation      `json:"-"`
+	Receipt         *ManifestReceipt       `json:"-"`
 	Upload          *ManifestUpload        `json:"-"`
 	Agent           *ManifestOperation     `json:"-"`
 	Poll            *ManifestOperation     `json:"-"`
@@ -406,6 +407,7 @@ type ManifestProvider struct {
 	Validations             []ManifestValidation        `json:"validations,omitempty"`
 	RequestBindings         []ManifestBinding           `json:"requestBindings,omitempty"`
 	Create                  ManifestOperation           `json:"create"`
+	Receipt                 *ManifestReceipt            `json:"receipt,omitempty"`
 	Upload                  *ManifestUpload             `json:"upload,omitempty"`
 	Agent                   *ManifestOperation          `json:"agent,omitempty"`
 	Poll                    *ManifestOperation          `json:"poll,omitempty"`

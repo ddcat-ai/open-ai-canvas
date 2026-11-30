@@ -55,6 +55,7 @@ type PluginManifestView struct {
 	Author        string                         `json:"author,omitempty"`
 	Permissions   []string                       `json:"permissions"`
 	Trusted       bool                           `json:"trusted"`
+	UpstreamKind  string                         `json:"upstreamKind,omitempty"`
 	Runtime       protocol.ManifestRuntime       `json:"runtime,omitempty"`
 	Configuration protocol.ManifestConfiguration `json:"configuration,omitempty"`
 	Contributes   protocol.ManifestContributions `json:"contributes"`
@@ -1045,11 +1046,15 @@ func pluginManifestView(raw []byte, metadata protocol.Metadata, source string) P
 			manifest.Contributes.Providers[index].Scopes = []protocol.Surface{}
 		}
 	}
+	var upstreamKind string
+	if len(manifest.Contributes.Providers) > 0 {
+		upstreamKind = protocolUpstreamKind(metadata.ID, source)
+	}
 	return PluginManifestView{
 		ID: metadata.ID, Name: metadata.Name, Version: metadata.Version, APIVersion: manifest.APIVersion, Entry: manifest.Entry, Surfaces: manifest.Surfaces,
 		Description: metadata.Description, Documentation: metadata.Documentation, Author: metadata.Vendor,
 		Permissions: permissions, Trusted: isBuiltInPluginSource(source), Runtime: manifest.Runtime,
-		Configuration: manifest.Configuration, Contributes: manifest.Contributes,
+		Configuration: manifest.Configuration, Contributes: manifest.Contributes, UpstreamKind: upstreamKind,
 	}
 }
 

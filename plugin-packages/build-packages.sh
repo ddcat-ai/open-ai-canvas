@@ -15,7 +15,7 @@ package_plugin() {
   rm -f "$temporary_file"
   (
     cd "$package_dir"
-    if [ "$package_id" = kling-v4-official ] || [ "$package_id" = manchuang-seedance ]; then
+    if [ "$package_id" = kling-v4-official ] || [ "$package_id" = manchuang-seedance ] || [ "$package_id" = naonao ] || [ "$package_id" = video-order-v1 ]; then
       stage=$(mktemp -d)
       trap 'rm -rf "$stage"' EXIT
       cp -R manifest.json README.md docs "$stage/"

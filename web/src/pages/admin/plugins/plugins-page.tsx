@@ -15,6 +15,7 @@ import { isOfficialApplicationPluginId } from "@/lib/plugins/official-applicatio
 import { listRegisteredPlugins } from "@/lib/plugins/plugin-registry";
 import { fetchAdminPlugins, setPluginPlatformAvailability, uninstallPlugin, uploadPlugin, type AdminPluginState, type BackendPlugin, type PluginManagement } from "@/services/api/plugins";
 import { UploadPluginModal } from "@/pages/plugins/plugin-documentation-modals";
+import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
 
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty } from "../components/admin-ui";
@@ -161,6 +162,7 @@ export default function AdminPluginsPage() {
             render: (_, item) => (
                 <div className="flex flex-wrap items-center gap-1">
                     <AdminFieldTag>{managementLabel(item.management)}</AdminFieldTag>
+                    {Boolean(item.manifest.contributes?.providers?.length) && <ProtocolUpstreamTag kind={item.manifest.upstreamKind} />}
                     {!item.manifest.trusted && <AdminStatusBadge label="来源未验证" tone="warning" />}
                 </div>
             ),

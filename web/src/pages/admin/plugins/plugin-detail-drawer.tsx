@@ -3,6 +3,7 @@ import dayjs from "dayjs";
 import type { ReactNode } from "react";
 
 import type { PluginManifest } from "@/lib/plugins/plugin-types";
+import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
 import type { AdminPluginState, PluginManagement } from "@/services/api/plugins";
 import { getPluginDocumentation, pluginPermissionLabel } from "@/pages/plugins/plugin-documentation";
 import { PluginMarkdown } from "@/pages/plugins/plugin-markdown";
@@ -77,6 +78,7 @@ function PluginDetail({ plugin, state, typeLabel }: { plugin: AdminPluginDetail;
         ["作用范围", management.activationScope === "user" ? "用户自主启用" : "全局生效，管理员统一控制"],
         ["配置方式", configurationLabel(management.configurationScope)],
     ];
+    if (manifest.contributes?.providers?.length) managementFacts.push(["协议上游", <ProtocolUpstreamTag kind={manifest.upstreamKind} />]);
     if (management.activationScope === "user") managementFacts.push(["已启用用户", `${state?.enabledUserCount || 0} 位`]);
     const packageFacts: Array<[string, ReactNode]> = [
         ["作者", manifest.author],

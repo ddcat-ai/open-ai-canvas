@@ -195,6 +195,83 @@ func TestRequestProtocolCheckBusinessPaths(t *testing.T) {
 	}
 }
 
+func TestRequestProtocolVideoOrderPreviewAndBinding(t *testing.T) {
+	svc, _ := requestProtocolTestService(t)
+	svc.coordinator = platform.NewCoordinatorWithRedis(nil, t.Name())
+	admin := &model.User{ID: "orders-admin", Username: "orders-admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
+	if err := svc.repo.Create(admin); err != nil {
+		t.Fatal(err)
+	}
+	views, err := svc.AdminRequestProtocols(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected *RequestProtocolView
+	for _, view := range views {
+		if view.ProviderID == "video-order-v1" {
+			selected = &view
+			break
+		}
+	}
+	if selected == nil || !selected.ReadOnly || !selected.Enabled || selected.SHA256 == "" {
+		t.Fatalf("video order release unavailable: %#v", selected)
+	}
+	manifest, err := json.Marshal(selected.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := RequestProtocolCheck{
+		Manifest: manifest,
+		Request: protocol.GenerationRequest{
+			Model: "Configured-Model", Prompt: "人物向镜头走来", Output: protocol.OutputOptions{Duration: 10, AspectRatio: "16:9", Resolution: "480p"},
+			Images: []protocol.MediaReference{{URL: "https://example.com/reference.png", Kind: "image"}},
+		},
+		TaskID: "example-task", Phase: "poll", Response: json.RawMessage(`{"id":"example-task","status":"completed"}`),
+	}
+	preview, err := svc.AdminCheckRequestProtocol(t.Context(), admin, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key := preview.Create.Headers["Idempotency-Key"]; key == "" || preview.Download == nil || preview.Download.Path != "/v1/videos/example-task/content" {
+		t.Fatalf("video order preview key=%q download=%+v", key, preview.Download)
+	}
+	check.Request.Extra = map[string]any{"idempotencyKey": "browser-value"}
+	second, err := svc.AdminCheckRequestProtocol(t.Context(), admin, check)
+	if err != nil || second.Create.Headers["Idempotency-Key"] != preview.Create.Headers["Idempotency-Key"] || check.Request.Extra["idempotencyKey"] != "browser-value" {
+		t.Fatalf("preview must supply a stable host key without changing the caller sample: %v", err)
+	}
+	channel := &model.ModelChannel{ID: "order-channel", Name: "Order", Scope: model.ChannelScopeSystem}
+	if err := svc.repo.Create(channel); err != nil {
+		t.Fatal(err)
+	}
+	capabilityJSON, err := json.Marshal(DefaultModelCapabilityConfigForModel(selected.ProviderID, check.Request.Model))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := &model.ChannelModel{
+		ID: "order-model", ChannelID: channel.ID, ModelKey: "our-model", ProviderModelKey: check.Request.Model,
+		Capability: "video", CapabilityConfigJSON: string(capabilityJSON), CapabilityVersion: 1, PriceVersion: 1,
+		BillingMode: "fixed_request", PriceConfigured: true, Enabled: true,
+	}
+	if err := svc.repo.Create(row); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.repo.Create(&model.ChannelModelPriceTier{
+		ID: "pt-order", ChannelModelID: row.ID, SelectorKey: "{}", SelectorJSON: "{}",
+		ProviderModelKey: row.ProviderModelKey, BillingMode: "fixed_request", PriceConfigured: true, Enabled: true, PriceVersion: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bind := batchRequest(t, svc, row.ID, BatchChannelModelChanges{Protocol: &selected.ProviderID, ProtocolRelease: &selected.SHA256})
+	if count, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{bind}); err != nil || count != 1 {
+		t.Fatalf("bind order protocol: count=%d err=%v", count, err)
+	}
+	stored, err := svc.repo.ChannelModelByID(channel.ID, row.ID)
+	if err != nil || stored.ProtocolRelease != selected.SHA256 || stored.ProviderModelKey != check.Request.Model {
+		t.Fatalf("read back bound model: %+v err=%v", stored, err)
+	}
+}
+
 func TestRequestProtocolRejectsInvalidDefinitions(t *testing.T) {
 	cases := []struct {
 		name string
@@ -242,7 +319,7 @@ func TestRequestProtocolNativeReleasesArchiveBatchRebindAndTaskPinning(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.ID != "native-video" || first.ProviderID != "native-video" || first.Version != "1.0.0" || first.ReadOnly || first.SHA256 == "" {
+	if first.ID != "native-video" || first.ProviderID != "native-video" || first.Version != "1.0.0" || first.ReadOnly || first.SHA256 == "" || first.UpstreamKind != upstreamRelay {
 		t.Fatalf("first publish = %#v", first)
 	}
 	if strings.Join(first.Manifest.Permissions, ",") != "generation.run,media.read" {
@@ -554,6 +631,14 @@ func TestRequestProtocolRejectsExecutableContributionsAndStoredCredentials(t *te
 		func(m map[string]any) {
 			p := m["contributes"].(map[string]any)["providers"].([]any)[0].(map[string]any)
 			p["create"].(map[string]any)["headers"] = map[string]any{"Authorization": "Bearer private"}
+		},
+		func(manifest map[string]any) {
+			provider := manifest["contributes"].(map[string]any)["providers"].([]any)[0].(map[string]any)
+			provider["idempotentCreate"] = true
+			provider["receipt"] = map[string]any{
+				"method": "GET", "path": "/receipts", "taskId": map[string]any{"$ref": "response.id"},
+				"state": "accepted", "query": map[string]any{"apiKey": "example-only"},
+			}
 		},
 	} {
 		check := requestProtocolTestCheck()
