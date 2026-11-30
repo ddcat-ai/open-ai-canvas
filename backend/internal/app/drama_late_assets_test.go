@@ -50,7 +50,12 @@ func lateAssetRun(svc *Service, project *model.Project, productionRow *model.Dra
 	return &dramaRun{s: svc, project: project, production: productionRow, settings: parseDramaSettings(productionRow.SettingsJSON), active: map[string]bool{}}
 }
 
-func extractJob(jobs []model.DramaJob) *model.DramaJob {
+func extractJob(t *testing.T, run *dramaRun, episodeID string) *model.DramaJob {
+	t.Helper()
+	jobs, err := run.s.repo.ActiveDramaEpisodeJobs(run.project.ID, episodeID, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range jobs {
 		if jobs[i].Kind == model.DramaJobCastExtract {
 			return &jobs[i]
@@ -78,7 +83,7 @@ func TestLateAssetsExtractFromCurrentEpisodeScript(t *testing.T) {
 	shots := []production.ScriptShot{
 		{Scene: "县招待所大堂", Characters: []string{"周大明", "张维民"}, Props: []string{"铜壳收音机"}, Speaker: "张维民", Dialogue: "这台机器还能修。", Action: "张维民提着收音机走进大堂", SourceQuote: "张维民身材魁梧，国字脸"},
 	}
-	if err := run.applyScriptShots(episode, shots, nil, production.ScriptEpisode{}, false); err != nil {
+	if err := run.applyScriptShots(episode, shots, nil, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	casts, err := svc.repo.DramaCasts(project.ID)
@@ -107,7 +112,7 @@ func TestLateAssetsExtractFromCurrentEpisodeScript(t *testing.T) {
 	if zhou.Appearance != hero.Appearance {
 		t.Fatalf("existing appearance must stay intact: %q", zhou.Appearance)
 	}
-	job := extractJob(run.newJobs)
+	job := extractJob(t, run, episode.ID)
 	if job == nil {
 		t.Fatal("empty late stubs must enqueue a cast_extract job")
 	}
@@ -161,10 +166,10 @@ func TestLateAssetEmptyExtractDoesNotQueueImage(t *testing.T) {
 	shots := []production.ScriptShot{
 		{Scene: "后院", Characters: []string{"路过的路人"}, Action: "有人从门口走过"},
 	}
-	if err := run.applyScriptShots(episode, shots, nil, production.ScriptEpisode{}, false); err != nil {
+	if err := run.applyScriptShots(episode, shots, nil, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	job := extractJob(run.newJobs)
+	job := extractJob(t, run, episode.ID)
 	if job == nil {
 		t.Fatal("missing extract job")
 	}
@@ -224,10 +229,10 @@ func TestLateAssetHintsSkipExtractAndKeepExisting(t *testing.T) {
 		{Kind: "scene", Name: "周家小院", Appearance: "堆满零件的小院"},
 		{Kind: "character", Name: "周大明", Appearance: "试图改写已有外貌"},
 	}
-	if err := run.applyScriptShots(episode, shots, hints, production.ScriptEpisode{}, false); err != nil {
+	if err := run.applyScriptShots(episode, shots, hints, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if extractJob(run.newJobs) != nil {
+	if extractJob(t, run, episode.ID) != nil {
 		t.Fatalf("complete hints should not enqueue extract: %+v", run.newJobs)
 	}
 	casts, err := svc.repo.DramaCasts(project.ID)

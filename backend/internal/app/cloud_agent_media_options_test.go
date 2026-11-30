@@ -143,14 +143,14 @@ func TestCloudAgentMediaMigratesLegacyDurationFromPartialGenerationContract(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta["seconds"] = "12"
+	meta["seconds"] = "12.375"
 	doc := map[string]any{"nodes": []any{map[string]any{"id": "draft", "type": "video", "metadata": meta}}}
 
 	_, options, err := cloudAgentMediaDraftConfiguration(cloudAgentMediaArgs{Mode: "video", NodeID: "draft"}, doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.DurationSeconds == nil || *options.DurationSeconds != 12 {
+	if options.DurationSeconds == nil || *options.DurationSeconds != 12.375 {
 		t.Fatalf("legacy duration was not restored: %+v", options)
 	}
 }

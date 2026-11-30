@@ -1,8 +1,9 @@
 package production
 
 import (
+	"fmt"
 	"math"
-	"sort"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -10,7 +11,6 @@ import (
 const (
 	MinShotMs     int64 = 1500
 	DialoguePadMs int64 = 500
-	DefaultShotMs int64 = 3000
 )
 
 // ShotDurationMs 按默认分镜规则计算镜头长度；作品内请使用 Settings.Storyboard.ShotMs。
@@ -40,37 +40,34 @@ func (o DurationOptions) Bounds() (int, int) {
 
 // SnapVideoSeconds 选择不短于镜头时长的最小可用秒数；渲染时再裁到镜头时长。
 func SnapVideoSeconds(shotMs int64, options DurationOptions) int {
-	need := int(math.Ceil(float64(shotMs) / 1000))
-	if need < 1 {
-		need = 1
+	need := max(1, int(math.Ceil(float64(shotMs)/1000)))
+	if len(options.Values) != 0 {
+		ceiling, largest := 0, 0
+		for _, value := range options.Values {
+			largest = max(largest, value)
+			if value >= need && (ceiling == 0 || value < ceiling) {
+				ceiling = value
+			}
+		}
+		if ceiling != 0 {
+			return ceiling
+		}
+		return largest
 	}
-	candidates := append([]int(nil), options.Values...)
-	if len(candidates) == 0 && options.Max > 0 {
-		step := options.Step
-		if step <= 0 {
-			step = 1
+	if options.Max > 0 {
+		step, first := max(1, options.Step), options.Min
+		if first <= 0 {
+			first = step
 		}
-		start := options.Min
-		if start <= 0 {
-			start = step
-		}
-		for value := start; value <= options.Max && len(candidates) < 64; value += step {
-			candidates = append(candidates, value)
-		}
-	}
-	if len(candidates) == 0 {
-		if need <= 5 {
-			return 5
-		}
-		return 10
-	}
-	sort.Ints(candidates)
-	for _, value := range candidates {
-		if value >= need {
-			return value
+		if first <= options.Max {
+			steps := min((max(need-first, 0)+step-1)/step, (options.Max-first)/step)
+			return first + steps*step
 		}
 	}
-	return candidates[len(candidates)-1]
+	if need <= 5 {
+		return 5
+	}
+	return 10
 }
 
 // NormalizeName 用于角色、场景名与别名的归并比较。
@@ -117,11 +114,6 @@ func IsNarrator(speaker string) bool {
 	return key == "旁白" || key == "narrator" || key == "画外音"
 }
 
-const (
-	MinSegmentShots = 3
-	MaxSegmentShots = 9
-)
-
 // Segment 是一集中连续的一段剧情，一段一次调用视频模型。
 type Segment struct {
 	Start int
@@ -129,89 +121,212 @@ type Segment struct {
 	Title string
 }
 
-// SegmentShotsForVideo 按分镜规则把镜头切成剧情段，每段一次生成视频：
-//   - 段总时长不超过 limits.MaxMs（已按视频模型单次上限收紧）；单个镜头已超过上限时独占一段。
-//   - 智能与范围模式在场景切换处断开，范围模式要求当前段先达到 limits.MinMs；固定模式只按时长装箱。
-//   - 时长不足下限或镜头过少的段，在不超上限时并入前一段。
-//   - 最后一段不足下限又并不进前一段时，从前一段末尾挪镜头过来，两段都不低于下限、不超上限才挪；
-//     挪不动就保留原样，提交时按模型档位向上取整补足时长。
-func SegmentShotsForVideo(scenes []string, durations []int64, limits SegmentLimits) []Segment {
-	if len(scenes) == 0 || len(durations) != len(scenes) {
-		return nil
-	}
-	span := func(start, end int) int64 {
-		var total int64
-		for i := start; i < end; i++ {
-			total += durations[i]
-		}
-		return total
-	}
-	sceneBreaks := limits.Mode != SegmentFixed
-	var runs []Segment
-	start := 0
-	var total int64
-	for k := range scenes {
-		if k > start {
-			over := limits.MaxMs > 0 && total+durations[k] > limits.MaxMs
-			full := k-start >= MaxSegmentShots
-			sceneChange := sceneBreaks && NormalizeName(scenes[k]) != NormalizeName(scenes[k-1]) && total >= limits.MinMs
-			if over || full || sceneChange {
-				runs = append(runs, Segment{Start: start, End: k})
-				start, total = k, 0
-			}
-		}
-		total += durations[k]
-	}
-	runs = append(runs, Segment{Start: start, End: len(scenes)})
-	merged := make([]Segment, 0, len(runs))
-	for _, run := range runs {
-		if last := len(merged) - 1; last >= 0 {
-			prev := merged[last]
-			short := run.End-run.Start < MinSegmentShots || prev.End-prev.Start < MinSegmentShots || span(run.Start, run.End) < limits.MinMs
-			fits := (limits.MaxMs <= 0 || span(prev.Start, run.End) <= limits.MaxMs) && run.End-prev.Start <= MaxSegmentShots
-			if short && fits {
-				merged[last].End = run.End
-				continue
-			}
-		}
-		merged = append(merged, run)
-	}
-	rebalanceTrailingSegment(merged, span, limits)
-	for i := range merged {
-		merged[i].Title = segmentTitle(scenes[merged[i].Start:merged[i].End])
-	}
-	return merged
+type ShotScene struct {
+	Name       string
+	CastID     string
+	Transition string
 }
 
-// rebalanceTrailingSegment 让最后一段尽量达到下限：从前一段末尾挪最少的镜头过来。
-// 挪完后前一段仍不低于下限、至少留一个镜头，最后一段不超上限和镜头上限才生效；否则不改动。
-func rebalanceTrailingSegment(segments []Segment, span func(start, end int) int64, limits SegmentLimits) {
-	last := len(segments) - 1
-	if last < 1 || limits.MinMs <= 0 || span(segments[last].Start, segments[last].End) >= limits.MinMs {
-		return
+func (shot ScriptShot) shotScene() ShotScene {
+	return ShotScene{Name: shot.Scene, CastID: shot.SceneCastID, Transition: shot.Transition}
+}
+
+func (scene ShotScene) HasLocation() bool {
+	return scene.CastID != "" || NormalizeName(scene.Name) != ""
+}
+
+func (current ShotScene) CutsAfter(previous ShotScene) bool {
+	if NormalizeTransition(current.Transition) != TransitionCut {
+		return true
 	}
-	prev, tail := segments[last-1], segments[last]
-	for start := tail.Start - 1; start > prev.Start; start-- {
-		moved := span(start, tail.End)
-		if (limits.MaxMs > 0 && moved > limits.MaxMs) || tail.End-start > MaxSegmentShots {
-			return
+	if previous.CastID != "" && current.CastID != "" {
+		if previous.CastID != current.CastID {
+			return true
 		}
-		if span(prev.Start, start) < limits.MinMs {
-			return
+		if current.Name == previous.Name {
+			return false
 		}
-		if moved >= limits.MinMs {
-			segments[last-1].End, segments[last].Start = start, start
-			return
+		before, after := sceneSlate(previous.Name), sceneSlate(current.Name)
+		lightingChange := before.light != "" && after.light != "" && before.light != after.light
+		spaceChange := before.space != "" && after.space != "" && before.space != after.space
+		timeJump := after.jump != "" && after.jump != before.jump
+		return lightingChange || spaceChange || timeJump
+	}
+	before, after := NormalizeName(previous.Name), NormalizeName(current.Name)
+	return before != "" && after != "" && before != after
+}
+
+var sceneTimeJump = regexp.MustCompile(`^(次日|翌日|隔日|当天稍后|[零〇一二三四五六七八九十百千万两数几多半0-9]+(年|个月|月|周|天|日|小时|分钟)[前后])$`)
+
+func sceneSlate(name string) (slate struct{ light, space, jump string }) {
+	fields := strings.FieldsFunc(name, func(char rune) bool {
+		return unicode.IsSpace(char) || strings.ContainsRune("（）()【】[]·/｜|，,、—-.：:", char)
+	})
+	for _, field := range fields {
+		switch strings.ToLower(field) {
+		case "日", "日景", "白天", "day":
+			slate.light = "day"
+		case "夜", "夜景", "夜晚", "night":
+			slate.light = "night"
+		case "清晨", "黎明", "黄昏", "傍晚", "凌晨", "深夜":
+			slate.light = field
+		case "内", "内景", "int":
+			slate.space = "interior"
+		case "外", "外景", "ext":
+			slate.space = "exterior"
+		default:
+			if sceneTimeJump.MatchString(field) {
+				slate.jump = field
+			}
 		}
 	}
+	return slate
+}
+
+// SegmentShotsForVideo 按已有镜头的实际时长和场景分段，保留原有镜序。
+func SegmentShotsForVideo(scenes []string, durations []int64, limits SegmentLimits) []Segment {
+	anchors := make([]ShotScene, len(scenes))
+	for index, name := range scenes {
+		anchors[index] = ShotScene{Name: name}
+	}
+	segments, _ := partitionShots(anchors, durations, limits, nil, 0)
+	return segments
+}
+
+type segmentCost struct {
+	requestMs int64
+	outsideMs int64
+	shortMs   int64
+	segments  int
+}
+
+func (cost segmentCost) better(other segmentCost) bool {
+	score, otherScore := cost.requestMs+cost.outsideMs, other.requestMs+other.outsideMs
+	switch {
+	case score != otherScore:
+		return score < otherScore
+	case cost.requestMs != other.requestMs:
+		return cost.requestMs < other.requestMs
+	case cost.shortMs != other.shortMs:
+		return cost.shortMs < other.shortMs
+	default:
+		return cost.segments <= other.segments
+	}
+}
+
+func (limits SegmentLimits) RequestSeconds(span int64, model DurationOptions) (int, error) {
+	needed := max(span, limits.MinMs)
+	seconds := SnapVideoSeconds(needed, model)
+	requested := int64(seconds) * 1000
+	if requested < needed || (limits.MaxMs > 0 && requested > limits.MaxMs) {
+		return 0, fmt.Errorf("%.2f 秒分镜在当前分段范围 %.1f–%.1f 秒内没有足够长的模型档位，请调整分段设置或视频模型", float64(span)/1000, float64(limits.MinMs)/1000, float64(limits.MaxMs)/1000)
+	}
+	return seconds, nil
+}
+
+type segmentRenderTiming struct {
+	model          DurationOptions
+	shotCeilings   []int64
+	roundingRoomMs int64
+}
+
+func partitionShots(scenes []ShotScene, durations []int64, limits SegmentLimits, render *segmentRenderTiming, budgetMs int64) ([]Segment, int64) {
+	if len(scenes) == 0 || len(durations) != len(scenes) {
+		return nil, 0
+	}
+	breaks := make([]bool, len(scenes))
+	var previous ShotScene
+	for index, scene := range scenes {
+		breaks[index] = scene.CutsAfter(previous)
+		if scene.HasLocation() {
+			previous = scene
+		}
+	}
+	var preferredMin, preferredMax int64
+	if limits.Mode == SegmentAuto {
+		preferredMax = max(autoSegmentMaxSeconds*1000, limits.MinMs)
+		if render != nil {
+			seconds, err := limits.TargetRequestSeconds(render.model)
+			if err != nil {
+				return nil, 0
+			}
+			preferredMax = int64(seconds) * 1000
+		} else if limits.MaxMs > 0 {
+			preferredMax = min(preferredMax, limits.MaxMs)
+		}
+		preferredMin = max(autoSegmentMinSeconds*1000, limits.MinMs)
+		if preferredMax < preferredMin || preferredMax > autoSegmentMaxSeconds*1000 {
+			preferredMax = 0
+		}
+	}
+	next, cost := bestShotPartition(durations, breaks, limits, render, preferredMin, preferredMax)
+	if preferredMax > 0 && budgetMs > 0 && cost.requestMs > budgetMs {
+		next, cost = bestShotPartition(durations, breaks, limits, render, 0, 0)
+	}
+	if next[0] == 0 {
+		return nil, 0
+	}
+	segments := make([]Segment, 0, cost.segments)
+	for start := 0; start < len(scenes); start = next[start] {
+		segments = append(segments, Segment{Start: start, End: next[start], Title: segmentTitle(scenes[start:next[start]])})
+	}
+	return segments, cost.requestMs
+}
+
+func bestShotPartition(durations []int64, breaks []bool, limits SegmentLimits, render *segmentRenderTiming, preferredMin, preferredMax int64) ([]int, segmentCost) {
+	best := make([]segmentCost, len(durations)+1)
+	next := make([]int, len(durations)+1)
+	for start := len(durations) - 1; start >= 0; start-- {
+		var span, capacity int64
+		for end := start + 1; end <= len(durations); end++ {
+			if end > start+1 && breaks[end-1] {
+				break
+			}
+			span += durations[end-1]
+			if limits.MaxMs > 0 && span > limits.MaxMs {
+				break
+			}
+			if render != nil && render.shotCeilings != nil {
+				capacity += render.shotCeilings[end-1]
+			}
+			if end != len(durations) && next[end] == 0 {
+				continue
+			}
+			requested := span
+			if render != nil {
+				seconds, err := limits.RequestSeconds(span, render.model)
+				if err != nil {
+					break
+				}
+				requested = int64(seconds) * 1000
+				if render.shotCeilings != nil && requested > capacity+render.roundingRoomMs {
+					continue
+				}
+			}
+			cost := best[end]
+			cost.requestMs += requested
+			if preferredMax > 0 {
+				cost.outsideMs += max(preferredMin-span, span-preferredMax, 0)
+			}
+			cost.shortMs += max(limits.MinMs-span, 0)
+			cost.segments++
+			if next[start] == 0 || cost.better(best[start]) {
+				best[start], next[start] = cost, end
+			}
+		}
+	}
+	return next, best[0]
 }
 
 // segmentTitle 用段内依次出现的场景命名，最多 3 个。
-func segmentTitle(scenes []string) string {
+func segmentTitle(scenes []ShotScene) string {
 	var names []string
 	seen := map[string]bool{}
 	for _, scene := range scenes {
-		name, key := strings.TrimSpace(scene), NormalizeName(scene)
+		name, key := strings.TrimSpace(scene.Name), scene.CastID
+		if key == "" {
+			key = NormalizeName(name)
+		}
 		if name == "" || seen[key] {
 			continue
 		}

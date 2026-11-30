@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -15,6 +17,9 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 	if err := validateCloudAgentMediaConfigurationChange(a, state); err != nil {
 		return err
 	}
+	if a.VideoTarget != nil && a.VideoTarget.Kind == "drama_segment" {
+		return validateCloudAgentModelSelection(raw, *a)
+	}
 	selection, options, err := cloudAgentMediaDraftConfiguration(*a, doc)
 	if err != nil {
 		return err
@@ -27,6 +32,9 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 		return err
 	}
 	// 尺寸编码须使用草稿的有效档位；归一化后仍恢复保存值，不能清除用户配置。
+	if options.DurationSeconds != nil && !a.ConfigurationChange.includes("durationSeconds") && float64(int(*options.DurationSeconds)) != *options.DurationSeconds {
+		return BadAuthRequest("所选视频生成时长须匹配模型的整数秒档位，请调整生成时长")
+	}
 	applyCloudAgentMediaDraftOptions(a, options)
 	if err := s.normalizeCloudAgentImageOptions(a, refs); err != nil {
 		return err
@@ -118,35 +126,9 @@ func cloudAgentMediaDraftConfiguration(a cloudAgentMediaArgs, doc map[string]any
 	return selection, options, nil
 }
 
-func legacyCanvasDuration(value any) (int, bool) {
-	var text string
-	switch current := value.(type) {
-	case string:
-		text = strings.TrimSpace(current)
-	case json.Number:
-		text = string(current)
-	case float64:
-		if current != float64(int(current)) {
-			return 0, false
-		}
-		text = strconv.Itoa(int(current))
-	case float32:
-		if current != float32(int(current)) {
-			return 0, false
-		}
-		text = strconv.Itoa(int(current))
-	case int:
-		text = strconv.Itoa(current)
-	case int64:
-		text = strconv.FormatInt(current, 10)
-	default:
-		return 0, false
-	}
-	if text == "" {
-		return 0, false
-	}
-	duration, err := strconv.Atoi(text)
-	return duration, err == nil && duration >= 0
+func legacyCanvasDuration(value any) (float64, bool) {
+	duration, err := strconv.ParseFloat(strings.TrimSpace(fmt.Sprint(value)), 64)
+	return duration, err == nil && duration >= 0 && !math.IsInf(duration, 0)
 }
 
 func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.Options) {
@@ -163,7 +145,7 @@ func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.O
 		}
 	}
 	if options.DurationSeconds != nil && !a.ConfigurationChange.includes("durationSeconds") {
-		a.Duration = *options.DurationSeconds
+		a.Duration = int(*options.DurationSeconds)
 	}
 	if options.GenerateAudio != nil && !a.ConfigurationChange.includes("videoGenerateAudio") {
 		a.VideoGenerateAudio = options.GenerateAudio

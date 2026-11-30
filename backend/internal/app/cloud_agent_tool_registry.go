@@ -78,11 +78,24 @@ func buildCloudAgentRegistry() *agenttool.Registry[cloudAgentToolHandler] {
 }
 
 func cloudAgentToolScope(req CloudAgentRequest, profile bool) agenttool.Scope {
+	boundPage := req.CanvasID == "" && req.PageContext != nil && validateCloudAgentPageContextShape(*req.PageContext) == nil
+	workspacePageID := ""
+	if boundPage && req.PageContext.Kind == "workspace" {
+		workspacePageID = req.PageContext.PageID
+	}
 	return agenttool.Scope{
 		Canvas: len(req.ContextScope) > 0, Skills: req.SkillsEnabled,
 		Vision: req.VisionEnabled, ReadOnly: req.PermissionMode == "read_only", IncludeProfile: profile,
 		Drama:            req.DramaLinked && len(req.ContextScope) > 0,
-		DramaPageContext: req.CanvasID == "" && req.PageContext != nil && validateCloudAgentPageContextShape(*req.PageContext) == nil,
-		Memory:           req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview,
+		DramaPageContext: boundPage && req.PageContext.Kind == "drama",
+		// 工作区级工具面向登录用户本身，不应依赖浏览器恰好绑定了某个页面。
+		// 页面控件工具仍由 RequiresWorkspacePageContext 单独收紧，短剧对象工具
+		// 仍由 RequiresDramaPageContext 单独收紧。这样首页、画布外的对话也能
+		// 创建作品、创建画布或请求返回首页，同时不会获得一个不存在的页面控件上下文。
+		Workspace:            true,
+		WorkspacePageID:      workspacePageID,
+		WorkspacePageContext: boundPage,
+		WorkspaceAdmin:       req.WorkspaceAdmin,
+		Memory:               req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview,
 	}
 }

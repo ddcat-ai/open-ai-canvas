@@ -2,39 +2,8 @@ package app
 
 import (
 	"fmt"
-	"path"
-	"regexp"
 	"strings"
 )
-
-var ecommerceSkillLink = regexp.MustCompile("\\]\\(<?([^\\r\\n)]+)>?\\)|`([^`\\r\\n]+\\.(?:md|markdown|txt))`")
-
-func ecommerceSkillReferences(from, body string, files map[string]bool) []string {
-	var result []string
-	for _, match := range ecommerceSkillLink.FindAllStringSubmatch(body, -1) {
-		raw := strings.Trim(strings.TrimSpace(match[1]+match[2]), "<>")
-		if strings.Contains(raw, ":") || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "\\") {
-			continue
-		}
-		raw = strings.SplitN(strings.SplitN(raw, "#", 2)[0], "?", 2)[0]
-		raw = strings.Trim(strings.SplitN(raw, " \"", 2)[0], "<>")
-		ext := strings.ToLower(path.Ext(raw))
-		if ext != ".md" && ext != ".markdown" && ext != ".txt" {
-			continue
-		}
-		resolved := path.Clean(path.Join(path.Dir(from), strings.ReplaceAll(raw, "\\", "/")))
-		if resolved == ".." || strings.HasPrefix(resolved, "../") {
-			continue
-		}
-		// Inline code often names a proposed output such as `analysis.md`.
-		// Only actual package members are inputs; explicit broken links still fail.
-		if match[2] != "" && !files[resolved] {
-			continue
-		}
-		result = append(result, resolved)
-	}
-	return result
-}
 
 // Read only packaged text references. Skills provide creative methods, never executable tools.
 func (s *Service) ecommerceSkillContext(userID, id string, entry *SkillPackageFileContent) (string, error) {
@@ -73,7 +42,7 @@ func (s *Service) ecommerceSkillContext(userID, id string, entry *SkillPackageFi
 			return "", BadAuthRequest("Skill 及引用正文超过策划上下文上限，请精简技能包")
 		}
 		parts = append(parts, fmt.Sprintf("文件 %s：\n%s", name, body))
-		for _, ref := range ecommerceSkillReferences(name, body, files) {
+		for _, ref := range skillTextReferences(name, body, files) {
 			if seen[ref] {
 				continue
 			}

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { agentPageContextKey, isAgentPageContext, sameAgentRequestTarget, type AgentPageContext } from "@/lib/agent-page-context";
+import { agentPageContextKey, dramaAgentDestination, dramaProjectDestination, isAgentPageContext, sameAgentRequestTarget, workspaceAgentDestination, workspaceAgentPage, type AgentPageContext } from "@/lib/agent-page-context";
+import { useUserStore } from "@/stores/use-user-store";
 import { agentOutboxDispatchBlocker, agentOutboxInterjectBlocker, parseAgentOutbox, rebindAgentOutboxItem, type AgentOutbox, type AgentOutboxDispatchContext } from "@/lib/canvas/agent-outbox";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 
@@ -23,7 +24,37 @@ const queued: AgentOutbox = {
 const ready: AgentOutboxDispatchContext = { ready: true, requestInFlight: false, run: null, connected: true, canvasBusy: false, canvasId: "", canvasReady: true, pageContext: page };
 afterEach(() => useGlobalAgentStore.getState().reset());
 
+test("工作区只使用已登记的目的地和当前账号可进入的页面", () => {
+    const access = { admin: false, features: useUserStore.getState().features };
+    for (const target of [{ pageId: "channels" }, { pageId: "referral" }, { pageId: "teams" }, { pageId: "home", url: "/admin" }, { canvasId: "../other" }, { pageId: "home", setup: true }])
+        expect(workspaceAgentDestination(target, access)).toBeUndefined();
+    expect(workspaceAgentDestination({ pageId: "home" }, access)).toBe("/");
+    expect(workspaceAgentDestination({ canvasId: "oKLKAjtTAxPhtQ36wn5GI" }, access)).toBe("/canvas/oKLKAjtTAxPhtQ36wn5GI");
+    expect(workspaceAgentDestination({ pageId: "channels", setup: true }, { ...access, admin: true })).toBe("/admin/channels?setup=new");
+    expect(workspaceAgentPage("/teams/team-A/wallet", { ...access, admin: true })).toBeUndefined();
+});
+
 describe("当前短剧页面目标", () => {
+    test("总览可定位同一作品的真实页面，切换页签改变本轮目标", () => {
+        const overview: AgentPageContext = { kind: "drama", projectId: "project", view: "overview" };
+        expect(isAgentPageContext(overview)).toBe(true);
+        expect(sameAgentRequestTarget({ canvasId: "", pageContext: overview }, { canvasId: "", pageContext: { ...overview, view: "settings" } })).toBe(false);
+        expect(dramaAgentDestination(overview, { ...overview, view: "script", episodeId: "episode" })).toBe("/projects/project/e/episode?tab=script");
+        expect(dramaAgentDestination(overview, { ...overview, view: "inbox" })).toBe("/projects/project?view=inbox");
+        for (const destination of [
+            { ...overview, projectId: "other" },
+            { ...overview, view: "script" },
+            { ...overview, view: "admin" },
+            { ...overview, view: "final", episodeId: ".." },
+        ])
+            expect(dramaAgentDestination(overview, destination)).toBeUndefined();
+    });
+    test("新建作品的服务端回执只允许进入该作品总览", () => {
+        expect(dramaProjectDestination({ kind: "drama", projectId: "new-project", view: "overview" })).toBe("/projects/new-project");
+        expect(dramaProjectDestination({ kind: "drama", projectId: "new-project", view: "script" })).toBeUndefined();
+        expect(dramaProjectDestination({ kind: "drama", projectId: "new-project", view: "overview", episodeId: "episode" })).toBeUndefined();
+        expect(dramaProjectDestination({ kind: "drama", projectId: "../other", view: "overview" })).toBeUndefined();
+    });
     test("页面身份校验拒绝缺少集的镜头，身份比较包括项目、集与镜头", () => {
         expect(isAgentPageContext(page)).toBe(true);
         expect(isAgentPageContext({ kind: "drama", projectId: "p" })).toBe(true);

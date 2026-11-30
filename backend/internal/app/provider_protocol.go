@@ -31,12 +31,17 @@ func runDeclarativeProtocolTask(ctx context.Context, input canvasGenerationInput
 }
 
 func runProtocolAdapterTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter) (map[string]interface{}, error) {
-	return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, declarativeProtocolPollPolicy(input.Mode))
+	return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, declarativeProtocolPollPolicy(input.Mode, adapter.Metadata().PollIntervalSeconds))
 }
 
-func declarativeProtocolPollPolicy(mode string) videoPollPolicy {
+func declarativeProtocolPollPolicy(mode string, intervalSeconds int) videoPollPolicy {
 	if mode == "video" {
-		return defaultVideoPollPolicy()
+		policy := defaultVideoPollPolicy()
+		if intervalSeconds > 0 {
+			policy.InitialDelay = time.Duration(intervalSeconds) * time.Second
+			policy.PendingInterval = policy.InitialDelay
+		}
+		return policy
 	}
 	return videoPollPolicy{
 		Interval:            2500 * time.Millisecond,
@@ -60,6 +65,7 @@ func asyncPollTransientRetries() int {
 }
 
 func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, policy videoPollPolicy) (map[string]interface{}, error) {
+	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	// create、poll、download 是同一个外部任务的三个阶段：任一阶段失败都向上返回真实错误，
 	// 不把“已提交但结果未知”伪装成成功，也不把下载失败降级成空结果。
 	request := protocolRequestFromInput(input)
@@ -97,7 +103,9 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGeneratio
 		if input.Mode == "text" {
 			return finishDeclarativeTextCreate(ctx, input, adapter, request, spec, policy)
 		}
-		created, err = submitProtocolMediaTask(ctx, input, adapter, request, spec)
+		var retryAfter time.Duration
+		createCtx := withProviderRetryAfter(ctx, &retryAfter)
+		created, err = submitProtocolMediaTask(createCtx, input, adapter, request, spec)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +118,7 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGeneratio
 			// 已完成但还没有媒体：能按任务 ID 回查时转入轮询，在宽限期内等媒体地址。
 			canPoll := taskID != "" && strings.TrimSpace(adapter.Metadata().Poll) != ""
 			if protocolResultReady(input.Mode, created.Result, adapter) || !canPoll {
-				result, err := finishProtocolAdapterResult(ctx, input, adapter, request, taskID, created.Result, policy)
+				result, err := finishProtocolAdapterResult(createCtx, input, adapter, request, taskID, created.Result, policy)
 				if !canPoll || !errors.Is(err, errProtocolResultNotReady) {
 					return result, err
 				}
@@ -125,8 +133,9 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGeneratio
 				// 上游已收单但本地没记住任务 ID：不能退回调度，否则恢复时无法找到原任务。
 				return nil, fmt.Errorf("上游已接收任务，但保存任务 ID 失败：%w", err)
 			}
-			return nil, detachedProtocolPending(taskID, stage, created.QueueAhead)
+			return nil, detachedProtocolPending(taskID, stage, created.QueueAhead, retryAfter)
 		}
+		policy.InitialDelay = max(policy.InitialDelay, retryAfter)
 	} else if detached {
 		// 恢复分离式任务：立即回查一次，未完成就再次退回调度，不在 worker 内等待。
 		policy.InitialDelay = 0
@@ -134,6 +143,8 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGeneratio
 
 	var lateResult protocolLateResultWait
 	return runVideoPollLoop(ctx, taskID, policy, func(ctx context.Context) (videoPollOutcome, error) {
+		var retryAfter time.Duration
+		ctx = withProviderRetryAfter(ctx, &retryAfter)
 		state, err := pollProtocolTask(ctx, input.Config, adapter, request, taskID)
 		if err != nil {
 			return videoPollOutcome{}, err
@@ -142,20 +153,20 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGeneratio
 		case protocol.StatusSucceeded:
 			// 分离式任务也留在本 worker 内等：退回调度后每次回查都会重新计时，宽限期永远用不完。
 			if !protocolResultReady(input.Mode, state.Result, adapter) && lateResult.keepWaiting(time.Now()) {
-				return videoPollOutcome{}, nil
+				return videoPollOutcome{RetryAfter: retryAfter}, nil
 			}
 			result, err := finishProtocolAdapterResult(ctx, input, adapter, request, taskID, state.Result, policy)
 			if errors.Is(err, errProtocolResultNotReady) && lateResult.keepWaiting(time.Now()) {
-				return videoPollOutcome{}, nil
+				return videoPollOutcome{RetryAfter: retryAfter}, nil
 			}
 			return videoPollOutcome{Done: err == nil, Result: result}, err
 		case protocol.StatusFailed, protocol.StatusCancelled:
 			return videoPollOutcome{}, protocolTaskFailure(ctx, state.Status, state.Message, taskID)
 		}
 		if detached {
-			return videoPollOutcome{}, detachedProtocolPending(taskID, state.Stage, state.QueueAhead)
+			return videoPollOutcome{}, detachedProtocolPending(taskID, state.Stage, state.QueueAhead, retryAfter)
 		}
-		return videoPollOutcome{}, nil
+		return videoPollOutcome{RetryAfter: retryAfter}, nil
 	})
 }
 
@@ -183,6 +194,7 @@ func extractProviderTaskID(body []byte) (string, error) {
 // queryProtocolAdapterVideoTask 只读取一次已有的声明式 Provider 任务。
 // 人工恢复走此路径，因此检查本地失败任务时绝不会创建第二个计费任务。
 func queryProtocolAdapterVideoTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, taskID string) (map[string]interface{}, string, error) {
+	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	request := protocolRequestFromInput(input)
 	state, err := pollProtocolTask(ctx, input.Config, adapter, request, taskID)
 	if err != nil {
@@ -209,10 +221,7 @@ func pollProtocolTask(ctx context.Context, config providerConfig, adapter protoc
 		return protocol.PollResult{}, err
 	}
 	receipt := protocolHTTPReceipt{parse: func(body []byte) (protocol.CreateResult, error) {
-		state, err := adapter.ParsePoll(ctx, poll, body)
-		if err == nil && state.TaskID != "" && state.TaskID != taskID {
-			return protocol.CreateResult{}, errors.New("上游回查返回了不匹配的任务 ID，请核对原任务")
-		}
+		state, err := parseProtocolPoll(ctx, poll, body, adapter, config.videoResultParser)
 		return protocol.CreateResult(state), err
 	}}
 	body, err := executeProtocolRequest(withProtocolHTTPReceipt(withProviderRequestKind(ctx, "poll"), &receipt), config, spec)
@@ -315,5 +324,5 @@ func finishDeclarativeTextCreate(ctx context.Context, input canvasGenerationInpu
 		return nil, errors.New("声明式协议创建请求没有返回任务 ID")
 	}
 	// 创建已接受但正文未就绪：转入轮询等待结果。
-	return nil, detachedProtocolPending(taskID, created.Stage, created.QueueAhead)
+	return nil, detachedProtocolPending(taskID, created.Stage, created.QueueAhead, 0)
 }

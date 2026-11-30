@@ -4,7 +4,7 @@ import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-res
 import { selectCanvasVisibleNodes } from "@/lib/canvas/canvas-node-visibility";
 import { buildCanvasSpatialIndex, canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { isInterruptedCanvasPreparation, markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 
 const image = (id: string, x = 0): CanvasNodeData => ({ id, type: CanvasNodeType.Image, title: id, position: { x, y: 0 }, width: 20, height: 20, metadata: { taskId: `task-${id}`, status: "loading" } });
 
@@ -32,6 +32,13 @@ describe("canvas synchronous editor state", () => {
 });
 
 describe("canvas generation node commits", () => {
+    test("only an unbound preparation is safe to unlock after task discovery", () => {
+        const base = image("pending");
+        const interrupted: CanvasNodeData = { ...base, type: CanvasNodeType.Video, metadata: { status: "loading", taskStage: "正在准备参考素材" } };
+        expect(isInterruptedCanvasPreparation(interrupted)).toBe(true);
+        expect(isInterruptedCanvasPreparation({ ...interrupted, metadata: { ...interrupted.metadata, taskId: "running-task" } })).toBe(false);
+        expect(isInterruptedCanvasPreparation({ ...interrupted, metadata: { status: "loading", taskStage: "submission_unknown" } })).toBe(false);
+    });
     test("task lookup errors preserve unknown state and cannot undo success or a new binding", () => {
         const pending = image("a");
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "task-a", "network unavailable").metadata).toMatchObject({ status: "loading", taskId: "task-a", errorDetails: "network unavailable" });

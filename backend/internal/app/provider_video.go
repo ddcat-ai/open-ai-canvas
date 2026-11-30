@@ -30,10 +30,10 @@ func validateResolvedVideoCapability(input *canvasGenerationInput) error {
 }
 
 func runVideoTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	return runVideoTaskWithPolicy(ctx, input, defaultVideoPollPolicy())
+	return runVideoTaskWithPolicy(ctx, input, nil)
 }
 
-func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
+func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, override *videoPollPolicy) (map[string]interface{}, error) {
 	// 路由顺序是协议边界，不是“哪个请求先试”：官方声明式接口必须由已注册适配器执行，
 	// 缺少适配器时直接失败，不能偷偷退回遗留手写协议；只有未声明为官方插件的旧渠道才继续走兼容分支。
 	if strings.TrimSpace(input.Mode) == "" {
@@ -43,10 +43,17 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 	// 显式空 registry 则报“插件未安装”，不再回退到手写协议。
 	ctx = ensureOfficialProtocolAdapter(ctx, input.Config.InterfaceType)
 	if adapter, ok := declarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
-		return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, pollPolicy)
+		if override != nil {
+			return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, *override)
+		}
+		return runProtocolAdapterTask(ctx, input, adapter)
 	}
 	if label, official := officialDeclarativeVideoInterface(input.Config.InterfaceType); official {
 		return nil, fmt.Errorf("%s 视频插件未安装", label)
+	}
+	pollPolicy := defaultVideoPollPolicy()
+	if override != nil {
+		pollPolicy = *override
 	}
 	if isArkPlanVideoConfig(input.Config) {
 		return runSeedanceAgentPlanVideoTask(ctx, input, pollPolicy)

@@ -657,7 +657,7 @@ func registerWorkspaceContentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !available || !enforceRateLimit(c, "canvas-write:"+ownerKey, policy.Request.CanvasWritePerMinute, time.Minute) {
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 5<<20)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, (2*policy.Resource.StructuredDataMB+1)<<20)
 		var req service.CanvasOperationsRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			logCanvasOperationsFailure(c, "decode_request", nil, err)

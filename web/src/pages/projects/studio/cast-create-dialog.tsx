@@ -6,15 +6,31 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { createDramaCast, type DramaCast, type DramaCastKind } from "@/services/api/drama";
 import { CAST_KIND_LABEL } from "../drama-shared";
 import { CastImageFields, type CastImageFieldsValue } from "./cast-image-fields";
+import { castCategories, CastCategoryInput } from "./cast-category";
 
-export function CastCreateDialog({ projectId, initialKind, onClose, onCreated }: { projectId: string; initialKind: DramaCastKind; onClose: () => void; onCreated: (cast: DramaCast) => void }) {
+export function CastCreateDialog({
+    projectId,
+    initialKind,
+    initialCategory,
+    cast,
+    onClose,
+    onCreated,
+}: {
+    projectId: string;
+    initialKind: DramaCastKind;
+    initialCategory?: string;
+    cast: DramaCast[];
+    onClose: () => void;
+    onCreated: (cast: DramaCast) => void;
+}) {
     const { message } = App.useApp();
     const [kind, setKind] = useState(initialKind);
+    const [category, setCategory] = useState(initialCategory || "");
     const [name, setName] = useState("");
     const [appearance, setAppearance] = useState("");
     const [imageFields, setImageFields] = useState<CastImageFieldsValue>({});
     const create = useMutation({
-        mutationFn: () => createDramaCast(projectId, { kind, name: name.trim(), appearance: appearance.trim(), ...imageFields }),
+        mutationFn: () => createDramaCast(projectId, { kind, category: category.trim(), name: name.trim(), appearance: appearance.trim(), ...imageFields }),
         onSuccess: ({ cast }) => {
             message.success("设定已保存，可上传参考图或单独生成");
             onCreated(cast);
@@ -41,7 +57,20 @@ export function CastCreateDialog({ projectId, initialKind, onClose, onCreated }:
             <div className="drama-cast-form">
                 <label className="drama-field">
                     <span className="drama-field-label">设定类型</span>
-                    <Select aria-label="设定类型" value={kind} disabled={create.isPending} onChange={setKind} options={(["character", "scene", "prop"] as const).map((value) => ({ value, label: CAST_KIND_LABEL[value] }))} />
+                    <Select
+                        aria-label="设定类型"
+                        value={kind}
+                        disabled={create.isPending}
+                        onChange={(next) => {
+                            setKind(next);
+                            setCategory("");
+                        }}
+                        options={(["character", "scene", "prop"] as const).map((value) => ({ value, label: CAST_KIND_LABEL[value] }))}
+                    />
+                </label>
+                <label className="drama-field">
+                    <span className="drama-field-label">创作分类</span>
+                    <CastCategoryInput values={castCategories(kind, cast)} value={category} disabled={create.isPending} onChange={setCategory} />
                 </label>
                 <label className="drama-field">
                     <span className="drama-field-label">名称</span>

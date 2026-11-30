@@ -260,7 +260,7 @@ func (s *Service) openResourceRange(userID string, resource *model.Resource, ran
 		return nil, BadAuthRequest("资源尚未上传完成")
 	}
 	if resource.Provider == "local" {
-		body, err := os.Open(filepath.Join(s.dataDir, "resources", filepath.FromSlash(resource.ObjectKey)))
+		body, err := os.Open(s.resourceObjectPath(resource.ObjectKey))
 		if err != nil {
 			return nil, err
 		}

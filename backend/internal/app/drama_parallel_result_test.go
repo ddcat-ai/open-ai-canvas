@@ -56,7 +56,7 @@ func TestDramaRegeneratedVideoAfterEarlierShotDeletion(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := svc.repo.RequestDramaSegmentVideos(project, episode.ID, []int{1}, nil); err != nil {
+			if _, err := svc.repo.RequestDramaSegmentWork(project, episode.ID, []int{1}, model.DramaJobSegmentVideo, nil); err != nil {
 				t.Fatal(err)
 			}
 			target, err := svc.repo.DramaSegment(project, "target")
@@ -84,7 +84,7 @@ func TestDramaRegeneratedVideoAfterEarlierShotDeletion(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "regenerate-earlier":
-				if err := svc.repo.RequestDramaSegmentVideos(project, episode.ID, []int{0}, nil); err != nil {
+				if _, err := svc.repo.RequestDramaSegmentWork(project, episode.ID, []int{0}, model.DramaJobSegmentVideo, nil); err != nil {
 					t.Fatal(err)
 				}
 			case "edit-own":

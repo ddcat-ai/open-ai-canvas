@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/production"
 	"yingce/backend/internal/protocol"
 )
 
@@ -59,6 +60,7 @@ func TestProviderDramaReferenceOfficialPayloads(t *testing.T) {
 		shift      bool
 		prefix     string
 		resolution string
+		seconds    string
 	}{
 		{protocol: "newapi-channel-2", first: true, shift: true},
 		{protocol: "volcengine-ark-video", first: true},
@@ -84,6 +86,7 @@ func TestProviderDramaReferenceOfficialPayloads(t *testing.T) {
 		{protocol: "lxmone-grok-videos"},
 		{protocol: "lxmone-h3-workflow"},
 		{protocol: "seedance-videos-compatible"},
+		{protocol: "manchuang-seedance", model: "seedance2.0-mini（极速特价）", seconds: "15"},
 		{protocol: "maxforai-videos", prefix: "@image"},
 		{protocol: "maxforai-video-generations", prefix: "@image"},
 	} {
@@ -98,6 +101,9 @@ func TestProviderDramaReferenceOfficialPayloads(t *testing.T) {
 			}
 			if test.resolution != "" {
 				input.Config.VQuality = test.resolution
+			}
+			if test.seconds != "" {
+				input.Config.VideoSeconds = test.seconds
 			}
 			if test.first {
 				input.Metadata["videoEditOperation"] = "image_to_video"
@@ -138,7 +144,7 @@ func TestProviderDramaReferenceActualOrderAndMultiDigitReplacement(t *testing.T)
 		bindings[i] = dramaReferenceBinding{fmt.Sprintf("参考图%d", i+1), id}
 	}
 	input := dramaReferenceProviderInput("newapi-channel-2", images, bindings...)
-	input.Prompt = "@参考图1牵着参考图 2，背景是参考图10。"
+	input.Prompt = "@图片1牵着参考图 2，背景是@图片10。"
 	request := protocolRequestFromInput(input)
 	request.Images[0].Order, request.Images[1].Order, request.Images[9].Order = 10, 0, 1
 	spec := buildDramaReferenceSpec(t, input, request)
@@ -514,6 +520,33 @@ func TestDramaReferencePreviewNamesUnsentImageAndKeepsLogicalLabels(t *testing.T
 	}
 }
 
+func TestSegmentPromptUsesOnlyReferencesSentToVideoModel(t *testing.T) {
+	input := production.SegmentPromptInput{}
+	request := DramaSegmentRequest{}
+	for index := 1; index <= 13; index++ {
+		label := fmt.Sprintf("参考图%d", index)
+		input.References = append(input.References, production.SegmentReference{Label: label, Kind: "scene", Name: fmt.Sprintf("场景%d", index)})
+		request.References = append(request.References, DramaSegmentReference{Label: label, Name: fmt.Sprintf("场景%d", index), Sent: index <= 9})
+	}
+
+	constrained := segmentPromptInputWithAvailableReferences(input, request)
+	for index, reference := range constrained.References {
+		if index < 9 && reference.Label == "" {
+			t.Fatalf("sent reference %d lost its label", index+1)
+		}
+		if index >= 9 && reference.Label != "" {
+			t.Fatalf("unsent reference %d kept its label %q", index+1, reference.Label)
+		}
+	}
+	prompt := production.SegmentWriterPrompt(constrained, "", nil)
+	if !strings.Contains(prompt, "本段只会附带参考图1、参考图2、参考图3、参考图4、参考图5、参考图6、参考图7、参考图8、参考图9") {
+		t.Fatalf("prompt did not expose the actual nine-image limit: %s", prompt)
+	}
+	if strings.Contains(prompt, "参考图10") || strings.Contains(prompt, "参考图13") {
+		t.Fatalf("prompt exposed an unavailable reference number: %s", prompt)
+	}
+}
+
 func TestDramaReferenceSubmissionCarriesBindingsAndRejectsMissingImages(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
@@ -602,6 +635,7 @@ func TestDramaReferencePreviewUsesWorkflowAndOperationContract(t *testing.T) {
 		{"autodl-comfyui", "minimax_h3_z0902", "参考图7入画", "参考图7（asset-7）", nil, 6},
 		{"autodl-comfyui", "minimax_h3_lightx2v_no_pic", "参考图1入画", "minimax_h3_lightx2v_no_pic", nil, 0},
 		{"autodl-comfyui", "unknown-workflow", "参考图1入画", "unknown-workflow", nil, 0},
+		{"autodl-comfyui", "unknown-workflow", "人物入画", "unknown-workflow", nil, 0},
 		{"newapi", "video", "参考图7入画", "", nil, 9},
 		{"newapi", "video", "参考图1入画", "未附图", &model.DramaSegment{}, 0},
 	} {

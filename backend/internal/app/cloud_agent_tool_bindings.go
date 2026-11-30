@@ -52,6 +52,21 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		agenttool.DramaAdoptCanvasMedia:  {Write: applyCloudAgentDramaAdopt, Preview: cloudAgentPreviewDramaAdopt},
 		agenttool.DramaShotRead:          {Read: cloudAgentHandleDramaShotRead},
 		agenttool.DramaShotUpdate:        {PageWrite: applyCloudAgentDramaShotUpdate, PagePreview: cloudAgentPreviewDramaShotUpdate},
+		agenttool.DramaStudioRead:        {Read: cloudAgentReadDramaStudio},
+		agenttool.DramaSettingsUpdate:    {PageWrite: applyCloudAgentDramaSettings, PagePreview: previewCloudAgentDramaSettings},
+		agenttool.DramaOpenView:          {Read: cloudAgentOpenDramaView},
+		agenttool.DramaModelList:         {Read: cloudAgentDramaModels},
+		agenttool.DramaProjectCreate:     {PagePreview: previewCloudAgentDramaProjectCreate, PageWrite: applyCloudAgentDramaProjectCreate},
+		agenttool.DramaEpisodeCreate:     {PagePreview: previewCloudAgentDramaEpisodeCreate, PageWrite: applyCloudAgentDramaEpisodeCreate},
+		agenttool.DramaChapterRead:       {Read: cloudAgentHandleDramaChapterRead},
+		agenttool.DramaChapterUpdate:     {PagePreview: previewCloudAgentDramaChapterUpdate, PageWrite: applyCloudAgentDramaChapterUpdate},
+		agenttool.WorkspaceRead:          {Read: cloudAgentWorkspaceRead},
+		agenttool.WorkspaceOpen:          {Read: cloudAgentWorkspaceOpen},
+		agenttool.WorkspaceControl:       {Read: cloudAgentWorkspaceControl},
+		agenttool.WorkspaceFormAction:    {PagePreview: previewAgentFormAction, PageWrite: applyAgentFormAction},
+		agenttool.WorkspaceCanvasCreate:  {PagePreview: previewAgentCanvasCreate, PageWrite: applyAgentCanvasCreate},
+		agenttool.AdminChannelRead:       {Read: cloudAgentAdminChannelRead},
+		agenttool.AdminChannelUpdate:     {PagePreview: previewAgentChannelUpdate, PageWrite: applyAgentChannelUpdate},
 	}
 }
 

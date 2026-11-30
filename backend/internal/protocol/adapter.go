@@ -17,11 +17,29 @@ type RequestAwareCreateParser interface {
 	ParseCreateWithRequest(context.Context, GenerationRequest, []byte) (CreateResult, error)
 }
 
+type ReceiptAdapter interface {
+	ReceiptPolicy() *ReceiptPolicy
+	BuildReceipt(context.Context, RequestContext) (RequestSpec, error)
+	ParseReceipt(context.Context, []byte) (ReceiptResult, error)
+}
+
+type ReceiptResult struct {
+	State  string
+	TaskID string
+}
+
+const (
+	ReceiptAccepted   = "accepted"
+	ReceiptProcessing = "processing"
+	ReceiptRejected   = "rejected"
+)
+
 // AgentAdapter is the optional protocol surface for tool-capable text calls.
 // The host still owns credentials, outbound policy and billing; a plugin only
 // maps the platform's agent request into the provider payload and parses the
 // provider response back into the platform tool-call contract.
 type AgentAdapter interface {
+	Metadata() Metadata
 	BuildAgent(context.Context, AgentRequestContext) (RequestSpec, error)
 	ParseAgent(context.Context, []byte) (AgentResult, error)
 }

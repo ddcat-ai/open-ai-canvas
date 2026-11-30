@@ -420,9 +420,10 @@ export function ChannelModelEditor({
                                             {(releases.length > 0 || (initialValues.protocolRelease && !protocolDefinition)) && (
                                                 <Form.Item
                                                     name="protocolRelease"
+                                                    initialValue={initialValues.protocolRelease ? undefined : releases.find((release) => release.current)?.sha256}
                                                     label="插件发行版本"
                                                     tooltip={selectedRelease ? `${selectedRelease.pluginId} · SHA-256 ${selectedRelease.sha256}` : undefined}
-                                                    extra={protocolRelease && !selectedRelease ? "原绑定版本在当前实例不可用，请选择已安装版本。" : "保存后绑定到本模型。已经入队的任务继续使用提交时的版本。"}
+                                                    extra={protocolRelease && !selectedRelease ? "原绑定版本在当前实例不可用，请选择已安装版本。" : "未绑定的模型使用当前发行版。保存后绑定所选版本，已入队的任务继续使用提交时的版本。"}
                                                     rules={[
                                                         {
                                                             validator: async (_, digest) => {

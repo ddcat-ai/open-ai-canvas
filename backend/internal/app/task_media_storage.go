@@ -206,7 +206,7 @@ func (s *Service) downloadTaskMedia(ctx context.Context, config providerConfig, 
 	}
 	ApplyDefaultOutboundHeaders(req)
 	// 客户端总时限与上下文一致；真正决定何时放弃的是停滞看门狗。
-	response, err := OutboundHTTPClientWithProxy(mediaDownloadMaxDuration, proxyURL).Do(req)
+	response, err := providerRequestClient(mediaDownloadMaxDuration, proxyURL, "download").Do(req)
 	if err != nil {
 		return "", "", mediaDownloadError(downloadCtx, err)
 	}

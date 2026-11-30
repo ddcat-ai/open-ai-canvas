@@ -6,6 +6,8 @@ import { useNavigate } from "react-router";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminEmpty, AdminStatusBadge } from "../components/admin-ui";
 import { AdminModal } from "../ui/overlays";
+import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
+import { protocolUpstreamKind, protocolUpstreamLabels } from "@/lib/plugins/protocol-upstream";
 import { listRequestProtocols, type RequestProtocol, type RequestProtocolRelease } from "@/services/api/request-protocols";
 import { listAdminAllChannelModels, updateAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/wallet";
 import { assertBatchModelSelectionCurrent } from "../components/channel-model-batch-edit";
@@ -68,6 +70,14 @@ export default function RequestProtocolsPage() {
             ),
         },
         {
+            title: "协议上游",
+            key: "upstreamKind",
+            width: 105,
+            filters: Object.entries(protocolUpstreamLabels).map(([value, text]) => ({ value, text })),
+            onFilter: (value, item) => protocolUpstreamKind(item.upstreamKind) === value,
+            render: (_, item) => <ProtocolUpstreamTag kind={item.upstreamKind} />,
+        },
+        {
             title: "能力",
             key: "capability",
             width: 80,
@@ -97,7 +107,7 @@ export default function RequestProtocolsPage() {
                 <div>
                     <div className="flex items-center gap-1.5">
                         <span>v{item.version}</span>
-                        {item.readOnly && <AdminStatusBadge tone="neutral" label={item.source === "uploaded" ? "自定义包" : "官方模板"} />}
+                        {item.readOnly && <AdminStatusBadge tone="neutral" label={item.source === "uploaded" ? "自定义包" : "内置模板"} />}
                     </div>
                     <div className="protocol-hint">{item.releases.length > 1 ? `${item.releases.length} 个归档版` : shortReleaseDigest(item.sha256) || "内置清单"}</div>
                 </div>
@@ -184,7 +194,7 @@ export default function RequestProtocolsPage() {
                         dataSource: rows,
                         loading,
                         pagination: { defaultPageSize: 15, showSizeChanger: true },
-                        scroll: { x: 1080 },
+                        scroll: { x: 1185 },
                     }}
                     empty={<AdminEmpty title={search ? "没有匹配的请求协议" : "从第一个请求协议开始"} description={search ? "尝试其他名称或路径。" : "新建声明式协议，或从内置模板复制后修改。"} />}
                 />

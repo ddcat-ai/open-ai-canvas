@@ -167,6 +167,9 @@ type cloudAgentMediaArgs struct {
 	SourceNodeID               string                              `json:"sourceNodeId"`
 	ReferenceNodeIDs           []string                            `json:"referenceNodeIds"`
 	ReferenceTransientIDs      []string                            `json:"referenceTransientIds"`
+	VideoTarget                *cloudAgentDramaVideoTarget         `json:"videoTarget,omitempty"`
+	dramaVideo                 *cloudAgentDramaVideoBasis
+	dramaService               *Service
 }
 
 type cloudAgentAudioVoiceBinding struct {
@@ -454,7 +457,7 @@ func cloudAgentWrapMediaAdmissionError(err error) error {
 	}
 }
 
-func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID string, args cloudAgentMediaArgs, transient ...map[string]cloudAgentTransientReference) (*model.CanvasProject, map[string]any, map[string]any, error) {
+func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID string, args *cloudAgentMediaArgs, transient ...map[string]cloudAgentTransientReference) (*model.CanvasProject, map[string]any, map[string]any, error) {
 	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -463,9 +466,16 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	nodes, err := creationObjects(doc["nodes"])
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := cloudAgentResolveDramaVideo(repo, canvas, nodes, args); err != nil {
+		return nil, nil, nil, err
+	}
 	unchanged := args.SnapshotHash != "" && (cloudAgentCanvasHash(doc) == args.SnapshotHash || cloudAgentMediaContentHash(doc) == args.SnapshotHash)
 	if args.Prepared != nil {
-		dependency, err := cloudAgentMediaDependencyHash(doc, args)
+		dependency, err := cloudAgentMediaDependencyHash(doc, *args)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -477,10 +487,6 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 			Reason: "snapshot_conflict",
 			NodeID: args.NodeID,
 		}
-	}
-	nodes, err := creationObjects(doc["nodes"])
-	if err != nil {
-		return nil, nil, nil, err
 	}
 	existing := nodes[args.NodeID]
 	existingMeta, _ := existing["metadata"].(map[string]any)
@@ -527,7 +533,7 @@ func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID strin
 	// canvas_apply_ops. The old implementation only checked that references
 	// existed, which allowed invalid edges (for example frame -> image) to be
 	// smuggled in through generate_media.
-	plannedConnections := cloudAgentMediaConnections(doc, args)
+	plannedConnections := cloudAgentMediaConnections(doc, *args)
 	prospectiveNodes := creationMaps(doc["nodes"])
 	if existing == nil {
 		prospectiveNodes = append(prospectiveNodes, map[string]any{"id": args.NodeID, "type": targetDescriptor.Type})
@@ -831,11 +837,12 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	if err := s.fillCloudAgentMediaSnapshotHash(run.UserID, state.Request.CanvasID, &a); err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
-	if err := validateCloudAgentMediaShape(a, state); err != nil {
+	a.dramaService = s
+	canvas, doc, refs, err := cloudAgentMediaDocument(s.repo, run.UserID, state.Request.CanvasID, &a, state.TransientReferences)
+	if err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
-	canvas, doc, refs, err := cloudAgentMediaDocument(s.repo, run.UserID, state.Request.CanvasID, a, state.TransientReferences)
-	if err != nil {
+	if err := validateCloudAgentMediaShape(a, state); err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
 	if a.Prepared == nil && state.Approval == nil {
@@ -1152,7 +1159,7 @@ func jsonValuesEqual(left, right any) bool {
 // 返回保存错误；提交生成时由调用方放在任务、计费和 Agent 检查点的同一个事务中执行。
 func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID string, plan *cloudAgentMediaPlan, task *model.Task, policy RuntimePolicySetting, recorder ...cloudAgentMutationRecorder) error {
 	a := plan.Args
-	canvas, doc, refs, err := cloudAgentMediaDocument(repo, userID, canvasID, a, plan.TransientReferences)
+	canvas, doc, refs, err := cloudAgentMediaDocument(repo, userID, canvasID, &a, plan.TransientReferences)
 	if err != nil {
 		return err
 	}
@@ -1190,6 +1197,9 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 	meta["status"], meta["agentDraftRunId"], meta["referenceNodeIds"] = "idle", a.DraftRunID, a.ReferenceNodeIDs
 	if a.Mode == "video" {
 		meta["videoStartFrameNodeId"], meta["videoEndFrameNodeId"] = a.VideoStartFrameNodeID, a.VideoEndFrameNodeID
+		if a.dramaVideo != nil {
+			meta["dramaRef"] = a.dramaVideo.Binding
+		}
 	}
 	meta["prompt"] = cloudAgentMediaComposerPrompt(a.Prompt, refs)
 	meta["composerContent"] = meta["prompt"]

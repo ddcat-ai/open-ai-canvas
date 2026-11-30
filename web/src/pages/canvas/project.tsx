@@ -2208,7 +2208,7 @@ function CanvasViewportPage() {
     // “重新获取结果”：只接回节点已绑定的原任务（轮询中断或结果回写失败），不重新提交生成。
     const reloadCanvasNodeResource = useCallback(
         async (node: CanvasNodeData) => {
-            if (!canvasNodeCanResyncTask(node.metadata)) return;
+            if (!canvasNodeCanResyncTask(node.metadata, node.type)) return;
             await resyncGenerationTaskNode(node);
         },
         [resyncGenerationTaskNode],

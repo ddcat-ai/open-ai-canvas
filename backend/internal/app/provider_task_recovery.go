@@ -89,15 +89,8 @@ func (s *Service) AdminQueryFailedVideoTask(ctx context.Context, actor *model.Us
 	if task.UserID != log.UserID {
 		return nil, BadAuthRequest("请求与任务归属不一致")
 	}
-	if task.Status == model.TaskStatusSucceeded {
-		result = &ProviderTaskQueryResult{Task: taskForOutput(*task), ProviderStatus: "succeeded", Recovered: true, BillingSettled: s.billingSettled(task)}
-		return result, nil
-	}
-	if strings.TrimSpace(requestedProviderID) != "" {
-		task.ProviderRequestID = strings.TrimSpace(requestedProviderID)
-	}
-	if task.ProviderRequestID == "" {
-		task.ProviderRequestID = strings.TrimSpace(log.ProviderRequestID)
+	if task.Status != model.TaskStatusSucceeded {
+		task.ProviderRequestID = firstNonEmpty(strings.TrimSpace(requestedProviderID), task.ProviderRequestID, strings.TrimSpace(log.ProviderRequestID))
 	}
 	result, returnErr = s.queryFailedVideoTask(ctx, task, "")
 	return result, returnErr
@@ -206,6 +199,7 @@ func (s *Service) AdminBatchQueryFailedVideoTasks(ctx context.Context, actor *mo
 	result := &ProviderTaskRecoveryBatchResult{Items: make([]ProviderTaskRecoveryItem, len(ids))}
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
+	var scheduled sync.Map
 	for index, id := range ids {
 		index, id := index, id
 		wg.Add(1)
@@ -226,6 +220,15 @@ func (s *Service) AdminBatchQueryFailedVideoTasks(ctx context.Context, actor *mo
 				_ = s.appendAdminAudit(actor, "api_log.query_provider_task", "api_call_log", id, "批量查询跳过非视频请求", map[string]any{"apiCallLogId": id, "outcome": "skipped", "error": item.Error})
 				result.Items[index] = item
 				return
+			}
+			if log.TaskID != "" {
+				key := [3]string{log.UserID, log.TaskID, log.ProviderRequestID}
+				if _, duplicate := scheduled.LoadOrStore(key, true); duplicate {
+					item.Error = "跳过：同一视频任务已在本批查询"
+					_ = s.appendAdminAudit(actor, "api_log.query_provider_task", "api_call_log", id, "批量查询跳过重复的视频任务", map[string]any{"apiCallLogId": id, "taskId": log.TaskID, "outcome": "skipped"})
+					result.Items[index] = item
+					return
+				}
 			}
 			queryResult, queryErr := s.AdminQueryFailedVideoTask(ctx, actor, id, "")
 			if queryErr != nil {
@@ -318,14 +321,17 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 	if task == nil || task.ID == "" {
 		return nil, BadAuthRequest("任务不存在")
 	}
+	if !strings.HasPrefix(task.Type, "canvas_video") && !strings.HasPrefix(task.Type, "video_") {
+		return nil, BadAuthRequest("该任务不是视频生成任务")
+	}
+	if task.Status == model.TaskStatusSucceeded {
+		return &ProviderTaskQueryResult{Task: taskForOutput(*task), ProviderStatus: "succeeded", Recovered: true, BillingSettled: s.billingSettled(task)}, nil
+	}
 	if task.Status != model.TaskStatusFailed {
 		return nil, BadAuthRequest("只能人工查询状态为失败的任务")
 	}
 	if task.MediaRecoveryJSON != "" {
 		return nil, BadAuthRequest("该任务已生成作品，请在任务中心重试保存，无需重新查询生成")
-	}
-	if !strings.HasPrefix(task.Type, "canvas_video") && !strings.HasPrefix(task.Type, "video_") {
-		return nil, BadAuthRequest("该任务不是视频生成任务")
 	}
 
 	s.hydrateTaskProviderRequestID(task)

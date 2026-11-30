@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -413,6 +414,34 @@ func TestDefaultVolcengineArkSeedance25CapabilityUsesOfficialLimits(t *testing.T
 	}
 	if !profile.Video.GenerateAudio.Supported || !profile.Video.Watermark.Supported {
 		t.Fatalf("audio/watermark support = %#v %#v", profile.Video.GenerateAudio, profile.Video.Watermark)
+	}
+}
+
+func TestManchuangSeedanceVideoPresets(t *testing.T) {
+	const provider = "manchuang-seedance"
+	for _, test := range []struct {
+		model          string
+		videos, audios int
+	}{
+		{"seedance2.0-fast（db渠道）", 0, 0},
+		{"seedance2.0-mini（极速特价）", 3, 3},
+	} {
+		t.Run(test.model, func(t *testing.T) {
+			profile := DefaultModelCapabilityConfigForModel(provider, test.model)
+			video := profile.Video
+			if video.Duration.Default != 15 || videoDurationAllowed(video.Duration, 13) || !videoDurationAllowed(video.Duration, 15) || !slices.Equal(video.Resolutions, []string{"720p"}) || video.DefaultResolution != "720p" {
+				t.Fatalf("unexpected outputs: %+v, %v", video.Duration, video.Resolutions)
+			}
+			if video.DefaultRatio != "16:9" || !slices.Equal(video.Ratios, []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}) || !slices.Equal(video.Operations, []string{"text_to_video", "reference_to_video"}) {
+				t.Fatalf("unexpected ratios or modes: %v, %v", video.Ratios, video.Operations)
+			}
+			if video.References.MinImages != 0 || video.References.MaxImages != 9 || video.References.MaxVideos != test.videos || video.References.MaxAudios != test.audios {
+				t.Fatalf("unexpected reference limits: %+v", video.References)
+			}
+			if _, err := NormalizeModelCapabilityConfigForModel("video", provider, test.model, profile); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

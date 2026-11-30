@@ -558,6 +558,8 @@ export function AgentConversation({
     busy,
     activity = "running",
     nodeCount = null,
+    dramaPageLabel,
+    workspacePageLabel,
     onChooseSkill,
     onDraftPrompt,
     approval,
@@ -585,6 +587,8 @@ export function AgentConversation({
     busy: boolean;
     activity?: "submitting" | "queued" | "running" | "stopping";
     nodeCount?: number | null;
+    dramaPageLabel?: string;
+    workspacePageLabel?: string;
     onChooseSkill?: () => void;
     /** 欢迎页的创作入口只填草稿；历史恢复完成前不提供。 */
     onDraftPrompt?: (prompt: string) => void;
@@ -692,7 +696,7 @@ export function AgentConversation({
     return (
         <div className="agent-conversation-frame">
             <div ref={scrollRef} data-agent-conversation className="agent-conversation thin-scrollbar min-h-0 flex-1 overflow-y-auto" onScroll={(event) => syncScrollPosition(event.currentTarget)}>
-                {showWelcome && onDraftPrompt && onChooseSkill ? <AgentWelcome appearance={appearance} nodeCount={nodeCount} onChooseSkill={onChooseSkill} onDraftPrompt={onDraftPrompt} /> : null}
+                {showWelcome && onDraftPrompt && onChooseSkill ? <AgentWelcome appearance={appearance} dramaPageLabel={dramaPageLabel} workspacePageLabel={workspacePageLabel} nodeCount={nodeCount} onChooseSkill={onChooseSkill} onDraftPrompt={onDraftPrompt} /> : null}
                 <div ref={contentRef} className="agent-conversation-messages">
                     {startIndex > 0 ? (
                         <button type="button" className="agent-load-earlier" onClick={() => setVisibleCount((count) => count + 80)}>
@@ -1015,21 +1019,23 @@ export function ApprovalPreviewItemView({ item, theme, onFocusNode }: { item: Re
                   ? "整理"
                   : item.operation === "create_storyboard"
                     ? "创建分镜"
-                    : item.operation === "edit_storyboard" || item.operation === "update_drama_shot"
-                      ? "修改分镜"
-                      : item.operation === "create_character"
-                        ? "创建角色卡"
-                        : item.operation === "plan_step"
-                          ? "计划"
-                          : item.operation === "adopt_drama_media"
-                            ? "采用到短剧"
-                            : item.operation === "build_board"
-                              ? "搭建看板"
-                              : item.operation === "previs_scene_create"
-                                ? "创建场景"
-                                : item.operation === "previs_apply_patch"
-                                  ? "修改场景"
-                                  : "生成";
+                    : item.operation === "page_control" ? "操作页面" : item.operation === "update_channel" ? "修改渠道" : item.operation === "create_canvas" ? "新建画布" : item.operation === "update_drama_settings"
+                      ? "修改制作参数"
+                      : item.operation === "edit_storyboard" || item.operation === "update_drama_shot"
+                        ? "修改分镜"
+                        : item.operation === "create_character"
+                          ? "创建角色卡"
+                          : item.operation === "plan_step"
+                            ? "计划"
+                            : item.operation === "adopt_drama_media"
+                              ? "采用到短剧"
+                              : item.operation === "build_board"
+                                ? "搭建看板"
+                                : item.operation === "previs_scene_create"
+                                  ? "创建场景"
+                                  : item.operation === "previs_apply_patch"
+                                    ? "修改场景"
+                                    : "生成";
     const renderNode = (title: string | undefined, id: string | undefined, typeLabel: string | undefined, role: "source" | "target" | "node") => {
         if (!title) return null;
         const content = (

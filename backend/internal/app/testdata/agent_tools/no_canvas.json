@@ -357,5 +357,150 @@
       }
     },
     "type": "function"
+  },
+  {
+    "function": {
+      "description": "查询当前页面说明和本账号可打开的 pageId，查询自己的画布清单，读取最近消费与退款流水，或诊断参考素材公网地址配置。storage 仅读取脱敏状态，未探测公网。consumption 返回当前账号最近指定天数的真实个人流水，不含其他用户、团队账户或密钥。",
+      "name": "workspace_read",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "仅 consumption，默认 30 天",
+            "maximum": 366,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "search": {
+            "description": "仅画布标题搜索",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "pages",
+              "canvases",
+              "consumption",
+              "storage"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "section"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "用户要求跳转时打开已登记 pageId（home 返回首页），或用自己的 canvasId 进入画布，二选一。管理员可在 channels 页指定 setup 打开新增渠道向导。仅返回导航请求。",
+      "name": "workspace_open",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "canvasId": {
+            "description": "本人画布 ID",
+            "type": "string"
+          },
+          "pageId": {
+            "description": "目录中的页面标识",
+            "type": "string"
+          },
+          "setup": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "根据用户要求创建空白个人画布。需要进入时将 open 设为 true。审批后保存。",
+      "name": "workspace_canvas_create",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "open": {
+            "type": "boolean"
+          },
+          "title": {
+            "description": "画布名称，1–100 字",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "把刚刚生成的原作正文直接创建为真实短剧作品，并写入短剧制作台。用户说创建短剧项目、把小说做成短剧或直接写入短剧制作时使用。默认只建档并保留正文，用户明确说立即开始制作时才把 start 设为 true。总是先审批。",
+      "name": "drama_project_create",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "chaptersPerEpisode": {
+            "description": "按章分集时每集合并的章节数，默认 1",
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "episodeMode": {
+            "description": "小说分集方式，默认按章分集；剧本和分镜固定按章建集",
+            "enum": [
+              "chapter",
+              "auto"
+            ],
+            "type": "string"
+          },
+          "sourceFormat": {
+            "description": "novel=小说原文，script=剧本正文，storyboard=已有分镜",
+            "enum": [
+              "novel",
+              "script",
+              "storyboard"
+            ],
+            "type": "string"
+          },
+          "sourceText": {
+            "description": "刚生成并要写入短剧制作台的原作正文；可包含第一章、第二章等标题",
+            "maxLength": 6000000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "start": {
+            "description": "是否在建档后立即开始改编和制作，默认 false",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "短剧作品名称",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "sourceText",
+          "sourceFormat"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
   }
 ]

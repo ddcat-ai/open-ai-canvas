@@ -20,14 +20,14 @@ RUN --mount=type=cache,target=/root/.cache/go-build set -eu; \
     PAYMENT_PLUGIN_GOARCH="$TARGETARCH" \
     PAYMENT_PLUGIN_CGO_ENABLED=0 \
       ./plugin-packages/build-packages.sh --payments-only; \
-    sh ./plugin-packages/verify-payment-packages.sh "$TARGETOS" "$TARGETARCH"
+    sh ./plugin-packages/verify-payment-packages.sh --compare-build "$TARGETOS" "$TARGETARCH"
 
 FROM alpine:3.22 AS payment-package-smoke
 
 ARG TARGETOS
 ARG TARGETARCH
 RUN apk add --no-cache unzip
-COPY --from=payment-package-build /src/plugin-packages /app/plugin-packages
+COPY --from=payment-package-build /src/plugin-packages/*.yingce-plugin /src/plugin-packages/verify-payment-packages.sh /app/plugin-packages/
 RUN PAYMENT_PLUGIN_SMOKE_TEST=1 \
     sh /app/plugin-packages/verify-payment-packages.sh "$TARGETOS" "$TARGETARCH"
 
@@ -81,7 +81,7 @@ RUN mkdir -p /data && chown -R app:app /data
 COPY --from=backend-build /out/yingce-backend /usr/local/bin/yingce-backend
 COPY --from=backend-build /out/migrate-schema /usr/local/bin/migrate-schema
 COPY --from=backend-build /out/migrate-sqlite-postgres /usr/local/bin/migrate-sqlite-postgres
-COPY --from=payment-package-smoke /app/plugin-packages /app/plugin-packages
+COPY --from=payment-package-smoke /app/plugin-packages/*.yingce-plugin /app/plugin-packages/
 COPY --from=pi-runtime-deps /app/backend/agent-runtime/pi/node_modules /app/backend/agent-runtime/pi/node_modules
 COPY backend/agent-runtime/pi/package.json backend/agent-runtime/pi/package-lock.json /app/backend/agent-runtime/pi/
 COPY backend/agent-runtime/pi/agent-runtime.mjs /app/backend/agent-runtime/pi/agent-runtime.mjs

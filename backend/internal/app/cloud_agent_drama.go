@@ -3,8 +3,11 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -16,15 +19,17 @@ import (
 // drama_get_context 只读；drama_adopt_canvas_media 总是审批后才写入，写入只改短剧版本，不改画布。
 
 const (
-	cloudAgentDramaListLimit  = 200
-	cloudAgentDramaBoundLimit = 100
+	cloudAgentDramaListLimit          = 200
+	cloudAgentDramaBoundLimit         = 100
+	cloudAgentDramaPromptPreviewRunes = 300
 	// cloudAgentDramaContextNote 随 drama_get_context 结果返回，提醒模型画布上的短剧节点会落后于调度结果。
 	cloudAgentDramaContextNote = "状态以本次读取为准；画布上的短剧节点是投影快照，可能落后"
 )
 
 type cloudAgentDramaContextArgs struct {
 	EpisodeID     string `json:"episodeId"`
-	EpisodeNumber int    `json:"episodeNumber"`
+	EpisodeNumber *int   `json:"episodeNumber"`
+	SegmentIndex  *int   `json:"segmentIndex"`
 }
 
 type cloudAgentDramaRef struct {
@@ -62,7 +67,11 @@ func cloudAgentDramaCanvas(repo *repository.Repository, userID, canvasID string)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !dramaLinkedCanvas(repo, canvas) {
+	linked, err := dramaLinkedCanvas(repo, canvas)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !linked {
 		return nil, nil, BadAuthRequest("当前画布没有关联短剧作品")
 	}
 	doc, err := creationDocument(canvas.PayloadJSON)
@@ -88,13 +97,16 @@ func cloudAgentHandleDramaGetContext(repo *repository.Repository, userID string,
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
 		return nil, cloudAgentJSONArgumentError(err)
 	}
+	episodeID := strings.TrimSpace(args.EpisodeID)
+	if args.EpisodeNumber != nil && (*args.EpisodeNumber < 1 || episodeID != "") {
+		return nil, cloudAgentFieldError("episodeNumber", "invalid_value", "请单独使用集 ID 或从 1 开始的集号")
+	}
+	if args.SegmentIndex != nil && (*args.SegmentIndex < 0 || (episodeID == "" && args.EpisodeNumber == nil)) {
+		return nil, cloudAgentFieldError("segmentIndex", "invalid_value", "精读剧情段需要指定集 ID 或集号，segmentIndex 从 0 开始")
+	}
 	// readAt 取在读库之前：返回的状态不早于这个时间。
 	readAt := time.Now()
 	canvas, nodes, err := cloudAgentDramaCanvas(repo, userID, state.Request.CanvasID)
-	if err != nil {
-		return nil, err
-	}
-	summary, err := service.DramaSummary(userID, canvas.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -102,15 +114,64 @@ func cloudAgentHandleDramaGetContext(repo *repository.Repository, userID string,
 	if err != nil {
 		return nil, err
 	}
+	result := map[string]any{"source": "drama_db", "readAt": readAt.Format(time.RFC3339), "note": cloudAgentDramaContextNote}
+	if args.EpisodeNumber != nil {
+		episode, err := repo.DramaEpisodeByNumber(canvas.ProjectID, *args.EpisodeNumber)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, cloudAgentFieldError("episodeNumber", "not_found", "当前作品没有这一集")
+		}
+		if err != nil {
+			return nil, err
+		}
+		episodeID = episode.ID
+	}
+	if episodeID != "" {
+		detail, err := service.DramaEpisodeDetail(userID, canvas.ProjectID, episodeID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, cloudAgentFieldError("episodeId", "not_found", "当前作品没有这一集")
+		}
+		if err != nil {
+			return nil, err
+		}
+		episode := map[string]any{"id": detail.Episode.ID, "number": detail.Episode.Number, "title": safeGenerationText(detail.Episode.Title, 160), "stage": detail.Episode.Stage, "revision": detail.Episode.Revision, "updatedAt": detail.Episode.UpdatedAt.Format(time.RFC3339)}
+		result["episode"] = episode
+		if args.SegmentIndex != nil {
+			for _, segment := range detail.Segments {
+				if segment.Index == *args.SegmentIndex {
+					result["segment"], err = cloudAgentDramaSegmentRead(repo, userID, episodeID, segment, casts, nodes)
+					if err != nil {
+						return nil, err
+					}
+					result["boundNodes"] = cloudAgentDramaBoundNodes(nodes, canvas.ProjectID, segment.ID)
+					return result, nil
+				}
+			}
+			return nil, cloudAgentFieldError("segmentIndex", "not_found", "本集没有指定的剧情段，请使用集目录返回的 index")
+		}
+		segments := make([]map[string]any, 0, len(detail.Segments))
+		for _, segment := range detail.Segments {
+			references := make([]string, 0, len(segment.Request.References))
+			for _, reference := range segment.Request.References {
+				references = append(references, reference.Label+"："+safeGenerationText(reference.Name, 160))
+			}
+			row := cloudAgentDramaSegmentIdentity(segment)
+			prompt := safeGenerationText(segment.VideoPrompt, math.MaxInt)
+			row["references"], row["promptPreview"] = references, truncateRunes(prompt, cloudAgentDramaPromptPreviewRunes)
+			row["promptTruncated"], row["promptChars"] = utf8.RuneCountInString(prompt) > cloudAgentDramaPromptPreviewRunes, utf8.RuneCountInString(segment.VideoPrompt)
+			segments = append(segments, row)
+		}
+		episode["segments"] = segments
+	}
+	summary, err := service.DramaSummary(userID, canvas.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	production := summary.Production
-	result := map[string]any{
-		"source": "drama_db", "readAt": readAt.Format(time.RFC3339), "note": cloudAgentDramaContextNote,
-		"drama": map[string]any{
-			"id": summary.Project.ID, "name": summary.Project.Name, "status": production.Status, "pauseReason": production.PauseReason,
-			"aspectRatio": production.Settings.AspectRatio, "budgetCredits": float64(production.BudgetMicrocredits) / 1e6,
-			"spentCredits": float64(production.SpentMicrocredits) / 1e6, "canvasSpentCredits": float64(production.CanvasSpentMicrocredits) / 1e6,
-			"heldCredits": float64(production.HeldMicrocredits) / 1e6,
-		},
+	result["drama"] = map[string]any{
+		"id": summary.Project.ID, "name": summary.Project.Name, "status": production.Status, "pauseReason": production.PauseReason,
+		"aspectRatio": production.Settings.AspectRatio, "budgetCredits": float64(production.BudgetMicrocredits) / 1e6,
+		"spentCredits": float64(production.SpentMicrocredits) / 1e6, "canvasSpentCredits": float64(production.CanvasSpentMicrocredits) / 1e6,
+		"heldCredits": float64(production.HeldMicrocredits) / 1e6,
 	}
 	episodes := make([]map[string]any, 0, min(len(summary.Episodes), cloudAgentDramaListLimit))
 	for _, episode := range summary.Episodes {
@@ -135,54 +196,145 @@ func cloudAgentHandleDramaGetContext(repo *repository.Repository, userID string,
 		})
 	}
 	result["casts"] = castViews
+	result["boundNodes"] = cloudAgentDramaBoundNodes(nodes, canvas.ProjectID, "")
+	return result, nil
+}
+
+func cloudAgentDramaBoundNodes(nodes map[string]map[string]any, projectID, segmentID string) []map[string]any {
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
 	bound := []map[string]any{}
-	for id, node := range nodes {
+	for _, id := range ids {
+		node := nodes[id]
 		meta, _ := node["metadata"].(map[string]any)
 		raw, ok := meta["dramaRef"].(map[string]any)
-		if !ok || len(bound) >= cloudAgentDramaBoundLimit {
+		if !ok || (stringValue(raw["projectId"]) != "" && stringValue(raw["projectId"]) != projectID) {
 			continue
 		}
-		bound = append(bound, map[string]any{"nodeId": id, "nodeType": stringValue(node["type"]), "title": truncateRunes(stringValue(node["title"]), 80), "kind": stringValue(raw["kind"]), "id": stringValue(raw["id"]), "episodeId": stringValue(raw["episodeId"]), "segmentIndex": raw["segmentIndex"]})
-	}
-	result["boundNodes"] = bound
-	episodeID := strings.TrimSpace(args.EpisodeID)
-	if episodeID == "" && args.EpisodeNumber > 0 {
-		for _, episode := range summary.Episodes {
-			if episode.Number == args.EpisodeNumber {
-				episodeID = episode.ID
-				break
-			}
+		if segmentID != "" && (stringValue(raw["kind"]) != "segment" || stringValue(raw["id"]) != segmentID) {
+			continue
 		}
-		if episodeID == "" {
-			return nil, &cloudAgentArgumentError{BadAuthRequest(fmt.Sprintf("没有第 %d 集", args.EpisodeNumber))}
+		bound = append(bound, map[string]any{"nodeId": id, "nodeType": stringValue(node["type"]), "title": safeGenerationText(stringValue(node["title"]), 80), "kind": stringValue(raw["kind"]), "id": stringValue(raw["id"]), "episodeId": stringValue(raw["episodeId"]), "segmentIndex": raw["segmentIndex"]})
+		if len(bound) == cloudAgentDramaBoundLimit {
+			break
 		}
 	}
-	if episodeID != "" {
-		detail, err := service.DramaEpisodeDetail(userID, canvas.ProjectID, episodeID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, &cloudAgentArgumentError{BadAuthRequest("这一集不存在")}
-			}
-			return nil, err
-		}
-		segments := make([]map[string]any, 0, len(detail.Segments))
-		for _, segment := range detail.Segments {
-			references := make([]string, 0, len(segment.Request.References))
-			for _, reference := range segment.Request.References {
-				references = append(references, reference.Label+"："+reference.Name)
-			}
-			segments = append(segments, map[string]any{
-				"index": segment.Index, "id": segment.ID, "title": segment.Title, "durationSeconds": float64(segment.DurationMs) / 1000,
-				"videoStatus": segment.VideoStatus, "hasVideo": segment.VideoResourceID != "", "promptStatus": segment.PromptStatus,
-				"references": references, "prompt": truncateRunes(segment.VideoPrompt, 300),
-				"revision": segment.Revision, "updatedAt": segment.UpdatedAt,
-			})
-		}
-		result["episode"] = map[string]any{
-			"id": detail.Episode.ID, "number": detail.Episode.Number, "title": detail.Episode.Title, "stage": detail.Episode.Stage,
-			"revision": detail.Episode.Revision, "updatedAt": detail.Episode.UpdatedAt.Format(time.RFC3339), "segments": segments,
+	return bound
+}
+
+func cloudAgentDramaSegmentIdentity(segment DramaSegmentView) map[string]any {
+	return map[string]any{
+		"index": segment.Index, "id": segment.ID, "title": safeGenerationText(segment.Title, 160), "durationSeconds": float64(segment.DurationMs) / 1000,
+		"videoStatus": segment.VideoStatus, "hasVideo": segment.VideoResourceID != "", "promptStatus": segment.PromptStatus,
+		"revision": segment.Revision, "updatedAt": segment.UpdatedAt,
+	}
+}
+
+func cloudAgentDramaSegmentRead(repo *repository.Repository, userID, episodeID string, segment DramaSegmentView, casts []model.DramaCast, nodes map[string]map[string]any) (map[string]any, error) {
+	request := segment.Request
+	resourceIDs := []string{}
+	if request.FirstFrameResourceID != "" {
+		resourceIDs = append(resourceIDs, request.FirstFrameResourceID)
+	}
+	for _, reference := range request.References {
+		if reference.ResourceID != "" {
+			resourceIDs = append(resourceIDs, reference.ResourceID)
 		}
 	}
+	for _, reference := range request.AudioReferences {
+		if reference.ResourceID != "" {
+			resourceIDs = append(resourceIDs, reference.ResourceID)
+		}
+	}
+	resources, err := repo.ResourcesForUserIDs(userID, resourceIDs)
+	if err != nil {
+		return nil, err
+	}
+	readyKinds := make(map[string]string, len(resources))
+	for _, resource := range resources {
+		if resource.Status == model.ResourceStatusReady {
+			readyKinds[resource.ID] = resource.Kind
+		}
+	}
+	readyCasts := make(map[string]bool, len(casts))
+	for _, cast := range casts {
+		readyCasts[cast.ID] = cast.ImageStatus == model.DramaMediaReady
+	}
+	selected, missingCanvas, unavailable := []string{}, []string{}, []string{}
+	attachCanvasNode := func(item map[string]any, kind, resourceID, label string, ready, sent bool) {
+		if !ready {
+			return
+		}
+		nodeID := cloudAgentDramaReferenceNodeID(nodes, kind, resourceID, "", selected)
+		if nodeID != "" {
+			item["canvasNodeId"] = nodeID
+		}
+		if sent && nodeID == "" {
+			missingCanvas = append(missingCanvas, label)
+		} else if sent {
+			selected = append(selected, nodeID)
+		}
+	}
+	references := make([]map[string]any, 0, len(request.References))
+	for _, reference := range request.References {
+		ready := readyKinds[reference.ResourceID] == "image"
+		item := map[string]any{"label": reference.Label, "kind": reference.Kind, "name": safeGenerationText(reference.Name, 160), "source": "custom"}
+		if reference.CastID != "" {
+			item["source"], item["castId"] = "cast", reference.CastID
+			ready = ready && readyCasts[reference.CastID]
+		}
+		item["ready"], item["sent"] = ready, ready && reference.Sent
+		attachCanvasNode(item, "image", reference.ResourceID, reference.Label, ready, reference.Sent)
+		if !ready || !reference.Sent {
+			unavailable = append(unavailable, reference.Label)
+		}
+		references = append(references, item)
+	}
+	frameReady := readyKinds[request.FirstFrameResourceID] == "image"
+	frameRequired := request.FirstFramePending || request.FirstFrameResourceID != ""
+	firstFrame := map[string]any{"ready": frameReady, "required": frameRequired, "pending": request.FirstFramePending, "asReference": request.TailFrameAsReference}
+	if frameRequired {
+		attachCanvasNode(firstFrame, "image", request.FirstFrameResourceID, "上一段尾帧", frameReady, true)
+		if !frameReady {
+			unavailable = append(unavailable, "上一段尾帧")
+		}
+	}
+	audios := make([]map[string]any, 0, len(request.AudioReferences))
+	for _, audio := range request.AudioReferences {
+		ready := readyKinds[audio.ResourceID] == "audio"
+		item := map[string]any{"label": audio.Label, "name": safeGenerationText(audio.Name, 160), "castId": audio.CastID, "ready": ready, "sent": ready && audio.Sent, "note": safeGenerationText(audio.Note, 300)}
+		attachCanvasNode(item, "audio", audio.ResourceID, audio.Label, ready, audio.Sent)
+		if audio.Sent && !ready {
+			unavailable = append(unavailable, audio.Label)
+		}
+		audios = append(audios, item)
+	}
+	result := cloudAgentDramaSegmentIdentity(segment)
+	result["videoTarget"] = map[string]any{"kind": "drama_segment", "episodeId": episodeID, "segmentIndex": segment.Index}
+	prompt := safeGenerationText(segment.VideoPrompt, math.MaxInt)
+	result["prompt"], result["promptTruncated"], result["promptRedacted"] = prompt, false, prompt != segment.VideoPrompt
+	result["promptChars"], result["customPrompt"] = utf8.RuneCountInString(segment.VideoPrompt), segment.Custom
+	result["referenceMode"], result["audioReferenceMode"] = segment.ReferenceMode, segment.AudioReferenceMode
+	complete := request.Operation != "" && len(missingCanvas) == 0 && len(unavailable) == 0
+	preview := map[string]any{
+		"operation": request.Operation, "aspectRatio": request.AspectRatio, "firstFrame": firstFrame,
+		"referencesComplete": complete, "missingCanvasReferences": missingCanvas, "unavailableProjectReferences": unavailable,
+		"references": references, "audioReferences": audios, "warning": safeGenerationText(request.Warning, 1200), "unknownReferences": request.UnknownReferences,
+	}
+	if request.MaxVideoSeconds > 0 {
+		preview["seconds"], preview["size"], preview["resolution"] = request.Seconds, request.Size, request.Resolution
+		preview["generateAudio"], preview["modelMaxAudios"] = request.GenerateAudio, request.ModelMaxAudios
+	}
+	if request.Operation != "" {
+		preview["referenceCapacity"], preview["modelMaxImages"], preview["referenceLimited"] = request.ReferenceCapacity, request.ModelMaxImages, request.ReferenceLimited
+	}
+	if complete {
+		preview["referenceNodeIds"] = selected
+	}
+	result["request"] = preview
 	return result, nil
 }
 
@@ -356,7 +508,7 @@ func applyCloudAgentDramaAdopt(repo *repository.Repository, userID, canvasID str
 		receipt["castId"] = plan.CastID
 	} else {
 		receipt["episodeId"], receipt["segmentIndex"] = plan.EpisodeID, plan.SegmentIndex
-		receipt["note"] = "尾帧与成片合成由短剧调度在制作运行时完成；制作暂停时请提醒用户继续制作"
+		receipt["note"] = "制作运行时会提取尾帧。段视频就绪后，请用户在成片页进行本机剪辑和合成。"
 	}
 	return receipt, nil
 }

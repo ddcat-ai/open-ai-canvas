@@ -58,17 +58,46 @@ type cloudAgentBoardPlan struct {
 	Missing    []string
 }
 
-func cloudAgentBoardRowPrompt(row map[string]any, primary string, extras ...string) string {
-	if text := strings.TrimSpace(stringValue(row[primary])); text != "" {
-		return text
+func cloudAgentBoardRowPrompt(rows []map[string]any, index int, primary string) string {
+	row := rows[index]
+	prompt := strings.TrimSpace(stringValue(row[primary]))
+	if prompt == "" {
+		prompt = strings.TrimSpace(stringValue(row["plotDescription"]))
 	}
-	parts := []string{}
-	for _, key := range append([]string{"plotDescription"}, extras...) {
-		if text := strings.TrimSpace(stringValue(row[key])); text != "" {
-			parts = append(parts, text)
+	appendField := func(key, label string) {
+		text := strings.TrimSpace(stringValue(row[key]))
+		if text == "" || strings.Contains(prompt, text) {
+			return
 		}
+		if key == "dialogue" || key == "audioEffects" {
+			switch text {
+			case "-", "—", "/", "无", "暂无", "无台词", "无旁白", "无对白", "无音效", "（无）", "(无)":
+				return
+			}
+		}
+		if prompt != "" {
+			prompt += "\n"
+		}
+		prompt += label + "：" + text
 	}
-	return strings.Join(parts, "\n")
+	video := primary == "videoMotionPrompt"
+	appendField("shotSize", "景别")
+	appendField("camera", "机位")
+	if video {
+		appendField("motion", "运动")
+	}
+	appendField("lightingAndAtmosphere", "光线与氛围")
+	appendField("performanceBlocking", "表演调度")
+	if video && prompt != "" {
+		appendField("timeBeats", "节拍")
+		appendField("dialogue", "台词/旁白")
+		appendField("audioEffects", "音效")
+		appendField("continuityOut", "落幅")
+	}
+	if sourceID := stringValue(row["continuityFromRowId"]); index > 0 && sourceID != "" && sourceID == stringValue(rows[index-1]["id"]) {
+		return appendStoryboardContinuity(prompt, stringValue(rows[index-1]["continuityOut"]))
+	}
+	return prompt
 }
 
 func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID string, call cloudAgentCall) (*cloudAgentBoardPlan, error) {
@@ -110,6 +139,9 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 		return nil, cloudAgentFieldError("storyboardNodeId", "not_found", "分镜脚本节点不存在；请先用 canvas_create_storyboard 建好分镜")
 	}
 	storyMeta, _ := storyboard["metadata"].(map[string]any)
+	if storyMeta["locked"] == true {
+		return nil, cloudAgentFieldError("storyboardNodeId", "target_locked", "分镜已锁定，无法搭建看板")
+	}
 	table, _ := storyMeta["storyboard"].(map[string]any)
 	rows := creationMaps(table["rows"])
 	if len(rows) == 0 {
@@ -302,7 +334,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 				x := innerX + float64(position%cloudAgentBoardColumns)*(cloudAgentBoardShotWidth+cloudAgentBoardGap)
 				y := innerY + float64(position/cloudAgentBoardColumns)*(cellHeight+cloudAgentBoardGap*2)
 				if keyframes && stringValue(row["imageNodeId"]) == "" {
-					prompt := cloudAgentBoardRowPrompt(row, "imageGenerationPrompt", "shotSize", "camera", "lightingAndAtmosphere")
+					prompt := cloudAgentBoardRowPrompt(rows, rowPosition, "imageGenerationPrompt")
 					id := cloudAgentID(userID, fmt.Sprintf("board:%s:%s:keyframe:%s", canvasID, args.StoryboardNodeID, rowID))
 					if prompt == "" {
 						plan.Missing = append(plan.Missing, shot+" 关键帧")
@@ -317,7 +349,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 					}
 				}
 				if videos && stringValue(row["videoNodeId"]) == "" {
-					prompt := cloudAgentBoardRowPrompt(row, "videoMotionPrompt", "camera", "motion", "performanceBlocking")
+					prompt := cloudAgentBoardRowPrompt(rows, rowPosition, "videoMotionPrompt")
 					id := cloudAgentID(userID, fmt.Sprintf("board:%s:%s:video:%s", canvasID, args.StoryboardNodeID, rowID))
 					videoY := y
 					if keyframes {
@@ -327,7 +359,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 						plan.Missing = append(plan.Missing, shot+" 视频")
 					} else if !existing[id] {
 						metadata := mediaMetadata("video", prompt)
-						if keyframeID := keyframeOfRow[rowID]; keyframeID != "" {
+						if keyframeID := firstNonEmpty(stringValue(row["imageNodeId"]), keyframeOfRow[rowID]); keyframeID != "" {
 							metadata["videoStartFrameNodeId"] = keyframeID
 						}
 						node := newNode(id, "video", shot+" · 视频", x, videoY, cloudAgentBoardShotWidth, cloudAgentBoardShotHeight, metadata)
@@ -348,7 +380,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 		}
 	}
 
-	connect := func(from, to, fromHandle string) error {
+	connect := func(from, to, fromHandle, assetRowID string) error {
 		id := cloudAgentID(userID, fmt.Sprintf("board-edge:%s:%s:%s", from, to, fromHandle))
 		for _, edge := range edges {
 			if stringValue(edge["id"]) == id || (stringValue(edge["fromNodeId"]) == from && stringValue(edge["toNodeId"]) == to && stringValue(edge["fromHandleId"]) == fromHandle) {
@@ -362,25 +394,49 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 		if fromHandle != "" {
 			edge["fromHandleId"] = fromHandle
 		}
+		if assetRowID != "" {
+			edge["relation"], edge["storyboardRowId"] = "storyboard-asset-reference", assetRowID
+		}
 		edges = append(edges, edge)
 		plan.Counts["edges"]++
 		return applyCloudAgentStoryboardConnection(nodes, from, to, fromHandle, "")
 	}
 	for _, row := range rows {
 		rowID := stringValue(row["id"])
-		if keyframeID := keyframeOfRow[rowID]; keyframeID != "" {
-			if err := connect(args.StoryboardNodeID, keyframeID, "row:"+rowID); err != nil {
+		keyframeID, videoID := keyframeOfRow[rowID], videoOfRow[rowID]
+		if keyframeID == "" && videoID == "" {
+			continue
+		}
+		if keyframeID != "" {
+			if err := connect(args.StoryboardNodeID, keyframeID, "row:"+rowID, ""); err != nil {
 				return nil, err
 			}
 		}
-		if videoID := videoOfRow[rowID]; videoID != "" {
-			if err := connect(args.StoryboardNodeID, videoID, "row:"+rowID); err != nil {
+		if videoID != "" {
+			if err := connect(args.StoryboardNodeID, videoID, "row:"+rowID, ""); err != nil {
 				return nil, err
 			}
-			if keyframeID := keyframeOfRow[rowID]; keyframeID != "" {
-				if err := connect(keyframeID, videoID, ""); err != nil {
+		}
+		for _, binding := range creationMaps(row["assetBindings"]) {
+			assetID := stringValue(binding["nodeId"])
+			source := cloudAgentNodeByID(nodes, assetID)
+			if source == nil {
+				return nil, cloudAgentFieldError("storyboardNodeId", "not_found", fmt.Sprintf("镜头行 %s 的绑定资产 %s 已不存在，请先核对该行资产", rowID, assetID))
+			}
+			if keyframeID != "" && (stringValue(source["type"]) == "image" || cloudAgentCharacterNode(source)) {
+				if err := connect(assetID, keyframeID, "", rowID); err != nil {
 					return nil, err
 				}
+			}
+			if videoID != "" {
+				if err := connect(assetID, videoID, "", rowID); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if firstFrameID := stringValue(row["imageNodeId"]); videoID != "" && firstFrameID != "" {
+			if err := connect(firstFrameID, videoID, "", rowID); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -390,7 +446,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 		}
 		for _, rowID := range asset.RowIDs {
 			if keyframeID := keyframeOfRow[rowID]; keyframeID != "" {
-				if err := connect(asset.ID, keyframeID, ""); err != nil {
+				if err := connect(asset.ID, keyframeID, "", ""); err != nil {
 					return nil, err
 				}
 			}

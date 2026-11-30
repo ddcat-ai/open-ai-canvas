@@ -1,9 +1,9 @@
-import { App, Button, Input } from "antd";
+import { App, Button, Grid, Input } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
 import { AlipayCircleFilled, WechatFilled } from "@ant-design/icons";
 import { ZHIFUFM_LOGO_SRC } from "@/components/payment-brand-icons";
 import type { ColumnsType } from "antd/es/table";
-import { CloudUpload, FileText, PlugZap, RefreshCw, Search, SlidersHorizontal, Trash2, UsersRound } from "lucide-react";
+import { CloudUpload, PlugZap, RefreshCw, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -15,17 +15,20 @@ import { isOfficialApplicationPluginId } from "@/lib/plugins/official-applicatio
 import { listRegisteredPlugins } from "@/lib/plugins/plugin-registry";
 import { fetchAdminPlugins, setPluginPlatformAvailability, uninstallPlugin, uploadPlugin, type AdminPluginState, type BackendPlugin, type PluginManagement } from "@/services/api/plugins";
 import { UploadPluginModal } from "@/pages/plugins/plugin-documentation-modals";
+import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
 
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty } from "../components/admin-ui";
 import { Select } from "@/components/ui/base/select";
-import { AdminPluginDetailModal, type AdminPluginDetail } from "./plugin-detail-modal";
+import { AdminFieldTag, AdminRecordCell } from "../ui/record";
+import { AdminPluginDetailDrawer, type AdminPluginDetail } from "./plugin-detail-drawer";
 
 type AdminPluginItem = AdminPluginDetail;
 
 export default function AdminPluginsPage() {
     const navigate = useNavigate();
     const { message, modal } = App.useApp();
+    const screens = Grid.useBreakpoint();
     const [plugins, setPlugins] = useState<BackendPlugin[]>([]);
     const [states, setStates] = useState<Record<string, AdminPluginState>>({});
     const [loading, setLoading] = useState(true);
@@ -130,83 +133,48 @@ export default function AdminPluginsPage() {
         {
             title: "插件",
             key: "plugin",
-            width: 410,
+            width: 280,
             render: (_, item) => (
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="flex min-w-0 items-center gap-2">
                     <PluginBrandIcon pluginId={item.manifest.id} />
-                    <div className="min-w-0">
-                        <div className="flex min-w-0 items-baseline gap-2">
-                            <button
-                                type="button"
-                                className="min-w-0 truncate rounded-sm text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--control-focus-ring)]"
-                                title={`查看 ${item.manifest.name} 详情`}
-                                onClick={() => setDetailId(item.manifest.id)}
-                            >
-                                {item.manifest.name}
-                            </button>
-                            <span className="shrink-0 text-xs text-foreground/42">v{item.manifest.version}</span>
-                        </div>
-                        <div className="mt-1 flex min-w-0 items-center gap-2 text-xs">
-                            <span className="max-w-44 shrink-0 truncate font-mono text-[var(--fs-label)] text-foreground/42" title={item.manifest.id}>
+                    <AdminRecordCell
+                        primary={
+                            <span className="flex min-w-0 items-baseline gap-2">
+                                <button type="button" className="admin-table-primary-link min-w-0 truncate" title={`查看 ${item.manifest.name} 详情`} onClick={() => setDetailId(item.manifest.id)}>
+                                    {item.manifest.name}
+                                </button>
+                                <AdminFieldTag>v{item.manifest.version}</AdminFieldTag>
+                            </span>
+                        }
+                        secondary={
+                            <span className="font-mono" title={item.manifest.id}>
                                 {item.manifest.id}
                             </span>
-                            <span className="text-foreground/20" aria-hidden="true">
-                                ·
-                            </span>
-                            <span className={`truncate ${item.error ? "text-status-error" : "text-foreground/52"}`} title={item.error || item.manifest.description || "未提供插件说明"}>
-                                {item.error || item.manifest.description || "未提供插件说明"}
-                            </span>
-                        </div>
-                    </div>
+                        }
+                    />
                 </div>
             ),
         },
         {
             title: "类型",
             key: "type",
-            width: 160,
-            align: "center",
+            width: 124,
             render: (_, item) => (
-                <div>
-                    <AdminStatusBadge label={managementLabel(item.management)} tone={item.management.origin === "uploaded" ? "warning" : item.management.kind === "application" ? "info" : "neutral"} />
-                    {!item.manifest.trusted ? (
-                        <div className="mt-2">
-                            <AdminStatusBadge label="来源未验证" tone="warning" />
-                        </div>
-                    ) : null}
+                <div className="flex flex-wrap items-center gap-1">
+                    <AdminFieldTag>{managementLabel(item.management)}</AdminFieldTag>
+                    {Boolean(item.manifest.contributes?.providers?.length) && <ProtocolUpstreamTag kind={item.manifest.upstreamKind} />}
+                    {!item.manifest.trusted && <AdminStatusBadge label="来源未验证" tone="warning" />}
                 </div>
             ),
         },
         {
-            title: "作用范围",
-            key: "scope",
-            width: 180,
-            align: "center",
-            render: (_, item) =>
-                item.management.activationScope === "user" ? (
-                    <div>
-                        <div className="font-medium text-foreground/78">用户自主启用</div>
-                        <div className="mt-1 inline-flex items-center gap-1 text-xs text-foreground/48">
-                            <UsersRound className="size-3.5" aria-hidden="true" />
-                            {states[item.manifest.id]?.enabledUserCount || 0} 位已启用
-                        </div>
-                    </div>
-                ) : (
-                    <div>
-                        <div className="font-medium text-foreground/78">全局生效</div>
-                        <div className="mt-1 text-xs text-foreground/48">管理员统一控制</div>
-                    </div>
-                ),
-        },
-        {
             title: "平台状态",
             key: "status",
-            width: 170,
-            align: "center",
+            width: 133,
             render: (_, item) => {
                 const available = states[item.manifest.id]?.platformAvailable ?? item.status === "enabled";
                 return (
-                    <div className="flex items-center justify-center gap-3">
+                    <div className="flex items-center gap-2">
                         <AdminStatusBadge label={available ? "已开放" : "已停用"} tone={available ? "success" : "neutral"} />
                         <Switch
                             className="plugin-state-switch"
@@ -220,22 +188,35 @@ export default function AdminPluginsPage() {
             },
         },
         {
+            title: "作用范围",
+            key: "scope",
+            width: 140,
+            render: (_, item) =>
+                item.management.activationScope === "user" ? <AdminRecordCell primary="用户自主启用" secondary={`${states[item.manifest.id]?.enabledUserCount || 0} 位已启用`} /> : <AdminRecordCell primary="全局生效" secondary="管理员统一控制" />,
+        },
+        {
+            title: "说明",
+            key: "description",
+            width: 210,
+            ellipsis: true,
+            render: (_, item) => (
+                <span className={item.error ? "text-[var(--admin-status-error)]" : "text-[var(--admin-text-secondary)]"} title={item.error || item.manifest.description}>
+                    {item.error || item.manifest.description || "—"}
+                </span>
+            ),
+        },
+        {
             title: "操作",
             key: "actions",
-            width: 128,
-            align: "center",
+            width: 110,
+            align: "right",
+            fixed: screens.md ? "right" : undefined,
             render: (_, item) => (
-                <div className="flex items-center justify-center gap-1">
-                    <Button type="text" size="small" aria-label={`查看 ${item.manifest.name} 详情`} icon={<FileText className="size-3.5" aria-hidden="true" />} onClick={() => setDetailId(item.manifest.id)}>
-                        详情
+                <div className="flex items-center justify-end gap-1">
+                    <Button size="small" aria-label={`查看 ${item.manifest.name} 详情`} onClick={() => setDetailId(item.manifest.id)}>
+                        查看
                     </Button>
-                    {item.management.origin === "uploaded" ? (
-                        <Button danger type="text" size="small" aria-label={`卸载 ${item.manifest.name}`} icon={<Trash2 className="size-3.5" aria-hidden="true" />} onClick={() => remove(item)} />
-                    ) : (
-                        <span title="内置插件不可卸载">
-                            <Button type="text" size="small" disabled aria-label={`${item.manifest.name}为内置插件，不可卸载`} icon={<Trash2 className="size-3.5" aria-hidden="true" />} />
-                        </span>
-                    )}
+                    {item.management.origin === "uploaded" && <Button danger type="text" size="small" aria-label={`卸载 ${item.manifest.name}`} icon={<Trash2 className="size-3.5" aria-hidden="true" />} onClick={() => remove(item)} />}
                 </div>
             ),
         },
@@ -244,7 +225,7 @@ export default function AdminPluginsPage() {
     return (
         <AdminPageFrame
             title="插件管理"
-            description="管理平台级可用性、自定义插件安装与用户启用范围"
+            description={loading ? "正在读取插件…" : `共 ${items.length} 个插件 · 官方应用 ${applicationCount} · 系统协议 ${protocolCount} · 支付协议 ${paymentCount} · 已停用 ${unavailableCount}`}
             actions={
                 <>
                     <Button icon={<SlidersHorizontal className="size-4" />} onClick={() => navigate("/admin/request-protocols")}>
@@ -259,14 +240,8 @@ export default function AdminPluginsPage() {
                 </>
             }
         >
-            <div className="my-4 grid min-h-16 grid-cols-2 divide-x divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card sm:grid-cols-5">
-                <OverviewItem label="全部插件" value={items.length} />
-                <OverviewItem label="官方应用" value={applicationCount} />
-                <OverviewItem label="系统协议" value={protocolCount} />
-                <OverviewItem label="支付协议" value={paymentCount} />
-                <OverviewItem label="平台已停用" value={unavailableCount} tone={unavailableCount ? "warning" : "default"} />
-            </div>
             <AdminDataTable
+                toolbarFiltersAlwaysVisible={false}
                 toolbar={
                     <Input
                         className="app-list-search"
@@ -322,8 +297,8 @@ export default function AdminPluginsPage() {
                     setAvailability("all");
                     setPage(1);
                 }}
-                skeletonColumns={5}
-                table={{ className: "app-data-table", size: "small", sticky: true, rowKey: (item) => item.manifest.id, loading, columns, dataSource: paginated, pagination: false, scroll: { x: 1120 } }}
+                skeletonColumns={columns.length}
+                table={{ className: "app-data-table", size: "small", sticky: true, rowKey: (item) => item.manifest.id, loading, columns, dataSource: paginated, pagination: false, tableLayout: "fixed", scroll: { x: 997 } }}
                 empty={<AdminTableEmpty filtered={hasFilters} title={hasFilters ? undefined : "还没有可管理的插件"} />}
                 footer={
                     <PaginationBar
@@ -339,7 +314,7 @@ export default function AdminPluginsPage() {
                 }
             />
             <UploadPluginModal open={uploadOpen} onClose={() => setUploadOpen(false)} onUpload={upload} />
-            <AdminPluginDetailModal
+            <AdminPluginDetailDrawer
                 plugin={detailItem}
                 state={detailItem ? states[detailItem.manifest.id] : undefined}
                 typeLabel={detailItem ? managementLabel(detailItem.management) : ""}
@@ -347,15 +322,6 @@ export default function AdminPluginsPage() {
                 onClose={() => setDetailId("")}
             />
         </AdminPageFrame>
-    );
-}
-
-function OverviewItem({ label, value, tone = "default" }: { label: string; value: number; tone?: "default" | "warning" }) {
-    return (
-        <div className="flex min-w-0 items-center gap-3 px-4 py-3">
-            <div className={`text-xl font-semibold tabular-nums ${tone === "warning" ? "text-status-warning" : "text-foreground"}`}>{value}</div>
-            <div className="truncate text-xs text-foreground/52">{label}</div>
-        </div>
     );
 }
 

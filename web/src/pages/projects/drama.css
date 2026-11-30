@@ -81,15 +81,6 @@
     }
 }
 
-@keyframes drama-shimmer {
-    from {
-        background-position: -200% 0;
-    }
-    to {
-        background-position: 200% 0;
-    }
-}
-
 /* 流水线进度点：每集 5 步 */
 .drama-pips {
     display: inline-flex;
@@ -994,7 +985,7 @@
 .drama-review-mode:hover {
     border-color: var(--drama-line-strong);
 }
-.drama-review-mode[aria-checked="true"] {
+.drama-review-mode:is([aria-checked="true"], [aria-pressed="true"]) {
     border-color: var(--workspace-accent);
     background: var(--workspace-accent-soft);
 }
@@ -1007,10 +998,10 @@
     display: grid;
     place-items: center;
 }
-.drama-review-mode[aria-checked="true"] .drama-radio {
+.drama-review-mode:is([aria-checked="true"], [aria-pressed="true"]) .drama-radio {
     border-color: var(--workspace-accent);
 }
-.drama-review-mode[aria-checked="true"] .drama-radio::after {
+.drama-review-mode:is([aria-checked="true"], [aria-pressed="true"]) .drama-radio::after {
     content: "";
     width: 8px;
     height: 8px;
@@ -1021,6 +1012,16 @@
     display: block;
     font-size: var(--fs-label);
     font-weight: 600;
+}
+.drama-route-options {
+    margin-top: var(--space-3);
+    color: var(--drama-muted);
+    font-size: var(--fs-tiny);
+}
+.drama-route-options summary {
+    width: fit-content;
+    cursor: pointer;
+    padding-block: var(--space-2);
 }
 .drama-review-mode span {
     display: block;
@@ -1043,25 +1044,57 @@
     padding: var(--space-2) var(--space-4);
 }
 .drama-studio {
+    container: drama-studio / inline-size;
     display: grid;
-    grid-template-rows: 56px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100%;
     min-height: 0;
     background: var(--background);
 }
 .drama-topbar {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas: "context stages controls";
     align-items: center;
-    gap: 12px;
-    padding: 0 16px 0 8px;
+    gap: var(--space-1) var(--space-3);
+    min-height: 58px;
+    padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--drama-line);
     min-width: 0;
+}
+.drama-topbar-context {
+    grid-area: context;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+}
+.drama-topbar-context > a {
+    flex: none;
 }
 .drama-topbar-title {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
+}
+.drama-topbar-title .drama-chip {
+    flex: none;
+    height: auto;
+    max-width: 100%;
+    padding: 0;
+    gap: var(--space-1);
+    border: 0;
+    background: transparent;
+}
+.drama-topbar-title .drama-chip > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.drama-topbar-title .drama-dot {
+    width: 5px;
+    height: 5px;
 }
 .drama-topbar-title h1 {
     font-size: var(--fs-section);
@@ -1093,45 +1126,149 @@
     background: linear-gradient(90deg, var(--drama-run), color-mix(in oklab, var(--drama-run) 60%, var(--drama-ok)));
     transition: transform 250ms var(--motion-ease-out);
 }
-.drama-topbar-actions {
+.drama-topbar-controls {
+    grid-area: controls;
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-left: auto;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    min-width: 0;
 }
-@media (max-width: 1100px) {
+.drama-topbar-actions {
+    grid-area: actions;
+    justify-self: end;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-half);
+}
+.drama-topbar-tools {
+    grid-area: tools;
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--space-1);
+}
+.drama-topbar .drama-topbar-icon {
+    --ant-btn-border-width: 0px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--button-height);
+    height: var(--button-height);
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    box-shadow: none;
+    color: var(--drama-muted);
+    cursor: pointer;
+}
+.drama-topbar-icon .lucide {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.7;
+}
+.drama-topbar .drama-topbar-command {
+    flex-direction: column;
+    gap: var(--space-half);
+    width: auto;
+    min-width: var(--button-height);
+    padding-inline: var(--space-1);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+}
+.drama-topbar-command .lucide {
+    width: var(--button-icon-size);
+    height: var(--button-icon-size);
+}
+.drama-topbar .drama-topbar-command.ant-btn-loading > span.ant-btn-loading-icon {
+    position: static;
+}
+.drama-topbar .drama-topbar-command.ant-btn-loading > span:last-child {
+    opacity: 1;
+}
+.drama-topbar .drama-topbar-icon:is(:hover, :active) {
+    color: var(--foreground);
+    background: var(--surface-hover);
+}
+.drama-topbar-icon[aria-current="page"] .lucide {
+    stroke-width: 2.2;
+}
+.drama-inbox-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-half);
+}
+.drama-inbox-trigger .drama-inbox-count {
+    min-width: 14px;
+    padding-inline: 3px;
+    border-radius: var(--r-full);
+    background: var(--foreground);
+    color: var(--background);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    text-align: center;
+}
+.drama-inbox-trigger.is-alert .drama-inbox-count {
+    background: var(--drama-err);
+}
+@container drama-studio (max-width: 1450px) {
     .drama-topbar-progress {
         display: none;
     }
 }
-/* 窄屏顶栏折行：标题与操作一行，视图导航独占一行并可横向滚动；操作按钮只留图标。 */
-@media (max-width: 720px) {
-    .drama-studio {
-        grid-template-rows: auto minmax(0, 1fr) auto;
-    }
+@container drama-studio (max-width: 1320px) {
     .drama-topbar {
-        flex-wrap: wrap;
-        row-gap: 8px;
-        padding: 8px 8px 8px 4px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "context controls" "stages stages";
+        column-gap: var(--space-2);
+    }
+}
+@container drama-studio (max-width: 640px) {
+    .drama-topbar {
+        grid-template-areas: "context tools" "actions actions" "stages stages";
+        grid-template-rows: minmax(var(--space-12), auto) minmax(var(--space-10), auto) auto;
+        padding: var(--space-1) var(--space-2);
+    }
+    .drama-topbar-controls {
+        display: contents;
     }
     .drama-topbar-title {
-        flex: 1 1 0;
+        flex-direction: column;
+        align-items: start;
+        gap: 0;
     }
-    .drama-topbar-actions {
-        gap: 4px;
+    .drama-topbar-title h1 {
+        max-width: 100%;
+        font-size: var(--fs-body);
     }
-    .drama-topbar-actions .ant-btn {
-        padding-inline: 8px;
+    .drama-topbar-context .drama-topbar-icon {
+        width: var(--space-10);
+        height: var(--space-10);
     }
-    .drama-topbar-action-label {
-        display: none;
+    .drama-topbar .drama-topbar-command {
+        min-width: var(--space-10);
+        height: var(--space-10);
+    }
+    .drama-topbar-tools {
+        max-width: min(66cqi, 20rem);
     }
 }
 
 .drama-body {
     display: grid;
     grid-template-columns: 292px minmax(0, 1fr) 344px;
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
+    overflow: clip;
 }
 .drama-body.is-inspector-hidden {
     grid-template-columns: 292px minmax(0, 1fr);
@@ -1595,11 +1732,11 @@
     top: 0;
     z-index: 3;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 8px 20px;
-    background: color-mix(in oklab, var(--background) 88%, transparent);
-    backdrop-filter: blur(12px);
+    background: var(--background);
     border-bottom: 1px solid var(--drama-line);
     font-size: var(--fs-tiny);
     color: var(--drama-muted);
@@ -1608,6 +1745,14 @@
 .drama-board-toolbar.is-selecting {
     background: color-mix(in oklab, var(--workspace-accent-soft) 85%, var(--background));
     color: var(--foreground);
+}
+.drama-board-pages {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
 }
 .drama-scene {
     padding: 16px 20px 4px;
@@ -1625,9 +1770,7 @@
     color: var(--drama-faint);
 }
 .drama-shot-placeholder.is-busy {
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
+    background: var(--drama-sunken);
 }
 
 .drama-shot-flags {
@@ -2007,9 +2150,7 @@
 .drama-cast-media-state.is-loading {
     position: absolute;
     inset: 0;
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
+    background: var(--drama-sunken);
 }
 .drama-cast-card-media > .drama-cast-media-state:not(.is-loading),
 .drama-cast-hero > .drama-cast-media-state:not(.is-loading) {
@@ -2042,6 +2183,17 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-left: auto;
+}
+.drama-category-filter {
+    min-width: 9em;
+}
+.drama-cast-card .drama-category-badge {
+    width: fit-content;
+    max-width: 100%;
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--workspace-accent-soft);
+    color: var(--text-secondary);
 }
 .drama-cast-look-switcher {
     display: flex;
@@ -2621,172 +2773,134 @@
     font-weight: 600;
 }
 
-/* 待处理：同类同因折叠成一张卡，铺满宽度两列排布 */
-.drama-inbox {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
-    gap: 16px;
-    align-items: start;
+.drama-inbox-bar,
+.drama-inbox-content {
+    width: min(100%, 90rem);
+    margin-inline: auto;
 }
-.drama-inbox-summary {
+.drama-inbox-bar,
+.drama-inbox-heading,
+.drama-inbox-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
 }
-.drama-inbox-summary > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 24px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--drama-sunken);
-    border: 1px solid var(--drama-line);
-    font-size: var(--fs-tiny);
+.drama-inbox-bar {
+    justify-content: space-between;
+}
+.drama-inbox-heading {
+    gap: var(--space-3);
     color: var(--drama-muted);
+    font-size: var(--fs-caption);
 }
-.drama-inbox-summary > .is-err {
-    color: var(--drama-err);
-    border-color: transparent;
-    background: color-mix(in oklab, var(--drama-err) 10%, transparent);
-}
-.drama-inbox-summary > .is-info {
-    color: var(--drama-run);
-    border-color: transparent;
-    background: var(--workspace-accent-soft);
-}
-.drama-inbox-card {
-    display: grid;
-    gap: 12px;
-    padding: 16px 16px 16px;
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--drama-line);
-    background: var(--drama-panel);
-}
-.drama-inbox-card.is-error {
-    border-color: color-mix(in oklab, var(--drama-err) 22%, var(--drama-line));
-}
-.drama-inbox-card.is-warning {
-    border-color: color-mix(in oklab, var(--drama-warn) 30%, var(--drama-line));
-}
-.drama-inbox-card-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    min-width: 0;
-}
-.drama-inbox-card-head h3 {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    line-height: 1.4;
-}
-.drama-inbox-card-head p {
-    margin-top: 2px;
-    font-size: var(--fs-tiny);
-    color: var(--drama-muted);
-    line-height: 1.5;
-}
-.drama-inbox-card-actions {
-    display: flex;
-    flex: none;
-    gap: 8px;
-}
-.drama-inbox-card-actions .ant-btn svg {
-    flex: none;
-}
-.drama-inbox-icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 12px;
-}
-.drama-inbox-icon.is-error {
-    color: var(--drama-err);
-    background: color-mix(in oklab, var(--drama-err) 11%, transparent);
-}
-.drama-inbox-icon.is-warning {
-    color: var(--drama-warn);
-    background: color-mix(in oklab, var(--drama-warn) 14%, transparent);
-}
-.drama-inbox-icon.is-info {
-    color: var(--drama-run);
-    background: var(--workspace-accent-soft);
-}
-.drama-inbox-reason {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px;
-    align-items: baseline;
-    padding: 8px 12px;
-    border-radius: var(--radius-md);
-    background: var(--drama-sunken);
-    font-size: var(--fs-tiny);
-}
-.drama-inbox-reason > span {
-    font-weight: 600;
-    color: var(--drama-faint);
-}
-.drama-inbox-reason code {
-    font-family: inherit;
-    line-height: 1.6;
-    color: var(--drama-muted);
-    word-break: break-word;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.drama-inbox-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.drama-inbox-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 28px;
-    max-width: 180px;
-    padding: 0 8px;
-    border-radius: 999px;
-    border: 1px solid var(--drama-line);
-    background: var(--surface);
-    font-size: var(--fs-tiny);
-    color: color-mix(in oklab, var(--foreground) 80%, transparent);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transition:
-        border-color 150ms,
-        background-color 150ms;
-}
-.drama-inbox-chip.has-avatar {
-    padding-left: 2px;
-}
-.drama-inbox-chip:hover {
-    border-color: var(--drama-line-strong);
-    background: var(--surface-hover);
+.drama-inbox-heading h2 {
     color: var(--foreground);
 }
-.drama-inbox-chip .drama-avatar {
-    width: 22px;
-    height: 22px;
-    font-size: 11px;
+.drama-inbox-heading .drama-inbox-failures,
+.drama-inbox-type.is-error svg {
+    color: var(--drama-err);
 }
-.drama-inbox-chip svg {
-    flex: none;
-    color: var(--drama-faint);
+.drama-inbox-type.is-warning svg {
+    color: var(--drama-warn);
 }
-.drama-inbox-more {
+.drama-inbox-count {
+    color: var(--drama-muted);
+    font-variant-numeric: tabular-nums;
+}
+.drama-inbox-table {
+    width: 100%;
+    margin-top: var(--space-4);
+    border-collapse: collapse;
+    table-layout: fixed;
+    text-align: start;
+    font-size: var(--fs-body);
+}
+.drama-inbox-table :is(th, td) {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--drama-line);
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+.drama-inbox-table thead th {
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+}
+.drama-inbox-table thead th:first-child {
+    width: 8.5rem;
+}
+.drama-inbox-table thead th:nth-child(2) {
+    width: 26%;
+}
+.drama-inbox-table thead th:last-child {
+    width: 8rem;
+}
+.drama-inbox-table :is(th, td):last-child {
+    text-align: end;
+}
+.drama-inbox-table tbody tr:is(:hover, :focus-within) {
+    background: var(--surface-hover);
+}
+.drama-inbox-table tbody th {
+    font-weight: 550;
+}
+.drama-inbox-type {
     display: inline-flex;
     align-items: center;
-    height: 28px;
-    padding: 0 8px;
-    font-size: var(--fs-tiny);
-    color: var(--drama-faint);
+    gap: var(--space-2);
+    white-space: nowrap;
+    font-size: var(--fs-caption);
+}
+.drama-inbox-table small,
+.drama-inbox-detail,
+.drama-inbox-note {
+    color: var(--drama-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.5;
+}
+.drama-inbox-table small {
+    margin-inline-start: var(--space-2);
+    font-weight: 400;
+}
+.drama-inbox-note {
+    margin-top: var(--space-4);
+}
+@media (max-width: 700px) {
+    .drama-inbox-table thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+    .drama-inbox-table,
+    .drama-inbox-table tbody {
+        display: block;
+    }
+    .drama-inbox-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: var(--space-1) var(--space-2);
+        align-items: center;
+        padding-block: var(--space-3);
+        border-top: 1px solid var(--drama-line);
+    }
+    .drama-inbox-table :is(th, td) {
+        padding: 0;
+        border: 0;
+    }
+    .drama-inbox-table th[scope="row"] {
+        grid-column: 1;
+    }
+    .drama-inbox-table .drama-inbox-detail {
+        grid-column: 1 / -1;
+    }
+    .drama-inbox-table td:last-child {
+        grid-column: 2;
+        grid-row: 1 / 3;
+    }
 }
 
 /* 制作设置：12 栏网格铺满宽度 */
@@ -2844,24 +2958,21 @@
 @layer components {
     .drama-root .drama-model-picker.canvas-composer-model-picker {
         height: 38px !important;
-        padding: 0 8px 0 8px !important;
-        border: 1px solid var(--drama-line-strong) !important;
-        border-radius: var(--radius-md) !important;
-        background: var(--surface) !important;
+        padding: 0 var(--space-3) !important;
+        border: 0 !important;
+        border-radius: var(--r-full) !important;
+        background: var(--button-tonal-bg) !important;
+        box-shadow: none !important;
         color: var(--foreground) !important;
-        font-size: var(--fs-label) !important;
-        transition:
-            border-color 150ms,
-            box-shadow 150ms !important;
+        font-size: var(--fs-ui) !important;
+        transition: background-color var(--motion-dur-base) var(--motion-ease-out) !important;
     }
-    .drama-root .drama-model-picker.canvas-composer-model-picker:hover {
-        border-color: color-mix(in oklab, var(--foreground) 28%, transparent) !important;
-        background: var(--surface) !important;
+    .drama-root .drama-model-picker.canvas-composer-model-picker:is(:enabled:hover, [aria-expanded="true"]) {
+        background: var(--button-tonal-hover-bg) !important;
     }
-    .drama-root .drama-model-picker.canvas-composer-model-picker[aria-expanded="true"] {
-        border-color: var(--workspace-accent) !important;
-        background: var(--surface) !important;
-        box-shadow: 0 0 0 3px var(--workspace-accent-soft) !important;
+    .drama-root .drama-model-picker.canvas-composer-model-picker:focus-visible {
+        outline: var(--focus-ring-width) solid var(--ring) !important;
+        outline-offset: 2px;
     }
     .drama-root .drama-model-picker.is-sm.canvas-composer-model-picker {
         height: 32px !important;
@@ -3091,24 +3202,31 @@
     display: grid;
     gap: 8px;
 }
-.drama-library-progress-bar {
-    height: 4px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: var(--user-surface-muted);
+.drama-library-segments {
+    display: flex;
+    gap: 3px;
 }
-.drama-library-progress-bar > span {
+.drama-library-segments > span {
+    flex: 1;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--user-border);
+}
+.drama-library-segments i {
     display: block;
     height: 100%;
-    border-radius: inherit;
-    background: var(--drama-run);
-    transition: transform 250ms var(--motion-ease-out);
-}
-.drama-library-card.is-completed .drama-library-progress-bar > span {
+    transform-origin: left;
     background: var(--drama-ok);
 }
-.drama-library-card.is-paused .drama-library-progress-bar > span {
-    background: var(--drama-warn);
+.drama-library-entry {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--user-border);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-tiny);
 }
 .drama-library-progress-text {
     display: flex;
@@ -3720,8 +3838,9 @@
     color: var(--drama-faint);
 }
 .drama-queue-list {
-    max-height: 280px;
+    max-height: min(280px, 32dvh);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0 8px 8px;
 }
 .drama-queue-empty {
@@ -3729,6 +3848,14 @@
     color: var(--drama-faint);
     font-size: var(--fs-tiny);
     text-align: center;
+}
+.drama-job-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+.drama-job-cancel {
+    font-size: var(--fs-tiny);
 }
 /* 每列固定或可收缩，错误信息单行截断，完整内容在详情弹窗里看 */
 .drama-job {
@@ -3761,6 +3888,10 @@
     color: var(--foreground);
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.drama-job-progress {
+    color: color-mix(in oklab, var(--foreground) 52%, transparent);
+    font-weight: 400;
 }
 .drama-job-error {
     overflow: hidden;
@@ -4277,106 +4408,6 @@
     color: var(--workspace-accent);
 }
 
-/* ===== 成片视图 ===== */
-.drama-finalv {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 20px;
-    min-height: 100%;
-    padding: 20px 24px 28px;
-    align-items: start;
-}
-@media (max-width: 1180px) {
-    .drama-finalv {
-        grid-template-columns: minmax(0, 1fr);
-    }
-}
-.drama-finalv-stage {
-    display: grid;
-    gap: 16px;
-    min-width: 0;
-    justify-items: center;
-}
-.drama-finalv-player {
-    position: relative;
-    width: min(100%, calc((100vh - 330px) * 9 / 16));
-    min-width: 260px;
-    overflow: hidden;
-    border-radius: var(--radius-2xl);
-    background: #0b0b0d;
-    box-shadow: var(--shadow-xl);
-}
-.drama-finalv.is-landscape .drama-finalv-player {
-    width: min(100%, 980px);
-}
-.drama-finalv-player video {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-}
-.drama-finalv-empty {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 8px;
-    padding: 24px;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: var(--fs-tiny);
-    text-align: center;
-}
-.drama-finalv-empty strong {
-    color: #fff;
-    font-size: var(--fs-section);
-    font-weight: 600;
-}
-
-.drama-filmstrip {
-    display: flex;
-    gap: 8px;
-    width: 100%;
-    overflow-x: auto;
-    padding: 4px 2px 8px;
-}
-.drama-filmstrip-item {
-    position: relative;
-    flex: none;
-    width: 64px;
-    overflow: hidden;
-    border-radius: 8px;
-    background: var(--drama-sunken);
-    outline: 2px solid transparent;
-    outline-offset: -2px;
-    opacity: 0.7;
-    transition:
-        opacity 150ms,
-        outline-color 150ms;
-}
-.drama-finalv.is-landscape .drama-filmstrip-item {
-    width: 112px;
-}
-.drama-filmstrip-item:hover {
-    opacity: 1;
-}
-.drama-filmstrip-item[aria-current="true"] {
-    opacity: 1;
-    outline-color: var(--workspace-accent);
-}
-.drama-filmstrip-item img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.drama-finalv-side {
-    position: sticky;
-    top: 0;
-    display: grid;
-    gap: 12px;
-}
-
 /* ===== 分镜工具条与剧情段打磨 ===== */
 .drama-board-stat {
     display: inline-flex;
@@ -4561,11 +4592,6 @@
 .drama-library-body h3 {
     font-size: 14px;
     line-height: 1.4;
-}
-.drama-library-progress {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
 }
 .drama-library-progress-text {
     gap: 8px;
@@ -5235,61 +5261,27 @@
     line-height: 1.5;
 }
 .drama-sg-video-empty.is-busy {
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
+    background: var(--drama-sunken);
 }
 .drama-sg-inputs {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-}
-.drama-sg-inputs:not(.is-compact) {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 4px;
 }
 .drama-sg-input {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    text-align: left;
-}
-.drama-sg-inputs:not(.is-compact) .drama-sg-input {
-    padding: 8px;
-    border: 1px solid var(--drama-line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-}
-.drama-sg-inputs:not(.is-compact) button.drama-sg-input:hover {
-    border-color: var(--drama-line-strong);
-}
-.drama-sg-input.is-missing .drama-sg-input-text small {
-    color: color-mix(in oklab, var(--drama-warn) 80%, var(--foreground));
-}
-.drama-sg-input-text {
-    display: grid;
-    gap: 1px;
     min-width: 0;
 }
-.drama-sg-input-text b {
-    overflow: hidden;
-    font-size: var(--fs-tiny);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.drama-sg-input-text small {
-    overflow: hidden;
-    color: var(--drama-faint);
-    font-size: var(--fs-micro);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.drama-sg-input.is-frame {
+    padding-right: 4px;
+    margin-right: 1px;
+    border-right: 1px solid var(--drama-line);
 }
 .drama-sg-thumb {
     position: relative;
     flex: none;
-    width: 36px;
+    width: 26px;
     aspect-ratio: 3 / 4;
     overflow: hidden;
     border-radius: var(--radius-sm);
@@ -5298,12 +5290,12 @@
     outline-offset: -1px;
 }
 .drama-sg-thumb.is-frame {
-    width: 48px;
+    width: 34px;
     aspect-ratio: 4 / 3;
 }
 /* 参考图（角色、道具、场景）统一按 16:9 展示 */
 .drama-sg-thumb.is-wide {
-    width: 56px;
+    width: 40px;
     aspect-ratio: 16 / 9;
 }
 .drama-sg-thumb img {
@@ -5425,41 +5417,15 @@
     line-height: 1.7;
     white-space: pre-wrap;
 }
-.drama-finalv-empty {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 8px;
-    height: 100%;
-    color: var(--drama-muted);
-    font-size: var(--fs-tiny);
-}
-.drama-finalv-stale {
-    color: color-mix(in oklab, var(--drama-warn) 80%, var(--foreground));
-    font-size: var(--fs-tiny);
-    line-height: 1.6;
-}
-.drama-filmstrip-empty {
-    display: block;
-    width: 100%;
-    height: 100%;
-    background: var(--drama-sunken);
-}
-@media (prefers-reduced-motion: reduce) {
-    .drama-sg-video-empty.is-busy {
-        animation: none;
-    }
-}
-
 /* 剧情段卡片网格：竖屏一行 3–4 张、横屏 2–3 张，卡片只放判断所需的信息，完整内容在弹窗里。 */
 .drama-sg-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
     gap: 8px;
     padding: 12px 20px 4px;
 }
 .drama-sg-grid.is-landscape {
-    grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
 }
 .drama-sg {
     display: grid;
@@ -5544,11 +5510,6 @@
     place-items: center;
     color: var(--drama-faint);
 }
-.drama-sg-cover-empty.is-busy {
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
-}
 .drama-sg-cover-dur {
     position: absolute;
     top: 4px;
@@ -5589,27 +5550,6 @@
     color: var(--drama-faint);
     font-size: var(--fs-micro);
     font-variant-numeric: tabular-nums;
-}
-.drama-sg-inputs.is-compact {
-    gap: 4px;
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb {
-    width: 26px;
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb.is-frame {
-    width: 34px;
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb.is-wide {
-    width: 40px;
-}
-.drama-sg-inputs.is-compact .drama-sg-input.is-frame {
-    padding-right: 4px;
-    margin-right: 1px;
-    border-right: 1px solid var(--drama-line);
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb em {
-    font-size: 11px;
-    line-height: 12px;
 }
 .drama-sg-shots {
     display: grid;
@@ -5714,12 +5654,6 @@
     line-height: 16px;
     text-align: center;
 }
-@media (prefers-reduced-motion: reduce) {
-    .drama-sg-cover-empty.is-busy {
-        animation: none;
-    }
-}
-
 /* 横幅：统一由容器控制间距，横幅之间 8px，与下方内容至少 12px，不贴边。
    列宽固定为容器宽度：默认的 auto 列会被横幅里不换行的说明撑到全文宽度，整条溢出屏幕。 */
 .drama-banners {
@@ -5736,8 +5670,7 @@
     margin-bottom: 16px;
 }
 .drama-board-model {
-    width: min(380px, 40vw);
-    min-width: 280px;
+    width: min(100%, clamp(280px, 40vw, 380px));
 }
 .drama-sg-single {
     display: grid;
@@ -6109,6 +6042,1041 @@
     margin-top: 2px;
     color: var(--drama-muted);
     font-size: var(--fs-tiny);
+}
+
+/* ===== 项目总览与工作流导航 ===== */
+.drama-stage-nav {
+    grid-area: stages;
+    justify-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--drama-line);
+    border-radius: 999px;
+    background: var(--drama-sunken);
+}
+.drama-stage-nav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    color: var(--drama-muted);
+    font-size: var(--fs-tiny);
+    white-space: nowrap;
+    transition:
+        color 150ms,
+        background 150ms;
+}
+.drama-stage-nav-item:hover {
+    color: var(--foreground);
+    background: var(--surface-hover);
+}
+.drama-stage-nav-item[aria-current="page"] {
+    color: var(--foreground);
+    background: var(--surface);
+    box-shadow: var(--shadow-xs);
+}
+@container drama-studio (max-width: 1180px) {
+    .drama-stage-nav-item {
+        padding-inline: 9px;
+    }
+}
+@container drama-studio (max-width: 720px) {
+    .drama-stage-nav {
+        width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .drama-stage-nav-item {
+        flex: 1 0 auto;
+        justify-content: center;
+    }
+}
+@container drama-studio (max-width: 360px) {
+    .drama-topbar-tools {
+        gap: var(--space-half);
+    }
+    .drama-stage-nav-item {
+        padding-inline: var(--space-1);
+    }
+}
+
+.drama-overview,
+.drama-topbar,
+.drama-queue {
+    --drama-muted: color-mix(in srgb, var(--foreground) 78%, var(--background));
+    --drama-faint: color-mix(in srgb, var(--foreground) 68%, var(--background));
+    --drama-ok: color-mix(in srgb, var(--status-success) 60%, var(--foreground));
+    --drama-warn: color-mix(in srgb, var(--status-warning) 60%, var(--foreground));
+    --drama-err: color-mix(in srgb, var(--status-error) 67%, var(--foreground));
+    --drama-run: color-mix(in srgb, var(--workspace-accent) 65%, var(--foreground));
+}
+.drama-overview {
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--background);
+}
+.drama-run-trace,
+.drama-overview-matrix {
+    --drama-run: color-mix(in srgb, var(--status-loading) 82%, var(--foreground));
+}
+.drama-overview-progress-track {
+    display: block;
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: var(--drama-line);
+}
+.drama-overview-progress-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: currentColor;
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
+}
+.drama-overview-inner {
+    width: min(1440px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    margin: 0 auto;
+    padding: var(--space-5) 32px 32px;
+}
+.drama-overview-info {
+    min-width: 0;
+    border-top: 1px solid var(--drama-line);
+}
+.drama-overview-info summary {
+    width: fit-content;
+    padding: var(--space-3) var(--space-1);
+    color: var(--drama-muted);
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    cursor: pointer;
+}
+.drama-overview-info summary:hover {
+    color: var(--foreground);
+}
+.drama-overview-info summary:focus-visible {
+    outline: 2px solid var(--workspace-accent);
+    outline-offset: 2px;
+}
+.drama-overview-info-content {
+    display: grid;
+    gap: var(--space-1);
+    max-width: 72ch;
+    color: var(--drama-muted);
+    font-size: var(--fs-ui);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.drama-overview-info-content strong {
+    color: var(--foreground);
+}
+.drama-overview-kicker {
+    color: var(--drama-faint);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.4;
+}
+.drama-overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.85fr);
+    gap: 16px;
+    align-items: start;
+}
+.drama-overview-section {
+    min-width: 0;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+}
+.drama-overview-main {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-4);
+}
+.drama-overview-metrics,
+.drama-overview-parameters {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+}
+.drama-overview-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: var(--space-4) var(--space-5);
+    border-radius: var(--radius-xl);
+    background: var(--drama-sunken);
+}
+.drama-overview-metrics div,
+.drama-overview-parameters div {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    gap: var(--space-1);
+}
+.drama-overview-metrics dt,
+.drama-overview-metrics small,
+.drama-overview-metrics span,
+.drama-overview-parameters dt {
+    color: var(--drama-muted);
+    font-size: var(--fs-caption);
+    font-weight: normal;
+}
+.drama-overview-metrics dd {
+    font-size: var(--fs-title);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.drama-overview-parameters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0 var(--space-5) var(--space-5);
+    font-size: var(--fs-body);
+}
+.drama-overview-shortcuts {
+    display: grid;
+    padding: 0 var(--space-3) var(--space-3);
+}
+.drama-overview-shortcuts button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+    text-align: left;
+    font-size: var(--fs-ui);
+}
+.drama-overview-shortcuts button:hover {
+    background: var(--surface-hover);
+}
+.drama-overview-shortcuts svg {
+    width: 1em;
+    height: 1em;
+    color: var(--drama-muted);
+}
+@media (max-width: 700px) {
+    .drama-overview-metrics,
+    .drama-overview-parameters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.drama-overview-section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 18px 14px;
+}
+.drama-overview-section-head h3 {
+    margin-top: 4px;
+    font-size: var(--fs-section);
+    font-weight: 600;
+}
+.drama-text-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--drama-muted);
+    min-height: 24px;
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+}
+.drama-text-action:hover {
+    color: var(--foreground);
+}
+.drama-overview-table {
+    overflow-x: auto;
+    padding: 0 10px 10px;
+}
+.drama-overview-table-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 1.7fr) repeat(4, minmax(72px, 0.7fr));
+    align-items: center;
+    gap: 6px;
+    min-width: 560px;
+    padding: 4px 8px;
+    border-top: 1px solid var(--drama-line);
+}
+.drama-overview-table-row.is-head {
+    border-top: 0;
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+}
+.drama-overview-table-row.is-head > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.drama-overview-table-row.is-head > span:not(:first-child) {
+    justify-content: center;
+}
+.drama-overview-episode {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 4px;
+    border-radius: var(--radius-md);
+    text-align: left;
+}
+.drama-overview-episode:hover {
+    background: var(--surface-hover);
+}
+.drama-overview-episode-number {
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+}
+.drama-overview-episode-copy {
+    display: grid;
+    min-width: 0;
+    gap: 3px;
+}
+.drama-overview-episode-copy strong,
+.drama-overview-episode-copy small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.drama-overview-episode-copy strong {
+    color: var(--foreground);
+    font-size: var(--fs-ui);
+    font-weight: 500;
+}
+.drama-overview-episode-copy small {
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+}
+.drama-overview-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-height: 30px;
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-md);
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--motion-dur-fast) ease;
+}
+.drama-overview-cell:not(.is-todo) {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-weight: 500;
+}
+.drama-overview-cell.is-done {
+    color: var(--drama-ok);
+}
+.drama-overview-cell.is-active {
+    color: var(--drama-run);
+}
+.drama-overview-cell.is-error {
+    color: var(--drama-err);
+}
+.drama-overview-cell.is-attention {
+    color: var(--drama-warn);
+}
+.drama-overview-cell:hover {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.drama-overview-cell.is-todo:hover {
+    background: var(--surface-hover);
+}
+.drama-overview-cell-meter {
+    width: var(--space-8);
+    height: var(--space-1);
+    background: color-mix(in srgb, currentColor 24%, transparent);
+}
+.drama-overview-more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 32px;
+    border-top: 1px solid var(--drama-line);
+    color: var(--drama-muted);
+    font-size: var(--fs-caption);
+}
+.drama-overview-more:hover {
+    color: var(--foreground);
+}
+.drama-overview-side {
+    display: grid;
+    gap: 16px;
+}
+.drama-overview-count {
+    display: grid;
+    min-width: 22px;
+    height: 22px;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+}
+.drama-overview-count.is-error {
+    background: color-mix(in oklab, var(--drama-err) 10%, transparent);
+    color: var(--drama-err);
+}
+.drama-attention-list {
+    padding: 0 10px 10px;
+}
+.drama-attention-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-top: 1px solid var(--drama-line);
+}
+.drama-attention-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+    padding: 10px 8px;
+    text-align: left;
+}
+.drama-attention-main:hover {
+    background: var(--surface-hover);
+}
+.drama-attention-icon {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    flex: none;
+    place-items: center;
+    border-radius: 8px;
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+}
+.drama-attention-item.is-error .drama-attention-icon {
+    background: color-mix(in oklab, var(--drama-err) 10%, transparent);
+    color: var(--drama-err);
+}
+.drama-attention-item > button > span:last-child {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+}
+.drama-attention-main strong {
+    color: var(--foreground);
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.drama-attention-main small {
+    color: var(--drama-muted);
+    font-size: var(--fs-ui);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.drama-inline-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    margin-right: 8px;
+    padding: 4px 6px;
+    border-radius: var(--radius-sm);
+    color: var(--drama-run);
+    font-size: var(--fs-caption);
+}
+.drama-inline-action:hover {
+    background: var(--workspace-accent-soft);
+}
+.drama-inline-action:disabled {
+    cursor: wait;
+    opacity: 0.62;
+}
+.drama-overview-empty {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 18px 18px;
+    color: var(--drama-muted);
+    font-size: var(--fs-tiny);
+}
+.drama-live-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 0 18px 14px;
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+}
+.drama-live-metrics span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.drama-live-metrics i {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--drama-faint);
+}
+.drama-live-metrics i.is-running {
+    background: var(--drama-run);
+}
+.drama-live-metrics i.is-queued {
+    background: var(--drama-warn);
+}
+.drama-live-metrics i.is-done {
+    background: var(--drama-ok);
+}
+.drama-live-metrics b {
+    color: var(--foreground);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.drama-live-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 18px 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+    line-height: 1.5;
+}
+.drama-live-dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    margin-top: 4px;
+    border-radius: 999px;
+    background: var(--drama-run);
+    box-shadow: 0 0 0 3px var(--workspace-accent-soft);
+}
+
+/* ===== 片场右侧检查器 ===== */
+.drama-inspector {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    border-left: 1px solid var(--drama-line);
+    background: var(--drama-sunken);
+}
+@media (max-width: 1024px) {
+    .drama-inspector {
+        display: none;
+    }
+}
+.drama-inspector-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--drama-line);
+}
+.drama-inspector-head h3 {
+    margin-top: 4px;
+    font-size: var(--fs-section);
+    font-weight: 600;
+}
+.drama-inspector-status {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+}
+.drama-inspector-status.is-error {
+    color: var(--drama-err);
+    background: color-mix(in oklab, var(--drama-err) 9%, transparent);
+}
+.drama-inspector-status.is-running {
+    color: var(--drama-run);
+    background: var(--workspace-accent-soft);
+}
+.drama-inspector-status.is-done {
+    color: var(--drama-ok);
+    background: color-mix(in oklab, var(--drama-ok) 9%, transparent);
+}
+.drama-inspector-status.is-review {
+    color: var(--drama-warn);
+    background: color-mix(in oklab, var(--drama-warn) 9%, transparent);
+}
+.drama-inspector-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+}
+.drama-inspector-story,
+.drama-inspector-block {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+}
+.drama-inspector-block + .drama-inspector-block,
+.drama-inspector-story + .drama-inspector-block {
+    margin-top: 8px;
+}
+.drama-inspector-label,
+.drama-inspector-block-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--drama-faint);
+    font-size: var(--fs-micro);
+}
+.drama-inspector-story strong {
+    font-size: var(--fs-label);
+    font-weight: 600;
+}
+.drama-inspector-story p,
+.drama-inspector-note {
+    margin: 0;
+    color: var(--drama-muted);
+    font-size: var(--fs-tiny);
+    line-height: 1.55;
+}
+.drama-inspector-prompt {
+    display: -webkit-box;
+    overflow: hidden;
+    margin: 0;
+    color: color-mix(in oklab, var(--foreground) 78%, transparent);
+    font-size: var(--fs-tiny);
+    line-height: 1.6;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 7;
+}
+.drama-inspector-error,
+.drama-inspector-recovery {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px;
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--drama-err) 8%, transparent);
+    color: var(--drama-err);
+    font-size: var(--fs-micro);
+    line-height: 1.5;
+}
+.drama-inspector-recovery {
+    background: color-mix(in oklab, var(--drama-ok) 8%, transparent);
+    color: var(--drama-ok);
+}
+.drama-inspector-references {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.drama-inspector-reference {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    color: var(--drama-muted);
+    font-size: 10px;
+    text-align: left;
+}
+.drama-inspector-reference:hover {
+    color: var(--foreground);
+}
+.drama-inspector-reference > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.drama-inspector-reference > :first-child {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 1.4;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--drama-sunken);
+    object-fit: cover;
+}
+.drama-inspector-reference-image img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.drama-inspector-reference-empty {
+    display: grid !important;
+    place-items: center;
+    color: var(--drama-faint);
+    font-size: 10px;
+}
+.drama-inspector-status-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+.drama-inspector-status-grid span {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    padding: 7px;
+    border-radius: var(--radius-md);
+    background: var(--drama-sunken);
+}
+.drama-inspector-status-grid small {
+    color: var(--drama-faint);
+    font-size: 10px;
+}
+.drama-inspector-status-grid b {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+    color: var(--foreground);
+    font-size: var(--fs-micro);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.drama-inspector-empty {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    gap: 10px;
+    padding: 24px;
+    color: var(--drama-faint);
+    font-size: var(--fs-tiny);
+    line-height: 1.6;
+    text-align: center;
+}
+
+@media (max-width: 1180px) {
+    .drama-overview-inner {
+        padding-inline: 20px;
+    }
+    .drama-overview-grid {
+        grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.9fr);
+    }
+}
+@media (max-width: 900px) {
+    .drama-overview-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 720px) {
+    .drama-overview-inner {
+        padding: 18px 12px 32px;
+    }
+    .drama-overview-grid {
+        gap: 12px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .drama-overview-cell .animate-spin {
+        animation: none;
+    }
+}
+
+/* ===== 自动制作轨迹 ===== */
+.drama-run-trace {
+    --trace-tone: var(--drama-warn);
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+}
+.drama-run-trace[data-action="start"] {
+    --trace-tone: var(--drama-muted);
+}
+.drama-run-trace[data-action="wait"] {
+    --trace-tone: var(--drama-run);
+}
+.drama-run-trace[data-action="complete"] {
+    --trace-tone: var(--drama-ok);
+}
+.drama-run-trace:is([data-action="blocked"], [data-action="retry_failed"]) {
+    --trace-tone: var(--drama-err);
+}
+.drama-run-trace-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 72px;
+    padding: var(--space-3) var(--space-4);
+}
+.drama-run-trace-trigger {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    flex: 1;
+    border-radius: var(--radius-md);
+    text-align: left;
+}
+.drama-run-trace-mark {
+    display: grid;
+    width: var(--space-10);
+    height: var(--space-10);
+    flex: none;
+    place-items: center;
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--trace-tone) 12%, transparent);
+    color: var(--trace-tone);
+}
+.drama-run-trace-copy {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+}
+.drama-run-trace-overline {
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+    font-weight: 600;
+}
+.drama-run-trace-copy strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--foreground);
+    font-size: var(--fs-section);
+    font-weight: 600;
+}
+.drama-run-trace-progress {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+    flex: none;
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+}
+.drama-run-trace-progress strong {
+    color: var(--trace-tone);
+    font-size: var(--fs-title);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: var(--lh-heading);
+}
+.drama-run-trace-progress small {
+    margin-inline-start: var(--space-half);
+    font-size: var(--fs-caption);
+}
+.drama-run-trace-meter {
+    height: var(--progress-bar-height);
+    margin: 0 var(--space-4) var(--space-4);
+    color: var(--trace-tone);
+}
+.drama-run-trace-chevron {
+    flex: none;
+    color: var(--drama-faint);
+    transition: transform 180ms var(--motion-ease-out);
+}
+.drama-run-trace.is-expanded .drama-run-trace-chevron {
+    transform: rotate(180deg);
+}
+.drama-run-trace-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    background: var(--foreground);
+    color: var(--background);
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    white-space: nowrap;
+    transition: opacity 150ms ease;
+}
+.drama-run-trace-primary:hover {
+    opacity: 0.84;
+}
+.drama-run-trace-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.8fr);
+    gap: var(--space-4);
+    padding: 0 var(--space-4) var(--space-4);
+}
+.drama-run-trace-plan {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-1);
+}
+.drama-run-trace-step {
+    --step-tone: var(--drama-faint);
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-3) var(--space-2);
+    border-radius: var(--radius-md);
+    text-align: left;
+}
+.drama-run-trace-step.is-active {
+    --step-tone: var(--trace-tone);
+}
+.drama-run-trace-step.is-done {
+    --step-tone: var(--drama-ok);
+}
+.drama-run-trace-step.is-blocked {
+    --step-tone: var(--drama-err);
+}
+.drama-run-trace-step:is(.is-active, .is-blocked) {
+    background: color-mix(in srgb, var(--step-tone) 9%, transparent);
+}
+.drama-run-trace-step:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--step-tone) 15%, transparent);
+}
+.drama-run-trace-step:disabled {
+    cursor: default;
+}
+.drama-run-trace-step-rail {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+.drama-run-trace-step:not(:last-child) .drama-run-trace-step-rail::after {
+    content: "";
+    flex: 1;
+    height: 2px;
+    border-radius: var(--r-full);
+    background: var(--drama-line-strong);
+}
+.drama-run-trace-step.is-done .drama-run-trace-step-rail::after {
+    background: color-mix(in srgb, var(--step-tone) 55%, transparent);
+}
+.drama-run-trace-step-index {
+    display: grid;
+    width: var(--space-6);
+    height: var(--space-6);
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--drama-line-strong);
+    border-radius: var(--r-full);
+    color: var(--step-tone);
+    font-size: var(--fs-label);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.drama-run-trace-step:is(.is-active, .is-blocked) .drama-run-trace-step-index {
+    border: 0;
+    background: var(--step-tone);
+    color: var(--background);
+}
+.drama-run-trace-step.is-done .drama-run-trace-step-index {
+    border: 0;
+    background: color-mix(in srgb, var(--step-tone) 14%, transparent);
+}
+.drama-run-trace-step-copy {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+}
+.drama-run-trace-step-copy strong,
+.drama-run-trace-step-copy small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.drama-run-trace-step-copy strong {
+    color: var(--step-tone);
+    font-size: var(--fs-body);
+    font-weight: 600;
+}
+.drama-run-trace-step-copy small {
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+}
+.drama-run-trace-step-state {
+    color: var(--step-tone);
+    font-size: var(--fs-label);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.drama-run-trace-summary {
+    display: grid;
+    align-content: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px;
+    border-radius: var(--radius-lg);
+    background: var(--drama-sunken);
+}
+.drama-run-trace-summary-copy {
+    display: grid;
+    gap: 3px;
+}
+.drama-run-trace-summary-copy > span {
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+}
+.drama-run-trace-summary-copy strong {
+    color: var(--foreground);
+    font-size: var(--fs-body);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.drama-run-trace-summary-copy p {
+    margin: 0;
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+    line-height: 1.5;
+}
+.drama-run-trace-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    color: var(--drama-faint);
+    font-size: var(--fs-caption);
+}
+.drama-run-trace-stats b {
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+}
+@media (max-width: 720px) {
+    .drama-run-trace-bar {
+        flex-wrap: wrap;
+    }
+    .drama-run-trace-trigger {
+        flex-basis: 100%;
+    }
+    .drama-run-trace-copy strong {
+        font-size: var(--fs-body);
+    }
+    .drama-run-trace-primary {
+        min-height: 36px;
+    }
+    .drama-run-trace-panel {
+        grid-template-columns: 1fr;
+        gap: var(--space-2);
+    }
+}
+@media (max-width: 520px) {
+    .drama-run-trace-plan {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .drama-run-trace-step:nth-child(even) .drama-run-trace-step-rail::after {
+        display: none;
+    }
+    .drama-run-trace-progress {
+        display: grid;
+        justify-items: end;
+        gap: 0;
+        font-size: var(--fs-label);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .drama-run-trace-chevron,
+    .drama-overview-progress-track > span {
+        transition: none;
+    }
 }
 .drama-composer-body {
     display: grid;

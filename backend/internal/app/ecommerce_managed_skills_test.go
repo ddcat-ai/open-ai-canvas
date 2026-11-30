@@ -15,19 +15,20 @@ func TestEcommerceManagedSkillSwitchPersistsAndControlsPromptAndKnowledge(t *tes
 	if _, err := svc.EcommerceManagedSkills(user); err == nil {
 		t.Fatal("non-admin listed management catalog")
 	}
-	if err := svc.SetEcommerceManagedSkillEnabled(user, "ecom-fruit-preparation", false); err == nil {
+	const detail = "ecom-taobao-detail-long-image"
+	if err := svc.SetEcommerceManagedSkillEnabled(user, detail, false); err == nil {
 		t.Fatal("non-admin changed policy")
 	}
 	items, err := svc.EcommerceManagedSkills(admin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 61 {
+	if len(items) != len(ecommerceskills.ManagedCatalog()) {
 		t.Fatal(len(items))
 	}
 	for _, item := range items {
-		if !item.Enabled {
-			t.Fatal("new skill not enabled by default")
+		if !item.Enabled || !item.AutoUpdate || item.SourceRef == "" || item.SourceSubdir == "" || item.LastCheckedAt != "" {
+			t.Fatalf("new GitHub skill not ready offline: %s", item.ID)
 		}
 	}
 	if _, err := svc.EnsureBuiltinEcommerceKnowledge(); err != nil {
@@ -38,20 +39,22 @@ func TestEcommerceManagedSkillSwitchPersistsAndControlsPromptAndKnowledge(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(block, "榨汁鲜果制作叙事") || len(calls) == 0 {
+	if !strings.Contains(block, "中文商品详情逐屏策划") || len(calls) == 0 {
 		t.Fatal("app did not route product skill")
 	}
-	if !strings.Contains(ecommerceManagedImageRules(map[string]any{"ecommerceManagedSkills": calls}), "鲜果") {
+	history := map[string]any{"ecommerceManagedSkills": calls}
+	before := ecommerceManagedImageRules(history)
+	if !strings.Contains(before, "跨屏沿用字体") {
 		t.Fatal("image execution rules lost")
 	}
-	if err := svc.SetEcommerceManagedSkillEnabled(admin, "ecom-fruit-preparation", false); err != nil {
+	if err := svc.SetEcommerceManagedSkillEnabled(admin, detail, false); err != nil {
 		t.Fatal(err)
 	}
 	policy, err := svc.ecommerceManagedSkillPolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if policy["ecom-fruit-preparation"] {
+	if policy[detail] {
 		t.Fatal("switch not persisted")
 	}
 	block, calls, err = svc.ecommerceManagedSkillBlock(draft, nil)
@@ -59,12 +62,12 @@ func TestEcommerceManagedSkillSwitchPersistsAndControlsPromptAndKnowledge(t *tes
 		t.Fatal(err)
 	}
 	for _, call := range calls {
-		if call.ID == "ecom-fruit-preparation" {
+		if call.ID == detail {
 			t.Fatal("disabled skill called")
 		}
 	}
 	for _, entry := range ecommerceManagedSkillKnowledge() {
-		if strings.Contains(entry.ID, "ecom-fruit-preparation") && ecommerceKnowledgeSkillEnabled(entry, policy, ecommerceDraftKnowledgeRequest(draft)) {
+		if strings.Contains(entry.ID, detail) && ecommerceKnowledgeSkillEnabled(entry, policy, ecommerceDraftKnowledgeRequest(draft)) {
 			t.Fatal("disabled skill leaked through knowledge")
 		}
 	}
@@ -73,7 +76,7 @@ func TestEcommerceManagedSkillSwitchPersistsAndControlsPromptAndKnowledge(t *tes
 		t.Fatal(err)
 	}
 	for _, item := range items {
-		if item.ID == "ecom-fruit-preparation" && item.Enabled {
+		if item.ID == detail && item.Enabled {
 			t.Fatal("management refresh reset switch")
 		}
 	}
@@ -82,5 +85,12 @@ func TestEcommerceManagedSkillSwitchPersistsAndControlsPromptAndKnowledge(t *tes
 	}
 	if len(ecommerceManagedSkillKnowledge()) != len(ecommerceskills.ManagedCatalog())*3 {
 		t.Fatal("knowledge bundle incomplete")
+	}
+	if before != ecommerceManagedImageRules(history) {
+		t.Fatal("changing selection altered an admitted task snapshot")
+	}
+	retired := model.EcommerceKnowledgeEntry{KnowledgeDomain: "KB15", ContentJSON: `{"skillId":"ecom-fruit-preparation"}`}
+	if ecommerceKnowledgeSkillEnabled(retired, policy, ecommerceDraftKnowledgeRequest(draft)) {
+		t.Fatal("retired database knowledge was selected for a new task")
 	}
 }

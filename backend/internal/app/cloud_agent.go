@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/assets"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -56,18 +57,22 @@ type CloudAgentRequest struct {
 	VisionEnabled bool `json:"visionEnabled,omitempty"`
 	// DramaLinked 决定是否暴露短剧工具：服务端在建 run 时按画布是否关联当前用户的短剧作品推导，
 	// 客户端传入值被覆盖；与 VisionEnabled 一样必须持久化，工具授权每步都从落库状态重建。
-	DramaLinked bool `json:"dramaLinked,omitempty"`
+	DramaLinked    bool `json:"dramaLinked,omitempty"`
+	WorkspaceAdmin bool `json:"workspaceAdmin,omitempty"`
 	// SkillsEnabled / MemoryMode 同样由服务端建 run 时推导并持久化：前者表示本轮有可读的已安装技能，
 	// 后者是冻结的长期记忆模式（auto/review/off），决定是否暴露技能读取与记忆写入工具。
-	SkillsEnabled bool   `json:"skillsEnabled,omitempty"`
-	MemoryMode    string `json:"memoryMode,omitempty"`
+	SkillsEnabled  bool                     `json:"skillsEnabled,omitempty"`
+	MemoryMode     string                   `json:"memoryMode,omitempty"`
+	ActionContract cloudAgentActionContract `json:"actionContract,omitempty"`
 }
 
 // CloudAgentPageContext 是页面提供给 Agent 的最小资源身份，不携带镜头正文。
 // 正文和版本必须由短剧服务从服务端最新快照读取，避免客户端把过期内容当作事实。
 type CloudAgentPageContext struct {
 	Kind      string `json:"kind"`
-	ProjectID string `json:"projectId"`
+	ProjectID string `json:"projectId,omitempty"`
+	PageID    string `json:"pageId,omitempty"`
+	View      string `json:"view,omitempty"`
 	EpisodeID string `json:"episodeId,omitempty"`
 	ShotID    string `json:"shotId,omitempty"`
 }
@@ -96,35 +101,38 @@ type cloudAgentState struct {
 	ConfirmationFingerprints       []string                  `json:"confirmationFingerprints,omitempty"`
 	PendingConfirmationFingerprint string                    `json:"pendingConfirmationFingerprint,omitempty"`
 	Skills                         []cloudAgentSkill         `json:"skills,omitempty"`
-	SkillVersions                  map[string]string         `json:"skillVersions,omitempty"`
+	SkillVersions                  map[string]string         `json:"skillVersions,omitzero"`
 	SkillHints                     string                    `json:"skillHints,omitempty"`
 	Memory                         cloudAgentMemorySnapshot  `json:"memory,omitempty"`
 	Profile                        cloudAgentProfileSnapshot `json:"profile"`
 	Policy                         cloudAgentPolicySnapshot  `json:"policy"`
+	CatalogRevision                int64                     `json:"catalogRevision,omitempty"`
 }
 
 type CloudAgentRun struct {
-	PageContext    *CloudAgentPageContext `json:"pageContext,omitempty"`
-	ID             string                 `json:"id"`
-	ConversationID string                 `json:"conversationId"`
-	UserPrompt     string                 `json:"userPrompt"`
-	IdempotencyKey string                 `json:"idempotencyKey"`
-	CanvasID       string                 `json:"canvasId"`
-	ParentID       string                 `json:"parentId,omitempty"`
-	Status         string                 `json:"status"`
-	Revision       int64                  `json:"revision"`
-	CleanupPending bool                   `json:"cleanupPending,omitempty"`
-	FailureMessage string                 `json:"failureMessage,omitempty"`
-	PermissionMode string                 `json:"permissionMode"`
-	Model          string                 `json:"model"`
-	CreatedAt      time.Time              `json:"createdAt"`
-	UpdatedAt      time.Time              `json:"updatedAt"`
-	Events         []CloudAgentEvent      `json:"events,omitempty"`
-	Skills         []cloudAgentSkill      `json:"skills,omitempty"`
-	Approval       *cloudAgentApproval    `json:"approval,omitempty"`
-	SpentCredits   float64                `json:"spentCredits"`
-	Step           int                    `json:"step"`
-	ActiveMessage  map[string]string      `json:"activeMessage,omitempty"`
+	PageContext            *CloudAgentPageContext            `json:"pageContext,omitempty"`
+	PendingPageObservation *CloudAgentPendingPageObservation `json:"pendingPageObservation,omitempty"`
+	ID                     string                            `json:"id"`
+	ConversationID         string                            `json:"conversationId"`
+	UserPrompt             string                            `json:"userPrompt"`
+	IdempotencyKey         string                            `json:"idempotencyKey"`
+	CanvasID               string                            `json:"canvasId"`
+	ParentID               string                            `json:"parentId,omitempty"`
+	Status                 string                            `json:"status"`
+	Revision               int64                             `json:"revision"`
+	CleanupPending         bool                              `json:"cleanupPending,omitempty"`
+	FailureMessage         string                            `json:"failureMessage,omitempty"`
+	PermissionMode         string                            `json:"permissionMode"`
+	Model                  string                            `json:"model"`
+	CreatedAt              time.Time                         `json:"createdAt"`
+	UpdatedAt              time.Time                         `json:"updatedAt"`
+	Events                 []CloudAgentEvent                 `json:"events,omitempty"`
+	Skills                 []cloudAgentSkill                 `json:"skills,omitempty"`
+	ReadableSkillCount     *int                              `json:"readableSkillCount,omitempty"`
+	Approval               *cloudAgentApproval               `json:"approval,omitempty"`
+	SpentCredits           float64                           `json:"spentCredits"`
+	Step                   int                               `json:"step"`
+	ActiveMessage          map[string]string                 `json:"activeMessage,omitempty"`
 	// 事件已全量落库，运行详情只返回一页，因此必须把"这一页在整条日志里的位置"说清楚：
 	// EventSeqBase 是本次返回的首条事件之前已入库的条数（不变量 events[i].seq ==
 	// eventSeqBase + i + 1），EventCount 是该运行累计事件条数，LatestSeq 可直接当作下次
@@ -342,7 +350,7 @@ func (s *Service) cloudAgentTask(userID, id string) (*model.Task, cloudAgentStat
 	if task.ID != cloudAgentID(userID, state.Request.IdempotencyKey) || task.ProjectID != state.Request.CanvasID {
 		return nil, input.Agent, kernel.NotFound("Agent 运行不存在")
 	}
-	input.Agent = cloudAgentState{Version: 1, Request: state.Request, ParentID: state.ParentID, Fingerprint: state.Fingerprint, CreativeAnchor: state.CreativeAnchor, ConfirmationRounds: state.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), state.ConfirmationFingerprints...), PendingConfirmationFingerprint: state.PendingConfirmationFingerprint, Skills: state.Skills, SkillVersions: state.SkillVersions, SkillHints: state.SkillHints, Memory: state.Memory, Profile: state.Profile, Policy: state.Policy}
+	input.Agent = cloudAgentState{Version: 1, Request: state.Request, ParentID: state.ParentID, Fingerprint: state.Fingerprint, CreativeAnchor: state.CreativeAnchor, ConfirmationRounds: state.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), state.ConfirmationFingerprints...), PendingConfirmationFingerprint: state.PendingConfirmationFingerprint, Skills: state.Skills, SkillVersions: state.SkillVersions, SkillHints: state.SkillHints, Memory: state.Memory, Profile: state.Profile, Policy: state.Policy, CatalogRevision: state.CatalogRevision}
 	return task, input.Agent, nil
 }
 
@@ -406,6 +414,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if err := validateCloudAgentRequest(&req); err != nil {
 		return nil, err
 	}
+	req.ActionContract = cloudAgentActionContractFor(req.Prompt, req.PageContext)
 	// 调用方仍可复用其请求对象；复制页面身份后，本轮后续检查只使用冻结值。
 	if req.PageContext != nil {
 		page := *req.PageContext
@@ -414,7 +423,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// Explicit snapshots make an accepted request independently replayable after
 	// profile edits or canvas deletion. Compare the entire frozen request before
 	// bypassing mutable admission checks; a changed model/body still conflicts.
-	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.MemoryMode = false, false, false, ""
+	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, ""
 	explicitProfile := req.ProfileRevision != ""
 	if explicitProfile {
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
@@ -434,7 +443,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		}
 	}
 	if req.PageContext != nil {
-		if _, err := cloudAgentDramaPageTarget(s.repo, userID, req.PageContext, "", ""); err != nil {
+		if err := s.authorizeAgentPage(userID, req.PageContext); err != nil {
 			return nil, err
 		}
 	}
@@ -561,12 +570,23 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// 看图能力取决于本轮渠道模型自己的合同（text.references.maxImages），在建 run 时定格并
 	// 持久化：工具授权每步都从落库状态重建，运行期间不再变化，客户端传入值被忽略。
 	req.VisionEnabled = s.cloudAgentVisionEnabled(req)
-	req.DramaLinked = len(req.ContextScope) != 0 && dramaLinkedCanvas(s.repo, canvas)
+	req.WorkspaceAdmin, err = s.skillDomain().IsAdministrator(userID)
+	if err != nil {
+		return nil, err
+	}
 	req.SkillsEnabled = len(skillPool.Versions) > 0
 	req.MemoryMode = memory.Mode
 	canvasSummary := ""
+	catalogRevision := int64(0)
 	if len(req.ContextScope) != 0 {
-		canvasSummary, err = cloudAgentCanvasSummaryWithOmitted(canvas, req.FocusNodeOmittedCount, req.FocusNodeIDs...)
+		req.DramaLinked, err = dramaLinkedCanvas(s.repo, canvas)
+		if err != nil {
+			return nil, err
+		}
+		if canvas != nil {
+			catalogRevision = canvas.Revision
+		}
+		canvasSummary, err = buildCloudAgentCanvasCatalog(s.repo, canvas, req, false)
 		if err != nil {
 			return nil, err
 		}
@@ -581,7 +601,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if err != nil {
 		return nil, err
 	}
-	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy}
+	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision}
 	canonical := cloudAgentCanonicalFor(system, history, req.Prompt, req, len(profile.Layers) > 0)
 	if req.PageContext != nil {
 		catalog := map[string]any{"role": "user", "content": cloudAgentPageScopeNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}
@@ -747,27 +767,54 @@ const (
 	cloudAgentCanvasSummaryMaxNodes = 120
 	// 单条目录约百字节量级；预算只兜住异常长的 id / 标题，不再为正文预留 60KB。
 	cloudAgentCanvasSummaryBudgetBytes = 24 << 10
+	cloudAgentCatalogMaxStoryboards    = 8
 )
 
 func cloudAgentCanvasSummary(canvas *model.CanvasProject, focusNodeIDs ...string) (string, error) {
-	return cloudAgentCanvasSummaryWithOmitted(canvas, 0, focusNodeIDs...)
+	return cloudAgentCanvasCatalog(canvas, CloudAgentRequest{FocusNodeIDs: focusNodeIDs})
 }
 
-func cloudAgentCanvasSummaryWithOmitted(canvas *model.CanvasProject, omittedFocusCount int, focusNodeIDs ...string) (string, error) {
+type cloudAgentCatalogNode struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	Metadata struct {
+		WorkflowKind     string          `json:"workflowKind"`
+		AssetCategory    string          `json:"assetCategory"`
+		StorageKey       string          `json:"storageKey"`
+		CharacterAssetID string          `json:"characterAssetId"`
+		Content          string          `json:"content"`
+		Prompt           string          `json:"prompt"`
+		Status           string          `json:"status"`
+		TaskStatus       string          `json:"taskStatus"`
+		Storyboard       json.RawMessage `json:"storyboard"`
+	} `json:"metadata"`
+}
+
+func (node cloudAgentCatalogNode) anchorKind() string {
+	if node.Type != "text" && node.Type != "image" && node.Type != "video" && node.Type != "audio" {
+		return ""
+	}
+	switch node.Metadata.AssetCategory {
+	case "character", "environment", "prop":
+		return node.Metadata.AssetCategory
+	}
+	switch node.Metadata.WorkflowKind {
+	case "scene":
+		return "environment"
+	case "character":
+		return "character"
+	}
+	return ""
+}
+
+func cloudAgentCanvasCatalog(canvas *model.CanvasProject, req CloudAgentRequest) (string, error) {
+	return buildCloudAgentCanvasCatalog(nil, canvas, req, false)
+}
+
+func buildCloudAgentCanvasCatalog(repo *repository.Repository, canvas *model.CanvasProject, req CloudAgentRequest, refreshing bool) (string, error) {
 	var payload struct {
-		Nodes []struct {
-			ID       string `json:"id"`
-			Type     string `json:"type"`
-			Title    string `json:"title"`
-			Metadata struct {
-				WorkflowKind     string `json:"workflowKind"`
-				CharacterAssetID string `json:"characterAssetId"`
-				Content          string `json:"content"`
-				Prompt           string `json:"prompt"`
-				Status           string `json:"status"`
-				TaskStatus       string `json:"taskStatus"`
-			} `json:"metadata"`
-		} `json:"nodes"`
+		Nodes       []cloudAgentCatalogNode `json:"nodes"`
 		Connections []struct {
 			FromNodeID string `json:"fromNodeId"`
 			ToNodeID   string `json:"toNodeId"`
@@ -776,24 +823,29 @@ func cloudAgentCanvasSummaryWithOmitted(canvas *model.CanvasProject, omittedFocu
 	if err := json.Unmarshal([]byte(canvas.PayloadJSON), &payload); err != nil {
 		return "", BadAuthRequest("服务端画布内容无法解析，请先重新同步")
 	}
-	focus := make(map[string]bool, len(focusNodeIDs))
-	for _, id := range focusNodeIDs {
-		focus[id] = true
-	}
+	focusNodeIDs := req.FocusNodeIDs
+	focused := len(focusNodeIDs) > 0
 	known := make(map[string]bool, len(payload.Nodes))
 	for _, node := range payload.Nodes {
 		known[node.ID] = true
 	}
-	selectedFocus := make(map[string]bool, len(focus))
-	for id := range focus {
-		selectedFocus[id] = true
-	}
-	if len(focus) > 0 {
-		for id := range focus {
-			if !known[id] {
+	focus := make(map[string]bool, len(focusNodeIDs))
+	selectedFocus := make(map[string]bool, len(focusNodeIDs))
+	selected := make([]string, 0, len(focusNodeIDs))
+	var missing []string
+	for _, id := range focusNodeIDs {
+		if !known[id] {
+			if !refreshing {
 				return "", BadAuthRequest("画布焦点节点已不存在，请重新选择后发送")
 			}
+			missing = append(missing, id)
+			continue
 		}
+		selected = append(selected, id)
+		focus[id] = true
+		selectedFocus[id] = true
+	}
+	if focused {
 		// The initial catalog follows the actual canvas selection instead of
 		// injecting an unrelated global node list. Include one graph hop so the
 		// model can identify the local working set before requesting node bodies.
@@ -810,20 +862,8 @@ func cloudAgentCanvasSummaryWithOmitted(canvas *model.CanvasProject, omittedFocu
 			focus[id] = true
 		}
 	}
-	candidates := make([]struct {
-		ID       string `json:"id"`
-		Type     string `json:"type"`
-		Title    string `json:"title"`
-		Metadata struct {
-			WorkflowKind     string `json:"workflowKind"`
-			CharacterAssetID string `json:"characterAssetId"`
-			Content          string `json:"content"`
-			Prompt           string `json:"prompt"`
-			Status           string `json:"status"`
-			TaskStatus       string `json:"taskStatus"`
-		} `json:"metadata"`
-	}, 0, len(payload.Nodes))
-	if len(focus) > 0 {
+	var candidates []cloudAgentCatalogNode
+	if focused {
 		// Always retain explicitly selected nodes before neighbors when a highly
 		// connected node would otherwise exceed the bounded catalog.
 		for _, node := range payload.Nodes {
@@ -845,11 +885,15 @@ func cloudAgentCanvasSummaryWithOmitted(canvas *model.CanvasProject, omittedFocu
 			break
 		}
 		item := map[string]any{"id": truncateRunes(node.ID, 100), "type": truncateRunes(node.Type, 40), "title": truncateRunes(node.Title, 80)}
-		if node.Type == "text" && node.Metadata.WorkflowKind == "character" {
-			item["kind"] = "character"
+		if kind := node.anchorKind(); kind != "" {
+			item["kind"] = kind
 		}
 		if selectedFocus[node.ID] {
-			if preview := firstNonEmpty(node.Metadata.Content, node.Metadata.Prompt); preview != "" {
+			preview := node.Metadata.Prompt
+			if node.Type == "text" && assets.ResourceID(node.Metadata.Content) == "" {
+				preview = firstNonEmpty(node.Metadata.Content, preview)
+			}
+			if preview != "" {
 				item["preview"] = truncateRunes(preview, 240)
 			}
 			if node.Metadata.Status != "" {
@@ -877,20 +921,184 @@ func cloudAgentCanvasSummaryWithOmitted(canvas *model.CanvasProject, omittedFocu
 		"totalNodes": len(payload.Nodes), "includedNodes": len(nodes), "nodes": nodes,
 		"read": "目录不含正文。用 canvas_get_state 按页读取；nodeIds 精读单节点，focusNodeIds+depth 读取关联子图，结构化节点用对应 read 工具。",
 	}
-	if len(focus) > 0 {
-		selected := append([]string(nil), focusNodeIDs...)
+	doc, err := creationDocument(canvas.PayloadJSON)
+	if err != nil {
+		return "", err
+	}
+	summary["canvasSnapshotHash"] = cloudAgentCanvasHash(doc)
+	summaryByType := make(map[string]int)
+	var diagnostics []map[string]any
+	var mediaNodes []cloudAgentCatalogNode
+	for _, node := range payload.Nodes {
+		typeKey := node.Type
+		kind := node.anchorKind()
+		if kind != "" {
+			typeKey = kind
+		} else if _, known := canvasCapabilityRegistry.ResolveNode(node.Type, node.Metadata.WorkflowKind); !known {
+			typeKey = "other"
+		}
+		if typeKey != "" {
+			summaryByType[typeKey]++
+		}
+		if len(diagnostics) >= cloudAgentCatalogMaxStoryboards || (focused && !focus[node.ID] && kind == "" && node.Type != "script") {
+			continue
+		}
+		if node.Metadata.TaskStatus == "failed" || node.Metadata.Status == "error" {
+			status := node.Metadata.Status
+			if node.Metadata.TaskStatus == "failed" {
+				status = "failed"
+			}
+			diagnostics = append(diagnostics, map[string]any{
+				"kind":   "node_error",
+				"nodeId": truncateRunes(node.ID, 100),
+				"title":  truncateRunes(node.Title, 80),
+				"status": status,
+			})
+			continue
+		}
+		if (node.Type == "image" || node.Type == "audio" || node.Type == "video") && len(mediaNodes) < cloudAgentCanvasSummaryMaxNodes {
+			mediaNodes = append(mediaNodes, node)
+		}
+		if node.Type == "script" && len(node.Metadata.Storyboard) > 0 {
+			var board struct {
+				Rows []json.RawMessage `json:"rows"`
+			}
+			if json.Unmarshal(node.Metadata.Storyboard, &board) != nil {
+				diagnostics = append(diagnostics, map[string]any{
+					"kind":   "storyboard_unreadable",
+					"nodeId": truncateRunes(node.ID, 100),
+					"title":  truncateRunes(node.Title, 80),
+				})
+				continue
+			}
+			incompleteRows := 0
+			for _, rawRow := range board.Rows {
+				if len(rawRow) == 0 || rawRow[0] != '{' {
+					continue
+				}
+				var row struct {
+					ImageGenerationPrompt string `json:"imageGenerationPrompt"`
+					VideoMotionPrompt     string `json:"videoMotionPrompt"`
+				}
+				if json.Unmarshal(rawRow, &row) == nil &&
+					strings.TrimSpace(row.ImageGenerationPrompt) == "" &&
+					strings.TrimSpace(row.VideoMotionPrompt) == "" {
+					incompleteRows++
+				}
+			}
+			if incompleteRows > 0 {
+				diagnostics = append(diagnostics, map[string]any{
+					"kind":           "storyboard_incomplete_rows",
+					"nodeId":         truncateRunes(node.ID, 100),
+					"title":          truncateRunes(node.Title, 80),
+					"incompleteRows": incompleteRows,
+				})
+			}
+		}
+	}
+	if len(summaryByType) > 0 {
+		summary["summaryByType"] = summaryByType
+	}
+	if len(mediaNodes) > 0 && len(diagnostics) < cloudAgentCatalogMaxStoryboards {
+		issues, err := cloudAgentCatalogMediaDiagnostics(repo, canvas.UserID, mediaNodes, cloudAgentCatalogMaxStoryboards-len(diagnostics))
+		if err != nil {
+			return "", err
+		}
+		diagnostics = append(diagnostics, issues...)
+	}
+	if len(diagnostics) > 0 {
+		summary["diagnostics"] = diagnostics
+	}
+	if req.DramaLinked {
+		summary["workspace"] = map[string]string{"kind": "drama_refinement_canvas", "projectId": canvas.ProjectID, "projectReadTool": "drama_get_context"}
+	}
+	if focused {
 		neighborCount := 0
-		for _, node := range nodes {
-			if !selectedFocus[stringValue(node["id"])] {
+		localIDs := make(map[string]bool, len(nodes))
+		for _, node := range candidates[:len(nodes)] {
+			localIDs[node.ID] = true
+			if !selectedFocus[node.ID] {
 				neighborCount++
 			}
 		}
 		selection := map[string]any{"focusNodeIds": selected, "includedNeighbors": neighborCount, "nextReadDepth": 1}
-		if omittedFocusCount > 0 {
+		if len(missing) > 0 {
+			selection["missingFocusNodeIds"] = missing
+		}
+		if omittedFocusCount := req.FocusNodeOmittedCount; omittedFocusCount > 0 {
 			selection["omittedFocusCount"] = omittedFocusCount
 			selection["note"] = fmt.Sprintf("前端实际还选中 %d 个节点未附带；当前只包含 focusNodeIds 中的焦点。", omittedFocusCount)
 		}
 		summary["selection"] = selection
+		var storyboardIndex []map[string]any
+		omittedStoryboards := 0
+		var characterIndex []map[string]any
+		omittedCharacters := 0
+		var assetIndex []map[string]any
+		omittedAssets := 0
+		for _, node := range payload.Nodes {
+			if localIDs[node.ID] {
+				continue
+			}
+			if kind := node.anchorKind(); kind != "" && kind != "character" {
+				if len(assetIndex) >= cloudAgentCatalogMaxStoryboards || validateCloudAgentID(node.ID, "资产节点ID", 80) != nil {
+					omittedAssets++
+				} else {
+					assetIndex = append(assetIndex, map[string]any{"id": node.ID, "kind": kind, "title": truncateRunes(node.Title, 80)})
+				}
+				continue
+			} else if kind == "character" {
+				if len(characterIndex) >= cloudAgentCatalogMaxStoryboards || validateCloudAgentID(node.ID, "角色节点ID", 80) != nil {
+					omittedCharacters++
+					continue
+				}
+				entry := map[string]any{"id": node.ID, "title": truncateRunes(node.Title, 80)}
+				if assetID := strings.TrimSpace(node.Metadata.CharacterAssetID); assetID != "" {
+					entry["characterAssetId"] = truncateRunes(assetID, 80)
+				}
+				characterIndex = append(characterIndex, entry)
+				continue
+			}
+			if node.Type != "script" {
+				continue
+			}
+			if len(storyboardIndex) >= cloudAgentCatalogMaxStoryboards || validateCloudAgentID(node.ID, "分镜节点ID", 80) != nil {
+				omittedStoryboards++
+				continue
+			}
+			var board struct {
+				Rows []json.RawMessage `json:"rows"`
+			}
+			if raw := node.Metadata.Storyboard; len(raw) > 0 && json.Unmarshal(raw, &board) != nil {
+				omittedStoryboards++
+				continue
+			}
+			rowCount := 0
+			for _, row := range board.Rows {
+				if row[0] == '{' {
+					rowCount++
+				}
+			}
+			storyboardIndex = append(storyboardIndex, map[string]any{"id": node.ID, "title": truncateRunes(node.Title, 80), "rowCount": rowCount})
+		}
+		if len(storyboardIndex) > 0 {
+			summary["storyboardIndex"] = storyboardIndex
+		}
+		if omittedStoryboards > 0 {
+			summary["omittedStoryboards"] = omittedStoryboards
+		}
+		if len(characterIndex) > 0 {
+			summary["characterIndex"] = characterIndex
+		}
+		if omittedCharacters > 0 {
+			summary["omittedCharacters"] = omittedCharacters
+		}
+		if len(assetIndex) > 0 {
+			summary["assetIndex"] = assetIndex
+		}
+		if omittedAssets > 0 {
+			summary["omittedAssets"] = omittedAssets
+		}
 	} else if omitted := len(payload.Nodes) - len(nodes); omitted > 0 {
 		summary["omittedNodes"] = omitted
 	}
@@ -899,6 +1107,42 @@ func cloudAgentCanvasSummaryWithOmitted(canvas *model.CanvasProject, omittedFocu
 		return "", err
 	}
 	return string(data), nil
+}
+
+func cloudAgentCatalogMediaDiagnostics(repo *repository.Repository, userID string, nodes []cloudAgentCatalogNode, limit int) ([]map[string]any, error) {
+	var resourceIDs []string
+	for _, node := range nodes {
+		if id, stored := strings.CutPrefix(node.Metadata.StorageKey, "resource:"); stored && id != "" {
+			resourceIDs = append(resourceIDs, id)
+		}
+	}
+	resources := map[string]model.Resource{}
+	if repo != nil && len(resourceIDs) > 0 {
+		rows, err := repo.ResourcesForUserIDs(userID, resourceIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, resource := range rows {
+			resources[resource.ID] = resource
+		}
+	}
+	var diagnostics []map[string]any
+	for _, node := range nodes {
+		if id, stored := strings.CutPrefix(node.Metadata.StorageKey, "resource:"); stored && id != "" {
+			if repo == nil {
+				continue
+			}
+			resource := resources[id]
+			if resource.Status == "ready" && strings.HasPrefix(strings.ToLower(resource.MimeType), node.Type+"/") {
+				continue
+			}
+		}
+		diagnostics = append(diagnostics, map[string]any{"kind": "reference_unready", "nodeId": truncateRunes(node.ID, 100), "ready": false})
+		if len(diagnostics) == limit {
+			break
+		}
+	}
+	return diagnostics, nil
 }
 
 // cloudAgentScopeChangeNotice 告诉模型本轮的画布绑定已变化。它是服务端事实，不是指令：

@@ -64,7 +64,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "都市",
         description: "现代街区、职场与日常生活",
         world: "现代都市的街区、公寓、办公楼与公共空间，环境细节符合当代生活",
-        look: "冷灰蓝与暖白为基调，自然日光与室内灯光层次清晰",
+        look: "冷灰蓝与暖白为基调，自然光感，明暗层次清晰",
         wardrobe: "当代通勤装、休闲装与生活用品，服装随角色身份和剧情变化",
         palette: ["#0f172a", "#475569", "#e2e8f0"],
     },
@@ -73,7 +73,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "玄幻",
         description: "仙山宗门、秘境与法术",
         world: "玄幻世界的云海仙山、宗门殿宇、秘境古林与上古遗迹",
-        look: "青蓝与暖金相映，雾气与法术光效层次分明，能量光效克制不过曝",
+        look: "青蓝与暖金相映，柔和的体积光层次分明，高光克制不过曝",
         wardrobe: "古风长袍、护甲、发冠与法器，纹样和材质统一",
         palette: ["#0c1e2e", "#2c6e8f", "#f0c674"],
     },
@@ -82,7 +82,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "末日",
         description: "废墟城市、营地与生存装备",
         world: "末日后的破损城市、废弃设施、临时营地与物资仓库",
-        look: "灰褐低饱和色调，尘埃、污渍与局部生存灯光形成层次",
+        look: "灰褐低饱和色调，局部硬光突出粗粝材质，暗部保留层次",
         wardrobe: "实用的户外衣物、防护装备、背包与修补工具，磨损符合生存处境",
         palette: ["#2a2620", "#6b5d45", "#c2a36b"],
     },
@@ -91,7 +91,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "古装宫廷",
         description: "宫苑殿堂、礼制与华服",
         world: "古代宫苑、殿堂、庭院与长廊，建筑和陈设符合故事时代",
-        look: "朱红、墨绿与暖金配色，烛火与天光层次庄重",
+        look: "朱红、墨绿与暖金配色，暖主光与偏冷补光拉开明暗层次",
         wardrobe: "符合身份礼制的华服、发冠、首饰与宫廷器物",
         palette: ["#5b1a18", "#a3332b", "#d9a441"],
     },
@@ -100,7 +100,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "武侠",
         description: "江湖客栈、竹林与刀剑",
         world: "江湖中的客栈、竹林、渡口、山门与大漠古道",
-        look: "土黄与墨绿配色，日光、月色与扬尘衬托江湖氛围",
+        look: "土黄与墨绿配色，自然光感，侧逆光拉开景深层次",
         wardrobe: "劲装、长袍、斗笠、披风与刀剑兵器，材质和磨损符合人物经历",
         palette: ["#2b2116", "#8a6a3f", "#d9c4a0"],
     },
@@ -127,7 +127,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "科幻",
         description: "未来城市、星际与科技",
         world: "未来城市、实验设施、飞船与空间站，科技结构逻辑一致",
-        look: "冷白、深空蓝与局部仪表光，科技材质层次清晰",
+        look: "冷白与深空蓝配色，局部高光清晰，材质反射层次分明",
         wardrobe: "功能性制服、防护服、科技设备与复合材料配件",
         palette: ["#020617", "#1e3a8a", "#e2e8f0"],
     },
@@ -163,7 +163,7 @@ export const DRAMA_STYLE_THEMES: readonly StyleTheme[] = [
         name: "奇幻冒险",
         description: "王国古堡、魔法与异世界",
         world: "异世界王国、古堡、森林、浮空岛与魔法遗迹",
-        look: "天空蓝与暖金色相映，天气与魔法光源营造冒险氛围",
+        look: "天空蓝与暖金色相映，冷暖光交错，明暗对比鲜明",
         wardrobe: "冒险者皮甲、法袍、骑士铠甲与魔法道具，文化设定一致",
         palette: ["#0c4a6e", "#f59e0b", "#fef3c7"],
     },
@@ -189,6 +189,10 @@ export function composeDramaStyleId(formId: DramaStyleFormId, themeId: DramaStyl
 
 export const DEFAULT_DRAMA_STYLE_ID = composeDramaStyleId("realistic", "urban");
 
+export function formatDramaStylePrompt({ medium, look }: Pick<DramaStyle["detail"], "medium" | "look">): string {
+    return `表现形式：${medium}。色彩光影：${look}`;
+}
+
 const composedStyles = new Map<string, DramaStyle & { composition: DramaStyleComposition }>();
 for (const form of DRAMA_STYLE_FORMS) {
     for (const theme of DRAMA_STYLE_THEMES) {
@@ -203,7 +207,7 @@ for (const form of DRAMA_STYLE_FORMS) {
             palette: theme.palette,
             detail,
             composition: { formId: form.id, themeId: theme.id },
-            prompt: [`表现形式：${detail.medium}`, `题材场景：${detail.world}`, `色彩光影：${detail.look}`, `服化道：${detail.wardrobe}`, `禁止：${detail.forbid}`].join("。"),
+            prompt: formatDramaStylePrompt(detail),
         });
     }
 }

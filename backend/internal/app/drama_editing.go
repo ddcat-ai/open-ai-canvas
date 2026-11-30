@@ -496,39 +496,63 @@ func (s *Service) SetDramaCastImage(userID, projectID, castID string, req SetDra
 	return map[string]any{"cast": updated, "affectedSegments": affected}, nil
 }
 
-// dramaDialogueCheck 逐句核对原文台词是否出现在镜头台词里。章节被多集共用时无法确定哪些台词属于本集，不做核对。
-func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpisode, chapters []model.ProjectUnit, shots []model.DramaShot) (*DramaDialogueCheck, error) {
+// dramaDialogueCheck 核对小说入选台词的出处，或剧本和分镜的全文台词。忠实转录共用章节时无法归集。
+func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpisode, chapters []model.ProjectUnit, shots []model.DramaShot, casts []model.DramaCast) (*DramaDialogueCheck, error) {
 	if len(shots) == 0 || len(chapters) == 0 {
 		return nil, nil
 	}
-	episodes, err := s.repo.DramaEpisodes(projectID)
-	if err != nil {
-		return nil, err
+	dialogues := make([]production.DialogueLine, 0, len(shots))
+	for _, shot := range shots {
+		dialogues = append(dialogues, production.DialogueLine{Speaker: shot.Speaker, Text: shot.Dialogue})
 	}
-	mine := map[string]bool{}
-	for _, id := range decodeStringList(episode.ChapterIDsJSON) {
-		mine[id] = true
-	}
-	for _, other := range episodes {
-		if other.ID == episode.ID {
-			continue
+	characters := dramaKindIndex(casts, "character")
+	check := &DramaDialogueCheck{Mode: "transcription"}
+	if production.NormalizeSourceFormat(episode.SourceFormat) == production.SourceNovel {
+		texts := make([]string, len(chapters))
+		for index, chapter := range chapters {
+			texts[index] = chapter.SourceText
 		}
-		for _, id := range decodeStringList(other.ChapterIDsJSON) {
-			if mine[id] {
-				return nil, nil
+		if episode.NovelDialogueMode == production.NovelDialogueAdapted {
+			check.Mode = production.NovelDialogueAdapted
+			adapted := make([]production.ScriptShot, len(shots))
+			for index, shot := range shots {
+				adapted[index] = production.ScriptShot{Speaker: shot.Speaker, Dialogue: shot.Dialogue, SourceQuote: shot.SourceQuote}
+			}
+			check.SourceLines, check.Missing = production.CheckAdaptedDialogueSources(texts, adapted)
+		} else {
+			check.Mode = production.NovelDialogueVerbatim
+			check.SourceLines, check.Missing = production.CheckNovelDialogue(texts, dialogues, characters)
+		}
+	} else {
+		episodes, err := s.repo.DramaEpisodes(projectID)
+		if err != nil {
+			return nil, err
+		}
+		mine := map[string]bool{}
+		for _, id := range decodeStringList(episode.ChapterIDsJSON) {
+			mine[id] = true
+		}
+		for _, other := range episodes {
+			if other.ID == episode.ID {
+				continue
+			}
+			for _, id := range decodeStringList(other.ChapterIDsJSON) {
+				if mine[id] {
+					return nil, nil
+				}
 			}
 		}
+		var lines []production.DialogueLine
+		for _, chapter := range chapters {
+			source, err := production.SourceDialogueLines(chapter.SourceText, episode.SourceFormat)
+			if err != nil {
+				return &DramaDialogueCheck{Issue: chapter.Title + "：" + err.Error(), Missing: []string{}}, nil
+			}
+			lines = append(lines, source...)
+		}
+		check.SourceLines, check.Missing = len(lines), production.MissingDialogue(lines, dialogues, characters)
 	}
-	lines := []string{}
-	for _, chapter := range chapters {
-		lines = append(lines, production.SourceDialogueLines(truncateRunes(chapter.SourceText, production.ScriptSourceChapterRunes), episode.SourceFormat)...)
-	}
-	dialogues := make([]string, 0, len(shots))
-	for _, shot := range shots {
-		dialogues = append(dialogues, shot.Dialogue)
-	}
-	missing := production.MissingDialogue(lines, dialogues)
-	check := &DramaDialogueCheck{SourceLines: len(lines), MissingCount: len(missing), Missing: missing}
+	check.MissingCount = len(check.Missing)
 	if len(check.Missing) > 30 {
 		check.Missing = check.Missing[:30]
 	}

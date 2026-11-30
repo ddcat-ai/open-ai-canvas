@@ -1,17 +1,16 @@
 package ecommerceskills
 
 import (
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"sync"
-	"yingce/backend/internal/ecommercecatalog"
 )
 
+//go:generate python3 refresh_seeds.py
 //go:embed catalog.json packages/*/SKILL.md licenses/*.txt
 var managedFiles embed.FS
 
@@ -23,6 +22,8 @@ type ManagedSkill struct {
 	Domain       string   `json:"domain"`
 	Version      string   `json:"version"`
 	SourceURL    string   `json:"sourceUrl"`
+	SourceRef    string   `json:"sourceRef,omitempty"`
+	SourceSubdir string   `json:"sourceSubdir,omitempty"`
 	SourceCommit string   `json:"sourceCommit"`
 	SourcePath   string   `json:"sourcePath"`
 	SourceSHA256 string   `json:"sourceSha256"`
@@ -43,8 +44,12 @@ type ManagedSkill struct {
 	Method       string   `json:"method"`
 	ImageRule    string   `json:"imageRule"`
 	Review       string   `json:"review"`
+	Input        string   `json:"input,omitempty"`
+	Output       string   `json:"output,omitempty"`
 	ContentHash  string   `json:"contentHash"`
 	Instructions string   `json:"instructions"`
+	sections     []string
+	licenseHash  string
 }
 
 var managedOnce sync.Once
@@ -60,39 +65,48 @@ func loadManagedCatalog() []ManagedSkill {
 	if err != nil {
 		panic(err)
 	}
-	var result []ManagedSkill
-	if err := json.Unmarshal(raw, &result); err != nil {
+	var manifest struct {
+		Sources map[string]struct {
+			Repo, Ref, Commit, LicenseSHA256 string
+		}
+		Skills []struct {
+			ManagedSkill
+			Source   string
+			Sections []string
+		}
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
 		panic(err)
 	}
-	for _, book := range ecommercecatalog.RootPlaybooks {
-		node, _ := ecommercecatalog.Lookup(book.ID)
-		result = append(result, ManagedSkill{ID: "ecom-industry-" + book.ID, Name: node.Name + "行业方案", Description: "按完整分类路径为本行业及其子品类选择场景、信息结构和字体", Group: "行业方案", Domain: "KB19", Version: "1.0.0", SourceURL: "builtin://meiyeai/industry-methods/" + book.ID, SourceCommit: "meiye-industry-methods-v1-20261101", SourcePath: "SKILL.md", License: "MeiYeAI Original", Origin: "first-party", RootIDs: []string{book.ID}, PureProduct: true, Priority: 25, Method: "先定位本轮具体子品类，优先采用最近上级的专属方法。行业场景候选：" + book.Scene + "；观察重点：" + book.Focus + "；叙事候选：" + book.Story, ImageRule: "围绕当前子品类和本商品证据选用场景、动作与真实部件；信息结构参考：" + book.Layout + "；字体参考：" + book.Typography + "。已选风格、无字与无人物设置优先，不把父类的功能或部件推断成本商品事实。", Review: "核对分类、子品类、参考素材职责、真实部件、已知规格与行业使用关系；继承方法不代表当前叶级品类已经独立质检。"})
+	for _, source := range manifest.Sources {
+		license, err := managedFiles.ReadFile("licenses/" + strings.ReplaceAll(source.Repo, "/", "--") + ".txt")
+		if err != nil || methodDigest(license) != source.LicenseSHA256 {
+			panic("电商技能许可校验失败：" + source.Repo)
+		}
 	}
-	for i := range result {
-		if result[i].Types == nil {
-			result[i].Types = []string{}
+	result := make([]ManagedSkill, 0, len(manifest.Skills))
+	for _, spec := range manifest.Skills {
+		source := manifest.Sources[spec.Source]
+		skill := spec.ManagedSkill
+		skill.SourceURL, skill.SourceRef, skill.SourceSubdir = "https://github.com/"+source.Repo, source.Ref, path.Dir(skill.SourcePath)
+		skill.License, skill.Origin, skill.sections, skill.licenseHash = "MIT", "github-curated", spec.Sections, source.LicenseSHA256
+		for _, values := range []*[]string{&skill.Types, &skill.Terms, &skill.Categories, &skill.Platforms, &skill.Modes, &skill.RootIDs} {
+			if *values == nil {
+				*values = []string{}
+			}
 		}
-		if result[i].Terms == nil {
-			result[i].Terms = []string{}
-		}
-		if result[i].Categories == nil {
-			result[i].Categories = []string{}
-		}
-		if result[i].Platforms == nil {
-			result[i].Platforms = []string{}
-		}
-		if result[i].Modes == nil {
-			result[i].Modes = []string{}
-		}
-		if result[i].RootIDs == nil {
-			result[i].RootIDs = []string{}
-		}
-		body, err := managedFiles.ReadFile("packages/" + result[i].ID + "/SKILL.md")
+		body, err := managedFiles.ReadFile("packages/" + skill.ID + "/SKILL.md")
 		if err != nil {
 			panic(err)
 		}
-		sum := sha256.Sum256(body)
-		result[i].Instructions, result[i].ContentHash = string(body), hex.EncodeToString(sum[:])
+		if methodDigest(body) != skill.SourceSHA256 {
+			panic("电商技能离线快照校验失败：" + skill.ID)
+		}
+		skill, err = skill.WithSource(body, source.Commit)
+		if err != nil {
+			panic(err)
+		}
+		result = append(result, skill)
 	}
 	return result
 }

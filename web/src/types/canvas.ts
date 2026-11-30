@@ -127,6 +127,7 @@ export type StoryboardRow = {
     mustHave: string[];
     optionalDetails: string[];
     continuityOut: string;
+    continuityFromRowId?: string;
     negativePrompt: string;
     assetBindings: StoryboardAssetBinding[];
     /** 原视频拆解时的时间范围，用于自动抽取关键帧。 */

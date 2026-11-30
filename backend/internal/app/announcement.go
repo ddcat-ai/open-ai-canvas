@@ -117,7 +117,7 @@ func (s *Service) UpdateAnnouncement(actor *model.User, id string, req UpdateAnn
 		}
 	}
 	var oldResource *model.Resource
-	var deletionJob *model.ResourceDeletionJob
+	var deletionJobs []model.ResourceDeletionJob
 	if announcement.ImageResourceID != "" && announcement.ImageResourceID != imageResourceID {
 		oldResource, err = s.repo.Resource(announcement.ImageResourceID)
 		if err != nil {
@@ -134,11 +134,7 @@ func (s *Service) UpdateAnnouncement(actor *model.User, id string, req UpdateAnn
 			return nil, countErr
 		}
 		if sharedCount == 0 {
-			jobs := resourceDeletionJobs(oldResource.UserID, map[string]*model.Resource{resourceStorageIdentity(oldResource): oldResource})
-			if len(jobs) != 1 {
-				return nil, errors.New("无法创建公告配图删除任务")
-			}
-			deletionJob = &jobs[0]
+			deletionJobs = resourceDeletionJobs(oldResource.UserID, map[string]*model.Resource{resourceStorageIdentity(oldResource): oldResource})
 		}
 	}
 	now := time.Now()
@@ -151,7 +147,7 @@ func (s *Service) UpdateAnnouncement(actor *model.User, id string, req UpdateAnn
 	announcement.ClosedAt = nil
 	announcement.PublishedAt = now
 	announcement.UpdatedAt = now
-	if err := s.repo.UpdateAnnouncementWithImage(announcement, actor.ID, newDraftResourceID, oldResource, deletionJob); err != nil {
+	if err := s.repo.UpdateAnnouncementWithImage(announcement, actor.ID, newDraftResourceID, oldResource, deletionJobs); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, BadAuthRequest("公告状态已变化，请刷新后重试")
 		}
@@ -357,15 +353,11 @@ func (s *Service) discardAnnouncementImageDraft(userID string, resourceID string
 	if err != nil {
 		return err
 	}
-	var deletionJob *model.ResourceDeletionJob
+	var deletionJobs []model.ResourceDeletionJob
 	if sharedCount == 0 {
-		jobs := resourceDeletionJobs(userID, map[string]*model.Resource{resourceStorageIdentity(resource): resource})
-		if len(jobs) != 1 {
-			return errors.New("无法创建公告配图删除任务")
-		}
-		deletionJob = &jobs[0]
+		deletionJobs = resourceDeletionJobs(userID, map[string]*model.Resource{resourceStorageIdentity(resource): resource})
 	}
-	if err := s.repo.DiscardAnnouncementImageDraft(userID, resource, deletionJob); err != nil {
+	if err := s.repo.DiscardAnnouncementImageDraft(userID, resource, deletionJobs); err != nil {
 		if errors.Is(err, repository.ErrAnnouncementImageReferenced) {
 			return BadAuthRequest("公告配图已经发布，不能按草稿删除")
 		}

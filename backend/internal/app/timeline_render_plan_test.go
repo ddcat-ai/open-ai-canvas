@@ -113,9 +113,12 @@ func TestBuildRenderFFmpegArgsLayout(t *testing.T) {
 			t.Fatalf("args missing %q: %s", want, joined)
 		}
 	}
-	// 每段两个输入：视频 + 音频；末尾输入索引应为 5（3 段 × 2）。
-	if !strings.Contains(joined, "[5:a]") {
-		t.Fatalf("args missing final audio input label [5:a]: %s", joined)
+	// 有音轨的视频只读取一次；三段后的音频叠加输入从索引 3 开始。
+	if !strings.Contains(joined, "[3:a]") {
+		t.Fatalf("args missing first overlay audio input label [3:a]: %s", joined)
+	}
+	if strings.Count(joined, "-i src-0.mp4") != 1 || strings.Count(joined, "-i src-1.mp4") != 1 {
+		t.Fatalf("video inputs must be decoded once per segment: %s", joined)
 	}
 	if buildRenderFFmpegArgs(renderPlan{}, "out.mp4") != nil {
 		t.Fatal("args for empty plan: want nil")
@@ -129,9 +132,12 @@ func TestBuildRenderFFmpegArgsSilentFallbackUniqueLabels(t *testing.T) {
 	}}
 	args := buildRenderFFmpegArgs(plan, "out.mp4")
 	joined := strings.Join(args, " ")
-	// 两段均无音轨：静音源标签必须按片段唯一，否则 filter_complex 报错。
-	if !strings.Contains(joined, "[silent0]") || !strings.Contains(joined, "[silent1]") {
-		t.Fatalf("silent labels not unique: %s", joined)
+	// 无音轨视频各自按需补一个静音输入，且源视频只出现一次。
+	if strings.Count(joined, "-i src-0.mp4") != 1 || strings.Count(joined, "-i src-1.mp4") != 1 {
+		t.Fatalf("silent fallback must not duplicate video inputs: %s", joined)
+	}
+	if strings.Count(joined, "-i anullsrc=r=44100:cl=stereo") != 2 {
+		t.Fatalf("silent fallback inputs = %s", joined)
 	}
 }
 
@@ -198,8 +204,8 @@ func TestBuildRenderFFmpegArgsChoosesCropOrPadPerSegment(t *testing.T) {
 			filter = args[i+1]
 		}
 	}
-	crop := "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1"
-	pad := "[2:v]fps=30,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1"
+	crop := "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p"
+	pad := "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
 	if !strings.Contains(filter, crop) || !strings.Contains(filter, pad) {
 		t.Fatalf("filter graph does not crop the near-aspect clip and pad the other:\n%s", filter)
 	}

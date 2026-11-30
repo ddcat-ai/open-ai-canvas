@@ -2,13 +2,10 @@
  * 灵感目录导入：把外部提示词源同步成本地目录。
  *
  * 无新增依赖：只用 Bun/Node 内置 fetch / fs / path，缩略图用 Bun 自带的 Bun.Image。
- * 产物分两层：
- *   - public/inspirations/*.json          全量目录（每个来源一个文件，按需拉取）
- *   - public/inspiration-thumbs/<来源>/*.webp  本地压缩缩略图，只给每个来源排在前面的若干条
- *   - src/lib/inspirations/highlights.ts  打进包里的精选，供首页纵深画廊即时渲染
+ * 在独立内容工作目录生成 inspirations/*.json 和 inspiration-thumbs/<来源>/*.webp。
  *
  * 用法：
- *   bun scripts/import-inspirations.mjs [--only seedance|haohaoxue|youmind] [--thumbs 120] [--force]
+ *   bun scripts/import-inspirations.mjs [--out <工作目录>] [--only seedance|haohaoxue|youmind] [--thumbs 120] [--force]
  *   bun scripts/import-inspirations.mjs --seedance-input <cases.json> --haohaoxue-input <prompts.html>
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -16,12 +13,6 @@ import { dirname, join, resolve } from "node:path";
 import { localizeInspirationEntries } from "./inspiration-localization.mjs";
 
 const WEB_DIR = resolve(import.meta.dir, "..");
-const PUBLIC_DIR = join(WEB_DIR, "public", "inspirations");
-const SHOT_DIR = join(WEB_DIR, "public");
-/** 首页画廊的池子。放 public 而不是打进包：正文很长，进包会让首屏 JS 白背几百 KB。 */
-const GALLERY_POOL_FILE = join(PUBLIC_DIR, "gallery-pool.json");
-/** 只留各来源的上游版本号，几行字，进包无所谓。 */
-const REVISIONS_FILE = join(WEB_DIR, "src", "lib", "inspirations", "source-revisions.ts");
 const UA = "Mozilla/5.0 (compatible; yingce-inspiration-import/1.0; +https://github.com/ddcat-ai/open-ai-canvas)";
 
 const SEEDANCE_REPO = "LearnPrompt/awesome-seedance";
@@ -102,10 +93,11 @@ const HAOHAOXUE_CATEGORY_LABELS = {
 };
 
 function parseArgs(argv) {
-    const options = { only: "", thumbs: 120, force: false, seedanceInput: "", haohaoxueInput: "" };
+    const options = { out: resolve(WEB_DIR, "../.local/cache/inspiration-content/work"), only: "", thumbs: 120, force: false, seedanceInput: "", haohaoxueInput: "" };
     for (let index = 0; index < argv.length; index += 1) {
         const arg = argv[index];
         if (arg === "--only") options.only = argv[++index];
+        else if (arg === "--out") options.out = resolve(argv[++index]);
         else if (arg === "--thumbs") options.thumbs = Number(argv[++index]);
         else if (arg === "--seedance-input") options.seedanceInput = argv[++index];
         else if (arg === "--haohaoxue-input") options.haohaoxueInput = argv[++index];
@@ -368,41 +360,13 @@ function toCatalogEntry({ heat, updated, featured, ...entry }) {
     return { ...entry, ...(featured ? { featured: true } : {}) };
 }
 
-/** 只留各来源的上游版本号：几行字，跟着包走，供署名与合规展示。 */
-function renderSourceRevisions(revisions) {
-    return `// 由 scripts/import-inspirations.mjs 生成，勿手工编辑。
-// 各来源同步时的上游版本号，供灵感页与画廊署名展示。
-
-export const HIGHLIGHT_REVISIONS = {
-${Object.entries(revisions)
-    .map(([name, value]) => `    ${name}: ${JSON.stringify(value)},`)
-    .join("\n")}
-};
-`;
-}
-
-/**
- * 首页画廊的池子，落成静态 JSON 由页面启动时拉取。
- * 连正文一起打进包的话，几百条提示词正文就压在首屏 JS 上，
- * 而这份数据只服务画廊一处，不值当。
- *
- * 只收描述非空的条目：画廊卡片是"行动点 / 标题 / 描述"三行固定版式，
- * 描述空着的卡片第三行会缺一块。这些条目仍留在全量目录里，灵感页照常展示。
- */
-function renderGalleryPool(revisions, highlights) {
-    const entries = Object.values(highlights)
-        .flat()
-        .filter((entry) => entry.description)
-        .map((entry) => ({ ...toCatalogEntry(entry), featured: true }));
-    return JSON.stringify({ generatedAt: new Date().toISOString(), revisions, entries });
-}
 /**
  * 下载上游封面并压成本地缩略图，返回可写进目录的相对路径。
  * 返回 skipped 表示这张封面不可用（下载失败除外——那是抛错），调用方应把该条移出画廊池。
  */
-async function buildThumb(source, entry, name, force) {
+async function buildThumb(root, source, entry, name, force) {
     const relative = `/${THUMB_DIR}/${source}/${name}.webp`;
-    const target = join(SHOT_DIR, THUMB_DIR, source, `${name}.webp`);
+    const target = join(root, THUMB_DIR, source, `${name}.webp`);
     if (existsSync(target) && !force) {
         return statSync(target).size < MIN_THUMB_BYTES ? { skipped: true } : { relative, downloaded: false };
     }
@@ -419,8 +383,8 @@ async function buildThumb(source, entry, name, force) {
 }
 
 /** 删掉不再被引用的缩略图，避免换了一批之后旧文件永远留在仓库里。 */
-function pruneOrphanThumbs(source, keepNames) {
-    const target = join(SHOT_DIR, THUMB_DIR, source);
+function pruneOrphanThumbs(root, source, keepNames) {
+    const target = join(root, THUMB_DIR, source);
     if (!existsSync(target)) return 0;
     let removed = 0;
     for (const file of readdirSync(target)) {
@@ -485,6 +449,7 @@ function strideSample(list, count) {
 
 async function main() {
     const options = parseArgs(process.argv.slice(2));
+    const catalogDir = join(options.out, "inspirations");
     const selected = SOURCE_PIPELINES.filter((pipeline) => !options.only || options.only === pipeline.name);
     if (!selected.length) throw new Error(`--only 不认识的来源: ${options.only}`);
 
@@ -496,11 +461,10 @@ async function main() {
         localizedSources.set(pipeline.name, { ...loaded, entries: localizeInspirationEntries(loaded.entries, translations) });
     }
 
-    mkdirSync(PUBLIC_DIR, { recursive: true });
+    mkdirSync(catalogDir, { recursive: true });
     const revisions = {};
     const counts = {};
     const categoriesBySource = {};
-    const highlights = {};
     let downloaded = 0;
     let skippedThumbs = 0;
     let pruned = 0;
@@ -509,11 +473,10 @@ async function main() {
         if (!selected.includes(pipeline)) {
             // 只同步其中一部分来源时，其余来源沿用上次落盘的 revision 与条目数，
             // 免得 manifest 把没动过的来源写成空值。
-            const existing = JSON.parse(readFileSync(join(PUBLIC_DIR, pipeline.file), "utf8"));
+            const existing = JSON.parse(readFileSync(join(catalogDir, pipeline.file), "utf8"));
             revisions[pipeline.name] = existing.revision;
             counts[pipeline.name] = existing.count;
             categoriesBySource[pipeline.name] = existing.categories ?? {};
-            highlights[pipeline.name] = [];
             continue;
         }
 
@@ -526,43 +489,34 @@ async function main() {
 
         // 只给一部分条目生成本地缩略图：全量一千多条都压一遍会让仓库和同步时间都失控，
         // 其余继续引用上游 CDN，由灵感页按需拉取。
-        const thumbed = [];
         const thumbNames = new Set();
         for (const entry of strideSample(entries, options.thumbs)) {
             const name = pipeline.coverName(entry);
-            const result = await buildThumb(pipeline.name, entry, name, options.force);
+            const result = await buildThumb(options.out, pipeline.name, entry, name, options.force);
             if (result.skipped) {
                 skippedThumbs += 1;
                 continue;
             }
-            // 直接把 image 指向本地缩略图：目录 JSON 和精选模块都从这里取值。
             entry.image = result.relative;
             thumbNames.add(name);
-            thumbed.push(entry);
             if (result.downloaded) downloaded += 1;
         }
-        pruned += pruneOrphanThumbs(pipeline.name, thumbNames);
-        highlights[pipeline.name] = thumbed;
+        pruned += pruneOrphanThumbs(options.out, pipeline.name, thumbNames);
 
-        writeFileSync(join(PUBLIC_DIR, pipeline.file), JSON.stringify({ source: pipeline.name, revision: loaded.revision, count: entries.length, categories: loaded.categories ?? {}, entries: entries.map(toCatalogEntry) }), "utf8");
+        writeFileSync(join(catalogDir, pipeline.file), JSON.stringify({ source: pipeline.name, revision: loaded.revision, count: entries.length, categories: loaded.categories ?? {}, entries: entries.map(toCatalogEntry) }), "utf8");
 
-        console.log(`${pipeline.name.padEnd(12)}: ${loaded.note} → 入库 ${entries.length} 条，本地缩略图 ${thumbed.length} 张`);
+        console.log(`${pipeline.name.padEnd(12)}: ${loaded.note} → 入库 ${entries.length} 条，本地缩略图 ${thumbNames.size} 张`);
     }
-
-    writeFileSync(REVISIONS_FILE, renderSourceRevisions(revisions), "utf8");
-    writeFileSync(GALLERY_POOL_FILE, renderGalleryPool(revisions, highlights), "utf8");
 
     const manifest = {
         generatedAt: new Date().toISOString(),
         sources: Object.fromEntries(Object.entries(revisions).map(([name, revision]) => [name, { revision, count: counts[name], categories: categoriesBySource[name] ?? {} }])),
     };
-    writeFileSync(join(PUBLIC_DIR, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+    writeFileSync(join(catalogDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
     console.log(`新下载缩略图: ${downloaded}${skippedThumbs ? `，跳过不可用封面 ${skippedThumbs} 张` : ""}`);
     console.log(`清理孤儿文件: ${pruned}`);
-    console.log(`画廊池      : ${GALLERY_POOL_FILE}`);
-    console.log(`版本号模块  : ${REVISIONS_FILE}`);
-    console.log(`全量目录    : ${PUBLIC_DIR}`);
+    console.log(`全量目录    : ${catalogDir}`);
 }
 
 main().catch((error) => {

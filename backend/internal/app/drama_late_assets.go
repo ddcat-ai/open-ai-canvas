@@ -19,9 +19,7 @@ func dramaCastHasImageBrief(cast model.DramaCast) bool {
 	return firstNonEmpty(cast.Appearance, cast.Description, cast.ImagePrompt) != ""
 }
 
-// enqueueLateAssetExtract 在后续集即时建档后，为尚无外貌的新角色、道具与场景补提一次设定。
-// 已有外貌的条目不会进入名单；造型行必须先有外观才会被创建，因此不必再抽。
-func (r *dramaRun) enqueueLateAssetExtract(episode *model.DramaEpisode, created []model.DramaCast) {
+func lateAssetExtractJob(episode *model.DramaEpisode, created []model.DramaCast) *model.DramaJob {
 	ids := make([]string, 0, len(created))
 	names := make([]string, 0, len(created))
 	for _, cast := range created {
@@ -31,14 +29,16 @@ func (r *dramaRun) enqueueLateAssetExtract(episode *model.DramaEpisode, created 
 		ids = append(ids, cast.ID)
 		names = append(names, cast.Name)
 	}
-	if len(ids) == 0 || episode == nil {
-		return
+	if len(ids) == 0 {
+		return nil
 	}
 	label := "补全新设定：" + truncateRunes(strings.Join(names, "、"), 80)
-	r.enqueue(model.DramaJobCastExtract, episode.ID, "", ids[0], dramaPriorityCastExtract, label, dramaCastExtractPayload{CastIDs: ids})
+	payload, _ := json.Marshal(dramaCastExtractPayload{CastIDs: ids})
+	now := time.Now()
+	return &model.DramaJob{ID: newID(), ProjectID: episode.ProjectID, EpisodeID: episode.ID, CastID: ids[0], Kind: model.DramaJobCastExtract, Priority: dramaPriorityCastExtract, Status: model.DramaJobQueued, Label: label, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now}
 }
 
-func (r *dramaRun) submitCastExtract(job *model.DramaJob) (*model.Task, bool, error) {
+func (r *dramaRun) submitCastExtract(job *model.DramaJob, reading *dramaSkillReading) (*model.Task, bool, error) {
 	episode, err := r.s.repo.DramaEpisode(r.project.ID, job.EpisodeID)
 	if err != nil {
 		return nil, true, nil
@@ -59,17 +59,20 @@ func (r *dramaRun) submitCastExtract(job *model.DramaJob) (*model.Task, bool, er
 	if len(assets) == 0 {
 		return nil, true, nil
 	}
-	chapters, err := r.loadChapters(decodeStringList(episode.ChapterIDsJSON))
+	chapters, err := r.loadEpisodeSources(episode)
 	if err != nil {
 		return nil, false, err
 	}
-	skill, err := r.s.dramaWritingSkill(r.project.UserID, r.settings.BibleSkill, "资产提取")
+	method, err := r.writingMethod(r.settings.Models.textFor(DramaStepBible), r.settings.BibleSkill, DramaStepBible, "资产提取", nil, reading)
 	if err != nil {
 		return nil, false, err
 	}
-	prompt := production.LateAssetPrompt(r.project.Name, r.settings.Settings, assets, chapters, dramaShotExtractSummary(r, episode.ID), skill)
-	input := r.textInput(job, production.LateAssetSystemPrompt(), DramaStepBible)
-	task, err := r.createTaskWith(job, r.settings.Models.textFor(DramaStepBible), "text", "text", prompt, input)
+	method.focus = fmt.Sprintf("补全第 %d 集《%s》中 %d 项新增资产的外观。%s", episode.Number, episode.Title, len(assets), dramaSkillExcerpt(episode.Synopsis))
+	prompt := production.LateAssetPrompt(r.project.Name, r.settings.Settings, assets, chapters, dramaShotExtractSummary(r, episode.ID), method.promptSkill())
+	if direction := r.settings.worldDirection(r.meta); direction != "" {
+		prompt = "【作品世界锚卡】\n" + direction + "\n" + prompt
+	}
+	task, err := r.createWritingTask(job, method, prompt, production.LateAssetSystemPrompt())
 	return task, false, err
 }
 
@@ -164,7 +167,7 @@ func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error
 
 // fillLateCharacter 只填写空着的外貌、简介、声线与身份，不覆盖已有内容，也不改已生成的参考图。
 func (r *dramaRun) fillLateCharacter(cast *model.DramaCast, item production.BibleCharacter, now time.Time) error {
-	if err := r.fillLateAssetFields(cast, item.Description, lateCharacterAppearance(item), lateCharacterVoice(item)); err != nil {
+	if err := r.fillLateAssetFields(cast, item.Description, dramaCharacterAppearance(item), dramaCharacterVoice(item)); err != nil {
 		return err
 	}
 	if strings.TrimSpace(cast.Role) == "" && strings.TrimSpace(item.Role) != "" {
@@ -181,14 +184,14 @@ func (r *dramaRun) fillLateCharacter(cast *model.DramaCast, item production.Bibl
 	return r.createLateLooks(cast, item.Looks, now)
 }
 
-func lateCharacterAppearance(item production.BibleCharacter) string {
+func dramaCharacterAppearance(item production.BibleCharacter) string {
 	if strings.TrimSpace(item.Appearance) == "" {
 		return ""
 	}
 	return strings.Join(nonEmpty(item.Gender, item.Age, item.Appearance), "，")
 }
 
-func lateCharacterVoice(item production.BibleCharacter) string {
+func dramaCharacterVoice(item production.BibleCharacter) string {
 	if strings.TrimSpace(item.Voice) == "" {
 		return ""
 	}

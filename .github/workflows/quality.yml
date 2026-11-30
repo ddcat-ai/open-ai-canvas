@@ -114,6 +114,10 @@ jobs:
             echo "::error::Go files require gofmt. Run gofmt -w on the files listed above."
             exit 1
           fi
+      - name: Verify offline installation and inspiration content updates
+        if: matrix.shard == 'rest'
+        working-directory: ${{ github.workspace }}
+        run: GO111MODULE=off go test -count=1 ./docker/inspiration-release
       - name: Run Go tests
         shell: bash
         env:
@@ -189,7 +193,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify canonical payment packages
+      - name: Verify all platform archives and run packaged payment providers
         env:
           PAYMENT_PLUGIN_SMOKE_TEST: "1"
         run: sh plugin-packages/verify-payment-packages.sh --all linux amd64

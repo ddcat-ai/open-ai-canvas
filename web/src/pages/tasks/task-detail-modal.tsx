@@ -10,7 +10,7 @@ import { currentLocale, translate } from "@/i18n";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel, mediaDeliverySummary } from "@/lib/generation-task-display";
 import { progressFillStyle } from "@/lib/progress-fill";
-import { formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
+import { canQueryFailedVideoProviderTask, formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { isTaskActive, isTaskFailed, isTaskRetryBlocked, providerCancelStatusLabel, taskAttentionReason, TaskBilling, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
 
 type TaskDetailModalProps = {
@@ -264,7 +264,7 @@ function TaskDetailContent({
                             {t("library.tasks.detail.exportDiagnostics")}
                         </Button>
                     ) : null}
-                    {canQueryProviderTask(task) ? (
+                    {canQueryFailedVideoProviderTask(task) ? (
                         <Button icon={<RefreshCw className="size-4" />} loading={acting} onClick={onQueryProvider}>
                             {t("library.tasks.detail.queryProvider")}
                         </Button>
@@ -312,10 +312,6 @@ function TaskResultGallery({ urls, taskType, title, onPreview }: { urls: string[
             ) : null}
         </div>
     );
-}
-
-function canQueryProviderTask(task: GenerationTask) {
-    return task.status === "failed" && !task.mediaStage && (task.type.startsWith("canvas_video") || task.type.startsWith("video_")) && Boolean(task.providerRequestId);
 }
 
 function resultMediaUrls(value?: string) {

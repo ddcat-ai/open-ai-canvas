@@ -65,7 +65,7 @@ func runAsyncImageRetryTask(t *testing.T, server *httptest.Server) (map[string]i
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := declarativeProtocolPollPolicy("image")
+	policy := declarativeProtocolPollPolicy("image", 0)
 	policy.Interval = time.Millisecond
 	policy.Sleep = func(context.Context, time.Duration) error { return nil }
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "image-model", InterfaceType: "test-async-image-retry"}
@@ -115,12 +115,12 @@ func TestAsyncImagePollRetryLimitAndNotFoundStillFailFast(t *testing.T) {
 func TestAsyncPollTransientRetriesSetting(t *testing.T) {
 	for value, want := range map[string]int{"": 0, "0": 0, "-2": 0, "abc": 0, "2": 2, " 4 ": 4, "99": 10} {
 		t.Setenv(asyncPollTransientRetriesEnv, value)
-		if got := declarativeProtocolPollPolicy("image").TransientRetryLimit; got != want {
+		if got := declarativeProtocolPollPolicy("image", 0).TransientRetryLimit; got != want {
 			t.Errorf("%q => %d, want %d", value, got, want)
 		}
 	}
 	t.Setenv(asyncPollTransientRetriesEnv, "5")
-	if declarativeProtocolPollPolicy("video").TransientRetryLimit != 0 {
+	if declarativeProtocolPollPolicy("video", 0).TransientRetryLimit != 0 {
 		t.Error("视频策略不受该设置影响")
 	}
 }

@@ -44,6 +44,7 @@ import { fallbackSkillCategories, formatSkillCount, skillAccent, skillCategoryLa
 import { SkillDetailModal } from "@/pages/skills/skill-detail-drawer";
 import { SkillEditorDrawer } from "@/pages/skills/skill-editor-drawer";
 import { SkillInstallModal } from "@/pages/skills/skill-install-modal";
+import { SkillShowcaseCover } from "@/pages/skills/skill-showcase-cover";
 import {
     addSkill,
     createSkillLibraryCategory,
@@ -898,6 +899,7 @@ function SkillCard({
                 </div>
             </div>
 
+            <SkillShowcaseCover media={skill.showcaseMedia} variant="card" />
             <p className="skill-tile-description">{skill.description || "暂无技能简介"}</p>
 
             <div className="skill-tile-footer">

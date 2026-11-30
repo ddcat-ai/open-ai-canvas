@@ -322,7 +322,7 @@ func (s *Service) prepareBatchModelContract(channel *model.ModelChannel, before 
 		if protocolID == "" {
 			return nil, "", BadAuthRequest("请选择有效的模型请求协议")
 		}
-		release, err = selectModelRelease(s.protocolRegistry(), protocolID, strings.TrimSpace(*changes.ProtocolRelease), true)
+		release, err = selectModelRelease(s.protocolRegistry(), protocolID, strings.TrimSpace(*changes.ProtocolRelease))
 	} else {
 		release, err = selectEditedModelRelease(s.protocolRegistry(), &before, protocolID, "")
 	}

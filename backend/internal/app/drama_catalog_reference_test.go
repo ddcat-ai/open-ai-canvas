@@ -9,6 +9,43 @@ import (
 	"yingce/backend/internal/production"
 )
 
+func TestDramaTextCatalogReturnsEachModelsConfiguredIcon(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	features := defaultFeatureAvailability()
+	features.FrontendModelsEnabled = true
+	saveAdmissionFeatures(t, service, features)
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "cm").Update("icon", "openai").Error; err != nil {
+		t.Fatal(err)
+	}
+	spec, err := CapabilitySpecFromModelCapabilityConfig(DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceChatCompletion), "text-test"), "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logical, err := service.SaveAdminLogicalModel(&model.User{ID: "admin", Role: model.UserRoleAdmin}, "", LogicalModelRequest{
+		Code: "studio-text", Name: "制作文本", Icon: "gemini", Capability: "text", Enabled: true, PricePolicy: "channel",
+		CapabilitySpec: spec, Routes: []LogicalRouteRequest{{ChannelModelID: "cm", Enabled: true, Weight: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := service.DramaModelCatalog("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var directIcon, logicalIcon string
+	for _, option := range catalog.Options["text"] {
+		switch {
+		case option.Choice.ChannelID == "channel" && option.Choice.ModelKey == "text-test":
+			directIcon = option.Icon
+		case option.Choice.LogicalModelID == logical.ID:
+			logicalIcon = option.Icon
+		}
+	}
+	if directIcon != "openai" || logicalIcon != "gemini" {
+		t.Fatalf("channel icon = %q, logical model icon = %q", directIcon, logicalIcon)
+	}
+}
+
 func TestDramaCatalogAcceptsRequiredReference(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	video := dramaVideoFixture()

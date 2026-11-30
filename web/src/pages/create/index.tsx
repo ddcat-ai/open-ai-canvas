@@ -696,12 +696,19 @@ export default function CreatePage() {
         const scope = getActiveUserScope();
         try {
             const runtime = await loadCreationRuntime();
-            const tasks = await Promise.all(taskIds.map((id) => runtime.queryGenerationTask(id, { signal: refresh.signal })));
+            const snapshots = await Promise.all(taskIds.map((id) => runtime.queryGenerationTask(id, { signal: refresh.signal })));
             if (refresh.signal.aborted || scope !== getActiveUserScope()) return;
+            const queries = await Promise.allSettled(snapshots.map((task) => runtime.recoverMissingVideoResult(task, refresh.signal)));
+            if (refresh.signal.aborted || scope !== getActiveUserScope()) return;
+            const tasks = queries.map((query, index) => (query.status === "fulfilled" && query.value ? query.value.task : snapshots[index]));
             const persistedTasks = await applyCreationTaskSnapshots(runtime, tasks, refresh.signal);
             if (refresh.signal.aborted || scope !== getActiveUserScope()) return;
             setConversations((current) => reconcileCreationTaskMessages(runtime, current, persistedTasks, { reviveMessageIds: new Set([item.id]) }));
-            if (tasks.some((task) => task.status === "queued" || task.status === "running")) {
+            const rejected = queries.find((query) => query.status === "rejected");
+            if (rejected) throw rejected.reason;
+            if (queries.some((query) => query.status === "fulfilled" && query.value?.recovered === false)) {
+                toast.info(t("library.tasks.page.upstreamPending"));
+            } else if (tasks.some((task) => task.status === "queued" || task.status === "running")) {
                 setRecoveryEpoch((value) => value + 1);
                 toast.info(t("create.page.taskStillRunning"));
             } else if (persistedTasks.some((task) => task.status === "succeeded" && !task.creationResultUrls?.length && !task.creationResultStorageKeys?.length)) {

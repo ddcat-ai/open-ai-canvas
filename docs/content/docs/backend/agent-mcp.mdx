@@ -19,6 +19,17 @@ Agent 可以通过远端 MCP 服务查询或操作外部系统。用户在「Age
 
 市场安装不会直接获得外部工具权限。同一个市场条目可以安装多个连接，用于不同服务地址或外部账号。工具清单、允许调用的工具和启用状态分别保存在每个连接中。
 
+## 创作相关的预置条目
+
+除 GitHub 和飞书外，市场还预置以下四个 Streamable HTTP 服务。按创作需要安装，检测后只勾选要用的工具：
+
+| 服务 | 适合做什么 | 凭据与使用边界 |
+| --- | --- | --- |
+| [Exa](https://exa.ai/docs/get-started/exa-mcp) | 搜索选题资料、阅读来源网页；建议选择 `web_search_exa`、`web_fetch_exa`。 | 直连 IPv4 时可免密限量试用；需要使用自己的额度时填写 Exa API Key，模板通过 `x-api-key` 请求头发送。 |
+| [V&A 博物馆馆藏](https://developers.vam.ac.uk/ai/news/2025/11/mcp-server-trial/) | 用 `search`、`fetch` 查服饰、道具的年代和形制。 | 无需凭据。实验服务的地址为 `https://mcp.vam.ac.uk/mcp`，末尾不要加 `/`，以免触发重定向。能检索馆藏不等于可将图片用于商业成片，使用前核对[馆方图像许可](https://www.vam.ac.uk/info/image-licensing)。 |
+| [Brollvia](https://brollvia.com/mcp) | 按关键词找空镜、按已有素材找相似镜头；建议只选 `search_assets`、`find_similar`。 | 在 Brollvia 创建仅有 `read` 权限的 API Key，影策以 Bearer 请求头发送。不要默认授权下载或向服务商发送整份剧本；搜索结果不是素材使用许可。 |
+| [Mapbox](https://github.com/mapbox/mcp-server/blob/main/docs/hosted-mcp-guide.md) | 查外景候选地点、比较地点间的路线。 | 填写自己的 Mapbox 访问令牌，影策以 Bearer 请求头发送。按需授权地点和路线查询，调用可能产生 Mapbox 费用。 |
+
 ## 安装个人 MCP
 
 1. 打开「Agent 设置 → 工具与连接 → MCP 市场」，选择条目并点击「安装」。也可以在「已安装」中添加自定义连接。

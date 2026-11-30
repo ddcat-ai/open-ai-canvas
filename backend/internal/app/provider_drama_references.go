@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"yingce/backend/internal/production"
 	"yingce/backend/internal/protocol"
 )
 
 const dramaReferenceBindingsKey = "dramaReferenceBindings"
+const dramaAttachmentHeaderKey = "dramaAttachmentHeader"
 
 type dramaReferenceBinding struct {
 	Label   string `json:"label"`
@@ -37,6 +39,10 @@ func dramaPromptReferenceLabels(prompt string) []string {
 	return production.UnknownReferenceTokens(production.RewriteReferenceTokens(prompt, nil), 0)
 }
 
+func dramaAttachmentNumberingError(provider string, labels []string) error {
+	return fmt.Errorf("提示词正文引用了 %s，视频协议 %s 未声明参考图编号规则。请将编号改为角色、造型或场景名称，或更换协议", strings.Join(labels, "、"), provider)
+}
+
 type dramaReferencePlan struct {
 	required []dramaReferenceBinding
 	rule     *protocol.VideoReferenceContract
@@ -48,7 +54,11 @@ func prepareDramaReferencePlan(input canvasGenerationInput, request protocol.Gen
 	if !exists || (input.Mode != "video" && input.Mode != "") {
 		return plan, nil
 	}
-	labels := dramaPromptReferenceLabels(input.Prompt)
+	body := input.Prompt
+	if header, ok := input.Metadata[dramaAttachmentHeaderKey].(string); ok && header != "" {
+		body = strings.TrimPrefix(body, header+"\n\n")
+	}
+	labels := dramaPromptReferenceLabels(body)
 	if len(labels) == 0 {
 		return plan, nil
 	}
@@ -83,6 +93,9 @@ func prepareDramaReferencePlan(input canvasGenerationInput, request protocol.Gen
 		plan.required = append(plan.required, dramaReferenceBinding{Label: label, MediaID: id})
 	}
 	plan.rule = provider.VideoReferences
+	if plan.rule == nil {
+		return plan, dramaAttachmentNumberingError(provider.ID, labels)
+	}
 	return plan, plan.rule.CheckNumbering(provider.ID, request.Model)
 }
 

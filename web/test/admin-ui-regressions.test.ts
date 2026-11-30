@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ApiCallLog } from "../src/services/api/auth";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
 function compactSource(source: string) {
@@ -286,31 +289,48 @@ test("admin tables keep requested filters and actions in the intended positions"
     expect(operationColumn).toContain('fixed: "right"');
 });
 
-test("request logs display user credit billing independently from upstream cost", async () => {
-    const [listSource, detailSource, apiSource] = await Promise.all([
-        Bun.file(new URL("../src/pages/admin/logs/logs-page.tsx", import.meta.url)).text(),
-        Bun.file(new URL("../src/pages/admin/components/api-log-detail-drawer.tsx", import.meta.url)).text(),
-        Bun.file(new URL("../src/services/api/auth.ts", import.meta.url)).text(),
-    ]);
+test("请求日志按记录时间展示，在排障视图直接显示作品尺寸、执行和结果", async () => {
+    const { getLogColumns } = await import("../src/pages/admin/logs/log-columns");
+    const columns = getLogColumns(
+        "troubleshoot",
+        () => {},
+        () => {},
+    );
+    expect(columns.map(({ key }) => key)).toEqual(["time", "request", "execution", "protocol", "resolution", "duration", "preview", "result", "actions"]);
+    const render = (key: string, fields: Partial<ApiCallLog>) => renderToStaticMarkup(columns.find((column) => column.key === key)!.render!(undefined, fields as ApiCallLog, 0) as ReactNode);
+    const createdAt = "2026-01-10T10:00:00Z";
+    expect(render("time", { createdAt, startedAt: "2026-01-09T23:00:00Z" })).toContain(createdAt);
+    expect(render("resolution", { mediaWidth: 2160, mediaHeight: 3840 })).toContain("2160×3840");
+    expect(render("resolution", { mediaWidth: 2160 })).toContain("—");
+    expect(render("execution", { requestKind: "create", pollCount: 3 })).toContain("轮询 3 次");
+    const protocol = render("protocol", { protocolPluginId: "image-plugin", protocolPluginName: "图像协议", protocolPluginVersion: "2.1.0", protocolProviderId: "image-v2" });
+    expect(protocol).toContain("图像协议");
+    expect(protocol).toContain("2.1.0 · image-v2");
+    expect(render("protocol", { apiFormat: "openai" })).toContain("未记录");
+    const processing = render("result", { status: "succeeded", statusCode: 200, providerStatus: "processing", requestKind: "create", capability: "image", mediaCount: 1 });
+    expect(processing).toContain("处理中");
+    expect(processing).not.toContain("生成 1 张图片");
+});
 
-    const billingSummary = sourceSection(listSource, "function BillingSummary", "function MediaResult");
-    expect(listSource).toContain('title: "积分计算"');
-    expect(listSource).toContain('title: "请求阶段 / 状态"');
-    expect(listSource).toContain('description="模型生成与结果下载记录；仅计费调用扣除积分"');
-    expect(billingSummary).toContain("billingReservedMicrocredits");
-    expect(billingSummary).toContain("billingSettledMicrocredits");
-    expect(billingSummary).toContain("billingAvailable");
-    expect(billingSummary).toContain("!log.billable");
-    expect(billingSummary).toContain("未扣积分");
-    expect(billingSummary).not.toContain("costAvailable");
-    expect(detailSource).toContain('label="请求阶段" value={requestKindText(log.requestKind)}');
-    expect(detailSource).toContain('label="计费" value={billingText(log)}');
-    expect(detailSource).toContain('label="请求 ID" value={<CopyValue value={log.id} />}');
-    expect(detailSource).toContain('label="供应商任务 ID" value={log.providerRequestId ? <CopyValue value={log.providerRequestId} /> : "未记录"}');
-    expect(apiSource).toContain("billingReservedMicrocredits: number");
-    expect(apiSource).toContain("billingSettledMicrocredits?: number");
-    expect(apiSource).not.toContain("billingAmountMicrocredits");
-    expect(apiSource).toContain("billingAvailable: boolean");
+test("request logs display user credit billing independently from upstream cost", async () => {
+    const { getLogColumns } = await import("../src/pages/admin/logs/log-columns");
+
+    for (const view of ["billing", "all"] as const) {
+        const columns = getLogColumns(
+            view,
+            () => {},
+            () => {},
+        );
+        const log = { billable: true, billingAvailable: true, billingReservedMicrocredits: 3_000_000, creditCostMicrocredits: 500_000 };
+        const render = (key: string, patch: Partial<ApiCallLog> = {}) => renderToStaticMarkup(columns.find((column) => column.key === key)!.render!(undefined, { ...log, ...patch } as ApiCallLog, 0) as ReactNode);
+        expect(render("reserved")).toBe("3");
+        expect(render("cost")).toBe("0.5");
+        expect(render("settled")).toContain("—");
+        expect(render("settled", { billingSettledMicrocredits: 0 })).toBe("0");
+        expect(render("reserved", { billingAvailable: false })).toContain("—");
+        expect(render("billingStatus", { billingAvailable: false })).toContain("未扣积分");
+        expect(render("billingStatus", { billable: false })).toContain("不计费");
+    }
 });
 
 test("banner announcement editor keeps title styles through edit, save and status toggle", async () => {

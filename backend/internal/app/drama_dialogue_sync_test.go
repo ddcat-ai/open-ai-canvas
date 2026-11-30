@@ -141,6 +141,14 @@ func TestDramaDialogueEditSynchronizesWithoutGeneration(t *testing.T) {
 			if rows[0].VideoPromptOverride != want || rows[0].PromptStatus != model.DramaPromptReview || dramaPromptReady(rows[0]) {
 				t.Fatal("AI rewrite did not preserve manual prompt for review")
 			}
+			summary, err = svc.DramaSummary("usr-drama", project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			action := summary.Workflow.PrimaryAction
+			if action.Action != DramaNextActionReview || action.NextEpisodeID != episode || action.NextSegmentIndex == nil || *action.NextSegmentIndex != 0 {
+				t.Fatalf("missing candidate review: %+v", action)
+			}
 			empty := ""
 			if err := svc.UpdateDramaSegment("usr-drama", project, episode, 0, UpdateDramaSegmentRequest{VideoPromptOverride: &empty}); err != nil {
 				t.Fatal(err)

@@ -6,7 +6,7 @@ import { buildGenerationConfig, resolveCanvasGenerationModel } from "@/lib/canva
 import { modelCompatibilityError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { ReferenceVideo } from "@/types/media";
-import { createStoryboardRow, cinematicStoryboardColumns, storyboardRowsOutputContract } from "@/lib/canvas/canvas-project-domain";
+import { createStoryboardRow, cinematicStoryboardColumns, storyboardRowMediaDraft, storyboardRowsOutputContract } from "@/lib/canvas/canvas-project-domain";
 import type { StoryboardColumn } from "@/types/canvas";
 
 const LIST_MODE_SYSTEM_PROMPT = `你是一个电商内容分析助手。用户会给你产品图片和一个任务描述。
@@ -53,6 +53,7 @@ ${storyboardRowsOutputContract("如果用户要求关键帧，请让每个镜头
       "videoMotionPrompt": "可直接用于视频生成的动态描述",
       "imageGenerationPrompt": "可直接用于首帧生成的画面描述",
       "audioEffects": "音乐/音效",
+      "continueFromPrevious": false,
       "continuityOut": "镜头结尾状态"
     }
   ]
@@ -113,10 +114,17 @@ export function parseStoryboardJson(text: string): { title?: string; rows: Story
         try {
             const parsed = JSON.parse(candidate) as { title?: unknown; rows?: unknown };
             if (!Array.isArray(parsed.rows) || !parsed.rows.length) continue;
-            const rows = parsed.rows
-                .filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object" && !Array.isArray(row))
-                .map((row, index) => createStoryboardRow(index + 1, {
-                    shotNumber: Number(row.shotNumber) || index + 1,
+            const rows: StoryboardRow[] = [];
+            let previousRowId: string | undefined;
+            for (const source of parsed.rows) {
+                if (!source || typeof source !== "object" || Array.isArray(source)) {
+                    previousRowId = undefined;
+                    continue;
+                }
+                const row: Record<string, unknown> = source;
+                const shotNumber = rows.length + 1;
+                const shot = createStoryboardRow(shotNumber, {
+                    shotNumber: Number(row.shotNumber) || shotNumber,
                     durationSeconds: Math.max(1, Math.min(60, Number(row.durationSeconds) || 6)),
                     sourceStartMs: sourceTimeMs(row.sourceStartSeconds),
                     sourceEndMs: sourceTimeMs(row.sourceEndSeconds),
@@ -137,9 +145,13 @@ export function parseStoryboardJson(text: string): { title?: string; rows: Story
                     videoMotionPrompt: listCellText(row.videoMotionPrompt) || [listCellText(row.plotDescription), listCellText(row.motion)].filter(Boolean).join("；"),
                     mustHave: Array.isArray(row.mustHave) ? row.mustHave.map(listCellText).filter(Boolean) : [],
                     optionalDetails: Array.isArray(row.optionalDetails) ? row.optionalDetails.map(listCellText).filter(Boolean) : [],
+                    continuityFromRowId: row.continueFromPrevious === true ? previousRowId : undefined,
                     continuityOut: listCellText(row.continuityOut),
                     negativePrompt: listCellText(row.negativePrompt),
-                }));
+                });
+                rows.push(shot);
+                previousRowId = shot.id;
+            }
             if (rows.length) return { title: typeof parsed.title === "string" ? parsed.title : undefined, rows };
         } catch {
             // Continue with the next JSON candidate.
@@ -403,7 +415,7 @@ export async function handleListGenerate({
                     id: row.id,
                     enabled: true,
                     inputNodeIds: videoNodes.length ? [videoNodes[0].id] : [],
-                    prompt: row.videoMotionPrompt || row.plotDescription,
+                    prompt: storyboardRowMediaDraft(row, storyboardRows, "video").prompt,
                     cells: storyboardCells(row),
                 })),
             };

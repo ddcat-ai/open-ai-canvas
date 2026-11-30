@@ -30,6 +30,10 @@ func TestSystemProxyDeclaredPostPathsFollowInstalledPlugin(t *testing.T) {
 	if _, err := s.ResolveSystemProxyContract("not-installed-protocol", ""); err == nil {
 		t.Fatal("uninstalled protocol was accepted")
 	}
+	modelList, err := s.ResolveSystemProxyContract("", "")
+	if err != nil || modelList.LogProtocol() != (model.APICallProtocol{}) {
+		t.Fatalf("model discovery protocol=%+v, err=%v", modelList.LogProtocol(), err)
+	}
 }
 
 func TestApplySystemProxyAuthFollowsDeclaredAuth(t *testing.T) {

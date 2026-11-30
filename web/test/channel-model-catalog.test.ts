@@ -190,6 +190,30 @@ describe("public channel model catalog", () => {
         expect(costs[0]?.displayName).toBe("Manual Video");
     });
 
+    test("refreshing a video catalog preserves manually configured Manchuang options and initializes new models", () => {
+        const model = "seedance2.5-flash";
+        const protocol = "manchuang-seedance";
+        const channel = createModelChannel({ models: [model] });
+        const capabilityConfig = defaultModelCapabilityConfig(protocol, model);
+        const video = capabilityConfig.video!;
+        video.duration = { selection: "enum", values: [19, 25], default: 19 };
+        video.ratios = ["32:9"];
+        video.defaultRatio = "32:9";
+        video.resolutions = ["1800p"];
+        video.defaultResolution = "1800p";
+        video.references.maxImages = 17;
+        channel.modelCosts = [{ model, protocol, capability: "video", billingMode: "fixed_request", unitPriceMicrocredits: 120, capabilityConfig }];
+        const catalog = { modelType: "video" as const, maxImages: 3, options: { durationSeconds: [{ value: "6" }], aspectRatio: [{ value: "16:9" }], resolution: [{ value: "720p" }] } };
+
+        const [configured, added] = mergeFetchedChannelModelCosts(channel, [
+            { id: model, ...catalog },
+            { id: "another-video", ...catalog },
+        ]);
+
+        expect(configured).toEqual(channel.modelCosts[0]);
+        expect(added?.capabilityConfig?.video).toMatchObject({ duration: { values: [6] }, ratios: ["16:9"], resolutions: ["720p"], references: { maxImages: 3 } });
+    });
+
     test("preserves an ID-only manual model cost when the per-model protocol is missing", () => {
         const channel = createModelChannel({
             id: "manual-text-channel",

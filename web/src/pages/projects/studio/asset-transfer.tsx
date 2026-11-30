@@ -29,7 +29,7 @@ export function AssetPackageModal({ open, projectId, episodes, onClose }: { open
     };
     const submit = () => {
         exportDramaAssetPackage(projectId, { episodeIds: chosen.map((episode) => episode.id), media, prompts }, (text) => message.error(text));
-        message.info(media ? "正在打包，浏览器会开始下载；包含视频时文件较大，请留意下载进度" : "正在打包提示词，浏览器会开始下载");
+        message.info("已提交打包请求，可在浏览器下载列表查看进度");
         onClose();
     };
     return (
@@ -223,7 +223,7 @@ export function AssetImportModal({ open, projectId, onClose }: { open: boolean; 
                         <>
                             <div className="drama-transfer-options">
                                 <Checkbox {...option("castImages")}>设定参考图：替换同名设定的当前参考图（旧图保留在版本记录里）</Checkbox>
-                                <Checkbox {...option("castText")}>设定外观与简介：覆盖同名设定的文字</Checkbox>
+                                <Checkbox {...option("castText")}>导入同名设定的创作分类、外观与简介</Checkbox>
                                 <Checkbox {...option("segmentPrompts")} disabled={!prompts || importing || Boolean(result)}>
                                     剧情段视频提示词：写入为同集同段的自定义提示词
                                 </Checkbox>
@@ -296,7 +296,7 @@ export function AssetImportModal({ open, projectId, onClose }: { open: boolean; 
 }
 
 /** 先检查媒体与导入目录，再交给浏览器流式下载；页面无法观察附件下载完成。 */
-export function JianyingDraftModal({ open, projectId, episodeId, episodeLabel, onClose }: { open: boolean; projectId: string; episodeId: string; episodeLabel: string; onClose: () => void }) {
+export function JianyingDraftPanel({ projectId, episodeId, episodeLabel, onClose }: { projectId: string; episodeId: string; episodeLabel: string; onClose: () => void }) {
     const [root, setRoot] = useState(() => savedJianyingDraftRoot() || defaultJianyingDraftRoot());
     const [captions, setCaptions] = useState(true);
     const [preview, setPreview] = useState<JianyingDraftPreview | null>(null);
@@ -323,7 +323,7 @@ export function JianyingDraftModal({ open, projectId, episodeId, episodeLabel, o
             request.current?.abort();
             download.current?.stopObserving();
         };
-    }, [projectId, episodeId, open]);
+    }, [projectId, episodeId]);
     const problem = jianyingDraftRootProblem(root);
     const invalidate = () => {
         submitted.current = false;
@@ -381,140 +381,137 @@ export function JianyingDraftModal({ open, projectId, episodeId, episodeLabel, o
         }
     };
     return (
-        <AppModal open={open} onCancel={onClose} footer={null} title={null} closable={false} flush centered width="min(720px, calc(100vw - 32px))" rootClassName="drama-root" aria-label="导出剪映草稿">
-            <div className="drama-composer drama-transfer">
-                <header className="drama-composer-head">
-                    <div className="min-w-0">
-                        <strong>导出剪映草稿 · {episodeLabel}</strong>
-                        <span>先检查可用视频、缺段和旧版本，再按剧情段顺序交给剪映继续剪辑。</span>
-                    </div>
-                    <Button type="text" icon={<X className="size-4" />} aria-label="关闭" onClick={onClose} />
-                </header>
-                <div className="drama-transfer-body thin-scrollbar">
-                    <label className="drama-composer-field">
-                        <span className="drama-composer-label">本机剪映草稿目录</span>
-                        <Input
-                            aria-label="本机剪映草稿目录"
-                            value={root}
-                            disabled={checking || requested}
-                            onChange={(event) => {
-                                setRoot(event.target.value);
-                                invalidate();
-                            }}
-                            status={problem ? "warning" : undefined}
-                            spellCheck={false}
-                        />
-                        <span className={problem ? "drama-transfer-problem" : "drama-transfer-note"}>{problem || "从剪映设置中复制实际草稿位置。此路径会随导出请求发送，用于生成素材引用；服务器不会访问你的电脑，也不保存该目录配置。"}</span>
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                        <Button
-                            size="small"
-                            disabled={checking || requested}
-                            onClick={() => {
-                                setRoot(defaultJianyingDraftRoot("windows"));
-                                invalidate();
-                            }}
-                        >
-                            Windows 路径示例
-                        </Button>
-                        <Button
-                            size="small"
-                            disabled={checking || requested}
-                            onClick={() => {
-                                setRoot(defaultJianyingDraftRoot("macos"));
-                                invalidate();
-                            }}
-                        >
-                            macOS 路径示例
-                        </Button>
-                    </div>
-                    <div className="drama-transfer-options">
-                        <Checkbox
-                            checked={captions}
-                            disabled={checking || requested}
-                            onChange={(event) => {
-                                setCaptions(event.target.checked);
-                                invalidate();
-                            }}
-                        >
-                            附带台词字幕轨及 SRT（分镜估时，导入后需核对）
-                        </Checkbox>
-                    </div>
-                    {error ? (
-                        <p className="drama-transfer-problem" role="alert">
-                            {error}
-                        </p>
-                    ) : null}
-                    {preview ? (
-                        <div className="drama-transfer-plan" role="status">
-                            <strong>
-                                可导出 {preview.availableSegments} / {preview.totalSegments} 段 · {(preview.durationMs / 1000).toFixed(1)} 秒 · 媒体约 {formatBytes(preview.mediaBytes)}
-                            </strong>
-                            {!preview.availableSegments ? <p className="drama-transfer-problem">没有可导出的视频，请先生成或修复下列素材后重新检查。</p> : null}
-                            {preview.warnings.length ? (
-                                <ul>
-                                    {preview.warnings.map((warning) => (
-                                        <li key={warning}>{warning}</li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                <p>已检查所选视频的资源记录与读取状态。下载时仍会再次核对。</p>
-                            )}
-                            <details open={preview.missingSegments > 0 || preview.staleSegments > 0}>
-                                <summary>查看剧情段清单</summary>
-                                <ul>
-                                    {preview.segments.map((segment) => (
-                                        <li key={segment.index}>
-                                            第 {segment.index + 1} 段 · {segment.title}：
-                                            {segment.included ? `${(segment.durationMs / 1000).toFixed(1)} 秒${segment.stale ? " · 旧版本" : ""}${segment.durationEstimated ? " · 时长估算" : ""}` : segment.reason}
-                                        </li>
-                                    ))}
-                                </ul>
-                            </details>
-                            <div className="drama-transfer-options">
-                                {preview.missingSegments > 0 ? (
-                                    <Checkbox checked={allowIncomplete} disabled={requested} onChange={(event) => setAllowIncomplete(event.target.checked)}>
-                                        确认跳过 {preview.missingSegments} 个不可用剧情段，仅导出当前可用片段
-                                    </Checkbox>
-                                ) : null}
-                                {preview.staleSegments > 0 ? (
-                                    <Checkbox checked={allowStale} disabled={requested} onChange={(event) => setAllowStale(event.target.checked)}>
-                                        确认使用 {preview.staleSegments} 个剧情段的旧版本视频
-                                    </Checkbox>
-                                ) : null}
-                            </div>
-                        </div>
-                    ) : null}
-                    {requested ? (
-                        <p className="drama-transfer-note" role="status">
-                            已提交下载请求。请在浏览器下载列表确认是否开始、进度和最终结果；页面无法确认文件已下载完成。可以关闭此窗口，下载仍由浏览器处理。
-                        </p>
-                    ) : null}
-                    <ol className="drama-transfer-steps">
-                        <li>下载完成后关闭剪映，将 ZIP 解压到填写的目录；导出的草稿文件夹直接放在该目录下，不要改名，也不要多套一层文件夹。</li>
-                        <li>重新打开剪映，尝试从草稿列表打开同名草稿。不同客户端版本可能不识别外部草稿，尚未保证全部版本兼容。</li>
-                        <li>若提示素材丢失，重新链接草稿内 materials 文件夹；若草稿无法识别，仍可按文件名顺序导入其中的视频及台词字幕.srt。</li>
-                    </ol>
+        <section className="drama-composer drama-transfer" aria-label="导出剪映草稿">
+            <header className="drama-composer-head">
+                <div className="min-w-0">
+                    <strong>导出剪映草稿 · {episodeLabel}</strong>
+                    <span>先检查可用视频、缺段和旧版本，再按剧情段顺序交给剪映继续剪辑。</span>
                 </div>
-                <footer className="drama-composer-foot">
-                    <span className="flex-1" />
-                    <Button onClick={onClose}>{requested ? "关闭" : "取消"}</Button>
-                    {requested ? (
-                        <Button onClick={() => void inspect()}>未收到下载，重新检查</Button>
-                    ) : preview ? (
-                        <>
-                            <Button onClick={() => void inspect()}>重新检查</Button>
-                            <Button type="primary" disabled={!canDownload} onClick={submit}>
-                                确认并请求下载
-                            </Button>
-                        </>
-                    ) : (
-                        <Button type="primary" loading={checking} disabled={Boolean(problem)} onClick={() => void inspect()}>
-                            检查导出内容
-                        </Button>
-                    )}
-                </footer>
+                <Button type="text" icon={<X className="size-4" />} aria-label="关闭" onClick={onClose} />
+            </header>
+            <div className="drama-transfer-body thin-scrollbar">
+                <label className="drama-composer-field">
+                    <span className="drama-composer-label">本机剪映草稿目录</span>
+                    <Input
+                        aria-label="本机剪映草稿目录"
+                        value={root}
+                        disabled={checking || requested}
+                        onChange={(event) => {
+                            setRoot(event.target.value);
+                            invalidate();
+                        }}
+                        status={problem ? "warning" : undefined}
+                        spellCheck={false}
+                    />
+                    <span className={problem ? "drama-transfer-problem" : "drama-transfer-note"}>{problem || "从剪映设置中复制实际草稿位置。此路径会随导出请求发送，用于生成素材引用；服务器不会访问你的电脑，也不保存该目录配置。"}</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        size="small"
+                        disabled={checking || requested}
+                        onClick={() => {
+                            setRoot(defaultJianyingDraftRoot("windows"));
+                            invalidate();
+                        }}
+                    >
+                        Windows 路径示例
+                    </Button>
+                    <Button
+                        size="small"
+                        disabled={checking || requested}
+                        onClick={() => {
+                            setRoot(defaultJianyingDraftRoot("macos"));
+                            invalidate();
+                        }}
+                    >
+                        macOS 路径示例
+                    </Button>
+                </div>
+                <div className="drama-transfer-options">
+                    <Checkbox
+                        checked={captions}
+                        disabled={checking || requested}
+                        onChange={(event) => {
+                            setCaptions(event.target.checked);
+                            invalidate();
+                        }}
+                    >
+                        附带台词字幕轨及 SRT（分镜估时，导入后需核对）
+                    </Checkbox>
+                </div>
+                {error ? (
+                    <p className="drama-transfer-problem" role="alert">
+                        {error}
+                    </p>
+                ) : null}
+                {preview ? (
+                    <div className="drama-transfer-plan" role="status">
+                        <strong>
+                            可导出 {preview.availableSegments} / {preview.totalSegments} 段 · {(preview.durationMs / 1000).toFixed(1)} 秒 · 媒体约 {formatBytes(preview.mediaBytes)}
+                        </strong>
+                        {!preview.availableSegments ? <p className="drama-transfer-problem">没有可导出的视频，请先生成或修复下列素材后重新检查。</p> : null}
+                        {preview.warnings.length ? (
+                            <ul>
+                                {preview.warnings.map((warning) => (
+                                    <li key={warning}>{warning}</li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p>已检查所选视频的资源记录与读取状态。下载时仍会再次核对。</p>
+                        )}
+                        <details open={preview.missingSegments > 0 || preview.staleSegments > 0}>
+                            <summary>查看剧情段清单</summary>
+                            <ul>
+                                {preview.segments.map((segment) => (
+                                    <li key={segment.index}>
+                                        第 {segment.index + 1} 段 · {segment.title}：{segment.included ? `${(segment.durationMs / 1000).toFixed(1)} 秒${segment.stale ? " · 旧版本" : ""}${segment.durationEstimated ? " · 时长估算" : ""}` : segment.reason}
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
+                        <div className="drama-transfer-options">
+                            {preview.missingSegments > 0 ? (
+                                <Checkbox checked={allowIncomplete} disabled={requested} onChange={(event) => setAllowIncomplete(event.target.checked)}>
+                                    确认跳过 {preview.missingSegments} 个不可用剧情段，仅导出当前可用片段
+                                </Checkbox>
+                            ) : null}
+                            {preview.staleSegments > 0 ? (
+                                <Checkbox checked={allowStale} disabled={requested} onChange={(event) => setAllowStale(event.target.checked)}>
+                                    确认使用 {preview.staleSegments} 个剧情段的旧版本视频
+                                </Checkbox>
+                            ) : null}
+                        </div>
+                    </div>
+                ) : null}
+                {requested ? (
+                    <p className="drama-transfer-note" role="status">
+                        已提交下载请求。请在浏览器下载列表确认是否开始、进度和最终结果；页面无法确认文件已下载完成。可以关闭此窗口，下载仍由浏览器处理。
+                    </p>
+                ) : null}
+                <ol className="drama-transfer-steps">
+                    <li>下载完成后关闭剪映，将 ZIP 解压到填写的目录；导出的草稿文件夹直接放在该目录下，不要改名，也不要多套一层文件夹。</li>
+                    <li>重新打开剪映，尝试从草稿列表打开同名草稿。不同客户端版本可能不识别外部草稿，尚未保证全部版本兼容。</li>
+                    <li>若提示素材丢失，重新链接草稿内 materials 文件夹；若草稿无法识别，仍可按文件名顺序导入其中的视频及台词字幕.srt。</li>
+                </ol>
             </div>
-        </AppModal>
+            <footer className="drama-composer-foot">
+                <span className="flex-1" />
+                <Button onClick={onClose}>{requested ? "关闭" : "取消"}</Button>
+                {requested ? (
+                    <Button onClick={() => void inspect()}>未收到下载，重新检查</Button>
+                ) : preview ? (
+                    <>
+                        <Button onClick={() => void inspect()}>重新检查</Button>
+                        <Button type="primary" disabled={!canDownload} onClick={submit}>
+                            确认并请求下载
+                        </Button>
+                    </>
+                ) : (
+                    <Button type="primary" loading={checking} disabled={Boolean(problem)} onClick={() => void inspect()}>
+                        检查导出内容
+                    </Button>
+                )}
+            </footer>
+        </section>
     );
 }

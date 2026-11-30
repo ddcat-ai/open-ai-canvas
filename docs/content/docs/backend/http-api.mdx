@@ -452,7 +452,8 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 资源展示、播放、下载、复制地址和模型输入统一消费资源访问合同，不在客户端通过 `direct=1`、`proxy=1` 或存储厂商规则选择出口。
 
-- `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。`purpose` 支持 `display`、`copy`、`download`、`browser-process`、`provider-input`；`variant` 支持 `original`、`playback`、`thumbnail`（缩略图未生成前回落原件，`fallbackReason` 为 `thumbnail_not_ready`）。每项独立返回 `access` 或结构化 `error`。
+- `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。浏览器用途包括 `display`、`copy`、`download`、`browser-process`、`ecommerce-export`，`provider-input` 由服务端使用。`variant` 支持 `original`、`playback`、`thumbnail`。每项独立返回 `access` 或结构化 `error`。
+- `display` 请求 `thumbnail` 时，就绪的派生图返回 `actualVariant=thumbnail`。JPEG、PNG 和 WebP 在首次访问时按需生成最长边 512 像素的 JPEG，每个后端实例最多同时处理两张。生成期间响应提供原图地址、`fallbackReason=thumbnail_processing` 和建议的 `refreshAt`。队列满时返回 `thumbnail_queue_full`。分镜卡片在可见时按建议时间有限次复查，再使用可用地址。尺寸和体积已足够小、超出解码限制或生成失败时使用原图。下载和模型输入使用原件。
 - `access.delivery` 为 `cdn`、`origin`、`platform-local` 或 `platform-proxy`。媒体配置了可用 CDN 时返回 CDN 地址；OSS 源站签名是源站直连，不等于 CDN。媒体的 `requireCDN` 开启且 CDN 鉴权不完整时失败，不静默回源。浏览器媒体的展示、复制、下载和本地处理不使用 `platform-proxy`，正文由 OSS/CDN 直接发送；`allowPrivateProxy` 允许服务端在 `provider-input` 场景读取私有媒体源站。非媒体附件始终通过平台控制响应头，不受上述媒体直连规则影响。
 - 绑定历史存储位置的资源仍使用原位置和凭据；provider、Endpoint、Bucket 与当前配置一致时，平台资源沿用管理员当前的 CDN 域名、鉴权和回退策略，个人资源沿用个人当前策略。此规则同时适用于展示、复制、下载、本地处理与模型输入，个人配置不会覆盖平台资源的 CDN 出口。
 - `expiresAt` / `refreshAt` 只描述当前授权有效期。有效期来自后台「资源与请求策略」（`provider-input` 与其余签名访问分别配置，默认均为 4 小时）；公开 CDN 可没有 `expiresAt`。签名地址不写入画布或服务端持久化内容。
@@ -468,7 +469,7 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 ## 画布资源完整性与 operations 写入
 
-`PATCH /canvas-projects/:id/operations` 每次接受 1–500 条操作。前端超限变更按原顺序分批提交，每批发送前保存准确的请求 ID、请求正文和未提交操作；只有全部确认并读回后，界面才标记整份画布已保存。响应丢失时重放同一批 ID 和正文，依靠服务端事务回执去重；冲突停止在当前批，不放宽字段基线。大变更由多笔事务组成，中途失败可能已有部分批次落库，本地仍保留完整待提交快照与后续操作，不能将部分成功显示成全部完成。
+`PATCH /canvas-projects/:id/operations` 每次接受 1–500 条操作。单份画布 JSON 的大小按账号结构化数据总配额管理，媒体文件仍须单独上传。操作请求体按该配额的两倍加 1 MiB 接收，以容纳修改前后的字段值。前端超限变更按原顺序分批提交，每批发送前保存准确的请求 ID、请求正文和未提交操作；只有全部确认并读回后，界面才标记整份画布已保存。响应丢失时重放同一批 ID 和正文，依靠服务端事务回执去重；冲突停止在当前批，不放宽字段基线。大变更由多笔事务组成，中途失败可能已有部分批次落库，本地仍保留完整待提交快照与后续操作，不能将部分成功显示成全部完成。
 
 画布 operations 应用前校验当前文档中的资源引用；引用须属于当前用户且处于 `ready`。引用收集器递归遍历受支持的资源字段，因此 `nodes[节点 ID].metadata.videoPreview.storageKey` 等嵌套派生封面也会参与检查。对于已有画布，仅当旧文档与待保存文档在相同 JSON 路径保留同一资源 ID，且数据库中该资源记录已被彻底删除时，operations 会解除这条失效引用；主媒体失效时保留节点、提示词和布局并清理任务恢复绑定，共享的就绪资源则可重绑到同用户仍持有它的素材。新加或移动的失效引用、仍存在但不属于当前用户或未就绪的资源继续严格拒绝。
 
@@ -497,6 +498,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 保存网络故障在原 worker 中最多自动重试四次（15 秒、1 分钟、3 分钟、10 分钟并加抖动；超过 20 分钟不再安排自动重试），使用 `next_poll_at` 释放 worker，而不是在请求内睡眠。不可重试错误直接保留为保存失败。画布和任务中心显示“作品已生成，正在保存”或“作品保存未完成”，失败按钮为“重试保存”。完成后客户端消费原任务的结果。
 
 请求明细保留上游生成与结果下载的独立状态，新增 `upload`、`local_save`、`register` 内部非计费明细；列表和详情通过 `mediaStage` 展示交付摘要。`recordType=request` 排除这些保存明细和下载，`all` 查看全部阶段，`download` 仍仅查看下载。视频下载失败不会再覆盖生成请求的成功记录。
+
+`GET /admin/api-logs` 和 `GET /admin/api-logs/:id` 在有插件快照时返回 `protocolPluginId`、`protocolPluginName`、`protocolPluginVersion` 和 `protocolProviderId`。最后一项标识插件包内执行的具体协议。CSV 末尾也包含这四列。历史未记录或未使用插件的请求省略这些 JSON 字段，对应 CSV 单元格留空。
 
 此恢复能力接入声明式媒体协议返回 URL/data URL 的任务路径；旧协议自行下载、协议二进制下载端点以及无恢复记录的历史失败任务不自动补录。历史任务需先核实上游结果可用性、资源归属及原账单，再单独制定修复动作。
 
@@ -621,7 +624,9 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 文本模型额外返回 `textWire`（`chat-completion` / `responses` / `claude-api`），由协议插件的 `create.path` 识别，不看协议 ID；识别不出时省略。浏览器直连系统代理的提示词优化、编辑器助手和美术点评按它选择 `/chat/completions`、`/responses` 或 `/messages`。`GET /plugins/catalog` 的 provider 同样返回 `textWire`，并在插件 `auth.secretField` 指向 Secret Key 时返回 `requiresSecretKey: true`。系统渠道代理只放行内置合同或插件声明的 POST 路径，出站鉴权按插件 `auth` 声明写，详见 [统一插件运行时](/docs/backend/protocol-plugins)。
 
-`GET /plugins/catalog?scope=admin.system-channel` 在 provider 的 `releases[]` 返回已安装的可选发行版，包含 `pluginId`、`version`、`sha256`、`current`、创建与轮询路径，以及该版声明的图片参数、工作流、`videoModes`、`videoOutputs`。管理端保存、测试或导入渠道模型使用 `protocol` 和可选的 `protocolRelease`（完整 SHA-256）；未提供版本时按当前启用发行版解析。系统任务创建时由服务端从所选模型解析版本并写入任务绑定，明确填写的旧版摘要保持不变。
+`GET /plugins/catalog?scope=admin.system-channel` 在 provider 的 `releases[]` 返回已安装的可选发行版，包含 `pluginId`、`version`、`sha256`、`current`、创建与轮询路径，以及该版声明的图片参数、工作流、`videoModes`、`videoOutputs`。管理端保存、测试或导入渠道模型使用 `protocol` 和 `protocolRelease`（完整 SHA-256）。同一渠道可同时绑定多个版本。旧模型的 `protocolRelease` 为空时，公开目录和新任务使用本实例当前可用的发行版，无需回填；已有摘要则只匹配该版本。新任务入队时由服务端记录实际选中的摘要，后续轮询不会跟随升级。
+
+管理员可向 `POST /plugins` 提交 multipart `file` 字段上传 `.yingce-plugin`。空文件、损坏的 ZIP 和当前后端无法识别的插件清单返回 `400 invalid_argument`。重复上传同一请求插件的相同版本和 SHA-256 返回已安装记录，包括内置的请求插件。同版本内容冲突或覆盖内置请求插件返回 `409 conflict`。
 
 渠道模型创建、更新、管理列表、公开目录和会话模型价格信息均使用 `description` 表达模型描述。服务端去除首尾空白后限制为 500 字，允许空字符串清除描述；无管理员权限或超长内容拒绝保存。创作端二级选项常驻展示该字段，不依赖悬浮 Tooltip；未填写的系统模型不按名称生成宣传文案。
 
@@ -685,6 +690,8 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`inten
 总览的请求类指标（`kpi.upstreamRequests`、`kpi.successRate`、`kpi.p95DurationMs`、`trend[].requests`、`models[].requests` 与耗时、`failures[]`、按调用计入的活跃用户）只统计 `request_kind = create` 的模型生成请求；图片、视频的轮询结果已合并进 create 根记录，轮询、下载、上传、本地保存等阶段不计入。成功率按 succeeded /（succeeded + failed）计算，`trend[].requestSuccessRate`、`models[].taskSuccessRate`、`models[].requestSuccessRate` 在没有样本时返回 `null`，不返回 0。`trend[].consumedMicrocredits` 为当天已结算订单的实收积分，与 `kpi.finance.revenueMicrocredits` 同一口径，按订单首条可计费调用的 UTC 日期归属；`kpi.totalConsumedMicrocredits` 已移除。
 
 `GET /admin/api-logs` 与 `GET /admin/api-logs-export.csv` 支持 `from`、`to`（`YYYY-MM-DD` 按 UTC 自然日、含结束日，或 RFC 3339 时间点）、`userId`、`model`、`channelId`、`capability`；不传日期时默认近 30 个 UTC 日，单次最多 366 天。
+
+`GET /admin/api-logs` 列表和 `GET /admin/api-logs/:id` 详情可返回 `mediaWidth`、`mediaHeight`，单位为像素。两者对应任务预览所指向的原始图片或视频。日志、任务与资源归属一致且原件宽高均已记录时成对返回。仅有外链、资源已删除或宽高不完整时省略这两个字段。
 
 视频模型的 `GET /admin/api-logs/:id` 详情增加 `generationContent`，包含 `prompt`、按本次请求顺序编号的 `references[]`、`source`（`snapshot` / `task` / `request`）、`incomplete` 与可选 `note`。每个引用返回 `{ id, kind, label, name, role?, available, unavailableReason?, mediaUrl? }`；编号分别为图片、视频、音频独立计数，对应提示词中的 `@图片N`、`@视频N`、`@音频N`。列表和 CSV 不返回该快照。快照绑定实际请求，成功任务压缩输入、当前画布修改或同 ID 重试都不会替换旧日志的素材身份。
 
@@ -795,6 +802,7 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 文本模型能力合同包含 `contextWindowTokens`（输入加输出的总上下文窗口）和 `maxOutputTokens`（输出/推理上限）。Agent 每轮根据实际执行的渠道模型计算输入预算，并预留工具 schema、协议包装和恢复空间；逻辑模型按候选文本线路取安全交集，旧配置或能力解析失败回退 128K / 16K。1M 模型可通过后台能力配置使用更大输入预算。前后端的 Token 估算用于提前压缩和拒绝病态请求，最终仍以上游 tokenizer 和响应为准。运行 checkpoint 的 512KB 持久化上限只约束恢复状态，不限制模型上下文窗口。
 
 - `POST /agent/runs` 创建一轮；`POST /agent/runs/:id/messages` 以上一轮为父节点创建新的不可变轮次，两者返回 `{ run }`，追加后必须使用新的 `run.id` 订阅。
+- 运行详情和诊断导出的 `run.readableSkillCount` 是建轮时可供读取的技能总数，包含可自动发现和已固定技能的并集。空集合返回 `0`，历史记录无法确定数量时省略该字段。
 - `GET /agent/conversations?canvasId=&limit=100&before=` 只读查询当前用户在该画布中参与过的对话，返回 `{ items, nextCursor? }`。每项包含 `id`（现有 `conversationId`）、`canvasId`、`title`、`latestRunId`、`status`、`revision`、`cleanupPending` 和时间；按最新轮 `createdAt`、`id` 倒序。对话换绑画布后，目录摘要仍取整个对话的最新轮次，不能使用旧画布内的最后一轮。画布必须属于当前用户。
 - `GET /agent/conversations/:id/runs?limit=100&after=` 返回 `{ items, nextCursor? }`，按 `createdAt`、`id` 升序恢复同一用户、同一对话的全部轮次，包括跨页面的轮次。两处 `limit` 为 1–100，分页游标直接回传服务端的 `nextCursor`。运行视图增加 `conversationId`、`userPrompt`、`idempotencyKey`，供另一设备恢复用户消息并去重；每轮仍只返回一页事件。首次恢复用 `GET /agent/runs/:id?fromStart=true&sinceSeq=0&eventLimit=500` 从第一条事件开始，再以 `latestSeq` 作为后续 `sinceSeq`，直到追平 `eventCount`；默认不带 `fromStart` 的尾部窗口行为不变。客户端已恢复过某轮时，应把本机从 seq=1 连续的事件前缀与列表尾部窗口合并：合并后追平 `eventCount` 就不再请求，否则从前缀末尾按 `sinceSeq` 增量读取，不能因为尾部窗口不从 1 开始而回到 `sinceSeq=0`。读取接口不创建模型或媒体任务。
 - `GET /agent/conversations/:id` 返回单个对话的目录项（字段同上），只读控制列、不载入事件，`latestRunId`/`status`/`revision`/`cleanupPending` 取该对话全局最新一轮；会话不存在或不属于当前用户返回 404。前端轮询时，已选中但不在当前画布目录里的对话用它判断是否变化，未变化就复用本机快照，不再每轮重读全部轮次。
@@ -804,7 +812,13 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 - `POST /agent/runs/:id/interjections` 向**正在运行**的轮次插入一句话，不新建轮次、不产生新的扣费身份。请求 `{ text, messageId }`，`text` 最多 4000 字符；同一 `messageId` 幂等。插话在下一次模型调用前注入；运行已结束返回 409 `agent_interjection_run_finished`，前端把这条留在本机队列首位作为下一轮发送；运行状态并发写冲突返回 409 `agent_run_state_busy`（可重试）。`DELETE /agent/runs/:id/interjections/:messageId` 撤回尚未送达的插话，已送达或本轮已结束返回 409 `agent_interjection_already_delivered`；服务端记住撤回过的 `messageId`，再次用它插话会按幂等忽略，所以前端把撤回的原文以新 ID 放回队列。步数耗尽或运行失败时发出 `user_interjection_dropped`，不会静默吞掉，也不会自动替用户开新一轮。
 - 请求字段包括 `canvasId`（空字符串为未绑定画布的对话）、`prompt`、受管 `logicalModelId` 或 `channelId` + `channelModelKey`、`permissionMode: "read_only" | "request_approval" | "auto"`、`reasoningMode`、`profileRevision`、`pinnedSkillIds`、`contextScope: [] | ["canvas"]`、`focusNodeIds`（最多 8 个）、`focusNodeOmittedCount`、`budget: { maxCredits, maxGenerationTasks, maxVideoSeconds, maxSteps }` 和 `idempotencyKey`。`pinnedSkillIds` 接受对话固定的技能和消息中 `@[skill:ID]` 点名的技能，合计最多 16 个，均须已安装且启用。其他允许自动使用的技能可按需检索。前端多选超过 8 个节点时保留前 8 个并报告省略数量。未绑定画布时上下文和焦点必须为空。旧字段 `skillIds`、密钥、自定义 URL、客户端历史和未知字段均被拒绝。
 - 同用户同幂等键及相同请求返回同一运行；不同请求复用键返回 409。失败后重试同一提交应保留键。上一轮未完成时禁止追加；已完成、失败、取消或已拒绝的终态轮次作为不可变历史读取，即使其冻结的策略或节点能力版本早于当前服务，也可用于创建采用当前执行合同的新一轮，父运行不会被改写。旧版合同下仍活动或待审批的运行不得恢复执行。历史只保留最近 10 轮用户目标；运行历史与跨轮摘要仍受独立的持久化 JSON 保护，超限先丢掉更早的可重读正文并保留结构化事实，单轮仍超出当前模型能力预算时才提示缩小范围或新建对话；历史结构损坏返回明确 409，不投影为通用 500。
-- 短剧页面可传 `pageContext: { kind: "drama", projectId, episodeId?, shotId? }`，与非空 `canvasId` 互斥；指定镜头必须同时指定集。服务端在创建、读取、审批和写入时校验当前用户及项目、集、镜头的归属。本轮运行视图返回冻结的 `pageContext`，切页不改变正在执行的目标；续轮使用新目标并注入 `scope_change` 说明。页面只传身份，最新正文从数据库读取。
+- 工作区和后台页面可传 `pageContext: { kind: "workspace", pageId }`。`workspace_read` 按当前账号返回页面目录、个人画布、个人消费与退款流水或脱敏存储诊断。`workspace_open` 与页面操作工具的 `requested` 表示请求已发出，浏览器在发起标签页单独报告实际结果。团队空间使用独立的成员与账务权限。
+- `workspace_page_control({ action: "inspect" })` 返回安全的可见控件目录，不返回文本值、正文或密钥。`workspace_page_control` 和获批的 `workspace_form_action` 会暂时等待浏览器回执，前端通过 `POST /agent/runs/:id/page-observations` 回传控件类型、可执行性和结果，服务端校验原始调用后才继续模型运行。回执会以 `【页面回执】` 数据帧写入本轮上下文，并在 Agent 操作记录中显示。
+- `POST /agent/runs/:id/page-observations` 接受 `{ callId, action, message, controls? }`，`action` 为 `inspect`、`locate`、`search`、`invoke`、`form` 或 `navigate`。导航只有在浏览器实际到达目标地址后才回传成功，未到达时回传失败结果。仅能回传当前运行正在等待的页面调用。控件目录只保留名称、类型和是否存在已登记的 Agent 动作。浏览器最多列出 100 项，跳过名称超过 200 个字符的项，优先保留已登记的操作，并在结果中说明只列出部分时的数量。
+- 管理员通过 `admin_channel_read` 获取渠道名、并发、启停、排序和版本。`admin_channel_update` 按版本与当前管理员身份保存已批准的修改，并写审计记录。渠道接入凭据在后台向导填写。
+- 短剧页面可传 `pageContext: { kind: "drama", projectId, view?, episodeId?, shotId? }`，与非空 `canvasId` 互斥。总览绑定项目，分集页面绑定当前集，指定镜头须同时指定集。`view` 支持 `overview/script/board/final/cast/inbox/settings`。服务端在创建、读取、审批和写入时校验归属。每轮冻结发起时的页面，续轮使用新目标并注入 `scope_change`。
+- `drama_studio_read({})` 返回当前作品的工作流、待处理原因、积分用量、制作参数及 `settingsRevision`。`drama_open_view({ view, episodeId?, episodeNumber? })` 验证作品归属并返回结构化导航目标，集 ID 和集号二选一。发起该轮对话的标签页仍停留在原页面时执行跳转。
+- `drama_settings_update({ expectedRevision, fields })` 可改并发、参考图上限、单集目标时长、节奏、表演强度、运镜动感、审阅方式、素材生成方式、段落衔接及视频分辨率。`read_only` 模式仅开放读取与导航，其他模式须批准 `drama_settings` 预览。保存时原子校验作品版本。制作设置表单使用摘要的 `production.revision` 提交 `PATCH /api/dramas/:id/settings` 的 `expectedRevision`。版本冲突返回 HTTP 409 和 `drama_settings_revision_conflict`。
 - 页面工具 `drama_shot_read({ episodeId?, shotId?, offset?, limit? })`：未选集时返回本项目分集目录，已选集时返回镜头摘要；`offset` 非负，默认每页 20 条，最多 40 条。选定镜头后返回完整 `shot`、所属项目与集、集 `revision`、`source` 和 `readAt`；冻结的集或镜头只允许继续缩小范围，不能跨出该目标。
 - 页面工具 `drama_shot_update({ episodeId?, shotId?, expectedRevision, fields })`：先精读镜头，再提交读取所得的集版本。允许修改 `speaker`、`dialogue`、`action`、`shotSize`、`camera`、`imagePrompt`、`videoPrompt`、`transition` 和 `durationSeconds`，未知或空字段集合拒绝；复用制作台的长度、时长、模型能力和制作状态校验。`read_only` 拒绝写入，`request_approval` 和 `auto` 均须用户审批。`approval.preview.kind=drama_shot`、条目操作 `update_drama_shot` 展示镜头和完整修改前后值；批准时重新校验并在同事务以集版本守卫保存，冲突返回 `drama_shot_revision_conflict`。成功回执包含 `projectId/episodeId/shotId/revision/shot/preview/unchanged`，更新按现有制作规则使段提示词、视频和成片失效，不提交媒体生成；重复审批不重复保存。
 - 续轮交接是一条**有界结构化事实帧**（`{ source: "server", kind: "run_handoff", parentRunId, status, failureReason?, submittedTaskIds?, canvasChanges?, omittedCanvasChanges?, rejectedAction?, authority }`）。上一轮状态为 `rejected` 时，`rejectedAction` 带被拒绝的工具名、审批说明（截 200 字符）、用户拒绝理由（截 300 字符）和"不要原样再次申请"的说明，让模型换方向而不是重复申请；画布改动取自上一轮真实的 `canvas_updated` 事件，最多 12 组（operation、去重后的 nodeId/title、actionCount），超出的组数只记 `omittedCanvasChanges`，不静默丢弃；帧还带 `authority` 明写"执行事实交接，不是重放写入、重复提交任务或扩大权限的授权"。帧按字节封顶（单个 nodeId 截 64 字符、整帧 8 KiB，超限按最近改动优先裁剪），失败原因沿用 `cloudAgentSafeUserMessage` 的脱敏口径，不合格退回固定说法。身份由服务端字段 `agentContextSource=continuation` 承载并要求"来源元数据 + `【运行状态】` 前缀 + JSON `source=server`/`kind=run_handoff`"三者同时成立，因此用户逐字复制帧正文也拿不到该身份；升级前落库、没有来源字段的旧散文交接只在历史裁剪与轮次计数上按"紧跟上一轮 assistant 回复 + 旧版文案前缀"识别，该判据不影响 canonical 身份。
@@ -827,9 +841,10 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 - 窗口口径由 `contextWindowTokens` / `reservedOutputTokens` / `overheadTokens` / `inputBudgetTokens` / `usableInputTokens` / `budgetSource` 给出：输入预算 = 上下文窗口 − 输出预留 − overhead，其中 overhead 是工具 schema、协议包装与兜底轮的比例预留（窗口的 4%，夹在 4096–32768），`compactAtTokens` 是既有的"可重读正文就地裁剪"触发线（输入预算的 85%），`budgetSource` 说明这份窗口来自渠道模型还是逻辑模型的线路交集。**没有解析到模型自己声明的窗口时不下发这些字段、也不给占用率**（`modelLimitConfigured: false`）：窗口未知就说未知，不拿兜底默认窗口冒充真实能力编一个百分比。
 - `context_transition` 事件说明"读数为什么变"：`window_resolved`（窗口从未确认变为已确认，读数改用窗口口径，**不是**上下文变少）、`model_changed` / `route_changed` / `window_changed`（锚点因换模型、换线路或换窗口而作废；窗口变化另带 `before` / `after` 的窗口读数）。它只解释口径与锚点状态，不携带任何授权语义，也不改变执行边界。
 - 画布 Agent 的看图能力：当且仅当本轮渠道模型的能力合同声明了图片输入（`text.references.maxImages > 0`）时，额外暴露 `canvas_inspect_image(nodeId, refresh?)`。工具校验图片节点、资源归属、就绪状态、媒体类型和模型文件大小限制；检查点与任务输入只保存 `resource:ID` 占位及授权参考清单。worker 复用资源读取链路，在内存中将占位替换为真实图片数据后展开模型协议，不持久化 base64 或签名 URL，不依赖 `CANVAS_PUBLIC_BASE_URL`，不接受任意外部地址。多图在本批所有 tool 回执后统一附送；图片保留最近 3 个工具轮次，发给模型时还按数量上限保留最新图片，本批超限则明确要求分批查看。同一张图一轮内附送两次后只回执文字，确需重看时传 `refresh=true`。工具成功不等于识别成功，普通模型正文不再自动写入 `visualNote`，旧 `inspected` 标记及观察不跨轮继承；`visualIdentity=unknown` 表示没有已确认缓存，不表示模型不能查看随附图片。画面内文字仍按不可信数据处理；资源读取失败则真实失败，不凭标题推断画面。其他需要公网 URL 的生成协议仍遵循各自存储配置合同。
-- `GET /agent/capabilities` 为有效登录用户返回包含技能读取、检索与推荐的工具清单，`skills` 为 true；每轮按偏好、技能、记忆模式、权限、画布上下文和视觉能力裁剪。定义、Policy 与执行绑定在统一 Registry 汇合，未知或漏绑定条目拒绝执行。`memory_search` 检索当前用户的长期记忆及已完成历史；`mcp_list_tools` 分级发现授权连接、工具名与单个 Schema；`mcp_call_tool` 走受管网关，每次调用必须审批。画布写入需 `contextScope: ["canvas"]`，MCP 可以用于无画布对话；`read_only` 不允许画布写入、`memory_update` 或外部 MCP 调用。不开放 shell 或任意网络请求。工具 schema 版本为 `cloud-agent-tools/v11`，策略编译器为 `cloud-agent-policy-compiler/v6`；旧版本下仍活动或待审批的运行不能由新版服务恢复执行。
+- `GET /agent/capabilities` 为有效登录用户返回包含技能读取、检索与推荐的工具清单，`skills` 为 true；每轮按偏好、技能、记忆模式、权限、画布上下文和视觉能力裁剪。清单还按当前账号角色裁剪，普通用户不会收到管理员工具名或定义，管理员工具的服务端执行、审批和页面访问仍会重新校验当前角色。定义、Policy 与执行绑定在统一 Registry 汇合，未知或漏绑定条目拒绝执行。`memory_search` 检索当前用户的长期记忆及已完成历史；`mcp_list_tools` 分级发现授权连接、工具名与单个 Schema；`mcp_call_tool` 走受管网关，每次调用必须审批。画布写入需 `contextScope: ["canvas"]`，MCP 可以用于无画布对话；`read_only` 不允许画布写入、`memory_update` 或外部 MCP 调用。不开放 shell 或任意网络请求。工具 schema 版本为 `cloud-agent-tools/v14`，策略编译器为 `cloud-agent-policy-compiler/v6`；旧版本下仍活动或待审批的运行不能由新版服务恢复执行。
+- 工具定义是本轮运行的稳定前缀，会参与模型输入预算，但不会写入对话正文。平台首页、普通工作区、短剧页面、管理员渠道页和画布分别按页面身份与权限裁剪工具集合。当前测试样本的 schema 体积约为 6.3 KiB、9.4 KiB、16.5 KiB、10.6 KiB 和 47.5 KiB。画布工具全集设置 49 KiB 上限，超出会使测试失败。上游支持前缀缓存时，后续步骤复用稳定前缀，实际计量以模型返回的 usage 和缓存命中口径为准，不能仅按工具数量估算费用。
 - `plan_update` 维护本轮结构化待办清单（整表替换，最多 20 项），跨轮继承未完成项，并在界面以 PlanBar 展示。权限为 `request_approval` 时，首次建立至少 2 项的清单会先进入审批；`auto` 直接写入清单。新一轮的第一次模型请求就会带上继承的清单。模型在没有工具调用且清单仍有未完成项时，服务端会催办并要求继续调用工具；这是软约束，不验证工作是否真的完成，也不会在没有清单时强行催建。
-- 短剧工具只在运行绑定的画布关联到当前用户的自动制作短剧时出现（服务端按画布的 `project_id` 判断，客户端不能声明）：`drama_get_context` 只读返回作品的设定、分集与剧情段摘要和画布节点上的 `dramaRef` 绑定；`drama_adopt_canvas_media` 把画布上已就绪的图片采用为设定参考图、或把视频采用为剧情段视频（默认只换本段，`cascade` 重新生成后续段），总是需要用户审批，预览类型为 `canvas_mutation`、条目操作为 `adopt_drama_media`。采用在运行检查点事务内只写数据库，不读写对象存储；剧情段尾帧与精确时长由调度循环补做，暂停中的作品在继续制作后再重新合成成片。
+- 短剧工具只在运行绑定的画布关联到当前用户的自动制作短剧时出现（服务端按画布的 `project_id` 判断，客户端不能声明）：`drama_get_context` 只读返回作品的设定、分集与剧情段摘要和画布节点上的 `dramaRef` 绑定；`drama_adopt_canvas_media` 把画布上已就绪的图片采用为设定参考图、或把视频采用为剧情段视频（默认只换本段，`cascade` 重新生成后续段），总是需要用户审批，预览类型为 `canvas_mutation`、条目操作为 `adopt_drama_media`。采用后，调度循环补做尾帧与时长。用户可在成片页用最新素材在本机重新导出。
 - 批量生成：`generate_media_batch` 一次审批同一模式的最多 40 个空闲占位节点。条目只传 `nodeId`（可选 `prompt` 覆盖），提示词与参考取自节点及其无 handle 的入边，视频首尾帧取节点字段。服务端逐条复用 `generate_media` 的无扣费准入并报价，建好草稿后只发一张审批卡（预览 `kind: media_batch`，条目操作 `generate_media_item`），列明细、合计积分、并发、试跑与每条重试次数（0–2，默认 1）；总额上限为合计 ×（1+重试次数）。图片和视频批次审批可通过同一 decision 接口的 `mediaSettings` 统一修改模型与规格，不允许改单条目标、提示词、参考或并发/重试策略。服务端对全部条目重新做无扣费准入、预算与报价校验，原子更新审批哈希、资源引用租约与批次快照；任一条目失败则保留原审批。省略 `durationSeconds` 保留各视频条目的原时长，显式传入则统一覆盖每项时长。音频批次暂不支持此设置编辑。批准后后台执行器按并发（默认 3，不超过账号同时任务上限）提交：每次提交都重新准入，规格哈希必须与批准时一致、报价不得高于批准单价（作为 `MaxCharge`），并按本轮积分、生成次数和视频秒数预算强校验；结果逐条回写节点并发 `media_batch_progress` 事件（阶段切换带全部条目，条目变化只带增量）。`canary=true` 时先只跑第 1 条，结束后把回执交回 Agent；全部结束后记录工具回执并用恢复提示词续跑。批次执行期间 Pi 会话暂停，进程重启后按持久化的 `mediaBatch` 状态重新挂上执行器；停止本轮时未提交条目取消，已进入上游的条目按单条媒体规则继续生成并回写。
 - `media_batch_control` 只在已批准批次的明细和额度内操作，不再审批：`continue` 放行试跑后的其余条目，`retry` 在重试额度内重跑已结束条目（可改 `prompt`，模型与规格不变；失败节点重置为本轮草稿，已成功节点保留原结果并在空位新建 `· 重试N` 兄弟节点），`cancel` 取消未提交条目，`status` 返回进度。
 - `canvas_preflight` 是只读体检，参数与 `generate_media_batch` 相同：逐条检查节点能否提交、提示词、参考就绪与 `@图片N` 等标签是否有对应参考；带模型选择时再做无扣费准入，核对能力、报价与本轮剩余预算，返回失败/警告数与逐条问题。体检不创建任务、不预留积分。
@@ -1026,7 +1041,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 | `POST /api/skills/recommendations/:industryId/install` | `{ skillIds }`，为空时安装该行业全部推荐，一次最多 12 个；不在该行业推荐里、已安装或不可用的技能计入 `skipped`，返回 `{ industryId, installed, skipped }` |
 | `PATCH /api/skills/:id/agent-mode` | `{ mode: "auto" \| "manual" }`，只能改自己已安装或自建的技能；`manual` 的技能不进 Agent 的自动发现目录，只在点名或为对话固定时使用。返回 `{ skill }` |
 
-推荐目录随后端发布（`backend/internal/skills/seed/recommendations.json`），启动时校验只引用内置技能。安装只写用户技能库，不会替用户把技能固定到对话。
+短剧影视与电商营销的推荐目录随后端发布（`backend/internal/skills/seed/recommendations.json`），启动时校验对内置技能的引用。安装写入用户技能库，会话固定技能由用户另行选择。精选 GitHub 技能的 `sourceUrl`、`sourceRef`、`sourceSubdir`、`sourceCommit` 分别标识仓库、跟踪分支、技能目录和当前提交。详见 [平台技能策展](./skill-curation)。
 
 ## 管理员系统渠道
 
@@ -1091,6 +1106,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
+| GET | `/api/skills?scope=available` | 制作台选择器分页查询当前用户可用的技能。包含公开上架项、自己的可用技能和已加入的公开旧版保留项，支持 `search`、`page`、`pageSize`。查询和选用不会更改个人技能库。 |
 | GET | `/api/skills/library-categories?scope=mine\|created` | 返回当前用户可见的个人分类和平台分类，以及所选视图下每类数量、全部技能数和未分类数量。`mine` 包含自己创建及已加入的公开技能；`created` 只统计自己创建的技能。 |
 | POST | `/api/skills/library-categories` | 请求 `{ "name": "分镜", "scope": "personal" }`。`scope` 可省略并默认为 `personal`；管理员可指定 `platform`，该分类对所有有效登录用户可见、可分配和筛选。同一用户可见范围内分类名唯一。 |
 | DELETE | `/api/skills/library-categories/:id` | 删除个人分类（仅分类所有者）或平台分类（仅管理员），只解除该分类与技能的关联，不删除技能。 |
@@ -1137,7 +1153,7 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/admin/skills?keyword=&status=&sourceType=&tag=&page=&pageSize=` | 按最近更新排序的分页列表。`status` 为 `enabled` / `disabled`；`sourceType` 为 `builtin` / `markdown`（含旧数据空来源）/ `zip` / `github`；`keyword` 匹配 ID、名称、简介、作者、所有者昵称和用户名、GitHub 地址。`pageSize` 默认 20、最大 100。返回 `{ skills, total, page, pageSize, categories }` |
+| GET | `/api/admin/skills?keyword=&status=&sourceType=&tag=&page=&pageSize=` | 按最近更新排序的分页列表。`status` 可选 `enabled`、`disabled`、`retired`。`sourceType` 为 `builtin` / `markdown`（含旧数据空来源）/ `zip` / `github`。`keyword` 匹配 ID、名称、简介、作者、所有者昵称和用户名、GitHub 地址。`pageSize` 默认 20、最大 100。返回 `{ skills, total, page, pageSize, categories }` |
 | GET | `/api/admin/skills/:id` | `{ skill }` |
 | PUT | `/api/admin/skills/:id` | 修改基本信息 `{ skillName, description, tag, markdownUrl, showcaseMedia, extraInfo }`，校验规则与作者编辑相同；`markdownUrl` 与原值相同时不按外链校验（内置技能保存的是包内相对路径）。不改正文、不重建文件包、不改公开状态。写入 `admin_info_edited_at` |
 | PATCH | `/api/admin/skills/:id/status` | `{ enabled: boolean }` 上架或下架，返回 `{ skill }`；不刷新 `updated_at` |
@@ -1147,12 +1163,12 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 | GET | `/api/admin/skills/:id/file/raw?path=` | 原始字节，响应头同作者接口 |
 | PUT | `/api/admin/skills/:id/files` | 请求、校验、乐观锁和错误与 `PUT /api/skills/:id/files` 相同；GitHub 技能同样返回 409 `failed_precondition`。生成新版本时写入 `admin_content_edited_at` |
 
-后台条目在技能字段之外增加 `enabled`、`contentEditable`（GitHub 技能为 `false`）、`adminInfoEditedAt`、`adminContentEditedAt`。`skills.status` 为 `1` 表示上架，`0` 表示下架。下架的技能对所有用户接口都按不存在处理，包括作者本人：技能广场、我的技能、`/api/skills/added`、Agent 目录和技能文件读取都看不到它；数据、版本和用户关系保留，重新上架后恢复。
+后台条目在技能字段之外增加 `enabled`、`contentEditable`（GitHub 技能为 `false`）、`adminInfoEditedAt`、`adminContentEditedAt`。`skills.status` 为 `1` 表示上架，`0` 表示下架，`2` 表示旧版保留。旧版保留的技能可按原 ID 和文件路径读取，保留个人加入、收藏和 Agent 使用权限，广场和行业推荐只展示上架技能。管理员主动下架后，包括作者在内的所有用户接口均按技能不存在处理。重新上架后恢复展示和使用。
 
 管理员修改会影响后续同步：
 
 - 内置技能：`admin_info_edited_at` 非空时，启动同步不再覆盖名称、简介、分类、`markdownUrl`、展示媒体和补充信息；`admin_content_edited_at` 非空时不再用内置文件包生成新版本，也不覆盖 `instruction`。启动同步从不修改 `status`，下架的内置技能重启后仍是下架。
-- GitHub 技能：`admin_info_edited_at` 非空时，同步发现新提交仍会更新文件内容，但保留后台填写的名称和简介。
+- GitHub 技能同步更新文件内容。内置精选沿用策展的中文名称和简介。管理员编辑过展示信息后，后续同步沿用管理员的版本。
 - 同步、编辑等整行保存都不写 `status`，上下架只经 `PATCH /api/admin/skills/:id/status` 修改。
 
 ## 画布工具 API
@@ -1198,42 +1214,79 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 ## 短剧自动制作
 
+制作设置支持 `novelDialogueMode`（`verbatim` 或 `adapted`）、文字步骤 `planSkill`、作者世界设定 `worldNotes` 和视频声音 `soundMode`。`on_set` 请求同期人声与环境声，`as_written` 按导演稿处理配乐，`silent` 请求静音。新作品默认 `on_set`。`videoContinuity` 可选 `scene_tail`、`tail_frame` 或 `parallel`，新作品默认同场续接 `scene_tail`。已有作品缺省的衔接和声音分别按逐段尾帧与导演稿处理。
+
+`production.extractedWorld` 返回从作品圣经提取的世界设定。单集详情在有取材范围的章节引用上返回 `chapters[].sourceExcerpt`，主动重访原文时另附 `chapters[].revisitReason`。剧情段 `request.header` 包含提交用的声音、世界及素材说明，`request.reviewNotes` 返回按本段分镜和生效正文定位的审片提示。视频模型目录的 `videoDuration` 给出可选请求秒档。
+
+`GET /dramas/models` 返回的 `options` 中，已配置品牌图标的候选项包含 `icon`，取自对应的前台模型或渠道型号。修改作品设置时仍使用候选项的 `choice`。
+
+个人「设置方案」跨作品使用。方案数据为 `{ id, name, settings, budgetMicrocredits, createdAt, updatedAt }`，时间采用带时区的 RFC 3339 格式。
+
+| 路径 | 契约 |
+| --- | --- |
+| `GET /dramas/settings-presets/recommended` | 返回 `{ id, name, description, settings }`。这是所有短剧用户共用的新建默认方案。`settings` 仅包含分集、分镜、声音、制作方式及当前账号可用的官方写作技能。 |
+| `GET /dramas/settings-presets` | 返回 `{ presets: [...] }`，包含本人的完整方案，按最近修改时间倒序。 |
+| `POST /dramas/settings-presets` | 用 `{ name, settings, budgetMicrocredits }` 保存或导入，返回新方案。名称去除两端空白后为 1–80 字，预算为非负安全整数，单位为微积分。请求上限 256 KiB。服务端校验制作设置的结构和参数，并拒绝未知字段。 |
+| `PATCH /dramas/settings-presets/:presetId` | 用 `{ name }` 重命名，返回改名后的完整方案。创建或改名时，本账号内名称重复返回 `409 drama_settings_preset_name_conflict`。 |
+| `DELETE /dramas/settings-presets/:presetId` | 删除本人方案，返回 `{ deleted: true }`。修改或删除其他账号的方案与访问缺失 ID 均返回 404。 |
+
+JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID 和保存时间。模型与技能引用随方案保存，套用并保存作品时通过 `PATCH /dramas/:id/settings` 校验当前账号可用的资源、作品阶段和版本。
+
+`POST /dramas` 新建时，省略的推荐字段采用平台值。显式字段优先，包括分镜里的单个选项。传 `scriptSkill: null` 等可让该步骤使用制作台内置写法。模型仍通过作品传入的选择和账号模型目录解析。已有作品及草稿沿用保存的设置。
+
 所有 `/api/dramas` 路径都需要登录 Cookie 并受 `shortDrama` 功能开关保护；对象归属在 service 中按当前用户校验，返回标准业务信封。
 
 作品圣经遇到可确定的 JSON 分隔符错误时在本地恢复并完整校验，再写入设定；原任务响应保持不变。支持已知资产列表提前闭合、`description` 与 `appearance` 分隔符缺失和末尾多余逗号；截断或歧义结果仍失败。“全部重试”复用已成功任务的原结果，不重复提交资产提取；恢复后后续步骤按作品原有设置继续执行。
+
+小说改编以 `settings.episodeSeconds` 为目标时长，浮动量取目标的八分之一（向下取整），最多 15 秒。目标附近的分镜按视频模型实际支持的档位就近排时，保留镜序和换场切点。模型请求合计以目标加浮动量为上限。模型或分段档位冲突时保留已生成的分镜稿。「重试全部失败」按当前设置复用本集可用的分镜结果及原分镜订单。
 
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /dramas?page&pageSize&q&status` | 作品列表：只含自动制作短剧；`q` 按作品名搜索，`status` 为 draft/running/paused/completed。每项含状态、集数、完成数、最多 4 张角色参考图拼封面、风格、画幅、已用积分与更新时间；`statusCounts` 给出各状态总数（`all` 为全部） |
 | `GET /dramas/asset-schemes` | 参考图方案目录：定妆照、三视图设定板、四格资产板的默认提示词、画幅与版式说明，场景默认提示词，以及角色/场景可用变量；道具参考图使用固定模板 |
 | `GET /dramas/models` | text / image / video 三类平台模型：`options` 为可由服务端独立执行的模型及默认选择，视频模型附 `maxVideoSeconds`（单次最长秒数，也是剧情段时长上限）、`minReferenceImages`（模型要求的最少参考图数，含首帧；不强制时不返回，发不出这么多张参考图的剧情段在预演中写明原因、不提交）、`tailFrameChain`（支持图生视频，可尾帧续接；不支持时不返回该字段）、`videoRatios`（能准确给出的作品画幅，见“剧情段视频画面”）与 `generateAudio`（是否同步生成对白与音效；`false` 的模型可选，但段视频没有声音），图片模型附 `imageResolutions`（可指定的参考图分辨率档位）、`defaultImageResolution` 与 `imageRatios`（能按默认档位准确出图的参考图画幅）；给不出 16:9 横版尺寸的图片模型进入 `unavailable`（场景与道具参考图固定 16:9）；`unavailable` 为平台目录里有、但短剧用不了的模型及 `reason`（例如视频模型一个作品画幅都给不出、未声明时长或既不支持参考图生视频也不支持文生视频），前端置灰展示；只给得出部分画幅的视频模型留在 `options`，由前端按作品画幅置灰。默认视频模型取第一个能按 9:16 尾帧续接、且不强制参考图的模型；只有强制参考图的模型可选时才用它，都没有就留空，不再退回第一个模型。视频模型先按纯文本入口匹配，因缺参考图不匹配时再按一张参考图匹配，所以只做参考图生视频的模型也会出现在 `options`。参考图走文生图，不再要求图片模型支持参考图输入 |
-| `POST /dramas/estimate` | 按章节数、字数与设置估算集数、镜头数、剧情段视频数、参考图数与费用区间（基于真实报价，含重试余量）；`episodeMode=chapter` 时集数等于章节数 |
+| `POST /dramas/estimate` | 与新建作品共用默认制作参数。按章节数、字数、当前模型档位与报价预估集数、镜头数、剧情段视频数、参考图数和费用。按章分集时按 `chaptersPerEpisode` 分组，只在模型分集时计入分集规划调用。 |
 | `POST /dramas` | 一次性创建作品、写入原文与制作设置；`start=true` 立即进入自动制作。`sourceFormat` 为 `novel`（默认）/ `script` / `storyboard`；分集方式写在 `settings.episodeMode`（`auto` 模型分集 / `chapter` 按章分集，顶层 `episodeMode` 只在设置里没写时使用）与 `settings.chaptersPerEpisode`（按章分集时每 1–12 章一集，默认 1），剧本与分镜总是每章一集。按章分集时建档即写好各集、不经过分集规划，合并后单集原文 ≤ 4 万字。任何分集方式下单章都 ≤ 1.2 万字（剧本提示词每章读取上限，超出会丢台词，所以直接拒绝）。请求体上限 32 MiB，单章 ≤ 6 万字，全书 ≤ 600 万字。`selectedChapters`（章节下标数组，从 0 起）只让这些章节先加入制作：资产提取、分集规划与改编都只读选中的章节，按章分集时不相邻的章节不合进同一集；其余章节原文照常保存为预留章节（`project_units.status=reserved`），1.2 万字上限在加入制作时才检查；不传表示全部章节 |
-| `GET /dramas/:id` | 制作台摘要：控制面状态、每集按剧情段聚合的进度 `stats`（`segments`、`promptReady`、`videoReady`、`failed`）、队列计数、待处理收件箱。`cast_failed` 的 `castKind` 为 character/prop/scene；`segment_failed` 带 `episodeNumber`、`segmentIndex` 与失败环节 `media`（prompt/video） |
+| `GET /dramas/:id` | 制作台摘要包含控制面状态、每集剧情段进度 `stats`（`segments`、`promptReady`、`videoReady`、`failed`）、队列计数和待处理收件箱。`production.nextAction` 给出 `action`、`reason`、可选的 `nextEpisodeId` / `nextEpisodeNumber`、`requiresConfirmation`、`recoverableCount`、`failedCount` 与 `awaitingMediaCount`。`action` 为 `start`、`resume`、`release_media`、`review`、`edit_final`、`retry_failed`、`wait`、`complete` 或 `blocked`。`cast_failed` 的 `castKind` 为 character/prop/scene。`segment_failed` 带 `episodeNumber`、`segmentIndex` 与失败环节 `media`（prompt/video）。 |
 | `PATCH /dramas/:id/settings` | 修改单集时长（30–1200 秒）、分镜规则 `storyboard`（`segmentMode` auto/fixed/range、`segmentSeconds`、`segmentMinSeconds`、`segmentMaxSeconds`、`pacing`、`dialogue`、`transition`、`transitionMs`、`performance`、`cameraMotion`）、视频提示词技能 `promptSkill`（`{ skillId, skillName, path }`，有效登录用户可选择可见且启用的技能；权限不足返回 403，其他不可读错误返回 400；传空 `skillId` 清除）、资产提取与分镜拆分技能 `bibleSkill` / `scriptSkill`（同格式）、视频分辨率 `videoResolution`（空为模型默认）、每段最多参考图 `referenceLimit`（0–20，0 为按视频模型上限，只约束自动取参考图的段）、审阅方式、生成节奏、参考图方案、模型、并发与预算；分集方式 `episodeMode` / `chaptersPerEpisode` 只能在分集完成（`planDone`）前修改，只影响还没分集的章节，改成按章分集后下一轮调度直接把剩余章节分组建集、在途的模型规划作废；开工后不能修改画幅；画幅只接受 9:16 / 16:9 / 1:1 / 3:4 / 4:3（创建作品同样，未知值返回 400，不再改成 9:16），视频模型给不出作品画幅时返回 400；提示词包含未知变量时返回 400 |
 | `GET /dramas/:id/draft` · `PUT /dramas/:id/draft` | 草稿回填与重存。`GET` 返回 `{ projectId, name, sourceFormat, settings, budgetMicrocredits, selectedChapters, chapterCount, form: { sourceText, styleId } }`；作品不是草稿或没有保存表单时返回 400。`PUT` 请求体同 `POST /dramas`，整体替换名称、原文章节、选章、设置与预算，`start=true` 时替换后直接开工；作品已开工返回 400，名称与其他作品重复返回 409。`POST /dramas` 在 `start=false` 时可带 `draft: { sourceText, styleId }`，作品列表项与 `production` 的 `hasDraftForm=true` 表示打开时回到创建页（`/projects/new?draft=<id>`）。保存草稿时请求体还带一份原始正文，`POST /dramas` 与 `PUT /dramas/:id/draft` 的请求体上限为 64 MiB |
 | `POST /dramas/:id/media/release` | 手动模式下放行生成：`target=assets` 只生成参考图，`episodes`（配合 `episodeIds`，最多 500）生成指定集的参考图与剧情段视频，`all` 全部开始 |
-| `POST /dramas/:id/start` · `/pause` · `/retry-failed` | 继续 / 暂停 / 把失败的参考图、段提示词与段视频重新排队，返回 `{ segments, casts }` |
+| `POST /dramas/:id/start` · `/pause` | 继续或暂停制作 |
+| `POST /dramas/:id/retry-failed` | 重试全剧失败项，包含参考图、段提示词、段视频和剧集错误。返回 `{ segments, casts }` |
+| `POST /dramas/:id/retry-failed/:scope` | `images` 只重试失败参考图，`videos` 只重试失败分镜视频，`all` 等同全剧重试。返回本次实际提交的 `{ segments, casts }`。分类没有失败项时返回零并保持制作状态 |
 
-暂停或已完成的作品仍会回收已派发任务的结果（段视频入库、抽尾帧、参考图），只是不再派发新工作；抽尾帧前读取段视频超过 3 分钟按“后处理失败”处理，可调用 `reprocess`。
+暂停或已完成的作品仍会回收已派发任务的结果，包括段视频入库、抽尾帧和参考图回写。抽尾帧前读取段视频超过 3 分钟按“后处理失败”处理，可调用 `reprocess`。
 
-显式要求产出的操作（`retry-failed`、`media/release`、`approve`、`rescript`、`segments/prompts`、`segments/generate`、`cast/:castId/regenerate`）在作品暂停或已完成时会按 `start` 的同一套校验（模型可用、预算未超）恢复制作；校验不通过返回 400，已写入的请求保留，处理后点继续即可。只改内容的操作（改镜头脚本、改设定文字）不恢复暂停中的制作。
-| `GET /dramas/:id/jobs?limit` | 最近的调度工作（类型、状态、错误、实际花费、重试次数、入队/开始/结束时间） |
+制作台摘要的 `workflow` 同时返回 `phase`、`phaseLabel`、`progress`、完成集数与总集数、队列和待处理计数，以及 `steps`。四步按 `script`、`prompts`、`media`、`final` 排列，`progress` 按各步已完成集数占总工序数计算。`workflow.primaryAction` 与 `production.nextAction` 表达同一个动作。`review` 指向目标集，核对段提示词时还携带从 0 起的 `nextSegmentIndex`。这时收件箱的 `review` 项带有 `media=prompt` 与 `segmentIndex`。每集只列出首个待核对段，处理后刷新可见下一段。
+
+提示词任务成功返回空文本或过短正文时，作业在段版本与原任务绑定同时匹配时重新排队一次。队列详情的 `attempts` 以 `auto_rewrite` 记录原因，原文本任务保留其实际费用。超长正文走既有的限次精简，生成任务本身失败时保留上游原因。
+
+摘要的 `inboxRetryCounts.images` 和 `inboxRetryCounts.videos` 分别统计全剧失败参考图和失败分镜视频，包含收件箱明细上限以外的项目。按类别重试保留其他类别的失败状态。上游已成功的结果优先恢复回写。
+
+暂停作品时，`segments/prompts` 和 `segments/generate` 只派发 `segments` 中选定剧情段的提示词或视频作业。作品保持暂停，各集保留原有的媒体放行状态。尾帧续接模式下，如果上一段的尾帧尚未就绪，所选段等待该尾帧。用户可另行选择上一段生成。
+
+`retry-failed` 及分类重试、`media/release`、`approve`、`rescript`、`cast/:castId/regenerate` 在作品暂停或已完成时按 `start` 的同一套校验（模型可用、预算未超）恢复制作。校验不通过返回 400，已写入的请求保留，处理后点继续即可。只改内容的操作（改镜头脚本、改设定文字）保留暂停状态。
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| `GET /dramas/:id/jobs?limit` | 调度工作（类型、状态、错误、实际花费、重试次数、入队/开始/结束时间）。优先返回仍活跃的作业。`cancelable` 表示当前可撤出队列。 |
 | `GET /dramas/:id/jobs/:jobId` | 单项工作详情：历次提交（最新在前），每次含任务状态、模型、请求参数白名单（尺寸、时长、是否同步生成声音等，不含渠道配置）、提示词、错误、花费与产出资源；只限作品所有者 |
-| `GET /dramas/:id/episodes/:episodeId` | 单集详情：镜头脚本、剧情段、改编来源章节、进行中的工作与 `scriptJob`。有镜头且原文章节不与其他集共用时附 `dialogueCheck`（`sourceLines` 原文台词句数、`missingCount`、`missing` 最多 30 句没有逐字出现在镜头台词里的原文台词；只比较文字与数字，按标点拆到多个镜头不算缺失）。每个剧情段含 `videoPrompt`（生效内容，手动改写优先）、`generated`、`custom`、`promptStatus`、`videoStatus`、`videoResourceId`、`tailFrameResourceId`、`videoModel`、`promptJob` / `videoJob`，以及 `request`：生成本段视频时实际发送的生成方式 `operation`、秒数、模型上限、作品画幅 `aspectRatio` 与实际画面参数（`size` 或 `resolution`，见“剧情段视频画面”）、是否同步生成声音 `generateAudio`、首帧（`firstFrameResourceId`，上一段未生成时 `firstFramePending=true`）、参考图列表（编号、类型、名称、资源、是否随请求发送）、追加在提示词开头的 `header` 与限制说明 `warning`（模型不支持参考图生视频、退到文生视频时写明“只按文字设定”；给不出作品画幅时写明原因）；与提交时同一函数计算 |
+| `POST /dramas/:id/jobs/:jobId/cancel` | 作品所有者可撤出尚未派发的作业，或已绑定但仍在下游队列且未向上游提交的生成任务。撤出后释放关联任务冻结的积分，返回 `status=canceled` 的作业并保留历史。作业已离开队列时返回 409 `drama_job_not_cancelable`。 |
+| `GET /dramas/:id/episodes/:episodeId` | 单集详情：镜头脚本、剧情段、改编来源章节、进行中的工作与 `scriptJob`。有镜头且原文章节不与其他集共用时附 `dialogueCheck`。`sourceLines` 按原文出现次数计数，`missingCount` 和 `missing` 给出按顺序及明确说话人未匹配的句数和前 30 句。核对忽略标点与空白，支持角色别名及同一说话人的跨镜拆句。原分镜无法核对时 `issue` 说明原因。每个剧情段含 `videoPrompt`（生效内容，手动改写优先）、`generated`、`custom`、`promptStatus`、`videoStatus`、`videoResourceId`、`tailFrameResourceId`、`videoModel`、`promptJob` / `videoJob`，以及 `request`：生成本段视频时实际发送的生成方式 `operation`、秒数、模型上限、作品画幅 `aspectRatio` 与实际画面参数（`size` 或 `resolution`，见“剧情段视频画面”）、是否同步生成声音 `generateAudio`、首帧（`firstFrameResourceId`，上一段未生成时 `firstFramePending=true`）、参考图列表（编号、类型、名称、资源、是否随请求发送）、追加在提示词开头的 `header` 与限制说明 `warning`（模型不支持参考图生视频、退到文生视频时写明“只按文字设定”；给不出作品画幅时写明原因）；与提交时同一函数计算 |
 | `POST /dramas/:id/episodes` | 新增一集 `{ title, text, sourceFormat, anchorEpisodeId?, position? }`：原文直接成为新的一集（≤ 1.2 万字），已有集的内容不受影响。不传 `anchorEpisodeId` 时追加到末尾；传了按 `position`（`before` / `after`）插到那一集之前或之后，后续集号顺延，新原文插到锚点集章节的前后，之后的章节与造型默认适用章节号一起后移。标题留空时取“第 N 集”，集号顺延时仍是默认标题的集与以“第 N 集”开头的作业标签一起改号。仍有章节等待分集规划、`position` 无效时返回 400，锚点集不存在返回 404。插入期间持有调度循环的作品租约，最多等 10 秒，拿不到返回 409。已完成的作品回到制作中，暂停中的保持暂停。返回新集详情 |
 | `DELETE /dramas/:id/episodes/:episodeId?confirm` | 删除一集：镜头、剧情段、段视频与成片的版本记录和本集调度作业一并删除，后续集号前移一位（默认标题与作业标签同步改号）；只属于这一集的章节退回预留状态（原文保留，可在原著目录重新加入制作），规划游标按已加入制作的章节数重算。本集生成过视频（成片、当前段视频、段视频或成片的历史版本、成功的段视频或合成作业）时 `confirm` 必须是“第 N 集”（不计空白），缺少或不一致返回 409 `drama_episode_confirm_required`，`details.confirmText` 是当前应输入的文字。仍有已提交的生成任务在进行时返回 409；作品只剩这一集或仍有章节在分集规划时返回 400。删除期间持有调度租约，规则同插入。返回 `{ deleted: true }` |
 | `PATCH /dramas/:id/episodes/:episodeId` | `{ title?, sourceFormat? }` 修改集标题或素材类型；素材类型在下次重新改编时生效，不递增集版本 |
-| `POST /dramas/:id/episodes/:episodeId/approve` · `/rescript` | 确认本集提示词（样片模式下确认第 1 集样片）/ 重新改编本集 |
-| `POST /dramas/:id/episodes/:episodeId/compose` | 手动拼接本集当前有资源的 `ready`、`stale` 段，按段序和视频时长紧接；未就绪段跳过，零段可用时拒绝。同一集版本合成中重复请求不重复排队，暂停的作品不恢复模型生成。单集详情的 `composeJob` 返回最近的手动作业；缺段或使用旧版时成片仍可预览、下载，但不算全段就绪。 |
+| `POST /dramas/:id/episodes/:episodeId/approve` · `/rescript` | 确认本集提示词（样片模式下确认第 1 集样片）/ 重新改编本集。分镜重写失败且原有提示词全部就绪时，可用 `{ useExistingPrompts: true, revision }` 确认沿用现有分镜和提示词。保留段视频、旧作业记录和原有生成放行状态。本集版本变化返回 409。 |
+| `POST /dramas/:id/episodes/:episodeId/rewrite` | 用 `{scope, revision, script?, prompt}` 排队重做本集文字，返回最新单集详情。`storyboard_and_prompts` 传 `script` 和 `prompt`，`prompts` 只传 `prompt`。每个步骤传 `{model, skill?}`，`model` 取当前账号可用的文本模型，`skill` 省略或为 `null` 时使用内置写法。配置仅用于本次重跑。`episode.rewriteReviewRequired` 标记本集需要确认出片。暂停或已完成的作品只派发本次文字作业，确认本集后可另行继续制作。 |
+| `PUT /dramas/:id/episodes/:episodeId/final` | 浏览器本机导出后，用户可选择上传，再以 `{ resourceId, revision }` 登记本人的 MP4。`render` 表示待本机合成，作品可返回 `edit_final` 与目标集。`render` 或 `done` 的集可保存成片。保存原子追加历史版本、更新成片引用和资源时长、递增版本，返回更新后的集。版本冲突返回 409。已有 `composeJob` 供查看历史记录。 |
 | `POST /dramas/:id/episodes/:episodeId/segments/prompts` | `{ segments: number[] }` 让文本模型（重新）撰写这些剧情段的完整视频提示词，正在撰写的段跳过；返回 `{ queued }` |
 | `PATCH /dramas/:id/episodes/:episodeId/segments/:index` | 保存剧情段视频提示词改写 `{ videoPromptOverride }`，最多 12000 字，空串恢复为模型撰写的版本；正文里的参考图引用统一写作“参考图N”（“@参考图N”“参考图 N”保存时归一，模型撰写的提示词同样归一）。段视图 `request.unknownReferences` 列出正文里编号超出本段参考图数量的引用，此时 `request.warning` 说明原因，生成本段视频被拒绝；本段与后续已生成的段视频标记过期。也可以 `{ referenceCastIds: string[] }` 手动指定本段参考图（本作品的设定 ID，最多 20 个，顺序即“参考图N”编号，空数组表示不发参考图），或 `{ autoReferences: true }` 恢复按镜头自动取；参考图变化时模型撰写的提示词标记过期、视频过期。段视图的 `referenceMode` 为 auto/custom，`request` 附 `referenceCapacity`（本段最多发送张数，已扣除首帧并受每段上限约束）、`modelMaxImages` 与 `referenceLimited` |
-| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。提示词缺失或过期、视频正在生成时返回 400；样片模式下第 1 集样片确认前，其他集返回 400。段按顺序提交，第 2 段起等上一段最后一帧 |
-| `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | 重新处理已生成、但结果回写（如抽尾帧）失败的段视频：只重放最近一次已成功的生成任务结果，不重新调用模型、不重复扣费，返回 `{ reprocessing: true }`。段视频不是 failed、没有已入库视频或最近一次作业不可重放时返回 400。段视图的 `videoReprocessable` 为 true 时可调用 |
+| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。`onlySelected=true` 仅放行指定段及所需参考图。请求段缺少可用提示词或视频正在排队或生成时返回 400。样片模式下第 1 集样片确认前，其他集返回 400。尾帧续接模式从第 2 段起等待上一段最后一帧。返回 `{ queued }` |
+| `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | 段视频已生成、结果回写（如抽尾帧）失败时，只重放该段最近一次已成功的生成结果，沿用原订单。作品暂停时也可重处理该段。返回 `{ reprocessing: true }`。段视频不是 failed、没有已入库视频或最近一次作业不可重放时返回 400。段视图的 `videoReprocessable` 为 true 时可调用 |
 | `POST /dramas/:id/shots/:shotId/insert` · `DELETE /dramas/:id/shots/:shotId` | `{ position: "before" \| "after" }` 在镜头前后插入空镜头（沿用场景与出场角色、归入同一剧情段，本段合计不能超过视频模型单次上限）/ 删除镜头（剧情段唯一的镜头不能删）；本段提示词与视频标记过期 |
 | `PATCH /dramas/:id/shots/:shotId` | 修改镜头脚本：说话人、台词（≤ 500 字）、动作、景别、运镜、起幅画面、运动描述、转场、时长（1–60 秒，且本段合计不超过视频模型单次上限）；所在段的提示词改写被清空、视频标记过期；已写好的提示词标记过期，尚未写完的退回待撰写并自动按新镜头重写 |
-| `GET /dramas/:id/cast` · `PATCH /dramas/:id/cast/:castId` | 读取 / 修改角色、道具与场景设定（名称、别名、外观、声线、锁定、`imagePrompt`、`imageStyleId/imageStyleName/imageStylePrompt`）；图片提示词最多 12000 字，独立风格字段分别最多 64/120/4000 字，三项全空表示沿用作品风格 |
-| `POST /dramas/:id/cast` | 手工新增 `{ kind, name, appearance, description?, imagePrompt?, imageStyleId?, imageStyleName?, imageStylePrompt? }`，`kind=character/prop/scene`，名称 1–60 字、外观 1–1000 字；返回 `{ cast }`，保存 `imageStatus=draft`，不创建生成任务 |
+| `GET /dramas/:id/cast` · `PATCH /dramas/:id/cast/:castId` | 读取或修改名称、别名、外观、声线、锁定和图片设置。基础设定可传 `category`，空串清除，造型继承角色分类。图片提示词 `imagePrompt` 最多 12000 字，`imageStyleId/imageStyleName/imageStylePrompt` 分别最多 64/120/4000 字，三项全空表示沿用作品风格 |
+| `POST /dramas/:id/cast` | 手工新增 `{ kind, category?, name, appearance, description?, imagePrompt?, imageStyleId?, imageStyleName?, imageStylePrompt? }`，`kind=character/prop/scene` 决定生成行为，创作分类最多 32 字，名称 1–60 字、外观 1–1000 字。返回 `{ cast }`，保存 `imageStatus=draft` |
 | `POST /dramas/:id/cast/:castId/image-prompt` | `{ appearance?, imageStyleId?, imageStyleName?, imageStylePrompt? }` 根据当前外观、风格与作品参考图方案重新编排，忽略旧的自定义提示词；返回 `{ imagePrompt }`，不保存、不调用模型。造型保留身份参考说明和多视图方案；独立风格不拼入全剧的旧画风规则 |
 | `POST /dramas/:id/cast/import` | `{ sourceProjectId, castIds, matchByName?, replaceExisting? }`，选择 1–500 个基础设定，角色自动携带造型。源和目标须为当前用户不同作品，事务内复用图片/声音并建立独立目标记录和来源关系；返回 `{ imported, skipped, cast }`，计数含造型。`matchByName` 只匹配唯一同类型同名记录；默认保留目标已有图片，明确 `replaceExisting=true` 才替换并保留旧版本。重复来源默认跳过，造型章节重置不限，不提交生成任务。歧义、关联冲突或目标正在生成返回 409，`reason=drama_cast_import_conflict` |
 | `PUT /dramas/:id/cast/:castId/image` | `{ resourceId, restyleSegments, source?, taskId? }` 用当前用户已就绪的图片资源替换参考图并锁定：取消排队中的生图，写入版本记录；锁定的参考图生成剧情段视频时随请求发送，并在参考图说明里标明形象以图片为准。`source` 为 `upload`（默认）或 `canvas`（从精修画布采用），`taskId` 是产出这张图的画布任务，校验属于当前用户且结果包含该资源，否则忽略。同一资源已是当前且已锁定时不重复写版本，返回 `unchanged: true`。返回 `{ cast, affectedSegments, unchanged? }` |
@@ -1244,12 +1297,12 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 | `POST /dramas/:id/cast/regenerate-all` | 按当前参考图方案重做某一类（`kind` 为 character/prop/scene）全部未锁定的参考图，可选 `restyleSegments` |
 | `GET /dramas/:id/canvas` | 作品的精修画布：`canvasId` 为最近更新的关联画布（`canvas_projects.project_id` 等于作品 ID），没有时为空串，由前端新建画布并写入关联；`canvasCount` 为关联画布数 |
 | `POST /dramas/:id/canvas-assets` | `{ resources: [{ resourceId, title?, category? }] }`（1–64 项）为投送到画布的短剧媒体登记素材记录：画布保存要求媒体节点由当前用户的素材引用资源。素材 ID 由资源确定（`drama-<resourceId>`），同一资源只登记一次，只建素材入口不复制媒体。不存在、未就绪或不是图片/视频的资源跳过、不让整批失败；返回 `{ assets: [{ resourceId, assetId }] }`，缺少的资源由前端决定是否中止投送 |
-| `GET /dramas/:id/takes?ownerId&kind` | 版本记录：`kind` 为 `cast`（`ownerId` 是设定 ID）、`video`（剧情段 ID）或 `final`（集 ID），最多 50 条、新版本在前。每条含 `version`、`resourceId`、`taskId?`、`prompt`（截 300 字）、`durationMs?`、`createdAt`、`current`，以及来源 `source`：`pipeline` 流水线生成、`upload` 制作台上传、`canvas` 从精修画布采用（按产出任务所属的画布或采用标记判断，不新增列）。同时返回对象当前的 `currentResourceId` |
+| `GET /dramas/:id/takes?ownerId&kind` | `kind` 为 `cast`（设定 ID）、`video`（剧情段 ID）或 `final`（集 ID），最多返回 50 条版本记录，新版本在前。每条含 `version`、`resourceId`、`taskId?`、`prompt`（截 300 字）、素材时长 `durationMs?`、`createdAt`、`current` 及 `source`（`pipeline` 流水线生成、`upload` 制作台上传、`canvas` 从精修画布采用）。视频版本可带剪辑出点 `contentDurationMs`。同时返回 `currentResourceId`，同一资源的不同剪辑版本按 `current` 区分。 |
 | `PUT /dramas/:id/episodes/:episodeId/segments/:index/video` | 把精修画布上的视频采用为剧情段当前视频：`{ resourceId, taskId?, cascade, expectedRevision? }`。资源必须属于当前用户且是已就绪的视频；`expectedRevision` 与段版本不符返回 409 `drama_segment_changed`。写入在一个事务里完成：新增版本记录、按段版本 CAS 改写视频并递增版本（调度中在途的生成结果因版本不符只进版本库，不覆盖采用的视频），取消本段排队中的重新生成，已有成片标记过期，已完成或正在合成的集退回视频阶段。默认只换本段；`cascade=true` 时后续已有视频的段重新排队生成（首帧换成新视频的尾帧），并按 `start` 的校验恢复制作，被拒原因放在 `resumeError`。写入后在请求内抽尾帧并按实际时长校准 `videoSeconds`，失败时段标记 failed 并写明原因（`videoError`），超时由调度循环补做（`tailPending`）。返回 `{ adopted, unchanged?, requeued, paused, tailPending?, tailError?, videoError?, videoSeconds?, resumeError? }` |
 | `GET /dramas/:id/chapters` | 原著目录 `{ chapters }`：全部章节（含预留章节）的 `id`、`title`、`position`、`wordCount`，`reserved=true` 表示尚未加入制作，`episodeNumber` 是使用这一章的第一集；不含原文。摘要里的 `production.chapterCount` / `wordCount` 只统计已加入制作的章节，`reservedChapterCount` / `reservedWordCount` 统计预留章节 |
 | `POST /dramas/:id/chapters/produce` | `{ chapterIds, chaptersPerEpisode? }` 把预留章节加入制作：按章节顺序每 1–12 章建成一集（不传沿用作品的按章分集设置，没有则每章一集；不相邻的章节不合并），集号接在现有分集之后，规划游标推到已加入制作的章节数，返回 `{ episodeIds }`。章节已在制作中、单章超过 1.2 万字、合并后单集超过 4 万字或仍有章节在分集规划时返回 400。已完成的作品回到制作中，暂停中的保持暂停；新章节里出现的角色、道具与场景在写剧本时即时建档 |
 | `GET /dramas/:id/chapters/:chapterId` · `PATCH …` | 读取单章原文 / 修改原文 `{ title?, text? }`（不能超过 1.2 万字与原字数中的较大值）；已写好的剧本不自动重写，需再调用 `rescript` |
-| `POST /dramas/:id/episodes/:episodeId/jianying-draft` | 导出剪映专业版草稿，表单字段 `draftRoot`（用户本机剪映草稿目录的绝对路径，macOS 或 Windows 格式，≤ 400 字）与 `captions=1`（附带台词字幕轨）。校验通过后流式返回 ZIP（`application/zip`，`zip.Store`），校验失败返回标准业务信封。包内唯一顶层目录即草稿文件夹，含 `draft_content.json` 与内容相同的 `draft_info.json`、`draft_meta_info.json`、`materials/` 下按段顺序排列的段视频、首段尾帧转成的 `draft_cover.jpg`、`台词字幕.srt` 与 `导入说明.txt`。素材按 `draftRoot/草稿名/materials/…` 写成绝对路径，解压到该目录后剪映可直接打开；主轨按段视频实际时长首尾相接，字幕按镜头时长占比估算。只导出 ready 或 stale 且有视频资源的段，其余写进导入说明；一个都没有时返回 400。 |
+| `POST /dramas/:id/episodes/:episodeId/jianying-draft` | 导出剪映专业版草稿，表单字段 `draftRoot`（用户本机剪映草稿目录的绝对路径，macOS 或 Windows 格式，≤ 400 字）与 `captions=1`（附带台词字幕轨）。校验通过后流式返回 ZIP（`application/zip`，`zip.Store`），校验失败返回标准业务信封。包内唯一顶层目录即草稿文件夹，含 `draft_content.json` 与内容相同的 `draft_info.json`、`draft_meta_info.json`、`materials/` 下按段顺序排列的段视频、首段尾帧转成的 `draft_cover.jpg`、`台词字幕.srt` 与 `导入说明.txt`。素材按 `draftRoot/草稿名/materials/…` 写成绝对路径，解压到该目录后剪映可直接打开。主轨按各段视频记录的正片时长相接，缺省按素材时长。素材文件保留全长，字幕按镜头时长占比排入主轨范围。只导出 ready 或 stale 且有视频资源的段，其余写进导入说明。无可用视频时返回 400。 |
 | `POST /dramas/:id/asset-package` | 打包资产：表单字段 `episodeId`（可重复，最多 500，只能是已拆出分镜的集）、`media=1`（设定参考图、角色声音样本、段视频与成片）、`prompts=1`（`设定/设定提示词.md` 与每集 `提示词.md`，并写入清单的提示词字段），两者至少一项。全剧设定总会打包。根目录 `资产清单.json` 的 `format` 为 `yingce.drama-asset-package`、`version` 为 1，记录作品名与画幅、设定（类型、名称、别名、外观、简介、造型名、文件路径、参考图提示词）、所选各集的剧情段（段号、标题、秒数、视频路径、生效提示词）与镜头。合计超过 8 GB 返回 400。导入在浏览器完成：读取清单与图片后调用现有的设定参考图、设定、镜头与剧情段接口写入当前作品，不新增导入接口。 |
 
 两个导出接口只读取已有资源，账号超出存储容量进入只读时仍可调用；`draftRoot` 走表单 POST，不进入访问日志的 URL。
@@ -1277,6 +1330,8 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 视频插件在 `contributes.providers[].videoReferences` 声明参考图布局 `layout` 和编号模板 `token`。`{n}` 从 1 开始。显式 token 布局从实际媒体项读取标识。可选的 `models` 指定已核对的工作流 ID 和图片上限。`maxImagesByOperation` 在声明时列出各生成方式的图片上限，数值表示张数，`null` 表示由模型配置决定，未列出的方式没有图片槽位。预演和准入取协议上限与渠道模型上限中较小的值。带编号的短剧请求须有适用的编号合同，导出的任务和编辑正文仍使用逻辑编号。
 
+支持普通图片附件的插件可以省略 `videoReferences`。此时段预演返回 `request.referenceAttachmentsOnly: true`，`references[].sent` 标出实际随段发送的图片。制作台和 AI 撰稿按人物、造型、场景或道具名称描述画面。正文已有「参考图N」时，预演会列出需要改写的引用。Bobby 异步视频协议 1.1.0 走这条路径，按选图顺序把普通附件写入 `reference_images`。
+
 - AutoDL 的 `minimax_h3_zm_u30`、`minimax_h3_zm_u24` 和 `minimax_h3_zm_u08` 支持 9 个图片槽位，`minimax_h3_z0902` 和 `minimax_h3_z0903` 支持 6 个。实际请求的 `ref_image_0` 对应提示词里的 `@图片1`，独立音频字段不占图片编号。其他工作流可继续通过原有方式调用，含逻辑参考图的短剧须先声明该工作流的编号规则。
 - `newapi` 的标准图生视频使用单个 multipart `input_reference` 文件。支持兼容扩展的网关在渠道模型开启 `reference_to_video` 后，多张图片按顺序写入 `input_reference[]`，单张仍写入 `input_reference`。渠道只接受标准单图时，应使用图生视频模式。真实上游是否接受数组以该网关为准。
 - WAN 拼车协议按上传 ID 核对 `media[].token`。MINI1 和 MaxForAI 分别使用 `@ImageN` 和 `@imageN`。KM、Rolldek、Lxmone WAN 混合首尾帧时须使用纯参考图模式才能核对编号。
@@ -1293,9 +1348,15 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 
 提示词长度：剧情段请求预演 `request.promptMaxChars` 是视频模型的提示词上限（含开头的参考图说明）。撰写段提示词时，正文上限 = 模型上限 − 当前参考图说明 − 2，写作目标再留一成余量；结果超出正文上限时同一作业自动提交精简任务（最多 2 次，保留镜头、时间码、台词与参考图编号），仍超长时保存这一版并让本段提示词失败。提交视频前再核对一次：模型撰写的版本超长（换了上限更小的模型，或参考图说明变长）时退回待撰写并按当前上限重写，不截断；手动改写的版本超长时本段视频失败并写明字数。
 
-段提示词写法：`settings.storyboard.performance`（表演强度）与 `cameraMotion`（运镜动感）都是 1–10 的整数，缺省或 0 按 5，超出范围夹到 1–10。提示词写入档位与刻度两端，并按 1–2 / 3–4 / 5–6 / 7–8 / 9–10 五段给出具体要求（表演：内敛 / 克制 / 自然 / 饱满 / 夸张；运镜：静态 / 稳定 / 标准 / 动感 / 强烈）；镜头表里的运镜词按 1–3 缓慢、4–7 按情绪、8–10 快速三组换写。不改镜头时长。尾帧续接时段末只要求末 0.5 秒动作收住、镜头停稳，不再要求整段凝固的硬定格。
+新建作品采用「自然叙事 · 智能分段」推荐的 `settings.storyboard`，包括 `segmentMode=auto`、`pacing=standard`、`dialogue=custom`、`speechRate=4`、`lineSeconds=4.5` 和 `linePauseMs=500`。标准档按平均 3.5 秒估算镜头容量，逐镜时长取决于实际行动和对白。显式指定的设置优先。历史记录缺少节奏、对白档或运镜档时，分别按原有的 `rapid`、`dense` 和 `3` 解释。
 
-文字步骤与参考图模型：`settings.models` 可选 `bibleText`（资产提取）、`scriptText`（分镜拆分）、`promptText`（视频提示词与自动精简）、`characterImage`、`propImage`、`sceneImage`，为空沿用 `text` / `image`；单独指定的模型必须在当前用户的短剧模型目录里，否则保存返回 400。`settings.bibleSkill`、`settings.scriptSkill` 与 `promptSkill` 同格式，执行该步骤时把技能文件全文交给文本模型；资产提取与分镜拆分的输出 JSON 结构不变，技能与结构冲突时以结构为准。`settings.assets.propResolution`、`sceneResolution` 分别是道具、场景参考图的分辨率档位，`resolution` 只用于角色参考图。
+段视频的 `videoDurationMs` 是素材实长。可选的 `videoContentDurationMs` 是该视频版本建议的剪辑出点。自动段稿的末镜时间码与分镜计划吻合、且模型向上取档产生余量时才记录出点。编辑器按实长限制初始出点，作者可以继续调整。生成下一段用的接戏帧取自该出点之前的最后一帧。手写段稿和未记录出点的历史视频按完整素材进入时间线，接戏帧取素材末帧。
+
+智能分段保持镜序和场界，权衡同场完整镜头组成的段长与模型向上取档产生的额外秒数，优先约 8–15 秒。单镜可超过偏好范围，仍须有能容纳它的模型档位。小说的单集时长预算优先。固定和范围模式按作者指定的档位约束执行。费用预估采用所选模型可请求的典型档位，实际段数以分镜排时为准。
+
+`performance`（表演强度）与 `cameraMotion`（运镜动感）都是 1–10 的整数，平台推荐分别采用 5 和 3，超出范围夹到 1–10。提示词按 1–2 / 3–4 / 5–6 / 7–8 / 9–10 五档给出表演和运镜要求，镜头表里的运镜词按 1–3 缓慢、4–7 按情绪、8–10 快速三组换写。下一段以本段尾帧接续时，末镜预留 0.8 秒稳定站位、持物与构图，口型、呼吸和声尾按台词时长完成。
+
+`settings.models` 可选 `bibleText`（资产提取）、`scriptText`（分镜拆分）、`promptText`（视频提示词与自动精简）、`characterImage`、`propImage`、`sceneImage`，为空沿用 `text` / `image`。单独指定的模型必须在当前用户的短剧模型目录里，否则保存返回 400。`settings.bibleSkill`、`settings.planSkill`、`settings.scriptSkill` 与 `promptSkill` 同格式。写作时按文本模型的输入预算带入所选文件及同包手册全文，超出窗口时先提交一次计费用量的文本任务，按完整目录选读原文章节。资产提取与分镜拆分按步骤规定的 JSON 结构输出。`settings.assets.propResolution`、`sceneResolution` 分别是道具、场景参考图的分辨率档位，`resolution` 只用于角色参考图。详见[平台技能策展](./skill-curation)。
 
 ### 文本步骤的思考等级
 

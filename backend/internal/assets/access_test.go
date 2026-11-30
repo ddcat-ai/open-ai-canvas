@@ -143,11 +143,12 @@ func TestResolveAccessVariantAndExpiryContract(t *testing.T) {
 func TestResolveDownloadUsesPublicCDNAttachment(t *testing.T) {
 	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	resource := testReadyResource("aliyun")
+	resource.ThumbnailStatus = model.ThumbnailStatusReady
 	setting := storage.Settings{
 		Provider: "aliyun", CDNBaseURL: "https://media.example.com",
 		Delivery: storage.DeliverySettings{CDNAuthMode: "public"},
 	}
-	access, err := ResolveAccess(resource, setting, AccessOptions{Purpose: PurposeDownload, DownloadName: "画布_镜头01.mp4"}, now, testPlatformURL(&[]ResourceVariant{}))
+	access, err := ResolveAccess(resource, setting, AccessOptions{Purpose: PurposeDownload, Variant: VariantThumbnail, DownloadName: "画布_镜头01.mp4"}, now, testPlatformURL(&[]ResourceVariant{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +159,9 @@ func TestResolveDownloadUsesPublicCDNAttachment(t *testing.T) {
 	disposition := parsed.Query().Get("response-content-disposition")
 	if access.Delivery != DeliveryCDN || access.ExpiresAt != nil || parsed.Host != "media.example.com" || !strings.HasPrefix(disposition, "attachment") || !strings.Contains(strings.ToLower(disposition), "utf-8''") {
 		t.Fatalf("download access = %#v, disposition=%q", access, disposition)
+	}
+	if access.ActualVariant != VariantOriginal || parsed.Path != "/"+resource.ObjectKey {
+		t.Fatalf("download access must use the original object: %#v", access)
 	}
 }
 
@@ -246,18 +250,116 @@ func TestResolveDisplayAccessIsStableWithinSigningWindow(t *testing.T) {
 	}
 }
 
-func TestResolveAccessAcceptsThumbnailVariantWithOriginalFallback(t *testing.T) {
+func TestResolveAccessLocalThumbnail(t *testing.T) {
+	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	for _, test := range []struct {
+		name             string
+		status           string
+		missingObjectKey bool
+		want             ResourceVariant
+		wantReason       string
+	}{
+		{name: "no thumbnail", want: VariantOriginal, wantReason: "thumbnail_not_needed"},
+		{name: "failed", status: model.ThumbnailStatusFailed, want: VariantOriginal, wantReason: "thumbnail_failed"},
+		{name: "missing original key", status: model.ThumbnailStatusReady, missingObjectKey: true, want: VariantOriginal, wantReason: "thumbnail_not_needed"},
+		{name: "ready", status: model.ThumbnailStatusReady, want: VariantThumbnail},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			resource := testReadyResource("local")
+			resource.ThumbnailStatus = test.status
+			if test.missingObjectKey {
+				resource.ObjectKey = ""
+			}
+			var variants []ResourceVariant
+			access, err := ResolveAccess(resource, storage.Settings{}, AccessOptions{Purpose: PurposeDisplay, Variant: VariantThumbnail}, now, testPlatformURL(&variants))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if access.Delivery != DeliveryLocal || access.RequestedVariant != VariantThumbnail || access.ActualVariant != test.want || access.FallbackReason != test.wantReason {
+				t.Fatalf("thumbnail access = %#v, want variant=%q reason=%q", access, test.want, test.wantReason)
+			}
+			if len(variants) != 1 || variants[0] != test.want {
+				t.Fatalf("platform URL variants = %#v, want %q", variants, test.want)
+			}
+		})
+	}
+}
+
+func TestResolveAccessRemoteThumbnail(t *testing.T) {
+	outboundtest.PublicDNS(t, "s3.amazonaws.com")
+	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	settings := storage.Settings{
+		Provider: "aliyun", Endpoint: "https://s3.amazonaws.com", Bucket: "private-bucket",
+		CDNBaseURL: "https://media.example.com", AccessKeyID: "id", AccessKeySecret: "secret",
+	}
+	options := AccessOptions{Purpose: PurposeDisplay, Variant: VariantThumbnail}
+	for _, test := range []struct {
+		name       string
+		cdnAuth    string
+		status     string
+		wantMode   DeliveryMode
+		wantReason string
+		wantPath   string
+	}{
+		{name: "CDN", cdnAuth: "public", status: model.ThumbnailStatusReady, wantMode: DeliveryCDN, wantPath: "/users/user-1/image/test.png.thumb-v1.jpg"},
+		{name: "signed origin", status: model.ThumbnailStatusReady, wantMode: DeliveryOrigin, wantReason: "cdn_auth_unconfigured", wantPath: "/users/user-1/image/test.png.thumb-v1.jpg"},
+		{name: "original origin fallback", wantMode: DeliveryOrigin, wantReason: "thumbnail_not_needed", wantPath: "/users/user-1/image/test.png"},
+		{name: "failed origin fallback", status: model.ThumbnailStatusFailed, wantMode: DeliveryOrigin, wantReason: "thumbnail_failed", wantPath: "/users/user-1/image/test.png"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setting := settings
+			setting.Delivery.CDNAuthMode = test.cdnAuth
+			resource := testReadyResource("aliyun")
+			resource.ThumbnailStatus = test.status
+			var variants []ResourceVariant
+			access, err := ResolveAccess(resource, setting, options, now, testPlatformURL(&variants))
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := url.Parse(access.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parsed.Path != test.wantPath || access.Delivery != test.wantMode || access.FallbackReason != test.wantReason || len(variants) != 0 {
+				t.Fatalf("thumbnail access = %#v, want path=%q mode=%q reason=%q", access, test.wantPath, test.wantMode, test.wantReason)
+			}
+			if test.wantMode == DeliveryOrigin && parsed.Query().Get("Signature") == "" {
+				t.Fatalf("origin thumbnail URL is unsigned: %q", access.URL)
+			}
+		})
+	}
+}
+
+func TestResolveAccessThumbnailRevisionTracksStateAndObject(t *testing.T) {
+	resource := testReadyResource("local")
+	options := AccessOptions{Purpose: PurposeDisplay, Variant: VariantThumbnail}
 	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	var variants []ResourceVariant
-	access, err := ResolveAccess(testReadyResource("local"), storage.Settings{}, AccessOptions{Purpose: PurposeDisplay, Variant: VariantThumbnail}, now, testPlatformURL(&variants))
-	if err != nil {
-		t.Fatalf("thumbnail variant must not fail (the canvas would fall back to the redirecting platform URL): %v", err)
+	revision := func() string {
+		t.Helper()
+		access, err := ResolveAccess(resource, storage.Settings{}, options, now, testPlatformURL(&variants))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return access.Revision
 	}
-	if access.RequestedVariant != VariantThumbnail || access.ActualVariant != VariantOriginal || access.FallbackReason != "thumbnail_not_ready" {
-		t.Fatalf("thumbnail access = %#v", access)
+	initial := revision()
+	resource.ThumbnailStatus = model.ThumbnailStatusFailed
+	failed := revision()
+	resource.ThumbnailStatus = model.ThumbnailStatusReady
+	ready := revision()
+	resource.ObjectKey = "users/user-1/image/replacement.png"
+	if initial == failed || failed == ready || initial == ready || ready == revision() {
+		t.Fatal("thumbnail revision must change with status and object key")
 	}
-	if len(variants) != 1 || variants[0] != VariantOriginal {
-		t.Fatalf("platform URL variants = %#v, want original", variants)
+}
+
+func TestThumbnailObjectKey(t *testing.T) {
+	if got := ThumbnailObjectKey("images/example.png"); got != "images/example.png.thumb-v1.jpg" {
+		t.Fatalf("thumbnail object key = %q", got)
+	}
+	if ThumbnailObjectKey("") != "" {
+		t.Fatal("empty object key has no thumbnail key")
 	}
 }
 

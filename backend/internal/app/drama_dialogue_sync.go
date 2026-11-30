@@ -61,7 +61,7 @@ func dramaShotPromptEdit(segment model.DramaSegment, before model.DramaShot, fie
 	if err != nil {
 		return conflict(err.Error())
 	}
-	if utf8.RuneCountInString(next) > 12000 || (maxChars > 0 && utf8.RuneCountInString(next)+headerChars > maxChars) {
+	if utf8.RuneCountInString(next) > dramaMaxSegmentPromptRunes || (maxChars > 0 && utf8.RuneCountInString(next)+headerChars > maxChars) {
 		return conflict("同步后的完整提示词超过所选模型字数上限，请精简或切换模型")
 	}
 	result["prompt_error"] = ""

@@ -41,7 +41,7 @@ function fieldLabel(key: string, nodeType: string): string {
 }
 
 function operation(value: unknown): AgentApprovalPreviewOperation | null {
-    if (value === "update_drama_shot") return value;
+    if (value === "update_drama_shot" || value === "update_drama_settings" || value === "update_channel" || value === "create_canvas" || value === "page_control") return value;
     return value === "add_node" ||
         value === "update_node" ||
         value === "connect_nodes" ||

@@ -13,6 +13,7 @@ import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { loginEventLabels, loginLogDevice, loginMethodLabels, loginSourceLabels } from "./login-log-display";
 import { LoginLogDetailDrawer } from "./login-log-detail-drawer";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import "./login-logs-page.css";
 
 export default function LoginLogsPage() {
@@ -78,60 +79,45 @@ export default function LoginLogsPage() {
     const columns: ColumnsType<LoginLog> = [
         {
             title: "时间",
-            width: 180,
-            render: (_, log) => (
-                <button type="button" className="admin-log-detail-link" aria-label={`查看登录日志 ${log.id} 详情`} onClick={() => setDetailId(log.id)}>
-                    {dayjs(log.createdAt).format("YYYY-MM-DD HH:mm:ss")}
-                </button>
-            ),
+            width: 110,
+            onHeaderCell: () => ({ "aria-sort": "descending" as const, title: "按记录时间从新到旧" }),
+            render: (_, log) => <AdminRecordTime value={log.createdAt} />,
         },
         {
             title: "用户 / 账号",
-            width: 190,
-            render: (_, log) => (
-                <div className="min-w-0">
-                    <div className="truncate font-medium">{log.displayName || log.username || "未关联用户"}</div>
-                    <div className="truncate text-xs text-foreground/50">{log.username ? `@${log.username}` : log.account || "账号未识别"}</div>
-                </div>
-            ),
+            width: 165,
+            render: (_, log) => <AdminRecordCell primary={log.displayName || log.username || "未关联用户"} secondary={log.username ? `@${log.username}` : log.account || "账号未识别"} />,
         },
         {
             title: "事件",
-            width: 160,
+            width: 140,
+            render: (_, log) => <AdminRecordCell primary={<AdminFieldTag>{loginEventLabels[log.event]}</AdminFieldTag>} secondary={log.source === "registration" ? loginSourceLabels[log.source] : loginMethodLabels[log.method]} />,
+        },
+        {
+            title: "结果",
+            width: 180,
             render: (_, log) => (
-                <div>
-                    <div>{loginEventLabels[log.event]}</div>
-                    {log.source === "registration" ? <div className="text-xs text-foreground/50">{loginSourceLabels[log.source]}</div> : null}
-                </div>
+                <AdminRecordCell primary={<AdminStatusBadge label={log.result === "success" ? "成功" : "失败"} tone={log.result === "success" ? "success" : "error"} />} secondary={log.result === "failed" && (log.message || log.reason || "未记录原因")} />
             ),
         },
-        { title: "登录方式", width: 165, render: (_, log) => loginMethodLabels[log.method] },
-        { title: "结果", width: 92, render: (_, log) => <AdminStatusBadge label={log.result === "success" ? "成功" : "失败"} tone={log.result === "success" ? "success" : "error"} /> },
-        { title: "IP", dataIndex: "ip", width: 175, render: (value: string) => <span className="break-all font-mono text-xs">{value || "未记录"}</span> },
+        { title: "IP", dataIndex: "ip", width: 150, ellipsis: true, render: (value: string) => <code title={value}>{value || "未记录"}</code> },
         {
             title: "浏览器 / 系统",
             width: 190,
             render: (_, log) => {
                 const device = loginLogDevice(log.userAgent);
-                return (
-                    <div>
-                        <div>{device.browser}</div>
-                        <div className="text-xs text-foreground/50">{device.os}</div>
-                    </div>
-                );
+                return <AdminRecordCell primary={device.browser} secondary={device.os} />;
             },
         },
         {
-            title: "失败原因",
-            width: 250,
-            render: (_, log) =>
-                log.result === "failed" ? (
-                    <div className="line-clamp-2" title={log.message}>
-                        {log.message}
-                    </div>
-                ) : (
-                    <span className="text-foreground/35">—</span>
-                ),
+            title: "操作",
+            width: 76,
+            align: "right",
+            render: (_, log) => (
+                <Button size="small" aria-label={`查看登录日志 ${log.id} 详情`} onClick={() => setDetailId(log.id)}>
+                    查看
+                </Button>
+            ),
         },
     ];
 
@@ -211,7 +197,7 @@ export default function LoginLogsPage() {
                     )
                 }
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} onChange={(next, size) => update({ page: next, pageSize: size })} />}
-                table={{ rowKey: "id", dataSource: logs, columns, loading, pagination: false, scroll: { x: 1400 }, size: "small" }}
+                table={{ rowKey: "id", dataSource: logs, columns, loading, pagination: false, scroll: { x: 1011 }, size: "small" }}
             />
             <LoginLogDetailDrawer id={detailId} onClose={() => setDetailId(null)} />
         </AdminPageFrame>
