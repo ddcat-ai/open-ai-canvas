@@ -513,6 +513,7 @@ func migrations() []tableMigration {
 		migrateTable[model.CloudAgentExecution]("cloud_agent_executions"),
 		migrateTable[model.CloudAgentEventRecord]("cloud_agent_event_records"),
 		migrateTable[model.CloudAgentMessageRecord]("cloud_agent_message_records"),
+		migrateTable[model.CloudAgentHistoryArchive]("cloud_agent_history_archives"),
 		migrateTable[model.CloudAgentCanvasMutation]("cloud_agent_canvas_mutations"),
 		migrateTable[model.CloudAgentResourceLease]("cloud_agent_resource_leases"),
 		migrateTable[model.CloudAgentPiSession]("cloud_agent_pi_sessions"),

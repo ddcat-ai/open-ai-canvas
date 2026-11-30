@@ -11,6 +11,7 @@ for (const [key, value] of Object.entries({
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
     Element: dom.Element,

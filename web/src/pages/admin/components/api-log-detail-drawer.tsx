@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Alert, App, Button, Input, Modal, Skeleton, Tabs, Typography } from "antd";
+import { Alert, App, Button, Input, Skeleton, Tabs, Typography } from "antd";
 import { AdminEmpty, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import { AdminDrawer } from "@/pages/admin/ui/overlays";
 import { Check, ChevronRight, Copy, Link2, RefreshCw, Save } from "lucide-react";
@@ -10,8 +10,7 @@ import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecov
 import { ApiLogGenerationContent } from "./api-log-generation-content";
 
 export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: string | null; onClose: () => void; onLogUpdated?: (log: ApiCallLog) => void }) {
-    const { message } = App.useApp();
-    const [recoveryModal, recoveryModalHolder] = Modal.useModal();
+    const { message, modal } = App.useApp();
     const [log, setLog] = useState<ApiCallLog | null>(null);
     const [loading, setLoading] = useState(false);
     const [querying, setQuerying] = useState(false);
@@ -108,7 +107,7 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
             return;
         }
         const charge = refundedBilling === "charge";
-        recoveryModal.confirm({
+        modal.confirm({
             getContainer: false,
             title: charge ? "恢复作品并补扣积分？" : "恢复作品并免除扣费？",
             content: charge ? `原订单已退回 ${formatCredits(log.billingReservedMicrocredits)} 积分预授权。作品保存成功后会从用户可用余额补扣，余额不足时会变为负数。` : "原订单保持已退回状态，作品保存成功后不再扣费。",
@@ -151,7 +150,6 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
             ) : (
                 <AdminEmpty size="compact" title="没有请求详情" />
             )}
-            {recoveryModalHolder}
         </AdminDrawer>
     );
 }

@@ -138,9 +138,7 @@ export default function AgentLessonsPanel() {
             title: "操作",
             key: "actions",
             width: 72,
-            render: (_, record) => (
-                <Button size="small" danger icon={<Trash2 className="size-3.5" />} aria-label={`删除 ${record.topic}`} onClick={() => remove(record)} />
-            ),
+            render: (_, record) => <Button size="small" danger icon={<Trash2 className="size-3.5" />} aria-label={`删除 ${record.topic}`} onClick={() => remove(record)} />,
         },
     ];
 

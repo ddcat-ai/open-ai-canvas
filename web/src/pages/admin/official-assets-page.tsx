@@ -661,7 +661,9 @@ export default function AdminOfficialAssetsPage() {
                                                     <AdminFieldTag key={tag}>{tag}</AdminFieldTag>
                                                 ))}
                                             </div>
-                                        ) : "—",
+                                        ) : (
+                                            "—"
+                                        ),
                                     ],
                                 ]}
                             />

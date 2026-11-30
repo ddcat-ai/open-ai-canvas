@@ -95,6 +95,7 @@ function cleanStoryboardSoundField(value: string | undefined) {
 function storyboardRowPrompt(row: StoryboardRow, kind: "image" | "video") {
     const video = kind === "video";
     let prompt = (video ? row.videoMotionPrompt : row.imageGenerationPrompt)?.trim() || row.plotDescription?.trim() || "";
+    if (!prompt) return "";
     const append = (label: string, value?: string) => {
         const text = value?.trim();
         if (text && !prompt.includes(text)) prompt += `${prompt ? "\n" : ""}${label}：${text}`;

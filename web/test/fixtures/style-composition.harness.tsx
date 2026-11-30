@@ -48,6 +48,7 @@ mock.module("../../src/pages/projects/step-settings", () => ({ DramaAssetImageMo
 mock.module("../../src/pages/projects/storyboard-rules", () => ({ EpisodeDurationInput: () => null, StoryboardRules: () => null }));
 const { default: DramaCreatePage } = await import("../../src/pages/projects/create");
 const api = await import("../../src/services/api/drama");
+const { useUserStore } = await import("../../src/stores/use-user-store");
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let client: InstanceType<typeof QueryClient>;
@@ -216,7 +217,7 @@ function savedDraft(styleId: string): DramaDraft {
     };
 }
 async function renderDraft(draft: DramaDraft) {
-    client.setQueryData(["drama-draft", draft.projectId], draft);
+    client.setQueryData(["drama-draft", useUserStore.getState().user?.id, draft.projectId], draft);
     spyOn(api, "estimateDrama").mockResolvedValue({ episodes: 1, shots: 6, images: 0, videos: 0, textCalls: 1, minMicrocredits: 0, maxMicrocredits: 0, sampleMicrocredits: 0, priced: false, note: "", durationMinutes: 1 });
     await act(async () =>
         root.render(

@@ -368,7 +368,7 @@ export function applyAgentEvent(
     }
     // 这两个工具成功时已有专门的记忆卡片和安装卡片，不再重复渲染通用工具行；失败仍按工具行展示。
     if (event.type === "tool_completed" && (payload.toolName === "memory_update" || payload.toolName === "skill_recommend")) return;
-	if (event.type === "tool_completed" && toolDetailRecord(payload.result).cacheReplay === true) return;
+    if (event.type === "tool_completed" && toolDetailRecord(payload.result).cacheReplay === true) return;
     if (event.type === "canvas_undone") {
         setMessages((current) =>
             current.map((item) => {

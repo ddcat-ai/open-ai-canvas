@@ -962,7 +962,7 @@
     border-radius: var(--r-sm);
     color: var(--foreground);
     background: color-mix(in oklab, var(--track-ink) 20%, var(--cut-surface));
-    border-inline-start: 2px solid var(--track-ink);
+    border: 1px solid var(--track-ink);
     cursor: grab;
     touch-action: pan-y;
 }

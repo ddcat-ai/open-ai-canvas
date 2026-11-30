@@ -198,7 +198,9 @@ export default function PoseLibraryAdminPage() {
                     {item.status === "ready" ? (
                         <img className="h-14 w-[42px] shrink-0 rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] object-contain" src={poseLibraryFileUrl(item)} alt="" loading="lazy" />
                     ) : (
-                        <span aria-hidden="true" className="grid h-14 w-[42px] shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] text-[var(--fs-label)] text-[var(--text-tertiary)]">—</span>
+                        <span aria-hidden="true" className="grid h-14 w-[42px] shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--library-cover-surface)] text-[var(--fs-label)] text-[var(--text-tertiary)]">
+                            —
+                        </span>
                     )}
                     <AdminRecordCell
                         primary={

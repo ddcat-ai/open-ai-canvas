@@ -294,5 +294,5 @@ export function extractAgentReplyOptions(markdown: string): AgentReplyOptions | 
     if (!source || source.length > MAX_SOURCE_CHARS) return null;
     const lines = source.split("\n");
     const last = lines.length - 1;
-    return extractActionTailOptions(lines, last) || extractBlockOptions(lines, last) || extractInlineOptions(lines, last);
+    return extractBlockOptions(lines, last) || extractInlineOptions(lines, last) || extractActionTailOptions(lines, last);
 }

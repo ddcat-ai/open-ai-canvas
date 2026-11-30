@@ -99,13 +99,17 @@ func (p Policy) Allowed(scope Scope) bool {
 		(!p.RequiresMemory || scope.Memory) &&
 		(!p.RequiresDrama || scope.Drama) &&
 		(!p.RequiresDramaPageContext || scope.DramaPageContext) &&
-		(!p.RequiresWorkspace || scope.Workspace) &&
-		(p.RequiresWorkspacePage == "" || (scope.Workspace && scope.WorkspacePageID == p.RequiresWorkspacePage)) &&
-		(!p.RequiresWorkspacePageContext || scope.WorkspacePageContext) &&
-		(!p.RequiresWorkspaceAdmin || (scope.Workspace && scope.WorkspaceAdmin)) &&
+		p.workspaceAllowed(scope) &&
 		(!p.Vision || scope.Vision) &&
 		(!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly) &&
 		(p.Name != AgentProfileRead || scope.IncludeProfile)
+}
+
+func (p Policy) workspaceAllowed(scope Scope) bool {
+	return (!p.RequiresWorkspace || scope.Workspace) &&
+		(p.RequiresWorkspacePage == "" || (scope.Workspace && scope.WorkspacePageID == p.RequiresWorkspacePage)) &&
+		(!p.RequiresWorkspacePageContext || scope.WorkspacePageContext) &&
+		(!p.RequiresWorkspaceAdmin || (scope.Workspace && scope.WorkspaceAdmin))
 }
 
 // Write 表示该工具会产生画布写入或收费任务。
