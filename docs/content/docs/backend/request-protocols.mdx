@@ -23,6 +23,8 @@ description: 基于声明式 .yingce-plugin 发行模型在后台配置、校验
 - 对按订单键去重的异步接口，在高级 JSON 声明 `idempotentCreate: true` 和 `receipt`，将同一 `request.extra.idempotencyKey` 映射到创建与回执请求。`receipt` 使用 `GET`，通过 `state` 和 `taskId` 映射订单受理状态和原任务编号。该能力需要支持回执查询的影策后端。可参照[视频订单 API](/docs/backend/official-video-protocols#视频订单-api-接入)。
 - 「校验与发布」通过生产声明式适配器构造请求并解析示例响应，不访问真实供应商、不读取渠道密钥、不创建任务。示例响应表示成功但未解析出作品内容或地址（且未配置独立下载接口）时会拒绝。
 
+媒体引用的 `metadata.durationMs` 表示毫秒时长。没有测得时长的静态图片省略该键，图片的尺寸与存储标识仍可用于模板；有正时长的图片以及音视频引用沿用原有取值。
+
 ## 发布、并发保护与模型绑定
 
 - 发布前必须对当前配置和示例完成校验。请求携带当前发行包的 `expectedSha256`（首次发布为空）；并发修改返回 HTTP 409，避免覆盖其他管理员的新版本。
