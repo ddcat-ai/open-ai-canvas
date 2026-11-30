@@ -29,7 +29,7 @@ for (const [key, value] of Object.entries({
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter } = await import("react-router");
-const { App } = await import("antd");
+const { App, ConfigProvider } = await import("antd");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { apiClient } = await import("@/services/api/request");
 const { updateAdminSkillInfo } = await import("@/services/api/admin-skills");
@@ -369,9 +369,11 @@ test("技能卡片和详情显示首张图片，封面加载失败时仍可打�
     await act(async () =>
         root.render(
             <MemoryRouter>
-                <App>
-                    <SkillsPage />
-                </App>
+                <ConfigProvider theme={{ token: { motion: false } }}>
+                    <App>
+                        <SkillsPage />
+                    </App>
+                </ConfigProvider>
             </MemoryRouter>,
         ),
     );
