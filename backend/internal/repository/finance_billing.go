@@ -633,6 +633,9 @@ func audioBillingAmount(unitPrice int64, quantity int64, multiplierBPS int64) (i
 // recovery requests idempotent.
 func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockSQLiteBillingWrite(tx); err != nil {
+			return err
+		}
 		var order model.BillingOrder
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ?", id).Error; err != nil {
 			return err

@@ -297,7 +297,17 @@ func validateTeamBillingReservation(tx *gorm.DB, order *model.BillingOrder) erro
 	return nil
 }
 
+func lockSQLiteBillingWrite(tx *gorm.DB) error {
+	if tx.Dialector.Name() == "sqlite" {
+		return tx.Exec("UPDATE billing_orders SET status = status WHERE 1 = 0").Error
+	}
+	return nil
+}
+
 func lockTeamForBilling(tx *gorm.DB, orderID string) error {
+	if err := lockSQLiteBillingWrite(tx); err != nil {
+		return err
+	}
 	var order model.BillingOrder
 	if err := tx.Select("team_id").First(&order, "id = ?", orderID).Error; err != nil {
 		return err
