@@ -18,8 +18,7 @@ export function useDramaCast(projectId: string, summary?: DramaSummary) {
         queryKey: dramaKeys.cast(projectId),
         queryFn: ({ signal }) => listDramaCast(projectId, signal),
         enabled: Boolean(projectId),
-        refetchOnMount: "always",
-        refetchInterval: active ? 4_000 : false,
+        refetchInterval: active ? 12_000 : false,
     });
     const previous = useRef<{ projectId: string; active: boolean; cast?: DramaCast[] } | null>(null);
     const data = query.data;
@@ -28,11 +27,9 @@ export function useDramaCast(projectId: string, summary?: DramaSummary) {
         const prior = previous.current;
         previous.current = { projectId, active, cast: casts };
         if (!projectId || prior?.projectId !== projectId) return;
-        const settled = prior.active && !active;
-        if (settled) void client.invalidateQueries({ queryKey: dramaKeys.cast(projectId), exact: true });
-        // React Query 对相同的数据保留数组引用。引用数也可能随分镜写入而变化。
-        if (prior.cast === casts && !settled) return;
-        void client.invalidateQueries({ queryKey: dramaKeys.episodes(projectId) });
+        if (prior.active && !active) void client.invalidateQueries({ queryKey: dramaKeys.cast(projectId), exact: true }, { cancelRefetch: false });
+        if (!prior.cast || prior.cast === casts) return;
+        void client.invalidateQueries({ queryKey: dramaKeys.episodes(projectId) }, { cancelRefetch: false });
         void client.invalidateQueries({ queryKey: ["drama", projectId, "cast-impact"] });
         void client.invalidateQueries({ queryKey: ["drama", projectId, "takes", "cast"] });
         void client.invalidateQueries({ queryKey: ["project-asset-picker", projectId] });

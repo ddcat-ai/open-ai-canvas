@@ -632,9 +632,10 @@ func TestDramaEpisodeRewriteOnInactiveProductionOnlySchedulesRequestedText(t *te
 			if req.Script != nil {
 				expected[fixture.script.Model.ModelKey] = 1
 				assets, err := service.repo.LatestDramaJob(projectID, model.DramaJobCastExtract, original.ID)
-				if err != nil || assets.Status != model.DramaJobQueued || assets.RunWhilePaused {
-					t.Fatalf("new location should wait for normal asset production: %+v, %v", assets, err)
+				if err != nil || assets.Status != model.DramaJobSucceeded || !assets.RunWhilePaused {
+					t.Fatalf("new location text must finish within this episode's rewrite: %+v, %v", assets, err)
 				}
+				expected[fakeDramaModels.textFor(DramaStepBible).ModelKey]++
 			}
 			actual := map[string]int{}
 			for _, task := range fixture.backend.requests[start:] {

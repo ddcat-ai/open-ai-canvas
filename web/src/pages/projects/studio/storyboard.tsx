@@ -1,16 +1,18 @@
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Button, Checkbox } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
-import { AlertCircle, Film, Play, RotateCcw, TriangleAlert, X, PenLine } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, Film, Play, RotateCcw, TriangleAlert, X, PenLine } from "lucide-react";
 
 import type { DramaCast, DramaModelChoice, DramaSegment, DramaShot, DramaVideoContinuity } from "@/services/api/drama";
 
 import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
 import { dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
-import { aspectRatioValue, formatClock, mediaBusy, MediaThumb, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
+import { aspectRatioValue, formatClock, mediaBusy, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
+import { useStudioSegmentFocus } from "./segment-focus";
 import { promptReady, secondsLabel, SegmentInputs, SegmentStatus, segmentState } from "./segment-parts";
 import { dramaVideoOptionFor } from "./segment-quote";
+import { StoryboardThumbnail, useStoryboardThumbnailVisibility, type ObserveStoryboardCard } from "./storyboard-thumbnail";
 import { isTypingTarget } from "./use-studio";
 import { progressFillStyle } from "@/lib/progress-fill";
 
@@ -25,8 +27,6 @@ type Props = {
     videoResolution?: string;
     busy: boolean;
     videoBlockedReason?: string;
-    focused?: number;
-    onFocusSegment: (index: number) => void;
     /** 剧情段弹窗打开时暂停分镜页快捷键，避免和弹窗内的输入冲突。 */
     keyboardEnabled: boolean;
     /** 打开剧情段弹窗；shotId 有值时定位到该镜头。 */
@@ -43,6 +43,7 @@ type Props = {
 export type EpisodeEmpty = { title: string; text: string; active: boolean; action?: ReactNode };
 
 const SHOT_PREVIEW = 3;
+const SEGMENTS_PER_PAGE = 24;
 
 /** 可以提交视频的段：提示词已就绪且不在生成中。批量操作只提交这些段，其余跳过并说明。 */
 function generatable(segment: DramaSegment) {
@@ -73,6 +74,8 @@ type CardActions = {
 type CardProps = {
     segment: DramaSegment;
     segmentShots: DramaShot[];
+    position: number;
+    total: number;
     aspectRatio: string;
     castById: Map<string, DramaCast>;
     isSelected: boolean;
@@ -82,23 +85,30 @@ type CardProps = {
     reprocessing: boolean;
     defaultModelLabel?: string;
     actions: RefObject<CardActions>;
+    observeCard: ObserveStoryboardCard;
 };
 
 /**
  * 单个剧情段卡片。轮询刷新时 React Query 保留未变化段的对象引用，memo 让这些卡片跳过渲染，
  * 低配电脑上打开弹窗或轮询时不再整页重绘全部卡片。回调经 actions 引用读取，props 保持稳定。
  */
-const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRatio, castById, isSelected, focused, busy, videoBlockedReason, reprocessing, defaultModelLabel, actions }: CardProps) {
+const SegmentCard = memo(function SegmentCard({ segment, segmentShots, position, total, aspectRatio, castById, isSelected, focused, busy, videoBlockedReason, reprocessing, defaultModelLabel, actions, observeCard }: CardProps) {
+    const [thumbnailsVisible, setThumbnailsVisible] = useState(() => typeof IntersectionObserver === "undefined");
+    const attachCard = useCallback((card: HTMLElement | null) => (card ? observeCard(card, setThumbnailsVisible) : undefined), [observeCard]);
     const state = segmentState(segment);
     const videoDurationMs = segment.videoDurationMs ?? 0;
     const error = segment.promptStatus === "failed" ? segment.promptError : segment.videoStatus === "failed" ? segment.videoError : "";
+    const coverResourceId = segment.tailFrameResourceId || segment.request.firstFrameResourceId;
     const act = () => actions.current;
     return (
         <article
+            ref={attachCard}
             data-segment={segment.index}
             role="option"
             aria-selected={isSelected}
             aria-current={focused}
+            aria-posinset={position}
+            aria-setsize={total}
             aria-label={`第 ${segment.index + 1} 段 ${segment.title}，${state.label}`}
             className={`drama-sg is-${state.tone} ${isSelected ? "is-selected" : ""} ${focused ? "is-focused" : ""}`}
             onClick={(event) => act().handleCardClick(event, segment.index)}
@@ -124,21 +134,21 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
                     {segment.title}
                 </button>
                 {error ? (
-                    <Tooltip title={error}>
-                        <AlertCircle className="size-3.5 flex-none text-[var(--drama-err)]" aria-label="失败原因" />
-                    </Tooltip>
+                    <span className="flex-none text-[var(--drama-err)]" title={error} role="img" aria-label={`失败原因：${error}`}>
+                        <AlertCircle className="size-3.5" aria-hidden />
+                    </span>
                 ) : segment.request.warning ? (
-                    <Tooltip title={segment.request.warning}>
-                        <TriangleAlert className="size-3.5 flex-none text-[var(--drama-warn)]" aria-label="提示" />
-                    </Tooltip>
+                    <span className="flex-none text-[var(--drama-warn)]" title={segment.request.warning} role="img" aria-label={segment.request.warning}>
+                        <TriangleAlert className="size-3.5" aria-hidden />
+                    </span>
                 ) : null}
             </header>
             <div className="drama-sg-body">
                 <button type="button" className="drama-sg-cover" style={{ aspectRatio: aspectRatioValue(aspectRatio) }} onClick={() => act().onOpen(segment.index)} aria-label={`打开第 ${segment.index + 1} 段`}>
-                    {segment.tailFrameResourceId || segment.request.firstFrameResourceId ? (
-                        <MediaThumb resourceId={segment.tailFrameResourceId || segment.request.firstFrameResourceId} alt="" />
+                    {coverResourceId ? (
+                        <StoryboardThumbnail resourceId={coverResourceId} alt="" visible={thumbnailsVisible} />
                     ) : (
-                        <span className={`drama-sg-cover-empty ${state.tone === "busy" ? "is-busy" : ""}`}>
+                        <span className="drama-sg-cover-empty">
                             <Film className="size-4" aria-hidden />
                         </span>
                     )}
@@ -160,7 +170,7 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, aspectRat
                         {segment.request.seconds > 0 ? <span title="按当前分镜时长和视频模型支持的档位计算">请求时长 {segment.request.seconds}s</span> : null}
                         {segment.request.maxVideoSeconds > 0 ? <span>模型上限 {segment.request.maxVideoSeconds}s</span> : null}
                     </div>
-                    <SegmentInputs segment={segment} castById={castById} compact />
+                    <SegmentInputs segment={segment} castById={castById} thumbnailsVisible={thumbnailsVisible} />
                     {segmentShots.length === 1 ? (
                         <button type="button" className="drama-sg-single" onClick={() => act().onOpen(segment.index, segmentShots[0].id)}>
                             <span className="drama-sg-single-action">{segmentShots[0].action || segmentShots[0].imagePrompt || "未描述画面"}</span>
@@ -239,8 +249,6 @@ export function Storyboard({
     videoResolution,
     busy,
     videoBlockedReason,
-    focused,
-    onFocusSegment: setFocused,
     keyboardEnabled,
     onOpen,
     onGenerate,
@@ -249,25 +257,31 @@ export function Storyboard({
     onWritePrompts,
     empty,
 }: Props) {
-    const [selected, setSelected] = useState<Set<number>>(new Set());
+    const { focused, setFocused } = useStudioSegmentFocus();
+    const [selected, setSelected] = useState(() => new Set<number>());
     const [anchor, setAnchor] = useState<number>();
     const [batchModel, setBatchModel] = useState<DramaModelChoice>();
     const catalog = useDramaModelCatalog().data;
     const batchOption = dramaVideoOptionFor(catalog?.options.video, batchModel || defaultVideoModel);
     const batchFallback = Boolean(videoResolution && batchOption && !dramaVideoResolutionValue(batchOption, videoResolution));
+    const toolbarRef = useRef<HTMLDivElement>(null);
     const gridRef = useRef<HTMLDivElement>(null);
-    const episodeId = shots[0]?.episodeId;
-    useEffect(() => {
-        setSelected(new Set());
-        setAnchor(undefined);
-        setBatchModel(undefined);
-    }, [episodeId]);
+    const { attachGrid, observeCard } = useStoryboardThumbnailVisibility(gridRef);
     const shotsBySegment = useMemo(() => {
         const map = new Map<number, DramaShot[]>();
-        for (const shot of shots) map.set(shot.segmentIndex, [...(map.get(shot.segmentIndex) || []), shot]);
+        for (const shot of shots) {
+            const segmentShots = map.get(shot.segmentIndex);
+            if (segmentShots) segmentShots.push(shot);
+            else map.set(shot.segmentIndex, [shot]);
+        }
         return map;
     }, [shots]);
     const order = useMemo(() => segments.map((segment) => segment.index), [segments]);
+    const focusedPosition = focused === undefined ? -1 : order.indexOf(focused);
+    const page = Math.floor(Math.max(0, focusedPosition) / SEGMENTS_PER_PAGE);
+    const pageStart = page * SEGMENTS_PER_PAGE;
+    const pageCount = Math.ceil(segments.length / SEGMENTS_PER_PAGE);
+    const visibleSegments = segments.slice(pageStart, pageStart + SEGMENTS_PER_PAGE);
     const totals = useMemo(
         () => ({
             durationMs: segments.reduce((sum, segment) => sum + segment.durationMs, 0),
@@ -276,14 +290,24 @@ export function Storyboard({
         }),
         [segments],
     );
-    const chosen = segments.filter((segment) => selected.has(segment.index));
-    const toGenerate = chosen.filter(generatable).map((segment) => segment.index);
-    const toWrite = chosen.filter(writable).map((segment) => segment.index);
+    const { toGenerate, toWrite } = useMemo(() => {
+        const toGenerate: number[] = [];
+        const toWrite: number[] = [];
+        if (selected.size) {
+            for (const segment of segments) {
+                if (!selected.has(segment.index)) continue;
+                if (generatable(segment)) toGenerate.push(segment.index);
+                if (writable(segment)) toWrite.push(segment.index);
+            }
+        }
+        return { toGenerate, toWrite };
+    }, [segments, selected]);
 
     const selectRange = (from: number, to: number, additive: boolean) => {
-        const a = order.indexOf(from);
-        const b = order.indexOf(to);
-        const [start, end] = a < b ? [a, b] : [b, a];
+        const fromPosition = order.indexOf(from);
+        const toPosition = order.indexOf(to);
+        const start = Math.min(fromPosition, toPosition);
+        const end = Math.max(fromPosition, toPosition);
         setSelected((current) => new Set([...(additive ? current : []), ...order.slice(start, end + 1)]));
     };
     const toggle = (index: number) => {
@@ -315,59 +339,64 @@ export function Storyboard({
     actions.current = { anchor, handleCardClick, toggle, selectRange, onOpen, onGenerate, onReprocess };
 
     // 分镜页快捷键：⌘/Ctrl+A 全选，Esc 清空，J/K 或方向键切换聚焦，Shift+方向键连选，X 或空格切换选择，Enter 打开。
-    useEffect(() => {
-        if (!keyboardEnabled) return;
+    const onKey = useEffectEvent((event: KeyboardEvent) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (event.defaultPrevented || isTypingTarget(target) || event.altKey || !order.length) return;
+        const key = event.key.toLowerCase();
+        if ((key === "enter" || key === " ") && target?.closest("button, a[href], [role='button']")) return;
         const columns = () => {
             const grid = gridRef.current;
             if (!grid) return 1;
             return Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length);
         };
-        const onKey = (event: KeyboardEvent) => {
-            if (isTypingTarget(event.target) || event.altKey || !order.length) return;
-            const key = event.key.toLowerCase();
-            if ((event.metaKey || event.ctrlKey) && key === "a") {
-                event.preventDefault();
-                setSelected(new Set(order));
-                return;
+        if ((event.metaKey || event.ctrlKey) && key === "a") {
+            event.preventDefault();
+            setSelected(new Set(order));
+            return;
+        }
+        if (event.metaKey || event.ctrlKey) return;
+        const move = (position: number) => {
+            event.preventDefault();
+            const next = order[Math.min(order.length - 1, Math.max(0, position))];
+            if (event.shiftKey) {
+                const from = anchor ?? focused ?? next;
+                setAnchor(from);
+                selectRange(from, next, false);
+            } else {
+                setAnchor(next);
             }
-            if (event.metaKey || event.ctrlKey) return;
-            const position = focused === undefined ? -1 : order.indexOf(focused);
-            const move = (delta: number) => {
-                event.preventDefault();
-                const next = order[Math.min(order.length - 1, Math.max(0, position < 0 ? 0 : position + delta))];
-                if (event.shiftKey) {
-                    const from = anchor ?? focused ?? next;
-                    setAnchor(from);
-                    selectRange(from, next, false);
-                } else {
-                    setAnchor(next);
-                }
-                setFocused(next);
-            };
-            if (key === "j" || event.key === "ArrowRight") move(1);
-            else if (key === "k" || event.key === "ArrowLeft") move(-1);
-            else if (event.key === "ArrowDown") move(columns());
-            else if (event.key === "ArrowUp") move(-columns());
-            else if (event.key === "Home") move(-order.length);
-            else if (event.key === "End") move(order.length);
-            else if (event.key === "Escape") {
-                setSelected(new Set());
-            } else if ((key === "x" || event.key === " ") && focused !== undefined) {
-                event.preventDefault();
-                toggle(focused);
-            } else if (event.key === "Enter" && focused !== undefined) {
-                event.preventDefault();
-                onOpen(focused);
-            }
+            setFocused(next);
         };
+        if (key === "j" || event.key === "ArrowRight") move(focusedPosition + 1);
+        else if (key === "k" || event.key === "ArrowLeft") move(focusedPosition - 1);
+        else if (event.key === "ArrowDown") move(focusedPosition < 0 ? 0 : focusedPosition + columns());
+        else if (event.key === "ArrowUp") move(focusedPosition - columns());
+        else if (event.key === "Home") move(0);
+        else if (event.key === "End") move(order.length - 1);
+        else if (event.key === "Escape") {
+            setSelected(new Set());
+        } else if ((key === "x" || event.key === " ") && focused !== undefined) {
+            event.preventDefault();
+            toggle(focused);
+        } else if (event.key === "Enter" && focused !== undefined) {
+            event.preventDefault();
+            onOpen(focused);
+        }
+    });
+    useEffect(() => {
+        if (!keyboardEnabled) return;
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    });
+    }, [keyboardEnabled]);
 
     useEffect(() => {
         if (focused === undefined) return;
-        gridRef.current?.querySelector<HTMLElement>(`[data-segment="${focused}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }, [focused]);
+        const card = gridRef.current?.querySelector<HTMLElement>(`[data-segment="${focused}"]`);
+        const toolbar = toolbarRef.current;
+        if (!card || !toolbar) return;
+        card.style.scrollMarginBlockStart = `${toolbar.offsetHeight}px`;
+        card.scrollIntoView({ block: "nearest" });
+    }, [focused, pageStart]);
 
     if (!shots.length) {
         return (
@@ -384,7 +413,7 @@ export function Storyboard({
 
     return (
         <div className="pb-4">
-            <div className={`drama-board-toolbar ${selected.size ? "is-selecting" : ""}`}>
+            <div ref={toolbarRef} className={`drama-board-toolbar ${selected.size ? "is-selecting" : ""}`}>
                 {selected.size ? (
                     <>
                         <b className="text-[var(--fs-label)]">已选 {selected.size} 段</b>
@@ -462,13 +491,24 @@ export function Storyboard({
                         </span>
                     </>
                 )}
+                {pageCount > 1 ? (
+                    <nav className="drama-board-pages" aria-label="分镜分页">
+                        <Button type="text" size="small" icon={<ChevronLeft className="size-3.5" />} aria-label="上一页分镜" disabled={page === 0} onClick={() => setFocused(order[pageStart - SEGMENTS_PER_PAGE])} />
+                        <span aria-live="polite">
+                            {page + 1} / {pageCount}
+                        </span>
+                        <Button type="text" size="small" icon={<ChevronRight className="size-3.5" />} aria-label="下一页分镜" disabled={page + 1 === pageCount} onClick={() => setFocused(order[pageStart + SEGMENTS_PER_PAGE])} />
+                    </nav>
+                ) : null}
             </div>
-            <div ref={gridRef} className={`drama-sg-grid ${aspectRatio === "16:9" || aspectRatio === "4:3" ? "is-landscape" : ""}`} role="listbox" aria-multiselectable aria-label="剧情段">
-                {segments.map((segment) => (
+            <div ref={attachGrid} className={`drama-sg-grid ${aspectRatio === "16:9" || aspectRatio === "4:3" ? "is-landscape" : ""}`} role="listbox" aria-multiselectable aria-label="剧情段">
+                {visibleSegments.map((segment, offset) => (
                     <SegmentCard
                         key={segment.id || segment.index}
                         segment={segment}
                         segmentShots={shotsBySegment.get(segment.index) || NO_SHOTS}
+                        position={pageStart + offset + 1}
+                        total={segments.length}
                         aspectRatio={aspectRatio}
                         castById={castById}
                         isSelected={selected.has(segment.index)}
@@ -478,6 +518,7 @@ export function Storyboard({
                         reprocessing={reprocessing === segment.index}
                         defaultModelLabel={defaultVideoModel?.label}
                         actions={actions}
+                        observeCard={observeCard}
                     />
                 ))}
             </div>

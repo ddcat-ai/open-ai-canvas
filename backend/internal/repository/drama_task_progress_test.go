@@ -23,7 +23,7 @@ func TestRunningTaskProgressCountsAllStreamingTextDeltas(t *testing.T) {
 	}
 	if err := db.Create([]model.TaskTextDelta{
 		{ID: "delta-1", UserID: "user", TaskID: "streaming", Sequence: 1, Content: "第一段", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
-		{ID: "delta-2", UserID: "user", TaskID: "streaming", Sequence: 2, Content: "第二段", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		{ID: "delta-2", UserID: "user", TaskID: "streaming", Sequence: 2, Content: "第二段🎬", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestRunningTaskProgressCountsAllStreamingTextDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snapshots["streaming"].TextChars; got != 6 {
-		t.Fatalf("streaming text chars = %d, want 6", got)
+	if got := snapshots["streaming"].TextChars; got != 7 {
+		t.Fatalf("streaming text chars = %d, want 7", got)
 	}
 }

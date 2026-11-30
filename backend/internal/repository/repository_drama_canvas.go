@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"yingce/backend/internal/model"
 
@@ -67,10 +66,12 @@ func (r *Repository) TaskModels(userID string, ids []string) (map[string]string,
 // TaskProgressSnapshot 是短剧队列需要展示的任务进度快照。TextChars 来自流式文本增量，
 // 只用于展示，不参与任务状态或计费判断。
 type TaskProgressSnapshot struct {
+	Status            model.TaskStatus
 	Stage             string
 	Progress          int
 	TextChars         int
 	ProviderRequestID string
+	MediaStage        string
 }
 
 // RunningTaskProgress 返回用户在途任务的阶段、进度和已输出文字长度。
@@ -81,35 +82,40 @@ func (r *Repository) RunningTaskProgress(userID string, ids []string) (map[strin
 	}
 	var rows []struct {
 		ID                string
+		Status            model.TaskStatus
 		Stage             string
 		Progress          int
 		ProviderRequestID string
-		TextDraft         string
+		MediaStage        string
+		TextChars         int
 	}
-	if err := r.db.Model(&model.Task{}).Select("id", "stage", "progress", "provider_request_id", "text_draft").
-		Where("user_id = ? AND id IN ? AND status = ?", userID, ids, model.TaskStatusRunning).
+	if err := r.db.Model(&model.Task{}).Select("id, status, stage, progress, provider_request_id, media_stage, LENGTH(COALESCE(text_draft, '')) AS text_chars").
+		Where("user_id = ? AND id IN ? AND status IN ?", userID, ids, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	textDrafts := make(map[string]bool, len(rows))
+	streamingIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		result[row.ID] = TaskProgressSnapshot{Stage: row.Stage, Progress: row.Progress, TextChars: utf8.RuneCountInString(row.TextDraft), ProviderRequestID: row.ProviderRequestID}
-		textDrafts[row.ID] = row.TextDraft != ""
+		result[row.ID] = TaskProgressSnapshot{Status: row.Status, Stage: row.Stage, Progress: row.Progress, TextChars: row.TextChars, ProviderRequestID: row.ProviderRequestID, MediaStage: row.MediaStage}
+		if row.Status == model.TaskStatusRunning && row.TextChars == 0 {
+			streamingIDs = append(streamingIDs, row.ID)
+		}
 	}
-	var deltas []struct {
-		TaskID  string
-		Content string
+	if len(streamingIDs) == 0 {
+		return result, nil
 	}
-	if err := r.db.Model(&model.TaskTextDelta{}).Select("task_id", "content").Where("user_id = ? AND task_id IN ?", userID, ids).Find(&deltas).Error; err != nil {
+	var counts []struct {
+		TaskID    string
+		TextChars int
+	}
+	if err := r.db.Model(&model.TaskTextDelta{}).Select("task_id, SUM(LENGTH(content)) AS text_chars").
+		Where("user_id = ? AND task_id IN ?", userID, streamingIDs).Group("task_id").Scan(&counts).Error; err != nil {
 		return nil, err
 	}
-	for _, delta := range deltas {
-		snapshot, ok := result[delta.TaskID]
-		if !ok || textDrafts[delta.TaskID] {
-			continue
-		}
-		snapshot.TextChars += utf8.RuneCountInString(delta.Content)
-		result[delta.TaskID] = snapshot
+	for _, count := range counts {
+		snapshot := result[count.TaskID]
+		snapshot.TextChars = count.TextChars
+		result[count.TaskID] = snapshot
 	}
 	return result, nil
 }
@@ -123,7 +129,7 @@ func (r *Repository) RunningTaskStages(userID string, ids []string) (map[string]
 		return nil, err
 	}
 	for id, snapshot := range snapshots {
-		if snapshot.ProviderRequestID != "" {
+		if snapshot.Status == model.TaskStatusRunning && snapshot.ProviderRequestID != "" {
 			result[id] = snapshot.Stage
 		}
 	}

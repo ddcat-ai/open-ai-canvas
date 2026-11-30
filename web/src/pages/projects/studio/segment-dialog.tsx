@@ -36,6 +36,7 @@ const PROMPT_NOTICE: Record<DramaSegment["promptStatus"], string> = {
     conflict: "分镜与提示词需要核对",
     review: "AI 新稿待采用",
     failed: "撰写失败",
+    skipped: "已撤出撰写队列，可重新提交",
 };
 
 const OPERATION_LABEL: Record<DramaSegment["request"]["operation"], string> = {
@@ -433,7 +434,7 @@ function SegmentReceipt({ segment }: { segment: DramaSegment }) {
             ? "需要核对"
             : segment.custom
               ? "已手动改写"
-              : { none: "未撰写", queued: "排队撰写", running: "撰写中", ready: "已就绪", stale: "需要核对", failed: "撰写失败" }[segment.promptStatus];
+              : { none: "未撰写", queued: "排队撰写", running: "撰写中", ready: "已就绪", stale: "需要核对", failed: "撰写失败", skipped: "已撤出撰写队列" }[segment.promptStatus];
     // 读到视频模型能力时才有画面与声音参数（aspectRatio 与它们一起填写）。
     const outputRows: ReceiptRow[] = request.aspectRatio
         ? [

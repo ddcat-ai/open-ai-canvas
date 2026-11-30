@@ -311,9 +311,12 @@ func (r *dramaRun) syncRunningJob(job *model.DramaJob) error {
 			}
 			var next *dramaJobContinued
 			if errors.As(applyErr, &next) {
-				// 本任务的花费已记入历次提交；作业换成新任务继续运行，下一轮读取新任务的结果。
+				if job.TaskID == next.taskID {
+					return nil
+				}
+				previousTaskID := job.TaskID
 				job.TaskID, job.CostMicrocredits = next.taskID, 0
-				return r.s.repo.SaveDramaJob(job)
+				return r.s.repo.BindDramaJobTask(job, model.DramaJobRunning, previousTaskID)
 			}
 			var issue *dramaResultIssue
 			if errors.As(applyErr, &issue) {
@@ -760,6 +763,13 @@ func (r *dramaRun) advanceEpisode(e *model.DramaEpisode, loadedStage string) err
 			return err
 		}
 	}
+	if !e.RewriteReviewRequired && (e.Stage == model.DramaEpisodePrompts || e.Stage == model.DramaEpisodeReview || e.Stage == model.DramaEpisodeVideo) {
+		for _, segment := range segments {
+			if segment.VideoStatus == model.DramaMediaQueued {
+				r.enqueueSegmentVideo(e, segment)
+			}
+		}
+	}
 	switch e.Stage {
 	case model.DramaEpisodeScript:
 		if e.Error != "" || e.RewriteReviewRequired || r.active[dramaJobKey(model.DramaJobScript, e.ID, "", "")] {
@@ -783,8 +793,7 @@ func (r *dramaRun) advanceEpisode(e *model.DramaEpisode, loadedStage string) err
 		}
 		if ready {
 			e.Stage = model.DramaEpisodeReview
-		} else if _, err := r.enqueueSegmentVideos(e, segments, true); err != nil {
-			// 用户逐段点了“生成视频”的段不必等全集提示词写完。
+		} else if _, err := r.enqueueSegmentVideos(e, segments, r.needsReview(e)); err != nil {
 			return err
 		}
 	case model.DramaEpisodeReview:
@@ -817,6 +826,14 @@ func (r *dramaRun) advanceEpisode(e *model.DramaEpisode, loadedStage string) err
 	return err
 }
 
+func (r *dramaRun) enqueueSegmentVideo(episode *model.DramaEpisode, segment model.DramaSegment) {
+	var payload any
+	if segment.VideoStatus == model.DramaMediaQueued {
+		payload = dramaRevisionPayload{Revision: segment.Revision}
+	}
+	r.enqueue(model.DramaJobSegmentVideo, episode.ID, segment.ID, "", segmentPriority(dramaRankVideo, episode.Number, segment.SegmentIndex), fmt.Sprintf("第 %d 集 第 %d 段视频", episode.Number, segment.SegmentIndex+1), payload)
+}
+
 // enqueueSegmentVideos 提交可生成的段视频。尾帧续接时按段序只提交下一段（第 2 段起要等上一段尾帧）；
 // 并行出片时本集所有满足条件的段一起提交，由派发并发与渠道排队决定实际出片节奏。
 // requestedOnly 时只提交用户明确请求（queued）的段，用于全集尚未进入视频阶段时。返回全部段视频是否就绪。
@@ -846,7 +863,7 @@ func (r *dramaRun) enqueueSegmentVideos(e *model.DramaEpisode, segments []model.
 			shots = loaded
 		}
 		if dramaVideoWaitReason(r.settings, r.production, e, segments, i, shots, r.castLookup, r.episodeCastExtractPending(e.ID), false) == "" {
-			r.enqueue(model.DramaJobSegmentVideo, e.ID, seg.ID, "", segmentPriority(dramaRankVideo, e.Number, seg.SegmentIndex), fmt.Sprintf("第 %d 集 第 %d 段视频", e.Number, seg.SegmentIndex+1), nil)
+			r.enqueueSegmentVideo(e, seg)
 		}
 		return false, nil
 	}
@@ -875,7 +892,7 @@ func (r *dramaRun) enqueueParallelSegmentVideos(e *model.DramaEpisode, segments 
 			shots = loaded
 		}
 		if dramaVideoWaitReason(r.settings, r.production, e, segments, i, shots, r.castLookup, r.episodeCastExtractPending(e.ID), false) == "" {
-			r.enqueue(model.DramaJobSegmentVideo, e.ID, seg.ID, "", segmentPriority(dramaRankVideo, e.Number, seg.SegmentIndex), fmt.Sprintf("第 %d 集 第 %d 段视频", e.Number, seg.SegmentIndex+1), nil)
+			r.enqueueSegmentVideo(e, seg)
 		}
 	}
 	return ready, nil
@@ -903,10 +920,11 @@ func (r *dramaRun) dispatch(allowGeneration bool) error {
 			return err
 		}
 	}
-	waits, err := r.scopedVideoWaits(queued)
+	waits, err := r.queuedVideoWaits(queued, nil)
 	if err != nil {
 		return err
 	}
+	r.applyPromptDependencies(queued, waits)
 	// 预算按订单口径保守判断：流水线与画布精修的实收加上所有未结算订单的冻结额。每轮只汇总一次，
 	// 本轮新提交任务的冻结额逐项累加；同时把流水线实收回写到 spent_microcredits 缓存。
 	var committed int64
@@ -981,13 +999,12 @@ func (r *dramaRun) dispatch(allowGeneration bool) error {
 			}
 			continue
 		}
-		now := time.Now()
-		job.Status, job.TaskID, job.StartedAt = model.DramaJobRunning, task.ID, &now
-		if err := r.s.repo.SaveDramaJob(job); err != nil {
-			return err
-		}
-		if err := r.markRunning(job); err != nil {
-			return err
+		if job.Status != model.DramaJobRunning {
+			if err := r.s.repo.Transaction(func(repo *repository.Repository) error {
+				return bindDramaRunningTask(repo, job, task.ID)
+			}); err != nil {
+				return err
+			}
 		}
 		r.running[pool]++
 		if budgeted && task.BillingOrderID != "" {
@@ -1004,21 +1021,34 @@ func (r *dramaRun) dispatch(allowGeneration bool) error {
 	return nil
 }
 
-func (r *dramaRun) markRunning(job *model.DramaJob) error {
+func bindDramaRunningTask(repo *repository.Repository, job *model.DramaJob, taskID string) error {
+	bound := *job
+	bound.Status, bound.TaskID, bound.CostMicrocredits = model.DramaJobRunning, taskID, 0
+	if bound.StartedAt == nil {
+		now := time.Now()
+		bound.StartedAt = &now
+	}
 	var err error
 	switch job.Kind {
 	case model.DramaJobSegmentPrompt:
 		var payload dramaRevisionPayload
 		_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
-		_, err = r.s.repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"prompt_status": model.DramaMediaRunning})
+		_, err = repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"prompt_status": model.DramaMediaRunning})
 	case model.DramaJobCastImage:
-		_, err = r.s.repo.UpdateDramaCastIf(job.CastID, []string{"", model.DramaMediaDraft, model.DramaMediaQueued}, map[string]any{"image_status": model.DramaMediaRunning})
+		_, err = repo.UpdateDramaCastIf(job.CastID, []string{"", model.DramaMediaDraft, model.DramaMediaQueued}, map[string]any{"image_status": model.DramaMediaRunning})
 	case model.DramaJobSegmentVideo:
 		var payload dramaRevisionPayload
 		_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
-		_, err = r.s.repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_status": model.DramaMediaRunning})
+		_, err = repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_status": model.DramaMediaRunning})
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if err := repo.BindDramaJobTask(&bound, job.Status, job.TaskID); err != nil {
+		return err
+	}
+	*job = bound
+	return nil
 }
 
 // ===== 结果回写 =====
@@ -1467,6 +1497,7 @@ func (r *dramaRun) applyScriptShots(episode *model.DramaEpisode, scripted []prod
 		}
 	}
 	var applied bool
+	extract := lateAssetExtractJob(episode, created)
 	err = r.s.repo.Transaction(func(repo *repository.Repository) error {
 		var saveErr error
 		applied, saveErr = repo.ApplyDramaScript(episode.ID, &revision, fields, shots)
@@ -1475,6 +1506,11 @@ func (r *dramaRun) applyScriptShots(episode *model.DramaEpisode, scripted []prod
 		}
 		if err := repo.CreateDramaCasts(created); err != nil {
 			return err
+		}
+		if extract != nil {
+			if err := repo.CreateDramaJobs([]model.DramaJob{*extract}); err != nil {
+				return err
+			}
 		}
 		if rewrite == nil {
 			return nil
@@ -1485,8 +1521,11 @@ func (r *dramaRun) applyScriptShots(episode *model.DramaEpisode, scripted []prod
 		}
 		return queueEpisodeRewritePrompts(repo, episode, segments, rewrite)
 	})
-	if err == nil && applied {
-		r.enqueueLateAssetExtract(episode, created)
+	if err == nil && applied && extract != nil {
+		if r.active == nil {
+			r.active = map[string]bool{}
+		}
+		r.active[dramaJobKey(extract.Kind, episode.ID, "", extract.CastID)] = true
 	}
 	return err
 }
@@ -1675,6 +1714,9 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		}
 		if (job.Attempt > 0 || payload.Rewrite != nil || reading != nil) && payload.Revision != segment.Revision {
 			return nil, true, nil
+		}
+		if payload.Revision != segment.Revision {
+			payload.PreviousWork = nil
 		}
 	}
 	payload.Revision = segment.Revision
@@ -2297,13 +2339,6 @@ func (s *Service) persistDramaTask(job *model.DramaJob, task *model.Task, order 
 	if order != nil {
 		task.BillingOrderID = order.ID
 	}
-	bound := *job
-	bound.Status, bound.TaskID, bound.CostMicrocredits = model.DramaJobRunning, task.ID, 0
-	if bound.StartedAt == nil {
-		// 精简续任务沿用作业原来的开始时间，队列里的耗时不被截断。
-		now := time.Now()
-		bound.StartedAt = &now
-	}
 	// 任务与计费预留、作业绑定在同一事务中提交，提交前不会唤醒 dispatcher。绑定只在作业仍是派发前
 	// 读到的状态时生效；期间被取消或重试则整笔回滚，不留下已扣费却没人认领的任务。
 	s.storageMu.Lock()
@@ -2320,7 +2355,7 @@ func (s *Service) persistDramaTask(job *model.DramaJob, task *model.Task, order 
 		if err := createTaskWithStorageQuotaRepository(repo, task, order, policy); err != nil {
 			return err
 		}
-		return repo.BindDramaJobTask(&bound, job.Status, job.TaskID)
+		return bindDramaRunningTask(repo, job, task.ID)
 	})
 	s.storageMu.Unlock()
 	if errors.Is(err, repository.ErrActiveTaskLimit) {
@@ -2335,7 +2370,6 @@ func (s *Service) persistDramaTask(job *model.DramaJob, task *model.Task, order 
 	if err != nil {
 		return nil, err
 	}
-	*job = bound
 	s.recordActivity(task.UserID, "task", 1)
 	_ = s.log(task.UserID, task.ID, "info", "短剧任务已进入队列并绑定作业", "")
 	s.wakeTaskDispatcher()

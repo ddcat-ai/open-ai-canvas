@@ -34,8 +34,15 @@ type dramaRevisionPayload struct {
 	// MaxChars 是本次撰稿的实际正文上限，已扣除请求头并受制作台字数上限约束。
 	MaxChars int `json:"maxChars,omitempty"`
 	// Condensed 是本次撰写已做的自动精简次数。
-	Condensed int                `json:"condensed,omitempty"`
-	Rewrite   *dramaRewriteSteps `json:"rewrite,omitempty"`
+	Condensed    int                       `json:"condensed,omitempty"`
+	Rewrite      *dramaRewriteSteps        `json:"rewrite,omitempty"`
+	PreviousWork *dramaPreviousSegmentWork `json:"previousWork,omitempty"`
+}
+
+type dramaPreviousSegmentWork struct {
+	Status         string  `json:"status,omitempty"`
+	Error          string  `json:"error,omitempty"`
+	VideoModelJSON *string `json:"videoModelJson,omitempty"`
 }
 
 func encodeDramaRevision(revision int64) string {
@@ -78,7 +85,7 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 		return "等待本集剧本完成"
 	case e.RewriteReviewRequired:
 		return "等待确认本集重写后的全部提示词"
-	case !scoped && dramaMediaHeld(settings, e):
+	case !scoped && segments[index].VideoStatus != model.DramaMediaQueued && dramaMediaHeld(settings, e):
 		return "本集尚未放行生图"
 	case settings.ReviewMode == DramaReviewSample && !p.SampleApproved && e.Number != 1:
 		return "等待确认第 1 集样片"
@@ -144,15 +151,28 @@ func segmentVideoChoice(segment model.DramaSegment, fallback DramaModelChoice) D
 	return fallback
 }
 
+type dramaResourceLookup func(string) (*model.Resource, error)
+
+type dramaSegmentPreparation struct {
+	videoProfile func(DramaModelChoice) (dramaVideoProfile, error)
+	resource     dramaResourceLookup
+	speakerIndex *production.CastIndex
+}
+
+func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
+	preparation := dramaSegmentPreparation{videoProfile: s.dramaVideoProfile, resource: s.repo.Resource, speakerIndex: dramaSpeakerIndex(casts)}
+	return preparation.prepare(settings, draft, segment, previous, casts)
+}
+
 // prepareDramaSegment is shared by the request preview and provider submission.
 // Logical reference numbering stays stable for editing; the provider compiles it against the actual payload.
 // 返回值依次是请求预演、随请求发送的参考图与参考音频（任务输入的媒体项）。
-func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
+func (preparation dramaSegmentPreparation) prepare(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
 	if settings.parallelVideo() || (settings.VideoContinuity == DramaContinuityScene && draft.input.NewScene) {
 		// 并行出片：每段只按参考图独立生成，不带上一段尾帧，也就不依赖上一段完成。
 		previous = nil
 	}
-	profile, err := s.dramaVideoProfile(segmentVideoChoice(segment, settings.Models.Video))
+	profile, err := preparation.videoProfile(segmentVideoChoice(segment, settings.Models.Video))
 	if err != nil {
 		// 视频模型不可用时详情页仍展示本段并给出 Warning；数组字段必须是 []，null 会让制作台渲染参考图时崩溃。
 		return DramaSegmentRequest{AspectRatio: settings.AspectRatio, References: []DramaSegmentReference{}, AudioReferences: []DramaSegmentAudioReference{}}, nil, nil, err
@@ -200,7 +220,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 		request.FirstFramePending = previous.VideoStatus != model.DramaMediaReady || previous.TailFrameResourceID == ""
 		if !request.FirstFramePending {
 			request.FirstFrameResourceID = previous.TailFrameResourceID
-			ref, err := s.dramaResourceReference(previous.TailFrameResourceID, "first-frame", role)
+			ref, err := preparation.resource.imageReference(previous.TailFrameResourceID, "first-frame", role)
 			if err != nil {
 				return request, nil, nil, err
 			}
@@ -247,7 +267,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 			headerLine = "随附参考图：" + reference.Name
 		}
 		if reference.CastID == "" {
-			resource, err := s.repo.Resource(reference.ResourceID)
+			resource, err := preparation.resource(reference.ResourceID)
 			if err != nil {
 				return request, nil, nil, err
 			}
@@ -256,7 +276,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 			}
 			reference.Sent = capacity > 0
 			if reference.Sent {
-				ref, err := s.dramaResourceReference(reference.ResourceID, mediaName, "")
+				ref, err := dramaImageReference(resource, mediaName, "")
 				if err != nil {
 					return request, nil, nil, err
 				}
@@ -282,7 +302,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 		reference.ResourceID = cast.ImageResourceID
 		reference.Sent = capacity > 0 && cast.ImageStatus == model.DramaMediaReady && cast.ImageResourceID != ""
 		if reference.Sent {
-			ref, err := s.dramaResourceReference(cast.ImageResourceID, mediaName, "")
+			ref, err := preparation.resource.imageReference(cast.ImageResourceID, mediaName, "")
 			if err != nil {
 				return request, nil, nil, err
 			}
@@ -318,7 +338,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 			return request, nil, nil, err
 		}
 	}
-	audios, err := s.dramaSegmentAudioReferences(&request, profile, draft.shots, casts, len(refs) > 0, segment.AudioCastIDsJSON)
+	audios, err := preparation.audioReferences(&request, profile, draft.shots, casts, len(refs) > 0, segment.AudioCastIDsJSON)
 	if err != nil {
 		return request, nil, nil, err
 	}
@@ -416,20 +436,13 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 	return request, refs, audios, nil
 }
 
-// dramaSegmentAudioReferences 按对白或段级指定选择角色声音（造型归到所属角色），
+// audioReferences 按对白或段级指定选择角色声音（造型归到所属角色），
 // 能发送的写成“参考音频N”并返回任务输入的媒体项。只在参考图生视频时发送：上游要求参考音频与至少一张参考图同时提供，
 // 以上一段尾帧作首帧的段不混用参考素材。没能发送的写明原因，该角色的对白按声线描述生成。
-func (s *Service) dramaSegmentAudioReferences(request *DramaSegmentRequest, profile dramaVideoProfile, shots []model.DramaShot, casts map[string]model.DramaCast, hasImages bool, audioIDsJSON string) ([]any, error) {
-	speakers := dramaSegmentVoicedSpeakers(shots, casts)
-	if strings.TrimSpace(audioIDsJSON) != "" {
-		speakers = []model.DramaCast{}
-		for _, id := range decodeStringList(audioIDsJSON) {
-			cast, ok := casts[id]
-			if !ok || cast.Kind != "character" || cast.ParentID != "" {
-				return nil, errors.New("参考音色角色已不存在，请重新选择")
-			}
-			speakers = append(speakers, cast)
-		}
+func (preparation dramaSegmentPreparation) audioReferences(request *DramaSegmentRequest, profile dramaVideoProfile, shots []model.DramaShot, casts map[string]model.DramaCast, hasImages bool, audioIDsJSON string) ([]any, error) {
+	speakers, err := dramaSegmentAudioSpeakers(shots, casts, preparation.speakerIndex, audioIDsJSON)
+	if err != nil {
+		return nil, err
 	}
 	media := []any{}
 	var totalAudioMs int64
@@ -449,7 +462,7 @@ func (s *Service) dramaSegmentAudioReferences(request *DramaSegmentRequest, prof
 		case len(media) >= profile.MaxAudios:
 			reference.Note = fmt.Sprintf("超出视频模型参考音频上限（%d 段）", profile.MaxAudios)
 		default:
-			resource, err := s.repo.Resource(cast.VoiceSampleResourceID)
+			resource, err := preparation.resource(cast.VoiceSampleResourceID)
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, err
 			}
@@ -469,13 +482,27 @@ func (s *Service) dramaSegmentAudioReferences(request *DramaSegmentRequest, prof
 	return media, nil
 }
 
-// dramaSegmentVoicedSpeakers 是本段有台词、且指定了声音样本的角色（只取角色本体，造型沿用本体的声音），按开口顺序去重。
-func dramaSegmentVoicedSpeakers(shots []model.DramaShot, casts map[string]model.DramaCast) []model.DramaCast {
+func dramaSpeakerIndex(casts map[string]model.DramaCast) *production.CastIndex {
 	index := production.NewCastIndex()
 	for _, cast := range casts {
 		if cast.Kind == "character" && cast.ParentID == "" {
 			index.Add(cast.ID, append([]string{cast.Name}, decodeStringList(cast.AliasesJSON)...)...)
 		}
+	}
+	return index
+}
+
+func dramaSegmentAudioSpeakers(shots []model.DramaShot, casts map[string]model.DramaCast, index *production.CastIndex, audioIDsJSON string) ([]model.DramaCast, error) {
+	if strings.TrimSpace(audioIDsJSON) != "" {
+		var speakers []model.DramaCast
+		for _, id := range decodeStringList(audioIDsJSON) {
+			cast, ok := casts[id]
+			if !ok || cast.Kind != "character" || cast.ParentID != "" {
+				return nil, errors.New("参考音色角色已不存在，请重新选择")
+			}
+			speakers = append(speakers, cast)
+		}
+		return speakers, nil
 	}
 	result := []model.DramaCast{}
 	seen := map[string]bool{}
@@ -492,7 +519,7 @@ func dramaSegmentVoicedSpeakers(shots []model.DramaShot, casts map[string]model.
 			result = append(result, cast)
 		}
 	}
-	return result
+	return result, nil
 }
 
 // dramaSegmentDurationError 用任务准入同一份时长合同核对取整后的秒数：不被接受时点名段号、秒数与可选范围，
@@ -517,14 +544,22 @@ func dramaCastImageState(cast model.DramaCast) string {
 
 func (s *Service) dramaResourceReference(id, name, role string) (map[string]any, error) {
 	// The caller has already verified the project owner; check resource ownership at submission too.
-	resource, err := s.repo.Resource(id)
+	return dramaResourceLookup(s.repo.Resource).imageReference(id, name, role)
+}
+
+func (lookup dramaResourceLookup) imageReference(id, name, role string) (map[string]any, error) {
+	resource, err := lookup(id)
 	if err != nil {
 		return nil, err
 	}
+	return dramaImageReference(resource, name, role)
+}
+
+func dramaImageReference(resource *model.Resource, name, role string) (map[string]any, error) {
 	if resource.Status != model.ResourceStatusReady || !strings.HasPrefix(resource.MimeType, "image/") {
 		return nil, errors.New("参考图片不可用")
 	}
-	ref := map[string]any{"id": name, "name": name, "type": resource.MimeType, "mimeType": resource.MimeType, "storageKey": "resource:" + id, "bytes": resource.Size, "width": resource.Width, "height": resource.Height}
+	ref := map[string]any{"id": name, "name": name, "type": resource.MimeType, "mimeType": resource.MimeType, "storageKey": "resource:" + resource.ID, "bytes": resource.Size, "width": resource.Width, "height": resource.Height}
 	if role != "" {
 		ref["role"] = role
 	}
@@ -559,7 +594,18 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 	if err != nil {
 		return nil, false, err
 	}
-	job.PayloadJSON = encodeDramaRevision(segment.Revision)
+	payload := dramaRevisionPayload{Revision: segment.Revision}
+	if job.PayloadJSON != "" {
+		var queued dramaRevisionPayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &queued); err != nil {
+			return nil, false, err
+		}
+		if queued.Revision == segment.Revision {
+			payload.PreviousWork = queued.PreviousWork
+		}
+	}
+	initial, _ := json.Marshal(payload)
+	job.PayloadJSON = string(initial)
 	if segment.VideoStatus != "" && segment.VideoStatus != model.DramaMediaQueued {
 		return nil, true, nil
 	}
@@ -567,8 +613,10 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 	if err != nil {
 		return nil, false, err
 	}
-	explicit := segment.VideoStatus == model.DramaMediaQueued && (episode.Stage == model.DramaEpisodePrompts || episode.Stage == model.DramaEpisodeReview)
-	if (episode.Stage != model.DramaEpisodeVideo && !explicit) || episode.RewriteReviewRequired || r.sampleBlocked(episode) || (!job.RunWhilePaused && r.mediaHeld(episode)) {
+	explicit := segment.VideoStatus == model.DramaMediaQueued
+	eligibleStage := episode.Stage == model.DramaEpisodeVideo ||
+		((episode.Stage == model.DramaEpisodePrompts || episode.Stage == model.DramaEpisodeReview) && (explicit || !r.needsReview(episode)))
+	if !eligibleStage || episode.RewriteReviewRequired || r.sampleBlocked(episode) || (!job.RunWhilePaused && !explicit && r.mediaHeld(episode)) {
 		if job.RunWhilePaused {
 			return nil, false, errDramaVideoWaiting
 		}
@@ -645,12 +693,12 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 			}
 			return nil, true, nil
 		}
-		videoTiming := dramaRevisionPayload{Revision: segment.Revision, Seconds: request.Seconds}
+		payload.Seconds = request.Seconds
 		if strings.TrimSpace(segment.VideoPromptOverride) == "" {
-			videoTiming.ContentDurationMs = segment.PromptContentDurationMs
+			payload.ContentDurationMs = segment.PromptContentDurationMs
 		}
-		payload, _ := json.Marshal(videoTiming)
-		job.PayloadJSON = string(payload)
+		encoded, _ := json.Marshal(payload)
+		job.PayloadJSON = string(encoded)
 		input := map[string]any{"config": config, "referenceImages": refs, "metadata": metadata}
 		if len(audios) > 0 {
 			input["referenceAudios"] = audios

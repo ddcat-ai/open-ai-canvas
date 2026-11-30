@@ -81,15 +81,6 @@
     }
 }
 
-@keyframes drama-shimmer {
-    from {
-        background-position: -200% 0;
-    }
-    to {
-        background-position: 200% 0;
-    }
-}
-
 /* 流水线进度点：每集 5 步 */
 .drama-pips {
     display: inline-flex;
@@ -1741,11 +1732,11 @@
     top: 0;
     z-index: 3;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 8px 20px;
-    background: color-mix(in oklab, var(--background) 88%, transparent);
-    backdrop-filter: blur(12px);
+    background: var(--background);
     border-bottom: 1px solid var(--drama-line);
     font-size: var(--fs-tiny);
     color: var(--drama-muted);
@@ -1754,6 +1745,14 @@
 .drama-board-toolbar.is-selecting {
     background: color-mix(in oklab, var(--workspace-accent-soft) 85%, var(--background));
     color: var(--foreground);
+}
+.drama-board-pages {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
 }
 .drama-scene {
     padding: 16px 20px 4px;
@@ -1771,9 +1770,7 @@
     color: var(--drama-faint);
 }
 .drama-shot-placeholder.is-busy {
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
+    background: var(--drama-sunken);
 }
 
 .drama-shot-flags {
@@ -2153,9 +2150,7 @@
 .drama-cast-media-state.is-loading {
     position: absolute;
     inset: 0;
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
+    background: var(--drama-sunken);
 }
 .drama-cast-card-media > .drama-cast-media-state:not(.is-loading),
 .drama-cast-hero > .drama-cast-media-state:not(.is-loading) {
@@ -3854,6 +3849,14 @@
     font-size: var(--fs-tiny);
     text-align: center;
 }
+.drama-job-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+.drama-job-cancel {
+    font-size: var(--fs-tiny);
+}
 /* 每列固定或可收缩，错误信息单行截断，完整内容在详情弹窗里看 */
 .drama-job {
     display: grid;
@@ -5258,61 +5261,27 @@
     line-height: 1.5;
 }
 .drama-sg-video-empty.is-busy {
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
+    background: var(--drama-sunken);
 }
 .drama-sg-inputs {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-}
-.drama-sg-inputs:not(.is-compact) {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 4px;
 }
 .drama-sg-input {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    text-align: left;
-}
-.drama-sg-inputs:not(.is-compact) .drama-sg-input {
-    padding: 8px;
-    border: 1px solid var(--drama-line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-}
-.drama-sg-inputs:not(.is-compact) button.drama-sg-input:hover {
-    border-color: var(--drama-line-strong);
-}
-.drama-sg-input.is-missing .drama-sg-input-text small {
-    color: color-mix(in oklab, var(--drama-warn) 80%, var(--foreground));
-}
-.drama-sg-input-text {
-    display: grid;
-    gap: 1px;
     min-width: 0;
 }
-.drama-sg-input-text b {
-    overflow: hidden;
-    font-size: var(--fs-tiny);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.drama-sg-input-text small {
-    overflow: hidden;
-    color: var(--drama-faint);
-    font-size: var(--fs-micro);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.drama-sg-input.is-frame {
+    padding-right: 4px;
+    margin-right: 1px;
+    border-right: 1px solid var(--drama-line);
 }
 .drama-sg-thumb {
     position: relative;
     flex: none;
-    width: 36px;
+    width: 26px;
     aspect-ratio: 3 / 4;
     overflow: hidden;
     border-radius: var(--radius-sm);
@@ -5321,12 +5290,12 @@
     outline-offset: -1px;
 }
 .drama-sg-thumb.is-frame {
-    width: 48px;
+    width: 34px;
     aspect-ratio: 4 / 3;
 }
 /* 参考图（角色、道具、场景）统一按 16:9 展示 */
 .drama-sg-thumb.is-wide {
-    width: 56px;
+    width: 40px;
     aspect-ratio: 16 / 9;
 }
 .drama-sg-thumb img {
@@ -5448,21 +5417,15 @@
     line-height: 1.7;
     white-space: pre-wrap;
 }
-@media (prefers-reduced-motion: reduce) {
-    .drama-sg-video-empty.is-busy {
-        animation: none;
-    }
-}
-
 /* 剧情段卡片网格：竖屏一行 3–4 张、横屏 2–3 张，卡片只放判断所需的信息，完整内容在弹窗里。 */
 .drama-sg-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
     gap: 8px;
     padding: 12px 20px 4px;
 }
 .drama-sg-grid.is-landscape {
-    grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
 }
 .drama-sg {
     display: grid;
@@ -5547,11 +5510,6 @@
     place-items: center;
     color: var(--drama-faint);
 }
-.drama-sg-cover-empty.is-busy {
-    background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, var(--foreground) 6%, transparent) 50%, transparent 70%) var(--drama-sunken);
-    background-size: 200% 100%;
-    animation: drama-shimmer 1.8s linear infinite;
-}
 .drama-sg-cover-dur {
     position: absolute;
     top: 4px;
@@ -5592,27 +5550,6 @@
     color: var(--drama-faint);
     font-size: var(--fs-micro);
     font-variant-numeric: tabular-nums;
-}
-.drama-sg-inputs.is-compact {
-    gap: 4px;
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb {
-    width: 26px;
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb.is-frame {
-    width: 34px;
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb.is-wide {
-    width: 40px;
-}
-.drama-sg-inputs.is-compact .drama-sg-input.is-frame {
-    padding-right: 4px;
-    margin-right: 1px;
-    border-right: 1px solid var(--drama-line);
-}
-.drama-sg-inputs.is-compact .drama-sg-thumb em {
-    font-size: 11px;
-    line-height: 12px;
 }
 .drama-sg-shots {
     display: grid;
@@ -5717,12 +5654,6 @@
     line-height: 16px;
     text-align: center;
 }
-@media (prefers-reduced-motion: reduce) {
-    .drama-sg-cover-empty.is-busy {
-        animation: none;
-    }
-}
-
 /* 横幅：统一由容器控制间距，横幅之间 8px，与下方内容至少 12px，不贴边。
    列宽固定为容器宽度：默认的 auto 列会被横幅里不换行的说明撑到全文宽度，整条溢出屏幕。 */
 .drama-banners {
@@ -5739,8 +5670,7 @@
     margin-bottom: 16px;
 }
 .drama-board-model {
-    width: min(380px, 40vw);
-    min-width: 280px;
+    width: min(100%, clamp(280px, 40vw, 380px));
 }
 .drama-sg-single {
     display: grid;
@@ -6765,12 +6695,18 @@
     white-space: nowrap;
 }
 .drama-inspector-reference > :first-child {
+    position: relative;
     display: block;
     width: 100%;
     aspect-ratio: 1.4;
     overflow: hidden;
     border-radius: var(--radius-sm);
     background: var(--drama-sunken);
+    object-fit: cover;
+}
+.drama-inspector-reference-image img {
+    width: 100%;
+    height: 100%;
     object-fit: cover;
 }
 .drama-inspector-reference-empty {

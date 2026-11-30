@@ -1,14 +1,46 @@
 import { Button } from "antd";
 import { Check, CircleAlert, FileText, Image, PenLine, RotateCcw, Sparkles, Video } from "lucide-react";
+import { useCallback, useState } from "react";
 
-import type { DramaEpisodeDetail, DramaMediaStatus, DramaSegment, DramaShot } from "@/services/api/drama";
+import type { DramaEpisodeDetail, DramaMediaStatus, DramaSegment } from "@/services/api/drama";
 
-import { CAST_KIND_LABEL, MediaThumb } from "../drama-shared";
+import { CAST_KIND_LABEL } from "../drama-shared";
+import { useStudioSegmentFocus } from "./segment-focus";
 import { SegmentStatus } from "./segment-parts";
+import { StoryboardThumbnail } from "./storyboard-thumbnail";
 
 const VIDEO_STATUS: Record<DramaMediaStatus, string> = { "": "未开始", draft: "草稿", queued: "排队中", running: "生成中", ready: "已就绪", failed: "失败", stale: "需更新", skipped: "已跳过" };
 
-export function StudioInspector({ detail, segment, shot, onEditPrompt, onOpenAssets }: { detail?: DramaEpisodeDetail; segment?: DramaSegment; shot?: DramaShot; onEditPrompt: (segment: DramaSegment) => void; onOpenAssets: (castId?: string) => void }) {
+function InspectorReferences({ references, onOpenAssets }: { references: DramaSegment["request"]["references"]; onOpenAssets: (castId?: string) => void }) {
+    const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+    const attachReferences = useCallback((group: HTMLDivElement | null) => {
+        if (!group || typeof IntersectionObserver === "undefined") return;
+        const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { root: group.closest(".drama-inspector-scroll") });
+        observer.observe(group);
+        return () => observer.disconnect();
+    }, []);
+    return (
+        <div ref={attachReferences} className="drama-inspector-references">
+            {references.map((reference) => (
+                <button key={`${reference.castId}-${reference.resourceId || reference.label}`} type="button" className="drama-inspector-reference" onClick={() => onOpenAssets(reference.castId)} title={reference.name}>
+                    {reference.resourceId ? (
+                        <span className="drama-inspector-reference-image">
+                            <StoryboardThumbnail resourceId={reference.resourceId} alt={reference.name} visible={visible} />
+                        </span>
+                    ) : (
+                        <span className="drama-inspector-reference-empty">{CAST_KIND_LABEL[reference.kind] || "参考"}</span>
+                    )}
+                    <span>{reference.name}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+export function StudioInspector({ detail, onEditPrompt, onOpenAssets }: { detail: DramaEpisodeDetail; onEditPrompt: (segment: DramaSegment) => void; onOpenAssets: (castId?: string) => void }) {
+    const { focused } = useStudioSegmentFocus();
+    const segment = detail.segments.find((segment) => segment.index === focused) || detail.segments[0];
+    const shot = segment ? detail.shots.find((shot) => shot.id === segment.shotIds[0]) : undefined;
     const references = segment?.request.references.filter((reference) => reference.sent || reference.castId) ?? [];
 
     return (
@@ -20,12 +52,7 @@ export function StudioInspector({ detail, segment, shot, onEditPrompt, onOpenAss
                 </div>
                 {segment && <SegmentStatus segment={segment} />}
             </div>
-            {!detail ? (
-                <div className="drama-inspector-empty">
-                    <Sparkles className="size-5" />
-                    正在读取本集制作状态
-                </div>
-            ) : !segment ? (
+            {!segment ? (
                 <div className="drama-inspector-empty">
                     <Sparkles className="size-5" />
                     <span>从中间选择一段剧情，提示词、参考图和失败原因会在这里展开。</span>
@@ -62,22 +89,7 @@ export function StudioInspector({ detail, segment, shot, onEditPrompt, onOpenAss
                             <span>参考图</span>
                             <span className="ml-auto text-[var(--drama-faint)]">{references.length || 0} 张</span>
                         </div>
-                        {references.length ? (
-                            <div className="drama-inspector-references">
-                                {references.map((reference) => (
-                                    <button key={`${reference.castId}-${reference.resourceId || reference.label}`} type="button" className="drama-inspector-reference" onClick={() => onOpenAssets(reference.castId)} title={reference.name}>
-                                        {reference.resourceId ? (
-                                            <MediaThumb resourceId={reference.resourceId} alt={reference.name} />
-                                        ) : (
-                                            <span className="drama-inspector-reference-empty">{CAST_KIND_LABEL[reference.kind as keyof typeof CAST_KIND_LABEL] || "参考"}</span>
-                                        )}
-                                        <span>{reference.name}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className="drama-inspector-note">当前段没有可用参考图，先核对项目资产。</p>
-                        )}
+                        {references.length ? <InspectorReferences references={references} onOpenAssets={onOpenAssets} /> : <p className="drama-inspector-note">当前段没有可用参考图，先核对项目资产。</p>}
                     </div>
 
                     <div className="drama-inspector-block">

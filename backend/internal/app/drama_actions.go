@@ -998,13 +998,14 @@ func (s *Service) retryFailedDramaCastImages(tx *repository.Repository, projectI
 }
 
 type GenerateDramaSegmentsRequest struct {
-	Segments   []int             `json:"segments"`
-	VideoModel *DramaModelChoice `json:"videoModel"`
+	Segments     []int             `json:"segments"`
+	VideoModel   *DramaModelChoice `json:"videoModel"`
+	OnlySelected bool              `json:"onlySelected,omitempty"`
 }
 
 func (req GenerateDramaSegmentsRequest) segmentIndexes() ([]int, error) {
-	if len(req.Segments) == 0 || len(req.Segments) > 200 {
-		return nil, BadAuthRequest("请选择 1 至 200 个剧情段")
+	if len(req.Segments) == 0 || len(req.Segments) > production.MaxScriptShots {
+		return nil, BadAuthRequest(fmt.Sprintf("请选择 1 至 %d 个剧情段", production.MaxScriptShots))
 	}
 	indexes := slices.Clone(req.Segments)
 	slices.Sort(indexes)
@@ -1079,11 +1080,11 @@ func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req
 			return nil, BadAuthRequest(issue)
 		}
 	}
-	return s.queueDramaSegmentWork(p, episode, indexes, model.DramaJobSegmentVideo, modelJSON)
+	return s.queueDramaSegmentWork(p, episode, indexes, model.DramaJobSegmentVideo, modelJSON, !req.OnlySelected)
 }
 
-func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *model.DramaEpisode, indexes []int, kind string, videoModelJSON *string) (map[string]any, error) {
-	if row.Status == model.DramaStatusPaused {
+func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *model.DramaEpisode, indexes []int, kind string, videoModelJSON *string, releaseEpisode bool) (map[string]any, error) {
+	if row.Status == model.DramaStatusPaused || row.Status == model.DramaStatusCompleted && kind == model.DramaJobSegmentPrompt {
 		if exhausted, err := s.dramaBudgetExhausted(row); err != nil {
 			return nil, err
 		} else if exhausted {
@@ -1105,11 +1106,22 @@ func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *mod
 			return err
 		}
 		queued = len(segments)
-		if status != model.DramaStatusPaused {
-			if kind == model.DramaJobSegmentVideo {
-				return releaseDramaEpisodes(repo, row.ProjectID, []string{episode.ID})
+		if status != model.DramaStatusPaused && kind == model.DramaJobSegmentVideo {
+			if releaseEpisode {
+				if err := releaseDramaEpisodes(repo, row.ProjectID, []string{episode.ID}); err != nil {
+					return err
+				}
+			} else {
+				shots, err := repo.DramaShots(episode.ID)
+				if err != nil {
+					return err
+				}
+				casts := map[string]bool{}
+				collectDramaShotCasts(casts, shots, indexes)
+				if err := queueDramaShotReferenceImages(repo, row.ProjectID, casts); err != nil {
+					return err
+				}
 			}
-			return nil
 		}
 		rank, label := dramaRankVideo, "视频"
 		if kind == model.DramaJobSegmentPrompt {
@@ -1118,9 +1130,17 @@ func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *mod
 		now := time.Now()
 		jobs := make([]model.DramaJob, 0, len(segments))
 		for _, segment := range segments {
+			previous := dramaPreviousSegmentWork{Status: segment.PromptStatus, Error: segment.PromptError}
+			if kind == model.DramaJobSegmentVideo {
+				previous = dramaPreviousSegmentWork{Status: segment.VideoStatus, Error: segment.VideoError}
+				if videoModelJSON != nil {
+					previous.VideoModelJSON = &segment.VideoModelJSON
+				}
+			}
+			payload, _ := json.Marshal(dramaRevisionPayload{Revision: segment.Revision + 1, PreviousWork: &previous})
 			jobs = append(jobs, model.DramaJob{
 				ID: newID(), ProjectID: row.ProjectID, EpisodeID: episode.ID, ShotID: segment.ID, Kind: kind,
-				Status: model.DramaJobQueued, RunWhilePaused: true, PayloadJSON: encodeDramaRevision(segment.Revision + 1),
+				Status: model.DramaJobQueued, RunWhilePaused: status == model.DramaStatusPaused || status == model.DramaStatusCompleted && kind == model.DramaJobSegmentPrompt, PayloadJSON: string(payload),
 				Priority:  segmentPriority(rank, episode.Number, segment.SegmentIndex),
 				Label:     fmt.Sprintf("第 %d 集 第 %d 段%s", episode.Number, segment.SegmentIndex+1, label),
 				CreatedAt: now, UpdatedAt: now,
@@ -1134,7 +1154,7 @@ func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *mod
 	if err != nil {
 		return nil, err
 	}
-	if row.Status == model.DramaStatusCompleted && queued > 0 {
+	if row.Status == model.DramaStatusCompleted && kind != model.DramaJobSegmentPrompt && queued > 0 {
 		if err := s.resumeDrama(row); err != nil {
 			return nil, err
 		}
@@ -1202,21 +1222,32 @@ func releaseDramaEpisodes(repo *repository.Repository, projectID string, episode
 		if err != nil {
 			return err
 		}
-		for _, shot := range shots {
-			for _, castID := range dramaShotCastIDs(shot) {
-				if castID != "" {
-					casts[castID] = true
-				}
+		collectDramaShotCasts(casts, shots, nil)
+	}
+	return queueDramaShotReferenceImages(repo, projectID, casts)
+}
+
+func collectDramaShotCasts(casts map[string]bool, shots []model.DramaShot, indexes []int) {
+	for _, shot := range shots {
+		if len(indexes) > 0 && !slices.Contains(indexes, shot.SegmentIndex) {
+			continue
+		}
+		for _, castID := range dramaShotCastIDs(shot) {
+			if castID != "" {
+				casts[castID] = true
 			}
 		}
 	}
+}
+
+func queueDramaShotReferenceImages(repo *repository.Repository, projectID string, casts map[string]bool) error {
 	for castID := range casts {
 		cast, err := repo.DramaCast(projectID, castID)
 		if err != nil {
 			return err
 		}
 		// 没有外貌或外形描述时不排队参考图，避免只凭名字和画风生成撞脸形象。
-		if !dramaCastHasImageBrief(*cast) {
+		if cast.Locked || !dramaCastHasImageBrief(*cast) {
 			continue
 		}
 		// 空串=从未请求，draft=造型已保存待生成；已生成、失败或锁定的保持原状。

@@ -96,6 +96,8 @@ beforeEach(() => {
         awaitingMedia: false,
         finalStale: false,
         stats: { segments: 1, promptReady: 1, videoReady: 0, videoGenerated: 0, failed: 0 },
+        revision: 14,
+        updatedAt: "2026-11-26T08:54:00Z",
     }));
     failure = undefined;
     pendingSave = undefined;
@@ -387,16 +389,21 @@ function studioEpisodeDetail(episodeRow: DramaEpisodeRow, initialSegments: Drama
     };
 }
 
-async function mountRewriteStudio(episodeRow: DramaEpisodeRow, initialSegments: DramaSegment[], options: { mode?: "auto" | "manual"; scriptJob?: DramaJob; jobs?: DramaJob[]; search?: string; rewriteReviewRequired?: boolean } = {}) {
+async function mountRewriteStudio(
+    episodeRow: DramaEpisodeRow,
+    initialSegments: DramaSegment[],
+    options: { mode?: "auto" | "manual"; reviewMode?: DramaSettings["reviewMode"]; scriptJob?: DramaJob; jobs?: DramaJob[]; queue?: DramaJob[]; search?: string; rewriteReviewRequired?: boolean } = {},
+) {
     const { default: DramaStudioPage } = await import("../../src/pages/projects/detail");
     const { MemoryRouter, Route, Routes } = await import("react-router");
-    const { mode = "auto", scriptJob, jobs = [], search = "", rewriteReviewRequired = true } = options;
+    const { mode = "auto", reviewMode = "auto", scriptJob, jobs = [], search = "", rewriteReviewRequired = true } = options;
     const path = `/dramas/p1/episodes/${episodeRow.id}`;
     const previous = episodes.filter((episode) => episode.number < episodeRow.number);
     const earlierDetails = new Map(previous.map((episode) => [`/dramas/p1/episodes/${episode.id}`, studioEpisodeDetail(episode, [rewriteSegment(0, { title: `${episode.title}分镜` })])]));
     let detail = studioEpisodeDetail({ ...episodeRow, rewriteReviewRequired }, initialSegments);
     detail = { ...detail, jobs, scriptJob };
-    spyOn(http, "get").mockImplementation(async (path) => {
+    let queue = options.queue ?? [];
+    const get = spyOn(http, "get").mockImplementation(async (path) => {
         const prior = earlierDetails.get(path);
         if (prior) return prior as never;
         if (path.endsWith("/takes") && earlierDetails.has(path.slice(0, -6))) return { takes: [] } as never;
@@ -406,14 +413,14 @@ async function mountRewriteStudio(episodeRow: DramaEpisodeRow, initialSegments: 
                     project: { id: "p1", name: "本集重写" },
                     production: {
                         status: mode === "manual" ? "running" : "paused",
-                        settings: { reviewMode: "auto", mediaMode: mode, models: { video: initialSegments[0].videoModel }, assets: {}, storyboard: {}, aspectRatio: "9:16" },
+                        settings: { reviewMode, mediaMode: mode, models: { video: initialSegments[0].videoModel }, assets: {}, storyboard: {}, aspectRatio: "9:16" },
                         planDone: true,
                         chapterCount: 2,
                         spentMicrocredits: 0,
                         budgetMicrocredits: 0,
                     },
-                    episodes: [...previous, { ...episodeRow, ...detail.episode, awaitingMedia: mode === "manual" && detail.episode.approved }],
-                    jobCounts: {},
+                    episodes: [...previous, { ...episodeRow, ...detail.episode, awaitingMedia: mode === "manual" && (episodeRow.awaitingMedia || detail.episode.approved) }],
+                    jobCounts: Object.fromEntries(["queued", "running", "canceled"].map((status) => [status, queue.filter((job) => job.status === status).length])),
                     inbox: [],
                     inboxCount: 0,
                     inboxFailureCount: 0,
@@ -424,7 +431,7 @@ async function mountRewriteStudio(episodeRow: DramaEpisodeRow, initialSegments: 
             case "/dramas/p1/cast":
                 return { cast: [] } as never;
             case "/dramas/p1/jobs":
-                return { jobs: [] } as never;
+                return { jobs: queue } as never;
             case "/dramas/models":
                 return { options: { text: [], image: [], video: [] } } as never;
             case `/dramas/p1/episodes/${episodeRow.id}/takes`:
@@ -435,7 +442,13 @@ async function mountRewriteStudio(episodeRow: DramaEpisodeRow, initialSegments: 
         }
     });
     const post = spyOn(http, "post").mockImplementation(async (requestedPath, body) => {
-        if (requestedPath.endsWith("/segments/generate")) return { queued: 1 } as never;
+        if (requestedPath.endsWith("/segments/generate")) return { queued: (body as { segments: number[] }).segments.length } as never;
+        const canceling = queue.find((job) => requestedPath === `/dramas/p1/jobs/${job.id}/cancel`);
+        if (canceling?.cancelable) {
+            const canceled: DramaJob = { ...canceling, status: "canceled", cancelable: false };
+            queue = queue.map((job) => (job.id === canceled.id ? canceled : job));
+            return canceled as never;
+        }
         if (requestedPath !== `${path}/approve`) throw new Error(`Unexpected write: ${requestedPath}`);
         detail = { ...detail, episode: { ...detail.episode, stage: body ? "review" : "video", approved: true, rewriteReviewRequired: false } };
         return detail as never;
@@ -459,6 +472,7 @@ async function mountRewriteStudio(episodeRow: DramaEpisodeRow, initialSegments: 
     while (!host.querySelector("[data-segment]") && Date.now() < deadline) await settle();
     expect(host.querySelector("[data-segment]")).not.toBeNull();
     return {
+        get,
         post,
         replaceDetail: async (update: Partial<DramaEpisodeDetail>) => {
             detail = { ...detail, ...update };
@@ -579,6 +593,58 @@ test("第三集只在重写分镜和每段有效提示词就绪后确认新稿",
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith("/dramas/p1/episodes/ep3/approve");
+});
+
+test("同集后段提示词撰写失败时，先请求就绪且还未出片的段", async () => {
+    const episode = { ...episodes[1], stage: "prompts" as const, awaitingMedia: true, stats: { segments: 4, promptReady: 3, videoReady: 1, videoGenerated: 1, failed: 1 } };
+    const segments = [rewriteSegment(0), rewriteSegment(1, { promptStatus: "failed", videoPrompt: "" }), rewriteSegment(2, { videoStatus: "stale", videoResourceId: "old-video" }), rewriteSegment(3, { videoStatus: "skipped" })];
+    const { post } = await mountRewriteStudio(episode, segments, { mode: "manual", reviewMode: "every", rewriteReviewRequired: false });
+    expect(host.textContent).toContain("部分段的提示词已就绪");
+    await act(async () => button("生成已就绪的段").click());
+    await settle();
+    expect(document.body.textContent).toContain("先生成第 2 集已就绪的段视频");
+    expect(post).not.toHaveBeenCalled();
+    const confirm = document.querySelector<HTMLButtonElement>(".ant-modal-confirm .ant-btn-primary")!;
+    await act(async () => confirm.click());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/dramas/p1/episodes/ep2/segments/generate", { segments: [0], onlySelected: true });
+});
+
+test("队列只提供可撤出项的入口，确认后保留已取消的历史", async () => {
+    const pending = rewriteScriptJob("running", { id: "pending-video", kind: "segment_video", label: "排队段视频", cancelable: true, taskStage: "等待执行" });
+    const started = rewriteScriptJob("running", { id: "started-video", kind: "segment_video", label: "已提交段视频", providerStage: "上游生成中" });
+    const { post } = await mountRewriteStudio(episodes[1], [rewriteSegment(0)], { mode: "manual", rewriteReviewRequired: false, queue: [pending, started] });
+    await act(async () => button("展开队列").click());
+    await settle();
+    expect(host.querySelectorAll(".drama-job-cancel")).toHaveLength(1);
+    expect(host.querySelector(".drama-job.is-queued")?.textContent).toContain(pending.label);
+    await act(async () => button("撤出队列").click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    const confirm = document.querySelector<HTMLButtonElement>(".ant-modal-confirm .ant-btn-primary")!;
+    await act(async () => confirm.click());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/dramas/p1/jobs/pending-video/cancel");
+    expect(host.querySelector(".drama-job.is-canceled")?.textContent).toContain(pending.label);
+    expect(host.querySelector(".drama-job.is-running")?.textContent).toContain(started.label);
+    expect(host.querySelectorAll(".drama-job-cancel")).toHaveLength(0);
+});
+
+test("单集只在有实际进度变化时跟随摘要刷新", async () => {
+    const episode = episodes[1];
+    const { get } = await mountRewriteStudio(episode, [rewriteSegment(0)], { rewriteReviewRequired: false });
+    const detailReads = () => get.mock.calls.filter(([path]) => path === "/dramas/p1/episodes/ep2").length;
+    const updateSummary = async (patch: Partial<DramaEpisodeRow>) => {
+        await act(async () => client.setQueryData<DramaSummary>(dramaKeys.summary("p1"), (data) => data && { ...data, episodes: data.episodes.map((row) => (row.id === episode.id ? { ...row, ...patch } : row)) }));
+        await settle();
+    };
+    expect(detailReads()).toBe(1);
+    await updateSummary({ awaitingMedia: true });
+    expect(detailReads()).toBe(1);
+    await updateSummary({ stats: { ...episode.stats, videoReady: 1 } });
+    expect(detailReads()).toBe(2);
 });
 
 test("分集设置页后台刷新保留草稿，配置版本变化后可载入最新设置", async () => {

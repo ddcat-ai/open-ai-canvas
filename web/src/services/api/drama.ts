@@ -243,6 +243,8 @@ export type DramaEpisodeRow = {
     finalResourceId?: string;
     finalStale: boolean;
     stats: DramaEpisodeStats;
+    revision: number;
+    updatedAt: string;
 };
 
 export type DramaInboxItem = {
@@ -343,6 +345,7 @@ export type DramaJob = {
     taskStage?: string;
     progress?: number;
     textChars?: number;
+    cancelable?: boolean;
     /** 排队作业还没提交的原因（作品暂停、账号同时任务已满、本类同时生成数已满）；下一轮就会提交时为空。 */
     wait?: string;
 };
@@ -394,7 +397,7 @@ export type DramaEpisodeDetail = {
 export type DramaDialogueCheck = { mode?: DramaNovelDialogueMode | "transcription"; sourceLines: number; missingCount: number; missing: string[]; issue?: string };
 
 /** 剧情段视频提示词的撰写状态：none 无记录、stale 镜头或设定改过后过期。 */
-export type DramaSegmentPromptStatus = "none" | "queued" | "running" | "ready" | "stale" | "failed" | "conflict" | "review";
+export type DramaSegmentPromptStatus = "none" | "queued" | "running" | "ready" | "stale" | "failed" | "conflict" | "review" | "skipped";
 
 /** 一个剧情段；videoPrompt 为生效内容（手动改写优先），generated 为模型撰写的版本。 */
 export type DramaSegment = {
@@ -683,6 +686,10 @@ export function getDramaJob(projectId: string, jobId: string, signal?: AbortSign
     return http.get<DramaJobDetail>(`${base(projectId)}/jobs/${encodeURIComponent(jobId)}`, { signal });
 }
 
+export function cancelDramaJob(projectId: string, jobId: string) {
+    return http.post<DramaJob>(`${base(projectId)}/jobs/${encodeURIComponent(jobId)}/cancel`);
+}
+
 export function getDramaChapter(projectId: string, chapterId: string, signal?: AbortSignal) {
     return http.get<{ chapter: { id: string; title: string; sourceText: string; wordCount: number; position: number } }>(`${base(projectId)}/chapters/${encodeURIComponent(chapterId)}`, { signal });
 }
@@ -849,8 +856,8 @@ export function reprocessDramaSegmentVideo(projectId: string, episodeId: string,
 }
 
 /** 按剧情段生成视频；段会按顺序提交，第 2 段起等上一段最后一帧。可同时换视频模型。 */
-export function generateDramaSegments(projectId: string, episodeId: string, segments: number[], videoModel?: DramaModelChoice) {
-    return http.post<{ queued: number }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/segments/generate`, { segments, ...(videoModel ? { videoModel } : {}) });
+export function generateDramaSegments(projectId: string, episodeId: string, input: { segments: number[]; videoModel?: DramaModelChoice; onlySelected?: true }) {
+    return http.post<{ queued: number }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/segments/generate`, input);
 }
 
 export function regenerateDramaCasts(projectId: string, kind: DramaCastKind, restyleSegments: boolean) {

@@ -602,6 +602,7 @@ type DramaJobView struct {
 	TaskID           string `json:"taskId,omitempty"`
 	CostMicrocredits int64  `json:"costMicrocredits"`
 	Attempt          int    `json:"attempt"`
+	Cancelable       bool   `json:"cancelable,omitempty"`
 	CreatedAt        string `json:"createdAt"`
 	StartedAt        string `json:"startedAt,omitempty"`
 	FinishedAt       string `json:"finishedAt,omitempty"`

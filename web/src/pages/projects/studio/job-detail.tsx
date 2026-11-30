@@ -111,14 +111,15 @@ export function JobDetailModal({ projectId, job, onClose, onLocate }: { projectI
     });
     const detail = query.data;
     const current = detail?.job || job;
+    const status = current?.cancelable ? "queued" : current?.status;
     return (
         <AppModal open={Boolean(job)} onCancel={onClose} footer={null} width={760} flush title={null} centered>
-            {current ? (
+            {current && status ? (
                 <div className="drama-jobd">
                     <header className="drama-jobd-head">
-                        <span className={`drama-jobd-status is-${current.status}`}>
-                            <JobStatusIcon status={current.status} />
-                            {JOB_STATUS_LABEL[current.status]}
+                        <span className={`drama-jobd-status is-${status}`}>
+                            <JobStatusIcon status={status} />
+                            {JOB_STATUS_LABEL[status]}
                         </span>
                         <div className="min-w-0 flex-1">
                             <h3 title={current.label}>{current.label}</h3>
@@ -166,7 +167,7 @@ export function JobDetailModal({ projectId, job, onClose, onLocate }: { projectI
                     </dl>
                     <div className="drama-jobd-body thin-scrollbar">
                         {query.isLoading ? <div className="drama-jobd-empty">正在读取请求记录…</div> : null}
-                        {detail && !detail.attempts.length ? <div className="drama-jobd-empty">还没有提交过请求，正在排队。</div> : null}
+                        {detail && !detail.attempts.length ? <div className="drama-jobd-empty">{status === "queued" ? "还没有提交过请求，正在排队。" : "没有请求记录。"}</div> : null}
                         {detail?.attempts.map((attempt, index) => (
                             <AttemptCard key={`${attempt.taskId || "rejected"}-${attempt.at}`} attempt={attempt} index={detail.attempts.length - index} latest={index === 0} />
                         ))}

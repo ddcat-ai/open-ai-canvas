@@ -287,6 +287,16 @@ func (r *Repository) UpdateTaskExecutionDiagnostic(userID, taskID, diagnosticJSO
 }
 
 func (r *Repository) CancelTaskIfStatus(userID string, id string, expected model.TaskStatus, now time.Time, intents ...model.TaskCancellationIntent) (bool, error) {
+	query := r.db.Model(&model.Task{}).Where("id = ? AND user_id = ? AND status = ?", id, userID, expected)
+	return cancelTask(query, now, intents...)
+}
+
+func (r *Repository) CancelQueuedTaskIfCurrent(task *model.Task, now time.Time, intent model.TaskCancellationIntent) (bool, error) {
+	query := r.db.Model(&model.Task{}).Where("id = ? AND user_id = ? AND status = ? AND updated_at = ?", task.ID, task.UserID, model.TaskStatusQueued, task.UpdatedAt)
+	return cancelTask(query, now, intent)
+}
+
+func cancelTask(query *gorm.DB, now time.Time, intents ...model.TaskCancellationIntent) (bool, error) {
 	updates := map[string]any{
 		"status": model.TaskStatusCancelled, "stage": "任务已取消", "error": "任务已取消", "completed_at": &now,
 		"lease_owner": "", "lease_expires_at": nil, "updated_at": now,
@@ -300,9 +310,7 @@ func (r *Repository) CancelTaskIfStatus(userID string, id string, expected model
 		updates["cancellation_source"], updates["cancellation_actor_id"], updates["cancellation_requested_at"] = intent.Source, intent.ActorID, intent.RequestedAt
 		updates["execution_diagnostic_json"] = string(diagnostic)
 	}
-	result := r.db.Model(&model.Task{}).
-		Where("id = ? AND user_id = ? AND status = ?", id, userID, expected).
-		Updates(updates)
+	result := query.Updates(updates)
 	return result.RowsAffected == 1, result.Error
 }
 

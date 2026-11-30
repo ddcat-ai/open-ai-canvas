@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -474,7 +476,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 		stat := stats[episode.ID]
 		failedSegmentTotal += int(stat.Failed)
 		summary.InboxRetryCounts.Videos += int(stat.FailedVideos)
-		held := !episode.RewriteReviewRequired && dramaMediaHeld(settings, &episode) && stat.Total > 0 && stat.PromptReady == stat.Total && (settings.ReviewMode != DramaReviewSample || productionRow.SampleApproved || episode.Number == 1)
+		held := !episode.RewriteReviewRequired && dramaMediaHeld(settings, &episode) && (stat.VideoRequestable > 0 || stat.Total > 0 && stat.PromptReady == stat.Total) && (settings.ReviewMode != DramaReviewSample || productionRow.SampleApproved || episode.Number == 1)
 		if held {
 			awaiting++
 		}
@@ -495,7 +497,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 		}
 	}
 	if awaiting > 0 {
-		summary.Inbox = append([]DramaInboxItem{{ID: "media-ready", Kind: "media_ready", Severity: "info", Title: itoa(awaiting) + " 集剧本与分镜已就绪", Detail: "确认剧情、分镜与角色设定后再生成画面；可逐集生成，也可一次全部开始"}}, summary.Inbox...)
+		summary.Inbox = append([]DramaInboxItem{{ID: "media-ready", Kind: "media_ready", Severity: "info", Title: itoa(awaiting) + " 集有视频待生成", Detail: "确认剧情、分镜与角色设定后，可以先生成提示词已就绪的段"}}, summary.Inbox...)
 	}
 	if productionRow.PauseReason != "" {
 		summary.Inbox = append([]DramaInboxItem{{ID: "production", Kind: "paused", Severity: "warning", Title: "制作已暂停", Detail: productionRow.PauseReason}}, summary.Inbox...)
@@ -633,7 +635,7 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 }
 
 func dramaJobView(job model.DramaJob) DramaJobView {
-	view := DramaJobView{ID: job.ID, Kind: job.Kind, Status: job.Status, Label: job.Label, Error: job.Error, EpisodeID: job.EpisodeID, ShotID: job.ShotID, TaskID: job.TaskID, CostMicrocredits: job.CostMicrocredits, Attempt: job.Attempt, CreatedAt: job.CreatedAt.Format(time.RFC3339), UpdatedAt: job.UpdatedAt.Format(time.RFC3339)}
+	view := DramaJobView{ID: job.ID, Kind: job.Kind, Status: job.Status, Label: job.Label, Error: job.Error, EpisodeID: job.EpisodeID, ShotID: job.ShotID, TaskID: job.TaskID, CostMicrocredits: job.CostMicrocredits, Attempt: job.Attempt, Cancelable: job.Status == model.DramaJobQueued, CreatedAt: job.CreatedAt.Format(time.RFC3339), UpdatedAt: job.UpdatedAt.Format(time.RFC3339)}
 	if job.StartedAt != nil {
 		view.StartedAt = job.StartedAt.Format(time.RFC3339)
 	}
@@ -825,7 +827,7 @@ func (s *Service) DramaJobs(userID string, projectID string, limit int) ([]Drama
 	for i := range views {
 		waiting[i] = &views[i]
 	}
-	if err := s.fillDramaJobWaits(productionRow, waiting...); err != nil {
+	if err := s.fillDramaJobWaits(productionRow, nil, waiting...); err != nil {
 		return nil, err
 	}
 	return views, nil
@@ -851,6 +853,7 @@ func (s *Service) attachDramaProviderStages(userID string, views []DramaJobView)
 			views[i].TaskStage = snapshot.Stage
 			views[i].Progress = snapshot.Progress
 			views[i].TextChars = snapshot.TextChars
+			views[i].Cancelable = snapshot.Status == model.TaskStatusQueued && snapshot.ProviderRequestID == "" && snapshot.MediaStage == "" && taskStageAllowsUserCancellation(snapshot.Status, snapshot.Stage)
 			if snapshot.ProviderRequestID != "" {
 				views[i].ProviderStage = snapshot.Stage
 			}
@@ -860,6 +863,7 @@ func (s *Service) attachDramaProviderStages(userID string, views []DramaJobView)
 }
 
 func copyDramaJobProgress(target *DramaJobView, source DramaJobView) {
+	target.Cancelable = source.Cancelable
 	target.ProviderStage = source.ProviderStage
 	target.TaskStage = source.TaskStage
 	target.Progress = source.Progress
@@ -923,24 +927,23 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 	}
 	drafts := buildDramaSegmentDrafts(settings, parseDramaBibleMeta(p.BibleJSON), detail.Shots, castByID, rows)
 	detail.Segments = buildDramaSegmentViews(settings, drafts, rows)
-	ids := make([]string, 0, len(rows)+1)
-	if detail.Episode.FinalResourceID != "" {
-		ids = append(ids, detail.Episode.FinalResourceID)
-	}
-	for _, row := range rows {
-		if row.VideoResourceID != "" {
-			ids = append(ids, row.VideoResourceID)
-		}
-	}
-	resources, err := s.repo.ResourcesForUserIDs(p.UserID, ids)
+	speakers := dramaSpeakerIndex(castByID)
+	resources, err := s.dramaPreviewResources(p.UserID, detail.Episode.FinalResourceID, rows, drafts, castByID, speakers)
 	if err != nil {
 		return err
 	}
-	durations := make(map[string]int64, len(resources))
-	for _, resource := range resources {
-		durations[resource.ID] = resource.DurationMs
+	preparation := dramaSegmentPreparation{
+		videoProfile: s.dramaPreviewVideoProfiles(detail.Segments),
+		speakerIndex: speakers,
+		resource: func(id string) (*model.Resource, error) {
+			resource, ok := resources[id]
+			if !ok {
+				return nil, gorm.ErrRecordNotFound
+			}
+			return &resource, nil
+		},
 	}
-	detail.FinalDurationMs = durations[detail.Episode.FinalResourceID]
+	detail.FinalDurationMs = resources[detail.Episode.FinalResourceID].DurationMs
 	jobs, err := s.repo.RecentDramaSegmentJobs(projectID, detail.Episode.ID)
 	if err != nil {
 		return err
@@ -948,7 +951,7 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 	bySegment := make(map[string]*DramaSegmentView, len(detail.Segments))
 	for i := range detail.Segments {
 		view := &detail.Segments[i]
-		view.VideoDurationMs = durations[view.VideoResourceID]
+		view.VideoDurationMs = resources[view.VideoResourceID].DurationMs
 		bySegment[view.ID] = view
 	}
 	segmentJobs := []DramaJobView{}
@@ -986,14 +989,11 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 		}
 	}
 	for i, draft := range drafts {
-		if i >= len(rows) || rows[i].SegmentIndex != draft.view.Index {
-			return errors.New("剧情段记录与镜头分组不一致")
-		}
 		var previous *model.DramaSegment
 		if i > 0 {
 			previous = &rows[i-1]
 		}
-		request, _, _, prepareErr := s.prepareDramaSegment(settings, draft, rows[i], previous, castByID)
+		request, _, _, prepareErr := preparation.prepare(settings, draft, rows[i], previous, castByID)
 		if prepareErr != nil {
 			request.Warning = prepareErr.Error()
 			// 视频模型下线、时长超限等会让预演在列参考图前返回。镜头里的设定引用仍在，照常列出并标为未发送；
@@ -1023,7 +1023,11 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 	for i := range detail.Segments {
 		waiting = append(waiting, detail.Segments[i].PromptJob, detail.Segments[i].VideoJob)
 	}
-	if err := s.fillDramaJobWaits(p, waiting...); err != nil {
+	snapshot := dramaDispatchWaitSnapshot{
+		state:      &repository.DramaVideoWaitState{Episode: &detail.Episode, Segments: rows, Shots: detail.Shots},
+		castLookup: lookup,
+	}
+	if err := s.fillDramaJobWaits(p, &snapshot, waiting...); err != nil {
 		return err
 	}
 	for i := range detail.Segments {
@@ -1042,6 +1046,42 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 		view.VideoWait = firstNonEmpty(dramaVideoWaitReason(settings, p, &detail.Episode, rows, i, detail.Shots, lookup, dramaJobListExtractPending(detail.Jobs, detail.Episode.ID), false), "排队中，等待调度提交")
 	}
 	return nil
+}
+
+func (s *Service) dramaPreviewResources(userID, finalID string, rows []model.DramaSegment, drafts []dramaSegmentDraft, casts map[string]model.DramaCast, speakerIndex *production.CastIndex) (map[string]model.Resource, error) {
+	ids := map[string]struct{}{finalID: {}}
+	for _, row := range rows {
+		ids[row.VideoResourceID] = struct{}{}
+		ids[row.TailFrameResourceID] = struct{}{}
+	}
+	for index, draft := range drafts {
+		if index >= len(rows) || rows[index].SegmentIndex != draft.view.Index {
+			return nil, errors.New("剧情段记录与镜头分组不一致")
+		}
+		for _, reference := range draft.view.Request.References {
+			if reference.CastID == "" {
+				ids[reference.ResourceID] = struct{}{}
+			} else if cast := casts[reference.CastID]; cast.ImageStatus == model.DramaMediaReady {
+				ids[cast.ImageResourceID] = struct{}{}
+			}
+		}
+		speakers, err := dramaSegmentAudioSpeakers(draft.shots, casts, speakerIndex, rows[index].AudioCastIDsJSON)
+		if err == nil {
+			for _, speaker := range speakers {
+				ids[speaker.VoiceSampleResourceID] = struct{}{}
+			}
+		}
+	}
+	delete(ids, "")
+	rowsByID, err := s.repo.ResourcesForUserIDs(userID, slices.Collect(maps.Keys(ids)))
+	if err != nil {
+		return nil, err
+	}
+	resources := make(map[string]model.Resource, len(rowsByID))
+	for _, resource := range rowsByID {
+		resources[resource.ID] = resource
+	}
+	return resources, nil
 }
 
 // dramaSegmentDraft 是一个剧情段的镜头分组与撰写素材；预览与撰写任务共用。
@@ -1236,7 +1276,7 @@ func (s *Service) RequestDramaSegmentPrompts(userID string, projectID string, ep
 			return nil, BadAuthRequest("剧情段不存在")
 		}
 	}
-	return s.queueDramaSegmentWork(productionRow, episode, indexes, model.DramaJobSegmentPrompt, nil)
+	return s.queueDramaSegmentWork(productionRow, episode, indexes, model.DramaJobSegmentPrompt, nil, false)
 }
 
 // UpdateDramaSegment 保存或清除一个剧情段的整段视频提示词改写。

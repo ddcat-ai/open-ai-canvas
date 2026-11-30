@@ -25,6 +25,13 @@ export function useDramaSummary(projectId: string) {
     });
 }
 
+function episodePollInterval(detail: DramaEpisodeDetail | undefined, active: boolean) {
+    if (!detail) return false;
+    if (detail.composeJob?.status === "queued" || detail.composeJob?.status === "running" || detail.jobs.some((job) => job.status === "running")) return 2_500;
+    if (!active && !detail.episode.rewriteReviewRequired) return false;
+    return detail.jobs.length || detail.segments.some((segment) => segment.promptStatus === "queued" || segment.promptStatus === "running" || segment.videoStatus === "queued" || segment.videoStatus === "running") ? 2_500 : false;
+}
+
 export function useDramaEpisode(projectId: string, episode: DramaEpisodeRow | undefined, active: boolean) {
     const episodeId = episode?.id || "";
     const query = useQuery({
@@ -32,20 +39,17 @@ export function useDramaEpisode(projectId: string, episode: DramaEpisodeRow | un
         queryFn: ({ signal }) => getDramaEpisode(projectId, episodeId, signal),
         enabled: Boolean(projectId && episodeId),
         placeholderData: (previous) => (previous?.episode.id === episodeId ? previous : undefined),
-        refetchInterval: (query) => {
-            const detail = query.state.data;
-            if (detail?.composeJob?.status === "queued" || detail?.composeJob?.status === "running") return 2_500;
-            if (!detail || (!active && !detail.episode.rewriteReviewRequired)) return false;
-            return detail.jobs.length || detail.segments.some((segment) => [segment.promptStatus, segment.videoStatus].some((status) => status === "queued" || status === "running")) ? 2_500 : false;
-        },
+        refetchInterval: ({ state: { data } }) => episodePollInterval(data, active),
     });
-    const previous = useRef(episode);
+    const progressKey = episode && JSON.stringify([episode.revision, episode.updatedAt, episode.stage, episode.mediaReleased, episode.stats]);
+    const polling = episodePollInterval(query.data, active) !== false;
+    const previous = useRef<{ projectId: string; episodeId: string; progressKey?: string }>(undefined);
     const { refetch } = query;
     useEffect(() => {
         const prior = previous.current;
-        previous.current = episode;
-        if (episode && prior?.id === episode.id && prior !== episode) void refetch({ cancelRefetch: false });
-    }, [episode, refetch]);
+        previous.current = { projectId, episodeId, progressKey };
+        if (episodeId && prior?.projectId === projectId && prior.episodeId === episodeId && prior.progressKey !== progressKey && !polling) void refetch({ cancelRefetch: false });
+    }, [episodeId, polling, progressKey, projectId, refetch]);
     return query;
 }
 

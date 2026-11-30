@@ -82,7 +82,7 @@ func TestDramaSourceExcerptAcrossPlanningWritingAndReview(t *testing.T) {
 	if err := run.applyScript(job, result(strings.Replace(script, "出处", "她把门关上。", 1))); err != nil {
 		t.Fatal(err)
 	}
-	extract := extractJob(run.newJobs)
+	extract := extractJob(t, run, episode.ID)
 	if extract == nil {
 		t.Fatal("no extraction job after the script introduced the room and speaker")
 	}

@@ -78,7 +78,7 @@ func dramaNextAction(summary DramaSummary) DramaNextAction {
 
 	if action.AwaitingMediaCount > 0 {
 		action.Action = DramaNextActionReleaseMedia
-		action.Reason = "剧本与视频提示词已就绪，确认后开始生成媒体"
+		action.Reason = "确认后可开始生成提示词已就绪的段"
 		action.RequiresConfirmation = true
 		if episode, ok := firstDramaAwaitingEpisode(summary.Episodes); ok {
 			action.NextEpisodeID = episode.ID

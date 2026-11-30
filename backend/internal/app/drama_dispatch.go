@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 // 派发并发池：文字（作品圣经、分集规划、剧本、段提示词）、参考图、段视频与成片合成各按“同时生成数”计算，
@@ -73,6 +74,24 @@ func sortDramaJobsForDispatch(jobs []model.DramaJob) {
 	})
 }
 
+func (r *dramaRun) applyPromptDependencies(queued []model.DramaJob, waits map[string]string) {
+	scopedEpisodes := map[string]bool{}
+	for _, job := range queued {
+		if job.Kind == model.DramaJobSegmentPrompt && job.RunWhilePaused {
+			scopedEpisodes[job.EpisodeID] = true
+		}
+	}
+	for index := range queued {
+		job := &queued[index]
+		if job.Kind == model.DramaJobCastExtract && scopedEpisodes[job.EpisodeID] {
+			job.RunWhilePaused = true
+		}
+		if job.Kind == model.DramaJobSegmentPrompt && r.episodeCastExtractPending(job.EpisodeID) {
+			waits[job.ID] = "等待本集新增设定的外貌描述补全"
+		}
+	}
+}
+
 // dramaProductionWait 是作品层面挡住所有提交的原因；空串表示作品在运行。
 func dramaProductionWait(p *model.DramaProduction) string {
 	switch {
@@ -87,9 +106,14 @@ func dramaProductionWait(p *model.DramaProduction) string {
 	return ""
 }
 
+type dramaDispatchWaitSnapshot struct {
+	state      *repository.DramaVideoWaitState
+	castLookup func(string) (model.DramaCast, bool)
+}
+
 // dramaDispatchWaits 说明已排队的作业为什么还没提交，判断与 dispatch 同源：作品状态、账号同时任务上限、
 // 本池同时生成数，以及池内排在它前面的作业。返回的函数对下一轮调度就会提交的作业给出空串。
-func (s *Service) dramaDispatchWaits(p *model.DramaProduction) (func(job DramaJobView) string, error) {
+func (s *Service) dramaDispatchWaits(p *model.DramaProduction, snapshot *dramaDispatchWaitSnapshot) (func(job DramaJobView) string, error) {
 	settings := parseDramaSettings(p.SettingsJSON)
 	jobs, err := s.repo.DramaJobsByStatus(p.ProjectID, model.DramaJobQueued, model.DramaJobRunning)
 	if err != nil {
@@ -108,10 +132,11 @@ func (s *Service) dramaDispatchWaits(p *model.DramaProduction) (func(job DramaJo
 			queued = append(queued, job)
 		}
 	}
-	waits, err := run.scopedVideoWaits(queued)
+	waits, err := run.queuedVideoWaits(queued, snapshot)
 	if err != nil {
 		return nil, err
 	}
+	run.applyPromptDependencies(queued, waits)
 	sortDramaJobsForDispatch(queued)
 	ahead := make(map[string]int, len(queued))
 	productionWait := dramaProductionWait(p)
@@ -159,40 +184,45 @@ func (s *Service) dramaDispatchWaits(p *model.DramaProduction) (func(job DramaJo
 	}, nil
 }
 
-func (r *dramaRun) scopedVideoWaits(queued []model.DramaJob) (map[string]string, error) {
+func (r *dramaRun) queuedVideoWaits(queued []model.DramaJob, snapshot *dramaDispatchWaitSnapshot) (map[string]string, error) {
 	waits := map[string]string{}
-	byEpisode := map[string]map[string]string{}
+	byEpisode := map[string]map[string]model.DramaJob{}
 	for _, job := range queued {
-		if job.Kind == model.DramaJobSegmentVideo && job.RunWhilePaused {
+		if job.Kind == model.DramaJobSegmentVideo && (job.RunWhilePaused || job.PayloadJSON != "") {
 			if byEpisode[job.EpisodeID] == nil {
-				byEpisode[job.EpisodeID] = map[string]string{}
+				byEpisode[job.EpisodeID] = map[string]model.DramaJob{}
 			}
-			byEpisode[job.EpisodeID][job.ShotID] = job.ID
+			byEpisode[job.EpisodeID][job.ShotID] = job
 		}
 	}
 	if len(byEpisode) == 0 {
 		return waits, nil
 	}
-	if err := r.loadCasts(); err != nil {
+	lookup := r.castLookup
+	if snapshot != nil {
+		lookup = snapshot.castLookup
+	} else if err := r.loadCasts(); err != nil {
 		return nil, err
 	}
+	episodeIDs := make([]string, 0, len(byEpisode))
+	for episodeID := range byEpisode {
+		if snapshot == nil || snapshot.state.Episode.ID != episodeID {
+			episodeIDs = append(episodeIDs, episodeID)
+		}
+	}
+	states, err := r.s.repo.DramaVideoWaitStates(r.production.ProjectID, episodeIDs)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot != nil {
+		states[snapshot.state.Episode.ID] = snapshot.state
+	}
 	for episodeID, selected := range byEpisode {
-		episode, err := r.s.repo.DramaEpisode(r.production.ProjectID, episodeID)
-		if err != nil {
-			return nil, err
-		}
-		segments, err := r.s.repo.DramaSegments(episodeID)
-		if err != nil {
-			return nil, err
-		}
-		shots, err := r.s.repo.DramaShots(episodeID)
-		if err != nil {
-			return nil, err
-		}
+		state := states[episodeID]
 		extractPending := r.episodeCastExtractPending(episodeID)
-		for index, segment := range segments {
-			if jobID, ok := selected[segment.ID]; ok {
-				waits[jobID] = dramaVideoWaitReason(r.settings, r.production, episode, segments, index, shots, r.castLookup, extractPending, true)
+		for index, segment := range state.Segments {
+			if job, ok := selected[segment.ID]; ok {
+				waits[job.ID] = dramaVideoWaitReason(r.settings, r.production, state.Episode, state.Segments, index, state.Shots, lookup, extractPending, job.RunWhilePaused)
 			}
 		}
 	}
@@ -200,7 +230,7 @@ func (r *dramaRun) scopedVideoWaits(queued []model.DramaJob) (map[string]string,
 }
 
 // fillDramaJobWaits 为排队中的作业补上等待原因；没有排队作业时不读库。
-func (s *Service) fillDramaJobWaits(p *model.DramaProduction, views ...*DramaJobView) error {
+func (s *Service) fillDramaJobWaits(p *model.DramaProduction, snapshot *dramaDispatchWaitSnapshot, views ...*DramaJobView) error {
 	needed := false
 	for _, view := range views {
 		if view != nil && view.Status == model.DramaJobQueued {
@@ -211,7 +241,7 @@ func (s *Service) fillDramaJobWaits(p *model.DramaProduction, views ...*DramaJob
 	if !needed {
 		return nil
 	}
-	wait, err := s.dramaDispatchWaits(p)
+	wait, err := s.dramaDispatchWaits(p, snapshot)
 	if err != nil {
 		return err
 	}

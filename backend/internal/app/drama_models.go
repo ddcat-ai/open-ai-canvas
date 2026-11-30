@@ -11,8 +11,10 @@ import (
 
 	"gorm.io/gorm"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/repository"
 )
 
 var dramaCapabilities = []string{"text", "image", "video"}
@@ -479,7 +481,6 @@ func dramaModelUnavailable(capability string, choice DramaModelChoice, reason st
 }
 
 func (s *Service) dramaVideoProfile(choice DramaModelChoice) (dramaVideoProfile, error) {
-	var capability *ModelCapabilityConfig
 	if choice.LogicalModelID != "" {
 		// 只读取能力画像；用户授权在任务准入时按分组校验。
 		routed, err := s.resolveDramaLogicalModel(nil, choice.LogicalModelID, "video")
@@ -489,12 +490,9 @@ func (s *Service) dramaVideoProfile(choice DramaModelChoice) (dramaVideoProfile,
 		if routed == nil {
 			return dramaVideoProfile{}, errors.New("视频模型路由不存在")
 		}
-		var parseErr error
-		capability, parseErr = normalizedChannelModelCapability(&routed.ChannelModel, s.protocolRegistry())
-		if parseErr != nil {
-			return dramaVideoProfile{}, parseErr
-		}
-	} else if choice.ChannelID != "" && choice.ModelKey != "" {
+		return s.dramaVideoProfileForModel(&routed.ChannelModel)
+	}
+	if choice.ChannelID != "" && choice.ModelKey != "" {
 		row, err := s.repo.ChannelModelByKey(choice.ChannelID, choice.ModelKey)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return dramaVideoProfile{}, dramaModelUnavailable("video", choice, "已下线或停用")
@@ -502,12 +500,15 @@ func (s *Service) dramaVideoProfile(choice DramaModelChoice) (dramaVideoProfile,
 		if err != nil {
 			return dramaVideoProfile{}, err
 		}
-		capability, err = normalizedChannelModelCapability(row, s.protocolRegistry())
-		if err != nil {
-			return dramaVideoProfile{}, err
-		}
-	} else {
-		return dramaVideoProfile{}, errors.New("请选择视频模型")
+		return s.dramaVideoProfileForModel(row)
+	}
+	return dramaVideoProfile{}, errors.New("请选择视频模型")
+}
+
+func (s *Service) dramaVideoProfileForModel(row *model.ChannelModel) (dramaVideoProfile, error) {
+	capability, err := normalizedChannelModelCapability(row, s.protocolRegistry())
+	if err != nil {
+		return dramaVideoProfile{}, err
 	}
 	if capability == nil || capability.Video == nil {
 		return dramaVideoProfile{}, errors.New("模型未声明视频能力")
@@ -523,6 +524,55 @@ func (s *Service) dramaVideoProfile(choice DramaModelChoice) (dramaVideoProfile,
 		return profile, errors.New("短剧需要支持参考图生视频或文生视频（开场段与并行出片）")
 	}
 	return profile, nil
+}
+
+func dramaVideoProfileChoice(choice DramaModelChoice) DramaModelChoice {
+	if choice.LogicalModelID != "" {
+		return DramaModelChoice{LogicalModelID: choice.LogicalModelID}
+	}
+	return DramaModelChoice{ChannelID: choice.ChannelID, ModelKey: choice.ModelKey}
+}
+
+func (s *Service) dramaPreviewVideoProfiles(segments []DramaSegmentView) func(DramaModelChoice) (dramaVideoProfile, error) {
+	choices := make(map[DramaModelChoice]struct{}, len(segments))
+	var keys []repository.ChannelModelKey
+	for _, segment := range segments {
+		choice := dramaVideoProfileChoice(segment.VideoModel)
+		if _, seen := choices[choice]; seen {
+			continue
+		}
+		choices[choice] = struct{}{}
+		if choice.LogicalModelID == "" && choice.ChannelID != "" && choice.ModelKey != "" {
+			keys = append(keys, repository.ChannelModelKey{ChannelID: choice.ChannelID, ModelKey: choice.ModelKey})
+		}
+	}
+	rows, loadErr := s.repo.ChannelModelCapabilitiesByKeys(keys)
+	byKey := make(map[repository.ChannelModelKey]model.ChannelModel, len(rows))
+	for _, row := range rows {
+		byKey[repository.ChannelModelKey{ChannelID: row.ChannelID, ModelKey: row.ModelKey}] = row
+	}
+	type result struct {
+		profile dramaVideoProfile
+		err     error
+	}
+	profiles := make(map[DramaModelChoice]result, len(choices))
+	for choice := range choices {
+		var resolved result
+		if choice.LogicalModelID != "" || choice.ChannelID == "" || choice.ModelKey == "" {
+			resolved.profile, resolved.err = s.dramaVideoProfile(choice)
+		} else if loadErr != nil {
+			resolved.err = loadErr
+		} else if row, ok := byKey[repository.ChannelModelKey{ChannelID: choice.ChannelID, ModelKey: choice.ModelKey}]; ok {
+			resolved.profile, resolved.err = s.dramaVideoProfileForModel(&row)
+		} else {
+			resolved.err = dramaModelUnavailable("video", choice, "已下线或停用")
+		}
+		profiles[choice] = resolved
+	}
+	return func(choice DramaModelChoice) (dramaVideoProfile, error) {
+		resolved := profiles[dramaVideoProfileChoice(choice)]
+		return resolved.profile, resolved.err
+	}
 }
 
 func (s *Service) quoteDramaChoice(userID string, choice DramaModelChoice, intent ModelRequestIntent) (int64, bool) {

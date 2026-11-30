@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { DramaEpisodeDetail, DramaModelChoice, DramaSegment } from "../../src/services/api/drama";
-import type { EpisodeCut } from "../../src/lib/drama/episode-cut";
 
 const dom = new Window({ url: "http://localhost/projects/p1/e/ep1?segment=0" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
@@ -38,11 +37,14 @@ const { App, ConfigProvider } = await import("antd");
 const api = await import("../../src/services/api/drama");
 const resources = await import("../../src/services/api/resources");
 const { SegmentDialog, ShotEditor } = await import("../../src/pages/projects/studio/segment-dialog");
+const { StudioSegmentFocus } = await import("../../src/pages/projects/studio/segment-focus");
 const { Storyboard } = await import("../../src/pages/projects/studio/storyboard");
+const { StudioInspector } = await import("../../src/pages/projects/studio/studio-inspector");
 const { FinalView } = await import("../../src/pages/projects/studio/final-view");
 const cutMedia = await import("../../src/services/drama-cut-media");
 const mediaMetadata = await import("../../src/lib/media-metadata");
-const renderCut = mock(async (_cut: EpisodeCut) => ({ blob: new Blob(["mp4"], { type: "video/mp4" }), durationMs: 2800 }));
+type CutRenderer = typeof import("../../src/services/drama-cut-render").renderEpisodeCut;
+const renderCut = mock<CutRenderer>(async () => ({ blob: new Blob(["mp4"], { type: "video/mp4" }), durationMs: 2800 }));
 mock.module("@/services/drama-cut-render", () => ({ renderEpisodeCut: renderCut }));
 
 const generation = await import("../../src/services/api/generation-task");
@@ -162,6 +164,7 @@ let root: ReturnType<typeof createRoot>;
 let client: InstanceType<typeof QueryClient>;
 
 beforeEach(() => {
+    renderCut.mockClear();
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -240,6 +243,33 @@ function shotForSegment(segment: DramaSegment): DramaEpisodeDetail["shots"][numb
     };
 }
 
+function showStoryboard(segments: DramaSegment[], options: { openIndex?: number; keyboardEnabled?: boolean; onOpen?: (index: number) => void; onGenerate?: (indexes: number[]) => void; inspector?: boolean } = {}) {
+    const shots = segments.map(shotForSegment);
+    return act(async () =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <StudioSegmentFocus episodeId={detail.episode.id} openIndex={options.openIndex}>
+                    <Storyboard
+                        shots={shots}
+                        segments={segments}
+                        aspectRatio="9:16"
+                        castById={new Map()}
+                        defaultVideoModel={segments[0].videoModel}
+                        busy={false}
+                        keyboardEnabled={options.keyboardEnabled ?? false}
+                        empty={{ title: "", text: "", active: false }}
+                        onOpen={options.onOpen ?? (() => {})}
+                        onGenerate={options.onGenerate ?? (() => {})}
+                        onReprocess={() => {}}
+                        onWritePrompts={() => {}}
+                    />
+                    {options.inspector ? <StudioInspector detail={{ ...detail, shots, segments }} onEditPrompt={() => {}} onOpenAssets={() => {}} /> : null}
+                </StudioSegmentFocus>
+            </QueryClientProvider>,
+        ),
+    );
+}
+
 test("镜头编辑器可以把固定机位改成横移", async () => {
     const patch = mock(() => {});
     await act(async () => root.render(<ShotEditor shot={shotForSegment(detail.segments[0])} onPatch={patch} />));
@@ -257,28 +287,7 @@ test("剧情段卡片分别显示分镜合计、请求时长和已知的视频�
         { ...segment(1, "模型", 15, "720P"), durationMs: 14800, videoDurationMs: 14200 },
         { ...segment(2, "模型", 15, "720P"), durationMs: 11200, request: { ...request(0, ""), maxVideoSeconds: 0 } },
     ];
-    const shots = segments.map(shotForSegment);
-    await act(async () =>
-        root.render(
-            <QueryClientProvider client={client}>
-                <Storyboard
-                    shots={shots}
-                    segments={segments}
-                    aspectRatio="9:16"
-                    castById={new Map()}
-                    defaultVideoModel={segments[0].videoModel}
-                    busy={false}
-                    keyboardEnabled={false}
-                    empty={{ title: "", text: "", active: false }}
-                    onFocusSegment={() => {}}
-                    onOpen={() => {}}
-                    onGenerate={() => {}}
-                    onReprocess={() => {}}
-                    onWritePrompts={() => {}}
-                />
-            </QueryClientProvider>,
-        ),
-    );
+    await showStoryboard(segments);
     const cards = host.querySelectorAll('[role="option"]');
     expect(cards[0].textContent).toContain("分镜合计 13.6s");
     expect(cards[0].textContent).toContain("请求时长 15s");
@@ -290,6 +299,158 @@ test("剧情段卡片分别显示分镜合计、请求时长和已知的视频�
     expect(cards[2].textContent).not.toContain("实长");
     expect(cards[2].textContent).not.toContain("请求时长");
     expect(host.querySelector(".drama-board-toolbar")?.textContent).toContain("0:39.6分镜合计");
+});
+
+test("长分镜只挂载当前页，批量选择和深链接可跨页", async () => {
+    const segments = Array.from({ length: 50 }, (_, index) => segment(index, "模型", 10, "720P"));
+    const onGenerate = mock((_indexes: number[]) => {});
+    const onOpen = mock((_index: number) => {});
+    const options = { onGenerate, onOpen, inspector: true, keyboardEnabled: true };
+    const keydown = async (key: string, target: HTMLElement = document.body) => {
+        const event = new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        await act(async () => target.dispatchEvent(event));
+        return event.defaultPrevented;
+    };
+    const cards = () => [...host.querySelectorAll('[role="option"][data-segment]')];
+    const inspected = () => host.querySelector('[aria-label="当前检查器"] h3')?.textContent;
+    await showStoryboard(segments, options);
+    expect(cards()).toHaveLength(24);
+    expect(cards()[0].getAttribute("aria-setsize")).toBe("50");
+    await keydown("Home");
+    const nextPage = host.querySelector<HTMLButtonElement>('[aria-label="下一页分镜"]')!;
+    expect(await keydown("Enter", nextPage)).toBe(false);
+    expect(await keydown(" ", nextPage)).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    await keydown("x");
+    Object.defineProperty(host.querySelector(".drama-board-toolbar")!, "offsetHeight", { value: 96 });
+    await act(async () => nextPage.click());
+    expect(inspected()).toBe("第 25 段");
+    expect(cards()[0].getAttribute("aria-posinset")).toBe("25");
+    expect((cards()[0] as HTMLElement).style.scrollMarginBlockStart).toBe("96px");
+    expect(await keydown("j", nextPage)).toBe(true);
+    expect(inspected()).toBe("第 26 段");
+    await keydown("k", nextPage);
+    await keydown("x");
+    const generate = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("生成视频 · 2 段"));
+    expect(generate?.disabled).toBe(false);
+    await act(async () => generate!.click());
+    expect(onGenerate.mock.calls.map(([indexes]) => indexes)).toEqual([[0, 24]]);
+    await keydown("End");
+    expect(cards()).toHaveLength(2);
+    expect(inspected()).toBe("第 50 段");
+
+    await showStoryboard(segments, { ...options, keyboardEnabled: false, openIndex: 27 });
+    expect(inspected()).toBe("第 28 段");
+    expect(
+        cards()
+            .find((card) => card.getAttribute("aria-current") === "true")
+            ?.getAttribute("data-segment"),
+    ).toBe("27");
+    await showStoryboard(segments, options);
+    expect(inspected()).toBe("第 28 段");
+});
+
+test("可见分镜合批加载派生缩略图，离屏保留已加载图片", async () => {
+    spyOn(resources, "getResourceAccess").mockRestore();
+    resources.clearResourceAccessCache();
+    let requested = Promise.withResolvers<void>();
+    let batchNumber = 0;
+    const post = spyOn(http, "post").mockImplementation(async (path, payload) => {
+        expect(path).toBe("/resources/access");
+        const images = payload as { resourceId: string; purpose: string; variant: string }[];
+        batchNumber++;
+        requested.resolve();
+        return {
+            items: images.map(({ resourceId }) => {
+                const pending = batchNumber === 1;
+                return {
+                    resourceId,
+                    access: pending
+                        ? {
+                              url: `/api/original-test/${resourceId}`,
+                              delivery: "platform-local",
+                              actualVariant: "original",
+                              fallbackReason: resourceId === "previous-tail" ? "thumbnail_processing" : "thumbnail_queue_full",
+                              refreshAt: new Date(Date.now() + 1500).toISOString(),
+                          }
+                        : { url: `/api/thumb-test/${resourceId}`, delivery: "platform-local", actualVariant: "thumbnail" },
+                };
+            }),
+        } as never;
+    });
+    const current = {
+        ...segment(0, "模型", 10, "720P"),
+        request: { ...request(10, "720P"), firstFrameResourceId: "previous-tail", references: [{ castId: "actor", label: "参考图1", kind: "character" as const, name: "演员", resourceId: "actor-image", sent: true }] },
+    };
+    const offscreen = { ...segment(1, "模型", 10, "720P"), tailFrameResourceId: "offscreen-tail" };
+    const observed = new Map<Element, (visible: boolean) => void>();
+    const originalObserver = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+    const observerRoots: (Document | Element | null | undefined)[] = [];
+    host.classList.add("drama-scroll");
+    Object.defineProperty(globalThis, "IntersectionObserver", {
+        configurable: true,
+        value: class {
+            constructor(
+                private notify: (entries: Pick<IntersectionObserverEntry, "target" | "isIntersecting">[]) => void,
+                options: IntersectionObserverInit,
+            ) {
+                observerRoots.push(options.root);
+            }
+            observe(target: Element) {
+                observed.set(target, (isIntersecting) => this.notify([{ target, isIntersecting }]));
+            }
+            unobserve(target: Element) {
+                observed.delete(target);
+            }
+            disconnect() {
+                observed.clear();
+            }
+        },
+    });
+    try {
+        await showStoryboard([current, offscreen]);
+        const firstCard = host.querySelector('[data-segment="0"]')!;
+        const secondCard = host.querySelector('[data-segment="1"]')!;
+        const images = () => [...firstCard.querySelectorAll<HTMLImageElement>('img[loading="lazy"][decoding="async"]')];
+        expect(observerRoots).toEqual([host]);
+        expect(observed.size).toBe(2);
+        expect(host.querySelectorAll("article img")).toHaveLength(0);
+        expect(post).not.toHaveBeenCalled();
+
+        await act(async () => observed.get(firstCard)!(true));
+        await act(async () => requested.promise);
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0][1]).toEqual([
+            { resourceId: "previous-tail", purpose: "display", variant: "thumbnail" },
+            { resourceId: "actor-image", purpose: "display", variant: "thumbnail" },
+        ]);
+        expect(images()).toHaveLength(0);
+
+        requested = Promise.withResolvers<void>();
+        await act(async () => requested.promise);
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+        expect(images().map((image) => image.getAttribute("src"))).toEqual(["/api/thumb-test/previous-tail", "/api/thumb-test/previous-tail", "/api/thumb-test/actor-image"]);
+        const cover = images()[0];
+
+        requested = Promise.withResolvers<void>();
+        await act(async () => {
+            observed.get(firstCard)!(false);
+            observed.get(secondCard)!(true);
+        });
+        await act(async () => requested.promise);
+        expect(post).toHaveBeenCalledTimes(3);
+        expect(post.mock.calls[2][1]).toEqual([{ resourceId: "offscreen-tail", purpose: "display", variant: "thumbnail" }]);
+        expect(images()[0]).toBe(cover);
+        expect(secondCard.querySelector("img")?.getAttribute("src")).toBe("/api/thumb-test/offscreen-tail");
+
+        await act(async () => cover.dispatchEvent(new dom.Event("error")));
+        expect(firstCard.querySelector('.drama-sg-cover [aria-label="缩略图不可用"]')).not.toBeNull();
+        expect(post).toHaveBeenCalledTimes(3);
+    } finally {
+        if (originalObserver) Object.defineProperty(globalThis, "IntersectionObserver", originalObserver);
+        else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+    }
 });
 
 test("有素材可剪辑及按分镜合成，无素材只显示导入与片场入口", async () => {
@@ -331,13 +492,59 @@ test("有素材可剪辑及按分镜合成，无素材只显示导入与片场�
     expect(onOpenStudio).toHaveBeenCalledTimes(1);
 });
 
+test("成片导出在工具栏下显示实时阶段，取消或失败后恢复操作", async () => {
+    const editor = await import("../../src/pages/projects/studio/use-episode-cut");
+    const readEditor = spyOn(editor, "useEpisodeCut");
+    const download = spyOn(cutMedia, "downloadCutFile").mockImplementation(() => {});
+    spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
+    spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/test/segment-video", release: () => {} });
+    const pendingRender = Promise.withResolvers<Awaited<ReturnType<CutRenderer>>>();
+    renderCut.mockImplementationOnce((_cut, _key, _ratio, _signal, report) => {
+        report({ kind: "indeterminate", label: "正在载入本机编码器…" });
+        return pendingRender.promise;
+    });
+    await act(async () =>
+        root.render(
+            <App>
+                <FinalView projectId="p1" title="短剧" detail={{ ...detail, segments: [{ ...detail.segments[0], videoDurationMs: 2800 }] }} aspectRatio="9:16" onOpenStudio={() => {}} onOpenSegment={() => {}} onFinalSaved={() => {}} />
+            </App>,
+        ),
+    );
+    const exportButton = [...host.querySelectorAll("button")].find((button) => button.textContent === "本机导出 MP4")!;
+    const bar = () => host.querySelector('[role="progressbar"]');
+    await act(async () => exportButton.click());
+    expect(host.querySelector(".cut-toolbar")?.nextElementSibling?.contains(bar())).toBe(true);
+    expect(document.getElementById(bar()!.getAttribute("aria-labelledby")!)?.textContent).toBe("正在载入本机编码器…");
+    expect(bar()!.hasAttribute("aria-valuenow")).toBe(false);
+    expect(exportButton.disabled).toBe(true);
+    const [, , , signal, report] = renderCut.mock.calls[0];
+    const editorReads = readEditor.mock.calls.length;
+    await act(async () => report({ kind: "determinate", label: "正在编码第 1 / 1 段", percent: 42 }));
+    expect(bar()!.getAttribute("aria-valuenow")).toBe("42");
+    expect(bar()!.parentElement?.textContent).toContain("42%");
+    expect(readEditor.mock.calls.length).toBe(editorReads);
+    await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "取消操作")!.click());
+    expect(signal.aborted).toBe(true);
+    await act(async () => pendingRender.resolve({ blob: new Blob(["cancelled"]), durationMs: 2800 }));
+    expect(bar()).toBeNull();
+    expect(download).not.toHaveBeenCalled();
+    expect(exportButton.disabled).toBe(false);
+    renderCut.mockRejectedValueOnce(new Error("本机编码失败"));
+    await act(async () => exportButton.click());
+    expect(bar()).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("本机编码失败");
+    expect(exportButton.disabled).toBe(false);
+});
+
 test("仅有成片也能从原片剪辑，保存与样片确认均需显式操作", async () => {
     spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);
     const probe = spyOn(mediaMetadata, "probeMediaUrlDurationMs").mockResolvedValue(undefined);
     const read = spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/original.mp4", release: () => {} });
     spyOn(cutMedia, "downloadCutFile").mockImplementation(() => {});
-    const upload = spyOn(resources, "uploadResourceFile").mockResolvedValue({ id: "uploaded" } as never);
-    const save = spyOn(api, "saveDramaFinal").mockResolvedValue(detail.episode);
+    const uploading = Promise.withResolvers<Awaited<ReturnType<typeof resources.uploadResourceFile>>>();
+    const publishing = Promise.withResolvers<Awaited<ReturnType<typeof api.saveDramaFinal>>>();
+    const upload = spyOn(resources, "uploadResourceFile").mockReturnValue(uploading.promise);
+    const save = spyOn(api, "saveDramaFinal").mockReturnValue(publishing.promise);
     const approve = mock(() => {});
     const show = (sample: boolean) =>
         act(async () =>
@@ -375,7 +582,17 @@ test("仅有成片也能从原片剪辑，保存与样片确认均需显式操�
     expect(upload).not.toHaveBeenCalled();
     await click("上传并保存为本集成片");
     expect(upload).toHaveBeenCalledTimes(1);
+    await act(async () => upload.mock.calls[0][3]!(12, 40));
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("30");
+    await act(async () => upload.mock.calls[0][3]!(40, 40));
+    expect(host.textContent).toContain("正在等待上传确认");
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => uploading.resolve({ id: "uploaded" } as never));
     expect(save.mock.calls[0].slice(0, 4)).toEqual(["p1", "ep1", "uploaded", 1]);
+    expect(host.textContent).toContain("正在登记本集成片");
+    await act(async () => publishing.resolve(detail.episode));
+    expect(host.querySelector('[role="progressbar"]')).toBeNull();
+    expect(host.textContent).toContain("已保存为本集成片");
 });
 
 test("查看成片和恢复空草稿不会探测后台分镜或用原片填回草稿", async () => {

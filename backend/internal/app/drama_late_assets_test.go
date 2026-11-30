@@ -50,7 +50,12 @@ func lateAssetRun(svc *Service, project *model.Project, productionRow *model.Dra
 	return &dramaRun{s: svc, project: project, production: productionRow, settings: parseDramaSettings(productionRow.SettingsJSON), active: map[string]bool{}}
 }
 
-func extractJob(jobs []model.DramaJob) *model.DramaJob {
+func extractJob(t *testing.T, run *dramaRun, episodeID string) *model.DramaJob {
+	t.Helper()
+	jobs, err := run.s.repo.ActiveDramaEpisodeJobs(run.project.ID, episodeID, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range jobs {
 		if jobs[i].Kind == model.DramaJobCastExtract {
 			return &jobs[i]
@@ -107,7 +112,7 @@ func TestLateAssetsExtractFromCurrentEpisodeScript(t *testing.T) {
 	if zhou.Appearance != hero.Appearance {
 		t.Fatalf("existing appearance must stay intact: %q", zhou.Appearance)
 	}
-	job := extractJob(run.newJobs)
+	job := extractJob(t, run, episode.ID)
 	if job == nil {
 		t.Fatal("empty late stubs must enqueue a cast_extract job")
 	}
@@ -164,7 +169,7 @@ func TestLateAssetEmptyExtractDoesNotQueueImage(t *testing.T) {
 	if err := run.applyScriptShots(episode, shots, nil, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	job := extractJob(run.newJobs)
+	job := extractJob(t, run, episode.ID)
 	if job == nil {
 		t.Fatal("missing extract job")
 	}
@@ -227,7 +232,7 @@ func TestLateAssetHintsSkipExtractAndKeepExisting(t *testing.T) {
 	if err := run.applyScriptShots(episode, shots, hints, production.ScriptEpisode{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if extractJob(run.newJobs) != nil {
+	if extractJob(t, run, episode.ID) != nil {
 		t.Fatalf("complete hints should not enqueue extract: %+v", run.newJobs)
 	}
 	casts, err := svc.repo.DramaCasts(project.ID)
