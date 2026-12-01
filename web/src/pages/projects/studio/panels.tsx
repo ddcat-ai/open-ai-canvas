@@ -43,7 +43,7 @@ import { progressFillStyle } from "@/lib/progress-fill";
 import { uploadResourceFile } from "@/services/api/resources";
 import { DramaTakeList } from "./take-list";
 import { CastLibraryPicker } from "./cast-library-picker";
-import { CastVoiceField, CastVoicePreview } from "./cast-voice";
+import { CastBatchVoiceDialog, CastVoiceField, CastVoicePreview } from "./cast-voice";
 import { CastLooks } from "./cast-looks";
 import { CastImageFields, type CastImageFieldsValue } from "./cast-image-fields";
 import { CastCreateDialog } from "./cast-create-dialog";
@@ -115,6 +115,7 @@ export function CastPanel({
     const [filter, setFilter] = useState<CastFilter>("all");
     const [creating, setCreating] = useState(false);
     const [importing, setImporting] = useState(false);
+    const [batchVoiceOpen, setBatchVoiceOpen] = useState(false);
     const focused = cast.find((item) => item.id === focusId);
     const focusedKind = focused?.kind;
     const focusedParent = focused?.parentId;
@@ -205,6 +206,11 @@ export function CastPanel({
                         ))}
                     </div>
                     <div className="drama-cast-toolbar">
+                        {kind === "character" ? (
+                            <Button icon={<Play className="size-4" />} onClick={() => setBatchVoiceOpen(true)}>
+                                批量生成音色
+                            </Button>
+                        ) : null}
                         <Button icon={<Link2 className="size-4" />} onClick={() => setImporting(true)}>
                             关联已有作品素材
                         </Button>
@@ -331,6 +337,7 @@ export function CastPanel({
                 />
             ) : null}
             {importing ? <CastProjectImport projectId={projectId} currentCast={cast} onClose={() => setImporting(false)} onImported={onChanged} /> : null}
+            {batchVoiceOpen ? <CastBatchVoiceDialog projectId={projectId} casts={cast} restyle={false} onClose={() => setBatchVoiceOpen(false)} onChanged={onChanged} /> : null}
         </div>
     );
 }
@@ -501,7 +508,7 @@ function CastEditor({
             ) : null}
             {isCharacter ? (
                 <Field label="声音样本" hint="支持参考音频的视频模型会在该角色开口的剧情段带上这段声音">
-                    <CastVoiceField projectId={projectId} cast={cast} restyle={restyle} onChanged={onChanged} />
+                    <CastVoiceField projectId={projectId} cast={cast} restyle={restyle} voiceInstructions={voiceInstructions} onChanged={onChanged} />
                 </Field>
             ) : null}
             {isCharacter ? <CastLooks projectId={projectId} character={cast} looks={looks} restyle={restyle} onChanged={onChanged} /> : null}
