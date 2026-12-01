@@ -90,6 +90,12 @@ func TestResolveAudioOrderFromPersistedOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	truncated := audio[:len(audio)-1]
+	duration, err := measureAudioReader(bytes.NewReader(truncated), int64(len(truncated)))
+	var durationErr *AppError
+	if duration != 0 || !errors.As(err, &durationErr) || durationErr.Reason != "audio_duration_unverified" {
+		t.Fatalf("partial decode: duration=%d err=%v", duration, err)
+	}
 	result, err := s.persistGeneratedMediaResult("user", map[string]any{"audio": map[string]any{"dataUrl": dataURL("audio/wav", audio), "durationMs": 1}, "cover": map[string]any{"dataUrl": dataURL("image/png", mediaTestPNG(t))}})
 	if err != nil {
 		t.Fatal(err)
