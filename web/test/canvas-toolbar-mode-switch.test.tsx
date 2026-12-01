@@ -125,6 +125,15 @@ describe("canvas toolbar mode switch", () => {
         expect(entries.some((entry) => entry.id === "selection-create-reference-group")).toBe(false);
     });
 
+    test("shows the collage action when the canvas supplies an image selection handler", () => {
+        const context = createMainContext();
+        const collageId = "selection-create-image-collage";
+        expect(resolveToolbarEntries("selection", context, null).some((entry) => entry.id === collageId)).toBe(false);
+
+        context.handlers.onCreateImageCollage = () => {};
+        expect(resolveToolbarEntries("selection", context, null).some((entry) => entry.id === collageId)).toBe(true);
+    });
+
     test("renders the pill switch with an active circular thumb", () => {
         const html = renderToStaticMarkup(
             <FloatingDock

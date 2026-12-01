@@ -108,6 +108,15 @@ test("cached resource bytes use a Blob URL and release it", async () => {
     await assert.rejects(fetch(source.url));
 });
 
+test("storage-only images can be prepared without a display URL", async () => {
+    const source = await prepareRasterSource("", async () => new Blob(["pixels"], { type: "image/png" }));
+    try {
+        assert.equal(await (await fetch(source.url)).text(), "pixels");
+    } finally {
+        source.release();
+    }
+});
+
 test("resource read failures propagate without falling back to the display URL", async () => {
     const originalFetch = globalThis.fetch;
     let fetched = false;
