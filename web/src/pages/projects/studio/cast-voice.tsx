@@ -170,39 +170,41 @@ export function CastVoiceField({ projectId, cast, restyle, onChanged }: { projec
                     </Button>
                 </div>
             ) : (
-                <div className="drama-voice-actions">
-                    <Select
-                        size="small"
-                        className="min-w-0 flex-1"
-                        value={current?.id ?? null}
-                        placeholder={profilesQuery.isLoading ? "正在读取声音库…" : profiles.length ? "从声音库选择" : "声音库里还没有样本"}
-                        options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
-                        disabled={busy || !profiles.length}
-                        showSearch
-                        optionFilterProp="label"
-                        aria-label="从声音库选择"
-                        onChange={(id: string | null) => {
-                            if (id && id !== cast.voiceProfileId) bind.mutate({ voiceProfileId: id });
-                        }}
-                    />
-                    <Button size="small" icon={<Upload className="size-3.5" />} loading={upload.isPending} disabled={busy && !upload.isPending} onClick={() => fileRef.current?.click()}>
-                        上传
-                    </Button>
-                    <Button
-                        size="small"
-                        icon={<Mic className="size-3.5" />}
-                        disabled={busy || recorder.starting}
-                        loading={recorder.starting}
-                        onClick={() =>
-                            void recorder.start().catch(() => {
-                                message.error("无法使用麦克风，请检查浏览器权限");
-                            })
-                        }
-                    >
-                        录制
-                    </Button>
-                    <Button size="small" type="dashed" loading={generate.isPending} disabled={busy} onClick={() => generate.mutate()}>
-                        根据声线生成
+                <div className="grid gap-2">
+                    <div className="drama-voice-actions">
+                        <Select
+                            size="small"
+                            className="min-w-0 flex-1"
+                            value={current?.id ?? null}
+                            placeholder={profilesQuery.isLoading ? "正在读取声音库…" : profiles.length ? "从声音库选择" : "声音库里还没有样本"}
+                            options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+                            disabled={busy || !profiles.length}
+                            showSearch
+                            optionFilterProp="label"
+                            aria-label="从声音库选择"
+                            onChange={(id: string | null) => {
+                                if (id && id !== cast.voiceProfileId) bind.mutate({ voiceProfileId: id });
+                            }}
+                        />
+                        <Button size="small" icon={<Upload className="size-3.5" />} loading={upload.isPending} disabled={busy && !upload.isPending} onClick={() => fileRef.current?.click()}>
+                            上传
+                        </Button>
+                        <Button
+                            size="small"
+                            icon={<Mic className="size-3.5" />}
+                            disabled={busy || recorder.starting}
+                            loading={recorder.starting}
+                            onClick={() =>
+                                void recorder.start().catch(() => {
+                                    message.error("无法使用麦克风，请检查浏览器权限");
+                                })
+                            }
+                        >
+                            录制
+                        </Button>
+                    </div>
+                    <Button block size="small" type="dashed" loading={generate.isPending} disabled={busy} onClick={() => generate.mutate()}>
+                        根据声线生成并绑定
                     </Button>
                 </div>
             )}
