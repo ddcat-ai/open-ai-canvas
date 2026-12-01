@@ -5,8 +5,10 @@ import { Mic, MicOff, Pause, Play, Square, Upload, X } from "lucide-react";
 
 import { useVoiceRecording } from "@/hooks/use-voice-recording";
 import { clearDramaCastVoice, setDramaCastVoice, type DramaCast } from "@/services/api/drama";
+import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { listVoiceProfiles } from "@/services/api/projects";
 import { getResourceAccess, resolveResourceAccessURL, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import { useConfigStore } from "@/stores/use-config-store";
 
 const VOICE_PROFILES_KEY = ["voice-profiles"] as const;
 const MAX_SAMPLE_BYTES = 20 * 1024 * 1024;
@@ -90,6 +92,7 @@ export function CastVoicePreview({ resourceId, name }: { resourceId?: string; na
  */
 export function CastVoiceField({ projectId, cast, restyle, onChanged }: { projectId: string; cast: DramaCast; restyle: boolean; onChanged: () => void }) {
     const { message } = App.useApp();
+    const aiConfig = useConfigStore((state) => state.config);
     const queryClient = useQueryClient();
     const fileRef = useRef<HTMLInputElement>(null);
     const profilesQuery = useQuery({ queryKey: VOICE_PROFILES_KEY, queryFn: listVoiceProfiles, staleTime: 60_000 });
@@ -116,12 +119,25 @@ export function CastVoiceField({ projectId, cast, restyle, onChanged }: { projec
         onSuccess: (result) => done(result, "已上传并指定角色声音"),
         onError: (error) => message.error(error instanceof Error ? error.message : "上传失败"),
     });
+    const generate = useMutation({
+        mutationFn: async () => {
+            const instructions = cast.voiceInstructions.trim();
+            if (!instructions) throw new Error("请先填写角色声线描述");
+            const blob = await requestAudioGeneration({ ...aiConfig, audioInstructions: instructions }, `请用符合以下角色声线的方式说：你好，我是${cast.name}。角色声线：${instructions}`);
+            const file = await storeGeneratedAudio(blob, "mp3");
+            const resourceId = file.storageKey.startsWith("resource:") ? file.storageKey.slice("resource:".length) : "";
+            if (!resourceId) throw new Error("生成音色后未找到音频资源");
+            return setDramaCastVoice(projectId, cast.id, { sampleResourceId: resourceId, voiceName: `${cast.name}·生成音色`, restyleSegments: restyle });
+        },
+        onSuccess: (result) => done(result, "已根据声线生成并绑定音色"),
+        onError: (error) => message.error(error instanceof Error ? error.message : "生成音色失败"),
+    });
     const clear = useMutation({
         mutationFn: () => clearDramaCastVoice(projectId, cast.id, restyle),
         onSuccess: (result) => done(result, "已清除角色声音，按声线描述生成"),
         onError: (error) => message.error(error instanceof Error ? error.message : "清除失败"),
     });
-    const busy = bind.isPending || upload.isPending || clear.isPending;
+    const busy = bind.isPending || upload.isPending || clear.isPending || generate.isPending;
     const recorder = useVoiceRecording({
         maxDuration: MAX_RECORD_SECONDS,
         onComplete: (blob) => {
@@ -184,6 +200,9 @@ export function CastVoiceField({ projectId, cast, restyle, onChanged }: { projec
                         }
                     >
                         录制
+                    </Button>
+                    <Button size="small" type="dashed" loading={generate.isPending} disabled={busy} onClick={() => generate.mutate()}>
+                        根据声线生成
                     </Button>
                 </div>
             )}
