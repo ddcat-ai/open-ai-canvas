@@ -108,11 +108,14 @@ export function CanvasImagePreview({ src = "", storageKey, alt: altProp, title, 
             open={open}
             flush
             title={title || alt}
-            closable={{ "aria-label": t("canvasB.mention.closeImagePreview"), afterClose: onClose }}
+            closable={{ "aria-label": t("canvasB.mention.closeImagePreview") }}
             footer={null}
             centered
             width="fit-content"
-            onCancel={() => setOpen(false)}
+            onCancel={() => {
+                setOpen(false);
+                onClose();
+            }}
             className="canvas-image-preview-modal"
             classNames={{ header: "sr-only" }}
         >
