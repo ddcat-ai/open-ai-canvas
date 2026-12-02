@@ -14,21 +14,40 @@ export function openTeamInvitations() {
     window.dispatchEvent(new Event(OPEN_INVITATIONS_EVENT));
 }
 
+function useTeamInvitations(userId: string, enabled: boolean) {
+    return useQuery({
+        queryKey: teamKeys.invitations(userId),
+        queryFn: ({ signal }) => listMyTeamInvitations(signal),
+        enabled: Boolean(userId) && enabled,
+        staleTime: 15_000,
+        refetchOnWindowFocus: true,
+        retry: false,
+        refetchInterval: () => (document.visibilityState === "visible" ? 60_000 : false),
+    });
+}
+
+export function TeamInvitationTrigger({ userId }: { userId: string }) {
+    // 邀请中心负责刷新，顶栏订阅同一账号的查询结果。
+    const invitations = useTeamInvitations(userId, false);
+    const pendingCount = invitations.isError ? 0 : (invitations.data?.length ?? 0);
+
+    return (
+        <button type="button" className="app-workspace-topbar-icon-button" aria-haspopup="dialog" aria-label={pendingCount ? `团队邀请，${pendingCount} 个待处理邀请` : "团队邀请"} title="团队邀请" onClick={openTeamInvitations}>
+            <span className="relative shrink-0">
+                <UserPlus aria-hidden />
+                {pendingCount > 0 ? <span className="absolute -right-1 -top-1 size-2 rounded-full border border-background bg-red-500" aria-hidden /> : null}
+            </span>
+        </button>
+    );
+}
+
 export function TeamInvitationCenter() {
     const userId = useUserStore((state) => state.user?.id) || "";
     const [open, setOpen] = useState(false);
     const [acceptedTeam, setAcceptedTeam] = useState<string>();
     const queryClient = useQueryClient();
     const { message } = App.useApp();
-    const invitations = useQuery({
-        queryKey: teamKeys.invitations(userId),
-        queryFn: ({ signal }) => listMyTeamInvitations(signal),
-        enabled: Boolean(userId),
-        staleTime: 15_000,
-        refetchOnWindowFocus: true,
-        retry: false,
-        refetchInterval: () => (document.visibilityState === "visible" ? 60_000 : false),
-    });
+    const invitations = useTeamInvitations(userId, true);
     useEffect(() => {
         if (!(invitations.error instanceof ApiError) || invitations.error.reason !== "team_feature_disabled") return;
         const session = useUserStore.getState();
