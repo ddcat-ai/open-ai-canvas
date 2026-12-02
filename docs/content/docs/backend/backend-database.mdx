@@ -39,6 +39,12 @@ description: 影策后端核心持久化表与状态边界
 
 版本 113 `drama_episode_rewrite_review` 新增两个默认值为 `false` 的布尔列。`drama_episodes.rewrite_review_required` 在整集重写时置为 `true`，确认本集后清除。`drama_jobs.run_while_paused` 允许调度器单独派发该条作业。作品暂停时，用户指定的剧情段提示词、段视频以及整集文字重写使用该标记。已完成作品的整集文字重写也使用该标记。重写所选的模型和技能随作业保存。现有部署升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。回退使用与旧版本匹配的备份。
 
+## 对外模型 API Key（Schema 120）
+
+`external_model_api_keys` 新增 `api_keys` 表：`id`（主键）、`user_id`（索引）、`name`、`prefix`、`token_hash`（唯一索引）、`expires_at`、`revoked_at`、`created_at`。只保存随机密钥的 SHA-256，不保存明文。Key 鉴权后使用所属账号的任务权限，不修改任务表。吊销保留密钥元数据，不取消已提交任务。详见[对外模型 API 与 API Key](./external-model-api)。
+
+升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。SQLite 和 PostgreSQL 均增加一张空表。回退时恢复匹配旧版的备份。
+
 ## 创作 MCP 市场模板（Schema 119）
 
 `creative_mcp_market_templates` 按固定 ID 向 `mcp_server_templates` 补入缺少的四个[创作服务模板](/docs/backend/agent-mcp#创作相关的预置条目)，不增加表或列，也不改写版本 100。已有同 ID 模板的内容和发布状态保留；不创建连接、写入凭据或改变已有工具授权。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`；回退使用与旧版本匹配的备份，不删除迁移记录。
