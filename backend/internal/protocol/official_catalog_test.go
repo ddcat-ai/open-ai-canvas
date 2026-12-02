@@ -261,6 +261,41 @@ func TestOfficialLLMTRChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialWorldRouterChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "worldrouter-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "worldrouter-chat" || provider.BaseURL != "https://inference-api.worldrouter.ai" || provider.Auth.Type != "bearer" {
+		t.Fatalf("WorldRouter provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "worldrouter-chat.yingce-plugin", "worldrouter-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "deepseek-v4-flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "deepseek-v4-flash" {
+		t.Fatalf("WorldRouter request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"worldrouter ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "worldrouter ok" {
+		t.Fatalf("WorldRouter response = %#v", result)
+	}
+}
+
 func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
 	if err != nil {
