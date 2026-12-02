@@ -1,7 +1,7 @@
 import { Button } from "antd";
 import { Check, ChevronDown, X } from "lucide-react";
 import { GlobeIcon } from "@/components/ui/ecommerce-icons";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { commercePlatformGroups, labelOf, languageVisuals, languages, platforms } from "./catalog";
 import { commerceKnowledgeFor, commercePlatformKnowledge } from "./platform-knowledge";
@@ -40,6 +40,9 @@ export function CommerceMarketPicker({
     onClose: () => void;
 }) {
     const [languageOpen, setLanguageOpen] = useState(false);
+    const revealLanguageOptions = useCallback((element: HTMLDivElement | null) => {
+        element?.scrollIntoView({ block: "nearest" });
+    }, []);
     const knowledge = commerceKnowledgeFor(platform);
     return (
         <AppModal open flush closable={false} footer={null} width="min(680px, calc(100vw - 32px))" onCancel={onClose} centered className="commerce-market-modal">
@@ -84,7 +87,7 @@ export function CommerceMarketPicker({
                         </label>
                     </div>
                     {languageOpen ? (
-                        <div id="commerce-language-options" className="commerce-language-options" role="listbox" aria-label="输出语言">
+                        <div ref={revealLanguageOptions} id="commerce-language-options" className="commerce-language-options" role="listbox" aria-label="输出语言">
                             {languages.map(([id, label]) => (
                                 <button
                                     type="button"
