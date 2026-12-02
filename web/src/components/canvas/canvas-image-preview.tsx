@@ -112,10 +112,8 @@ export function CanvasImagePreview({ src = "", storageKey, alt: altProp, title, 
             footer={null}
             centered
             width="fit-content"
-            onCancel={() => {
-                setOpen(false);
-                onClose();
-            }}
+            onCancel={() => setOpen(false)}
+            afterClose={onClose}
             className="canvas-image-preview-modal"
             classNames={{ header: "sr-only" }}
         >
