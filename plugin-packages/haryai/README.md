@@ -5,9 +5,11 @@
 ## 接入
 
 1. 在 [HaryAI 账户页](https://haryai.com/zh/dashboard) 复制 API Key。
-2. 管理员打开「插件管理」，点「上传插件」，选 `haryai.yingce-plugin`，然后启用。
-3. 打开「渠道与模型」，点「新增系统渠道」：Base URL 填写 `https://api.haryai.com`，模型目录格式选 OpenAI /models，再填写 API Key。
-4. 点「拉取模型」，勾选要用的模型导入。导入后设置每个模型的请求协议（可以批量修改）：视频模型选「HaryAI 视频（Seedance）」，对话模型选 OpenAI Chat Completions，图片模型选 OpenAI Images。配好价格后启用。
+2. 管理员打开「插件管理」，点「上传插件」，选择 `haryai.yingce-plugin`。安装后插件默认就是「已开放」。
+3. 打开「渠道与模型」，点「从服务商目录接入」，再点「自定义配置」。Key 分组名称填写 HaryAI，Base URL 填写 `https://api.haryai.com`，模型目录格式保持 OpenAI /models，再填写 API Key，点「保存」。
+4. 保存后影策会读取模型目录。在「选择要导入的模型」里点「全选」或勾选要用的模型，再点「确认导入」。以后要更新列表，点「读取模型」。
+5. 设置请求协议：勾选视频模型，点「批量修改」，类型选「视频」，调用协议选「HaryAI 视频（Seedance）」，保存。对话模型选类型「文本」和 OpenAI Chat Completions，图片模型选类型「图片」和 OpenAI Images。
+6. 为模型配好价格并启用，再启用这个 Key 分组（导入后默认停用）。
 
 ## 参考素材
 
