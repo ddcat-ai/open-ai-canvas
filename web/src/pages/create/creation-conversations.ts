@@ -169,7 +169,8 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
                 changed = true;
                 return { ...message, ...recovery, syncInterrupted: undefined };
             }
-            if (!creationMediaMessageAwaitsTask(message, Boolean(options.reviveMessageIds?.has(message.id)))) return message;
+            const revive = Boolean(options.reviveMessageIds?.has(message.id));
+            if (!creationMediaMessageAwaitsTask(message, revive)) return message;
             const expectedTaskCount = Math.max(0, ...matches.map((task) => task.clientContext?.batchCount || 0));
             if (!matches.length || (expectedTaskCount > 0 && matches.length < expectedTaskCount)) return message;
             if (active.length) {
@@ -201,8 +202,8 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
                     ...clearedCreationSyncState,
                     status: "done" as const,
                     content,
-                    ...(resultUrls.length ? { resultUrls } : {}),
-                    ...(resultStorageKeys.length ? { resultStorageKeys } : {}),
+                    ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(message.resultUrls || []), ...resultUrls])) } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(message.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
                     error: undefined,
                     generationStatus: "succeeded" as const,
                     taskIds: nextTaskIds,

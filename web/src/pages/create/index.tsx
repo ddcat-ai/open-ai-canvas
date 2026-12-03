@@ -591,7 +591,7 @@ export default function CreatePage() {
                                 (item) =>
                                     runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                         ...current,
-                                        status: "done" as const,
+                                        status: current.mode === "image" ? current.status : ("done" as const),
                                         content: current.mode === "video" ? t("create.status.videoGenerated") : t("create.status.imageGenerated"),
                                         error: undefined,
                                         errorKind: undefined,
@@ -1246,7 +1246,6 @@ export default function CreatePage() {
                                     (item) =>
                                         runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                             ...current,
-                                            status: "done" as const,
                                             content: t("create.status.imageGenerated"),
                                             ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(current.resultUrls || []), ...resultUrls])) } : {}),
                                             ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(current.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
@@ -1256,21 +1255,31 @@ export default function CreatePage() {
                             { signal: requestLifecycle.signal },
                         );
                         const urls = runtime.generationTaskMaterializedUrls(materialized);
-                        if (!urls.length) throw new Error(t("create.page.imageResultUnavailable"));
-                        return urls;
+                        const storageKeys = runtime.generationTaskMaterializedStorageKeys(materialized);
+                        if (!urls.length && !storageKeys.length) throw new Error(t("create.page.imageResultUnavailable"));
+                        return { urls, storageKeys };
                     }),
                 );
-                const resultUrls = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
+                const results = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
+                const resultUrls = results.flatMap(({ urls }) => urls);
+                const resultStorageKeys = results.flatMap(({ storageKeys }) => storageKeys);
                 const resourceFailures = storedImages.filter((entry): entry is PromiseRejectedResult => entry.status === "rejected");
                 const failedCount = taskFailures.length + resourceFailures.length;
-                if (!resultUrls.length) {
-                    // 只要有一张图是“页面没跟上”而不是后端确认失败，就交给恢复监听继续跟进，而不是整条判失败。
-                    const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
-                    const reason = reasons.find((candidate) => !runtime.isGenerationTaskTerminalError(candidate)) ?? reasons[0];
+                const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
+                const interrupted = reasons.find((reason) => !runtime.isGenerationTaskTerminalError(reason));
+                if (interrupted || !results.length) {
+                    // 一张图连接中断时，已返回的图片也不能让整批任务提前结束。
+                    const reason = interrupted ?? reasons[0];
                     throw reason instanceof Error ? reason : new Error(t("create.page.noImageResult"));
                 }
-                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done: resultUrls.length, failed: failedCount }));
-                updateOriginAssistant((item) => ({ ...item, content: failedCount ? t("create.status.imagesPartiallyGenerated", { done: resultUrls.length, failed: failedCount }) : t("create.status.imageGenerated") }));
+                const done = resultStorageKeys.length || resultUrls.length;
+                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done, failed: failedCount }));
+                updateOriginAssistant((item) => ({
+                    ...item,
+                    content: failedCount ? t("create.status.imagesPartiallyGenerated", { done, failed: failedCount }) : t("create.status.imageGenerated"),
+                    ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(item.resultUrls || []), ...resultUrls])) } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(item.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
+                }));
             } else {
                 const result = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTask({
