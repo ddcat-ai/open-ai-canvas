@@ -35,6 +35,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
     const creationWorkspace = pagePath === "/" || pagePath === "/create";
     const teamWorkspace = pathname.startsWith("/teams/");
+    const effectiveSidebarCollapsed = desktopSidebarCollapsed;
 
     useEffect(() => {
         if (dramaStudio) setMobileSidebarExpanded(false);
@@ -102,14 +103,23 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
                     <div className="app-workspace-main-row flex min-h-0 min-w-0 flex-1 overflow-hidden">
                         {!hideChrome ? (
-                            <aside className={cn("app-workspace-sidebar flex h-full shrink-0 flex-col overflow-hidden", mobileSidebarExpanded && "is-mobile-expanded", desktopSidebarCollapsed && "is-collapsed")}>
-                                <WorkspaceSidebarNav collapsed={desktopSidebarCollapsed} onNavigate={handleNavClick} onOpenSearch={() => setPaletteOpen(true)} onExpand={expandDesktopSidebar} onCollapse={collapseDesktopSidebar} />
+                            <aside className={cn("app-workspace-sidebar flex h-full shrink-0 flex-col overflow-hidden", mobileSidebarExpanded && "is-mobile-expanded", effectiveSidebarCollapsed && "is-collapsed")}>
+                                <WorkspaceSidebarNav collapsed={effectiveSidebarCollapsed} onNavigate={handleNavClick} onOpenSearch={() => setPaletteOpen(true)} onExpand={expandDesktopSidebar} onCollapse={collapseDesktopSidebar} />
                             </aside>
                         ) : null}
 
                         <div className="app-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={isMobileViewport() ? mobileSidebarExpanded : !desktopSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
-                            <div className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
+                            {creationWorkspace ? (
+                                <div className="creation-aurora-backdrop" aria-hidden="true">
+                                    <span className="creation-aurora-orb is-1" />
+                                    <span className="creation-aurora-orb is-2" />
+                                    <span className="creation-aurora-orb is-3" />
+                                    <span className="creation-aurora-orb is-4" />
+                                    <span className="creation-aurora-frost" />
+                                </div>
+                            ) : null}
+                            {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={isMobileViewport() ? mobileSidebarExpanded : !effectiveSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
+                            <div className={cn("relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
                         </div>
                     </div>
 

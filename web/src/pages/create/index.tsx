@@ -1701,10 +1701,18 @@ export default function CreatePage() {
         },
     };
 
+    const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+    const historyTrigger = (
+        <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
+            <History aria-hidden="true" />
+            <span>{t("create.history.title")}</span>
+        </button>
+    );
+
     return (
         <>
             <div className="creation-home relative flex h-full min-h-0 flex-col overflow-hidden">
-                <p role="status" aria-live="polite" className="mx-auto px-4 py-1 text-xs text-foreground/55">
+                <p role="status" aria-live="polite" className={showHistorySyncBanner ? "relative z-10 mx-auto px-4 py-1 text-xs text-foreground/55" : "sr-only"}>
                     <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
                     {historySync.message ? <span> · {historySync.message}</span> : null}
                     {historySync.phase === "error" ? (
@@ -1715,7 +1723,7 @@ export default function CreatePage() {
                     <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
                 </p>
                 {conversationStorageError ? (
-                    <p role="status" className="mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
+                    <p role="status" className="relative z-10 mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
                         本地历史读取失败，当前会话仍保留。 {conversationStorageError}{" "}
                         <button
                             type="button"
@@ -1759,22 +1767,19 @@ export default function CreatePage() {
                                 </motion.div>
                             ) : null}
                         </AnimatePresence>
-                        <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar">
+                        <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar relative z-10">
                             <section ref={launchpadRef} className="creation-launchpad" aria-label={t("create.page.launchpadLabel")}>
                                 <header className="creation-start-heading">
                                     <div>
                                         <h1>{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
                                         <p>{t("create.page.subheading")}</p>
                                     </div>
-                                    <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
-                                        <History aria-hidden="true" />
-                                        <span>{t("create.history.title")}</span>
-                                    </button>
                                 </header>
                                 <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
                                     <CreationModeCard
                                         mode={mode}
                                         agentActive={agentMode}
+                                        headerAction={historyTrigger}
                                         onAgentSelect={() => setAgentMode(true)}
                                         onModeChange={(next) => {
                                             setAgentMode(false);
@@ -1790,20 +1795,20 @@ export default function CreatePage() {
                                         )}
                                     </CreationModeCard>
                                 </div>
-                                {!workspaceTeamId && (
-                                    <CreationEmptySuggest
-                                        onStartPrompt={startPrompt}
-                                        onOpenLibrary={() => {
-                                            if (!requireCreationLogin()) return;
-                                            setAgentMode(false);
-                                            selectMode("image");
-                                            setLibraryOpen(true);
-                                        }}
-                                    />
-                                )}
                             </section>
-                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
-                            <CreationRecentCanvases onRequireLogin={() => openAuth()} />
+                            {!workspaceTeamId && (
+                                <CreationEmptySuggest
+                                    onStartPrompt={startPrompt}
+                                    onRequireLogin={() => openAuth()}
+                                    onOpenLibrary={() => {
+                                        if (!requireCreationLogin()) return;
+                                        setAgentMode(false);
+                                        selectMode("image");
+                                        setLibraryOpen(true);
+                                    }}
+                                />
+                            )}
+                            {workspaceTeamId ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
                             <Suspense
                                 fallback={
                                     <div className="creation-hall-loading" role="status">
@@ -1813,6 +1818,7 @@ export default function CreatePage() {
                             >
                                 {!workspaceTeamId && <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />}
                             </Suspense>
+                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
                             {inspirationSourcesVisible ? (
                                 <div className="creation-source-notice">
                                     <details>

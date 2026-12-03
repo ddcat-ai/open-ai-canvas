@@ -368,12 +368,17 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
 
     return (
         <section ref={sectionRef} id="creation-inspirations" className="inspiration-hall" aria-labelledby="inspiration-hall-title">
-            <header className="inspiration-hall-header">
-                <div>
+            <header className="inspiration-hall-header inspiration-hall-toolbar">
+                <div className="inspiration-hall-lead">
                     <h2 id="inspiration-hall-title">灵感大厅</h2>
-                    <p>每天换一批推荐，新上架的排在前面。点开查看完整提示词，用喜欢的创意继续创作。</p>
+                    <SegmentedControl options={modeOptions} value={modeFilter} onChange={(value) => setModeFilter(value as ModeFilter)} ariaLabel="按创作类型筛选灵感" className="inspiration-hall-modes" />
                 </div>
                 <div className="inspiration-hall-actions">
+                    <ListSearchInput placeholder="搜索标题或提示词…" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
+                    <Button type="text" icon={<SlidersHorizontal className="size-4" />} aria-expanded={filtersOpen} aria-controls="inspiration-hall-filters" onClick={() => setFiltersOpen((open) => !open)} className="inspiration-hall-filter-toggle">
+                        更多筛选{advancedFilterCount ? ` · ${advancedFilterCount}` : ""}
+                        <ChevronDown className={filtersOpen ? "is-open" : undefined} aria-hidden="true" />
+                    </Button>
                     <Button
                         disabled={!hydrated}
                         icon={<Plus className="size-4" />}
@@ -402,18 +407,13 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
                     </Dropdown>
                 </div>
             </header>
-
-            <div className="inspiration-hall-toolbar">
-                <SegmentedControl options={modeOptions} value={modeFilter} onChange={(value) => setModeFilter(value as ModeFilter)} ariaLabel="按创作类型筛选灵感" className="inspiration-hall-modes" />
-                <ListSearchInput placeholder="搜索标题、描述或标签" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
-                <Button type="text" icon={<SlidersHorizontal className="size-4" />} aria-expanded={filtersOpen} aria-controls="inspiration-hall-filters" onClick={() => setFiltersOpen((open) => !open)} className="inspiration-hall-filter-toggle">
-                    更多筛选{advancedFilterCount ? ` · ${advancedFilterCount}` : ""}
-                    <ChevronDown className={filtersOpen ? "is-open" : undefined} aria-hidden="true" />
-                </Button>
-                <span className="inspiration-hall-count" role="status">
-                    {catalog && hydrated ? `共 ${visible.length.toLocaleString("zh-CN")} 条${freshCount ? ` · 本周上新 ${freshCount.toLocaleString("zh-CN")} 条` : ""}` : ""}
-                </span>
-            </div>
+            {catalog && hydrated ? (
+                <div className="inspiration-hall-subline">
+                    <span className="inspiration-hall-count" role="status">
+                        共 {visible.length.toLocaleString("zh-CN")} 条{freshCount ? ` · 本周上新 ${freshCount.toLocaleString("zh-CN")} 条` : ""}
+                    </span>
+                </div>
+            ) : null}
 
             {filtersOpen ? (
                 <div id="inspiration-hall-filters" className="inspiration-hall-filters" role="group" aria-label="灵感进阶筛选">
