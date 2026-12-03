@@ -37,6 +37,7 @@ import { CanvasImageLayerControls } from "./canvas-image-layer-controls";
 import { canvasThemes } from "@/lib/canvas-theme";
 import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import { canvasConnectionTilt } from "@/lib/canvas/canvas-connection-tilt";
+import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import { storyboardMinNodeHeight } from "@/lib/canvas/canvas-storyboard-layout";
 import { currentMediaVersion, hasMediaVersionHistory } from "@/lib/canvas/canvas-media-versions";
 import { resourceStorageLabel, resourceStorageLocation, resourceStorageTitle } from "@/lib/canvas/resource-storage-status";
@@ -471,10 +472,10 @@ export const CanvasNode = React.memo(function CanvasNode({
             </div>
 
             {(showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
-                <ConnectionSideRail side="left" scale={scale} theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
+                <ConnectionSideRail side="left" theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
             ) : null}
             {showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
-                <ConnectionSideRail side="right" scale={scale} theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
+                <ConnectionSideRail side="right" theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
             ) : null}
         </div>
     );
@@ -897,17 +898,12 @@ function NodeStatusBadge({ status }: { status: "loading" | "success" | "error" }
     );
 }
 
-function ConnectionSideRail({ side, scale, theme, visible, onPointerDown }: { side: "left" | "right"; scale: number; theme: CanvasTheme; visible: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
+function ConnectionSideRail({ side, theme, visible, onPointerDown }: { side: "left" | "right"; theme: CanvasTheme; visible: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
     const handleRef = useRef<HTMLSpanElement>(null);
     const [railHovered, setRailHovered] = useState(false);
-    const inverseScale = 1 / Math.max(scale, 0.05);
     const railSize = 80;
-    // Keep the control responsive to zoom, but avoid sub-pixel circles and
-    // strokes at far zoom levels where the plus sign appears visually off-center.
-    const handleSize = Math.max(20, 8 * inverseScale);
-    // LibTV centers the visual quick-add icon in an approximately 80px
-    // circular hit zone, then offsets it toward the node edge. Keep that
-    // visual layer separate from the real centered connection anchor.
+    const handleSize = 20;
+    // 加号靠近节点边缘，连线锚点仍取边缘中点。
     const sideOffset = side === "left" ? 25 : -25;
 
     const resetHandle = useCallback(() => {
@@ -920,25 +916,25 @@ function ConnectionSideRail({ side, scale, theme, visible, onPointerDown }: { si
         const width = Math.max(bounds.width, 1);
         const height = Math.max(bounds.height, 1);
         const followLimit = 30;
-        const deltaX = event.clientX - (bounds.left + width / 2);
-        const deltaY = event.clientY - (bounds.top + height / 2);
-        const offsetScreenX = Math.max(-followLimit, Math.min(followLimit, deltaX));
-        const offsetScreenY = Math.max(-followLimit, Math.min(followLimit, deltaY));
-        const focus = 1 + Math.max(0, 1 - Math.hypot(offsetScreenX, offsetScreenY) / followLimit) * 0.1;
-        // While the pointer is inside the rail LibTV uses the rail center as
-        // the origin. The side-specific +/-25px offset is only the resting
-        // position used after leaving the rail.
-        const offsetX = offsetScreenX * inverseScale;
-        const offsetY = offsetScreenY * inverseScale;
+        const offsetX = Math.max(-followLimit, Math.min(followLimit, event.clientX - (bounds.left + width / 2)));
+        const offsetY = Math.max(-followLimit, Math.min(followLimit, event.clientY - (bounds.top + height / 2)));
+        const focus = 1 + Math.max(0, 1 - Math.hypot(offsetX, offsetY) / followLimit) * 0.1;
         if (handleRef.current) handleRef.current.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${focus})`;
     };
 
     return (
         <button
+            ref={registerCanvasScreenControl}
             type="button"
             data-canvas-connection-rail={side}
             className={`group pointer-events-auto absolute top-1/2 z-[var(--node-z-overlay)] flex -translate-y-1/2 items-center justify-center touch-none cursor-crosshair rounded-full outline-none transition-opacity duration-150 focus-visible:opacity-100 ${visible || railHovered ? "opacity-100" : "opacity-0"}`}
-            style={{ width: railSize, height: `min(100%, ${railSize}px)`, cursor: "crosshair", ...(side === "left" ? { right: "100%" } : { left: "100%" }) }}
+            style={{
+                width: railSize,
+                height: `min(100%, ${railSize}px)`,
+                transform: CANVAS_SCREEN_CONTROL_SCALE,
+                transformOrigin: side === "left" ? "right center" : "left center",
+                ...(side === "left" ? { right: "100%" } : { left: "100%" }),
+            }}
             onPointerEnter={(event) => {
                 setRailHovered(true);
                 updateHandle(event);
