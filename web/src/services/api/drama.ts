@@ -104,6 +104,12 @@ export type DramaTransition = "cut" | "fadeblack" | "fadewhite";
 export type DramaNovelDialogueMode = "verbatim" | "adapted";
 
 export type DramaSettings = {
+    mediaRetries?: number;
+    confirmBatch?: boolean;
+    confirmDelete?: boolean;
+    passthrough?: boolean;
+    imageConcurrency?: number;
+    videoConcurrency?: number;
     novelDialogueMode?: DramaNovelDialogueMode;
     aspectRatio: string;
     episodeSeconds: number;
@@ -128,7 +134,7 @@ export type DramaSettings = {
     models: DramaModels;
     /** 各文字阶段独立的思考意图；缺省按对应模型默认值执行。 */
     textThinking?: DramaTextThinking;
-    /** 自动取参考图时每段最多发送的张数，0 为按视频模型上限；手动指定参考图的段只受模型上限约束。 */
+    /** 每段最多随请求发送的图片数，0 为按视频模型上限。 */
     referenceLimit: number;
     /** 小说分集方式：chapter 每 chaptersPerEpisode 章一集，auto 由模型规划；空表示早期作品没有记录。分集完成后不能修改。 */
     episodeMode?: DramaEpisodeMode;
@@ -227,6 +233,7 @@ export type DramaProductionView = {
 export type DramaEpisodeStats = { segments: number; promptReady: number; videoReady: number; videoGenerated: number; failed: number };
 
 export type DramaEpisodeRow = {
+    passthrough?: boolean;
     id: string;
     number: number;
     title: string;
@@ -277,6 +284,8 @@ export type DramaSummary = {
 };
 
 export type DramaShot = {
+    deleteAfter?: string;
+    sourceNumber?: string;
     id: string;
     projectId: string;
     episodeId: string;
@@ -301,6 +310,7 @@ export type DramaShot = {
 };
 
 export type DramaEpisode = {
+    passthrough?: boolean;
     id: string;
     projectId: string;
     number: number;
@@ -325,6 +335,9 @@ export type DramaEpisode = {
 };
 
 export type DramaJob = {
+    autoRetry?: number;
+    retryLimit?: number;
+    nextRetryAt?: string;
     id: string;
     kind: "bible" | "plan" | "cast_image" | "cast_extract" | "script" | "segment_prompt" | "segment_video" | "render" | "compose";
     status: "queued" | "running" | "succeeded" | "failed" | "canceled";
@@ -438,7 +451,17 @@ export type DramaSegment = {
 export type DramaSegmentReference = { castId: string; label: string; kind: DramaCastKind | "image"; name: string; resourceId?: string; sent: boolean };
 
 export type DramaReferenceImage = { resourceId: string; name: string };
-export type DramaSegmentReferencePatch = { referenceCastIds?: string[]; autoReferences?: boolean; referenceImages?: DramaReferenceImage[]; audioCastIds?: string[]; autoAudioReferences?: boolean };
+export type DramaSegmentReferencePatch = {
+    referenceCastIds?: string[];
+    autoReferences?: boolean;
+    referenceImages?: DramaReferenceImage[];
+    audioCastIds?: string[];
+    autoAudioReferences?: boolean;
+    mentionReference?: string;
+    prioritizeReference?: string;
+    expectedRevision?: number;
+    referencePrompt?: string;
+};
 
 /**
  * 生成本段视频时实际发送的内容，与提交同一函数计算。
@@ -707,7 +730,7 @@ export function renameDramaEpisode(projectId: string, episodeId: string, title: 
 }
 
 /** 新增一集：原文直接成为新的一集，单集最多 1.2 万字。不传 anchorEpisodeId 时追加到末尾，传了插到那一集之前或之后，后续集号顺延。 */
-export function addDramaEpisode(projectId: string, input: { title: string; text: string; sourceFormat: DramaSourceFormat; anchorEpisodeId?: string; position?: "before" | "after" }) {
+export function addDramaEpisode(projectId: string, input: { title: string; text: string; sourceFormat: DramaSourceFormat; passthrough?: boolean; anchorEpisodeId?: string; position?: "before" | "after" }) {
     return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes`, input, { timeout: 60_000 });
 }
 
@@ -735,12 +758,24 @@ export function updateDramaChapter(projectId: string, chapterId: string, patch: 
 }
 
 /** 在镜头前或后插入一个空镜头，归入同一剧情段。 */
-export function insertDramaShot(projectId: string, shotId: string, position: "before" | "after") {
+export function insertDramaShot(projectId: string, shotId: string, position: "before" | "after" | "segment_after") {
     return http.post<{ shot: DramaShot }>(`${base(projectId)}/shots/${encodeURIComponent(shotId)}/insert`, { position });
 }
 
 export function deleteDramaShot(projectId: string, shotId: string) {
     return http.delete<{ deleted: boolean }>(`${base(projectId)}/shots/${encodeURIComponent(shotId)}`);
+}
+
+export function scheduleDramaShotDeletion(projectId: string, shotId: string) {
+    return http.delete<{ deleteAfter: string }>(`${base(projectId)}/shots/${encodeURIComponent(shotId)}?undo=1`);
+}
+
+export function undoDramaShotDeletion(projectId: string, shotId: string) {
+    return http.post(`${base(projectId)}/shots/${encodeURIComponent(shotId)}/undo-delete`);
+}
+
+export function insertFirstDramaShot(projectId: string, episodeId: string) {
+    return http.post<{ shot: DramaShot }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/shots`);
 }
 
 export function approveDramaEpisode(projectId: string, episodeId: string, input?: { useExistingPrompts: true; revision: number }) {
@@ -768,8 +803,8 @@ export function writeDramaSegmentPrompts(projectId: string, episodeId: string, s
 }
 
 /** 保存整段视频提示词改写；传空串恢复为模型撰写的版本。 */
-export function updateDramaSegment(projectId: string, episodeId: string, index: number, videoPromptOverride: string) {
-    return http.patch<{ saved: boolean }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/segments/${index}`, { videoPromptOverride });
+export function updateDramaSegment(projectId: string, episodeId: string, index: number, videoPromptOverride: string, expectedRevision?: number) {
+    return http.patch<{ saved: boolean }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/segments/${index}`, { videoPromptOverride, expectedRevision });
 }
 
 /** 指定本段参考图（顺序即编号，空数组表示不发参考图）；传 null 恢复按镜头自动取。模型撰写的提示词会标记过期。 */

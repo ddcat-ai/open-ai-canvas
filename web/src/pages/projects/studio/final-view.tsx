@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Input, InputNumber } from "antd";
 import { createStore, useStore } from "zustand";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload } from "lucide-react";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { canSplitClip, clipOffsetAt, CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRAMING, sourceAt, wholeClip, type CutEdit, type CutFraming } from "@/lib/drama/episode-cut";
@@ -33,6 +33,8 @@ export function FinalView({
     sampleReview,
     onOpenSegment,
     onFinalSaved,
+    railCollapsed,
+    onToggleRail,
 }: {
     projectId: string;
     title: string;
@@ -42,6 +44,8 @@ export function FinalView({
     sampleReview?: { approve: () => void; pending: boolean; blocked: boolean };
     onOpenSegment: (index: number) => void;
     onFinalSaved: () => void;
+    railCollapsed?: boolean;
+    onToggleRail?: () => void;
 }) {
     const { episode } = detail;
     const { message } = App.useApp();
@@ -278,7 +282,21 @@ export function FinalView({
         >
             <header className="cut-toolbar">
                 <div className="cut-heading">
-                    <h2 title={episode.title}>{episode.title}</h2>
+                    <div className="cut-heading-title">
+                        {onToggleRail ? (
+                            <Button
+                                size="small"
+                                type="text"
+                                className="cut-rail-toggle"
+                                icon={railCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                                aria-label={railCollapsed ? "展开剧集栏" : "收起剧集栏"}
+                                title={railCollapsed ? "展开剧集栏" : "收起剧集栏"}
+                                aria-pressed={railCollapsed}
+                                onClick={onToggleRail}
+                            />
+                        ) : null}
+                        <h2 title={episode.title}>{episode.title}</h2>
+                    </div>
                     <div className="cut-meta">
                         <span>第 {episode.number} 集</span>
                         <span>

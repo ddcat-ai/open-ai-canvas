@@ -392,11 +392,12 @@ function studioEpisodeDetail(episodeRow: DramaEpisodeRow, initialSegments: Drama
 async function mountRewriteStudio(
     episodeRow: DramaEpisodeRow,
     initialSegments: DramaSegment[],
-    options: { mode?: "auto" | "manual"; reviewMode?: DramaSettings["reviewMode"]; scriptJob?: DramaJob; jobs?: DramaJob[]; queue?: DramaJob[]; search?: string; rewriteReviewRequired?: boolean } = {},
+    options: { mode?: "auto" | "manual"; reviewMode?: DramaSettings["reviewMode"]; scriptJob?: DramaJob; jobs?: DramaJob[]; queue?: DramaJob[]; search?: string; rewriteReviewRequired?: boolean; grid?: boolean; confirmBatch?: boolean } = {},
 ) {
     const { default: DramaStudioPage } = await import("../../src/pages/projects/detail");
     const { MemoryRouter, Route, Routes } = await import("react-router");
     const { mode = "auto", reviewMode = "auto", scriptJob, jobs = [], search = "", rewriteReviewRequired = true } = options;
+    if (options.grid) dom.localStorage.setItem("drama-board-layout", "grid");
     const path = `/dramas/p1/episodes/${episodeRow.id}`;
     const previous = episodes.filter((episode) => episode.number < episodeRow.number);
     const earlierDetails = new Map(previous.map((episode) => [`/dramas/p1/episodes/${episode.id}`, studioEpisodeDetail(episode, [rewriteSegment(0, { title: `${episode.title}分镜` })])]));
@@ -413,7 +414,7 @@ async function mountRewriteStudio(
                     project: { id: "p1", name: "本集重写" },
                     production: {
                         status: mode === "manual" ? "running" : "paused",
-                        settings: { reviewMode, mediaMode: mode, models: { video: initialSegments[0].videoModel }, assets: {}, storyboard: {}, aspectRatio: "9:16" },
+                        settings: { reviewMode, mediaMode: mode, confirmBatch: options.confirmBatch ?? false, models: { video: initialSegments[0].videoModel }, assets: {}, storyboard: {}, aspectRatio: "9:16" },
                         planDone: true,
                         chapterCount: 2,
                         spentMicrocredits: 0,
@@ -469,8 +470,9 @@ async function mountRewriteStudio(
         ),
     );
     const deadline = Date.now() + 3_000;
-    while (!host.querySelector("[data-segment]") && Date.now() < deadline) await settle();
-    expect(host.querySelector("[data-segment]")).not.toBeNull();
+    const rowSelector = options.grid ? "[data-segment]" : ".drama-sheet-row";
+    while (!host.querySelector(rowSelector) && Date.now() < deadline) await settle();
+    expect(host.querySelector(rowSelector)).not.toBeNull();
     return {
         get,
         post,
@@ -483,13 +485,42 @@ async function mountRewriteStudio(
     };
 }
 
+test("流水线首次点击可弹窗编辑对白、管理参考资产、修改批产设置与试看单帧版本", async () => {
+    await mountRewriteStudio(episodes[1], [rewriteSegment(0, { videoResourceId: "current-video", videoStatus: "ready" })]);
+    expect(host.textContent).not.toContain("四宫格");
+    const row = host.querySelector<HTMLElement>(".drama-sheet-row")!;
+    await act(async () => row.querySelector<HTMLButtonElement>(".drama-sheet-dialogue")!.click());
+    await settle();
+    expect(document.querySelector(".drama-shot-edit-modal .drama-sheet-shot-form textarea")).not.toBeNull();
+    expect(document.querySelector(".ant-drawer")).toBeNull();
+    await act(async () => button("取消").click());
+    await settle();
+    await act(async () => row.querySelector<HTMLButtonElement>('button[aria-label="试看当前版本"]')!.click());
+    await settle();
+    expect(document.querySelector(".drama-preview-modal .drama-sheet-player .drama-sg-video")).not.toBeNull();
+    const previewClose = document.querySelector<HTMLButtonElement>(".drama-preview-modal .ant-modal-close");
+    if (previewClose) await act(async () => previewClose.click());
+    await settle();
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="管理参考资产"]')!.click());
+    await settle();
+    expect(document.querySelector(".drama-ref-modal")).not.toBeNull();
+    expect(document.querySelector(".ant-drawer")).toBeNull();
+    await act(async () => button("完成").click());
+    await settle();
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="批产设置"]')!.click());
+    await settle();
+    expect(document.querySelector(".drama-batch-modal")).not.toBeNull();
+    expect(document.querySelector(".ant-drawer")).toBeNull();
+    await act(async () => button("取消").click());
+});
+
 test("暂停的自动制作作品可在实际分镜页确认第二集新稿", async () => {
     const { post } = await mountRewriteStudio(episodes[1], [rewriteSegment(0)]);
     expect(host.textContent).toContain("本集重写稿已就绪");
     const actions = host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="制作操作"] button');
     expect(actions.length).toBeGreaterThan(0);
     for (const action of actions) expect(action.textContent?.replace(/\s/g, "")).toMatch(/\p{Script=Han}{2}/u);
-    expect(host.querySelector('button[aria-label="制作设置"]')?.textContent?.trim()).toContain("设置");
+    expect(host.querySelector('button[aria-label="批产设置"]')?.textContent?.trim()).toContain("批产设置");
     expect(post).not.toHaveBeenCalled();
     await act(async () => button("确认本集新稿").click());
     await settle();
@@ -501,7 +532,7 @@ test("第三集重写失败后可沿用四段现有提示词并继续手动生�
     const scriptJob = rewriteScriptJob("failed", { error: "自动重写后仍未通过：换场后的模型时长不符" });
     const row = { ...episodes[1], id: "ep3", number: 3, title: "第三章", stage: "script" as const, stats: { segments: 4, promptReady: 4, videoReady: 1, videoGenerated: 1, failed: 0 } };
     const segments = [rewriteSegment(0, { videoStatus: "ready", videoResourceId: "old-video" }), rewriteSegment(1), rewriteSegment(2), rewriteSegment(3)];
-    const { post } = await mountRewriteStudio(row, segments, { mode: "manual", scriptJob });
+    const { post } = await mountRewriteStudio(row, segments, { mode: "manual", scriptJob, grid: true });
     expect(host.textContent).toContain("本集分镜重写失败");
     expect(host.textContent).toContain(scriptJob.error!);
     expect(host.textContent).toContain("沿用后可手动开始生成视频");
@@ -598,7 +629,7 @@ test("第三集只在重写分镜和每段有效提示词就绪后确认新稿",
 test("同集后段提示词撰写失败时，先请求就绪且还未出片的段", async () => {
     const episode = { ...episodes[1], stage: "prompts" as const, awaitingMedia: true, stats: { segments: 4, promptReady: 3, videoReady: 1, videoGenerated: 1, failed: 1 } };
     const segments = [rewriteSegment(0), rewriteSegment(1, { promptStatus: "failed", videoPrompt: "" }), rewriteSegment(2, { videoStatus: "stale", videoResourceId: "old-video" }), rewriteSegment(3, { videoStatus: "skipped" })];
-    const { post } = await mountRewriteStudio(episode, segments, { mode: "manual", reviewMode: "every", rewriteReviewRequired: false });
+    const { post } = await mountRewriteStudio(episode, segments, { mode: "manual", reviewMode: "every", rewriteReviewRequired: false, grid: true, confirmBatch: true });
     expect(host.textContent).toContain("部分段的提示词已就绪");
     await act(async () => button("生成已就绪的段").click());
     await settle();

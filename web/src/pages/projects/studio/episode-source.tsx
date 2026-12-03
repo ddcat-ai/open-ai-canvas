@@ -4,8 +4,8 @@ import { App, Button, Checkbox, Input } from "antd";
 import { AlertTriangle, FileUp, X } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { decodeNovelText } from "@/lib/canvas/canvas-document";
-import { EPISODE_SOURCE_CHARS, sourceChars } from "@/lib/drama/novel-parse";
+import { readDramaSourceFile } from "@/lib/drama/storyboard-file";
+import { EPISODE_SOURCE_CHARS, MAX_CHAPTER_WORDS, sourceChars } from "@/lib/drama/novel-parse";
 import { addDramaEpisode, getDramaChapter, updateDramaChapter, updateDramaEpisode, type DramaChapterRef, type DramaSourceFormat } from "@/services/api/drama";
 
 import { formatCount, SOURCE_FORMAT_LABEL, SourceFormatPicker } from "../drama-shared";
@@ -13,27 +13,31 @@ import { formatCount, SOURCE_FORMAT_LABEL, SourceFormatPicker } from "../drama-s
 // 逐集制作：在作品末尾追加一集、插到某一集前后，或修改某一集的原文与素材类型。原文修改后需要重新改编才会重写剧本。
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const TEXT_FILE = /\.(txt|md|markdown|csv|tsv)$/i;
+const TEXT_FILE = /\.(txt|md|markdown|csv|tsv|xlsx|json)$/i;
 
 function useTextFile(onText: (text: string, fileName: string) => void) {
     const { message } = App.useApp();
     const inputRef = useRef<HTMLInputElement>(null);
     const read = async (file: File) => {
         if (!TEXT_FILE.test(file.name)) {
-            message.warning("支持 TXT、Markdown、CSV、TSV 文本文件");
+            message.warning("支持 TXT、Markdown、Excel (.xlsx)、CSV、TSV 和分镜 JSON");
             return;
         }
         if (file.size > MAX_FILE_BYTES) {
             message.warning("单集文件不超过 2MB");
             return;
         }
-        onText(decodeNovelText(await file.arrayBuffer()), file.name);
+        try {
+            onText(await readDramaSourceFile(file, true), file.name);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "文件读取失败");
+        }
     };
     const input = (
         <input
             ref={inputRef}
             type="file"
-            accept=".txt,.md,.markdown,.csv,.tsv,text/plain,text/markdown"
+            accept=".txt,.md,.markdown,.csv,.tsv,.xlsx,.json,text/plain,text/markdown"
             className="hidden"
             onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -155,6 +159,7 @@ export function AddEpisodeModal({
     nextNumber,
     placement,
     defaultFormat,
+    defaultPassthrough = true,
     blockedReason,
     onClose,
     onAdded,
@@ -165,6 +170,7 @@ export function AddEpisodeModal({
     /** 不传时追加到末尾。 */
     placement?: EpisodePlacement;
     defaultFormat: DramaSourceFormat;
+    defaultPassthrough?: boolean;
     blockedReason?: string;
     onClose: () => void;
     onAdded: (episodeId: string) => void;
@@ -173,15 +179,18 @@ export function AddEpisodeModal({
     const [title, setTitle] = useState("");
     const [format, setFormat] = useState<DramaSourceFormat>(defaultFormat);
     const [text, setText] = useState("");
+    const [passthrough, setPassthrough] = useState(defaultPassthrough);
+    const limit = format === "storyboard" && passthrough ? MAX_CHAPTER_WORDS : EPISODE_SOURCE_CHARS;
     useEffect(() => {
         if (!open) return;
         setTitle("");
         setText("");
         setFormat(defaultFormat);
-    }, [defaultFormat, open]);
+        setPassthrough(defaultPassthrough);
+    }, [defaultFormat, defaultPassthrough, open]);
     const chars = sourceChars(text);
     const add = useMutation({
-        mutationFn: () => addDramaEpisode(projectId, { title: title.trim(), text, sourceFormat: format, ...(placement ? { anchorEpisodeId: placement.anchorId, position: placement.position } : {}) }),
+        mutationFn: () => addDramaEpisode(projectId, { title: title.trim(), text, sourceFormat: format, passthrough, ...(placement ? { anchorEpisodeId: placement.anchorId, position: placement.position } : {}) }),
         onSuccess: (detail) => {
             message.success(`已${placement ? "插入" : "添加"}第 ${detail.episode.number} 集，开始${format === "novel" ? "改编" : "拆镜"}`);
             onAdded(detail.episode.id);
@@ -198,14 +207,25 @@ export function AddEpisodeModal({
             text={text}
             onText={(value, fileName) => {
                 setText(value);
+                if (fileName && /\.(xlsx|csv|tsv|json)$/i.test(fileName)) {
+                    setFormat("storyboard");
+                    setPassthrough(true);
+                }
                 if (fileName && !title) setTitle(fileName.replace(/\.[^.]+$/, "").slice(0, 60));
             }}
             onClose={onClose}
             side={
-                <label className="drama-composer-field">
-                    <span className="drama-composer-label">集标题</span>
-                    <Input value={title} maxLength={60} placeholder={`留空为“第 ${nextNumber} 集”`} aria-label="集标题" onChange={(event) => setTitle(event.target.value)} />
-                </label>
+                <>
+                    <label className="drama-composer-field">
+                        <span className="drama-composer-label">集标题</span>
+                        <Input value={title} maxLength={60} placeholder={`留空为“第 ${nextNumber} 集”`} aria-label="集标题" onChange={(event) => setTitle(event.target.value)} />
+                    </label>
+                    {format === "storyboard" && (
+                        <Checkbox checked={passthrough} onChange={(event) => setPassthrough(event.target.checked)}>
+                            直通保真导入
+                        </Checkbox>
+                    )}
+                </>
             }
             notice={
                 blockedReason ? (
@@ -217,10 +237,10 @@ export function AddEpisodeModal({
             }
             footer={
                 <>
-                    <CharCounter chars={chars} limit={EPISODE_SOURCE_CHARS} />
+                    <CharCounter chars={chars} limit={limit} />
                     <span className="flex-1" />
                     <Button onClick={onClose}>取消</Button>
-                    <Button type="primary" loading={add.isPending} disabled={Boolean(blockedReason) || !chars || chars > EPISODE_SOURCE_CHARS} onClick={() => add.mutate()}>
+                    <Button type="primary" loading={add.isPending} disabled={Boolean(blockedReason) || !chars || chars > limit} onClick={() => add.mutate()}>
                         {format === "storyboard" ? "导入这一集" : placement ? "插入并开始拆镜" : "添加并开始拆镜"}
                     </Button>
                 </>
@@ -230,6 +250,7 @@ export function AddEpisodeModal({
 }
 
 export function SourceEditModal({
+    passthrough,
     open,
     projectId,
     episodeId,
@@ -242,6 +263,7 @@ export function SourceEditModal({
     projectId: string;
     episodeId: string;
     episodeFormat: DramaSourceFormat;
+    passthrough?: boolean;
     chapter?: DramaChapterRef;
     onClose: () => void;
     onSaved: (rescript: boolean) => void;
@@ -260,7 +282,7 @@ export function SourceEditModal({
         setFormat(episodeFormat);
         setRescript(true);
     }, [episodeFormat, open, original]);
-    const limit = Math.max(EPISODE_SOURCE_CHARS, sourceChars(original));
+    const limit = passthrough && format === "storyboard" ? MAX_CHAPTER_WORDS : Math.max(EPISODE_SOURCE_CHARS, sourceChars(original));
     const chars = sourceChars(text);
     const changed = text !== original || format !== episodeFormat;
     const save = useMutation({

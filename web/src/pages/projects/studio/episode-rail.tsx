@@ -44,7 +44,7 @@ function EpisodeMenu({
 }) {
     const items = [
         ...(onRename ? [{ key: "rename", icon: <Pencil className="size-3.5" />, label: "修改名称", onClick: () => onRename(episode) }] : []),
-        ...(onRewrite
+        ...(onRewrite && !episode.passthrough
             ? [
                   { key: "rewrite-storyboard", icon: <Clapperboard className="size-3.5" />, label: "重做分镜及视频提示词", onClick: () => onRewrite(episode, "storyboard_and_prompts") },
                   { key: "rewrite-prompts", icon: <FilePenLine className="size-3.5" />, label: "仅重写本集视频提示词", disabled: !episode.shotCount, onClick: () => onRewrite(episode, "prompts") },
@@ -246,6 +246,11 @@ export function EpisodeRail({
                                                     </button>
                                                 ) : null}
                                                 <EpisodeMenu episode={episode} onRename={onRename} onRewrite={onRewrite} onInsert={onInsert} onDelete={onDelete} />
+                                                {onDelete && (
+                                                    <button type="button" className="drama-ep-more is-delete" aria-label={`删除第 ${episode.number} 集`} title="删除本集" onClick={() => onDelete(episode)}>
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                )}
                                             </div>
                                         ) : null}
                                     </div>

@@ -28,6 +28,9 @@ export function videoWaitLabel(wait: string) {
 
 /** 剧情段当前处于哪一步，以及用户下一步该做什么。detail 是需要悬停查看的完整原因。 */
 export function segmentState(segment: DramaSegment): { tone: SegmentTone; label: string; detail?: string } {
+    const job = segment.videoJob;
+    if (job?.autoRetry && mediaBusy(segment.videoStatus)) return { tone: "busy", label: `自动重试 ${job.autoRetry}/${job.retryLimit}`, detail: job.nextRetryAt ? `${new Date(job.nextRetryAt).toLocaleTimeString()} 后重试` : job.providerStage };
+    if (job?.autoRetry && job.autoRetry === job.retryLimit && segment.videoStatus === "failed") return { tone: "failed", label: `${job.autoRetry} 次重试后挂起`, detail: segment.videoError };
     if (segment.promptStatus === "review") return { tone: "blocked", label: "AI 新稿待采用", detail: segment.promptError };
     if (segment.promptStatus === "conflict") return { tone: "blocked", label: "提示词待核对", detail: segment.promptError };
     const writing = segment.promptStatus === "queued" || segment.promptStatus === "running";

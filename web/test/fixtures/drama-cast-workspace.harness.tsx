@@ -176,7 +176,7 @@ function PanelHarness({ onFocus = () => {}, items = [hero, evening, childhood] }
     );
 }
 
-test("character thumbnails select the look id and save only that look from the side editor", async () => {
+test("character thumbnails select the look id and save only that look from the modal editor", async () => {
     const focused = mock();
     const updateBase = spyOn(api, "updateDramaCast").mockResolvedValue({ cast: hero });
     const updateLook = spyOn(api, "updateDramaCastLook").mockResolvedValue({ look: evening, affectedSegments: 0 });
@@ -185,7 +185,8 @@ test("character thumbnails select the look id and save only that look from the s
     await click("切换到晚宴", host);
     expect(focused).toHaveBeenLastCalledWith(evening.id);
     expect(button("切换到晚宴", host).getAttribute("aria-pressed")).toBe("true");
-    const editor = host.querySelector(".drama-view-side")!;
+    const editor = document.querySelector(".drama-cast-modal")!;
+    expect(editor).not.toBeNull();
     expect(editor.querySelector<HTMLInputElement>('[aria-label="造型名称"]')?.value).toBe("晚宴");
     expect(editor.querySelector<HTMLTextAreaElement>('[aria-label="外貌描述"]')?.value).toBe(evening.appearance);
     await fill("造型名称", "红毯晚宴", editor);
@@ -207,7 +208,7 @@ test("a creator can enter a new category and save it independently of generated 
     const update = spyOn(api, "updateDramaCast").mockResolvedValue({ cast: { ...hero, category: "契约灵兽" } });
     const generation = spyGeneration();
     await render(<PanelHarness />);
-    const editor = host.querySelector(".drama-view-side")!;
+    const editor = document.querySelector(".drama-cast-modal")!;
     await fill("创作分类", "契约灵兽", editor);
     await click("保存设定", editor);
     expect(update).toHaveBeenCalledWith("current", hero.id, { category: "契约灵兽" });
@@ -225,8 +226,9 @@ test("the separate appearance tab selects and edits an appearance without a base
     expect(grid.querySelectorAll(".drama-cast-card")).toHaveLength(2);
     await click("编辑幼年", grid);
     expect(focused).toHaveBeenLastCalledWith(childhood.id);
-    expect(host.querySelector<HTMLInputElement>('[aria-label="造型名称"]')?.value).toBe("幼年");
-    expect(host.querySelector<HTMLTextAreaElement>('[aria-label="外貌描述"]')?.value).toBe(childhood.appearance);
+    const editor = document.querySelector(".drama-cast-modal")!;
+    expect(editor.querySelector<HTMLInputElement>('[aria-label="造型名称"]')?.value).toBe("幼年");
+    expect(editor.querySelector<HTMLTextAreaElement>('[aria-label="外貌描述"]')?.value).toBe(childhood.appearance);
 });
 
 test("refetching saved appearance and style for the same cast id rehydrates the editor", async () => {
@@ -236,15 +238,15 @@ test("refetching saved appearance and style for the same cast id rehydrates the 
     const refreshed = { ...original, name: "林溪·第二季", appearance: "第二季的短发与防护外套", imagePrompt: "导入后的末日生存提示词", imageStyleId: refreshedStyle.id, imageStyleName: refreshedStyle.name, imageStylePrompt: refreshedStyle.prompt };
     const save = spyOn(api, "updateDramaCast").mockResolvedValue({ cast: refreshed });
     await render(<PanelHarness items={[original]} />);
-    await fill("名称", "尚未保存的名称", host);
-    await fill("外貌描述", "尚未保存的外观", host);
-    await fill("参考图生成提示词", "尚未保存的提示词", host);
+    const editor = document.querySelector(".drama-cast-modal")!;
+    await fill("名称", "尚未保存的名称", editor);
+    await fill("外貌描述", "尚未保存的外观", editor);
+    await fill("参考图生成提示词", "尚未保存的提示词", editor);
     await chooseAxis("表现形式", "3d");
     await chooseAxis("题材", "urban");
     expect(save).not.toHaveBeenCalled();
 
     await render(<PanelHarness items={[refreshed]} />);
-    const editor = host.querySelector(".drama-view-side")!;
     expect(editor.querySelector<HTMLInputElement>('[aria-label="名称"]')?.value).toBe(refreshed.name);
     expect(editor.querySelector<HTMLTextAreaElement>('[aria-label="外貌描述"]')?.value).toBe(refreshed.appearance);
     expect(editor.querySelector<HTMLTextAreaElement>('[aria-label="参考图生成提示词"]')?.value).toBe(refreshed.imagePrompt);
@@ -274,24 +276,25 @@ test("media status and lock polling preserve unsaved appearance, prompt and styl
     const editedStyle = findDramaStyle(composeDramaStyleId("3d", "apocalypse"))!;
     const save = spyOn(api, "updateDramaCast").mockResolvedValue({ cast: saved });
     await render(<PanelHarness items={[saved]} />);
-    await fill("名称", "编辑中的角色名", host);
-    await fill("外貌描述", "编辑中的白色外套", host);
-    await fill("参考图生成提示词", "编辑中的暖色光线", host);
+    const editor = document.querySelector(".drama-cast-modal")!;
+    await fill("名称", "编辑中的角色名", editor);
+    await fill("外貌描述", "编辑中的白色外套", editor);
+    await fill("参考图生成提示词", "编辑中的暖色光线", editor);
     await chooseAxis("表现形式", "3d");
     await chooseAxis("题材", "apocalypse");
-    const appearanceInput = host.querySelector<HTMLTextAreaElement>('[aria-label="外貌描述"]');
+    const appearanceInput = editor.querySelector<HTMLTextAreaElement>('[aria-label="外貌描述"]');
     const updates: Partial<DramaCast>[] = [{ imageStatus: "queued" }, { locked: true }, { imageStatus: "ready", imageVersion: 2, imageResourceId: "newly-polled-image", locked: true }];
     for (const update of updates) {
         await render(<PanelHarness items={[{ ...saved, ...update }]} />);
-        expect(host.querySelector('[aria-label="外貌描述"]')).toBe(appearanceInput);
+        expect(editor.querySelector('[aria-label="外貌描述"]')).toBe(appearanceInput);
         expect(appearanceInput?.value).toBe("编辑中的白色外套");
-        expect(host.querySelector<HTMLInputElement>('[aria-label="名称"]')?.value).toBe("编辑中的角色名");
-        expect(host.querySelector<HTMLTextAreaElement>('[aria-label="参考图生成提示词"]')?.value).toBe("编辑中的暖色光线");
-        expect(host.querySelector<HTMLSelectElement>('[aria-label="表现形式"]')?.value).toBe("3d");
-        expect(host.querySelector<HTMLSelectElement>('[aria-label="题材"]')?.value).toBe("apocalypse");
+        expect(editor.querySelector<HTMLInputElement>('[aria-label="名称"]')?.value).toBe("编辑中的角色名");
+        expect(editor.querySelector<HTMLTextAreaElement>('[aria-label="参考图生成提示词"]')?.value).toBe("编辑中的暖色光线");
+        expect(editor.querySelector<HTMLSelectElement>('[aria-label="表现形式"]')?.value).toBe("3d");
+        expect(editor.querySelector<HTMLSelectElement>('[aria-label="题材"]')?.value).toBe("apocalypse");
     }
-    await fill("外貌描述", "编辑中的白色外套，继续补充银色纽扣", host);
-    await click("保存设定", host.querySelector(".drama-view-side")!);
+    await fill("外貌描述", "编辑中的白色外套，继续补充银色纽扣", editor);
+    await click("保存设定", editor);
     expect(save).toHaveBeenCalledWith(
         "current",
         hero.id,

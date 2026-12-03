@@ -4,7 +4,18 @@ import type { DramaModelChoice, DramaSegment } from "@/services/api/drama";
 import { runBackendGenerationTask } from "@/services/api/generation-task";
 import type { AiConfig } from "@/stores/use-config-store";
 
-export async function rewriteDramaVideoPrompt(input: { projectId: string; episodeId: string; segment: DramaSegment; prompt: string; instruction: string; model: DramaModelChoice; config: AiConfig; signal: AbortSignal }) {
+export async function rewriteDramaVideoPrompt(input: {
+    projectId: string;
+    episodeId: string;
+    segment: DramaSegment;
+    prompt: string;
+    instruction: string;
+    model: DramaModelChoice;
+    config: AiConfig;
+    signal: AbortSignal;
+    onTextDelta?: (text: string) => void;
+    preserveMentions?: boolean;
+}) {
     const prompt = input.prompt.trim();
     const instruction = input.instruction.trim();
     if (!prompt || !instruction) throw new Error("请填写原提示词和修改要求");
@@ -28,6 +39,7 @@ export async function rewriteDramaVideoPrompt(input: { projectId: string; episod
         prompt: JSON.stringify({ currentPrompt: prompt, instruction, seconds: request.seconds, maxChars, references }),
         metadata: { source: "drama-prompt-rewrite", domainProjectId: input.projectId, episodeId: input.episodeId, segmentId: input.segment.id },
         signal: input.signal,
+        onTextDelta: input.onTextDelta,
     });
     const rewritten = (result.text || "")
         .trim()
@@ -41,6 +53,17 @@ export async function rewriteDramaVideoPrompt(input: { projectId: string; episod
         const ref = slots.get(`参考图${Number(match[1])}`);
         if (!ref) throw new Error(`AI 返回了本段不存在的参考图${match[1]}，请重新修改`);
         if (!ref.sent) throw new Error(`AI 引用了本段未附图的${ref.label}（${ref.name}），请按资产名称重新修改`);
+    }
+    if (input.preserveMentions) {
+        for (const reference of request.references) {
+            if ((request.referenceAttachmentsOnly || !reference.sent) && reference.name && prompt.includes(reference.name) && !rewritten.includes(reference.name)) throw new Error(`AI 候选丢失了资产名称「${reference.name}」，原稿已保留`);
+        }
+    }
+    if (input.preserveMentions && !request.referenceAttachmentsOnly) {
+        const used = new Set([...rewritten.matchAll(DRAMA_IMAGE_REFERENCE_TOKEN)].map((match) => Number(match[1])));
+        for (const match of prompt.matchAll(DRAMA_IMAGE_REFERENCE_TOKEN)) {
+            if (slots.get(`参考图${Number(match[1])}`)?.sent && !used.has(Number(match[1]))) throw new Error(`候选稿漏掉了参考图${match[1]}，已保留原稿，请重试`);
+        }
     }
     return rewritten;
 }

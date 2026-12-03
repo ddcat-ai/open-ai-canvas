@@ -1131,7 +1131,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--space-3);
+    gap: var(--space-2);
     min-width: 0;
 }
 .drama-topbar-actions {
@@ -1140,7 +1140,9 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-half);
+    gap: 2px;
+    padding-right: var(--space-2);
+    border-right: 1px solid var(--drama-line);
 }
 .drama-topbar-tools {
     grid-area: tools;
@@ -1149,7 +1151,7 @@
     justify-self: end;
     min-width: 0;
     max-width: 100%;
-    gap: var(--space-1);
+    gap: var(--space-2);
 }
 .drama-topbar .drama-topbar-icon {
     --ant-btn-border-width: 0px;
@@ -1161,31 +1163,36 @@
     height: var(--button-height);
     padding: 0;
     border: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--radius-md);
     background: transparent;
     box-shadow: none;
     color: var(--drama-muted);
     cursor: pointer;
+    transition:
+        background-color 150ms ease-out,
+        color 150ms ease-out;
 }
 .drama-topbar-icon .lucide {
-    width: 18px;
-    height: 18px;
-    stroke-width: 1.7;
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.8;
 }
 .drama-topbar .drama-topbar-command {
-    flex-direction: column;
-    gap: var(--space-half);
+    flex-direction: row;
+    gap: 6px;
     width: auto;
-    min-width: var(--button-height);
-    padding-inline: var(--space-1);
-    font-size: var(--fs-caption);
+    height: 32px;
+    min-width: auto;
+    padding-inline: 10px;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-label);
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
 }
 .drama-topbar-command .lucide {
-    width: var(--button-icon-size);
-    height: var(--button-icon-size);
+    width: 15px;
+    height: 15px;
 }
 .drama-topbar .drama-topbar-command.ant-btn-loading > span.ant-btn-loading-icon {
     position: static;
@@ -1197,28 +1204,34 @@
     color: var(--foreground);
     background: var(--surface-hover);
 }
+.drama-topbar-icon[aria-current="page"] {
+    color: var(--foreground);
+    background: var(--drama-sunken);
+}
 .drama-topbar-icon[aria-current="page"] .lucide {
-    stroke-width: 2.2;
+    stroke-width: 2.1;
 }
 .drama-inbox-icon {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-half);
+    gap: 5px;
 }
 .drama-inbox-trigger .drama-inbox-count {
-    min-width: 14px;
-    padding-inline: 3px;
+    min-width: 16px;
+    height: 16px;
+    padding-inline: 4px;
     border-radius: var(--r-full);
     background: var(--foreground);
     color: var(--background);
     font-size: 10px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 14px;
+    line-height: 16px;
     text-align: center;
 }
 .drama-inbox-trigger.is-alert .drama-inbox-count {
     background: var(--drama-err);
+    color: #fff;
 }
 @container drama-studio (max-width: 1450px) {
     .drama-topbar-progress {
@@ -1265,23 +1278,41 @@
 
 .drama-body {
     display: grid;
-    grid-template-columns: 292px minmax(0, 1fr) 344px;
+    grid-template-columns: 236px minmax(0, 1fr) 332px;
     grid-template-rows: minmax(0, 1fr);
     min-height: 0;
     overflow: clip;
 }
 .drama-body.is-inspector-hidden {
-    grid-template-columns: 292px minmax(0, 1fr);
+    grid-template-columns: 236px minmax(0, 1fr);
+}
+.drama-body.is-rail-hidden,
+.drama-body.is-rail-hidden.is-inspector-hidden {
+    grid-template-columns: minmax(0, 1fr);
+}
+.drama-body.is-rail-hidden .drama-rail {
+    display: none;
 }
 @media (max-width: 1280px) {
     .drama-body {
-        grid-template-columns: 260px minmax(0, 1fr) 312px;
+        grid-template-columns: 220px minmax(0, 1fr) 300px;
+    }
+    .drama-body.is-inspector-hidden {
+        grid-template-columns: 220px minmax(0, 1fr);
+    }
+    .drama-body.is-rail-hidden,
+    .drama-body.is-rail-hidden.is-inspector-hidden {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 @media (max-width: 1024px) {
     .drama-body,
     .drama-body.is-inspector-hidden {
-        grid-template-columns: 232px minmax(0, 1fr);
+        grid-template-columns: 212px minmax(0, 1fr);
+    }
+    .drama-body.is-rail-hidden,
+    .drama-body.is-rail-hidden.is-inspector-hidden {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 /* 集列表与制作区的分段切换只在窄屏出现；宽屏两栏并排。 */
@@ -1350,13 +1381,12 @@
 }
 .drama-filters {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
 }
 .drama-filter {
-    height: 26px;
-    padding: 0 8px;
+    height: 24px;
+    padding: 0 7px;
     border-radius: 999px;
     font-size: var(--fs-tiny);
     color: var(--drama-muted);
@@ -1389,15 +1419,17 @@
 }
 .drama-ep {
     display: grid;
-    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr);
     gap: 8px;
     width: 100%;
-    height: 60px;
-    padding: 8px 8px 8px 8px;
+    height: 58px;
+    padding: 8px;
     border-radius: var(--radius-lg);
     text-align: left;
     border: 1px solid transparent;
-    transition: background 150ms;
+    transition:
+        background 150ms,
+        border-color 150ms;
 }
 .drama-ep:hover {
     background: var(--surface-hover);
@@ -1410,7 +1442,7 @@
 .drama-ep-num {
     display: grid;
     place-items: center;
-    height: 38px;
+    height: 32px;
     border-radius: var(--radius-md);
     font-size: var(--fs-tiny);
     font-weight: 600;
@@ -1489,7 +1521,6 @@
 }
 .drama-ep-row:hover .drama-ep-more,
 .drama-ep-row:focus-within .drama-ep-more,
-.drama-ep-row.is-current .drama-ep-more,
 .drama-ep-more.ant-dropdown-open {
     opacity: 1;
 }
@@ -2042,7 +2073,26 @@
     background: var(--drama-sunken);
 }
 .drama-cast-layout {
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr);
+}
+.drama-cast-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 24px;
+}
+.drama-cast-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.drama-cast-head-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
 }
 .drama-assets-workspace {
     display: grid;
@@ -2055,50 +2105,48 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-5);
+    padding: var(--space-3) 24px;
+    border-bottom: 1px solid var(--drama-line);
 }
 .drama-assets-workspace-head > span {
     color: var(--text-secondary);
     font-size: var(--fs-label);
 }
-@media (max-width: 1024px) {
-    .drama-cast-layout {
-        grid-template-columns: minmax(0, 1fr) 320px;
-    }
-}
-@media (max-width: 720px) {
-    .drama-cast-layout {
-        grid-template-columns: 1fr;
-    }
-    .drama-view-side {
-        border-left: 0;
-        border-top: 1px solid var(--drama-line);
-    }
-}
 
 .drama-cast-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    gap: 14px;
 }
 .drama-cast-grid.is-square {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
 }
 .drama-cast-grid.is-wide {
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
 }
 .drama-cast-card {
-    border-radius: var(--radius-lg);
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-xl);
     overflow: hidden;
-    background: var(--drama-panel);
+    background: var(--surface);
     border: 1px solid var(--drama-line);
     text-align: left;
     transition:
-        border-color 150ms,
-        box-shadow 150ms;
+        background-color 150ms ease-out,
+        border-color 150ms ease-out;
 }
 .drama-cast-card:hover {
+    background: var(--library-surface);
     border-color: var(--drama-line-strong);
+}
+.drama-cast-card-trigger {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
 }
 .drama-voice-preview {
     display: inline-flex;
@@ -2117,14 +2165,36 @@
 }
 .drama-cast-card[aria-current="true"] {
     border-color: var(--workspace-accent);
-    box-shadow: 0 0 0 3px var(--workspace-accent-soft);
 }
 /* 参考图按生成画幅完整显示（contain）；图片层绝对定位并裁在媒体框内，不会盖住下方名称。 */
 .drama-cast-card-media {
     position: relative;
     aspect-ratio: var(--drama-cast-ratio, 3 / 4);
     overflow: hidden;
-    background: var(--drama-sunken);
+    background: var(--library-cover-surface);
+}
+.drama-cast-card-edit-cue {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--surface) 84%, transparent);
+    border: 1px solid var(--drama-line);
+    backdrop-filter: blur(6px);
+    color: var(--foreground);
+    font-size: var(--fs-tiny);
+    font-weight: 500;
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+}
+.drama-cast-card:hover .drama-cast-card-edit-cue,
+.drama-cast-card:focus-within .drama-cast-card-edit-cue {
+    opacity: 1;
 }
 .drama-cast-card-media > .cached-resource-image-shell,
 .drama-cast-hero > .cached-resource-image-shell {
@@ -2159,24 +2229,54 @@
     justify-content: center;
 }
 .drama-cast-card-body {
-    padding: 8px 8px 8px;
+    display: grid;
+    gap: 4px;
+    padding: 12px 14px 10px;
 }
-.drama-cast-card-body strong {
-    display: block;
-    font-size: var(--fs-label);
+.drama-cast-card-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.drama-cast-card-title strong {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-body);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.drama-cast-card-body span {
-    display: block;
-    margin-top: 1px;
+.drama-cast-role-tag {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+}
+.drama-cast-card-desc {
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: var(--fs-tiny);
+    line-height: 1.5;
+    color: var(--drama-muted);
+}
+.drama-cast-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px 12px;
+    border-top: 1px solid var(--drama-line);
+}
+.drama-cast-look-count {
     font-size: var(--fs-micro);
     color: var(--drama-faint);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .drama-cast-toolbar {
     display: flex;
@@ -2185,21 +2285,135 @@
     margin-left: auto;
 }
 .drama-category-filter {
-    min-width: 9em;
+    min-width: 10em;
 }
 .drama-cast-card .drama-category-badge {
+    flex: none;
     width: fit-content;
-    max-width: 100%;
-    padding-inline: var(--space-2);
+    max-width: 120px;
+    padding: 1px 7px;
     border-radius: var(--radius-sm);
     background: var(--workspace-accent-soft);
-    color: var(--text-secondary);
+    color: var(--workspace-accent);
+    font-size: var(--fs-micro);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .drama-cast-look-switcher {
     display: flex;
     gap: var(--space-1);
-    padding: 0 var(--space-2) var(--space-2);
+    padding: 0 14px 10px;
     overflow-x: auto;
+}
+
+/* 资产设定编辑弹窗 */
+.drama-cast-modal .ant-modal-container {
+    border: 1px solid var(--drama-line);
+    background: var(--surface);
+}
+.drama-cast-modal-shell {
+    display: flex;
+    flex-direction: column;
+    max-height: min(86dvh, 820px);
+    min-height: 0;
+    color: var(--foreground);
+}
+.drama-cast-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 14px 16px 14px 20px;
+    border-bottom: 1px solid var(--drama-line);
+}
+.drama-cast-modal-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+.drama-cast-modal-title h3 {
+    margin: 0;
+    font-size: var(--fs-section);
+    font-weight: 600;
+}
+.drama-cast-modal-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-tiny);
+}
+.drama-cast-modal-head-ops {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: none;
+}
+.drama-cast-modal-body {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+}
+.drama-cast-modal-media {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    padding: 16px 18px;
+    border-right: 1px solid var(--drama-line);
+    background: var(--drama-sunken);
+    overflow-y: auto;
+    min-height: 0;
+}
+.drama-cast-modal-form {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    padding: 18px 20px;
+    overflow-y: auto;
+    min-height: 0;
+}
+.drama-cast-modal-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+.drama-cast-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 12px 20px;
+    border-top: 1px solid var(--drama-line);
+    background: var(--surface);
+}
+.drama-cast-modal-foot-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+@media (max-width: 780px) {
+    .drama-cast-modal-body {
+        grid-template-columns: 1fr;
+        overflow-y: auto;
+    }
+    .drama-cast-modal-media {
+        border-right: 0;
+        border-bottom: 1px solid var(--drama-line);
+        overflow-y: visible;
+    }
+    .drama-cast-modal-form {
+        overflow-y: visible;
+    }
+    .drama-cast-modal-row {
+        grid-template-columns: 1fr;
+    }
 }
 .drama-cast-look-switcher > button {
     display: grid;
@@ -4608,30 +4822,30 @@
 }
 .drama-sbrules {
     display: grid;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: 14px;
+    padding: 16px 20px;
     border-radius: var(--radius-lg);
     border: 1px solid var(--drama-line);
     background: var(--drama-panel);
 }
 .drama-sbrules-row {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: 76px minmax(0, 1fr);
     align-items: center;
-    gap: 8px;
+    gap: 10px 16px;
 }
 .drama-sbrules-row:has(.drama-sbrules-number) {
     display: flex;
     flex-wrap: wrap;
 }
 .drama-sbrules-row:has(.drama-sbrules-number) .drama-sbrules-label {
-    width: 64px;
+    width: 76px;
     flex: none;
 }
 .drama-sbrules-label {
     color: var(--drama-muted);
-    font-size: var(--fs-tiny);
-    font-weight: 600;
+    font-size: var(--fs-label);
+    font-weight: 500;
 }
 .drama-sbrules-number {
     width: 96px !important;
@@ -4706,44 +4920,155 @@
     color: var(--workspace-accent);
 }
 
-/* 制作设置：主列放需要思考的规则与方案，侧栏放一眼能定的开关；卡片统一 12px 内边距。 */
+/* 制作设置：左侧真分页选项卡 + 作品摘要，右侧按分组展示紧凑 SettingsRow / 表单流。 */
 .drama-cfg {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 12px;
+    grid-template-columns: 212px minmax(0, 920px);
+    justify-content: center;
+    gap: 24px;
     align-items: start;
+    padding-block: 8px 32px;
 }
-@media (max-width: 1100px) {
-    .drama-cfg {
-        grid-template-columns: 1fr;
-    }
-}
-.drama-cfg-main,
-.drama-cfg-side {
+.drama-cfg-nav {
+    position: sticky;
+    top: 0;
     display: grid;
-    gap: 12px;
+    gap: 14px;
+    min-width: 0;
+}
+.drama-cfg-tablist {
+    display: grid;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+}
+.drama-cfg-anchor {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    color: var(--drama-muted);
+    text-align: left;
+    transition:
+        background-color 150ms ease-out,
+        color 150ms ease-out;
+}
+.drama-cfg-anchor:hover {
+    background: var(--drama-sunken);
+    color: var(--foreground);
+}
+.drama-cfg-anchor[aria-selected="true"] {
+    background: var(--workspace-accent-soft);
+    color: var(--workspace-accent);
+    font-weight: 600;
+}
+.drama-cfg-anchor:focus-visible {
+    outline: 2px solid var(--workspace-accent);
+    outline-offset: 1px;
+}
+.drama-cfg-summary {
+    padding: 14px 16px;
+}
+.drama-cfg-main {
+    display: grid;
+    gap: 18px;
     align-content: start;
     min-width: 0;
 }
-@media (min-width: 1101px) {
-    .drama-cfg-side {
-        position: sticky;
-        top: 0;
+.drama-cfg-panel {
+    display: grid;
+    gap: 16px;
+    align-content: start;
+    min-width: 0;
+}
+.drama-cfg-panel[hidden] {
+    display: none;
+}
+.drama-cfg-rows {
+    display: grid;
+    min-width: 0;
+}
+.drama-cfg-row {
+    padding-block: 14px;
+}
+.drama-cfg-row:first-child {
+    padding-top: 2px;
+}
+.drama-cfg-epmode-control {
+    display: grid;
+    justify-items: end;
+    gap: 8px;
+}
+.drama-cfg-compact-num {
+    width: 120px !important;
+}
+.drama-cfg-locked {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-md);
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-tiny);
+    font-weight: 500;
+}
+.drama-cfg-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: stretch;
+}
+@media (max-width: 980px) {
+    .drama-cfg {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+    .drama-cfg-nav {
+        position: static;
+    }
+    .drama-cfg-tablist {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+}
+@media (max-width: 720px) {
+    .drama-cfg-pair {
+        grid-template-columns: 1fr;
+    }
+    .drama-cfg-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+    .drama-cfg-epmode-control {
+        justify-items: start;
     }
 }
 .drama-cfg-card {
     display: grid;
-    gap: 8px;
+    gap: 14px;
     align-content: start;
     min-width: 0;
-    padding: 12px 16px 16px;
+    padding: 18px 22px;
     border: 1px solid var(--drama-line);
-    border-radius: var(--radius-lg);
-    background: var(--drama-panel);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
 }
 .drama-cfg-card .drama-settings-title {
     flex-wrap: wrap;
-    row-gap: 2px;
+    row-gap: 4px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--drama-line);
 }
 .drama-cfg-kv {
     display: grid;
@@ -4775,74 +5100,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.drama-cfg-radios {
-    display: grid;
-    gap: 4px;
-}
-.drama-cfg-radio {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    width: 100%;
-    padding: 8px 8px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    text-align: left;
-}
-.drama-cfg-radio:hover {
-    background: var(--drama-sunken);
-}
-.drama-cfg-radio:focus-visible {
-    outline: 2px solid var(--workspace-accent);
-    outline-offset: 1px;
-}
-.drama-cfg-radio[aria-checked="true"] {
-    border-color: color-mix(in oklab, var(--workspace-accent) 45%, transparent);
-    background: var(--workspace-accent-soft);
-}
-.drama-cfg-radio .drama-radio {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 2px;
-}
-.drama-cfg-radio[aria-checked="true"] .drama-radio {
-    border-color: var(--workspace-accent);
-}
-.drama-cfg-radio[aria-checked="true"] .drama-radio::after {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: var(--workspace-accent);
-}
-.drama-cfg-radio strong {
-    display: block;
-    font-size: var(--fs-tiny);
-    font-weight: 600;
-    line-height: 18px;
-}
-.drama-cfg-radio small {
-    display: block;
-    color: var(--drama-muted);
-    font-size: var(--fs-micro);
-    line-height: 1.5;
-}
 .drama-cfg-note {
     color: var(--drama-faint);
     font-size: var(--fs-micro);
     line-height: 1.5;
 }
 .drama-cfg-seg {
-    display: grid;
+    display: inline-grid;
     grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    width: 100%;
+    grid-auto-columns: minmax(36px, 1fr);
+    width: auto;
 }
 .drama-cfg-seg .drama-tab {
     justify-content: center;
-    height: 26px;
-    padding: 0;
+    height: 28px;
+    padding: 0 10px;
     font-size: var(--fs-tiny);
     font-variant-numeric: tabular-nums;
 }
@@ -6202,21 +6474,29 @@
 .drama-overview-metrics,
 .drama-overview-parameters {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
     margin: 0;
 }
 .drama-overview-metrics {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    padding: var(--space-4) var(--space-5);
+}
+.drama-overview-metrics > div {
+    padding: var(--space-4);
+    border: 1px solid var(--drama-line);
     border-radius: var(--radius-xl);
-    background: var(--drama-sunken);
+    background: var(--surface);
 }
 .drama-overview-metrics div,
 .drama-overview-parameters div {
     display: grid;
     align-content: start;
     min-width: 0;
-    gap: var(--space-1);
+    gap: 4px;
+}
+.drama-overview-parameters > div {
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--drama-sunken);
 }
 .drama-overview-metrics dt,
 .drama-overview-metrics small,
@@ -6229,26 +6509,33 @@
 .drama-overview-metrics dd {
     font-size: var(--fs-title);
     font-weight: 600;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
 }
 .drama-overview-parameters {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding: 0 var(--space-5) var(--space-5);
+    padding: var(--space-4);
     font-size: var(--fs-body);
+}
+.drama-overview-parameters dd {
+    font-weight: 500;
+    color: var(--foreground);
 }
 .drama-overview-shortcuts {
     display: grid;
-    padding: 0 var(--space-3) var(--space-3);
+    gap: 2px;
+    padding: var(--space-2) var(--space-3) var(--space-3);
 }
 .drama-overview-shortcuts button {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-2);
+    padding: 9px 10px;
     border-radius: var(--radius-md);
     text-align: left;
     font-size: var(--fs-ui);
+    transition: background-color 150ms ease-out;
 }
 .drama-overview-shortcuts button:hover {
     background: var(--surface-hover);
@@ -6266,14 +6553,15 @@
 }
 .drama-overview-section-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 18px 18px 14px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--drama-line);
 }
 .drama-overview-section-head h3 {
-    margin-top: 4px;
-    font-size: var(--fs-section);
+    margin: 0;
+    font-size: var(--fs-body);
     font-weight: 600;
 }
 .drama-text-action {
@@ -6290,19 +6578,20 @@
 }
 .drama-overview-table {
     overflow-x: auto;
-    padding: 0 10px 10px;
+    padding: 6px 10px 10px;
 }
 .drama-overview-table-row {
     display: grid;
-    grid-template-columns: minmax(180px, 1.7fr) repeat(4, minmax(72px, 0.7fr));
+    grid-template-columns: minmax(190px, 1.75fr) repeat(4, minmax(76px, 0.7fr));
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 560px;
-    padding: 4px 8px;
+    padding: 6px 8px;
     border-top: 1px solid var(--drama-line);
 }
 .drama-overview-table-row.is-head {
     border-top: 0;
+    padding-block: 6px;
     color: var(--drama-faint);
     font-size: var(--fs-caption);
     font-weight: 500;
@@ -6320,22 +6609,32 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
-    padding: 8px 4px;
+    padding: 6px 8px;
+    margin-left: -4px;
     border-radius: var(--radius-md);
     text-align: left;
+    transition: background-color 150ms ease-out;
 }
 .drama-overview-episode:hover {
     background: var(--surface-hover);
 }
 .drama-overview-episode-number {
-    color: var(--drama-faint);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: var(--radius-sm);
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
     font-size: var(--fs-caption);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 .drama-overview-episode-copy {
     display: grid;
     min-width: 0;
-    gap: 3px;
+    gap: 2px;
 }
 .drama-overview-episode-copy strong,
 .drama-overview-episode-copy small {
@@ -6356,17 +6655,17 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: var(--space-1);
-    min-height: 30px;
-    padding-inline: var(--space-1);
-    border-radius: var(--radius-md);
+    gap: 5px;
+    height: 26px;
+    padding-inline: 10px;
+    border-radius: 999px;
     color: var(--drama-faint);
     font-size: var(--fs-caption);
     font-variant-numeric: tabular-nums;
     transition: background-color var(--motion-dur-fast) ease;
 }
 .drama-overview-cell:not(.is-todo) {
-    background: color-mix(in srgb, currentColor 12%, transparent);
+    background: color-mix(in srgb, currentColor 9%, transparent);
     font-weight: 500;
 }
 .drama-overview-cell.is-done {
@@ -6907,7 +7206,7 @@
 .drama-run-trace-plan {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-1);
+    gap: var(--space-2);
 }
 .drama-run-trace-step {
     --step-tone: var(--drama-faint);
@@ -6915,9 +7214,14 @@
     align-content: start;
     gap: var(--space-2);
     min-width: 0;
-    padding: var(--space-3) var(--space-2);
-    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-lg);
+    background: var(--drama-sunken);
     text-align: left;
+    transition:
+        background-color 150ms ease-out,
+        border-color 150ms ease-out;
 }
 .drama-run-trace-step.is-active {
     --step-tone: var(--trace-tone);
@@ -6929,10 +7233,11 @@
     --step-tone: var(--drama-err);
 }
 .drama-run-trace-step:is(.is-active, .is-blocked) {
-    background: color-mix(in srgb, var(--step-tone) 9%, transparent);
+    border-color: color-mix(in srgb, var(--step-tone) 32%, transparent);
+    background: color-mix(in srgb, var(--step-tone) 7%, var(--surface));
 }
 .drama-run-trace-step:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--step-tone) 15%, transparent);
+    background: color-mix(in srgb, var(--step-tone) 12%, var(--surface));
 }
 .drama-run-trace-step:disabled {
     cursor: default;
@@ -7005,7 +7310,8 @@
     align-content: center;
     gap: 10px;
     min-width: 0;
-    padding: 12px;
+    padding: 12px 16px;
+    border: 1px solid var(--drama-line);
     border-radius: var(--radius-lg);
     background: var(--drama-sunken);
 }
@@ -7808,6 +8114,17 @@
     max-height: 72px;
     object-fit: contain;
 }
+.drama-asset-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-right: 28px;
+}
+.drama-asset-modal .drama-sdx-asset-menu {
+    height: min(72dvh, 680px);
+    padding-top: var(--space-2);
+}
 .drama-sdx-asset-menu {
     display: flex;
     flex-direction: column;
@@ -8180,20 +8497,32 @@
     display: grid;
     border: 1px solid var(--drama-line);
     border-radius: var(--radius-lg);
-    background: var(--drama-panel);
+    background: var(--drama-sunken);
+    overflow: hidden;
+}
+.drama-steps-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--drama-line);
+    background: var(--surface);
 }
 .drama-step-row {
     display: grid;
-    grid-template-columns: 132px repeat(3, minmax(0, 1fr));
+    grid-template-columns: 148px repeat(3, minmax(0, 1fr));
     align-items: start;
-    gap: 8px 16px;
-    padding: 12px 16px;
+    gap: 10px 16px;
+    padding: 14px 16px;
     border-top: 1px solid var(--drama-line);
 }
 .drama-step-row.is-image {
-    grid-template-columns: 132px repeat(2, minmax(0, 1fr));
+    grid-template-columns: 148px repeat(2, minmax(0, 1fr));
 }
-.drama-step-row:first-child {
+.drama-steps > .drama-step-row:first-child,
+.drama-steps-head + .drama-step-row {
     border-top: 0;
 }
 .drama-step-label {
@@ -8282,12 +8611,30 @@
     }
 }
 
-/* 分镜规则：表演强度与运镜动感 1–10 档滑杆 */
+/* 分镜规则：表演强度与运镜动感双栏卡片 */
+.drama-sbrules-levels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.drama-sbrules-level-card {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-lg);
+    background: var(--drama-sunken);
+}
+@media (max-width: 820px) {
+    .drama-sbrules-levels {
+        grid-template-columns: 1fr;
+    }
+}
 .drama-sbrules-level {
     display: grid;
-    gap: 2px;
+    gap: 4px;
     min-width: 0;
-    max-width: 480px;
 }
 .drama-sbrules-level-track {
     display: flex;

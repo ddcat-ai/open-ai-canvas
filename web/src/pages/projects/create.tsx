@@ -7,8 +7,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { DEFAULT_DRAMA_STYLE_ID, findDramaStyle } from "@/lib/drama/drama-styles";
-import { decodeNovelText } from "@/lib/canvas/canvas-document";
-import { analyzeNovel, EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS, sourceChars, titleFromFileName, type NovelAnalysis } from "@/lib/drama/novel-parse";
+import { analyzeNovel, EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS, MAX_CHAPTER_WORDS, sourceChars, titleFromFileName, type NovelAnalysis } from "@/lib/drama/novel-parse";
+import { analyzeStoryboardImport, readDramaSourceFile } from "@/lib/drama/storyboard-file";
 import { defaultChapterSelection, groupChapterEpisodes } from "@/lib/drama/chapter-selection";
 import { useRecommendedDramaSettingsPreset } from "@/lib/drama/platform-preset";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
@@ -105,6 +105,9 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const draftId = draft?.projectId;
     const [sourceText, setSourceText] = useState(draft?.form.sourceText ?? "");
     const [sourceFormat, setSourceFormat] = useState<DramaSourceFormat>(draft?.sourceFormat ?? "novel");
+    const [passthrough, setPassthrough] = useState(draft ? Boolean(draft.settings.passthrough) : true);
+    const strictImport = sourceFormat === "storyboard" && passthrough;
+    const chapterLimit = strictImport ? MAX_CHAPTER_WORDS : EPISODE_SOURCE_CHARS;
     const [chapterMode, setChapterMode] = useState<DramaEpisodeMode>(initial.episodeMode ?? "chapter");
     const [novelDialogueMode, setNovelDialogueMode] = useState<DramaNovelDialogueMode>(initial.novelDialogueMode ?? "verbatim");
     const [groupSize, setGroupSize] = useState(initial.chaptersPerEpisode ?? 1);
@@ -112,7 +115,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const perEpisode = episodeMode === "chapter";
     // 剧本与分镜每个标题就是一集；小说按章分集时可每 N 章合成一集。
     const chaptersPerEpisode = sourceFormat === "novel" && perEpisode ? groupSize : 1;
-    const analysis = useMemo(() => (sourceText ? analyzeNovel(sourceText, { perEpisode }) : null), [perEpisode, sourceText]);
+    const analysis = useMemo(() => (sourceText ? (strictImport || sourceText.startsWith('{"storyboardSheets":') ? analyzeStoryboardImport(sourceText) : analyzeNovel(sourceText, { perEpisode })) : null), [perEpisode, sourceText, strictImport]);
     // 选章跟随这一次的拆章结果：换素材或切换分集方式会重新拆章，选择回到默认（长篇只选前几章）。
     const [picked, setPicked] = useState<{ source: NovelAnalysis; chapters: Set<number> } | null>(() => (draft && analysis?.chapters.length === draft.chapterCount ? { source: analysis, chapters: new Set(draft.selectedChapters) } : null));
     const selection = useMemo(() => (analysis ? (picked?.source === analysis ? picked.chapters : defaultChapterSelection(analysis.chapters.length)) : new Set<number>()), [analysis, picked]);
@@ -129,9 +132,9 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                 : [],
         [analysis, chaptersPerEpisode, perEpisode, selectedIndexes],
     );
-    const oversizedGroup = episodeGroups.find((group) => group.chars > EPISODE_GROUP_CHARS);
+    const oversizedGroup = !strictImport && episodeGroups.find((group) => group.chars > EPISODE_GROUP_CHARS);
     // 单章原文上限只约束选中的章节；预留章节加入制作时再检查。
-    const longChapters = useMemo(() => (analysis && perEpisode ? analysis.chapters.flatMap((chapter, index) => (sourceChars(chapter.text) > EPISODE_SOURCE_CHARS ? [index] : [])) : []), [analysis, perEpisode]);
+    const longChapters = useMemo(() => (analysis && perEpisode ? analysis.chapters.flatMap((chapter, index) => (sourceChars(chapter.text) > chapterLimit ? [index] : [])) : []), [analysis, perEpisode, chapterLimit]);
     const longSelected = longChapters.filter((index) => selection.has(index)).length;
     const [name, setName] = useState(draft?.name ?? "");
     const [aspectRatio, setAspectRatio] = useState(draft?.settings.aspectRatio ?? "9:16");
@@ -204,7 +207,13 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
         ...(Object.keys(textThinking).length ? { textThinking } : {}),
         ...(effectiveVideoResolution ? { videoResolution: effectiveVideoResolution } : {}),
         concurrency: draft?.settings.concurrency ?? 4,
-        referenceLimit: draft?.settings.referenceLimit ?? 0,
+        referenceLimit: draft?.settings.referenceLimit ?? 9,
+        mediaRetries: draft?.settings.mediaRetries ?? 3,
+        confirmBatch: draft?.settings.confirmBatch,
+        confirmDelete: draft?.settings.confirmDelete,
+        imageConcurrency: draft?.settings.imageConcurrency,
+        videoConcurrency: draft?.settings.videoConcurrency,
+        passthrough,
         models: resolvedModels,
         episodeMode,
         chaptersPerEpisode,
@@ -236,7 +245,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     }, [estimate, budgetCredits]);
 
     const loadText = (text: string, fileName?: string) => {
-        const result = analyzeNovel(text, { perEpisode });
+        const result = strictImport || /\.(xlsx|csv|tsv|json)$/i.test(fileName || "") ? analyzeStoryboardImport(text) : analyzeNovel(text, { perEpisode });
         if (!result.chapters.length) {
             message.error("没有读取到正文，请检查文件内容");
             return;
@@ -247,15 +256,24 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
         if (!fileName && !name) setName(result.chapters[0]?.title.slice(0, 20) || "未命名短剧");
     };
     const loadFile = async (file: File) => {
-        if (!/\.(txt|md|markdown)$/i.test(file.name)) {
-            message.warning("目前支持 TXT 与 Markdown 文件");
+        if (!/\.(txt|md|markdown|xlsx|csv|tsv|json)$/i.test(file.name)) {
+            message.warning("支持 TXT、Markdown、Excel (.xlsx)、CSV、TSV 或分镜 JSON");
             return;
         }
         if (file.size > MAX_FILE_BYTES) {
             message.warning("文件超过 40MB，请拆分后上传");
             return;
         }
-        loadText(decodeNovelText(await file.arrayBuffer()), file.name);
+        try {
+            const text = await readDramaSourceFile(file);
+            if (/\.(xlsx|csv|tsv|json)$/i.test(file.name)) {
+                setSourceFormat("storyboard");
+                setPassthrough(true);
+            }
+            loadText(text, file.name);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "文件读取失败");
+        }
     };
     const routeState = location.state as { file?: File; prefill?: DramaCreatePrefill } | null;
     const handedFile = routeState?.file;
@@ -330,12 +348,12 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const issues = useMemo(() => {
         if (!analysis) return [];
         const list: Array<{ key: string; message: string; blocking: boolean }> = analysis.issues.filter((issue) => issue.kind !== "too_long").map((issue) => ({ key: issue.kind, message: issue.message, blocking: false }));
-        const limit = `${EPISODE_SOURCE_CHARS / 10_000} 万字`;
+        const limit = `${chapterLimit / 10_000} 万字`;
         if (longSelected) list.push({ key: "too_long_selected", message: `选中的 ${longSelected} ${perEpisode && chaptersPerEpisode === 1 ? "集" : "章"}原文超过 ${limit}，请用“第 N 集”标题拆开，或先取消选中`, blocking: true });
         const longReserved = longChapters.length - longSelected;
         if (longReserved) list.push({ key: "too_long_reserved", message: `另有 ${longReserved} 章原文超过 ${limit}，暂未选中；加入制作前需要拆开`, blocking: false });
         return list;
-    }, [analysis, chaptersPerEpisode, longChapters.length, longSelected, perEpisode]);
+    }, [analysis, chaptersPerEpisode, longChapters.length, longSelected, perEpisode, chapterLimit]);
     const chapterItems = useMemo(
         () =>
             (analysis?.chapters || []).map((chapter, index) => ({
@@ -369,6 +387,12 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                     </header>
                     <div className="drama-compose-formats">
                         <SourceFormatPicker value={sourceFormat} onChange={setSourceFormat} row />
+                        {sourceFormat === "storyboard" && (
+                            <label className="drama-import-toggle">
+                                <input type="checkbox" checked={passthrough} onChange={(event) => setPassthrough(event.target.checked)} />
+                                直通保真导入 · 保留镜号、分段、时长和台词
+                            </label>
+                        )}
                     </div>
                     <div
                         className={`drama-drop ${dragOver ? "is-over" : ""}`}
@@ -402,8 +426,9 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                                 </span>
                                 <h2>拖入{SOURCE_FORMAT_LABEL[sourceFormat].title}文件，剩下的交给流水线</h2>
                                 <p>
-                                    TXT 或 Markdown，自动识别 GBK / UTF-8 编码与“第 N 章 / 第 N 集”标题。可以只放第 1 集，做完再在制作台追加下一集；
-                                    {sourceFormat === "novel" ? "可按原文摘句，也可选择有原文出处的口语化改编。" : "台词逐字保留，不会被改写。"}
+                                    {strictImport
+                                        ? "支持 Excel (.xlsx)、CSV、TSV、带表头的 TXT / Markdown 和分镜 JSON。每镜填写时长，例如 4.5s。每张工作表对应一集，连续同段号的镜头合成一个视频。"
+                                        : `TXT 或 Markdown 支持 GBK / UTF-8 编码，按“第 N 章 / 第 N 集”识别标题。${sourceFormat === "novel" ? "可按原文摘句，也可选择有原文出处的口语化改编。" : "原文台词用于校对。"}`}
                                 </p>
                                 <Button type="primary" size="large" icon={<FileUp className="size-4" />} onClick={() => fileInputRef.current?.click()}>
                                     选择{SOURCE_FORMAT_LABEL[sourceFormat].title}文件
@@ -413,7 +438,13 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                                     没有文件？直接粘贴
                                 </button>
                                 <div className="drama-drop-steps">
-                                    {[sourceFormat === "storyboard" ? "导入分镜" : "解析分集", "建立角色、道具与场景", sourceFormat === "novel" ? "改编剧本与段提示词" : "拆镜与段提示词", "按剧情段生成视频", "合成成片"].map((step, index) => (
+                                    {[
+                                        sourceFormat === "storyboard" ? "导入分镜" : "解析分集",
+                                        "建立角色、道具与场景",
+                                        strictImport ? "采用原表分段与台词" : sourceFormat === "novel" ? "改编剧本与段提示词" : "拆镜与段提示词",
+                                        "按剧情段生成视频",
+                                        "合成成片",
+                                    ].map((step, index) => (
                                         <span key={step}>
                                             <b>{index + 1}</b>
                                             {step}
@@ -423,7 +454,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                                 <input
                                     ref={fileInputRef}
                                     type="file"
-                                    accept=".txt,.md,.markdown,text/plain,text/markdown"
+                                    accept=".txt,.md,.markdown,.csv,.tsv,.xlsx,.json,text/plain,text/markdown"
                                     className="hidden"
                                     onChange={(event) => {
                                         const file = event.target.files?.[0];
@@ -540,6 +571,12 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                         </div>
                         <div className="grid gap-3">
                             <SourceFormatPicker value={sourceFormat} onChange={setSourceFormat} row />
+                            {sourceFormat === "storyboard" && (
+                                <label className="drama-import-toggle">
+                                    <input type="checkbox" checked={passthrough} onChange={(event) => setPassthrough(event.target.checked)} />
+                                    直通保真导入
+                                </label>
+                            )}
                             {sourceFormat === "novel" && <NovelDialogueField value={novelDialogueMode} onChange={setNovelDialogueMode} />}
                             {sourceFormat === "novel" ? (
                                 <div className="drama-media-modes is-row is-two" role="radiogroup" aria-label="分集方式">

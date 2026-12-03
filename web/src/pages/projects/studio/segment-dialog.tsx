@@ -61,7 +61,7 @@ type Props = {
     onPatchShot: (shot: DramaShot, patch: DramaShotPatch) => void;
     /** 在镜头前后插入空镜头；不传时不显示插入入口。 */
     onInsertShot?: (shot: DramaShot, position: "before" | "after") => void;
-    /** 删除镜头；剧情段唯一的镜头不能删。 */
+    /** 删除镜头，撤销由片场页面统一处理。 */
     onDeleteShot?: (shot: DramaShot) => void;
     onDiscussShot?: (shot: DramaShot) => void;
     onSavePrompt: (segment: DramaSegment, override: string) => Promise<unknown>;
@@ -226,7 +226,6 @@ export function SegmentDialog({
                                             castById={castById}
                                             editing={item.id === shotId}
                                             busy={busy}
-                                            deletable={shots.length > 1}
                                             onEdit={() => onNavigate(segment.index, item.id === shotId ? undefined : item.id)}
                                             onPatch={(patch) => onPatchShot(item, patch)}
                                             onInsert={onInsertShot ? (where) => onInsertShot(item, where) : undefined}
@@ -305,7 +304,7 @@ export function SegmentDialog({
 }
 
 /** 生成控制条：本段视频模型（只对本段生效）、时长与画幅，以及撰写提示词、复制全文与生成视频。 */
-function SegmentToolbar({
+export function SegmentToolbar({
     segment,
     aspectRatio,
     busy,
@@ -316,6 +315,7 @@ function SegmentToolbar({
     onGenerate,
     onWritePrompt,
     onViewEpisode,
+    compact = false,
 }: {
     segment: DramaSegment;
     aspectRatio: string;
@@ -327,6 +327,7 @@ function SegmentToolbar({
     onGenerate: (model?: DramaModelChoice) => void;
     onWritePrompt: () => void;
     onViewEpisode: () => void;
+    compact?: boolean;
 }) {
     const { message } = App.useApp();
     const baseline = segment.videoModel?.logicalModelId || segment.videoModel?.modelKey ? segment.videoModel : defaultVideoModel;
@@ -356,6 +357,22 @@ function SegmentToolbar({
         : segment.videoResourceId && segment.videoStatus !== ""
           ? "重新生成视频"
           : "生成本段视频";
+    const generateDisabled = busy || Boolean(videoBlockedReason) || !promptReady(segment) || running || Boolean(segment.request.unknownReferences?.length) || (!changed && unsupportedNumbers) || quoteMissing;
+    if (compact) {
+        if (!promptReady(segment) && !running)
+            return (
+                <button type="button" className="drama-sheet-command" disabled={busy || writingNow || writing} onClick={onWritePrompt}>
+                    <PenLine size={13} />
+                    写提示词
+                </button>
+            );
+        return (
+            <button type="button" className="drama-sheet-command" disabled={generateDisabled} title={videoBlockedReason || (quoteMissing ? SEGMENT_NO_QUOTE_HINT : generateLabel)} onClick={() => onGenerate()}>
+                <Play size={13} />
+                {running ? (segment.videoStatus === "running" ? "生成中" : "排队中") : segment.videoStatus === "failed" ? "重试" : segment.videoResourceId ? "再生成" : "生成"}
+            </button>
+        );
+    }
     return (
         <section className="drama-sdx-toolbar" aria-label="生成设置">
             <div className="drama-sdx-toolbar-row">
@@ -393,7 +410,7 @@ function SegmentToolbar({
                     type={videoBlockedReason ? "default" : "primary"}
                     size="small"
                     icon={running ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Play className="size-3.5" />}
-                    disabled={busy || Boolean(videoBlockedReason) || !promptReady(segment) || running || Boolean(segment.request.unknownReferences?.length) || (!changed && unsupportedNumbers) || quoteMissing}
+                    disabled={generateDisabled}
                     onClick={() => onGenerate(changed ? choice : undefined)}
                 >
                     {generateLabel}
@@ -515,7 +532,6 @@ function ShotCard({
     castById,
     editing,
     busy,
-    deletable,
     onEdit,
     onPatch,
     onInsert,
@@ -528,14 +544,12 @@ function ShotCard({
     castById: Map<string, DramaCast>;
     editing: boolean;
     busy: boolean;
-    deletable: boolean;
     onEdit: () => void;
     onPatch: (patch: DramaShotPatch) => void;
     onInsert?: (where: "before" | "after") => void;
     onDelete?: () => void;
     onDiscuss?: () => void;
 }) {
-    const { modal } = App.useApp();
     const names = useMemo(
         () =>
             [...castById.values()]
@@ -575,24 +589,8 @@ function ShotCard({
                     </Tooltip>
                 ) : null}
                 {onDelete ? (
-                    <Tooltip title={deletable ? "删除镜头" : "剧情段唯一的镜头不能删"}>
-                        <Button
-                            size="small"
-                            icon={<Trash2 className="size-3.5" />}
-                            aria-label="删除镜头"
-                            disabled={busy || !deletable}
-                            onClick={() =>
-                                modal.confirm({
-                                    title: `删除镜头 ${number}？`,
-                                    content: "删除后本段提示词与视频需要重新生成。",
-                                    okText: "删除",
-                                    okButtonProps: { danger: true },
-                                    cancelText: "取消",
-                                    centered: true,
-                                    onOk: onDelete,
-                                })
-                            }
-                        />
+                    <Tooltip title="删除镜头">
+                        <Button size="small" icon={<Trash2 className="size-3.5" />} aria-label="删除镜头" disabled={busy} onClick={onDelete} />
                     </Tooltip>
                 ) : null}
                 <Button size="small" type={editing ? "primary" : "default"} icon={<Pencil className="size-3.5" />} aria-pressed={editing} onClick={onEdit}>
@@ -638,7 +636,7 @@ const PROMPT_EDITOR_MAX = 560;
  * 完整视频提示词：与画布视频节点的提示词面板一致，正文里的“参考图N”显示为带缩略图的引用，输入 @ 可插入本段参考图。
  * 提交时按所选模型的实际图片顺序编译引用编号；编辑内容保留本段的资产编号。
  */
-function SegmentPrompt({
+export function SegmentPrompt({
     segment,
     projectId,
     episodeId,
@@ -648,6 +646,10 @@ function SegmentPrompt({
     writing,
     onSave,
     onWrite,
+    inline = false,
+    onDraftChange,
+    onOpenModal,
+    onRegenerate,
 }: {
     segment: DramaSegment;
     projectId: string;
@@ -658,6 +660,10 @@ function SegmentPrompt({
     writing: boolean;
     onSave: (override: string) => Promise<unknown>;
     onWrite: () => void;
+    inline?: boolean;
+    onDraftChange?: (text: string) => void;
+    onOpenModal?: () => void;
+    onRegenerate?: () => void;
 }) {
     const [draft, setDraft] = useState(segment.videoPrompt);
     const [editorHeight, setEditorHeight] = useState(PROMPT_EDITOR_MIN);
@@ -673,7 +679,7 @@ function SegmentPrompt({
     const dirty = draft.trim() !== segment.videoPrompt.trim();
     const { request } = segment;
     const attachmentsOnly = request.referenceAttachmentsOnly;
-    const references = useMemo(() => (attachmentsOnly ? [] : buildDramaPromptReferences(request.references, castById)), [attachmentsOnly, castById, request.references]);
+    const references = useMemo(() => (attachmentsOnly && !inline ? [] : buildDramaPromptReferences(request.references, castById, inline ? { attachmentsOnly: !!attachmentsOnly } : undefined)), [inline, attachmentsOnly, castById, request.references]);
     const usage = useMemo(() => referenceUsage(draft, attachmentsOnly ? 0 : request.references.length), [attachmentsOnly, draft, request.references.length]);
     // 与服务端一致按字符（码点）计入请求头、分隔空行和正文。
     const sentChars = Array.from([request.header, draft.trim()].filter(Boolean).join("\n\n")).length;
@@ -696,17 +702,69 @@ function SegmentPrompt({
         if (!dirty || editingDisabled) return;
         if (!next) {
             setDraft(segment.videoPrompt);
+            onDraftChange?.(segment.videoPrompt);
             return;
         }
         void savePrompt(next).catch(reportSaveError);
     };
+    const editor = (
+        <CanvasResourceMentionTextarea
+            value={draft}
+            references={references}
+            readOnly={editingDisabled}
+            onChange={(next) => {
+                setDraft(next);
+                onDraftChange?.(next);
+            }}
+            onSubmit={commit}
+            sendOnEnter={false}
+            onContentSizeChange={inline ? undefined : setEditorHeight}
+            mentionMenuLabels={{ connected: "本段参考图" }}
+            className={`${inline ? "drama-sheet-editor-input" : "drama-sdx-editor-input"} thin-scrollbar`}
+            style={{ color: "var(--text-primary)" }}
+            aria-label="完整视频提示词"
+            placeholder={inline ? "写提示词，@ 引用资产" : attachmentsOnly ? "在这里写本段视频提示词，用资产名称或造型描述画面。失焦自动保存。" : "写下本段视频提示词，输入 @ 引用参考图。失焦自动保存。"}
+            onBlur={commit}
+            onKeyDown={(event) => {
+                if (event.key === "Escape" && dirty && !editingDisabled) {
+                    event.stopPropagation();
+                    setDraft(segment.videoPrompt);
+                    onDraftChange?.(segment.videoPrompt);
+                }
+            }}
+        />
+    );
+    if (inline)
+        return (
+            <section className="drama-sheet-prompt" aria-label="视频提示词">
+                <div className="drama-sheet-editor">{editor}</div>
+                <div className="drama-sheet-prompt-foot">
+                    {promptModel && (
+                        <SegmentPromptRewrite projectId={projectId} episodeId={episodeId} segment={segment} prompt={draft} model={promptModel} disabled={editingDisabled} onApply={savePrompt} inlineReferences={references} onRegenerate={onRegenerate} />
+                    )}
+                    {onOpenModal && (
+                        <button type="button" className="drama-sheet-link" onMouseDown={(e) => e.preventDefault()} onClick={onOpenModal}>
+                            <Pencil size={11} />
+                            弹窗编辑
+                        </button>
+                    )}
+                    {(saving || dirty) && <small role="status">{saving ? "保存中…" : "编辑中 · 移开保存"}</small>}
+                    {notice && !promptReady(segment) && <small title={segment.promptError}>{notice}</small>}
+                </div>
+                {(saveError || overLimit || usage.unknown.length > 0) && (
+                    <small className="drama-sheet-error" role="alert">
+                        {saveError || (overLimit ? `超过提示词上限 ${request.promptMaxChars} 字` : `请核对 ${usage.unknown.join("、")}`)}
+                    </small>
+                )}
+            </section>
+        );
     return (
         <section className="drama-sdx-section drama-sdx-prompt" aria-label="完整视频提示词" tabIndex={-1}>
             <div className="drama-sdx-section-head">
                 <strong>完整视频提示词</strong>
                 {segment.custom ? <span className="drama-sdx-chip is-accent">已手动改写</span> : null}
                 <small>{attachmentsOnly ? "用人物、造型或道具名称描述画面，所选图片随段发送。" : "输入 @ 按名称引用资产，双击引用查看原图；资产名称对应当前参考图编号"}</small>
-                {segment.custom ? (
+                {segment.custom && segment.generated ? (
                     <Button size="small" type="text" icon={<RotateCcw className="size-3.5" />} disabled={editingDisabled} onClick={() => void saveOverride("").catch(reportSaveError)}>
                         {segment.promptStatus === "review" ? "采用 AI 版本" : "恢复模型版本"}
                     </Button>
@@ -796,29 +854,7 @@ function SegmentPrompt({
             ) : null}
             {segment.videoPrompt || draft || !busy ? (
                 <div className="drama-sdx-editor" style={{ height: Math.min(PROMPT_EDITOR_MAX, Math.max(PROMPT_EDITOR_MIN, editorHeight + 4)) }}>
-                    <CanvasResourceMentionTextarea
-                        value={draft}
-                        references={references}
-                        readOnly={editingDisabled}
-                        onChange={(next) => {
-                            setDraft(next);
-                        }}
-                        onSubmit={commit}
-                        sendOnEnter={false}
-                        onContentSizeChange={setEditorHeight}
-                        mentionMenuLabels={{ connected: "本段参考图" }}
-                        className="drama-sdx-editor-input thin-scrollbar"
-                        style={{ color: "var(--text-primary)" }}
-                        aria-label="完整视频提示词"
-                        placeholder={attachmentsOnly ? "在这里写本段视频提示词，用资产名称或造型描述画面。失焦自动保存。" : "写下本段视频提示词，输入 @ 引用参考图。失焦自动保存。"}
-                        onBlur={commit}
-                        onKeyDown={(event) => {
-                            if (event.key === "Escape" && dirty && !editingDisabled) {
-                                event.stopPropagation();
-                                setDraft(segment.videoPrompt);
-                            }
-                        }}
-                    />
+                    {editor}
                 </div>
             ) : (
                 <div className="drama-sd-empty">
@@ -954,7 +990,7 @@ export function ShotEditor({ shot, onPatch }: { shot: DramaShot; onPatch: (patch
     );
 }
 
-function FieldText({ label, value, placeholder, rows = 1, onSave }: { label: string; value: string; placeholder?: string; rows?: number; onSave: (value: string) => void }) {
+export function FieldText({ label, value, placeholder, rows = 1, onSave }: { label: string; value: string; placeholder?: string; rows?: number; onSave: (value: string) => void }) {
     const [draft, setDraft] = useState(value);
     useEffect(() => setDraft(value), [value]);
     return (
