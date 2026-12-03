@@ -155,6 +155,10 @@ func (s *Service) stageInlineMedia(data []byte) (string, error) {
 }
 
 func (s *Service) downloadTaskMedia(ctx context.Context, config providerConfig, url, mode string) (name, mimeType string, err error) {
+	url, err = resolveProtocolMediaURL(config.BaseURL, url)
+	if err != nil {
+		return "", "", err
+	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return "", "", err
