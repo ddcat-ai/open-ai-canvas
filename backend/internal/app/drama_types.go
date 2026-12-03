@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
@@ -179,15 +180,21 @@ type DramaSettings struct {
 	// PromptSkill 为空时按内置格式撰写段视频提示词。
 	PromptSkill *DramaSkillRef `json:"promptSkill,omitempty"`
 	// BibleSkill / ScriptSkill 是资产提取与分镜拆分的写作技能，为空按内置规则；输出结构始终由系统固定。
-	BibleSkill   *DramaSkillRef    `json:"bibleSkill,omitempty"`
-	PlanSkill    *DramaSkillRef    `json:"planSkill,omitempty"`
-	ScriptSkill  *DramaSkillRef    `json:"scriptSkill,omitempty"`
-	ReviewMode   string            `json:"reviewMode"`
-	MediaMode    string            `json:"mediaMode"`
-	Concurrency  int               `json:"concurrency"`
-	Models       DramaModels       `json:"models"`
-	TextThinking DramaTextThinking `json:"textThinking,omitempty"`
-	// ReferenceLimit 是自动取参考图时每段最多随请求发送的张数，0 表示按视频模型上限；手动指定参考图的段只受模型上限约束。
+	BibleSkill       *DramaSkillRef    `json:"bibleSkill,omitempty"`
+	PlanSkill        *DramaSkillRef    `json:"planSkill,omitempty"`
+	ScriptSkill      *DramaSkillRef    `json:"scriptSkill,omitempty"`
+	ReviewMode       string            `json:"reviewMode"`
+	MediaMode        string            `json:"mediaMode"`
+	Concurrency      int               `json:"concurrency"`
+	ImageConcurrency int               `json:"imageConcurrency,omitempty"`
+	VideoConcurrency int               `json:"videoConcurrency,omitempty"`
+	MediaRetries     int               `json:"mediaRetries,omitempty"`
+	ConfirmBatch     bool              `json:"confirmBatch,omitempty"`
+	ConfirmDelete    bool              `json:"confirmDelete,omitempty"`
+	Passthrough      bool              `json:"passthrough,omitempty"`
+	Models           DramaModels       `json:"models"`
+	TextThinking     DramaTextThinking `json:"textThinking,omitempty"`
+	// ReferenceLimit 是每段实际随请求发送的张数，0 表示按视频模型上限。
 	ReferenceLimit int `json:"referenceLimit"`
 	// EpisodeMode 是小说的分集方式：chapter 按章节固定分组（每 ChaptersPerEpisode 章一集），auto 由文本模型规划。
 	// 空串是早于该设置创建的作品（分集方式没有记录）；分集完成后不能再修改。剧本与分镜总是每章一集。
@@ -235,6 +242,21 @@ const (
 // dramaMaxReferenceLimit 是每段参考图张数设置的上限。
 const dramaMaxReferenceLimit = 20
 
+const dramaMaxLinkedAssets = 30
+
+func (s DramaSettings) validateBatchOptions() error {
+	if s.MediaRetries < 0 || s.MediaRetries > 5 {
+		return BadAuthRequest("自动重试次数须为 1 至 5 次，默认 3 次")
+	}
+	if s.ImageConcurrency < 0 || s.ImageConcurrency > 16 || s.VideoConcurrency < 0 || s.VideoConcurrency > 16 {
+		return BadAuthRequest("参考图和视频并发须为 1 至 16，0 表示沿用作品并发")
+	}
+	if s.ReferenceLimit < 0 || s.ReferenceLimit > dramaMaxReferenceLimit {
+		return BadAuthRequest("每段附图上限须为 0 至 20，0 表示使用模型上限")
+	}
+	return nil
+}
+
 func (s DramaSettings) normalized() DramaSettings {
 	s.Settings = s.Settings.Normalized()
 	switch s.ReviewMode {
@@ -257,6 +279,12 @@ func (s DramaSettings) normalized() DramaSettings {
 		s.Concurrency = 16
 	}
 	s.ReferenceLimit = max(0, min(dramaMaxReferenceLimit, s.ReferenceLimit))
+	if s.MediaRetries == 0 {
+		s.MediaRetries = 3
+	}
+	s.MediaRetries = max(1, min(5, s.MediaRetries))
+	s.ImageConcurrency = max(0, min(16, s.ImageConcurrency))
+	s.VideoConcurrency = max(0, min(16, s.VideoConcurrency))
 	s.VideoResolution = truncateRunes(strings.TrimSpace(s.VideoResolution), 32)
 	if isAutomaticVideoResolution(s.VideoResolution) {
 		s.VideoResolution = ""
@@ -377,6 +405,7 @@ type ProduceDramaChaptersResult struct {
 // AddDramaEpisodeRequest 新增一集：原文直接成为这一集，不经过分集规划。AnchorEpisodeID 为空时追加到末尾；
 // 否则按 Position（before / after）插到这一集之前或之后，后续集号顺延。
 type AddDramaEpisodeRequest struct {
+	Passthrough     *bool  `json:"passthrough,omitempty"`
 	Title           string `json:"title"`
 	Text            string `json:"text"`
 	SourceFormat    string `json:"sourceFormat"`
@@ -555,6 +584,7 @@ type DramaEpisodeStats struct {
 }
 
 type DramaEpisodeRow struct {
+	Passthrough           bool              `json:"passthrough,omitempty"`
 	ID                    string            `json:"id"`
 	Number                int               `json:"number"`
 	Title                 string            `json:"title"`
@@ -592,21 +622,24 @@ type DramaInboxItem struct {
 }
 
 type DramaJobView struct {
-	ID               string `json:"id"`
-	Kind             string `json:"kind"`
-	Status           string `json:"status"`
-	Label            string `json:"label"`
-	Error            string `json:"error,omitempty"`
-	EpisodeID        string `json:"episodeId,omitempty"`
-	ShotID           string `json:"shotId,omitempty"`
-	TaskID           string `json:"taskId,omitempty"`
-	CostMicrocredits int64  `json:"costMicrocredits"`
-	Attempt          int    `json:"attempt"`
-	Cancelable       bool   `json:"cancelable,omitempty"`
-	CreatedAt        string `json:"createdAt"`
-	StartedAt        string `json:"startedAt,omitempty"`
-	FinishedAt       string `json:"finishedAt,omitempty"`
-	UpdatedAt        string `json:"updatedAt"`
+	AutoRetry        int        `json:"autoRetry,omitempty"`
+	RetryLimit       int        `json:"retryLimit,omitempty"`
+	NextRetryAt      *time.Time `json:"nextRetryAt,omitempty"`
+	ID               string     `json:"id"`
+	Kind             string     `json:"kind"`
+	Status           string     `json:"status"`
+	Label            string     `json:"label"`
+	Error            string     `json:"error,omitempty"`
+	EpisodeID        string     `json:"episodeId,omitempty"`
+	ShotID           string     `json:"shotId,omitempty"`
+	TaskID           string     `json:"taskId,omitempty"`
+	CostMicrocredits int64      `json:"costMicrocredits"`
+	Attempt          int        `json:"attempt"`
+	Cancelable       bool       `json:"cancelable,omitempty"`
+	CreatedAt        string     `json:"createdAt"`
+	StartedAt        string     `json:"startedAt,omitempty"`
+	FinishedAt       string     `json:"finishedAt,omitempty"`
+	UpdatedAt        string     `json:"updatedAt"`
 	// ProviderStage 是生成中任务的上游进度文案（如“候车 · 前面 3 条”），只在上游已接收任务时给出。
 	ProviderStage string `json:"providerStage,omitempty"`
 	// TaskStage 是任务当前阶段；TextChars 是流式文字任务已经输出的字符数。
@@ -805,6 +838,10 @@ type DramaSegmentReference struct {
 }
 
 type UpdateDramaSegmentRequest struct {
+	PrioritizeReference string  `json:"prioritizeReference,omitempty"`
+	MentionReference    string  `json:"mentionReference,omitempty"`
+	ReferencePrompt     *string `json:"referencePrompt,omitempty"`
+	ExpectedRevision    *int64  `json:"expectedRevision,omitempty"`
 	// VideoPromptOverride 传空串表示恢复模型撰写的版本。
 	VideoPromptOverride *string `json:"videoPromptOverride"`
 	// ReferenceCastIDs 指定本段参考图（顺序即编号，可为空数组表示不发参考图）；AutoReferences=true 恢复按镜头自动取。

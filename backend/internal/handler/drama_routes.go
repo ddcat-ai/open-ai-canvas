@@ -355,7 +355,18 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		streamDramaArchive(c, svc, user.ID, archive)
 	})
 	r.DELETE("/dramas/:id/shots/:shotId", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		if c.Query("undo") == "1" {
+			deadline, err := svc.ScheduleDramaShotDeletion(userID, c.Param("id"), c.Param("shotId"))
+			return gin.H{"deleteAfter": deadline}, err
+		}
 		return gin.H{"deleted": true}, svc.DeleteDramaShot(userID, c.Param("id"), c.Param("shotId"))
+	}))
+	r.POST("/dramas/:id/shots/:shotId/undo-delete", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		return gin.H{"restored": true}, svc.UndoDramaShotDeletion(userID, c.Param("id"), c.Param("shotId"))
+	}))
+	r.POST("/dramas/:id/episodes/:episodeId/shots", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		shot, err := svc.InsertFirstDramaShot(userID, c.Param("id"), c.Param("episodeId"))
+		return gin.H{"shot": shot}, err
 	}))
 	r.GET("/dramas/:id/cast", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		casts, err := svc.DramaCasts(userID, c.Param("id"))

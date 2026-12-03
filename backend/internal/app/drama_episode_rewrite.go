@@ -75,6 +75,9 @@ func (s *Service) RewriteDramaEpisode(userID, projectID, episodeID string, req R
 	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
+	if episode.Passthrough {
+		return DramaEpisodeDetail{}, BadAuthRequest("本集已锁定原分镜，可编辑镜头或从原文重新导入")
+	}
 	steps, err := s.prepareDramaRewriteSteps(userID, req)
 	if err != nil {
 		return DramaEpisodeDetail{}, err

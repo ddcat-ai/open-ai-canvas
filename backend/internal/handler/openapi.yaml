@@ -509,6 +509,65 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/episodes/{episodeId}/segments/{index}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+      - { in: path, name: index, required: true, schema: { type: integer, minimum: 0 } }
+    patch:
+      tags: [dramas]
+      summary: 修改段提示词及参考素材
+      description: 快捷插入或置顶必须提供当前 expectedRevision，身份为 cast 或 resource 前缀加冒号和对象 ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedRevision: { type: integer, minimum: 0 }
+                mentionReference: { type: string }
+                prioritizeReference: { type: string }
+                referencePrompt: { type: string }
+                videoPromptOverride: { type: string }
+                autoReferences: { type: boolean }
+                referenceCastIds: { type: array, items: { type: string }, maxItems: 30 }
+                referenceImages: { type: array, items: { type: object } }
+                audioCastIds: { type: array, items: { type: string } }
+                autoAudioReferences: { type: boolean }
+      responses:
+        "200": { description: 参考顺序和正文已保存 }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/shots/{shotId}:
+    parameters: &dramaShotParams
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: shotId, required: true, schema: { type: string } }
+    delete:
+      tags: [dramas]
+      summary: 删除分镜
+      parameters:
+        - { in: query, name: undo, schema: { type: string, enum: ["1"] }, description: 开启 5 秒撤销窗口 }
+      responses:
+        "200": { description: 启用撤销时返回 deleteAfter }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/shots/{shotId}/undo-delete:
+    parameters: *dramaShotParams
+    post:
+      tags: [dramas]
+      summary: 在截止时间前恢复镜头
+      responses:
+        "200": { description: 已恢复 }
+        "409": { $ref: "#/components/responses/Error" }
+  /dramas/{id}/episodes/{episodeId}/shots:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [dramas]
+      summary: 在已清空的分集中创建首镜
+      responses:
+        "200": { description: 返回新建的 shot }
+        "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/final:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -5769,6 +5828,12 @@ components:
             reviewMode: { type: string, enum: [sample, every, auto] }
             mediaMode: { type: string, enum: [manual, auto] }
             concurrency: { type: integer, minimum: 1, maximum: 16 }
+            imageConcurrency: { type: integer, minimum: 0, maximum: 16 }
+            videoConcurrency: { type: integer, minimum: 0, maximum: 16 }
+            mediaRetries: { type: integer, minimum: 1, maximum: 5, default: 3 }
+            confirmBatch: { type: boolean, default: false }
+            confirmDelete: { type: boolean, default: false }
+            passthrough: { type: boolean }
             referenceLimit: { type: integer, minimum: 0, maximum: 20 }
             assets: { type: object, description: 参考图方案与提示词, required: [mode, characterPrompt, scenePrompt, characterRatio] }
             storyboard: &dramaPresetStoryboard { type: object, description: 分段、节奏、对白与转场, required: [segmentMode, segmentSeconds, segmentMinSeconds, segmentMaxSeconds, pacing, dialogue, transition, transitionMs, performance, cameraMotion] }

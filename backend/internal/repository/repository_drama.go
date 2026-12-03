@@ -383,17 +383,86 @@ func (r *Repository) InsertDramaShot(shot model.DramaShot) error {
 	})
 }
 
-// DeleteDramaShot 删除镜头并前移后续镜头；调用方保证本段还剩其他镜头。
+// DeleteDramaShot also removes an empty segment. Existing version and job identities remain stable for later segments.
 func (r *Repository) DeleteDramaShot(shot model.DramaShot) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ? AND project_id = ?", shot.ID, shot.ProjectID).Delete(&model.DramaShot{}).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&shot, "id = ? AND project_id = ?", shot.ID, shot.ProjectID).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&shot).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&model.DramaShot{}).Where("episode_id = ? AND position > ?", shot.EpisodeID, shot.Position).
 			Update("position", gorm.Expr("position - 1")).Error; err != nil {
 			return err
 		}
-		return refreshDramaSegmentAfterShotChange(tx, shot)
+		var remaining int64
+		if err := tx.Model(&model.DramaShot{}).Where("episode_id = ? AND segment_index = ?", shot.EpisodeID, shot.SegmentIndex).Count(&remaining).Error; err != nil {
+			return err
+		}
+		if remaining != 0 {
+			return refreshDramaSegmentAfterShotChange(tx, shot)
+		}
+		var segment model.DramaSegment
+		if err := tx.First(&segment, "episode_id = ? AND segment_index = ?", shot.EpisodeID, shot.SegmentIndex).Error; err != nil {
+			return err
+		}
+		var running int64
+		if err := tx.Model(&model.DramaJob{}).Where("shot_id = ? AND status = ?", segment.ID, model.DramaJobRunning).Count(&running).Error; err != nil {
+			return err
+		}
+		if running > 0 {
+			return ErrDramaSegmentRunning
+		}
+		if err := invalidateDramaSegment(tx, segment, map[string]any{}, true); err != nil {
+			return err
+		}
+		if err := tx.Delete(&segment).Error; err != nil {
+			return err
+		}
+		if err := shiftDramaSegments(tx, shot.EpisodeID, shot.SegmentIndex+1, -1); err != nil {
+			return err
+		}
+		return updateDramaShotTotals(tx, shot.EpisodeID)
+	})
+}
+
+var ErrDramaSegmentRunning = errors.New("drama segment is running")
+
+func shiftDramaSegments(tx *gorm.DB, episodeID string, start, delta int) error {
+	// Two passes avoid colliding with the unique episode/index key mid-update on SQLite and PostgreSQL.
+	segments := func() *gorm.DB { return tx.Model(&model.DramaSegment{}).Where("episode_id = ?", episodeID) }
+	if err := segments().Where("segment_index >= ?", start).UpdateColumn("segment_index", gorm.Expr("-segment_index - 1")).Error; err != nil {
+		return err
+	}
+	if err := segments().Where("segment_index < 0").UpdateColumn("segment_index", gorm.Expr("-segment_index - 1 + ?", delta)).Error; err != nil {
+		return err
+	}
+	return tx.Model(&model.DramaShot{}).Where("episode_id = ? AND segment_index >= ?", episodeID, start).UpdateColumn("segment_index", gorm.Expr("segment_index + ?", delta)).Error
+}
+
+func (r *Repository) InsertDramaSegmentShot(shot model.DramaShot) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := shiftDramaSegments(tx, shot.EpisodeID, shot.SegmentIndex, 1); err != nil {
+			return err
+		}
+		if err := tx.Model(&model.DramaShot{}).Where("episode_id = ? AND position >= ?", shot.EpisodeID, shot.Position).UpdateColumn("position", gorm.Expr("position + 1")).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&shot).Error; err != nil {
+			return err
+		}
+		segment := model.DramaSegment{ID: kernel.NewID(), ProjectID: shot.ProjectID, EpisodeID: shot.EpisodeID, SegmentIndex: shot.SegmentIndex, PromptStatus: model.DramaMediaDraft}
+		if err := tx.Create(&segment).Error; err != nil {
+			return err
+		}
+		if _, err := markLaterSegmentsStale(tx, shot.EpisodeID, shot.SegmentIndex); err != nil {
+			return err
+		}
+		if err := updateDramaEpisodeAfterSegmentEdit(tx, shot.EpisodeID, true); err != nil {
+			return err
+		}
+		return updateDramaShotTotals(tx, shot.EpisodeID)
 	})
 }
 
@@ -411,10 +480,18 @@ func refreshDramaSegmentAfterShotChange(tx *gorm.DB, shot model.DramaShot) error
 
 		return err
 	}
-	if err := tx.Model(&model.DramaEpisode{}).Where("id = ?", shot.EpisodeID).Update("duration_ms", tx.Model(&model.DramaShot{}).Select("COALESCE(SUM(duration_ms),0)").Where("episode_id = ?", shot.EpisodeID)).Error; err != nil {
+	return updateDramaShotTotals(tx, shot.EpisodeID)
+}
+
+func updateDramaShotTotals(tx *gorm.DB, episodeID string) error {
+	if err := tx.Model(&model.DramaEpisode{}).Where("id = ?", episodeID).Updates(map[string]any{
+		"duration_ms": tx.Model(&model.DramaShot{}).Select("COALESCE(SUM(duration_ms),0)").Where("episode_id = ?", episodeID),
+		"shot_count":  tx.Model(&model.DramaShot{}).Select("COUNT(*)").Where("episode_id = ?", episodeID),
+	}).Error; err != nil {
 		return err
 	}
-	return tx.Model(&model.DramaEpisode{}).Where("id = ?", shot.EpisodeID).Update("shot_count", tx.Model(&model.DramaShot{}).Select("COUNT(*)").Where("episode_id = ?", shot.EpisodeID)).Error
+	project := tx.Model(&model.DramaEpisode{}).Select("project_id").Where("id = ?", episodeID)
+	return tx.Model(&model.DramaProduction{}).Where("project_id IN (?) AND status = ?", project, model.DramaStatusCompleted).Updates(map[string]any{"status": model.DramaStatusRunning, "stage": model.DramaStageProduce}).Error
 }
 
 // DramaChapters 返回已加入制作的章节（不含预留章节），供资产提取与分集规划读取原文。
@@ -1115,12 +1192,12 @@ func (r *Repository) SaveDramaSegmentEdits(segment model.DramaSegment, fields ma
 		if current.Revision != segment.Revision {
 			return ErrDramaSegmentEditConflict
 		}
-		values := map[string]string{"reference_cast_ids_json": current.ReferenceCastIDsJSON, "reference_images_json": current.ReferenceImagesJSON, "audio_cast_ids_json": current.AudioCastIDsJSON, "video_prompt_override": current.VideoPromptOverride, "prompt_status": current.PromptStatus, "prompt_error": current.PromptError}
+		values := map[string]string{"reference_order_json": current.ReferenceOrderJSON, "reference_cast_ids_json": current.ReferenceCastIDsJSON, "reference_images_json": current.ReferenceImagesJSON, "audio_cast_ids_json": current.AudioCastIDsJSON, "video_prompt_override": current.VideoPromptOverride, "prompt_status": current.PromptStatus, "prompt_error": current.PromptError}
 		changed, referencesChanged := false, false
 		for key, value := range fields {
 			if values[key] != value {
 				changed = true
-				if key == "reference_cast_ids_json" || key == "reference_images_json" || key == "audio_cast_ids_json" {
+				if key == "reference_cast_ids_json" || key == "reference_images_json" || key == "audio_cast_ids_json" || key == "reference_order_json" {
 					referencesChanged = true
 				}
 			}

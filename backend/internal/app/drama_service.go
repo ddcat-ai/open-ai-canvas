@@ -68,7 +68,11 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 	if format != production.SourceNovel {
 		req.Settings.EpisodeMode, req.Settings.ChaptersPerEpisode = DramaEpisodeModeChapter, 1
 	}
+	if err := req.Settings.validateBatchOptions(); err != nil {
+		return nil, err
+	}
 	settings := req.Settings.normalized()
+	passthrough := format == production.SourceStoryboard && settings.Passthrough
 	if settings.NovelDialogueMode != production.NovelDialogueVerbatim && settings.NovelDialogueMode != production.NovelDialogueAdapted {
 		return nil, BadAuthRequest("小说对白模式仅支持原文摘句或有出处的口语化改编")
 	}
@@ -122,7 +126,11 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 		}
 		// 剧本提示词每章最多读取这么多字，超出会被截断而丢台词，所以无论哪种分集方式都直接拒绝。
 		// 预留章节暂不改编，加入制作时再检查。
-		if selected[index] && runes > production.ScriptSourceChapterRunes {
+		if passthrough {
+			if _, err := production.ParsePassthroughStoryboard(text); err != nil {
+				return nil, BadAuthRequest(fmt.Sprintf("第 %d 集：%s", index+1, err))
+			}
+		} else if selected[index] && runes > production.ScriptSourceChapterRunes {
 			label := "章"
 			if perChapter && settings.ChaptersPerEpisode == 1 {
 				label = "集"
@@ -156,6 +164,9 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 		status = model.DramaStatusRunning
 	}
 	productionRow := model.DramaProduction{ProjectID: project.ID, UserID: userID, Status: status, Stage: model.DramaStageBible, SettingsJSON: encodeDramaSettings(settings), BudgetMicrocredits: req.BudgetMicrocredits, Revision: 1, CreatedAt: now, UpdatedAt: now}
+	if passthrough {
+		productionRow.Stage = model.DramaStageProduce
+	}
 	var episodes []model.DramaEpisode
 	if perChapter {
 		// 按章分组直接建集，分集规划视为已完成；建档后各集按窗口依次写剧本。游标只数加入制作的章节。
@@ -163,6 +174,9 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 		episodes, err = groupDramaChapterEpisodes(project.ID, 1, produced, settings.ChaptersPerEpisode, format, now)
 		if err != nil {
 			return nil, err
+		}
+		for i := range episodes {
+			episodes[i].Passthrough = passthrough
 		}
 	}
 	draftJSON := ""
@@ -481,7 +495,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 			awaiting++
 		}
 		summary.Episodes = append(summary.Episodes, DramaEpisodeRow{
-			ID: episode.ID, Number: episode.Number, Title: episode.Title, Synopsis: truncateRunes(episode.Synopsis, 120), Stage: episode.Stage, SourceFormat: production.NormalizeSourceFormat(episode.SourceFormat), Error: episode.Error,
+			ID: episode.ID, Number: episode.Number, Title: episode.Title, Synopsis: truncateRunes(episode.Synopsis, 120), Stage: episode.Stage, SourceFormat: production.NormalizeSourceFormat(episode.SourceFormat), Passthrough: episode.Passthrough, Error: episode.Error,
 			ShotCount: episode.ShotCount, DurationMs: episode.DurationMs, Approved: episode.Approved, MediaReleased: episode.MediaReleased, RewriteReviewRequired: episode.RewriteReviewRequired, AwaitingMedia: held,
 			FinalResourceID: episode.FinalResourceID, FinalStale: episode.FinalStale,
 			Stats:    DramaEpisodeStats{Segments: stat.Total, PromptReady: stat.PromptReady, VideoReady: stat.VideoReady, VideoGenerated: stat.VideoGenerated, Failed: stat.Failed},
@@ -636,6 +650,7 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 
 func dramaJobView(job model.DramaJob) DramaJobView {
 	view := DramaJobView{ID: job.ID, Kind: job.Kind, Status: job.Status, Label: job.Label, Error: job.Error, EpisodeID: job.EpisodeID, ShotID: job.ShotID, TaskID: job.TaskID, CostMicrocredits: job.CostMicrocredits, Attempt: job.Attempt, Cancelable: job.Status == model.DramaJobQueued, CreatedAt: job.CreatedAt.Format(time.RFC3339), UpdatedAt: job.UpdatedAt.Format(time.RFC3339)}
+	view.AutoRetry, view.RetryLimit, view.NextRetryAt = job.AutoRetry, job.RetryLimit, job.NextRetryAt
 	if job.StartedAt != nil {
 		view.StartedAt = job.StartedAt.Format(time.RFC3339)
 	}
@@ -989,6 +1004,7 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 		}
 	}
 	for i, draft := range drafts {
+		draft.passthrough = detail.Episode.Passthrough
 		var previous *model.DramaSegment
 		if i > 0 {
 			previous = &rows[i-1]
@@ -1086,18 +1102,21 @@ func (s *Service) dramaPreviewResources(userID, finalID string, rows []model.Dra
 
 // dramaSegmentDraft 是一个剧情段的镜头分组与撰写素材；预览与撰写任务共用。
 type dramaSegmentDraft struct {
-	world production.WorldAnchor
-	view  DramaSegmentView
-	input production.SegmentPromptInput
-	shots []model.DramaShot
+	passthrough bool
+	world       production.WorldAnchor
+	view        DramaSegmentView
+	input       production.SegmentPromptInput
+	shots       []model.DramaShot
 }
 
 // buildDramaSegmentDrafts 按镜头的 SegmentIndex 分段。参考图编号依次为角色、道具、场景，各自按首次出场顺序排列；
 // 用户为某段手动指定过参考图时（rows 里 reference_cast_ids_json 非空），按用户给的顺序与集合编号。
 func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots []model.DramaShot, castByID map[string]model.DramaCast, rows []model.DramaSegment) []dramaSegmentDraft {
 	overrides := map[int][]string{}
+	orderByIndex := map[int][]string{}
 	images := map[int][]model.DramaReferenceImage{}
 	for _, row := range rows {
+		orderByIndex[row.SegmentIndex] = decodeStringList(row.ReferenceOrderJSON)
 		if strings.TrimSpace(row.ReferenceCastIDsJSON) != "" {
 			overrides[row.SegmentIndex] = decodeStringList(row.ReferenceCastIDsJSON)
 		}
@@ -1208,6 +1227,32 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 			view.Request.References = append(view.Request.References, DramaSegmentReference{ResourceID: extra.ResourceID, Label: label, Kind: "image", Name: extra.Name})
 			input.References = append(input.References, production.SegmentReference{Label: label, Kind: "image", Name: extra.Name, Detail: "用户指定的参考图片"})
 		}
+		if order := orderByIndex[view.Index]; len(order) != 0 {
+			positions := map[string]int{}
+			for i, ref := range view.Request.References {
+				positions[dramaReferenceMediaID(ref)] = i
+			}
+			refs, descriptions := view.Request.References, input.References
+			view.Request.References, input.References = nil, nil
+			appendAt := func(i int) {
+				ref, description := refs[i], descriptions[i]
+				label := fmt.Sprintf("参考图%d", len(input.References)+1)
+				ref.Label, description.Label = label, label
+				view.Request.References = append(view.Request.References, ref)
+				input.References = append(input.References, description)
+			}
+			for _, id := range order {
+				if i, ok := positions[id]; ok {
+					appendAt(i)
+					delete(positions, id)
+				}
+			}
+			for i, ref := range refs {
+				if _, ok := positions[dramaReferenceMediaID(ref)]; ok {
+					appendAt(i)
+				}
+			}
+		}
 		draft := dramaSegmentDraft{view: view, input: input, shots: group}
 		if strings.TrimSpace(settings.WorldNotes) == "" {
 			draft.world = meta.WorldAnchor
@@ -1289,7 +1334,11 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 	if err != nil {
 		return err
 	}
-	if req.VideoPromptOverride == nil && req.ReferenceCastIDs == nil && !req.AutoReferences && req.ReferenceImages == nil && req.AudioCastIDs == nil && !req.AutoAudioReferences {
+	quickReference := req.PrioritizeReference != "" || req.MentionReference != ""
+	if quickReference && (req.ExpectedRevision == nil || req.MentionReference != "" && req.PrioritizeReference != "") {
+		return BadAuthRequest("请提交当前段版本并选择一项参考资产操作")
+	}
+	if !quickReference && req.VideoPromptOverride == nil && req.ReferenceCastIDs == nil && !req.AutoReferences && req.ReferenceImages == nil && req.AudioCastIDs == nil && !req.AutoAudioReferences {
 		return BadAuthRequest("没有要保存的修改")
 	}
 	shots, err := s.repo.DramaShots(episode.ID)
@@ -1320,6 +1369,12 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 	if current.ID == "" {
 		return BadAuthRequest("剧情段不存在")
 	}
+	if req.ExpectedRevision != nil && *req.ExpectedRevision != current.Revision {
+		return NewAppError(409, "本段已被更新，请刷新后再保存")
+	}
+	if quickReference {
+		return s.editPipelineReference(project, productionRow, episode.Passthrough, shots, rows, current, req)
+	}
 	fields := map[string]any{}
 	if req.AutoReferences || req.ReferenceCastIDs != nil {
 		// 模型正文标记过期；手写正文按资产身份同步换号，与参考选择一起保存。
@@ -1332,6 +1387,7 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 			encoded = encodeStringList(ids)
 		}
 		fields["reference_cast_ids_json"] = encoded
+		fields["reference_order_json"] = ""
 	}
 	if req.ReferenceImages != nil {
 		images, err := s.dramaReferenceImages(userID, *req.ReferenceImages)
@@ -1371,6 +1427,7 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 		next := current
 		if value, exists := fields["reference_cast_ids_json"]; exists {
 			next.ReferenceCastIDsJSON = value.(string)
+			next.ReferenceOrderJSON = ""
 		}
 		if value, exists := fields["reference_images_json"]; exists {
 			next.ReferenceImagesJSON = value.(string)
@@ -1409,7 +1466,7 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 	// 参考选择和正文必须一起落库，否则并发请求或写入失败会留下错号的半成品。
 	if err := s.repo.SaveDramaSegmentEdits(current, fields); err != nil {
 		if errors.Is(err, repository.ErrDramaSegmentEditConflict) {
-			return BadAuthRequest("本段已被更新，请刷新后再保存")
+			return NewAppError(409, "本段已被更新，请刷新后再保存")
 		}
 		return err
 	}
@@ -1419,8 +1476,8 @@ func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID 
 
 // dramaSegmentReferenceIDs 校验用户指定的参考图：必须是本作品的设定，去重并保持顺序。
 func (s *Service) dramaSegmentReferenceIDs(projectID string, ids []string) ([]string, error) {
-	if len(ids) > dramaMaxReferenceLimit {
-		return nil, BadAuthRequest(fmt.Sprintf("每段最多指定 %d 个参考设定", dramaMaxReferenceLimit))
+	if len(ids) > dramaMaxLinkedAssets {
+		return nil, BadAuthRequest(fmt.Sprintf("每段最多指定 %d 个参考设定", dramaMaxLinkedAssets))
 	}
 	casts, err := s.repo.DramaCasts(projectID)
 	if err != nil {

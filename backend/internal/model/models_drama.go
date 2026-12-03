@@ -151,6 +151,7 @@ type DramaEpisode struct {
 	SourceWindowsJSON string `json:"-" gorm:"type:text"`
 	// SourceFormat 是本集原文的素材类型（novel / script / storyboard），空串按小说处理。
 	SourceFormat      string `json:"sourceFormat" gorm:"size:16"`
+	Passthrough       bool   `json:"passthrough,omitempty"`
 	NovelDialogueMode string `json:"novelDialogueMode,omitempty" gorm:"size:16"`
 	Stage             string `json:"stage" gorm:"index;size:16"`
 	Error             string `json:"error" gorm:"type:text"`
@@ -176,10 +177,12 @@ func DramaEpisodeDefaultTitle(number int) string {
 
 // DramaShot 保存镜头脚本，作为剧情段视频提示词的素材。
 type DramaShot struct {
-	ID        string `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID string `json:"projectId" gorm:"index;size:36"`
-	EpisodeID string `json:"episodeId" gorm:"size:36;index:idx_drama_shots_episode_position,priority:1"`
-	Position  int    `json:"position" gorm:"index:idx_drama_shots_episode_position,priority:2"`
+	ID           string     `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID    string     `json:"projectId" gorm:"index;size:36"`
+	EpisodeID    string     `json:"episodeId" gorm:"size:36;index:idx_drama_shots_episode_position,priority:1"`
+	Position     int        `json:"position" gorm:"index:idx_drama_shots_episode_position,priority:2"`
+	SourceNumber string     `json:"sourceNumber,omitempty" gorm:"type:text"`
+	DeleteAfter  *time.Time `json:"deleteAfter,omitempty" gorm:"index"`
 	// SegmentIndex/SegmentTitle 把一集切成剧情段；一段总时长不超过视频模型单次上限，一段生成一个视频。
 	SegmentIndex int    `json:"segmentIndex"`
 	SegmentTitle string `json:"segmentTitle" gorm:"size:240"`
@@ -234,6 +237,7 @@ type DramaSegment struct {
 	ReferenceCastIDsJSON string `json:"referenceCastIdsJson" gorm:"type:text"`
 	// ReferenceImagesJSON 保存用户上传或从素材库选择的附加参考图，排在设定图之后。
 	ReferenceImagesJSON string `json:"referenceImagesJson" gorm:"type:text"`
+	ReferenceOrderJSON  string `json:"-" gorm:"type:text"`
 	// AudioCastIDsJSON 为空时按对白自动选择；[] 表示手动关闭全部角色音色。
 	AudioCastIDsJSON string `json:"audioCastIdsJson" gorm:"type:text"`
 	// VideoStatus 为空表示待生成；TailFrameResourceID 是本段视频最后一帧，作为下一段的参考图，保证段与段衔接。
@@ -268,19 +272,22 @@ type DramaTake struct {
 
 // DramaJob 是调度队列中的一项工作；任务创建延迟到派发时，保证使用最新数据。
 type DramaJob struct {
-	ID             string `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID      string `json:"projectId" gorm:"size:36;index:idx_drama_jobs_project_status,priority:1"`
-	Status         string `json:"status" gorm:"size:16;index:idx_drama_jobs_project_status,priority:2"`
-	Kind           string `json:"kind" gorm:"size:16"`
-	EpisodeID      string `json:"episodeId,omitempty" gorm:"index;size:36"`
-	ShotID         string `json:"shotId,omitempty" gorm:"index;size:36"`
-	CastID         string `json:"castId,omitempty" gorm:"size:36"`
-	TaskID         string `json:"taskId,omitempty" gorm:"index;size:36"`
-	Priority       int    `json:"priority"`
-	Attempt        int    `json:"attempt"`
-	Label          string `json:"label" gorm:"size:240"`
-	PayloadJSON    string `json:"-" gorm:"type:text"`
-	RunWhilePaused bool   `json:"-" gorm:"not null;default:false"`
+	ID             string     `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID      string     `json:"projectId" gorm:"size:36;index:idx_drama_jobs_project_status,priority:1"`
+	Status         string     `json:"status" gorm:"size:16;index:idx_drama_jobs_project_status,priority:2"`
+	Kind           string     `json:"kind" gorm:"size:16"`
+	EpisodeID      string     `json:"episodeId,omitempty" gorm:"index;size:36"`
+	ShotID         string     `json:"shotId,omitempty" gorm:"index;size:36"`
+	CastID         string     `json:"castId,omitempty" gorm:"size:36"`
+	TaskID         string     `json:"taskId,omitempty" gorm:"index;size:36"`
+	Priority       int        `json:"priority"`
+	Attempt        int        `json:"attempt"`
+	AutoRetry      int        `json:"autoRetry,omitempty"`
+	RetryLimit     int        `json:"retryLimit,omitempty"`
+	NextRetryAt    *time.Time `json:"nextRetryAt,omitempty"`
+	Label          string     `json:"label" gorm:"size:240"`
+	PayloadJSON    string     `json:"-" gorm:"type:text"`
+	RunWhilePaused bool       `json:"-" gorm:"not null;default:false"`
 	// AttemptsJSON 记录每次提交过的任务（重试会清空 TaskID），用于在队列里回看历次请求。
 	AttemptsJSON     string     `json:"-" gorm:"type:text"`
 	Error            string     `json:"error" gorm:"type:text"`

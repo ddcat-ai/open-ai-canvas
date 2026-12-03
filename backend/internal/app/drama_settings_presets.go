@@ -128,6 +128,9 @@ func dramaSettingsPresetWriteError(err error) error {
 }
 
 func validateDramaSettingsSnapshot(settings DramaSettings) error {
+	if err := settings.validateBatchOptions(); err != nil {
+		return err
+	}
 	normalized := settings.normalized()
 	switch {
 	case !production.ValidAspectRatio(settings.AspectRatio):

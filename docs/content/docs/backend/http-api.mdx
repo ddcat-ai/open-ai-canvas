@@ -5,6 +5,13 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 短剧批产流水线
+
+- 创建作品时，`sourceFormat: "storyboard"` 与 `settings.passthrough: true` 启用直通导入。追加分集可单独传 `passthrough`。每集最多 240 镜、6 万字，时长精确到毫秒。文本表格需要时长和镜头内容。前端将 Excel 的每张工作表分别作为一集提交。视频模型按能容纳原时长的最短档位生成，采用的视频版本保存原剪点。
+- `PATCH /api/dramas/:id/episodes/:episodeId/segments/:index` 支持 `mentionReference` 或 `prioritizeReference`。关联项使用 `cast:<设定ID>` 或 `resource:<已绑定图片ID>`。同时提交 `expectedRevision`，可用 `referencePrompt` 带入正在编辑的正文。服务端在同一事务内保存参考顺序和正文，失效版本返回 409。集详情的 `request.references[].sent` 表示该图片实际随请求发送。
+- `DELETE /api/dramas/:id/shots/:shotId?undo=1` 返回 `deleteAfter`。截止前可 `POST /api/dramas/:id/shots/:shotId/undo-delete` 恢复，过期返回 409。`POST /api/dramas/:id/shots/:shotId/insert` 支持 `position: "segment_after"`。清空的集可 `POST /api/dramas/:id/episodes/:episodeId/shots` 新建首镜。
+- 作品设置接受 `mediaRetries`（1–5 次，默认 3 次）、`imageConcurrency` 和 `videoConcurrency`（各 1–16，0 沿用作品并发）、`confirmBatch`、`confirmDelete` 和 `referenceLimit`（0 跟随模型）。任务上的 `autoRetry`、`retryLimit`、`nextRetryAt` 可用于显示退避进度。已生成媒体和待核账任务保留原任务处理。
+
 ## 团队空间
 
 以下接口均在 `/api` 下，使用登录 Cookie。`teamId`、`membershipId`、素材 ID 只用于定位；操作权限由服务端根据当前账号及其有效成员关系决定。成员不能访问其他团队或冒用所有者，待处理邀请不授予读取权限。

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -31,6 +32,16 @@ func dramaDispatchPool(kind string) string {
 		return dramaPoolRender
 	}
 	return dramaPoolText
+}
+
+func (settings DramaSettings) poolLimit(pool string) int {
+	if pool == dramaPoolImage && settings.ImageConcurrency > 0 {
+		return settings.ImageConcurrency
+	}
+	if pool == dramaPoolVideo && settings.VideoConcurrency > 0 {
+		return settings.VideoConcurrency
+	}
+	return settings.Concurrency
 }
 
 // 作业优先级：作品级工作（圣经、分集规划、后出现设定补全、参考图）在前；单集工作先按集号排，前面的集整体优先，
@@ -144,6 +155,9 @@ func (s *Service) dramaDispatchWaits(p *model.DramaProduction, snapshot *dramaDi
 	for _, job := range queued {
 		pool := dramaDispatchPool(job.Kind)
 		ahead[job.ID] = seen[pool]
+		if job.NextRetryAt != nil && time.Now().Before(*job.NextRetryAt) {
+			waits[job.ID] = fmt.Sprintf("自动重试 %d/%d，等待退避", job.AutoRetry, job.RetryLimit)
+		}
 		if p.Status != model.DramaStatusRunning && !job.RunWhilePaused && job.Kind != model.DramaJobCompose {
 			waits[job.ID] = productionWait
 		}
@@ -173,14 +187,15 @@ func (s *Service) dramaDispatchWaits(p *model.DramaProduction, snapshot *dramaDi
 			return fmt.Sprintf("等待账号空位：同时排队或运行的任务已达 %d 个上限（含画布等其他任务），有任务完成后自动提交", limit)
 		}
 		pool := dramaDispatchPool(job.Kind)
-		if settings.Concurrency-running[pool] > position {
+		poolLimit := settings.poolLimit(pool)
+		if poolLimit-running[pool] > position {
 			return ""
 		}
 		label := dramaPoolLabels[pool]
 		if position == 0 {
-			return fmt.Sprintf("等待作品空位：%s同时生成 %d 个已满，完成一个后提交", label, settings.Concurrency)
+			return fmt.Sprintf("等待作品空位：%s同时生成 %d 个已满，完成一个后提交", label, poolLimit)
 		}
-		return fmt.Sprintf("等待作品空位：%s同时生成 %d 个已满，前面还有 %d 项排队", label, settings.Concurrency, position)
+		return fmt.Sprintf("等待作品空位：%s同时生成 %d 个已满，前面还有 %d 项排队", label, poolLimit, position)
 	}, nil
 }
 

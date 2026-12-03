@@ -154,9 +154,18 @@ func segmentVideoChoice(segment model.DramaSegment, fallback DramaModelChoice) D
 type dramaResourceLookup func(string) (*model.Resource, error)
 
 type dramaSegmentPreparation struct {
-	videoProfile func(DramaModelChoice) (dramaVideoProfile, error)
-	resource     dramaResourceLookup
-	speakerIndex *production.CastIndex
+	referencesOnly bool
+	videoProfile   func(DramaModelChoice) (dramaVideoProfile, error)
+	resource       dramaResourceLookup
+	speakerIndex   *production.CastIndex
+}
+
+func (d dramaSegmentDraft) requestSeconds(settings DramaSettings, model production.DurationOptions) (int, error) {
+	limits := settings.Storyboard.SegmentLimits(model)
+	if d.passthrough {
+		limits = production.SegmentLimits{}
+	}
+	return limits.RequestSeconds(d.view.DurationMs, model)
 }
 
 func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
@@ -182,7 +191,7 @@ func (preparation dramaSegmentPreparation) prepare(settings DramaSettings, draft
 	if draft.view.DurationMs > int64(request.MaxVideoSeconds)*1000 {
 		return request, nil, nil, errors.New("剧情段超过所选视频模型的时长上限，请调整分镜时长或重新改编")
 	}
-	request.Seconds, err = settings.Storyboard.SegmentLimits(profile.Durations).RequestSeconds(draft.view.DurationMs, profile.Durations)
+	request.Seconds, err = draft.requestSeconds(settings, profile.Durations)
 	if err != nil {
 		return request, nil, nil, err
 	}
@@ -248,8 +257,7 @@ func (preparation dramaSegmentPreparation) prepare(settings DramaSettings, draft
 	if request.Operation == "text_to_video" {
 		capacity = 0
 	}
-	// 自动取参考图时按“每段最多参考图”收紧，人物排在最前，优先保证角色一致；手动指定的段只受模型上限约束。
-	settingLimited := draft.view.ReferenceMode != "custom" && settings.ReferenceLimit > 0 && settings.ReferenceLimit < capacity
+	settingLimited := settings.ReferenceLimit > 0 && settings.ReferenceLimit < capacity
 	if settingLimited {
 		capacity = settings.ReferenceLimit
 	}
@@ -337,6 +345,9 @@ func (preparation dramaSegmentPreparation) prepare(settings DramaSettings, draft
 			request.Warning = err.Error()
 			return request, nil, nil, err
 		}
+	}
+	if preparation.referencesOnly {
+		return request, refs, nil, nil
 	}
 	audios, err := preparation.audioReferences(&request, profile, draft.shots, casts, len(refs) > 0, segment.AudioCastIDsJSON)
 	if err != nil {
@@ -602,6 +613,8 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		}
 		if queued.Revision == segment.Revision {
 			payload.PreviousWork = queued.PreviousWork
+		} else if job.AutoRetry > 0 {
+			return nil, true, nil
 		}
 	}
 	initial, _ := json.Marshal(payload)
@@ -654,6 +667,7 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		if draft.view.Index != segment.SegmentIndex {
 			continue
 		}
+		draft.passthrough = episode.Passthrough
 		request, refs, audios, err := r.s.prepareDramaSegment(r.settings, draft, *segment, previous, casts)
 		if err != nil {
 			return nil, false, err
@@ -694,7 +708,9 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 			return nil, true, nil
 		}
 		payload.Seconds = request.Seconds
-		if strings.TrimSpace(segment.VideoPromptOverride) == "" {
+		if episode.Passthrough {
+			payload.ContentDurationMs = draft.view.DurationMs
+		} else if strings.TrimSpace(segment.VideoPromptOverride) == "" {
 			payload.ContentDurationMs = segment.PromptContentDurationMs
 		}
 		encoded, _ := json.Marshal(payload)
