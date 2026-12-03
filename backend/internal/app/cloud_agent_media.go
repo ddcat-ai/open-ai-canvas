@@ -64,9 +64,9 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 	}
 	return map[string]any{
 		"source": catalog.Source, "models": items, "intent": intent,
-		"pricingUnit": "credits",
-		"pricingScale": CreditScale,
-		"pricingGuidance": "所有价格字段 unitPriceMicrocredits 和 Token 单价均为微积分；1 积分 = 1,000,000 微积分。优先使用每个价格档的 priceCredits，不要自行猜测或移动小数点。报价、预算和用户回复统一使用 priceCredits / 积分。",
+		"pricingUnit":        "credits",
+		"pricingScale":       CreditScale,
+		"pricingGuidance":    "所有价格字段 unitPriceMicrocredits 和 Token 单价均为微积分；1 积分 = 1,000,000 微积分。优先使用每个价格档的 priceCredits，不要自行猜测或移动小数点。报价、预算和用户回复统一使用 priceCredits / 积分。",
 		"generationGuidance": "复制 generationArguments，补 prompt 和 referenceNodeIds 即可；续用草稿传 nodeId，新节点 ID/标题/连线交执行器。规格默认省略；用户本轮要求改变时传支持值与 configurationChange，其他已有配置继承。不要传 parameters、binding、count 或 image_to_image。",
 	}, nil
 }
@@ -102,7 +102,6 @@ func cloudAgentChannelPriceTiersWithCredits(tiers []PublicChannelModelPriceTier)
 	}
 	return result
 }
-
 
 // Resolve actual canvas resources before filtering the shared catalog. Counts
 // supplied by the model must not replace resource ownership/readiness checks.
