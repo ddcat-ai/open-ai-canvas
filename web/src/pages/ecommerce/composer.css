@@ -364,6 +364,35 @@
 .ecs-product-slot .commerce-reference-item:is(:hover, :focus-within) .commerce-reference-remove {
     opacity: 1;
 }
+.ecs-product-slot .commerce-reference-role-select {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 1;
+    width: 100%;
+    height: 20px;
+    padding: 0 4px;
+    border: 0;
+    background: rgba(16, 16, 20, 0.72);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: center;
+    text-align-last: center;
+    cursor: pointer;
+    appearance: none;
+}
+.ecs-product-slot .commerce-reference-role-select:hover:not(:disabled) {
+    background: rgba(16, 16, 20, 0.86);
+}
+.ecs-product-slot .commerce-reference-role-select:focus-visible {
+    outline: 2px solid var(--control-focus-ring);
+    outline-offset: -2px;
+}
+.ecs-product-slot .commerce-reference-role-select option {
+    background: var(--user-surface);
+    color: var(--user-ink);
+}
 .ecs-product-slot :is(.commerce-reference-status, .commerce-reference-error) {
     margin: var(--space-2) 0 0;
     font-size: var(--fs-caption);

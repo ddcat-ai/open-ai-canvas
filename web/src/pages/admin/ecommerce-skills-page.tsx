@@ -128,8 +128,8 @@ export default function EcommerceSkillsPage() {
                 </Typography.Text>
             </Space>
             <Alert type="info" showIcon message="安装后默认启用，Agent 从全部已启用 Skills 中分析匹配，每轮按需调用最多 8 项。GitHub 安装自动跟随来源分支更新；已提交任务保留当时的技能快照。" />
-            <Space wrap>
-                <Input.Search allowClear placeholder="搜索技能、用途或来源" value={search} onChange={(event) => setSearch(event.target.value)} style={{ width: 300 }} />
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, width: "100%", minWidth: 0 }}>
+                <Input.Search allowClear placeholder="搜索技能、用途或来源" value={search} onChange={(event) => setSearch(event.target.value)} style={{ width: 300, minWidth: 0, maxWidth: "100%", flex: "0 1 300px" }} />
                 <Select
                     aria-label="技能来源"
                     value={origin}
@@ -152,7 +152,7 @@ export default function EcommerceSkillsPage() {
                         { value: "disabled", label: "已关闭" },
                     ]}
                 />
-            </Space>
+            </div>
             <AdminDataTable<EcommerceManagedSkill>
                 table={{
                     rowKey: "id",
