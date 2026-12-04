@@ -296,6 +296,41 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialRequestyChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "requesty-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "requesty-chat" || provider.BaseURL != "https://router.requesty.ai" || provider.Auth.Type != "bearer" {
+		t.Fatalf("Requesty provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "requesty-chat.yingce-plugin", "requesty-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "openai/gpt-4o-mini",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "openai/gpt-4o-mini" {
+		t.Fatalf("Requesty request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"requesty ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "requesty ok" {
+		t.Fatalf("Requesty response = %#v", result)
+	}
+}
+
 func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
 	if err != nil {
