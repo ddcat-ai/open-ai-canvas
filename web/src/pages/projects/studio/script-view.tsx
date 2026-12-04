@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { App, Button } from "antd";
+import { Button } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertTriangle, ArrowDownToLine, ArrowUpToLine, BookOpen, BookOpenText, CheckCircle2, Clapperboard, MessageCircle, PanelRightClose, PanelRightOpen, Pencil, PenLine, Quote, ScanSearch, Trash2 } from "lucide-react";
 
@@ -76,27 +76,11 @@ export function ScriptView({
 }) {
     const [processOpen, setProcessOpen] = useState(false);
     const [editingChapterId, setEditingChapterId] = useState("");
-    const { modal } = App.useApp();
     const { episode, shots, chapters } = detail;
     const format = sourceFormatOf(episode.sourceFormat);
     const [sourceOpen, setSourceOpen] = useState(true);
     const current = shots.find((shot) => shot.id === currentId);
     const scenes = useMemo(() => groupScenes(shots), [shots]);
-    const segmentSizes = useMemo(() => {
-        const sizes = new Map<number, number>();
-        for (const shot of shots) sizes.set(shot.segmentIndex, (sizes.get(shot.segmentIndex) || 0) + 1);
-        return sizes;
-    }, [shots]);
-    const confirmDelete = (shot: DramaShot) =>
-        modal.confirm({
-            title: `删除镜头 ${String(shot.position + 1).padStart(2, "0")}？`,
-            content: shot.dialogue ? `这个镜头的台词“${shot.dialogue}”会一起删除，本段视频提示词与视频标记过期。` : "本段视频提示词与视频会标记过期，需要重新撰写和生成。",
-            okText: "删除",
-            okButtonProps: { danger: true },
-            cancelText: "取消",
-            centered: true,
-            onOk: () => onDeleteShot(shot),
-        });
 
     return (
         <div className={`drama-scriptv ${sourceOpen ? "" : "is-source-hidden"}`}>
@@ -114,7 +98,7 @@ export function ScriptView({
                                 </Button>
                             ) : null}
                             <Button size="small" type="text" icon={<PenLine className="size-3.5" />} disabled={busy} onClick={onRescript}>
-                                重新改编
+                                {episode.passthrough ? "从原表重新导入" : "重新改编"}
                             </Button>
                             <Tooltip title={sourceOpen ? "收起原文" : "对照原文"}>
                                 <Button
@@ -182,7 +166,7 @@ export function ScriptView({
                                             if (event.key === "Enter" && event.target === event.currentTarget) onCurrent(shot.id);
                                         }}
                                     >
-                                        <span className="drama-screenplay-index">{String(shot.position + 1).padStart(2, "0")}</span>
+                                        <span className="drama-screenplay-index">{shot.sourceNumber || String(shot.position + 1).padStart(2, "0")}</span>
                                         <div className="min-w-0">
                                             {shot.id === currentId ? null : (
                                                 <span className="drama-screenplay-edit" aria-hidden>
@@ -216,11 +200,9 @@ export function ScriptView({
                                                             与小影讨论
                                                         </Button>
                                                         <span className="flex-1" />
-                                                        <Tooltip title={(segmentSizes.get(shot.segmentIndex) || 0) <= 1 ? "这是本剧情段唯一的镜头，删除会改变分段；可以改写内容或重新改编本集" : ""}>
-                                                            <Button size="small" danger type="text" icon={<Trash2 className="size-3.5" />} disabled={busy || (segmentSizes.get(shot.segmentIndex) || 0) <= 1} onClick={() => confirmDelete(shot)}>
-                                                                删除镜头
-                                                            </Button>
-                                                        </Tooltip>
+                                                        <Button size="small" danger type="text" icon={<Trash2 className="size-3.5" />} disabled={busy} onClick={() => onDeleteShot(shot)}>
+                                                            删除镜头
+                                                        </Button>
                                                     </div>
                                                 </div>
                                             ) : (
@@ -257,6 +239,7 @@ export function ScriptView({
                 projectId={projectId}
                 episodeId={episode.id}
                 episodeFormat={format}
+                passthrough={episode.passthrough}
                 chapter={chapters.find((chapter) => chapter.id === editingChapterId)}
                 onClose={() => setEditingChapterId("")}
                 onSaved={(rescript) => {

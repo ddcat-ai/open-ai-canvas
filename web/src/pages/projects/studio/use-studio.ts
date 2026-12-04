@@ -27,6 +27,7 @@ export function useDramaSummary(projectId: string) {
 
 function episodePollInterval(detail: DramaEpisodeDetail | undefined, active: boolean) {
     if (!detail) return false;
+    if (detail.shots.some((shot) => shot.deleteAfter)) return 1_000;
     if (detail.composeJob?.status === "queued" || detail.composeJob?.status === "running" || detail.jobs.some((job) => job.status === "running")) return 2_500;
     if (!active && !detail.episode.rewriteReviewRequired) return false;
     return detail.jobs.length || detail.segments.some((segment) => segment.promptStatus === "queued" || segment.promptStatus === "running" || segment.videoStatus === "queued" || segment.videoStatus === "running") ? 2_500 : false;

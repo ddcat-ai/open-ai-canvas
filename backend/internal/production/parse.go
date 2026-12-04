@@ -168,6 +168,8 @@ type PlannedEpisode struct {
 }
 
 type ScriptShot struct {
+	SourceNumber    string   `json:"sourceNumber,omitempty"`
+	SourceSegment   string   `json:"segment,omitempty"`
 	Scene           string   `json:"scene"`
 	SceneCastID     string   `json:"-"`
 	Characters      []string `json:"characters"`

@@ -450,13 +450,16 @@ class UpgradeTest(unittest.TestCase):
             report = UPGRADE.backup_project(args)
         return Path(args.destination), inventory, report
 
-    def rehearsal(self, *, mode="success", major=16, legacy=True):
+    def rehearsal(self, *, mode="success", major=16, legacy=True, source_version=119):
+        source_yingce = 7 if source_version == 128 else 5
         inventory = self.prepared_inventory(major=major, legacy=legacy)
         if mode != "old-mirror-ledger":
             inventory["database"]["ledger"] += [
                 {"version": 72, "name": "subscription_plans", "checksum": "sha256:mirror-subscription-plans-v55", "applied_at": "2026-11-08T00:00:00Z"},
                 {"version": 119, "name": "cloud_agent_history_archives", "checksum": "sha256:cloud-agent-history-archives-v110-20261123", "applied_at": "2026-11-27T00:00:00Z"},
             ]
+        if source_version == 128:
+            inventory["database"]["ledger"].append({"version": 128, "name": "creative_mcp_market_templates", "checksum": "sha256:creative-mcp-market-templates-v119", "applied_at": "2026-12-01T00:00:00Z"})
         backup, previous, _ = self.backup(inventory=inventory)
         self.calls.clear()
         private_env = self.base / "custom.env"
@@ -475,7 +478,7 @@ class UpgradeTest(unittest.TestCase):
         after = copy.deepcopy(before)
         after["ledger"] += [
             {"version": version, "name": "new-" + str(version), "checksum": "new-hash",
-             "applied_at": "2026-10-14T00:00:00Z"} for version in range(120, 129)
+             "applied_at": "2026-10-14T00:00:00Z"} for version in range(source_version + 1, 130)
         ]
         if mode == "restore-changed":
             before["businessDigests"]["users"]["hash"] = "changed"
@@ -508,14 +511,14 @@ class UpgradeTest(unittest.TestCase):
                 self.assertEqual(arguments[0], "run")
                 if arguments[-1] == "status":
                     return json.dumps({
-                        "current": 40 if mode == "old-mirror-ledger" else 119,
-                        "expected": 128, "yingceCurrent": 0 if mode == "old-mirror-ledger" else 5,
-                        "yingceExpected": 5, "ready": False,
+                        "current": 40 if mode == "old-mirror-ledger" else source_version,
+                        "expected": 129, "yingceCurrent": 0 if mode == "old-mirror-ledger" else source_yingce,
+                        "yingceExpected": 7, "ready": False,
                     }).encode()
                 if arguments[-1] == "verify":
                     return json.dumps({
-                        "current": 128, "expected": 128, "ready": mode != "not-ready",
-                        "yingceCurrent": 4 if mode == "wrong-yingce-version" else 5, "yingceExpected": 5,
+                        "current": 129, "expected": 129, "ready": mode != "not-ready",
+                        "yingceCurrent": 4 if mode == "wrong-yingce-version" else 7, "yingceExpected": 7,
                     }).encode()
                 return b""
             if command[1:3] == ["volume", "ls"]:
@@ -564,7 +567,7 @@ class UpgradeTest(unittest.TestCase):
              patch.object(UPGRADE, "source_identity", return_value={"version": expected_version, "sourceCommit": SOURCE_COMMIT}), \
              patch.object(UPGRADE.uuid, "uuid4", return_value=SimpleNamespace(hex="111111111111abcdef")), \
              patch.object(UPGRADE, "database_inventory", side_effect=[before, after]), \
-             patch.object(UPGRADE, "pg_query", side_effect=[json.dumps(["builtin-exa"]), json.dumps(seed_ids)]) as query:
+             patch.object(UPGRADE, "pg_query", side_effect=[json.dumps(["builtin-exa"]), json.dumps(seed_ids if source_version < 128 else ["builtin-exa"])]) as query:
             if mode == "success":
                 report = UPGRADE.rehearse(args)
             else:
@@ -696,6 +699,11 @@ class UpgradeTest(unittest.TestCase):
         report, _ = self.rehearsal(major=17, legacy=False)
         self.assertEqual(report["postgresMajor"], 17)
         self.assertEqual(report["serviceMapping"]["backend"], "backend")
+
+    def test_current_custom_ledger_preserves_existing_template_selection(self):
+        report, _ = self.rehearsal(source_version=128)
+        self.assertTrue(report["databaseRehearsalPassed"])
+        self.assertEqual(report["newMCPTemplates"], [])
 
     def test_old_mirror_ledger_remains_blocked_before_migration(self):
         report, restores = self.rehearsal(mode="old-mirror-ledger")

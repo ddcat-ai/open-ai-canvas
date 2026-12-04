@@ -1,4 +1,4 @@
-import { Coins, Gem, PanelLeftClose, PanelLeftOpen, UserPlus } from "lucide-react";
+import { ChevronRight, Coins, Gem, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
@@ -19,7 +19,7 @@ import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
 import { teamCredits, teamIdFromPath } from "@/lib/team-query-keys";
-import { openTeamInvitations } from "./team-invitation-center";
+import { TeamInvitationTrigger } from "./team-invitation-center";
 import { openSpaceDirectory } from "./team-space-directory";
 
 export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
@@ -40,9 +40,15 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
     const data = overview.isError ? undefined : overview.data;
     const scopedCredit = data?.spaces.find((space) => space.teamId === teamId);
     const spaceCredit = teamId ? scopedCredit : data?.personal;
-    const spaceBalance = spaceCredit ? teamCredits(spaceCredit.availableMicrocredits) : "—";
+    const spaceBalance = spaceCredit ? teamCredits(spaceCredit.availableMicrocredits, 2) : "—";
     const spaceTitle = teamId ? "本空间积分" : "个人积分";
-    const teamTotal = !teamId && data?.spaces.length ? `团队 ${teamCredits(data.spaces.reduce((sum, space) => sum + space.availableMicrocredits, 0))}` : "";
+    const teamTotal =
+        !teamId && data?.spaces.length
+            ? `团队 ${teamCredits(
+                  data.spaces.reduce((sum, space) => sum + space.availableMicrocredits, 0),
+                  2,
+              )}`
+            : "";
     const spaceLabel = [spaceTitle, spaceBalance, teamTotal].filter(Boolean).join(" ") + "，查看各空间额度";
     const sectionKey = workspacePageTitleKey(pathname);
     const pageTitle = teamId ? scopedCredit?.name || "团队空间" : pathname === "/teams" ? "公司与团队" : sectionKey ? t(sectionKey) : brandName;
@@ -52,15 +58,17 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
 
     return (
         <header className="app-workspace-topbar">
-            <button type="button" className="app-workspace-mobile-menu app-workspace-topbar-icon-button" aria-label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")} onClick={onToggleSidebar}>
+            <button type="button" className="app-workspace-mobile-menu app-workspace-topbar-icon-button" aria-expanded={sidebarOpen} aria-label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")} onClick={onToggleSidebar}>
                 {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
             </button>
             <nav className="app-workspace-topbar-breadcrumb" aria-label={t("shell.breadcrumb")}>
                 <Link to="/" className="font-medium text-foreground/65 transition-colors hover:text-foreground">
                     {brandName}
                 </Link>
-                <span aria-hidden="true">/</span>
-                <span className="truncate font-medium text-foreground">{pageTitle}</span>
+                <ChevronRight aria-hidden />
+                <span className="truncate" aria-current="page">
+                    {pageTitle}
+                </span>
             </nav>
             <WorkspaceTopBarExtensionSlot />
             <div className="app-workspace-topbar-actions">
@@ -74,7 +82,13 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                                 {teamTotal ? <small>{teamTotal}</small> : null}
                             </button>
                         ) : (
-                            <button type="button" className="app-workspace-topbar-balance" aria-label={t("shell.openCreditsHistory", { balance })} title={t("shell.openCreditsHistory", { balance })} onClick={() => openWorkspaceWallet({ tab: "history", balance: true })}>
+                            <button
+                                type="button"
+                                className="app-workspace-topbar-balance"
+                                aria-label={t("shell.openCreditsHistory", { balance })}
+                                title={t("shell.openCreditsHistory", { balance })}
+                                onClick={() => openWorkspaceWallet({ tab: "history", balance: true })}
+                            >
                                 <BalanceMark aria-hidden="true" />
                                 <strong>{balance}</strong>
                             </button>
@@ -97,15 +111,13 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                         {billingCopy?.creditsMarketBadgeEnabled ? <em>{t("shell.creditsMarketBadge")}</em> : null}
                     </button>
                 ) : null}
-                {user ? <TopbarFeedbackButton /> : null}
-                {user && teamsEnabled ? (
-                    <button type="button" className="app-workspace-topbar-icon-button" aria-label="团队邀请" title="团队邀请" onClick={openTeamInvitations}>
-                        <UserPlus aria-hidden="true" />
-                    </button>
-                ) : null}
-                {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
-                {!user ? <LanguageMenu /> : null}
-                <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} instant={instantThemeSwitch} aria-label={t("shell.toggleTheme")} />
+                <div className="app-workspace-topbar-utilities">
+                    {user ? <TopbarFeedbackButton /> : null}
+                    {user && teamsEnabled ? <TeamInvitationTrigger userId={user.id} /> : null}
+                    {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
+                    {!user ? <LanguageMenu /> : null}
+                    <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} instant={instantThemeSwitch} aria-label={t("shell.toggleTheme")} />
+                </div>
                 <WorkspaceAccountMenu />
             </div>
         </header>

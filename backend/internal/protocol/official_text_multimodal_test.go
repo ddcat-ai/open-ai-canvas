@@ -61,8 +61,8 @@ func TestOfficialTextMultimodalCompatibleProfiles(t *testing.T) {
 			})
 		}
 	}
-	if count != 28 {
-		t.Fatalf("compatible text profiles covered = %d, want 28 including MiMo Chat (Azure and audio-only ASR covered separately)", count)
+	if count != 29 {
+		t.Fatalf("compatible text profiles covered = %d, want 29 including MiMo Chat (Azure and audio-only ASR covered separately)", count)
 	}
 }
 

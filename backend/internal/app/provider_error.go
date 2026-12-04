@@ -15,11 +15,16 @@ const contentModerationRetryMessage = "内容审核未通过，请修改提示�
 
 // 只提取供应商明确返回的错误码和短消息，避免把完整响应或用户输入复制到调用日志。
 func providerFailureDetails(payload map[string]any) (string, string) {
-	candidates := make([]map[string]any, 0, 3)
-	for _, key := range []string{"error", "data"} {
-		if nested, ok := payload[key].(map[string]any); ok {
+	candidates := make([]map[string]any, 0, 4)
+	if nested, ok := payload["error"].(map[string]any); ok {
+		candidates = append(candidates, nested)
+	}
+	if data, ok := payload["data"].(map[string]any); ok {
+		// APIMart 等 {code:200,data:{status:"failed",error:{code,message}}} 信封把失败原因放在 data.error。
+		if nested, ok := data["error"].(map[string]any); ok {
 			candidates = append(candidates, nested)
 		}
+		candidates = append(candidates, data)
 	}
 	// 内层通常是供应商业务错误，外层 code 可能只是 HTTP 包装码。
 	candidates = append(candidates, payload)
@@ -30,8 +35,9 @@ func providerFailureDetails(payload map[string]any) (string, string) {
 			code = normalizedProviderErrorCode(candidate["code"])
 		}
 		if message == "" {
-			// NewAPI 等中转站的异步任务失败原因放在 data.fail_reason，外层 message 为空。
-			for _, key := range []string{"message", "msg", "fail_reason"} {
+			// NewAPI 等中转站的异步任务失败原因放在 data.fail_reason，外层 message 为空；
+			// WaveSpeed 把失败原因写成字符串 data.error。
+			for _, key := range []string{"message", "msg", "fail_reason", "error"} {
 				if message = strings.TrimSpace(stringField(candidate, key)); message != "" {
 					break
 				}
@@ -104,7 +110,7 @@ func providerBusinessFailure(payload map[string]any) (string, string, bool) {
 	code := strings.ToLower(strings.TrimSpace(fmt.Sprint(payload["code"])))
 	if code != "" && code != "0" &&
 		code != "success" && code != "succeeded" &&
-		code != "ok" && code != "<nil>" && !volcengineVisualSuccessEnvelope(code, payload) {
+		code != "ok" && code != "<nil>" && !httpStyleSuccessCode(code) && !volcengineVisualSuccessEnvelope(code, payload) {
 		code, message := providerFailureDetails(payload)
 		return code, message, true
 	}
@@ -120,6 +126,12 @@ func providerBusinessFailure(payload map[string]any) (string, string, bool) {
 	}
 
 	return "", "", false
+}
+
+// httpStyleSuccessCode 识别 APIMart、WaveSpeed 等把 HTTP 状态码写进信封的成功响应（code=200 等 2xx）。
+// 只接受三位数 2xx，2001 之类的供应商业务码仍按失败处理；失败终态由 data.status 另行识别。
+func httpStyleSuccessCode(code string) bool {
+	return len(code) == 3 && code[0] == '2' && code[1] >= '0' && code[1] <= '9' && code[2] >= '0' && code[2] <= '9'
 }
 
 // volcengineVisualSuccessEnvelope 识别火山视觉 OpenAPI（即梦等）的成功信封：code=10000 且 message=Success。
@@ -149,9 +161,12 @@ func normalizedProviderErrorCode(value any) string {
 		}
 	}
 	code = strings.TrimSpace(code)
-	// 外层 code=success 只是信封成功，失败终态在 data.status 里；它不能被记成错误码。
+	// 外层 code=success / 200 只是信封成功，失败终态在 data.status 里；它不能被记成错误码。
 	switch strings.ToLower(code) {
 	case "0", "success", "succeeded", "ok":
+		return ""
+	}
+	if httpStyleSuccessCode(code) {
 		return ""
 	}
 	return truncateRunes(code, 80)

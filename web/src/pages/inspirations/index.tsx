@@ -437,7 +437,7 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
                     ))}
                 </nav>
                 <div className="inspiration-hall-actions">
-                    <ListSearchInput placeholder="搜索灵感" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
+                    <ListSearchInput placeholder="搜索标题或提示词…" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
                     <Button
                         disabled={!hydrated}
                         type="text"

@@ -57,6 +57,9 @@ const (
 	columnCamera
 	columnDuration
 	columnTransition
+	columnNumber
+	columnSegment
+	columnVideo
 )
 
 // storyboardHeader 按表头关键字识别列；先判断台词类，避免“角色台词”被当成出场角色。
@@ -73,6 +76,12 @@ func storyboardHeader(cell string) storyboardColumn {
 	switch {
 	case value == "":
 		return columnIgnore
+	case value == "镜次" || value == "序号" || value == "shot" || has("镜号", "镜头编号", "分镜编号", "镜头号", "shotnumber", "sourcenumber", "shotno"):
+		return columnNumber
+	case has("段号", "分段", "剧情段", "segment"):
+		return columnSegment
+	case has("视频提示词", "段提示词", "videoprompt"):
+		return columnVideo
 	case has("台词", "对白", "对话", "dialogue", "line"):
 		return columnDialogue
 	case has("旁白", "画外音", "narration"):

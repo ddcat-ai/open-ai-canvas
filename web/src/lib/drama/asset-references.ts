@@ -11,7 +11,7 @@ export const DRAMA_ASSET_KIND_LABEL = {
 } as const;
 
 /** 展示名称与模型参考图编号分开，改名不会改变提示词的序列化协议。 */
-export function buildDramaPromptReferences(references: DramaSegmentReference[], castById: Map<string, DramaCast>): CanvasResourceReference[] {
+export function buildDramaPromptReferences(references: DramaSegmentReference[], castById: Map<string, DramaCast>, inline?: { attachmentsOnly: boolean }): CanvasResourceReference[] {
     const names = references.map((reference) => {
         const cast = castById.get(reference.castId);
         return cast ? `${cast.name}${cast.lookName ? ` · ${cast.lookName}` : ""}` : reference.name;
@@ -20,15 +20,16 @@ export function buildDramaPromptReferences(references: DramaSegmentReference[], 
         const resourceId = reference.resourceId || castById.get(reference.castId)?.imageResourceId;
         const name = names[index];
         const kindLabel = DRAMA_ASSET_KIND_LABEL[reference.kind];
+        const textOnly = !!inline && (!reference.sent || inline.attachmentsOnly);
         return {
             id: `drama-ref:${reference.castId || reference.resourceId}`,
             nodeId: "",
             kind: "image",
             label: reference.label,
-            displayLabel: `${reference.label} · ${name}`,
+            displayLabel: textOnly ? `${name} · ${reference.sent ? "附件" : "仅文字"}` : `${reference.label} · ${name}`,
             title: `${name} · ${kindLabel} · ${reference.label}${reference.sent ? "" : "（未附图）"}`,
             storageKey: resourceId ? `resource:${resourceId}` : undefined,
-            mentionToken: reference.label,
+            mentionToken: textOnly ? reference.name : reference.label,
             assetKind: reference.kind,
             assetKindLabel: kindLabel,
             active: true,

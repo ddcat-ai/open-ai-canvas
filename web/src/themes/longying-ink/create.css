@@ -50,7 +50,7 @@
         transition: none;
     }
 }
-:root[data-skin="longying-ink"] .app-user-workspace .creation-home .creation-mode-folder-button[aria-pressed="true"] {
+:root[data-skin="longying-ink"] .app-user-workspace .creation-home .creation-mode-pill[aria-pressed="true"] {
     font-weight: 600;
 }
 :root[data-skin="longying-ink"] .app-user-workspace .creation-home .creation-mode-card .creation-chat-composer {

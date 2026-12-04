@@ -591,7 +591,7 @@ export default function CreatePage() {
                                 (item) =>
                                     runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                         ...current,
-                                        status: "done" as const,
+                                        status: current.mode === "image" ? current.status : ("done" as const),
                                         content: current.mode === "video" ? t("create.status.videoGenerated") : current.mode === "audio" ? "语音已生成" : t("create.status.imageGenerated"),
                                         error: undefined,
                                         errorKind: undefined,
@@ -1246,7 +1246,6 @@ export default function CreatePage() {
                                     (item) =>
                                         runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                             ...current,
-                                            status: "done" as const,
                                             content: t("create.status.imageGenerated"),
                                             ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(current.resultUrls || []), ...resultUrls])) } : {}),
                                             ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(current.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
@@ -1256,21 +1255,31 @@ export default function CreatePage() {
                             { signal: requestLifecycle.signal },
                         );
                         const urls = runtime.generationTaskMaterializedUrls(materialized);
-                        if (!urls.length) throw new Error(t("create.page.imageResultUnavailable"));
-                        return urls;
+                        const storageKeys = runtime.generationTaskMaterializedStorageKeys(materialized);
+                        if (!urls.length && !storageKeys.length) throw new Error(t("create.page.imageResultUnavailable"));
+                        return { urls, storageKeys };
                     }),
                 );
-                const resultUrls = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
+                const results = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
+                const resultUrls = results.flatMap(({ urls }) => urls);
+                const resultStorageKeys = results.flatMap(({ storageKeys }) => storageKeys);
                 const resourceFailures = storedImages.filter((entry): entry is PromiseRejectedResult => entry.status === "rejected");
                 const failedCount = taskFailures.length + resourceFailures.length;
-                if (!resultUrls.length) {
-                    // 只要有一张图是“页面没跟上”而不是后端确认失败，就交给恢复监听继续跟进，而不是整条判失败。
-                    const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
-                    const reason = reasons.find((candidate) => !runtime.isGenerationTaskTerminalError(candidate)) ?? reasons[0];
+                const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
+                const interrupted = reasons.find((reason) => !runtime.isGenerationTaskTerminalError(reason));
+                if (interrupted || !results.length) {
+                    // 一张图连接中断时，已返回的图片也不能让整批任务提前结束。
+                    const reason = interrupted ?? reasons[0];
                     throw reason instanceof Error ? reason : new Error(t("create.page.noImageResult"));
                 }
-                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done: resultUrls.length, failed: failedCount }));
-                updateOriginAssistant((item) => ({ ...item, content: failedCount ? t("create.status.imagesPartiallyGenerated", { done: resultUrls.length, failed: failedCount }) : t("create.status.imageGenerated") }));
+                const done = resultStorageKeys.length || resultUrls.length;
+                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done, failed: failedCount }));
+                updateOriginAssistant((item) => ({
+                    ...item,
+                    content: failedCount ? t("create.status.imagesPartiallyGenerated", { done, failed: failedCount }) : t("create.status.imageGenerated"),
+                    ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(item.resultUrls || []), ...resultUrls])) } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(item.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
+                }));
             } else {
                 const result = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTask({
@@ -1693,10 +1702,18 @@ export default function CreatePage() {
         },
     };
 
+    const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+    const historyTrigger = (
+        <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
+            <History aria-hidden="true" />
+            <span>{t("create.history.title")}</span>
+        </button>
+    );
+
     return (
         <>
             <div className="creation-home relative flex h-full min-h-0 flex-col overflow-hidden">
-                <p role="status" aria-live="polite" className="mx-auto px-4 py-1 text-xs text-foreground/55">
+                <p role="status" aria-live="polite" className={showHistorySyncBanner ? "relative z-10 mx-auto px-4 py-1 text-xs text-foreground/55" : "sr-only"}>
                     <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
                     {historySync.message ? <span> · {historySync.message}</span> : null}
                     {historySync.phase === "error" ? (
@@ -1707,7 +1724,7 @@ export default function CreatePage() {
                     <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
                 </p>
                 {conversationStorageError ? (
-                    <p role="status" className="mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
+                    <p role="status" className="relative z-10 mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
                         本地历史读取失败，当前会话仍保留。 {conversationStorageError}{" "}
                         <button
                             type="button"
@@ -1751,22 +1768,19 @@ export default function CreatePage() {
                                 </motion.div>
                             ) : null}
                         </AnimatePresence>
-                        <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar">
+                        <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar relative z-10">
                             <section ref={launchpadRef} className="creation-launchpad" aria-label={t("create.page.launchpadLabel")}>
                                 <header className="creation-start-heading">
                                     <div>
                                         <h1>{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
                                         <p>{t("create.page.subheading")}</p>
                                     </div>
-                                    <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
-                                        <History aria-hidden="true" />
-                                        <span>{t("create.history.title")}</span>
-                                    </button>
                                 </header>
                                 <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
                                     <CreationModeCard
                                         mode={mode}
                                         agentActive={agentMode}
+                                        headerAction={historyTrigger}
                                         onAgentSelect={() => setAgentMode(true)}
                                         onModeChange={(next) => {
                                             setAgentMode(false);

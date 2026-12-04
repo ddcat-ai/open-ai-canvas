@@ -30,12 +30,12 @@ export function TeamSpaceSwitcher({ collapsed, onNavigate }: { collapsed: boolea
             }}
         >
             <span className="space-directory-icon">
-                <Icon aria-hidden />
+                <Icon strokeWidth={1.65} aria-hidden />
             </span>
             {!collapsed ? (
                 <>
-                    <span className="truncate font-semibold">{label}</span>
-                    <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="truncate font-medium">{label}</span>
+                    <ChevronsUpDown className="ml-auto size-3.5 shrink-0 opacity-45" strokeWidth={1.65} aria-hidden />
                 </>
             ) : null}
         </button>

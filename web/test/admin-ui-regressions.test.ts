@@ -363,7 +363,7 @@ test("banner announcement editor keeps title styles through edit, save and statu
     expect(panel).toContain("<AdminModal");
     expect(panel).not.toContain("<Modal");
     // 非表单控件不能放进 Form.Item（会被注入 value/onChange/ref）。
-    expect(panel).toContain("<BannerNoticePreview runs={titleRuns} hasLink={Boolean(linkValue?.trim())} noticeType={noticeType} />");
+    expect(panel).toContain("<BannerNoticePreview runs={titleRuns} hasLink={Boolean(linkValue?.trim())} noticeType={noticeType} endsAt={endDate?.isValid() ? endDate.toISOString() : null} />");
     // 通知类型在后台要有独立入口；emoji 图标不设独立字段，经编辑器「图标」按钮插入。
     expect(panel).toContain("<BannerNoticeTypeSelector");
     expect(panel).not.toContain("BannerNoticeIconPicker");

@@ -104,6 +104,25 @@ describe("首页创作：页面没跟上 ≠ 生成失败", () => {
         expect(messageOf(reconcileCreationTaskMessages(runtime, source, [first, second]))).toMatchObject({ status: "done", resultStorageKeys: ["resource:a"], content: "1 张图片已生成，1 张失败" });
     });
 
+    test("批量生成中单张先完成不会提前结束消息，慢任务结果随后合并", () => {
+        const source = conversations(assistant({ mode: "image", status: "pending", taskIds: ["task-a", "task-b"] }));
+        const first = task({ id: "task-a", type: "canvas_image", status: "succeeded", creationResultStorageKeys: ["resource:a"], clientContext: { conversationId: "conversation-1", messageId: "assistant-1", batchIndex: 0, batchCount: 2 } });
+        const secondRunning = task({ id: "task-b", type: "canvas_image", status: "running", clientContext: { conversationId: "conversation-1", messageId: "assistant-1", batchIndex: 1, batchCount: 2 } });
+        const partial = reconcileCreationTaskMessages(runtime, source, [first, secondRunning]);
+        expect(messageOf(partial).status).toBe("pending");
+        expect(messageOf(partial).resultStorageKeys).toBeUndefined();
+
+        const second = { ...secondRunning, status: "succeeded" as const, creationResultStorageKeys: ["resource:b"] };
+        expect(messageOf(reconcileCreationTaskMessages(runtime, partial, [first, second]))).toMatchObject({ status: "done", resultStorageKeys: ["resource:a", "resource:b"] });
+    });
+
+    test("后完成任务汇总时保留之前已物化的结果", () => {
+        const source = conversations(assistant({ mode: "image", status: "pending", taskIds: ["task-a", "task-b"], resultStorageKeys: ["resource:a"] }));
+        const first = task({ id: "task-a", type: "canvas_image", status: "succeeded", clientContext: { conversationId: "conversation-1", messageId: "assistant-1", batchIndex: 0, batchCount: 2 } });
+        const second = task({ id: "task-b", type: "canvas_image", status: "succeeded", creationResultStorageKeys: ["resource:b"], clientContext: { conversationId: "conversation-1", messageId: "assistant-1", batchIndex: 1, batchCount: 2 } });
+        expect(messageOf(reconcileCreationTaskMessages(runtime, source, [first, second]))).toMatchObject({ status: "done", resultStorageKeys: ["resource:a", "resource:b"] });
+    });
+
     test("手动重新获取可以重算已完成但没有可预览结果的消息", () => {
         const source = conversations(assistant({ status: "done", content: "视频已生成" }));
         const snapshot = [task({ status: "succeeded", creationResultStorageKeys: ["resource:video-1"] })];

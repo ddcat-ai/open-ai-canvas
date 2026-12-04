@@ -22,6 +22,7 @@ type CanvasProjectSelectionToolbarProps = {
     onCreateReferenceGroup: () => void;
     onBatchConnect: () => void;
     onCompareImages?: () => void;
+    onCreateImageCollage?: () => void;
     onSendSelectionToAgent: () => void;
 };
 
@@ -38,6 +39,7 @@ export function CanvasProjectSelectionToolbar({
     onCreateReferenceGroup,
     onBatchConnect,
     onCompareImages,
+    onCreateImageCollage,
     onSendSelectionToAgent,
 }: CanvasProjectSelectionToolbarProps) {
     const { t } = useTranslation();
@@ -51,6 +53,7 @@ export function CanvasProjectSelectionToolbar({
         onCreateReferenceGroup,
         onBatchConnect,
         onCompareImages,
+        onCreateImageCollage,
         onSendSelectionToAgent,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 

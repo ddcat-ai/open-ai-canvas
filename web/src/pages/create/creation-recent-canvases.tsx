@@ -18,7 +18,7 @@ import { CreationStudioEntrypoints } from "./creation-studio-entrypoints";
 
 const RECENT_COUNT = 4;
 
-export function CreationRecentCanvases({ onRequireLogin }: { onRequireLogin: () => void }) {
+export function useRecentCanvases(onRequireLogin: () => void) {
     const { t } = useTranslation();
     const { message } = App.useApp();
     const navigate = useNavigate();
@@ -68,6 +68,23 @@ export function CreationRecentCanvases({ onRequireLogin }: { onRequireLogin: () 
             setCreating(false);
         }
     };
+
+    return {
+        userId,
+        sessionHydrated,
+        canvasHydrated,
+        recentQuery,
+        recentProjects,
+        loading,
+        creating,
+        preload,
+        createCanvas,
+    };
+}
+
+export function CreationRecentCanvases({ onRequireLogin }: { onRequireLogin: () => void }) {
+    const { t } = useTranslation();
+    const { userId, sessionHydrated, canvasHydrated, recentQuery, recentProjects, loading, creating, preload, createCanvas } = useRecentCanvases(onRequireLogin);
 
     return (
         <>

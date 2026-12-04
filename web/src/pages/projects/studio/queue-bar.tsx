@@ -125,6 +125,13 @@ export function QueueBar({ projectId, summary, onOpenInbox, onJump }: { projectI
                                         <span className="drama-job-kind">{JOB_KIND_LABEL[job.kind]}</span>
                                         <span className="drama-job-label" title={job.providerStage ? `${job.label} · ${job.providerStage}` : job.label}>
                                             {job.label}
+                                            {!!job.autoRetry && (
+                                                <span className="drama-job-progress">
+                                                    {" "}
+                                                    · 自动重试 {job.autoRetry}/{job.retryLimit}
+                                                    {job.status === "failed" ? " · 待处理" : job.nextRetryAt && status === "queued" ? ` · ${new Date(job.nextRetryAt).toLocaleTimeString()} 后可提交` : ""}
+                                                </span>
+                                            )}
                                             {status === "running" ? <span className="drama-job-progress"> · {formatDramaJobActivity(job)}</span> : null}
                                         </span>
                                         {job.error && (status === "failed" || status === "queued") ? (

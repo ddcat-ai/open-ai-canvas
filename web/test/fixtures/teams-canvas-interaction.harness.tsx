@@ -21,6 +21,7 @@ for (const [key, value] of Object.entries({
     SVGElement: dom.SVGElement,
     ResizeObserver: dom.ResizeObserver,
     getComputedStyle: dom.getComputedStyle.bind(dom),
+    __APP_VERSION__: "test",
     IS_REACT_ACT_ENVIRONMENT: true,
 })) {
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -33,7 +34,9 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { createMemoryRouter, RouterProvider } = await import("react-router");
 const { apiClient } = await import("@/services/api/request");
 const { AssetsBatchBar } = await import("@/pages/assets/asset-library-panels");
+const { TeamInvitationCenter } = await import("@/components/layout/team-invitation-center");
 const { PersonalSpaceCreditOverview, TeamSpaceDirectoryHost, openSpaceDirectory } = await import("@/components/layout/team-space-directory");
+const { WorkspaceTopBar } = await import("@/components/layout/workspace-top-bar");
 const { useUserStore, defaultFeatureAvailability } = await import("@/stores/use-user-store");
 const originalAdapter = apiClient.defaults.adapter;
 afterAll(() => {
@@ -157,5 +160,109 @@ test("the actual personal asset batch toolbar exposes sharing for all selected i
     } finally {
         await act(async () => root.unmount());
         host.remove();
+    }
+});
+
+test("the workspace invitation dot tracks pending invitations for the signed-in account", async () => {
+    const original = useUserStore.getState();
+    const user = { id: "invitee", username: "invitee", displayName: "受邀人", role: "user" as const, status: "active" as const };
+    const features = { ...defaultFeatureAvailability, teamsEnabled: true, creditsEnabled: false };
+    useUserStore.setState({ user, features });
+    const invitation = {
+        role: "member",
+        status: "pending",
+        inviterName: "管理员",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    let pending = [
+        { ...invitation, id: "invitation-a", teamId: "team-a", teamName: "星河" },
+        { ...invitation, id: "invitation-b", teamId: "team-b", teamName: "南岸" },
+    ];
+    let inboxReads = 0;
+    apiClient.defaults.adapter = async (config) => {
+        let data: unknown = { unreadCount: 0, announcements: [] };
+        if (config.url === "/team-invitations") {
+            inboxReads++;
+            data = useUserStore.getState().user?.id === user.id ? pending : [];
+        }
+        if (config.url === "/team-invitations/invitation-a/reject") {
+            data = { ...pending[0], status: "rejected" };
+            pending = pending.filter(({ id }) => id !== "invitation-a");
+        }
+        if (config.url === "/team-invitations/invitation-b/accept") {
+            data = { ...pending[0], status: "accepted" };
+            pending = [];
+        }
+        return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data } };
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function WorkspaceHeader() {
+        const userId = useUserStore((state) => state.user?.id);
+        return (
+            <>
+                <WorkspaceTopBar sidebarOpen={false} onToggleSidebar={() => {}} />
+                <TeamInvitationCenter key={userId} />
+            </>
+        );
+    }
+    const router = createMemoryRouter([{ path: "/", element: <WorkspaceHeader /> }]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const settle = () =>
+        act(async () => {
+            await Bun.sleep(35);
+        });
+    const getTrigger = () => host.querySelector<HTMLButtonElement>('button[title="团队邀请"]')!;
+    const getDialog = () => document.querySelector('[role="dialog"]')!;
+    const getAction = (teamName: string, action: string) => {
+        const row = Array.from(getDialog().querySelectorAll("article")).find((article) => article.querySelector("strong")?.textContent === teamName);
+        return Array.from(row!.querySelectorAll("button")).find((button) => button.textContent?.replace(/\s/g, "") === action)!;
+    };
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <App>
+                        <RouterProvider router={router} />
+                    </App>
+                </QueryClientProvider>,
+            ),
+        );
+        await settle();
+        expect(getTrigger().getAttribute("aria-label")).toBe("团队邀请，2 个待处理邀请");
+        expect(getTrigger().querySelector(".bg-red-500")).not.toBeNull();
+        expect(inboxReads).toBe(1);
+
+        await act(async () => getTrigger().click());
+        await settle();
+        expect(getDialog().textContent).toContain("星河");
+        await act(async () => getAction("星河", "拒绝").click());
+        await settle();
+        expect(getTrigger().getAttribute("aria-label")).toBe("团队邀请，1 个待处理邀请");
+
+        await act(async () => useUserStore.setState({ user: { ...user, id: "another-user" }, features }));
+        await settle();
+        expect(getTrigger().getAttribute("aria-label")).toBe("团队邀请");
+        expect(getTrigger().querySelector(".bg-red-500")).toBeNull();
+
+        await act(async () => useUserStore.setState({ user, features }));
+        await settle();
+        expect(getTrigger().getAttribute("aria-label")).toBe("团队邀请，1 个待处理邀请");
+        await act(async () => getTrigger().click());
+        await settle();
+        await act(async () => getAction("南岸", "接受邀请").click());
+        await settle();
+        expect(getDialog().textContent).toContain("暂无待处理邀请");
+        expect(getTrigger().getAttribute("aria-label")).toBe("团队邀请");
+        expect(getTrigger().querySelector(".bg-red-500")).toBeNull();
+        expect(inboxReads).toBe(4);
+    } finally {
+        await act(async () => root.unmount());
+        router.dispose();
+        client.clear();
+        host.remove();
+        useUserStore.setState(original);
+        apiClient.defaults.adapter = originalAdapter;
     }
 });

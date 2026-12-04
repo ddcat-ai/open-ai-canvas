@@ -661,22 +661,23 @@ def rehearse(args):
         original_version = report["before"]["current"]
         original_identities = {row["version"]: (row["name"], row["checksum"]) for row in original_ledger}
         require(
-            original_version == 119 and report["before"].get("yingceCurrent") == 5
+            (original_version, report["before"].get("yingceCurrent")) in {(119, 5), (128, 7)}
+            and (original_version < 128 or original_identities.get(128) == ("creative_mcp_market_templates", "sha256:creative-mcp-market-templates-v119"))
             and original_identities.get(72) == ("subscription_plans", "sha256:mirror-subscription-plans-v55")
             and original_identities.get(119) == ("cloud_agent_history_archives", "sha256:cloud-agent-history-archives-v110-20261123"),
-            "This rehearsal accepts the released fused 119/5 ledger. Old-site ledger conversion and feature review require a separate rehearsal",
+            "This rehearsal accepts the released fused 119/5 and 128/7 ledgers. Old-site ledger conversion and feature review require a separate rehearsal",
         )
         # Migration 128 may insert four templates. Compare every existing row,
         # including local overrides using the same IDs as the built-in templates.
         seed_ids = {"builtin-exa", "builtin-va-collections", "builtin-brollvia", "builtin-mapbox"}
         existing_ids = set(json.loads(pg_query(pg, "SELECT COALESCE(json_agg(id), '[]'::json) FROM mcp_server_templates")))
-        new_templates = sorted(seed_ids - existing_ids)
+        new_templates = sorted(seed_ids - existing_ids) if original_version < 128 else []
         compose("run", "--rm", "--no-deps", names["migrate"], "up")
         report["after"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "verify"))
         require(CONFIG_CHECK.validate_schema_status(report["after"])["state"] == "ready",
                 "Migrated ledgers do not match the custom release manifest")
         current_ids = set(json.loads(pg_query(pg, "SELECT COALESCE(json_agg(id), '[]'::json) FROM mcp_server_templates")))
-        require(current_ids == existing_ids | seed_ids, "Unexpected MCP template changes after migration")
+        require(current_ids == existing_ids | set(new_templates), "Unexpected MCP template changes after migration")
         after = database_inventory(pg, previous["database"]["businessDigests"], new_templates)
         retained_ledger = [row for row in after["ledger"] if row["version"] <= original_version]
         require(retained_ledger == original_ledger, "Migration rewrote a published ledger record")

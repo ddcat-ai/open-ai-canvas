@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useOutletContext } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Input, Select, Table } from "antd";
-import { PageHeader } from "@/components/layout/workspace-page";
+import { PageHeader, WorkspacePage } from "@/components/layout/workspace-page";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { parseTeamCreditAmount, teamCredits, teamKeys } from "@/lib/team-query-keys";
 import { getTeamLedger, getTeamWallet, listTeamMembers, transferTeamCredits, type TeamLedgerEntry, type TeamSummary } from "@/services/api/teams";
@@ -23,8 +23,12 @@ export function TeamWalletPane() {
     const queryClient = useQueryClient();
     const wallet = useQuery({ queryKey: [...prefix, "wallet"], queryFn: ({ signal }) => getTeamWallet(team.id, signal) });
     const members = useQuery({ queryKey: [...prefix, "members"], queryFn: ({ signal }) => listTeamMembers(team.id, signal), enabled: owner });
-    const [page, setPage] = useState(1);
-    const ledger = useQuery({ queryKey: [...prefix, "ledger", page], queryFn: ({ signal }) => getTeamLedger(team.id, page, signal) });
+    const [{ page, pageSize }, setPagination] = useState({ page: 1, pageSize: 20 });
+    const ledger = useQuery({
+        queryKey: [...prefix, "ledger", page, pageSize],
+        queryFn: ({ signal }) => getTeamLedger(team.id, page, pageSize, signal),
+        placeholderData: keepPreviousData,
+    });
     const [form, setForm] = useState<{ action: TransferAction; membershipId?: string; idempotencyKey: string }>();
     const [amount, setAmount] = useState("");
     const openTransfer = (action: TransferAction, membershipId?: string) => {
@@ -57,7 +61,7 @@ export function TeamWalletPane() {
         }
         return "所有者个人钱包";
     };
-    return (
+    const content = (
         <div className="space-y-5">
             <PageHeader
                 title={owner ? "团队积分" : "我的团队额度"}
@@ -135,9 +139,16 @@ export function TeamWalletPane() {
                 {ledger.isError ? <Alert type="error" title={ledger.error.message} /> : null}
                 <Table
                     rowKey="id"
-                    loading={ledger.isPending}
+                    loading={ledger.isPending || ledger.isPlaceholderData}
                     dataSource={ledger.data?.entries}
-                    pagination={{ current: page, pageSize: 20, total: ledger.data?.total, onChange: setPage, showSizeChanger: false }}
+                    pagination={{
+                        current: page,
+                        pageSize,
+                        total: ledger.data?.total,
+                        pageSizeOptions: [10, 20, 50, 100],
+                        showSizeChanger: true,
+                        onChange: (nextPage, nextPageSize) => setPagination({ page: nextPageSize === pageSize ? nextPage : 1, pageSize: nextPageSize }),
+                    }}
                     scroll={{ x: 650 }}
                     columns={[
                         { title: "时间", dataIndex: "createdAt", render: (value: string) => new Date(value).toLocaleString() },
@@ -205,4 +216,5 @@ export function TeamWalletPane() {
             </AppModal>
         </div>
     );
+    return <WorkspacePage>{content}</WorkspacePage>;
 }

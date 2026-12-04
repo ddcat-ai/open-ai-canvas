@@ -496,7 +496,16 @@ func normalizeLibTVRawNode(item any) (libTVRawNode, bool) {
 	switch data := object["data"].(type) {
 	case string:
 		raw.Data = data
+		if strings.TrimSpace(raw.Name) == "" {
+			var nested map[string]any
+			if json.Unmarshal([]byte(data), &nested) == nil {
+				raw.Name = kernel.FirstNonEmpty(stringFromAny(nested["name"]), stringFromAny(nested["title"]), stringFromAny(nested["nodeName"]), stringFromAny(nested["label"]))
+			}
+		}
 	case map[string]any:
+		if strings.TrimSpace(raw.Name) == "" {
+			raw.Name = kernel.FirstNonEmpty(stringFromAny(data["name"]), stringFromAny(data["title"]), stringFromAny(data["nodeName"]), stringFromAny(data["label"]))
+		}
 		encoded, err := json.Marshal(data)
 		if err == nil {
 			raw.Data = string(encoded)

@@ -72,6 +72,9 @@ func dramaSettingsConflict() error {
 }
 
 func (s *Service) prepareDramaSettings(userID string, row *model.DramaProduction, settings DramaSettings) (DramaSettings, error) {
+	if err := settings.validateBatchOptions(); err != nil {
+		return DramaSettings{}, err
+	}
 	current, next := parseDramaSettings(row.SettingsJSON), settings.normalized()
 	if next.SoundMode == "" {
 		next.SoundMode = current.SoundMode

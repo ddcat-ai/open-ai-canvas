@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { CanvasViewport } from "../src/components/canvas/canvas-viewport";
 import { canvasAppearanceForTheme } from "../src/lib/canvas/canvas-appearance";
-import { applyCanvasLiveViewport, CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT, CANVAS_GRID_BLEED, CANVAS_VIEWPORT_PREVIEW_EVENT, canvasGridMetrics } from "../src/lib/canvas/canvas-live-viewport";
+import { applyCanvasLiveViewport, CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT, CANVAS_GRID_BLEED, CANVAS_VIEWPORT_PREVIEW_EVENT, canvasGridMetrics, registerCanvasScreenControl } from "../src/lib/canvas/canvas-live-viewport";
 import type { CanvasBackgroundMode } from "../src/lib/canvas-theme";
 import type { ViewportTransform } from "../src/types/canvas";
 
@@ -95,5 +95,46 @@ describe("canvas screen-space background", () => {
         expect(world.style.willChange).toBe("");
         expect(previews).toEqual([viewports[0]]);
         expect(scrolls).toBe(1);
+    });
+
+    test("screen controls compensate live zoom, initialize on mount and stop updating on unmount", () => {
+        const viewport = Object.assign(new EventTarget(), {
+            dataset: { canvasViewportInteracting: "true" },
+            style: { getPropertyValue: () => "1" },
+            querySelector: () => null,
+        }) as unknown as HTMLDivElement;
+        const inverseScale = "--canvas-control-inverse-scale";
+        const mountControl = () => {
+            const properties = new Map<string, string>();
+            const writes: string[] = [];
+            const element = {
+                closest: () => viewport,
+                style: {
+                    setProperty(name: string, value: string) {
+                        properties.set(name, value);
+                        writes.push(value);
+                    },
+                    removeProperty: (name: string) => properties.delete(name),
+                },
+            } as unknown as HTMLElement;
+            return { properties, writes, unmount: registerCanvasScreenControl(element)! };
+        };
+
+        const first = mountControl();
+        for (const transform of viewports) {
+            applyCanvasLiveViewport(viewport, transform, false);
+            expect(Number(first.properties.get(inverseScale)) * transform.k).toBeCloseTo(1);
+        }
+
+        const second = mountControl();
+        expect(second.properties.get(inverseScale)).toBe("0.5");
+        applyCanvasLiveViewport(viewport, { x: 110, y: 0, k: 2 }, false);
+        expect(second.writes).toEqual(["0.5"]);
+        second.unmount();
+        applyCanvasLiveViewport(viewport, { x: 0, y: 0, k: 1 }, false);
+        expect(first.properties.get(inverseScale)).toBe("1");
+        expect(second.properties.has(inverseScale)).toBe(false);
+        expect(second.writes).toEqual(["0.5"]);
+        first.unmount();
     });
 });

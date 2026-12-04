@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -106,8 +108,19 @@ func measureAudioFile(path string) (int64, error) {
 	defer cancel()
 	cmd := hideCommandWindow(exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-xerror",
 		"-protocol_whitelist", "file", "-format_whitelist", "wav,mp3,flac,ogg,mov,matroska,webm,aac,aiff,amr,ac3,caf",
-		"-i", path, "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-c:a", "pcm_s16le", "-f", "null", "-", "-nostats", "-progress", "pipe:1"))
-	report, err := cmd.Output()
+		"-i", path, "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-c:a", "pcm_s16le", "-f", "framecrc", "pipe:1"))
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return 0, err
+	}
+	var durationMs int64
+	err = cmd.Start()
+	if err == nil {
+		durationMs = decodedAudioDurationMs(stdout)
+		// An invalid report can return before EOF. Drain it so FFmpeg can exit.
+		_, _ = io.Copy(io.Discard, stdout)
+		err = cmd.Wait()
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, WrapAppError(503, "解码音频超时，暂时无法核实时长", ctx.Err())
@@ -121,16 +134,46 @@ func measureAudioFile(path string) (int64, error) {
 		}
 		return 0, err
 	}
-	var durationUs int64
-	for _, line := range strings.Fields(string(report)) {
-		if value, ok := strings.CutPrefix(line, "out_time_us="); ok {
-			durationUs, _ = strconv.ParseInt(value, 10, 64)
-		}
-		if line == "progress=end" && durationUs > 0 {
-			return (durationUs-1)/1000 + 1, nil
-		}
+	if durationMs == 0 {
+		return 0, audioReviewError("audio_duration_unverified", "音频结果缺少有效时长")
 	}
-	return 0, audioReviewError("audio_duration_unverified", "音频结果缺少有效时长")
+	return durationMs, nil
+}
+
+func decodedAudioDurationMs(report io.Reader) int64 {
+	var numerator, denominator, ticks int64
+	scanner := bufio.NewScanner(report)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if clock, ok := strings.CutPrefix(line, "#tb 0:"); ok {
+			num, den, ok := strings.Cut(strings.TrimSpace(clock), "/")
+			n, numErr := strconv.ParseInt(num, 10, 64)
+			d, denErr := strconv.ParseInt(den, 10, 64)
+			if !ok || numErr != nil || denErr != nil || n <= 0 || d <= 0 || denominator != 0 {
+				return 0
+			}
+			numerator, denominator = n, d
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// framecrc rows start with stream index, DTS, PTS, and packet duration.
+		fields := strings.SplitN(line, ",", 5)
+		if len(fields) != 5 || strings.TrimSpace(fields[0]) != "0" || denominator == 0 {
+			return 0
+		}
+		packetTicks, err := strconv.ParseInt(strings.TrimSpace(fields[3]), 10, 64)
+		if err != nil || packetTicks <= 0 || ticks > math.MaxInt64-packetTicks {
+			return 0
+		}
+		ticks += packetTicks
+	}
+	if scanner.Err() != nil || ticks == 0 || ticks > math.MaxInt64/1000/numerator {
+		return 0
+	}
+	// Round up only after summing every packet, including the final partial packet.
+	return (ticks*numerator*1000-1)/denominator + 1
 }
 
 func measureAudioReader(body io.Reader, size int64) (int64, error) {

@@ -171,7 +171,9 @@ describe("canvas node generation position mentions", () => {
 
     test("无法解析的画布引用会阻止静默降级为文生图", () => {
         const target = targetNode();
-        expect(() => buildNodeGenerationContext(target.id, [target], [], "将 @图片1 图片变清晰", [])).toThrow("@图片1 没有对应的画布资源");
+        for (const mention of ["@图片1", "@音频1", "@视频1"]) {
+            expect(() => buildNodeGenerationContext(target.id, [target], [], `引用 ${mention} 生成`, [])).toThrow(`${mention} 没有对应的画布资源`);
+        }
     });
 
     test("同一个 @图片1 在换线后自动指向新的第一张图片", () => {

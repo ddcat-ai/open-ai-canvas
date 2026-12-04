@@ -2,6 +2,12 @@ import { Button, InputNumber, Select, Slider } from "antd";
 import { DiamondMinus, DiamondPlus, Frame, Gauge, PictureInPicture2, RotateCcw, Sun, Upload } from "lucide-react";
 import { clipDuration, CUT_SPEEDS, cutFades, cutFramingKeyNear, ORIGINAL_FRAMING, type CutClip, type CutEdit, type CutFraming, type CutOverlay } from "@/lib/drama/episode-cut";
 
+const FRAMING_PRESETS: Array<{ label: string; scale: number }> = [
+    { label: "适应 100%", scale: 1 },
+    { label: "裁剪 135%", scale: 1.35 },
+    { label: "铺满 178%", scale: 1.78 },
+];
+
 export function CutPictureTools({ clip, framing, sourceMs, disabled, onChange, onPreview }: { clip: CutClip; framing: CutFraming; sourceMs: number; disabled: boolean; onChange: (edit: CutEdit) => void; onPreview: (framing: CutFraming) => void }) {
     const keyHere = cutFramingKeyNear(clip, sourceMs);
     const fades = cutFades(clip);
@@ -39,6 +45,13 @@ export function CutPictureTools({ clip, framing, sourceMs, disabled, onChange, o
                     </Button>
                     <Button size="small" type="text" icon={<RotateCcw />} aria-label="重置构图" title="重置当前构图" disabled={disabled || (framing.scale === 1 && !framing.panX && !framing.panY)} onClick={() => setFraming(ORIGINAL_FRAMING)} />
                 </div>
+            </div>
+            <div className="cut-choices" role="group" aria-label="快捷构图比例">
+                {FRAMING_PRESETS.map((preset) => (
+                    <button key={preset.scale} type="button" aria-pressed={Math.abs(framing.scale - preset.scale) < 0.03} disabled={disabled} onClick={() => setFraming(preset.scale === 1 ? ORIGINAL_FRAMING : { ...framing, scale: preset.scale })}>
+                        {preset.label}
+                    </button>
+                ))}
             </div>
             {(
                 [

@@ -411,7 +411,6 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
 .commerce-language-options {
     display: grid;
     max-height: 280px;
-    overflow-y: auto;
     margin-top: 6px;
     padding: 5px;
     border: 1px solid var(--user-border);
