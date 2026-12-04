@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { DramaEpisodeDetail, DramaModelChoice, DramaSegment } from "../../src/services/api/drama";
+import type { DramaEpisodeDetail, DramaModelChoice, DramaSegment, DramaSettings } from "../../src/services/api/drama";
 
 const dom = new Window({ url: "http://localhost/projects/p1/e/ep1?segment=0" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
@@ -39,6 +39,7 @@ const resources = await import("../../src/services/api/resources");
 const { SegmentDialog, ShotEditor } = await import("../../src/pages/projects/studio/segment-dialog");
 const { StudioSegmentFocus } = await import("../../src/pages/projects/studio/segment-focus");
 const { Storyboard } = await import("../../src/pages/projects/studio/storyboard");
+const { PipelineBoard } = await import("../../src/pages/projects/studio/pipeline-board");
 const { StudioInspector } = await import("../../src/pages/projects/studio/studio-inspector");
 const { FinalView } = await import("../../src/pages/projects/studio/final-view");
 const cutMedia = await import("../../src/services/drama-cut-media");
@@ -48,7 +49,7 @@ const renderCut = mock<CutRenderer>(async () => ({ blob: new Blob(["mp4"], { typ
 mock.module("@/services/drama-cut-render", () => ({ renderEpisodeCut: renderCut }));
 
 const generation = await import("../../src/services/api/generation-task");
-const { createModelChannel, useConfigStore } = await import("../../src/stores/use-config-store");
+const { createModelChannel, modelOptionName, useConfigStore } = await import("../../src/stores/use-config-store");
 
 const { http } = await import("../../src/services/api/request");
 
@@ -216,6 +217,50 @@ test("普通附图用资产名显示，编辑器只对正文里实际出现的�
     expect(editor.querySelector('[role="alert"]')).toBeNull();
     await act(async () => render("@参考图 1抬起手电。"));
     expect(editor.querySelector('[role="alert"]')?.textContent).toContain("参考图1 改为对应的人物、造型或素材名称");
+});
+
+test("流水线润色按制作设置选择文本模型，空覆盖继承默认，显式覆盖优先", async () => {
+    const previous = useConfigStore.getState().config;
+    const names = ["default-text", "prompt-text"];
+    const channel = createModelChannel({ id: "rewrite-channel", scope: "system", models: names, modelCosts: names.map((model) => ({ model, capability: "text", billingMode: "fixed_request", unitPriceMicrocredits: 0 })) });
+    const choice = (modelKey: string) => ({ channelId: channel.id, modelKey });
+    const source = detail.segments[0];
+    const episode = { ...detail, segments: [source], shots: [shotForSegment(source)] };
+    const upstream = spyOn(generation, "runBackendGenerationTask").mockResolvedValue({ text: "近景，人物推门。" });
+    const save = mock(async () => {});
+    useConfigStore.setState({ config: { ...previous, channels: [channel] } });
+    try {
+        for (const [promptText, expected] of [
+            [{}, names[0]],
+            [choice(names[1]), names[1]],
+        ] as const) {
+            await act(async () =>
+                root.render(
+                    <QueryClientProvider client={client}>
+                        <App>
+                            <StudioSegmentFocus episodeId="ep1">
+                                <PipelineBoard
+                                    detail={episode}
+                                    settings={{ aspectRatio: "9:16", models: { text: choice(names[0]), promptText } } as DramaSettings}
+                                    castById={new Map()}
+                                    busy={false}
+                                    actions={{ onSave: save } as never}
+                                    onSettings={() => {}}
+                                    viewControl={null}
+                                />
+                            </StudioSegmentFocus>
+                        </App>
+                    </QueryClientProvider>,
+                ),
+            );
+            await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "润色")!.click());
+            expect(modelOptionName(upstream.mock.calls.at(-1)![0].config.model)).toBe(expected);
+        }
+        expect(upstream).toHaveBeenCalledTimes(2);
+        expect(save).toHaveBeenCalledTimes(2);
+    } finally {
+        useConfigStore.setState({ config: previous });
+    }
 });
 
 function shotForSegment(segment: DramaSegment): DramaEpisodeDetail["shots"][number] {
@@ -665,7 +710,14 @@ test("段详情区分同一素材的历史剪点、当前入片时长和待测�
         );
     await act(async () => render(sample));
     expect(document.querySelector(".drama-sdx-facts dd")?.textContent).toBe("9.2 秒");
-    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="预览 V1，不切换当前版本"]')!.click());
+    const previewSelector = '[aria-label="预览 V1，不切换当前版本"]';
+    const deadline = Date.now() + 2000;
+    while (!document.querySelector(previewSelector) && Date.now() < deadline) {
+        await act(async () => Bun.sleep(10));
+    }
+    const preview = document.querySelector<HTMLButtonElement>(previewSelector);
+    expect(preview).not.toBeNull();
+    await act(async () => preview!.click());
     expect(document.querySelector(".drama-sdx-preview-banner")?.textContent).toContain("正片标记 7.6 秒");
     await act(async () => render({ ...sample, videoDurationMs: undefined }));
     expect(document.querySelector(".drama-sdx-facts dd")?.textContent).toBe("已标记 9.2 秒（素材实长待测）");
