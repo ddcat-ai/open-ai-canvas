@@ -1,4 +1,5 @@
 import { getFeatureAvailability, type AuthSessionPayload } from "@/services/api/auth";
+import { schedulePriceRefresh } from "./model-price-boundary";
 import { projectImageParameters, imageParametersForSpec } from "./image-parameters";
 import { getModelCatalog, type CapabilitySpec, type ModelCatalogResponse, type OptionConstraint, type PublicChannelCatalog, type PublicLogicalModel } from "@/services/api/logical-models";
 import { localForageStorage } from "@/lib/localforage-storage";
@@ -41,7 +42,10 @@ let sessionGeneration = 0;
 let catalogRequest: { generation: number; promise: Promise<void> } | undefined;
 let catalogInitialConfig: typeof defaultConfig | undefined;
 
+let cancelPriceRefresh: (() => void) | undefined;
+
 function resetModelCatalog() {
+    cancelPriceRefresh?.();
     catalogRequest = undefined;
     catalogInitialConfig = undefined;
     useModelCatalogStore.setState({ status: "idle" });
@@ -192,6 +196,17 @@ export function refreshSystemChannels(): Promise<void> {
             if (Array.isArray(catalog.displayGroupOrder)) {
                 useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
             }
+            cancelPriceRefresh?.();
+            const changeTimes = (catalog.channels || []).flatMap((channel) => channel.models.map((model) => Date.parse(model.nextPriceChangeAt || ""))).filter(Number.isFinite);
+            if (changeTimes.length) {
+                const reload = () => {
+                    if (!isCurrentSession(generation, userId)) return;
+                    void refreshSystemChannels().catch(() => {
+                        if (isCurrentSession(generation, userId)) cancelPriceRefresh = schedulePriceRefresh(new Date(Date.now() + 30_000).toISOString(), reload);
+                    });
+                };
+                cancelPriceRefresh = schedulePriceRefresh(new Date(Math.min(...changeTimes)).toISOString(), reload);
+            }
             catalogInitialConfig = undefined;
             useModelCatalogStore.setState({ status: "ready" });
         } catch (error) {
@@ -275,6 +290,8 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     cacheWriteTokenPriceMicrocredits: firstTier?.cacheWriteTokenPriceMicrocredits || 0,
                     capabilityConfig: (model.capabilityConfig as ModelCapabilityConfig | undefined) || defaultModelCapabilityConfig(),
                     channelModelId: model.id,
+                    nextPriceChangeAt: model.nextPriceChangeAt,
+                    limitedFreeImage: model.capability === "image" && model.displayPrice === 0 && model.priceLabel === "限时免费",
                     channelId: channel.id,
                     modelKey: model.modelKey,
                     sortOrder: model.sortOrder ?? 0,

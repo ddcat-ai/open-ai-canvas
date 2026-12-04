@@ -405,6 +405,10 @@ func validateTextReferenceLimits(references TextReferenceConfig, input canvasGen
 	if len(input.ReferenceImages) > 0 && references.MaxImages <= 0 {
 		return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("当前文字模型不支持图片输入，请选择支持看图的文字模型"))
 	}
+	autoPackage, _ := input.Metadata["ecommerceAutoPackage"].(bool)
+	if (autoPackage || stringValue(input.Metadata["stage"]) == ecommercePackageRecognitionStage) && len(input.ReferenceImages) > references.MaxImages {
+		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前文字模型最多识别 %d 张参考图", references.MaxImages)))
+	}
 	if len(input.ReferenceVideos) == 0 {
 		return nil
 	}

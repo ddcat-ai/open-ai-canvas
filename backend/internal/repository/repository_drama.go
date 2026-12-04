@@ -39,7 +39,14 @@ func (r *Repository) RunningDramaProductions(limit int) ([]model.DramaProduction
 		time.Now().Add(-24*time.Hour),
 		r.db.Model(&model.Task{}).Select("id").Where("status = ? AND media_recovery_json <> '' AND media_recovery_json IS NOT NULL", model.TaskStatusFailed),
 	)
-	err := r.db.Where("status = ? OR project_id IN (?) OR project_id IN (?)", model.DramaStatusRunning, pending, recoverable).
+	// Include paused productions with a confirmed original request or a result recovered outside the scheduler.
+	since := time.Now().Add(-20 * time.Minute)
+	confirmedOrders := r.db.Model(&model.BillingOrder{}).Select("id").Where("provider_request_id <> '' AND status <> ?", model.BillingStatusRefunded)
+	confirmedCalls := r.db.Model(&model.ApiCallLog{}).Select("task_id").Where("request_kind = 'create' AND capability = 'video' AND status = ? AND provider_request_id <> ''", model.ApiCallStatusSucceeded)
+	refunded := r.db.Model(&model.BillingOrder{}).Select("id").Where("status = ?", model.BillingStatusRefunded)
+	originals := r.db.Model(&model.Task{}).Select("id").Where(`(status = ? AND COALESCE(completed_at, updated_at) > ? AND COALESCE(poll_stage, '') NOT LIKE ? ESCAPE '!' AND COALESCE(poll_stage,'') NOT IN ('failed','cancelled') AND COALESCE(billing_order_id,'') NOT IN (?) AND (provider_request_id <> '' OR billing_order_id IN (?) OR id IN (?))) OR (status = ? AND updated_at > ?)`, model.TaskStatusFailed, since, "drama!_lookup!_%", refunded, confirmedOrders, confirmedCalls, model.TaskStatusSucceeded, time.Now().Add(-24*time.Hour))
+	segments := r.db.Model(&model.DramaJob{}).Select("project_id").Where("kind = ? AND status = ? AND task_id IN (?)", model.DramaJobSegmentVideo, model.DramaJobFailed, originals).Where("updated_at > ? OR task_id IN (?)", time.Now().Add(-24*time.Hour), r.db.Model(&model.Task{}).Select("id").Where("updated_at > ?", since))
+	err := r.db.Where("status = ? OR project_id IN (?) OR project_id IN (?) OR project_id IN (?)", model.DramaStatusRunning, pending, recoverable, segments).
 		Order("updated_at asc").Limit(limit).Find(&productions).Error
 	return productions, err
 }
@@ -1294,22 +1301,28 @@ func (r *Repository) FailedDramaSegments(projectID string, limit int) ([]model.D
 	return segments, err
 }
 
-func (r *Repository) RetryFailedDramaSegments(projectID string, includePrompts bool) (int, error) {
-	failed := model.DramaMediaFailed
-	query := r.db.Model(&model.DramaSegment{}).Where("project_id = ?", projectID)
-	videoStatus := gorm.Expr("CASE WHEN COALESCE(video_resource_id, '') = '' THEN ? ELSE ? END", model.DramaMediaQueued, model.DramaMediaRunning)
-	fields := map[string]any{"video_status": videoStatus, "video_error": "", "updated_at": time.Now()}
-	if includePrompts {
-		query = query.Where("(prompt_status = ? OR video_status = ?)", failed, failed)
-		fields["prompt_status"] = gorm.Expr("CASE WHEN prompt_status = ? THEN '' ELSE prompt_status END", failed)
-		fields["prompt_error"] = gorm.Expr("CASE WHEN prompt_status = ? THEN '' ELSE prompt_error END", failed)
-		fields["video_status"] = gorm.Expr("CASE WHEN video_status = ? THEN ? ELSE video_status END", failed, videoStatus)
-		fields["video_error"] = gorm.Expr("CASE WHEN video_status = ? THEN '' ELSE video_error END", failed)
-	} else {
-		query = query.Where("video_status = ?", failed)
+func (r *Repository) LatestSegmentVideoJob(segment *model.DramaSegment) (*model.DramaJob, error) {
+	var job model.DramaJob
+	result := r.db.Where("project_id = ? AND episode_id = ? AND shot_id = ? AND kind = ?", segment.ProjectID, segment.EpisodeID, segment.ID, model.DramaJobSegmentVideo).Order("created_at DESC, id DESC").Limit(1).Find(&job)
+	if result.RowsAffected == 0 || result.Error != nil {
+		return nil, result.Error
+	}
+	return &job, nil
+}
+
+func (r *Repository) RetryFailedDramaSegment(segment *model.DramaSegment, prompt, video bool) (bool, error) {
+	query := r.db.Model(&model.DramaSegment{}).Where("id = ? AND project_id = ? AND episode_id = ? AND revision = ?", segment.ID, segment.ProjectID, segment.EpisodeID, segment.Revision)
+	fields := map[string]any{"updated_at": time.Now()}
+	if prompt {
+		query = query.Where("prompt_status = ?", model.DramaMediaFailed)
+		fields["prompt_status"], fields["prompt_error"] = "", ""
+	}
+	if video {
+		query = query.Where("video_status = ? AND COALESCE(video_resource_id, '') = ''", model.DramaMediaFailed)
+		fields["video_status"], fields["video_error"] = model.DramaMediaQueued, ""
 	}
 	result := query.Updates(fields)
-	return int(result.RowsAffected), result.Error
+	return result.RowsAffected == 1, result.Error
 }
 
 func (r *Repository) UpdateDramaSegmentFields(id string, fields map[string]any) error {
@@ -1487,10 +1500,9 @@ func (r *Repository) RetryDramaResultJobs(projectID, jobKind string, skipScriptE
 		casts := r.db.Model(&model.DramaCast{}).Select("id").Where("project_id = ? AND image_status = ?", projectID, model.DramaMediaFailed)
 		jobs = jobs.Where("kind = ? AND cast_id IN (?)", jobKind, casts)
 	case model.DramaJobSegmentVideo:
-		segments := r.db.Model(&model.DramaSegment{}).Select("id").Where("project_id = ? AND video_status = ?", projectID, model.DramaMediaFailed)
-		jobs = jobs.Where("kind = ? AND shot_id IN (?)", jobKind, segments)
+		return nil // Each video job is checked against its original task and segment revision in the service.
 	default:
-		jobs = jobs.Where("(kind <> ? OR COALESCE(payload_json, '') NOT LIKE ?)", model.DramaJobScript, `%"timingFailed":true%`)
+		jobs = jobs.Where("kind <> ?", model.DramaJobSegmentVideo).Where("(kind <> ? OR COALESCE(payload_json, '') NOT LIKE ?)", model.DramaJobScript, `%"timingFailed":true%`)
 	}
 	return jobs.Updates(map[string]any{"status": model.DramaJobRunning, "error": "", "finished_at": nil}).Error
 }
@@ -1527,39 +1539,8 @@ func (r *Repository) ResolveInvalidDramaPrompt(next *model.DramaJob, taskID stri
 	})
 }
 
-// ReopenDramaSegmentVideoJob 把生成任务已成功、回写失败的段视频作业重新置为运行中，
-// 调度循环会重放同一任务结果；段状态同步改回生成中。返回作业是否仍满足重放条件。
-func (r *Repository) ReopenDramaSegmentVideoJob(jobID, segmentID string) (bool, error) {
-	reopened := false
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		result := tx.Model(&model.DramaJob{}).
-			Where("id = ? AND shot_id = ? AND kind = ? AND status = ? AND task_id IN (?)", jobID, segmentID, model.DramaJobSegmentVideo, model.DramaJobFailed, tx.Model(&model.Task{}).Select("id").Where("status = ?", model.TaskStatusSucceeded)).
-			Updates(map[string]any{"status": model.DramaJobRunning, "error": "", "finished_at": nil, "updated_at": now})
-		if result.Error != nil || result.RowsAffected == 0 {
-			return result.Error
-		}
-		segment := tx.Model(&model.DramaSegment{}).Where("id = ? AND video_status = ?", segmentID, model.DramaMediaFailed).Updates(map[string]any{"video_status": model.DramaMediaRunning, "video_error": "", "updated_at": now})
-		if segment.Error != nil {
-			return segment.Error
-		}
-		if segment.RowsAffected == 0 {
-			// 段状态已被并发操作改变（例如用户刚点了重新生成），放弃重放。
-			return errReopenRaced
-		}
-		reopened = true
-		return nil
-	})
-	if errors.Is(err, errReopenRaced) {
-		return false, nil
-	}
-	return reopened, err
-}
-
-var errReopenRaced = errors.New("drama segment changed during reopen")
-
 func (r *Repository) RecentDramaSegmentJobs(projectID, episodeID string) ([]model.DramaJob, error) {
 	var jobs []model.DramaJob
-	err := r.db.Where("project_id = ? AND episode_id = ? AND kind IN ?", projectID, episodeID, []string{model.DramaJobSegmentPrompt, model.DramaJobSegmentVideo}).Order("created_at desc").Find(&jobs).Error
+	err := r.db.Where("project_id = ? AND episode_id = ? AND kind IN ?", projectID, episodeID, []string{model.DramaJobSegmentPrompt, model.DramaJobSegmentVideo}).Order("created_at desc, id desc").Find(&jobs).Error
 	return jobs, err
 }

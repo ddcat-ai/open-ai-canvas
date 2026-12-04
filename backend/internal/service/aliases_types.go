@@ -12,6 +12,8 @@ const (
 )
 
 type (
+	EcommerceExecutionRequest              = app.EcommerceExecutionRequest
+	EcommerceBatchExecutionRequest         = app.EcommerceBatchExecutionRequest
 	SaveEcommerceProjectRequest            = app.SaveEcommerceProjectRequest
 	EcommerceCreativeDirectionsRequest     = app.EcommerceCreativeDirectionsRequest
 	EcommerceStyleChoice                   = app.EcommerceStyleChoice
@@ -439,6 +441,7 @@ type (
 	VideoReferenceConfig                   = app.VideoReferenceConfig
 	VoiceProfileSummary                    = app.VoiceProfileSummary
 	WalletSummary                          = app.WalletSummary
+	WalletHistoryFilter                    = app.WalletHistoryFilter
 	WalletHistorySummary                   = app.WalletHistorySummary
 	WorkflowField                          = app.WorkflowField
 )

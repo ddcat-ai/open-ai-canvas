@@ -32,7 +32,7 @@ type Props = {
     /** 打开剧情段弹窗；shotId 有值时定位到该镜头。 */
     onOpen: (segmentIndex: number, shotId?: string, target?: "prompt") => void;
     onGenerate: (indexes: number[], model?: DramaModelChoice) => void;
-    /** 重新处理已生成但后处理失败的段视频；reprocessing 是正在提交的段序号。 */
+    /** 沿用原任务处理失败的段视频，reprocessing 是正在提交的段序号。 */
     onReprocess: (index: number) => void;
     reprocessing?: number;
     onWritePrompts: (indexes: number[]) => void;
@@ -214,19 +214,29 @@ const SegmentCard = memo(function SegmentCard({ segment, segmentShots, position,
                         编辑提示词
                     </Button>
                     {segment.videoReprocessable ? (
-                        <Button size="small" type="primary" icon={<RotateCcw className="size-3" />} disabled={busy} loading={reprocessing} title="只重新处理已生成的视频，不重新生成、不扣费" onClick={() => act().onReprocess(segment.index)}>
-                            重新处理
+                        <Button size="small" type="primary" icon={<RotateCcw className="size-3" />} disabled={busy} loading={reprocessing} title="沿用原任务查询或保存视频" onClick={() => act().onReprocess(segment.index)}>
+                            {segment.videoJob?.videoRecoveryStage ? "重试同步" : "重新处理"}
                         </Button>
                     ) : null}
                     <Button
                         size="small"
-                        type={!videoBlockedReason && generatable(segment) && !hasVideo(segment) ? "primary" : "default"}
+                        type={!videoBlockedReason && generatable(segment) && !hasVideo(segment) && !segment.videoReprocessable ? "primary" : "default"}
                         icon={<Play className="size-3" />}
                         disabled={busy || Boolean(videoBlockedReason) || !generatable(segment)}
-                        title={videoBlockedReason ?? (!promptReady(segment) ? "先撰写或确认本段视频提示词" : hasVideo(segment) ? "重新调用视频模型生成本段，会产生新的费用" : undefined)}
+                        title={videoBlockedReason ?? (!promptReady(segment) ? "先撰写或确认本段视频提示词" : segment.videoReprocessable || hasVideo(segment) ? "重新调用视频模型生成本段，会产生新的费用" : undefined)}
                         onClick={() => act().onGenerate([segment.index])}
                     >
-                        {mediaBusy(segment.videoStatus) ? (segment.videoStatus === "queued" && segment.videoWait ? "等待中" : segment.request.firstFramePending ? "等上一段" : "生成中") : hasVideo(segment) ? "重新生成" : "生成"}
+                        {mediaBusy(segment.videoStatus)
+                            ? segment.videoJob?.videoRecoveryStage
+                                ? "找回中"
+                                : segment.videoStatus === "queued" && segment.videoWait
+                                  ? "等待中"
+                                  : segment.request.firstFramePending
+                                    ? "等上一段"
+                                    : "生成中"
+                            : segment.videoReprocessable || hasVideo(segment)
+                              ? "重新生成"
+                              : "生成"}
                     </Button>
                 </span>
             </footer>

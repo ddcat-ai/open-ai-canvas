@@ -51,6 +51,9 @@ func migrateTeamCreditAccounts(tx *gorm.DB) error {
 			return tx.AutoMigrate(account)
 		}
 	}
+	if err := mergeLegacyWalletBalances(tx); err != nil {
+		return err
+	}
 	// Keep the original rows until the new primary key and every balance have been checked.
 	if err = tx.Migrator().RenameTable("credit_accounts", "credit_accounts_v105"); err != nil {
 		return err

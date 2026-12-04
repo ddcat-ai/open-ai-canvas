@@ -1,6 +1,9 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strings"
 
 	"yingce/backend/internal/assets"
@@ -106,6 +109,26 @@ func (s *Service) SetWorkbenchPresetEnabled(actor *model.User, id string, enable
 }
 
 func (s *Service) CreateWorkbenchTask(userID string, req WorkbenchTaskInput, traceID, requestID string) (*model.Task, error) {
+	return s.createWorkbenchTask(userID, req, traceID, requestID, nil)
+}
+
+func (s *Service) createWorkbenchTask(userID string, req WorkbenchTaskInput, traceID, requestID string, prepare *creationTaskPreparation) (*model.Task, error) {
+	fingerprint := ""
+	if req.ClientSubmissionID != "" && prepare == nil {
+		raw, err := json.Marshal(req)
+		if err != nil {
+			return nil, err
+		}
+		digest := sha256.Sum256(raw)
+		fingerprint = hex.EncodeToString(digest[:])
+		_, _, existing, err := s.taskSubmissionReceipt(userID, CreateTaskRequest{ClientSubmissionID: req.ClientSubmissionID, submissionFingerprint: fingerprint})
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return existing, nil
+		}
+	}
 	projectID := strings.TrimSpace(req.EcommerceProjectID)
 	if err := s.requireTaskGenerationFeatures(userID, "", "canvas_"+req.Kind, "", req.Kind, map[string]any{"metadata": map[string]any{"ecommerceProjectId": projectID}}); err != nil {
 		return nil, err
@@ -147,7 +170,7 @@ func (s *Service) CreateWorkbenchTask(userID string, req WorkbenchTaskInput, tra
 		return nil, BadAuthRequest("所选系统模型不可用")
 	}
 	resolved.Model = modelName
-	return s.CreateTask(userID, CreateTaskRequest{ProjectID: projectID, Type: resolved.TaskType, Operation: resolved.Operation, Prompt: resolved.Prompt, Model: resolved.Model, LogicalModelID: resolved.LogicalModelID, Input: resolved.Input, TraceID: traceID, RequestID: requestID, workbenchKind: req.Kind, billingChargeLimitMicrocredits: req.BillingChargeLimitMicrocredits})
+	return s.CreateTask(userID, CreateTaskRequest{ProjectID: projectID, ClientSubmissionID: req.ClientSubmissionID, submissionFingerprint: fingerprint, creationPrepare: prepare, Type: resolved.TaskType, Operation: resolved.Operation, Prompt: resolved.Prompt, Model: resolved.Model, LogicalModelID: resolved.LogicalModelID, Input: resolved.Input, TraceID: traceID, RequestID: requestID, workbenchKind: req.Kind, billingChargeLimitMicrocredits: req.BillingChargeLimitMicrocredits})
 }
 
 func (s *Service) WorkbenchTasks(userID, kind string, activeOnly bool, limit int) ([]TaskSummary, error) {

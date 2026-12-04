@@ -12,6 +12,8 @@ type Scenario =
     | "canvas-mask-batch"
     | "canvas-asset-preparation"
     | "canvas-reentry-observation"
+    | "canvas-reentry-deleted"
+    | "canvas-reentry-newer"
     | "canvas-video-reentry";
 
 test("视频退出后重进可恢复已完成结果，并保留保存期间的新节点和编辑", async () => {
@@ -28,7 +30,12 @@ test("视频退出后重进可恢复已完成结果，并保留保存期间的�
     }
 });
 
-test("重新进入画布后的加载状态不阻止同一已完成任务恢复结果", async () => {
+test("手动重新获取保留更新的本地任务，也不会恢复服务端已删除的节点", async () => {
+    await expect(runScenario("canvas-reentry-newer")).rejects.toThrow("旧任务结果不能覆盖");
+    await expect(runScenario("canvas-reentry-deleted")).rejects.toThrow("节点已删除");
+});
+
+test("手动重新获取使用服务端确认的同任务恢复旧缓存中的图片节点", async () => {
     type Node = import("../src/types/canvas").CanvasNodeData;
     const result = await runScenario<{ live: Node[]; restored: Node[] }>("canvas-reentry-observation");
     for (const nodes of [result.live, result.restored]) {

@@ -47,8 +47,7 @@ func (s *Service) AdminClearAgentHistory(actor *model.User, userID string) (int6
 	return freedBytes, nil
 }
 
-// maskAdminUserPhone 统一管理端用户响应的手机号脱敏：去掉 +86 国家码后保留前 3 位和后 4 位。
-// 非标准号码也不原样返回，完整号码不进入管理端响应、日志或错误信息。
+// maskAdminUserPhone 为管理端写操作响应脱敏，去掉 +86 国家码后保留前 3 位和后 4 位。
 func maskAdminUserPhone(phone string) string {
 	phone = strings.TrimSpace(phone)
 	if phone == "" {
@@ -73,7 +72,7 @@ func maskAdminUserPhone(phone string) string {
 	}
 }
 
-// adminUserView 复制用户模型供管理端响应使用；列表与详情只下发脱敏手机号。
+// adminUserView 在用户模型副本上脱敏，供管理端写操作返回。
 func adminUserView(user model.User) model.User {
 	user.Phone = maskAdminUserPhone(user.Phone)
 	return user
@@ -109,15 +108,12 @@ func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminUse
 		account := accountByUserID[user.ID]
 		total := totals[user.ID]
 		result = append(result, AdminUser{
-			User:                       adminUserView(user),
-			AvailableMicrocredits:      account.AvailableMicrocredits,
-			ReservedMicrocredits:       account.ReservedMicrocredits,
-			ImageAvailableMicrocredits: account.ImageAvailableMicrocredits,
-			ImageReservedMicrocredits:  account.ImageReservedMicrocredits,
-			VideoAvailableMicrocredits: account.VideoAvailableMicrocredits,
-			VideoReservedMicrocredits:  account.VideoReservedMicrocredits,
-			RechargedMicrocredits:      total.RechargedMicrocredits,
-			ConsumedMicrocredits:       total.ConsumedMicrocredits,
+			User:                  user,
+			AvailableMicrocredits: account.AvailableMicrocredits,
+			ReservedMicrocredits:  account.ReservedMicrocredits,
+
+			RechargedMicrocredits: total.RechargedMicrocredits,
+			ConsumedMicrocredits:  total.ConsumedMicrocredits,
 		})
 	}
 	return &AdminUserPage{Users: result, Total: total, Page: page, Limit: limit}, nil

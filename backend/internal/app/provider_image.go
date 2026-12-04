@@ -26,7 +26,17 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 		if err := validateOpenAIImageInput(input); err != nil {
 			return nil, err
 		}
+		if metadataString(input.Metadata, "detailCreationMode") == "reference" && metadataString(input.Metadata, "ecommerceProjectId") != "" && len(input.ReferenceImages) > 0 && input.Mask == nil && resumedProviderRequestID(ctx) == "" {
+			count := strings.TrimSpace(input.Config.Count)
+			if count == "" || count == "1" {
+				return runEcommerceReferenceImage(ctx, input)
+			}
+		}
 	}
+	return runImageProvider(ctx, input)
+}
+
+func runImageProvider(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	if _, ok := declarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
 		return runDeclarativeProtocolTask(ctx, input)
 	}

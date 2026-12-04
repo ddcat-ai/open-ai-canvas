@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
+import { matchPath } from "react-router";
 import { searchAdminNavigation } from "../src/pages/admin/lib/navigation-search";
 
 const entries = [
@@ -30,8 +31,10 @@ test("搜索和侧栏共用菜单，每个搜索入口都对应已注册后台�
     const paths = [...menu.matchAll(/path: "([^"]+)"/g)].map((match) => match[1]);
     expect(paths.length).toBeGreaterThan(30);
     expect(new Set(paths).size).toBe(paths.length);
+    const adminChildren = router.slice(router.indexOf('path: "/admin"'), router.indexOf('path: "*"', router.indexOf('path: "/admin"')));
+    const routes = [...adminChildren.matchAll(/path: "([^"/][^"]*)"/g)].map((match) => `/admin/${match[1]}`);
     for (const path of paths) {
-        if (path !== "/admin") expect(router).toContain(`path: "${path.slice("/admin/".length)}"`);
+        if (path !== "/admin") expect(routes.some((route) => matchPath(route, path))).toBe(true);
     }
     expect(shell).toContain("visibleNavigationGroups(features).flatMap");
     expect(shell).toContain("<AdminGlobalSearch entries={searchEntries} />");

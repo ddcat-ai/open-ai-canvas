@@ -35,59 +35,53 @@ func TestMaskAdminUserPhone(t *testing.T) {
 	}
 }
 
-// TestAdminUsersMasksPhone 守住管理列表只下发脱敏手机号，且脱敏不写回数据库。
-func TestAdminUsersMasksPhone(t *testing.T) {
+func TestAdminUsersSearchByPhone(t *testing.T) {
 	db := newAdminUserTestDB(t)
 	actor := model.User{ID: "admin-1", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
-	member := model.User{ID: "user-1", Username: "member", DisplayName: "Member", Phone: "+8613800138000", Role: model.UserRoleUser, Status: model.UserStatusActive}
-	withoutPhone := model.User{ID: "user-2", Username: "no-phone", Role: model.UserRoleUser, Status: model.UserStatusActive}
-	if err := db.Create(&[]model.User{actor, member, withoutPhone}).Error; err != nil {
+	member := model.User{ID: "user-1", Username: "member", Phone: "+86" + "1990000" + "1234", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	if err := db.Create(&[]model.User{actor, member}).Error; err != nil {
 		t.Fatal(err)
 	}
-
-	page, err := (&Service{repo: repository.New(db)}).AdminUsers(&actor, AdminListQuery{Page: 1, Limit: 20})
-	if err != nil {
-		t.Fatal(err)
+	svc := &Service{repo: repository.New(db)}
+	for _, keyword := range []string{member.Phone, strings.TrimPrefix(member.Phone, "+86"), "1234"} {
+		page, err := svc.AdminUsers(&actor, AdminListQuery{Keyword: keyword})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != 1 || len(page.Users) != 1 || page.Users[0].ID != member.ID {
+			t.Fatalf("unexpected phone search result: %+v", page)
+		}
+		encoded, err := json.Marshal(page.Users[0])
+		if err != nil || !strings.Contains(string(encoded), `"phone":"`+member.Phone+`"`) {
+			t.Fatalf("missing full phone in JSON: %s, err = %v", encoded, err)
+		}
 	}
-	if len(page.Users) != 3 {
-		t.Fatalf("users = %d, want 3", len(page.Users))
-	}
-	byID := make(map[string]AdminUser, len(page.Users))
-	for _, item := range page.Users {
-		byID[item.ID] = item
-	}
-	if got := byID[member.ID].Phone; got != "138****8000" {
-		t.Fatalf("masked phone = %q, want %q", got, "138****8000")
-	}
-	if got := byID[withoutPhone.ID].Phone; got != "" {
-		t.Fatalf("empty phone = %q, want empty", got)
-	}
-
-	encoded, err := json.Marshal(page)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if text := string(encoded); strings.Contains(text, "13800138000") || strings.Contains(text, "8613800138000") {
-		t.Fatalf("admin user list leaks full phone: %s", text)
-	}
-	if text := string(encoded); !strings.Contains(text, `"phone":"138****8000"`) {
-		t.Fatalf("admin user list missing masked phone: %s", text)
-	}
-
-	var stored model.User
-	if err := db.First(&stored, "id = ?", member.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if stored.Phone != "+8613800138000" {
-		t.Fatalf("stored phone = %q, want original full phone", stored.Phone)
-	}
-
-	if _, err := (&Service{repo: repository.New(db)}).AdminUsers(&member, AdminListQuery{Page: 1, Limit: 20}); err == nil {
-		t.Fatal("AdminUsers() by non-admin error = nil")
+	for _, unauthorized := range []*model.User{nil, &member} {
+		if page, err := svc.AdminUsers(unauthorized, AdminListQuery{Keyword: member.Phone}); err == nil || page != nil {
+			t.Fatal("phone search must require an administrator")
+		}
+		if detail, err := svc.AdminUserDetail(unauthorized, member.ID); err == nil || detail != nil {
+			t.Fatal("user detail must require an administrator")
+		}
 	}
 }
 
-// TestAdminUserMutationsMaskPhone 管理端更新/批量停用结果会回填列表，同样只能带脱敏手机号。
+func TestAdminUserDetailReturnsFullPhone(t *testing.T) {
+	svc, db, _, _ := creationTestService(t)
+	phone := "+86" + "1990000" + "1234"
+	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("phone", phone).Error; err != nil {
+		t.Fatal(err)
+	}
+	detail, err := svc.AdminUserDetail(&model.User{Role: model.UserRoleAdmin}, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.User.Phone != phone {
+		t.Fatalf("detail phone = %q, want full phone", detail.User.Phone)
+	}
+}
+
+// TestAdminUserMutationsMaskPhone 验证管理端更新和批量停用响应的手机号脱敏。
 func TestAdminUserMutationsMaskPhone(t *testing.T) {
 	db := newAdminUserTestDB(t)
 	actor := model.User{ID: "admin-1", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}

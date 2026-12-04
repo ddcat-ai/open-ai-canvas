@@ -8,14 +8,16 @@ import (
 )
 
 type MyPaymentOrderView struct {
-	ID                  string     `json:"id"`
-	OrderKind           string     `json:"orderKind"`
-	ProductName         string     `json:"productName"`
-	AmountFen           int64      `json:"amountFen"`
-	CreditsMicrocredits int64      `json:"creditsMicrocredits"`
-	Status              string     `json:"status"`
-	CreatedAt           time.Time  `json:"createdAt"`
-	CreditedAt          *time.Time `json:"creditedAt,omitempty"`
+	ID                  string                 `json:"id"`
+	OrderKind           string                 `json:"orderKind"`
+	Currency            string                 `json:"currency"`
+	ProductKind         model.TopupProductKind `json:"productKind"`
+	ProductName         string                 `json:"productName"`
+	AmountFen           int64                  `json:"amountFen"`
+	CreditsMicrocredits int64                  `json:"creditsMicrocredits"`
+	Status              string                 `json:"status"`
+	CreatedAt           time.Time              `json:"createdAt"`
+	CreditedAt          *time.Time             `json:"creditedAt,omitempty"`
 }
 
 type MyPaymentOrdersPageView struct {
@@ -26,10 +28,10 @@ type MyPaymentOrdersPageView struct {
 }
 
 var myPaymentOrderStatusGroups = map[string][]string{
-	"paid": {string(model.PaymentOrderCredited)},
+	"paid":    {string(model.PaymentOrderCredited)},
 	"pending": {string(model.PaymentOrderCreated), string(model.PaymentOrderPending), string(model.PaymentOrderClosing)},
-	"closed": {string(model.PaymentOrderClosed)},
-	"failed": {string(model.PaymentOrderCreateFailed)},
+	"closed":  {string(model.PaymentOrderClosed)},
+	"failed":  {string(model.PaymentOrderCreateFailed)},
 }
 
 func (s *Service) MyPaymentOrdersPage(user *model.User, status string, page, pageSize int) (*MyPaymentOrdersPageView, error) {
@@ -58,7 +60,7 @@ func (s *Service) MyPaymentOrdersPage(user *model.User, status string, page, pag
 		}
 		records = append(records, MyPaymentOrderView{
 			ID: item.ID, OrderKind: string(kind), ProductName: item.ProductName,
-			AmountFen: item.AmountFen, CreditsMicrocredits: item.CreditsMicrocredits,
+			Currency: item.Currency, ProductKind: item.ProductKind, AmountFen: item.AmountFen, CreditsMicrocredits: item.CreditsMicrocredits,
 			Status: string(item.Status), CreatedAt: item.CreatedAt, CreditedAt: item.CreditedAt,
 		})
 	}

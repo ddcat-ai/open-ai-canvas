@@ -1,14 +1,14 @@
 package app
 
 import (
-	"strings"
+	"encoding/json"
 	"testing"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
 
-func TestAdminCreateRedeemBatchAllowedCapability(t *testing.T) {
+func TestAdminCreateUniversalRedeemBatch(t *testing.T) {
 	db := newSQLiteTestDB(t)
 	if err := db.AutoMigrate(&model.SystemSetting{}, &model.User{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.CreditExpiringGrant{}, &model.BillingOrder{}, &model.PaymentOrder{}, &model.RedeemBatch{}, &model.RedeemCode{}, &model.AdminAuditEvent{}); err != nil {
 		t.Fatal(err)
@@ -20,28 +20,17 @@ func TestAdminCreateRedeemBatchAllowedCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := svc.AdminCreateRedeemBatch(admin, CreateRedeemBatchRequest{
-		AmountMicrocredits: 10_000_000, Count: 1, AllowedCapability: "audio",
-	}); err == nil {
-		t.Fatal("expected error for unsupported allowedCapability")
+	var request CreateRedeemBatchRequest
+	if err := json.Unmarshal([]byte(`{"amountMicrocredits":300000000,"count":2,"note":"图片体验券","onePerUser":true,"allowedCapability":"image"}`), &request); err != nil {
+		t.Fatal(err)
 	}
-
-	created, err := svc.AdminCreateRedeemBatch(admin, CreateRedeemBatchRequest{
-		AmountMicrocredits: 300_000_000,
-		Count:              2,
-		Note:               "图片体验券",
-		OnePerUser:         true,
-		AllowedCapability:  model.RedeemCapabilityImage,
-	})
+	created, err := svc.AdminCreateRedeemBatch(admin, request)
 	if err != nil {
 		t.Fatalf("AdminCreateRedeemBatch() error = %v", err)
 	}
-	if created.Batch.AllowedCapability != model.RedeemCapabilityImage {
-		t.Fatalf("created AllowedCapability = %q, want image", created.Batch.AllowedCapability)
-	}
 
 	page, err := svc.AdminRedeemBatchPage(admin, AdminListQuery{Page: 1, Limit: 10})
-	if err != nil || len(page.Batches) != 1 || page.Batches[0].AllowedCapability != model.RedeemCapabilityImage {
+	if err != nil || len(page.Batches) != 1 {
 		t.Fatalf("AdminRedeemBatchPage() got batches=%+v err=%v", page, err)
 	}
 
@@ -49,8 +38,8 @@ func TestAdminCreateRedeemBatchAllowedCapability(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RedeemCredits() error = %v", err)
 	}
-	if account.Account == nil || account.Account.ImageAvailableMicrocredits != 300_000_000 || account.Account.AvailableMicrocredits != 0 {
-		t.Fatalf("redeemed image account = %+v, want image=300000000 general=0", account)
+	if account.Account == nil || account.Account.AvailableMicrocredits != 300_000_000 {
+		t.Fatalf("redeemed image account = %+v, want available=300000000", account)
 	}
 
 	wallet, err := svc.Wallet(user, "income", 1, 10)
@@ -58,7 +47,7 @@ func TestAdminCreateRedeemBatchAllowedCapability(t *testing.T) {
 		t.Fatalf("Wallet() entries=%+v err=%v", wallet, err)
 	}
 	note := wallet.Entries[0].Note
-	if !strings.Contains(note, "仅限图片") {
-		t.Fatalf("wallet income note = %q, want substring 仅限图片", note)
+	if note != "兑换码充值" {
+		t.Fatalf("wallet income note = %q, want 兑换码充值", note)
 	}
 }

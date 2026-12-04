@@ -12,6 +12,7 @@ import (
 )
 
 type TaskInput struct {
+	ClientSubmissionID string          `json:"clientSubmissionId,omitempty"`
 	EcommerceProjectID string          `json:"ecommerceProjectId,omitempty"`
 	Kind               string          `json:"kind"`
 	ToolID             string          `json:"toolId"`

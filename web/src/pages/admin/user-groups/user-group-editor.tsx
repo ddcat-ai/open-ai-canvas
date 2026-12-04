@@ -5,9 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import { UserGroupBadge } from "@/components/layout/user-group-badge";
 import { createAdminUserGroup, updateAdminUserGroup, type UserGroup } from "@/services/api/user-groups";
+import { listAdminAllChannelModels } from "@/services/api/wallet";
+import { listAdminLogicalModels } from "@/services/api/logical-models";
 import { useAdminContext } from "../admin-context";
 import { Callout, Switch } from "../ui/controls";
-import { emptyUserGroupForm, userGroupFormValues, userGroupInput, type UserGroupFormValues } from "./user-group-form";
+import { emptyUserGroupForm, userGroupFormValues, userGroupInput, promotionInstant, validLocalTime, type UserGroupFormValues } from "./user-group-form";
 
 const badgeStyleOptions = [
     { value: "none", label: "不展示徽章" },
@@ -21,6 +23,32 @@ export function UserGroupEditor({ open, group, onClose, onSaved }: { open: boole
     const { references } = useAdminContext();
     const [form] = Form.useForm<UserGroupFormValues>();
     const [saving, setSaving] = useState(false);
+    const freeImageEnabled = Form.useWatch("freeImageEnabled", form);
+    const [imageOptions, setImageOptions] = useState<Array<{ label: string; options: Array<{ value: string; label: string }> }>>([]);
+    const [modelsLoading, setModelsLoading] = useState(false);
+    useEffect(() => {
+        if (!open || !freeImageEnabled) return;
+        let active = true;
+        setModelsLoading(true);
+        setImageOptions([]);
+        Promise.all([listAdminAllChannelModels(), listAdminLogicalModels()])
+            .then(([channels, logical]) => {
+                if (!active) return;
+                setImageOptions([
+                    { label: "渠道生图模型", options: channels.models.filter((m) => m.capability === "image").map((m) => ({ value: `channel:${m.id}`, label: `${m.channelName} · ${m.displayName || m.modelKey} (${m.modelKey})` })) },
+                    { label: "逻辑生图模型", options: logical.models.filter((m) => m.capability === "image").map((m) => ({ value: `logical:${m.id}`, label: `${m.name} (${m.code})` })) },
+                ]);
+            })
+            .catch((error) => {
+                if (active) message.error(error instanceof Error ? error.message : "读取生图模型失败");
+            })
+            .finally(() => {
+                if (active) setModelsLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [freeImageEnabled, message, open]);
     const creating = !group;
     const allChannels = Form.useWatch("allChannels", form);
     const channelIds = Form.useWatch("channelIds", form) as string[] | undefined;
@@ -71,10 +99,11 @@ export function UserGroupEditor({ open, group, onClose, onSaved }: { open: boole
     };
 
     const save = async () => {
-        const values = await form.validateFields();
+        const values = await form.validateFields().catch(() => undefined);
+        if (!values) return;
         setSaving(true);
         try {
-            const input = userGroupInput(values);
+            const input = userGroupInput(values, group?.freeImagePromotion);
             const result = group ? await updateAdminUserGroup(group.id, input) : await createAdminUserGroup(input);
             onSaved(result.group);
             message.success(group ? "分组已保存" : "分组已创建");
@@ -153,6 +182,41 @@ export function UserGroupEditor({ open, group, onClose, onSaved }: { open: boole
                         <Select mode="multiple" allowClear showSearch optionFilterProp="label" options={channelOptions} placeholder="选择该分组可使用的系统渠道" />
                     </Form.Item>
                 ) : null}
+
+                <Form.Item name="freeImageEnabled" label="限时免费生图" valuePropName="checked" extra="活动期间，该分组使用所选模型生图消耗 0 积分。可用渠道仍由上方设置决定。">
+                    <Switch aria-label="限时免费生图" />
+                </Form.Item>
+                {freeImageEnabled && (
+                    <>
+                        <Form.Item name="freeImageModels" label="免费生图模型" rules={[{ required: true, type: "array", min: 1, max: 500, message: "请选择 1 至 500 个生图模型" }]}>
+                            <Select mode="multiple" allowClear showSearch optionFilterProp="label" options={imageOptions} loading={modelsLoading} placeholder="选择一个或多个生图模型" />
+                        </Form.Item>
+                        <div className="grid gap-x-4 sm:grid-cols-2">
+                            <Form.Item name="freeImageStart" label="开始时间（本地）" rules={[{ validator: (_, value) => (validLocalTime(value) ? Promise.resolve() : Promise.reject(new Error("请选择有效的本地开始时间"))) }]}>
+                                <Input type="datetime-local" step="any" />
+                            </Form.Item>
+                            <Form.Item
+                                name="freeImageEnd"
+                                label="结束时间（本地）"
+                                extra="到达结束时间即恢复正常计费。"
+                                dependencies={["freeImageStart"]}
+                                rules={[
+                                    ({ getFieldValue }) => ({
+                                        validator: (_, value) => {
+                                            if (!validLocalTime(value)) return Promise.reject(new Error("请选择有效的本地结束时间"));
+                                            const start = getFieldValue("freeImageStart");
+                                            return !validLocalTime(start) || Date.parse(promotionInstant(value, group?.freeImagePromotion?.endsAt)) > Date.parse(promotionInstant(start, group?.freeImagePromotion?.startsAt))
+                                                ? Promise.resolve()
+                                                : Promise.reject(new Error("结束时间必须晚于开始时间"));
+                                        },
+                                    }),
+                                ]}
+                            >
+                                <Input type="datetime-local" step="any" />
+                            </Form.Item>
+                        </div>
+                    </>
+                )}
 
                 <div className="mb-2 mt-2 text-sm font-medium">模型单独倍率</div>
                 <p className="mb-3 text-xs text-foreground/55">按渠道模型标识（前台统一价模型按模型编码）匹配；留空表示沿用分组默认值。</p>

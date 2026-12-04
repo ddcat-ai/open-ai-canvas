@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { completedGenerationObservationBase } from "@/lib/canvas/canvas-generation-result";
+import { completedGenerationObservationBase, type VerifiedCanvasRecoveryBinding } from "@/lib/canvas/canvas-generation-result";
 import { parseCanvasStorageDocument, rebaseCanvasProjects } from "@/lib/canvas/canvas-storage-revision";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -30,13 +30,13 @@ const project = (nodes: CanvasNodeData[]): CanvasProject => ({
     viewport: { x: 0, y: 0, k: 1 },
     previsScenes: [],
 });
-function rebase(durableNodes: CanvasNodeData[], local = result) {
+function rebase(durableNodes: CanvasNodeData[], local = result, binding?: VerifiedCanvasRecoveryBinding) {
     const document = parseCanvasStorageDocument(null, [project(durableNodes)]);
     if (!durableNodes.length) document.tombstones.nodes.canvas = { video: 2 };
     return rebaseCanvasProjects({
         document,
         baseRevision: 1,
-        baseProjects: [project(completedGenerationObservationBase([base], [local], durableNodes, "task", "effect"))],
+        baseProjects: [project(completedGenerationObservationBase([base], [local], durableNodes, "task", "effect", binding))],
         localProjects: [project([local])],
     });
 }
@@ -51,6 +51,16 @@ test("completed observations converge without mutating the original baseline", (
 test("a replaced or cleared task binding rejects the old completed task", () => {
     for (const taskId of ["new-task", undefined]) {
         expect(() => rebase([{ ...saved, metadata: { ...saved.metadata, taskId } }])).toThrow("旧任务结果不能覆盖");
+    }
+});
+
+test("verified recovery repairs exactly the observed stale binding", () => {
+    for (const previousTaskId of [undefined, "older-task"]) {
+        const binding = { nodeId: base.id, taskId: "task", previousTaskId, revision: 5 };
+        const durable = { ...saved, metadata: { ...saved.metadata, taskId: previousTaskId } };
+        const merged = rebase([durable], result, binding);
+        expect(merged.document.state.projects[0].nodes[0].metadata).toMatchObject({ taskId: "task", status: "success", content: "generated" });
+        expect(() => rebase([{ ...durable, metadata: { ...durable.metadata, taskId: "new-task" } }], result, binding)).toThrow("旧任务结果不能覆盖");
     }
 });
 

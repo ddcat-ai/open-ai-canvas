@@ -84,7 +84,7 @@ func (r *Repository) AdminRedeemBatches(keyword string, validity string, limit i
 	}
 	now := time.Now()
 	listQuery := query.Select(`redeem_batches.id, redeem_batches.prize_type, redeem_batches.plan_id, redeem_batches.spec_id, redeem_batches.amount_microcredits, redeem_batches.count,
-		redeem_batches.note, redeem_batches.one_per_user, redeem_batches.allowed_capability, redeem_batches.created_by, redeem_batches.expires_at, redeem_batches.created_at,
+		redeem_batches.note, redeem_batches.one_per_user, redeem_batches.created_by, redeem_batches.expires_at, redeem_batches.created_at,
 		(SELECT COUNT(*) FROM redeem_codes rc WHERE rc.batch_id = redeem_batches.id AND rc.status = 'unused' AND (rc.expires_at IS NULL OR rc.expires_at > ?)) AS available_count,
 		(SELECT COUNT(*) FROM redeem_codes rc WHERE rc.batch_id = redeem_batches.id AND rc.status = 'redeemed') AS redeemed_count,
 		(SELECT COUNT(*) FROM redeem_codes rc WHERE rc.batch_id = redeem_batches.id AND rc.status = 'disabled') AS disabled_count,
@@ -219,23 +219,10 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			result.Grant, result.Subscription, result.PlanName = grant, sub, plan.Name
 			return nil
 		}
-		balanceColumn := "available_microcredits"
-		generalDelta := code.AmountMicrocredits
-		note := "兑换码充值"
-		switch strings.ToLower(strings.TrimSpace(batch.AllowedCapability)) {
-		case model.RedeemCapabilityImage:
-			balanceColumn = "image_available_microcredits"
-			generalDelta = 0
-			note = "兑换码充值（仅限图片）"
-		case model.RedeemCapabilityVideo:
-			balanceColumn = "video_available_microcredits"
-			generalDelta = 0
-			note = "兑换码充值（仅限视频）"
-		}
 		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
-			balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
-			"version":     gorm.Expr("version + 1"),
-			"updated_at":  now,
+			"available_microcredits": gorm.Expr("available_microcredits + ?", code.AmountMicrocredits),
+			"version":                gorm.Expr("version + 1"),
+			"updated_at":             now,
 		}).Error; err != nil {
 			return err
 		}
@@ -248,11 +235,11 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			UserID:                     userID,
 			Type:                       model.CreditLedgerRedeem,
 			AmountMicrocredits:         code.AmountMicrocredits,
-			AvailableDeltaMicrocredits: generalDelta,
+			AvailableDeltaMicrocredits: code.AmountMicrocredits,
 			AvailableAfterMicrocredits: account.AvailableMicrocredits,
 			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
 			RedeemCodeID:               code.ID,
-			Note:                       note,
+			Note:                       "兑换码充值",
 		}).Error
 	})
 	if err != nil {

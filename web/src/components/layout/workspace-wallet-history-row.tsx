@@ -18,23 +18,29 @@ const ledgerTitleKeys = {
     signup_bonus: "account.wallet.ledger.signupBonus",
     team_transfer: "account.wallet.ledger.teamTransfer",
     checkin_bonus: "account.wallet.ledger.checkinBonus",
-} satisfies Partial<Record<WalletCreditEntry["type"], string>>;
+    checkin_expire: "account.wallet.ledger.checkinExpire",
+    plan_compensation: "account.wallet.ledger.planCompensation",
+    invite_transfer: "account.wallet.ledger.inviteTransfer",
+} satisfies Record<WalletCreditEntry["type"], string>;
 
-const customLedgerTitles = { checkin_expire: "签到积分到期清零", plan_compensation: "套餐补偿积分", invite_transfer: "邀请奖励", checkin_bonus: "每日签到奖励（限时有效）" };
+const transferActions = new Set(["fund", "withdraw", "allocate", "reclaim", "group_fund", "group_withdraw", "member_leave", "billing_release"]);
 
 export function WalletHistoryRow({ entry }: { entry: WalletHistoryEntry }) {
     const { t } = useTranslation();
     const billing = entry.type === "billing" ? entry : null;
     const positive = entry.type !== "billing" && entry.amountMicrocredits > 0;
     const arkGroup = entry.scene === "ark_asset_group";
-    const note = entry.note ? (entry.type === "team_transfer" ? entry.note : entry.type === "refund" || (billing && billing.billingStatus !== "settled") ? generationErrorMessage(entry.note) : sanitizeUserVisibleError(entry.note)) : "";
-    const title = arkGroup
-        ? t("account.wallet.ledger.arkAssetGroup")
-        : entry.type === "billing"
-          ? t("account.wallet.ledger.consume")
-          : entry.type in customLedgerTitles
-            ? customLedgerTitles[entry.type as keyof typeof customLedgerTitles]
-            : t(ledgerTitleKeys[entry.type as keyof typeof ledgerTitleKeys]);
+    let note = "";
+    if (entry.note) {
+        if (entry.type === "team_transfer") {
+            if (transferActions.has(entry.note)) note = t(`account.wallet.ledger.transferAction.${entry.note}`);
+        } else if (entry.type === "refund" || (billing && billing.billingStatus !== "settled")) {
+            note = generationErrorMessage(entry.note);
+        } else {
+            note = sanitizeUserVisibleError(entry.note);
+        }
+    }
+    const title = t(arkGroup ? "account.wallet.ledger.arkAssetGroup" : entry.type === "billing" ? ledgerTitleKeys.consume : ledgerTitleKeys[entry.type]);
     let summary = "";
     let detail = "";
     if (billing) {
@@ -66,9 +72,19 @@ export function WalletHistoryRow({ entry }: { entry: WalletHistoryEntry }) {
     }
     const providerName = entry.type === "payment_topup" ? entry.paymentProviderName || entry.paymentProviderId : undefined;
     const source = providerName ? t("account.wallet.ledger.paymentSource", { channel: providerName }) : "";
-    const quotaSource = (entry.planAmountMicrocredits || 0) > 0 ? `套餐积分 ${formatCredits(entry.planAmountMicrocredits!, 6)}${(entry.accountAmountMicrocredits || 0) > 0 ? ` · 账户积分 ${formatCredits(entry.accountAmountMicrocredits!, 6)}` : ""}` : "";
-    const task = entry.taskId ? `任务编号：${entry.taskId}` : "";
-    const description = (arkGroup ? [quotaSource, task, note] : [source, quotaSource, task, entry.scene, entry.model, note]).filter(Boolean).join(" · ");
+    const planAmount = entry.planAmountMicrocredits ?? 0;
+    const accountAmount = entry.accountAmountMicrocredits ?? 0;
+    const quotaSource =
+        planAmount > 0 ? [t("account.wallet.ledger.planAmount", { amount: formatCredits(planAmount, 6) }), accountAmount > 0 && t("account.wallet.ledger.accountAmount", { amount: formatCredits(accountAmount, 6) })].filter(Boolean).join(" · ") : "";
+    const task = entry.taskId ? t("account.wallet.ledger.taskId", { id: entry.taskId }) : "";
+    const modelCall = !arkGroup && (billing || entry.type === "consume" || (entry.type === "refund" && (entry.model || entry.taskId)));
+    const modelName = entry.modelDisplayName?.trim() || entry.model;
+    const context = modelCall
+        ? [task, (task || modelName) && t(ledgerTitleKeys.consume), modelName, quotaSource, note]
+        : arkGroup
+          ? [quotaSource, task, note]
+          : [source, quotaSource, task, entry.scene, entry.model, note];
+    const description = context.filter(Boolean).join(" · ");
 
     return (
         <article className={cn("workspace-wallet-ledger-row", billing && "is-billing")}>

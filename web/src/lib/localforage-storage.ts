@@ -54,4 +54,18 @@ export function localForageStorageForScope(scope?: string): StateStorage {
     };
 }
 
+/** Submission receipts must reach disk before an idempotent paid request can start. */
+export function submissionStorageForScope(scope: string) {
+    function key(name: string) {
+        const session = captureUserSession(true);
+        if (session.scope !== scope || isUserScopedPersistenceSuppressed()) throw new Error("账号已切换，请重新打开创作");
+        return scopedStorageKey(name, scope);
+    }
+    return {
+        getItem: (name: string) => localforage.getItem<string>(key(name)),
+        setItem: (name: string, value: string) => localforage.setItem(key(name), value),
+        removeItem: (name: string) => localforage.removeItem(key(name)),
+    };
+}
+
 export const localForageStorage: StateStorage = localForageStorageForScope();

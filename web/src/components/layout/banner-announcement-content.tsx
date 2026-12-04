@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { bannerNoticeSurfaceCSS } from "@/lib/announcements/banner-notice";
+import { bannerNoticeSurfaceCSS, normalizeBannerNoticeType } from "@/lib/announcements/banner-notice";
 import { bannerTitleRunStyle, type BannerTitleRun } from "@/lib/announcements/banner-title";
 
 /**
@@ -15,6 +15,30 @@ import { bannerTitleRunStyle, type BannerTitleRun } from "@/lib/announcements/ba
 /** 通知条底色：由通知类型决定，明暗两档交给 token 在各自主题下解析，组件不感知主题。 */
 export function bannerAnnouncementBarStyle(noticeType?: string | null) {
     return { backgroundColor: bannerNoticeSurfaceCSS(noticeType) };
+}
+
+export function bannerAnnouncementCountdownEnd(noticeType?: string | null, endsAt?: string | null): number | null {
+    if (!endsAt || normalizeBannerNoticeType(noticeType) !== "activity") return null;
+    const end = Date.parse(endsAt);
+    return Number.isFinite(end) ? end : null;
+}
+
+export function BannerAnnouncementCountdown({ noticeType, endsAt, now }: { noticeType?: string | null; endsAt?: string | null; now: number }) {
+    const { t } = useTranslation();
+    const end = bannerAnnouncementCountdownEnd(noticeType, endsAt);
+    if (end === null || end <= now) return null;
+    const seconds = Math.ceil((end - now) / 1000);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return (
+        <span role="timer" className="shrink-0 whitespace-nowrap text-[var(--fs-label)] font-semibold tabular-nums">
+            {t("account.layout.banner.countdown", {
+                days: pad(Math.floor(seconds / 86400)),
+                hours: pad(Math.floor(seconds / 3600) % 24),
+                minutes: pad(Math.floor(seconds / 60) % 60),
+                seconds: pad(seconds % 60),
+            })}
+        </span>
+    );
 }
 
 /** 「详情 ›」入口；仅在通知可点击时由调用方渲染。 */

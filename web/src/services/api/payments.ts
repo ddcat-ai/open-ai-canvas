@@ -144,8 +144,10 @@ export type MyPaymentOrderStatus = PaymentOrderStatus;
 export type MyPaymentOrder = {
     id: string;
     orderKind: "credits" | "plan";
+    productKind: TopupProductKind | "";
     productName: string;
     amountFen: number;
+    currency: string;
     creditsMicrocredits: number;
     status: MyPaymentOrderStatus;
     createdAt: string;

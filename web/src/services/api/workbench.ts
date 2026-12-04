@@ -77,6 +77,7 @@ export type WorkbenchToolDirectory = {
 };
 
 export type CreateWorkbenchTaskInput = {
+    clientSubmissionId?: string;
     ecommerceProjectId?: string;
     kind: WorkbenchKind;
     toolId?: string;

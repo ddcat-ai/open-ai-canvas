@@ -850,6 +850,13 @@ func (s *Service) attachDramaProviderStages(userID string, views []DramaJobView)
 			continue
 		}
 		if snapshot, ok := progress[views[i].TaskID]; ok {
+			if views[i].Kind == model.DramaJobSegmentVideo {
+				if snapshot.MediaStage != "" {
+					views[i].VideoRecoveryStage = "syncing"
+				} else if snapshot.ProviderRequestID != "" && strings.HasPrefix(snapshot.PollStage, dramaLookupPrefix) {
+					views[i].VideoRecoveryStage = "confirming"
+				}
+			}
 			views[i].TaskStage = snapshot.Stage
 			views[i].Progress = snapshot.Progress
 			views[i].TextChars = snapshot.TextChars
@@ -865,6 +872,7 @@ func (s *Service) attachDramaProviderStages(userID string, views []DramaJobView)
 func copyDramaJobProgress(target *DramaJobView, source DramaJobView) {
 	target.Cancelable = source.Cancelable
 	target.ProviderStage = source.ProviderStage
+	target.VideoRecoveryStage = source.VideoRecoveryStage
 	target.TaskStage = source.TaskStage
 	target.Progress = source.Progress
 	target.TextChars = source.TextChars
@@ -954,6 +962,21 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 		view.VideoDurationMs = resources[view.VideoResourceID].DurationMs
 		bySegment[view.ID] = view
 	}
+	var failedVideoTaskIDs []string
+	seenVideo := make(map[string]bool)
+	for _, job := range jobs {
+		if job.Kind != model.DramaJobSegmentVideo || seenVideo[job.ShotID] {
+			continue
+		}
+		seenVideo[job.ShotID] = true
+		if view := bySegment[job.ShotID]; view != nil && view.VideoStatus == model.DramaMediaFailed && job.Status == model.DramaJobFailed && job.TaskID != "" {
+			failedVideoTaskIDs = append(failedVideoTaskIDs, job.TaskID)
+		}
+	}
+	recoveryTasks, err := s.repo.DramaVideoRecoveryTasks(p.UserID, projectID, failedVideoTaskIDs)
+	if err != nil {
+		return err
+	}
 	segmentJobs := []DramaJobView{}
 	for _, job := range jobs {
 		view := bySegment[job.ShotID]
@@ -967,9 +990,11 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 		}
 		if job.Kind == model.DramaJobSegmentVideo && view.VideoJob == nil {
 			latest := dramaJobView(job)
+			if view.VideoStatus == model.DramaMediaFailed {
+				view.VideoReprocessable, latest.VideoRecoveryStage = s.dramaVideoManualRecovery(job, view.Revision, view.VideoResourceID, recoveryTasks[job.TaskID])
+			}
 			view.VideoJob = &latest
 			segmentJobs = append(segmentJobs, latest)
-			view.VideoReprocessable = view.VideoStatus == model.DramaMediaFailed && view.VideoResourceID != "" && dramaVideoJobReplayable(job)
 		}
 	}
 	if err := s.attachDramaProviderStages(p.UserID, segmentJobs); err != nil {

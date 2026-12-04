@@ -1,5 +1,5 @@
 import { commercePlatformGroups, labelOf, platforms } from "./catalog";
-import { commerceKnowledgeFor, commerceKnowledgePrompt } from "./platform-knowledge";
+import { commerceKnowledgeFor, commerceKnowledgePrompt, commercePromotionalPurpose } from "./platform-knowledge";
 
 /**
  * Platform design language shared by the planner prompt and the image prompt.
@@ -212,13 +212,14 @@ export function commercePlatformFamily(platform: string): CommercePlatformFamily
 
 /** Amazon-style listing main images: pure white, product about 85% of the frame, no text at all. */
 export function commercePlatformListingMain(platform: string, imageType: string, purpose = ""): boolean {
+    if (purpose === commercePromotionalPurpose) return false;
     const profile = commerceKnowledgeFor(platform);
     if (profile) return profile.whiteMain && (imageType === "main" || (imageType === "single" && purpose.includes("主图")));
     return familyOf[platform] === "listing" && (imageType === "main" || (imageType === "single" && purpose.includes("主图")));
 }
 
 /** Planner guidance: the platform's layout, UI and tone for the selected creation type. */
-export function commercePlatformStrategy(platform: string, imageType: string): string {
+export function commercePlatformStrategy(platform: string, imageType: string, purpose = ""): string {
     const family = commercePlatformFamily(platform);
     const profile = familyProfiles[family.id];
     const knowledge = commerceKnowledgeFor(platform);
@@ -227,8 +228,8 @@ export function commercePlatformStrategy(platform: string, imageType: string): s
     return [
         `${family.market === "domestic" ? "国内平台" : "跨境平台"}·${family.label}（${profile.name}）：${useFamily ? profile.strategy : knowledge?.style}`,
         knowledge ? knowledge.risk : platformNotes[platform] || "",
-        commerceKnowledgePrompt(platform, imageType),
-        family.id === "listing" && knowledge && !knowledge.whiteMain ? "" : (notes?.[family.id] ?? notes?.default ?? ""),
+        commerceKnowledgePrompt(platform, imageType, purpose),
+        purpose === commercePromotionalPurpose || (family.id === "listing" && knowledge && !knowledge.whiteMain) ? "" : (notes?.[family.id] ?? notes?.default ?? ""),
         family.market === "domestic" ? "文案适合手机快速浏览，中文标题与卖点层级清晰。" : "文案使用目标市场的自然语言，不机械直译中文口号。",
         "平台当期上架规范以官方为准；以上是视觉与版式取向，不改变事实边界，不得伪造评价、价格、销量、功效、认证或平台合规结论。",
     ]
@@ -242,7 +243,7 @@ export function commercePlatformImageRule(platform: string, imageType: string, p
     const knowledge = commerceKnowledgePrompt(platform, imageType, purpose);
     const profile = commerceKnowledgeFor(platform);
     if (profile) {
-        const main = imageType === "main" || (imageType === "single" && purpose.includes("主图"));
+        const main = commercePlatformListingMain(platform, imageType, purpose);
         return (
             knowledge +
             `\n【平台画面取向·${family.label}】${!profile.allListingNoText && !["shein", "temu"].includes(platform) && family.id !== "listing" ? familyProfiles[family.id].image : profile.style}配色、字体与 UI 套件以本套美术系统为准，平台约束优先。` +

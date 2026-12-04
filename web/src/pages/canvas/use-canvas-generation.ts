@@ -319,7 +319,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     );
 
     const applyGenerationTaskResult = useCallback(
-        async (nodeId: string, task: GenerationTask) => {
+        async (nodeId: string, task: GenerationTask, manualRecovery = false) => {
             const requestSignal = generationRequestsRef.current.get(nodeId)?.controller.signal;
             const signal = requestSignal ? AbortSignal.any([consumerControllerRef.current.signal, requestSignal]) : consumerControllerRef.current.signal;
             const applyStoredTaskResult = async () => {
@@ -351,6 +351,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                                 effectKey,
                                 signal,
                                 nodesRef,
+                                manualRecovery,
                                 setNodes,
                             });
                             applyingResult = false;
@@ -364,7 +365,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         const output = materialized.outputs?.find((item) => item.outputIndex === 0);
                         if (!output) throw new Error(translate("canvasPage.taskRecovery.noOutput"));
                         applyingResult = true;
-                        await applyCanvasGenerationTaskNodeEffect({ projectId, nodeId, task: materialized, output, effectKey: attachNodeEffectKey(task.id, nodeId, 0), signal, nodesRef, setNodes });
+                        await applyCanvasGenerationTaskNodeEffect({ projectId, nodeId, task: materialized, output, effectKey: attachNodeEffectKey(task.id, nodeId, 0), signal, nodesRef, manualRecovery, setNodes });
                         applyingResult = false;
                     }
                 });
@@ -568,7 +569,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     completed = recovery.task;
                     if (!recovery.recovered) message.info(translate("library.tasks.page.upstreamPending"));
                 }
-                if (completed.status === "succeeded") await applyGenerationTaskResult(node.id, completed);
+                if (completed.status === "succeeded") await applyGenerationTaskResult(node.id, completed, true);
             } catch (error) {
                 if (signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
                 // applyGenerationTaskResult 已写入“可重新获取”的失败态时不覆盖，其余情况保留重新获取入口。

@@ -155,7 +155,9 @@ type EcommerceReferenceScreen struct {
 	Content          string  `json:"content"`
 	Layout           string  `json:"layout"`
 	Visual           string  `json:"visual"`
+	ProductView      string  `json:"productView,omitempty"`
 	SourceCopy       string  `json:"sourceCopy,omitempty"`
+	BottomJoin       string  `json:"bottomJoin,omitempty"`
 	ResourceID       string  `json:"resourceId,omitempty"`
 }
 

@@ -80,15 +80,15 @@ type BillingOrderPage struct {
 }
 
 type CreateRedeemBatchRequest struct {
-	AmountMicrocredits int64      `json:"amountMicrocredits"`
-	Count              int        `json:"count"`
-	Note               string     `json:"note"`
-	OnePerUser         bool       `json:"onePerUser"`
-	AllowedCapability  string     `json:"allowedCapability"`
-	ExpiresAt          *time.Time `json:"expiresAt"`
-	PrizeType          string     `json:"prizeType,omitempty"`
-	PlanID             string     `json:"planId,omitempty"`
-	SpecID             string     `json:"specId,omitempty"`
+	AmountMicrocredits int64  `json:"amountMicrocredits"`
+	Count              int    `json:"count"`
+	Note               string `json:"note"`
+	OnePerUser         bool   `json:"onePerUser"`
+
+	ExpiresAt *time.Time `json:"expiresAt"`
+	PrizeType string     `json:"prizeType,omitempty"`
+	PlanID    string     `json:"planId,omitempty"`
+	SpecID    string     `json:"specId,omitempty"`
 }
 
 type CreateRedeemBatchResult struct {
@@ -131,12 +131,21 @@ type tokenBillingEstimate struct {
 	Err             error
 }
 
+type WalletHistoryFilter = repository.WalletHistoryFilter
+
 func (s *Service) Wallet(user *model.User, entryType string, page int, limit int) (*WalletHistorySummary, error) {
+	return s.FilteredWallet(user, entryType, page, limit, WalletHistoryFilter{})
+}
+
+func (s *Service) FilteredWallet(user *model.User, entryType string, page int, limit int, filter WalletHistoryFilter) (*WalletHistorySummary, error) {
 	if user == nil {
 		return nil, Unauthorized("请先登录")
 	}
 	if err := s.RequireFeature(FeatureCredits); err != nil {
 		return nil, err
+	}
+	if filter.From != nil && filter.To != nil && !filter.From.Before(*filter.To) {
+		return nil, BadAuthRequest("from 必须早于 to")
 	}
 	if page <= 0 {
 		page = 1
@@ -151,7 +160,7 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	if err != nil {
 		return nil, err
 	}
-	entries, total, err := s.repo.WalletHistory(user.ID, strings.TrimSpace(entryType), limit, (page-1)*limit)
+	entries, total, err := s.repo.FilteredWalletHistory(user.ID, strings.TrimSpace(entryType), limit, (page-1)*limit, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -274,17 +283,10 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 	if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now()) {
 		return nil, BadAuthRequest("兑换码过期时间必须晚于当前时间")
 	}
-	allowedCapability, err := normalizeRedeemAllowedCapability(req.AllowedCapability)
-	if err != nil {
-		return nil, err
-	}
-	if prizeType == model.RedeemPrizeTypePlan && allowedCapability != model.RedeemCapabilityAll {
-		return nil, BadAuthRequest("仅积分兑换码支持限制使用能力")
-	}
 	batch := model.RedeemBatch{
 		ID: newID(), PrizeType: prizeType, AmountMicrocredits: amount, PlanID: planID, SpecID: specID,
 		Count: req.Count, Note: truncateRunes(strings.TrimSpace(req.Note), 500), CreatedBy: actor.ID, ExpiresAt: req.ExpiresAt,
-		OnePerUser: req.OnePerUser, AllowedCapability: allowedCapability,
+		OnePerUser: req.OnePerUser,
 	}
 	codes := make([]string, 0, req.Count)
 	items := make([]model.RedeemCode, 0, req.Count)
@@ -315,24 +317,11 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 	}
 	if err := s.appendAdminAudit(actor, "redeem_batch.create", "redeem_batch", batch.ID, "创建兑换码批次", map[string]any{
 		"count": batch.Count, "prizeType": prizeType, "amountMicrocredits": amount, "planSummary": planSummary,
-		"onePerUser": batch.OnePerUser, "allowedCapability": batch.AllowedCapability,
+		"onePerUser": batch.OnePerUser,
 	}); err != nil {
 		return nil, err
 	}
 	return &CreateRedeemBatchResult{Batch: batch, Codes: codes}, nil
-}
-
-func normalizeRedeemAllowedCapability(raw string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "all":
-		return model.RedeemCapabilityAll, nil
-	case model.RedeemCapabilityImage:
-		return model.RedeemCapabilityImage, nil
-	case model.RedeemCapabilityVideo:
-		return model.RedeemCapabilityVideo, nil
-	default:
-		return "", BadAuthRequest("兑换码限制能力仅支持无限制、图片或视频")
-	}
 }
 
 func (s *Service) AdminRedeemCodePage(actor *model.User, batchID string, status string, page int, limit int) (*AdminRedeemCodePage, error) {
@@ -628,6 +617,14 @@ func (s *Service) taskBillingOrder(userID string, task *model.Task, input map[st
 	if !enabled {
 		return nil, nil
 	}
+	order, err := s.modelTaskBillingOrder(userID, task, input)
+	if err == nil && order != nil && ecommercePackageUsesFixedRecognitionPrice(task, input) {
+		setEcommercePackageRecognitionPrice(order)
+	}
+	return order, err
+}
+
+func (s *Service) modelTaskBillingOrder(userID string, task *model.Task, input map[string]any) (*model.BillingOrder, error) {
 	if task.LogicalModelID != "" {
 		return s.newLogicalModelBillingOrder(userID, task, input)
 	}
@@ -671,21 +668,6 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	if capability == "" {
 		capability = capabilityFromTaskType(task.Type)
 	}
-	if logicalModel.PricePolicy == "channel" {
-		intent := ModelRequestIntentFromTaskInput(input, task.Type, task.Operation)
-		priceTierID, _ := config["priceTierId"].(string)
-		order, priceErr := s.newBillingOrderWithPriceTier(userID, task.ID, "task:"+task.ID+":"+newID(), channelModel.ChannelID, channelModel.ModelKey, capability, firstNonEmpty(strings.TrimSpace(task.Operation), task.Type), requestedBillingQuantity(capability, config), s.estimateTaskBilling(userID, input, capability), strings.TrimSpace(priceTierID), intent)
-		if priceErr != nil {
-			return nil, priceErr
-		}
-		// 用户账单只显示前台模型，供应线路仍保留在内部归属字段中。
-		order.Model = logicalModel.Code
-		return order, nil
-	}
-	if logicalModel.PricePolicy != "unified" {
-		return nil, BadAuthRequest("当前模型价格策略无效")
-	}
-	// 统一价以积分配置，只叠加分组倍率（不叠加全局积分策略倍率，保持统一价语义）。
 	access, err := s.userGroupAccess(userID)
 	if err != nil {
 		return nil, err
@@ -693,6 +675,26 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	if err := access.requireChannel(channelModel.ChannelID); err != nil {
 		return nil, err
 	}
+	pricedAt := time.Now()
+	freeImage, _ := logicalImagePromotion(access, *logicalModel, capability, pricedAt)
+	if logicalModel.PricePolicy == "channel" {
+		intent := ModelRequestIntentFromTaskInput(input, task.Type, task.Operation)
+		priceTierID, _ := config["priceTierId"].(string)
+		order, priceErr := s.newBillingOrderWithPriceTierAt(access, pricedAt, userID, task.ID, "task:"+task.ID+":"+newID(), channelModel.ChannelID, channelModel.ModelKey, capability, firstNonEmpty(strings.TrimSpace(task.Operation), task.Type), requestedBillingQuantity(capability, config), s.estimateTaskBilling(userID, input, capability), strings.TrimSpace(priceTierID), intent)
+		if priceErr != nil {
+			return nil, priceErr
+		}
+		// 用户账单只显示前台模型，供应线路仍保留在内部归属字段中。
+		if freeImage {
+			applyGroupFreeImage(order)
+		}
+		order.Model = logicalModel.Code
+		return order, nil
+	}
+	if logicalModel.PricePolicy != "unified" {
+		return nil, BadAuthRequest("当前模型价格策略无效")
+	}
+	// 统一价以积分配置，只叠加分组倍率（不叠加全局积分策略倍率，保持统一价语义）。
 	pricing, err := access.pricing(model.PriceCurrencyCredits, logicalModel.Code)
 	if err != nil {
 		return nil, err
@@ -777,6 +779,9 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 			return nil, err
 		}
 	}
+	if freeImage {
+		applyGroupFreeImage(order)
+	}
 	return order, nil
 }
 
@@ -808,10 +813,6 @@ func (s *Service) ReserveProxyBillingWithBody(userID string, channelID string, m
 		return nil, err
 	}
 	if err := s.repo.ReserveBillingOrder(order); err != nil {
-		var poolErr *repository.InsufficientPoolCreditsError
-		if errors.As(err, &poolErr) {
-			return nil, BadAuthRequest(poolErr.Error())
-		}
 		if errors.Is(err, repository.ErrInsufficientCredits) {
 			return nil, BadAuthRequest("积分不足，请先使用兑换码充值")
 		}
@@ -825,18 +826,33 @@ func (s *Service) newBillingOrder(userID string, taskID string, idempotencyKey s
 }
 
 func (s *Service) newBillingOrderWithPriceTier(userID string, taskID string, idempotencyKey string, channelID string, modelKey string, capability string, scene string, requestedQuantity int64, tokenEstimate tokenBillingEstimate, priceTierID string, intents ...ModelRequestIntent) (*model.BillingOrder, error) {
-	return s.newBillingOrderWithPriceTierAt(time.Now(), userID, taskID, idempotencyKey, channelID, modelKey, capability, scene, requestedQuantity, tokenEstimate, priceTierID, intents...)
+	access, err := s.userGroupAccess(userID)
+	if err != nil {
+		return nil, err
+	}
+	pricedAt := time.Now()
+	order, err := s.newBillingOrderWithPriceTierAt(access, pricedAt, userID, taskID, idempotencyKey, channelID, modelKey, capability, scene, requestedQuantity, tokenEstimate, priceTierID, intents...)
+	if err != nil {
+		return nil, err
+	}
+	if active, _ := channelImagePromotion(access, order.Capability, order.ChannelModelID, pricedAt); active {
+		applyGroupFreeImage(order)
+	}
+	return order, nil
 }
 
 // newBillingOrderWithPriceTierAt 用 pricedAt 判定分时 Token 规则的时段；新订单传当前时间，
 // 同一任务换供应线路时传原订单的创建时间，保证时段在任务创建时锁定。
-func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID string, taskID string, idempotencyKey string, channelID string, modelKey string, capability string, scene string, requestedQuantity int64, tokenEstimate tokenBillingEstimate, priceTierID string, intents ...ModelRequestIntent) (*model.BillingOrder, error) {
+func (s *Service) newBillingOrderWithPriceTierAt(access *userGroupAccess, pricedAt time.Time, userID string, taskID string, idempotencyKey string, channelID string, modelKey string, capability string, scene string, requestedQuantity int64, tokenEstimate tokenBillingEstimate, priceTierID string, intents ...ModelRequestIntent) (*model.BillingOrder, error) {
 	item, err := s.repo.ChannelModelByKey(channelID, modelKey)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, BadAuthRequest("当前模型暂时不可用，请重新选择")
 	}
 	if err != nil {
 		return nil, err
+	}
+	if capability == "image" && item.Capability != capability {
+		return nil, BadAuthRequest("模型能力与计费请求不一致")
 	}
 	tier, err := s.channelModelPriceTierForBilling(*item, priceTierID, capability, intents...)
 	if err != nil {
@@ -907,10 +923,6 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 		return nil, BadAuthRequest("当前模型计费方式暂不支持")
 	}
 	// 分组是账单的强校验边界：目录隐藏的渠道即使被客户端直接提交，也不能预留积分。
-	access, err := s.userGroupAccess(userID)
-	if err != nil {
-		return nil, err
-	}
 	if err := access.requireChannel(channelID); err != nil {
 		return nil, err
 	}

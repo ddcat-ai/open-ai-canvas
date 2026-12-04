@@ -75,7 +75,7 @@ export default function PluginsPage() {
     const navigate = useNavigate();
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const user = useUserStore((state) => state.user);
-    const features = useUserStore((state) => state.features);
+    const isAdmin = user?.role === "admin";
     const installations = usePluginStore((state) => state.installations);
     const ensurePlugin = usePluginStore((state) => state.ensurePlugin);
     const setEnabled = usePluginStore((state) => state.setEnabled);
@@ -90,7 +90,8 @@ export default function PluginsPage() {
     const [detailsPluginId, setDetailsPluginId] = useState<string | null>(null);
     const [detailsRestoreFocus, setDetailsRestoreFocus] = useState(false);
     const [search, setSearch] = useState("");
-    const [categoryFilter, setCategoryFilter] = useState("all");
+    const [selectedCategory, setCategoryFilter] = useState("all");
+    const categoryFilter = isAdmin ? selectedCategory : "all";
     const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
     const [trustFilter, setTrustFilter] = useState<"all" | "trusted">("all");
     const [upstreamFilter, setUpstreamFilter] = useState<"all" | ProtocolUpstreamKind>("all");
@@ -142,11 +143,15 @@ export default function PluginsPage() {
         setEagleGeneratedFolderId(typeof folderId === "string" ? folderId : "");
     }, [eagle?.config.baseUrl, eagle?.config.autoUploadGenerated, eagle?.config.generatedFolderId]);
 
+    const visiblePlugins = useMemo(
+        () => (isAdmin ? registeredPlugins : registeredPlugins.filter(({ manifest }) => backendPluginById.get(manifest.id)?.management?.kind === "application" || isOfficialApplicationPluginId(manifest.id))),
+        [isAdmin, registeredPlugins, backendPluginById],
+    );
+
     const filteredPlugins = useMemo(() => {
-        return registeredPlugins.filter((plugin) => {
+        if (!isAdmin) return visiblePlugins;
+        return visiblePlugins.filter((plugin) => {
             const state = pluginStates[plugin.manifest.id];
-            const isApplicationPlugin = backendPluginById.get(plugin.manifest.id)?.management?.kind === "application" || isOfficialApplicationPluginId(plugin.manifest.id);
-            if (user?.role !== "admin" && !features.systemPluginsVisibleToUsers && !isApplicationPlugin) return false;
             const installation = installations.find((item) => item.manifest.id === plugin.manifest.id);
             const enabled = state?.effectiveEnabled ?? Boolean(installation?.enabled);
             const manifest = plugin.manifest;
@@ -158,15 +163,15 @@ export default function PluginsPage() {
             if (statusFilter === "disabled" && enabled) return false;
             return true;
         });
-    }, [backendPluginById, categoryFilter, features.systemPluginsVisibleToUsers, installations, pluginStates, registeredPlugins, search, statusFilter, trustFilter, upstreamFilter, user?.role]);
+    }, [isAdmin, categoryFilter, installations, pluginStates, visiblePlugins, search, statusFilter, trustFilter, upstreamFilter]);
 
     const pluginSections = useMemo(
         () =>
             [
-                ...protocolSectionMeta.map((section) => ({ ...section, plugins: filteredPlugins.filter((plugin) => pluginMatchesCategory(plugin.manifest, section.key)) })),
-                { key: "other", label: "应用插件", description: "画布、素材与工作流扩展", icon: PlugZap, plugins: filteredPlugins.filter((plugin) => pluginMatchesCategory(plugin.manifest, "other")) },
+                ...(isAdmin ? protocolSectionMeta : []).map((section) => ({ ...section, plugins: filteredPlugins.filter((plugin) => pluginMatchesCategory(plugin.manifest, section.key)) })),
+                { key: "other", label: "应用插件", description: "画布、素材与工作流扩展", icon: PlugZap, plugins: isAdmin ? filteredPlugins.filter((plugin) => pluginMatchesCategory(plugin.manifest, "other")) : filteredPlugins },
             ].filter((section) => categoryFilter === "all" || section.key === categoryFilter),
-        [categoryFilter, filteredPlugins],
+        [categoryFilter, filteredPlugins, isAdmin],
     );
 
     const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -179,7 +184,6 @@ export default function PluginsPage() {
     };
 
     const categoryCounts = useMemo(() => {
-        const visiblePlugins = registeredPlugins.filter((plugin) => user?.role === "admin" || features.systemPluginsVisibleToUsers || isOfficialApplicationPluginId(plugin.manifest.id));
         const counts: Record<string, number> = { all: visiblePlugins.length, text: 0, image: 0, video: 0, audio: 0, payment: 0, other: 0 };
         for (const plugin of visiblePlugins) {
             for (const section of protocolSectionMeta) {
@@ -188,7 +192,7 @@ export default function PluginsPage() {
             if (pluginMatchesCategory(plugin.manifest, "other")) counts.other += 1;
         }
         return counts;
-    }, [features.systemPluginsVisibleToUsers, registeredPlugins, user?.role]);
+    }, [visiblePlugins]);
 
     const settingsPlugin = settingsPluginId ? registeredPlugins.find((plugin) => plugin.manifest.id === settingsPluginId) : undefined;
     const settingsInstallation = settingsPlugin ? installations.find((item) => item.manifest.id === settingsPlugin.manifest.id) : undefined;
@@ -254,42 +258,46 @@ export default function PluginsPage() {
                                 </span>
                                 <span>{categoryCounts.all}</span>
                             </button>
-                            {protocolSectionMeta.map((section) => {
-                                const SectionIcon = section.icon;
-                                return (
-                                    <button
-                                        key={section.key}
-                                        type="button"
-                                        className={`plugins-sidebar-item${categoryFilter === section.key ? " is-active" : ""}`}
-                                        aria-current={categoryFilter === section.key ? "page" : undefined}
-                                        onClick={() => selectCategory(section.key)}
-                                    >
+                            {isAdmin && (
+                                <>
+                                    {protocolSectionMeta.map((section) => {
+                                        const SectionIcon = section.icon;
+                                        return (
+                                            <button
+                                                key={section.key}
+                                                type="button"
+                                                className={`plugins-sidebar-item${categoryFilter === section.key ? " is-active" : ""}`}
+                                                aria-current={categoryFilter === section.key ? "page" : undefined}
+                                                onClick={() => selectCategory(section.key)}
+                                            >
+                                                <span className="plugins-sidebar-item-label">
+                                                    <SectionIcon className="size-4" />
+                                                    {section.label}
+                                                </span>
+                                                <span>{categoryCounts[section.key] || 0}</span>
+                                            </button>
+                                        );
+                                    })}
+                                    <button type="button" className={`plugins-sidebar-item${categoryFilter === "other" ? " is-active" : ""}`} aria-current={categoryFilter === "other" ? "page" : undefined} onClick={() => selectCategory("other")}>
                                         <span className="plugins-sidebar-item-label">
-                                            <SectionIcon className="size-4" />
-                                            {section.label}
+                                            <PlugZap className="size-4" />
+                                            应用插件
                                         </span>
-                                        <span>{categoryCounts[section.key] || 0}</span>
+                                        <span>{categoryCounts.other}</span>
                                     </button>
-                                );
-                            })}
-                            <button type="button" className={`plugins-sidebar-item${categoryFilter === "other" ? " is-active" : ""}`} aria-current={categoryFilter === "other" ? "page" : undefined} onClick={() => selectCategory("other")}>
-                                <span className="plugins-sidebar-item-label">
-                                    <PlugZap className="size-4" />
-                                    应用插件
-                                </span>
-                                <span>{categoryCounts.other}</span>
-                            </button>
+                                </>
+                            )}
                         </nav>
                     </aside>
                     <div className="plugins-page-content">
                         <CollectionToolbar
-                            label="插件筛选"
+                            label={isAdmin ? "插件筛选" : "插件操作"}
                             trailing={
                                 <div className="plugins-toolbar-actions">
                                     <Button icon={<RefreshCw className="size-4" />} loading={backendPluginsLoading} onClick={() => void reloadBackendPlugins()}>
                                         刷新插件
                                     </Button>
-                                    {user?.role === "admin" ? (
+                                    {isAdmin ? (
                                         <Button type="primary" onClick={() => navigate("/admin/plugins")}>
                                             管理员插件管理
                                         </Button>
@@ -297,46 +305,50 @@ export default function PluginsPage() {
                                 </div>
                             }
                         >
-                            <Input
-                                className="plugins-search"
-                                prefix={<Search className="size-4 text-foreground/38" aria-hidden="true" />}
-                                value={search}
-                                allowClear
-                                placeholder="搜索名称、Provider ID 或协议（如 Seedance、火山视频、/api/v3）"
-                                onChange={(event) => setSearch(event.target.value)}
-                            />
-                            <Select
-                                className="plugins-filter"
-                                value={statusFilter}
-                                options={[
-                                    { value: "all", label: "全部状态" },
-                                    { value: "enabled", label: "已启用" },
-                                    { value: "disabled", label: "已停用" },
-                                ]}
-                                onChange={(value) => setStatusFilter(value as "all" | "enabled" | "disabled")}
-                                aria-label="按状态筛选"
-                            />
-                            <Select
-                                className="plugins-filter"
-                                value={trustFilter}
-                                options={[
-                                    { value: "all", label: "全部来源" },
-                                    { value: "trusted", label: "可信插件" },
-                                ]}
-                                onChange={(value) => setTrustFilter(value as "all" | "trusted")}
-                                aria-label="按来源筛选"
-                            />
-                            <Select
-                                className="plugins-filter"
-                                value={upstreamFilter}
-                                options={[
-                                    { value: "all", label: "全部协议上游" },
-                                    { value: "official", label: protocolUpstreamLabels.official },
-                                    { value: "relay", label: protocolUpstreamLabels.relay },
-                                ]}
-                                onChange={setUpstreamFilter}
-                                ariaLabel="按协议上游筛选"
-                            />
+                            {isAdmin && (
+                                <>
+                                    <Input
+                                        className="plugins-search"
+                                        prefix={<Search className="size-4 text-foreground/38" aria-hidden="true" />}
+                                        value={search}
+                                        allowClear
+                                        placeholder="搜索名称、Provider ID 或协议（如 Seedance、火山视频、/api/v3）"
+                                        onChange={(event) => setSearch(event.target.value)}
+                                    />
+                                    <Select
+                                        className="plugins-filter"
+                                        value={statusFilter}
+                                        options={[
+                                            { value: "all", label: "全部状态" },
+                                            { value: "enabled", label: "已启用" },
+                                            { value: "disabled", label: "已停用" },
+                                        ]}
+                                        onChange={(value) => setStatusFilter(value as "all" | "enabled" | "disabled")}
+                                        aria-label="按状态筛选"
+                                    />
+                                    <Select
+                                        className="plugins-filter"
+                                        value={trustFilter}
+                                        options={[
+                                            { value: "all", label: "全部来源" },
+                                            { value: "trusted", label: "可信插件" },
+                                        ]}
+                                        onChange={(value) => setTrustFilter(value as "all" | "trusted")}
+                                        aria-label="按来源筛选"
+                                    />
+                                    <Select
+                                        className="plugins-filter"
+                                        value={upstreamFilter}
+                                        options={[
+                                            { value: "all", label: "全部协议上游" },
+                                            { value: "official", label: protocolUpstreamLabels.official },
+                                            { value: "relay", label: protocolUpstreamLabels.relay },
+                                        ]}
+                                        onChange={setUpstreamFilter}
+                                        ariaLabel="按协议上游筛选"
+                                    />
+                                </>
+                            )}
                         </CollectionToolbar>
 
                         {filteredPlugins.length ? (
@@ -487,20 +499,22 @@ export default function PluginsPage() {
                             <EmptyState
                                 className="min-h-[260px] rounded-[var(--plugins-card-radius)] bg-foreground/[0.03]"
                                 icon={SlidersHorizontal}
-                                title="没有匹配的插件"
-                                description="试试清空搜索词，或放宽筛选条件。"
+                                title={isAdmin ? "没有匹配的插件" : "暂无应用插件"}
+                                description={isAdmin ? "试试清空搜索词，或放宽筛选条件。" : undefined}
                                 action={
-                                    <Button
-                                        onClick={() => {
-                                            setSearch("");
-                                            setCategoryFilter("all");
-                                            setStatusFilter("all");
-                                            setTrustFilter("all");
-                                            setUpstreamFilter("all");
-                                        }}
-                                    >
-                                        清除筛选
-                                    </Button>
+                                    isAdmin && (
+                                        <Button
+                                            onClick={() => {
+                                                setSearch("");
+                                                setCategoryFilter("all");
+                                                setStatusFilter("all");
+                                                setTrustFilter("all");
+                                                setUpstreamFilter("all");
+                                            }}
+                                        >
+                                            清除筛选
+                                        </Button>
+                                    )
                                 }
                             />
                         )}

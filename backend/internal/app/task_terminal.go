@@ -154,7 +154,12 @@ func (c *taskTerminalCoordinator) handleExecutionFailure(task *model.Task, err e
 	if outcome == "unknown" {
 		retryClass = "reconcile_submission"
 	}
-	recordTaskDiagnostic(task, "execution", "provider_execution_failed", outcome, retryClass, err)
+	code := "provider_execution_failed"
+	var providerTerminal providerTaskTerminalError
+	if errors.As(err, &providerTerminal) {
+		code = "provider_task_" + string(providerTerminal.Status)
+	}
+	recordTaskDiagnostic(task, "execution", code, outcome, retryClass, err)
 	if terminalErr := c.markTerminalState(task); terminalErr != nil {
 		return errors.Join(err, terminalErr)
 	}

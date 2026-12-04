@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/model"
@@ -10,6 +11,7 @@ import (
 // LogicalModelQuote 是创作端当前参数命中的实际供应线路报价。
 // Token 视频在上游返回真实 usage 前只能预估，创建任务仍以账务预留逻辑为准。
 type LogicalModelQuote struct {
+	NextPriceChangeAt  *time.Time          `json:"nextPriceChangeAt,omitempty"`
 	ImageUsage         *ImageQuote         `json:"imageUsage,omitempty"`
 	LogicalModelID     string              `json:"logicalModelId"`
 	BillingMode        string              `json:"billingMode"`
@@ -55,11 +57,15 @@ func (s *Service) QuoteChannelModel(userID string, req ChannelModelQuoteRequest)
 	config = input["config"].(map[string]any)
 	estimate := estimateTaskBillingTokens(input, req.Intent.Capability)
 	intent := ModelRequestIntentFromTaskInput(input, "canvas_"+req.Intent.Capability, req.Intent.Operation)
-	order, err := s.newBillingOrderWithPriceTier(userID, "", "quote", req.ChannelID, req.ModelKey, req.Intent.Capability, "model_quote", requestedBillingQuantity(req.Intent.Capability, config), estimate, stringValue(config["priceTierId"]), intent)
+	pricedAt := time.Now()
+	order, err := s.newBillingOrderWithPriceTierAt(access, pricedAt, userID, "", "quote", req.ChannelID, req.ModelKey, req.Intent.Capability, "model_quote", requestedBillingQuantity(req.Intent.Capability, config), estimate, stringValue(config["priceTierId"]), intent)
 	if err != nil {
 		return nil, err
 	}
-	return quoteFromOrder("", order, estimate), nil
+	quote := quoteFromOrder("", order, estimate)
+	active, nextChange := channelImagePromotion(access, order.Capability, order.ChannelModelID, pricedAt)
+	quote.applyImagePromotion(active, nextChange)
+	return quote, nil
 }
 
 func validateQuoteIntent(intent ModelRequestIntent) error {
@@ -177,16 +183,20 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 	}
 	tokenEstimate := estimateTaskBillingTokens(input, capability)
 
+	pricedAt := time.Now()
+	freeImage, nextChange := logicalImagePromotion(access, routed.LogicalModel, capability, pricedAt)
 	if routed.LogicalModel.PricePolicy == "channel" {
 		priceTierID := ""
 		if routed.PriceTier != nil {
 			priceTierID = routed.PriceTier.ID
 		}
-		order, billingErr := s.newBillingOrderWithPriceTier(userID, "", "quote", routed.ChannelModel.ChannelID, routed.ChannelModel.ModelKey, capability, "model_quote", quantity, tokenEstimate, priceTierID, resolvedIntent)
+		order, billingErr := s.newBillingOrderWithPriceTierAt(access, pricedAt, userID, "", "quote", routed.ChannelModel.ChannelID, routed.ChannelModel.ModelKey, capability, "model_quote", quantity, tokenEstimate, priceTierID, resolvedIntent)
 		if billingErr != nil {
 			return nil, billingErr
 		}
-		return quoteFromOrder(routed.LogicalModel.ID, order, tokenEstimate), nil
+		quote := quoteFromOrder(routed.LogicalModel.ID, order, tokenEstimate)
+		quote.applyImagePromotion(freeImage, nextChange)
+		return quote, nil
 	}
 
 	if routed.LogicalModel.PricePolicy != "unified" {
@@ -256,6 +266,7 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 	if quote.Estimated && capability == "video" {
 		quote.VideoTokenEstimate = tokenEstimate.Video
 	}
+	quote.applyImagePromotion(freeImage, nextChange)
 	return quote, nil
 }
 

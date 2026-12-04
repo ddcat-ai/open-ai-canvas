@@ -16,6 +16,8 @@ type Scenario =
     | "canvas-mask-batch"
     | "canvas-asset-preparation"
     | "canvas-reentry-observation"
+    | "canvas-reentry-deleted"
+    | "canvas-reentry-newer"
     | "canvas-video-reentry";
 
 function installStorageHarness() {
@@ -405,12 +407,18 @@ async function runMediaCommitRace(mediaType: "video" | "audio") {
     }
 }
 
-async function runCanvasBatchCommitRace(multiOutput = false, mask = false, reentry = false, video = false) {
+async function runCanvasBatchCommitRace(multiOutput = false, mask = false, reentry = false, video = false, scenario?: Scenario) {
     const harness = installStorageHarness();
     const previousScope = getActiveUserScope();
     const { apiClient } = await import("../../src/services/api/request");
     const originalAdapter = apiClient.defaults.adapter;
+    const manualRecovery = reentry && !video;
+    let serverProject: import("../../src/stores/canvas/use-canvas-store").CanvasProject | undefined;
     apiClient.defaults.adapter = async (config) => {
+        if (serverProject && config.method === "get") {
+            if (config.url === `/canvas-projects/${serverProject.id}`) return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: { project: serverProject } } };
+            if (config.url === "/tasks/previous-task") return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: { id: "previous-task", createdAt: scenario === "canvas-reentry-newer" ? "2026-09-22T00:00:00Z" : "2026-09-20T00:00:00Z", status: "succeeded" } } };
+        }
         if (config.method !== "post" || config.url !== "/resources/access") throw new Error(`Unexpected request: ${config.method} ${config.url}`);
         const requests = JSON.parse(config.data) as { resourceId: string; variant: string }[];
         const items = requests.map(({ resourceId, variant }) => {
@@ -474,7 +482,8 @@ async function runCanvasBatchCommitRace(multiOutput = false, mask = false, reent
         useCanvasStore.getState().updateProject(projectId, { nodes: ref.current });
         await flushCanvasStorePersistence();
         if (reentry) {
-            useCanvasStore.getState().updateProject(projectId, { nodes: ref.current.map((node) => node.id === "node-0" ? { ...node, metadata: { ...node.metadata, status: "error", errorDetails: "previous apply failed", resourceReloadAvailable: true } } : node) });
+            serverProject = { ...useCanvasStore.getState().openProject(projectId)!, revision: 5, nodes: scenario === "canvas-reentry-deleted" ? [] : ref.current };
+            useCanvasStore.getState().updateProject(projectId, { revision: 4, nodes: ref.current.map((node) => node.id === "node-0" ? { ...node, metadata: { ...node.metadata, taskId: manualRecovery ? "previous-task" : node.metadata?.taskId, status: "error", errorDetails: "previous apply failed", resourceReloadAvailable: true } } : node) });
             await flushCanvasStorePersistence();
             setNodes((current) => current.map((node) => node.id === "node-0" ? { ...node, metadata: { ...node.metadata, status: "loading", taskStage: "正在重新加载资源" } } : node));
         }
@@ -500,10 +509,11 @@ async function runCanvasBatchCommitRace(multiOutput = false, mask = false, reent
             setNodes((current) => [...current.map((node) => (node.id === "node-0" ? { ...node, title: "用户改名", position: { x: 700, y: 500 } } : node)), { ...nodes[0], id: "new-during-save", metadata: {} }]);
         };
         await Promise.all(
-            (multiOutput ? [0] : [0, 1]).map((index) =>
+            (multiOutput || manualRecovery ? [0] : [0, 1]).map((index) =>
                 applyCanvasGenerationTaskNodeEffect({
                     projectId,
                     nodeId: `node-${index}`,
+                    manualRecovery: manualRecovery && index === 0,
                     nodesRef: ref,
                     setNodes,
                     task: {
@@ -700,8 +710,8 @@ self.onmessage = async (event: MessageEvent<Scenario>) => {
             self.postMessage({ ok: true, result: await runCanvasBatchCommitRace(false, false, true, true) });
             return;
         }
-        if (event.data === "canvas-reentry-observation") {
-            self.postMessage({ ok: true, result: await runCanvasBatchCommitRace(false, false, true) });
+        if (event.data === "canvas-reentry-observation" || event.data === "canvas-reentry-deleted" || event.data === "canvas-reentry-newer") {
+            self.postMessage({ ok: true, result: await runCanvasBatchCommitRace(false, false, true, false, event.data) });
             return;
         }
         if (event.data === "canvas-mask-batch" || event.data === "canvas-asset-preparation") {

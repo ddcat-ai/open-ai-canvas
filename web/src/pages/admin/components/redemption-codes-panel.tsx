@@ -8,14 +8,14 @@ import { formatCredits } from "@/constant/credits";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { listSubscriptionPlans, type PublicSubscriptionPlan } from "@/services/api/subscriptions";
 import { ApiError } from "@/services/api/request";
-import { createAdminRedeemBatch, disableAdminRedeemBatch, listAdminRedeemBatches, redeemCapabilityLabel, type AdminRedeemCode, type RedeemAllowedCapability, type RedeemBatch } from "@/services/api/wallet";
+import { createAdminRedeemBatch, disableAdminRedeemBatch, listAdminRedeemBatches, type AdminRedeemCode, type RedeemBatch } from "@/services/api/wallet";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, type AdminStatusTone } from "./admin-ui";
 import { Select } from "@/components/ui/base/select";
 import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import { BatchStatusDistribution, CreateRedeemBatchDrawer, GeneratedCodesModal, RedeemBatchCodesDrawer } from "./redemption-codes-modals";
 
 export type RedeemPrizeType = "credits" | "plan";
-export type RedeemFormValues = { prizeType?: RedeemPrizeType; amount?: number | null; count?: number | null; note?: string; onePerUser?: boolean; allowedCapability?: RedeemAllowedCapability; expiresAt?: string; planId?: string; specId?: string };
+export type RedeemFormValues = { prizeType?: RedeemPrizeType; amount?: number | null; count?: number | null; note?: string; onePerUser?: boolean; expiresAt?: string; planId?: string; specId?: string };
 export type PendingRedeemBatch = {
     prizeType: RedeemPrizeType;
     amountMicrocredits: number;
@@ -23,7 +23,6 @@ export type PendingRedeemBatch = {
     totalMicrocredits: number;
     note?: string;
     onePerUser: boolean;
-    allowedCapability: RedeemAllowedCapability;
     expiresAt?: string;
     planId?: string;
     specId?: string;
@@ -34,7 +33,7 @@ type BatchValidity = "all" | "active" | "expired";
 export type DetailStatus = "all" | "available" | "redeemed" | "expired" | "disabled";
 
 export const MICRO_CREDITS_PER_CREDIT = 1_000_000;
-export const DEFAULT_CREATE_VALUES: RedeemFormValues = { prizeType: "credits", amount: 10, count: 10, onePerUser: false, allowedCapability: "" };
+export const DEFAULT_CREATE_VALUES: RedeemFormValues = { prizeType: "credits", amount: 10, count: 10, onePerUser: false };
 export const GENERATED_PREVIEW_LIMIT = 200;
 export const DETAIL_STATUS_LABELS: Record<DetailStatus, string> = {
     all: "全部状态",
@@ -173,7 +172,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 message.error("请选择可用的套餐和规格");
                 return;
             }
-            setPendingCreate({ prizeType: "plan", amountMicrocredits: 0, totalMicrocredits: 0, ...batchFields, allowedCapability: "", planId: plan.id, specId: spec.id, planName: plan.name, specName: spec.name });
+            setPendingCreate({ prizeType: "plan", amountMicrocredits: 0, totalMicrocredits: 0, ...batchFields, planId: plan.id, specId: spec.id, planName: plan.name, specName: spec.name });
             return;
         }
         const amount = Number(values.amount);
@@ -183,7 +182,7 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
             message.error("积分面额或生成数量超出可安全处理的范围");
             return;
         }
-        setPendingCreate({ prizeType: "credits", amountMicrocredits, totalMicrocredits, ...batchFields, allowedCapability: values.allowedCapability || "" });
+        setPendingCreate({ prizeType: "credits", amountMicrocredits, totalMicrocredits, ...batchFields });
     };
 
     const createBatch = async () => {
@@ -196,7 +195,6 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                 count: pendingCreate.count,
                 note: pendingCreate.note,
                 onePerUser: pendingCreate.onePerUser,
-                allowedCapability: pendingCreate.allowedCapability,
                 expiresAt: pendingCreate.expiresAt,
                 prizeType: pendingCreate.prizeType,
                 planId: pendingCreate.planId,
@@ -267,7 +265,6 @@ export default function RedemptionCodesPanel({ createOpen, onCreateOpenChange, o
                             <button type="button" className="admin-table-primary-link" onClick={() => setSelectedBatch(batch)}>
                                 {batch.note || "未备注批次"}
                             </button>
-                            {batch.allowedCapability ? <AdminStatusBadge label={redeemCapabilityLabel(batch.allowedCapability)} tone={batch.allowedCapability === "image" ? "warning" : "info"} /> : null}
                             {batch.onePerUser ? <AdminStatusBadge label="限兑 1 次" tone="info" /> : null}
                         </div>
                     }

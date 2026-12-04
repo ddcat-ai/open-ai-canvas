@@ -622,9 +622,13 @@ export function resolveResourceUrl(storageKey?: string, fallback = "") {
     return id ? resourceFileUrl(id) : fallback;
 }
 
+export function resourceVariantUrl(id: string, variant: ResourceAccessVariant) {
+    return `${resourceFileUrl(id)}?variant=${encodeURIComponent(variant)}`;
+}
+
 export function resolveResourceVariantUrl(storageKey: string | undefined, variant: ResourceAccessVariant, fallback = "") {
     const id = resourceIdFromStorageKey(storageKey);
-    return id ? `${resourceFileUrl(id)}?variant=${encodeURIComponent(variant)}` : fallback;
+    return id ? resourceVariantUrl(id, variant) : fallback;
 }
 
 // playbackVariantUrl 返回浏览器兼容播放副本 URL（H.265→H.264 转码结果）。

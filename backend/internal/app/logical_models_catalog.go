@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/model"
@@ -26,6 +27,7 @@ func (s *Service) PublicLogicalModels(access *userGroupAccess, intent *ModelRequ
 		return nil, err
 	}
 	result := make([]PublicLogicalModel, 0, len(snapshot.Ordered))
+	pricedAt := time.Now()
 	for _, id := range snapshot.Ordered {
 		cached, visible, groupErr := s.groupLogicalModel(policy, access, snapshot.Models[id])
 		if groupErr != nil || !visible {
@@ -52,7 +54,13 @@ func (s *Service) PublicLogicalModels(access *userGroupAccess, intent *ModelRequ
 				}
 			}
 		}
-		result = append(result, publicLogicalModel(cached, available))
+		item := publicLogicalModel(cached, available)
+		active, nextChange := logicalImagePromotion(access, cached.Model, item.Capability, pricedAt)
+		item.NextPriceChangeAt = nextChange
+		if active && item.Available {
+			item.applyGroupFreeImage()
+		}
+		result = append(result, item)
 	}
 	return result, nil
 }

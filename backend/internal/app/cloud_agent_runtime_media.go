@@ -218,6 +218,9 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 }
 
 func cloudAgentMediaAdmissionFailureMessage(err error) string {
+	if errors.Is(err, repository.ErrInsufficientCredits) {
+		return "积分不足，请充值后再试。本次未提交媒体生成任务。"
+	}
 	const generic = "工具执行失败，请检查输入或稍后重试"
 	if detail := cloudAgentSafeToolError(err); detail != "" && detail != generic {
 		return "媒体生成未通过准入：" + detail + "；未提交生成任务，请修正后重新发起"

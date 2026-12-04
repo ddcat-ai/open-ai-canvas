@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/repository"
 )
 
 func TestCloudAgentMediaCapabilityErrorBecomesCorrectableArgumentError(t *testing.T) {
@@ -52,6 +54,10 @@ func TestCloudAgentMediaCapabilityErrorsUseStableFields(t *testing.T) {
 }
 
 func TestCloudAgentMediaAdmissionFailureMessageKeepsReason(t *testing.T) {
+	credits := cloudAgentMediaAdmissionFailureMessage(cloudAgentWrapMediaAdmissionError(repository.ErrInsufficientCredits))
+	if credits != "积分不足，请充值后再试。本次未提交媒体生成任务。" {
+		t.Fatalf("unexpected insufficient credit message: %q", credits)
+	}
 	message := cloudAgentMediaAdmissionFailureMessage(cloudAgentWrapMediaAdmissionError(BadAuthRequest("已超过本轮视频时长预算")))
 	if !strings.Contains(message, "已超过本轮视频时长预算") || !strings.Contains(message, "未提交生成任务") {
 		t.Fatalf("admission message lost the actionable reason: %q", message)

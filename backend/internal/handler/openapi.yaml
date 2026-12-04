@@ -47,6 +47,85 @@ tags:
   - name: pose-library
     description: 站点姿势库：浏览、选用，管理员导入与图片同步
 paths:
+  /wallet:
+    get:
+      summary: 查询当前用户的钱包与分页账目
+      description: 按创建时间及 ID 倒序返回个人积分流水与计费订单。筛选条件同时生效，total 为筛选后的条数，账户余额与策略始终为当前值。
+      parameters:
+        - { in: query, name: type, schema: { type: string, enum: [all, income, expenses, consume, refund] } }
+        - { in: query, name: from, description: 创建时间下限（含），采用 RFC3339。, schema: { type: string, format: date-time } }
+        - { in: query, name: to, description: 创建时间上限（不含），采用 RFC3339。与 from 同时指定时必须晚于 from。, schema: { type: string, format: date-time } }
+        - { in: query, name: model, description: 精确匹配账目中的模型键，区分大小写。, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        "200": { description: 返回 account、entries、total、page、pageSize 与 policy。 }
+        "400": { description: 日期格式、起止顺序或分页参数无效。 }
+        "401": { description: 需要登录。 }
+        "403": { description: 积分功能未启用。 }
+  /admin/user-groups:
+    get:
+      tags: [admin]
+      summary: 列出用户分组及限时免费生图配置
+      responses:
+        "200":
+          description: 分组列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          groups: { type: array, items: { $ref: "#/components/schemas/UserGroupView" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [admin]
+      summary: 创建用户分组
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/UserGroupWrite" }
+                - { type: object, required: [code] }
+      responses:
+        "200": { $ref: "#/components/responses/UserGroupSaved" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/user-groups/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+    patch:
+      tags: [admin]
+      summary: 保存用户分组
+      description: 分组编码不可修改。省略 freeImagePromotion 保留已有活动，显式 null 关闭。其他可编辑字段按表单整体保存。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserGroupWrite" }
+      responses:
+        "200": { $ref: "#/components/responses/UserGroupSaved" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [admin]
+      summary: 删除未被用户使用的非默认分组
+      responses:
+        "200": { description: 删除成功，data.ok 为 true。 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /admin/settings/sms:
     get:
       tags: [admin]
@@ -899,6 +978,126 @@ paths:
                 name: {type: string, minLength: 1, maxLength: 80}
       responses:
         "200": {description: 名称已保存，上游更新后保留}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /ecommerce/executions:
+    post:
+      tags: [ecommerce-agent]
+      summary: 提交电商策划与图片执行
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, draft, image, prompt, inputSignature]
+              properties:
+                id: {type: string}
+                draft: {type: object}
+                image: {type: object}
+                prompt: {type: string}
+                inputSignature: {type: string}
+                projectId: {type: string}
+                revision: {type: integer}
+                referenceImages: {type: array, items: {type: object}}
+                progressive: {type: boolean}
+                autoGenerate: {type: boolean}
+      responses:
+        "200": {description: 当前电商项目及执行回执}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ecommerce/executions/auto-package:
+    post:
+      tags: [ecommerce-agent]
+      summary: 提交已配置的自动套餐
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/paths/~1ecommerce~1executions/post/requestBody/content/application~1json/schema"
+      responses:
+        "200": {description: 当前电商项目及执行回执}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ecommerce/executions/batch:
+    post:
+      tags: [ecommerce-agent]
+      summary: 批量提交图片任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, kind, jobs]
+              properties:
+                id: {type: string}
+                kind: {type: string}
+                title: {type: string}
+                jobs: {type: array, items: {type: object}}
+                clientState: {type: object}
+                planning: {type: object}
+      responses:
+        "200": {description: 当前电商项目及执行回执}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ecommerce/projects/{id}/execution/confirm:
+    post:
+      tags: [ecommerce-agent]
+      summary: 确认或排除策划中的待核实事实
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: {type: string, enum: [approve, exclude]}
+      responses:
+        "200": {description: 当前电商项目及执行回执}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ecommerce/projects/{id}/execution/retry:
+    post:
+      tags: [ecommerce-agent]
+      summary: 重新提交失败阶段或单张图片
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+        - {in: query, name: taskId, schema: {type: string}}
+      responses:
+        "200": {description: 当前电商项目及执行回执}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ecommerce/detail/text-detection:
+    post:
+      tags: [ecommerce-agent]
+      summary: 识别商品图片中的文字区域
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId]
+              properties:
+                resourceId: {type: string}
+      responses:
+        "200": {description: 文字识别结果}
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
@@ -2338,6 +2537,8 @@ paths:
                               items:
                                 type: object
                                 properties:
+                                  id: { type: string, description: 系统渠道模型行 ID }
+                                  nextPriceChangeAt: { type: string, format: date-time, description: 当前登录用户所在分组的该模型活动下次开始或结束时刻，届时应更新价格。 }
                                   modelKey:
                                     type: string
                                   displayName:
@@ -5609,6 +5810,57 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    UserGroupFreeImagePromotion:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: null 关闭活动。启用时至少选择一个模型，两类合计不超过 500 个。使用数据库模型 ID 精确匹配，各入口独立。有效时段包含开始、不含结束。
+      required: [startsAt, endsAt]
+      anyOf:
+        - { type: object, nullable: true, required: [channelModelIds], properties: { channelModelIds: { type: array, minItems: 1, items: { type: string } } } }
+        - { type: object, nullable: true, required: [logicalModelIds], properties: { logicalModelIds: { type: array, minItems: 1, items: { type: string } } } }
+      properties:
+        logicalModelIds: { type: array, uniqueItems: true, maxItems: 500, items: { type: string, minLength: 1, maxLength: 36 }, description: 未归档的图像逻辑模型 ID }
+        channelModelIds: { type: array, uniqueItems: true, maxItems: 500, items: { type: string, minLength: 1, maxLength: 36 }, description: 系统图像渠道模型行 ID }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time, description: 须晚于 startsAt }
+    UserGroupWrite:
+      type: object
+      required: [name, ratioBasisPoints]
+      properties:
+        code: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: string, maxLength: 500 }
+        badgeLabel: { type: string, maxLength: 16 }
+        badgeStyle: { type: string, enum: [none, vip, svip] }
+        sortOrder: { type: integer }
+        ratioBasisPoints: { type: integer, minimum: 1, maximum: 1000000 }
+        pointsPerUsdMicrocredits: { type: integer, format: int64, minimum: 0 }
+        pointsPerCnyMicrocredits: { type: integer, format: int64, minimum: 0 }
+        allChannels: { type: boolean }
+        channelIds: { type: array, items: { type: string } }
+        modelOverrides:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            properties:
+              modelKey: { type: string }
+              ratioBasisPoints: { type: integer }
+              pointsPerUsdMicrocredits: { type: integer, format: int64 }
+              pointsPerCnyMicrocredits: { type: integer, format: int64 }
+        freeImagePromotion: { $ref: "#/components/schemas/UserGroupFreeImagePromotion" }
+    UserGroupView:
+      allOf:
+        - { $ref: "#/components/schemas/UserGroupWrite" }
+        - type: object
+          required: [id, freeImagePromotion, isDefault, userCount]
+          properties:
+            id: { type: string }
+            isDefault: { type: boolean }
+            userCount: { type: integer, format: int64 }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
     SmsRisk:
       type: object
       required: [maxVerifyAttempts, sendIntervalSeconds, dailySendLimit]
@@ -6697,6 +6949,10 @@ components:
       required:
         [logicalModelId, billingMode, quantity, amountMicrocredits, estimated]
       properties:
+        nextPriceChangeAt:
+          type: string
+          format: date-time
+          description: 当前账号对所选模型的分组免费活动下次开始或结束时刻，届时应重新报价。活动期间 amountMicrocredits 为 0。
         logicalModelId:
           type: string
           description: 前台逻辑模型 ID；直接查询系统渠道模型时为空字符串
@@ -7211,6 +7467,19 @@ components:
                 - model_catalog_mismatch
                 - invalid_model_selection
   responses:
+    UserGroupSaved:
+      description: 已保存的分组
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: "#/components/schemas/Envelope" }
+              - type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      group: { $ref: "#/components/schemas/UserGroupView" }
     MCPCatalog:
       description: MCP 市场条目列表；空列表返回 items 数组
       content:

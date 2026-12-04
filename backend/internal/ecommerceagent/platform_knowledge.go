@@ -13,6 +13,8 @@ import (
 //go:embed platform_knowledge.json
 var platformKnowledgeJSON []byte
 
+const PromotionalImagePurpose = "宣传图"
+
 type PlatformKnowledge struct {
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
@@ -74,6 +76,9 @@ func listingAsset(kind, purpose string) bool {
 }
 
 func PlatformNoText(platform, kind, purpose string) bool {
+	if purpose == PromotionalImagePurpose {
+		return false
+	}
 	p, ok := PlatformKnowledgeFor(platform)
 	if !ok {
 		return ListingMainImage(platform, kind, purpose)
@@ -89,13 +94,15 @@ func PlatformKnowledgePrompt(platform, region, kind, purpose string) string {
 		if p.ReviewStatus == "pending" {
 			lines = append(lines, "该平台详细规则尚待官方后台核实，不得声称已完成平台合规审查。")
 		}
-		if len(p.OfficialRules) > 0 {
+		if purpose == PromotionalImagePurpose {
+			lines = append(lines, "本轮制作宣传图，用于广告、社媒或活动宣传；商品上架图的版式限制不适用于本轮。")
+		} else if len(p.OfficialRules) > 0 {
 			lines = append(lines, "【已查到的官方要点】"+strings.Join(p.OfficialRules, "；"), "来源："+strings.Join(p.Sources, " "), "核对日期："+p.CheckedAt)
 		}
 		if PlatformNoText(platform, kind, purpose) {
 			lines = append(lines, "【生成约束，优先于风格、技能与用户文案偏好】本张不添加任何文字、水印、边框、徽章或营销图形，copy必须为空；保留实物自带的真实印刷与Logo。")
 		}
-		if p.WhiteMain && (kind == "main" || (kind == "single" && strings.Contains(purpose, "主图"))) {
+		if p.WhiteMain && ListingMainImage(platform, kind, purpose) {
 			lines = append(lines, "本张主图纯白背景RGB 255,255,255，完整清晰展示商品，不添加非随附道具。")
 		}
 	}

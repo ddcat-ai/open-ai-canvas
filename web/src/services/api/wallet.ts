@@ -1,31 +1,15 @@
-import { http } from "@/services/api/request";
+import { compactApiParams, http } from "@/services/api/request";
 import type { ModelTag } from "@/lib/model-tags";
 import type { AuthLoginMode } from "@/services/api/auth";
-
-export type RedeemAllowedCapability = "" | "image" | "video";
 
 export type CreditAccount = {
     userId: string;
     availableMicrocredits: number;
     reservedMicrocredits: number;
-    imageAvailableMicrocredits?: number;
-    imageReservedMicrocredits?: number;
-    videoAvailableMicrocredits?: number;
-    videoReservedMicrocredits?: number;
     version: number;
     createdAt: string;
     updatedAt: string;
 };
-
-export function totalAvailableMicrocredits(account?: Pick<CreditAccount, "availableMicrocredits" | "imageAvailableMicrocredits" | "videoAvailableMicrocredits"> | null): number {
-    if (!account) return 0;
-    return (account.availableMicrocredits || 0) + (account.imageAvailableMicrocredits || 0) + (account.videoAvailableMicrocredits || 0);
-}
-
-export function totalReservedMicrocredits(account?: Pick<CreditAccount, "reservedMicrocredits" | "imageReservedMicrocredits" | "videoReservedMicrocredits"> | null): number {
-    if (!account) return 0;
-    return (account.reservedMicrocredits || 0) + (account.imageReservedMicrocredits || 0) + (account.videoReservedMicrocredits || 0);
-}
 
 export type CreditLedgerEntry = {
     id: string;
@@ -50,6 +34,7 @@ export type WalletBillingEntry = {
     planAmountMicrocredits?: number;
     accountAmountMicrocredits?: number;
     taskId?: string;
+    modelDisplayName?: string;
     channelId?: string;
     id: string;
     type: "billing";
@@ -68,6 +53,7 @@ export type WalletCreditEntry = Pick<CreditLedgerEntry, "id" | "type" | "amountM
     planAmountMicrocredits?: number;
     accountAmountMicrocredits?: number;
     taskId?: string;
+    modelDisplayName?: string;
     channelId?: string;
     paymentProviderId?: string;
     paymentProviderName?: string;
@@ -283,17 +269,6 @@ export type EmailSetting = {
     updatedAt?: string;
 };
 
-export function redeemCapabilityLabel(capability?: RedeemAllowedCapability | string): string {
-    switch (capability) {
-        case "image":
-            return "仅限图片";
-        case "video":
-            return "仅限视频";
-        default:
-            return "无限制";
-    }
-}
-
 export type RedeemBatch = {
     id: string;
     prizeType?: "credits" | "plan";
@@ -305,7 +280,6 @@ export type RedeemBatch = {
     count: number;
     note?: string;
     onePerUser?: boolean;
-    allowedCapability?: RedeemAllowedCapability;
     createdBy: string;
     expiresAt?: string;
     createdAt: string;
@@ -382,8 +356,11 @@ export type BillingOrder = {
     updatedAt: string;
 };
 
-export function getWallet(page = 1, pageSize = 30, type: WalletHistoryType = "all") {
-    return http.get<WalletSummary>("/wallet", { params: { type, page, pageSize } });
+export function getWallet(page = 1, pageSize = 30, type: WalletHistoryType = "all", filters: { from?: string; to?: string; model?: string; signal?: AbortSignal } = {}) {
+    return http.get<WalletSummary>("/wallet", {
+        params: compactApiParams({ type, page, pageSize, from: filters.from?.trim(), to: filters.to?.trim(), model: filters.model?.trim() }),
+        signal: filters.signal,
+    });
 }
 
 export function redeemCredits(code: string) {
@@ -643,17 +620,7 @@ export function listAdminRedeemBatches(params: AdminFinanceListParams = {}) {
     return http.get<{ batches: RedeemBatch[]; total: number; page: number; pageSize: number }>("/admin/redeem-batches", { params });
 }
 
-export function createAdminRedeemBatch(input: {
-    amountMicrocredits: number;
-    count: number;
-    note?: string;
-    onePerUser?: boolean;
-    allowedCapability?: RedeemAllowedCapability;
-    expiresAt?: string;
-    prizeType?: "credits" | "plan";
-    planId?: string;
-    specId?: string;
-}) {
+export function createAdminRedeemBatch(input: { amountMicrocredits: number; count: number; note?: string; onePerUser?: boolean; expiresAt?: string; prizeType?: "credits" | "plan"; planId?: string; specId?: string }) {
     return http.post<{ batch: RedeemBatch; codes: string[] }>("/admin/redeem-batches", input, { timeout: 30_000 });
 }
 

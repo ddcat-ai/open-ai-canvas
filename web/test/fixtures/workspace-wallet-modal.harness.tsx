@@ -36,6 +36,16 @@ type WalletRequest = {
     fail: (message: string) => void;
 };
 const createdAt = "2026-11-17T10:47:32+08:00";
+const account = {
+    userId: "member",
+    availableMicrocredits: 3_250_000,
+    reservedMicrocredits: 750_000,
+    imageAvailableMicrocredits: 2_000_000,
+    videoReservedMicrocredits: 500_000,
+    version: 1,
+    createdAt,
+    updatedAt: createdAt,
+};
 const billing: WalletHistoryEntry = {
     id: "billing",
     type: "billing",
@@ -55,7 +65,7 @@ const income: WalletHistoryEntry = {
     createdAt,
 };
 
-async function renderWallet(initialTab: "income" | "history" = "history") {
+async function renderWallet(initialTab: "income" | "history" | "orders" = "history") {
     const requests: WalletRequest[] = [];
     apiClient.defaults.adapter = async (request) => {
         const response = (data: unknown) => ({ status: 200, statusText: "OK", headers: {}, config: request, data: { code: 0, data } });
@@ -67,7 +77,7 @@ async function renderWallet(initialTab: "income" | "history" = "history") {
                     reply: (entries, total = entries.length) =>
                         resolve(
                             response({
-                                account: { userId: "member", availableMicrocredits: 1_000_000, reservedMicrocredits: 0, version: 1, createdAt, updatedAt: createdAt },
+                                account,
                                 entries,
                                 total,
                                 page: request.params.page,
@@ -80,6 +90,16 @@ async function renderWallet(initialTab: "income" | "history" = "history") {
             });
         }
         switch (request.url) {
+            case "/payments/me/orders":
+                return response({
+                    records: [
+                        { id: "storage", orderKind: "credits", productKind: "storage", currency: "USD", amountFen: 1250, productName: "文件容量", creditsMicrocredits: 0, status: "credited", createdAt },
+                        { id: "legacy", orderKind: "credits", productKind: "", currency: "", amountFen: 500, productName: "历史充值", creditsMicrocredits: 1_000_000, status: "credited", createdAt },
+                    ],
+                    total: 2,
+                    page: 1,
+                    pageSize: 8,
+                });
             case "/payments/products":
                 return response({ products: [{ id: "credits", name: "积分包", kind: "credits", currency: "USD", amountFen: 1000, creditsMicrocredits: 10_000_000, enabled: true, canPurchase: true }] });
             case "/payments/providers":
@@ -133,6 +153,9 @@ test("income sits before expenses, paginates separately and ignores late respons
         expect(labels.indexOf("充值记录") + 1).toBe(labels.indexOf("积分消耗历史"));
         expect(modal.requests[0]).toMatchObject({ type: "expenses", page: 1 });
         await act(async () => modal.requests[0]!.reply([billing], 21));
+        const balance = document.querySelector(".workspace-wallet-balance");
+        expect(balance?.querySelector("strong")?.textContent).toBe("3.25");
+        expect(balance?.querySelector("small")?.textContent).toBe("冻结 0.75");
         expect(document.body.textContent).toContain("实际消耗 0.003904 积分");
         await clickButton("下一页");
         expect(modal.requests[1]).toMatchObject({ type: "expenses", page: 2 });
@@ -164,6 +187,18 @@ test("income sits before expenses, paginates separately and ignores late respons
         expect(document.body.textContent).toContain("实际支付 ¥70.00");
         const pay = [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.replace(/\s/g, "") === "立即充值");
         expect(pay?.disabled).toBe(false);
+    } finally {
+        await modal.close();
+    }
+});
+
+test("orders display storage purchases in their recorded currency and preserve historical amounts with unknown currency", async () => {
+    const modal = await renderWallet("orders");
+    try {
+        const [storage, legacy] = document.querySelectorAll(".workspace-wallet-order");
+        expect(storage?.querySelector(".workspace-wallet-order-kind")?.textContent).toBe("扩容");
+        expect(storage?.querySelector(".workspace-wallet-order-amount")?.textContent).toBe("$12.50");
+        expect(legacy?.querySelector(".workspace-wallet-order-amount strong")?.textContent).toBe("5.00");
     } finally {
         await modal.close();
     }

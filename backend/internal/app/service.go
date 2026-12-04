@@ -136,7 +136,9 @@ const taskWorkerConcurrency = 3
 const taskLogPayloadLimit = 4000
 
 type CreateTaskRequest struct {
-	creationPrepare *creationTaskPreparation
+	ClientSubmissionID    string `json:"clientSubmissionId,omitempty"`
+	submissionFingerprint string
+	creationPrepare       *creationTaskPreparation
 	// 内部调用方的剩余预算；nil 沿用普通任务行为，非 nil 的 0 明确禁止付费。
 	billingChargeLimitMicrocredits *int64 `json:"-"`
 	admission                      *taskAdmission
@@ -221,6 +223,7 @@ func (s *Service) StartWorker() {
 	s.startResourceThumbnailWorker()
 	s.startSkillSyncWorker(ctx)
 	s.startEcommerceSkillSyncWorker(ctx)
+	s.startEcommerceExecutionWorker()
 	s.startPaymentWorker(ctx)
 	s.startBillingAutoRefundWorker()
 	s.startVideoReplicationCostRecovery(ctx)

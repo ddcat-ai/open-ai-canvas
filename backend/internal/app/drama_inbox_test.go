@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -113,6 +114,10 @@ func TestDramaScopedRetryPreservesOtherFailuresAndPaidResults(t *testing.T) {
 			job.CastID = cast.ID
 		} else {
 			job.ShotID = segment.ID
+		}
+		if kind == model.DramaJobSegmentVideo {
+			task.Type, task.ResultJSON = "canvas_video", `{"resourceId":"paid-video"}`
+			job.PayloadJSON = fmt.Sprintf(`{"revision":%d}`, segment.Revision)
 		}
 		for _, row := range []any{&task, &job} {
 			if err := fake.db.Create(row).Error; err != nil {

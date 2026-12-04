@@ -31,6 +31,8 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
     const queryClient = useQueryClient();
     const [form] = Form.useForm<FormValues>();
     const linkValue = Form.useWatch("link", form);
+    const dateRange = Form.useWatch("dateRange", form);
+    const endDate = dateRange?.[1];
     const [banners, setBanners] = useState<BannerAnnouncement[]>([]);
     const [keyword, setKeyword] = useState("");
     const [status, setStatus] = useState<string>("all");
@@ -369,7 +371,12 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
                     {/* 预览放在 Form 内但不用 Form.Item：避免 AntD 向非表单控件注入 value/onChange/ref。 */}
                     <div className="mb-6">
                         <div className="mb-2 text-sm text-foreground/85">前台效果预览</div>
-                        <BannerNoticePreview runs={titleRuns} hasLink={Boolean(linkValue?.trim())} noticeType={noticeType} />
+                        <BannerNoticePreview
+                            runs={titleRuns}
+                            hasLink={Boolean(linkValue?.trim())}
+                            noticeType={noticeType}
+                            endsAt={endDate?.isValid() ? endDate.toISOString() : null}
+                        />
                     </div>
 
                     <Form.Item name="link" label="跳转链接（可选）" extra="支持 https:// 外链或以 / 开头的站内路径（如 /projects）；留空表示不可点击" rules={[{ max: 500, message: "链接最多 500 字符" }]}>
@@ -383,8 +390,17 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
                         <InputNumber min={0} max={999999} precision={0} className="w-full" />
                     </Form.Item>
 
-                    <Form.Item name="dateRange" label="有效期（可选）" extra="留空表示长期有效；设置时间段后仅在有效期内于前台展示">
-                        <DatePicker.RangePicker showTime format="YYYY-MM-DD HH:mm" className="w-full" />
+                    <Form.Item
+                        name="dateRange"
+                        label="有效期（可选）"
+                        extra={
+                            <>
+                                留空表示长期有效，设置时间段后仅在有效期内于前台展示。
+                                {noticeType === "activity" && <div>设置结束时间后，活动通知将显示倒计时。</div>}
+                            </>
+                        }
+                    >
+                        <DatePicker.RangePicker allowEmpty={[true, true]} showTime format="YYYY-MM-DD HH:mm" className="w-full" />
                     </Form.Item>
                 </Form>
             </AdminModal>

@@ -42,7 +42,7 @@ func (r *Repository) UserGroupChannels() ([]model.UserGroupChannel, error) {
 }
 
 // SaveUserGroupWithChannels 创建或更新分组，并整体替换其渠道绑定。
-func (r *Repository) SaveUserGroupWithChannels(group *model.UserGroup, channelIDs []string, create bool) error {
+func (r *Repository) SaveUserGroupWithChannels(group *model.UserGroup, channelIDs []string, create, preservePromotion bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		group.UpdatedAt = now
@@ -51,8 +51,18 @@ func (r *Repository) SaveUserGroupWithChannels(group *model.UserGroup, channelID
 			if err := tx.Create(group).Error; err != nil {
 				return err
 			}
-		} else if err := tx.Save(group).Error; err != nil {
-			return err
+		} else {
+			update := tx.Model(group).Select("*").Omit("CreatedAt")
+			if preservePromotion {
+				update = update.Omit("CreatedAt", "FreeImagePromotionJSON")
+			}
+			result := update.Updates(group)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return gorm.ErrRecordNotFound
+			}
 		}
 		if err := tx.Where("group_id = ?", group.ID).Delete(&model.UserGroupChannel{}).Error; err != nil {
 			return err
@@ -83,6 +93,26 @@ func (r *Repository) DeleteUserGroup(id string, code string) error {
 		}
 		return tx.Delete(&model.UserGroup{}, "id = ?", id).Error
 	})
+}
+
+func (r *Repository) CountGroupPromotionModels(logicalIDs, channelIDs []string) (int64, error) {
+	var logicalCount, channelCount int64
+	if len(logicalIDs) > 0 {
+		err := r.db.Model(&model.LogicalModel{}).Where("id IN ? AND capability = ? AND archived_at IS NULL", logicalIDs, "image").Count(&logicalCount).Error
+		if err != nil {
+			return 0, err
+		}
+	}
+	if len(channelIDs) > 0 {
+		err := r.db.Model(&model.ChannelModel{}).
+			Joins("JOIN model_channels ON model_channels.id = channel_models.channel_id AND model_channels.deleted_at IS NULL").
+			Where("channel_models.id IN ? AND channel_models.capability = ? AND model_channels.scope = ?", channelIDs, "image", model.ChannelScopeSystem).
+			Count(&channelCount).Error
+		if err != nil {
+			return 0, err
+		}
+	}
+	return logicalCount + channelCount, nil
 }
 
 // UserGroupUserCounts 返回每个分组编码的用户数；空编码原样返回，由调用方归入默认分组。

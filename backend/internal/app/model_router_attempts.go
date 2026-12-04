@@ -299,11 +299,17 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 		if loadErr != nil {
 			return nil, loadErr
 		}
-		replacement, err = s.newBillingOrderWithPriceTierAt(current.CreatedAt, actorID, task.ID, "route-switch:"+task.ID+":"+selected.Route.ID, selected.ChannelModel.ChannelID, selected.ChannelModel.ModelKey, capability, firstNonEmpty(strings.TrimSpace(task.Operation), task.Type), requestedBillingQuantity(capability, config), s.estimateTaskBilling(actorID, nextInput, capability), strings.TrimSpace(priceTierID), intent)
+		replacement, err = s.newBillingOrderWithPriceTierAt(access, current.CreatedAt, actorID, task.ID, "route-switch:"+task.ID+":"+selected.Route.ID, selected.ChannelModel.ChannelID, selected.ChannelModel.ModelKey, capability, firstNonEmpty(strings.TrimSpace(task.Operation), task.Type), requestedBillingQuantity(capability, config), s.estimateTaskBilling(actorID, nextInput, capability), strings.TrimSpace(priceTierID), intent)
 		if err != nil {
 			return nil, err
 		}
+		if current.GroupFreeImage {
+			applyGroupFreeImage(replacement)
+		}
 		replacement.Model = logicalModel.Code
+		if ecommercePackageUsesFixedRecognitionPrice(task, nextInput) {
+			setEcommercePackageRecognitionPrice(replacement)
+		}
 	}
 	previousRouteID := task.RouteID
 	var costOrder model.BillingOrder

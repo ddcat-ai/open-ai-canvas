@@ -122,7 +122,7 @@ function buildProvider(route) {
   }
   const maxKey = route.id==='xiaomi-mimo-chat'?'max_completion_tokens':route.id==='xiaomi-mimo-responses'?'max_output_tokens':'max_tokens';
   if(route.models===textModels) {
-    for(const field of allKnown.filter(f=>!route.fields.includes(f)&&f!=='max_tokens'))check(eq(R(`request.extra.${field}`),null),`${route.id}: canonical extra.${field} is not supported by this route.`);
+    for(const field of allKnown.filter(f=>!route.fields.includes(f)&&f!=='max_tokens'&&!(route.id==='xiaomi-mimo-chat'&&f==='max_output_tokens')))check(eq(R(`request.extra.${field}`),null),`${route.id}: canonical extra.${field} is not supported by this route.`);
     for(const field of route.fields.filter(f=>!['model','messages','input','system','instructions','max_tokens','max_completion_tokens','max_output_tokens'].includes(f)).concat(['thinking','reasoning','response_format'].filter(f=>!route.fields.includes(f)))) {
       const extra=R(`request.extra.${field}`);
       if(!route.fields.includes(field)) {check(eq(extra,null),`${route.id}: canonical extra.${field} is not supported on this route.`);continue;}
@@ -130,7 +130,7 @@ function buildProvider(route) {
       body[field]=pick(n(field),extra);
     }
     for(const [field,canonical] of [['system','instructions'],['instructions','instructions']])if(route.fields.includes(field))check(or(eq(n(field),null),eq(R(`request.${canonical}`),''),eq(n(field),R(`request.${canonical}`))),`${route.id}: native ${field} conflicts with canonical instructions.`);
-    const aliases=[n(maxKey),R(`request.extra.${maxKey}`),...(maxKey==='max_tokens'?[]:[R('request.extra.max_tokens')])];
+    const aliases=[n(maxKey),R(`request.extra.${maxKey}`),...(maxKey==='max_tokens'?[]:[R('request.extra.max_tokens')]),...(route.id==='xiaomi-mimo-chat'?[R('request.extra.max_output_tokens')]:[])];
     body[maxKey]=pick(...aliases);
     for(let i=0;i<aliases.length;i++) for(let j=i+1;j<aliases.length;j++)
       check(or(not(present(aliases[i])),not(present(aliases[j])),eq(aliases[i],aliases[j])),`${route.id}: conflicting ${maxKey}/max_tokens limits.`);
@@ -314,7 +314,7 @@ export function generate({ttsOnly=false} = {}) {
     if (ttsOnly && provider.id !== TTS_ID) {
       compact = fs.readFileSync(target,'utf8');
     } else {
-      const single={...manifest,id:provider.id,name:provider.label,version:provider.id===TTS_ID?TTS_VERSION:'1.0.1',contributes:{providers:[provider]}};
+      const single={...manifest,id:provider.id,name:provider.label,version:provider.id==='xiaomi-mimo-chat'?'1.0.2':provider.id===TTS_ID?TTS_VERSION:'1.0.1',contributes:{providers:[provider]}};
       const documented={...single,documentation:'<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>'};
       const singleDoc=interfaceDoc.trim()+'\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n```json\n'+JSON.stringify(documented)+'\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n';
       single.documentation=readme.trim()+'\n\n---\n\n'+singleDoc.trim();

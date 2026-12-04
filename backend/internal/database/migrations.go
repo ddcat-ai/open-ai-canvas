@@ -482,9 +482,9 @@ func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
 		entity  any
 		columns []string
 	}{
-		{&model.RedeemBatch{}, []string{"one_per_user", "allowed_capability"}},
-		{&model.CreditAccount{}, []string{"image_available_microcredits", "image_reserved_microcredits", "video_available_microcredits", "video_reserved_microcredits"}},
-		{&model.BillingOrder{}, []string{"image_reserved_microcredits", "video_reserved_microcredits", "image_actual_microcredits", "video_actual_microcredits"}},
+		{&model.RedeemBatch{}, []string{"one_per_user"}},
+		{&model.CreditAccount{}, nil},
+		{&model.BillingOrder{}, nil},
 	} {
 		if !tx.Migrator().HasTable(change.entity) {
 			if err := tx.AutoMigrate(change.entity); err != nil {
@@ -878,6 +878,21 @@ var yingceSchemaMigrations = []migration{
 	{version: 5, name: "plaza_publication", checksum: "sha256:plaza-publication-v5-20261127", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.PlazaCandidate{}, &model.PlazaWork{}, &model.PlazaWorkResource{}, &model.PlazaCanvasOrigin{})
 	}},
+	{version: 6, name: "universal_credit_wallet", checksum: "sha256:universal-credit-wallet-v6", apply: migrateUniversalCredits},
+	{version: 7, name: "group_free_image_promotion", checksum: "sha256:group-free-image-promotion-v7", apply: migrateGroupFreeImagePromotion},
+}
+
+func migrateGroupFreeImagePromotion(tx *gorm.DB) error {
+	m := tx.Migrator()
+	if !m.HasColumn(&model.UserGroup{}, "FreeImagePromotionJSON") {
+		if err := m.AddColumn(&model.UserGroup{}, "FreeImagePromotionJSON"); err != nil {
+			return err
+		}
+	}
+	if !m.HasColumn(&model.BillingOrder{}, "GroupFreeImage") {
+		return m.AddColumn(&model.BillingOrder{}, "GroupFreeImage")
+	}
+	return nil
 }
 
 // migrateDramaCastVoiceLooks 为短剧设定补角色声音（声音库条目与样本音频）和造型（所属角色、造型名、默认适用章节）。

@@ -125,7 +125,8 @@ func (r *Repository) UpdateTaskProviderState(id string, providerRequestID string
 	if strings.TrimSpace(providerRequestID) != "" {
 		updates["provider_request_id"] = strings.TrimSpace(providerRequestID)
 	}
-	return r.db.Model(&model.Task{}).Where("id = ?", id).Updates(updates).Error
+	// A poll receipt must not overwrite the query-only worker's persisted budget.
+	return r.db.Model(&model.Task{}).Where("id = ? AND COALESCE(poll_stage, '') NOT LIKE ? ESCAPE '!'", id, "drama!_lookup!_%").Updates(updates).Error
 }
 
 func (r *Repository) DeferRunningTaskForProviderPoll(id string, owner string, stage string, delay time.Duration) error {

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { getWallet, totalAvailableMicrocredits, type CreditAccount, type WalletSummary } from "@/services/api/wallet";
+import { getWallet, type CreditAccount, type WalletSummary } from "@/services/api/wallet";
 import { getTeamWallet } from "@/services/api/teams";
 import { workspaceTeamId } from "@/lib/workspace-routes";
 
@@ -30,7 +30,7 @@ export function useWalletBalance(userId?: string, enabled = true) {
             }
             const wallet = await getWallet(1, 1);
             if (wallet.account.userId !== activeUserId) throw new Error("积分账户与当前用户不一致");
-            return { availableMicrocredits: totalAvailableMicrocredits(wallet.account), account: wallet.account, policy: wallet.policy };
+            return { availableMicrocredits: wallet.account.availableMicrocredits, account: wallet.account, policy: wallet.policy };
         },
         staleTime: WALLET_STALE_TIME_MS,
         refetchOnWindowFocus: false,

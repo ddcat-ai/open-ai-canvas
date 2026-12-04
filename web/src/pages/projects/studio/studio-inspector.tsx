@@ -127,7 +127,7 @@ export function StudioInspector({ detail, onEditPrompt, onOpenAssets }: { detail
                         {segment.videoReprocessable ? (
                             <div className="drama-inspector-recovery">
                                 <RotateCcw className="size-3.5" />
-                                已有上游结果，可重新处理，不会重新生成。
+                                可沿用原任务重试处理视频。
                             </div>
                         ) : null}
                     </div>

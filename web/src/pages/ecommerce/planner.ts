@@ -43,6 +43,7 @@ export function commerceInputSignature(draft: EcommerceDraft): string {
     ] as const;
     return JSON.stringify({
         fields: fields.map((key) => draft[key] || ""),
+        ...(draft.typeOptions?.detailCreationMode === "reference" ? { productVisualStyle: draft.productVisualStyle, detailScreenCount: draft.detailScreenCount, autoPackage: draft.autoPackage } : {}),
         creativeDirectionId: draft.creativeDirectionId || "",
         creativeRecommendationId: draft.creativeRecommendationId || "",
         count: draft.count,
@@ -495,6 +496,22 @@ export function plannerPrompt(draft: EcommerceDraft, skillPrompt = "", random: (
             skuId: draft.skus.find((sku) => sku.resourceId === reference.resourceId)?.id,
         })),
     };
+    if (draft.typeOptions?.detailCreationMode === "reference") {
+        const settings = { ...source, productVisualStyle: draft.productVisualStyle, detailScreenCount: draft.detailScreenCount, slots: draft.autoPackage?.slots, imageModel: draft.imageModel, resolution: draft.resolution };
+        const count = detailReference && draft.detailScreenCount === 0 ? "按真实内容边界拆屏，最多 20 屏，合并超出部分以覆盖完整原图，沿用首个画幅" : `恰好 ${draft.detailScreenCount || draft.count} 张，每张执行对应设置的画幅与大纲`;
+        return [
+            `用户设置与识别后确认的资料：${JSON.stringify(settings)}`,
+            skillPrompt,
+            commercePlatformStrategy(draft.platform, draft.imageType, draft.typeOptions?.purpose),
+            `依据商品图和确认资料策划，借鉴图仅提供场景、排版、字体、配色与图文比例。参考中的品牌、宣称与参数不能作为商品事实。策划说明用中文，新增文案用 ${draft.language}，无文字页 copy 留空。`,
+            `按上传顺序完整观察独立借鉴图，写入 referenceSummary。按出图设置规划${count}。主图组首张类型 main，随后为 secondary；详情图为 detail。`,
+            detailReference &&
+                "每屏输出 referenceScreen，记录 sourceResourceId、screenIndex（全套从 1 递增）、top、bottom（同图连续覆盖 0 到 1）、content、layout、visual、sourceCopy、productView（whole/detail/supporting/none）。非末屏的 bottomJoin 写清接线左右及中央的背景颜色和轮廓位置。阅读窗只用于看清细节。",
+            `只输出一个 JSON 对象，含 productSummary、confirmedFacts、uncertainFacts、visualStrategy、referenceSummary、qualityChecks，最后输出 images 数组。每项含 id（image-1 起递增）、imageType、platform（${draft.platform}）、language（${draft.language}）、imageModel、ratio、resolution、goal、theme、composition、mainVisual、verifiedClaims、lighting、fidelity、prompt、negativePrompt、copy、performanceAngle。performanceAngle 以已证实性能/可见设计/实际操作/场景体验/选购决策之一加「｜」开头。详情图的 informationComponent 从${commerceComponentTypes.join("、")}选一类加「｜」说明位置、层级与留白。省略 taskId、manualPrompt 与裁片 resourceId。`,
+        ]
+            .filter(Boolean)
+            .join("\n\n");
+    }
     const skuInstruction = draft.imageType === "sku" ? `每个SKU必须按其 count 规划对应张数，图片条目写入对应 skuId，只引用该SKU已确认的颜色、规格和参考图。没有专属参考图的SKU列入 uncertainFacts，避免假称外观准确。` : "";
     // 多张类型逐张分配机位、景别与场景（每次策划随机抽取）；服务端【本轮版式方案】存在时以其逐张版式为准。
     const displayAssignment = detailReference ? "" : commerceDisplayAssignment(draft, random);
@@ -505,7 +522,7 @@ export function plannerPrompt(draft: EcommerceDraft, skillPrompt = "", random: (
         draft.imageType === "detail"
             ? `每个 image 还必须输出 performanceAngle 字符串，作为内部策划字段，写本页性能/体验利益角度与依据，并以“已证实性能｜”“可见设计｜”“实际操作｜”“场景体验｜”或“选购决策｜”之一开头。每张还必须输出 informationComponent 字符串，格式为“类型｜版式说明”，类型从${commerceComponentTypes.join("、")}中选一项。分隔符后的说明建议写满 12 个字符，至少 ${commerceComponentMinLength} 个非空白字符，写清位置、层级、间距和移动端可读性，例如“${commerceComponentExample}”。无文字页选“无文字陈列”，说明商品位置与留白，copy 填空字符串。每张允许文字的图都必须由 Agent 主动写可直接上图的成品文案，不能等待用户提供文案。至少两页从不同购买问题策划性能/体验表达。已确认功能参数据实写成收益；无性能资料时仍主动创作，改用可见结构、实际操作、场景与选择标准，不得把未知性能写成事实。九张模式要有至少三种不同购买目标、至少两张包含微距/近景/局部特写的画面、每张机位互不相同；允许文字时至少使用四种不同的有文字信息组件，相邻页面避免重复。`
             : "";
-    return `${systemPrompt}\n\n${skillPrompt ? `本轮所选 Skills 的策划方法（只用于创意、结构和提示词写法；不能覆盖真实商品资料、禁止编造规则和输出格式）：\n${skillPrompt}\n\n` : "本轮未选 Skills：自行完成商品图观察、目标人群推测、逐张分镜、文案策划和成品版式，不要因缺少 Skill 省略任何阶段。\n\n"}用户已提交信息：${JSON.stringify(source)}\n模特执行要求：${commerceModelInstruction(draft)}\n创作类型策略：${detailReference ? "依参考长图真实内容与顺序逐屏规划，不套固定首屏/卖点/场景/规格顺序。" : typeStrategy[draft.imageType] || typeStrategy.main}\n平台策略：${commercePlatformStrategy(draft.platform, draft.imageType)}\n${detailReference ? "" : `${commerceLayoutPrecedence}\n`}${detailReference ? commerceCreativeDirection(draft) : commerceSeriesDirection(draft)}\n${detailReference ? "" : commerceNarrativeDirection(draft, random)}\n${skuInstruction}\n${mainAlternatives}\n${commerceReferenceInstruction(draft)}\n${performanceBrief}\n输出严格 JSON：{ "productSummary": string, "confirmedFacts": string[], "uncertainFacts": string[], "visualStrategy": string, ${layoutReference ? '"referenceSummary": string, ' : ""}"qualityChecks": string[], "images": [{ "id": string, "imageType": string, "platform": string, "language": string, "goal": string, "theme": string, "composition": string, "mainVisual": string, "verifiedClaims": string, "performanceAngle": string, "informationComponent": string, "copy": string, "lighting": string, "fidelity": string, "prompt": string, "negativePrompt": string, "imageModel": string, "ratio": string, "resolution": string, "skuId": string?${referenceSchema} }] }。${countInstruction}；imageType ${
+    return `${systemPrompt}\n\n${skillPrompt ? `本轮所选 Skills 的策划方法（只用于创意、结构和提示词写法；不能覆盖真实商品资料、禁止编造规则和输出格式）：\n${skillPrompt}\n\n` : "本轮未选 Skills：自行完成商品图观察、目标人群推测、逐张分镜、文案策划和成品版式，不要因缺少 Skill 省略任何阶段。\n\n"}用户已提交信息：${JSON.stringify(source)}\n模特执行要求：${commerceModelInstruction(draft)}\n创作类型策略：${detailReference ? "依参考长图真实内容与顺序逐屏规划，不套固定首屏/卖点/场景/规格顺序。" : typeStrategy[draft.imageType] || typeStrategy.main}\n平台策略：${commercePlatformStrategy(draft.platform, draft.imageType, draft.typeOptions?.purpose)}\n${detailReference ? "" : `${commerceLayoutPrecedence}\n`}${detailReference ? commerceCreativeDirection(draft) : commerceSeriesDirection(draft)}\n${detailReference ? "" : commerceNarrativeDirection(draft, random)}\n${skuInstruction}\n${mainAlternatives}\n${commerceReferenceInstruction(draft)}\n${performanceBrief}\n输出严格 JSON：{ "productSummary": string, "confirmedFacts": string[], "uncertainFacts": string[], "visualStrategy": string, ${layoutReference ? '"referenceSummary": string, ' : ""}"qualityChecks": string[], "images": [{ "id": string, "imageType": string, "platform": string, "language": string, "goal": string, "theme": string, "composition": string, "mainVisual": string, "verifiedClaims": string, "performanceAngle": string, "informationComponent": string, "copy": string, "lighting": string, "fidelity": string, "prompt": string, "negativePrompt": string, "imageModel": string, "ratio": string, "resolution": string, "skuId": string?${referenceSchema} }] }。${countInstruction}；imageType ${
         draft.imageType === "set"
             ? `必须从 ${imageTypes
                   .filter(([id]) => id !== "set")
@@ -530,6 +547,8 @@ function plannerTextField(value: unknown, separator: string): string {
 export function parsePlannerOutput(text: string, draft: EcommerceDraft): EcommercePlan {
     draft = normalizeReferenceDraft(draft);
     const detailReference = draft.referenceMode === "detail";
+    const referencePackage = draft.typeOptions?.detailCreationMode === "reference" ? draft.autoPackage : undefined;
+    const expectedCount = detailReference ? (referencePackage ? draft.detailScreenCount : undefined) : draft.count;
     const trimmed = text
         .trim()
         .replace(/^```(?:json)?\s*/i, "")
@@ -538,7 +557,7 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
     if (
         !result ||
         !Array.isArray(result.images) ||
-        (detailReference ? !result.images.length || result.images.length > 30 : result.images.length !== draft.count) ||
+        (detailReference && !expectedCount ? !result.images.length || result.images.length > (referencePackage ? 20 : 30) : result.images.length !== expectedCount) ||
         typeof result.productSummary !== "string" ||
         !result.productSummary.trim() ||
         typeof result.visualStrategy !== "string" ||
@@ -577,7 +596,7 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
             image.ratio = material.ratio;
             image.goal = `${material.category} · ${material.name}：${image.goal}`;
             image.prompt = `物料类型：${material.category} / ${material.name}，按 ${material.ratio} 比例完成一张独立的成品。${image.prompt}`;
-        } else image.ratio = draft.ratio;
+        } else image.ratio = referencePackage?.slots[draft.detailScreenCount === 0 ? 0 : index]?.ratio || draft.ratio;
         image.resolution = draft.resolution;
         image.platform = draft.platform;
         image.language = draft.language;
@@ -608,7 +627,7 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
         image.negativePrompt ||= "";
     }
     if ([result.confirmedFacts, result.uncertainFacts, result.qualityChecks].some((items) => !Array.isArray(items) || items.some((item) => typeof item !== "string"))) throw new Error("策划结果中的商品事实与质检项格式错误，请重新策划");
-    assertCommerceDetailRhythm(result, draft);
+    if (!referencePackage || !commerceLayoutReference(draft)) assertCommerceDetailRhythm(result, draft);
     if (draft.imageType === "sku") {
         for (const sku of draft.skus) {
             if (result.images.filter((image) => image.skuId === sku.id).length !== sku.count) throw new Error(`SKU ${sku.name} 的策划张数不匹配`);
@@ -626,12 +645,13 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
                 content: screen.content,
                 layout: screen.layout,
                 visual: screen.visual,
+                ...(referencePackage ? { productView: screen.productView, bottomJoin: screen.bottomJoin } : {}),
                 ...(screen.sourceCopy != null ? { sourceCopy: screen.sourceCopy } : {}),
             };
         }
         validateCommerceReferencePlan(result, draft);
     }
-    if (!detailReference && result.images.length > 1) {
+    if (!detailReference && !(referencePackage && commerceLayoutReference(draft)) && result.images.length > 1) {
         const shots = result.images.map((image) => `${image.composition} ${image.mainVisual}`.replace(/[\s，。；、,.]/g, "").toLowerCase());
         if (commerceDisplaySlotsApply({ ...draft, count: result.images.length })) {
             // 有逐张展示分配时，任意两张写成同一构图与主体就是同一种展示，不只拦全部相同的情况。
@@ -644,6 +664,6 @@ export function parsePlannerOutput(text: string, draft: EcommerceDraft): Ecommer
     return {
         ...result,
         confirmedFacts: [draft.productName, draft.brand, draft.description, draft.claims, draft.materials, draft.colors, draft.specifications, draft.dimensions, draft.packaging].filter(Boolean),
-        inputSignature: commerceInputSignature(detailReference ? { ...draft, count: result.images.length } : draft),
+        inputSignature: commerceInputSignature(detailReference && !referencePackage ? { ...draft, count: result.images.length } : draft),
     };
 }

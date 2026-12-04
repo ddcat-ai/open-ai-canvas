@@ -144,6 +144,25 @@ test("插件中心收到 permissions 为 null 的后端插件时正常渲染列�
     expect(document.body.textContent).toContain("能力：未声明");
 });
 
+test("普通用户开启系统插件可见后仍只看到全部应用插件", async () => {
+    const state = useUserStore.getState();
+    useUserStore.setState({ user: { ...state.user!, role: "user" }, features: { ...state.features, systemPluginsVisibleToUsers: true } });
+    try {
+        await act(async () => root.render(<MemoryRouter><App><PluginsPage /></App></MemoryRouter>));
+        const cards = host.querySelectorAll(".plugin-card");
+        expect(cards.length).toBeGreaterThan(0);
+        const categories = host.querySelectorAll(".plugins-sidebar-nav button");
+        expect(categories.length).toBe(1);
+        expect(categories[0]?.textContent).toBe(`全部插件${cards.length}`);
+        expect(host.querySelectorAll(".plugin-section-heading h2").length).toBe(1);
+        expect(host.querySelector(".plugin-section-heading h2")?.textContent).toBe("应用插件");
+        expect(host.textContent).not.toContain("自定义视频请求协议");
+        expect(host.querySelector(".plugins-search, .plugins-filter")).toBeNull();
+    } finally {
+        await act(async () => useUserStore.setState({ features: state.features }));
+    }
+});
+
 test("管理后台可进入请求协议工作台，权限为空的插件可从列表打开详情抽屉", async () => {
     const router = createMemoryRouter(
         [

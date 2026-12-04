@@ -360,25 +360,10 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 		}
 	}
 
-	decryptedInput, err := s.decryptTaskInputJSON(task.InputJSON)
-	if err != nil {
-		return nil, fmt.Errorf("读取任务配置失败：%w", err)
-	}
-	var input canvasGenerationInput
-	if err := json.Unmarshal([]byte(decryptedInput), &input); err != nil {
-		return nil, fmt.Errorf("任务输入解析失败：%w", err)
-	}
-	config, err := s.resolveProviderConfig(input.Config, task)
+	input, adapter, err := s.originalVideoQueryInput(ctx, task)
 	if err != nil {
 		return nil, err
 	}
-	ctx = withProtocolRegistry(ctx, config.registry)
-	adapter, declarative := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)
-	if !declarative {
-		return nil, BadAuthRequest("该任务的请求协议不支持安全查询上游状态")
-	}
-	input.Config = config
-	task.InputJSON = decryptedInput
 	task.ProviderRequestID = providerRequestID
 
 	owner := "manual-recovery:" + newID()

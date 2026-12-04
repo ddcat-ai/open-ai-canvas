@@ -255,6 +255,10 @@ func (r *dramaRun) recoverFailedJobMedia(job *model.DramaJob) error {
 		}
 		return &dramaSyncDeferred{err: err}
 	}
+	if job.Kind == model.DramaJobSegmentVideo {
+		_, err := r.restoreSegmentTask(job, task)
+		return err
+	}
 	if !r.s.dramaTaskMediaRecoveryRetryable(task) {
 		return nil
 	}
@@ -271,12 +275,68 @@ func (r *dramaRun) recoverFailedJobMedia(job *model.DramaJob) error {
 	switch job.Kind {
 	case model.DramaJobCastImage:
 		_, _ = r.s.repo.UpdateDramaCastIf(job.CastID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaRunning})
-	case model.DramaJobSegmentVideo:
-		var payload dramaRevisionPayload
-		_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
-		_, _ = r.s.repo.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_status": model.DramaMediaRunning, "video_error": ""})
+
 	}
 	r.s.wakeTaskDispatcher()
+	return nil
+}
+
+// Reopen the latest matching segment and requeue its original task together.
+func (r *dramaRun) restoreSegmentTask(job *model.DramaJob, task *model.Task) (bool, error) {
+	if task.UserID != r.project.UserID || task.ProjectID != r.project.ID || !isVideoTaskType(task.Type) {
+		return false, nil
+	}
+	var payload dramaRevisionPayload
+	if json.Unmarshal([]byte(job.PayloadJSON), &payload) != nil {
+		return false, nil
+	}
+	recovered := task.Status == model.TaskStatusSucceeded && failedDramaAttempt(job, task.ID) != nil
+	var handled bool
+	err := r.s.repo.Transaction(func(tx *repository.Repository) error {
+		if !recovered {
+			ok, err := r.s.requeueDramaSegmentRecovery(tx, task, false)
+			if err != nil || !ok {
+				return err
+			}
+		}
+		if err := tx.RestoreDramaSegmentJob(job, payload.Revision); err != nil {
+			return err
+		}
+		handled = true
+		return nil
+	})
+	if errors.Is(err, repository.ErrDramaJobChanged) && job.Status == model.DramaJobRunning {
+		if err := r.settleTaskAttempt(job, task, task.Error); err != nil {
+			return true, err
+		}
+		now := time.Now()
+		job.Status, job.FinishedAt, job.Error = model.DramaJobFailed, &now, truncateRunes(task.Error, 500)
+		err = r.s.repo.BindDramaJobTask(job, model.DramaJobRunning, task.ID)
+		if !errors.Is(err, repository.ErrDramaJobChanged) {
+			return true, err
+		}
+	}
+	if errors.Is(err, repository.ErrTaskStateConflict) || errors.Is(err, repository.ErrDramaJobChanged) {
+		return true, nil
+	}
+	if err != nil {
+		return false, &dramaSyncDeferred{err: err}
+	}
+	if handled {
+		job.Status, job.FinishedAt, job.Error = model.DramaJobRunning, nil, ""
+		r.s.wakeTaskDispatcher()
+	}
+	return handled, nil
+}
+
+func failedDramaAttempt(job *model.DramaJob, taskID string) *DramaJobAttempt {
+	var rows []DramaJobAttempt
+	_ = json.Unmarshal([]byte(job.AttemptsJSON), &rows)
+	for i := range rows {
+		if rows[i].TaskID == taskID && rows[i].Status == string(model.TaskStatusFailed) {
+			return &rows[i]
+		}
+	}
 	return nil
 }
 
@@ -334,7 +394,11 @@ func (r *dramaRun) syncRunningJob(job *model.DramaJob) error {
 	case model.TaskStatusFailed, model.TaskStatusCancelled:
 		// 上游已出结果、仅本地下载/保存失败：若仍有自动重试额度则重新排队恢复，
 		// 不把设定/段标失败，也不因作品暂停而丢掉已付费结果。
-		if task.Status == model.TaskStatusFailed && r.s.dramaTaskMediaRecoveryRetryable(task) {
+		if job.Kind == model.DramaJobSegmentVideo && task.Status == model.TaskStatusFailed {
+			if handled, err := r.restoreSegmentTask(job, task); handled || err != nil {
+				return err
+			}
+		} else if task.Status == model.TaskStatusFailed && r.s.dramaTaskMediaRecoveryRetryable(task) {
 			if err := r.s.repo.RequeueTaskMediaRecovery(task, task.MediaRecoveryJSON); err != nil {
 				if !errors.Is(err, repository.ErrTaskStateConflict) {
 					return &dramaSyncDeferred{err: err}
@@ -355,8 +419,14 @@ func (r *dramaRun) syncRunningJob(job *model.DramaJob) error {
 // settleTaskAttempt 在应用结果前先落库本次任务的去重记录与作业花费，中断恢复时不会重复记账。
 // 写入冲突（作业已被取消或重试）或数据库错误时本轮跳过该作业，下一轮重新读取，不中断其他作业。
 func (r *dramaRun) settleTaskAttempt(job *model.DramaJob, task *model.Task, reason string) error {
+	var prior *DramaJobAttempt
 	if dramaAttemptRecorded(job, task.ID) {
-		return nil
+		if job.Kind == model.DramaJobSegmentVideo && task.Status == model.TaskStatusSucceeded {
+			prior = failedDramaAttempt(job, task.ID)
+		}
+		if prior == nil {
+			return nil
+		}
 	}
 	cost, err := r.taskCost(task)
 	if err != nil {
@@ -364,13 +434,27 @@ func (r *dramaRun) settleTaskAttempt(job *model.DramaJob, task *model.Task, reas
 	}
 	previousAttempts := job.AttemptsJSON
 	job.CostMicrocredits = cost
-	recordDramaAttempt(job, task.ID, string(task.Status), reason, cost)
+	delta := cost
+	if prior != nil {
+		var attempts []DramaJobAttempt
+		_ = json.Unmarshal([]byte(job.AttemptsJSON), &attempts)
+		for i := range attempts {
+			if attempts[i].TaskID == task.ID {
+				attempts[i].Status, attempts[i].Error, attempts[i].CostMicrocredits = string(task.Status), reason, cost
+			}
+		}
+		raw, _ := json.Marshal(attempts)
+		job.AttemptsJSON = string(raw)
+		delta -= prior.CostMicrocredits
+	} else {
+		recordDramaAttempt(job, task.ID, string(task.Status), reason, cost)
+	}
 	// 先原子保存去重记录与作品花费，再处理结果；中断恢复只重做结果应用。
 	if err := r.s.repo.RecordDramaJobCost(job, previousAttempts); err != nil {
 		job.AttemptsJSON = previousAttempts
 		return &dramaSyncDeferred{err: err}
 	}
-	r.production.SpentMicrocredits += cost
+	r.production.SpentMicrocredits += delta
 	return nil
 }
 

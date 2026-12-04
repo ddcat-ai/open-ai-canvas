@@ -3,20 +3,17 @@ package model
 import "time"
 
 type CreditAccount struct {
-	ID                         string    `json:"id" gorm:"primaryKey;size:80"`
-	Kind                       string    `json:"kind" gorm:"size:24;index"`
-	UserID                     string    `json:"userId,omitempty" gorm:"size:36;uniqueIndex:idx_credit_account_personal_user,where:user_id <> ''"`
-	TeamID                     string    `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID               string    `json:"membershipId,omitempty" gorm:"size:36;index"`
-	AvailableMicrocredits      int64     `json:"availableMicrocredits"`
-	ReservedMicrocredits       int64     `json:"reservedMicrocredits"`
-	ImageAvailableMicrocredits int64     `json:"imageAvailableMicrocredits" gorm:"not null;default:0"`
-	ImageReservedMicrocredits  int64     `json:"imageReservedMicrocredits" gorm:"not null;default:0"`
-	VideoAvailableMicrocredits int64     `json:"videoAvailableMicrocredits" gorm:"not null;default:0"`
-	VideoReservedMicrocredits  int64     `json:"videoReservedMicrocredits" gorm:"not null;default:0"`
-	Version                    int64     `json:"version"`
-	CreatedAt                  time.Time `json:"createdAt"`
-	UpdatedAt                  time.Time `json:"updatedAt"`
+	ID                    string `json:"id" gorm:"primaryKey;size:80"`
+	Kind                  string `json:"kind" gorm:"size:24;index"`
+	UserID                string `json:"userId,omitempty" gorm:"size:36;uniqueIndex:idx_credit_account_personal_user,where:user_id <> ''"`
+	TeamID                string `json:"teamId,omitempty" gorm:"size:36;index"`
+	MembershipID          string `json:"membershipId,omitempty" gorm:"size:36;index"`
+	AvailableMicrocredits int64  `json:"availableMicrocredits"`
+	ReservedMicrocredits  int64  `json:"reservedMicrocredits"`
+
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type CreditLedgerEntry struct {
@@ -57,6 +54,7 @@ type CreditExpiringGrant struct {
 }
 
 type BillingOrder struct {
+	GroupFreeImage       bool               `json:"groupFreeImage,omitempty" gorm:"not null;default:false"`
 	ImagePricing         *ImagePricing      `json:"imagePricing,omitempty" gorm:"serializer:json;type:text"`
 	ImageUsage           *ImageBillingUsage `json:"imageUsage,omitempty" gorm:"serializer:json;type:text"`
 	ImageInputImages     int64              `json:"imageInputImages" gorm:"not null;default:0"`
@@ -98,15 +96,12 @@ type BillingOrder struct {
 	PlanConsumedMicrocredits   int64  `json:"planConsumedMicrocredits" gorm:"not null;default:0"`
 	// ChargeLimitSet distinguishes an authorized zero price from an uncapped order.
 	// All Agent prices remain capped across route changes and settlement.
-	ChargeLimitSet                   bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
-	ChargeLimitMicrocredits          int64 `json:"chargeLimitMicrocredits,omitempty"`
-	UncappedAmountMicrocredits       int64 `json:"uncappedAmountMicrocredits" gorm:"not null;default:0"`
-	ActualAmountMicrocredits         int64 `json:"actualAmountMicrocredits"`
-	RefundedAmountMicrocredits       int64 `json:"refundedAmountMicrocredits"`
-	ImageReservedMicrocredits        int64 `json:"imageReservedMicrocredits" gorm:"not null;default:0"`
-	VideoReservedMicrocredits        int64 `json:"videoReservedMicrocredits" gorm:"not null;default:0"`
-	ImageActualMicrocredits          int64 `json:"imageActualMicrocredits" gorm:"not null;default:0"`
-	VideoActualMicrocredits          int64 `json:"videoActualMicrocredits" gorm:"not null;default:0"`
+	ChargeLimitSet             bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
+	ChargeLimitMicrocredits    int64 `json:"chargeLimitMicrocredits,omitempty"`
+	UncappedAmountMicrocredits int64 `json:"uncappedAmountMicrocredits" gorm:"not null;default:0"`
+	ActualAmountMicrocredits   int64 `json:"actualAmountMicrocredits"`
+	RefundedAmountMicrocredits int64 `json:"refundedAmountMicrocredits"`
+
 	InputTokenPriceMicrocredits      int64 `json:"inputTokenPriceMicrocredits"`
 	OutputTokenPriceMicrocredits     int64 `json:"outputTokenPriceMicrocredits"`
 	CachedTokenPriceMicrocredits     int64 `json:"cachedTokenPriceMicrocredits"`
@@ -141,12 +136,6 @@ type BillingOrder struct {
 	UpdatedAt            time.Time     `json:"updatedAt"`
 }
 
-const (
-	RedeemCapabilityAll   = ""
-	RedeemCapabilityImage = "image"
-	RedeemCapabilityVideo = "video"
-)
-
 type RedeemBatch struct {
 	ID                 string          `json:"id" gorm:"primaryKey;size:36"`
 	PrizeType          RedeemPrizeType `json:"prizeType" gorm:"size:16;not null;default:credits"`
@@ -158,7 +147,6 @@ type RedeemBatch struct {
 	Count              int             `json:"count"`
 	Note               string          `json:"note" gorm:"size:500"`
 	OnePerUser         bool            `json:"onePerUser" gorm:"not null;default:false"`
-	AllowedCapability  string          `json:"allowedCapability" gorm:"size:24;not null;default:''"`
 	CreatedBy          string          `json:"createdBy" gorm:"index;size:36"`
 	CodesCipher        string          `json:"-" gorm:"type:text"`
 	ExpiresAt          *time.Time      `json:"expiresAt" gorm:"index"`

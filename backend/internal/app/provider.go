@@ -298,7 +298,11 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			result, taskErr = runTextTask(ctx, input)
 		}
 		if taskErr == nil {
-			taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)
+			if referencePackage, _ := input.Metadata["ecommerceAutoPackage"].(bool); referencePackage {
+				taskErr = s.validateEcommerceWorkbenchText(ctx, userID, input, result)
+			} else {
+				taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)
+			}
 		}
 		if taskErr == nil && promptTemplateOperation != "" {
 			taskErr = validatePromptTemplateResult(promptTemplateOperation, result)

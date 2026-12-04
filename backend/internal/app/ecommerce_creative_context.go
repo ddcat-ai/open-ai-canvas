@@ -12,7 +12,7 @@ import (
 )
 
 func ecommerceDraftKnowledgeRequest(draft EcommerceDraft) EcommerceCreativeDirectionsRequest {
-	return EcommerceCreativeDirectionsRequest{ProductName: draft.ProductName, Category: draft.Category, Description: draft.Description, Claims: draft.Claims, Materials: draft.Materials, Colors: draft.Colors, Specifications: draft.Specifications, Platform: draft.Platform, Region: draft.Region, Language: draft.Language, ImageType: draft.ImageType, Count: draft.Count, Instruction: draft.Instruction, Style: draft.Style, StylePrompt: draft.StylePrompt, ReferenceMode: draft.ReferenceMode, Distribution: draft.TypeOptions["distribution"]}
+	return EcommerceCreativeDirectionsRequest{useReferenceLayout: draft.AutoPackage != nil && ecommerceUsesVisualReference(draft), ProductName: draft.ProductName, Category: draft.Category, Description: draft.Description, Claims: draft.Claims, Materials: draft.Materials, Colors: draft.Colors, Specifications: draft.Specifications, Platform: draft.Platform, Region: draft.Region, Language: draft.Language, ImageType: draft.ImageType, Count: draft.Count, Instruction: draft.Instruction, Style: draft.Style, StylePrompt: draft.StylePrompt, ReferenceMode: draft.ReferenceMode, Distribution: draft.TypeOptions["distribution"]}
 }
 
 // Search only reviewed, unexpired entries from enabled sources. Built-in methods
@@ -150,8 +150,10 @@ func (s *Service) ecommerceCreativeContext(req EcommerceCreativeDirectionsReques
 	data, _ := json.Marshal(promptKnowledgeContext(selected))
 	product := strings.Join([]string{req.Category, req.ProductName, req.Description}, " ")
 	kind := ecommerceKnowledgeContentType(req)
-	builtin := ecommerceagent.ProductCreativeKnowledge(product, kind)
-	builtin += "\n" + ecommerceagent.MarketingKnowledge(product)
+	builtin := ecommerceagent.ReferencePlanningMethod
+	if !req.useReferenceLayout {
+		builtin = ecommerceagent.ProductCreativeKnowledge(product, kind) + "\n" + ecommerceagent.MarketingKnowledge(product)
+	}
 	industryMatch := ecommercecatalog.ResolveProduct(req.Category, req.ProductName)
 	policy, err := s.ecommerceManagedSkillPolicy()
 	if err != nil {
@@ -162,7 +164,7 @@ func (s *Service) ecommerceCreativeContext(req EcommerceCreativeDirectionsReques
 	} else {
 		builtin += "\n" + ecommercecatalog.Context(industryMatch)
 	}
-	if category == "general" {
+	if category == "general" && !req.useReferenceLayout {
 		// Image-only briefs have no text category yet. Supply the category index to
 		// the same vision task; after observation planning retrieves the exact category.
 		// The shared photography and copy standards above are not repeated per category.

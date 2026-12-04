@@ -250,6 +250,8 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 | 字段 | 含义 |
 | --- | --- |
+| `taskId` | 关联任务编号。历史订单缺少任务编号时，可从同一用户唯一对应的任务补全 |
+| `modelDisplayName` | 可选的模型展示名。「全部流水」和「消费明细」用它展示「任务编号：… · 模型调用 · 模型名称」。缺少展示名时使用原 `model` 标识，缺少任务编号时省略编号部分 |
 | `reservedMicrocredits` | 订单原预留金额 |
 | `chargedMicrocredits` | 已结算订单的实际消耗；未结算时不得将该字段的 0 展示为免费 |
 | `refundedMicrocredits` | 未使用的预留释放额，或整单退回额；不能再从实际消耗中扣减 |
@@ -257,11 +259,11 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 已结算订单主文案显示「模型调用 · 实际消耗 X 积分」，明细显示原预留与释放金额；实际费用超过预留时显示补扣差额。`reserved` / `running` 显示待结算及冻结金额，`uncertain` 显示费用待核对，`refunded` 显示已退回、未扣费。方舟素材组沿用场景名称与说明。
 
-可选 `type` 筛选：`all`（默认）返回全部；`expenses` 返回所有状态的计费订单及独立消费、退款流水；`consume` 返回已结算订单及独立消费流水；`refund` 返回整单已退回订单及独立退款流水，不包含已结算订单的差额释放；`income` 返回已入账的在线充值、兑换码、后台调整（包括加分与扣减）、注册/签到奖励和推广返佣。筛选在分页前执行，各分类的 `total` 独立计算。
+可选 `type` 筛选：`all`（默认）返回全部；`expenses` 返回所有状态的计费订单及独立消费、退款流水；`consume` 返回已结算订单及独立消费流水；`refund` 返回整单已退回订单及独立退款流水，不包含已结算订单的差额释放；`income` 返回已入账的在线充值、兑换码、后台调整（包括加分与扣减）、注册/签到奖励和推广返佣。还可传入 `from`（含）、`to`（不含）和 `model`。两个时间边界使用带时区的 RFC 3339 时间戳，模型按标识精确匹配。界面的结束日期包含当天，客户端把次日当地零点作为 `to` 发送。筛选在计数和分页前执行，各分类的 `total` 独立计算。
 
 积分中心在「积分消耗历史」左侧提供「充值记录」，分别查询 `expenses` 和 `income`，切换分类从第一页开始。在线充值通过同一用户的支付订单关联渠道，返回 `paymentProviderId` 和 `paymentProviderName`，显示「充值渠道：渠道名称」；渠道不在当前插件注册表时显示原渠道 ID。兑换码显示「兑换码充值」，后台加分与扣减均显示「后台调整」并保留正负金额、备注与入账时间。待支付订单不会出现在充值记录中，可在「我的订单」查看。
 
-管理员用户流水接口仍返回原始流水。本变更仅调整用户历史的读取与展示，不修改账本、余额或结算过程，无数据库迁移。
+管理员用户流水接口返回原始流水。账户中心「积分使用」读取个人钱包的 `account.availableMicrocredits` 和 `account.reservedMicrocredits`，金额单位为微积分。图片、视频和其他模型任务共用钱包余额，按订单的模型和用量计价。「全部流水」查询 `type=all`，「消费明细」查询 `type=expenses`。「充值与购买」及「充值与账单」查询 `GET /api/payments/me/orders`，按支付订单的币种展示金额，包含待支付订单。
 
 ## 注册与签到积分策略
 
@@ -307,6 +309,25 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 `id` 为 8–64 位字母、数字、`-` 或 `_`，`count` 为 1–20，`index` 从 0 开始且小于 `count`；字段非法时 `POST /api/workbench/tasks` 返回 400。批次只写入任务输入的 `metadata.workbench.batch`，用于列表分组，不参与调度、准入和计费，每个任务仍各自校验、预占积分与结算。浏览器自定义渠道走 `POST /api/tasks` 时把同样的对象放在 `input.metadata.workbench.batch`；该入口不校验批次，非法批次在列表中按单任务展示。
 
 `GET /api/workbench/tasks` 与 `GET /api/tasks` 的列表项对 `metadata.source=workbench` 且批次合法的任务返回 `clientContext.batchId`、`batchIndex`、`batchCount`（`batchIndex` 为 0 时省略）；任务详情的 `inputJson.workbench.batch` 保留同一批次。旧任务没有批次，页面按单任务展示。
+
+## 电商详情图参考创作
+
+下列接口使用当前登录用户的项目与素材。执行接口返回电商项目，可用 `GET /api/ecommerce/projects/:id` 恢复草稿、策划和逐图任务回执。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/ecommerce/executions` | 提交整套策划和生图，传入 `id`、`draft`、`prompt`、`inputSignature`、`referenceImages` 与图片模型请求 `image`。更新现有项目时同时传 `projectId` 和 `revision`。 |
+| `POST /api/ecommerce/executions/auto-package` | 提交包含 `draft.autoPackage` 的套餐，服务端按已保存的配置、商品图和版式图校验各屏。 |
+| `POST /api/ecommerce/executions/batch` | 保存批量图片修改。`kind` 取 `shop-edit`，`jobs` 包含 1 至 20 个带唯一 `key` 的图片请求。`dependsOn` 可引用前一项任务的结果。 |
+| `POST /api/ecommerce/projects/:id/execution/confirm` | 对等待确认的策划提交 `decision`，`approve` 接受待确认事实，`exclude` 排除后继续。 |
+| `POST /api/ecommerce/projects/:id/execution/retry` | 恢复失败的策划或提交阶段。携带 `?taskId=…` 时单独重新提交本轮失败或已取消的图片。 |
+| `POST /api/ecommerce/detail/text-detection` | 对当前用户的图片执行文字区域识别，供作品页局部文字修改使用。 |
+
+同一用户重发相同 `id` 和内容时可以取回已保存的执行回执。复用同一编号提交不同内容会返回 HTTP 409。后台工作进程轮询待执行项目，任务、计费和项目回执在同一事务内保存。关闭浏览器后可继续执行，已经入队的逐图任务保留 `taskId`。关闭电商功能后，后台暂停推进项目；重新开放后从已保存的回执继续。
+
+套餐商品识别通过现有任务接口提交。定价版本由服务端写入，单次识别固定计费 300,000 微积分。使用相同的 `clientSubmissionId` 重试同一请求会取回原任务，重复请求不会再次预占积分。
+
+参考创作项目在 `draftJson` 解码后的 `typeOptions.detailCreationMode` 中保存 `reference`。没有此标记的历史项目沿用自由创作入口。作品页按已有项目 API 保存活动轮次修改，已归档图片使用 `PATCH /api/ecommerce/projects/:id/rounds/:roundId/images/:imageId` 更新。
 
 ## 电商 Agent 任务提示词展示
 
@@ -720,9 +741,11 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`inten
 | POST | `/api/admin/user-groups` | 创建分组：`code`（`^[a-z0-9][a-z0-9_-]{0,39}$`，不可改）、`name`、`description`、`badgeLabel`、`badgeStyle`（`none`/`vip`/`svip`）、`sortOrder`、`ratioBasisPoints`（1–1000000）、`pointsPerUsdMicrocredits`、`pointsPerCnyMicrocredits`（0–10¹²）、`allChannels`、`channelIds`、`modelOverrides[]`（`modelKey`、`ratioBasisPoints`、`pointsPerUsdMicrocredits`、`pointsPerCnyMicrocredits`，0 表示沿用分组值） |
 | PATCH | `/api/admin/user-groups/:id` | 更新分组，请求体同上；`code` 与原值不同时拒绝 |
 | DELETE | `/api/admin/user-groups/:id` | 删除分组；`default` 和仍有用户的分组拒绝 |
-| GET | `/api/admin/users?group=vip` | 按分组筛选用户，`group=default` 同时匹配未分组用户 |
+| GET | `/api/admin/users?group=vip` | 按分组筛选用户，`group=default` 同时匹配未分组用户。可叠加 `keyword` 按用户名、显示名称、邮箱或手机号片段搜索。已绑定手机号的用户在管理员列表的 `phone` 字段返回完整号码 |
 | PATCH | `/api/admin/users/:id` | 增加可选 `userGroup`；省略表示不修改 |
 | POST | `/api/admin/users` | 增加可选 `userGroup`，默认 `default` |
+
+分组管理接口通过 `freeImagePromotion` 读写限时免费生图配置。例如，`{"channelModelIds":["channel-image-model-id"],"startsAt":"2026-12-03T00:00:00+08:00","endsAt":"2026-12-10T00:00:00+08:00"}` 表示从 12 月 3 日零点起，该组使用所选渠道生图模型的价格为 0 积分。`channelModelIds` 指定系统渠道模型，`logicalModelIds` 指定前台逻辑模型，两个列表至少选择一项。请求按所选入口的模型 ID 精确匹配。开始时刻生效，到结束时刻恢复常规价格。时间使用带时区的 RFC 3339 格式。PATCH 请求省略 `freeImagePromotion` 时保留现有规则，传 `null` 时关闭规则。目录和报价响应可带 `nextPriceChangeAt`，指示当前模型下一次因活动开始或结束而变价的时刻。
 
 渠道模型创建与更新增加 `priceCurrency`：`credits`（默认）/ `USD` / `CNY`。省略时更新保留原值、新建为 `credits`。货币计价时价格档售价字段表示百万分之一货币单位，例如 `unitPriceMicrocredits: 40000` 表示每次 0.04 USD；成本价仍是微积分。渠道导出文件携带 `priceCurrency`。
 
@@ -1341,7 +1364,7 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 | `POST /dramas/:id/episodes/:episodeId/segments/prompts` | `{ segments: number[] }` 让文本模型（重新）撰写这些剧情段的完整视频提示词，正在撰写的段跳过；返回 `{ queued }` |
 | `PATCH /dramas/:id/episodes/:episodeId/segments/:index` | 保存剧情段视频提示词改写 `{ videoPromptOverride }`，最多 12000 字，空串恢复为模型撰写的版本；正文里的参考图引用统一写作“参考图N”（“@参考图N”“参考图 N”保存时归一，模型撰写的提示词同样归一）。段视图 `request.unknownReferences` 列出正文里编号超出本段参考图数量的引用，此时 `request.warning` 说明原因，生成本段视频被拒绝；本段与后续已生成的段视频标记过期。也可以 `{ referenceCastIds: string[] }` 手动指定本段参考图（本作品的设定 ID，最多 20 个，顺序即“参考图N”编号，空数组表示不发参考图），或 `{ autoReferences: true }` 恢复按镜头自动取；参考图变化时模型撰写的提示词标记过期、视频过期。段视图的 `referenceMode` 为 auto/custom，`request` 附 `referenceCapacity`（本段最多发送张数，已扣除首帧并受每段上限约束）、`modelMaxImages` 与 `referenceLimited` |
 | `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。`onlySelected=true` 仅放行指定段及所需参考图。请求段缺少可用提示词或视频正在排队或生成时返回 400。样片模式下第 1 集样片确认前，其他集返回 400。尾帧续接模式从第 2 段起等待上一段最后一帧。返回 `{ queued }` |
-| `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | 段视频已生成、结果回写（如抽尾帧）失败时，只重放该段最近一次已成功的生成结果，沿用原订单。作品暂停时也可重处理该段。返回 `{ reprocessing: true }`。段视频不是 failed、没有已入库视频或最近一次作业不可重放时返回 400。段视图的 `videoReprocessable` 为 true 时可调用 |
+| `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | `videoReprocessable=true` 时可恢复当前段最近一次视频作业，沿用原任务和订单。作业有可查询的供应商记录时核对原请求，有媒体保存记录时继续入库，已入库但尾帧处理失败时重放后处理。`videoJob.videoRecoveryStage` 的 `confirming` 表示确认原任务结果，`syncing` 表示同步已生成的视频。返回 `{ reprocessing: true }` |
 | `POST /dramas/:id/shots/:shotId/insert` · `DELETE /dramas/:id/shots/:shotId` | `{ position: "before" \| "after" }` 在镜头前后插入空镜头（沿用场景与出场角色、归入同一剧情段，本段合计不能超过视频模型单次上限）/ 删除镜头（剧情段唯一的镜头不能删）；本段提示词与视频标记过期 |
 | `PATCH /dramas/:id/shots/:shotId` | 修改镜头脚本：说话人、台词（≤ 500 字）、动作、景别、运镜、起幅画面、运动描述、转场、时长（1–60 秒，且本段合计不超过视频模型单次上限）；所在段的提示词改写被清空、视频标记过期；已写好的提示词标记过期，尚未写完的退回待撰写并自动按新镜头重写 |
 | `GET /dramas/:id/cast` · `PATCH /dramas/:id/cast/:castId` | 读取或修改名称、别名、外观、声线、锁定和图片设置。基础设定可传 `category`，空串清除，造型继承角色分类。图片提示词 `imagePrompt` 最多 12000 字，`imageStyleId/imageStyleName/imageStylePrompt` 分别最多 64/120/4000 字，三项全空表示沿用作品风格 |

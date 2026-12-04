@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
@@ -58,13 +59,21 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var polls, downloads atomic.Int32
+	var polls, downloads, workerPolls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
 		switch {
 		case req.Method == http.MethodGet && strings.HasPrefix(req.URL.Path, "/v1/original/"):
 			polls.Add(1)
 			writer.Header().Set("Content-Type", "application/json")
 			id := strings.TrimPrefix(req.URL.Path, "/v1/original/")
+			if id == "failed-drama-job" {
+				fmt.Fprintf(writer, `{"id":%q,"status":"failed","error":"upstream failure"}`, id)
+				return
+			}
+			if id == "drama-job" && workerPolls.Add(1) == 1 {
+				fmt.Fprintf(writer, `{"id":%q,"status":"processing"}`, id)
+				return
+			}
 			fmt.Fprintf(writer, `{"id":%q,"status":"completed","metadata":{"url":"http://%s/clip.mp4"}}`, id, req.Host)
 		case req.Method == http.MethodGet && req.URL.Path == "/clip.mp4":
 			downloads.Add(1)
@@ -99,7 +108,8 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logIDs, taskIDs []string
-	for _, providerID := range []string{"user-job", "admin-job"} {
+	var workerID, failedWorkerID string
+	for _, providerID := range []string{"user-job", "admin-job", "drama-job", "failed-drama-job"} {
 		task, err := svc.CreateTask(userID, CreateTaskRequest{Type: "canvas_video", Prompt: providerID, Input: map[string]any{"mode": "video", "config": map[string]any{"channelId": channel.ID, "model": sku.ModelKey}}})
 		if err != nil {
 			t.Fatal(err)
@@ -110,6 +120,14 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 		log := model.ApiCallLog{ID: newID(), TaskID: task.ID, ChannelID: channel.ID, UserID: userID, Capability: "video", RequestKind: "create", Method: "POST", ProviderRequestID: providerID}
 		if err := db.Create(&log).Error; err != nil {
 			t.Fatal(err)
+		}
+		if providerID == "failed-drama-job" {
+			failedWorkerID = task.ID
+			continue
+		}
+		if providerID == "drama-job" {
+			workerID = task.ID
+			continue
 		}
 		logIDs, taskIDs = append(logIDs, log.ID), append(taskIDs, task.ID)
 	}
@@ -146,8 +164,57 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 			t.Fatalf("expected a stored video on the original task %s: %v", id, err)
 		}
 	}
-	if polls.Load() != 2 || downloads.Load() != 2 {
-		t.Fatalf("%d polls, %d downloads for two distinct jobs", polls.Load(), downloads.Load())
+	worker, err := svc.repo.Task(workerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := svc.requeueDramaSegmentRecovery(svc.repo, worker, false); err != nil || !ok {
+		t.Fatalf("queue lookup: %v, %v", ok, err)
+	}
+	for i := range 2 {
+		claimed, err := svc.repo.ClaimNextTask("lookup", time.Minute)
+		if err != nil || claimed == nil || claimed.ID != workerID {
+			t.Fatalf("claim %d: %+v %v", i, claimed, err)
+		}
+		if err = svc.taskWorker().processClaimedTask(claimed, nil); err != nil {
+			t.Fatal(err)
+		}
+		worker, err = svc.repo.Task(workerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			b, ok := lookupBudget(worker)
+			if !ok || b.reads != 1 || worker.NextPollAt == nil {
+				t.Fatalf("lost lookup budget or schedule: %+v", worker)
+			}
+			if err = db.Model(worker).Update("next_poll_at", nil).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if worker.Status != model.TaskStatusSucceeded || !strings.Contains(worker.ResultJSON, "resourceId") || polls.Load() != 4 || downloads.Load() != 3 {
+		t.Fatalf("worker delivery %s %s, %d polls, %d downloads", worker.Status, worker.ResultJSON, polls.Load(), downloads.Load())
+	}
+	failed, err := svc.repo.Task(failedWorkerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := svc.requeueDramaSegmentRecovery(svc.repo, failed, false); err != nil || !ok {
+		t.Fatalf("queue expected upstream failure: %v %v", ok, err)
+	}
+	claimed, err := svc.repo.ClaimNextTask("terminal", time.Minute)
+	if err != nil || claimed == nil || claimed.ID != failedWorkerID {
+		t.Fatalf("claim terminal: %+v %v", claimed, err)
+	}
+	_ = svc.taskWorker().processClaimedTask(claimed, nil)
+	failed, err = svc.repo.Task(failedWorkerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := svc.dramaSegmentHasOriginalRecord(svc.repo, failed)
+	if err != nil || known || failed.Status != model.TaskStatusFailed || svc.canRecoverDramaSegmentTask(failed, true) || polls.Load() != 5 || downloads.Load() != 3 {
+		t.Fatalf("terminal task %+v, known %t, err %v", failed, known, err)
 	}
 }
 

@@ -5,9 +5,15 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-二开主账本当前为 128，第二账本为 5。上游 v1.9.0 新增的主账本 111–119 顺延为二开 120–128，名称、校验和沿用上游，保留二开已发布的主账本 1–119 和第二账本 1–5。
+二开主账本当前为 128，第二账本为 6。上游 v1.9.0 新增的主账本 111–119 顺延为二开 120–128，名称、校验和沿用上游，保留二开已发布的主账本 1–119 和第二账本 1–5。
 
-## 兑换码单账号限兑与能力池（Schema 120）
+## 通用积分（第二账本 6）
+
+个人钱包通过 `credit_accounts.available_microcredits` 和 `reserved_microcredits` 分别记录可用积分和冻结积分。任务按模型和能力独立计价，从同一钱包预扣、结算和退回。套餐额度仍按原有权益和适用范围参与结算。
+
+从旧版升级时，在停止旧版写入后备份数据库，运行 `migrate-schema up` 和 `migrate-schema verify`。迁移把历史图片及视频专用池的可用金额加到通用可用余额，把两个池的冻结金额加到通用冻结余额。在途订单保留预扣总额，升级后可按原订单结算或退款。历史图片、视频兑换码兑换后发放通用积分，批次单账号限兑规则继续生效。回退时使用升级前的程序版本和数据库备份。
+
+## 兑换码单账号限兑与能力池（历史 Schema 120）
 
 版本 120 `redeem_batch_limits_and_capability_pools` 为 `redeem_batches` 增加非空布尔列 `one_per_user`（默认 `false`）和 `allowed_capability`（默认 `''` 无限制，可选 `'image'` / `'video'`），为 `redeem_codes` 增加复合索引 `idx_redeem_codes_batch_status_user`（`batch_id`、`status`、`redeemed_by`）。开启单账号限兑后同一用户在同一批次下仅能成功核销 1 个兑换码；历史批次默认保持不限次数。
 
@@ -401,6 +407,8 @@ v1.8.6 合并时 `CurrentSchemaVersion = 114`；v1.8.7 合并后为 117，见上
 | 表 / 列 | 用途 | 关键边界 |
 | --- | --- | --- |
 | `user_groups` | 分组编码 `code`（唯一、创建后不可改）、名称、说明、徽章文字 `badge_label` 与样式 `badge_style`（`none`/`vip`/`svip`）、排序、分组倍率 `ratio_basis_points`（万分比，10000 = 不打折）、`points_per_usd` / `points_per_cny`（1 单位货币兑换的微积分，0 表示该分组不能使用该货币计价的模型）、`all_channels`、`model_overrides_json`（模型级倍率与兑换比例数组） | `default` 分组在启动时补齐，开放全部系统渠道，初始 1 CNY = 1 积分、1 USD = 7 积分，不能删除；删除其他分组前必须没有用户 |
+| `user_groups.free_image_promotion_json` | 二开迁移 7，JSON 对象包含 `logicalModelIds`、`channelModelIds`、`startsAt` 和 `endsAt`，旧分组默认 JSON `null` | 每组一个活动，起止采用 UTC，含开始、不含结束。逻辑模型和系统渠道模型分别按各自主键精确匹配 |
+| `billing_orders.group_free_image` | 建单时是否命中分组限免，旧账单默认 `false` | 供计费订单换线和结算识别原始优惠 |
 | `user_group_channels` | 分组可使用的系统渠道，主键 `(group_id, channel_id)` | `all_channels=true` 时不读取本表；与分组同事务整体替换 |
 | `users.user_group` | 用户所属分组编码，带索引 | 空串属于 `default`；分组不存在时目录、报价和下单失败关闭，不回退默认分组 |
 | `channel_models.price_currency` | 价格档售价单位：`credits`（默认，售价即微积分）、`USD`、`CNY`（售价为百万分之一货币单位） | 成本价 `cost_*` 始终以微积分计 |
@@ -408,6 +416,8 @@ v1.8.6 合并时 `CurrentSchemaVersion = 114`；v1.8.7 合并后为 117，见上
 | `billing_orders.user_group` / `price_currency` / `currency_rate_microcredits` | 下单时的分组、计价货币与兑换比例快照 | 单价字段已是换算后的微积分，`multiplier_basis_points` 为全局积分倍率 × 分组倍率 × 模型倍率；结算只读快照 |
 
 扣费 = 价格档售价（货币计价时 × 兑换比例 ÷ 10⁶，向上取整）× 合成倍率。模型级覆盖项按渠道模型标识匹配（统一价前台模型按前台模型编码），倍率为 0 时沿用分组倍率，兑换比例为 0 时沿用分组比例。管理员账号可见全部系统渠道，价格仍按其所属分组计算。用户自定义渠道不受分组约束。
+
+二开迁移 7 为分组增加限时免费生图规则，保存一个开始时间、一个结束时间和参加活动的渠道模型 ID 和逻辑模型 ID 列表。原有分组默认关闭活动。`billing_orders.group_free_image` 记录建单时是否享受免费生图，原有订单默认 `false`。免费任务换线路或跨过活动结束时间时沿用建单结果。渠道成本独立计入订单。
 
 ## 短剧剧情段参考图指定（Schema 74）
 
@@ -623,7 +633,7 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 `auth_sessions.reauthenticated_at` 记录当前会话的 Linux.do 重新核验时间，有效 5 分钟；`o_auth_states.reauth_user_id/reauth_session_id` 绑定发起重新核验的账号及会话。重新核验只允许原绑定的第三方身份，不创建账号或新登录会话。`auth_verifications.session_id/credential_hash` 将 `profile_email` 用途的验证码绑定到当前用户、当前会话和密码状态。密码、邮箱修改及旧会话撤销在同一事务提交；登录会话签发同时检查账号凭据，阻止并发旧密码登录在撤销之后再创建会话。升级执行 `migrate-schema up` / `verify`，禁止手工修改既有迁移记录。
 
-当前主结构版本为 128，第二账本为 5。第二账本第 5 项 `plaza_publication` 创建投稿候选、已发布作品、作品资源及画布来源四张表。两套分发的迁移记录按编号、名称和校验和校验，官方库与二开库必须分别走匹配的迁移流程。
+当前主结构版本为 128，第二账本为 6。第二账本第 5 项 `plaza_publication` 创建投稿候选、已发布作品、作品资源及画布来源四张表。两套分发的迁移记录按编号、名称和校验和校验，官方库与二开库必须分别走匹配的迁移流程。
 
 版本 105 的视频请求生成快照、版本 104 的渠道网站与独立 Key、版本 103 的画布统一文本节点、版本 102 的方舟可信素材绑定唯一索引与版本 101 的短剧独立风格与跨作品素材见本页对应节；版本 87 的灵感上新、版本 86 的方舟素材组与版本 85 的站点姿势库见本页首节；版本 77 的记忆文件列补齐、版本 76 的 Agent 记忆文件与技能自动发现、版本 75 的用户分组与多币种计价、版本 74 的剧情段参考图指定、版本 73 的短剧单集素材类型与版本 72 的推广中心表见本页首节；版本 61–67 的短剧自动制作表与版本 70 的作品补传表见本页首节；版本 59 `channel_model_protocol_length` 将 `channel_models.protocol` 从 `varchar(32)` 扩为 `varchar(64)`，保留既有记录并允许存储 33 字符的 MediaKit 协议 ID。版本 58 的记忆提案与恢复结构见本页首节。版本 56 `sql_perf_indexes` 为 `api_call_logs` 与 `tasks` 增加 `created_at_epoch`（Unix 秒），回填既有 `created_at` 并分别创建 `idx_api_logs_created_epoch`、`idx_tasks_created_epoch`，SQLite 时间范围查询使用裸列以命中索引；新记录通过 `BeforeCreate` 从 `created_at` 派生该值。另增加 `api_call_logs(request_kind, status, created_at)` 与 `credit_ledger_entries(user_id, type)` 复合索引。版本 55 `provider_catalog_source` 为 `model_channels` 增加 `catalog_provider_id`（最长 64 字、非空、默认空字符串、带索引），为 `channel_models` 增加 `catalog_model_key`（最长 120 字、非空、默认空字符串），记录一键接入的目录服务商与推荐模型，仅用于来源展示和“已接入”计数，不参与路由、启停或计费。版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
 

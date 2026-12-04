@@ -118,14 +118,13 @@ export function modelQuoteDescription(quote: LogicalModelQuote) {
 }
 
 /**
- * 通用入口的报价请求：直连系统渠道的文本 / 图片模型在前端按价格档位直接算价，不发服务端报价；
- * 逻辑模型和直连视频模型（Token / 时长计费）才需要服务端报价。
+ * 生图使用服务端分组活动价和生效边界；直连文本仍使用本地价格档位。
  */
 export function modelQuoteRequest(config: AiConfig, value: string, capability?: ModelCapability, requirements?: ModelRequirements): ModelQuoteRequest | undefined {
     if (!capability || !value) return undefined;
     const channel = resolveModelChannel(config, value);
     const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(value));
-    if (channel.scope === "system" && cost && !cost.logicalModelId && capability !== "video" && cost.billingMode !== "image_usage" && !cost.logicalPriceTiers?.some((tier) => tier.billingMode === "image_usage")) return undefined;
+    if (channel.scope === "system" && cost && !cost.logicalModelId && capability !== "video" && capability !== "image" && cost.billingMode !== "image_usage" && !cost.logicalPriceTiers?.some((tier) => tier.billingMode === "image_usage")) return undefined;
     return systemModelQuoteRequest(config, value, capability, requirements);
 }
 
@@ -140,7 +139,7 @@ export function systemModelQuoteRequest(config: AiConfig, value: string, capabil
     const channel = resolveModelChannel(config, value);
     if (channel.scope !== "system") return undefined;
     const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(value));
-    if (!cost) return undefined;
+    if (!cost || (cost.capability && cost.capability !== capability)) return undefined;
     const input = requirements?.input;
     const intent: ModelRequestIntent = {
         capability,

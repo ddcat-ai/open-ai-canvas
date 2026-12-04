@@ -16,7 +16,7 @@ import { accountStorageMeter, formatStorageCapacity, formatStorageDuration } fro
 import { orderedQuotaWindows } from "@/lib/subscription-display";
 import { fetchPublicAgreementsCached } from "@/services/api/agreements";
 import { formatPaymentAmount, getPaymentSettings, listPaymentProviders, listTopupProducts, type PaymentProvider, type TopupProduct } from "@/services/api/payments";
-import { getWallet, redeemCredits, totalAvailableMicrocredits, totalReservedMicrocredits, type WalletHistoryType, type WalletSummary } from "@/services/api/wallet";
+import { getWallet, redeemCredits, type WalletHistoryType, type WalletSummary } from "@/services/api/wallet";
 import { cn } from "@/lib/utils";
 import { estimatePaymentCharge, paymentOptionsFromProviders } from "@/lib/payment-options";
 import { openWorkspaceWallet, WORKSPACE_WALLET_OPEN_EVENT, type WorkspaceWalletOpenDetail } from "@/lib/workspace-wallet";
@@ -307,9 +307,6 @@ export function WorkspaceWalletModal({
     };
 
     const account = wallet?.account;
-    const available = totalAvailableMicrocredits(account);
-    const reserved = totalReservedMicrocredits(account);
-    const hasRestrictedCredits = Boolean(account && ((account.imageAvailableMicrocredits || 0) > 0 || (account.videoAvailableMicrocredits || 0) > 0));
     const totalPages = Math.max(1, Math.ceil((historyWallet?.total || 0) / 20));
 
     const shell = (
@@ -358,18 +355,8 @@ export function WorkspaceWalletModal({
                     {creditsEnabled ? (
                         <div className="workspace-wallet-balance">
                             <span>账户积分</span>
-                            <strong>{wallet ? formatCredits(available, 6) : "--"}</strong>
-                            <small>
-                                {hasRestrictedCredits && account
-                                    ? [
-                                          `通用 ${formatCredits(account.availableMicrocredits, 6)}`,
-                                          account.imageAvailableMicrocredits ? `仅图片 ${formatCredits(account.imageAvailableMicrocredits, 6)}` : null,
-                                          account.videoAvailableMicrocredits ? `仅视频 ${formatCredits(account.videoAvailableMicrocredits, 6)}` : null,
-                                      ]
-                                          .filter(Boolean)
-                                          .join(" · ")
-                                    : `冻结 ${wallet ? formatCredits(reserved, 6) : "--"}`}
-                            </small>
+                            <strong>{account ? formatCredits(account.availableMicrocredits, 6) : "--"}</strong>
+                            <small>冻结 {account ? formatCredits(account.reservedMicrocredits, 6) : "--"}</small>
                         </div>
                     ) : null}
                 </div>

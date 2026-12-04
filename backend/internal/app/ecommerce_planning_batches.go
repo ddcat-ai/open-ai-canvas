@@ -55,6 +55,12 @@ func ecommercePlanningOutline(count int) []string {
 // Long-image reference mode follows real screens and stays one call.
 func ecommercePlanningBatchable(input canvasGenerationInput) (EcommerceDraft, bool) {
 	var draft EcommerceDraft
+	if intValue(input.Metadata["ecommerceResumeAfter"]) > 0 {
+		return draft, false
+	}
+	if progressive, _ := input.Metadata["ecommerceProgressive"].(bool); progressive && input.StreamText {
+		return draft, false
+	}
 	if input.Mode != "text" || input.AgentRequests != nil || metadataString(input.Metadata, "source") != "ecommerce-agent" || metadataString(input.Metadata, "stage") != "planning" || metadataString(input.Metadata, "ecommerceAgentAdapter") != "workbench-v1" {
 		return draft, false
 	}
@@ -62,7 +68,7 @@ func ecommercePlanningBatchable(input canvasGenerationInput) (EcommerceDraft, bo
 	if json.Unmarshal(raw, &draft) != nil {
 		return draft, false
 	}
-	return draft, draft.ImageType == "detail" && draft.ReferenceMode != "detail" && draft.Count >= 6 && draft.Count <= 30
+	return draft, draft.AutoPackage == nil && draft.ImageType == "detail" && draft.ReferenceMode != "detail" && draft.ReferenceMode != "layout" && draft.Count >= 6 && draft.Count <= 30
 }
 
 func ecommercePlanningBatchRanges(count int) [][2]int {
@@ -93,7 +99,7 @@ func ecommercePlanningBatchPrompt(prompt string, outline []string, span [2]int) 
 		}
 		fmt.Fprintf(&b, "%d. %s%s\n", i+1, page, marker)
 	}
-	b.WriteString("本次每一页的 informationComponent 按“分类｜版式说明”填写，沿用大纲中对应的分类，分隔符后建议用 12 个以上字符写清版式说明。")
+	b.WriteString("本次每一页的 informationComponent 以大纲中对应的分类开头。")
 	return b.String()
 }
 

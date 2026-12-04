@@ -29,6 +29,16 @@ describe("wallet order history", () => {
         expect(html.match(/<article/g)).toHaveLength(1);
     });
 
+    test("shows the task identifier, call label and display name together with honest legacy fallbacks", () => {
+        const current = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, taskId: "task-actual", modelDisplayName: "DeepSeek Flash" }} />);
+        expect(current).toContain("任务编号：task-actual · 模型调用 · DeepSeek Flash");
+        expect(current).not.toContain(settled.model!);
+        const legacy = renderToStaticMarkup(<WalletHistoryRow entry={settled} />);
+        expect(legacy).toContain(`模型调用 · ${settled.model}`);
+        expect(legacy).not.toContain("任务编号");
+        expect(legacy).not.toContain(settled.billingOrderId);
+    });
+
     test("keeps microcredit precision and zero-cost settlements", () => {
         const tiny = renderToStaticMarkup(<WalletHistoryRow entry={{ ...settled, reservedMicrocredits: 55, chargedMicrocredits: 5, refundedMicrocredits: 50 }} />);
         expect(tiny).toContain("实际消耗 0.000005 积分");
@@ -81,7 +91,10 @@ describe("wallet order history", () => {
         expect(redeem).toContain("兑换码充值");
         const transfer = renderToStaticMarkup(<WalletHistoryRow entry={{ ...base, type: "team_transfer", amountMicrocredits: -1_000_000, note: "fund" }} />);
         expect(transfer).toContain("团队积分划转");
+        expect(transfer).toContain("转入团队");
         expect(transfer).not.toContain(">fund<");
+        const checkin = renderToStaticMarkup(<WalletHistoryRow entry={{ ...base, type: "checkin_bonus" }} />);
+        expect(checkin).toContain("<strong>签到奖励</strong>");
         for (const type of ["admin_grant", "admin_adjustment"] as const) {
             const amountMicrocredits = type === "admin_grant" ? 1_000_000 : -1_000_000;
             const adjustment = renderToStaticMarkup(<WalletHistoryRow entry={{ ...base, type, amountMicrocredits, note: "人工调整原因" }} />);
@@ -96,6 +109,6 @@ test("the real wallet modal separates income and expense histories", () => {
     const result = Bun.spawnSync([process.execPath, "test", "./test/fixtures/workspace-wallet-modal.harness.tsx"], { cwd: resolve(import.meta.dir, ".."), timeout: 30000 });
     const output = new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr);
     expect(result.exitCode, output).toBe(0);
-    expect(output).toContain("2 pass");
+    expect(output).toContain("3 pass");
     expect(output).toContain("0 fail");
 }, 30000);

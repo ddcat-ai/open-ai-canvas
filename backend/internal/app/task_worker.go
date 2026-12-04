@@ -196,6 +196,10 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return s.finishTaskMediaRecovery(task, result, recoveryErr)
 	}
 
+	if strings.HasPrefix(task.PollStage, dramaLookupPrefix) {
+		return s.runDramaTaskLookup(ctx, task)
+	}
+
 	// Creation and manual retry admission can precede execution by a long time.
 	// Re-read the feature policy before preparing or dispatching a model route.
 	decryptedInput, err := s.decryptTaskInputJSON(task.InputJSON)

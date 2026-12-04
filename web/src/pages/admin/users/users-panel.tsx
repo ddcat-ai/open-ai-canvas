@@ -100,7 +100,7 @@ export default function UsersPanel({ onUserChanged }: { onUserChanged?: (user: L
 
     const replaceUser = useCallback(
         (nextUser: LocalUser) => {
-            setUsers((items) => items.map((item) => (item.id === nextUser.id ? { ...item, ...nextUser } : item)));
+            setUsers((items) => items.map((item) => (item.id === nextUser.id ? { ...item, ...nextUser, phone: item.phone } : item)));
             onUserChanged?.(nextUser);
         },
         [onUserChanged],
@@ -188,7 +188,7 @@ export default function UsersPanel({ onUserChanged }: { onUserChanged?: (user: L
                             prefix={<Search className="size-4 text-foreground/40" />}
                             value={state.filter}
                             aria-label="搜索用户"
-                            placeholder="搜索用户名、名称或邮箱"
+                            placeholder="搜索用户名、名称、邮箱或手机号"
                             onValueChange={(value) => update({ filter: value, page: 1 }, true)}
                         />
                     </>

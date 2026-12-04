@@ -76,6 +76,9 @@ LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
 
 # ffmpeg/ffprobe锛氱煭鍓ф娊鍙栧墽鎯呮瑙嗛鏈€鍚庝竴甯с€佹椂闂寸嚎鍚堟垚鎴愮墖涓庤棰戞挱鏀捐浆鐮併€?
 RUN apk add --no-cache ca-certificates tzdata wget ffmpeg yt-dlp chromium \
+        tesseract-ocr tesseract-ocr-data-chi_sim tesseract-ocr-data-eng \
+    && tesseract --list-langs | grep -qx chi_sim \
+    && tesseract --list-langs | grep -qx eng \
     && addgroup -S app \
     && adduser -S app -G app
 

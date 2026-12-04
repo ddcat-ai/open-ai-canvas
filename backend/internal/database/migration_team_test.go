@@ -13,6 +13,11 @@ import (
 )
 
 func TestTeamMigrationPreservesPersonalPayerAndHolds(t *testing.T) {
+	withMigrationDatabases(t, verifyTeamMigration)
+}
+
+func withMigrationDatabases(t *testing.T, verify func(*testing.T, *gorm.DB)) {
+	t.Helper()
 	t.Run("SQLite", func(t *testing.T) {
 		db, err := Open(Config{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "v105.db")})
 		if err != nil {
@@ -23,7 +28,7 @@ func TestTeamMigrationPreservesPersonalPayerAndHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		verifyTeamMigration(t, db)
+		verify(t, db)
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
 		dsn := strings.TrimSpace(os.Getenv("CANVAS_TEST_POSTGRES_DSN"))
@@ -61,7 +66,7 @@ func TestTeamMigrationPreservesPersonalPayerAndHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer isolated.Close()
-		verifyTeamMigration(t, db)
+		verify(t, db)
 	})
 }
 
@@ -99,6 +104,8 @@ func verifyTeamMigration(t *testing.T, db *gorm.DB) {
 	for _, sql := range []string{
 		`CREATE TABLE credit_accounts (user_id varchar(36) PRIMARY KEY, available_microcredits bigint, reserved_microcredits bigint, version bigint, created_at timestamp, updated_at timestamp)`,
 		`INSERT INTO credit_accounts VALUES ('before',230,75,7,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),('debt',-8,0,3,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+		`ALTER TABLE credit_accounts ADD COLUMN image_available_microcredits bigint`,
+		`UPDATE credit_accounts SET image_available_microcredits = 10 WHERE user_id='before'`,
 		`CREATE TABLE billing_orders (id varchar(36) PRIMARY KEY, user_id varchar(36), amount_microcredits bigint, reserved_amount_microcredits bigint, status varchar(24))`,
 		`INSERT INTO billing_orders VALUES ('running','before',75,75,'running')`,
 		`CREATE TABLE credit_ledger_entries (id varchar(36) PRIMARY KEY, user_id varchar(36), amount_microcredits bigint)`,
@@ -119,7 +126,7 @@ func verifyTeamMigration(t *testing.T, db *gorm.DB) {
 	if err := db.Transaction(migrateTeamWorkspaces); err != nil {
 		t.Fatalf("rerun: %v", err)
 	}
-	for _, expected := range []model.CreditAccount{{UserID: "before", AvailableMicrocredits: 230, ReservedMicrocredits: 75, Version: 7}, {UserID: "debt", AvailableMicrocredits: -8, Version: 3}} {
+	for _, expected := range []model.CreditAccount{{UserID: "before", AvailableMicrocredits: 240, ReservedMicrocredits: 75, Version: 7}, {UserID: "debt", AvailableMicrocredits: -8, Version: 3}} {
 		var account model.CreditAccount
 		if err := db.Where("user_id = ?", expected.UserID).Take(&account).Error; err != nil {
 			t.Fatal(err)

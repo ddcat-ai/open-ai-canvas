@@ -48,7 +48,7 @@ func (f *fakeDramaBackend) submit(userID string, req CreateTaskRequest, timeline
 	if f.fail != nil && f.fail(req) {
 		return nil, fmt.Errorf("上游拒绝")
 	}
-	task := &model.Task{ID: fmt.Sprintf("tsk-%d", f.seq.Add(1)), UserID: userID, Type: req.Type, Status: model.TaskStatusSucceeded, Prompt: req.Prompt}
+	task := &model.Task{ID: fmt.Sprintf("tsk-%d", f.seq.Add(1)), UserID: userID, ProjectID: req.ProjectID, Type: req.Type, Status: model.TaskStatusSucceeded, Prompt: req.Prompt}
 	f.requests = append(f.requests, req)
 	var result any
 	switch req.Type {

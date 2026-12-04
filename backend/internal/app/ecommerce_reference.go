@@ -2,14 +2,36 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"strings"
 
 	"yingce/backend/internal/model"
 )
 
+func (s *Service) ecommerceReadablePhoto(userID, resourceID string) (*model.Resource, error) {
+	resource, err := s.repo.ResourceForUser(userID, resourceID)
+	if err != nil || resource.Kind != "image" || resource.Status != model.ResourceStatusReady || !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
+		return nil, BadAuthRequest("商品图或参考图无法读取，请重新上传")
+	}
+	stream, err := s.openResourceRange(userID, resource, "bytes=0-0")
+	if err != nil {
+		return nil, BadAuthRequest("商品图或参考图无法读取，请重新上传")
+	}
+	defer stream.Body.Close()
+	var first [1]byte
+	if _, err := io.ReadFull(stream.Body, first[:]); err != nil {
+		return nil, BadAuthRequest("商品图或参考图无法读取，请重新上传")
+	}
+	return resource, nil
+}
+
 func isEcommerceLayoutRole(role string) bool {
 	return role == "style" || role == "competitor"
+}
+
+func ecommerceUsesVisualReference(draft EcommerceDraft) bool {
+	return (draft.ReferenceMode == "detail" || draft.ReferenceMode == "style" || draft.ReferenceMode == "layout") && len(ecommerceLayoutSources(draft)) > 0
 }
 
 // A nil group identifies an older request. Only an explicitly selected legacy
@@ -99,6 +121,26 @@ func (s *Service) validateEcommerceReferenceDraft(userID string, draft *Ecommerc
 }
 
 func (s *Service) validateEcommerceReferencePlan(userID string, draft EcommerceDraft, plan *model.EcommercePlan) error {
+	return s.validateEcommerceReferencePlanPrefix(userID, draft, plan, false)
+}
+
+// The validator accepts minor coordinate rounding. Use the same boundary for
+// both crops so the source pixels are neither repeated nor dropped at a seam.
+func alignEcommerceDetailBoundaries(plan *model.EcommercePlan) {
+	for i, image := range plan.Images {
+		screen := image.ReferenceScreen
+		if i == 0 || plan.Images[i-1].ReferenceScreen.SourceResourceID != screen.SourceResourceID {
+			screen.Top = 0
+		} else {
+			screen.Top = plan.Images[i-1].ReferenceScreen.Bottom
+		}
+		if i == len(plan.Images)-1 || plan.Images[i+1].ReferenceScreen.SourceResourceID != screen.SourceResourceID {
+			screen.Bottom = 1
+		}
+	}
+}
+
+func (s *Service) validateEcommerceReferencePlanPrefix(userID string, draft EcommerceDraft, plan *model.EcommercePlan, partial bool) error {
 	active := draft.ReferenceMode == "style" || draft.ReferenceMode == "detail"
 	if len(plan.ReferenceSummary) > 32000 {
 		return BadAuthRequest("参考图分析摘要过长")
@@ -115,6 +157,12 @@ func (s *Service) validateEcommerceReferencePlan(userID string, draft EcommerceD
 		references[reference.ResourceID] = index
 	}
 	detail := draft.ReferenceMode == "detail"
+	if draft.DetailScreenCount != nil && !partial {
+		count := *draft.DetailScreenCount
+		if len(plan.Images) > 20 || (count > 0 && len(plan.Images) != count) {
+			return BadAuthRequest("长图出图张数与所选设置不一致，请重新策划")
+		}
+	}
 	previousBottom := 0.0
 	groupIndex := -1
 	for index, image := range plan.Images {
@@ -142,6 +190,14 @@ func (s *Service) validateEcommerceReferencePlan(userID string, draft EcommerceD
 			return BadAuthRequest(fmt.Sprintf("第%d屏的参考分析过长", index+1))
 		}
 		if detail {
+			switch screen.ProductView {
+			case "", "none", "detail", "supporting", "whole":
+			default:
+				return BadAuthRequest(fmt.Sprintf("第 %d 屏的商品出镜方式无效，请重新策划", index+1))
+			}
+			if draft.DetailScreenCount != nil && (len(screen.BottomJoin) > 1200 || (index < len(plan.Images)-1 && strings.TrimSpace(screen.BottomJoin) == "")) {
+				return BadAuthRequest(fmt.Sprintf("第 %d 屏缺少有效的下边缘衔接方案，请重新策划", index+1))
+			}
 			if position != groupIndex {
 				if position != groupIndex+1 || (groupIndex >= 0 && math.Abs(previousBottom-1) > 0.010000001) {
 					return BadAuthRequest("详情屏须按借鉴图片顺序完整分组，不能遗漏、交错或倒序")
@@ -162,7 +218,7 @@ func (s *Service) validateEcommerceReferencePlan(userID string, draft EcommerceD
 			}
 		}
 	}
-	if detail && (groupIndex != len(sources)-1 || groupIndex < 0 || math.Abs(previousBottom-1) > 0.010000001) {
+	if detail && !partial && (groupIndex != len(sources)-1 || groupIndex < 0 || math.Abs(previousBottom-1) > 0.010000001) {
 		return BadAuthRequest("详情参考须完整覆盖每张借鉴图片及其底部，请重新策划")
 	}
 	return nil

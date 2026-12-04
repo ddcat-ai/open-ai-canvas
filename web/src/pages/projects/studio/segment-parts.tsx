@@ -26,14 +26,27 @@ export function videoWaitLabel(wait: string) {
     return wait.split(/[：（]/)[0] || wait;
 }
 
+export function segmentVideoFailureLabel(segment: DramaSegment) {
+    if (!segment.videoReprocessable) return "视频生成失败";
+    switch (segment.videoJob?.videoRecoveryStage) {
+        case "confirming":
+            return "视频结果待确认";
+        case "syncing":
+            return "视频待同步";
+        default:
+            return "视频后处理失败";
+    }
+}
+
 /** 剧情段当前处于哪一步，以及用户下一步该做什么。detail 是需要悬停查看的完整原因。 */
 export function segmentState(segment: DramaSegment): { tone: SegmentTone; label: string; detail?: string } {
     if (segment.promptStatus === "review") return { tone: "blocked", label: "AI 新稿待采用", detail: segment.promptError };
     if (segment.promptStatus === "conflict") return { tone: "blocked", label: "提示词待核对", detail: segment.promptError };
     const writing = segment.promptStatus === "queued" || segment.promptStatus === "running";
     if (segment.promptStatus === "failed") return { tone: "failed", label: "提示词撰写失败" };
-    // 视频已入库但尾帧等后处理失败：视频本身可看，重试只重新处理已有视频。
-    if (segment.videoStatus === "failed") return segment.videoReprocessable ? { tone: "failed", label: "视频后处理失败" } : { tone: "failed", label: "视频生成失败" };
+    const recovery = segment.videoJob?.videoRecoveryStage;
+    if (segment.videoStatus === "failed") return { tone: "failed", label: segmentVideoFailureLabel(segment) };
+    if (mediaBusy(segment.videoStatus) && recovery) return { tone: "busy", label: recovery === "syncing" ? "视频已生成，正在同步到素材库" : "正在确认原任务的视频结果" };
     // 撰写作业已排队但还没提交（同时生成数或账号上限已满）：显示真实原因，不冒充“撰写中”。
     if (writing && segment.promptJob?.status === "queued" && segment.promptJob.wait) return { tone: "blocked", label: videoWaitLabel(segment.promptJob.wait), detail: segment.promptJob.wait };
     if (writing) return { tone: "busy", label: "撰写提示词中" };

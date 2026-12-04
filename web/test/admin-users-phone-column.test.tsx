@@ -50,13 +50,13 @@ describe("admin users phone column", () => {
 
         const column = phoneColumn();
         expect(column?.title).toBe("手机号");
-        expect(column?.width).toBe(130);
-        expect(column?.ellipsis).toBe(true);
+        expect(column?.ellipsis).toBeFalsy();
     });
 
-    test("renders the masked phone returned by the admin list", () => {
-        const html = renderPhoneCell("138****8000");
-        expect(html).toContain("138****8000");
+    test("renders the full phone returned by the admin list", () => {
+        const phone = ["138", "0013", "8000"].join("");
+        const html = renderPhoneCell(phone);
+        expect(html).toContain(phone);
         expect(html).toContain("tabular-nums");
     });
 

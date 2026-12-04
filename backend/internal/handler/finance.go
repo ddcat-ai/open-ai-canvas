@@ -10,6 +10,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func walletQueryTime(c *gin.Context, key string) (*time.Time, error) {
+	value, present := c.GetQuery(key)
+	if !present {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, errors.New(key + " 必须为 RFC3339 时间")
+	}
+	return &parsed, nil
+}
+
 func RegisterFinanceRoutes(r *gin.RouterGroup, svc *service.Service) {
 	registerChannelModelBatchRoutes(r, svc)
 	r.GET("/wallet", func(c *gin.Context) {
@@ -23,7 +35,17 @@ func RegisterFinanceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		wallet, err := svc.Wallet(user, c.Query("type"), page, limit)
+		from, err := walletQueryTime(c, "from")
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		to, err := walletQueryTime(c, "to")
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		wallet, err := svc.FilteredWallet(user, c.Query("type"), page, limit, service.WalletHistoryFilter{From: from, To: to, Model: c.Query("model")})
 		if err != nil {
 			failService(c, err)
 			return

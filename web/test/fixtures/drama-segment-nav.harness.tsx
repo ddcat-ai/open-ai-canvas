@@ -651,10 +651,34 @@ test("从分镜打开时间线时使用各段已标记出点，旧素材使用�
     expect(probe).not.toHaveBeenCalled();
 });
 
+test("段详情区分确认原任务、同步已生成视频和手动重试", async () => {
+    const job: NonNullable<DramaSegment["videoJob"]> = { id: "job", kind: "segment_video", label: "视频", status: "running", attempt: 1, costMicrocredits: 0, createdAt: "", updatedAt: "" };
+    const render = async (stage: "confirming" | "syncing", failed = false) => {
+        const sample: DramaSegment = { ...detail.segments[0], videoResourceId: undefined, videoStatus: failed ? "failed" : "running", videoReprocessable: failed, videoJob: { ...job, status: failed ? "failed" : "running", videoRecoveryStage: stage } };
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <App>
+                        <Host episodeDetail={{ ...detail, segments: [sample] }} />
+                    </App>
+                </QueryClientProvider>,
+            ),
+        );
+    };
+    await render("confirming");
+    expect(document.querySelector(".drama-sdx-side-head")?.textContent).toContain("正在确认原任务的视频结果");
+    await render("syncing");
+    expect(document.querySelector(".drama-sdx-side-head")?.textContent).toContain("视频已生成，正在同步到素材库");
+    await render("confirming", true);
+    expect(document.querySelector(".drama-sd-error strong")?.textContent).toBe("视频结果待确认");
+    expect(document.querySelector(".drama-sd-error-actions button")?.textContent).toContain("重试同步");
+});
+
 test("段详情区分同一素材的历史剪点、当前入片时长和待测实长", async () => {
     const sample = { ...detail.segments[0], videoSeconds: 15, videoDurationMs: 14970, videoContentDurationMs: 9200 };
     const take = { id: "old-cut", ownerId: sample.id, kind: "video" as const, resourceId: sample.videoResourceId!, version: 1, prompt: "", source: "pipeline" as const, current: false, createdAt: "2026-01-01", durationMs: 14970, contentDurationMs: 7600 };
-    spyOn(api, "listDramaTakes").mockResolvedValue({ takes: [take] });
+    const { dramaKeys } = await import("../../src/lib/drama/drama-query-keys");
+    client.setQueryData(dramaKeys.takes(detail.episode.projectId, "video", sample.id), { takes: [take] });
     const render = (value: DramaSegment) =>
         root.render(
             <QueryClientProvider client={client}>

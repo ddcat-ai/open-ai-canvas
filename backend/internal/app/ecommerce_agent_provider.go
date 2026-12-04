@@ -31,6 +31,8 @@ type ecommerceProviderConfig struct {
 	TextProvider                       *providerConfig
 	ImageProvider                      *providerConfig
 	TextThinkingLevel                  string
+	TextMetadata                       map[string]any
+	TextOutputTokens                   int
 }
 
 func ecommerceDuration(name string, fallback int) time.Duration {
@@ -138,11 +140,13 @@ func (s *Service) ecommerceConfiguredTextFor(userID string, cfg ecommerceProvide
 	if err != nil {
 		return cfg, err
 	}
+	checkStoredProfile := false
 	if ref.ChannelModelID != "" {
 		selected, lookupErr := s.repo.ChannelModel(ref.ChannelModelID)
 		if lookupErr != nil || !selected.Enabled || selected.DeletedAt.Valid || !selected.PriceConfigured || selected.Capability != "text" || selected.ChannelID != channelID || selected.ModelKey != modelKey {
 			return cfg, ecommerceErr("UNAVAILABLE", "已配置的电商 Agent "+stage+"模型已停用或变更，请管理员重新选择")
 		}
+		checkStoredProfile = strings.TrimSpace(selected.CapabilityConfigJSON) != ""
 	}
 	if ref.LogicalModelID != "" {
 		routed, routeErr := s.ResolveLogicalModel(access, ref.LogicalModelID, ModelRequestIntent{Capability: "text", Inputs: map[string]int{"image": 1}})
@@ -161,7 +165,7 @@ func (s *Service) ecommerceConfiguredTextFor(userID string, cfg ecommerceProvide
 	if err != nil {
 		return cfg, ecommerceErr("UNAVAILABLE", "电商 Agent "+stage+"渠道不可用")
 	}
-	if ref.ChannelModelID != "" {
+	if checkStoredProfile {
 		profile := resolved.CapabilityConfig
 		if profile == nil || profile.Text == nil || profile.Text.References.MaxImages < 1 {
 			return cfg, ecommerceErr("UNAVAILABLE", "已配置的电商 Agent "+stage+"模型不再支持图片输入，请管理员重新选择")
@@ -244,18 +248,31 @@ func (s *Service) ecommerceChatJSON(ctx context.Context, cfg ecommerceProviderCo
 	return s.ecommerceMultimodalJSON(ctx, cfg, taskID, system, prompt, images, nil, out)
 }
 
-// ecommerceMultimodalJSON 在 ecommerceChatJSON 基础上允许附带整段参考视频（商品视频的视频理解）；视频只走后台配置的文本模型协议。
+type ecommerceOutputDeltaKey struct{}
+
+func withEcommerceOutputDelta(ctx context.Context, emit func(string)) context.Context {
+	return context.WithValue(ctx, ecommerceOutputDeltaKey{}, emit)
+}
+
 func (s *Service) ecommerceMultimodalJSON(ctx context.Context, cfg ecommerceProviderConfig, taskID, system, prompt string, images, videos []string, out any) error {
 	if len(videos) > 0 && cfg.TextProvider == nil {
 		return errors.New("完整视频理解需要在后台配置支持视频输入的文本模型协议")
 	}
+
 	images = ecommerceVisionImages(cfg, images)
 	if cfg.TextProvider != nil {
 		callCtx, cancel := context.WithTimeout(ctx, cfg.TextTimeout)
 		defer cancel()
 		provider := *cfg.TextProvider
 		provider.SystemPrompt = system
-		input := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: provider, TextOptions: canvasTextOptions{ThinkingLevel: cfg.TextThinkingLevel}}
+		limit := cfg.TextOutputTokens
+		if provider.CapabilityConfig != nil && provider.CapabilityConfig.Text != nil && provider.CapabilityConfig.Text.MaxOutputTokens > 0 && limit > provider.CapabilityConfig.Text.MaxOutputTokens {
+			limit = provider.CapabilityConfig.Text.MaxOutputTokens
+		}
+		input := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: provider, MaxOutputTokens: limit, TextOptions: canvasTextOptions{ThinkingLevel: cfg.TextThinkingLevel, MaxOutputTokens: limit}, Metadata: cfg.TextMetadata}
+		if emit, ok := ctx.Value(ecommerceOutputDeltaKey{}).(func(string)); ok {
+			input.StreamText, input.OnTextDelta = true, emit
+		}
 		for _, imageURL := range images {
 			input.ReferenceImages = append(input.ReferenceImages, providerMedia{DataURL: imageURL})
 		}
@@ -267,7 +284,11 @@ func (s *Service) ecommerceMultimodalJSON(ctx context.Context, cfg ecommerceProv
 			input.ReferenceVideos = append(input.ReferenceVideos, media)
 		}
 		started := time.Now()
-		result, err := runTextTask(withProtocolRegistry(callCtx, input.Config.registry), input)
+		registry := input.Config.registry
+		if registry == nil {
+			registry = s.protocolRegistry()
+		}
+		result, err := runTextTask(withProtocolRegistry(callCtx, registry), input)
 		if err != nil {
 			slog.Warn("ecommerce agent text failed", "taskId", taskID, "model", provider.Model, "latencyMs", time.Since(started).Milliseconds(), "error", err)
 			return err

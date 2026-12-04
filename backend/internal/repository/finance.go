@@ -127,6 +127,9 @@ func (r *Repository) CreditLedgerReferenceExists(referenceKey string) (bool, err
 func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *model.BillingOrder, activeTaskLimit, agentRunLimit int, planDirectives ...*PlanQuotaDirective) error {
 	return r.Transaction(func(repo *Repository) error {
 		tx := repo.db
+		if err := repo.bindEcommerceAnalysisTask(task); err != nil {
+			return err
+		}
 		if err := enforceAgentRunLimit(tx, task, []int{agentRunLimit}); err != nil {
 			return err
 		}
@@ -158,6 +161,9 @@ func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *mo
 func (r *Repository) CreateTaskWithActiveLimit(task *model.Task, activeTaskLimit int, agentRunLimit ...int) error {
 	return r.Transaction(func(repo *Repository) error {
 		tx := repo.db
+		if err := repo.bindEcommerceAnalysisTask(task); err != nil {
+			return err
+		}
 		if err := enforceAgentRunLimit(tx, task, agentRunLimit); err != nil {
 			return err
 		}

@@ -10,7 +10,6 @@ import { WorkspaceAccountCard } from "./workspace-account-card";
 import { UserAvatar } from "./user-avatar";
 import { UserGroupAvatarRing } from "./user-group-badge";
 import { useUserFeedbackEnabled } from "@/lib/plugins/builtin/user-feedback";
-import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useUserStore } from "@/stores/use-user-store";
 
 /** 顶部与侧栏复用同一账户卡片；语言与反馈收进菜单，顶栏只保留高频入口。 */
@@ -36,7 +35,7 @@ export function WorkspaceAccountMenu() {
                 onOpenChange={setMenuOpen}
                 content={(
                     <div className="workspace-topbar-account-menu">
-                        <WorkspaceAccountCard onNavigate={() => setMenuOpen(false)} onWallet={() => { setMenuOpen(false); openWorkspaceWallet(); }} />
+                        <WorkspaceAccountCard onNavigate={() => setMenuOpen(false)} />
 
                         <div className="workspace-topbar-account-utility">
                             <LanguageMenu variant="account" />

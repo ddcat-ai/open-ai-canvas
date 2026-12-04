@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, CircleAlert, ReceiptText, RefreshCw } from "
 import { useCallback, useEffect, useState } from "react";
 
 import { formatCredits } from "@/constant/credits";
-import { listMyPaymentOrders, type MyPaymentOrder, type PaymentOrder, type MyPaymentOrderStatus } from "@/services/api/payments";
+import { formatPaymentAmount, listMyPaymentOrders, type MyPaymentOrder, type PaymentOrder, type MyPaymentOrderStatus } from "@/services/api/payments";
 
 // 积分中心"我的订单"标签：本人支付订单（充值 + 订阅套餐）列表，支持按状态筛选。
 
@@ -127,15 +127,15 @@ export function WorkspaceWalletOrdersTab({ onOpen, updatedOrder }: { onOpen: (id
                         {records.map((order) => (
                             <li key={order.id} className="workspace-wallet-order">
                                 <span className="workspace-wallet-order-kind" data-kind={order.orderKind}>
-                                    {order.orderKind === "plan" ? "订阅" : "充值"}
+                                    {order.orderKind === "plan" ? "订阅" : order.productKind === "storage" ? "扩容" : "充值"}
                                 </span>
                                 <div className="workspace-wallet-order-copy">
                                     <strong>{order.productName}</strong>
                                     <small>{new Date(order.createdAt).toLocaleString("zh-CN")}</small>
                                 </div>
                                 <div className="workspace-wallet-order-amount">
-                                    <strong>¥ {(order.amountFen / 100).toFixed(2)}</strong>
-                                    {order.orderKind === "credits" && order.creditsMicrocredits > 0 && order.status === "credited" ? <small>+{formatCredits(order.creditsMicrocredits, 6)} 积分</small> : null}
+                                    <strong>{order.currency === "USD" || order.currency === "CNY" ? formatPaymentAmount(order.amountFen, order.currency) : [order.currency, (order.amountFen / 100).toFixed(2)].filter(Boolean).join(" ")}</strong>
+                                    {order.orderKind === "credits" && order.productKind !== "storage" && order.creditsMicrocredits > 0 && order.status === "credited" ? <small>+{formatCredits(order.creditsMicrocredits, 6)} 积分</small> : null}
                                 </div>
                                 <span className={cnState(myPaymentOrderStatusTone(order.status))}>{myPaymentOrderStatusLabel(order.status)}</span>
                                 <Button onClick={() => onOpen(order.id)}>{order.status === "pending" ? "继续付款" : "查看订单"}</Button>

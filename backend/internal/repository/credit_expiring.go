@@ -73,7 +73,7 @@ func (r *Repository) SyncExpiringCredits(userID string, now time.Time) (*model.C
 			return nil
 		}
 
-		// 订单金额可能包含图片或视频专享积分，只有通用账户的可用与预留变动能消耗签到积分。
+		// 按流水的可用和预留净变动核销签到积分，避免把套餐消费计入钱包。
 		var netConsumed int64
 		if err := tx.Raw(`SELECT COALESCE(SUM(CASE
 			WHEN COALESCE(billing_order_id, '') = '' AND available_delta_microcredits = 0 AND reserved_delta_microcredits = 0 THEN -amount_microcredits

@@ -24,14 +24,42 @@ type taskAdmission struct {
 	NonBillable  bool
 }
 
+// Only use this after admission rejects before persistence, or after the
+// reservation transaction rolls back. Clients may safely wait and resubmit.
+func activeTaskLimitError(limit int) *AppError {
+	err := RateLimited(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", limit))
+	err.Details = map[string]any{"scope": "active_tasks", "taskCreated": false, "limit": limit}
+	return err
+}
+
 // CreateTask 收敛任务进入系统前的 admission 流程：输入标准化、逻辑模型路由、
 // 能力/额度校验和持久化。执行阶段由 worker 与 provider 相关模块负责。
 // CreateTask 校验并创建一条生成任务。
 // 这是常规模型生成任务的写入口：客户端只提交创作意图，模型、渠道、协议和计价信息必须由服务端目录重新解析，
 // 以保证“可展示的模型”与“实际执行及扣费的模型”来自同一份有效配置。
-func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task, error) {
+func (s *Service) CreateTask(userID string, req CreateTaskRequest) (created *model.Task, createErr error) {
 	if req.admission == nil && (strings.HasPrefix(req.Operation, "cloud_agent") || req.Input["cloudAgent"] != nil) {
 		return nil, BadAuthRequest("Agent 任务必须通过 Agent 接口创建")
+	}
+	submissionID, submissionHash, existing, receiptErr := s.taskSubmissionReceipt(userID, req)
+	if receiptErr != nil {
+		return nil, receiptErr
+	}
+	if existing != nil {
+		return existing, nil
+	}
+	if submissionID != "" {
+		req.submissionFingerprint = submissionHash
+		// A concurrent copy can commit while this request checks quotas or reserves credits.
+		defer func() {
+			if createErr == nil {
+				return
+			}
+			_, _, stored, receiptErr := s.taskSubmissionReceipt(userID, req)
+			if stored != nil || receiptErr != nil {
+				created, createErr = stored, receiptErr
+			}
+		}()
 	}
 	if s.IsDraining() {
 		return nil, &AppError{Status: 503, Code: 503, Message: "服务正在维护，暂不接受新的生成任务", Retryable: true}
@@ -44,6 +72,25 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	normalizedInput, err := normalizeTaskInput(req.Input)
 	if err != nil {
 		return nil, err
+	}
+	metadata, _ := normalizedInput["metadata"].(map[string]any)
+	if metadata == nil {
+		metadata = map[string]any{}
+		normalizedInput["metadata"] = metadata
+	}
+	delete(metadata, "clientSubmissionHash")
+	if submissionID != "" {
+		metadata["clientSubmissionHash"] = submissionHash
+	}
+	if stringValue(metadata["source"]) == "ecommerce-agent" && stringValue(metadata["stage"]) == ecommercePackageRecognitionStage {
+		if taskType != "canvas_text" || stringValue(normalizedInput["mode"]) != "text" || taskInputUsesCustomChannel(normalizedInput) || taskInputUsesWorkflowProvider(normalizedInput) {
+			return nil, BadAuthRequest("商品识别须使用后台配置的电商识图模型")
+		}
+		req.Operation = "text"
+	}
+	if req.creationPrepare == nil {
+		delete(metadata, "ecommerceResumeAfter")
+		delete(metadata, "ecommerceManaged")
 	}
 	if err := s.requireTaskGenerationFeatures(userID, req.ProjectID, taskType, req.Operation, req.workbenchKind, normalizedInput); err != nil {
 		return nil, err
@@ -60,7 +107,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 	if metadata, ok := normalizedInput["metadata"].(map[string]any); ok && stringValue(metadata["source"]) == "ecommerce-agent" {
 		stage := stringValue(metadata["stage"])
-		if stage == "planning" || stage == "creative-directions" || stage == "product-understanding" {
+		if stage == "planning" || stage == "creative-directions" || stage == "product-understanding" || stage == ecommercePackageRecognitionStage {
 			setting, settingErr := s.EcommerceAgentSetting()
 			if settingErr != nil {
 				return nil, settingErr
@@ -69,8 +116,14 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 				if !ecommerceTaskUsesModel(setting.planningRef(), req.LogicalModelID, normalizedInput) {
 					return nil, InvalidModelSelection("电商 Agent 策划模型已由管理员更新，请刷新页面后重试")
 				}
-			} else if !ecommerceTaskUsesModel(setting.visionRef(), req.LogicalModelID, normalizedInput) {
-				return nil, InvalidModelSelection("电商 Agent 识图模型已由管理员更新，请刷新页面后重试")
+			} else {
+				ref := setting.visionRef()
+				if stage == ecommercePackageRecognitionStage && ref.LogicalModelID == "" && ref.ChannelModelID == "" {
+					return nil, InvalidModelSelection("请先在后台配置电商 Agent 识图模型")
+				}
+				if !ecommerceTaskUsesModel(ref, req.LogicalModelID, normalizedInput) {
+					return nil, InvalidModelSelection("电商 Agent 识图模型已由管理员更新，请刷新页面后重试")
+				}
 			}
 			// 工作台走通用任务队列，阶段思考意图同模型一样由后台配置决定，不能信任客户端覆盖。
 			thinking := setting.VisionThinkingLevel
@@ -154,7 +207,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 	// 前端自管的文本持久化任务：直连模型生成、增量上报 text-deltas，不排入 worker 队列生成。
 	if isTextReplayTaskRequest(normalizedInput) {
-		return s.createTextReplayTask(userID, req, normalizedInput)
+		return s.createTextReplayTask(userID, req, normalizedInput, submissionID)
 	}
 	if err := s.requireCustomChannelsForTaskInput(normalizedInput); err != nil {
 		return nil, err
@@ -178,7 +231,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		return nil, err
 	}
 	if activeTasks >= int64(benefits.MaxConcurrentTasks) {
-		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", benefits.MaxConcurrentTasks))
+		return nil, activeTaskLimitError(benefits.MaxConcurrentTasks)
 	}
 	// 媒体任务在扣费和调用上游前确认账号文件容量，避免容量已满仍然计费却无法回存产物。
 	// 调用方已持锁时走不加锁的版本；这里不能再抢同一把 storageMu。
@@ -196,6 +249,9 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		workbenchKind = workbenchKindFromTaskInput(normalizedInput, taskType)
 	}
 	task := model.Task{ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID, Type: taskType, WorkbenchKind: workbenchKind, Status: model.TaskStatusQueued, Stage: "等待队列调度", Progress: 5, Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model, Priority: benefits.PriorityLevel}
+	if submissionID != "" {
+		task.ID = submissionID
+	}
 	var selected *model.ChannelModel
 	if routed != nil {
 		selected = &routed.ChannelModel
@@ -297,11 +353,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 	err = s.createTaskWithinStorageQuota(&task, billingOrder, policy)
 	if errors.Is(err, repository.ErrActiveTaskLimit) {
-		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", benefits.MaxConcurrentTasks))
-	}
-	var poolErr *repository.InsufficientPoolCreditsError
-	if errors.As(err, &poolErr) {
-		return nil, BadAuthRequest(poolErr.Error())
+		return nil, activeTaskLimitError(benefits.MaxConcurrentTasks)
 	}
 	if errors.Is(err, repository.ErrInsufficientCredits) {
 		return nil, BadAuthRequest("积分不足，请先使用兑换码充值")
@@ -355,8 +407,15 @@ func (s *Service) requireTaskGenerationFeatures(userID, projectID, taskType, ope
 			return err
 		}
 	}
-	if stringValue(metadata["source"]) == "ecommerce-agent" && !ecommerce {
-		return BadAuthRequest("电商任务必须关联当前用户的电商项目")
+	if stringValue(metadata["source"]) == "ecommerce-agent" {
+		if stringValue(metadata["stage"]) == ecommercePackageRecognitionStage {
+			if taskType != "canvas_text" || stringValue(input["mode"]) != "text" {
+				return BadAuthRequest("商品识别只接收多模态文本任务")
+			}
+			ecommerce = true
+		} else if !ecommerce {
+			return BadAuthRequest("电商任务必须关联当前用户的电商项目")
+		}
 	}
 	if ecommerce {
 		if err := s.RequireFeature(FeatureEcommerce); err != nil {
@@ -548,7 +607,7 @@ func workbenchKindFromTaskInput(input map[string]any, taskType string) string {
 
 // createTextReplayTask 创建前端自管的文本持久化任务：状态为 text_replay，
 // 不排队执行、不计 active 队列、不产生计费，仅作为正文增量（text-deltas）的存储容器。
-func (s *Service) createTextReplayTask(userID string, req CreateTaskRequest, normalizedInput map[string]any) (*model.Task, error) {
+func (s *Service) createTextReplayTask(userID string, req CreateTaskRequest, normalizedInput map[string]any, submissionID string) (*model.Task, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt == "" {
 		prompt = strings.TrimSpace(fmt.Sprint(normalizedInput["prompt"]))
@@ -564,6 +623,9 @@ func (s *Service) createTextReplayTask(userID string, req CreateTaskRequest, nor
 		ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID,
 		Type: taskType, Status: model.TaskStatusTextReplay, Stage: "文本持久化（前端自管）", Progress: 5,
 		Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: strings.TrimSpace(req.Model),
+	}
+	if submissionID != "" {
+		task.ID = submissionID
 	}
 	if err := s.protectTaskSecrets(normalizedInput); err != nil {
 		return nil, err

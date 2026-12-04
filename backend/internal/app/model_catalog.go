@@ -69,26 +69,27 @@ type PublicChannelCatalog struct {
 
 // PublicChannelModel 公开的渠道模型信息（脱敏）
 type PublicChannelModel struct {
-	ID               string                        `json:"id"`
-	ModelKey         string                        `json:"modelKey"`
-	ChannelLabel     string                        `json:"channelLabel"`
-	Tags             []model.ChannelModelTag       `json:"tags"`
-	Description      string                        `json:"description"`
-	DisplayName      string                        `json:"displayName"`
-	SortOrder        int                           `json:"sortOrder"`
-	Icon             string                        `json:"icon"`
-	Capability       string                        `json:"capability"`
-	Protocol         model.ChannelInterfaceType    `json:"protocol"`
-	TextWire         string                        `json:"textWire,omitempty"`
-	AudioVariant     string                        `json:"audioVariant,omitempty"`
-	CapabilityConfig map[string]any                `json:"capabilityConfig,omitempty"`
-	DefaultOptions   map[string]any                `json:"defaultOptions,omitempty"`
-	PriceTiers       []PublicChannelModelPriceTier `json:"priceTiers"`
-	PricingMode      string                        `json:"pricingMode"`
-	DisplayPrice     *int64                        `json:"displayPrice,omitempty"`
-	PriceLabel       string                        `json:"priceLabel"`
-	Available        bool                          `json:"available"`
-	Availability     *PublicModelAvailability      `json:"availability,omitempty"`
+	NextPriceChangeAt *time.Time                    `json:"nextPriceChangeAt,omitempty"`
+	ID                string                        `json:"id"`
+	ModelKey          string                        `json:"modelKey"`
+	ChannelLabel      string                        `json:"channelLabel"`
+	Tags              []model.ChannelModelTag       `json:"tags"`
+	Description       string                        `json:"description"`
+	DisplayName       string                        `json:"displayName"`
+	SortOrder         int                           `json:"sortOrder"`
+	Icon              string                        `json:"icon"`
+	Capability        string                        `json:"capability"`
+	Protocol          model.ChannelInterfaceType    `json:"protocol"`
+	TextWire          string                        `json:"textWire,omitempty"`
+	AudioVariant      string                        `json:"audioVariant,omitempty"`
+	CapabilityConfig  map[string]any                `json:"capabilityConfig,omitempty"`
+	DefaultOptions    map[string]any                `json:"defaultOptions,omitempty"`
+	PriceTiers        []PublicChannelModelPriceTier `json:"priceTiers"`
+	PricingMode       string                        `json:"pricingMode"`
+	DisplayPrice      *int64                        `json:"displayPrice,omitempty"`
+	PriceLabel        string                        `json:"priceLabel"`
+	Available         bool                          `json:"available"`
+	Availability      *PublicModelAvailability      `json:"availability,omitempty"`
 	// ReferenceVideoBilling 仅视频模型可能为 true：挂参考视频的请求按带参考视频价格另计费。
 	ReferenceVideoBilling bool `json:"referenceVideoBilling"`
 }
@@ -153,6 +154,7 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 		return nil, err
 	}
 
+	pricedAt := time.Now()
 	result := make([]PublicChannelCatalog, 0, len(channels))
 	for _, channel := range channels {
 		if !channel.Enabled || !access.allowsChannel(channel.ID) {
@@ -194,6 +196,16 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 					slog.Warn("system channel model omitted from catalog", "id", cm.ID, "error", sanitizeErr)
 				}
 				continue
+			}
+			active, nextChange := channelImagePromotion(access, cm.Capability, cm.ID, pricedAt)
+			publicModel.NextPriceChangeAt = nextChange
+			if active && publicModel.Available {
+				publicModel.DisplayPrice, publicModel.PriceLabel = new(int64), "限时免费"
+				for i := range publicModel.PriceTiers {
+					tier := &publicModel.PriceTiers[i]
+					tier.UnitPriceMicrocredits = 0
+					tier.ImagePricing = freeImagePricing(tier.ImagePricing)
+				}
 			}
 			publicModels = append(publicModels, publicModel)
 		}

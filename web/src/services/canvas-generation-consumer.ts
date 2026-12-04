@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 
 import { applyMaterializedGenerationTaskResultToNodes, generationTaskInput } from "@/lib/canvas/canvas-generation-task-sync";
-import { commitCanvasGenerationResult, completedGenerationObservationBase } from "@/lib/canvas/canvas-generation-result";
+import { commitCanvasGenerationResult, completedGenerationObservationBase, type VerifiedCanvasRecoveryBinding } from "@/lib/canvas/canvas-generation-result";
 import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { imageLayerCompositeSignature } from "@/lib/canvas/canvas-image-layers";
 import { findCanvasNodeAsset, requiresMaterializedCanvasAsset } from "@/lib/canvas/canvas-node-asset";
@@ -9,7 +9,8 @@ import { sameCanvasContent } from "@/lib/canvas/canvas-content";
 import { parseCanvasStorageDocument, rebaseCanvasProjects, serializeCanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
-import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
+import { queryGenerationTask, type GenerationTask, type GenerationTaskOutput } from "@/services/api/task-center";
+import { getRemoteCanvasProject } from "@/services/api/user-data";
 import { generationEffectApplied } from "@/services/generation-consumer-dedupe";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
@@ -144,6 +145,7 @@ export async function applyCanvasGenerationTaskNodeEffect(input: {
     nodeId: string;
     task: GenerationTask;
     output: GenerationTaskOutput;
+    manualRecovery?: boolean;
     effectKey: string;
     signal?: AbortSignal;
     nodesRef: { current: CanvasNodeData[] };
@@ -176,6 +178,7 @@ export async function applyCanvasGenerationTaskNodeEffect(input: {
             previousNodes,
             nodes,
             imageBatchRootId,
+            recovery: input.manualRecovery ? { nodeId: input.nodeId, task: input.task, nodesRef: input.nodesRef } : undefined,
             completedTaskId: input.task.status === "succeeded" ? input.task.id : undefined,
             signal: input.signal,
         });
@@ -444,6 +447,7 @@ export type CanvasGenerationEffectInput = {
     projectId: string;
     effectKey: string;
     completedTaskId?: string;
+    recovery?: { nodeId: string; task: GenerationTask; nodesRef: { current: CanvasNodeData[] } };
     imageBatchRootId?: string;
     previousNodes?: CanvasNodeData[];
     nodes?: CanvasNodeData[];
@@ -521,6 +525,30 @@ export async function persistCanvasGenerationEffect(input: CanvasGenerationEffec
     const delta = generationProjectDelta(input, memoryProject);
     if (!delta.stamped) throw new Error("生成副作用缺少持久幂等标记");
 
+    let verifiedBinding: VerifiedCanvasRecoveryBinding | undefined;
+    const recovery = input.recovery;
+    if (recovery && (memoryProject.revision ?? 0) > 0) {
+        const { project: remote } = await getRemoteCanvasProject(input.projectId, undefined, input.signal);
+        const remoteNode = remote.nodes.find((node) => node.id === recovery.nodeId);
+        if (remote.id !== input.projectId || !remoteNode) throw new Error("生成结果对应节点已删除，结果仍保留在任务中心");
+        if (remoteNode.metadata?.taskId !== recovery.task.id) throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
+        const verifiedRevision = remote.revision ?? 0;
+        const storage = localForageStorageForScope(scope);
+        const snapshot = parseCanvasStorageDocument(await storage.getItem(CANVAS_STORE_KEY), memoryProjects);
+        const savedProject = snapshot.state.projects.find((project) => project.id === input.projectId);
+        const saved = savedProject?.nodes.find((node) => node.id === recovery.nodeId);
+        const previousTaskId = saved?.metadata?.taskId;
+        if (saved && previousTaskId !== recovery.task.id) {
+            // Task IDs are opaque. Compare server creation times before replacing an older local binding.
+            const previous = previousTaskId ? await queryGenerationTask(previousTaskId, { signal: input.signal }) : undefined;
+            const older = previous ? previous.id === previousTaskId && Date.parse(previous.createdAt || previous.created_at || "") < Date.parse(recovery.task.createdAt || recovery.task.created_at || "") : (savedProject?.revision ?? 0) < verifiedRevision;
+            if (!older) throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
+            verifiedBinding = { nodeId: recovery.nodeId, taskId: recovery.task.id, previousTaskId, revision: verifiedRevision };
+        }
+        throwIfAborted(input.signal);
+        if (scope !== getActiveUserScope()) throw new Error("账号已切换，无法写入生成结果");
+    }
+
     const unregisterAttempt = registerCanvasGenerationPersistenceAttempt(scope, input.projectId, input.effectKey, {
         previousNodes: input.previousNodes,
         nodes: input.nodes,
@@ -544,9 +572,17 @@ export async function persistCanvasGenerationEffect(input: CanvasGenerationEffec
                 const durable = parseCanvasStorageDocument(await storage.getItem(CANVAS_STORE_KEY), memoryProjects);
                 latestDurable = durable;
                 throwIfAborted(input.signal);
+                const durableProjectBeforeCommit = durable.state.projects.find((project) => project.id === input.projectId);
+                if (recovery) {
+                    const live = recovery.nodesRef.current.find((node) => node.id === recovery.nodeId);
+                    if (!live || !durableProjectBeforeCommit?.nodes.some((node) => node.id === recovery.nodeId)) throw new Error("生成结果对应节点已删除，结果仍保留在任务中心");
+                    if (scope !== getActiveUserScope() || live.metadata?.taskId !== recovery.task.id) throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
+                    const revision = durableProjectBeforeCommit.revision ?? 0;
+                    if (verifiedBinding && (revision > verifiedBinding.revision || (!verifiedBinding.previousTaskId && revision === verifiedBinding.revision))) verifiedBinding = undefined;
+                }
                 const baseProject = input.completedTaskId ? {
                     ...delta.baseProject,
-                    nodes: completedGenerationObservationBase(delta.baseProject.nodes, delta.localProject.nodes, durable.state.projects.find((project) => project.id === input.projectId)?.nodes ?? [], input.completedTaskId, input.effectKey),
+                    nodes: completedGenerationObservationBase(delta.baseProject.nodes, delta.localProject.nodes, durableProjectBeforeCommit?.nodes ?? [], input.completedTaskId, input.effectKey, verifiedBinding),
                 } : delta.baseProject;
                 const rebased = rebaseCanvasProjects({
                     document: durable,

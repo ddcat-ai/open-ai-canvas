@@ -6,7 +6,7 @@ import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
 import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import { Ban, Copy, KeyRound, TicketCheck } from "lucide-react";
 import { formatCredits } from "@/constant/credits";
-import { disableAdminRedeemCode, listAdminRedeemBatchCodes, redeemCapabilityLabel, type AdminRedeemCode, type RedeemAllowedCapability, type RedeemBatch } from "@/services/api/wallet";
+import { disableAdminRedeemCode, listAdminRedeemBatchCodes, type AdminRedeemCode, type RedeemBatch } from "@/services/api/wallet";
 import { AdminDataTable, AdminExportButton, AdminStatusBadge, AdminTableEmpty } from "./admin-ui";
 import { useEffect, useRef, useState } from "react";
 import { type ColumnsType } from "antd/es/table";
@@ -63,7 +63,6 @@ export function CreateRedeemBatchDrawer({
     const watchedSpecId = Form.useWatch("specId", form);
     const selectedPrizeSpec = selectedPrizePlan?.specs.find((spec) => spec.id === watchedSpecId);
     const watchedOnePerUser = Form.useWatch("onePerUser", form);
-    const watchedAllowedCapability = Form.useWatch("allowedCapability", form) as RedeemAllowedCapability | undefined;
     const watchedExpiresAt = Form.useWatch("expiresAt", form) as string | undefined;
     return (
         <>
@@ -180,18 +179,6 @@ export function CreateRedeemBatchDrawer({
                         >
                             <Input type="datetime-local" aria-label="批次过期时间" />
                         </Form.Item>
-                        {!isPlanMode ? (
-                            <Form.Item name="allowedCapability" label="可用能力范围" extra="可选。限制本次卡密积分仅能用于图片或视频（充值渠道通用积分无限制，Agent 对话也不受限制）。">
-                                <Segmented
-                                    block
-                                    options={[
-                                        { label: "无限制", value: "" },
-                                        { label: "仅限图片", value: "image" },
-                                        { label: "仅限视频", value: "video" },
-                                    ]}
-                                />
-                            </Form.Item>
-                        ) : null}
                         <div className="mb-5 flex items-center justify-between gap-4 rounded-lg border border-[var(--admin-card-border)] px-3.5 py-2.5">
                             <div className="min-w-0">
                                 <div className="text-[13px] font-medium text-[var(--admin-text-primary)]">限制单账号兑换次数</div>
@@ -223,12 +210,6 @@ export function CreateRedeemBatchDrawer({
                                 <dt>批次总面值</dt>
                                 <dd>{isPlanMode ? "按所选规格" : draftTotal !== null ? formatCredits(draftTotal) : "--"}</dd>
                             </div>
-                            {!isPlanMode ? (
-                                <div>
-                                    <dt>可用范围</dt>
-                                    <dd>{redeemCapabilityLabel(watchedAllowedCapability)}</dd>
-                                </div>
-                            ) : null}
                             <div>
                                 <dt>账号限兑</dt>
                                 <dd>{watchedOnePerUser ? "单账号限兑 1 次" : "不限次数"}</dd>
@@ -277,12 +258,6 @@ export function CreateRedeemBatchDrawer({
                                 <dt>过期时间</dt>
                                 <dd>{pending.expiresAt ? formatTime(pending.expiresAt) : "永久有效"}</dd>
                             </div>
-                            {pending.prizeType === "credits" ? (
-                                <div>
-                                    <dt>可用范围</dt>
-                                    <dd>{redeemCapabilityLabel(pending.allowedCapability)}</dd>
-                                </div>
-                            ) : null}
                             <div>
                                 <dt>账号限兑</dt>
                                 <dd>{pending.onePerUser ? "单账号限兑 1 次" : "不限次数"}</dd>
@@ -534,7 +509,6 @@ export function RedeemBatchCodesDrawer({ batch, onClose, onBatchChanged }: { bat
                                 ["过期时间", batchSummary.expiresAt ? formatTime(batchSummary.expiresAt) : <AdminFieldTag>永久有效</AdminFieldTag>],
                                 ["单码内容", batchSummary.prizeType === "plan" ? [batchSummary.planName, batchSummary.specName].filter(Boolean).join(" · ") || "订阅套餐" : `${formatCredits(batchSummary.amountMicrocredits)} 积分`],
                                 ["兑换码总数", batchSummary.count],
-                                ...(batchSummary.prizeType === "plan" ? [] : [["可用能力", redeemCapabilityLabel(batchSummary.allowedCapability)] as const]),
                                 ["兑换限制", batchSummary.onePerUser ? "单账号限兑 1 次" : "不限账号兑换次数"],
                             ]}
                         />

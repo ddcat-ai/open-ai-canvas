@@ -72,6 +72,7 @@ type TaskProgressSnapshot struct {
 	TextChars         int
 	ProviderRequestID string
 	MediaStage        string
+	PollStage         string
 }
 
 // RunningTaskProgress 返回用户在途任务的阶段、进度和已输出文字长度。
@@ -87,16 +88,17 @@ func (r *Repository) RunningTaskProgress(userID string, ids []string) (map[strin
 		Progress          int
 		ProviderRequestID string
 		MediaStage        string
+		PollStage         string
 		TextChars         int
 	}
-	if err := r.db.Model(&model.Task{}).Select("id, status, stage, progress, provider_request_id, media_stage, LENGTH(COALESCE(text_draft, '')) AS text_chars").
+	if err := r.db.Model(&model.Task{}).Select("id, status, stage, progress, provider_request_id, media_stage, poll_stage, LENGTH(COALESCE(text_draft, '')) AS text_chars").
 		Where("user_id = ? AND id IN ? AND status IN ?", userID, ids, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	streamingIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		result[row.ID] = TaskProgressSnapshot{Status: row.Status, Stage: row.Stage, Progress: row.Progress, TextChars: row.TextChars, ProviderRequestID: row.ProviderRequestID, MediaStage: row.MediaStage}
+		result[row.ID] = TaskProgressSnapshot{Status: row.Status, Stage: row.Stage, Progress: row.Progress, TextChars: row.TextChars, ProviderRequestID: row.ProviderRequestID, MediaStage: row.MediaStage, PollStage: row.PollStage}
 		if row.Status == model.TaskStatusRunning && row.TextChars == 0 {
 			streamingIDs = append(streamingIDs, row.ID)
 		}

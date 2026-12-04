@@ -14,7 +14,10 @@ export type UserGroupModelOverride = {
     pointsPerCnyMicrocredits: number;
 };
 
+export type FreeImagePromotion = { channelModelIds?: string[]; logicalModelIds?: string[]; startsAt: string; endsAt: string };
+
 export type UserGroup = {
+    freeImagePromotion?: FreeImagePromotion | null;
     id: string;
     code: string;
     name: string;
@@ -36,7 +39,10 @@ export type UserGroup = {
     updatedAt: string;
 };
 
-export type UserGroupInput = Pick<UserGroup, "code" | "name" | "description" | "badgeLabel" | "badgeStyle" | "sortOrder" | "ratioBasisPoints" | "pointsPerUsdMicrocredits" | "pointsPerCnyMicrocredits" | "allChannels" | "channelIds" | "modelOverrides">;
+export type UserGroupInput = Pick<
+    UserGroup,
+    "code" | "name" | "description" | "badgeLabel" | "badgeStyle" | "sortOrder" | "ratioBasisPoints" | "pointsPerUsdMicrocredits" | "pointsPerCnyMicrocredits" | "allChannels" | "channelIds" | "modelOverrides" | "freeImagePromotion"
+>;
 
 /** 会话里的分组展示信息，不含渠道绑定。 */
 export type PublicUserGroup = {

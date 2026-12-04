@@ -13,6 +13,7 @@ import (
 )
 
 type EcommerceCreativeDirectionsRequest struct {
+	useReferenceLayout bool
 	// AgentModel is no longer accepted because the administrator fixes the
 	// analysis model. It stays decodable so an outdated client gets a clear
 	// error instead of having its choice silently replaced.

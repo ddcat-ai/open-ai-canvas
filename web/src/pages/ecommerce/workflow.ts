@@ -99,10 +99,43 @@ export function commerceImageParameters(profile: ImageCapabilityConfig, ratio: s
     return { size: String(normalized.size || ratio), quality: normalized.quality, imageResolution: normalized.imageResolution, count: 1 };
 }
 
-export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan["images"][number], productSummary = "", visualStrategy = "", parameters?: Pick<CommerceImageParameters, "size">) {
+export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan["images"][number], productSummary = "", visualStrategy = "", parameters?: Pick<CommerceImageParameters, "size">, pages?: EcommercePlan["images"]) {
     if (!image.manualPrompt && commerceAllowsText(draft, image.imageType)) assertCommerceConsumerCopy(image.copy || "");
-    const prompt = baseCommerceImagePrompt(draft, image, productSummary, visualStrategy);
     const reference = commerceReferenceImageInstruction(draft, image);
+    const screen = draft.typeOptions?.detailCreationMode === "reference" && draft.referenceMode === "detail" ? image.referenceScreen : undefined;
+    if (screen || (draft.typeOptions?.detailCreationMode === "reference" && draft.referenceMode === "style" && reference)) {
+        const previous = screen && pages?.find((p) => p.referenceScreen?.screenIndex === screen.screenIndex - 1)?.referenceScreen;
+        const subject =
+            screen?.productView === "none"
+                ? "本屏商品不出镜。以原屏的原料、场景、图解或纯信息为主体，不添加包装或商品缩略图。"
+                : screen?.productView === "detail"
+                  ? "只呈现指定局部，保留真实细节，不另摆整件或包装。"
+                  : screen?.productView === "supporting"
+                    ? "商品仅作配角，保持裁片中的相对大小，让场景或信息主导。"
+                    : screen
+                      ? "依原屏决定商品是否出现及其大小；原屏没有整件时不补画整件。"
+                      : "按本张分镜与借鉴图确定主体位置、景别和图文比例。";
+        return [
+            subject,
+            reference,
+            image.prompt,
+            image.composition,
+            image.mainVisual,
+            image.lighting,
+            "独立版式参考决定本屏场景、字体与图文比例；整页美术：" + visualStrategy,
+            "商品资料仅用于事实与出镜部分保真：" + [productSummary, draft.lockedDetails].filter(Boolean).join("；"),
+            `按 ${parameters?.size || image.ratio} 原生构图，图内新增文案使用 ${draft.language}。`,
+            commercePlatformImageRule(draft.platform, image.imageType, draft.typeOptions?.purpose),
+            commerceImageTextBlock(draft, image),
+            image.negativePrompt && "避免：" + image.negativePrompt,
+            previous?.bottomJoin && "【上边缘衔接】" + previous.bottomJoin,
+            screen?.bottomJoin && "【下边缘衔接】" + screen.bottomJoin,
+            "背景、台面或曲面满版延伸到接线；边缘不加框、色条、页脚和渐隐白边，文字与关键信息留在画面内。只生成本屏。",
+        ]
+            .filter(Boolean)
+            .join("\n\n");
+    }
+    const prompt = baseCommerceImagePrompt(draft, image, productSummary, visualStrategy);
     const extended = Boolean(parameters?.size && parameters.size !== image.ratio);
     const fullBleed = `【画幅】按 ${extended ? "本次生成尺寸" : image.ratio} 原生构图，full bleed edge-to-edge artwork，场景与背景连续延伸到四条边。禁止上下黑条、白条、letterbox、pillarbox、相框、胶片边框；不能把横向海报缩进竖向画幅。商品参考图即使是多视角拼贴说明板，也只提取商品身份，不复制原板的分格、边框、文字布局。`;
     const frame = extended ? commerceExtendedCanvasNote(image.ratio) : commerceTallCanvasSafeArea(image.ratio);
@@ -424,7 +457,7 @@ export async function submitCommerceImages(config: Config, draft: EcommerceDraft
                         ? await queryGenerationTask(priorTaskId)
                         : await createWorkbenchTask({
                               kind: "image",
-                              prompt: commerceImagePrompt(draft, image, plan.productSummary, plan.visualStrategy, parameters),
+                              prompt: commerceImagePrompt(draft, image, plan.productSummary, plan.visualStrategy, parameters, plan.images),
                               model: modelOptionName(image.imageModel),
                               ...(logicalModelIDForConfig({ ...config, model: image.imageModel }) ? { logicalModelId: logicalModelIDForConfig({ ...config, model: image.imageModel }) } : { channelId: resolveModelChannel(config, image.imageModel).id }),
                               parameters,

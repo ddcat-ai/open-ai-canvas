@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, Coins } from "lucide-react";
 import { Popover } from "antd";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
@@ -17,7 +17,8 @@ import { useModelCatalogStore } from "@/stores/use-model-catalog-store";
 import { ModelLogo } from "@/components/model-logo";
 import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
-import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability } from "@/services/api/logical-models";
+import { useModelQuote } from "@/lib/use-model-quote";
+import { type LogicalModelQuote, type PublicChannelModelAvailability } from "@/services/api/logical-models";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -32,6 +33,7 @@ type ModelPickerProps = {
     triggerLabel?: string;
     onMissingConfig?: () => void;
     showSelectedPrice?: boolean;
+    selectedPrice?: ReactNode;
     showOptionPrices?: boolean;
     variant?: "default" | "creation";
     requirements?: ModelRequirements;
@@ -57,6 +59,7 @@ export function ModelPicker({
     triggerLabel,
     onMissingConfig,
     showSelectedPrice = true,
+    selectedPrice,
     showOptionPrices = showSelectedPrice,
     variant = "creation",
     requirements,
@@ -106,7 +109,7 @@ export function ModelPicker({
     const current = options.includes(resolvedCurrent) ? resolvedCurrent : "";
     const currentPrice = modelMenuPrice(config, current, capability, false, requirements);
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
-    const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | undefined>();
+    const routeQuote = useModelQuote(creditsEnabled && showSelectedPrice ? quoteRequest : undefined, userId);
     const creationVariant = variant === "creation";
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
@@ -126,21 +129,6 @@ export function ModelPicker({
             window.removeEventListener("scroll", updateAvailableHeight, true);
         };
     }, [open]);
-
-    useEffect(() => {
-        if (!userId || !showSelectedPrice || !creditsEnabled || !quoteRequest) {
-            setRouteQuote(undefined);
-            return;
-        }
-        const controller = new AbortController();
-        setRouteQuote(undefined);
-        quoteModel(quoteRequest, controller.signal)
-            .then((payload) => setRouteQuote(payload.quote))
-            .catch(() => {
-                if (!controller.signal.aborted) setRouteQuote(undefined);
-            });
-        return () => controller.abort();
-    }, [creditsEnabled, quoteRequest, showSelectedPrice, userId]);
 
     useEffect(() => {
         const closeOtherPicker = (event: Event) => {
@@ -436,7 +424,7 @@ export function ModelPicker({
                             )}
                         </span>
                         {isCurrentCustomChannel ? <span className="shrink-0 rounded px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">个人</span> : null}
-                        {showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote} compact /> : null}
+                        {selectedPrice ?? (showSelectedPrice && creditsEnabled ? <ModelPrice price={userId && quoteRequest && capability === "image" && !routeQuote ? undefined : currentPrice} quote={routeQuote} compact /> : null)}
                     </span>
                     <ChevronDown className={cn("canvas-model-picker-chevron", open && "is-open")} aria-hidden="true" />
                 </button>
@@ -602,6 +590,8 @@ function modelMenuPrice(config: AiConfig, model: string, capability?: ModelCapab
     const channel = resolveModelChannel(config, model);
     const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(model));
     if (!cost) return channel.scope === "system" ? null : undefined;
+    if (cost.nextPriceChangeAt && Date.parse(cost.nextPriceChangeAt) <= Date.now()) return { kind: "tiers", label: "报价更新中", compactLabel: "报价更新中", title: "等待最新目录报价" };
+    if (cost.limitedFreeImage) return { kind: "tiers", label: "限时免费", compactLabel: "限时免费", title: "消耗 0 积分" };
     if (cost.pricePolicy === "channel") {
         const tiers = cost.logicalPriceTiers || [];
         if (!tiers.length) return null;

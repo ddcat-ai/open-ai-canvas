@@ -110,17 +110,12 @@ export function createUserColumns({
             dataIndex: "availableMicrocredits",
             width: 150,
             align: "right",
-            render: (value, user) => {
-                const reservedTotal = user.reservedMicrocredits + (user.imageReservedMicrocredits || 0) + (user.videoReservedMicrocredits || 0);
-                return (
-                    <div className="tabular-nums">
-                        <div>{formatCredits(value)}</div>
-                        {(user.imageAvailableMicrocredits || 0) > 0 ? <div className="text-xs text-amber-500/85">仅图片 {formatCredits(user.imageAvailableMicrocredits || 0)}</div> : null}
-                        {(user.videoAvailableMicrocredits || 0) > 0 ? <div className="text-xs text-sky-500/85">仅视频 {formatCredits(user.videoAvailableMicrocredits || 0)}</div> : null}
-                        {reservedTotal ? <div className="text-xs text-foreground/45">冻结 {formatCredits(reservedTotal)}</div> : null}
-                    </div>
-                );
-            },
+            render: (value, user) => (
+                <div className="tabular-nums">
+                    <div>{formatCredits(value)}</div>
+                    {user.reservedMicrocredits ? <div className="text-xs text-foreground/45">冻结 {formatCredits(user.reservedMicrocredits)}</div> : null}
+                </div>
+            ),
         },
         {
             key: "recharged",
@@ -143,10 +138,8 @@ export function createUserColumns({
             key: "phone",
             title: "手机号",
             dataIndex: "phone",
-            width: 130,
-            ellipsis: true,
-            // 后端列表只返回脱敏号码（如 138****8000），完整号码不进入管理端响应。
-            render: (phone?: string) => (phone ? <span className="tabular-nums">{phone}</span> : <span className="text-foreground/35">—</span>),
+            width: 160,
+            render: (phone?: string) => (phone ? <span className="whitespace-nowrap tabular-nums">{phone}</span> : <span className="text-foreground/35">—</span>),
         },
         {
             key: "lastLoginAt",

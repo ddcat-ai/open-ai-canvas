@@ -217,9 +217,43 @@ func TestWalletHistoryPreservesSettledSceneNotes(t *testing.T) {
 	}
 }
 
+func TestWalletHistoryTaskAndModelLabels(t *testing.T) {
+	db := newBillingTerminalDB(t, "sqlite")
+	if err := db.AutoMigrate(&model.PaymentOrder{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []any{
+		&model.ChannelModel{ID: "cm1", ChannelID: "one", ModelKey: "shared", DisplayName: "First model"},
+		&model.ChannelModel{ID: "cm2", ChannelID: "two", ModelKey: "shared", DisplayName: "Second model"},
+		&model.LogicalModel{ID: "lm", Code: "user-model", Name: "Public model"},
+		&model.Task{ID: "task-real", UserID: "owner", LogicalModelID: "lm", BillingOrderID: "reverse"},
+		&model.Task{ID: "other-task", UserID: "other", BillingOrderID: "unknown"},
+		&model.BillingOrder{ID: "reverse", UserID: "owner", IdempotencyKey: "r", ChannelModelID: "cm1", Model: "user-model"},
+		&model.BillingOrder{ID: "direct", UserID: "owner", IdempotencyKey: "d", TaskID: "saved-task", ChannelModelID: "cm2", Model: "shared"},
+		&model.BillingOrder{ID: "unknown", UserID: "owner", IdempotencyKey: "u", Model: "historical-key"},
+		&model.CreditLedgerEntry{ID: "standalone", UserID: "owner", Type: model.CreditLedgerConsume, ChannelID: "one", Model: "shared"},
+	} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tab := range []string{"all", "expenses"} {
+		rows, total, err := New(db).WalletHistory("owner", tab, 20, 0)
+		if err != nil || total != 4 || len(rows) != 4 {
+			t.Fatalf("%s total=%d rows=%d err=%v", tab, total, len(rows), err)
+		}
+		want := map[string][3]string{"reverse": {"task-real", "Public model", "user-model"}, "direct": {"saved-task", "Second model", "shared"}, "standalone": {"", "First model", "shared"}, "unknown": {"", "", "historical-key"}}
+		for _, row := range rows {
+			if got := [3]string{row.TaskID, row.ModelDisplayName, row.Model}; got != want[row.ID] {
+				t.Fatalf("%s %s got %v want %v", tab, row.ID, got, want[row.ID])
+			}
+		}
+	}
+}
+
 func TestWalletHistoryIncomeSources(t *testing.T) {
 	db := openPaymentTestDB(t)
-	if err := db.AutoMigrate(&model.BillingOrder{}, &model.RedeemCode{}, &model.RedeemBatch{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.LogicalModel{}, &model.ChannelModel{}, &model.BillingOrder{}, &model.RedeemCode{}, &model.RedeemBatch{}); err != nil {
 		t.Fatal(err)
 	}
 	repo := New(db)

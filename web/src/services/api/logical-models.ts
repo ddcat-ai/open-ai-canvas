@@ -32,6 +32,7 @@ export type ModelRequestIntent = {
 };
 
 export type PublicLogicalModel = {
+    nextPriceChangeAt?: string;
     id: string;
     code: string;
     name: string;
@@ -138,6 +139,7 @@ export type RouteSimulationResult = {
 };
 
 export type LogicalModelQuote = {
+    nextPriceChangeAt?: string;
     imageUsage?: { inputImages: number; maxOutputImages: number };
     logicalModelId: string;
     billingMode: PublicLogicalModel["billingMode"];
@@ -203,6 +205,7 @@ export type PublicChannelModel = {
     capabilityConfig?: Record<string, any>;
     priceTiers: PublicChannelModelPriceTier[];
     pricingMode: string;
+    nextPriceChangeAt?: string;
     displayPrice?: number;
     priceLabel: string;
     available: boolean;

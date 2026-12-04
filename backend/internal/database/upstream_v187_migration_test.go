@@ -58,7 +58,7 @@ func TestUpstreamV187PreservesReleased114Ledger(t *testing.T) {
 	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
-	if status.YingceCurrent != 5 || status.YingceExpected != 5 {
+	if status.YingceCurrent != 7 || status.YingceExpected != 7 {
 		t.Fatalf("official ledger status=%+v", status)
 	}
 }

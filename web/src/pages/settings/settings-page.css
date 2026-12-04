@@ -1,14 +1,331 @@
-/* 设置导航分组：桌面端按「账户与通用 / 创作 / 渠道与存储 / 帮助与反馈」分组，窄屏仍是一行横向滚动。 */
-@media (min-width: 768px) {
-    .settings-nav-group + .settings-nav-group {
-        margin-top: var(--space-3);
+/* Account center geometry follows DramaCanva's account stylesheet. */
+.account-center-page {
+    --account-surface: var(--workspace-content, var(--background));
+    --account-line: color-mix(in srgb, var(--border) 45%, transparent);
+    --account-muted: color-mix(in srgb, var(--foreground) 62%, transparent);
+    background: var(--account-surface);
+    color: var(--foreground);
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow: auto;
+}
+.account-center-shell {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 36px 32px 72px;
+}
+.account-center-header,
+.account-group-header,
+.account-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.account-center-header,
+.account-group-header {
+    justify-content: space-between;
+}
+.account-center-header {
+    margin-bottom: 24px;
+}
+.account-center-header h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+}
+.account-center-layout {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    align-items: start;
+    gap: 28px;
+}
+.account-sidebar-nav,
+.account-section-surface {
+    border: 1px solid var(--account-line);
+    border-radius: 18px;
+}
+.account-sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 16px;
+    gap: 2px;
+    padding: 8px;
+    background: color-mix(in srgb, var(--foreground) 2.5%, var(--account-surface));
+    box-shadow:
+        0 1px 2px #00000008,
+        0 8px 24px -12px #00000014;
+}
+.account-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    font-weight: 480;
+    color: var(--account-muted);
+    text-align: start;
+}
+.account-nav-item svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    stroke-width: 1.5;
+}
+.account-nav-item:hover {
+    background: color-mix(in srgb, var(--foreground) 4%, transparent);
+    color: var(--foreground);
+}
+.account-nav-item[aria-current="page"] {
+    background: color-mix(in srgb, var(--foreground) 9%, transparent);
+    color: var(--foreground);
+    font-weight: 600;
+}
+.account-section-content {
+    min-width: 0;
+}
+.account-page-section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 14px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+}
+.account-page-section-title svg {
+    width: 18px;
+    height: 18px;
+    opacity: 0.7;
+}
+.account-section-surface {
+    padding: 20px 28px;
+    background: color-mix(in srgb, var(--foreground) 1.5%, var(--account-surface));
+    box-shadow:
+        0 1px 2px #00000008,
+        0 10px 30px -18px #0000001a;
+}
+.dark .account-section-surface,
+.dark .account-sidebar-nav {
+    box-shadow: none;
+}
+.account-group-header {
+    margin-bottom: 16px;
+}
+.account-group-header h3,
+.account-credit-grid h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+.account-group-header p,
+.account-credit-grid p {
+    margin: 4px 0;
+    color: var(--account-muted);
+    font-size: 12px;
+}
+.account-actions {
+    gap: 8px;
+    margin-inline-start: auto;
+}
+.account-actions select {
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--account-surface);
+    padding: 5px 8px;
+    color: var(--foreground);
+    font-size: 13px;
+}
+.account-table-scroll {
+    max-width: 100%;
+    overflow: auto;
+}
+.account-orders {
+    width: 100%;
+    min-width: 490px;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.account-orders th,
+.account-orders td {
+    padding: 12px 8px;
+    text-align: start;
+}
+.account-orders th {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--account-muted);
+}
+.account-orders td {
+    border-top: 1px solid var(--account-line);
+}
+.account-orders small {
+    display: inline-block;
+    padding: 2px 6px;
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    border-radius: 5px;
+    font-size: 11px;
+}
+.account-order-link:hover {
+    text-decoration: underline;
+}
+.account-orders td.account-empty,
+.account-empty {
+    padding: 28px 12px;
+    text-align: center;
+    color: var(--account-muted);
+    font-size: 13px;
+}
+.account-credit-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+}
+.account-credit-grid section,
+.account-credit-grid form {
+    min-width: 0;
+}
+.account-credit-grid .account-group-header {
+    margin-bottom: 4px;
+}
+.account-credit-grid label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    margin: 15px 0 5px;
+}
+.account-credit-grid .ant-btn:not(.ant-btn-icon-only) {
+    margin-top: 12px;
+}
+.account-credit-grid strong {
+    color: var(--foreground);
+}
+.account-balance {
+    font-size: 34px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+}
+.account-balance small {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--account-muted);
+}
+.account-history {
+    border-top: 1px solid var(--account-line);
+    padding-top: 22px;
+    margin-top: 22px;
+}
+.account-history .ant-btn.account-recharge {
+    background: var(--foreground);
+    color: var(--background);
+    border-color: var(--foreground);
+}
+.account-history-card {
+    background: var(--account-surface);
+    border: 1px solid var(--account-line);
+    border-radius: 14px;
+    padding: 16px;
+}
+.account-history-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+    margin: 0 0 16px;
+}
+.account-history-filters label {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 90px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--account-muted);
+}
+.account-history-filters input,
+.account-history-filters select {
+    min-width: 0;
+    width: 100%;
+    height: 32px;
+    border: 1px solid var(--account-line);
+    border-radius: var(--r-md);
+    background: var(--account-surface);
+    color: var(--foreground);
+    padding: 4px 6px;
+}
+.account-history-tabs {
+    display: flex;
+    gap: 16px;
+    border-bottom: 1px solid var(--account-line);
+    margin-bottom: 12px;
+    overflow: auto;
+}
+.account-history-tabs button {
+    padding: 7px 0;
+    white-space: nowrap;
+    color: var(--account-muted);
+    font-size: 13px;
+    border-bottom: 2px solid transparent;
+}
+.account-history-tabs button[aria-pressed="true"] {
+    color: var(--foreground);
+    border-color: var(--foreground);
+    font-weight: 600;
+}
+.account-section-surface .ant-pagination:not(:empty) {
+    margin-top: 12px;
+}
+@media (max-width: 860px) {
+    .account-center-shell {
+        padding: 20px 16px 48px;
+    }
+    .account-center-layout {
+        display: block;
+    }
+    .account-sidebar-nav {
+        position: static;
+        flex-direction: row;
+        gap: 6px;
+        padding: 2px 2px 8px;
+        margin-bottom: 24px;
+        border: 0;
+        border-bottom: 1px solid var(--account-line);
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        overflow: auto;
+    }
+    .account-nav-item {
+        flex: none;
+        border: 1px solid var(--account-line);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+    }
+    .account-nav-item[aria-current="page"] {
+        color: var(--background);
+        background: var(--foreground);
+    }
+    .account-section-surface {
+        padding: 16px;
+        border-radius: 14px;
     }
 }
-
-.settings-nav-group-label {
-    margin: var(--space-2) var(--space-4) var(--space-1);
-    color: var(--user-ink-soft, color-mix(in srgb, var(--foreground) 52%, transparent));
-    font-size: var(--fs-label);
-    font-weight: 500;
-    letter-spacing: var(--ls-caps, 0.04em);
+@media (max-width: 640px) {
+    .account-credit-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+    }
+    .account-credit-grid form {
+        border-top: 1px solid var(--account-line);
+        padding-top: 16px;
+    }
 }

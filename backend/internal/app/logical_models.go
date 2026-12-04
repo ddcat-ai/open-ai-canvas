@@ -51,6 +51,7 @@ type LogicalRouteRequest struct {
 }
 
 type PublicLogicalModel struct {
+	NextPriceChangeAt           *time.Time                    `json:"nextPriceChangeAt,omitempty"`
 	ImagePricing                *model.ImagePricing           `json:"imagePricing,omitempty"`
 	ID                          string                        `json:"id"`
 	Code                        string                        `json:"code"`

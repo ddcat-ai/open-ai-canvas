@@ -341,6 +341,7 @@ export type DramaJob = {
     updatedAt: string;
     /** 生成中任务的上游进度文案（如“候车 · 前面 3 条”），上游已接收任务时才有。 */
     providerStage?: string;
+    videoRecoveryStage?: "confirming" | "syncing";
     /** 任务当前阶段与流式文字已输出字符数。 */
     taskStage?: string;
     progress?: number;
@@ -421,7 +422,7 @@ export type DramaSegment = {
     /** 当前视频进入成片的秒数，与成片时间线一致。 */
     videoSeconds?: number;
     videoError?: string;
-    /** 视频已生成，只是后处理（如抽尾帧）失败；可重新处理已有视频，不重新生成。 */
+    /** 可沿用原任务继续确认上游结果、同步视频或处理尾帧。 */
     videoReprocessable?: boolean;
     videoModel: DramaModelChoice;
     /** auto 按本段镜头自动取参考图；custom 为手动指定发送顺序。 */
@@ -850,7 +851,7 @@ export function regenerateDramaCast(projectId: string, castId: string, restyleSe
     return http.post<{ affectedSegments: number }>(`${base(projectId)}/cast/${encodeURIComponent(castId)}/regenerate`, { restyleSegments });
 }
 
-/** 重新处理已生成但后处理失败的段视频：重放原任务结果，不重新生成、不扣费。 */
+/** 从原任务的查询或保存记录继续处理失败段。 */
 export function reprocessDramaSegmentVideo(projectId: string, episodeId: string, segmentIndex: number) {
     return http.post<{ reprocessing: boolean }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/segments/${segmentIndex}/reprocess`);
 }

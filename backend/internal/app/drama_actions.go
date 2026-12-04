@@ -943,7 +943,7 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 			return err
 		}
 		if scope != "images" {
-			segments, err = tx.RetryFailedDramaSegments(project.ID, scope == "all")
+			segments, err = s.retryFailedDramaSegments(tx, userID, project.ID, scope == "all")
 			if err != nil {
 				return err
 			}
@@ -966,10 +966,44 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	if scope != "all" && segments+casts == 0 {
 		return result, nil
 	}
-	if casts > 0 {
+	if casts+segments > 0 {
 		s.wakeTaskDispatcher()
 	}
 	return result, s.requestDramaWork(p)
+}
+
+func (s *Service) retryFailedDramaSegments(tx *repository.Repository, userID, projectID string, includePrompts bool) (int, error) {
+	segments, err := tx.FailedDramaSegments(projectID, 0)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for i := range segments {
+		segment := &segments[i]
+		var recovered, generate bool
+		if segment.VideoStatus == model.DramaMediaFailed {
+			job, err := tx.LatestSegmentVideoJob(segment)
+			if err != nil {
+				return 0, err
+			}
+			recovered, generate, err = s.retryDramaVideoJob(tx, userID, segment, job)
+			if err != nil {
+				return 0, err
+			}
+		}
+		prompt := includePrompts && segment.PromptStatus == model.DramaMediaFailed
+		if prompt || generate {
+			applied, err := tx.RetryFailedDramaSegment(segment, prompt, generate)
+			if err != nil {
+				return 0, err
+			}
+			recovered = recovered || applied
+		}
+		if recovered {
+			count++
+		}
+	}
+	return count, nil
 }
 
 func (s *Service) retryFailedDramaCastImages(tx *repository.Repository, projectID string) (int, error) {

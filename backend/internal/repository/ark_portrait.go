@@ -217,14 +217,14 @@ func settleArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 	if order.Scene != model.BillingSceneArkAssetGroup || (order.Status != model.BillingStatusReserved && order.Status != model.BillingStatusRunning) {
 		return ErrBillingStateConflict
 	}
-	settlement, err := settleOrderPools(tx, order, order.AmountMicrocredits, order.AmountMicrocredits, false, "reserved credit balance is inconsistent", "reserved credit balance is inconsistent")
+	settlement, err := settleWallet(tx, order, order.AmountMicrocredits, order.AmountMicrocredits, false, "reserved credit balance is inconsistent")
 	if err != nil {
 		return err
 	}
 	account := settlement.Account
 	now := time.Now()
 	if err := tx.Model(&model.BillingOrder{}).Where("id = ?", order.ID).Updates(map[string]any{
-		"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now,
+		"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "settled_at": &now, "updated_at": now,
 	}).Error; err != nil {
 		return err
 	}
@@ -233,7 +233,7 @@ func settleArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 		UserID:                     order.UserID,
 		Type:                       model.CreditLedgerConsume,
 		AmountMicrocredits:         -order.AmountMicrocredits,
-		ReservedDeltaMicrocredits:  -settlement.OrderReserved.General,
+		ReservedDeltaMicrocredits:  -settlement.OrderReserved,
 		AvailableAfterMicrocredits: account.AvailableMicrocredits,
 		ReservedAfterMicrocredits:  account.ReservedMicrocredits,
 		BillingOrderID:             order.ID,
@@ -254,11 +254,14 @@ func refundArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 	if order.Scene != model.BillingSceneArkAssetGroup {
 		return ErrBillingStateConflict
 	}
-	account, released, err := refundReservedOrderPools(tx, order)
+	refundTotal := order.ReservedAmountMicrocredits
+	if refundTotal <= 0 {
+		refundTotal = order.AmountMicrocredits
+	}
+	account, err := moveWalletReservation(tx, order, -refundTotal)
 	if err != nil {
 		return err
 	}
-	refundTotal := released.total()
 	now := time.Now()
 	note = truncateArkNote(note)
 	if err := tx.Model(&model.BillingOrder{}).Where("id = ?", order.ID).Updates(map[string]any{
@@ -271,8 +274,8 @@ func refundArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 		UserID:                     order.UserID,
 		Type:                       model.CreditLedgerRefund,
 		AmountMicrocredits:         refundTotal,
-		AvailableDeltaMicrocredits: released.General,
-		ReservedDeltaMicrocredits:  -released.General,
+		AvailableDeltaMicrocredits: refundTotal,
+		ReservedDeltaMicrocredits:  -refundTotal,
 		AvailableAfterMicrocredits: account.AvailableMicrocredits,
 		ReservedAfterMicrocredits:  account.ReservedMicrocredits,
 		BillingOrderID:             order.ID,

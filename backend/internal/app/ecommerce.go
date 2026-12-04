@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/ecommerceagent"
@@ -52,6 +53,7 @@ type EcommerceDraft struct {
 	Region                   string                    `json:"region"`
 	ImageType                string                    `json:"imageType"`
 	Count                    int                       `json:"count"`
+	DetailScreenCount        *int                      `json:"detailScreenCount,omitempty"`
 	Language                 string                    `json:"language"`
 	NoText                   bool                      `json:"noText"`
 	AgentModel               string                    `json:"agentModel"`
@@ -70,6 +72,7 @@ type EcommerceDraft struct {
 	CreativeRecommendationID string                    `json:"creativeRecommendationId,omitempty"`
 	CreativeDirectionID      string                    `json:"creativeDirectionId,omitempty"`
 	TypeOptions              map[string]string         `json:"typeOptions,omitempty"`
+	AutoPackage              *EcommerceAutoPackage     `json:"autoPackage,omitempty"`
 	CloneOptions             map[string]string         `json:"cloneOptions,omitempty"`
 	CreativeOptions          *EcommerceCreativeOptions `json:"creativeOptions,omitempty"`
 	ReferenceMode            string                    `json:"referenceMode,omitempty"`
@@ -77,6 +80,7 @@ type EcommerceDraft struct {
 	References               []EcommerceReference      `json:"references"`
 	LayoutReferences         []EcommerceReference      `json:"layoutReferences"`
 	Skus                     []EcommerceSku            `json:"skus"`
+	Execution                *model.EcommerceExecution `json:"execution,omitempty"`
 }
 
 type SaveEcommerceProjectRequest struct {
@@ -339,12 +343,25 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 	if err := s.RequireFeature(FeatureEcommerce); err != nil {
 		return nil, err
 	}
-	project, err := s.EcommerceProject(userID, id)
+	project, err := s.repo.EcommerceProject(userID, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("电商项目不存在")
+	}
 	if err != nil {
 		return nil, err
 	}
 	if req.Revision != project.Revision {
-		return nil, BadAuthRequest("项目已在其他窗口更新，请刷新后重试")
+		return nil, creationConflict("项目已在其他窗口更新，请刷新后重试")
+	}
+	var storedDraft EcommerceDraft
+	if err := json.Unmarshal([]byte(project.DraftJSON), &storedDraft); err != nil {
+		return nil, err
+	}
+	if storedDraft.Execution.Active() {
+		return nil, creationConflict("本轮任务正在后台执行，请等待完成后修改")
+	}
+	if err := preserveEcommerceEditor(project, storedDraft, &req.Draft); err != nil {
+		return nil, err
 	}
 	if req.Draft.Count < 1 || req.Draft.Count > 30 {
 		return nil, BadAuthRequest("生成数量须为1到30张")
@@ -358,6 +375,14 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 	if err := validateEcommerceCreativeOptions(req.Draft.CreativeOptions); err != nil {
 		return nil, err
 	}
+	if err := validateEcommerceImagePurpose(req.Draft); err != nil {
+		return nil, err
+	}
+	if req.Draft.AutoPackage != nil {
+		if err := validateEcommercePackageSettings(req.Draft); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.validateEcommerceReferenceDraft(userID, &req.Draft, req.Plan != nil); err != nil {
 		return nil, err
 	}
@@ -369,7 +394,7 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 			return nil, BadAuthRequest("创作类型参数过长")
 		}
 	}
-	if len(strings.TrimSpace(req.Draft.ProductName)) > 160 || len(req.Draft.Instruction) > 8000 {
+	if (req.Draft.AutoPackage == nil && len(strings.TrimSpace(req.Draft.ProductName)) > 160) || len(req.Draft.Instruction) > 8000 {
 		return nil, BadAuthRequest("商品名称或策划要求过长")
 	}
 	if req.Draft.CreativeRecommendationID != "" || req.Draft.CreativeDirectionID != "" {
@@ -378,7 +403,7 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 			return nil, BadAuthRequest("所选创意方向不存在或不属于当前用户")
 		}
 	}
-	if req.Draft.Platform == "" || req.Draft.ImageType == "" {
+	if (req.Draft.TypeOptions["detailCreationMode"] != "reference" || req.Plan != nil || req.Draft.PlanningTaskID != "" || req.Draft.DirectionsTaskID != "") && (req.Draft.Platform == "" || req.Draft.ImageType == "") {
 		return nil, BadAuthRequest("请选择平台和图片类型")
 	}
 	for _, ref := range append(append([]EcommerceReference{}, req.Draft.References...), req.Draft.LayoutReferences...) {
@@ -483,7 +508,7 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 		}
 	}
 	if req.Plan != nil && len(req.Plan.Images) > 0 {
-		if err := s.validateEcommercePlan(userID, req.Plan); err != nil {
+		if err := s.validateEcommercePlan(userID, req.Draft, req.Plan); err != nil {
 			return nil, err
 		}
 		if err := s.validateEcommerceReferencePlan(userID, req.Draft, req.Plan); err != nil {
@@ -516,10 +541,17 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 			}
 		}
 	}
+	// Execution state is server-owned. Stale/forged draft saves cannot restart a
+	// charged run or erase its receipts while a worker is advancing it.
+	req.Draft.Execution = storedDraft.Execution
+	if req.Plan == nil && storedDraft.Execution != nil && !storedDraft.Execution.Active() {
+		req.Draft.Execution = nil
+	}
 	draftJSON, err := json.Marshal(req.Draft)
 	if err != nil {
 		return nil, err
 	}
+
 	planJSON := []byte("{}")
 	if req.Plan != nil {
 		planJSON, err = json.Marshal(req.Plan)
@@ -534,7 +566,7 @@ func (s *Service) SaveEcommerceProject(userID, id string, req SaveEcommerceProje
 	if project.Name == "" {
 		project.Name = "未命名商品"
 	}
-	if len(project.Name) > 160 {
+	if (req.Draft.AutoPackage == nil && len(project.Name) > 160) || utf8.RuneCountInString(project.Name) > 160 {
 		return nil, BadAuthRequest("项目名称过长")
 	}
 	project.DraftJSON = string(draftJSON)
@@ -576,6 +608,19 @@ func (s *Service) refreshEcommerceStatus(userID string, project *model.Ecommerce
 	var draft EcommerceDraft
 	if json.Unmarshal([]byte(project.DraftJSON), &draft) != nil {
 		return
+	}
+	if draft.Execution != nil {
+		switch draft.Execution.Status {
+		case "queued", "running", "awaiting_confirmation":
+			if draft.Execution.Kind == "" && draft.Execution.Status == "running" && draft.Execution.Stage == "submitted" {
+				break
+			}
+			project.Status = draft.Execution.Status
+			return
+		case "failed", "partial_success", "completed":
+			project.Status = draft.Execution.Status
+			return
+		}
 	}
 	if draft.PlanningTaskID != "" {
 		if task, err := s.repo.TaskForUser(userID, draft.PlanningTaskID); err == nil {
@@ -658,7 +703,37 @@ func validEcommerceReferenceRole(role string) bool {
 	return false
 }
 
-func (s *Service) validateEcommercePlan(userID string, plan *model.EcommercePlan) error {
+func preserveEcommerceEditor(project *model.EcommerceProject, stored EcommerceDraft, incoming *EcommerceDraft) error {
+	if stored.TypeOptions["detailCreationMode"] == "reference" {
+		markEcommerceReferenceDraft(incoming)
+		return nil
+	}
+	// CreateEcommerceProject allocates an empty row before the first editor save.
+	if incoming.TypeOptions["detailCreationMode"] == "reference" && (project.Revision != 1 || project.DraftJSON != "{}" || project.PlanJSON != "{}") {
+		return creationConflict("已有项目不能切换创作模式，请新建参考创作项目")
+	}
+	return nil
+}
+
+func markEcommerceReferenceDraft(draft *EcommerceDraft) {
+	if draft.TypeOptions == nil {
+		draft.TypeOptions = map[string]string{}
+	}
+	draft.TypeOptions["detailCreationMode"] = "reference"
+}
+
+func validateEcommerceImagePurpose(draft EcommerceDraft) error {
+	if draft.TypeOptions["purpose"] == ecommerceagent.PromotionalImagePurpose {
+		switch draft.ImageType {
+		case "single", "set", "detail":
+		default:
+			return BadAuthRequest("当前图片类型不支持宣传图用途")
+		}
+	}
+	return nil
+}
+
+func (s *Service) validateEcommercePlan(userID string, draft EcommerceDraft, plan *model.EcommercePlan) error {
 	if len(plan.InputSignature) > 128000 {
 		return BadAuthRequest("策划参数快照过长")
 	}
@@ -682,7 +757,7 @@ func (s *Service) validateEcommercePlan(userID string, plan *model.EcommercePlan
 			return BadAuthRequest("图片提示词过长")
 		}
 		if image.TaskID == "" {
-			if ecommerceagent.PlatformNoText(image.Platform, image.ImageType, "") && strings.TrimSpace(image.Copy) != "" {
+			if !ecommercePlanImageAllowsText(draft, image.ImageType) && strings.TrimSpace(image.Copy) != "" {
 				return BadAuthRequest(fmt.Sprintf("第%d张按所选平台采用无新增文字方案，请清空文案后再生成", index+1))
 			}
 			if phrase := ecommerceagent.RestrictedListingPhrase(image.Copy); phrase != "" {

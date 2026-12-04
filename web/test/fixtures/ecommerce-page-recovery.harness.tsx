@@ -51,6 +51,7 @@ localforage.removeItem = async (key: string) => {
 mock.module("../../src/components/canvas/canvas-viewport", () => ({
     CanvasViewport: ({ children, onCanvasMouseDown }: { children: React.ReactNode; onCanvasMouseDown?: React.PointerEventHandler<HTMLDivElement> }) => React.createElement("div", { "data-canvas-viewport": "", onPointerDown: onCanvasMouseDown }, children),
 }));
+
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter, Routes, Route, useNavigate, useLocation } = await import("react-router");
 const { App, message, modal, notification } = await import("antd");
@@ -75,6 +76,7 @@ const resourceApi = await import("../../src/services/api/resources");
 const workbenchApi = await import("../../src/services/api/workbench");
 const exportApi = await import("../../src/pages/ecommerce/export");
 const { commerceInputSignature } = await import("../../src/pages/ecommerce/planner");
+const detailEntry = await import("../../src/pages/ecommerce/detail-entry");
 const { default: EcommercePage } = await import("../../src/pages/ecommerce/index");
 const { mockEcommerceImageDelivery } = await import("../helpers/ecommerce-media-fixture");
 
@@ -1318,6 +1320,14 @@ describe("真实电商页面生命周期", () => {
         await act(async () => {
             detail.click();
         });
+        const chooser = document.querySelector('[role="dialog"]')!;
+        expect(chooser.textContent).toContain("选择详情图创作方式");
+        expect(chooser.textContent).toContain("参考创作");
+        await act(async () => {
+            Array.from(chooser.querySelectorAll("button"))
+                .find((item) => item.textContent?.trim() === "自由创作")!
+                .click();
+        });
         expect(sessions.peekEcommerceWorkspace(scope)?.draft).toMatchObject({ imageType: "detail", count: 9 });
         expect(host.querySelector('[aria-label="图片张数"] output')?.textContent).toBe("9 张");
         for (let step = 0; step < 3; step++)
@@ -1331,7 +1341,27 @@ describe("真实电商页面生命周期", () => {
         await act(async () => {
             navigate("/ecommerce?mode=quick");
         });
-        expect(sessions.peekEcommerceWorkspace(scope)?.draft).toMatchObject({ imageType: "detail", count: 6 });
+        const original = sessions.peekEcommerceWorkspace(scope)!;
+        expect(original.draft).toMatchObject({ imageType: "detail", count: 6 });
+        await press("以此商品另开创作");
+        await act(async () => {
+            Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+                .find((item) => item.textContent?.trim() === "自由创作")!
+                .click();
+        });
+        const query = new URL(route, "http://localhost").searchParams;
+        const copied = sessions.peekEcommerceWorkspace(scope)!;
+        expect(query.get("detailMode")).toBe("free");
+        expect(query.get("new")).toBe(copied.sessionId);
+        expect(copied.sessionId).not.toBe(original.sessionId);
+        expect(copied.draft).toMatchObject({ imageType: "detail", count: 9, productName: original.draft.productName, references: original.draft.references });
+        expect(copied.plan).toBeNull();
+        expect(copied.project).toBeNull();
+        const seedKey = `ecommerce-detail-product:${copied.sessionId}:user:${scope}`;
+        expect(localForageValues.has(seedKey)).toBe(true);
+        await press("保存草稿");
+        expect(new URL(route, "http://localhost").searchParams.get("project")).toBeTruthy();
+        expect(localForageValues.has(seedKey)).toBe(false);
         expect(paidSubmissions).toHaveLength(0);
     });
     test("整块输入区可点击编辑，示例有预览，多张商品图横向列出", async () => {
@@ -1946,6 +1976,31 @@ describe("真实电商页面生命周期", () => {
         expect(productInput()?.value).toBe("服务器上的最新商品");
         expect(planningProgress()).not.toBeNull();
         expect(sessions.peekEcommerceWorkspace(scope)?.draft.planningTaskId).toBe(task.id);
+        expect(paidSubmissions).toHaveLength(0);
+    });
+
+    test("参考项目从历史及旧格式直链均直接打开工作台", async () => {
+        spyOn(detailEntry, "ReferenceDetailEntry").mockImplementation(() => React.createElement("div", { "data-reference-entry": true }));
+        const saved = project({ ...draft, typeOptions: { detailCreationMode: "reference" } });
+        projects.set(saved.id, saved);
+        await render(`/ecommerce?new=${crypto.randomUUID()}`);
+        await press("历史项目");
+        await act(async () => {
+            document.querySelector<HTMLButtonElement>(".ecommerce-project-card")!.click();
+        });
+        expect(new URL(route, "http://localhost").searchParams.get("project")).toBe(saved.id);
+        expect(host.querySelector("[data-reference-entry]")).not.toBeNull();
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => {
+            navigate("/other");
+        });
+        await act(async () => {
+            navigate(`/ecommerce?project=${saved.id}`);
+        });
+        expect(new URL(route, "http://localhost").searchParams.get("detailMode")).toBe("reference");
+        expect(new URL(route, "http://localhost").searchParams.get("project")).toBe(saved.id);
+        expect(host.querySelector("[data-reference-entry]")).not.toBeNull();
+        expect(saveBodies).toHaveLength(0);
         expect(paidSubmissions).toHaveLength(0);
     });
 

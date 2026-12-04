@@ -24,7 +24,7 @@ func newSubscriptionBillingRepository(t *testing.T) (*Repository, *gorm.DB) {
 	if err := db.AutoMigrate(
 		&model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.ApiCallLog{},
 		&model.SubscriptionPlan{}, &model.SubscriptionPlanSpec{}, &model.UserSubscription{}, &model.SubscriptionQuotaGrant{}, &model.SubscriptionQuotaAllocation{},
-		&model.PaymentOrder{}, &model.RedeemBatch{}, &model.RedeemCode{}, &model.Task{},
+		&model.PaymentOrder{}, &model.RedeemBatch{}, &model.RedeemCode{}, &model.Task{}, &model.LogicalModel{}, &model.ChannelModel{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +78,29 @@ func grantUsedFor(t *testing.T, db *gorm.DB, subscriptionID string, periodType m
 		t.Fatal(err)
 	}
 	return grant.UsedMicrocredits
+}
+
+func TestGroupFreeImagePreservesSubscriptionQuota(t *testing.T) {
+	repo, db := newSubscriptionBillingRepository(t)
+	plan, sub := seedPlanWithQuota(t, db)
+	ensureGrantsForTest(t, repo, db, plan, sub)
+	order := model.BillingOrder{ID: "free-order", UserID: sub.UserID, IdempotencyKey: "free-image", Capability: "image", BillingMode: "fixed_request", GroupFreeImage: true, Status: model.BillingStatusReserved}
+	task := model.Task{ID: "free-task", UserID: sub.UserID, Status: model.TaskStatusQueued}
+	if err := repo.CreateTaskWithCreditReservation(&task, &order, 5, DefaultAgentMaxRunsPerUser, &PlanQuotaDirective{SubscriptionID: sub.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SettleBillingOrder(order.ID, "free-request"); err != nil {
+		t.Fatal(err)
+	}
+	for _, period := range []model.QuotaPeriodType{model.QuotaPeriodTypeDaily, model.QuotaPeriodTypeMonthly} {
+		if used := grantUsedFor(t, db, sub.ID, period); used != 0 {
+			t.Fatalf("%s used %d", period, used)
+		}
+	}
+	var allocations int64
+	if err := db.Model(&model.SubscriptionQuotaAllocation{}).Count(&allocations).Error; err != nil || allocations != 0 {
+		t.Fatalf("allocations=%d err=%v", allocations, err)
+	}
 }
 
 // 套餐额度充足：预留全部走套餐（P = 总额），账户零变动，不写账户流水。

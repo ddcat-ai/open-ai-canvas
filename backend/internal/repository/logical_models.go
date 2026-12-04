@@ -320,7 +320,7 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		}
 		nextReserved := reserved
 		if replacement != nil {
-			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.AmountMicrocredits <= 0 {
+			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.GroupFreeImage != order.GroupFreeImage || replacement.AmountMicrocredits < 0 || (replacement.AmountMicrocredits == 0 && !order.GroupFreeImage) {
 				return ErrBillingStateConflict
 			}
 			// The new supplier price cannot expand the user's original authorization.
@@ -372,7 +372,10 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			updates["plan_reserved_microcredits"] = order.PlanReservedMicrocredits
 			if walletDelta != 0 {
 				oldWalletReserved := reserved - planReserved
-				account, resDelta, newRes, err := adjustOrderReservation(tx, order, wallet, oldWalletReserved, oldWalletReserved+walletDelta)
+				if wallet.ReservedMicrocredits < oldWalletReserved {
+					return errReservedInconsistent
+				}
+				account, err := moveWalletReservation(tx, order, walletDelta)
 				if err != nil {
 					return err
 				}
@@ -383,15 +386,13 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				if err := tx.Create(&model.CreditLedgerEntry{
 					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
 					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-					AvailableDeltaMicrocredits: -resDelta.General, ReservedDeltaMicrocredits: resDelta.General,
+					AvailableDeltaMicrocredits: -walletDelta, ReservedDeltaMicrocredits: walletDelta,
 					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
 					Note: "备用供应线路预留调整",
 				}).Error; err != nil {
 					return err
 				}
-				updates["image_reserved_microcredits"] = newRes.Image
-				updates["video_reserved_microcredits"] = newRes.Video
 			}
 		}
 		billingUpdated := tx.Model(&model.BillingOrder{}).

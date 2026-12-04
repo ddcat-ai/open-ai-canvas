@@ -231,6 +231,9 @@ func PlatformGuideFor(platformID string) PlatformGuide {
 // It mirrors the web's commercePlatformListingMain: a main image, or a single
 // image whose purpose is a main image, on a listing-family platform.
 func ListingMainImage(platformID, imageType, purpose string) bool {
+	if purpose == PromotionalImagePurpose {
+		return false
+	}
 	if p, ok := PlatformKnowledgeFor(platformID); ok {
 		return p.WhiteMain && (imageType == "main" || (imageType == "single" && strings.Contains(purpose, "主图")))
 	}

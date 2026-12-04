@@ -55,30 +55,30 @@ func settleImageBillingOrder(tx *gorm.DB, order model.BillingOrder, providerRequ
 	if actual > reserved || (billingChargeLimitApplies(order) && actual > order.ChargeLimitMicrocredits) || int64(len(order.ImageUsage.Outputs)) > order.ImageMaxOutputImages || order.ImageUsage.InputImages > order.ImageInputImages {
 		return errors.New("图片实际费用或用量超过本次预留上限，需人工核对")
 	}
-	settlement, planConsumed, err := settlePlanAndOrderPools(tx, order, actual, false, false, "预留积分不足以完成图片结算")
+	settlement, planConsumed, err := settlePlanAndWallet(tx, order, actual, false, false, "预留积分不足以完成图片结算")
 	if err != nil {
 		return err
 	}
 	account := settlement.Account
 	now := time.Now()
-	updates := map[string]any{"status": model.BillingStatusSettled, "quantity": len(order.ImageUsage.Outputs), "actual_amount_microcredits": actual, "uncapped_amount_microcredits": actual, "refunded_amount_microcredits": reserved - actual, "plan_consumed_microcredits": planConsumed, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now}
+	updates := map[string]any{"status": model.BillingStatusSettled, "quantity": len(order.ImageUsage.Outputs), "actual_amount_microcredits": actual, "uncapped_amount_microcredits": actual, "refunded_amount_microcredits": reserved - actual, "plan_consumed_microcredits": planConsumed, "settled_at": &now, "updated_at": now}
 	if providerRequestID != "" {
 		updates["provider_request_id"] = providerRequestID
 	}
 	if err := updateBillingOrderState(tx, order, updates); err != nil {
 		return err
 	}
-	if settlement.Actual.total() > 0 || settlement.OrderReserved.total() > 0 || order.PlanReservedMicrocredits == 0 {
+	if settlement.Actual > 0 || settlement.OrderReserved > 0 || order.PlanReservedMicrocredits == 0 {
 		if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-			Type: model.CreditLedgerConsume, AmountMicrocredits: -settlement.Actual.total(), ReservedDeltaMicrocredits: -settlement.OrderReserved.General,
+			Type: model.CreditLedgerConsume, AmountMicrocredits: -settlement.Actual, ReservedDeltaMicrocredits: -settlement.OrderReserved,
 			AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID,
 			Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: "图片按实际输入张数及逐张输出像素结算"}).Error; err != nil {
 			return err
 		}
 	}
-	if settlement.TotalRefund > 0 {
+	if settlement.Refund > 0 {
 		return tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-			Type: model.CreditLedgerRefund, AmountMicrocredits: settlement.TotalRefund, AvailableDeltaMicrocredits: settlement.Refund.General,
+			Type: model.CreditLedgerRefund, AmountMicrocredits: settlement.Refund, AvailableDeltaMicrocredits: settlement.Refund,
 			AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID,
 			Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: "图片实际费用低于预留，差额退回"}).Error
 	}

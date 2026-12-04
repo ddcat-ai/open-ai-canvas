@@ -291,7 +291,7 @@ func (s *Service) ecommerceAgentOrder(userID, runID, key string, req ecommerceag
 	if err != nil {
 		return nil, 0, err
 	}
-	if order.BillingMode != "fixed_request" || order.AmountMicrocredits <= 0 {
+	if order.BillingMode != "fixed_request" || (order.AmountMicrocredits == 0 && !order.GroupFreeImage) {
 		return nil, 0, ecommerceErr("INVALID_INPUT", "电商图像模型须配置单次固定积分价格")
 	}
 	unit := order.AmountMicrocredits

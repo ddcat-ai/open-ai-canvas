@@ -18,7 +18,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { dramaSegmentQuoteMissing, dramaSegmentVideoRequirements, dramaVideoOptionFor, SEGMENT_NO_QUOTE_HINT } from "./segment-quote";
 
 import { CAST_KIND_LABEL, formatCredits, mediaBusy, MediaThumb } from "../drama-shared";
-import { promptReady, secondsLabel, segmentCutDurationLabel, SegmentStatus, SegmentVideo, videoWaitLabel } from "./segment-parts";
+import { promptReady, secondsLabel, segmentCutDurationLabel, segmentVideoFailureLabel, SegmentStatus, SegmentVideo, videoWaitLabel } from "./segment-parts";
 import { DramaTakeList, shortModelName } from "./take-list";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { buildDramaPromptReferences, DRAMA_ASSET_KIND_LABEL, DRAMA_IMAGE_REFERENCE_TOKEN } from "@/lib/drama/asset-references";
@@ -256,16 +256,16 @@ export function SegmentDialog({
                                     </Button>
                                 </div>
                             ) : null}
-                            {segment.videoStatus === "failed" && segment.videoError ? (
+                            {segment.videoStatus === "failed" && (segment.videoError || segment.videoReprocessable) ? (
                                 <div className="drama-sd-error">
-                                    <strong>{segment.videoReprocessable ? "视频已生成，后处理失败" : "视频生成失败"}</strong>
+                                    <strong>{segmentVideoFailureLabel(segment)}</strong>
                                     <span>{segment.videoError}</span>
                                     {segment.videoReprocessable ? (
                                         <>
-                                            <span>重新处理只针对这条已生成的视频，不会重新生成或扣费。</span>
+                                            <span>系统会沿用原任务查询或保存视频。</span>
                                             <div className="drama-sd-error-actions">
                                                 <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={reprocessing} disabled={busy} onClick={() => onReprocess(segment)}>
-                                                    重新处理视频
+                                                    {segment.videoJob?.videoRecoveryStage ? "重试同步" : "重新处理视频"}
                                                 </Button>
                                             </div>
                                         </>
@@ -347,15 +347,18 @@ function SegmentToolbar({
     const writingNow = segment.promptStatus === "queued" || segment.promptStatus === "running";
     const sent = [segment.request.header, segment.videoPrompt.trim()].filter(Boolean).join("\n\n");
     const unsupportedNumbers = segment.request.referenceAttachmentsOnly && referenceUsage(segment.videoPrompt, 0).unknown.length > 0;
-    const generateLabel = running
-        ? segment.videoStatus === "queued" && segment.videoWait
-            ? videoWaitLabel(segment.videoWait)
-            : segment.request.firstFramePending
-              ? `排队中 · 等第 ${segment.index} 段`
-              : "视频生成中"
-        : segment.videoResourceId && segment.videoStatus !== ""
-          ? "重新生成视频"
-          : "生成本段视频";
+    const generateLabel =
+        running && segment.videoJob?.videoRecoveryStage
+            ? "找回视频中"
+            : running
+              ? segment.videoStatus === "queued" && segment.videoWait
+                  ? videoWaitLabel(segment.videoWait)
+                  : segment.request.firstFramePending
+                    ? `排队中 · 等第 ${segment.index} 段`
+                    : "视频生成中"
+              : segment.videoReprocessable || (segment.videoResourceId && segment.videoStatus !== "")
+                ? "重新生成视频"
+                : "生成本段视频";
     return (
         <section className="drama-sdx-toolbar" aria-label="生成设置">
             <div className="drama-sdx-toolbar-row">

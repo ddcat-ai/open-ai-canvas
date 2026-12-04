@@ -52,7 +52,17 @@ type Brief struct {
 	TextOnImage string   `json:"textOnImage"`
 	// SellingPoints are short visible selling points observed by the fast
 	// directions stage; planning turns them into copy when the user wrote none.
-	SellingPoints []string `json:"sellingPoints,omitempty"`
+	SellingPoints   []string         `json:"sellingPoints,omitempty"`
+	ProductIdentity *ProductIdentity `json:"productIdentity,omitempty"`
+}
+
+type ProductIdentity struct {
+	BrandZh      string   `json:"brandZh,omitempty"`
+	BrandEn      string   `json:"brandEn,omitempty"`
+	LogoStyle    string   `json:"logoStyle,omitempty"`
+	Department   string   `json:"department,omitempty"`
+	ProductName  string   `json:"productName,omitempty"`
+	PrintedSpecs []string `json:"printedSpecs,omitempty"`
 }
 type Recommendation struct {
 	ID            string        `json:"id"`

@@ -1,9 +1,10 @@
 import { hasSkillLibraryAccess } from "@/lib/skill-access";
-import { http } from "@/services/api/request";
+import { ApiError, http } from "@/services/api/request";
 
 export type EcommerceReferenceRole = "primary" | "detail" | "sku" | "style" | "logo" | "package" | "competitor" | "model";
 export type EcommerceReference = { resourceId: string; role: EcommerceReferenceRole; name?: string; catalogId?: string; width?: number; height?: number };
 export type EcommerceReferenceMode = "product" | "style" | "detail";
+export type EcommerceLayoutObservation = { resourceId: string; layout: string; visual: string };
 export type EcommerceReferenceScreen = {
     sourceResourceId: string;
     screenIndex: number;
@@ -12,7 +13,9 @@ export type EcommerceReferenceScreen = {
     content: string;
     layout: string;
     visual: string;
+    productView?: "whole" | "detail" | "supporting" | "none";
     sourceCopy?: string;
+    bottomJoin?: string;
     resourceId?: string;
 };
 export type EcommerceSku = { id: string; name: string; color: string; spec: string; packaging: string; claims: string; price: string; resourceId?: string; count: number };
@@ -32,6 +35,10 @@ export const defaultEcommerceCreativeOptions: EcommerceCreativeOptions = {
     informationDensity: "balanced",
     layoutStyle: "auto",
 };
+export type EcommercePackageProduct = Pick<EcommerceDraft, "productName" | "category" | "brand" | "materials" | "specifications" | "packaging" | "audience" | "scene" | "claims"> & { style: string };
+export type EcommercePackageSlot = { kind: "main" | "detail"; ratio: string; title?: string; description?: string };
+export type EcommercePackageRecognition = { product: EcommercePackageProduct; outline: { title: string; description: string }[] };
+
 export type EcommerceDraft = {
     productName: string;
     category: string;
@@ -42,6 +49,7 @@ export type EcommerceDraft = {
     colors: string;
     specifications: string;
     packaging: string;
+    productVisualStyle?: string;
     dimensions: string;
     audience: string;
     scene: string;
@@ -51,6 +59,8 @@ export type EcommerceDraft = {
     region: string;
     imageType: string;
     count: number;
+    /** 详情长图按实际屏数生成时为 0，自定义时为所选张数。 */
+    detailScreenCount?: number;
     language: string;
     noText: boolean;
     agentModel: string;
@@ -69,6 +79,7 @@ export type EcommerceDraft = {
     layoutReferences?: EcommerceReference[];
     skus: EcommerceSku[];
     typeOptions?: Record<string, string>;
+    autoPackage?: { slots: EcommercePackageSlot[] };
     creativeOptions?: EcommerceCreativeOptions;
     cloneOptions?: { copyMode: string; ratioMode: string };
     referenceMode?: EcommerceReferenceMode;
@@ -76,6 +87,14 @@ export type EcommerceDraft = {
     creativeRecommendationId?: string;
     creativeDirectionId?: string;
     layoutReferenceId?: string;
+    execution?: {
+        id: string;
+        status: "queued" | "running" | "awaiting_confirmation" | "failed" | "completed" | "partial_success";
+        stage?: string;
+        startedAt?: string;
+        error?: string;
+        planningTaskId?: string;
+    };
 };
 export type EcommercePlanImage = {
     id: string;
@@ -105,6 +124,7 @@ export type EcommercePlanImage = {
     resourceId?: string;
     deliveryStatus?: "pending" | "delivered";
     referenceScreen?: EcommerceReferenceScreen;
+    layoutReferenceId?: string;
     sourceDraft?: EcommerceDraft;
     /** Set only on images read from an archived round; edits must patch that round. */
     roundId?: string;
@@ -118,6 +138,7 @@ export type EcommercePlan = {
     images: EcommercePlanImage[];
     inputSignature?: string;
     referenceSummary?: string;
+    referenceObservations?: EcommerceLayoutObservation[];
     previousImages?: EcommercePlanImage[];
 };
 /** Reviewable execution details of a recommended style; absent on older recommendations. */
@@ -150,8 +171,29 @@ export type EcommerceCreativeDirectionsResponse = {
 export type EcommerceCreativeDirectionSelection = { recommendationId: string; directionId: string; status: string; planningContext?: Record<string, unknown>; direction?: EcommerceCreativeDirection };
 /** The user's own wording of the confirmed style; sent only when it differs from the stored one. */
 export type EcommerceStyleRewrite = { name: string; description: string };
+
+export type EcommerceExecutionRequest = {
+    id: string;
+    projectId?: string;
+    revision?: number;
+    autoGenerate?: boolean;
+    progressive?: boolean;
+    draft: EcommerceDraft;
+    prompt: string;
+    inputSignature: string;
+    referenceImages: Array<{ id: string; name?: string; type: "image/*"; dataUrl: ""; storageKey: string }>;
+    image: {
+        kind: "image";
+        model: string;
+        logicalModelId?: string;
+        channelId?: string;
+        parameters: Record<string, unknown>;
+        references: Array<{ resourceId: string; kind: "image"; role: "reference" }>;
+    };
+};
 export type EcommerceProject = {
     id: string;
+    userId?: string;
     name: string;
     status: string;
     revision: number;
@@ -239,6 +281,25 @@ export function projectPlan(project: EcommerceProject): EcommercePlan | null {
         return null;
     }
 }
+export async function startEcommercePackageExecution(input: EcommerceExecutionRequest) {
+    try {
+        return await http.post<EcommerceProject>("/ecommerce/executions/auto-package", input);
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 404 && !input.projectId) {
+            throw new ApiError("自动套餐服务暂不可用，恢复连接后会继续提交。", { status: 404, retryable: true, cause: error });
+        }
+        throw error;
+    }
+}
+
+export function confirmEcommerceExecution(projectId: string, decision: "exclude" | "approve") {
+    return http.post<EcommerceProject>(`/ecommerce/projects/${encodeURIComponent(projectId)}/execution/confirm`, { decision });
+}
+
+export function retryEcommerceExecution(projectId: string, taskId?: string) {
+    return http.post<EcommerceProject>(`/ecommerce/projects/${encodeURIComponent(projectId)}/execution/retry`, {}, { params: { taskId } });
+}
+
 export function listEcommerceProjects() {
     return http.get<{ projects: EcommerceProject[] }>("/ecommerce/projects").then(({ projects }) => projects || []);
 }

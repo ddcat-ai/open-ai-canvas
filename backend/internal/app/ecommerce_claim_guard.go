@@ -213,12 +213,16 @@ const ecommerceUnverifiedClaimMarker = "以下商品主张未经核实"
 // phrase. The removed claims are listed after the marker so the image model
 // does not draw them. It returns the removed claims.
 func groundEcommercePageClaims(draft EcommerceDraft, plan model.EcommercePlan, page *model.EcommercePlanTask, index int) []string {
+	return removeEcommercePageClaims(draft, plan, page, index, true)
+}
+
+func removeEcommercePageClaims(draft EcommerceDraft, plan model.EcommercePlan, page *model.EcommercePlanTask, index int, hardOnly bool) []string {
 	removed := []string{}
 	if at := strings.Index(page.Prompt, ecommerceUnverifiedClaimMarker); at >= 0 {
 		page.Prompt = strings.TrimSpace(page.Prompt[:at])
 	}
 	for attempts := 0; attempts < 40; attempts++ {
-		found, ok := findEcommerceClaim(draft, plan, *page, index, true)
+		found, ok := findEcommerceClaim(draft, plan, *page, index, hardOnly)
 		if !ok {
 			break
 		}

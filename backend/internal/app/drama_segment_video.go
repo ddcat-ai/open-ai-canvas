@@ -20,6 +20,7 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/repository"
 )
 
 const dramaTailReferenceHeader = "以上一段尾帧作为本段的开场参考。"
@@ -783,23 +784,25 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 	return err
 }
 
-// dramaVideoJobReplayable 表示段视频作业的生成任务已成功，只是结果回写（如抽尾帧）失败；
-// 重新处理会重放同一任务结果，不再提交模型。
-func dramaVideoJobReplayable(job model.DramaJob) bool {
-	if job.Kind != model.DramaJobSegmentVideo || job.Status != model.DramaJobFailed || job.TaskID == "" {
-		return false
+// 已记录失败的原任务可能在稍后找回成功，重放时以任务当前结果为准。
+func (s *Service) dramaVideoManualRecovery(job model.DramaJob, revision int64, resourceID string, task *model.Task) (bool, string) {
+	var payload dramaRevisionPayload
+	if job.Status != model.DramaJobFailed || task == nil || task.ID != job.TaskID || json.Unmarshal([]byte(job.PayloadJSON), &payload) != nil || payload.Revision != revision {
+		return false, ""
 	}
-	var attempts []DramaJobAttempt
-	_ = json.Unmarshal([]byte(job.AttemptsJSON), &attempts)
-	for _, attempt := range attempts {
-		if attempt.TaskID == job.TaskID && attempt.Status == string(model.TaskStatusSucceeded) {
-			return true
-		}
+	if task.Status == model.TaskStatusSucceeded {
+		return resourceID != "" && resourceID == dramaTaskResource(task), ""
 	}
-	return false
+	if !s.canRecoverDramaSegmentTask(task, true) {
+		return false, ""
+	}
+	if task.MediaRecoveryJSON != "" {
+		return true, "syncing"
+	}
+	return true, "confirming"
 }
 
-// ReprocessDramaSegmentVideo 重新处理一段已生成、但后处理失败的视频：只重放原任务结果，不重新生成、不重复扣费。
+// ReprocessDramaSegmentVideo 继续查询原单、保存视频或重放原任务的结果回写。
 func (s *Service) ReprocessDramaSegmentVideo(userID, projectID, episodeID string, index int) (map[string]any, error) {
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
@@ -823,32 +826,65 @@ func (s *Service) ReprocessDramaSegmentVideo(userID, projectID, episodeID string
 	if segment == nil {
 		return nil, BadAuthRequest("剧情段不存在")
 	}
-	if segment.VideoStatus != model.DramaMediaFailed || segment.VideoResourceID == "" {
+	if segment.VideoStatus != model.DramaMediaFailed {
 		return nil, BadAuthRequest("本段没有需要重新处理的视频")
 	}
-	jobs, err := s.repo.RecentDramaSegmentJobs(project.ID, episode.ID)
+	err = s.repo.Transaction(func(tx *repository.Repository) error {
+		job, err := tx.LatestSegmentVideoJob(segment)
+		if err != nil {
+			return err
+		}
+		recovered, _, err := s.retryDramaVideoJob(tx, userID, segment, job)
+		if err == nil && !recovered {
+			return repository.ErrDramaJobChanged
+		}
+		return err
+	})
+	if errors.Is(err, repository.ErrDramaJobChanged) || errors.Is(err, repository.ErrTaskStateConflict) {
+		return nil, BadAuthRequest("本段视频当前无法继续同步，请刷新后重试")
+	}
 	if err != nil {
 		return nil, err
 	}
-	for _, job := range jobs {
-		if job.Kind != model.DramaJobSegmentVideo || job.ShotID != segment.ID {
-			continue
-		}
-		// 只看最近一次视频作业：更早的结果已被后续生成取代，不能拿来重放。
-		if !dramaVideoJobReplayable(job) {
-			break
-		}
-		reopened, err := s.repo.ReopenDramaSegmentVideoJob(job.ID, segment.ID)
-		if err != nil {
-			return nil, err
-		}
-		if !reopened {
-			break
-		}
-		s.wakeDramaScheduler()
-		return map[string]any{"reprocessing": true}, nil
+	s.wakeTaskDispatcher()
+	s.wakeDramaScheduler()
+	return map[string]any{"reprocessing": true}, nil
+}
+
+// retryDramaVideoJob also reports whether a bulk retry may queue fresh generation.
+// A cooldown, refund, or exhausted original lookup must retain the failed slot.
+func (s *Service) retryDramaVideoJob(tx *repository.Repository, userID string, segment *model.DramaSegment, job *model.DramaJob) (recovered, canGenerate bool, err error) {
+	if job == nil || job.TaskID == "" {
+		return false, segment.VideoResourceID == "" && (job == nil || job.Status == model.DramaJobFailed), nil
 	}
-	return nil, BadAuthRequest("找不到可重新处理的视频结果，请重新生成本段视频")
+	var payload dramaRevisionPayload
+	if job.Status != model.DramaJobFailed || json.Unmarshal([]byte(job.PayloadJSON), &payload) != nil || payload.Revision != segment.Revision {
+		return false, false, nil
+	}
+	tasks, err := tx.DramaVideoRecoveryTasks(userID, segment.ProjectID, []string{job.TaskID})
+	if err != nil || tasks[job.TaskID] == nil {
+		return false, false, err
+	}
+	task := tasks[job.TaskID]
+	switch task.Status {
+	case model.TaskStatusSucceeded:
+		if segment.VideoResourceID == "" || dramaTaskResource(task) != segment.VideoResourceID {
+			return false, false, nil
+		}
+	case model.TaskStatusFailed:
+		queued, err := s.requeueDramaSegmentRecovery(tx, task, true)
+		if err != nil {
+			return false, false, err
+		}
+		if !queued {
+			known, err := s.dramaSegmentHasOriginalRecord(tx, task)
+			return false, !known && segment.VideoResourceID == "", err
+		}
+	default:
+		return false, false, nil
+	}
+	err = tx.RestoreDramaSegmentJob(job, segment.Revision)
+	return err == nil, false, err
 }
 
 // dramaTailDownloadTimeout 是抽尾帧前读取段视频的上限；超时转为可重新处理的失败，而不是一直“生成中”。

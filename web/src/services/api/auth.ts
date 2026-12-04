@@ -47,10 +47,6 @@ export type LocalUser = {
 export type AdminUser = LocalUser & {
     availableMicrocredits: number;
     reservedMicrocredits: number;
-    imageAvailableMicrocredits?: number;
-    imageReservedMicrocredits?: number;
-    videoAvailableMicrocredits?: number;
-    videoReservedMicrocredits?: number;
     /** 仅用户列表返回：累计充值到账积分与累计已结算消耗。 */
     rechargedMicrocredits?: number;
     consumedMicrocredits?: number;
@@ -183,10 +179,6 @@ export type AdminUserDetail = {
         userId: string;
         availableMicrocredits: number;
         reservedMicrocredits: number;
-        imageAvailableMicrocredits?: number;
-        imageReservedMicrocredits?: number;
-        videoAvailableMicrocredits?: number;
-        videoReservedMicrocredits?: number;
         version: number;
     };
     counts: { ledgerEntries: number; tasks: number; apiCalls: number; auditEvents: number; rechargeMicrocredits: number; checkinMicrocredits: number };

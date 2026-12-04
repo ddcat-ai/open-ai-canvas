@@ -56,6 +56,7 @@ func TestPostgresConcurrentSubscriptionReservationAndWalletHistory(t *testing.T)
 	defer sqlDB.Close()
 	if err := db.AutoMigrate(
 		&model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.PaymentOrder{},
+		&model.Task{}, &model.LogicalModel{}, &model.ChannelModel{},
 		&model.SubscriptionPlan{}, &model.SubscriptionPlanSpec{}, &model.UserSubscription{},
 		&model.SubscriptionQuotaGrant{}, &model.SubscriptionQuotaAllocation{},
 	); err != nil {

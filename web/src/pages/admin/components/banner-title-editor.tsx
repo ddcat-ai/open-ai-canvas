@@ -6,6 +6,8 @@ import { Eraser, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+    BannerAnnouncementCountdown,
+    bannerAnnouncementCountdownEnd,
     BannerAnnouncementLinkHint,
     BannerAnnouncementTitle,
     bannerAnnouncementBarStyle,
@@ -166,10 +168,25 @@ export function BannerTitleEditor({ value, onChange }: { value: BannerTitleRun[]
  * 前台效果预览：明暗两态各一条，按当前通知类型取各自主题下的真实底色。
  * 标题分段全部走前台同一份展示单元，因此预览即前台结果。
  */
-export function BannerNoticePreview({ runs, hasLink, noticeType }: { runs: BannerTitleRun[]; hasLink: boolean; noticeType: string }) {
+export function BannerNoticePreview({ runs, hasLink, noticeType, endsAt }: { runs: BannerTitleRun[]; hasLink: boolean; noticeType: string; endsAt?: string | null }) {
     const lightRef = useRef<HTMLDivElement | null>(null);
     const darkRef = useRef<HTMLDivElement | null>(null);
     const [backgrounds, setBackgrounds] = useState({ light: "", dark: "" });
+    const countdownEnd = bannerAnnouncementCountdownEnd(noticeType, endsAt);
+    const [now, setNow] = useState(Date.now);
+
+    useEffect(() => {
+        if (countdownEnd === null) return;
+        let timer: number;
+        const tick = () => {
+            const current = Date.now();
+            setNow(current);
+            const remaining = countdownEnd - current;
+            if (remaining > 0) timer = window.setTimeout(tick, remaining % 1000 || 1000);
+        };
+        tick();
+        return () => window.clearTimeout(timer);
+    }, [countdownEnd]);
 
     useEffect(() => {
         // 底色由类型决定，切换类型后需要重新解析两个预览容器里的实际取值。
@@ -195,10 +212,15 @@ export function BannerNoticePreview({ runs, hasLink, noticeType }: { runs: Banne
                             className={`relative flex min-h-10 w-full items-center justify-center px-4 py-2 text-white ${theme.className}`}
                             style={bannerAnnouncementBarStyle(noticeType)}
                         >
-                            <span className="flex w-full min-w-0 items-center justify-center gap-2 px-8">
-                                <span className="min-w-0 truncate font-semibold">
+                            <span className="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 sm:flex-nowrap sm:px-8">
+                                <span className="min-w-0 max-w-full truncate font-semibold">
                                     <BannerAnnouncementTitle runs={runs} fallbackText="通知标题预览" />
                                 </span>
+                                {countdownEnd !== null && countdownEnd <= now ? (
+                                    <span className="shrink-0 text-[var(--fs-label)] font-semibold">已结束</span>
+                                ) : (
+                                    <BannerAnnouncementCountdown noticeType={noticeType} endsAt={endsAt} now={now} />
+                                )}
                                 {hasLink ? <BannerAnnouncementLinkHint /> : null}
                             </span>
                             <X className="absolute right-4 size-3.5 shrink-0 text-white" aria-hidden="true" />

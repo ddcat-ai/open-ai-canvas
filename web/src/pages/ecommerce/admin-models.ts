@@ -39,7 +39,7 @@ export type CommerceAdminModels = {
  * choose the image model. When nothing is configured the first text model with
  * image input is used so a fresh deployment still works.
  */
-export function useCommerceAdminModels(config: AiConfig): CommerceAdminModels {
+export function useCommerceAdminModels(config: AiConfig, requireConfigured = false): CommerceAdminModels {
     const [setting, setSetting] = useState<CommerceAgentSetting | null>(null);
     const [loadError, setLoadError] = useState("");
     useEffect(() => {
@@ -58,7 +58,7 @@ export function useCommerceAdminModels(config: AiConfig): CommerceAdminModels {
     const textModels = useMemo(() => selectableModelsByCapability(config, "text"), [config]);
     return useMemo(() => {
         if (!setting) return { planningModel: "", visionModel: "", loaded: false, problem: loadError };
-        const fallback = textModels.find((value) => (modelCapabilityConfigFor(config, value).text?.references.maxImages || 0) > 0) || "";
+        const fallback = requireConfigured ? "" : textModels.find((value) => (modelCapabilityConfigFor(config, value).text?.references.maxImages || 0) > 0) || "";
         const planningModel = hasRef(setting) ? matchCommerceAdminModel(config, textModels, setting) : fallback;
         const visionModel = hasRef(setting.vision) ? matchCommerceAdminModel(config, textModels, setting.vision) : planningModel;
         const problem = !planningModel
@@ -69,5 +69,5 @@ export function useCommerceAdminModels(config: AiConfig): CommerceAdminModels {
               ? "后台指定的商品识别模型当前不可用，请联系管理员在「电商 Agent 配置」重新选择"
               : "";
         return { planningModel, visionModel, loaded: true, problem };
-    }, [setting, loadError, config, textModels]);
+    }, [setting, loadError, config, textModels, requireConfigured]);
 }

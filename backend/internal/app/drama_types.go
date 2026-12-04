@@ -609,6 +609,8 @@ type DramaJobView struct {
 	UpdatedAt        string `json:"updatedAt"`
 	// ProviderStage 是生成中任务的上游进度文案（如“候车 · 前面 3 条”），只在上游已接收任务时给出。
 	ProviderStage string `json:"providerStage,omitempty"`
+	// VideoRecoveryStage distinguishes checking the original request from saving a confirmed result.
+	VideoRecoveryStage string `json:"videoRecoveryStage,omitempty"`
 	// TaskStage 是任务当前阶段；TextChars 是流式文字任务已经输出的字符数。
 	TaskStage string `json:"taskStage,omitempty"`
 	Progress  int    `json:"progress,omitempty"`
@@ -731,7 +733,7 @@ type DramaSegmentView struct {
 	// VideoSeconds 优先取素材时长的向上取整秒数，生成结果缺少实长时取请求秒数。
 	VideoSeconds int    `json:"videoSeconds,omitempty"`
 	VideoError   string `json:"videoError,omitempty"`
-	// VideoReprocessable：视频已生成并入库，只是结果回写（如抽尾帧）失败；可重新处理已有视频，不重新生成。
+	// VideoReprocessable 表示用户可以继续查询原任务、保存已有视频或重新处理其尾帧。
 	VideoReprocessable bool             `json:"videoReprocessable,omitempty"`
 	VideoModel         DramaModelChoice `json:"videoModel"`
 	// ReferenceMode：auto 按本段镜头自动取参考图；custom 为用户指定的参考图。

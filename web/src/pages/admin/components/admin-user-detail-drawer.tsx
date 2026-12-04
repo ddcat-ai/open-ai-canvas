@@ -142,6 +142,7 @@ export function AdminUserDetailDrawer({ userId, onClose, previousUserId, nextUse
                                             entries={[
                                                 ["用户名", `@${detail.user.username}`],
                                                 ["邮箱", detail.user.email || "未填写"],
+                                                ["手机号", detail.user.phone || "未绑定"],
                                                 ["角色", <AdminFieldTag>{detail.user.role === "admin" ? "管理员" : "普通用户"}</AdminFieldTag>],
                                                 ["状态", <AdminStatusBadge label={detail.user.status === "active" ? "启用" : "停用"} tone={detail.user.status === "active" ? "success" : "neutral"} />],
                                                 ["注册时间", formatTime(detail.user.createdAt)],
@@ -151,10 +152,8 @@ export function AdminUserDetailDrawer({ userId, onClose, previousUserId, nextUse
                                         <AdminRecordFacts
                                             title="积分账户"
                                             entries={[
-                                                ["通用可用积分", formatCredits(detail.account.availableMicrocredits)],
-                                                ...((detail.account.imageAvailableMicrocredits || 0) > 0 ? [["仅限图片积分", formatCredits(detail.account.imageAvailableMicrocredits || 0)] as const] : []),
-                                                ...((detail.account.videoAvailableMicrocredits || 0) > 0 ? [["仅限视频积分", formatCredits(detail.account.videoAvailableMicrocredits || 0)] as const] : []),
-                                                ["冻结积分", formatCredits(detail.account.reservedMicrocredits + (detail.account.imageReservedMicrocredits || 0) + (detail.account.videoReservedMicrocredits || 0))],
+                                                ["可用积分", formatCredits(detail.account.availableMicrocredits)],
+                                                ["冻结积分", formatCredits(detail.account.reservedMicrocredits)],
                                                 ["累计充值积分", formatCredits(detail.counts.rechargeMicrocredits)],
                                                 ["累计签到积分", formatCredits(detail.counts.checkinMicrocredits)],
                                             ]}

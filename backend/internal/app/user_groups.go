@@ -44,8 +44,9 @@ type userGroupSnapshot struct {
 
 type resolvedUserGroup struct {
 	model.UserGroup
-	channels  map[string]bool
-	overrides map[string]model.UserGroupModelOverride
+	freeImagePromotion *model.UserGroupFreeImagePromotion
+	channels           map[string]bool
+	overrides          map[string]model.UserGroupModelOverride
 }
 
 // userGroupAccess 是一次请求的分组上下文。bypassVisibility 只放开渠道可见性（管理员和内部能力探测），
@@ -59,26 +60,28 @@ type userGroupAccess struct {
 // UserGroupView 是管理端分组读模型。
 type UserGroupView struct {
 	model.UserGroup
-	IsDefault      bool                           `json:"isDefault"`
-	ChannelIDs     []string                       `json:"channelIds"`
-	ModelOverrides []model.UserGroupModelOverride `json:"modelOverrides"`
-	UserCount      int64                          `json:"userCount"`
+	FreeImagePromotion *model.UserGroupFreeImagePromotion `json:"freeImagePromotion"`
+	IsDefault          bool                               `json:"isDefault"`
+	ChannelIDs         []string                           `json:"channelIds"`
+	ModelOverrides     []model.UserGroupModelOverride     `json:"modelOverrides"`
+	UserCount          int64                              `json:"userCount"`
 }
 
 // UserGroupRequest 是创建/更新分组的入参。编码创建后不可修改。
 type UserGroupRequest struct {
-	Code             string                         `json:"code"`
-	Name             string                         `json:"name"`
-	Description      string                         `json:"description"`
-	BadgeLabel       string                         `json:"badgeLabel"`
-	BadgeStyle       string                         `json:"badgeStyle"`
-	SortOrder        int                            `json:"sortOrder"`
-	RatioBasisPoints int64                          `json:"ratioBasisPoints"`
-	PointsPerUSD     int64                          `json:"pointsPerUsdMicrocredits"`
-	PointsPerCNY     int64                          `json:"pointsPerCnyMicrocredits"`
-	AllChannels      bool                           `json:"allChannels"`
-	ChannelIDs       []string                       `json:"channelIds"`
-	ModelOverrides   []model.UserGroupModelOverride `json:"modelOverrides"`
+	FreeImagePromotion json.RawMessage                `json:"freeImagePromotion,omitempty"`
+	Code               string                         `json:"code"`
+	Name               string                         `json:"name"`
+	Description        string                         `json:"description"`
+	BadgeLabel         string                         `json:"badgeLabel"`
+	BadgeStyle         string                         `json:"badgeStyle"`
+	SortOrder          int                            `json:"sortOrder"`
+	RatioBasisPoints   int64                          `json:"ratioBasisPoints"`
+	PointsPerUSD       int64                          `json:"pointsPerUsdMicrocredits"`
+	PointsPerCNY       int64                          `json:"pointsPerCnyMicrocredits"`
+	AllChannels        bool                           `json:"allChannels"`
+	ChannelIDs         []string                       `json:"channelIds"`
+	ModelOverrides     []model.UserGroupModelOverride `json:"modelOverrides"`
 }
 
 // PublicUserGroup 是用户端会话里的分组展示信息，不含渠道绑定。
@@ -134,7 +137,7 @@ func (s *Service) EnsureDefaultUserGroup() error {
 		RatioBasisPoints: 10_000, PointsPerUSD: defaultPointsPerUSDSeed, PointsPerCNY: defaultPointsPerCNYSeed,
 		AllChannels: true, ModelOverridesJSON: "[]",
 	}
-	if err := s.repo.SaveUserGroupWithChannels(group, nil, true); err != nil {
+	if err := s.repo.SaveUserGroupWithChannels(group, nil, true, false); err != nil {
 		return err
 	}
 	s.invalidateUserGroups()
@@ -155,6 +158,11 @@ func (s *Service) userGroupSnapshot() (*userGroupSnapshot, error) {
 		return snapshot, nil
 	}
 	s.userGroups.mu.RUnlock()
+	s.userGroups.mu.Lock()
+	defer s.userGroups.mu.Unlock()
+	if s.userGroups.snapshot != nil && time.Since(s.userGroups.at) < userGroupCacheTTL {
+		return s.userGroups.snapshot, nil
+	}
 	groups, err := s.repo.UserGroups()
 	if err != nil {
 		return nil, err
@@ -170,7 +178,9 @@ func (s *Service) userGroupSnapshot() (*userGroupSnapshot, error) {
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
-		resolved := &resolvedUserGroup{UserGroup: group, channels: map[string]bool{}, overrides: make(map[string]model.UserGroupModelOverride, len(overrides))}
+		// 损坏的活动不授予优惠，其余分组仍可正常使用。
+		promotion, _ := decodeFreeImagePromotion([]byte(group.FreeImagePromotionJSON))
+		resolved := &resolvedUserGroup{UserGroup: group, freeImagePromotion: promotion, channels: map[string]bool{}, overrides: make(map[string]model.UserGroupModelOverride, len(overrides))}
 		for _, item := range overrides {
 			resolved.overrides[item.ModelKey] = item
 		}
@@ -182,10 +192,8 @@ func (s *Service) userGroupSnapshot() (*userGroupSnapshot, error) {
 			group.channels[binding.ChannelID] = true
 		}
 	}
-	s.userGroups.mu.Lock()
 	s.userGroups.snapshot = snapshot
 	s.userGroups.at = time.Now()
-	s.userGroups.mu.Unlock()
 	return snapshot, nil
 }
 
@@ -446,7 +454,8 @@ func (s *Service) AdminUserGroups(actor *model.User) ([]UserGroupView, error) {
 		if channelIDs == nil {
 			channelIDs = []string{}
 		}
-		result = append(result, UserGroupView{UserGroup: group, IsDefault: group.Code == model.DefaultUserGroupCode, ChannelIDs: channelIDs, ModelOverrides: overrides, UserCount: count})
+		promotion, _ := decodeFreeImagePromotion([]byte(group.FreeImagePromotionJSON))
+		result = append(result, UserGroupView{UserGroup: group, FreeImagePromotion: promotion, IsDefault: group.Code == model.DefaultUserGroupCode, ChannelIDs: channelIDs, ModelOverrides: overrides, UserCount: count})
 	}
 	return result, nil
 }
@@ -469,7 +478,7 @@ func (s *Service) CreateUserGroup(actor *model.User, req UserGroupRequest) (*Use
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.SaveUserGroupWithChannels(group, channelIDs, true); err != nil {
+	if err := s.repo.SaveUserGroupWithChannels(group, channelIDs, true, false); err != nil {
 		return nil, err
 	}
 	s.invalidateUserGroups()
@@ -497,7 +506,7 @@ func (s *Service) UpdateUserGroup(actor *model.User, id string, req UserGroupReq
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.SaveUserGroupWithChannels(group, channelIDs, false); err != nil {
+	if err := s.repo.SaveUserGroupWithChannels(group, channelIDs, false, req.FreeImagePromotion == nil); err != nil {
 		return nil, err
 	}
 	s.invalidateUserGroups()
@@ -594,6 +603,12 @@ func (s *Service) applyUserGroupRequest(group *model.UserGroup, req UserGroupReq
 		}
 		sort.Strings(channelIDs)
 	}
+	if req.FreeImagePromotion != nil {
+		group.FreeImagePromotionJSON, err = s.encodeFreeImagePromotion(req.FreeImagePromotion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	group.Name = name
 	group.Description = description
 	group.BadgeLabel = badgeLabel
@@ -638,8 +653,10 @@ func normalizeUserGroupOverrides(items []model.UserGroupModelOverride) ([]model.
 }
 
 func userGroupAuditMetadata(group *model.UserGroup, channelIDs []string) map[string]any {
+	promotion, _ := decodeFreeImagePromotion([]byte(group.FreeImagePromotionJSON))
 	return map[string]any{
-		"code": group.Code, "ratioBasisPoints": group.RatioBasisPoints,
+		"freeImagePromotion": promotion,
+		"code":               group.Code, "ratioBasisPoints": group.RatioBasisPoints,
 		"pointsPerUsdMicrocredits": group.PointsPerUSD, "pointsPerCnyMicrocredits": group.PointsPerCNY,
 		"allChannels": group.AllChannels, "channelIds": channelIDs, "badgeStyle": group.BadgeStyle,
 	}
