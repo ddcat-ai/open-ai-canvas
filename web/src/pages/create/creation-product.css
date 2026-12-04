@@ -732,9 +732,13 @@ html:not(.dark) .creation-mode-pill-indicator {
     flex-shrink: 0;
 }
 .creation-mode-panel {
+    --creation-panel-min-height: 8.5rem;
     min-width: 0;
 }
 .creation-home .creation-mode-card .creation-chat-composer.is-empty {
+    display: flex;
+    flex-direction: column;
+    min-height: var(--creation-panel-min-height);
     border: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
@@ -742,6 +746,7 @@ html:not(.dark) .creation-mode-pill-indicator {
     overflow: visible;
 }
 .creation-home .creation-mode-card .creation-chat-composer.is-empty .creation-chat-writing-surface {
+    flex: 1 0 auto;
     grid-template-columns: minmax(0, 1fr);
     min-height: 84px;
     padding: 4px 4px 8px;
@@ -794,8 +799,8 @@ html:not(.dark) .creation-mode-pill-indicator {
 .creation-home .creation-mode-card .creation-model-picker.canvas-composer-model-picker {
     flex: 0 1 200px !important;
     width: auto !important;
-    min-width: 112px !important;
-    max-width: 210px !important;
+    min-width: min(112px, 100%) !important;
+    max-width: min(210px, 100%) !important;
     overflow: hidden;
     border: 0 !important;
     border-radius: 999px !important;
@@ -822,10 +827,12 @@ html:not(.dark) .creation-mode-pill-indicator {
 }
 .creation-agent-entry {
     display: grid;
+    min-height: var(--creation-panel-min-height);
     grid-template-columns: 76px minmax(0, 1fr);
+    align-content: center;
     align-items: center;
-    gap: 12px 20px;
-    padding: 14px 8px 8px;
+    gap: 8px 20px;
+    padding: 4px 8px;
     background: transparent;
     animation: product-card-enter var(--product-enter) var(--product-ease) backwards;
 }
@@ -1213,7 +1220,7 @@ html:not(.dark) .creation-bento-tile:hover {
     color: var(--user-accent);
 }
 .creation-agent-copy h2 {
-    margin: 4px 0 8px;
+    margin: 0 0 4px;
     font-size: 22px;
     font-weight: 600;
     color: var(--user-ink);
@@ -1235,6 +1242,31 @@ html:not(.dark) .creation-bento-tile:hover {
     color: var(--status-error);
     font-size: 12px;
     margin: 0;
+}
+.creation-chat-dock > .is-clear {
+    flex: none;
+    white-space: nowrap;
+}
+@container (max-width: 52rem) {
+    .creation-mode-panel {
+        --creation-panel-min-height: 11.5rem;
+    }
+    .creation-home .creation-mode-card .creation-chat-composer.is-empty .creation-chat-dock {
+        flex-wrap: wrap;
+    }
+    .creation-home .creation-mode-card .creation-chat-composer.is-empty .creation-chat-controls {
+        flex-basis: 100%;
+    }
+}
+@container (max-width: 38rem) {
+    .creation-mode-panel {
+        --creation-panel-min-height: 14rem;
+    }
+}
+@container (max-width: 24rem) {
+    .creation-mode-panel {
+        --creation-panel-min-height: 16.5rem;
+    }
 }
 .creation-home .creation-empty-composer[hidden] {
     display: none;
@@ -1414,8 +1446,7 @@ html:not(.dark) .creation-bento-tile:hover {
     }
     .creation-agent-entry {
         grid-template-columns: 1fr;
-        padding: 20px;
-        gap: 12px;
+        padding: 8px;
     }
     .creation-agent-orb {
         display: none;
