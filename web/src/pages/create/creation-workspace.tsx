@@ -403,6 +403,15 @@ export function CreationComposer(props: ComposerProps) {
     // 首页空态嵌在 CreationModeCard 里：外框、投影和悬停描边由卡片统一提供。指针高光也关掉，
     // 否则高光停在页签下沿，会把选中页签和内容面切成两块。
     const embedded = props.variant === "empty";
+    const clearButton =
+        props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
+            <Tooltip title="清空提示词和参考内容">
+                <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
+                    <Trash2 />
+                    <span>清空</span>
+                </button>
+            </Tooltip>
+        ) : null;
     const surface = (
         <SpotlightSurface
             className={`creation-chat-composer is-${props.variant}${referenceDragOver ? " is-reference-drag-over" : ""}`}
@@ -624,15 +633,9 @@ export function CreationComposer(props: ComposerProps) {
                             <ThinkingControl levels={props.textThinkingLevels} value={props.textThinkingRequest} resolvedLevel={props.textThinkingLevel} onChange={props.setTextThinkingLevel} disabled={interactionBusy} />
                         </>
                     ) : null}
-                    {props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
-                        <Tooltip title="清空提示词和参考内容">
-                            <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
-                                <Trash2 />
-                                <span>清空</span>
-                            </button>
-                        </Tooltip>
-                    ) : null}
+                    {!embedded && clearButton}
                 </div>
+                {embedded && clearButton}
                 <Button
                     type="text"
                     className={`creation-submit ${showCost ? "has-cost" : ""}`}
