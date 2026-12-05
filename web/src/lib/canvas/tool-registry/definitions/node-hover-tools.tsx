@@ -14,6 +14,7 @@ import {
     Maximize2,
     MessageSquare,
     Minus,
+    MonitorUp,
     Music2,
     Plus,
     RefreshCw,
@@ -37,6 +38,7 @@ import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { canRotateCanvasImage, currentImageRotation } from "@/lib/canvas/canvas-image-rotation";
 import { hasMediaVersionHistory, listMediaVersions } from "@/lib/canvas/canvas-media-versions";
 import { canRemakeCanvasVideo } from "@/lib/canvas/canvas-video-regeneration";
+import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 
 // 节点状态判定辅助函数——从 ToolContext 派生
 function isImage(ctx: ToolContext) {
@@ -123,6 +125,20 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         disabled: (ctx) => !ctx.node || !canRotateCanvasImage(ctx.node) || Boolean(ctx.rotatingImage) || !ctx.handlers.onNodeRotateImage || (rotation.direction === 0 && !currentImageRotation(ctx.node)?.quarterTurns),
         run: (ctx) => ctx.handlers.onNodeRotateImage?.(ctx.node!, rotation.direction),
     })),
+    {
+        id: "separateAudio",
+        toolbar: "node-hover",
+        category: "node-state",
+        label: "在本机分离人声和伴奏，保留原音频",
+        displayLabel: "人声 / 伴奏",
+        icon: <AudioLines className="size-3.5" />,
+        defaultVisible: true,
+        defaultOrder: 41,
+        nodeToolbar: { group: "process", order: 10, section: "音频处理", description: "本机分离，另存为新的音频节点" },
+        applicable: (ctx) => hasAudio(ctx) && Boolean(ctx.handlers.onNodeSeparateAudio),
+        disabled: (ctx) => Boolean(ctx.nodeMetadata?.locked || ctx.nodeMetadata?.fileUpload || ctx.nodeMetadata?.status === "loading"),
+        run: (ctx) => ctx.handlers.onNodeSeparateAudio?.(ctx.node!),
+    },
     // 基础工具组
     {
         id: "info",
@@ -195,6 +211,19 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
         disabled: (ctx) => ctx.extractingAudio || ctx.trimmingVideo,
         run: (ctx) => ctx.handlers.onNodeExtractAudioFromVideo(ctx.node!),
+    },
+    {
+        id: "upgradeVideoDraft",
+        toolbar: "node-hover",
+        category: "node-state",
+        label: (ctx) => (ctx.nodeMetadata?.videoDraftError ? "重试生成成片" : "生成成片"),
+        icon: <MonitorUp className="size-3.5" />,
+        defaultVisible: true,
+        defaultOrder: 8,
+        nodeToolbar: { group: "primary", order: 4, description: "使用当前样片生成成片" },
+        applicable: (ctx) => hasVideo(ctx) && ctx.nodeMetadata?.videoDraftStage === "draft_ready" && Boolean(ctx.nodeMetadata.videoDraftSourceTaskId?.trim() && ctx.handlers.onNodeUpgradeVideoDraft),
+        disabled: (ctx) => Boolean(ctx.nodeMetadata?.locked) || isCanvasNodeGenerating(ctx.node),
+        run: (ctx) => ctx.handlers.onNodeUpgradeVideoDraft?.(ctx.node!),
     },
     {
         id: "remakeVideo",

@@ -32,6 +32,72 @@ const { CanvasGestureRenderWindow } = await import("@/pages/canvas/canvas-gestur
 const { buildCanvasSpatialIndex, canvasNodeBounds } = await import("@/lib/canvas/canvas-spatial-index");
 const { CanvasNodeType } = await import("@/types/canvas");
 const noop = () => {};
+
+test("触摸拖动只接收所属指针，第二指取消拖动且不打开编辑面板", async () => {
+    const nodes: CanvasNodeData[] = [{ id: "touch", type: CanvasNodeType.Text, title: "文本", position: { x: 100, y: 100 }, width: 100, height: 80 }];
+    let written = nodes;
+    let opened = 0;
+    function Harness() {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const controller = useCanvasSelectionController({
+            containerRef,
+            nodesRef: useRef(nodes),
+            viewportRef: useRef({ x: 0, y: 0, k: 1 }),
+            selectedNodeIdsRef: useRef(new Set<string>()),
+            historyPausedRef: useRef(false),
+            screenToCanvas: (x, y) => ({ x, y }),
+            setNodes: (update) => {
+                written = typeof update === "function" ? update(nodes) : update;
+            },
+            setSelectedNodeIds: noop,
+            setSelectedConnectionId: noop,
+            cancelPendingConnectionCreate: noop,
+            onCanvasSelectionStart: noop,
+            onNodeInteractionStart: noop,
+            onNodeClick: () => {
+                opened++;
+            },
+            onDeselect: noop,
+        });
+        return (
+            <div ref={containerRef} data-canvas-viewport>
+                <div data-node-id="touch" onPointerDown={(event) => controller.handleNodeMouseDown(event, "touch")} />
+            </div>
+        );
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+        await act(async () => root.render(<Harness />));
+        const node = host.querySelector<HTMLElement>("[data-node-id]")!;
+        node.setPointerCapture = noop;
+        const pointer = (target: EventTarget, type: string, id: number, x: number, y: number) =>
+            act(async () => {
+                target.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerType: "touch", pointerId: id, isPrimary: id === 1, clientX: x, clientY: y }) as unknown as Event);
+                const pending = [...frames.values()];
+                frames.clear();
+                pending.forEach((callback) => callback(performance.now()));
+            });
+        await pointer(node, "pointerdown", 1, 110, 110);
+        const initialTranslate = node.style.translate;
+        await pointer(window, "pointermove", 2, 900, 900);
+        expect(node.style.translate).toBe(initialTranslate);
+        await pointer(window, "pointermove", 1, 150, 170);
+        await pointer(window, "pointerup", 1, 150, 170);
+        expect(written[0].position).toEqual({ x: 140, y: 160 });
+        expect(opened).toBe(0);
+        await pointer(node, "pointerdown", 1, 110, 110);
+        await pointer(window, "pointerdown", 2, 200, 200);
+        await pointer(window, "pointermove", 1, 700, 700);
+        expect(host.querySelector<HTMLElement>("[data-canvas-viewport]")!.dataset.canvasNodeDragging).toBeUndefined();
+        expect(opened).toBe(0);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        frames.clear();
+    }
+});
 // happy-dom 的 WheelEvent 未初始化 MouseEvent 坐标，显式补齐浏览器会提供的字段。
 function wheelAt(point: { x: number; y: number }, deltaY: number) {
     const event = new dom.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });

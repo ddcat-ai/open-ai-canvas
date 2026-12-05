@@ -376,7 +376,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
 
     if (!analysis) {
         return (
-            <WorkspacePage fluid scroll={false}>
+            <WorkspacePage fluid scroll={false} className="drama-create-page">
                 <div className="drama-root drama-compose-empty">
                     <header className="drama-compose-head">
                         <Link to="/projects">
@@ -471,7 +471,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     }
 
     return (
-        <WorkspacePage fluid scroll={false}>
+        <WorkspacePage fluid scroll={false} className="drama-create-page">
             <div className="drama-root drama-compose">
                 {/* 左：小说目录 */}
                 <aside className="drama-compose-novel">

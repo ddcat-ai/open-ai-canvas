@@ -11,7 +11,7 @@ import { UserGroupAvatarRing, UserGroupBadge } from "./user-group-badge";
 import "./workspace-account-card.css";
 
 /** 同一账户卡片用于顶部和侧栏；余额与退出均复用真实服务。 */
-export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () => void; onNavigate: () => void }) {
+export function WorkspaceAccountCard({ onWallet, onNavigate, onSpaceCredits }: { onWallet: () => void; onNavigate: () => void; onSpaceCredits?: () => void }) {
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const referralAvailable = useUserStore((state) => state.referralAvailable);
@@ -60,6 +60,13 @@ export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () =>
                         </span>
                         {balance === null ? <RefreshCw aria-hidden className={refreshing ? "motion-safe:animate-spin" : undefined} /> : <ChevronRight aria-hidden />}
                     </button>
+                    {onSpaceCredits ? (
+                        <button type="button" className="workspace-topbar-account-space-credits" onClick={onSpaceCredits}>
+                            <Coins aria-hidden />
+                            <span className="workspace-account-card-copy">查看各空间额度</span>
+                            <ChevronRight aria-hidden />
+                        </button>
+                    ) : null}
                 </div>
             ) : null}
             <nav className="workspace-account-card-actions" aria-label={t("shell.account.actions")}>

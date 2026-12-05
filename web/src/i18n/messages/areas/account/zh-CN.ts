@@ -126,7 +126,7 @@ export const zhCN = {
         oss: {
             loadFailed: "读取个人对象存储配置失败",
             loginRequired: "登录后可配置个人对象存储。",
-            s3NotAllowed: "平台管理员尚未允许个人 S3 兼容存储",
+            s3NotAllowed: "平台管理员尚未允许个人对象存储",
             enabledSuccess: "个人对象存储已启用，后续上传将优先使用该存储",
             disabledSuccess: "个人对象存储已停用，后续上传将使用平台存储",
             saveFailed: "保存个人对象存储配置失败",
@@ -271,8 +271,8 @@ export const zhCN = {
             kinds: {
                 credits: {
                     description: "用于模型生成、Agent 与工具调用，按实际用量扣减。",
-                    group: "积分套餐",
-                    empty: "暂未上架积分套餐",
+                    group: "加油包套餐",
+                    empty: "暂未上架加油包套餐",
                 },
                 storage: {
                     description: "扩充素材文件与 Agent 会话附件的总容量，支付后立即生效。",

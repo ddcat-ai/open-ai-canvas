@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 192" role="img" aria-labelledby="title desc">
+  <title id="title">应汐 AI</title>
+  <desc id="desc">应汐 AI 的渐变波纹标志与文字标识</desc>
+  <defs>
+    <linearGradient id="mark" x1="24" y1="24" x2="168" y2="168" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#6D5DFB"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="44" y1="116" x2="150" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D9F7FF"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="176" height="176" rx="52" fill="url(#mark)"/>
+  <path d="M42 108c17 24 42 36 68 29 20-5 33-18 42-36" fill="none" stroke="url(#wave)" stroke-linecap="round" stroke-width="14"/>
+  <path d="M52 83c14-22 38-34 61-29 15 3 28 12 37 25" fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-opacity=".72" stroke-width="10"/>
+  <path d="M137 43v25M124.5 55.5h25" stroke="#FFFFFF" stroke-linecap="round" stroke-width="8"/>
+
+  <text x="220" y="105" fill="#111827" font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="64" font-weight="700" letter-spacing="4">应汐</text>
+  <text x="406" y="104" fill="#4F46E5" font-family="Inter, Arial, sans-serif" font-size="46" font-weight="800" letter-spacing="2">AI</text>
+  <text x="224" y="143" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="600" letter-spacing="4">MODEL API</text>
+</svg>

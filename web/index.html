@@ -3,11 +3,27 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="description" content="AI 影视与短剧创作工作台" />
-        <!-- 不写内置品牌资源：首屏必须品牌中性，favicon 由 use-appearance-store 解析出外观后写入。
-             空 data URL 只是为了不让浏览器去请求 /favicon.ico（那会是一条 404）。 -->
-        <link rel="icon" href="data:," />
-        <title>正在加载</title>
+        <!-- 这一段由后端按后台「站点及外观」渲染后替换（见 backend/internal/handler/site_index.go）。
+             搜索引擎爬虫不执行前端 JS，所以标题、描述、OG、canonical 和图标必须出现在静态 HTML 里；
+             块内保留的是内置「影策」默认值，用于后端不可用或直接预览 dist 时的降级。 -->
+        <!--site-metadata:start-->
+        <meta name="description" content="影策，面向 AI 影视与短剧创作的工作台。" />
+        <meta name="robots" content="index,follow" />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="影策" />
+        <meta property="og:description" content="影策，面向 AI 影视与短剧创作的工作台。" />
+        <meta property="og:site_name" content="影策" />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:title" content="影策" />
+        <meta name="twitter:description" content="影策，面向 AI 影视与短剧创作的工作台。" />
+        <link rel="canonical" href="/" vite-ignore />
+        <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+        <link rel="icon" href="/favicon.ico" sizes="32x32" />
+        <link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16" />
+        <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <title>影策</title>
+        <!--site-metadata:end-->
         <style>
             /* Fix layer order before production chunks can register utilities ahead of base. */
             @layer theme, base, components, utilities;

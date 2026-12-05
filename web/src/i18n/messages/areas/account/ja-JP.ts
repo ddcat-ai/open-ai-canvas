@@ -128,7 +128,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         oss: {
             loadFailed: "個人オブジェクトストレージ設定の読み込みに失敗しました",
             loginRequired: "ログインすると個人オブジェクトストレージを設定できます。",
-            s3NotAllowed: "プラットフォーム管理者が個人の S3 互換ストレージを許可していません",
+            s3NotAllowed: "プラットフォーム管理者が個人オブジェクトストレージを許可していません",
             enabledSuccess: "個人オブジェクトストレージを有効にしました。今後のアップロードはこのストレージを優先します",
             disabledSuccess: "個人オブジェクトストレージを無効にしました。今後のアップロードはプラットフォームのストレージを使用します",
             saveFailed: "個人オブジェクトストレージ設定の保存に失敗しました",

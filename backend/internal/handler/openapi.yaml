@@ -46,6 +46,8 @@ tags:
     description: 灵感大厅上新（定时同步的上游中文提示词）
   - name: pose-library
     description: 站点姿势库：浏览、选用，管理员导入与图片同步
+  - name: discover
+    description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
   /teams:
     get:
@@ -209,9 +211,68 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /payments/orders:
+  /payments/membership:
     get:
-      summary: 当前用户的充值与扩容订单
+      summary: 查询本人当前与后续会员时段
+      responses:
+        "200": { description: "data 包含 salesEnabled、baseGroup、periods，每个时段含 productName、membershipGroup、startsAt、endsAt" }
+        "401": { $ref: "#/components/responses/Error" }
+  /admin/payments/membership/sales:
+    put:
+      tags: [admin]
+      summary: 切换会员销售
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        "200": { description: 已保存销售开关 }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/payments/membership/cards/{term}:
+    put:
+      tags: [admin]
+      summary: 配置单张会员卡
+      parameters:
+        - { in: path, name: term, required: true, schema: { type: string, enum: [week, month, quarter, year] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountFen, currency, membershipGroup, creditsMicrocredits, enabled]
+              properties:
+                amountFen: { type: integer, minimum: 1, maximum: 100000000 }
+                currency: { type: string, enum: [CNY, USD] }
+                membershipGroup: { type: string, minLength: 1 }
+                creditsMicrocredits: { type: integer, format: int64, minimum: 0 }
+                enabled: { type: boolean }
+      responses:
+        "200": { description: 已保存会员卡 }
+        "403": { $ref: "#/components/responses/Error" }
+  /payments/orders:
+    post:
+      summary: 创建当前用户的支付订单
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId, providerId, idempotencyKey]
+              properties:
+                productId: { type: string }
+                providerId: { type: string }
+                idempotencyKey: { type: string }
+                method: { type: string }
+                membershipVersion: { type: string, description: 会员卡必填，使用商品 updatedAt 的原值 }
+      responses:
+        "200": { description: 支付订单与收银台 }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      summary: 当前用户的积分、扩容与会员订单
       description: 按创建时间倒序分页；仅返回当前登录用户的订单，不接受指定用户。订单含当前状态及仍有效的支付入口，可通过既有单笔接口继续支付、查询或关闭。
       parameters:
         - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
@@ -2636,8 +2697,187 @@ paths:
     patch:
       tags: [admin]
       summary: 管理员修改功能开关并记录审计，未提交的字段保持原值
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { teamsEnabled: { type: boolean, default: false }, creditsEnabled: { type: boolean }, welcomeEnabled: { type: boolean } } } } } }
-      responses: { '200': { description: data.features 为保存后的完整设置 }, '403': { $ref: '#/components/responses/Error' } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { teamsEnabled: { type: boolean, default: false }, creditsEnabled: { type: boolean }, welcomeEnabled: { type: boolean }, homeHallMode: { type: string, enum: [inspirations, discover, both], default: inspirations } } } } } }
+      responses: { '200': { description: data.features 为保存后的完整设置，homeHallMode 为 inspirations、discover 或 both }, '403': { $ref: '#/components/responses/Error' } }
+  /public/home-hall:
+    get:
+      tags: [meta]
+      security: []
+      summary: 匿名读取首页灵感大厅与发现广场展示模式
+      responses:
+        '200': { description: 'data={homeHallMode,inspirationSourcesVisible}；homeHallMode 为 inspirations、discover 或 both；Cache-Control 为 no-store' }
+        '500': { $ref: '#/components/responses/Error' }
+  /public/discover/canvases:
+    get:
+      tags: [discover]
+      security: []
+      summary: 匿名分页读取已上架的发现画布
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 60, default: 20 } }
+        - { in: query, name: category, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: sort, schema: { type: string } }
+      responses:
+        '200': { description: 'data={items,categories,page,pageSize,total,hasMore}，仅返回 published 快照' }
+        '429': { $ref: '#/components/responses/Error' }
+  /public/discover/canvases/{id}:
+    get:
+      tags: [discover]
+      security: []
+      summary: 读取已上架发现画布的脱敏只读快照
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.item 为卡片信息，data.project 为脱敏画布快照；响应 Cache-Control 为 no-store' }
+        '404': { $ref: '#/components/responses/Error' }
+  /public/discover/canvases/{id}/resources/{resourceId}/file:
+    get:
+      tags: [discover]
+      security: []
+      summary: 读取公开发现画布快照白名单中的媒体
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: resourceId, required: true, schema: { type: string } }
+        - { in: header, name: Range, schema: { type: string } }
+      responses:
+        '200': { description: 媒体内容，响应带 sandbox CSP }
+        '206': { description: Range 分段媒体内容 }
+        '404': { $ref: '#/components/responses/Error' }
+  /discover/canvases/{id}/like:
+    post:
+      tags: [discover]
+      summary: 登录用户幂等切换发现画布点赞
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data={liked,likeCount}' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /discover/canvases/{id}/clone:
+    post:
+      tags: [discover]
+      summary: 创建发现画布的一键同款物理深拷贝
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.clone 为 running 或已完成的复刻状态，异步任务可通过 cloneId 轮询' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 存储配额不足或模板资源不可用 }
+  /discover/clones/{cloneId}:
+    get:
+      tags: [discover]
+      summary: 读取当前用户的一键同款进度
+      parameters: [{ in: path, name: cloneId, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.clone 包含 status、progress、stage、newCanvasId、copiedAssetCount、copiedBytes' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/discover/source-canvases:
+    get:
+      tags: [discover, admin]
+      summary: 管理员查询可上架的源画布
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        '200': { description: 'data.items 为源画布摘要' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/discover/canvases:
+    get:
+      tags: [discover, admin]
+      summary: 管理员分页查询发现画布及状态
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: category, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [draft, published, unpublished] } }
+        - { in: query, name: sort, schema: { type: string } }
+      responses:
+        '200': { description: 'data={items,categories,page,pageSize,total,hasMore}' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [discover, admin]
+      summary: 管理员从源画布创建发现快照
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceCanvasId]
+              properties:
+                sourceCanvasId: { type: string }
+                title: { type: string }
+                description: { type: string }
+                coverResourceId: { type: string }
+                category: { type: string }
+                tags: { type: array, items: { type: string }, maxItems: 12 }
+                sortOrder: { type: integer }
+                publish: { type: boolean }
+      responses:
+        '200': { description: 'data.item 为已创建的发现快照' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/discover/canvases/{id}:
+    get:
+      tags: [discover, admin]
+      summary: 管理员读取发现快照详情
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.item 与 data.project 包含后台预览信息' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [discover, admin]
+      summary: 管理员更新发现元数据或刷新源画布快照
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                coverResourceId: { type: string }
+                category: { type: string }
+                tags: { type: array, items: { type: string }, maxItems: 12 }
+                sortOrder: { type: integer }
+                refreshSnapshot: { type: boolean }
+      responses:
+        '200': { description: 'data.item 为更新后的发现快照' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [discover, admin]
+      summary: 管理员软删除发现画布
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'data.id 为已删除的发现画布 ID' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/discover/canvases/{id}/resources/{resourceId}/file:
+    get:
+      tags: [discover, admin]
+      summary: 管理员读取发现快照中的媒体
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: resourceId, required: true, schema: { type: string } }
+        - { in: header, name: Range, schema: { type: string } }
+      responses:
+        '200': { description: 媒体内容，响应带 sandbox CSP }
+        '206': { description: Range 分段媒体内容 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /public/welcome:
     get:
       tags: [meta]

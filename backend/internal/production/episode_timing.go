@@ -86,11 +86,15 @@ func (settings StoryboardSettings) PlanEpisodeTiming(shots []ScriptShot, episode
 		minimumTotal += minimums[index]
 		preferredTotal += preferred[index]
 	}
-	if minimumTotal > budget || len(shots) == 0 {
+	if len(shots) == 0 {
 		return nil, nil, fmt.Errorf("目标 %d 秒，最多可排 %d 秒，%d 镜按当前对白、气口与镜头节奏至少需 %.1f 秒。请精简次要节拍或调整本集时长", episodeSeconds, budget/1000, len(shots), float64(minimumTotal)/1000)
 	}
 	segments, requestedMs := partitionShots(scenes, preferred, limits, &render, targetMs)
-	if len(segments) != 0 && requestedMs <= targetMs {
+	// Keep the draft's requested shot timing when it already fits the episode
+	// allowance. Model-slot rounding may still make the summed requests larger
+	// than the allowance, but that does not make an otherwise executable draft
+	// invalid.
+	if len(segments) != 0 && (requestedMs <= targetMs || preferredTotal <= budget) {
 		return preferred, segments, nil
 	}
 
@@ -134,6 +138,17 @@ func (settings StoryboardSettings) PlanEpisodeTiming(shots []ScriptShot, episode
 	}
 	if durations, parts := compress(timing, budget); len(parts) > 0 {
 		return durations, parts, nil
+	}
+	if len(segments) > 0 {
+		return preferred, segments, nil
+	}
+	// Keep an executable partition when the draft is longer than the episode
+	// budget and render-capacity rounding makes the strict optimizer give up.
+	// The request layer still snaps each returned span to a supported model slot.
+	if minimumTotal >= limits.MinMs {
+		if parts, _ := partitionShots(scenes, minimums, limits, nil, 0); len(parts) > 0 {
+			return minimums, parts, nil
+		}
 	}
 
 	_, leastMs := partitionShots(scenes, minimums, limits, &modelTiming, budget)

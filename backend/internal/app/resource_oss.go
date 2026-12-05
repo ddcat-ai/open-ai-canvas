@@ -27,16 +27,41 @@ func (s *Service) activeResourceOSSSetting(userID string) (ossSettingValue, stri
 	if err != nil {
 		return ossSettingValue{}, "", false, err
 	}
-	userAllowed := value.Provider != s3Provider || systemValue.AllowUserS3
+	userAllowed := systemValue.AllowUserS3
 	if userSetting != nil && value.Enabled && userAllowed {
 		value, err = validateActiveOSSSetting(value, "用户 OSS 尚未启用", "你的 OSS 配置不完整")
-		return value, firstNonEmpty(value.StorageLocationID, userSetting.ID), true, err
+		if err == nil {
+			value, err = s.ensureResourceStorageLocation("user", userID, value)
+		}
+		return value, value.StorageLocationID, true, err
 	}
 	if !systemValue.Enabled {
 		return ossSettingValue{}, "", false, nil
 	}
 	systemValue, err = validateActiveOSSSetting(systemValue, "管理员尚未启用 OSS", "平台 OSS 配置不完整，请联系管理员")
+	if err == nil {
+		systemValue, err = s.ensureResourceStorageLocation("platform", "", systemValue)
+	}
 	return systemValue, systemValue.StorageLocationID, true, err
+}
+
+// 所有云存储上传都登记不可变位置，不能只依赖 S3 连接测试生成的归属记录。
+func (s *Service) ensureResourceStorageLocation(scope, ownerID string, value ossSettingValue) (ossSettingValue, error) {
+	if value.StorageLocationID != "" {
+		location, err := s.repo.StorageLocation(value.StorageLocationID)
+		if err == nil && location.Scope == scope && location.OwnerID == ownerID && location.LocationDigest == storageLocationDigest(value) {
+			return value, nil
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return value, err
+		}
+	}
+	location, err := s.upsertStorageLocation(scope, ownerID, value)
+	if err != nil {
+		return value, err
+	}
+	value.StorageLocationID = location.ID
+	return value, nil
 }
 
 func (s *Service) ossSettingForResource(userID string, resource *model.Resource) (ossSettingValue, error) {

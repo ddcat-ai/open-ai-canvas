@@ -12,6 +12,7 @@ import { WorkspaceStorageLimitNotice } from "@/components/layout/workspace-stora
 import { WorkspaceWalletHost } from "@/components/layout/workspace-wallet-modal";
 import { GenerationSuccessNotifier } from "@/components/layout/generation-success-notifier";
 import { useWorkspaceDocumentTitle } from "@/hooks/use-workspace-document-title";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 
@@ -24,6 +25,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const [mobileSidebarExpanded, setMobileSidebarExpanded] = useState(false);
     const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const [paletteOpen, setPaletteOpen] = useState(false);
+    const mobileViewport = useMediaQuery("(max-width: 1023px)");
     useWorkspaceDocumentTitle();
 
     const pagePath = workspacePagePath(pathname);
@@ -34,17 +36,27 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const showGlobalTopBar = !hideChrome;
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
     const creationWorkspace = pagePath === "/" || pagePath === "/create";
+    const studioAurora = !hideChrome && !spatialWorkbench && !creationWorkspace && !pathname.startsWith("/login") && !pathname.startsWith("/register");
     const teamWorkspace = pathname.startsWith("/teams/");
-    const effectiveSidebarCollapsed = desktopSidebarCollapsed;
+    const effectiveSidebarCollapsed = !mobileViewport && desktopSidebarCollapsed;
 
     useEffect(() => {
-        if (dramaStudio) setMobileSidebarExpanded(false);
-    }, [dramaStudio]);
+        setMobileSidebarExpanded(false);
+    }, [pathname, search, mobileViewport]);
 
-    const isMobileViewport = () => window.innerWidth < 1024;
+    useEffect(() => {
+        if (!mobileViewport || !mobileSidebarExpanded) return;
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
+            setMobileSidebarExpanded(false);
+            document.querySelector<HTMLButtonElement>(".app-workspace-mobile-menu")?.focus();
+        };
+        window.addEventListener("keydown", closeOnEscape);
+        return () => window.removeEventListener("keydown", closeOnEscape);
+    }, [mobileViewport, mobileSidebarExpanded]);
 
     const toggleSidebar = () => {
-        if (isMobileViewport()) {
+        if (mobileViewport) {
             setMobileSidebarExpanded((current) => !current);
             return;
         }
@@ -61,12 +73,16 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     };
 
     const collapseDesktopSidebar = () => {
+        if (mobileViewport) {
+            setMobileSidebarExpanded(false);
+            return;
+        }
         setDesktopSidebarCollapsed(true);
         writeWorkspaceSidebarCollapsed(true);
     };
 
     const handleNavClick = () => {
-        if (isMobileViewport()) setMobileSidebarExpanded(false);
+        if (mobileViewport) setMobileSidebarExpanded(false);
     };
 
     // ⌘K / Ctrl+K 全局呼出搜索面板。
@@ -96,7 +112,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     return (
         <>
             <WorkspaceTopBarExtensionProvider>
-                <div className={cn("app-workspace-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden", spatialWorkbench && "is-spatial", creationWorkspace && "is-creation-workspace")}>
+                <div className={cn("app-workspace-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden", spatialWorkbench && "is-spatial", creationWorkspace && "is-creation-workspace", studioAurora && "is-studio-aurora")}>
                     {!hideChrome && mobileSidebarExpanded ? <button type="button" className="app-workspace-sidebar-scrim lg:hidden" aria-label={t("shell.collapseSidebar")} onClick={() => setMobileSidebarExpanded(false)} /> : null}
 
                     {showGlobalTopBar ? <BannerAnnouncementsSlider /> : null}
@@ -104,13 +120,22 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                     <div className="app-workspace-main-row flex min-h-0 min-w-0 flex-1 overflow-hidden">
                         {!hideChrome ? (
                             <aside className={cn("app-workspace-sidebar flex h-full shrink-0 flex-col overflow-hidden", mobileSidebarExpanded && "is-mobile-expanded", effectiveSidebarCollapsed && "is-collapsed")}>
-                                <WorkspaceSidebarNav collapsed={effectiveSidebarCollapsed} onNavigate={handleNavClick} onOpenSearch={() => setPaletteOpen(true)} onExpand={expandDesktopSidebar} onCollapse={collapseDesktopSidebar} />
+                                <WorkspaceSidebarNav
+                                    collapsed={effectiveSidebarCollapsed}
+                                    onNavigate={handleNavClick}
+                                    onOpenSearch={() => {
+                                        setMobileSidebarExpanded(false);
+                                        setPaletteOpen(true);
+                                    }}
+                                    onExpand={expandDesktopSidebar}
+                                    onCollapse={collapseDesktopSidebar}
+                                />
                             </aside>
                         ) : null}
 
                         <div className="app-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            {creationWorkspace ? (
-                                <div className="creation-aurora-backdrop" aria-hidden="true">
+                            {creationWorkspace || studioAurora ? (
+                                <div className={cn("creation-aurora-backdrop", studioAurora && "is-studio")} aria-hidden="true">
                                     <span className="creation-aurora-orb is-1" />
                                     <span className="creation-aurora-orb is-2" />
                                     <span className="creation-aurora-orb is-3" />
@@ -118,7 +143,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                                     <span className="creation-aurora-frost" />
                                 </div>
                             ) : null}
-                            {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={isMobileViewport() ? mobileSidebarExpanded : !effectiveSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
+                            {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={mobileViewport ? mobileSidebarExpanded : !effectiveSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
                             <div className={cn("relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
                         </div>
                     </div>

@@ -22,6 +22,11 @@ export function CanvasImagePreview({ src = "", storageKey, alt: altProp, title, 
     const { t } = useTranslation();
     const alt = altProp ?? t("canvasB.common.image");
     const [open, setOpen] = useState(true);
+    // 常驻挂载的调用方（如首页创作结果图）关闭后不会卸载组件；换图或再次预览时需要重新展开。
+    useEffect(() => {
+        if (!src && !storageKey) return;
+        setOpen(true);
+    }, [src, storageKey]);
     const cachedUrl = useCachedResourceUrl(storageKey);
     const [resolvedSrc, setResolvedSrc] = useState(storageKey ? "" : src);
     const [loading, setLoading] = useState(Boolean(src || storageKey));

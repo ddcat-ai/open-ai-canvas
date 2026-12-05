@@ -105,7 +105,13 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 	if err != nil {
 		return RequestSpec{}, err
 	}
-	env := manifestRequestEnv(request, "", nil)
+	finalizing := request.VideoDraft != nil && request.VideoDraft.TaskID != ""
+	operationSpec, sourceTaskID := a.manifest.Create, ""
+	if finalizing && a.manifest.FinalizeDraft != nil {
+		operationSpec = *a.manifest.FinalizeDraft
+		sourceTaskID = request.VideoDraft.TaskID
+	}
+	env := manifestRequestEnv(request, sourceTaskID, nil)
 	bindings := make(map[string]any, len(a.manifest.RequestBindings))
 	env["bindings"] = bindings
 	for _, binding := range a.manifest.RequestBindings {
@@ -118,7 +124,7 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 	if err := validateManifestRequest(a.manifest.Validations, env); err != nil {
 		return RequestSpec{}, err
 	}
-	if modes := a.manifest.Metadata.VideoModes; len(modes) > 0 {
+	if modes := a.manifest.Metadata.VideoModes; !finalizing && len(modes) > 0 {
 		operation := defaultValue(request.Operation, manifestString(bindings["operation"]))
 		limit, ok := modes[request.Model][operation]
 		if !ok {
@@ -145,16 +151,16 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 			return RequestSpec{}, fmt.Errorf("%s 的 %s 模式不支持画幅 %s", request.Model, operation, ratio)
 		}
 	}
-	if request.Capability == "" || request.Capability == CapabilityVideo {
+	if !finalizing && (request.Capability == "" || request.Capability == CapabilityVideo) {
 		if limit, limited := a.manifest.Metadata.VideoReferences.ImageLimit(request.Model, request.Operation); limited && len(request.Images) > limit {
 			return RequestSpec{}, fmt.Errorf("视频协议 %s 的当前工作流和生成方式最多发送 %d 张图片，当前有 %d 张", a.manifest.Metadata.ID, limit, len(request.Images))
 		}
 	}
-	spec, err := renderManifestOperation(a.manifest.Create, a.manifest.Auth, request, "", env)
+	spec, err := renderManifestOperation(operationSpec, a.manifest.Auth, request, sourceTaskID, env)
 	if err != nil {
 		return RequestSpec{}, err
 	}
-	return completeCommonImageRequest(spec, a.manifest.Create, request)
+	return completeCommonImageRequest(spec, operationSpec, request)
 }
 
 func (a manifestAdapter) BuildAgent(_ context.Context, c AgentRequestContext) (RequestSpec, error) {

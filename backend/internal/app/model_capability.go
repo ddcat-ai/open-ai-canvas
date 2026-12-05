@@ -116,6 +116,7 @@ type VideoCapabilityConfig struct {
 	Operations        []string                                   `json:"operations"`
 	DefaultOperation  string                                     `json:"defaultOperation"`
 	ModeLimits        map[string]protocolcontract.VideoModeLimit `json:"modeLimits,omitempty"`
+	Draft             *protocolcontract.VideoDraftCapability     `json:"draft,omitempty"`
 	// Processing 只用于 kind=processing 的视频处理 provider（如画质增强），
 	// 生成类模型保持 nil。
 	Processing *VideoProcessingConfig `json:"processing,omitempty"`
@@ -351,6 +352,7 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 	}
 	resolvedVideo.ModeLimits = nil
+	resolvedVideo.Draft = nil
 	resolvedVideo.attachmentsOnly = false
 	resolvedVideo.providerID, resolvedVideo.providerModel = protocol, modelName
 	if registry != nil {
@@ -359,6 +361,19 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 			resolvedVideo.referenceContract = metadata.VideoReferences
 			resolvedVideo.attachmentsOnly = metadata.VideoReferences == nil
 			resolvedVideo.ModeLimits = metadata.VideoModes[modelName]
+			if draft, ok := metadata.VideoDrafts[modelName]; ok {
+				draft.Resolution = videoResolutionNameRequest(&resolvedVideo, draft.Resolution)
+				finalResolutions := make([]string, 0, len(draft.FinalResolutions))
+				for _, resolution := range draft.FinalResolutions {
+					if allowed := videoResolutionNameRequest(&resolvedVideo, resolution); allowed != "" && allowed != draft.Resolution && !slices.Contains(finalResolutions, allowed) {
+						finalResolutions = append(finalResolutions, allowed)
+					}
+				}
+				draft.FinalResolutions = finalResolutions
+				if draft.Resolution != "" && len(finalResolutions) > 0 {
+					resolvedVideo.Draft = &draft
+				}
+			}
 			if err := validateDeclaredVideoProfile(&resolvedVideo, metadata, modelName); err != nil {
 				return nil, err
 			}

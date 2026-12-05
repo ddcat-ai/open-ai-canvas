@@ -650,6 +650,7 @@ export function SegmentPrompt({
     onDraftChange,
     onOpenModal,
     onRegenerate,
+    highlightLabels = true,
 }: {
     segment: DramaSegment;
     projectId: string;
@@ -664,6 +665,7 @@ export function SegmentPrompt({
     onDraftChange?: (text: string) => void;
     onOpenModal?: () => void;
     onRegenerate?: () => void;
+    highlightLabels?: boolean;
 }) {
     const [draft, setDraft] = useState(segment.videoPrompt);
     const [editorHeight, setEditorHeight] = useState(PROMPT_EDITOR_MIN);
@@ -718,6 +720,7 @@ export function SegmentPrompt({
             }}
             onSubmit={commit}
             sendOnEnter={false}
+            highlightLabels={highlightLabels}
             onContentSizeChange={inline ? undefined : setEditorHeight}
             mentionMenuLabels={{ connected: "本段参考图" }}
             className={`${inline ? "drama-sheet-editor-input" : "drama-sdx-editor-input"} thin-scrollbar`}
@@ -977,6 +980,7 @@ export function ShotEditor({ shot, onPatch }: { shot: DramaShot; onPatch: (patch
                 </label>
             </div>
             <FieldText label="动作" value={shot.action} rows={2} onSave={(value) => onPatch({ action: value })} />
+            <FieldText label="运动" value={shot.videoPrompt} rows={2} placeholder="镜头内的运动与运镜描述，可留空" onSave={(value) => onPatch({ videoPrompt: value })} />
             <FieldText label="起幅画面" value={shot.imagePrompt} rows={2} onSave={(value) => onPatch({ imagePrompt: value })} />
             {shot.sourceQuote ? (
                 <div className="drama-sd-quote">

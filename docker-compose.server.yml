@@ -74,6 +74,8 @@ services:
       GIN_MODE: release
     volumes:
       - ${CANVAS_DATA_PATH:-./data}:/data
+      # 只读挂载前端产物：首页 HTML 由后端按「站点及外观」渲染后返回。
+      - canvas-web-data:/srv/web:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -92,7 +94,12 @@ services:
       dockerfile: Dockerfile
     ports:
       - "127.0.0.1:5173:3000"
+    volumes:
+      - canvas-web-data:/usr/share/nginx/html
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  canvas-web-data:

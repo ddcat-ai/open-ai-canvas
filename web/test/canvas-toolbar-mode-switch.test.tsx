@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Hand, MousePointer2 } from "lucide-react";
 
 import { FloatingDock } from "@/components/ui/aceternity/floating-dock";
-import { CANVAS_MODE_TOOL_ID, defaultToolbarPrefs, migrateToolbarPrefs, resolveToolbarEntries, type ToolContext, type ToolbarHandlers } from "@/lib/canvas/tool-registry";
+import { CANVAS_MODE_TOOL_ID, defaultToolbarPrefs, migrateToolbarPrefs, resolveMainToolbarLayout, resolveToolbarEntries, type ToolContext, type ToolbarHandlers } from "@/lib/canvas/tool-registry";
 
 function createMainContext(canvasTool: "move" | "box-select" = "box-select"): ToolContext {
     return {
@@ -27,6 +27,14 @@ function createMainContext(canvasTool: "move" | "box-select" = "box-select"): To
 }
 
 describe("canvas toolbar mode switch", () => {
+    test("keeps every command reachable when the phone dock has one quick action", () => {
+        const desktop = resolveMainToolbarLayout(createMainContext(), null);
+        const mobile = resolveMainToolbarLayout(createMainContext(), null, 1);
+        const commands = (layout: typeof desktop) => [...layout.dock.filter((entry) => entry.kind !== "separator"), ...layout.more, ...layout.destructive].map((entry) => entry.id).sort();
+        expect(commands(mobile)).toEqual(commands(desktop));
+        expect(mobile.dock.filter((entry) => entry.kind !== "switch" && entry.kind !== "separator")).toHaveLength(1);
+        expect(mobile.more.map((entry) => entry.id)).toEqual(expect.arrayContaining(["tool-undo", "tool-redo"]));
+    });
     test("keeps the same toolbar slots when canvas selection changes", () => {
         const empty = resolveToolbarEntries("main", createMainContext(), null);
         const selected = resolveToolbarEntries("main", { ...createMainContext(), selectedCount: 3 }, null);

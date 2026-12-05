@@ -128,6 +128,9 @@
     outline-offset: 2px;
 }
 .drama-sheet-tools {
+    position: sticky;
+    top: 0;
+    z-index: 3;
     min-height: 52px;
     display: flex;
     align-items: center;
@@ -136,6 +139,7 @@
     padding: var(--space-2) clamp(12px, 1.5vw, 24px);
     border-bottom: 1px solid var(--drama-line);
     background: var(--background);
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--foreground) 3%, transparent);
 }
 .drama-sheet-tools-space {
     flex: 1;
@@ -183,12 +187,14 @@
 .drama-sheet-list {
     min-width: 0;
     container-type: inline-size;
-    --sheet-cols: minmax(72px, 0.52fr) minmax(110px, 0.85fr) minmax(126px, 0.94fr) minmax(240px, 3.25fr) minmax(150px, 1.45fr) 104px;
+    overflow-x: auto;
+    --sheet-cols: minmax(84px, 0.58fr) minmax(112px, 0.82fr) minmax(142px, 0.98fr) minmax(280px, 2.45fr) minmax(210px, 1.55fr) 140px;
 }
 .drama-sheet-row,
 .drama-sheet-head {
     display: grid;
     grid-template-columns: var(--sheet-cols);
+    min-width: 1120px;
     gap: clamp(10px, 1.2cqi, 18px);
     align-items: center;
     padding-inline: clamp(12px, 1.6cqi, 24px);
@@ -217,6 +223,7 @@
 }
 .drama-sheet-row[data-active="true"] {
     background: color-mix(in oklab, var(--foreground) 3%, var(--background));
+    box-shadow: inset 3px 0 var(--workspace-accent);
 }
 .drama-sheet-row > * {
     min-width: 0;
@@ -476,6 +483,9 @@
         height 150ms ease-out,
         border-color 150ms ease-out,
         background-color 150ms ease-out;
+}
+.drama-sheet-prompt {
+    min-width: 0;
 }
 .drama-sheet-editor:hover {
     border-color: var(--drama-line-strong);
@@ -892,6 +902,7 @@
         display: none;
     }
     .drama-sheet-row {
+        min-width: 0;
         grid-template-columns: 64px minmax(0, 1fr) auto;
         grid-template-areas: "id prompt actions" "version script pool";
         align-items: start;

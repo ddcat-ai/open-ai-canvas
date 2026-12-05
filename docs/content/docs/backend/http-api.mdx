@@ -5,6 +5,43 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 画布双模式迁移
+
+个人接口位于 `/api/canvas-transfers`，团队接口位于 `/api/teams/:teamId/workspace/canvas-transfers`。均要求登录；团队仅拥有者可操作，普通成员、非成员及离队用户不可操作，平台管理员身份不替代团队权限。业务响应沿用统一信封，下载接口直接返回 ZIP。
+
+| 方法与路径 | 合同 |
+| --- | --- |
+| `POST /exports` | `{canvasIds, mode: internal或portable, drawings?}`，读取服务端画布并冻结依赖快照，返回清单、数量、体积与有效期；默认 30 天 |
+| `GET /exports` | 返回本人导出包列表 `{items}` |
+| `GET /exports/:id/file` | 下载轻量领取包或含文件的完整包，仅作者可下载 |
+| `DELETE /exports/:id` | 关闭后续领取，已导入副本不受影响 |
+| `POST /imports` | `{requestId, manifest, target:{canvasId?, revision?, x, y}}`；无目标时新建，同账号同 requestId 重试返回原会话 |
+| `GET /imports`、`GET /imports/:id` | 查询本人未完成会话或单个会话，返回完成文件、目标、错误及成功结果 |
+| `POST /imports/:id/files/:fileId` | multipart `file`；检查清单大小、SHA-256 和上传策略，不接受未声明文件 |
+| `POST /imports/:id/commit` | 校验包状态、目标 revision、权限、配额及全部文件后原子提交；重试返回同一结果 |
+| `PATCH /imports/:id/target` | `{canvasId, revision}`；用户明确重试时确认原目标的新版本，不允许更换目标 |
+| `POST /imports/:id/cancel` | 释放未完成会话预留；提交已完成则返回成功结果 |
+
+清单采用 `format=pixelshort.canvas-transfer`、`schemaVersion=1`。internal 只包含本站实例身份和专用领取凭证，不包含源账号登录信息；portable 包含 `transfer.json` 和声明的文件。领取凭证只能在本实例登录接口提交，不放进 URL。缺失文件、受限个人音色、私有供应商资产、个人 OSS 轻量复用会阻止迁移。目标冲突使用 `transfer_target_conflict`，额度不足使用 `transfer_quota_exceeded`，过期或关闭使用 `transfer_expired`，实例不匹配使用 `transfer_instance_mismatch`。
+
+导入支持个人与团队之间互导，画布、资产、资源及配额均归接收空间；团队媒体使用接收团队的资源接口。团队写入在事务内重新校验管理权限，不能通过伪造内容归属键绕过。关闭源包只阻止后续领取，已成功导入副本持续可用。
+
+资源错误按原因区分：`transfer_requires_portable` 表示个人存储需完整包，前端重新打开模式选择并推荐完整模式，须用户确认后继续；`transfer_storage_unresolved` 表示托管归属不明；`transfer_resource_pending` 表示上传或补传未完成；`transfer_resource_unavailable` 表示素材失效；`transfer_read_failed` 表示系统读取失败（500）。提示优先显示节点名称，`details` 携带 `nodeId/resourceId/path`，内部数据库原因不返回客户端。
+
+所有云存储上传均登记存储位置。旧资源没有绑定时，仅在资源的供应商、Endpoint、Bucket 与平台配置完全一致，且当前用户的个人存储历史不匹配时，补齐平台归属后继续导出；明确个人配置版本、失效绑定或归属不明仍拒绝站内共享。补齐使用物理文件条件更新，不覆盖并发迁移或已有绑定。
+
+## 发现广场与首页展示模式
+
+`GET /api/public/home-hall` 可匿名读取首页展示模式，返回 `homeHallMode`（`inspirations`、`discover` 或 `both`）和 `inspirationSourcesVisible`。响应带 `Cache-Control: no-store`。旧配置没有该字段时按 `inspirations` 处理。
+
+管理员通过 `GET/PATCH /api/admin/settings/features` 读取或更新 `homeHallMode`。PATCH 使用完整功能配置对象，省略字段保留当前值，非法模式返回 400。`GET /api/features` 的 `data.features.homeHallMode` 供已登录首页选择布局。
+
+发现广场公开接口不要求登录，统一使用业务信封。`GET /api/public/discover/canvases` 支持 `page`、`pageSize`、`category`、`q` 和 `sort` 查询，返回已上架的卡片、分类计数和分页信息。`GET /api/public/discover/canvases/:id` 返回脱敏的只读画布快照。画布引用的媒体通过 `GET /api/public/discover/canvases/:id/resources/:resourceId/file` 读取，服务端只允许快照资源白名单并支持 `Range`。公开列表、详情和媒体入口按客户端 IP 限流。
+
+登录用户可以调用 `POST /api/discover/canvases/:id/like` 幂等切换点赞，并调用 `POST /api/discover/canvases/:id/clone` 创建一键同款任务。复刻会预检存储配额，为当前用户物理复制媒体、创建独立资产并重映射画布引用。小模板同步完成，大模板返回 `cloneId`，通过 `GET /api/discover/clones/:cloneId` 轮询 `running`、`succeeded` 或 `failed` 状态。复刻只读取已上架模板，源资源缺失、未就绪或无权访问时拒绝创建。
+
+管理员接口位于 `/api/admin/discover`。`GET /source-canvases` 查询可上架的源画布，`GET /canvases` 和 `GET /canvases/:id` 查询草稿及上下架状态，`POST /canvases` 创建脱敏快照，`PATCH /canvases/:id` 更新元数据或刷新快照，`PATCH /canvases/:id/publish` 与 `/unpublish` 切换发布状态，`DELETE /canvases/:id` 软删除。后台预览媒体使用 `/canvases/:id/resources/:resourceId/file`，所有写操作和媒体读取都在服务端复核管理员权限。上架时逐项校验源画布资源归属，封面必须来自该快照，预演场景暂不支持固化并会明确拒绝。
+
 ## 短剧批产流水线
 
 - 创建作品时，`sourceFormat: "storyboard"` 与 `settings.passthrough: true` 启用直通导入。追加分集可单独传 `passthrough`。每集最多 240 镜、6 万字，时长精确到毫秒。文本表格需要时长和镜头内容。前端将 Excel 的每张工作表分别作为一集提交。视频模型按能容纳原时长的最短档位生成，采用的视频版本保存原剪点。
@@ -593,6 +630,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 前端站内登录入口、受保护页面的未登录跳转与退出登录后的去向按 `loginMode` 分发。弹窗模式下直达 `/login`、`/register`、`/forgot-password`（推广链接 `?ref=`、Linux.do 回跳 `?oauth_error=`、书签）会回到可公开访问的页面并打开对应视图，登录成功后进入 `next`。读取 `/auth/settings` 失败时前端退回独立页面。首页创作输入框的未发送内容只在内存中，该入口在两种模式下都使用弹窗。
 ## 站点皮肤主按钮
 
+部署根路径提供搜索引擎元数据：`GET /robots.txt` 返回抓取规则和当前域名的站点地图地址，`GET /sitemap.xml` 返回公开首页、登录注册页以及启用欢迎页的 XML 站点地图。两者不使用 `/api` JSON 信封，站点地图按请求中的转发协议和 Host 生成绝对 URL。`GET /` 与 `GET /index.html` 由后端返回按「站点及外观」渲染的 HTML（标题、描述、关键词、Open Graph、canonical、theme-color 与图标）；`GET /brand-icon` 输出管理员上传的品牌 Logo，未配置时页面使用内置 `favicon.ico`、`favicon-32x32.png` 和 `apple-touch-icon.png`。首页模板读取失败时返回 503，由 nginx 回落到静态产物。
+
 ### 画布配置、更新公告、状态动画包与 Live2D（外观合同版本 11）
 
 个人外观入口供活跃的登录账号使用：`POST /appearance/avatar-bundles` 与 `POST /appearance/live2d` 接收 multipart `file`，分别返回 `data.bundle: { resourceId, manifest }` 和 `data.model: { resourceId, entry }`。复用管理员导入的 ZIP 大小和格式校验，受账号上传频率、上传/存储额度和只读规则限制，不更新全站外观。个人文件通过 `GET /appearance/avatar/:id/*file`、`GET /appearance/live2d/:id/*file` 读取：未登录为 401、非本人为 404，响应为私有且禁止缓存，视频支持 Range。普通账号访问管理员导入仍为 403。主题与助手选择按账号保存在当前浏览器，不新增服务端偏好写接口；详见 [画布 Agent 外观](/docs/backend/canvas-agent-appearance)。
@@ -676,6 +715,17 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`intent.referenceVideoDurationsMs` 可按顺序给出参考视频时长（毫秒，长度必须等于 `inputs.video`，单个 1 到 3,600,000）；省略时带参考视频统一按 15 秒估算并返回 `referenceDurationEstimated: true`。该字段只用于报价，真实任务按秒计费时由后端实测参考视频时长。
 
 按秒或视频 Token 计费、挂参考视频的视频报价另有 `referenceVideo`（按次计费不返回）：`count`、`billed`（模型开启参考视频计费时为 `true`）、`generatedSeconds`、`referenceSeconds`、`billedSeconds`（按秒计入数量的参考视频秒数，Token 为 0）、`estimated`（时长未知、按 15 秒预估）。系统渠道目录的模型新增 `referenceVideoBilling`，价格档新增 `referenceVideoUnitPriceMicrocredits` / `referenceVideoOutputTokenPriceMicrocredits`（开关关闭时为 0）。规则见[视频 Token 计费](/docs/backend/video-token-billing#参考视频计费开关)。所有视频协议均支持 Token 定价；10% 预留是平台策略，不是费用上限。成功后优先有效上游用量，无有效用量时按提交的公式快照结算，余量不计入公式费用。账单新增 `videoFormulaTokens` 及 `usageSource`（`provider` / `video_formula`），公式结算的 `usageAvailable` 为 `false`，`outputTokens` 表示公式数量。算法、配置与异常用量处理见[视频 Token 计费](/docs/backend/video-token-billing)。
+
+## 会员卡
+
+| 方法与路径（前缀 `/api`） | 合同 |
+| --- | --- |
+| `GET /payments/membership` | 返回当前账号的 `salesEnabled`、`baseGroup` 和按起点排序的当前及后续 `periods[]`，每项含商品名、分组、起止时间。 |
+| `PUT /admin/payments/membership/sales` | 管理员提交 `{ enabled: boolean }` 切换销售。停止新建订单，继续履约已创建订单。 |
+| `PUT /admin/payments/membership/cards/{term}` | 管理员配置 `week/month/quarter/year` 四个商品；提交 `amountFen`、`currency`、`membershipGroup`、`creditsMicrocredits` 和 `enabled`。通过原管理端商品列表读取。 |
+| `POST /payments/orders` | 选中会员卡时额外提交所见商品的 `updatedAt` 原字符串作为 `membershipVersion`；商品变更后须重新查看。实收、天数、分组、赠分取服务端快照。积分功能关闭时只允许零赠分会员卡。 |
+
+已到账会员订单返回 `membershipStartsAt` 与 `membershipEndsAt`。会话的 `userGroup` 为生效组，会员期间另带 `membershipEndsAt`（当前时段终点）。换卡与续费产生独立时段；已有账单沿用自己的价格快照。
 
 ## 用户分组与多币种计价
 
@@ -1262,9 +1312,9 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 
 所有 `/api/dramas` 路径都需要登录 Cookie 并受 `shortDrama` 功能开关保护；对象归属在 service 中按当前用户校验，返回标准业务信封。
 
-作品圣经遇到可确定的 JSON 分隔符错误时在本地恢复并完整校验，再写入设定；原任务响应保持不变。支持已知资产列表提前闭合、`description` 与 `appearance` 分隔符缺失和末尾多余逗号；截断或歧义结果仍失败。“全部重试”复用已成功任务的原结果，不重复提交资产提取；恢复后后续步骤按作品原有设置继续执行。
+作品圣经遇到可确定的 JSON 分隔符错误时在本地恢复并完整校验，再写入设定；原任务响应保持不变。支持已知资产列表提前闭合、`description` 与 `appearance` 分隔符缺失和末尾多余逗号；截断或歧义结果仍失败。“全部重试”在当前步骤模型未变化时复用已成功任务的原结果，不重复提交资产提取；模型已切换时解除旧任务绑定并按当前作品模型重新提交。恢复后后续步骤按作品原有设置继续执行。
 
-小说改编以 `settings.episodeSeconds` 为目标时长，浮动量取目标的八分之一（向下取整），最多 15 秒。目标附近的分镜按视频模型实际支持的档位就近排时，保留镜序和换场切点。模型请求合计以目标加浮动量为上限。模型或分段档位冲突时保留已生成的分镜稿。「重试全部失败」按当前设置复用本集可用的分镜结果及原分镜订单。
+小说改编以 `settings.episodeSeconds` 为目标时长，浮动量取目标的八分之一（向下取整），最多 15 秒。目标附近的分镜按视频模型实际支持的档位就近排时，保留镜序和换场切点。模型请求会优先压缩到目标和浮动量内，模型档位取整导致请求略超预算时仍保留已生成的分镜稿并继续后续流程。模型或分段档位本身不可用时才进入待处理。「重试全部失败」按当前设置复用本集可用的分镜结果及原分镜订单。
 
 | 方法与路径 | 用途 |
 | --- | --- |

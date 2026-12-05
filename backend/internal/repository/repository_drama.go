@@ -1572,6 +1572,32 @@ func (r *Repository) RetryDramaResultJobs(projectID, jobKind string, skipScriptE
 	return jobs.Updates(map[string]any{"status": model.DramaJobRunning, "error": "", "finished_at": nil}).Error
 }
 
+// RequeueDramaJobForNewTask drops the old task binding so a later scheduler tick
+// submits the job with the currently selected model. The previous task and its
+// attempt record remain available for audit and billing reconciliation.
+func (r *Repository) RequeueDramaJobForNewTask(projectID, jobID, taskID string) (bool, error) {
+	return r.RequeueDramaJobForNewTaskWithPayload(projectID, jobID, taskID, "", false)
+}
+
+// RequeueDramaJobForNewTaskWithPayload drops the old task binding and can
+// replace an embedded rewrite model in the same conditional update.
+func (r *Repository) RequeueDramaJobForNewTaskWithPayload(projectID, jobID, taskID, payload string, replacePayload bool) (bool, error) {
+	fields := map[string]any{
+		"status": model.DramaJobQueued, "task_id": "", "error": "", "started_at": nil,
+		"finished_at": nil, "next_retry_at": nil, "cost_microcredits": 0, "updated_at": time.Now(),
+	}
+	if replacePayload {
+		fields["payload_json"] = payload
+	}
+	result := r.db.Model(&model.DramaJob{}).
+		Where("project_id = ? AND id = ? AND status = ? AND COALESCE(task_id, '') = ?", projectID, jobID, model.DramaJobFailed, taskID).
+		Updates(fields)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
 func (r *Repository) ResolveInvalidDramaPrompt(next *model.DramaJob, taskID string, revision int64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()

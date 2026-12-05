@@ -5,6 +5,28 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 画布迁移与共享文件（Schema 122、123）
+
+同次迁移为 `resources` 增加可空的 `content_sha256`（64 字符），保留导入副本已校验的内容摘要；旧资源摘要为空时，完整包仍通过实际文件读取计算并校验。
+
+`resources.object_id` 将账号资源记录与平台托管文件分开。`resource_objects` 保存不可变文件位置、原始资源身份、大小、摘要及播放／缩略图信息；`resource_object_pins` 保存导出包和导入会话的对象保留引用（`id/object_id/owner_id/expires_at`）。122 按存储位置与对象键为既有平台资源建立映射，不搬动文件；个人 OSS 和待补传资源不进入轻量复用。
+
+`canvas_transfer_exports` 保存作者、模式、领取凭证摘要、冻结快照、资源索引、开关与过期时间；默认有效 30 天。关闭后压缩快照并释放保留引用，不删除接收方资源。`canvas_transfer_imports` 保存接收方、唯一请求标识、请求摘要、快照、稳定 ID 映射、目标及 revision、已上传文件、结果和错误原因；账号与请求标识构成唯一索引。提交在同一事务登记资产、版本、表现、资源和画布。
+
+文件访问先校验账号 Resource，再由对象解析实际位置。删除 worker 在对象锁内确认全局资源和有效保留引用，标记 deleting 后才能清理文件；失败允许重试，不重新开放领取。逻辑容量在账号内按独立对象去重，有效包独占保留仍计入作者容量；物理容量按对象去重。关闭和到期仅阻止新的领取，成功导入的账号副本持续持有文件。
+
+## 发现广场与模板复刻（Schema 121）
+
+版本 121 `discover_canvases` 新增发现广场快照、点赞和一键同款任务三张表。迁移使用 `AutoMigrate`，同时登记 SQLite → PostgreSQL 迁移清单。升级前备份数据库和后端数据目录，再运行新版 `migrate-schema up` 与 `migrate-schema verify`。回退时恢复匹配版本的数据库和媒体备份，不能直接删除迁移记录。
+
+| 表 | 作用与边界 |
+| --- | --- |
+| `discover_canvases` | 管理员从源画布生成的脱敏快照。`source_canvas_id`、`source_user_id` 标识来源，`snapshot_payload_json` 保存冻结后的画布 JSON，`snapshot_resource_ids_json` 保存媒体白名单，`cover_resource_id` 必须属于该白名单。`status` 为 `draft`、`published` 或 `unpublished`，`deleted_at` 软删除。快照冻结节点、资源引用、统计和排序字段，源画布后续编辑不会改写已上架内容。 |
+| `discover_canvas_likes` | `discover_id + user_id` 唯一，记录登录用户点赞，删除发现记录时由业务层一并处理。 |
+| `discover_canvas_clones` | 记录当前用户的一键同款任务、进度、复制资产数量和新画布 ID。`status` 为 `running`、`succeeded` 或 `failed`，失败时保留脱敏错误和回滚后的状态。 |
+
+上架和刷新快照时，服务端逐项验证资源属于源画布用户、已发布官方资源或该画布保留的官方引用，拒绝跨用户资源和 `previsScenes` 等尚未支持重映射的内容。快照资源参加发现记录的删除保护。公开预览只允许读取已发布快照白名单中的资源，管理员草稿预览另走管理员权限；一键同款把媒体对象、资源、资产、版本和表示复制到目标用户，并在事务内重映射画布 JSON，失败时清理已写入对象，源资源不被移动或共享。
+
 ## 短剧批产流水线（Schema 120）
 
 迁移 `drama_batch_pipeline` 为 `drama_episodes` 增加单集保真标记 `passthrough`，为 `drama_shots` 增加原始镜号 `source_number` 和带索引的撤销截止时间 `delete_after`。原镜号与可重排的 `position` 独立保存。截止时间使用 UTC，调度器在到期后清理镜头，暂停的作品也会清理。
@@ -330,6 +352,10 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 第一次读取某用户的记忆文件（打开设置或 Agent 运行）时创建文档，并把该用户已批准的旧版 `agent_lessons` 导入为一次 `seed` 修订，用户可以撤销。旧表、导出接口和管理员巡查暂时保留，Agent 不再读写；旧版压缩调度不再启动。
 
 ## 用户分组与多币种计价（Schema 75）
+
+会员模块使用独立的 `yingce_schema_migrations` 第 5 项 `membership_cards`。新增 `topup_products.membership_days/membership_group`，会员商品类型为 `membership`；`payment_orders` 保存相同字段并在到账时写入 `membership_starts_at/membership_ends_at`。生效区间包含起点、不含终点。按用户行锁顺延时段，更新 `users.membership_until`（最后一个已购时段的终点），以 `membership_bonus` 记赠分，与支付终态同事务提交。历史用户的期限为空，`users.user_group` 始终保存基础组。开关使用 `system_settings.membership_sales`（键名，布尔 JSON 值）；缺省关闭。有关联卡、待发放订单或未到期时段的分组禁止删除。
+
+升级沿用标准数据库迁移，主线 Schema 编号不变。业务停用可关闭销售并继续履约。已售卡的数据库不能直接配旧版后端运行，旧版本不能识别会员商品；跨版本回滚需配套恢复升级前备份，并核对备份之后的支付订单。
 
 版本 75 `user_groups_pricing_currency` 新增两张表并补充 6 列，旧数据计费结果不变：
 

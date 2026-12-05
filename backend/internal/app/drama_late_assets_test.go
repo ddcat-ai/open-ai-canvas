@@ -156,6 +156,76 @@ func TestLateAssetsExtractFromCurrentEpisodeScript(t *testing.T) {
 	}
 }
 
+func TestLateAssetDraftQueuesInAutoMode(t *testing.T) {
+	svc, _, project, episode, _ := setupLateAssetDrama(t, DramaMediaAuto)
+	productionRow, err := svc.repo.DramaProduction(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := lateAssetRun(svc, project, productionRow)
+	shots := []production.ScriptShot{{Scene: "县招待所", Characters: []string{"张维民"}, Action: "走进大厅"}}
+	hints := []production.ScriptCast{{Kind: "character", Name: "张维民", Appearance: "魁梧中年，藏青色中山装"}}
+	if err := run.applyScriptShots(episode, shots, hints, production.ScriptEpisode{}, false, &dramaRewriteSteps{}); err != nil {
+		t.Fatal(err)
+	}
+	casts, err := svc.repo.DramaCasts(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var late model.DramaCast
+	for _, cast := range casts {
+		if cast.Name == "张维民" {
+			late = cast
+			break
+		}
+	}
+	if late.ID == "" || late.ImageStatus != model.DramaMediaQueued {
+		t.Fatalf("released rewritten asset should enter the image queue immediately: %+v", late)
+	}
+	run = lateAssetRun(svc, project, productionRow)
+	if err := run.loadCasts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.plan(); err != nil {
+		t.Fatal(err)
+	}
+	if !imageJobFor(run.newJobs, late.ID) {
+		t.Fatalf("automatic mode must queue a rewritten asset image: %+v", run.newJobs)
+	}
+	for _, job := range run.newJobs {
+		if job.CastID != late.ID {
+			continue
+		}
+		if _, skip, err := run.submitCastImage(&job); err != nil || skip {
+			t.Fatalf("automatic mode must submit a rewritten asset image: skip=%v err=%v", skip, err)
+		}
+		return
+	}
+	t.Fatal("queued rewritten asset job was not found")
+}
+
+func TestAutoModeQueuesLegacyDraftAsset(t *testing.T) {
+	svc, _, project, _, _ := setupLateAssetDrama(t, DramaMediaAuto)
+	productionRow, err := svc.repo.DramaProduction(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := model.DramaCast{ID: newID(), ProjectID: project.ID, Kind: "prop", Name: "旧版本道具", Appearance: "铜制工具箱", ImageStatus: model.DramaMediaDraft, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	if err := svc.repo.CreateDramaCasts([]model.DramaCast{legacy}); err != nil {
+		t.Fatal(err)
+	}
+	run := lateAssetRun(svc, project, productionRow)
+	if err := run.loadCasts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.plan(); err != nil {
+		t.Fatal(err)
+	}
+	if !imageJobFor(run.newJobs, legacy.ID) {
+		t.Fatalf("automatic mode must recover a legacy draft asset: %+v", run.newJobs)
+	}
+}
+
 func TestLateAssetEmptyExtractDoesNotQueueImage(t *testing.T) {
 	svc, _, project, episode, hero := setupLateAssetDrama(t, DramaMediaAuto)
 	productionRow, err := svc.repo.DramaProduction(project.ID)
