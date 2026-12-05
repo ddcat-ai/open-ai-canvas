@@ -4619,7 +4619,7 @@ paths:
       tags: [auth]
       security: []
       summary: 读取公开登录注册设置
-      description: 公开读取登录注册策略。启用 Turnstile 时返回用于浏览器渲染的站点密钥，不返回验证密钥原文。
+      description: 公开读取登录注册策略。captcha.provider 为 none、turnstile 或 geetest，仅返回当前验证服务的公开站点密钥或验证 ID，不返回服务端密钥。
       responses:
         "200":
           description: 公开登录注册设置
@@ -4633,8 +4633,7 @@ paths:
                       data:
                         type: object
                         properties:
-                          turnstileEnabled: { type: boolean }
-                          turnstileSiteKey: { type: string }
+                          captcha: { $ref: "#/components/schemas/PublicCaptchaConfig" }
         "500":
           $ref: "#/components/responses/Error"
   /auth/login:
@@ -4657,7 +4656,8 @@ paths:
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -4670,7 +4670,7 @@ paths:
       tags: [auth]
       security: []
       summary: 注册并设置会话 Cookie
-      description: 首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用机器人保护时必须提供有效的 Cloudflare Turnstile 一次性令牌。
+      description: 首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用人机验证时必须提供当前配置服务的有效证明。发送验证码已用过的证明不能再次用于注册。
       requestBody:
         required: true
         content:
@@ -4691,7 +4691,8 @@ paths:
                 referralCode: { type: string }
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -4701,33 +4702,122 @@ paths:
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
-  /admin/settings/turnstile:
+  /auth/email-code:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发送注册邮箱验证码
+      description: 发送前必须通过当前配置的人机验证，保留邮箱域名、注册策略与发送限流。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthEmailCodeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/password-reset-code:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发送密码找回邮箱验证码
+      description: 发送前必须通过当前配置的人机验证；成功响应不泄露邮箱是否属于可找回账号。最终重置仍校验邮箱验证码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthEmailCodeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/verification:
+    post:
+      tags: [auth]
+      security: []
+      summary: 请求登录、注册或已登录绑定验证码
+      description: login/register 在发送短信或邮件前校验当前人机验证证明；bind 需要登录身份与当前密码，不增加人机验证。每次公开发送需新证明。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CaptchaProof" }
+                - type: object
+                  required: [purpose, method]
+                  properties:
+                    purpose: { type: string, enum: [login, register, bind] }
+                    method: { type: string, enum: [email, sms, sms_email] }
+                    email: { type: string }
+                    phone: { type: string }
+                    password: { type: string, writeOnly: true }
+      responses:
+        "200": { description: "data={ticket,expiresIn,retryAfter}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/verification/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: 使用短信或邮箱验证码登录
+      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CaptchaProof" }
+                - type: object
+                  required: [ticket]
+                  properties:
+                    ticket: { type: string }
+                    emailCode: { type: string }
+                    smsCode: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/settings/captcha:
     get:
       tags: [admin]
-      summary: 读取 Cloudflare Turnstile 机器人保护配置
-      description: 仅管理员。data.setting 返回 enabled、siteKey、hasSecretKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey。
+      summary: 读取人机验证服务配置
+      description: 仅管理员。data.setting 返回 provider、siteKey、hasSecretKey、captchaId、hasCaptchaKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey 或 captchaKey。
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
     patch:
       tags: [admin]
-      summary: 更新 Cloudflare Turnstile 机器人保护配置
-      description: 仅管理员。secretKey 加密保存；提交空字符串保留已保存密钥。启用时必须同时提供 siteKey 与 secretKey。
+      summary: 更新人机验证服务配置
+      description: 仅管理员。provider 为唯一生效选择。secretKey 和 captchaKey 加密保存，留空保留已保存值；启用时必须具备对应服务的 ID 与密钥。切换服务保留另一服务的已保存凭据。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [enabled, siteKey, secretKey]
+              required: [provider, siteKey, captchaId]
               properties:
-                enabled: { type: boolean }
+                provider: { type: string, enum: [none, turnstile, geetest] }
                 siteKey: { type: string }
+                captchaId: { type: string }
                 secretKey:
                   type: string
                   writeOnly: true
                   description: Cloudflare Turnstile 密钥；留空保留已保存值
+                captchaKey:
+                  type: string
+                  writeOnly: true
+                  description: 极验第四代验证密钥；留空保留已保存值
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -4819,7 +4909,8 @@ paths:
                 referralCode: { type: string }
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -5460,6 +5551,35 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    PublicCaptchaConfig:
+      type: object
+      required: [provider]
+      properties:
+        provider: { type: string, enum: [none, turnstile, geetest] }
+        siteKey: { type: string, description: 仅当前服务为 Turnstile 时返回 }
+        captchaId: { type: string, description: 仅当前服务为极验时返回 }
+    GeetestProof:
+      type: object
+      description: 极验第四代 getValidate 返回的四个原始字段；服务端按已保存的 captchaId 和密钥二次校验，每个受保护操作都需要独立验证。
+      required: [lot_number, captcha_output, pass_token, gen_time]
+      properties:
+        lot_number: { type: string, maxLength: 128 }
+        captcha_output: { type: string, maxLength: 8192 }
+        pass_token: { type: string, maxLength: 2048 }
+        gen_time: { type: string, maxLength: 20 }
+    CaptchaProof:
+      type: object
+      description: 服务端根据配置选择验证方，none 时可省略；不得用另一提供商的证明替代。缺失或无效证明返回 400，服务或网络异常返回 503，均不放行。
+      properties:
+        turnstileToken: { type: string, maxLength: 4096 }
+        geetest: { $ref: "#/components/schemas/GeetestProof" }
+    AuthEmailCodeRequest:
+      allOf:
+        - { $ref: "#/components/schemas/CaptchaProof" }
+        - type: object
+          required: [email]
+          properties:
+            email: { type: string, format: email }
     EcommerceAgentRequest:
       type: object
       properties:

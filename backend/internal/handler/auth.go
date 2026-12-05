@@ -55,9 +55,7 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 	})
 	r.POST("/auth/email-code", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
-		var req struct {
-			Email string `json:"email"`
-		}
+		var req service.EmailCodeRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			fail(c, http.StatusBadRequest, err)
 			return
@@ -69,7 +67,9 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !enforceRateLimit(c, "registration-email-account:"+passwordResetRateLimitSubject(req.Email), 10, time.Hour) {
 			return
 		}
-		if err := svc.SendRegistrationEmailCode(req.Email); err != nil {
+		req.Context = c.Request.Context()
+		req.RemoteIP = c.ClientIP()
+		if err := svc.SendRegistrationEmailCode(req); err != nil {
 			failService(c, err)
 			return
 		}
@@ -77,9 +77,7 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 	})
 	r.POST("/auth/password-reset-code", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
-		var req struct {
-			Email string `json:"email"`
-		}
+		var req service.EmailCodeRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			fail(c, http.StatusBadRequest, err)
 			return
@@ -91,7 +89,9 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !enforceRateLimit(c, "password-reset-code-account:"+passwordResetRateLimitSubject(req.Email), policy.Request.EmailCodePerHour, time.Hour) {
 			return
 		}
-		if err := svc.SendPasswordResetEmailCode(req.Email); err != nil {
+		req.Context = c.Request.Context()
+		req.RemoteIP = c.ClientIP()
+		if err := svc.SendPasswordResetEmailCode(req); err != nil {
 			failService(c, err)
 			return
 		}
