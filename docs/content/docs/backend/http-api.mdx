@@ -5,6 +5,26 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 数据库备份
+
+以下路径位于 `/api` 下，全部要求管理员 Cookie，会在服务层再次校验管理员身份；配置不返回访问密钥或恢复私钥。
+
+| 方法与路径 | 合同 |
+| --- | --- |
+| `GET /admin/settings/database-backup` | 返回 `setting`、数据库备份 `capability`、恢复密钥 `key` 状态与 `nextRunAt` |
+| `PATCH /admin/settings/database-backup` | 提交带 `revision` 的完整配置；并发修改返回 409。保存独立存储前核验凭据和实际小对象写／读／删除能力 |
+| `POST /admin/settings/database-backup/test-storage` | 提交 `{storage}`，成功返回 `{ok:true}`；不修改平台业务存储设置 |
+| `POST /admin/database-backups/key` | 初始化恢复密钥；已存在时返回现有状态，不覆盖或轮换密钥 |
+| `GET /admin/database-backups/key/download` | 以 `no-store` 附件返回恢复密钥，须单独保存；不通过普通配置 JSON 返回 |
+| `POST /admin/database-backups` | 创建一次异步任务，HTTP 202 返回 `{backup}`；已有任务返回 409 |
+| `GET /admin/database-backups?limit=30` | 返回 `{items,nextRunAt}`，最多 100 条；记录区分本地／远端可用性与清理错误 |
+| `POST /admin/database-backups/:id/cancel` | 请求取消，返回 `{backup}`；排队任务立即取消，运行任务在检查点停止 |
+| `GET /admin/database-backups/:id/download` | 管理员鉴权后流式返回加密附件，本地不可用时按原存储快照回源；不走素材 CDN，不返回公开桶 URL |
+
+配置包含 `enabled`、`schedule:{kind,time,weekday,intervalHours,timezone}`、`storage:{mode,independent}`、`localKeepCount`、`remoteKeepCount`、`maxRateMiB`、`timeoutMinutes` 和 `revision`。`kind` 为 `daily/weekly/interval`，`mode` 为 `local/platform/independent`。独立存储沿用已有 provider、Endpoint、Region、Bucket、前缀与 AK/SK 字段；同厂商空密钥表示保留原值。当前份数范围为本地 0–100、远端 1–100，纯本地至少保留 1 份。
+
+任务状态为 `queued/exporting/uploading/succeeded/failed/cancelled/interrupted`；成功生成本地文件不等于上传完成。每条记录冻结目的地，后续改配置不会把旧备份下载或删除到新桶。恢复流程、密钥保全及负载边界见[后端数据库](/docs/backend/backend-database#数据库定时备份schema-121)。
+
 ## 短剧批产流水线
 
 - 创建作品时，`sourceFormat: "storyboard"` 与 `settings.passthrough: true` 启用直通导入。追加分集可单独传 `passthrough`。每集最多 240 镜、6 万字，时长精确到毫秒。文本表格需要时长和镜头内容。前端将 Excel 的每张工作表分别作为一集提交。视频模型按能容纳原时长的最短档位生成，采用的视频版本保存原剪点。
