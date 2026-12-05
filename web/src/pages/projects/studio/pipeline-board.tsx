@@ -5,6 +5,7 @@ import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpD
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaTextModelFor } from "@/lib/drama/model-choice";
 import { TRANSITION_LABEL } from "@/lib/drama/storyboard";
 import {
     listDramaTakes,
@@ -317,7 +318,7 @@ function PipelineRow({
                 segment={segment}
                 projectId={projectId}
                 episodeId={episodeId}
-                promptModel={settings.models.promptText || settings.models.text}
+                promptModel={dramaTextModelFor(settings.models, "promptText")}
                 castById={castById}
                 disabled={busy || pending}
                 writing={false}
