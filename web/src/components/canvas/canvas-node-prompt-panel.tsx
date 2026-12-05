@@ -76,7 +76,7 @@ type CanvasNodePromptPanelProps = {
     onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => void;
     onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => void;
     mentionReferences?: CanvasResourceReference[];
-    onAddReference?: (nodeId: string, reference: CanvasResourceReference) => CanvasResourceReference | undefined;
+    onAddReference?: (nodeId: string, reference: CanvasResourceReference, isCurrent?: () => boolean) => CanvasResourceReference | undefined | Promise<CanvasResourceReference | undefined>;
     onRemoveReference?: (nodeId: string, reference: CanvasResourceReference) => void;
     onReorderReferences?: (nodeId: string, orderedNodeIds: string[]) => void;
     onReplaceReference?: (nodeId: string, oldReference: CanvasResourceReference, sourceNodeId: string) => void;
@@ -698,7 +698,7 @@ export function CanvasNodePromptPanel({
                         value={prompt}
                         readOnly={Boolean(node.metadata?.locked)}
                         references={textareaReferences}
-                        onSelectReference={onAddReference ? (reference) => onAddReference(node.id, reference) : undefined}
+                        onSelectReference={onAddReference ? (reference, isCurrent) => onAddReference(node.id, reference, isCurrent) : undefined}
                         includeAssetLibrary
                         // 节点生成器引用素材最多：菜单够宽时多列显示素材，右侧放大预览当前选中项。
                         mentionMenuWidth={640}
