@@ -46,6 +46,7 @@ import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminExportButton, AdminRowActions, AdminStatusBadge, AdminTableEmpty, configuredSecretText } from "../components/admin-ui";
 import { AdminUserDetailDrawer } from "../components/admin-user-detail-drawer";
 import "./payments-page.css";
+import { MembershipCardsPanel } from "./membership-cards-panel";
 import { Select } from "@/components/ui/base/select";
 
 type ProviderFormValues = {
@@ -783,10 +784,15 @@ export default function AdminPaymentsPage() {
                                         新增商品
                                     </Button>
                                 }
-                                table={{ rowKey: "id", loading, columns: productColumns, dataSource: products, pagination: false, scroll: { x: 820 } }}
+                                table={{ rowKey: "id", loading, columns: productColumns, dataSource: products.filter((p) => p.kind !== "membership"), pagination: false, scroll: { x: 820 } }}
                                 empty={<AdminTableEmpty title="还没有充值商品" />}
                             />
                         ),
+                    },
+                    {
+                        key: "membership",
+                        label: "会员卡",
+                        children: <MembershipCardsPanel products={products} loading={loading} defaultCurrency={defaultCurrency} reload={loadBase} />,
                     },
                     {
                         key: "orders",
@@ -939,6 +945,9 @@ export default function AdminPaymentsPage() {
                                 ["状态", <AdminStatusBadge {...(paymentOrderStatus[selectedOrder.status] || { label: selectedOrder.status, tone: "neutral" })} />],
                                 ["订单金额", formatPaymentAmount(selectedOrder.amountFen, selectedOrder.currency)],
                                 ["到账权益", paymentOrderGrantLabel(selectedOrder)],
+                                ...(selectedOrder.membershipStartsAt && selectedOrder.membershipEndsAt
+                                    ? [["会员权益时段", `${formatDateTime(selectedOrder.membershipStartsAt)} – ${formatDateTime(selectedOrder.membershipEndsAt)}`] as [string, string]]
+                                    : []),
                                 [
                                     "用户",
                                     selectedOrder.user ? (
