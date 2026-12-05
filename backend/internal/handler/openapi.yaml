@@ -49,6 +49,88 @@ tags:
   - name: discover
     description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
+  /admin/settings/database-backup:
+    get:
+      tags: [admin]
+      summary: 读取数据库备份计划与能力
+      description: 仅管理员。data={setting,capability,key,nextRunAt}。默认关闭、每日03点Asia/Shanghai、本地3份、远端7份、5MiB/s、60分钟。key仅含configured/fingerprint/exported，不含恢复私钥。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [admin]
+      summary: 保存数据库备份计划
+      description: 使用revision乐观锁。启用须先生成并导出恢复密钥，验证数据库能力和存储目的地。本地0份只允许使用远端存储；独立密钥留空保留。平台存储仅复用，不修改平台配置。保存返回与GET同形。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatabaseBackupSettingRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /admin/settings/database-backup/test-storage:
+    post:
+      tags: [admin]
+      summary: 验证备份对象存储读写删除权限
+      description: body.storage沿用备份配置的storage结构。只创建专用命名空间的小型测试对象并回源读取删除；不修改平台存储。
+      responses:
+        '200': { description: 'data={ok:true}' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/key:
+    post:
+      tags: [admin]
+      summary: 初始化独立数据库备份恢复密钥
+      description: 已有密钥不覆盖。私钥保存在数据目录专用文件，不入数据库、不随备份上传；响应data.key只有指纹与状态。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/key/download:
+    get:
+      tags: [admin]
+      summary: 下载恢复私钥并登记导出
+      description: 仅管理员，raw text/plain，Cache-Control:no-store。请离线保管；密钥丢失后无法恢复加密备份。
+      responses:
+        '200': { description: age X25519 recovery identity }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups:
+    get:
+      tags: [admin]
+      summary: 查看数据库备份记录
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        '200': { description: 'data={items,nextRunAt}；记录含状态、大小、校验和、时间、可用副本、目的地描述与恢复密钥指纹，不含路径或凭据' }
+    post:
+      tags: [admin]
+      summary: 手动排队创建加密数据库备份
+      description: 单任务，已有排队或执行中任务返回409。受理时冻结存储目的地。单份上限4GiB。将一致数据库快照与已有的.settings-key打包，用独立恢复公钥加密。失败时保留旧成功备份。
+      responses:
+        '202': { description: 'data={backup}，status=queued' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/{id}/cancel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 取消排队或执行中的备份
+      description: 排队立即取消；正在执行的任务在租约心跳或传输取消检查时结束。不会删除已有成功备份。
+      responses:
+        '200': { description: 'data={backup}' }
+  /admin/database-backups/{id}/download:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 下载加密备份
+      description: raw application/octet-stream，no-store。优先当前实例本地密文，否则从记录的历史存储位置回源代理；不返回CDN或签名URL。
+      responses:
+        '200': { description: encrypted .zip.age artifact }
+        '404': { $ref: '#/components/responses/Error' }
   /teams:
     get:
       tags: [teams]
@@ -5821,6 +5903,41 @@ components:
           required: [email]
           properties:
             email: { type: string, format: email }
+    DatabaseBackupSettingRequest:
+      type: object
+      required: [enabled, schedule, storage, localKeepCount, remoteKeepCount, maxRateMiB, timeoutMinutes, revision]
+      properties:
+        enabled: { type: boolean }
+        revision: { type: string }
+        localKeepCount: { type: integer, minimum: 0, maximum: 100 }
+        remoteKeepCount: { type: integer, minimum: 1, maximum: 100 }
+        maxRateMiB: { type: integer, minimum: 1, maximum: 100 }
+        timeoutMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        schedule:
+          type: object
+          properties:
+            kind: { type: string, enum: [daily, weekly, interval] }
+            time: { type: string, example: '03:00' }
+            weekday: { type: integer, minimum: 0, maximum: 6 }
+            intervalHours: { type: integer, minimum: 1, maximum: 720 }
+            timezone: { type: string, example: Asia/Shanghai }
+        storage:
+          type: object
+          properties:
+            mode: { type: string, enum: [local, platform, independent] }
+            independent:
+              type: object
+              properties:
+                provider: { type: string, enum: [aliyun, tencent, qiniu, volcengine, s3] }
+                endpoint: { type: string }
+                region: { type: string }
+                bucket: { type: string }
+                pathPrefix: { type: string }
+                accessKeyId: { type: string }
+                accessKeySecret: { type: string, writeOnly: true }
+                sessionToken: { type: string, writeOnly: true }
+                s3Preset: { type: string }
+                pathStyle: { type: boolean }
     EcommerceAgentRequest:
       type: object
       properties:

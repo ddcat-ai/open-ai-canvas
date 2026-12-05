@@ -1,0 +1,107 @@
+.admin-db-backup-form,
+.admin-db-backup-history {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+.admin-db-backup-section {
+    padding: var(--space-4);
+    min-width: 0;
+}
+
+.admin-db-backup-section > p:first-child {
+    margin-top: 0;
+}
+
+.admin-db-backup-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-5);
+}
+
+.admin-db-backup-grid .ant-input-number {
+    width: 100%;
+}
+
+.admin-db-backup-toolbar,
+.admin-db-backup-toolbar > div,
+.admin-db-backup-actions,
+.admin-db-backup-record-title,
+.admin-db-backup-record-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.admin-db-backup-toolbar,
+.admin-db-backup-record-title {
+    justify-content: space-between;
+}
+
+.admin-db-backup-toolbar > span,
+.admin-db-backup-toolbar > div > span,
+.admin-db-backup-record-meta,
+.admin-db-backup-note {
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.admin-db-backup-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--destructive);
+    overflow-wrap: anywhere;
+}
+
+.admin-db-backup-record {
+    display: grid;
+    gap: var(--space-3);
+    padding-block: var(--space-4);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+}
+
+.admin-db-backup-record:last-child {
+    border-bottom: 0;
+}
+
+.admin-db-backup-record strong,
+.admin-db-backup-fingerprint,
+.admin-db-backup-record dd {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.admin-db-backup-record details {
+    max-width: 100%;
+}
+
+.admin-db-backup-record summary {
+    cursor: pointer;
+    padding: var(--space-2);
+}
+
+.admin-db-backup-record dd {
+    margin: var(--space-1) 0 var(--space-3);
+}
+
+@media (max-width: 640px) {
+    .admin-db-backup-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-db-backup-toolbar > div,
+    .admin-db-backup-actions {
+        width: 100%;
+    }
+
+    .admin-db-backup-actions > .ant-btn,
+    .admin-db-backup-toolbar > div > button {
+        min-height: var(--touch-target-min, 44px);
+    }
+}
