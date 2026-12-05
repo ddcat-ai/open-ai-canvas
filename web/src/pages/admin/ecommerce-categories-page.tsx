@@ -78,7 +78,7 @@ export default function EcommerceCategoriesPage() {
                 message="分类目录与专属创作方法分别统计。子品类优先使用最近上级的方法；继承覆盖不代表每个叶级品类都已单独生成验收。"
                 description={data ? `${data.coverage.industryMethods} 套行业方法、${data.coverage.specializedAncestors} 个细分方法祖先；开关在“电商 Skills”中管理。` : undefined}
             />
-            <Space wrap>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, width: "100%", minWidth: 0 }}>
                 <Input.Search
                     placeholder="搜索中文、英文品类或分类 ID"
                     allowClear
@@ -89,12 +89,12 @@ export default function EcommerceCategoriesPage() {
                         setParent("");
                         setPage(1);
                     }}
-                    style={{ width: 360 }}
+                    style={{ width: 360, minWidth: 0, maxWidth: "100%", flex: "0 1 360px" }}
                 />
                 <Button icon={<FolderTree size={14} />} onClick={() => open("")}>
                     全部行业
                 </Button>
-            </Space>
+            </div>
             <Breadcrumb
                 items={[
                     {

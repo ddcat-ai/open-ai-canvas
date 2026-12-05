@@ -19,6 +19,10 @@ function deliverDownload(blob: Blob, fileName: string): EcommerceDownload {
 }
 
 /** Browser downloads start in the click handler; large ZIPs stream from storage. */
+// Match nginx.conf /api/ proxy_read_timeout (3600s) so slow ZIP header responses
+// are never aborted by premature iframe removal while still bounding lifetime.
+const ZIP_DOWNLOAD_FRAME_MAX_AGE_MS = 3_600_000;
+
 export function startEcommerceDownload(items: EcommerceExportItem[]): boolean {
     if (!items.length || items.some((item) => !item.resourceId)) return false;
     if (items.length > 1) {
@@ -27,15 +31,35 @@ export function startEcommerceDownload(items: EcommerceExportItem[]): boolean {
         frame.name = `commerce-download-${createClientUUID()}`;
         frame.hidden = true;
         frame.title = "图片 ZIP 下载";
+        let settled = false;
+        let submitted = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const cleanup = () => {
+            if (settled) return;
+            settled = true;
+            if (timer !== undefined) globalThis.clearTimeout(timer);
+            if (typeof window !== "undefined") window.removeEventListener("pagehide", cleanup);
+            frame.remove();
+        };
+        timer = globalThis.setTimeout(cleanup, ZIP_DOWNLOAD_FRAME_MAX_AGE_MS);
+        (timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.();
+        if (typeof window !== "undefined") window.addEventListener("pagehide", cleanup, { once: true });
+        frame.onerror = cleanup;
         frame.onload = () => {
             try {
-                const raw = frame.contentDocument?.body?.textContent;
-                if (!raw) return;
+                const raw = frame.contentDocument?.body?.textContent?.trim();
+                if (!raw) {
+                    if (submitted && frame.contentWindow?.location?.href !== "about:blank") cleanup();
+                    return;
+                }
                 const failure = JSON.parse(raw) as { code?: number; msg?: string };
-                if (failure.code && owner === getActiveUserScope()) window.dispatchEvent(new CustomEvent("commerce-download-error", { detail: { owner, message: failure.msg || "下载未完成，请重试" } }));
-                frame.remove();
+                if (failure.code && owner === getActiveUserScope() && typeof window !== "undefined") {
+                    window.dispatchEvent(new CustomEvent("commerce-download-error", { detail: { owner, message: failure.msg || "下载未完成，请重试" } }));
+                }
+                cleanup();
             } catch {
                 /* Attachment responses are handled by the browser download manager. */
+                cleanup();
             }
         };
         document.body.append(frame);
@@ -52,6 +76,7 @@ export function startEcommerceDownload(items: EcommerceExportItem[]): boolean {
             form.append(field);
         }
         document.body.append(form);
+        submitted = true;
         form.submit();
         form.remove();
         return true;

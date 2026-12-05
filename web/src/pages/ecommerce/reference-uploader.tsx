@@ -19,6 +19,7 @@ export const referenceRoleOptions = [
 export function ReferenceUploader({
     references,
     uploading,
+    disabled = false,
     uploadProgress,
     maxReferences = 24,
     compact = false,
@@ -28,6 +29,7 @@ export function ReferenceUploader({
 }: {
     references: EcommerceReference[];
     uploading: boolean;
+    disabled?: boolean;
     uploadProgress?: string;
     maxReferences?: number;
     compact?: boolean;
@@ -42,8 +44,10 @@ export function ReferenceUploader({
     const lock = useRef(false);
     const depth = useRef(0);
     const busy = uploading || pending;
+    const locked = busy || disabled;
     const full = references.length >= maxReferences;
     const run = async (action: () => void | Promise<void>, files: File[] = []) => {
+        if (disabled) return;
         if (uploading || lock.current) {
             setError("图片正在上传，请完成后再添加");
             return;
@@ -102,6 +106,24 @@ export function ReferenceUploader({
                 ) : (
                     thumbnail
                 )}
+                {compact ? (
+                    <select
+                        className="commerce-reference-role-select"
+                        aria-label={`第 ${index + 1} 张素材角色`}
+                        value={ref.role}
+                        disabled={locked}
+                        onChange={(event) => {
+                            const role = event.target.value as EcommerceReferenceRole;
+                            onChange(references.map((item, i) => (i === index ? { ...item, role } : item)));
+                        }}
+                    >
+                        {referenceRoleOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </select>
+                ) : null}
                 <div className="commerce-reference-item-actions">
                     {!compact ? (
                         <Select
@@ -109,13 +131,13 @@ export function ReferenceUploader({
                             size="small"
                             value={ref.role}
                             options={referenceRoleOptions}
-                            disabled={busy}
+                            disabled={locked}
                             popupMatchSelectWidth={180}
                             onChange={(role: EcommerceReferenceRole) => onChange(references.map((item, i) => (i === index ? { ...item, role } : item)))}
                         />
                     ) : null}
                     <CommerceHint text="从本次创作中移除这张商品参考图。">
-                        <button className="commerce-reference-remove" type="button" aria-label={`移除第 ${index + 1} 张参考图`} disabled={busy} onClick={() => onChange(references.filter((_, i) => i !== index))}>
+                        <button className="commerce-reference-remove" type="button" aria-label={`移除第 ${index + 1} 张参考图`} disabled={locked} onClick={() => onChange(references.filter((_, i) => i !== index))}>
                             <X size={13} />
                         </button>
                     </CommerceHint>
@@ -133,7 +155,7 @@ export function ReferenceUploader({
                     aria-label="添加商品参考图"
                     accept={COMMERCE_IMAGE_ACCEPT}
                     multiple
-                    disabled={busy || full}
+                    disabled={locked || full}
                     onChange={(event) => {
                         const files = Array.from(event.target.files || []);
                         event.target.value = "";
@@ -159,7 +181,7 @@ export function ReferenceUploader({
             onDragOver={(event) => {
                 if (!mightContainCommerceImage(event.dataTransfer)) return;
                 event.preventDefault();
-                event.dataTransfer.dropEffect = busy || full ? "none" : "copy";
+                event.dataTransfer.dropEffect = locked || full ? "none" : "copy";
             }}
             onDragLeave={() => {
                 depth.current = Math.max(0, depth.current - 1);
@@ -175,7 +197,7 @@ export function ReferenceUploader({
             }}
             onPaste={(event) => {
                 const target = event.target as HTMLElement;
-                if (target.closest('textarea,input:not([type="file"]),[contenteditable="true"],[role="combobox"]')) return;
+                if (target.closest('textarea,input:not([type="file"]),select,[contenteditable="true"],[role="combobox"]')) return;
                 const source = readCommerceImageTransfer(event.clipboardData);
                 if (!source.files.length && !source.resourceId && !source.url) return;
                 event.preventDefault();

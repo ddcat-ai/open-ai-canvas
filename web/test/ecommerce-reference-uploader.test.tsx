@@ -112,3 +112,33 @@ test("file picker snapshots selected files before clearing input for reuse", asy
     expect(upload.mock.calls[0][0]).toEqual([file]);
     expect((input as HTMLInputElement).value).toBe("");
 });
+
+test("compact mode exposes role selector for detail and package references", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const onChange = mock(() => {});
+    const references = [{ resourceId: "res-1", role: "primary" as const, name: "正面图.png" }];
+    await act(async () => root!.render(<ReferenceUploader compact references={references} uploading={false} onTransfer={async () => {}} onUpload={async () => {}} onChange={onChange} />));
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="第 1 张素材角色"]')!;
+    expect(select).not.toBeNull();
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(values).toContain("detail");
+    expect(values).toContain("package");
+    await act(async () => {
+        select.value = "detail";
+        select.dispatchEvent(new dom.Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith([{ resourceId: "res-1", role: "detail", name: "正面图.png" }]);
+    await act(async () => {
+        select.value = "package";
+        select.dispatchEvent(new dom.Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith([{ resourceId: "res-1", role: "package", name: "正面图.png" }]);
+
+    await act(async () => root!.render(<ReferenceUploader compact disabled references={references} uploading={false} onTransfer={async () => {}} onUpload={async () => {}} onChange={onChange} />));
+    expect(host.querySelector<HTMLSelectElement>('select[aria-label="第 1 张素材角色"]')!.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="移除第 1 张参考图"]')!.disabled).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('input[type="file"]')!.disabled).toBe(true);
+    expect(host.textContent).not.toContain("上传中");
+});

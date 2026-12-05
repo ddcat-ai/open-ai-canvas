@@ -29,6 +29,8 @@ for (const [key, value] of Object.entries({
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CommerceDirectionCards } = await import("@/pages/ecommerce/direction-cards");
+const { CommerceMarketPicker } = await import("@/pages/ecommerce/market-picker");
+const { languages } = await import("@/pages/ecommerce/catalog");
 const { CommerceResultImage } = await import("@/pages/ecommerce/result-image");
 const { EcommerceResultGallery } = await import("@/pages/ecommerce/result-gallery");
 const { EcommerceAgentFeed } = await import("@/pages/ecommerce/agent-feed");
@@ -173,4 +175,117 @@ test("all nine slots animate before submission and while task receipts recover",
     expect(host.textContent).not.toContain("AI 生成中");
     expect(host.textContent).toContain("第 1 张未完成");
     expect(host.textContent).toContain("重新保存（不扣费）");
+});
+
+test("market picker language list stays visible above legacy studio/agent-theme overrides", async () => {
+    const style = document.createElement("style");
+    // Mirror the real import order in web/src/pages/ecommerce/index.tsx: market-picker.css loads before studio.css and agent-theme.css.
+    style.textContent = [
+        readFileSync(new URL("../src/pages/ecommerce/market-picker.css", import.meta.url), "utf8"),
+        readFileSync(new URL("../src/pages/ecommerce/studio.css", import.meta.url), "utf8"),
+        readFileSync(new URL("../src/pages/ecommerce/agent-theme.css", import.meta.url), "utf8"),
+    ].join("\n");
+    document.head.append(style);
+    const onLanguage = mock(() => {});
+    const onClose = mock(() => {});
+    const scrollIntoView = mock(() => {});
+    const origScrollIntoView = dom.HTMLElement.prototype.scrollIntoView;
+    dom.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+        await render(<CommerceMarketPicker platform="douyin" language="zh-TW" region="" onPlatform={() => {}} onLanguage={onLanguage} onRegion={() => {}} onClose={onClose} />);
+        const dialog = document.querySelector<HTMLElement>('[aria-label="电商平台与语言"]')!;
+        const body = dialog.querySelector<HTMLElement>(".commerce-market-body")!;
+        const trigger = dialog.querySelector<HTMLButtonElement>(".commerce-language-trigger")!;
+        const platformButton = dialog.querySelector<HTMLButtonElement>(".commerce-market-grid > button")!;
+
+        const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+        expect(dialogs).toHaveLength(1);
+        expect(dialogs[0].getAttribute("aria-labelledby")).toBe("commerce-market-title");
+        expect(document.getElementById("commerce-market-title")?.textContent).toBe("投放平台与语言");
+        expect(getComputedStyle(body).gridAutoRows).toBe("max-content");
+        expect(getComputedStyle(trigger).minHeight).toBe("36px");
+        expect(getComputedStyle(platformButton).height).toBe("auto");
+
+        await act(async () => trigger.click());
+        const options = dialog.querySelector<HTMLElement>("#commerce-language-options")!;
+        expect(options).not.toBeNull();
+        const optionButtons = Array.from(options.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+        expect(optionButtons).toHaveLength(languages.length);
+        expect(getComputedStyle(options).overflowY).toBe("visible");
+        expect(getComputedStyle(options).maxHeight).toBe("none");
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+        expect(document.activeElement).toBe(optionButtons.find((btn) => btn.getAttribute("aria-selected") === "true"));
+
+        await act(async () => {
+            (document.activeElement as HTMLElement).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        });
+        expect(document.activeElement?.textContent).toContain("英文");
+
+        await act(async () => {
+            (document.activeElement as HTMLElement).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+        });
+        expect(document.activeElement).toBe(optionButtons[optionButtons.length - 1]);
+
+        await act(async () => {
+            (document.activeElement as HTMLElement).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+        });
+        expect(document.activeElement).toBe(optionButtons[0]);
+
+        await act(async () => {
+            options.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        });
+        expect(dialog.querySelector("#commerce-language-options")).toBeNull();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(trigger);
+
+        await act(async () => {
+            trigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+        });
+        expect(dialog.querySelector("#commerce-language-options")).not.toBeNull();
+        const english = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((btn) => btn.textContent?.includes("英文"))!;
+        await act(async () => english.click());
+        expect(onLanguage).toHaveBeenCalledWith("en");
+        expect(dialog.querySelector("#commerce-language-options")).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+    } finally {
+        dom.HTMLElement.prototype.scrollIntoView = origScrollIntoView;
+        style.remove();
+    }
+});
+
+test("material modal portal inherits --cm-* tokens and history modal keeps reduced-motion close transition", () => {
+    const agentTheme = readFileSync(new URL("../src/pages/ecommerce/agent-theme.css", import.meta.url), "utf8");
+    const workspaceCss = readFileSync(new URL("../src/pages/ecommerce/workspace.css", import.meta.url), "utf8");
+    const historyTsx = readFileSync(new URL("../src/pages/ecommerce/project-history.tsx", import.meta.url), "utf8");
+
+    expect(agentTheme).toContain(".ecs-material-modal");
+    expect(agentTheme).toContain(".commerce-material-picker");
+    expect(historyTsx).not.toContain('transitionName="ecommerce-history-motion"');
+    expect(historyTsx).not.toContain('maskTransitionName="ecommerce-history-mask"');
+    expect(workspaceCss).toContain("transition: opacity 1ms linear;");
+
+    const styleDom = new Window({ url: "https://commerce.example.com/ecommerce" });
+    const style = styleDom.document.createElement("style");
+    // Collapse multiline :is(...) formatting so happy-dom parses the same rule Chrome parses natively.
+    style.textContent = agentTheme
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\s+/g, " ")
+        .replace(/\(\s+/g, "(")
+        .replace(/\s+\)/g, ")");
+    styleDom.document.head.append(style);
+    const modal = styleDom.document.createElement("div");
+    modal.className = "ecs-material-modal";
+    styleDom.document.body.append(modal);
+    try {
+        expect(styleDom.getComputedStyle(modal).getPropertyValue("--cm-accent").trim()).toBe("#2a6df4");
+        expect(styleDom.getComputedStyle(modal).getPropertyValue("--cm-accent-ink").trim()).toBe("#ffffff");
+        styleDom.document.documentElement.classList.add("dark");
+        const darkModal = styleDom.document.createElement("div");
+        darkModal.className = "ecs-material-modal";
+        styleDom.document.body.append(darkModal);
+        expect(styleDom.getComputedStyle(darkModal).getPropertyValue("--cm-accent").trim()).toBe("#5aa5ff");
+        expect(styleDom.getComputedStyle(darkModal).getPropertyValue("--cm-accent-ink").trim()).toBe("#0b1220");
+    } finally {
+        styleDom.happyDOM.abort();
+    }
 });

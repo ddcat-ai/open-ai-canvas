@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, App, Button, Input, Select, Space, Tabs, Tag, Typography } from "antd";
 import { Database, RefreshCw, Search } from "lucide-react";
 import { AdminDataTable, AdminStatTile, AdminStatusBadge } from "./components/admin-ui";
@@ -28,22 +28,37 @@ export default function EcommerceKnowledgePage() {
     const [syncing, setSyncing] = useState(false);
     const [error, setError] = useState("");
     const [sourceSearch, setSourceSearch] = useState("");
+    const queryRef = useRef({ page, status, keyword });
+    queryRef.current = { page, status, keyword };
+    const requestSeqRef = useRef(0);
+    const abortRef = useRef<AbortController | null>(null);
     const refresh = useCallback(async () => {
+        abortRef.current?.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const seq = ++requestSeqRef.current;
+        const { page: currentPage, status: currentStatus, keyword: currentKeyword } = queryRef.current;
         setLoading(true);
         try {
-            const [nextStats, nextPage] = await Promise.all([getCommerceKnowledgeStats(), listCommerceKnowledgeEntries(page, 20, status, keyword)]);
+            const [nextStats, nextPage] = await Promise.all([getCommerceKnowledgeStats(controller.signal), listCommerceKnowledgeEntries(currentPage, 20, currentStatus, currentKeyword, controller.signal)]);
+            if (seq !== requestSeqRef.current || controller.signal.aborted) return;
             setStats(nextStats);
             setData(nextPage);
             setError("");
         } catch (cause) {
+            if (seq !== requestSeqRef.current || controller.signal.aborted || (cause instanceof DOMException && cause.name === "AbortError")) return;
             setError(cause instanceof Error ? cause.message : String(cause));
         } finally {
-            setLoading(false);
+            if (seq === requestSeqRef.current) setLoading(false);
         }
-    }, [page, status, keyword]);
+    }, []);
     useEffect(() => {
         void refresh();
-    }, [refresh]);
+        return () => {
+            requestSeqRef.current += 1;
+            abortRef.current?.abort();
+        };
+    }, [page, status, keyword, refresh]);
     const visibleSources = (stats?.sources || []).filter((source) => [source.name, source.repository, source.license, source.status].some((value) => value.toLowerCase().includes(sourceSearch.trim().toLowerCase())));
 
     const runSync = async () => {
