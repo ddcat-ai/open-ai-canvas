@@ -152,9 +152,22 @@ export function useCanvasProjectLifecycle({
             observedContentRef.current = snapshot;
             chatSessionsRef.current = snapshot.chatSessions;
             activeChatIdRef.current = snapshot.activeChatId;
+            const rawViewport = targetProject.viewport;
+            const safeViewport =
+                rawViewport &&
+                typeof rawViewport === "object" &&
+                typeof rawViewport.x === "number" &&
+                Number.isFinite(rawViewport.x) &&
+                typeof rawViewport.y === "number" &&
+                Number.isFinite(rawViewport.y) &&
+                typeof rawViewport.k === "number" &&
+                Number.isFinite(rawViewport.k) &&
+                rawViewport.k > 0
+                    ? rawViewport
+                    : { x: 0, y: 0, k: 1 };
             nodesRef.current = snapshot.nodes;
             connectionsRef.current = snapshot.connections;
-            viewportRef.current = targetProject.viewport;
+            viewportRef.current = safeViewport;
             setNodes(snapshot.nodes);
             setConnections(snapshot.connections);
             setChatSessions(snapshot.chatSessions);
@@ -163,7 +176,7 @@ export function useCanvasProjectLifecycle({
             useCanvasThemeStore.getState().setTheme(canvasAppearanceBaseTheme(snapshot.canvasAppearance, fallbackTheme));
             setBackgroundMode(snapshot.backgroundMode);
             setShowImageInfo(snapshot.showImageInfo);
-            setViewport(targetProject.viewport);
+            setViewport(safeViewport);
             resetHistory(snapshot);
             editorReadyRef.current = true;
             setProjectLoaded(true);
