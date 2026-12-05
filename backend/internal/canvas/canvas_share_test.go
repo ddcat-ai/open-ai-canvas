@@ -141,3 +141,10 @@ func TestPublicCanvasProjectDropsUnmanagedMediaURL(t *testing.T) {
 		t.Fatalf("unexpected public payload: %s", encoded)
 	}
 }
+
+func TestBuildDiscoverSnapshotRejectsPrevisScenesUntilTheyCanBeRemapped(t *testing.T) {
+	project := &model.CanvasProject{ID: "previs-project", PayloadJSON: `{"id":"previs-project","nodes":[],"connections":[],"previsScenes":[{"id":"scene-1"}]}`}
+	if _, _, _, err := BuildDiscoverSnapshot(project); err == nil || !strings.Contains(err.Error(), "预演场景") {
+		t.Fatalf("expected previs scene rejection, got %v", err)
+	}
+}

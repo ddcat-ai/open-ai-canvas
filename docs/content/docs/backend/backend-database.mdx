@@ -5,6 +5,18 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 发现广场与模板复刻（Schema 121）
+
+版本 121 `discover_canvases` 新增发现广场快照、点赞和一键同款任务三张表。迁移使用 `AutoMigrate`，同时登记 SQLite → PostgreSQL 迁移清单。升级前备份数据库和后端数据目录，再运行新版 `migrate-schema up` 与 `migrate-schema verify`。回退时恢复匹配版本的数据库和媒体备份，不能直接删除迁移记录。
+
+| 表 | 作用与边界 |
+| --- | --- |
+| `discover_canvases` | 管理员从源画布生成的脱敏快照。`source_canvas_id`、`source_user_id` 标识来源，`snapshot_payload_json` 保存冻结后的画布 JSON，`snapshot_resource_ids_json` 保存媒体白名单，`cover_resource_id` 必须属于该白名单。`status` 为 `draft`、`published` 或 `unpublished`，`deleted_at` 软删除。快照冻结节点、资源引用、统计和排序字段，源画布后续编辑不会改写已上架内容。 |
+| `discover_canvas_likes` | `discover_id + user_id` 唯一，记录登录用户点赞，删除发现记录时由业务层一并处理。 |
+| `discover_canvas_clones` | 记录当前用户的一键同款任务、进度、复制资产数量和新画布 ID。`status` 为 `running`、`succeeded` 或 `failed`，失败时保留脱敏错误和回滚后的状态。 |
+
+上架和刷新快照时，服务端逐项验证资源属于源画布用户、已发布官方资源或该画布保留的官方引用，拒绝跨用户资源和 `previsScenes` 等尚未支持重映射的内容。快照资源参加发现记录的删除保护。公开预览只允许读取已发布快照白名单中的资源，管理员草稿预览另走管理员权限；一键同款把媒体对象、资源、资产、版本和表示复制到目标用户，并在事务内重映射画布 JSON，失败时清理已写入对象，源资源不被移动或共享。
+
 ## 短剧批产流水线（Schema 120）
 
 迁移 `drama_batch_pipeline` 为 `drama_episodes` 增加单集保真标记 `passthrough`，为 `drama_shots` 增加原始镜号 `source_number` 和带索引的撤销截止时间 `delete_after`。原镜号与可重排的 `position` 独立保存。截止时间使用 UTC，调度器在到期后清理镜头，暂停的作品也会清理。
