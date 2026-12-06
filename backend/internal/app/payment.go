@@ -161,6 +161,24 @@ type AdminPaymentOrderView struct {
 	User *AdminPaymentOrderUser `json:"user"`
 }
 
+// repeatPaymentOrder verifies both an early retry and the winner of a concurrent insert.
+func repeatPaymentOrder(order *model.PaymentOrder, req CreatePaymentOrderRequest) (*PaymentOrderView, error) {
+	same := order.ProviderID == strings.TrimSpace(req.ProviderID) && (strings.TrimSpace(req.Method) == "" || strings.TrimSpace(req.Method) == order.PaymentMethod)
+	switch {
+	case strings.TrimSpace(req.PlanSpecID) != "":
+		same = same && order.OrderKind == model.PaymentOrderKindPlan && order.PlanSpecID == strings.TrimSpace(req.PlanSpecID)
+	case req.CustomCredits > 0:
+		same = same && order.OrderKind != model.PaymentOrderKindPlan && order.ProductID == customTopupProductID && order.CreditsMicrocredits == req.CustomCredits*CreditScale
+	default:
+		same = same && order.OrderKind != model.PaymentOrderKindPlan && order.ProductID == strings.TrimSpace(req.ProductID)
+	}
+	if !same {
+		return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
+	}
+	view := paymentOrderView(*order)
+	return &view, nil
+}
+
 func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, request CreatePaymentOrderRequest) (*PaymentOrderView, error) {
 	if actor == nil {
 		return nil, Unauthorized("请先登录")
@@ -184,11 +202,7 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	productID := strings.TrimSpace(request.ProductID)
 	providerID := strings.TrimSpace(request.ProviderID)
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != productID || existing.ProviderID != providerID || (strings.TrimSpace(request.Method) != "" && existing.PaymentMethod != strings.TrimSpace(request.Method)) {
-			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
-		}
-		result := paymentOrderView(*existing)
-		return &result, nil
+		return repeatPaymentOrder(existing, request)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -248,8 +262,7 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		return nil, err
 	}
 	if !created {
-		view := paymentOrderView(*order)
-		return &view, nil
+		return repeatPaymentOrder(order, request)
 	}
 	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, config.ID))
 	if err != nil {

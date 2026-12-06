@@ -169,11 +169,7 @@ func (s *Service) grantFreeSubscriptionOrder(actor *model.User, plan *model.Subs
 func (s *Service) createPlanPaymentOrder(ctx context.Context, actor *model.User, planSpecID string, providerID string, idempotencyKey, requestedMethod string) (*PaymentOrderView, error) {
 	// 幂等检查与充值订单共用唯一索引；不同商品复用同一幂等键返回冲突。
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.OrderKind != model.PaymentOrderKindPlan || existing.PlanSpecID != planSpecID || existing.ProviderID != strings.TrimSpace(providerID) || (strings.TrimSpace(requestedMethod) != "" && existing.PaymentMethod != strings.TrimSpace(requestedMethod)) {
-			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
-		}
-		result := paymentOrderView(*existing)
-		return &result, nil
+		return repeatPaymentOrder(existing, CreatePaymentOrderRequest{ProviderID: providerID, Method: requestedMethod, PlanSpecID: planSpecID})
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -232,8 +228,7 @@ func (s *Service) createPlanPaymentOrder(ctx context.Context, actor *model.User,
 		return nil, subscriptionRepositoryError(err)
 	}
 	if !created {
-		result := paymentOrderView(*order)
-		return &result, nil
+		return repeatPaymentOrder(order, CreatePaymentOrderRequest{ProviderID: providerID, Method: requestedMethod, PlanSpecID: planSpecID})
 	}
 	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, config.ID))
 	if err != nil {

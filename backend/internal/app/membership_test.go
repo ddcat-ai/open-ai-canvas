@@ -98,6 +98,13 @@ func TestMembershipPaidLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	firstOrder, err := s.repo.PaymentOrder(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreatePaymentOrder(t.Context(), user, CreatePaymentOrderRequest{ProductID: first.ProductID, ProviderID: desc.ID, Method: "wxpay", IdempotencyKey: firstOrder.IdempotencyKey}); err == nil {
+		t.Fatal("reusing a checkout key for another method succeeded")
+	}
 	first = pay(first)
 	renew, err := buy("month")
 	if err != nil {

@@ -144,11 +144,7 @@ func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.Use
 	}
 	providerID = strings.TrimSpace(providerID)
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != customTopupProductID || existing.ProviderID != providerID || existing.CreditsMicrocredits != credits*CreditScale || (strings.TrimSpace(requestedMethod) != "" && existing.PaymentMethod != strings.TrimSpace(requestedMethod)) {
-			return nil, NewAppError(409, "支付幂等标识已用于不同的商品或支付渠道")
-		}
-		view := paymentOrderView(*existing)
-		return &view, nil
+		return repeatPaymentOrder(existing, CreatePaymentOrderRequest{ProviderID: providerID, Method: requestedMethod, CustomCredits: credits})
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -189,8 +185,7 @@ func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.Use
 		return nil, err
 	}
 	if !created {
-		view := paymentOrderView(*order)
-		return &view, nil
+		return repeatPaymentOrder(order, CreatePaymentOrderRequest{ProviderID: providerID, Method: requestedMethod, CustomCredits: credits})
 	}
 	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, configValue.ID))
 	if err != nil {
