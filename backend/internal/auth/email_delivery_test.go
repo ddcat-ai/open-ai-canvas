@@ -55,7 +55,7 @@ func TestPasswordResetRecordsSkipReasonsAndDeliveries(t *testing.T) {
 		return nil
 	})
 	for _, email := range []string{"missing@example.com", "oauth@example.com", "member@example.com", "member@example.com", "broken@example.com"} {
-		if err := svc.SendPasswordResetEmailCode(email); err != nil {
+		if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: email}); err != nil {
 			t.Fatalf("send %s: %v", email, err)
 		}
 	}

@@ -24,8 +24,11 @@ type PasswordResetRequest struct {
 	Password  string `json:"password"`
 }
 
-func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
-	email := NormalizeEmail(rawEmail)
+func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.RemoteIP); err != nil {
+		return err
+	}
+	email := NormalizeEmail(req.Email)
 	if err := ValidateEmail(email); err != nil {
 		return err
 	}
