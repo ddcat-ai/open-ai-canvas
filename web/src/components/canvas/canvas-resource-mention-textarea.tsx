@@ -152,9 +152,9 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     const [autoLinkPosition, setAutoLinkPosition] = useState<{ left: number; top: number } | null>(null);
     const [nativeDropReferenceId, setNativeDropReferenceId] = useState<string | null>(null);
     const [previewReference, setPreviewReference] = useState<CanvasResourceReference | null>(null);
-    const canvasReferences = useResolvedCanvasResourceReferences(references);
+    const canvasReferences = useResolvedCanvasResourceReferences(references, { resolvePreviews: highlightLabels });
     const rawAssetReferences = useMemo(() => (includeAssetLibrary ? buildAssetMentionReferences(assets) : []), [assets, includeAssetLibrary]);
-    const assetReferences = useResolvedCanvasResourceReferences(rawAssetReferences);
+    const assetReferences = useResolvedCanvasResourceReferences(rawAssetReferences, { resolvePreviews: highlightLabels });
     const activeCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.active), [canvasReferences]);
     // 工具标签只能经九宫格等面板入口插入，@ 引用菜单不再重复展示。
     const mentionCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.kind !== "tool"), [canvasReferences]);
