@@ -14,7 +14,8 @@ describe("storyboard prompt panel boundaries", () => {
 
     test("single and batch connection creation clear the previous panel", () => {
         const connections = source("use-canvas-connection-controller.ts");
-        expect(connections.match(/if \(nodeType === CanvasNodeType.Script\) setDialogNodeId\(null\)/g)).toHaveLength(2);
+        expect(connections).toContain("if (nodeType === CanvasNodeType.Script) setDialogNodeId(null)");
+        expect(connections).toContain('else if (nodeType === CanvasNodeType.Script || type === "depth-capture") setDialogNodeId(null)');
     });
 
     test("focusing a storyboard does not open a panel", () => {
