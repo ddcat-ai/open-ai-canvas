@@ -321,6 +321,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 	output.Watermark = output.Watermark || request.Watermark
 	outputValue, _ := requestAsManifestValue(output)
 	providerOptionsValue, _ := requestAsManifestValue(request.ProviderOptions)
+	draftValue, _ := requestAsManifestValue(request.VideoDraft)
 	if providerOptionsValue == nil {
 		providerOptionsValue = map[string]any{}
 	}
@@ -352,6 +353,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"operation":       request.Operation,
 		"output":          outputValue,
 		"providerOptions": providerOptionsValue,
+		"videoDraft":      draftValue,
 		"extra":           request.Extra,
 	}
 }

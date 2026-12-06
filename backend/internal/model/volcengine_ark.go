@@ -7,5 +7,5 @@ func IsVolcengineArkImageProtocol(protocol ChannelInterfaceType) bool {
 
 // IsVolcengineArkVideoProtocol 识别官方 Ark 视频与 Agent Plan 视频协议。
 func IsVolcengineArkVideoProtocol(protocol ChannelInterfaceType) bool {
-	return protocol == ChannelInterfaceVolcengineArkVideo || protocol == ChannelInterfaceVolcengineArkAgentPlanVideo
+	return protocol == ChannelInterfaceVolcengineArkVideo || protocol == ChannelInterfaceVolcengineArkSeedance25 || protocol == ChannelInterfaceVolcengineArkAgentPlanVideo
 }

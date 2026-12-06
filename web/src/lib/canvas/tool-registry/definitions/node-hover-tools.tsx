@@ -14,6 +14,7 @@ import {
     Maximize2,
     MessageSquare,
     Minus,
+    MonitorUp,
     Music2,
     Plus,
     RefreshCw,
@@ -37,6 +38,7 @@ import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { canRotateCanvasImage, currentImageRotation } from "@/lib/canvas/canvas-image-rotation";
 import { hasMediaVersionHistory, listMediaVersions } from "@/lib/canvas/canvas-media-versions";
 import { canRemakeCanvasVideo } from "@/lib/canvas/canvas-video-regeneration";
+import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 
 // 节点状态判定辅助函数——从 ToolContext 派生
 function isImage(ctx: ToolContext) {
@@ -209,6 +211,19 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
         disabled: (ctx) => ctx.extractingAudio || ctx.trimmingVideo,
         run: (ctx) => ctx.handlers.onNodeExtractAudioFromVideo(ctx.node!),
+    },
+    {
+        id: "upgradeVideoDraft",
+        toolbar: "node-hover",
+        category: "node-state",
+        label: (ctx) => (ctx.nodeMetadata?.videoDraftError ? "重试生成成片" : "生成成片"),
+        icon: <MonitorUp className="size-3.5" />,
+        defaultVisible: true,
+        defaultOrder: 8,
+        nodeToolbar: { group: "primary", order: 4, description: "使用当前样片生成成片" },
+        applicable: (ctx) => hasVideo(ctx) && ctx.nodeMetadata?.videoDraftStage === "draft_ready" && Boolean(ctx.nodeMetadata.videoDraftSourceTaskId?.trim() && ctx.handlers.onNodeUpgradeVideoDraft),
+        disabled: (ctx) => Boolean(ctx.nodeMetadata?.locked) || isCanvasNodeGenerating(ctx.node),
+        run: (ctx) => ctx.handlers.onNodeUpgradeVideoDraft?.(ctx.node!),
     },
     {
         id: "remakeVideo",

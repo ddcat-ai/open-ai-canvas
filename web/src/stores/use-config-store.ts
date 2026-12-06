@@ -166,6 +166,7 @@ export type AiConfig = {
     audioEmotionCalm: string;
     videoSeconds: string;
     vquality: string;
+    videoDraftMode?: boolean;
     videoGenerateAudio: string;
     videoWatermark: string;
     videoArkPrivateAssetUpload: string;
@@ -223,6 +224,7 @@ export const defaultConfig: AiConfig = {
     audioEmotionCalm: "0",
     videoSeconds: "6",
     vquality: "720",
+    videoDraftMode: false,
     videoGenerateAudio: "true",
     videoWatermark: "false",
     videoArkPrivateAssetUpload: "true",
@@ -632,7 +634,7 @@ export function defaultBaseUrlForChannelInterface(interfaceType?: ChannelInterfa
     if (interfaceType === "gemini-veo" || interfaceType === "gemini-image") return GEMINI_BASE_URL;
     if (interfaceType === "novita-video") return "https://api.novita.ai/v3";
     if (interfaceType === "volcengine-ark-agent-plan-image" || interfaceType === "volcengine-ark-agent-plan-video") return "https://ark.cn-beijing.volces.com/api/plan/v3";
-    if (interfaceType === "volcengine-ark-image" || interfaceType === "volcengine-ark-video") return "https://ark.cn-beijing.volces.com/api/v3";
+    if (interfaceType === "volcengine-ark-image" || interfaceType === "volcengine-ark-video" || interfaceType === "volcengine-ark-seedance-25") return "https://ark.cn-beijing.volces.com/api/v3";
     if (interfaceType === "volcengine-jimeng-image" || interfaceType === "volcengine-jimeng-video") return "https://visual.volcengineapi.com";
     if (interfaceType === "minimax-video") return "https://api.minimaxi.com";
     if (interfaceType === "minimax-speech") return "https://api.minimax.cn";

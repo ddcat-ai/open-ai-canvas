@@ -1,11 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, Coins } from "lucide-react";
 import { Popover } from "antd";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 
 import { imageQualityLabel } from "@/lib/image-quality";
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
-import { modelCapabilityConfigFor, videoDurationOptions } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, videoDraftCapabilityFor, videoDurationOptions } from "@/lib/model-capabilities";
 import { formatPriceRange, modelQuoteDescription, modelQuoteRequest, normalizeTierResolution, priceTierSummaryLabel, priceTiersForCurrentSelection, tokenPriceRuleDescription } from "@/lib/model-pricing";
 import { compatibleModelInGroup, configuredModelDisplayName, modelCompatibilityError, resolveCompatibleModel, type ModelRequirements } from "@/lib/model-selection";
 import { groupModelsForPicker, isDirectSystemModel, modelChannelLabel, type ModelPickerGroup } from "@/lib/model-picker-groups";
@@ -41,7 +41,14 @@ type ModelPickerProps = {
     modelDisabledReason?: (model: string) => string;
     /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
+    /** 仅视频节点使用：插件声明支持 videoDrafts 时的样片→成片模式。 */
+    videoDraftMode?: boolean;
+    onVideoDraftModeChange?: (enabled: boolean) => void;
 };
+
+function videoDraftOptionLabel(modelLabel: string) {
+    return `${modelLabel}（样片模式）`;
+}
 
 export function ModelPicker({
     config,
@@ -62,6 +69,8 @@ export function ModelPicker({
     catalogSource = "session",
     modelDisabledReason,
     adaptiveTrigger = false,
+    videoDraftMode = false,
+    onVideoDraftModeChange,
 }: ModelPickerProps) {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
@@ -107,6 +116,7 @@ export function ModelPicker({
     const creationVariant = variant === "creation";
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
+    const selectedVideoDraft = Boolean(videoDraftMode && current && videoDraftCapabilityFor(config, current));
     const currentLabelParts = adaptiveTrigger && current ? triggerLabelParts(config, current, creationVariant, showConfiguredModelName) : null;
 
     useLayoutEffect(() => {
@@ -316,20 +326,23 @@ export function ModelPicker({
                                                 : usable.length
                                                   ? modelCompatibilityError(config, usable[0], selectionRequirements) || "当前输入不符合该模型能力"
                                                   : modelDisabledReason?.(modelGroup.models[0]) || "该模型不可用";
-                                            return (
+                                            const baseOptionLabel = group.kind === "product" ? modelGroup.label : undefined;
+                                            const regularSelected = selected && !selectedVideoDraft;
+                                            const regularOption = (
                                                 <button
                                                     key={modelGroup.key}
                                                     type="button"
                                                     data-model-picker-item
                                                     role="option"
-                                                    aria-selected={selected}
+                                                    aria-selected={regularSelected}
                                                     aria-disabled={Boolean(disabledReason)}
                                                     disabled={Boolean(disabledReason)}
                                                     className="canvas-model-picker-option disabled:cursor-not-allowed disabled:opacity-45"
-                                                    style={{ background: selected ? theme.toolbar.activeBg : "transparent", color: theme.node.text }}
+                                                    style={{ background: regularSelected ? theme.toolbar.activeBg : "transparent", color: theme.node.text }}
                                                     onClick={() => {
                                                         if (!model) return;
                                                         onChange(model);
+                                                        onVideoDraftModeChange?.(false);
                                                         setOpen(false);
                                                         window.requestAnimationFrame(() => triggerRef.current?.focus());
                                                     }}
@@ -341,16 +354,58 @@ export function ModelPicker({
                                                         theme={theme}
                                                         creationVariant
                                                         showConfiguredModelName={showConfiguredModelName}
-                                                        label={group.kind === "product" ? modelGroup.label : undefined}
+                                                        label={baseOptionLabel}
                                                         requirements={requirements}
                                                         showPrice={showOptionPrices && creditsEnabled}
                                                         disabledReason={disabledReason}
                                                         showDescription
                                                     />
                                                     <span className="canvas-model-picker-option-check ml-1 shrink-0" aria-hidden="true">
-                                                        {selected ? <Check className="size-full" style={{ color: theme.node.activeStroke }} /> : null}
+                                                        {regularSelected ? <Check className="size-full" style={{ color: theme.node.activeStroke }} /> : null}
                                                     </span>
                                                 </button>
+                                            );
+                                            const draftCapability = capability === "video" && model && onVideoDraftModeChange ? videoDraftCapabilityFor(config, displayModel) : undefined;
+                                            if (!draftCapability || !onVideoDraftModeChange) return regularOption;
+                                            const draftSelected = selected && selectedVideoDraft;
+                                            return (
+                                                <Fragment key={`${modelGroup.key}:draft`}>
+                                                    {regularOption}
+                                                    <button
+                                                        type="button"
+                                                        data-model-picker-item
+                                                        role="option"
+                                                        aria-selected={draftSelected}
+                                                        aria-disabled={Boolean(disabledReason)}
+                                                        disabled={Boolean(disabledReason)}
+                                                        className="canvas-model-picker-option disabled:cursor-not-allowed disabled:opacity-45"
+                                                        style={{ background: draftSelected ? theme.toolbar.activeBg : "transparent", color: theme.node.text }}
+                                                        onClick={() => {
+                                                            if (!model) return;
+                                                            onChange(model);
+                                                            onVideoDraftModeChange(true);
+                                                            setOpen(false);
+                                                            window.requestAnimationFrame(() => triggerRef.current?.focus());
+                                                        }}
+                                                    >
+                                                        <ModelLabel
+                                                            config={{ ...config, vquality: draftCapability.resolution, videoDraftMode: true }}
+                                                            model={displayModel}
+                                                            capability={capability}
+                                                            theme={theme}
+                                                            creationVariant
+                                                            showConfiguredModelName={showConfiguredModelName}
+                                                            label={videoDraftOptionLabel(baseOptionLabel ?? pickerModelDisplayName(config, displayModel, showConfiguredModelName))}
+                                                            requirements={requirements}
+                                                            showPrice={showOptionPrices && creditsEnabled}
+                                                            disabledReason={disabledReason}
+                                                            showDescription
+                                                        />
+                                                        <span className="canvas-model-picker-option-check ml-1 shrink-0" aria-hidden="true">
+                                                            {draftSelected ? <Check className="size-full" style={{ color: theme.node.activeStroke }} /> : null}
+                                                        </span>
+                                                    </button>
+                                                </Fragment>
                                             );
                                         })}
                                     </div>
@@ -418,11 +473,17 @@ export function ModelPicker({
                             {current ? (
                                 adaptiveTrigger && currentLabelParts ? (
                                     <>
-                                        <span className="canvas-model-picker-trigger-primary">{currentLabelParts.primary}</span>
+                                        <span className="canvas-model-picker-trigger-primary">{selectedVideoDraft ? videoDraftOptionLabel(currentLabelParts.primary) : currentLabelParts.primary}</span>
                                         {currentLabelParts.secondary ? <span className="canvas-model-picker-trigger-secondary">{` · ${currentLabelParts.secondary}`}</span> : null}
                                     </>
                                 ) : creationVariant ? (
-                                    pickerModelDisplayName(config, current, showConfiguredModelName)
+                                    selectedVideoDraft ? (
+                                        videoDraftOptionLabel(pickerModelDisplayName(config, current, showConfiguredModelName))
+                                    ) : (
+                                        pickerModelDisplayName(config, current, showConfiguredModelName)
+                                    )
+                                ) : selectedVideoDraft ? (
+                                    videoDraftOptionLabel(pickerModelOptionLabel(config, current, showConfiguredModelName))
                                 ) : (
                                     pickerModelOptionLabel(config, current, showConfiguredModelName)
                                 )

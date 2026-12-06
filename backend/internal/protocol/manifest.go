@@ -412,6 +412,28 @@ func ValidateManifest(manifest Manifest) error {
 			}
 		}
 		bindingNames := make(map[string]bool, len(provider.RequestBindings))
+		if provider.FinalizeDraft != nil {
+			if len(provider.VideoDrafts) == 0 {
+				return fmt.Errorf("provider %q must declare video drafts to override finalization", provider.ID)
+			}
+			if err := validateManifestOperation(*provider.FinalizeDraft, false); err != nil {
+				return fmt.Errorf("provider %q draft finalization: %w", provider.ID, err)
+			}
+		}
+		for modelID, draft := range provider.VideoDrafts {
+			if strings.TrimSpace(modelID) == "" || !hasCapability(provider.Capabilities, CapabilityVideo) ||
+				strings.TrimSpace(draft.Resolution) == "" || len(draft.FinalResolutions) == 0 {
+				return fmt.Errorf("provider %q has invalid video draft limits for %q", provider.ID, modelID)
+			}
+			seen := map[string]bool{strings.ToLower(strings.TrimSpace(draft.Resolution)): true}
+			for _, resolution := range draft.FinalResolutions {
+				key := strings.ToLower(strings.TrimSpace(resolution))
+				if key == "" || seen[key] {
+					return fmt.Errorf("provider %q has invalid final video resolution for %q", provider.ID, modelID)
+				}
+				seen[key] = true
+			}
+		}
 		for modelID, output := range provider.VideoOutputs {
 			if len(provider.VideoModes[modelID]) == 0 || output.MinSeconds < 1 || output.MaxSeconds < output.MinSeconds || len(output.Resolutions) == 0 {
 				return fmt.Errorf("provider %q has invalid video output limits for %q", provider.ID, modelID)
@@ -544,6 +566,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.VideoReferences = provider.VideoReferences
 	manifest.Metadata.VideoModes = provider.VideoModes
 	manifest.Metadata.VideoOutputs = provider.VideoOutputs
+	manifest.Metadata.VideoDrafts = provider.VideoDrafts
 	manifest.Metadata.Create = operationSummary(provider.Create)
 	manifest.Metadata.Agent = operationSummaryPtr(provider.Agent)
 	manifest.Metadata.Poll = operationSummaryPtr(provider.Poll)
@@ -567,6 +590,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.Kind = provider.Kind
 	manifest.Metadata.Execution = manifest.Runtime.Backend
 	manifest.Create = provider.Create
+	manifest.FinalizeDraft = provider.FinalizeDraft
 	manifest.Receipt = provider.Receipt
 	manifest.Upload = provider.Upload
 	manifest.Agent = provider.Agent

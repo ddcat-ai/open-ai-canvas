@@ -37,13 +37,22 @@ func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRe
 	if input.Mode == "image" && strings.TrimSpace(input.Config.InterfaceType) == string(model.ChannelInterfaceOpenAIImage) {
 		aspectRatio = normalizePixelSize(aspectRatio)
 	}
+	images := protocolImageReferences(input)
+	if input.Mode == "video" && strings.TrimSpace(input.Config.InterfaceType) == string(model.ChannelInterfaceVolcengineArkSeedance25) {
+		for _, image := range images {
+			if image.Role == "first_frame" || image.Role == "last_frame" {
+				aspectRatio = "adaptive"
+				break
+			}
+		}
+	}
 	request := protocol.GenerationRequest{
 		ImageParameters: protocolImageParameterValues(input.Config.ImageParameters),
 		Capability:      protocol.Capability(input.Mode),
 		Model:           input.Config.Model,
 		Prompt:          input.Prompt,
 		Instructions:    strings.TrimSpace(input.Config.SystemPrompt),
-		Images:          protocolImageReferences(input),
+		Images:          images,
 		Videos:          protocolMediaReferences(input.ReferenceVideos, "video"),
 		Audios:          protocolMediaReferences(input.ReferenceAudios, "audio"),
 		AspectRatio:     aspectRatio,

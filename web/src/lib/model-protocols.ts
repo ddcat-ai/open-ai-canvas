@@ -75,7 +75,7 @@ export function isVolcengineArkImageProtocol(protocol?: string) {
 }
 
 export function isVolcengineArkVideoProtocol(protocol?: string) {
-    return protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video";
+    return protocol === "volcengine-ark-video" || protocol === "volcengine-ark-seedance-25" || protocol === "volcengine-ark-agent-plan-video";
 }
 
 export function modelProtocolSupportsTokenBilling(capability?: string, protocol?: string) {
