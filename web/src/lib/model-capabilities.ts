@@ -106,6 +106,7 @@ export type ImageCapabilityConfig = {
 
 export type VideoCapabilityConfig = {
     modeLimits?: VideoModelModes[string];
+    draft?: { resolution: string; finalResolutions: string[]; referenceOnly?: boolean };
     references: {
         promptMaxChars: number;
         minImages: number;
@@ -625,13 +626,16 @@ export function pluginWorkflowCapabilityConfig(protocol: ModelProtocol, workflow
     return { ...fallback, video: workflowVideoCapabilityConfig(fields, fallback.video!) };
 }
 
-export function modelCapabilityConfigFor(config: { channels: Array<{ id: string; models: string[]; modelCosts?: Array<{ model: string; capabilityConfig?: ModelCapabilityConfig; protocol?: ModelProtocol }> }> }, model: string) {
+export function modelCapabilityConfigFor(
+    config: { channels: Array<{ id: string; models: string[]; interfaceType?: ModelProtocol; modelCosts?: Array<{ model: string; capabilityConfig?: ModelCapabilityConfig; protocol?: ModelProtocol }> }> },
+    model: string,
+) {
     const separator = model.indexOf("::");
     const channelId = separator >= 0 ? model.slice(0, separator) : "";
     const modelName = separator >= 0 ? model.slice(separator + 2) : model;
     const channel = config.channels.find((item) => item.id === channelId) || config.channels.find((item) => item.models.includes(modelName));
     const cost = channel?.modelCosts?.find((item) => item.model === modelName);
-    const fallback = defaultModelCapabilityConfig(cost?.protocol, modelName);
+    const fallback = defaultModelCapabilityConfig(cost?.protocol ?? channel?.interfaceType, modelName);
     if (!cost?.capabilityConfig) return fallback;
     const capabilityConfig = normalizeModelCapabilityConfig(cost.capabilityConfig);
     const text = capabilityConfig.text ? { ...fallback.text!, ...capabilityConfig.text, references: { ...fallback.text!.references, ...capabilityConfig.text.references } } : fallback.text;
@@ -667,6 +671,10 @@ export function modelCapabilityConfigFor(config: { channels: Array<{ id: string;
         : fallback.image;
     const image = configuredImageProfile ? normalizeLegacyImageResolutionConfig(cost?.protocol, configuredImageProfile) : fallback.image;
     return { ...fallback, ...capabilityConfig, text, image, video };
+}
+
+export function videoDraftCapabilityFor(config: Parameters<typeof modelCapabilityConfigFor>[0], model: string) {
+    return modelCapabilityConfigFor(config, model).video?.draft;
 }
 
 // 工作流字段是供应商参数的唯一事实来源；不能用普通视频模型的固定清晰度列表覆盖它。

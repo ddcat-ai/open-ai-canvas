@@ -1,5 +1,5 @@
 import { mediaSettingIssues } from "@/lib/media-settings";
-import { modelCapabilityConfigFor, videoProfileForOperation } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, videoDraftCapabilityFor, videoProfileForOperation } from "@/lib/model-capabilities";
 import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
@@ -296,7 +296,8 @@ export function CanvasNodePromptPanel({
     const remakeIssue = videoRemakeInputIssue(node.metadata, inputSummary.imageCount + inputSummary.characterCount, inputSummary.videoDurationsMs || [], config);
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
     const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || !prompt.trim() || isRunning);
+    const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning);
     const canExpandPrompt = mode === "image" || mode === "video";
     const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
@@ -386,7 +387,11 @@ export function CanvasNodePromptPanel({
     const removeMotionToolMention = () => updatePromptFromCurrent((currentPrompt) => removeToolMentions(currentPrompt, "motion"));
 
     const changeModel = (model: string) => {
-        if (model !== config.model) onConfigChange(node.id, { model });
+        if (model !== config.model)
+            onConfigChange(node.id, {
+                model,
+                ...(node.metadata?.videoDraftStage ? { videoDraftStage: undefined, videoDraftSourceTaskId: undefined, videoDraftResolution: undefined, videoDraftError: undefined } : {}),
+            });
     };
 
     const changeVideoMode = (next: CanvasVideoReferenceMode) => {
@@ -602,6 +607,18 @@ export function CanvasNodePromptPanel({
                             showOptionPrices={creditsEnabled}
                             variant="creation"
                             showConfiguredModelName
+                            videoDraftMode={mode === "video" && Boolean(node.metadata?.videoDraftMode)}
+                            onVideoDraftModeChange={
+                                mode === "video"
+                                    ? (enabled) => {
+                                          if (enabled === Boolean(node.metadata?.videoDraftMode)) return;
+                                          onConfigChange(node.id, {
+                                              videoDraftMode: enabled,
+                                              ...(node.metadata?.videoDraftStage ? { videoDraftStage: undefined, videoDraftSourceTaskId: undefined, videoDraftResolution: undefined, videoDraftError: undefined } : {}),
+                                          });
+                                      }
+                                    : undefined
+                            }
                         />
                     )}
                 </div>

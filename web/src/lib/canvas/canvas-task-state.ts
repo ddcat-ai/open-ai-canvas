@@ -27,6 +27,18 @@ export function canvasNodeCanResyncTask(metadata: CanvasNodeMetadata | undefined
     return metadata.taskStatus === "queued" || metadata.taskStatus === "running";
 }
 
+export function restoreVideoDraftAfterUpgradeFailure(metadata: CanvasNodeMetadata, details: string): CanvasNodeMetadata {
+    return {
+        ...metadata,
+        status: "success",
+        videoDraftStage: "draft_ready",
+        videoDraftError: details,
+        vquality: metadata.videoDraftResolution ?? metadata.vquality,
+        taskStage: "样片已保留，可重试生成成片",
+        errorDetails: undefined,
+    };
+}
+
 /** 查询/消费异常不是任务终态。只标记恢复诊断，不覆盖成功结果或新的任务绑定。 */
 export function markCanvasTaskRecoveryUnconfirmed(node: CanvasNodeData, expectedTaskId: string | undefined, detail: string): CanvasNodeData {
     if (node.metadata?.status === "success" || node.metadata?.taskId !== expectedTaskId) return node;

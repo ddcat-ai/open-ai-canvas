@@ -366,6 +366,15 @@ export type CanvasNodeMetadata = {
     generationType?: CanvasImageGenerationType;
     /** 选用模型：下一次生成将使用的模型，随提示词面板下拉变化。 */
     model?: string;
+    /** 当前视频节点的样片模式。 */
+    videoDraftMode?: boolean;
+    /** 样片到成片的节点级流程状态。 */
+    videoDraftStage?: "draft_generating" | "draft_ready" | "final_generating" | "final_ready";
+    /** 影策样片任务 ID，用于后续生成成片。 */
+    videoDraftSourceTaskId?: string;
+    videoDraftResolution?: string;
+    /** 正式版升级失败时保留样片并提示用户重试。 */
+    videoDraftError?: string;
     /** 产出模型：当前图片、视频或音频内容生成成功时冻结的模型身份。 */
     producedModel?: string;
     /** 本次生成已提交、尚未成功落盘的模型身份。失败或改下拉都不改产出模型。 */

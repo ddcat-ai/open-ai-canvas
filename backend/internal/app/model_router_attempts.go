@@ -183,6 +183,9 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 	if err := json.Unmarshal([]byte(decrypted), &input); err != nil {
 		return nil, BadAuthRequest("任务输入格式无效，无法恢复模型服务")
 	}
+	if metadata, _ := input["metadata"].(map[string]any); metadataString(metadata, "videoDraftProviderTaskId") != "" {
+		return nil, ModelRouteUnavailable("原样片的渠道暂不可用，请稍后重试")
+	}
 	logicalModel, err := s.repo.LogicalModel(task.LogicalModelID)
 	if err != nil {
 		return nil, err
@@ -385,6 +388,8 @@ func (s *Service) prepareLogicalTaskRetry(task *model.Task, input map[string]any
 		return nil
 	}
 	intent := ModelRequestIntentFromTaskInput(input, task.Type, task.Operation)
+	metadata, _ := input["metadata"].(map[string]any)
+	requiredRouteID := metadataString(metadata, "videoDraftRouteId")
 	logicalModel, err := s.repo.LogicalModel(task.LogicalModelID)
 	if err != nil {
 		return err
@@ -398,15 +403,25 @@ func (s *Service) prepareLogicalTaskRetry(task *model.Task, input map[string]any
 		if access, err = s.userGroupAccess(task.UserID); err != nil {
 			return err
 		}
-		routed, err = s.ResolveLogicalModel(access, task.LogicalModelID, intent)
+		routed, err = s.resolveLogicalModel(access, task.LogicalModelID, intent, requiredRouteID)
 	}
 	if err != nil {
 		return err
 	}
 	input = applyRoutedProviderSelection(input, routed)
+	previousBinding := task.ProtocolBindingJSON
 	task.ProtocolBindingJSON, err = s.captureTaskProtocolBinding(input, &routed.ChannelModel)
 	if err != nil {
 		return err
+	}
+	if requiredRouteID != "" {
+		original, err := decodeTaskProtocolBinding(previousBinding)
+		if err != nil {
+			return err
+		}
+		if err := requireSameVideoDraftBinding(original, task.ProtocolBindingJSON); err != nil {
+			return err
+		}
 	}
 	if err := s.ValidateTaskCapability(input); err != nil {
 		return err
