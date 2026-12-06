@@ -3329,9 +3329,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform 250ms var(--product-ease, ease);
-}
-.drama-library-card:hover .drama-library-cover img {
 }
 .drama-library-cover.is-2 {
     grid-template-columns: 1fr 1fr;
@@ -8665,4 +8662,110 @@
 }
 .drama-sbrules-slider .ant-slider-mark-text-active {
     color: var(--foreground);
+}
+
+/* Frosted studio refinements for short-drama creation and library views. */
+:root:not([data-skin="longying-ink"]) .drama-library-status {
+    border: 1px solid color-mix(in srgb, var(--user-border) 75%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 70%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 13%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+:root:not([data-skin="longying-ink"]) .drama-library-status-item[aria-checked="true"] {
+    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
+    color: var(--workspace-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 18%, transparent);
+}
+html.dark:not([data-skin="longying-ink"]) .drama-library-status-item[aria-checked="true"] {
+    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
+    color: var(--user-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 24%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .drama-library-card {
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .drama-library-card:hover,
+:root:not([data-skin="longying-ink"]) .drama-library-card:focus-within {
+    background: var(--user-card-hover);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .drama-chip.drama-library-badge {
+    border: 1px solid color-mix(in srgb, #fff 28%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 74%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+:root:not([data-skin="longying-ink"]) .drama-library-segments > span {
+    height: 5px;
+    border-radius: 999px;
+}
+.drama-library-entry svg {
+    transition: color var(--user-motion);
+}
+.drama-library-entry:hover svg {
+    color: var(--user-ink);
+}
+:root:not([data-skin="longying-ink"]) .drama-drop {
+    background: var(--drama-sunken);
+}
+:root:not([data-skin="longying-ink"]) .drama-drop-icon {
+    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 78%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 15%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+:root:not([data-skin="longying-ink"]) .drama-drop-steps span {
+    border-color: color-mix(in srgb, var(--user-border) 72%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 76%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 13%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+:root:not([data-skin="longying-ink"]) :is(.drama-compose-models, .drama-compose-estimate > div) {
+    border-color: color-mix(in srgb, var(--user-border) 72%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
+}
+:root:not([data-skin="longying-ink"]) :is(.drama-ratio[aria-pressed="true"], .drama-styles-tab[aria-selected="true"], .drama-review-mode:is([aria-checked="true"], [aria-pressed="true"]), .drama-filter[aria-pressed="true"]) {
+    border-color: color-mix(in srgb, var(--workspace-accent) 30%, var(--user-border));
+    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
+    color: var(--workspace-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 16%, transparent);
+}
+html.dark:not([data-skin="longying-ink"]) :is(.drama-ratio[aria-pressed="true"], .drama-styles-tab[aria-selected="true"], .drama-review-mode:is([aria-checked="true"], [aria-pressed="true"]), .drama-filter[aria-pressed="true"]) {
+    border-color: color-mix(in srgb, var(--workspace-accent) 36%, var(--user-border));
+    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
+    color: var(--user-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 22%, transparent);
+}
+
+:root:not([data-skin="longying-ink"]) .drama-create-page .drama-root {
+    background: color-mix(in srgb, var(--user-page-bg) 88%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .drama-library .drama-library-card {
+    background: color-mix(in srgb, var(--user-surface) 78%, transparent);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .drama-library .drama-library-card:hover,
+:root:not([data-skin="longying-ink"]) .drama-library .drama-library-card:focus-within {
+    background: color-mix(in srgb, var(--user-card-hover) 88%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .drama-library .drama-library-status {
+    border: 1px solid color-mix(in srgb, var(--user-border) 66%, transparent);
+    background: color-mix(in srgb, var(--user-surface-muted) 74%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .drama-style[data-active] {
+    box-shadow:
+        0 0 0 3px color-mix(in srgb, #6366f1 18%, transparent),
+        inset 0 0 0 1px color-mix(in srgb, #6366f1 42%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+    .drama-root .drama-library-cover img,
+    .drama-root .drama-style-pick img,
+    .drama-root .drama-library-entry svg {
+        transition: none !important;
+    }
 }

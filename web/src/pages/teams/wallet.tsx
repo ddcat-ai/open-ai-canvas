@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useOutletContext } from "react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Input, Select, Table } from "antd";
-import { PageHeader, WorkspacePage } from "@/components/layout/workspace-page";
+import { Coins, Lock, Vault } from "lucide-react";
+import { PageHeader, TableSurface, WorkspacePage } from "@/components/layout/workspace-page";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { parseTeamCreditAmount, teamCredits, teamKeys } from "@/lib/team-query-keys";
 import { getTeamLedger, getTeamWallet, listTeamMembers, transferTeamCredits, type TeamLedgerEntry, type TeamSummary } from "@/services/api/teams";
@@ -62,103 +63,115 @@ export function TeamWalletPane() {
         return "所有者个人钱包";
     };
     const content = (
-        <div className="space-y-5">
-            <PageHeader
-                title={owner ? "团队积分" : "我的团队额度"}
-                description="公共池中的积分由所有者划拨。分给你的额度只能在当前空间消费。"
-                actions={
-                    owner ? (
-                        <>
-                            <Button onClick={() => openTransfer("withdraw")}>{captions.withdraw}</Button>
-                            <Button type="primary" onClick={() => openTransfer("fund")}>
-                                {captions.fund}
-                            </Button>
-                        </>
-                    ) : (
-                        <Button onClick={() => void wallet.refetch()}>刷新额度</Button>
-                    )
-                }
-            />
+        <div className="team-pane team-wallet-pane space-y-5">
+            <div className="studio-band team-pane-band">
+                <PageHeader
+                    title={owner ? "团队积分" : "我的团队额度"}
+                    description="公共池中的积分由所有者划拨。分给你的额度只能在当前空间消费。"
+                    actions={
+                        owner ? (
+                            <>
+                                <Button onClick={() => openTransfer("withdraw")}>{captions.withdraw}</Button>
+                                <Button type="primary" onClick={() => openTransfer("fund")}>
+                                    {captions.fund}
+                                </Button>
+                            </>
+                        ) : (
+                            <Button onClick={() => void wallet.refetch()}>刷新额度</Button>
+                        )
+                    }
+                />
+            </div>
             {wallet.isError ? <Alert type="error" title="额度读取失败" description={wallet.error.message} action={<Button onClick={() => void wallet.refetch()}>重试</Button>} /> : null}
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="team-wallet-stats">
                 {[
-                    { label: "我的可用额度", value: account?.availableMicrocredits },
-                    { label: "公共待分配", value: wallet.data?.poolAvailableMicrocredits },
-                    { label: "我的任务冻结", value: account?.reservedMicrocredits },
-                ].map((stat) => (
-                    <div key={stat.label} className="rounded-xl border border-border bg-background p-5">
-                        <p className="text-sm text-foreground/60">{stat.label}</p>
-                        <strong className="mt-2 block text-2xl tabular-nums">
-                            {stat.value === undefined ? "—" : teamCredits(stat.value)}
-                            <span className="ml-1 text-xs font-normal">积分</span>
-                        </strong>
-                    </div>
-                ))}
+                    { label: "我的可用额度", value: account?.availableMicrocredits, icon: Coins },
+                    { label: "公共待分配", value: wallet.data?.poolAvailableMicrocredits, icon: Vault },
+                    { label: "我的任务冻结", value: account?.reservedMicrocredits, icon: Lock },
+                ].map((stat) => {
+                    const Icon = stat.icon;
+                    return (
+                        <div key={stat.label} className="team-stat-card">
+                            <div className="team-stat-label">
+                                <span>{stat.label}</span>
+                                <Icon aria-hidden />
+                            </div>
+                            <strong className="team-stat-value">
+                                {stat.value === undefined ? "—" : teamCredits(stat.value)}
+                                <span>积分</span>
+                            </strong>
+                        </div>
+                    );
+                })}
             </div>
             {owner ? (
                 <section className="space-y-3">
                     <h2 className="font-semibold">成员额度</h2>
                     {members.isError ? <Alert type="error" title={members.error.message} /> : null}
-                    <Table
-                        rowKey="membershipId"
-                        loading={wallet.isPending || members.isPending}
-                        dataSource={wallet.data?.members}
-                        pagination={false}
-                        scroll={{ x: 600 }}
-                        columns={[
-                            {
-                                title: "成员",
-                                key: "name",
-                                render: (_, entry) => {
-                                    const member = members.data?.find((item) => item.id === entry.membershipId);
-                                    return member?.displayName || member?.username || entry.userId;
+                    <TableSurface>
+                        <Table
+                            rowKey="membershipId"
+                            loading={wallet.isPending || members.isPending}
+                            dataSource={wallet.data?.members}
+                            pagination={false}
+                            scroll={{ x: 600 }}
+                            columns={[
+                                {
+                                    title: "成员",
+                                    key: "name",
+                                    render: (_, entry) => {
+                                        const member = members.data?.find((item) => item.id === entry.membershipId);
+                                        return member?.displayName || member?.username || entry.userId;
+                                    },
                                 },
-                            },
-                            { title: "可用", key: "available", render: (_, entry) => teamCredits(entry.account.availableMicrocredits) },
-                            { title: "冻结", key: "reserved", render: (_, entry) => teamCredits(entry.account.reservedMicrocredits) },
-                            {
-                                title: "操作",
-                                key: "actions",
-                                render: (_, entry) => (
-                                    <div className="flex gap-2">
-                                        <Button size="small" onClick={() => openTransfer("allocate", entry.membershipId)}>
-                                            划拨
-                                        </Button>
-                                        <Button size="small" onClick={() => openTransfer("reclaim", entry.membershipId)}>
-                                            回收
-                                        </Button>
-                                    </div>
-                                ),
-                            },
-                        ]}
-                    />
+                                { title: "可用", key: "available", render: (_, entry) => teamCredits(entry.account.availableMicrocredits) },
+                                { title: "冻结", key: "reserved", render: (_, entry) => teamCredits(entry.account.reservedMicrocredits) },
+                                {
+                                    title: "操作",
+                                    key: "actions",
+                                    render: (_, entry) => (
+                                        <div className="flex gap-2">
+                                            <Button size="small" onClick={() => openTransfer("allocate", entry.membershipId)}>
+                                                划拨
+                                            </Button>
+                                            <Button size="small" onClick={() => openTransfer("reclaim", entry.membershipId)}>
+                                                回收
+                                            </Button>
+                                        </div>
+                                    ),
+                                },
+                            ]}
+                        />
+                    </TableSurface>
                 </section>
             ) : null}
             <section className="space-y-3">
                 <h2 className="font-semibold">{owner ? "团队资金流水" : "我的团队流水"}</h2>
                 {ledger.isError ? <Alert type="error" title={ledger.error.message} /> : null}
-                <Table
-                    rowKey="id"
-                    loading={ledger.isPending || ledger.isPlaceholderData}
-                    dataSource={ledger.data?.entries}
-                    pagination={{
-                        current: page,
-                        pageSize,
-                        total: ledger.data?.total,
-                        pageSizeOptions: [10, 20, 50, 100],
-                        showSizeChanger: true,
-                        onChange: (nextPage, nextPageSize) => setPagination({ page: nextPageSize === pageSize ? nextPage : 1, pageSize: nextPageSize }),
-                    }}
-                    scroll={{ x: 650 }}
-                    columns={[
-                        { title: "时间", dataIndex: "createdAt", render: (value: string) => new Date(value).toLocaleString() },
-                        { title: "账户", key: "account", render: (_, entry) => ledgerAccount(entry) },
-                        { title: "说明", key: "description", render: (_, entry) => (entry.type === "team_transfer" ? transferDescriptions[entry.note || ""] || "团队划转" : billingDescriptions[entry.type]) },
-                        { title: "可用变动", dataIndex: "availableDeltaMicrocredits", render: (value: number) => teamCredits(value) },
-                        { title: "冻结变动", dataIndex: "reservedDeltaMicrocredits", render: (value: number) => teamCredits(value) },
-                        { title: "变动后可用", dataIndex: "availableAfterMicrocredits", render: (value: number) => teamCredits(value) },
-                    ]}
-                />
+                <TableSurface>
+                    <Table
+                        rowKey="id"
+                        loading={ledger.isPending || ledger.isPlaceholderData}
+                        dataSource={ledger.data?.entries}
+                        pagination={{
+                            current: page,
+                            pageSize,
+                            total: ledger.data?.total,
+                            pageSizeOptions: [10, 20, 50, 100],
+                            showSizeChanger: true,
+                            onChange: (nextPage, nextPageSize) => setPagination({ page: nextPageSize === pageSize ? nextPage : 1, pageSize: nextPageSize }),
+                        }}
+                        scroll={{ x: 650 }}
+                        columns={[
+                            { title: "时间", dataIndex: "createdAt", render: (value: string) => new Date(value).toLocaleString() },
+                            { title: "账户", key: "account", render: (_, entry) => ledgerAccount(entry) },
+                            { title: "说明", key: "description", render: (_, entry) => (entry.type === "team_transfer" ? transferDescriptions[entry.note || ""] || "团队划转" : billingDescriptions[entry.type]) },
+                            { title: "可用变动", dataIndex: "availableDeltaMicrocredits", render: (value: number) => teamCredits(value) },
+                            { title: "冻结变动", dataIndex: "reservedDeltaMicrocredits", render: (value: number) => teamCredits(value) },
+                            { title: "变动后可用", dataIndex: "availableAfterMicrocredits", render: (value: number) => teamCredits(value) },
+                        ]}
+                    />
+                </TableSurface>
             </section>
             <AppModal
                 centered

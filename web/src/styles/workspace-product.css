@@ -117,8 +117,6 @@
     width: 100%;
     height: 100%;
 }
-.canvas-collection-card:is(:hover, :focus-within) .canvas-collection-preview-media :is(img, video) {
-}
 /* 顶部柔和压暗：浮在封面上的多选/更多按钮在亮图上依然清晰，仅 hover 时出现。 */
 .canvas-collection-preview::after {
     content: "";
@@ -382,6 +380,7 @@
     transition: transform 250ms var(--product-ease, ease-out);
 }
 .canvas-collection-card:is(:hover, :focus-within) .canvas-project-placeholder-tile {
+    color: var(--user-ink);
 }
 .canvas-project-placeholder-tile svg {
     width: 20px;
@@ -743,9 +742,7 @@
             box-shadow var(--user-motion);
     }
     .app-user-workspace .product-collection-card.canvas-collection-card:is(:hover, :focus-within) {
-        box-shadow:
-            inset 0 0 0 1px var(--user-border-strong),
-            var(--canvas-card-hover-shadow) !important;
+        box-shadow: none !important;
     }
     .app-user-workspace .asset-library-card {
         padding: var(--space-2);
@@ -2802,5 +2799,361 @@ html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav
     .app-user-workspace .app-workspace-nav-icon svg {
         animation: none !important;
         transform: none !important;
+    }
+}
+
+/* Studio Aurora shared shell and workspace materials. */
+:root:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio {
+    height: min(420px, 56vh);
+}
+:root:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-1 {
+    background: radial-gradient(circle, rgba(59, 130, 246, 0.22), rgba(37, 99, 235, 0.08) 60%, transparent 78%);
+}
+:root:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-2 {
+    background: radial-gradient(circle, rgba(139, 92, 246, 0.2), rgba(109, 40, 217, 0.07) 60%, transparent 78%);
+}
+:root:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-3 {
+    background: radial-gradient(circle, rgba(34, 211, 238, 0.14), rgba(14, 165, 233, 0.05) 60%, transparent 78%);
+}
+:root:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-4 {
+    background: radial-gradient(circle, rgba(236, 72, 153, 0.12), rgba(190, 24, 93, 0.04) 60%, transparent 78%);
+}
+html.dark:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-1 {
+    background: radial-gradient(circle, rgba(96, 165, 250, 0.22), rgba(37, 99, 235, 0.07) 60%, transparent 78%);
+}
+html.dark:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-2 {
+    background: radial-gradient(circle, rgba(167, 139, 250, 0.2), rgba(109, 40, 217, 0.06) 60%, transparent 78%);
+}
+html.dark:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-3 {
+    background: radial-gradient(circle, rgba(34, 211, 238, 0.14), transparent 74%);
+}
+html.dark:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .creation-aurora-orb.is-4 {
+    background: radial-gradient(circle, rgba(236, 72, 153, 0.12), transparent 74%);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.app-user-content, .app-workspace-grid, .app-user-workspace.settings-page, .workspace-route-content, .ecs-shell, .wb-shell, .plugins-page) {
+    background: transparent !important;
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-topbar {
+    background: color-mix(in srgb, var(--user-page-bg) 72%, transparent) !important;
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 68%, transparent) !important;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.app-workspace-topbar-wallet, .app-workspace-topbar-topup) {
+    border: 1px solid color-mix(in srgb, var(--user-border) 66%, transparent) !important;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent) !important;
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-topbar-wallet {
+    background: color-mix(in srgb, var(--user-surface) 72%, transparent) !important;
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-topbar-topup {
+    background: color-mix(in srgb, #6366f1 12%, var(--user-surface)) !important;
+    color: color-mix(in srgb, #1d4ed8 84%, var(--user-ink)) !important;
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-projects-header-meta {
+    border: 1px solid color-mix(in srgb, var(--user-border) 68%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-surface) 72%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
+    backdrop-filter: blur(12px);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .collection-selection-bar {
+    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 78%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-pagination-bar {
+    border-radius: var(--user-radius-card);
+    background: color-mix(in srgb, var(--user-surface) 48%, transparent);
+}
+
+/* Asset library refinements. */
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-filter-item.is-active {
+    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
+    color: var(--workspace-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 22%, transparent);
+}
+html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-filter-item.is-active {
+    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
+    color: var(--user-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 28%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-filter-count {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 7%, transparent);
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters {
+    border-radius: var(--user-radius-card);
+    padding: var(--space-3);
+    background: color-mix(in srgb, var(--user-surface) 52%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-library-header {
+    gap: var(--space-3);
+    padding-bottom: 0;
+    margin-bottom: var(--space-5);
+    border-bottom: 0;
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-header-main {
+    align-items: flex-start;
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-header-title-row > span {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--workspace-accent) 10%, var(--user-surface));
+    color: var(--workspace-accent);
+    line-height: 24px;
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-storage-usage {
+    width: min(430px, 100%);
+    min-height: 34px;
+    margin-top: var(--space-3);
+    padding: 6px 10px;
+    border-radius: var(--user-radius-button);
+    background: color-mix(in srgb, var(--user-surface-muted) 72%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-storage-usage-track {
+    width: 84px;
+    height: 5px;
+    background: color-mix(in srgb, var(--user-ink) 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-batch-bar {
+    border: 1px solid color-mix(in srgb, var(--user-border) 74%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 84%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent);
+    backdrop-filter: blur(18px) saturate(130%);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .asset-library-card {
+    box-shadow: none !important;
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .asset-library-card .assets-cover-media {
+    transition: filter var(--user-motion);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page :is(.assets-cover-badge, .assets-cover-clock, .assets-cover-more, .assets-cover-play) {
+    border: 1px solid color-mix(in srgb, #fff 24%, transparent);
+    border-radius: 999px;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 16%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-empty-card:hover {
+    transform: none;
+    background: var(--user-card-hover);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-empty-card-icon {
+    color: var(--user-accent);
+}
+
+/* Canvas cards keep the exact layout contract while refining media feedback. */
+:root:not([data-skin="longying-ink"]) .app-user-workspace .canvas-collection-card {
+    box-shadow: none !important;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace :is(.canvas-collection-badge, .canvas-collection-more, .canvas-collection-select) {
+    border: 1px solid color-mix(in srgb, #fff 22%, transparent);
+    box-shadow:
+        inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent),
+        inset 0 0 0 1px color-mix(in srgb, var(--user-border) 42%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .canvas-collection-project:not(.is-free) {
+    background: color-mix(in srgb, var(--workspace-accent) 10%, var(--user-surface));
+    color: var(--workspace-accent);
+}
+html.dark:not([data-skin="longying-ink"]) .app-user-workspace .canvas-collection-project:not(.is-free) {
+    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
+    color: var(--user-ink);
+}
+
+/* Skills rail and tile accents. */
+:root:not([data-skin="longying-ink"]) .skills-rail-item[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--workspace-accent) 11%, var(--user-surface));
+    color: var(--workspace-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 22%, transparent);
+}
+html.dark:not([data-skin="longying-ink"]) .skills-rail-item[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
+    color: var(--user-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 28%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .skills-library-page .skills-rail {
+    padding: var(--space-3);
+    border-radius: var(--user-radius-card);
+    background: color-mix(in srgb, var(--user-surface) 46%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+:root:not([data-skin="longying-ink"]) .skills-library-page .skills-results-header {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--user-radius-card);
+    background: color-mix(in srgb, var(--user-surface) 44%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 9%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .skill-tile {
+    background: var(--user-surface);
+    transition: background-color var(--user-motion);
+}
+:root:not([data-skin="longying-ink"]) .skill-tile:is(:hover, :focus-within) {
+    background: var(--user-card-hover);
+}
+:root:not([data-skin="longying-ink"]) .skill-tile-glyph {
+    color: var(--category-accent, var(--user-ink));
+}
+:root:not([data-skin="longying-ink"]) .skill-tile-chip {
+    border: 1px solid color-mix(in srgb, var(--user-border) 58%, transparent);
+    border-radius: 999px;
+}
+:root:not([data-skin="longying-ink"]) .skill-tile-add:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--status-success) 42%, var(--user-border));
+    background: color-mix(in srgb, var(--status-success) 8%, var(--user-surface));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .creation-aurora-backdrop,
+    .creation-aurora-backdrop * {
+        transition: none !important;
+        animation: none !important;
+    }
+    .assets-library-page .assets-cover-media,
+    .canvas-collection-preview-media :is(img, video),
+    .canvas-project-placeholder-tile,
+    .skill-tile {
+        transition: none !important;
+        transform: none !important;
+    }
+}
+
+/* Shared aurora backdrop geometry. Creation page keeps its own taller opacity tuning. */
+.creation-aurora-backdrop {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 0;
+    height: min(420px, 56vh);
+    overflow: hidden;
+    pointer-events: none;
+}
+.creation-aurora-orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(92px);
+    opacity: 0.9;
+}
+.creation-aurora-orb.is-1 {
+    top: -132px;
+    left: calc(50% - 460px);
+    width: 560px;
+    height: 420px;
+    background: radial-gradient(circle, color-mix(in srgb, #4f8cff 24%, transparent), transparent 72%);
+}
+.creation-aurora-orb.is-2 {
+    top: -108px;
+    left: calc(50% - 40px);
+    width: 520px;
+    height: 400px;
+    background: radial-gradient(circle, color-mix(in srgb, #9b7cff 22%, transparent), transparent 72%);
+}
+.creation-aurora-orb.is-3 {
+    top: 28px;
+    left: calc(50% - 560px);
+    width: 460px;
+    height: 360px;
+    background: radial-gradient(circle, color-mix(in srgb, #42c6d8 15%, transparent), transparent 74%);
+}
+.creation-aurora-orb.is-4 {
+    top: 30px;
+    right: 10%;
+    width: 420px;
+    height: 340px;
+    background: radial-gradient(circle, color-mix(in srgb, #d36ca8 12%, transparent), transparent 74%);
+}
+html.dark:not([data-skin="longying-ink"]) .creation-aurora-orb {
+    opacity: 0.72;
+}
+.creation-aurora-frost {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--user-page-bg) 12%, transparent) 0%, color-mix(in srgb, var(--user-page-bg) 44%, transparent) 48%, var(--user-page-bg) 96%);
+    backdrop-filter: blur(48px) saturate(145%);
+    -webkit-backdrop-filter: blur(48px) saturate(145%);
+}
+
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-sidebar {
+    border-right: 0;
+    background: color-mix(in srgb, var(--user-page-bg) 78%, transparent);
+    backdrop-filter: blur(28px) saturate(135%);
+    -webkit-backdrop-filter: blur(28px) saturate(135%);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-topbar {
+    background: color-mix(in srgb, var(--user-page-bg) 66%, transparent) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 58%, transparent) !important;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+    backdrop-filter: blur(22px) saturate(135%);
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .studio-band {
+    border-radius: var(--user-radius-card);
+    padding: var(--space-5) var(--space-5) var(--space-4);
+    background: color-mix(in srgb, var(--user-surface) 42%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 9%, transparent);
+    backdrop-filter: blur(18px) saturate(120%);
+    -webkit-backdrop-filter: blur(18px) saturate(120%);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .studio-band .collection-toolbar {
+    margin: var(--space-4) 0 0;
+    padding: var(--space-2);
+    border-radius: var(--user-radius-control);
+    background: color-mix(in srgb, var(--user-surface) 62%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .canvas-library-page .studio-band {
+    padding-bottom: var(--space-3);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .canvas-library-page .canvas-collection-grid {
+    gap: var(--space-6) var(--space-4);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .canvas-collection-card {
+    background: color-mix(in srgb, var(--user-surface) 76%, transparent) !important;
+    box-shadow: none !important;
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .canvas-collection-card:hover,
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .canvas-collection-card:focus-within {
+    background: color-mix(in srgb, var(--user-card-hover) 88%, transparent) !important;
+    box-shadow: none !important;
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-stage {
+    background: var(--user-page-bg);
+}
+
+/* Final product pass: keep library hover feedback on surfaces instead of lifts or image zoom. */
+:root:not([data-skin="longying-ink"]) .app-user-workspace :is(.asset-library-card, .canvas-collection-card, .drama-library-card, .plugin-card, .skill-tile):is(:hover, :focus-within) {
+    transform: none;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace :is(.assets-cover-media, .canvas-collection-preview-media :is(img, video), .drama-library-cover img, .commerce-result-image-shell img, .wb-tile.is-output > :is(img, video)) {
+    transform: none;
+    filter: brightness(1.035) saturate(1.03);
+}
+
+/* Plugin directory cards use a fixed editorial rhythm instead of the generic
+   auto-fill library grid. Keep the override after the shared library rules so
+   the actual rendered page matches the directory layout contract. */
+.app-product-workspace .plugins-page .plugins-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+    .app-product-workspace .plugins-page .plugins-grid {
+        grid-template-columns: 1fr;
     }
 }

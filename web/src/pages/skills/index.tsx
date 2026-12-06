@@ -508,7 +508,9 @@ export default function SkillsPage() {
     return (
         <>
             <WorkspacePage className="library-page skills-library-page" grid>
-                <PageHeader title="技能库" description="把提示词、角色设定和创作方法，变成随时可用的能力。" />
+                <div className="studio-band skills-library-band">
+                    <PageHeader title="技能库" description="把提示词、角色设定和创作方法，变成随时可用的能力。" />
+                </div>
 
                 <div className="skills-browser">
                     <aside className="skills-rail" aria-label="技能导航">

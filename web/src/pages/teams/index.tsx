@@ -4,6 +4,8 @@ import { Alert, App, Button, Input, Select, Tag } from "antd";
 import { ArrowRight, Building2, Plus, UserPlus, Users } from "lucide-react";
 import { Link, Outlet, useNavigate, useParams, useSearchParams } from "react-router";
 import { WorkspacePage, PageHeader } from "@/components/layout/workspace-page";
+import { WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
+import "./teams.css";
 import { openTeamInvitations } from "@/components/layout/team-invitation-center";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { teamKeys } from "@/lib/team-query-keys";
@@ -41,57 +43,66 @@ export default function TeamsPage() {
         onError: (error) => message.error(error.message),
     });
     return (
-        <WorkspacePage>
-            <PageHeader
-                title="公司与团队"
-                description="进入已加入的公司和小组，管理成员与共享素材。"
-                actions={
-                    <>
-                        <Button icon={<UserPlus className="size-4" />} onClick={openTeamInvitations}>
-                            团队邀请
-                        </Button>
-                        <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openCreate()}>
-                            创建空间
-                        </Button>
-                    </>
-                }
-            />
+        <WorkspacePage className="studio-collection-page teams-page">
+            <div className="studio-band teams-studio-band">
+                <PageHeader
+                    title="公司与团队"
+                    description="进入已加入的公司和小组，管理成员与共享素材。"
+                    meta={<span className="app-projects-header-meta">{roots.length} 个空间</span>}
+                    actions={
+                        <>
+                            <Button icon={<UserPlus className="size-4" />} onClick={openTeamInvitations}>
+                                团队邀请
+                            </Button>
+                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openCreate()}>
+                                创建空间
+                            </Button>
+                        </>
+                    }
+                />
+            </div>
             <div className="mt-6">
                 {teams.isError ? <TeamQueryError error={teams.error} retry={teams.refetch} /> : null}
-                {teams.isPending ? <p role="status">正在读取团队…</p> : null}
+                {teams.isPending ? <WorkspaceLoadingState label="正在读取团队" detail="正在同步你的公司与小组空间。" rows={2} /> : null}
                 {teams.data?.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border p-12 text-center">
-                        <Users className="mx-auto mb-3 size-8 text-foreground/40" />
-                        <h2 className="font-semibold">还没有加入团队</h2>
-                        <p className="mt-2 text-sm text-foreground/60">创建自己的团队，或在「团队邀请」中接受他人的邀请。</p>
-                    </div>
+                    <WorkspaceState
+                        icon="projects"
+                        title="还没有加入团队"
+                        description="创建自己的团队，或在「团队邀请」中接受他人的邀请。"
+                        action={
+                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openCreate()}>
+                                创建空间
+                            </Button>
+                        }
+                    />
                 ) : null}
                 <div className="grid items-start gap-4 md:grid-cols-2">
                     {!teams.isError &&
                         roots.map((team) => (
-                            <section key={team.id} className="rounded-xl border border-border bg-background p-4">
-                                <Link to={`/teams/${encodeURIComponent(team.id)}`} className="flex items-center gap-3 rounded-lg p-2 hover:bg-surface-hover">
+                            <section key={team.id} className="team-space-card">
+                                <Link to={`/teams/${encodeURIComponent(team.id)}`} className="team-space-head">
                                     <span className="space-directory-icon">
                                         <Building2 aria-hidden />
                                     </span>
                                     <h2 className="min-w-0 flex-1 truncate font-semibold">{team.name}</h2>
-                                    <Tag>{team.role === "owner" ? "所有者" : "成员"}</Tag>
-                                    <ArrowRight className="size-4" aria-hidden />
+                                    <Tag className={team.role === "owner" ? "team-role-pill is-owner" : "team-role-pill"}>{team.role === "owner" ? "所有者" : "成员"}</Tag>
+                                    <ArrowRight className="team-space-arrow size-4" aria-hidden />
                                 </Link>
-                                <ul className="ml-4 border-l border-border pl-3">
+                                <ul className="team-group-list">
                                     {teams.data
                                         ?.filter((group) => group.parentId === team.id)
                                         .map((group) => (
                                             <li key={group.id}>
-                                                <Link className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-surface-hover" to={`/teams/${encodeURIComponent(group.id)}`}>
-                                                    <Users className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                                                <Link className="team-group-link" to={`/teams/${encodeURIComponent(group.id)}`}>
+                                                    <Users className="team-group-icon size-4 shrink-0" aria-hidden />
                                                     <span className="truncate">{group.name}</span>
+                                                    <ArrowRight className="team-group-arrow size-3.5" aria-hidden />
                                                 </Link>
                                             </li>
                                         ))}
                                 </ul>
                                 {team.role === "owner" ? (
-                                    <Button type="text" size="small" className="mt-2" icon={<Plus className="size-3.5" />} onClick={() => openCreate(team.id)}>
+                                    <Button type="text" size="small" className="team-create-group" icon={<Plus className="size-3.5" />} onClick={() => openCreate(team.id)}>
                                         创建小组
                                     </Button>
                                 ) : null}
@@ -175,7 +186,7 @@ export function TeamWorkspacePage() {
     if (!teamQuery.data)
         return (
             <WorkspacePage>
-                <p role="status">正在验证团队身份…</p>
+                <WorkspaceLoadingState label="正在验证团队身份" detail="正在加载团队成员与额度。" rows={2} />
             </WorkspacePage>
         );
     return <Outlet key={`${userId}:${teamId}`} context={teamQuery.data} />;

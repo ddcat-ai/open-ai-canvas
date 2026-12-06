@@ -650,6 +650,7 @@ export function SegmentPrompt({
     onDraftChange,
     onOpenModal,
     onRegenerate,
+    highlightLabels = true,
 }: {
     segment: DramaSegment;
     projectId: string;
@@ -664,6 +665,7 @@ export function SegmentPrompt({
     onDraftChange?: (text: string) => void;
     onOpenModal?: () => void;
     onRegenerate?: () => void;
+    highlightLabels?: boolean;
 }) {
     const [draft, setDraft] = useState(segment.videoPrompt);
     const [editorHeight, setEditorHeight] = useState(PROMPT_EDITOR_MIN);
@@ -718,6 +720,7 @@ export function SegmentPrompt({
             }}
             onSubmit={commit}
             sendOnEnter={false}
+            highlightLabels={highlightLabels}
             onContentSizeChange={inline ? undefined : setEditorHeight}
             mentionMenuLabels={{ connected: "本段参考图" }}
             className={`${inline ? "drama-sheet-editor-input" : "drama-sdx-editor-input"} thin-scrollbar`}
