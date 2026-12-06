@@ -205,8 +205,8 @@ func (s *Service) UpdateUserOSSSetting(actor *model.User, req OSSSettingRequest)
 	if err != nil {
 		return nil, err
 	}
-	if next.Enabled && next.Provider == s3Provider && !platform.AllowUserS3 {
-		return nil, Forbidden("平台管理员尚未允许个人 S3 兼容存储")
+	if next.Enabled && !platform.AllowUserS3 {
+		return nil, Forbidden("平台管理员尚未允许个人对象存储")
 	}
 	if next.Provider == s3Provider && next.Enabled {
 		location, err := s.requireTestedS3Location("user", actor.ID, next)
@@ -731,7 +731,7 @@ func (s *Service) publicOSSSetting(setting *model.SystemSetting, value ossSettin
 	return result, nil
 }
 
-func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossSettingValue, ownerID string, allowUserS3 bool) (PublicOSSSetting, error) {
+func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossSettingValue, ownerID string, allowUserOSS bool) (PublicOSSSetting, error) {
 	result := PublicOSSSetting{
 		Enabled:            value.Enabled,
 		Provider:           value.Provider,
@@ -747,12 +747,12 @@ func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossS
 		PathStyle:          value.PathStyle,
 		HasSessionToken:    value.SessionToken != "",
 		StorageLocationID:  value.StorageLocationID,
-		AllowUserS3:        allowUserS3,
+		AllowUserS3:        allowUserOSS,
 		CDNAuthMode:        value.Delivery.CDNAuthMode,
 		RequireCDN:         value.Delivery.RequireCDN,
 		AllowPrivateProxy:  value.Delivery.AllowPrivateProxy,
 	}
-	if value.Provider == s3Provider && !allowUserS3 {
+	if !allowUserOSS {
 		result.Enabled = false
 	}
 	if setting != nil {

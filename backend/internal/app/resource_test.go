@@ -963,7 +963,7 @@ func TestActiveResourceOSSSettingPrefersUserVersion(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer server.Close()
 	svc := newResourceTestService(t)
-	systemJSON, _ := json.Marshal(ossSettingValue{Enabled: true, Provider: "aliyun", Endpoint: server.URL, Bucket: "system", AccessKeyID: "system-id", AccessKeySecret: "system-secret"})
+	systemJSON, _ := json.Marshal(ossSettingValue{Enabled: true, Provider: "aliyun", Endpoint: server.URL, Bucket: "system", AccessKeyID: "system-id", AccessKeySecret: "system-secret", AllowUserS3: true})
 	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(systemJSON)}); err != nil {
 		t.Fatal(err)
 	}
@@ -1015,7 +1015,58 @@ func newResourceTestService(t *testing.T) *Service {
 	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserOSSSetting{}, &model.StorageLocation{}, &model.UserDailyUploadUsage{}, &model.Resource{}, &model.ResourceOffloadJob{}, &model.UploadReservation{}, &model.UserStorageGrant{}, &model.UserStorageState{}); err != nil {
 		t.Fatal(err)
 	}
-	return &Service{repo: repository.New(db), dataDir: t.TempDir()}
+	service := &Service{repo: repository.New(db), dataDir: t.TempDir()}
+	platform, err := json.Marshal(ossSettingValue{AllowUserS3: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(platform)}); err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func TestPersonalOSSSettingIsBlockedWhenPlatformDisablesIt(t *testing.T) {
+	t.Setenv("CANVAS_ALLOW_PRIVATE_UPSTREAMS", "true")
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	svc := newResourceTestService(t)
+	actor := &model.User{ID: "user-1"}
+	if _, err := svc.UpdateUserOSSSetting(actor, OSSSettingRequest{Enabled: true, Provider: aliyunOSSProvider, Endpoint: server.URL, Bucket: "user", AccessKeyID: "user-id", AccessKeySecret: "user-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	platform, value, err := svc.readOSSSetting()
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.AllowUserS3 = false
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(encoded), CreatedAt: platform.CreatedAt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateUserOSSSetting(actor, OSSSettingRequest{Enabled: true, Provider: aliyunOSSProvider, Endpoint: server.URL, Bucket: "next", AccessKeyID: "next-id", AccessKeySecret: "next-secret"}); err == nil || !strings.Contains(err.Error(), "个人对象存储") {
+		t.Fatalf("UpdateUserOSSSetting() error = %v", err)
+	}
+	if _, err := svc.TestUserOSSSetting(actor, OSSSettingRequest{Provider: aliyunOSSProvider, Endpoint: server.URL, Bucket: "next", AccessKeyID: "next-id", AccessKeySecret: "next-secret"}); err == nil || !strings.Contains(err.Error(), "个人对象存储") {
+		t.Fatalf("TestUserOSSSetting() error = %v", err)
+	}
+	public, err := svc.UserOSSSetting(actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public.Enabled {
+		t.Fatalf("UserOSSSetting() remained enabled: %#v", public)
+	}
+	_, _, useOSS, err := svc.activeResourceOSSSetting(actor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if useOSS {
+		t.Fatal("activeResourceOSSSetting() still selected personal OSS")
+	}
 }
 
 func TestStoreResourceReusesReadyUploadIdentity(t *testing.T) {
