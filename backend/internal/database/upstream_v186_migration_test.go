@@ -50,7 +50,7 @@ func TestUpstream186PreservesReleased108Ledger(t *testing.T) {
 		t.Fatal("released 1-108 ledger was rewritten")
 	}
 	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion || status.YingceCurrent != 7 {
+	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion || status.YingceCurrent != int64(len(yingceSchemaMigrations)) {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
 	if err := db.Model(&yingceSchemaMigration{}).Where("version = ?", 2).Update("checksum", "tampered").Error; err != nil {
