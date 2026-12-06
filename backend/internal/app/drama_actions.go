@@ -920,6 +920,9 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	var jobKind string
 	switch scope {
 	case "all":
+		if err := s.requeueDramaJobsForChangedTextModel(projectID, parseDramaSettings(p.SettingsJSON)); err != nil {
+			return nil, err
+		}
 	case "images":
 		jobKind = model.DramaJobCastImage
 	case "videos":
@@ -973,6 +976,123 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 		s.wakeTaskDispatcher()
 	}
 	return result, s.requestDramaWork(p)
+}
+
+// requeueDramaJobsForChangedTextModel preserves the no-duplicate-generation
+// retry path when the selected model is unchanged. When a user changed the
+// model after a text result failed during parsing or persistence, replaying the
+// old successful task would keep using that old model, so the scheduler needs
+// a fresh task instead.
+func (s *Service) requeueDramaJobsForChangedTextModel(projectID string, settings DramaSettings) error {
+	jobs, err := s.repo.DramaJobsByStatus(projectID, model.DramaJobFailed)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		choice, ok := dramaTextChoiceForJob(settings.Models, job.Kind)
+		if !ok || strings.TrimSpace(job.TaskID) == "" {
+			continue
+		}
+		task, taskErr := s.repo.Task(job.TaskID)
+		if taskErr != nil {
+			if !errors.Is(taskErr, gorm.ErrRecordNotFound) {
+				return taskErr
+			}
+			payload, payloadChanged, err := refreshDramaJobTextModel(job, choice)
+			if err != nil {
+				return err
+			}
+			if _, err := s.repo.RequeueDramaJobForNewTaskWithPayload(projectID, job.ID, job.TaskID, payload, payloadChanged); err != nil {
+				return err
+			}
+			continue
+		}
+		if task.Status != model.TaskStatusSucceeded || dramaTextTaskUsesChoice(task, choice) {
+			continue
+		}
+		payload, payloadChanged, err := refreshDramaJobTextModel(job, choice)
+		if err != nil {
+			return err
+		}
+		if _, err := s.repo.RequeueDramaJobForNewTaskWithPayload(projectID, job.ID, job.TaskID, payload, payloadChanged); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refreshDramaJobTextModel drops a stale model embedded in a rewrite payload.
+// Ordinary jobs resolve the current settings at submit time, while explicit
+// rewrite jobs carry the originally selected model in their payload.
+func refreshDramaJobTextModel(job model.DramaJob, choice DramaModelChoice) (string, bool, error) {
+	if job.Kind != model.DramaJobScript && job.Kind != model.DramaJobSegmentPrompt {
+		return job.PayloadJSON, false, nil
+	}
+	var payload dramaRevisionPayload
+	if strings.TrimSpace(job.PayloadJSON) == "" {
+		return job.PayloadJSON, false, nil
+	}
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return "", false, err
+	}
+	if payload.Rewrite == nil {
+		return job.PayloadJSON, false, nil
+	}
+	if job.Kind == model.DramaJobScript && payload.Rewrite.Script != nil {
+		payload.Rewrite.Script.Model = choice
+	} else if job.Kind == model.DramaJobSegmentPrompt && payload.Rewrite.Prompt != nil {
+		payload.Rewrite.Prompt.Model = choice
+	} else {
+		return job.PayloadJSON, false, nil
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", false, err
+	}
+	return string(encoded), true, nil
+}
+
+func dramaTextChoiceForJob(models DramaModels, kind string) (DramaModelChoice, bool) {
+	switch kind {
+	case model.DramaJobBible:
+		return models.textFor(DramaStepBible), true
+	case model.DramaJobPlan:
+		return models.textFor(DramaStepPlan), true
+	case model.DramaJobScript:
+		return models.textFor(DramaStepScript), true
+	case model.DramaJobSegmentPrompt:
+		return models.textFor(DramaStepPrompt), true
+	default:
+		return DramaModelChoice{}, false
+	}
+}
+
+func dramaTextTaskUsesChoice(task *model.Task, choice DramaModelChoice) bool {
+	if choice.LogicalModelID != "" {
+		return task.LogicalModelID != "" && task.LogicalModelID == choice.LogicalModelID
+	}
+	// Very old tasks did not persist a model identity. Keep their replay behavior
+	// because there is no reliable evidence that the model changed.
+	if strings.TrimSpace(task.Model) == "" {
+		return true
+	}
+	return dramaModelKeyMatches(strings.TrimSpace(task.Model), strings.TrimSpace(choice.ChannelID), strings.TrimSpace(choice.ModelKey))
+}
+
+// dramaModelKeyMatches accepts both the current channel model key and the
+// historical CHANNEL_ID::MODEL_KEY value persisted by older task creators.
+func dramaModelKeyMatches(actual, channelID, expected string) bool {
+	actual = strings.TrimSpace(actual)
+	channelID = strings.TrimSpace(channelID)
+	expected = strings.TrimSpace(expected)
+	if actual == expected {
+		return true
+	}
+	if separator := strings.LastIndex(actual, "::"); separator >= 0 {
+		prefix, modelKey := strings.TrimSpace(actual[:separator]), strings.TrimSpace(actual[separator+2:])
+		return modelKey == expected && prefix == channelID
+	}
+	return false
 }
 
 func (s *Service) retryFailedDramaCastImages(tx *repository.Repository, projectID string) (int, error) {

@@ -1354,6 +1354,21 @@
     display: grid;
     gap: 8px;
     border-bottom: 1px solid var(--drama-line);
+    min-width: 0;
+}
+.drama-rail-head > div:first-child {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+}
+.drama-rail-head > div:first-child .drama-search {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.drama-rail-head > div:first-child > button {
+    flex: 0 0 32px;
 }
 .drama-search {
     display: flex;

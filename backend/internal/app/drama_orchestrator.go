@@ -616,8 +616,10 @@ func (r *dramaRun) plan() error {
 	}
 	for i := range r.casts {
 		cast := &r.casts[i]
-		// "" 表示从未请求，只有放行后才自动生成；queued 是用户明确请求（重做、重试或按集放行）。
-		requested := cast.ImageStatus == model.DramaMediaQueued || (cast.ImageStatus == "" && r.assetsReleased())
+		// 空串表示从未请求，只有放行后才自动生成；queued 是用户明确请求（重做、重试或按集放行）。
+		requested := cast.ImageStatus == model.DramaMediaQueued ||
+			(cast.ImageStatus == "" && r.assetsReleased()) ||
+			(cast.ImageStatus == model.DramaMediaDraft && !r.manualMedia())
 		if !requested || cast.Locked {
 			continue
 		}
@@ -1549,7 +1551,11 @@ func (r *dramaRun) applyScriptShots(episode *model.DramaEpisode, scripted []prod
 	if rewrite != nil {
 		fields["final_stale"] = episode.FinalResourceID != ""
 		for index := range created {
-			created[index].ImageStatus = model.DramaMediaDraft
+			if r.assetsReleased() {
+				created[index].ImageStatus = model.DramaMediaQueued
+			} else {
+				created[index].ImageStatus = model.DramaMediaDraft
+			}
 		}
 	}
 	var applied bool
@@ -2238,7 +2244,10 @@ func (r *dramaRun) submitPlan(job *model.DramaJob, reading *dramaSkillReading) (
 func (r *dramaRun) submitScript(job *model.DramaJob, reading *dramaSkillReading) (*model.Task, bool, error) {
 	episode, err := r.s.repo.DramaEpisode(r.project.ID, job.EpisodeID)
 	if err != nil {
-		return nil, true, nil
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, true, nil
+		}
+		return nil, false, err
 	}
 	if episode.Stage != model.DramaEpisodeScript {
 		return nil, true, nil
@@ -2313,8 +2322,14 @@ func (r *dramaRun) submitScript(job *model.DramaJob, reading *dramaSkillReading)
 
 func (r *dramaRun) submitCastImage(job *model.DramaJob) (*model.Task, bool, error) {
 	cast, err := r.s.repo.DramaCast(r.project.ID, job.CastID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, true, nil
+		}
+		return nil, false, err
+	}
 	// 槽位处于 running 可能是本工作的上一轮尝试，只有已就绪、已失败（终态）或锁定时才不再需要。
-	if err != nil || cast.Locked || cast.ImageStatus == model.DramaMediaReady || cast.ImageStatus == model.DramaMediaDraft || cast.ImageStatus == model.DramaMediaFailed {
+	if cast.Locked || cast.ImageStatus == model.DramaMediaReady || cast.ImageStatus == model.DramaMediaFailed {
 		return nil, true, nil
 	}
 	if job.AutoRetry > 0 {

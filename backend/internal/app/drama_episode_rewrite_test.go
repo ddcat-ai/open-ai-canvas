@@ -355,7 +355,7 @@ func TestDramaEpisodeRewriteFailedScriptKeepsPreviousBoard(t *testing.T) {
 	}
 }
 
-func TestDramaEpisodeRewriteCorrectsTimingBeforeReplacingBoard(t *testing.T) {
+func TestDramaEpisodeRewriteKeepsExecutableTimingBeyondTarget(t *testing.T) {
 	fixture := newEpisodeRewriteFixture(t)
 	service, projectID, episodeID := fixture.service, fixture.project, fixture.episode.Episode.ID
 	row, err := service.repo.DramaProduction(projectID)
@@ -398,9 +398,6 @@ func TestDramaEpisodeRewriteCorrectsTimingBeforeReplacingBoard(t *testing.T) {
 		switch req.Model {
 		case fixture.script.Model.ModelKey:
 			scriptTasks = append(scriptTasks, task.ID)
-			if len(scriptTasks) == 2 && (!strings.Contains(req.Prompt, "上一版分镜") || !strings.Contains(req.Prompt, "120")) {
-				t.Fatal("automatic script correction did not receive the rejected timing and target")
-			}
 			task.ResultJSON = modelResult
 			err = fixture.backend.db.Model(task).Update("result_json", modelResult).Error
 		case fixture.prompt.Model.ModelKey:
@@ -413,34 +410,13 @@ func TestDramaEpisodeRewriteCorrectsTimingBeforeReplacingBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	runDramaTicks(t, service, projectID, 12)
-	failed := fixture.detail(t, episodeID)
-	if len(scriptTasks) != 2 || promptCalls != 0 || !strings.Contains(failed.Episode.Error, "120") || !reflect.DeepEqual(failed.Shots, before.Shots) || !reflect.DeepEqual(failed.Segments, before.Segments) {
-		t.Fatalf("failed rewrite should retain the previous board after one correction: scripts=%d prompts=%d error=%q", len(scriptTasks), promptCalls, failed.Episode.Error)
+	after := fixture.detail(t, episodeID)
+	if len(scriptTasks) != 1 || len(after.Shots) != 73 || after.Episode.Stage != model.DramaEpisodeReview || after.Episode.Error != "" || promptCalls != len(after.Segments) || reflect.DeepEqual(after.Shots, before.Shots) {
+		t.Fatalf("executable over-budget rewrite should replace the board and continue: scripts=%d shots=%d stage=%s prompts=%d segments=%d error=%q", len(scriptTasks), len(after.Shots), after.Episode.Stage, promptCalls, len(after.Segments), after.Episode.Error)
 	}
 	job, err := service.repo.LatestDramaJob(projectID, model.DramaJobScript, episodeID)
-	if err != nil || job.TaskID != "" || job.Status != model.DramaJobFailed || !dramaAttemptRecorded(job, scriptTasks[0]) || !dramaAttemptRecorded(job, scriptTasks[1]) {
-		t.Fatalf("failed result should retain paid attempts and release its task binding: %+v %v", job, err)
-	}
-	modelResult = result(48, "", 2.4)
-	if _, err := service.RetryFailedDrama(rewriteTestOwner, projectID, "all"); err != nil {
-		t.Fatal(err)
-	}
-	runDramaTicks(t, service, projectID, 12)
-	after := fixture.detail(t, episodeID)
-	if len(scriptTasks) != 3 || len(after.Shots) != 48 || after.Episode.Stage != model.DramaEpisodeReview || len(after.Segments) != promptCalls || promptCalls != 4 {
-		t.Fatalf("manual retry should accept a new timed board and write its prompts: scripts=%d shots=%d stage=%s prompts=%d segments=%d", len(scriptTasks), len(after.Shots), after.Episode.Stage, promptCalls, len(after.Segments))
-	}
-	var rawMs int64
-	var requestSeconds int
-	for _, segment := range after.Segments {
-		rawMs += segment.DurationMs
-		requestSeconds += segment.Request.Seconds
-		if segment.Request.Seconds < 27 || segment.Request.Seconds > 30 {
-			t.Fatalf("segment is outside the selected duration profile: %d", segment.Request.Seconds)
-		}
-	}
-	if rawMs > 120000 || after.Episode.DurationMs != rawMs || requestSeconds > 120 {
-		t.Fatalf("episode exceeded its budget: episode=%d raw=%d requests=%d", after.Episode.DurationMs, rawMs, requestSeconds)
+	if err != nil || job.TaskID != scriptTasks[0] || job.Status != model.DramaJobSucceeded || !dramaAttemptRecorded(job, scriptTasks[0]) {
+		t.Fatalf("successful over-budget result must remain bound to its paid task: %+v %v", job, err)
 	}
 }
 
@@ -517,16 +493,6 @@ func TestDramaEpisodeRewriteDoesNotResubmitForSceneRounding(t *testing.T) {
 			after := fixture.detail(t, episodeID)
 			if len(scriptTasks) != 1 {
 				t.Fatalf("scene rounding should submit one storyboard request, got %d", len(scriptTasks))
-			}
-			if test.request > 135 {
-				job, err := service.repo.LatestDramaJob(projectID, model.DramaJobScript, episodeID)
-				if err != nil || job.TaskID != scriptTasks[0] || job.Status != model.DramaJobFailed || !dramaAttemptRecorded(job, scriptTasks[0]) {
-					t.Fatalf("the failed plan should retain the paid result: %+v, %v", job, err)
-				}
-				if !strings.Contains(after.Episode.Error, "150.0 秒") || promptCalls != 0 || !reflect.DeepEqual(after.Shots, before.Shots) {
-					t.Fatalf("the selected model needs 150 seconds: %q, %d prompt calls", after.Episode.Error, promptCalls)
-				}
-				return
 			}
 			if after.Episode.DurationMs != 118900 || len(after.Shots) != 45 || after.Episode.Stage != model.DramaEpisodeReview || promptCalls != len(test.sceneSizes) {
 				t.Fatalf("the original draft should advance to review: %d ms, %d shots, %s, %d prompt calls", after.Episode.DurationMs, len(after.Shots), after.Episode.Stage, promptCalls)

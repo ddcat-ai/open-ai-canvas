@@ -42,7 +42,9 @@ export function segmentState(segment: DramaSegment): { tone: SegmentTone; label:
     if (writing) return { tone: "busy", label: "撰写提示词中" };
     if (segment.promptStatus === "skipped") return { tone: "idle", label: "已撤出撰写队列" };
     if (segment.promptStatus === "none") return { tone: "idle", label: "待撰写提示词" };
-    if (segment.promptStatus === "stale" && !segment.custom) return { tone: "stale", label: "提示词已过期" };
+    if (segment.promptStatus === "stale" && !segment.custom) {
+        return segment.videoResourceId ? { tone: "stale", label: "视频已生成，提示词待更新", detail: "当前视频已保留，可继续使用；重新撰写提示词后再生成新版本" } : { tone: "stale", label: "提示词已过期" };
+    }
     // 已请求但调度还没提交：显示真实的等待原因，不冒充“生成中”。
     if (segment.videoStatus === "queued" && segment.videoWait) return { tone: "blocked", label: videoWaitLabel(segment.videoWait), detail: segment.videoWait };
     if (segment.videoStatus === "queued" && segment.videoJob?.status !== "running") return { tone: "busy", label: "排队提交中" };
@@ -53,7 +55,9 @@ export function segmentState(segment: DramaSegment): { tone: SegmentTone; label:
         return stage ? { tone: "busy", label: stage, detail: `上游进度：${stage}` } : { tone: "busy", label: "生成视频中" };
     }
     if (segment.videoStatus === "ready") return { tone: "ready", label: "视频已生成" };
-    if (segment.videoStatus === "stale") return { tone: "stale", label: "视频需重新生成" };
+    if (segment.videoStatus === "stale") {
+        return segment.videoResourceId ? { tone: "stale", label: "已生成旧版视频", detail: "当前视频已保留，重新生成后会替换为新版本" } : { tone: "stale", label: "视频需重新生成" };
+    }
     if (segment.videoStatus === "skipped") return { tone: "idle", label: "已撤出生成队列" };
     return { tone: "idle", label: "待生成视频" };
 }

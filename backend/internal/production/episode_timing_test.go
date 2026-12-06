@@ -71,8 +71,8 @@ func TestSceneBoundaryChargesBothRequestsAndKeepsWrittenCuts(t *testing.T) {
 	model := DurationOptions{Values: []int{5, 10, 15}}
 	settings := StoryboardSettings{SegmentMode: SegmentFixed, SegmentSeconds: 10}
 	shots := []ScriptShot{{Scene: "甲", DurationSeconds: 4}, {Scene: "乙", DurationSeconds: 4}}
-	if _, _, err := settings.PlanEpisodeTiming(shots, 15, model); err == nil || !strings.Contains(err.Error(), "20.0 秒") {
-		t.Fatalf("two scenes each need one 10s request: %v", err)
+	if durations, segments, err := settings.PlanEpisodeTiming(shots, 15, model); err != nil || len(segments) != 2 || !slices.Equal(durations, []int64{4000, 4000}) {
+		t.Fatalf("two scenes each need one 10s request: %v %+v", err, segments)
 	}
 	if _, _, err := settings.PlanWrittenTiming([]ScriptShot{{Scene: "仓库", DurationSeconds: 12}}, true, model); err == nil || !strings.Contains(err.Error(), "第 1 镜") {
 		t.Fatalf("a locked 12s shot must not be truncated to 10: %v", err)
@@ -271,10 +271,10 @@ func TestEpisodeBudgetPreservesWordsAndUsesModelSlots(t *testing.T) {
 	for index := range shots {
 		shots[index].Dialogue = "把这句话逐字说完再关门。"
 	}
-	var timingErr *EpisodeModelTimingError
-	if _, _, err := settings.PlanEpisodeTiming(shots, 120, model); err == nil || errors.As(err, &timingErr) || !strings.Contains(err.Error(), "120 秒") || !strings.Contains(err.Error(), "至少需") {
-		t.Fatalf("impossible dialogue should return an actionable budget error, got %v", err)
+	if durations, segments, err := settings.PlanEpisodeTiming(shots, 120, model); err != nil || len(segments) == 0 || len(durations) != len(shots) {
+		t.Fatalf("dialogue over budget should keep an executable storyboard, got %v %+v", err, segments)
 	}
+	var timingErr *EpisodeModelTimingError
 	if _, _, err := settings.PlanEpisodeTiming(shots[:1], 20, model); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "30.0 秒") {
 		t.Fatalf("request padding must count against even a short script, got %v", err)
 	}
@@ -504,9 +504,8 @@ func TestEpisodeTimingLimitsExtraRequestsAcrossScenes(t *testing.T) {
 			shots = append(shots, ScriptShot{Scene: scene, DurationSeconds: 2.8})
 		}
 	}
-	var timingErr *EpisodeModelTimingError
-	if _, _, err := settings.PlanEpisodeTiming(shots, 120, model); !errors.As(err, &timingErr) || !strings.Contains(err.Error(), "最多可排 135 秒") || !strings.Contains(err.Error(), "至少需 150.0 秒") {
-		t.Fatalf("six separate 25s calls exceed the allowed drift: %v", err)
+	if durations, segments, err := settings.PlanEpisodeTiming(shots, 120, model); err != nil || len(segments) != 6 || len(durations) != len(shots) {
+		t.Fatalf("six separate model calls should remain executable beyond the episode target: %+v, %v", segments, err)
 	}
 }
 
