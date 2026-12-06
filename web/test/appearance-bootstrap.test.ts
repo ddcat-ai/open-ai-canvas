@@ -9,6 +9,7 @@ test("initial HTML exposes crawlable default metadata before the public appearan
     expect(html).toContain("<title>影策</title>");
     expect(html).toContain('<meta name="description" content="影策，面向 AI 影视与短剧创作的工作台。" />');
     expect(html).toContain('<meta name="robots" content="index,follow" />');
+    expect(html).toContain('<link rel="canonical" href="/" vite-ignore />');
     expect(html).toContain('<link rel="sitemap" type="application/xml" href="/sitemap.xml" />');
     expect(mainSource).toContain("bootstrapAppearance()");
     expect(mainSource).toContain('import("./application")');
