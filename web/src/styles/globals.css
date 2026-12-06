@@ -2375,6 +2375,18 @@
         .canvas-topbar-project-context {
             display: none;
         }
+
+        .canvas-topbar .canvas-mobile-actions-trigger,
+        .canvas-topbar .app-workspace-account-trigger,
+        .canvas-topbar-project-cluster .canvas-topbar-action {
+            min-width: 44px;
+            min-height: 44px;
+        }
+
+        .canvas-mobile-actions-menu .ant-dropdown-menu-item,
+        .canvas-project-menu .ant-dropdown-menu-item {
+            min-height: 44px;
+        }
     }
 
     /* 画布短剧侧栏：把设定、分集和制作台入口收敛成低干扰的精修导航。 */
@@ -24081,12 +24093,18 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     gap: var(--space-half);
 }
 
-.app-workspace-topbar-wallet + .app-workspace-topbar-utilities::before {
+.app-workspace-topbar-wallet + .workspace-topbar-secondary-actions .app-workspace-topbar-utilities::before {
     content: "";
     width: var(--stroke-1);
     height: var(--space-4);
     margin-inline-end: var(--space-1);
     background: var(--user-border);
+}
+.workspace-topbar-secondary-actions {
+    display: contents;
+}
+.workspace-topbar-utility-container {
+    position: relative;
 }
 
 .app-user-workspace .app-workspace-credit-gift {
@@ -26929,38 +26947,78 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
         row-gap: var(--space-1);
     }
     .app-user-workspace .app-workspace-topbar-actions {
+        display: contents;
         margin-inline-start: auto;
         gap: var(--space-1);
+    }
+    .workspace-topbar-secondary-actions {
+        display: flex;
+        position: relative;
+        align-items: center;
+        gap: var(--space-1);
+        grid-row: 1;
+        grid-column: 3;
+        justify-self: end;
+    }
+    .workspace-topbar-utility-container {
+        position: static;
     }
     .app-user-workspace .app-workspace-topbar-extension {
         order: 1;
         grid-column: 1 / -1;
     }
     .app-user-workspace .app-workspace-topbar-extension:empty,
-    .app-user-workspace .app-workspace-topbar-wallet + .app-workspace-topbar-utilities::before {
+    .app-user-workspace .app-workspace-topbar-wallet + .workspace-topbar-secondary-actions .app-workspace-topbar-utilities::before {
         display: none;
     }
     .app-user-workspace .app-workspace-topbar-utilities {
         gap: 0;
     }
     .app-workspace-topbar .app-workspace-topbar-icon-button {
-        width: var(--button-height-sm);
-        height: var(--button-height-sm);
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
     }
+}
+.workspace-mobile-utilities {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    inset-block-start: calc(100% + var(--space-2));
+    inset-inline-end: 0;
+    width: min(280px, calc(100vw - 48px));
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-2);
+    border: var(--stroke-1) solid var(--user-border);
+    border-radius: var(--r-lg);
+    background: var(--user-surface);
+    box-shadow: var(--user-shadow-card);
+    z-index: var(--z-panel-floating);
+}
+.workspace-mobile-utilities[hidden] {
+    display: none;
+}
+.workspace-mobile-utilities .app-workspace-topbar-icon-button {
+    width: 100%;
+    min-width: 100%;
+    min-height: 44px;
+    height: auto;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-2);
+}
+.workspace-mobile-utilities .app-workspace-topbar-icon-button::after {
+    content: attr(aria-label);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+    text-align: start;
 }
 @media (max-width: 420px) {
     .app-user-workspace .app-workspace-topbar {
         padding-inline: var(--space-2) !important;
-    }
-    .app-user-workspace .app-workspace-topbar-credit-pill {
-        padding-inline: var(--space-1);
-        font-size: var(--fs-caption);
-    }
-    .app-user-workspace .app-workspace-topbar-credit-pill > svg {
-        display: none;
-    }
-    .app-workspace-topbar-topup {
-        padding-inline: var(--space-2);
     }
 }
 

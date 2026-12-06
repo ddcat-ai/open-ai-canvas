@@ -4049,6 +4049,7 @@
 }
 .previs-add-dialog__preview {
     position: relative;
+    min-height: 420px;
     overflow: hidden;
     border: 1px solid var(--ad-line);
     border-radius: 8px;
@@ -4111,15 +4112,13 @@
         grid-template-columns: 1fr;
     }
     .previs-add-dialog__preview {
-        height: 260px;
+        height: min(260px, 40dvh);
+        min-height: 0;
         order: -1;
     }
     .previs-add-dialog__options {
         max-height: none;
     }
-}
-.previs-add-dialog__preview {
-    min-height: 420px;
 }
 .previs-add-dialog__preview > div:not(.previs-add-dialog__preview-label):not(.previs-add-dialog__preview-note) {
     position: absolute !important;

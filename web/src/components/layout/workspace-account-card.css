@@ -2,6 +2,9 @@
     width: auto;
     min-width: 0;
     padding: 0;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .workspace-account-card {
@@ -128,6 +131,11 @@
 .workspace-account-card-wallet > button > svg {
     margin-inline-start: auto;
     color: var(--user-ink-muted);
+}
+
+.workspace-account-card-wallet > .workspace-topbar-account-space-credits {
+    min-height: 44px;
+    font-size: var(--fs-label);
 }
 
 .workspace-account-card-actions {

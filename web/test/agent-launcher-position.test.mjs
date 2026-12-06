@@ -27,11 +27,11 @@ test("launcher stays within all four edges and clamps after a viewport shrink", 
     expect(clampAgentLauncherPosition(start, { width: 90, height: 90 })).toEqual({ right: 7, bottom: 7 });
 });
 
-test("the default workspace anchor clears pagination without moving an editor or a manually positioned launcher", () => {
+test("default anchors clear workspace pagination and phone canvas tools while preserving manually positioned launchers", () => {
     const mobile = { width: 390, height: 844 };
     expect(restoreAgentLauncherPosition(null, viewport, undefined, false).bottom).toBe(120);
     expect(restoreAgentLauncherPosition(null, mobile, undefined, false).bottom).toBe(184);
-    expect(restoreAgentLauncherPosition(null, mobile, undefined, true)).toEqual(start);
+    expect(restoreAgentLauncherPosition(null, mobile, undefined, true)).toEqual({ right: 20, bottom: 144 });
     expect(restoreAgentLauncherPosition(JSON.stringify(start), mobile, undefined, false)).toEqual(start);
 });
 
