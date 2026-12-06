@@ -458,7 +458,8 @@ export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = "
 }
 
 export function officialVideoCapabilityPreset(protocol?: ModelProtocol, model = "", release?: ModelProtocolDefinition): VideoCapabilityConfig | undefined {
-    const preset = videoModelPresets.find((entry) => entry.provider === protocol && entry.models.includes(model.trim())) ?? videoModelPresets.find((entry) => entry.provider === protocol && entry.models.includes("*"));
+    const lookupProtocol = protocol === "volcengine-ark-agent-plan-video" ? "volcengine-ark-video" : protocol;
+    const preset = videoModelPresets.find((entry) => entry.provider === lookupProtocol && entry.models.includes(model.trim())) ?? videoModelPresets.find((entry) => entry.provider === lookupProtocol && entry.models.includes("*"));
     if (!preset) return undefined;
     const video = structuredClone(preset.video) as VideoCapabilityConfig;
     const modes = release?.videoModes?.[model.trim()];
@@ -542,8 +543,11 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
     }
     if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video" || protocol === "newapi-channel-1") video.resolutions = ["480p", "720p", "1080p"];
     if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video") {
+        video.references.maxTotalVideoDurationSeconds = video.references.maxTotalAudioDurationSeconds = 15;
+        video.duration = { selection: "range", min: 1, max: 15, step: 1, default: 5 };
+        video.ratios = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
         video.watermark = { supported: true, default: false };
-        video.operations.push("reference_to_video", "audio_to_video");
+        video.operations.push("reference_to_video");
     }
     if (protocol === "newapi") video.references.maxImages = 1;
     if (protocol === "novita-video") {
