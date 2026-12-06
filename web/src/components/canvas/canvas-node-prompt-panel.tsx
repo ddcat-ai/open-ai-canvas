@@ -63,6 +63,7 @@ import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-model
 import { ConnectedReferenceShelf, ReferenceToolsPopover, referenceShelfHeading } from "./canvas-node-prompt-references";
 import { PromptModalResizeHandle, PromptResizeHandle, clampExpandedModalSize, clampPromptHeight, estimatePromptContentHeight, promptEditorBounds } from "./canvas-node-prompt-resize";
 import { audioConfigPatch, buildNodeConfig, defaultMode, modeDisplayName, promptPlaceholder, videoConfigPatch } from "./canvas-node-prompt-config";
+import { workspaceTeamId } from "@/lib/workspace-routes";
 
 export { buildNodeConfig } from "./canvas-node-prompt-config";
 
@@ -294,7 +295,8 @@ export function CanvasNodePromptPanel({
     const mentionIssue = (videoMode === "text" || videoMode === "frames") && mediaMentions.some((item) => videoMode === "text" || !frameIds.includes(item.nodeId)) ? videoMediaMentionIssue(videoMode) : "";
     const remakeIssue = videoRemakeInputIssue(node.metadata, inputSummary.imageCount + inputSummary.characterCount, inputSummary.videoDurationsMs || [], config);
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || !prompt.trim() || isRunning);
+    const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || !prompt.trim() || isRunning);
     const canExpandPrompt = mode === "image" || mode === "video";
     const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
@@ -555,7 +557,15 @@ export function CanvasNodePromptPanel({
                         </span>
                     </span>
                 ) : null}
-                <button type="button" className="canvas-node-generate-button" disabled={isSubmitDisabled} aria-busy={isRunning} aria-label={actionLabel} title={videoIssue || actionLabel} onClick={() => (expanded ? submitExpandedPrompt() : submit())}>
+                <button
+                    type="button"
+                    className="canvas-node-generate-button"
+                    disabled={isSubmitDisabled}
+                    aria-busy={isRunning}
+                    aria-label={actionLabel}
+                    title={teamGenerationIssue || videoIssue || actionLabel}
+                    onClick={() => (expanded ? submitExpandedPrompt() : submit())}
+                >
                     {isRunning ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowUp aria-hidden />}
                 </button>
             </div>
@@ -574,20 +584,26 @@ export function CanvasNodePromptPanel({
         ) : (
             <div className="canvas-node-composer-footer">
                 <div className="canvas-node-composer-model">
-                    <ModelPicker
-                        className="canvas-node-composer-model-trigger"
-                        fullWidth
-                        config={config}
-                        value={config.model}
-                        onChange={changeModel}
-                        capability={mode}
-                        requirements={resolvedRequirements}
-                        onMissingConfig={() => navigateToSettings({ continueCreation: true })}
-                        showSelectedPrice={false}
-                        showOptionPrices={creditsEnabled}
-                        variant="creation"
-                        showConfiguredModelName
-                    />
+                    {teamGenerationIssue ? (
+                        <span className="truncate px-2 text-xs" style={{ color: theme.node.muted }} title={teamGenerationIssue}>
+                            团队空间仅开放文本模型
+                        </span>
+                    ) : (
+                        <ModelPicker
+                            className="canvas-node-composer-model-trigger"
+                            fullWidth
+                            config={config}
+                            value={config.model}
+                            onChange={changeModel}
+                            capability={mode}
+                            requirements={resolvedRequirements}
+                            onMissingConfig={() => navigateToSettings({ continueCreation: true })}
+                            showSelectedPrice={false}
+                            showOptionPrices={creditsEnabled}
+                            variant="creation"
+                            showConfiguredModelName
+                        />
+                    )}
                 </div>
                 <div className="canvas-node-composer-output-tools">
                     {mode === "text" ? (
@@ -724,7 +740,11 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoPromptTools metadata={node.metadata} frameOptions={videoFrameOptions} singleFrame={singleFrame} disabled={Boolean(node.metadata?.locked) || isRunning} onMetadataChange={(patch) => onConfigChange(node.id, patch)} />
                     </div>
                 )}
-                {videoIssue ? (
+                {teamGenerationIssue ? (
+                    <span role="status" className="canvas-video-reference-issue">
+                        {teamGenerationIssue}
+                    </span>
+                ) : videoIssue ? (
                     <span role="status" className="canvas-video-reference-issue">
                         {videoIssue}
                         {onUploadRemakeImage && !inputSummary.imageCount && !inputSummary.characterCount ? (

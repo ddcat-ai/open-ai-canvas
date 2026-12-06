@@ -26,6 +26,7 @@ import type { GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
+import { workspaceTeamId } from "@/lib/workspace-routes";
 
 import { executeImageGeneration } from "./canvas-image-generation-executor";
 import { executeAudioGeneration, executeVideoGeneration } from "./canvas-media-generation-executors";
@@ -108,6 +109,10 @@ export function useCanvasGenerationExecutor({
                 submissionLocksRef.current,
                 nodeId,
                 async () => {
+                    if (workspaceTeamId && mode !== "text") {
+                        message.info("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
+                        return;
+                    }
                     const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
                     if (isCanvasNodeGenerating(sourceNode)) {
                         message.info(translate("canvasPage.generation.stillRunning"));

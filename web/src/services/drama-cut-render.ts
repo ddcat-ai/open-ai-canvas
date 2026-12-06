@@ -11,6 +11,7 @@ import { cutAudioFades, cutAudioMix, cutAudioSeam, sourceAudioFilters } from "@/
 export type CutRenderProgress = { kind: "indeterminate"; label: string } | { kind: "determinate"; label: string; percent: number };
 
 const CUT_PROGRESS_INTERVAL_MS = 250;
+const CUT_PART_BATCH_SIZE = 4;
 
 async function writeCutBlob(encoder: FFmpeg, file: string, blob: Blob, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -186,7 +187,28 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
     const length = layout.at(-1)!.end;
     progress({ kind: "indeterminate", label: "正在载入本机编码器…" });
     return withCutEncoder(signal, async (encoder) => {
-        const parts: string[] = [];
+        const pendingParts: Array<{ file: string; duration: number }> = [];
+        const mergedParts: Array<{ file: string; duration: number }> = [];
+        let batchIndex = 0;
+        // Keep only a small batch of source segments in MEMFS. Long timelines otherwise retain every MKV until the final read.
+        const flushParts = async (force = false) => {
+            if (!pendingParts.length || (!force && pendingParts.length < CUT_PART_BATCH_SIZE)) return;
+            if (pendingParts.length === 1) {
+                mergedParts.push(pendingParts.shift()!);
+                return;
+            }
+            const batchFile = `concat-batch-${batchIndex}.txt`;
+            const outputFile = `concat-batch-${batchIndex}.mkv`;
+            batchIndex += 1;
+            const duration = pendingParts.reduce((total, part) => total + part.duration, 0);
+            await encoder.writeFile(batchFile, pendingParts.map((part) => `file '${part.file}'\nduration ${part.duration}`).join("\n"));
+            const result = await encoder.exec(["-y", "-f", "concat", "-safe", "0", "-i", batchFile, "-map", "0", "-c", "copy", outputFile]);
+            await encoder.deleteFile(batchFile);
+            if (result !== 0) throw new Error("片段批次合并失败");
+            for (const part of pendingParts) await encoder.deleteFile(part.file);
+            mergedParts.push({ file: outputFile, duration });
+            pendingParts.length = 0;
+        };
         const label = { Label: "", ContentProducer: "", ProduceID: "", ReservedCode1: "", ContentPropagator: "yingce", PropagateID: crypto.randomUUID(), ReservedCode2: "" };
         let source: { asset: CutAsset; hasAudio: boolean } | undefined;
         for (const [index, { clip, start, end }] of layout.entries()) {
@@ -271,10 +293,12 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             ];
             const result = await encodeWithCutProgress(encoder, args, `编码${audioOnly ? "原声" : "画面"} ${index + 1} / ${layout.length}`, { start, end, total: length }, progress, signal);
             if (result !== 0) throw new Error(`无法编码「${clip.asset.name}」`);
-            parts.push(`file '${part}'\nduration ${seconds}`);
+            pendingParts.push({ file: part, duration: seconds });
+            await flushParts();
         }
+        await flushParts(true);
         await encoder.deleteFile("source");
-        await encoder.writeFile("parts.txt", parts.join("\n"));
+        await encoder.writeFile("parts.txt", mergedParts.map((part) => `file '${part.file}'\nduration ${part.duration}`).join("\n"));
         const inputs = ["-f", "concat", "-safe", "0", "-i", "parts.txt"];
         const { filters, sources, audio } = cutAudioMix(cut, length);
         const overlay = cut.overlay;
@@ -340,6 +364,8 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         ];
         const result = await encodeWithCutProgress(encoder, args, audioOnly ? "正在合并音轨…" : "正在合并音轨与画面…", { start: 0, end: length, total: length }, progress, signal);
         if (result !== 0) throw new Error("MP4 封装失败");
+        await encoder.deleteFile("parts.txt");
+        for (const part of mergedParts) await encoder.deleteFile(part.file);
         progress({ kind: "indeterminate", label: "正在校验导出文件…" });
         const { durationMs } = await inspectCutFile(encoder, "cut.mp4");
         if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("无法确认本机导出文件的时长");
