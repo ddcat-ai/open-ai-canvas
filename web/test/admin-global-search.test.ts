@@ -11,7 +11,7 @@ test("全局搜索与页面工具栏共用布局，不额外占用后台壳层�
     const [shell, css] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text(), Bun.file(new URL("../src/pages/admin/components/admin-global-search.css", import.meta.url)).text()]);
 
     expect(shell).toContain("<AdminSearchEntriesContext.Provider value={searchEntries}>");
-    expect(shell).toContain("<header className=\"admin-page-header flex shrink-0 flex-col lg:flex-row lg:items-center lg:justify-between\">");
+    expect(shell).toContain('<header className="admin-page-header flex shrink-0 flex-col lg:flex-row lg:items-center lg:justify-between">');
     expect(shell).toContain("{searchEntries.length ? <AdminGlobalSearch entries={searchEntries} /> : null}");
     expect(css).toContain(".admin-page-actions .admin-global-search");
     expect(css).toContain("@media (min-width: 1024px)");
