@@ -1,0 +1,3 @@
+ARG BASE
+FROM ${BASE}
+COPY new-api /new-api
