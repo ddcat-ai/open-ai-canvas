@@ -132,6 +132,19 @@ describe("画布节点失败态按下一步动作分类", () => {
         expect(markup).not.toContain("重新获取");
     });
 
+    test("历史视频输入审核失败提示调整素材，资源不足仍可重试", () => {
+        const failed = { status: "error", taskId: "video-task", taskStatus: "failed" } as const;
+        const rejected = renderNode({ ...failed, errorDetails: "声明式协议任务失败（任务 video-task）：输入内容未通过审核，请调整提示词或参考素材。" }, CanvasNodeType.Video);
+        expect(rejected).toContain("视频输入审核未通过");
+        expect(rejected).toContain("本次任务已结束");
+        expect(rejected).toContain("更换参考素材");
+        expect(rejected).not.toContain("重新获取");
+        expect(rejected).not.toContain("重新生成");
+        const busy = renderNode({ ...failed, errorDetails: "当前生成资源暂时不足，请稍后重新生成。" }, CanvasNodeType.Video);
+        expect(busy).toContain("重新生成");
+        expect(busy).not.toContain("审核未通过");
+    });
+
     test("上游完成但旧协议漏读视频地址时可以取回原任务", () => {
         const metadata = { status: "error", taskId: "video-task", taskStatus: "failed", errorDetails: "声明式协议已完成但没有返回结果" } as const;
         expect(canvasNodeCanResyncTask(metadata, CanvasNodeType.Video)).toBe(true);

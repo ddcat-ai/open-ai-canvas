@@ -141,6 +141,10 @@ function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
     if (isGenerationTaskSubmissionUncertain({ status: (metadata?.taskStatus || "failed") as GenerationTask["status"], stage: metadata?.taskStage })) {
         return { kind: "uncertain", tone: "warning", icon: AlertTriangle, title: "提交结果待确认", description: "为避免重复扣费，未自动重试，可在详情里核对", detail: reason };
     }
+    const videoError = metadata?.errorDetails?.replace(/^声明式协议任务失败（任务 [^）]+）：/, "").trim();
+    if (node.type === CanvasNodeType.Video && metadata?.taskStatus === "failed" && (metadata.generationErrorCode === "VIDEO_INPUT_REVIEW" || videoError === "输入内容未通过审核，请调整提示词或参考素材。")) {
+        return { kind: "moderation", tone: "error", icon: ShieldAlert, title: "视频输入审核未通过", description: "本次任务已结束。请调整提示词或更换参考素材后，发起新任务。" };
+    }
     if (metadata?.generationErrorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(metadata?.errorDetails)) {
         return { kind: "moderation", tone: "error", icon: ShieldAlert, title: "未通过内容审核", description: reason };
     }

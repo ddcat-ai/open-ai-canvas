@@ -88,7 +88,7 @@ import {
     reconcileCreationTaskMessages,
     type PersistedCreationTask,
 } from "./creation-conversations";
-import { CreationComposer, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { PublishedWorkCredits, usePublishedWorks } from "@/pages/inspirations/published-works";
@@ -1797,6 +1797,18 @@ export default function CreatePage() {
                                     </CreationModeCard>
                                 </div>
                             </section>
+                            {!workspaceTeamId && (
+                                <CreationEmptySuggest
+                                    onStartPrompt={startPrompt}
+                                    onRequireLogin={() => openAuth()}
+                                    onOpenLibrary={() => {
+                                        if (!requireCreationLogin()) return;
+                                        setAgentMode(false);
+                                        selectMode("image");
+                                        setLibraryOpen(true);
+                                    }}
+                                />
+                            )}
                             <Suspense
                                 fallback={
                                     <div className="creation-hall-loading" role="status">
