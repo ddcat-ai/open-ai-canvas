@@ -52,7 +52,7 @@ func TestCloudAgentPrevisSceneReadReturnsManual(t *testing.T) {
 }
 
 var (
-	previsManualJSONBlock = regexp.MustCompile("(?s)```json\n(.*?)```")
+	previsManualJSONBlock = regexp.MustCompile("(?s)```json\r?\n(.*?)```")
 	previsManualInlineOp  = regexp.MustCompile("`(\\{\"type\":.*?\\})`")
 	previsManualMotions   = regexp.MustCompile(`actor_motion_add(?: motion=)?\s*([a-z_]+(?:\s*[|/]\s*[a-z_]+)*)`)
 	previsManualSnakeWord = regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)*\b`)

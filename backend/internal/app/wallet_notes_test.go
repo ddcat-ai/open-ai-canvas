@@ -15,7 +15,7 @@ func TestWalletLedgerNotesPreserveBusinessTextAndHideDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.PaymentOrder{}, &model.CreditExpiringGrant{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.PaymentOrder{}, &model.CreditExpiringGrant{}, &model.Task{}, &model.LogicalModel{}, &model.ChannelModel{}); err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, err := db.DB()

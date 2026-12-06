@@ -16,7 +16,7 @@ func TestCloudAgentStoryboardSkillRowRoundTrip(t *testing.T) {
 	}
 	readExample := func(heading string) map[string]any {
 		t.Helper()
-		example := regexp.MustCompile("(?s)\n## " + regexp.QuoteMeta(heading) + "\n.*?```json\n(.*?)\n```").FindSubmatch(guide)
+		example := regexp.MustCompile("(?s)\n## " + regexp.QuoteMeta(heading) + "\r?\n.*?```json\r?\n(.*?)\r?\n```").FindSubmatch(guide)
 		if len(example) != 2 {
 			t.Fatalf("内置技能缺少%s的 JSON 示例", heading)
 		}
