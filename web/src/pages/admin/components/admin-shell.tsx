@@ -22,6 +22,7 @@ import {
     Infinity as InfinityIcon,
     KeyRound,
     Layers3,
+    LayoutGrid,
     LibraryBig,
     LogIn,
     MailSearch,
@@ -53,7 +54,7 @@ import {
     Video,
     Wand2,
 } from "lucide-react";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { AppChangelogButton } from "@/components/layout/app-changelog-modal";
@@ -68,8 +69,8 @@ import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { getIsolatedAdminAntTheme } from "../theme/admin-ant-theme";
 import { AdminTooltip } from "../ui/controls";
 import { AdminGlobalSearch } from "./admin-global-search";
+import type { AdminSearchEntry } from "../lib/navigation-search";
 import { AdminDensityProvider, useAdminDensity } from "./admin-density";
-import { preloadAdminPages } from "../admin-page-loader";
 import "@/styles/admin-ui.css";
 import "../theme/admin-tokens.css";
 import "../theme/admin-chrome.css";
@@ -87,6 +88,8 @@ type AdminNavigationItem = {
 type AdminNavigationGroup = { key: string; label: string; items: AdminNavigationItem[] };
 
 // 一个页面一个入口，按管理员的工作对象分组：先看运行状况，再处理用户与钱，再管模型供给，最后是低频的平台配置。
+const AdminSearchEntriesContext = createContext<readonly AdminSearchEntry[]>([]);
+
 const adminNavigation: AdminNavigationGroup[] = [
     {
         key: "overview",
@@ -144,6 +147,7 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/skill-curation", keywords: "技能 分类 推荐", label: "技能分类", shortLabel: "分类", icon: <Sparkles className="size-4" /> },
             { path: "/admin/resources", keywords: "资源 文件 素材 存储 清理", label: "存储资源", shortLabel: "资源", icon: <Database className="size-4" /> },
             { path: "/admin/official-assets", keywords: "官方 素材 角色卡 预设 公共资产", label: "官方素材库", shortLabel: "素材", icon: <LibraryBig className="size-4" /> },
+            { path: "/admin/discover-canvases", keywords: "发现 广场 画布 模板 复刻 一键同款", label: "发现画布管理", shortLabel: "发现", icon: <LayoutGrid className="size-4" /> },
             { path: "/admin/official-asset-recommendations", keywords: "素材 推荐 审核 角色卡 退回 发布", label: "素材推荐审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
             { path: "/admin/plaza", keywords: "作品 投稿 灵感广场 候选 审核 采集 同款 上架", label: "灵感广场", shortLabel: "广场", icon: <Clapperboard className="size-4" /> },
         ],
@@ -241,11 +245,6 @@ function AdminShellLayout() {
     const [collapsed, setCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const dark = useThemeStore((state) => state.theme === "dark");
 
-    // 进入后台后空闲预取其他页面代码，切换菜单时不再出现加载白屏。
-    useEffect(() => {
-        preloadAdminPages();
-    }, []);
-
     useEffect(() => {
         document.body.classList.add("admin-overlays");
         return () => document.body.classList.remove("admin-overlays");
@@ -301,20 +300,19 @@ function AdminShellLayout() {
                             ) : null}
                         </div>
                     </aside>
-                    <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                    <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                         <MobileAdminNavigation />
-                        <div className="admin-global-search-bar">
-                            <AdminGlobalSearch entries={searchEntries} />
-                        </div>
-                        <Suspense
-                            fallback={
-                                <div className="p-8 text-sm" role="status">
-                                    正在加载管理页面…
-                                </div>
-                            }
-                        >
-                            <Outlet />
-                        </Suspense>
+                        <AdminSearchEntriesContext.Provider value={searchEntries}>
+                            <Suspense
+                                fallback={
+                                    <div className="p-8 text-sm" role="status">
+                                        正在加载管理页面…
+                                    </div>
+                                }
+                            >
+                                <Outlet />
+                            </Suspense>
+                        </AdminSearchEntriesContext.Provider>
                     </section>
                 </main>
             </AppFeedbackProvider>
@@ -341,11 +339,12 @@ export function AdminPageFrame({
 }) {
     const location = useLocation();
     const current = findAdminNavigation(location.pathname);
+    const searchEntries = useContext(AdminSearchEntriesContext);
 
     return (
         <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable", className)}>
             <div className={cn("admin-page-frame", scroll && "admin-page-frame-scrollable")}>
-                <header className="admin-page-header flex shrink-0 flex-col sm:flex-row sm:items-center sm:justify-between">
+                <header className="admin-page-header flex shrink-0 flex-col lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex min-w-0 items-center gap-2">
                         {back ? (
                             <AdminTooltip title={back.label}>
@@ -379,6 +378,7 @@ export function AdminPageFrame({
                         {actions}
                         <AdminDensityButton />
                         <AdminThemeButton />
+                        {searchEntries.length ? <AdminGlobalSearch entries={searchEntries} /> : null}
                     </div>
                 </header>
                 {children}

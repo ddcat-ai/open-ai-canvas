@@ -486,7 +486,8 @@
 [data-admin-root] .admin-mobile-navigation-trigger,
 [data-admin-root] .admin-mobile-navigation-action {
     display: flex;
-    height: 36px;
+    height: 44px;
+    min-height: 44px;
     align-items: center;
     gap: 8px;
     padding: 0 8px;
@@ -494,6 +495,10 @@
     border-radius: var(--admin-radius);
     background: var(--admin-surface);
     color: var(--admin-text);
+}
+
+[data-admin-root] .admin-mobile-navigation-action {
+    min-width: 44px;
 }
 
 [data-admin-root] .admin-mobile-navigation-eyebrow {

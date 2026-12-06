@@ -141,7 +141,7 @@ func managedRequestProtocol(raw []byte) (protocol.Manifest, protocol.Adapter, er
 	default:
 		return manifest, nil, BadAuthRequest("不支持该鉴权类型")
 	}
-	operations := []*protocol.ManifestOperation{&provider.Create, provider.Poll, provider.Result, provider.Cancel, provider.Agent}
+	operations := []*protocol.ManifestOperation{&provider.Create, provider.FinalizeDraft, provider.Poll, provider.Result, provider.Cancel, provider.Agent}
 	if provider.Receipt != nil {
 		operations = append(operations, &provider.Receipt.ManifestOperation)
 	}

@@ -1,7 +1,7 @@
 import { App, Button } from "antd";
 import { ArrowLeft, Boxes, Bug, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked, ReceiptText, Coins } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
@@ -60,6 +60,7 @@ export default function SettingsPage() {
     const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
     const runningHubPluginEnabled = runtimeStatuses[RUNNINGHUB_PLUGIN_ID] === "enabled";
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
+    const navigationRef = useRef<HTMLElement>(null);
     const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
@@ -82,6 +83,24 @@ export default function SettingsPage() {
     const activeSection = sections.find(({ key }) => key === requestedSection) ?? sections.find(({ key }) => key === (requestedSection === "channels" ? "models" : "profile"))!;
     const activeTab = activeSection.key;
     const label = (key: ConfigSectionKey) => t(key === "credits" || key === "billing" ? `account.settings.accountCenter.${key}` : `settings.sections.${key}.label`);
+
+    useEffect(() => {
+        const navigation = navigationRef.current;
+        if (!navigation) return;
+        const revealCurrent = () => {
+            if (!window.matchMedia("(max-width: 860px)").matches) return;
+            const current = navigation.querySelector<HTMLElement>("[aria-current=page]");
+            if (!current) return;
+            const bounds = navigation.getBoundingClientRect();
+            const item = current.getBoundingClientRect();
+            if (item.left < bounds.left) navigation.scrollLeft += item.left - bounds.left;
+            else if (item.right > bounds.right) navigation.scrollLeft += item.right - bounds.right;
+        };
+        revealCurrent();
+        const observer = new ResizeObserver(revealCurrent);
+        observer.observe(navigation);
+        return () => observer.disconnect();
+    }, [activeTab]);
 
     useEffect(() => {
         if (!userId) return;
@@ -218,7 +237,7 @@ export default function SettingsPage() {
                     ) : null}
                 </header>
                 <div className="account-center-layout">
-                    <nav className="account-sidebar-nav" aria-label={t("settings.nav")}>
+                    <nav ref={navigationRef} className="account-sidebar-nav" aria-label={t("settings.nav")}>
                         {sections
                             .filter(({ group }) => group === "general" || group === "creation")
                             .map(({ key, icon }) => (

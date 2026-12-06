@@ -83,10 +83,13 @@ type TopupProductRequest struct {
 }
 
 type CreatePaymentOrderRequest struct {
-	ProductID      string `json:"productId"`
+	MembershipVersion string `json:"membershipVersion"`
+	ProductID         string `json:"productId"`
+	ProviderID        string `json:"providerId"`
+	// Method 是渠道内的支付方式 ID；渠道只启用一种方式时可留空。
+	Method         string `json:"method"`
 	PlanSpecID     string `json:"planSpecId,omitempty"`
 	CustomCredits  int64  `json:"customCredits,omitempty"`
-	ProviderID     string `json:"providerId"`
 	IdempotencyKey string `json:"idempotencyKey"`
 }
 
@@ -98,6 +101,14 @@ type PaymentCheckoutView struct {
 }
 
 type PaymentOrderView struct {
+	PaymentMethod   string `json:"paymentMethod,omitempty"`
+	ChargeAmountFen int64  `json:"chargeAmountFen"`
+	ChargeCurrency  string `json:"chargeCurrency"`
+	ExchangeRate    string `json:"exchangeRate,omitempty"`
+
+	model.MembershipTerms
+	MembershipStartsAt  *time.Time               `json:"membershipStartsAt,omitempty"`
+	MembershipEndsAt    *time.Time               `json:"membershipEndsAt,omitempty"`
 	ID                  string                   `json:"id"`
 	UserID              string                   `json:"userId,omitempty"`
 	MerchantOrderNo     string                   `json:"merchantOrderNo"`
@@ -165,15 +176,15 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		if err := s.RequireFeature(FeatureSubscriptions); err != nil {
 			return nil, err
 		}
-		return s.createPlanPaymentOrder(ctx, actor, planSpecID, request.ProviderID, idempotencyKey)
+		return s.createPlanPaymentOrder(ctx, actor, planSpecID, request.ProviderID, idempotencyKey, request.Method)
 	}
 	if request.CustomCredits > 0 {
-		return s.createCustomPaymentOrder(ctx, actor, request.CustomCredits, request.ProviderID, idempotencyKey)
+		return s.createCustomPaymentOrder(ctx, actor, request.CustomCredits, request.ProviderID, idempotencyKey, request.Method)
 	}
 	productID := strings.TrimSpace(request.ProductID)
 	providerID := strings.TrimSpace(request.ProviderID)
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != productID || existing.ProviderID != providerID {
+		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != productID || existing.ProviderID != providerID || (strings.TrimSpace(request.Method) != "" && existing.PaymentMethod != strings.TrimSpace(request.Method)) {
 			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
 		}
 		result := paymentOrderView(*existing)
@@ -186,7 +197,12 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		return nil, BadAuthRequest("充值商品不存在或已停用")
 	}
 	// 积分功能关闭时积分商品不可购买；存储空间商品不依赖积分功能。
-	if topupProductKind(product.Kind) == model.TopupProductKindCredits {
+	if product.Kind == model.TopupProductKindMembership {
+		if request.MembershipVersion != product.UpdatedAt.Format(time.RFC3339Nano) {
+			return nil, BadAuthRequest("会员卡配置已变更，请重新打开钱包查看后购买")
+		}
+	}
+	if topupProductKind(product.Kind) == model.TopupProductKindCredits || (product.Kind == model.TopupProductKindMembership && product.CreditsMicrocredits > 0) {
 		if err := s.RequireFeature(FeatureCredits); err != nil {
 			return nil, err
 		}
@@ -211,13 +227,18 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	}
 	now := time.Now()
 	order := &model.PaymentOrder{
-		ID: newID(), UserID: actor.ID, IdempotencyKey: idempotencyKey, MerchantOrderNo: newID(),
+		MembershipTerms: product.MembershipTerms,
+		ID:              newID(), UserID: actor.ID, IdempotencyKey: idempotencyKey, MerchantOrderNo: newID(),
 		ProductID: product.ID, ProductName: product.Name, ProductKind: topupProductKind(product.Kind),
 		StorageBytes: product.StorageBytes, StorageDurationDays: product.StorageDurationDays, ProviderID: provider.Descriptor().ID,
 		PluginID: provider.Descriptor().PluginID, PluginVersion: provider.Descriptor().PluginVersion, ProviderConfigID: config.ID, ProviderConfigVersion: config.Version,
 		AmountFen: product.AmountFen, Currency: firstNonEmpty(product.Currency, model.PriceCurrencyCNY), CreditsMicrocredits: topupProductTotalCredits(product),
 		Status: model.PaymentOrderCreated, CheckoutMode: provider.Descriptor().CheckoutMode,
 		ExpiresAt: now.Add(time.Duration(config.CloseAfterMinutes) * time.Minute),
+	}
+	values, err := s.preparePaymentCharge(order, config, request.Method)
+	if err != nil {
+		return nil, err
 	}
 	order, created, err := s.repo.CreatePaymentOrderWithProductReservation(order)
 	if errors.Is(err, repository.ErrTopupUnavailable) {
@@ -230,18 +251,7 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		view := paymentOrderView(*order)
 		return &view, nil
 	}
-	values, err := s.decryptPaymentConfig(config)
-	if err != nil {
-		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
-		return nil, err
-	}
-	baseURL := strings.TrimRight(values["publicBaseUrl"], "/")
-	checkout, err := provider.CreateOrder(ctx, values, payment.CreateRequest{
-		MerchantOrderNo: order.MerchantOrderNo, Description: product.Name, AmountFen: order.AmountFen,
-		Currency: order.Currency, ExpiresAt: order.ExpiresAt,
-		NotifyURL: baseURL + "/api/payments/notify/" + url.PathEscape(order.ProviderID) + "/" + url.PathEscape(config.ID),
-		ReturnURL: baseURL + "/api/payments/return/" + url.PathEscape(order.ProviderID) + "?orderId=" + url.QueryEscape(order.ID),
-	})
+	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, config.ID))
 	if err != nil {
 		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
 		return nil, WrapAppError(http.StatusBadGateway, "支付渠道下单失败，请稍后重试", err)
@@ -256,6 +266,66 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	}
 	result := paymentOrderView(*order)
 	return &result, nil
+}
+
+func (s *Service) preparePaymentCharge(order *model.PaymentOrder, config *model.PaymentProviderConfig, method string) (payment.Config, error) {
+	values, err := s.decryptPaymentConfig(config)
+	if err != nil {
+		return nil, err
+	}
+	options, err := s.paymentProviderOptions(order.ProviderID, values)
+	if err != nil {
+		return nil, err
+	}
+	order.PaymentMethod, err = resolvePaymentMethod(options.Methods, strings.TrimSpace(method))
+	if err != nil {
+		return nil, err
+	}
+	var rate int64
+	if order.Currency != options.SettlementCurrency {
+		if rate, err = s.paymentRateMicros(); err != nil {
+			return nil, err
+		}
+	}
+	order.ChargeCurrency = options.SettlementCurrency
+	order.ChargeAmountFen, order.ExchangeRateMicros, err = convertPaymentAmount(order.AmountFen, order.Currency, order.ChargeCurrency, rate)
+	return values, err
+}
+
+// resolvePaymentMethod 校验用户选择的支付方式属于渠道当前启用的方式。只有一种方式时自动选中；
+// 渠道没有声明方式时必须留空，由插件使用自己的默认方式。
+func resolvePaymentMethod(methods []PaymentMethodView, requested string) (string, error) {
+	if len(methods) == 0 {
+		if requested != "" {
+			return "", BadAuthRequest("该支付渠道不支持选择支付方式")
+		}
+		return "", nil
+	}
+	if requested == "" {
+		if len(methods) == 1 {
+			return methods[0].ID, nil
+		}
+		return "", BadAuthRequest("请选择支付方式")
+	}
+	for _, method := range methods {
+		if method.ID == requested {
+			return requested, nil
+		}
+	}
+	return "", BadAuthRequest("所选支付方式不可用，请刷新后重试")
+}
+
+// paymentCreateRequest 按订单快照组装渠道下单请求；首次下单与重建收银台共用，保证金额、货币和方式不漂移。
+func paymentCreateRequest(order *model.PaymentOrder, description string, values payment.Config, configID string) payment.CreateRequest {
+
+	chargeAmount, chargeCurrency := order.SettlementAmount()
+	baseURL := strings.TrimRight(values["publicBaseUrl"], "/")
+	return payment.CreateRequest{
+		MerchantOrderNo: order.MerchantOrderNo, Description: description, AmountFen: chargeAmount,
+		Currency: chargeCurrency, Method: order.PaymentMethod, ExpiresAt: order.ExpiresAt,
+		NotifyURL: baseURL + "/api/payments/notify/" + url.PathEscape(order.ProviderID) + "/" + url.PathEscape(configID),
+		ReturnURL: baseURL + "/api/payments/return/" + url.PathEscape(order.ProviderID) + "?orderId=" + url.QueryEscape(order.ID),
+	}
 }
 
 func (s *Service) PaymentOrder(actor *model.User, id string) (*PaymentOrderView, error) {
@@ -338,13 +408,7 @@ func (s *Service) RefreshPaymentCheckout(ctx context.Context, actor *model.User,
 	} else if !errors.Is(queryErr, payment.ErrOrderNotFound) {
 		return nil, WrapAppError(http.StatusBadGateway, "刷新支付收银台前查单失败，请稍后重试", queryErr)
 	}
-	baseURL := strings.TrimRight(values["publicBaseUrl"], "/")
-	checkout, err := provider.CreateOrder(ctx, values, payment.CreateRequest{
-		MerchantOrderNo: order.MerchantOrderNo, Description: order.ProductName, AmountFen: order.AmountFen,
-		Currency: order.Currency, ExpiresAt: order.ExpiresAt,
-		NotifyURL: baseURL + "/api/payments/notify/" + url.PathEscape(order.ProviderID) + "/" + url.PathEscape(config.ID),
-		ReturnURL: baseURL + "/api/payments/return/" + url.PathEscape(order.ProviderID) + "?orderId=" + url.QueryEscape(order.ID),
-	})
+	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, config.ID))
 	if err != nil {
 		return nil, WrapAppError(http.StatusBadGateway, "刷新支付收银台失败，请稍后重试", err)
 	}
@@ -559,7 +623,9 @@ func (s *Service) applyPaymentResult(providerID string, result payment.Result) (
 		return nil, err
 	}
 	if result.Paid {
-		if result.AmountFen != order.AmountFen || result.Currency != order.Currency {
+
+		chargeAmount, chargeCurrency := order.SettlementAmount()
+		if result.AmountFen != chargeAmount || result.Currency != chargeCurrency {
 			return nil, repository.ErrPaymentEvidenceMismatch
 		}
 		rewards, err := s.inviteRewardInstructionForOrder(order)
@@ -611,7 +677,7 @@ func (s *Service) paymentRuntimeForOrder(order *model.PaymentOrder) (payment.Pro
 
 // topupProductKind 把迁移前或未填写的类型视为积分商品。
 func topupProductKind(kind model.TopupProductKind) model.TopupProductKind {
-	if kind == model.TopupProductKindStorage {
+	if kind == model.TopupProductKindStorage || kind == model.TopupProductKindMembership {
 		return kind
 	}
 	return model.TopupProductKindCredits
@@ -625,6 +691,8 @@ func topupProductTotalCredits(product *model.TopupProduct) int64 {
 }
 
 func paymentOrderView(order model.PaymentOrder) PaymentOrderView {
+	chargeAmount, chargeCurrency := order.SettlementAmount()
+
 	providerTradeNo := ""
 	if order.ProviderTradeNo != nil {
 		providerTradeNo = *order.ProviderTradeNo
@@ -638,9 +706,11 @@ func paymentOrderView(order model.PaymentOrder) PaymentOrderView {
 		}
 	}
 	return PaymentOrderView{
+		MembershipTerms: order.MembershipTerms, MembershipStartsAt: order.MembershipStartsAt, MembershipEndsAt: order.MembershipEndsAt,
 		ID: order.ID, UserID: order.UserID, MerchantOrderNo: order.MerchantOrderNo, ProductID: order.ProductID, ProductName: order.ProductName,
 		ProductKind: topupProductKind(order.ProductKind), StorageBytes: order.StorageBytes, StorageDurationDays: order.StorageDurationDays,
-		ProviderID: order.ProviderID, AmountFen: order.AmountFen, Currency: order.Currency,
+		ProviderID: order.ProviderID, PaymentMethod: order.PaymentMethod, AmountFen: order.AmountFen, Currency: order.Currency,
+		ChargeAmountFen: chargeAmount, ChargeCurrency: chargeCurrency, ExchangeRate: formatPaymentRate(order.ExchangeRateMicros),
 		CreditsMicrocredits: order.CreditsMicrocredits, Status: order.Status, ProviderStatus: order.ProviderStatus,
 		ProviderTradeNo: providerTradeNo, Checkout: checkout, ExpiresAt: order.ExpiresAt,
 		ProviderPaidAt: order.ProviderPaidAt, CreditedAt: order.CreditedAt, ClosedAt: order.ClosedAt,

@@ -11,7 +11,23 @@ import { type OSSConnectionTestResult, changesRequireOSSRetest, getS3PresetHints
 import { getAdminOSSSetting, updateAdminOSSSetting, type AdminOSSSetting, testAdminOSSConnection } from "@/services/api/auth";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "../components/admin-ui";
-import { accessKeySecretLabel, formValues, formatSettingTime, hasStorageChanges, isAdminOSSSetting, normalizeStoragePayload, providerDraftValues, storageProviderLabel, storageResponseMatches, type StoragePayload, validateStorageDraft, connectionInput, storageConfigurationReady, providerGuidance, accessKeyIdLabel } from "./storage-settings-model";
+import {
+    accessKeySecretLabel,
+    formValues,
+    formatSettingTime,
+    hasStorageChanges,
+    isAdminOSSSetting,
+    normalizeStoragePayload,
+    providerDraftValues,
+    storageProviderLabel,
+    storageResponseMatches,
+    type StoragePayload,
+    validateStorageDraft,
+    connectionInput,
+    storageConfigurationReady,
+    providerGuidance,
+    accessKeyIdLabel,
+} from "./storage-settings-model";
 import { type OSSFormValues, type StorageMode } from "./storage-settings-model";
 
 export { type OSSFormValues, type StorageMode, type StoragePayload } from "./storage-settings-model";
@@ -429,29 +445,29 @@ export default function StorageSettingsPage() {
                             </Form.Item>
 
                             {draftMode === "local" ? (
-                                    <div className="admin-storage-form-section">
-                                        <FormSectionTitle icon={<Globe2 className="size-4" />} title="公开访问根地址" description="用于生成本地资源的短时签名链接；填写站点根地址，不要附带 /api、查询参数或片段。" />
-                                        <div className="admin-storage-local-field">
-                                            <Form.Item label="服务器访问地址" extra="支持本机、局域网或公网地址，例如 http://192.168.1.10:8080。">
-                                                <div className="admin-storage-address-control">
-                                                    <Form.Item name="publicBaseUrl" noStyle>
-                                                        <Input aria-label="服务器访问地址" autoComplete="off" inputMode="url" placeholder="https://canvas.example.com" prefix={<Globe2 className="size-4 text-foreground/35" />} />
-                                                    </Form.Item>
-                                                    <Button
-                                                        ref={agentCommandRef("storageOrigin")}
-                                                        icon={<LocateFixed className="size-4" />}
-                                                        onClick={() => {
-                                                            const value = window.location.origin;
-                                                            form.setFieldValue("publicBaseUrl", value);
-                                                            setDirty(hasStorageChanges({ ...form.getFieldsValue(true), publicBaseUrl: value }, setting));
-                                                            setSaveError("");
-                                                        }}
-                                                    >
-                                                        使用当前地址
-                                                    </Button>
-                                                </div>
-                                            </Form.Item>
-                                        </div>
+                                <div className="admin-storage-form-section">
+                                    <FormSectionTitle icon={<Globe2 className="size-4" />} title="公开访问根地址" description="用于生成本地资源的短时签名链接；填写站点根地址，不要附带 /api、查询参数或片段。" />
+                                    <div className="admin-storage-local-field">
+                                        <Form.Item label="服务器访问地址" extra="支持本机、局域网或公网地址，例如 http://192.168.1.10:8080。">
+                                            <div className="admin-storage-address-control">
+                                                <Form.Item name="publicBaseUrl" noStyle>
+                                                    <Input aria-label="服务器访问地址" autoComplete="off" inputMode="url" placeholder="https://canvas.example.com" prefix={<Globe2 className="size-4 text-foreground/35" />} />
+                                                </Form.Item>
+                                                <Button
+                                                    ref={agentCommandRef("storageOrigin")}
+                                                    icon={<LocateFixed className="size-4" />}
+                                                    onClick={() => {
+                                                        const value = window.location.origin;
+                                                        form.setFieldValue("publicBaseUrl", value);
+                                                        setDirty(hasStorageChanges({ ...form.getFieldsValue(true), publicBaseUrl: value }, setting));
+                                                        setSaveError("");
+                                                    }}
+                                                >
+                                                    使用当前地址
+                                                </Button>
+                                            </div>
+                                        </Form.Item>
+                                    </div>
                                     <div className="admin-storage-context-note">
                                         <HardDrive className="size-4" aria-hidden="true" />
                                         <span>本地模式适合单机或共享数据卷部署。该地址只决定资源访问链接，不会移动现有文件或改变数据目录。</span>
@@ -575,7 +591,12 @@ export default function StorageSettingsPage() {
                                             <Form.Item name="requireCDN" label="必须走 CDN" valuePropName="checked" extra="开启后 CDN 鉴权配置不完整时直接失败，不会静默回源。">
                                                 <Switch checkedChildren="严格" unCheckedChildren="允许回源" />
                                             </Form.Item>
-                                            <Form.Item name="allowPrivateProxy" label="允许模型输入代理" valuePropName="checked" extra="仅允许服务端向第三方模型提交参考素材时读取私有源站。浏览器展示、复制、下载和本地处理始终直连 OSS/CDN，不会经平台中转媒体正文。">
+                                            <Form.Item
+                                                name="allowPrivateProxy"
+                                                label="允许模型输入代理"
+                                                valuePropName="checked"
+                                                extra="仅允许服务端向第三方模型提交参考素材时读取私有源站。浏览器展示、复制、下载和本地处理始终直连 OSS/CDN，不会经平台中转媒体正文。"
+                                            >
                                                 <Switch checkedChildren="允许" unCheckedChildren="禁止" />
                                             </Form.Item>
                                         </div>
@@ -618,8 +639,8 @@ export default function StorageSettingsPage() {
                                 </>
                             )}
                             <div className="admin-storage-form-section">
-                                <FormSectionTitle icon={<ShieldCheck className="size-4" />} title="用户自有存储" description="允许用户配置个人 S3 兼容存储；个人配置停用时仍回退到平台存储。" />
-                                <Form.Item name="allowUserS3" label="允许个人 S3 兼容存储" valuePropName="checked">
+                                <FormSectionTitle icon={<ShieldCheck className="size-4" />} title="用户自有存储" description="允许用户配置个人对象存储；个人配置停用时仍回退到平台存储。" />
+                                <Form.Item name="allowUserS3" label="允许个人对象存储" valuePropName="checked">
                                     <Switch checkedChildren="允许" unCheckedChildren="不允许" />
                                 </Form.Item>
                             </div>

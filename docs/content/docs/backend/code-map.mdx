@@ -14,6 +14,11 @@ description: 从产品功能快速定位主要代码入口
 - 模型调用计量复用 `provider_http_client.go`；生成复用 `workbench/tasks.go` 与 `app/workbench_bridge.go`，后台推进在 `app/video_replication_sync_worker.go`。
 - 完整视频准入与传输预算：`app/cloud_agent_native_video.go`、`app/video_input_capability.go`，共用 `protocol/media_input.go` 的插件输入合同；Agent 拆解在 `app/cloud_agent_video_analysis.go`，后台只读能力清单在 `pages/admin/components/native-video-protocols-panel.tsx`。
 
+## 音频节点本机分离
+
+- 工具注册：`web/src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx`；交互面板：`web/src/components/canvas/canvas-audio-stem-dialog.tsx`；画布写回、取消与会话检查：`web/src/pages/canvas/use-canvas-audio-stem.ts`。
+- 模型身份与音频编码：`web/src/lib/audio-stem/`；缓存和下载校验：`web/src/services/audio-stem-model.ts`；解码和 Worker 生命周期：`web/src/services/audio-stem.ts`；实际 Demucs WASM 推理：`web/src/services/audio-stem.worker.ts`。操作说明见 `canvas/audio-stem.mdx`。
+
 ## 团队空间
 
 - `web/src/router.tsx` 为个人和团队挂载相同的 `pages/canvas`、`pages/create`、`pages/assets`；`lib/workspace-routes.ts` 选择 API 前缀，`lib/user-scope.ts` 隔离本地缓存。`pages/teams` 只负责空间、成员、邀请和钱包。
@@ -363,6 +368,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | 用户和管理员 | `handler/auth.go` | `internal/auth`、`internal/app/admin.go`（经 `service` 别名） |
 | 管理后台批量操作 | `handler/auth.go` | `internal/app/admin.go`、`repository/admin_audit.go`、`repository/analytics.go` |
 | 管理后台存储资源 | `handler/admin_storage.go` | `internal/app/admin_storage.go`、`repository/admin_storage.go` |
+| 会员卡 | `handler/membership.go`、后台支付页 `membership-cards-panel.tsx`、钱包 `components/payment/membership.tsx` | `app/membership.go` 管理销售与当前分组，`repository/membership.go` 在支付事务内排期，`database/migration_membership.go` 使用独立迁移序列。接入点为支付商品、到账事务、用户分组解析和积分钱包。 |
 | 资源与请求策略 | `handler/auth.go`、`handler/security.go` | `internal/platform`、`internal/app/upload_quota.go`、`storage_quota.go`、`coordination.go` |
 | 用户分组与多币种计价 | `handler/admin_user_group_routes.go`、`handler/payment.go`（`/payments/settings`） | `internal/app/user_groups.go`（分组快照、`userGroupAccess` 渠道可见性与价格因子、管理端增删改）、`finance.go`（`groupTierPrices` 换算并写入账单快照）、`model_catalog.go` / `logical_models_catalog.go`（按分组过滤并展示实际单价）、`payment_settings.go`（默认充值货币）、`repository/repository_user_groups.go` |
 | 分组限时免费生图 | `handler/admin_user_group_routes.go` | `internal/app/user_group_image_promotion.go`（模型选择和时段验证）、`internal/app/free_image_pricing.go`（活动报价和账单快照）、`internal/app/model_router_attempts.go`（换线时保留免费资格） |

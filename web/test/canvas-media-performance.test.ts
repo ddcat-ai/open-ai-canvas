@@ -12,7 +12,7 @@ import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 import { detectVideoAudioTrack, detectVideoAudioTrackFromBlob, detectVideoAudioTrackFromUrl } from "../src/lib/video-poster";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
-const canvasNodeContentSource = moduleGroupSource("components/canvas/canvas-node-content.tsx");
+const canvasNodeContentSource = moduleGroupSource("components/canvas/canvas-node-content.tsx").replaceAll("\r\n", "\n");
 const canvasAudioPlayerSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-audio-player.tsx"), "utf8");
 const canvasMentionSource = moduleGroupSource("components/canvas/canvas-resource-mention-textarea.tsx");
 const canvasNodeSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node.tsx"), "utf8");
@@ -46,7 +46,7 @@ describe("large canvas media rendering", () => {
         const remoteImage = node("remote-image", CanvasNodeType.Image);
         remoteImage.metadata = { storageKey: "resource:legacy-image" };
         expect(hasCanvasImageContent(remoteImage)).toBe(true);
-        expect(canvasNodeContentSource).toContain("hasCanvasImageContent");
+        expect(canvasNodeContentSource).toContain("const hasImage = Boolean(props.node.metadata?.content || props.node.metadata?.storageKey)");
         expect(canvasNodeSource).toContain("hasCanvasImageContent(data)");
     });
 
@@ -104,7 +104,8 @@ describe("large canvas media rendering", () => {
         expect(canvasNodeContentSource).toContain("resolveVideoMediaUrl(storageKey, fallback)");
         expect(canvasVideoPreviewSource).toContain('resolveVideoMediaUrl(node.metadata?.storageKey, node.metadata?.content || "")');
         expect(canvasGenerationTaskSource).toContain('resolveVideoMediaUrl(result.storageKey, result.dataUrl || "")');
-        expect(canvasProjectGenerationSource).toContain("node.type === CanvasNodeType.Video ? await resolveVideoMediaUrl");
+        expect(canvasProjectGenerationSource).toContain('const isVideo = node.type === CanvasNodeType.Video || (node.type === CanvasNodeType.MediaConversion && node.metadata?.mediaConversion?.outputKind === "video")');
+        expect(canvasProjectGenerationSource).toContain("content: isVideo ? await resolveVideoMediaUrl(node.metadata.storageKey, content) : await resolveMediaUrl(node.metadata.storageKey, content)");
     });
 
     test("downloads OSS media by browser navigation without fetching it into a Blob", () => {

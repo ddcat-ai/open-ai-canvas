@@ -419,3 +419,40 @@
         animation: none;
     }
 }
+
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .commerce-output-gallery-header {
+    padding: var(--space-2) var(--space-2) var(--space-4);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .commerce-output-batch {
+    background: color-mix(in srgb, var(--user-surface) 74%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .commerce-output-card {
+    border-radius: var(--user-radius-card);
+    padding: var(--space-2);
+    background: color-mix(in srgb, var(--user-surface-muted) 46%, transparent);
+    transition: background-color var(--user-motion);
+}
+:root:not([data-skin="longying-ink"]) .commerce-output-card:hover,
+:root:not([data-skin="longying-ink"]) .commerce-output-card:focus-within {
+    background: color-mix(in srgb, var(--user-card-hover) 78%, transparent);
+}
+
+:root:not([data-skin="longying-ink"]) .commerce-output-filters button[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--workspace-accent) 30%, var(--user-border));
+    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
+    color: var(--workspace-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 18%, transparent);
+}
+html.dark:not([data-skin="longying-ink"]) .commerce-output-filters button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
+    color: var(--user-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 24%, transparent);
+}
+:root:not([data-skin="longying-ink"]) :is(.commerce-output-batch, .commerce-flow, .commerce-delivery, .commerce-output-empty) {
+    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 88%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 13%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}

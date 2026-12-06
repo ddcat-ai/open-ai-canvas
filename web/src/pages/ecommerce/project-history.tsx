@@ -241,8 +241,6 @@ export function EcommerceProjectHistory({
             width="min(1120px, calc(100vw - 32px))"
             rootClassName="ecommerce-history-root"
             className="ecommerce-history-modal"
-            transitionName="ecommerce-history-motion"
-            maskTransitionName="ecommerce-history-mask"
             aria-label="历史项目"
         >
             <section className="ecommerce-history" aria-label="我的电商项目">

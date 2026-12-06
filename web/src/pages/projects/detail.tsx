@@ -5,6 +5,7 @@ import { ArrowLeft, Brush, CheckCheck, Clapperboard, FileDown, FileUp, Film, Inb
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { WorkspacePage } from "@/components/layout/workspace-page";
+import { dramaTextModelFor } from "@/lib/drama/model-choice";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import {
@@ -1211,7 +1212,7 @@ export default function DramaStudioPage() {
                                 reprocessing={reprocessSegment.isPending}
                                 onReprocess={(segment) => reprocessSegment.mutate(segment.index)}
                                 defaultVideoModel={production.settings.models.video}
-                                promptModel={production.settings.models.promptText || production.settings.models.text}
+                                promptModel={dramaTextModelFor(production.settings.models, "promptText")}
                                 videoResolution={production.settings.videoResolution}
                                 onOpenCast={(id) => openView("cast", { cast: id, assets: null, segment: null, shot: null })}
                                 onOpenAssets={() => openView("cast", { assets: "episodes", segment: null, shot: null })}

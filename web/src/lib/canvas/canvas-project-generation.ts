@@ -8,7 +8,17 @@ import { resolveMediaUrl, resolveVideoMediaUrl } from "@/services/file-storage";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
-import { modelCapabilityConfigFor, workflowFieldCurrentValue, workflowFieldHasStoredValue, workflowFieldKey, workflowFieldRandomKey, workflowFieldSubmissionValue, workflowOutputSizeValue, workflowVideoFieldsFromJson } from "@/lib/model-capabilities";
+import {
+    modelCapabilityConfigFor,
+    videoDraftCapabilityFor,
+    workflowFieldCurrentValue,
+    workflowFieldHasStoredValue,
+    workflowFieldKey,
+    workflowFieldRandomKey,
+    workflowFieldSubmissionValue,
+    workflowOutputSizeValue,
+    workflowVideoFieldsFromJson,
+} from "@/lib/model-capabilities";
 import { modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, resolveVideoOperation, type ModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
@@ -24,6 +34,10 @@ import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { generationSpecMetadata, readNodeGenerationSpec, resolveGenerationSelection } from "@/lib/canvas/generation-contract";
 import { withReferenceImageSize, type ImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
+
+export function videoDraftFinalResolutions(config: AiConfig, model: string) {
+    return videoDraftCapabilityFor(config, model)?.finalResolutions ?? [];
+}
 
 export async function runBackendCanvasGenerationTask(
     {
@@ -62,6 +76,17 @@ export async function runBackendCanvasGenerationTask(
     dependencies?: GenerationTaskDependencies,
 ) {
     if (mode === "image") assertCanvasImageReferenceLimit(config, referenceImages);
+    if (mode === "video" && config.videoDraftMode) {
+        const draft = videoDraftCapabilityFor(config, config.model);
+        if (!draft) throw new Error("当前渠道未开放样片模式");
+        config = { ...config, vquality: draft.resolution };
+        metadata = { ...metadata, videoDraft: true };
+        if (!prompt.trim()) {
+            if (!draft.referenceOnly || (!referenceImages?.length && !referenceVideos?.length && !referenceAudios?.length)) throw new Error("请填写样片提示词");
+            prompt = "生成样片";
+            metadata.videoDraftReferenceOnly = true;
+        }
+    }
     const mimo = mode === "audio" && config.taskWorkflowProvider !== "runninghub" ? mimoTtsVariant(config) : undefined;
     const spokenText = mimo && referenceAudios.length ? prompt.replace(/@(?:音频|audio)[1-9]\d*(?![a-z0-9_])/gi, "").trim() : prompt;
     if (mimo && !spokenText.trim()) throw new Error("请输入要合成的正文");
@@ -357,6 +382,7 @@ export function buildVideoGenerationMetadata(
         videoCameraMovePrompt: metadata?.videoCameraMovePrompt,
         videoStartFrameNodeId: startFrame,
         videoEndFrameNodeId: endFrame,
+        ...(config?.videoDraftMode ? { videoDraftMode: true } : {}),
     };
 }
 
@@ -542,6 +568,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
                   )
                 : config.runningHub.workflows,
     };
+    const draft = mode === "video" && workflowProvider === "model" && node?.metadata?.videoDraftMode ? videoDraftCapabilityFor(config, model) : undefined;
     const result: AiConfig = {
         ...requestedConfig,
         taskWorkflowProvider: workflowProvider,
@@ -553,7 +580,8 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         size: generationDefaults.size ?? requestedConfig.size,
         transparentBackground: generationDefaults.transparentBackground || (requestedConfig.transparentBackground === "true" ? "true" : "false"),
         videoSeconds: generationDefaults.videoSeconds ?? requestedConfig.videoSeconds,
-        vquality: generationDefaults.vquality ?? requestedConfig.vquality,
+        vquality: draft?.resolution ?? generationDefaults.vquality ?? requestedConfig.vquality,
+        videoDraftMode: Boolean(draft),
         videoGenerateAudio: generationDefaults.videoGenerateAudio ?? requestedConfig.videoGenerateAudio,
         videoWatermark: generationDefaults.videoWatermark ?? requestedConfig.videoWatermark,
         videoArkPrivateAssetUpload: requestedConfig.videoArkPrivateAssetUpload,

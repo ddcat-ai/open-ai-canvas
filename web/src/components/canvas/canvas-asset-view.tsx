@@ -15,6 +15,7 @@ import { ASSET_TREE_ASSET_PREFIX as ASSET_PREFIX, ASSET_TREE_KIND_PREFIX as KIND
 type CanvasAssetViewProps = {
     nodes: CanvasNodeData[];
     onLocate: (nodeId: string) => void;
+    onEdit?: (nodeId: string) => void;
     onRename: (updates: Array<{ nodeId: string; title: string }>) => void;
     onPromoteVersion: (version: CanvasAssetVersion) => void;
     onDownloadMedia: (node: CanvasNodeData) => void | Promise<void>;
@@ -47,7 +48,7 @@ function matchesQuery(entry: CanvasAssetEntry, query: string) {
  * 画布的结构化资产视图：左侧按类型 → 资产 → 版本的目录，右侧是分类网格或资产详情。
  * 数据完全由当前画布节点派生；所有写操作（重命名、设为主版本）都回到画布的现有写路径。
  */
-export function CanvasAssetView({ nodes, onLocate, onRename, onPromoteVersion, onDownloadMedia, onUpload }: CanvasAssetViewProps) {
+export function CanvasAssetView({ nodes, onLocate, onEdit, onRename, onPromoteVersion, onDownloadMedia, onUpload }: CanvasAssetViewProps) {
     const { t } = useTranslation();
     const { message } = App.useApp();
     const groups = useMemo(() => buildCanvasAssetCatalog(nodes), [nodes]);
@@ -150,6 +151,7 @@ export function CanvasAssetView({ nodes, onLocate, onRename, onPromoteVersion, o
                         onSelectVersion={(version) => select({ type: "version", entryKey: selectedEntry.key, versionKey: version.key })}
                         onBack={() => select({ type: "kind", kind: selectedEntry.kind })}
                         onLocate={onLocate}
+                        onEdit={onEdit}
                         onRename={onRename}
                         onPromoteVersion={onPromoteVersion}
                         onDownload={download}
@@ -247,12 +249,13 @@ type AssetDetailProps = {
     onSelectVersion: (version: CanvasAssetVersion) => void;
     onBack: () => void;
     onLocate: (nodeId: string) => void;
+    onEdit?: (nodeId: string) => void;
     onRename: CanvasAssetViewProps["onRename"];
     onPromoteVersion: CanvasAssetViewProps["onPromoteVersion"];
     onDownload: (node: CanvasNodeData, kind: CanvasAssetKind) => Promise<void>;
 };
 
-function AssetDetail({ entry, version, nodeById, onSelectVersion, onBack, onLocate, onRename, onPromoteVersion, onDownload }: AssetDetailProps) {
+function AssetDetail({ entry, version, nodeById, onSelectVersion, onBack, onLocate, onEdit, onRename, onPromoteVersion, onDownload }: AssetDetailProps) {
     const { t } = useTranslation();
     const activeVersion = version || entry.versions.find((item) => item.primary) || entry.versions[0];
     const baseNode = nodeById.get(activeVersion?.nodeId || entry.nodeId) || nodeById.get(entry.nodeId);
@@ -315,7 +318,12 @@ function AssetDetail({ entry, version, nodeById, onSelectVersion, onBack, onLoca
                     <Button size="small" icon={<Download className="size-3.5" />} onClick={() => void onDownload(previewNode, entry.kind)}>
                         {t("canvasA.assetView.download")}
                     </Button>
-                    <Button size="small" type="primary" icon={<Crosshair className="size-3.5" />} onClick={() => onLocate(baseNode.id)}>
+                    {entry.kind === "image" && onEdit ? (
+                        <Button size="small" type="primary" icon={<Pencil className="size-3.5" />} onClick={() => onEdit(baseNode.id)}>
+                            精修图片
+                        </Button>
+                    ) : null}
+                    <Button size="small" icon={<Crosshair className="size-3.5" />} onClick={() => onLocate(baseNode.id)}>
                         {t("canvasA.assetView.locate")}
                     </Button>
                 </div>

@@ -259,10 +259,13 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, err
 		}
 	}
-	if err := s.validateArkPortraitReferences(userID, &input); err != nil {
-		return nil, err
+	finalizingDraft := input.Mode == "video" && metadataString(input.Metadata, "videoDraftProviderTaskId") != ""
+	if !finalizingDraft {
+		if err := s.validateArkPortraitReferences(userID, &input); err != nil {
+			return nil, err
+		}
 	}
-	if resumedProviderRequestID(ctx) == "" {
+	if resumedProviderRequestID(ctx) == "" && !finalizingDraft {
 		if err := validateReferenceTransportProtocol(ctx, input); err != nil {
 			return nil, err
 		}
@@ -274,7 +277,7 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, err
 		}
 	}
-	if input.Mode == "video" && input.VideoCapability != nil {
+	if resumedProviderRequestID(ctx) == "" && input.Mode == "video" && input.VideoCapability != nil {
 		if err := validateVideoTask(input.VideoCapability, input); err != nil {
 			return nil, err
 		}
@@ -330,7 +333,7 @@ type providerMediaHydrationPolicy struct {
 func providerMediaHydrationPolicyFor(ctx context.Context, input canvasGenerationInput) providerMediaHydrationPolicy {
 	policy := providerMediaHydrationPolicy{preferURL: providerPrefersMediaURLs(input.Config.InterfaceType, input)}
 	switch strings.TrimSpace(input.Config.InterfaceType) {
-	case string(model.ChannelInterfaceNewAPIVideo), string(model.ChannelInterfaceNewAPIChannel1), string(model.ChannelInterfaceNewAPIChannel2), string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo), string(model.ChannelInterfaceMiniMaxVideo):
+	case string(model.ChannelInterfaceNewAPIVideo), string(model.ChannelInterfaceNewAPIChannel1), string(model.ChannelInterfaceNewAPIChannel2), string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkSeedance25), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo), string(model.ChannelInterfaceMiniMaxVideo):
 		policy.requireURL = true
 		policy.preferURL = true
 	}
@@ -358,7 +361,7 @@ func providerPrefersMediaURLs(interfaceType string, input canvasGenerationInput)
 		string(model.ChannelInterfaceXAIVideo), string(model.ChannelInterfaceNovitaVideo),
 		string(model.ChannelInterfaceMiniMaxVideo), string(model.ChannelInterfaceNewAPIVideo),
 		string(model.ChannelInterfaceNewAPIChannel1), string(model.ChannelInterfaceNewAPIChannel2),
-		string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo),
+		string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkSeedance25), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo),
 		string(model.ChannelInterfaceDoubaoStreamingTTS):
 		return true
 	}

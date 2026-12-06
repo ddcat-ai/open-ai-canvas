@@ -64,7 +64,7 @@ func (r *Repository) FilteredWalletHistory(userID string, entryType string, limi
 	switch entryType {
 	case "income":
 		ledger = ledger.Where("(type IN ? OR (type = ? AND amount_microcredits > 0))", []model.CreditLedgerType{
-			model.CreditLedgerRedeem, model.CreditLedgerPaymentTopup, model.CreditLedgerAdminGrant,
+			model.CreditLedgerRedeem, model.CreditLedgerPaymentTopup, model.CreditLedgerMembershipBonus, model.CreditLedgerAdminGrant,
 			model.CreditLedgerAdminAdjust, model.CreditLedgerSignupBonus, model.CreditLedgerCheckinBonus, model.CreditLedgerReferral,
 			model.CreditLedgerPlanCompensation, model.CreditLedgerInviteTransfer,
 		}, model.CreditLedgerTeamTransfer)

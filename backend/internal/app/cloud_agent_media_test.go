@@ -43,6 +43,57 @@ func agentMediaFixture(t *testing.T) (*Service, *gorm.DB, cloudAgentMediaArgs) {
 	return s, db, a
 }
 
+func TestCloudAgentCreditsLabelPreservesSmallAmounts(t *testing.T) {
+	for _, test := range []struct {
+		micro int64
+		want  string
+	}{
+		{micro: 5_250, want: "0.00525 积分"},
+		{micro: CreditScale, want: "1 积分"},
+		{micro: 1_250_000, want: "1.25 积分"},
+		{micro: -5_250, want: "-0.00525 积分"},
+	} {
+		if got := cloudAgentCreditsLabel(test.micro); got != test.want {
+			t.Fatalf("cloudAgentCreditsLabel(%d) = %q, want %q", test.micro, got, test.want)
+		}
+	}
+}
+
+func TestCloudAgentPriceTiersExposeConvertedCreditsForEveryCurrency(t *testing.T) {
+	logical := cloudAgentPriceTiersWithCredits([]PublicLogicalModelPriceTier{{PriceCurrency: model.PriceCurrencyUSD, UnitPriceMicrocredits: 5_250}})
+	if got := logical[0].UnitPriceCredits; got != "0.00525" {
+		t.Fatalf("USD logical priceCredits = %q, want 0.00525", got)
+	}
+	channel := cloudAgentChannelPriceTiersWithCredits([]PublicChannelModelPriceTier{{PriceCurrency: model.PriceCurrencyCNY, UnitPriceMicrocredits: 1_250_000}})
+	if got := channel[0].UnitPriceCredits; got != "1.25" {
+		t.Fatalf("CNY channel priceCredits = %q, want 1.25", got)
+	}
+}
+
+func TestCloudAgentModelListIncludesExactCreditPricing(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	seedAgentLogicalImageModel(t, s, db)
+	result, err := s.cloudAgentModelList(testGroupUserID(s), &ModelRequestIntent{Capability: "image", Inputs: map[string]int{}, Options: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := result.(map[string]any)
+	if catalog["pricingUnit"] != "credits" || catalog["pricingScale"] != int64(CreditScale) {
+		t.Fatalf("pricing contract = %#v", catalog)
+	}
+	if !strings.Contains(catalog["pricingGuidance"].(string), "1 积分 = 1,000,000 微积分") {
+		t.Fatalf("pricing guidance omits the conversion rule: %#v", catalog["pricingGuidance"])
+	}
+	models := catalog["models"].([]map[string]any)
+	if len(models) == 0 {
+		t.Fatal("model list is empty")
+	}
+	tiers := models[0]["priceTiers"].([]PublicLogicalModelPriceTier)
+	if len(tiers) == 0 || tiers[0].UnitPriceCredits == "" {
+		t.Fatalf("price tier has no exact credit label: %#v", tiers)
+	}
+}
+
 func agentMediaCall(a cloudAgentMediaArgs) cloudAgentCall {
 	raw, _ := json.Marshal(a)
 	call := cloudAgentCall{ID: "media-call"}

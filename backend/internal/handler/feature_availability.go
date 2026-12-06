@@ -19,6 +19,19 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 		ok(c, gin.H{"welcomeEnabled": setting.WelcomeEnabled})
 	})
 
+	r.GET("/public/home-hall", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		setting, err := svc.FeatureAvailability()
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{
+			"homeHallMode":              setting.HomeHallMode,
+			"inspirationSourcesVisible": setting.InspirationSourcesVisible,
+		})
+	})
+
 	r.GET("/features", func(c *gin.Context) {
 		if _, err := currentUser(c, svc); err != nil {
 			failService(c, err)

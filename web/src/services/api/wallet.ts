@@ -14,7 +14,8 @@ export type CreditAccount = {
 export type CreditLedgerEntry = {
     id: string;
     userId: string;
-    type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "checkin_expire" | "plan_compensation" | "invite_transfer" | "referral_commission" | "team_transfer";
+    type:
+        "redeem" | "payment_topup" | "membership_bonus" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "checkin_expire" | "plan_compensation" | "invite_transfer" | "referral_commission" | "team_transfer";
     amountMicrocredits: number;
     planAmountMicrocredits: number;
     accountAmountMicrocredits: number;

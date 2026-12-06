@@ -489,6 +489,8 @@ class UpgradeTest(unittest.TestCase):
         restores = []
         release = json.loads((UPGRADE.SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))
         expected_version = release["version"]
+        target_schema = release["schemaLineage"]["version"]
+        target_yingce = release["schemaLineage"]["yingceVersion"]
         seed_ids = ["builtin-exa", "builtin-va-collections", "builtin-brollvia", "builtin-mapbox"]
         def fake_run(command, *, environment=None, **kwargs):
             self.calls.append(command)
@@ -512,13 +514,14 @@ class UpgradeTest(unittest.TestCase):
                 if arguments[-1] == "status":
                     return json.dumps({
                         "current": 40 if mode == "old-mirror-ledger" else source_version,
-                        "expected": 129, "yingceCurrent": 0 if mode == "old-mirror-ledger" else source_yingce,
-                        "yingceExpected": 7, "ready": False,
+                        "expected": target_schema, "yingceCurrent": 0 if mode == "old-mirror-ledger" else source_yingce,
+                        "yingceExpected": target_yingce, "ready": False,
                     }).encode()
                 if arguments[-1] == "verify":
                     return json.dumps({
-                        "current": 129, "expected": 129, "ready": mode != "not-ready",
-                        "yingceCurrent": 4 if mode == "wrong-yingce-version" else 7, "yingceExpected": 7,
+                        "current": target_schema, "expected": target_schema, "ready": mode != "not-ready",
+                        "yingceCurrent": 4 if mode == "wrong-yingce-version" else target_yingce,
+                        "yingceExpected": target_yingce,
                     }).encode()
                 return b""
             if command[1:3] == ["volume", "ls"]:

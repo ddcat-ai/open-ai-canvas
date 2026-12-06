@@ -1803,6 +1803,7 @@
     opacity: 0;
     transform: translateY(18px) scale(0.965);
     filter: blur(5px);
+    pointer-events: none;
     transition:
         opacity 0.23s ease,
         transform 0.3s cubic-bezier(0.55, 0, 0.85, 0.3),
@@ -1822,6 +1823,7 @@
 }
 .ecommerce-history-root .ecommerce-history-mask-leave-active {
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.26s ease;
 }
 @media (max-width: 720px) {
@@ -1965,7 +1967,9 @@
     .ecommerce-history-root .ecommerce-history-mask-enter-active,
     .ecommerce-history-root .ecommerce-history-mask-appear-active,
     .ecommerce-history-root .ecommerce-history-mask-leave-active {
-        transition: none;
+        /* rc-motion 依赖 transitionend 完成退场，减弱动效时使用 1ms 而非 none。 */
+        transition: opacity 1ms linear;
+        transform: none;
         filter: none;
     }
 }

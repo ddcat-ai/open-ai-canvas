@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { CircleDashed, Focus, Grip, HelpCircle, Map, Minus, Plus, RotateCcw, Search } from "lucide-react";
 import { subscribeCanvasViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { canvasBottomRowLayout } from "@/lib/canvas/canvas-overlay-layout";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { CanvasZoomReadout, useCanvasZoomPercent } from "./canvas-zoom-readout";
 import "./canvas-bottom-toolbar.css";
 import "./canvas-zoom-controls.css";
@@ -25,6 +26,7 @@ const MAIN_TOOLBAR_SHIFT = "--canvas-main-toolbar-shift";
 const MAIN_TOOLBAR_MAX_WIDTH = "--canvas-main-toolbar-max-width";
 
 export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoArrange, hideNodeConnections = false, onHideNodeConnectionsChange, isMiniMapOpen, onToggleMiniMap, onOpenShortcuts, containerRef }: CanvasZoomControlsProps) {
+    const compactScreen = useMediaQuery("(max-width: 767px)");
     const rootRef = useRef<HTMLDivElement>(null);
     const liveScaleRef = useRef(scale);
     const rangeRef = useRef<HTMLInputElement>(null);
@@ -59,6 +61,15 @@ export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoA
             // The gap to these controls equals the row's own inset, so both sides of the main toolbar get the same space.
             const row = toolbar.getBoundingClientRect();
             const gap = parseFloat(getComputedStyle(toolbar).left) || 0;
+            if (window.matchMedia("(max-width: 767px)").matches) {
+                const width = `${Math.floor(row.width)}px`;
+                shell.style.maxWidth = width;
+                toolbar.style.setProperty(MAIN_TOOLBAR_MAX_WIDTH, width);
+                toolbar.style.removeProperty(MAIN_TOOLBAR_SHIFT);
+                shell.dataset.bottomLayout = "stacked";
+                shell.style.bottom = `${Math.round(container.bottom - bar.top + gap)}px`;
+                return;
+            }
             const availableWidth = `${Math.max(0, Math.floor(row.right - controls.left))}px`;
             if (shell.style.maxWidth !== availableWidth) shell.style.maxWidth = availableWidth;
             if (toolbar.style.getPropertyValue(MAIN_TOOLBAR_MAX_WIDTH) !== availableWidth) toolbar.style.setProperty(MAIN_TOOLBAR_MAX_WIDTH, availableWidth);
@@ -142,6 +153,11 @@ export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoA
     const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
     const connectionLabel = hideNodeConnections ? "显示全部连线" : "设置隐藏节点连线";
     const mapLabel = isMiniMapOpen ? "关闭小地图" : "打开小地图";
+    const helpButton = (
+        <button type="button" className={compactScreen ? undefined : "canvas-view-help"} aria-label="画布快捷键" title="画布快捷键" onClick={onOpenShortcuts}>
+            <HelpCircle />
+        </button>
+    );
 
     return (
         <div ref={rootRef} data-canvas-no-zoom className="canvas-zoom-controls relative z-[var(--z-toolbar)]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
@@ -230,10 +246,9 @@ export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoA
                 <button type="button" aria-label={mapLabel} title={mapLabel} aria-pressed={isMiniMapOpen} onClick={onToggleMiniMap}>
                     <Map />
                 </button>
+                {compactScreen ? helpButton : null}
             </div>
-            <button type="button" className="canvas-view-help" aria-label="画布快捷键" title="画布快捷键" onClick={onOpenShortcuts}>
-                <HelpCircle />
-            </button>
+            {!compactScreen ? helpButton : null}
         </div>
     );
 }

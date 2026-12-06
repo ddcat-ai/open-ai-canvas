@@ -29,9 +29,13 @@ export type UploadedFile = {
 
 const store = localforage.createInstance({ name: "yingce", storeName: "media_files" });
 
-export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?: (uploadedBytes: number, totalBytes: number) => void, signal?: AbortSignal): Promise<UploadedFile> {
-    // 直传和失败后的本地同步必须复用同一上传身份，避免响应丢失后创建第二个对象。
-    const session = localMediaUploadSession(signal);
+export type MediaUploadOptions = { signal?: AbortSignal; expectedUserId?: string };
+
+export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?: (uploadedBytes: number, totalBytes: number) => void, options: MediaUploadOptions | AbortSignal = {}): Promise<UploadedFile> {
+    const { signal: taskSignal, expectedUserId } = "aborted" in options ? { signal: options, expectedUserId: undefined } : options;
+    const session = localMediaUploadSession(taskSignal);
+    const signal = session.signal;
+    if (expectedUserId && expectedUserId !== session.scope) throw new DOMException("上传所属账号已变化", "AbortError");
     const storageKey = `${prefix}:${session.scope}:${nanoid()}`;
     const blob = input;
     const previewUrl = URL.createObjectURL(blob);
@@ -55,8 +59,9 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
         let parsedHasAudio: boolean | undefined;
         if (blob.type.startsWith("video/") && captured?.hasAudio !== true) {
             try {
-                parsedHasAudio = await detectVideoAudioTrackFromBlob(blob);
+                parsedHasAudio = await waitForMediaOperation(() => detectVideoAudioTrackFromBlob(blob), signal);
             } catch (error) {
+                assertLocalMediaSession(session, error);
                 console.warn("解析视频音轨失败，继续上传但不写入音轨结论", { mimeType: blob.type, bytes: blob.size, error });
             }
         }
@@ -67,8 +72,9 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
             meta = { width: captured.width, height: captured.height, durationMs: captured.durationMs, hasAudio: resolvedHasAudio };
         } else if (blob.type.startsWith("audio/")) {
             try {
-                meta = await readAudioMeta(previewUrl);
+                meta = await readAudioMeta(previewUrl, signal);
             } catch (error) {
+                assertLocalMediaSession(session, error);
                 console.warn("读取音频时长失败，继续上传原文件", { mimeType: blob.type, bytes: blob.size, error });
                 meta = {};
             }
@@ -87,10 +93,11 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
             }
         }
 
+        assertLocalMediaSession(session);
         let remoteUploadError = "";
         try {
             const kind = blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
-            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey, expectedUserId: session.scope, signal: session.signal }, onProgress);
+            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey, signal, expectedUserId: session.scope }, onProgress);
             assertLocalMediaSession(session);
             try {
                 await primeResourceBlobCache(resourceStorageKey(resource.id), blob);
@@ -111,7 +118,8 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
                 preview: poster,
             };
         } catch (error) {
-            assertLocalMediaSession(session, error);
+            assertLocalMediaSession(session);
+            if (error instanceof Error && error.name === "AbortError") throw error;
             // 与图片上传同一套判定：永久性失败必须当场暴露，不能混进“稍后自动同步”。
             if (error instanceof ResourceUploadError && error.permanent) throw error;
             remoteUploadError = error instanceof Error ? error.message : "媒体直传失败";
@@ -151,9 +159,9 @@ export function resolveVideoMediaUrl(storageKey?: string, fallback = "") {
     return resolveMediaUrl(storageKey, fallback, "playback");
 }
 
-export async function getMediaBlob(storageKey: string) {
-    if (resourceIdFromStorageKey(storageKey)) return getCachedResourceBlob(storageKey);
-    return store.getItem<Blob>(storageKey);
+export async function getMediaBlob(storageKey: string, signal?: AbortSignal) {
+    // 缓存下载可能由播放器等调用方共享，只取消本次等待，不中止其他调用方的读取。
+    return waitForMediaOperation(() => (resourceIdFromStorageKey(storageKey) ? getCachedResourceBlob(storageKey) : store.getItem<Blob>(storageKey)), signal);
 }
 
 export async function setMediaBlob(storageKey: string, blob: Blob) {
@@ -191,12 +199,57 @@ export function collectMediaStorageKeys(value: unknown, keys = new Set<string>()
     return keys;
 }
 
-function readAudioMeta(url: string) {
-    return new Promise<{ durationMs?: number }>((resolve) => {
+function waitForMediaOperation<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    if (!signal) return operation();
+    return new Promise((resolve, reject) => {
+        const cleanup = () => signal.removeEventListener("abort", abort);
+        const abort = () => {
+            cleanup();
+            reject(signal.reason || new DOMException("操作已取消", "AbortError"));
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        Promise.resolve()
+            .then(() => {
+                signal.throwIfAborted();
+                return operation();
+            })
+            .then(
+                (value) => {
+                    cleanup();
+                    signal.aborted ? abort() : resolve(value);
+                },
+                (error) => {
+                    cleanup();
+                    reject(error);
+                },
+            );
+    });
+}
+
+function readAudioMeta(url: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    return new Promise<{ durationMs?: number }>((resolve, reject) => {
         const audio = document.createElement("audio");
-        const done = () => resolve({ durationMs: Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined });
+        const cleanup = () => {
+            signal.removeEventListener("abort", abort);
+            audio.onloadedmetadata = null;
+            audio.onerror = null;
+            audio.removeAttribute("src");
+            audio.load();
+        };
+        const abort = () => {
+            cleanup();
+            reject(signal.reason || new DOMException("操作已取消", "AbortError"));
+        };
+        const done = () => {
+            const durationMs = Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined;
+            cleanup();
+            resolve({ durationMs });
+        };
         audio.onloadedmetadata = done;
         audio.onerror = done;
+        signal.addEventListener("abort", abort, { once: true });
         audio.src = url;
     });
 }

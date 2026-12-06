@@ -5,7 +5,19 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-二开主账本当前为 129，第二账本为 7。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图。上游主账本 111–120 在二开依序登记为 120–129，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+二开主账本当前为 130，第二账本为 8。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–121 在二开依序登记为 120–130，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+
+## 发现广场与模板复刻（二开 Schema 130，对应上游 121）
+
+迁移 `discover_canvases` 新增发现广场快照、点赞和一键同款任务三张表。迁移使用 `AutoMigrate`，同时登记 SQLite → PostgreSQL 迁移清单。升级前备份数据库和后端数据目录，再运行新版 `migrate-schema up` 与 `migrate-schema verify`。回退时恢复匹配版本的数据库和媒体备份，不能直接删除迁移记录。
+
+| 表 | 作用与边界 |
+| --- | --- |
+| `discover_canvases` | 管理员从源画布生成的脱敏快照。`source_canvas_id`、`source_user_id` 标识来源，`snapshot_payload_json` 保存冻结后的画布 JSON，`snapshot_resource_ids_json` 保存媒体白名单，`cover_resource_id` 必须属于该白名单。`status` 为 `draft`、`published` 或 `unpublished`，`deleted_at` 软删除。快照冻结节点、资源引用、统计和排序字段，源画布后续编辑不会改写已上架内容。 |
+| `discover_canvas_likes` | `discover_id + user_id` 唯一，记录登录用户点赞，删除发现记录时由业务层一并处理。 |
+| `discover_canvas_clones` | 记录当前用户的一键同款任务、进度、复制资产数量和新画布 ID。`status` 为 `running`、`succeeded` 或 `failed`，失败时保留脱敏错误和回滚后的状态。 |
+
+上架和刷新快照时，服务端逐项验证资源属于源画布用户、已发布官方资源或该画布保留的官方引用，拒绝跨用户资源和 `previsScenes` 等尚未支持重映射的内容。快照资源参加发现记录的删除保护。公开预览只允许读取已发布快照白名单中的资源，管理员草稿预览另走管理员权限；一键同款把媒体对象、资源、资产、版本和表示复制到目标用户，并在事务内重映射画布 JSON，失败时清理已写入对象，源资源不被移动或共享。
 
 ## 短剧批产流水线（Schema 129）
 
@@ -409,6 +421,10 @@ v1.8.6 合并时 `CurrentSchemaVersion = 114`；v1.8.7 合并后为 117，见上
 第一次读取某用户的记忆文件（打开设置或 Agent 运行）时创建文档，并把该用户已批准的旧版 `agent_lessons` 导入为一次 `seed` 修订，用户可以撤销。旧表、导出接口和管理员巡查暂时保留，Agent 不再读写；旧版压缩调度不再启动。
 
 ## 用户分组与多币种计价（Schema 75）
+
+会员模块使用独立的 `yingce_schema_migrations` 第 8 项 `membership_cards`（上游第二账本第 5 项）。新增 `topup_products.membership_days/membership_group`，会员商品类型为 `membership`；`payment_orders` 保存相同字段并在到账时写入 `membership_starts_at/membership_ends_at`。生效区间包含起点、不含终点。按用户行锁顺延时段，更新 `users.membership_until`（最后一个已购时段的终点），以 `membership_bonus` 记赠分，与支付终态同事务提交。历史用户的期限为空，`users.user_group` 始终保存基础组。开关使用 `system_settings.membership_sales`（键名，布尔 JSON 值）；缺省关闭。有关联卡、待发放订单或未到期时段的分组禁止删除。
+
+升级沿用标准数据库迁移，主线 Schema 编号不变。业务停用可关闭销售并继续履约。已售卡的数据库不能直接配旧版后端运行，旧版本不能识别会员商品；跨版本回滚需配套恢复升级前备份，并核对备份之后的支付订单。
 
 版本 75 `user_groups_pricing_currency` 新增两张表并补充 6 列，旧数据计费结果不变：
 

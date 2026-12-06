@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
+
 	"strings"
 	"time"
 
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/payment"
+
 	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
@@ -53,7 +53,7 @@ func (s *Service) CreateSubscriptionOrder(ctx context.Context, actor *model.User
 			}
 			return &SubscriptionOrderView{OrderKind: "free", Subscription: summary.Subscription}, nil
 		}
-		if existing.ProviderID != strings.TrimSpace(request.ProviderID) {
+		if existing.ProviderID != strings.TrimSpace(request.ProviderID) || (strings.TrimSpace(request.Method) != "" && existing.PaymentMethod != strings.TrimSpace(request.Method)) {
 			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的支付渠道")
 		}
 		order := paymentOrderView(*existing)
@@ -79,7 +79,7 @@ func (s *Service) CreateSubscriptionOrder(ctx context.Context, actor *model.User
 		return s.grantFreeSubscriptionOrder(actor, plan, spec, idempotencyKey)
 	}
 	order, err := s.CreatePaymentOrder(ctx, actor, CreatePaymentOrderRequest{
-		ProviderID: strings.TrimSpace(request.ProviderID), IdempotencyKey: idempotencyKey, PlanSpecID: specID,
+		ProviderID: strings.TrimSpace(request.ProviderID), IdempotencyKey: idempotencyKey, Method: request.Method, PlanSpecID: specID,
 	})
 	if err != nil {
 		return nil, err
@@ -166,10 +166,10 @@ func (s *Service) grantFreeSubscriptionOrder(actor *model.User, plan *model.Subs
 }
 
 // createPlanPaymentOrder 为套餐规格创建支付订单（复用现有渠道与回调链路）。
-func (s *Service) createPlanPaymentOrder(ctx context.Context, actor *model.User, planSpecID string, providerID string, idempotencyKey string) (*PaymentOrderView, error) {
+func (s *Service) createPlanPaymentOrder(ctx context.Context, actor *model.User, planSpecID string, providerID string, idempotencyKey, requestedMethod string) (*PaymentOrderView, error) {
 	// 幂等检查与充值订单共用唯一索引；不同商品复用同一幂等键返回冲突。
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.OrderKind != model.PaymentOrderKindPlan || existing.PlanSpecID != planSpecID || existing.ProviderID != strings.TrimSpace(providerID) {
+		if existing.OrderKind != model.PaymentOrderKindPlan || existing.PlanSpecID != planSpecID || existing.ProviderID != strings.TrimSpace(providerID) || (strings.TrimSpace(requestedMethod) != "" && existing.PaymentMethod != strings.TrimSpace(requestedMethod)) {
 			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
 		}
 		result := paymentOrderView(*existing)
@@ -223,6 +223,10 @@ func (s *Service) createPlanPaymentOrder(ctx context.Context, actor *model.User,
 		Status: model.PaymentOrderCreated, CheckoutMode: provider.Descriptor().CheckoutMode,
 		ExpiresAt: now.Add(time.Duration(config.CloseAfterMinutes) * time.Minute),
 	}
+	values, err := s.preparePaymentCharge(order, config, requestedMethod)
+	if err != nil {
+		return nil, err
+	}
 	order, created, err := s.repo.CreatePaymentOrder(order)
 	if err != nil {
 		return nil, subscriptionRepositoryError(err)
@@ -231,18 +235,7 @@ func (s *Service) createPlanPaymentOrder(ctx context.Context, actor *model.User,
 		result := paymentOrderView(*order)
 		return &result, nil
 	}
-	values, err := s.decryptPaymentConfig(config)
-	if err != nil {
-		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
-		return nil, err
-	}
-	baseURL := strings.TrimRight(values["publicBaseUrl"], "/")
-	checkout, err := provider.CreateOrder(ctx, values, payment.CreateRequest{
-		MerchantOrderNo: order.MerchantOrderNo, Description: productName, AmountFen: order.AmountFen,
-		Currency: order.Currency, ExpiresAt: order.ExpiresAt,
-		NotifyURL: baseURL + "/api/payments/notify/" + url.PathEscape(order.ProviderID) + "/" + url.PathEscape(config.ID),
-		ReturnURL: baseURL + "/api/payments/return/" + url.PathEscape(order.ProviderID) + "?orderId=" + url.QueryEscape(order.ID),
-	})
+	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, config.ID))
 	if err != nil {
 		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
 		return nil, WrapAppError(http.StatusBadGateway, "支付渠道下单失败，请稍后重试", err)

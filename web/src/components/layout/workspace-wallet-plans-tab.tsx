@@ -9,8 +9,9 @@ import { formatCredits } from "@/constant/credits";
 import { announceSubscriptionUpdated, useSubscriptionQuota } from "@/hooks/use-subscription-quota";
 import { benefitSummaryQuotaLabels, formatPlanPrice, planBenefitItems, planHasDiscount, planTagTone, type BenefitSummaryItem } from "@/lib/subscription-display";
 import { cn } from "@/lib/utils";
+import { paymentOptionsFromProviders } from "@/lib/payment-options";
 import { paymentProviderLabel } from "@/lib/payment-provider-label";
-import { closePaymentOrder, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder, type PaymentProvider } from "@/services/api/payments";
+import { closePaymentOrder, queryPaymentOrder, refreshPaymentCheckout, formatPaymentAmount, type PaymentOrder, type PaymentProvider } from "@/services/api/payments";
 import { createSubscriptionOrder, listSubscriptionPlans, type PlanQuotaConfig, type PublicSubscriptionPlan, type PublicSubscriptionPlanSpec } from "@/services/api/subscriptions";
 import { useBillingCopy } from "@/hooks/use-billing-copy";
 import { useUserStore } from "@/stores/use-user-store";
@@ -27,6 +28,7 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
     const [plansLoading, setPlansLoading] = useState(false);
     const [plansError, setPlansError] = useState("");
     const [selectedSpecId, setSelectedSpecId] = useState("");
+    const paymentOptions = useMemo(() => paymentOptionsFromProviders(providers), [providers]);
     const [selectedProviderId, setSelectedProviderId] = useState("");
     const [buying, setBuying] = useState(false);
     const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
@@ -79,9 +81,9 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
     }, [initialSpecId, plans]);
 
     useEffect(() => {
-        if (selectedProviderId || providers.length === 0) return;
-        setSelectedProviderId(providers[0].id);
-    }, [providers, selectedProviderId]);
+        if (paymentOptions.some((option) => option.key === selectedProviderId)) return;
+        setSelectedProviderId(paymentOptions[0]?.key || "");
+    }, [paymentOptions, selectedProviderId]);
 
     useEffect(() => {
         if (!paymentOpen || !paymentOrder || !["created", "pending", "closing"].includes(paymentOrder.status)) return;
@@ -97,7 +99,7 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
 
     const selectedPlan = useMemo(() => plans.find((plan) => plan.specs.some((spec) => spec.id === selectedSpecId)), [plans, selectedSpecId]);
     const selectedSpec = useMemo(() => selectedPlan?.specs.find((spec) => spec.id === selectedSpecId) ?? null, [selectedPlan, selectedSpecId]);
-    const selectedProvider = useMemo(() => providers.find((provider) => provider.id === selectedProviderId), [providers, selectedProviderId]);
+    const selectedProvider = useMemo(() => paymentOptions.find((option) => option.key === selectedProviderId), [paymentOptions, selectedProviderId]);
     const activePlanId = summary?.subscription?.planId || "";
 
     const announcePlanUpdated = async (orderId?: string) => {
@@ -121,11 +123,11 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
         purchasePending.current = true;
         setBuying(true);
         try {
-            const providerId = selectedProvider?.id || "";
-            if (!purchaseRequest.current.key || purchaseRequest.current.specId !== selectedSpec.id || purchaseRequest.current.providerId !== providerId) {
-                purchaseRequest.current = { specId: selectedSpec.id, providerId, key: `plan-order:${crypto.randomUUID()}` };
+            const providerId = selectedSpec.priceFen > 0 ? selectedProvider?.providerId : undefined;
+            if (!purchaseRequest.current.key || purchaseRequest.current.specId !== selectedSpec.id || purchaseRequest.current.providerId !== selectedProviderId) {
+                purchaseRequest.current = { specId: selectedSpec.id, providerId: selectedProviderId, key: `plan-order:${crypto.randomUUID()}` };
             }
-            const result = await createSubscriptionOrder({ planSpecId: selectedSpec.id, providerId, idempotencyKey: purchaseRequest.current.key });
+            const result = await createSubscriptionOrder({ planSpecId: selectedSpec.id, providerId, method: providerId ? selectedProvider?.method : undefined, idempotencyKey: purchaseRequest.current.key });
             purchaseRequest.current.key = "";
             if (result.orderKind === "free") {
                 message.success(`已开通${selectedPlan ? `「${selectedPlan.name}」` : "套餐"}`);
@@ -313,14 +315,14 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
                                 {providersLoading ? (
                                     <span className="workspace-wallet-providers-loading">支付方式读取中…</span>
                                 ) : (
-                                    providers.map((provider) => (
+                                    paymentOptions.map((provider) => (
                                         <button
-                                            key={provider.id}
+                                            key={provider.key}
                                             type="button"
                                             role="radio"
-                                            aria-checked={selectedProviderId === provider.id}
-                                            className={selectedProviderId === provider.id ? "is-selected" : ""}
-                                            onClick={() => setSelectedProviderId(provider.id)}
+                                            aria-checked={selectedProviderId === provider.key}
+                                            className={selectedProviderId === provider.key ? "is-selected" : ""}
+                                            onClick={() => setSelectedProviderId(provider.key)}
                                         >
                                             <CreditCard />
                                             {paymentProviderLabel(provider.name)}
@@ -376,7 +378,13 @@ export function SubscriptionPlansTab({ providers, providersLoading, initialSpecI
                         <span className="workspace-wallet-payment-icon">
                             <Gem />
                         </span>
-                        <strong>{formatPlanPrice(paymentOrder.amountFen)}</strong>
+                        <strong>{formatPaymentAmount(paymentOrder.amountFen, paymentOrder.currency)}</strong>
+                        {paymentOrder.chargeCurrency && paymentOrder.chargeCurrency !== paymentOrder.currency ? (
+                            <span>
+                                实际支付 {formatPaymentAmount(paymentOrder.chargeAmountFen, paymentOrder.chargeCurrency)}
+                                {paymentOrder.exchangeRate ? ` · 汇率 ${paymentOrder.exchangeRate}` : ""}
+                            </span>
+                        ) : null}
                         <p>{paymentOrder.productName}</p>
                         {paymentOrder.status === "pending" && paymentOrder.checkout.mode === "qr_code" && paymentOrder.checkout.value ? (
                             <>

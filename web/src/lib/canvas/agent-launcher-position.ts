@@ -35,7 +35,8 @@ export function restoreAgentLauncherPosition(raw: string | null, viewport: Agent
         }
     }
     const footerClearance = viewport.width < AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH ? 144 : 80;
-    return clampAgentLauncherPosition({ right: MARGIN, bottom: inCanvasEditor ? MARGIN : footerClearance + LAUNCHER_LABEL_CLEARANCE }, viewport, size);
+    const canvasClearance = viewport.width < AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH ? Math.min(144, Math.max(MARGIN, (viewport.height - (size?.height ?? AGENT_LAUNCHER_SIZE)) / 2)) : MARGIN;
+    return clampAgentLauncherPosition({ right: MARGIN, bottom: inCanvasEditor ? canvasClearance : footerClearance + LAUNCHER_LABEL_CLEARANCE }, viewport, size);
 }
 
 export function moveAgentLauncher(gesture: AgentLauncherGesture, x: number, y: number, viewport: AgentLauncherViewport, size?: AgentLauncherViewport) {

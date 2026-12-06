@@ -4,15 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
+
+	"context"
 	"sort"
 	"strings"
-	"context"
 	"time"
 
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/payment"
 
 	"gorm.io/gorm"
 )
@@ -21,7 +20,7 @@ const customTopupSettingKey = "billing.custom_topup"
 
 // CustomTopupTier 以起始积分分档；DiscountPermille 为千分比，1000 表示原价。
 type CustomTopupTier struct {
-	MinCredits      int64 `json:"minCredits"`
+	MinCredits       int64 `json:"minCredits"`
 	DiscountPermille int   `json:"discountPermille"`
 }
 
@@ -128,7 +127,7 @@ func (s *Service) UpdateCustomTopupConfig(actor *model.User, value CustomTopupCo
 	return value, nil
 }
 
-func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.User, credits int64, providerID, idempotencyKey string) (*PaymentOrderView, error) {
+func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.User, credits int64, providerID, idempotencyKey, requestedMethod string) (*PaymentOrderView, error) {
 	if err := s.RequireFeature(FeatureCredits); err != nil {
 		return nil, err
 	}
@@ -145,7 +144,7 @@ func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.Use
 	}
 	providerID = strings.TrimSpace(providerID)
 	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
-		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != customTopupProductID || existing.ProviderID != providerID {
+		if existing.OrderKind == model.PaymentOrderKindPlan || existing.ProductID != customTopupProductID || existing.ProviderID != providerID || existing.CreditsMicrocredits != credits*CreditScale || (strings.TrimSpace(requestedMethod) != "" && existing.PaymentMethod != strings.TrimSpace(requestedMethod)) {
 			return nil, NewAppError(409, "支付幂等标识已用于不同的商品或支付渠道")
 		}
 		view := paymentOrderView(*existing)
@@ -181,6 +180,10 @@ func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.Use
 		Status: model.PaymentOrderCreated, CheckoutMode: provider.Descriptor().CheckoutMode,
 		ExpiresAt: now.Add(time.Duration(configValue.CloseAfterMinutes) * time.Minute),
 	}
+	values, err := s.preparePaymentCharge(order, configValue, requestedMethod)
+	if err != nil {
+		return nil, err
+	}
 	order, created, err := s.repo.CreatePaymentOrderDirect(order)
 	if err != nil {
 		return nil, err
@@ -189,18 +192,7 @@ func (s *Service) createCustomPaymentOrder(ctx context.Context, actor *model.Use
 		view := paymentOrderView(*order)
 		return &view, nil
 	}
-	values, err := s.decryptPaymentConfig(configValue)
-	if err != nil {
-		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
-		return nil, err
-	}
-	baseURL := strings.TrimRight(values["publicBaseUrl"], "/")
-	checkout, err := provider.CreateOrder(ctx, values, payment.CreateRequest{
-		MerchantOrderNo: order.MerchantOrderNo, Description: order.ProductName, AmountFen: order.AmountFen,
-		Currency: order.Currency, ExpiresAt: order.ExpiresAt,
-		NotifyURL: baseURL + "/api/payments/notify/" + url.PathEscape(order.ProviderID) + "/" + url.PathEscape(configValue.ID),
-		ReturnURL: baseURL + "/api/payments/return/" + url.PathEscape(order.ProviderID) + "?orderId=" + url.QueryEscape(order.ID),
-	})
+	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, configValue.ID))
 	if err != nil {
 		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
 		return nil, WrapAppError(502, "支付渠道下单失败，请稍后重试", err)

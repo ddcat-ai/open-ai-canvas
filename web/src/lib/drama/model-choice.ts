@@ -2,12 +2,20 @@
 // 短剧由服务端无人值守执行，只能使用平台模型；个人渠道的密钥在浏览器里，不能进入这里。
 
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
-import type { DramaModelChoice, DramaModelOption, DramaVideoContinuity } from "@/services/api/drama";
+import type { DramaModelChoice, DramaModelOption, DramaModels, DramaVideoContinuity } from "@/services/api/drama";
 import { formatVideoResolutionLabel, videoResolutionComparisonKey } from "@/lib/video-generation-options";
 
 export function dramaChoiceKey(choice?: DramaModelChoice) {
-    if (!choice) return "";
-    return choice.logicalModelId ? `l:${choice.logicalModelId}` : choice.channelId ? `c:${choice.channelId}:${choice.modelKey}` : "";
+    const logical = choice?.logicalModelId?.trim();
+    if (logical) return `l:${logical}`;
+    const channel = choice?.channelId?.trim();
+    const model = choice?.modelKey?.trim();
+    return channel && model ? `c:${channel}:${model}` : "";
+}
+
+export function dramaTextModelFor(models: DramaModels, step: "bibleText" | "scriptText" | "promptText") {
+    const override = models[step];
+    return override && dramaChoiceKey(override) ? override : models.text;
 }
 
 /** 通用目录中的模型值转换为后端选择；个人渠道返回 undefined。 */

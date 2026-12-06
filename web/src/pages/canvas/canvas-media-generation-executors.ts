@@ -1,16 +1,18 @@
 import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
-import { canGenerateMediaInPlace } from "@/lib/canvas/canvas-generation-layout";
+import { canGenerateMediaInPlace, findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { buildGenerationNodeTitle, manualNodeTitle } from "@/lib/canvas/canvas-generation-title";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { nextCanvasVersionLabel } from "@/lib/canvas/canvas-layout";
-import { buildAudioGenerationMetadata, buildVideoGenerationMetadata, generationReferenceUrls, resetGenerationTaskMetadata, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
+import { buildAudioGenerationMetadata, buildVideoGenerationMetadata, generationReferenceUrls, resetGenerationTaskMetadata, runCanvasGenerationTaskToConsumer, videoDraftFinalResolutions } from "@/lib/canvas/canvas-project-generation";
 import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
 import { getGenerationResourceNodes } from "@/lib/canvas/canvas-resource-references";
 import { mediaVersionFieldsBeforeReplace } from "@/lib/canvas/canvas-media-versions";
+import { restoreVideoDraftAfterUpgradeFailure } from "@/lib/canvas/canvas-task-state";
 import { producedModelCandidateForGeneration } from "@/lib/canvas/produced-model";
 import { isDoubaoAudioConfig, isEvoLinkSeedAudioConfig } from "@/lib/audio-generation";
+import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 import type { CanvasGenerationExecution } from "./canvas-generation-executor-types";
@@ -41,9 +43,12 @@ export async function executeVideoGeneration({
     taskContext,
     retryContext,
 }: CanvasGenerationExecution) {
+    const draftMode = generationConfig.videoDraftMode === true;
     const spec = nodeSizeFromRatio(generationConfig.size, NODE_DEFAULT_SIZE[CanvasNodeType.Video].width, NODE_DEFAULT_SIZE[CanvasNodeType.Video].height) || NODE_DEFAULT_SIZE[CanvasNodeType.Video];
-    const reuseSourceNode = canGenerateMediaInPlace(sourceNode, CanvasNodeType.Video);
-    const isExistingVideoNode = sourceNode?.type === CanvasNodeType.Video && Boolean(sourceNode.metadata?.content) && !reuseSourceNode;
+    const sourceHasVideo = sourceNode?.type === CanvasNodeType.Video && Boolean(sourceNode.metadata?.content || sourceNode.metadata?.storageKey);
+    const createDraftSibling = draftMode && sourceHasVideo;
+    const reuseSourceNode = !createDraftSibling && canGenerateMediaInPlace(sourceNode, CanvasNodeType.Video);
+    const isExistingVideoNode = sourceHasVideo && !reuseSourceNode;
     const videoId = reuseSourceNode ? nodeId : nanoid();
     const versionRootId = isExistingVideoNode && sourceNode ? sourceNode.metadata?.versionOfNodeId || sourceNode.id : undefined;
     const parent = sourceNode?.position || { x: 0, y: 0 };
@@ -78,6 +83,10 @@ export async function executeVideoGeneration({
             watermark: generationConfig.videoWatermark,
             references: generationReferenceUrls(generationContext),
             ...videoGenerationMetadata,
+            videoDraftStage: draftMode ? "draft_generating" : undefined,
+            videoDraftSourceTaskId: undefined,
+            videoDraftResolution: undefined,
+            videoDraftError: undefined,
             videoReferenceMode:
                 sourceNode?.metadata?.videoReferenceMode ??
                 (sourceNode?.type === CanvasNodeType.Video && videoGenerationMetadata.videoEditOperation === "reference_to_video" && !videoGenerationMetadata.videoStartFrameNodeId && !videoGenerationMetadata.videoEndFrameNodeId ? "all" : undefined),
@@ -89,6 +98,7 @@ export async function executeVideoGeneration({
     // 待生成版本先加入版本族，但只有成功结果才能替换当前主版本。
     setNodes((current) => {
         if (reuseSourceNode) return current.map((node) => (node.id === nodeId ? { ...node, ...videoNode } : node));
+        if (createDraftSibling) return [...current, { ...videoNode, position: findAvailableGenerationGroupPosition(current, videoNode.position, videoNode) }];
         if (!isExistingVideoNode || !sourceNode) return [...current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), videoNode];
         const rootId = versionRootId!;
         const nextLabel = nextCanvasVersionLabel(rootId, current);
@@ -152,6 +162,72 @@ export async function executeVideoGeneration({
         );
     } finally {
         finishGenerationRequest(videoId, controller);
+    }
+}
+
+export async function executeVideoDraftUpgrade(
+    {
+        nodeId,
+        generationConfig,
+        sourceNode,
+        controller,
+        projectId,
+        taskContext,
+        setNodes,
+        bindGenerationTask,
+        applyGenerationTaskResult,
+        showError,
+    }: Pick<CanvasGenerationExecution, "nodeId" | "generationConfig" | "sourceNode" | "controller" | "projectId" | "taskContext" | "setNodes" | "bindGenerationTask" | "applyGenerationTaskResult" | "showError">,
+    draftSourceTaskId: string,
+    resolution: string,
+) {
+    const label = formatVideoResolutionLabel(resolution);
+    if (!videoDraftFinalResolutions(generationConfig, generationConfig.model).includes(resolution)) throw new Error(`当前渠道未开放 ${label} 成片`);
+    const upgradeConfig = { ...generationConfig, vquality: resolution, videoDraftMode: false };
+    let submitted = false;
+    try {
+        await runCanvasGenerationTaskToConsumer(
+            {
+                projectId,
+                nodeId,
+                mode: "video",
+                prompt: `生成 ${label} 成片`,
+                config: upgradeConfig,
+                referenceImages: [],
+                referenceVideos: [],
+                referenceAudios: [],
+                signal: controller.signal,
+                metadata: {
+                    assetTitle: sourceNode?.title || "Generated Video",
+                    sourceNodeId: nodeId,
+                    source: "canvas_video",
+                    ...taskContext,
+                    videoDraftSourceTaskId: draftSourceTaskId,
+                },
+            },
+            {
+                bindTask: (task) => {
+                    if (!submitted) {
+                        submitted = true;
+                        setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, videoDraftStage: "final_generating", videoDraftError: undefined, vquality: resolution } } : node)));
+                    }
+                    bindGenerationTask(nodeId, task);
+                },
+                consumeTask: (task) => applyGenerationTaskResult(nodeId, task),
+            },
+        );
+    } catch (error) {
+        const canceled = controller.signal.aborted || (error instanceof Error && error.name === "AbortError");
+        const details = error instanceof Error ? error.message : `${label} 成片生成失败`;
+        if (!canceled) showError(details);
+        setNodes((current) =>
+            current.map((node) => {
+                if (node.id !== nodeId || !node.metadata) return node;
+                const { videoDraftStage, taskStatus } = node.metadata;
+                const failedUpgrade = videoDraftStage === "final_generating" && (taskStatus === "failed" || taskStatus === "cancelled");
+                return failedUpgrade || (videoDraftStage === "draft_ready" && !canceled) ? { ...node, metadata: restoreVideoDraftAfterUpgradeFailure(node.metadata, details) } : node;
+            }),
+        );
     }
 }
 

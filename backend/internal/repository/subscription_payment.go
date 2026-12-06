@@ -72,7 +72,9 @@ func (r *Repository) CreatePaymentOrder(order *model.PaymentOrder) (*model.Payme
 }
 
 func (r *Repository) completePlanPaymentOrderTx(tx *gorm.DB, order *model.PaymentOrder, evidence PaymentEvidence, granted *bool, rewards *invite.InviteRewardInstruction) error {
-	if order.AmountFen != evidence.AmountFen || order.Currency != evidence.Currency || strings.TrimSpace(evidence.ProviderTradeNo) == "" {
+
+	chargeAmount, chargeCurrency := order.SettlementAmount()
+	if chargeAmount != evidence.AmountFen || chargeCurrency != evidence.Currency || strings.TrimSpace(evidence.ProviderTradeNo) == "" {
 		return ErrPaymentEvidenceMismatch
 	}
 	if order.AmountFen <= 0 || order.PlanSpecID == "" {

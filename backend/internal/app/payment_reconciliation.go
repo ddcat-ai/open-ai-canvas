@@ -145,11 +145,13 @@ func (s *Service) comparePaymentReconciliation(ctx context.Context, provider pay
 		if err != nil {
 			return nil, 0, 0, 0, err
 		}
+
+		chargeAmount, chargeCurrency := order.SettlementAmount()
 		item.PaymentOrderID = order.ID
 		// 渠道账单记录的是实收金额，按订单的实收快照比对。
-		if record.AmountFen != order.ChargeAmountFen || record.Currency != order.ChargeCurrency {
+		if record.AmountFen != chargeAmount || record.Currency != chargeCurrency {
 			item.Result = model.PaymentReconciliationAmountMismatch
-			item.Detail = fmt.Sprintf("渠道金额 %d %s，本地实收金额 %d %s", record.AmountFen, record.Currency, order.ChargeAmountFen, order.ChargeCurrency)
+			item.Detail = fmt.Sprintf("渠道金额 %d %s，本地实收金额 %d %s", record.AmountFen, record.Currency, chargeAmount, chargeCurrency)
 			items = append(items, item)
 			failed++
 			continue
@@ -188,9 +190,9 @@ func (s *Service) comparePaymentReconciliation(ctx context.Context, provider pay
 			failed++
 			continue
 		}
-		if confirmed.AmountFen != order.ChargeAmountFen || confirmed.Currency != order.ChargeCurrency {
+		if confirmed.AmountFen != chargeAmount || confirmed.Currency != chargeCurrency {
 			item.Result = model.PaymentReconciliationAmountMismatch
-			item.Detail = fmt.Sprintf("签名查单金额 %d %s，本地实收金额 %d %s", confirmed.AmountFen, confirmed.Currency, order.ChargeAmountFen, order.ChargeCurrency)
+			item.Detail = fmt.Sprintf("签名查单金额 %d %s，本地实收金额 %d %s", confirmed.AmountFen, confirmed.Currency, chargeAmount, chargeCurrency)
 			items = append(items, item)
 			failed++
 			continue
@@ -244,6 +246,8 @@ func (s *Service) comparePaymentReconciliation(ctx context.Context, provider pay
 		if _, ok := seen[order.MerchantOrderNo]; ok {
 			continue
 		}
+
+		chargeAmount, chargeCurrency := order.SettlementAmount()
 		tradeNo := ""
 		if order.ProviderTradeNo != nil {
 			tradeNo = *order.ProviderTradeNo
@@ -251,7 +255,7 @@ func (s *Service) comparePaymentReconciliation(ctx context.Context, provider pay
 		items = append(items, model.PaymentReconciliationItem{
 			ID: newID(), RunID: run.ID, ProviderID: run.ProviderID, PaymentOrderID: order.ID,
 			MerchantOrderNo: order.MerchantOrderNo, ProviderTradeNo: tradeNo,
-			AmountFen: order.ChargeAmountFen, Currency: order.ChargeCurrency,
+			AmountFen: chargeAmount, Currency: chargeCurrency,
 			Result: model.PaymentReconciliationProviderRecordMissing,
 			Detail: "本地订单已入账，但渠道成功交易账单中未找到对应记录", CreatedAt: time.Now(),
 		})

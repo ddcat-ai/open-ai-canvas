@@ -12,7 +12,7 @@ description: 三家官方视频接口的输入模式、渠道配置与模型级�
 | 接口与地域 | 文生 / 关键帧 | 全能参考与音频 | 宿主开放边界 |
 | --- | --- | --- | --- |
 | [火山方舟 Seedance 2.0](https://docs.volcengine.com/docs/ark/seedance-2-0)，`volcengine-ark-video` | 同一 Contents Generations Tasks 接口；图片角色区分首帧、首尾帧和参考图 | 最多 9 图、3 视频、3 音频；音频须搭配图或视频。`generate_audio` 决定输出声轨，不表示允许单独输入音频 | 标准、Fast、Mini 按精确模型 ID 提供不同默认规格。默认不开放标准版的 4K；不能把 4K 价格、权限和并发假定为普通清晰度档位。 |
-| [火山方舟 Seedance 2.5](https://docs.volcengine.com/docs/ark/seedance-2-5)，`volcengine-ark-seedance-25` | 首帧/首尾帧要求 `ratio=adaptive` | 允许纯音频；标准版上限 30 图、10 视频、10 音频，Flash 为 10/5/5。全模态编辑要求参考视频、`adaptive` 与智能时长 `-1`，延长要求参考视频与 `adaptive` | 普通正整数时长控件不代表已开放智能时长、所有编辑模式或样片。`ep-` 推理接入点本身不说明其背后是哪一型号，需管理员确认。 |
+| [火山方舟 Seedance 2.5](https://docs.volcengine.com/docs/ark/seedance-2-5)，`volcengine-ark-seedance-25` | 首帧/首尾帧要求 `ratio=adaptive` | 允许纯音频；标准版上限 30 图、10 视频、10 音频，Flash 为 10/5/5。全模态编辑要求参考视频、`adaptive` 与智能时长 `-1`，延长要求参考视频与 `adaptive` | 普通正整数时长控件不代表已开放智能时长、所有编辑模式或样片。`ep-` 推理接入点本身不说明其背后是哪一型号，需管理员确认。画布样片模式用 `draft=true` 和 `480p` 生成样片。选中样片后可使用原 Draft 任务 ID 生成 `720p`、`1080p` 或渠道开放的 `4k` 成片，提示词、素材、时长、比例和声音参数沿用样片。 |
 | [阿里云百炼 Wan 3.0](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)，`dashscope-wan3-video` | 单一创建接口；纯文本，或首帧，或首帧+尾帧。仅尾帧不合法；关键帧与其他素材互斥 | `input.media` 按角色映射 10 图、5 视频、5 音频；图音视频可组合。视频、音频各合计最多 15 秒，输入视频与指定输出合计不超过 30 秒。可附 1 个 `file` 或 `link`，二者互斥且要求 `prompt_extend=true`。`parameters.audio` 独立控制输出声轨 | 默认 1080P、5 秒、自适应；不开放 4K。2.1.0 包检查角色、数量、已知时长及输出规格。缺少可信时长时不能据此证明合规。文件/网页是声明式扩展，不是画布上传入口。必须填写**业务空间**的地域 Endpoint，用同地域 Key 和模型，不使用公共缺省域名。 |
 | 可灵 4.0 / Flash，`kling-v4-official` | 文生、图生、Omni 分别使用独立端点。图生的画幅随素材。标准版可接首帧、中间帧和尾帧，Flash 图生只接一个首帧。[Flash 图生](https://kling.ai/document-api/api/video/4-0-flash/image-to-video.md) | 两种型号的 Omni 都能用参考图、特征参考视频、待编辑视频和主体。标准版还支持多关键帧和音色 ID。[标准版 Omni](https://kling.ai/document-api/api/video/4-0/video-omni.md) · [Flash Omni](https://kling.ai/document-api/api/video/4-0-flash/video-omni.md) | 标准版 3～30 秒、720p/1080p，Flash 3～20 秒、720p。文生支持六种固定比例，Omni 另支持 `adaptive`。画布提供首尾帧和参考图入口。中间帧、主体与音色 ID 可经插件参数传入。 |
 
@@ -49,6 +49,12 @@ description: 三家官方视频接口的输入模式、渠道配置与模型级�
 - **输出**：比例、分辨率、时长使用模型自己的允许值。星标选择默认项，删除默认项后取首个剩余项，清空枚举则清空默认。画面规格旁的只读预览复用画布通用视频设置控件，随未保存草稿更新；它不是实际报价，也不是所有专用模型面板的完整复刻。
 - **计价**：价格维度由真实 SKU 决定，不因为用户能选比例或生成声音就假定有价差；一次生成多个结果和多次提交计费是不同语义。预设按钮只改当前能力草稿，不套价格、不保存、不启用渠道。
 - 新模型的默认建议来自 `backend/internal/app/video_model_presets.json`。可灵 1.2.0 的 `videoModes` 按型号与模式声明图片数和画幅，`videoOutputs` 按型号声明输出分辨率与时长。后台按所选版本展示选项，保存时由服务端校验。切版后，旧草稿中失效的选项仍可见，可移除或显式应用新版本的预设。
+
+### 画布样片模式
+
+视频插件可以在 `contributes.providers[].videoDrafts` 按上游模型 ID 声明样片分辨率 `resolution`、成片档位 `finalResolutions` 和是否接受纯参考素材 `referenceOnly`。画布只显示渠道配置已开放的档位。插件通过 `request.videoDraft.create` 和 `request.videoDraft.taskId` 映射创建或转成片请求。使用独立入口时可声明 `finalizeDraft`，其中 `{{taskId}}` 指原样片的上游任务 ID。对普通生成和样片共用的校验可根据这两个请求字段区分。
+
+生成成片时，宿主通过同一画布中的成功任务获取样片 ID，校验原渠道连接及协议发行版，并按所选成片档位计费。上游成片请求使用样片 ID，省略此前的提示词和素材。
 
 ### 按模式配置，而不是增加通用开关（设计）
 

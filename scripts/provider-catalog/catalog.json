@@ -1,14 +1,3487 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-16T12:21:44+08:00",
+  "updatedAt": "2026-12-03T10:15:39+08:00",
   "tags": [
     {
       "id": "video",
       "label": "视频",
       "tone": "blue"
+    },
+    {
+      "id": "official",
+      "label": "官方",
+      "tone": "green"
+    },
+    {
+      "id": "image",
+      "label": "生图",
+      "tone": "violet"
+    },
+    {
+      "id": "text",
+      "label": "文本",
+      "tone": "cyan"
+    },
+    {
+      "id": "domestic",
+      "label": "国模",
+      "tone": "amber"
     }
   ],
   "providers": [
+    {
+      "website": "https://api.yingce.tv/pricing",
+      "startsAt": "2026-10-20T16:29:07+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://api.yingce.tv"
+      },
+      "id": "yingce",
+      "name": "影策中转站 · 视频+生图",
+      "tags": [
+        "official",
+        "video",
+        "image"
+      ],
+      "rank": 0,
+      "summary": "8 个 Seedance 视频模型和 8 个生图模型。创建 API 令牌时请选择“图片+视频分组”。",
+      "keyGuide": {
+        "url": "https://api.yingce.tv/console/token",
+        "steps": [
+          "登录影策中转站 https://api.yingce.tv，进入控制台的“API 令牌”页面。",
+          "创建 API 令牌，分组选择“图片+视频分组”。",
+          "复制该 Key，在“影策中转站 · 视频+生图”渠道中填写；如启用模型限制，请勾选所需全部模型。",
+          "国模需要另建“国模”分组的 Key，并在“影策中转站 · 国模”渠道中单独填写。",
+          "Seedance 视频使用 newapi-channel-1 协议，按模型和分辨率按秒或按条计费。",
+          "Nano Banana 系列使用 Gemini 生图，其他图片模型使用 OpenAI 生图；价格以模型广场为准。"
+        ],
+        "promo": "视频和生图使用“图片+视频分组”，实际计费以模型广场为准。"
+      },
+      "models": [
+        {
+          "modelKey": "seedance2.0-mini-y",
+          "providerModelKey": "seedance2.0-mini-y",
+          "displayName": "按秒计费",
+          "channelLabel": "Seedance 2.0 Mini",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "官转 | 返官链",
+              "color": "blue"
+            },
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "官转|返官链|不卡人脸|9图+3音+3视，4–15秒·参考视频不计费",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 3,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-mini-y",
+              "cost": 0.1
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-mini-y",
+              "cost": 0.15
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.5-db",
+          "providerModelKey": "seedance2.5-db",
+          "displayName": "按条计费",
+          "channelLabel": "Seedance 2.5 DB",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "官转|不卡人脸|30图+10音+10视，4–30秒·参考视频不计费",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 10,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "fixed_request",
+              "providerModelKey": "seedance2.5-db",
+              "cost": 5.5
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance-2.5-flash",
+          "providerModelKey": "seedance-2.5-flash",
+          "displayName": "按条计费",
+          "channelLabel": "Seedance 2.5 Flash 按条",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "官转 | 返官链",
+              "color": "blue"
+            }
+          ],
+          "description": "官转满血返官链 | 4–30秒 | 10图 | 5音 | 不开放参考视频（稳定渠道）",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maxVideos": 0,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 5,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "fixed_request",
+              "providerModelKey": "seedance-2.5-flash",
+              "cost": 6.5
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.0-y",
+          "providerModelKey": "seedance2.0-y",
+          "displayName": "按秒计费",
+          "channelLabel": "Seedance 2.0",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "官转 | 返官链",
+              "color": "blue"
+            },
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "官转|返官链|不卡人脸|9图+3音+3视，4–15秒·参考视频不计费",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 3,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p",
+                "4k"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-y",
+              "cost": 1.12
+            },
+            {
+              "selector": {
+                "vquality": "2160p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-y",
+              "cost": 2.6
+            },
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-y",
+              "cost": 0.23
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-y",
+              "cost": 0.37
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.0-fast-y",
+          "providerModelKey": "seedance2.0-fast-y",
+          "displayName": "按秒计费",
+          "channelLabel": "Seedance 2.0 Fast",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "官转 | 返官链",
+              "color": "blue"
+            },
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "官转|返官链|不卡人脸|9图+3音+3视，4–15秒·参考视频不计费",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 3,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-fast-y",
+              "cost": 0.15
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.0-fast-y",
+              "cost": 0.23
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.5-y",
+          "providerModelKey": "seedance2.5-y",
+          "displayName": "按秒计费",
+          "channelLabel": "Seedance 2.5",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "官转 | 返官链",
+              "color": "blue"
+            },
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "官转|返官链|不卡人脸|30图+10音+10视，4–30秒·参考视频不计费",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 10,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p",
+                "4k"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.5-y",
+              "cost": 1.15
+            },
+            {
+              "selector": {
+                "vquality": "2160p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.5-y",
+              "cost": 3.16
+            },
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.5-y",
+              "cost": 0.37
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.5-y",
+              "cost": 0.63
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.5-flash-y",
+          "providerModelKey": "seedance2.5-flash-y",
+          "displayName": "按秒计费",
+          "channelLabel": "Seedance 2.5 Flash",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "官转 | 返官链",
+              "color": "blue"
+            },
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "官转|返官链|不卡人脸|10图+5音+5视，4–30秒·参考视频不计费",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maxVideos": 5,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 5,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.5-flash-y",
+              "cost": 0.23
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "providerModelKey": "seedance2.5-flash-y",
+              "cost": 0.34
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.5-count",
+          "providerModelKey": "seedance2.5-count",
+          "displayName": "按条计费",
+          "channelLabel": "Seedance 2.5 按条",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "icon": "ByteDance",
+          "tags": [
+            {
+              "text": "不卡人脸",
+              "color": "gold"
+            },
+            {
+              "text": "参考视频不计费",
+              "color": "pink"
+            }
+          ],
+          "description": "满血|不卡人脸|30图+10音+10视|720P，5–30秒·参考视频不计费·素材合计≤30",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 52428800,
+                "maxAudios": 10,
+                "maxAudioBytes": 31457280
+              },
+              "duration": {
+                "selection": "range",
+                "min": 5,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "fixed_request",
+              "providerModelKey": "seedance2.5-count",
+              "cost": 7.2
+            }
+          ]
+        },
+        {
+          "modelKey": "yingce-image-2.6-flare",
+          "providerModelKey": "yingce-image-2.6-flare",
+          "displayName": "Yingce",
+          "channelLabel": "Image 2.6 Flare",
+          "capability": "image",
+          "protocol": "openai-image",
+          "icon": "Yi",
+          "tags": [
+            {
+              "text": "平台自研",
+              "color": "gold"
+            }
+          ],
+          "description": "平台自研部署",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅 / 尺寸",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1360x1024",
+                    "1024x1360",
+                    "1024x1280",
+                    "1280x1024",
+                    "1824x1024",
+                    "1024x1824",
+                    "2048x878",
+                    "2048x2048",
+                    "2304x1728",
+                    "1728x2304",
+                    "2752x1536",
+                    "1536x2752",
+                    "3136x1344",
+                    "2880x2880",
+                    "3264x2448",
+                    "2448x3264",
+                    "3840x2160",
+                    "2160x3840",
+                    "3808x1632"
+                  ],
+                  "default": "1824x1024",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "pixels",
+                  "enabled": true
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution",
+                  "enabled": true
+                },
+                {
+                  "name": "quality",
+                  "label": "图片质量",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "default": "auto",
+                  "pricing": true,
+                  "binding": "quality",
+                  "enabled": true
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 5,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount",
+                  "enabled": true
+                },
+                {
+                  "name": "transparentBackground",
+                  "label": "透明背景",
+                  "type": "boolean",
+                  "default": false,
+                  "pricing": true,
+                  "binding": "transparentBackground",
+                  "enabled": true
+                },
+                {
+                  "name": "outputFormat",
+                  "label": "输出格式",
+                  "type": "string",
+                  "values": [
+                    "png",
+                    "jpeg",
+                    "webp"
+                  ],
+                  "default": "png",
+                  "binding": "providerOptions.openai-image.output_format",
+                  "enabled": false
+                },
+                {
+                  "name": "outputCompression",
+                  "label": "压缩质量",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1,
+                  "binding": "providerOptions.openai-image.output_compression",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": true
+              },
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1824x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": true,
+                "values": [
+                  "auto",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": true,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": true,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": true
+              },
+              "maxOutputs": 5
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "yingce-image-2.6-flare",
+              "cost": 0.0045
+            }
+          ]
+        },
+        {
+          "modelKey": "yingce-image-2.6-sunburst",
+          "providerModelKey": "yingce-image-2.6-sunburst",
+          "displayName": "Yingce",
+          "channelLabel": "Image 2.6 Sunburst",
+          "capability": "image",
+          "protocol": "openai-image",
+          "icon": "Yi",
+          "tags": [
+            {
+              "text": "平台自研",
+              "color": "gold"
+            }
+          ],
+          "description": "平台自研部署",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅 / 尺寸",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1360x1024",
+                    "1024x1360",
+                    "1024x1280",
+                    "1280x1024",
+                    "1824x1024",
+                    "1024x1824",
+                    "2048x878",
+                    "2048x2048",
+                    "2304x1728",
+                    "1728x2304",
+                    "2752x1536",
+                    "1536x2752",
+                    "3136x1344",
+                    "2880x2880",
+                    "3264x2448",
+                    "2448x3264",
+                    "3840x2160",
+                    "2160x3840",
+                    "3808x1632"
+                  ],
+                  "default": "1824x1024",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "pixels",
+                  "enabled": true
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution",
+                  "enabled": true
+                },
+                {
+                  "name": "quality",
+                  "label": "图片质量",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "default": "auto",
+                  "pricing": true,
+                  "binding": "quality",
+                  "enabled": true
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 5,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount",
+                  "enabled": true
+                },
+                {
+                  "name": "transparentBackground",
+                  "label": "透明背景",
+                  "type": "boolean",
+                  "default": false,
+                  "pricing": true,
+                  "binding": "transparentBackground",
+                  "enabled": true
+                },
+                {
+                  "name": "outputFormat",
+                  "label": "输出格式",
+                  "type": "string",
+                  "values": [
+                    "png",
+                    "jpeg",
+                    "webp"
+                  ],
+                  "default": "png",
+                  "binding": "providerOptions.openai-image.output_format",
+                  "enabled": false
+                },
+                {
+                  "name": "outputCompression",
+                  "label": "压缩质量",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1,
+                  "binding": "providerOptions.openai-image.output_compression",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": true
+              },
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1824x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": true,
+                "values": [
+                  "auto",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": true,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": true,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": true
+              },
+              "maxOutputs": 5
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "yingce-image-2.6-sunburst",
+              "cost": 0.0045
+            }
+          ]
+        },
+        {
+          "modelKey": "yingce-image-2",
+          "providerModelKey": "yingce-image-2",
+          "displayName": "Yingce",
+          "channelLabel": "Image 2",
+          "capability": "image",
+          "protocol": "openai-image",
+          "icon": "Yi",
+          "tags": [
+            {
+              "text": "平台自研",
+              "color": "gold"
+            }
+          ],
+          "description": "平台自研部署",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅 / 尺寸",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1360x1024",
+                    "1024x1360",
+                    "1024x1280",
+                    "1280x1024",
+                    "1824x1024",
+                    "1024x1824",
+                    "2048x878",
+                    "2048x2048",
+                    "2304x1728",
+                    "1728x2304",
+                    "2752x1536",
+                    "1536x2752",
+                    "3136x1344",
+                    "2880x2880",
+                    "3264x2448",
+                    "2448x3264",
+                    "3840x2160",
+                    "2160x3840",
+                    "3808x1632"
+                  ],
+                  "default": "1824x1024",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "pixels",
+                  "enabled": true
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution",
+                  "enabled": true
+                },
+                {
+                  "name": "quality",
+                  "label": "图片质量",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "default": "auto",
+                  "pricing": true,
+                  "binding": "quality",
+                  "enabled": true
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 5,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount",
+                  "enabled": true
+                },
+                {
+                  "name": "transparentBackground",
+                  "label": "透明背景",
+                  "type": "boolean",
+                  "default": false,
+                  "pricing": true,
+                  "binding": "transparentBackground",
+                  "enabled": true
+                },
+                {
+                  "name": "outputFormat",
+                  "label": "输出格式",
+                  "type": "string",
+                  "values": [
+                    "png",
+                    "jpeg",
+                    "webp"
+                  ],
+                  "default": "png",
+                  "binding": "providerOptions.openai-image.output_format",
+                  "enabled": false
+                },
+                {
+                  "name": "outputCompression",
+                  "label": "压缩质量",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1,
+                  "binding": "providerOptions.openai-image.output_compression",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": true
+              },
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1824x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": true,
+                "values": [
+                  "auto",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": true,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": true,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": true
+              },
+              "maxOutputs": 5
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "yingce-image-2",
+              "cost": 0.004
+            }
+          ]
+        },
+        {
+          "modelKey": "yingce-image-2.6",
+          "providerModelKey": "yingce-image-2.6",
+          "displayName": "Yingce",
+          "channelLabel": "Image 2.6",
+          "capability": "image",
+          "protocol": "openai-image",
+          "icon": "Yi",
+          "tags": [
+            {
+              "text": "平台自研",
+              "color": "gold"
+            }
+          ],
+          "description": "平台自研部署",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅 / 尺寸",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1360x1024",
+                    "1024x1360",
+                    "1024x1280",
+                    "1280x1024",
+                    "1824x1024",
+                    "1024x1824",
+                    "2048x878",
+                    "2048x2048",
+                    "2304x1728",
+                    "1728x2304",
+                    "2752x1536",
+                    "1536x2752",
+                    "3136x1344",
+                    "2880x2880",
+                    "3264x2448",
+                    "2448x3264",
+                    "3840x2160",
+                    "2160x3840",
+                    "3808x1632"
+                  ],
+                  "default": "1824x1024",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "pixels",
+                  "enabled": true
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution",
+                  "enabled": true
+                },
+                {
+                  "name": "quality",
+                  "label": "图片质量",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "default": "auto",
+                  "pricing": true,
+                  "binding": "quality",
+                  "enabled": true
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 5,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount",
+                  "enabled": true
+                },
+                {
+                  "name": "transparentBackground",
+                  "label": "透明背景",
+                  "type": "boolean",
+                  "default": false,
+                  "pricing": true,
+                  "binding": "transparentBackground",
+                  "enabled": true
+                },
+                {
+                  "name": "outputFormat",
+                  "label": "输出格式",
+                  "type": "string",
+                  "values": [
+                    "png",
+                    "jpeg",
+                    "webp"
+                  ],
+                  "default": "png",
+                  "binding": "providerOptions.openai-image.output_format",
+                  "enabled": false
+                },
+                {
+                  "name": "outputCompression",
+                  "label": "压缩质量",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1,
+                  "binding": "providerOptions.openai-image.output_compression",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": true
+              },
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1824x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": true,
+                "values": [
+                  "auto",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": true,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": true,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": true
+              },
+              "maxOutputs": 5
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "yingce-image-2.6",
+              "cost": 0.0045
+            }
+          ]
+        },
+        {
+          "modelKey": "nano-banana-2.1",
+          "providerModelKey": "nano-banana-2.1",
+          "displayName": "Nano Banana",
+          "channelLabel": "Nano Banana 2.1",
+          "capability": "image",
+          "protocol": "gemini-image",
+          "icon": "NanoBanana",
+          "tags": [],
+          "description": "图像模型，面向提示词驱动的生成、编辑与视觉设计工作流",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "values": [
+                    "1:1",
+                    "4:3",
+                    "3:4",
+                    "16:9",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "default": "16:9",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "ratio"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount"
+                },
+                {
+                  "name": "seed",
+                  "label": "随机种子",
+                  "type": "integer",
+                  "binding": "providerOptions.gemini-image.seed",
+                  "enabled": false
+                },
+                {
+                  "name": "temperature",
+                  "label": "随机程度",
+                  "type": "number",
+                  "min": 0,
+                  "max": 2,
+                  "binding": "providerOptions.gemini-image.temperature",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "size": {
+                "parameter": "aspect_ratio",
+                "values": [
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "16:9",
+                  "9:16",
+                  "21:9"
+                ],
+                "default": "16:9",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": false,
+                "values": [],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": false,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": false,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": false
+              },
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "nano-banana-2.1",
+              "cost": 0.05
+            }
+          ]
+        },
+        {
+          "modelKey": "yingce-image-2.5",
+          "providerModelKey": "yingce-image-2.5",
+          "displayName": "Yingce",
+          "channelLabel": "Image 2.5",
+          "capability": "image",
+          "protocol": "openai-image",
+          "icon": "Yi",
+          "tags": [
+            {
+              "text": "平台自研",
+              "color": "gold"
+            }
+          ],
+          "description": "平台自研部署",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅 / 尺寸",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1360x1024",
+                    "1024x1360",
+                    "1024x1280",
+                    "1280x1024",
+                    "1824x1024",
+                    "1024x1824",
+                    "2048x878",
+                    "2048x2048",
+                    "2304x1728",
+                    "1728x2304",
+                    "2752x1536",
+                    "1536x2752",
+                    "3136x1344",
+                    "2880x2880",
+                    "3264x2448",
+                    "2448x3264",
+                    "3840x2160",
+                    "2160x3840",
+                    "3808x1632"
+                  ],
+                  "default": "1824x1024",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "pixels",
+                  "enabled": true
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution",
+                  "enabled": true
+                },
+                {
+                  "name": "quality",
+                  "label": "图片质量",
+                  "type": "string",
+                  "values": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "default": "auto",
+                  "pricing": true,
+                  "binding": "quality",
+                  "enabled": true
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 5,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount",
+                  "enabled": true
+                },
+                {
+                  "name": "transparentBackground",
+                  "label": "透明背景",
+                  "type": "boolean",
+                  "default": false,
+                  "pricing": true,
+                  "binding": "transparentBackground",
+                  "enabled": true
+                },
+                {
+                  "name": "outputFormat",
+                  "label": "输出格式",
+                  "type": "string",
+                  "values": [
+                    "png",
+                    "jpeg",
+                    "webp"
+                  ],
+                  "default": "png",
+                  "binding": "providerOptions.openai-image.output_format",
+                  "enabled": false
+                },
+                {
+                  "name": "outputCompression",
+                  "label": "压缩质量",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1,
+                  "binding": "providerOptions.openai-image.output_compression",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": true
+              },
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1824x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": true,
+                "values": [
+                  "auto",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": true,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": true,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": true
+              },
+              "maxOutputs": 5
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "yingce-image-2.5",
+              "cost": 0.004
+            }
+          ]
+        },
+        {
+          "modelKey": "nano-banana-pro",
+          "providerModelKey": "nano-banana-pro",
+          "displayName": "Nano Banana",
+          "channelLabel": "Nano Banana Pro",
+          "capability": "image",
+          "protocol": "gemini-image",
+          "icon": "NanoBanana",
+          "tags": [],
+          "description": "图像模型，面向提示词驱动的生成、编辑与视觉设计工作流",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "values": [
+                    "1:1",
+                    "4:3",
+                    "3:4",
+                    "16:9",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "default": "16:9",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "ratio"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount"
+                },
+                {
+                  "name": "seed",
+                  "label": "随机种子",
+                  "type": "integer",
+                  "binding": "providerOptions.gemini-image.seed",
+                  "enabled": false
+                },
+                {
+                  "name": "temperature",
+                  "label": "随机程度",
+                  "type": "number",
+                  "min": 0,
+                  "max": 2,
+                  "binding": "providerOptions.gemini-image.temperature",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "size": {
+                "parameter": "aspect_ratio",
+                "values": [
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "16:9",
+                  "9:16",
+                  "21:9"
+                ],
+                "default": "16:9",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": false,
+                "values": [],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": false,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": false,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": false
+              },
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "nano-banana-pro",
+              "cost": 0.05
+            }
+          ]
+        },
+        {
+          "modelKey": "nano-banana2",
+          "providerModelKey": "nano-banana2",
+          "displayName": "Nano Banana",
+          "channelLabel": "Nano Banana 2",
+          "capability": "image",
+          "protocol": "gemini-image",
+          "icon": "NanoBanana",
+          "tags": [],
+          "description": "图像模型，面向提示词驱动的生成、编辑与视觉设计工作流",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "values": [
+                    "1:1",
+                    "4:3",
+                    "3:4",
+                    "16:9",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "default": "16:9",
+                  "pricing": true,
+                  "binding": "aspectRatio",
+                  "encoding": "ratio"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k",
+                  "pricing": true,
+                  "binding": "resolution"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1,
+                  "pricing": true,
+                  "binding": "imageCount"
+                },
+                {
+                  "name": "seed",
+                  "label": "随机种子",
+                  "type": "integer",
+                  "binding": "providerOptions.gemini-image.seed",
+                  "enabled": false
+                },
+                {
+                  "name": "temperature",
+                  "label": "随机程度",
+                  "type": "number",
+                  "min": 0,
+                  "max": 2,
+                  "binding": "providerOptions.gemini-image.temperature",
+                  "enabled": false
+                }
+              ],
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "size": {
+                "parameter": "aspect_ratio",
+                "values": [
+                  "1:1",
+                  "4:3",
+                  "3:4",
+                  "16:9",
+                  "9:16",
+                  "21:9"
+                ],
+                "default": "16:9",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "quality": {
+                "supported": false,
+                "values": [],
+                "default": "auto"
+              },
+              "transparentBackground": {
+                "supported": false,
+                "default": false
+              },
+              "responseFormat": {
+                "supported": false,
+                "default": "auto"
+              },
+              "outputFormat": {
+                "supported": false
+              },
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {},
+              "billingMode": "fixed_request",
+              "providerModelKey": "nano-banana2",
+              "cost": 0.04
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "website": "https://api.yingce.tv/pricing",
+      "startsAt": "2026-10-20T16:29:07+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://api.yingce.tv"
+      },
+      "id": "yingce-guomo",
+      "name": "影策中转站 · 国模",
+      "tags": [
+        "official",
+        "domestic",
+        "text"
+      ],
+      "rank": 1,
+      "summary": "国模分组：DeepSeek、GLM 全部 3 个文本模型；创建令牌时请选择“国模”。",
+      "keyGuide": {
+        "url": "https://api.yingce.tv/console/token",
+        "steps": [
+          "登录影策中转站 https://api.yingce.tv，进入控制台的“API 令牌”页面。",
+          "创建一个独立 API Key（令牌），分组选择“国模”，用于 DeepSeek 和 GLM 文本模型。",
+          "复制该 Key，在“影策中转站 · 国模”渠道中填写；如启用模型限制，请勾选全部国模。",
+          "视频和生图需要另建“特惠分组”的 Key，并在“影策中转站 · 视频+生图”渠道中单独填写。",
+          "文本模型使用 OpenAI Chat Completions 协议，接口地址为 https://api.yingce.tv。",
+          "价格已计入“国模”分组 0.12 倍率，按每百万 Token 展示；实际计费以模型广场为准。"
+        ],
+        "promo": "国模请选择“国模”分组；输入、输出及缓存价格已计入该分组倍率。"
+      },
+      "models": [
+        {
+          "modelKey": "deepseek-v4-pro",
+          "providerModelKey": "deepseek-v4-pro",
+          "displayName": "deepseek-v4-pro",
+          "capability": "text",
+          "protocol": "chat-completion",
+          "channelLabel": "OpenAI Chat Completions",
+          "icon": "DeepSeek.Color",
+          "tags": [
+            {
+              "text": "国模",
+              "color": "green"
+            },
+            {
+              "text": "按 Token",
+              "color": "blue"
+            }
+          ],
+          "description": "国模分组（已计入 0.12 倍率）；每百万 Token：输入 ¥1.08、输出 ¥3.24、缓存输入 ¥0.036；实际计费以模型广场为准。",
+          "priceTiers": [
+            {
+              "billingMode": "token",
+              "inputPerMillion": 1.08,
+              "outputPerMillion": 3.24,
+              "cachedPerMillion": 0.036
+            }
+          ]
+        },
+        {
+          "modelKey": "deepseek-v4.1-flash-1017",
+          "providerModelKey": "deepseek-v4.1-flash-1017",
+          "displayName": "deepseek-v4.1-flash-1017",
+          "capability": "text",
+          "protocol": "chat-completion",
+          "channelLabel": "OpenAI Chat Completions",
+          "icon": "DeepSeek.Color",
+          "tags": [
+            {
+              "text": "国模",
+              "color": "green"
+            },
+            {
+              "text": "按 Token",
+              "color": "blue"
+            }
+          ],
+          "description": "国模分组（已计入 0.12 倍率）；每百万 Token：输入 ¥0.24、输出 ¥0.96、缓存输入 ¥0.0048；实际计费以模型广场为准。",
+          "priceTiers": [
+            {
+              "billingMode": "token",
+              "inputPerMillion": 0.24,
+              "outputPerMillion": 0.96,
+              "cachedPerMillion": 0.0048
+            }
+          ]
+        },
+        {
+          "modelKey": "glm-5.3-flash",
+          "providerModelKey": "glm-5.3-flash",
+          "displayName": "glm-5.3-flash",
+          "capability": "text",
+          "protocol": "chat-completion",
+          "channelLabel": "OpenAI Chat Completions",
+          "icon": "Zhipu.Color",
+          "tags": [
+            {
+              "text": "国模",
+              "color": "green"
+            },
+            {
+              "text": "按 Token",
+              "color": "blue"
+            }
+          ],
+          "description": "国模分组（已计入 0.12 倍率）；每百万 Token：输入 ¥0.096、输出 ¥0.336、缓存输入 ¥0.0276；实际计费以模型广场为准。",
+          "priceTiers": [
+            {
+              "billingMode": "token",
+              "inputPerMillion": 0.096,
+              "outputPerMillion": 0.336,
+              "cachedPerMillion": 0.0276
+            }
+          ]
+        }
+      ]
+    },
     {
       "id": "metaso",
       "name": "秘塔",
@@ -20,7 +3493,7 @@
       "website": "https://metaso.cn",
       "rank": 10,
       "startsAt": "2026-10-16T12:21:44+08:00",
-      "endsAt": "2027-10-16T12:21:44+08:00",
+      "permanent": true,
       "connection": {
         "baseUrl": "https://metaso.cn/api/minimax"
       },
@@ -128,6 +3601,2309 @@
               },
               "billingMode": "per_second",
               "cost": 0.18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yuxibox",
+      "name": "宇熙Box",
+      "tags": [
+        "video"
+      ],
+      "summary": "Wan3 / Seedance 视频中转；Seedance 使用 NewAPI Video Generations Channel 2，Wan3 使用 NewAPI Media Task Channel 1",
+      "website": "https://yuxibox.cn",
+      "rank": 20,
+      "startsAt": "2026-10-20T15:13:29+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://yuxibox.cn"
+      },
+      "keyGuide": {
+        "url": "https://yuxibox.cn",
+        "steps": [
+          "登录宇熙Box，获取 API Key 后填写到渠道配置",
+          "Seedance 模型使用 NewAPI Video Generations Channel 2；Wan3 模型使用 NewAPI Media Task Channel 1",
+          "default 分组：以上全部模型均可用",
+          "wan3 分组：wan3.0-video、wan3.0-video-prime（均同时支持 default）",
+          "sd官转 分组：seedance-2.0（官渠）（同时支持 default）",
+          "seedance 分组：Seedance 2.0 YX、2.5 YX、2.5 YX 按次、seedance2.5-yx-count"
+        ],
+        "promo": "实际计费以中转模型广场页面显示为准"
+      },
+      "models": [
+        {
+          "modelKey": "wan3.0-video",
+          "providerModelKey": "wan3.0-video",
+          "displayName": "wan3.0-video",
+          "channelLabel": "NewAPI Media Task Channel 1",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "wan3",
+              "color": "purple"
+            }
+          ],
+          "description": "480P：¥0.21/秒；720P：¥0.23/秒；1080P：¥0.27/秒；分组：default、wan3。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 0,
+                "maxVideos": 5,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 5,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 2,
+                "max": 30,
+                "step": 1,
+                "default": 6
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.21
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.23
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.27
+            }
+          ]
+        },
+        {
+          "modelKey": "wan3.0-video-prime",
+          "providerModelKey": "wan3.0-video-prime",
+          "displayName": "wan3.0-video-prime",
+          "channelLabel": "NewAPI Media Task Channel 1",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "wan3",
+              "color": "purple"
+            }
+          ],
+          "description": "480P：¥0.22/秒；720P：¥0.26/秒；1080P：¥0.30/秒；分组：default、wan3。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 0,
+                "maxVideos": 5,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 5,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 2,
+                "max": 30,
+                "step": 1,
+                "default": 6
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.22
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.26
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.3
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance-2.0（官渠）",
+          "providerModelKey": "seedance-2.0（官渠）",
+          "displayName": "seedance-2.0（官渠）",
+          "channelLabel": "NewAPI Video Generations Channel 2",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "sd官转",
+              "color": "purple"
+            }
+          ],
+          "description": "固定 720P：¥2.60/次；分组：default、sd官转。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-2",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 3,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 6
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "audio_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "fixed_request",
+              "cost": 2.6
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance-2.0（YX）",
+          "providerModelKey": "seedance-2.0（YX）",
+          "displayName": "seedance-2.0（YX）",
+          "channelLabel": "NewAPI Video Generations Channel 2",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "seedance",
+              "color": "purple"
+            }
+          ],
+          "description": "720P：¥0.25/秒；分组：default、seedance。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-2",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 3,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 1,
+                "max": 15,
+                "step": 1,
+                "default": 6
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.25
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance-2.5（YX）",
+          "providerModelKey": "seedance-2.5（YX）",
+          "displayName": "seedance-2.5（YX）",
+          "channelLabel": "NewAPI Video Generations Channel 2",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "seedance",
+              "color": "purple"
+            }
+          ],
+          "description": "720P：¥0.30/秒；分组：default、seedance。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-2",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 10,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 1,
+                "max": 15,
+                "step": 1,
+                "default": 6
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.3
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance-2.5（YX）-按次",
+          "providerModelKey": "seedance-2.5（YX）-按次",
+          "displayName": "seedance-2.5（YX）-按次",
+          "channelLabel": "NewAPI Video Generations Channel 2",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "seedance",
+              "color": "purple"
+            }
+          ],
+          "description": "固定 30 秒 / 720P：¥3.50/条；分组：default、seedance。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-2",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 10,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "enum",
+                "values": [
+                  30
+                ],
+                "default": 30
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p",
+                "videoSeconds": "30"
+              },
+              "billingMode": "fixed_request",
+              "cost": 3.5
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.5-yx-count",
+          "providerModelKey": "seedance2.5-yx-count",
+          "displayName": "seedance2.5-yx-count",
+          "channelLabel": "NewAPI Video Generations Channel 2",
+          "tags": [
+            {
+              "text": "default",
+              "color": "blue"
+            },
+            {
+              "text": "seedance",
+              "color": "purple"
+            }
+          ],
+          "description": "¥4.00/条；分组：default、seedance。实际计费以中转模型广场页面显示为准。",
+          "capability": "video",
+          "protocol": "newapi-channel-2",
+          "priceTiers": [
+            {
+              "billingMode": "fixed_request",
+              "cost": 4.0
+            }
+          ],
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 0,
+                "maxVideoDurationSeconds": 0,
+                "maxAudios": 10,
+                "maxAudioBytes": 0,
+                "maxAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 1,
+                "max": 15,
+                "step": 1,
+                "default": 6
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "wanyouyinli",
+      "name": "万有引力",
+      "tags": [
+        "video"
+      ],
+      "summary": "视频生成服务",
+      "website": "https://lxmone.xyz",
+      "rank": 30,
+      "startsAt": "2026-10-20T11:01:11+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://lxmone.xyz"
+      },
+      "keyGuide": {
+        "url": "https://lxmone.xyz",
+        "steps": [
+          "登录万有引力服务平台",
+          "获取 API Key 后填写到渠道配置"
+        ]
+      },
+      "models": [
+        {
+          "modelKey": "wan3.0-image-prime",
+          "providerModelKey": "wan3.0-image-prime",
+          "displayName": "wan3.0-image-prime",
+          "channelLabel": "NewAPI Media Task Channel 1",
+          "tags": [],
+          "description": "视频生成",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": true,
+                "default": false
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "extend",
+                "audio_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.2
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.24
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.28
+            }
+          ]
+        },
+        {
+          "modelKey": "wan3.0-video",
+          "providerModelKey": "wan3.0-video",
+          "displayName": "wan3.0-video",
+          "channelLabel": "NewAPI Media Task Channel 1",
+          "tags": [],
+          "description": "视频生成",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": true,
+                "default": false
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "extend",
+                "audio_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.21
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.23
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.27
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance2.5d",
+          "providerModelKey": "seedance2.5d",
+          "displayName": "seedance2.5d",
+          "channelLabel": "NewAPI Video Generations Channel 2",
+          "tags": [],
+          "description": "视频生成",
+          "capability": "video",
+          "protocol": "newapi-channel-2",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 52428800,
+                "maxVideoDurationSeconds": 15,
+                "maxAudios": 10,
+                "maxAudioBytes": 15728640,
+                "maxAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": true,
+                "default": false
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "extend",
+                "audio_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.6
+            }
+          ]
+        },
+        {
+          "modelKey": "kling-video-v4",
+          "providerModelKey": "kling-video-v4",
+          "displayName": "kling-video-v4",
+          "channelLabel": "NewAPI Media Task Channel 1",
+          "tags": [],
+          "description": "视频生成",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 15
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "defaultResolution": "720P",
+              "generateAudio": {
+                "supported": true,
+                "default": false
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "extend",
+                "audio_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.21
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.27
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delvesoul",
+      "name": "呆鹅兽（DelveSoul）",
+      "tags": [
+        "video",
+        "image"
+      ],
+      "rank": 40,
+      "startsAt": "2026-12-03T09:58:26+08:00",
+      "permanent": true,
+      "summary": "default 分组提供 8 个 Seedance 视频模型和 2 个 GPT Image 生图模型。",
+      "website": "https://www.delvesoul.com/pricing",
+      "connection": {
+        "baseUrl": "https://www.delvesoul.com"
+      },
+      "keyGuide": {
+        "url": "https://www.delvesoul.com/keys",
+        "steps": [
+          "登录呆鹅兽，在 API 令牌页面创建令牌，选择 default 分组。",
+          "将令牌填入此渠道。启用模型限制时，选中需要使用的推荐模型。",
+          "N17 按分辨率和生成秒数计费。参考素材使用公网 HTTPS 直链，并在提示词中逐一引用。",
+          "N16 按实际输出 Token 计费，是否输入参考视频对应不同单价。时长和素材数量沿用影策的 Seedance 预设。",
+          "N18 支持文生图和参考图编辑，1K、2K、4K 均为每张 ¥0.008。"
+        ]
+      },
+      "models": [
+        {
+          "modelKey": "Seedance2.0-fast-N17",
+          "providerModelKey": "Seedance2.0-fast-N17",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.0 Fast（N17）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "N17",
+              "color": "purple"
+            },
+            {
+              "text": "按秒计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按秒计费，按生成时长收费。\n输出时长：5–15秒（整数），默认5秒。\n分辨率：480p/720p，默认480p。\n画幅：16:9/9:16/1:1/4:3/3:4。\n参考素材：最多9张图片、3段视频、3段音频，合计最多12项。\n普通参考素材须在提示词中使用 @图1/@视频1/@音频1 按各类素材顺序逐一引用。\n素材使用公网HTTPS文件直链；参考音频和视频累计时长分别不超过15秒。",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 5,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "480p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.1
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.15
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.0-mini-N17",
+          "providerModelKey": "Seedance2.0-mini-N17",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.0 Mini（N17）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "N17",
+              "color": "purple"
+            },
+            {
+              "text": "按秒计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按秒计费，按生成时长收费。\n输出时长：5–15秒（整数），默认5秒。\n分辨率：480p/720p，默认480p。\n画幅：16:9/9:16/1:1/4:3/3:4。\n参考素材：最多9张图片、3段视频、3段音频，合计最多12项。\n普通参考素材须在提示词中使用 @图1/@视频1/@音频1 按各类素材顺序逐一引用。\n素材使用公网HTTPS文件直链；参考音频和视频累计时长分别不超过15秒。",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 5,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "480p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.06
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.104
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.0-N17",
+          "providerModelKey": "Seedance2.0-N17",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.0（N17）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "N17",
+              "color": "purple"
+            },
+            {
+              "text": "按秒计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按生成时长计费。4–15秒，整数，默认5秒。480p/720p/1080p/4k，默认480p。画幅支持16:9、9:16、1:1、4:3、3:4、21:9、Auto。最多9图、3视频、3音频，合计12项。素材须为公网HTTPS直链，按各类顺序用@图1、@视频1、@音频1逐一引用。参考音频、视频各累计≤15秒。首尾帧须成对提交，画幅选Auto，不可混用普通参考素材。",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9",
+                "auto"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p",
+                "4k"
+              ],
+              "defaultResolution": "480p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.143
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.26
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.78
+            },
+            {
+              "selector": {
+                "vquality": "4k"
+              },
+              "billingMode": "per_second",
+              "cost": 1.82
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.5-flash-N17",
+          "providerModelKey": "Seedance2.5-flash-N17",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.5 Flash（N17）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "N17",
+              "color": "purple"
+            },
+            {
+              "text": "按秒计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按秒计费，按生成时长收费。\n输出时长：4–30秒（整数），默认5秒。\n分辨率：480p / 720p，默认480p。\n画幅：16:9 / 9:16 / 1:1 / 4:3 / 3:4。\n参考素材：最多10张图片、5段视频、5段音频，合计最多20项。\n普通参考素材须在提示词中使用 @图1 / @视频1 / @音频1 按各类素材顺序逐一引用。\n提示词最多10000字，素材使用公网HTTPS文件直链。",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 10000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maxVideos": 5,
+                "maxVideoBytes": 209715200,
+                "maxAudios": 5,
+                "maxAudioBytes": 15728640
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "480p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.15
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.3
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.5-N17",
+          "providerModelKey": "Seedance2.5-N17",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.5（N17）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "N17",
+              "color": "purple"
+            },
+            {
+              "text": "按秒计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按生成时长计费。4–30秒，整数，默认5秒。480p/720p/1080p，默认480p。画幅支持16:9、9:16、1:1、4:3、3:4、21:9。最多30图、10视频、10音频，合计50项。提示词最多10000字。素材须为公网HTTPS直链，按各类顺序用@图1、@视频1、@音频1逐一引用。参考视频单段1.8–30秒，音频单段2–30秒，视频、音频各累计≤30秒。",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 10000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 30,
+                "maxAudios": 10,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 30
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p"
+              ],
+              "defaultResolution": "480p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.3
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.45
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.8
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.0-mini-N16",
+          "providerModelKey": "Seedance2.0-mini-N16",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.0 Mini（N16）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "3.2折",
+              "color": "green"
+            }
+          ],
+          "description": "一秒低至 ¥0.0707 | 官方满血满参",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "adaptive",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 7.36
+            },
+            {
+              "selector": {
+                "vquality": "480p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 4.48
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 7.36
+            },
+            {
+              "selector": {
+                "vquality": "720p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 4.48
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.0-N16",
+          "providerModelKey": "Seedance2.0-N16",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.0（N16）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "6.8折",
+              "color": "green"
+            }
+          ],
+          "description": "一秒低至 ¥0.3003 | 官方满血满参",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "adaptive",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 31.28
+            },
+            {
+              "selector": {
+                "vquality": "480p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 19.04
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 31.28
+            },
+            {
+              "selector": {
+                "vquality": "720p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 19.04
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 34.68
+            },
+            {
+              "selector": {
+                "vquality": "1080p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 21.08
+            }
+          ]
+        },
+        {
+          "modelKey": "Seedance2.5-N16",
+          "providerModelKey": "Seedance2.5-N16",
+          "displayName": "呆鹅兽",
+          "capability": "video",
+          "protocol": "newapi-channel-1",
+          "channelLabel": "Seedance2.5（N16）",
+          "icon": "Jimeng",
+          "tags": [
+            {
+              "text": "视频",
+              "color": "blue"
+            },
+            {
+              "text": "6.8折",
+              "color": "green"
+            }
+          ],
+          "description": "一秒低至 ¥0.4570 | 官方满血满参",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 30,
+                "maxAudios": 10,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 30
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "defaultRatio": "adaptive",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": false,
+                "default": false
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 47.6
+            },
+            {
+              "selector": {
+                "vquality": "480p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 28.56
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 47.6
+            },
+            {
+              "selector": {
+                "vquality": "720p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 28.56
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 52.36
+            },
+            {
+              "selector": {
+                "vquality": "1080p",
+                "operation": "video_to_video"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 31.28
+            }
+          ]
+        },
+        {
+          "modelKey": "gpt-image-2.5-N18",
+          "providerModelKey": "gpt-image-2.5-N18",
+          "displayName": "呆鹅兽",
+          "capability": "image",
+          "protocol": "openai-image",
+          "channelLabel": "GPT Image 2.5（N18）",
+          "icon": "OpenAI",
+          "tags": [
+            {
+              "text": "图片",
+              "color": "green"
+            },
+            {
+              "text": "N18",
+              "color": "purple"
+            },
+            {
+              "text": "按张计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按张计费，每张¥0.008，1K / 2K / 4K同价。支持文生图和参考图编辑。画布默认单张PNG输出；实际像素尺寸及其他输出格式以接口能力为准。",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1024x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 1,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "fixed_request",
+              "cost": 0.008
+            }
+          ]
+        },
+        {
+          "modelKey": "gpt-image-2.6-N18",
+          "providerModelKey": "gpt-image-2.6-N18",
+          "displayName": "呆鹅兽",
+          "capability": "image",
+          "protocol": "openai-image",
+          "channelLabel": "GPT Image 2.6（N18）",
+          "icon": "OpenAI",
+          "tags": [
+            {
+              "text": "图片",
+              "color": "green"
+            },
+            {
+              "text": "N18",
+              "color": "purple"
+            },
+            {
+              "text": "按张计费",
+              "color": "gold"
+            }
+          ],
+          "description": "按张计费，每张¥0.008，1K / 2K / 4K同价。支持文生图和参考图编辑。画布默认单张PNG输出；实际像素尺寸及其他输出格式以接口能力为准。",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "auto",
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536",
+                  "1360x1024",
+                  "1024x1360",
+                  "1024x1280",
+                  "1280x1024",
+                  "1824x1024",
+                  "1024x1824",
+                  "2048x878",
+                  "2048x2048",
+                  "2304x1728",
+                  "1728x2304",
+                  "2752x1536",
+                  "1536x2752",
+                  "3136x1344",
+                  "2880x2880",
+                  "3264x2448",
+                  "2448x3264",
+                  "3840x2160",
+                  "2160x3840",
+                  "3808x1632"
+                ],
+                "default": "1024x1024",
+                "allowCustom": false,
+                "presets": [
+                  {
+                    "tier": "1k",
+                    "ratio": "1:1",
+                    "size": "1024x1024",
+                    "width": 1024,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:2",
+                    "size": "1536x1024",
+                    "width": 1536,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "2:3",
+                    "size": "1024x1536",
+                    "width": 1024,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:3",
+                    "size": "1360x1024",
+                    "width": 1360,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "3:4",
+                    "size": "1024x1360",
+                    "width": 1024,
+                    "height": 1360
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "4:5",
+                    "size": "1024x1280",
+                    "width": 1024,
+                    "height": 1280
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "5:4",
+                    "size": "1280x1024",
+                    "width": 1280,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "16:9",
+                    "size": "1824x1024",
+                    "width": 1824,
+                    "height": 1024
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "9:16",
+                    "size": "1024x1824",
+                    "width": 1024,
+                    "height": 1824
+                  },
+                  {
+                    "tier": "1k",
+                    "ratio": "21:9",
+                    "size": "2048x878",
+                    "width": 2048,
+                    "height": 878
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "1:1",
+                    "size": "2048x2048",
+                    "width": 2048,
+                    "height": 2048
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "4:3",
+                    "size": "2304x1728",
+                    "width": 2304,
+                    "height": 1728
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "3:4",
+                    "size": "1728x2304",
+                    "width": 1728,
+                    "height": 2304
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "16:9",
+                    "size": "2752x1536",
+                    "width": 2752,
+                    "height": 1536
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "9:16",
+                    "size": "1536x2752",
+                    "width": 1536,
+                    "height": 2752
+                  },
+                  {
+                    "tier": "2k",
+                    "ratio": "21:9",
+                    "size": "3136x1344",
+                    "width": 3136,
+                    "height": 1344
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "1:1",
+                    "size": "2880x2880",
+                    "width": 2880,
+                    "height": 2880
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "4:3",
+                    "size": "3264x2448",
+                    "width": 3264,
+                    "height": 2448
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "3:4",
+                    "size": "2448x3264",
+                    "width": 2448,
+                    "height": 3264
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "16:9",
+                    "size": "3840x2160",
+                    "width": 3840,
+                    "height": 2160
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "9:16",
+                    "size": "2160x3840",
+                    "width": 2160,
+                    "height": 3840
+                  },
+                  {
+                    "tier": "4k",
+                    "ratio": "21:9",
+                    "size": "3808x1632",
+                    "width": 3808,
+                    "height": 1632
+                  }
+                ]
+              },
+              "resolution": {
+                "supported": true,
+                "values": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "default": "1k"
+              },
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 1,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "fixed_request",
+              "cost": 0.008
             }
           ]
         }

@@ -379,7 +379,7 @@ class ProductionConfigTests(unittest.TestCase):
                 self.check_config(config, self.project, False, "malformed-database-url")
 
     def test_schema_status_gate_requires_separate_old_database_upgrade(self):
-        fused = {"current": 129, "expected": 129, "yingceCurrent": 7, "yingceExpected": 7, "ready": True}
+        fused = {"current": 130, "expected": 130, "yingceCurrent": 8, "yingceExpected": 8, "ready": True}
         cases = [
             ("empty-database", {**fused, "current": 0, "yingceCurrent": 0, "ready": False}, True),
             ("ready-fused-database", fused, True),

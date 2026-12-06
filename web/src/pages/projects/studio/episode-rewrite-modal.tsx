@@ -4,7 +4,7 @@ import { App, Button } from "antd";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { dramaKeys } from "@/lib/drama/drama-query-keys";
-import { dramaChoiceKey } from "@/lib/drama/model-choice";
+import { dramaChoiceKey, dramaTextModelFor } from "@/lib/drama/model-choice";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { getDramaEpisode, rewriteDramaEpisode, type DramaEpisodeRow, type DramaRewriteStep, type DramaSettings, type RewriteDramaEpisodeInput } from "@/services/api/drama";
 import { ApiError } from "@/services/api/request";
@@ -14,8 +14,7 @@ import { PromptSkillField } from "../prompt-skill";
 export type EpisodeRewriteTarget = { episode: DramaEpisodeRow; scope: RewriteDramaEpisodeInput["scope"] };
 
 function defaultStep(settings: DramaSettings, step: "script" | "prompt"): DramaRewriteStep {
-    const override = settings.models[step === "script" ? "scriptText" : "promptText"];
-    return { model: override && dramaChoiceKey(override) ? override : settings.models.text, skill: settings[step === "script" ? "scriptSkill" : "promptSkill"] };
+    return { model: dramaTextModelFor(settings.models, step === "script" ? "scriptText" : "promptText"), skill: settings[step === "script" ? "scriptSkill" : "promptSkill"] };
 }
 
 function RewriteStepFields({ step, value, onChange, disabled }: { step: "script" | "prompt"; value: DramaRewriteStep; onChange: (value: DramaRewriteStep) => void; disabled: boolean }) {

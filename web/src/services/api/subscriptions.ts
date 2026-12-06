@@ -234,7 +234,7 @@ export function getMySubscription(signal?: AbortSignal) {
     return http.get<MySubscriptionSummary>("/subscriptions/me", { signal });
 }
 
-export function createSubscriptionOrder(input: { planSpecId: string; providerId?: string; idempotencyKey: string }) {
+export function createSubscriptionOrder(input: { planSpecId: string; providerId?: string; method?: string; idempotencyKey: string }) {
     return http.post<SubscriptionOrderResult>("/subscription-orders", input, { timeout: 30_000 });
 }
 
@@ -260,11 +260,7 @@ export function createAdminSubscriptionPlan(input: SubscriptionPlanInput) {
 }
 
 export function updateAdminSubscriptionPlan(id: string, input: SubscriptionPlanInput, migration?: PlanMigrationInput) {
-    return http.patch<{ plan: SubscriptionPlanView }>(
-        `/admin/subscription-plans/${encodeURIComponent(id)}`,
-        migration ? { ...input, migration } : input,
-        { timeout: 30_000 },
-    );
+    return http.patch<{ plan: SubscriptionPlanView }>(`/admin/subscription-plans/${encodeURIComponent(id)}`, migration ? { ...input, migration } : input, { timeout: 30_000 });
 }
 
 export function deleteAdminSubscriptionPlan(id: string) {
@@ -276,8 +272,5 @@ export function migrateAdminSubscriptionPlan(id: string, input: PlanMigrationInp
 }
 
 export function listAdminSubscriptionPlanSubscribers(id: string, params: { page?: number; pageSize?: number } = {}) {
-    return http.get<{ subscribers: AdminSubscriptionSubscriber[]; total: number; page: number; pageSize: number }>(
-        `/admin/subscription-plans/${encodeURIComponent(id)}/subscribers`,
-        { params: compactApiParams(params) },
-    );
+    return http.get<{ subscribers: AdminSubscriptionSubscriber[]; total: number; page: number; pageSize: number }>(`/admin/subscription-plans/${encodeURIComponent(id)}/subscribers`, { params: compactApiParams(params) });
 }

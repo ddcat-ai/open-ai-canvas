@@ -3,6 +3,11 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Coins, CreditCard, Gem, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { MembershipSchedule, membershipQueryKey, refreshMembershipAccess, useMembershipBoundary } from "@/components/payment/membership";
+import { MembershipCard } from "./workspace-wallet-topup";
+import { getMembership } from "@/services/api/membership";
 import { usePaymentOrderFlow } from "@/components/payment/use-payment-order-flow";
 import { WalletHistoryRow } from "./workspace-wallet-history-row";
 import { SubscriptionPlansTab } from "./workspace-wallet-plans-tab";
@@ -26,6 +31,7 @@ import { useUserStore } from "@/stores/use-user-store";
 type WalletModalTab = NonNullable<WorkspaceWalletOpenDetail["tab"]>;
 
 export function WorkspaceWalletHost() {
+    useMembershipBoundary();
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const loggedIn = useUserStore((state) => Boolean(state.user));
     const { pathname, search } = useLocation();
@@ -124,6 +130,8 @@ export function WorkspaceWalletModal({
     autoPlanCheckout?: boolean;
     standalone?: boolean;
 }) {
+    const queryClient = useQueryClient();
+    const { t } = useTranslation();
     const { message } = App.useApp();
     const { data: billingCopy } = useBillingCopy();
     const { data: customTopup } = useCustomTopupConfig();
@@ -154,9 +162,14 @@ export function WorkspaceWalletModal({
 
     const storageUsage = useAccountFileStorageUsage(Boolean(user) && open);
     const storageMeter = useMemo(() => accountStorageMeter(storageUsage.data), [storageUsage.data]);
-    const creditProducts = useMemo(() => products.filter((item) => item.kind !== "storage"), [products]);
+    const creditProducts = useMemo(() => products.filter((item) => item.kind === "credits"), [products]);
+    const membershipProducts = useMemo(() => products.filter((item) => item.kind === "membership").sort((a, b) => (a.membershipDays ?? a.sortOrder) - (b.membershipDays ?? b.sortOrder)), [products]);
+    const membershipEnd = useUserStore((state) => state.userGroup?.membershipEndsAt);
+    const membership = useQuery({ queryKey: [...membershipQueryKey, user?.id], queryFn: getMembership, enabled: open && (Boolean(membershipEnd) || membershipProducts.length > 0) });
     const storageProducts = useMemo(() => products.filter((item) => item.kind === "storage"), [products]);
     const selectedProduct = useMemo(() => products.find((item) => item.id === selectedProductId), [products, selectedProductId]);
+    const selectedMembership = !customSelected && selectedProduct?.kind === "membership" ? selectedProduct : undefined;
+    const membershipUnavailable = Boolean(selectedMembership && (!membership.data?.salesEnabled || membership.error));
     const paymentOptions = useMemo(() => paymentOptionsFromProviders(providers), [providers]);
     const selectedProvider = useMemo(() => paymentOptions.find((item) => item.key === selectedProviderId), [paymentOptions, selectedProviderId]);
 
@@ -243,6 +256,10 @@ export function WorkspaceWalletModal({
 
     const payment = usePaymentOrderFlow({
         onGranted: async (order) => {
+            if (order.productKind === "membership") {
+                await Promise.all([announceWalletUpdated(), membership.refetch({ throwOnError: true }), refreshMembershipAccess(), queryClient.invalidateQueries({ queryKey: ["drama-models"] })]);
+                return;
+            }
             if (order.productKind === "storage") await storageUsage.refetch();
             await announceWalletUpdated();
         },
@@ -250,7 +267,7 @@ export function WorkspaceWalletModal({
 
     useEffect(() => {
         payment.resetIdempotency();
-    }, [selectedProductId, selectedProviderId, customSelected, customCredits]);
+    }, [selectedProductId, selectedProviderId, selectedMembership?.updatedAt, customSelected, customCredits]);
 
     useEffect(() => {
         if (!open || !pendingPaymentOrderId) return;
@@ -299,11 +316,15 @@ export function WorkspaceWalletModal({
             message.error("该充值商品当前不可购买，请刷新后重试");
             return;
         }
+        if (membershipUnavailable) {
+            message.error(membership.error?.message || t("membership.empty"));
+            return;
+        }
         if (!charge) {
             message.error("当前商品无法通过该支付方式结算，请选择其他支付方式");
             return;
         }
-        await payment.start(customSelected ? { customCredits: customCreditsNumber } : { productId: selectedProduct!.id }, selectedProvider.providerId, selectedProvider.method);
+        await payment.start(customSelected ? { customCredits: customCreditsNumber } : { productId: selectedProduct!.id, membershipVersion: selectedMembership?.updatedAt }, selectedProvider.providerId, selectedProvider.method);
     };
 
     const account = wallet?.account;
@@ -521,9 +542,29 @@ export function WorkspaceWalletModal({
                         </div>
                         <CreditCard />
                     </div>
+                    {membershipProducts.length || membership.data?.periods.length || membership.error ? (
+                        <section data-topup-kind="membership" className="wallet-topup-group is-membership" aria-label={t("membership.group")}>
+                            <h3>{t("membership.group")}</h3>
+                            <p>{t("membership.description")}</p>
+                            <div className="wallet-topup-grid">
+                                {membershipProducts.map((product) => (
+                                    <MembershipCard
+                                        key={product.id}
+                                        product={product}
+                                        selected={selectedMembership?.id === product.id}
+                                        onSelect={() => {
+                                            setCustomSelected(false);
+                                            setSelectedProductId(product.id);
+                                        }}
+                                    />
+                                ))}
+                            </div>
+                            {membership.error ? <p role="alert">{membership.error.message}</p> : membership.data && <MembershipSchedule state={membership.data} selected={selectedMembership} />}
+                        </section>
+                    ) : null}
                     {paymentsLoading ? (
                         <Skeleton active paragraph={{ rows: 4 }} />
-                    ) : providers.length && (creditProducts.length || customTopup?.enabled) ? (
+                    ) : providers.length && (creditProducts.length || membershipProducts.length || customTopup?.enabled) ? (
                         <div className="wallet-billing-c-grid">
                             <div className="wallet-billing-c-left">
                                 <div className="wallet-plan-options" role="radiogroup" aria-label="充值档位">
@@ -591,7 +632,7 @@ export function WorkspaceWalletModal({
                                 </div>
                                 <div className="wallet-plan-summary-row">
                                     <span>有效期</span>
-                                    <b>365 天</b>
+                                    <b>{selectedMembership ? t("membership.duration", { days: selectedMembership.membershipDays }) : "365 天"}</b>
                                 </div>
                                 <div className="wallet-plan-summary-total">
                                     <span>应付</span>
@@ -613,8 +654,15 @@ export function WorkspaceWalletModal({
                                         </button>
                                     ))}
                                 </div>
-                                <Button type="primary" size="large" block loading={payment.creating} disabled={!selectedProvider || !charge || (customSelected ? !customValid : !selectedProduct?.canPurchase)} onClick={() => void startPayment()}>
-                                    立即充值
+                                <Button
+                                    type="primary"
+                                    size="large"
+                                    block
+                                    loading={payment.creating}
+                                    disabled={!selectedProvider || !charge || membershipUnavailable || (customSelected ? !customValid : !selectedProduct?.canPurchase)}
+                                    onClick={() => void startPayment()}
+                                >
+                                    {selectedMembership ? t("account.wallet.topup.payNow") : "立即充值"}
                                 </Button>
                                 <p className="wallet-plan-summary-safe">{billingCopy?.securityNote || "微信 / 支付宝安全支付"}</p>
                                 {billingCopy?.highlightNote ? <div className="wallet-plan-summary-highlight">{billingCopy.highlightNote}</div> : null}

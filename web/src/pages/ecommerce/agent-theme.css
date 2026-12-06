@@ -6,7 +6,20 @@
    - 小号数字（队列角标、参考数、已选数、图层数）：强调色底 + 主题对应的反差字色，11px / 700 / 等宽数字。
    - 本文件是这些组件外观的唯一来源；workspace.css / studio.css 里被替代的旧规则已删除。
    ========================================================================== */
-:is(.ecommerce-page, .flylep-popover, .commerce-market-layer, .commerce-queue-popover, .commerce-style-picker-root, .commerce-confirm-modal, .commerce-hint, .commerce-reference-preview-popover, .commerce-tool-tip) {
+:is(
+    .ecommerce-page,
+    .flylep-popover,
+    .commerce-market-layer,
+    .commerce-market-modal,
+    .ecs-material-modal,
+    .commerce-material-picker,
+    .commerce-queue-popover,
+    .commerce-style-picker-root,
+    .commerce-confirm-modal,
+    .commerce-hint,
+    .commerce-reference-preview-popover,
+    .commerce-tool-tip
+) {
     --cm-accent: #2a6df4;
     --cm-accent-ink: #ffffff;
     --cm-accent-soft: color-mix(in srgb, var(--cm-accent) 12%, transparent);
@@ -30,7 +43,21 @@
     --cm-pop-shadow: 0 18px 48px -18px rgba(15, 23, 42, 0.26);
     --cm-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
-html.dark :is(.ecommerce-page, .flylep-popover, .commerce-market-layer, .commerce-queue-popover, .commerce-style-picker-root, .commerce-confirm-modal, .commerce-hint, .commerce-reference-preview-popover, .commerce-tool-tip) {
+html.dark
+    :is(
+        .ecommerce-page,
+        .flylep-popover,
+        .commerce-market-layer,
+        .commerce-market-modal,
+        .ecs-material-modal,
+        .commerce-material-picker,
+        .commerce-queue-popover,
+        .commerce-style-picker-root,
+        .commerce-confirm-modal,
+        .commerce-hint,
+        .commerce-reference-preview-popover,
+        .commerce-tool-tip
+    ) {
     --cm-accent: #5aa5ff;
     --cm-accent-ink: #0b1220;
     --cm-accent-soft: color-mix(in srgb, var(--cm-accent) 16%, transparent);

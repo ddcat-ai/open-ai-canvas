@@ -2908,6 +2908,16 @@ summary.agent-tool-step:hover {
     cursor: grabbing;
 }
 
+@media (max-width: 767px) {
+    .canvas-agent-launcher .canvas-agent-launcher-label {
+        display: none;
+    }
+    body:has(.canvas-main-toolbar .canvas-toolbar-more-menu, .canvas-main-toolbar .aceternity-floating-panel, .canvas-context-panel, .canvas-entry-stage, .canvas-zoom-menu, .canvas-workspace-corner.is-expanded)
+        :is(.canvas-agent-launcher, .canvas-agent-launcher-toggle) {
+        visibility: hidden;
+    }
+}
+
 .canvas-agent-launcher > .fluid-orb {
     position: absolute;
     top: 50%;

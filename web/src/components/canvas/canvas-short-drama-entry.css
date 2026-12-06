@@ -399,6 +399,20 @@
     }
 }
 
+@media (max-width: 767px) {
+    .canvas-entry-stage {
+        top: var(--space-16);
+        bottom: calc(var(--space-16) * 2 + var(--space-8));
+        padding: var(--space-2);
+    }
+    .canvas-main-with-workspace:has(.canvas-workspace-corner) .canvas-entry-stage {
+        left: var(--canvas-workspace-inset);
+    }
+    .canvas-entry-shell > * {
+        flex-shrink: 0;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .canvas-entry-ripple > span,
     .canvas-entry-click-ripple {

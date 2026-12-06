@@ -4,12 +4,14 @@ import { AGENT_DOCK_DEFAULT_WIDTH, clampAgentDockWidth } from "@/lib/canvas/agen
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
+const visibleViewport = () => ({ top: window.visualViewport?.offsetTop ?? 0, height: window.visualViewport?.height ?? window.innerHeight });
 
 /** 停靠时只能拖左边缘调宽；浮动时可移动和从左上三个方向调整大小。 */
 type PanelGesture = AgentPanelGesture | "dock";
 
 export function useAgentPanelLayout(dock: { active: boolean; width: number } = { active: false, width: AGENT_DOCK_DEFAULT_WIDTH }) {
     const [compact, setCompact] = useState(() => window.innerWidth < 640);
+    const [visible, setVisible] = useState(visibleViewport);
     const [layout, setLayout] = useState(() => {
         try {
             return restoreAgentPanelLayout(localStorage.getItem(AGENT_PANEL_LAYOUT_KEY), viewport());
@@ -24,10 +26,18 @@ export function useAgentPanelLayout(dock: { active: boolean; width: number } = {
     useEffect(() => {
         const resize = () => {
             setCompact(window.innerWidth < 640);
+            setVisible(visibleViewport());
             if (window.innerWidth >= 640) setLayout((current) => clampAgentPanelLayout(current, viewport()));
         };
         window.addEventListener("resize", resize);
-        return () => window.removeEventListener("resize", resize);
+        const visual = window.visualViewport;
+        visual?.addEventListener("resize", resize);
+        visual?.addEventListener("scroll", resize);
+        return () => {
+            window.removeEventListener("resize", resize);
+            visual?.removeEventListener("resize", resize);
+            visual?.removeEventListener("scroll", resize);
+        };
     }, []);
 
     useEffect(() => {
@@ -87,12 +97,20 @@ export function useAgentPanelLayout(dock: { active: boolean; width: number } = {
         setLayout((current) => changeAgentPanelLayout(current, kind, event.key === "ArrowLeft" ? -delta : event.key === "ArrowRight" ? delta : 0, event.key === "ArrowUp" ? -delta : event.key === "ArrowDown" ? delta : 0, viewport()));
     };
 
-    const style: CSSProperties = compact ? { left: 0, top: 8, width: "100%", height: "calc(100dvh - 8px)" } : dock.active ? { top: 0, right: 0, width: dock.width, height: "100dvh" } : layout;
+    const style: CSSProperties = compact ? { left: 0, top: visible.top + 8, width: "100%", height: Math.max(0, visible.height - 8) } : dock.active ? { top: 0, right: 0, width: dock.width, height: "100dvh" } : layout;
 
     return {
         style,
         reset: () => (dock.active ? setDockWidth(AGENT_DOCK_DEFAULT_WIDTH) : setLayout(defaultAgentPanelLayout(viewport()))),
         onResizeKeyDown,
-        pointerHandlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: () => { gestureRef.current = null; } },
+        pointerHandlers: {
+            onPointerDown,
+            onPointerMove,
+            onPointerUp,
+            onPointerCancel: onPointerUp,
+            onLostPointerCapture: () => {
+                gestureRef.current = null;
+            },
+        },
     };
 }

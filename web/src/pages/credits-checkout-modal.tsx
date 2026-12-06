@@ -6,8 +6,9 @@ import { Link } from "react-router";
 import { PaymentBrandIcon } from "@/components/payment-brand-icons";
 import { PaymentCheckoutCode } from "@/components/payment-checkout-code";
 import { AppModal } from "@/components/ui/product/app-modal";
+import { paymentOptionsFromProviders, type PaymentOption } from "@/lib/payment-options";
 import { paymentProviderLabel } from "@/lib/payment-provider-label";
-import { closePaymentOrder, createPaymentOrder, formatPaymentAmount, listPaymentProviders, queryPaymentOrder, type PaymentOrder, type PaymentProvider } from "@/services/api/payments";
+import { closePaymentOrder, createPaymentOrder, formatPaymentAmount, listPaymentProviders, queryPaymentOrder, type PaymentOrder } from "@/services/api/payments";
 import { createSubscriptionOrder } from "@/services/api/subscriptions";
 import "./credits-checkout-modal.css";
 
@@ -15,9 +16,9 @@ export type CreditsCheckoutTarget = { kind: "product"; id: string; title: string
 
 export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: CreditsCheckoutTarget | null; onClose: () => void; onSuccess: () => void }) {
     const { message } = App.useApp();
-    const [providers, setProviders] = useState<PaymentProvider[]>([]);
+    const [providers, setProviders] = useState<PaymentOption[]>([]);
     const [providersLoading, setProvidersLoading] = useState(false);
-    const [providerId, setProviderId] = useState("");
+    const [optionKey, setOptionKey] = useState("");
     const [order, setOrder] = useState<PaymentOrder | null>(null);
     const [creating, setCreating] = useState(false);
     const [querying, setQuerying] = useState(false);
@@ -30,16 +31,16 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
         if (!target) return;
         let cancelled = false;
         setProvidersLoading(true);
-        setProviderId("");
+        setOptionKey("");
         setOrder(null);
         setError("");
         createGuard.current = "";
         listPaymentProviders()
             .then((result) => {
                 if (cancelled) return;
-                const available = result.providers.filter((provider) => provider.enabled && provider.pluginEnabled && provider.configured);
+                const available = paymentOptionsFromProviders(result.providers.filter((provider) => provider.enabled && provider.pluginEnabled && provider.configured));
                 setProviders(available);
-                setProviderId(available[0]?.id || "");
+                setOptionKey(available[0]?.key || "");
                 if (available.length === 0) setError("当前没有可用的支付方式，请联系管理员。");
             })
             .catch((reason) => {
@@ -53,10 +54,13 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
         };
     }, [target]);
 
+    const selectedProvider = providers.find((option) => option.key === optionKey);
     useEffect(() => {
-        if (!target || !providerId) return;
-        if (order && order.providerId === providerId && !["closed", "create_failed"].includes(order.status)) return;
-        const guardKey = `${target.kind}:${target.id}:${providerId}`;
+        if (!target || !selectedProvider) return;
+        const { providerId, method } = selectedProvider;
+        const sameOption = order?.providerId === providerId && (!method || order.paymentMethod === method);
+        if (order && sameOption && !["closed", "create_failed"].includes(order.status)) return;
+        const guardKey = `${target.kind}:${target.id}:${optionKey}`;
         if (createGuard.current === guardKey || creatingRef.current) return;
         createGuard.current = guardKey;
         creatingRef.current = true;
@@ -65,12 +69,12 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
         let cancelled = false;
         void (async () => {
             try {
-                if (order && order.providerId !== providerId && order.status !== "credited") {
+                if (order && !sameOption && order.status !== "credited") {
                     await closePaymentOrder(order.id).catch(() => undefined);
                 }
                 const idempotencyKey = `credits-market:${crypto.randomUUID()}`;
                 if (target.kind === "plan") {
-                    const result = await createSubscriptionOrder({ planSpecId: target.id, providerId, idempotencyKey });
+                    const result = await createSubscriptionOrder({ planSpecId: target.id, providerId, method, idempotencyKey });
                     if (cancelled) return;
                     if (result.orderKind === "free") {
                         message.success("套餐已开通");
@@ -84,7 +88,7 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
                         }
                     }
                 } else {
-                    const result = await createPaymentOrder({ productId: target.id, providerId, idempotencyKey });
+                    const result = await createPaymentOrder({ productId: target.id, providerId, method, idempotencyKey });
                     if (cancelled) return;
                     setOrder(result.order);
                     if (result.order.checkout.mode === "redirect" && result.order.checkout.url) {
@@ -102,7 +106,7 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
         return () => {
             cancelled = true;
         };
-    }, [message, onSuccess, order, providerId, target]);
+    }, [message, onSuccess, order, optionKey, selectedProvider, target]);
 
     useEffect(() => {
         if (!order || !["created", "pending", "closing"].includes(order.status)) return;
@@ -126,8 +130,7 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
         return () => window.clearInterval(interval);
     }, [order?.id]);
 
-    const selectedProvider = providers.find((provider) => provider.id === providerId);
-    const amountFen = order?.amountFen ?? target?.amountFen ?? 0;
+    const amountFen = (order?.chargeCurrency ? order.chargeAmountFen : order?.amountFen) ?? target?.amountFen ?? 0;
     const expiresIn = order && order.expiresAt ? Math.max(0, Math.floor((new Date(order.expiresAt).getTime() - now) / 1_000)) : 0;
 
     const close = () => {
@@ -168,8 +171,9 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
                 </header>
                 <div className="credits-checkout-amount">
                     <span>支付金额</span>
-                    <strong>{formatPaymentAmount(amountFen)}</strong>
+                    <strong>{formatPaymentAmount(amountFen, order?.chargeCurrency || order?.currency)}</strong>
                 </div>
+                {order?.exchangeRate && order.chargeCurrency !== order.currency ? <small>汇率 {order.exchangeRate}</small> : null}
                 {providersLoading ? (
                     <Skeleton active paragraph={{ rows: 4 }} />
                 ) : (
@@ -177,21 +181,22 @@ export function CreditsCheckoutModal({ target, onClose, onSuccess }: { target: C
                         <div className="credits-checkout-providers" role="radiogroup" aria-label="支付方式">
                             {providers.map((provider) => (
                                 <button
-                                    key={provider.id}
+                                    key={provider.key}
                                     type="button"
                                     role="radio"
-                                    aria-checked={provider.id === providerId}
-                                    className={provider.id === providerId ? "is-selected" : ""}
+                                    disabled={creating}
+                                    aria-checked={provider.key === optionKey}
+                                    className={provider.key === optionKey ? "is-selected" : ""}
                                     onClick={() => {
-                                        if (provider.id !== providerId) {
+                                        if (provider.key !== optionKey) {
                                             createGuard.current = "";
-                                            setProviderId(provider.id);
+                                            setOptionKey(provider.key);
                                         }
                                     }}
                                 >
-                                    <PaymentBrandIcon providerId={provider.id} icon={provider.icon} compact />
+                                    <PaymentBrandIcon providerId={provider.providerId} icon={provider.icon} compact />
                                     <span>{paymentProviderLabel(provider.name)}</span>
-                                    {provider.id === providerId ? <Check aria-hidden="true" /> : null}
+                                    {provider.key === optionKey ? <Check aria-hidden="true" /> : null}
                                 </button>
                             ))}
                         </div>

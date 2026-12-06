@@ -473,7 +473,19 @@ export async function refreshCanvasAfterAgent(id: string, source: "sync" | "agen
         }
 
         const hash = await canvasContentHash(project);
-        projected = { ...projected, viewport: current?.viewport || project.viewport, remoteContentHash: hash };
+        const validViewport = (viewport: CanvasProject["viewport"] | null | undefined) =>
+            viewport &&
+            typeof viewport === "object" &&
+            typeof viewport.x === "number" &&
+            Number.isFinite(viewport.x) &&
+            typeof viewport.y === "number" &&
+            Number.isFinite(viewport.y) &&
+            typeof viewport.k === "number" &&
+            Number.isFinite(viewport.k) &&
+            viewport.k > 0
+                ? viewport
+                : null;
+        projected = { ...projected, viewport: validViewport(current?.viewport) || validViewport(project.viewport) || { x: 0, y: 0, k: 1 }, remoteContentHash: hash };
         if (epoch !== sessionEpoch || useCanvasStore.getState().openProject(id) !== (current || null)) throw new Error("画布仍在更新，请重新同步 Agent 结果");
         try {
             if (!sameCanvasContent(current, projected)) {

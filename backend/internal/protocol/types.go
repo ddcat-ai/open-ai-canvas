@@ -96,6 +96,7 @@ type GenerationRequest struct {
 	Output          OutputOptions             `json:"output,omitempty"`
 	ProviderOptions map[string]map[string]any `json:"providerOptions,omitempty"`
 	ImageParameters map[string]any            `json:"imageParameters,omitempty"`
+	VideoDraft      *VideoDraftRequest        `json:"videoDraft,omitempty"`
 	// InterfaceType 是宿主解析后的协议接口（如 claude-api、chat-completion），
 	// 不是供应商字段。宿主用它对参考素材做协议适配（如 Anthropic 线用 image 块），
 	// 插件模板不应读取它。
@@ -106,6 +107,18 @@ type GenerationRequest struct {
 	// LinePath 是宿主/插件解析后的创建端点路径（如 /v1/messages），仅供宿主判断线格式。
 	LinePath string         `json:"-"`
 	Extra    map[string]any `json:"extra,omitempty"`
+}
+
+// VideoDraftRequest is populated by the host. A blank task ID creates a draft.
+type VideoDraftRequest struct {
+	Create bool   `json:"create"`
+	TaskID string `json:"taskId"`
+}
+
+type VideoDraftCapability struct {
+	Resolution       string   `json:"resolution"`
+	FinalResolutions []string `json:"finalResolutions"`
+	ReferenceOnly    bool     `json:"referenceOnly,omitempty"`
 }
 
 type RequestContext struct {
@@ -207,6 +220,7 @@ type Metadata struct {
 	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
 	VideoModes              VideoModelModes                 `json:"videoModes,omitempty"`
 	VideoOutputs            map[string]VideoOutputLimit     `json:"videoOutputs,omitempty"`
+	VideoDrafts             map[string]VideoDraftCapability `json:"videoDrafts,omitempty"`
 	Create                  string                          `json:"-"`
 	Agent                   string                          `json:"-"`
 	Poll                    string                          `json:"-"`
@@ -262,6 +276,7 @@ type Manifest struct {
 	// They are never serialized; provider execution is described only under
 	// contributes.providers.
 	Create          ManifestOperation      `json:"-"`
+	FinalizeDraft   *ManifestOperation     `json:"-"`
 	Receipt         *ManifestReceipt       `json:"-"`
 	Upload          *ManifestUpload        `json:"-"`
 	Agent           *ManifestOperation     `json:"-"`
@@ -420,9 +435,11 @@ type ManifestProvider struct {
 	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
 	VideoModes              VideoModelModes                 `json:"videoModes,omitempty"`
 	VideoOutputs            map[string]VideoOutputLimit     `json:"videoOutputs,omitempty"`
+	VideoDrafts             map[string]VideoDraftCapability `json:"videoDrafts,omitempty"`
 	Validations             []ManifestValidation            `json:"validations,omitempty"`
 	RequestBindings         []ManifestBinding               `json:"requestBindings,omitempty"`
 	Create                  ManifestOperation               `json:"create"`
+	FinalizeDraft           *ManifestOperation              `json:"finalizeDraft,omitempty"`
 	Receipt                 *ManifestReceipt                `json:"receipt,omitempty"`
 	Upload                  *ManifestUpload                 `json:"upload,omitempty"`
 	Agent                   *ManifestOperation              `json:"agent,omitempty"`

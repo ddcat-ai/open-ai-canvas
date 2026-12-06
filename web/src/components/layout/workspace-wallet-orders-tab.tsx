@@ -127,7 +127,7 @@ export function WorkspaceWalletOrdersTab({ onOpen, updatedOrder }: { onOpen: (id
                         {records.map((order) => (
                             <li key={order.id} className="workspace-wallet-order">
                                 <span className="workspace-wallet-order-kind" data-kind={order.orderKind}>
-                                    {order.orderKind === "plan" ? "订阅" : order.productKind === "storage" ? "扩容" : "充值"}
+                                    {order.orderKind === "plan" ? "订阅" : order.productKind === "membership" ? "会员卡" : order.productKind === "storage" ? "扩容" : "充值"}
                                 </span>
                                 <div className="workspace-wallet-order-copy">
                                     <strong>{order.productName}</strong>

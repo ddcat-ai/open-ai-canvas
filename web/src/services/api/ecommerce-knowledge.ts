@@ -42,7 +42,7 @@ export type CommerceKnowledgeStats = {
 };
 export type CommerceKnowledgePage = { entries: CommerceKnowledgeEntry[]; total: number; page: number; limit: number };
 
-export const getCommerceKnowledgeStats = () => http.get<CommerceKnowledgeStats>("/ecommerce/knowledge/stats");
+export const getCommerceKnowledgeStats = (signal?: AbortSignal) => http.get<CommerceKnowledgeStats>("/ecommerce/knowledge/stats", signal ? { signal } : undefined);
 export type CommerceAgentModelRef = { logicalModelId?: string; channelModelId?: string; channelId?: string; modelKey?: string };
 /** Resolved from the stage models: top-level fields are the planning model, `vision` the recognition and direction model (absent = same as planning). */
 export type CommerceAgentSetting = { logicalModelId: string; channelModelId?: string; channelId?: string; modelKey?: string; vision?: CommerceAgentModelRef; thinkingLevel?: ThinkingRequest; visionThinkingLevel?: ThinkingRequest };
@@ -55,6 +55,6 @@ export const getCommerceOrchestrationSetting = () => http.get<CommerceOrchestrat
 export const updateCommerceOrchestrationSetting = (value: CommerceOrchestrationSetting) => http.put<CommerceOrchestrationSetting>("/ecommerce/knowledge/orchestration", value);
 export const syncCommerceKnowledge = () => http.post<{ imported: number; duplicates: number; failed: string[] }>("/ecommerce/knowledge/sync", {});
 export const setCommerceKnowledgeSourceEnabled = (id: string, enabled: boolean) => http.patch<{ enabled: boolean }>(`/ecommerce/knowledge/sources/${encodeURIComponent(id)}`, { enabled });
-export const listCommerceKnowledgeEntries = (page: number, limit: number, status: string, keyword: string) =>
-    http.get<CommerceKnowledgePage>(`/ecommerce/knowledge/entries?page=${page}&limit=${limit}&status=${encodeURIComponent(status)}&keyword=${encodeURIComponent(keyword)}`);
+export const listCommerceKnowledgeEntries = (page: number, limit: number, status: string, keyword: string, signal?: AbortSignal) =>
+    http.get<CommerceKnowledgePage>(`/ecommerce/knowledge/entries?page=${page}&limit=${limit}&status=${encodeURIComponent(status)}&keyword=${encodeURIComponent(keyword)}`, signal ? { signal } : undefined);
 export const reviewCommerceKnowledgeEntry = (id: string, status: "approved" | "rejected" | "pending") => http.patch<{ status: string }>(`/ecommerce/knowledge/entries/${encodeURIComponent(id)}/review`, { status });

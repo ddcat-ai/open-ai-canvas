@@ -11,9 +11,11 @@ import { UserAvatar } from "./user-avatar";
 import { UserGroupAvatarRing } from "./user-group-badge";
 import { useUserFeedbackEnabled } from "@/lib/plugins/builtin/user-feedback";
 import { useUserStore } from "@/stores/use-user-store";
+import { openWorkspaceWallet } from "@/lib/workspace-wallet";
+import { openSpaceDirectory } from "./team-space-directory";
 
 /** 顶部与侧栏复用同一账户卡片；语言与反馈收进菜单，顶栏只保留高频入口。 */
-export function WorkspaceAccountMenu() {
+export function WorkspaceAccountMenu({ showWallet = false, showSpaceCredits = false }: { showWallet?: boolean; showSpaceCredits?: boolean }) {
     const user = useUserStore((state) => state.user);
     const hydrated = useUserStore((state) => state.hydrated);
     const feedbackEnabled = useUserFeedbackEnabled();
@@ -29,13 +31,18 @@ export function WorkspaceAccountMenu() {
             <Popover
                 trigger="click"
                 placement="bottomRight"
+                align={{ overflow: { shiftX: true, shiftY: true } }}
                 arrow={false}
                 rootClassName="workspace-account-popover"
                 open={menuOpen}
                 onOpenChange={setMenuOpen}
                 content={(
                     <div className="workspace-topbar-account-menu">
-                        <WorkspaceAccountCard onNavigate={() => setMenuOpen(false)} />
+                        <WorkspaceAccountCard
+                            onNavigate={() => setMenuOpen(false)}
+                            onWallet={showWallet ? () => { setMenuOpen(false); openWorkspaceWallet(); } : undefined}
+                            onSpaceCredits={showSpaceCredits ? () => { setMenuOpen(false); openSpaceDirectory(); } : undefined}
+                        />
 
                         <div className="workspace-topbar-account-utility">
                             <LanguageMenu variant="account" />

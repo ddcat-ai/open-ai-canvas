@@ -30,7 +30,7 @@
 | `videos` | media[] | 否 | `content[type=video_url]` | 统一映射为 `reference_video`。 |
 | `audios` | media[] | 否 | `content[type=audio_url]` | 统一映射为 `reference_audio`，Seedance 2.5 支持单独传入。 |
 | `aspectRatio` | string | 否 | `ratio` | 默认 `adaptive`。 |
-| `resolution` | string | 否 | `resolution` | 默认 `720p`，支持 480p/720p/1080p。 |
+| `resolution` | string | 否 | `resolution` | 默认 `720p`，支持 480p/720p/1080p/4k；Draft 升级支持 `720p`、`1080p` 或 `4k`。 |
 | `duration` | integer | 否 | `duration` | 默认 `-1`，由模型选择时长；显式时长为 4–30 秒。 |
 | `generateAudio` | boolean | 否 | `generate_audio` | 是否生成有声视频。 |
 | `watermark` | boolean | 否 | `watermark` | 是否添加 AI 生成水印。 |
@@ -45,6 +45,7 @@
 | `output_format` | string | `output_format` | `mp4` 或 `mov`。 |
 | `return_last_frame` | boolean | `return_last_frame` | 是否返回生成视频尾帧。 |
 | `draft` | boolean | `draft` | 是否生成 480p 样片。 |
+| `draft_task_id` | string | `content[type=draft_task].draft_task.id` | 基于已成功的 Draft 任务生成正式视频时使用的上游任务 ID。 |
 | `priority` | integer | `priority` | 任务优先级。 |
 | `execution_expires_after` | integer | `execution_expires_after` | 任务过期秒数。 |
 | `safety_identifier` | string | `safety_identifier` | 终端用户标识哈希。 |
@@ -68,6 +69,19 @@
 | `create.body.*` | 由 `providerOptions.volcengine-ark-seedance-25` 透传的扩展字段 |
 | `poll.path` | `/api/v3/contents/generations/tasks/{{taskId}}` |
 | `cancel.path` | `/api/v3/contents/generations/tasks/{{taskId}}` |
+
+### Draft 升级
+
+Draft 创建必须使用 `draft=true` 与 `resolution=480p`。正式升级请求使用 `draft_task_id`，请求内容只包含：
+
+```json
+{
+  "type": "draft_task",
+  "draft_task": { "id": "<DRAFT_TASK_ID>" }
+}
+```
+
+正式升级必须传 `resolution=720p`、`1080p` 或 `4k`。提示词、图片、视频、音频、时长、比例、声音开关和任务类型由火山方舟从 Draft 任务自动复用，不能在第二步重复传入。两步分别计费，Draft 任务 ID 按官方有效期执行。
 
 ## 输入约束
 
@@ -110,7 +124,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "volcengine-ark-seedance-25",
   "name": "火山方舟 Seedance 2.5 官方视频生成",
-  "version": "1.0.1",
+  "version": "1.0.4",
   "author": "Volcengine / 影策",
   "description": "火山方舟官方 /api/v3 视频生成接口，支持 Seedance 2.5 的文本、图片、视频和音频全模态输入。",
   "permissions": [
@@ -254,6 +268,13 @@
             "description": "是否生成 480p 样片。"
           },
           {
+            "name": "draft_task_id",
+            "type": "string",
+            "required": false,
+            "mapping": "providerOptions.volcengine-ark-seedance-25.draft_task_id",
+            "description": "基于已成功 Draft 任务生成正式视频时使用的上游任务 ID。"
+          },
+          {
             "name": "priority",
             "type": "integer",
             "required": false,
@@ -275,7 +296,44 @@
             "description": "终端用户标识哈希。"
           }
         ],
+        "videoDrafts": {
+          "doubao-seedance-2-5-260628": {
+            "resolution": "480p",
+            "finalResolutions": [
+              "720p",
+              "1080p",
+              "4k"
+            ],
+            "referenceOnly": true
+          }
+        },
         "requestBindings": [
+          {
+            "name": "draft",
+            "value": {
+              "$coalesce": [
+                {
+                  "$ref": "request.videoDraft.create"
+                },
+                {
+                  "$ref": "request.providerOptions.volcengine-ark-seedance-25.draft"
+                }
+              ]
+            }
+          },
+          {
+            "name": "draftTaskId",
+            "value": {
+              "$coalesce": [
+                {
+                  "$ref": "request.videoDraft.taskId"
+                },
+                {
+                  "$ref": "request.providerOptions.volcengine-ark-seedance-25.draft_task_id"
+                }
+              ]
+            }
+          },
           {
             "name": "ratio",
             "value": {
@@ -949,6 +1007,250 @@
               ]
             },
             "message": "Seedance 2.5 不支持扩展参数 camera_fixed"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$eq": [
+                      {
+                        "$ref": "bindings.draft"
+                      },
+                      true
+                    ]
+                  }
+                },
+                {
+                  "$eq": [
+                    {
+                      "$lower": {
+                        "$ref": "request.resolution"
+                      }
+                    },
+                    "480p"
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 模式必须使用 480p"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.resolution"
+                      }
+                    },
+                    [
+                      "720p",
+                      "1080p",
+                      "4k"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 任务升级必须使用 720p、1080p 或 4k"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.prompt"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 升级不能重复传入提示词"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 升级不能重复传入参考图片"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 升级不能重复传入参考视频"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 升级不能重复传入参考音频"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 Draft 升级不能重复传入时长"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$ref": "request.prompt"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$add": [
+                        {
+                          "$len": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        {
+                          "$len": {
+                            "$ref": "request.audios"
+                          }
+                        }
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 请填写提示词或提供参考素材"
           }
         ],
         "create": {
@@ -960,170 +1262,264 @@
               "$ref": "request.model"
             },
             "content": {
-              "$concatArrays": [
-                {
-                  "$if": {
-                    "condition": {
-                      "$gt": [
-                        {
-                          "$len": {
-                            "$ref": "request.prompt"
-                          }
-                        },
-                        0
-                      ]
-                    },
-                    "then": [
-                      {
-                        "type": "text",
-                        "text": {
-                          "$ref": "request.prompt"
-                        }
-                      }
-                    ],
-                    "else": []
-                  }
-                },
-                {
-                  "$map": {
-                    "from": {
-                      "$sortByOrder": {
-                        "$ref": "request.images"
-                      }
-                    },
-                    "as": "media",
-                    "in": {
-                      "type": "image_url",
-                      "image_url": {
-                        "url": {
-                          "$ref": "media.value"
-                        }
-                      },
-                      "role": {
-                        "$coalesce": [
-                          {
-                            "$ref": "media.role"
-                          },
-                          "reference_image"
-                        ]
-                      }
-                    }
-                  }
-                },
-                {
-                  "$map": {
-                    "from": {
-                      "$sortByOrder": {
-                        "$ref": "request.videos"
-                      }
-                    },
-                    "as": "media",
-                    "in": {
-                      "type": "video_url",
-                      "video_url": {
-                        "url": {
-                          "$ref": "media.value"
-                        }
-                      },
-                      "role": "reference_video"
-                    }
-                  }
-                },
-                {
-                  "$map": {
-                    "from": {
-                      "$sortByOrder": {
-                        "$ref": "request.audios"
-                      }
-                    },
-                    "as": "media",
-                    "in": {
-                      "type": "audio_url",
-                      "audio_url": {
-                        "url": {
-                          "$ref": "media.value"
-                        }
-                      },
-                      "role": "reference_audio"
-                    }
-                  }
-                }
-              ]
-            },
-            "ratio": {
               "$if": {
                 "condition": {
-                  "$or": [
+                  "$gt": [
                     {
-                      "$eq": [
-                        {
-                          "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
-                        },
-                        "edit"
-                      ]
+                      "$len": {
+                        "$ref": "bindings.draftTaskId"
+                      }
                     },
-                    {
-                      "$eq": [
-                        {
-                          "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
-                        },
-                        "extend"
-                      ]
-                    }
+                    0
                   ]
                 },
-                "then": "adaptive",
+                "then": [
+                  {
+                    "type": "draft_task",
+                    "draft_task": {
+                      "id": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    }
+                  }
+                ],
                 "else": {
-                  "$ref": "bindings.ratio"
+                  "$concatArrays": [
+                    {
+                      "$if": {
+                        "condition": {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$ref": "request.prompt"
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        "then": [
+                          {
+                            "type": "text",
+                            "text": {
+                              "$ref": "request.prompt"
+                            }
+                          }
+                        ],
+                        "else": []
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "image_url",
+                          "image_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_image"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "video_url",
+                          "video_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": "reference_video"
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "audio_url",
+                          "audio_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": "reference_audio"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "ratio": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "bindings.draftTaskId"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$if": {
+                      "condition": {
+                        "$or": [
+                          {
+                            "$eq": [
+                              {
+                                "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
+                              },
+                              "edit"
+                            ]
+                          },
+                          {
+                            "$eq": [
+                              {
+                                "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
+                              },
+                              "extend"
+                            ]
+                          }
+                        ]
+                      },
+                      "then": "adaptive",
+                      "else": {
+                        "$ref": "bindings.ratio"
+                      }
+                    }
+                  }
                 }
               }
             },
             "resolution": {
-              "$coalesce": [
-                {
-                  "$ref": "request.resolution"
-                },
-                "720p"
-              ]
+              "$lower": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.resolution"
+                  },
+                  "720p"
+                ]
+              }
             },
             "duration": {
-              "$if": {
-                "condition": {
-                  "$eq": [
-                    {
-                      "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
-                    },
-                    "edit"
-                  ]
-                },
-                "then": -1,
-                "else": {
-                  "$if": {
-                    "condition": {
-                      "$gt": [
-                        {
-                          "$ref": "request.duration"
-                        },
-                        0
-                      ]
-                    },
-                    "then": {
-                      "$ref": "request.duration"
-                    },
-                    "else": -1
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "bindings.draftTaskId"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$if": {
+                      "condition": {
+                        "$eq": [
+                          {
+                            "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
+                          },
+                          "edit"
+                        ]
+                      },
+                      "then": -1,
+                      "else": {
+                        "$if": {
+                          "condition": {
+                            "$gt": [
+                              {
+                                "$ref": "request.duration"
+                              },
+                              0
+                            ]
+                          },
+                          "then": {
+                            "$ref": "request.duration"
+                          },
+                          "else": -1
+                        }
+                      }
+                    }
                   }
                 }
               }
             },
             "generate_audio": {
-              "$ref": "request.generateAudio"
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "bindings.draftTaskId"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.generateAudio"
+                  }
+                }
+              }
             },
             "watermark": {
               "$ref": "request.watermark"
             },
             "omni_reference_task_type": {
               "$omitEmpty": {
-                "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "bindings.draftTaskId"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.volcengine-ark-seedance-25.omni_reference_task_type"
+                    }
+                  }
+                }
               }
             },
             "output_format": {
@@ -1138,7 +1534,24 @@
             },
             "draft": {
               "$omitEmpty": {
-                "$ref": "request.providerOptions.volcengine-ark-seedance-25.draft"
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "bindings.draftTaskId"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$omitEmpty": {
+                      "$ref": "bindings.draft"
+                    }
+                  }
+                }
               }
             },
             "priority": {

@@ -76,6 +76,68 @@ func TestOfficialVolcengineArkSeedance25BuildsOfficialRequest(t *testing.T) {
 	}
 }
 
+func TestOfficialVolcengineArkSeedance25BuildsDraftAndUpgradeRequests(t *testing.T) {
+	adapter := officialPackageAdapter(t, seedance25Package, seedance25Provider)
+	draft, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:         "doubao-seedance-2-5-260628",
+		Prompt:        "镜头缓慢推进",
+		Images:        []MediaReference{{URL: "https://cdn.example/first.png", Role: "first_frame"}},
+		Resolution:    "480p",
+		Duration:      5,
+		GenerateAudio: true,
+		VideoDraft:    &VideoDraftRequest{Create: true},
+	}})
+	if err != nil {
+		t.Fatalf("draft request rejected: %v", err)
+	}
+	draftBody := manifestTestBody(t, draft)
+	if draftBody["resolution"] != "480p" || draftBody["draft"] != true {
+		t.Fatalf("draft body = %#v", draftBody)
+	}
+
+	upgrade, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:      "doubao-seedance-2-5-260628",
+		Resolution: "1080p",
+		VideoDraft: &VideoDraftRequest{TaskID: "cgt-draft-1"},
+	}})
+	if err != nil {
+		t.Fatalf("draft upgrade rejected: %v", err)
+	}
+	upgradeBody := manifestTestBody(t, upgrade)
+	if upgradeBody["model"] != "doubao-seedance-2-5-260628" || upgradeBody["resolution"] != "1080p" {
+		t.Fatalf("upgrade body = %#v", upgradeBody)
+	}
+	content, ok := upgradeBody["content"].([]any)
+	if !ok || len(content) != 1 {
+		t.Fatalf("upgrade content = %#v", upgradeBody["content"])
+	}
+	item, ok := content[0].(map[string]any)
+	if !ok || item["type"] != "draft_task" {
+		t.Fatalf("upgrade content item = %#v", content[0])
+	}
+	draftTask, ok := item["draft_task"].(map[string]any)
+	if !ok || draftTask["id"] != "cgt-draft-1" {
+		t.Fatalf("upgrade draft task = %#v", item["draft_task"])
+	}
+	for _, key := range []string{"prompt", "images", "videos", "audios", "duration", "ratio", "generate_audio", "omni_reference_task_type"} {
+		if _, exists := upgradeBody[key]; exists {
+			t.Fatalf("upgrade body must omit %s: %#v", key, upgradeBody)
+		}
+	}
+
+	_, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:      "doubao-seedance-2-5-260628",
+		Prompt:     "不得重复传入",
+		Resolution: "1080p",
+		ProviderOptions: map[string]map[string]any{seedance25Provider: {
+			"draft_task_id": "cgt-draft-1",
+		}},
+	}})
+	if err == nil || !strings.Contains(err.Error(), "不能重复传入提示词") {
+		t.Fatalf("upgrade prompt validation = %v", err)
+	}
+}
+
 func TestOfficialVolcengineArkSeedance25SupportsAudioOnlyAndLimits(t *testing.T) {
 	adapter := officialPackageAdapter(t, seedance25Package, seedance25Provider)
 	audioOnly := GenerationRequest{Model: "doubao-seedance-2-5-260628", Audios: []MediaReference{{URL: "https://cdn.example/music.mp3"}}}

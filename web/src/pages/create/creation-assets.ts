@@ -167,6 +167,7 @@ export function creationAttachmentFromAsset(asset: ImageAsset): CreationAttachme
         bytes: asset.data.bytes,
         width: asset.data.width,
         height: asset.data.height,
+        ...(asset.arkAssetId ? { arkAssetId: asset.arkAssetId } : {}),
         previewUrl: url,
     };
 }

@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 130
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -494,6 +494,9 @@ var schemaMigrations = []migration{
 		}
 		return nil
 	}},
+	{version: 130, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
+	}},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
@@ -899,6 +902,7 @@ var yingceSchemaMigrations = []migration{
 	}},
 	{version: 6, name: "universal_credit_wallet", checksum: "sha256:universal-credit-wallet-v6", apply: migrateUniversalCredits},
 	{version: 7, name: "group_free_image_promotion", checksum: "sha256:group-free-image-promotion-v7", apply: migrateGroupFreeImagePromotion},
+	{version: 8, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
 }
 
 func migrateGroupFreeImagePromotion(tx *gorm.DB) error {

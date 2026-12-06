@@ -99,9 +99,13 @@ import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
 import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { getPublicHomeHallConfig } from "@/services/api/auth";
+import type { HomeHallMode } from "@/stores/use-user-store";
 
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
 const InspirationHall = lazy(() => import("@/pages/inspirations"));
+const DiscoverHall = lazy(() => import("@/pages/discover"));
 const loadCreationRuntime = () => import("./creation-runtime");
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
 
@@ -184,8 +188,33 @@ export default function CreatePage() {
     const historyTimerRef = useRef<number | null>(null);
     const remoteHistorySnapshots = useRef(new WeakSet<CreationConversation[]>());
     const [historySync, setHistorySync] = useState<HistorySyncStatus>({ phase: "local" });
-    const inspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
-    const publishedWorks = usePublishedWorks(!workspaceTeamId);
+    const storeInspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const storeHomeHallMode = useUserStore((state) => state.features.homeHallMode);
+    const [publicHomeHall, setPublicHomeHall] = useState<{ homeHallMode: HomeHallMode; inspirationSourcesVisible: boolean } | null>(null);
+    const [bothActiveHall, setBothActiveHall] = useState<"discover" | "inspirations">("discover");
+
+    useEffect(() => {
+        if (workspaceTeamId || userId) {
+            setPublicHomeHall(null);
+            return;
+        }
+        let active = true;
+        void getPublicHomeHallConfig()
+            .then((res) => {
+                if (active) setPublicHomeHall(res);
+            })
+            .catch(() => {
+                // 保持默认配置兜底
+            });
+        return () => {
+            active = false;
+        };
+    }, [userId, workspaceTeamId]);
+
+    const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
+    const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
+    const showInspirationHall = !workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations"));
+    const publishedWorks = usePublishedWorks(showInspirationHall);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationComposerMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
@@ -1809,6 +1838,19 @@ export default function CreatePage() {
                                     }}
                                 />
                             )}
+                            {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
+                                <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
+                                    <SegmentedControl
+                                        ariaLabel="切换发现广场与灵感大厅"
+                                        value={bothActiveHall}
+                                        onChange={(value) => setBothActiveHall(value as "discover" | "inspirations")}
+                                        options={[
+                                            { label: "发现广场 · 画布模板", value: "discover" },
+                                            { label: "灵感大厅 · 提示词库", value: "inspirations" },
+                                        ]}
+                                    />
+                                </div>
+                            ) : null}
                             <Suspense
                                 fallback={
                                     <div className="creation-hall-loading" role="status">
@@ -1816,9 +1858,10 @@ export default function CreatePage() {
                                     </div>
                                 }
                             >
-                                {!workspaceTeamId && <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />}
+                                {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
+                                {showInspirationHall ? <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} /> : null}
                             </Suspense>
-                            {inspirationSourcesVisible || (!workspaceTeamId && Boolean(publishedWorks.data?.length)) ? (
+                            {showInspirationHall && (inspirationSourcesVisible || Boolean(publishedWorks.data?.length)) ? (
                                 <div className="creation-source-notice">
                                     <details>
                                         <summary>{t("create.page.sourcesSummary")}</summary>

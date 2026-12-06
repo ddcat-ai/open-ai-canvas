@@ -11,10 +11,12 @@ import { paymentOrderGrantLabel } from "@/lib/payment-order-grant";
 import { closePaymentOrder, createPaymentOrder, formatPaymentAmount, getPaymentOrder, queryPaymentOrder, refreshPaymentCheckout, type PaymentOrder } from "@/services/api/payments";
 
 function grantedText(order: PaymentOrder) {
+    if (order.productKind === "membership") return translate("membership.confirmed");
     return order.orderKind === "plan" ? "支付已确认，订阅已生效" : order.productKind === "storage" ? translate("account.payment.grantedStorage") : translate("account.payment.grantedCredits");
 }
 
 function notGrantedText(order: PaymentOrder) {
+    if (order.productKind === "membership") return translate("account.payment.orderClosed");
     return order.orderKind === "plan" ? "订单已关闭，未开通订阅" : order.productKind === "storage" ? translate("account.payment.closedStorage") : translate("account.payment.closedCredits");
 }
 
@@ -60,7 +62,7 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         idempotencyKey.current = "";
     };
 
-    const start = async (product: string | { productId?: string; customCredits?: number }, providerId: string, method?: string) => {
+    const start = async (product: string | { productId?: string; customCredits?: number; membershipVersion?: string }, providerId: string, method?: string) => {
         setCreating(true);
         try {
             if (!idempotencyKey.current) idempotencyKey.current = createClientUUID();
@@ -148,9 +150,11 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
                 order?.status === "credited"
                     ? order.orderKind === "plan"
                         ? "订阅已生效"
-                        : order.productKind === "storage"
-                          ? t("account.payment.storageDone")
-                          : t("account.payment.topupDone")
+                        : order.productKind === "membership"
+                          ? t("membership.confirmed")
+                          : order.productKind === "storage"
+                            ? t("account.payment.storageDone")
+                            : t("account.payment.topupDone")
                     : order?.checkout.mode === "qr_code"
                       ? t("account.payment.scanTitle")
                       : t("account.payment.confirmTitle")
@@ -178,6 +182,11 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
                         {order.orderKind === "plan" ? "" : ` · ${paymentOrderGrantLabel(order)}`}
                     </p>
                     <Typography.Text copyable={{ text: order.merchantOrderNo }}>订单号：{order.merchantOrderNo}</Typography.Text>
+                    {order.membershipStartsAt && order.membershipEndsAt && (
+                        <p>
+                            {new Date(order.membershipStartsAt).toLocaleString()} – {new Date(order.membershipEndsAt).toLocaleString()}
+                        </p>
+                    )}
                     {order.status === "pending" && order.checkout.mode === "qr_code" && order.checkout.value ? (
                         <>
                             <PaymentCheckoutCode value={order.checkout.value} />

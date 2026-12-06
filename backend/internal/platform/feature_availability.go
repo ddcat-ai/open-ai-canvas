@@ -31,7 +31,20 @@ const (
 	FeatureEcommerce             = "ecommerce"
 	FeatureEcommerceVideo        = "ecommerceVideo"
 	FeatureSiteAssistant         = "siteAssistant"
+
+	HomeHallModeInspirations = "inspirations"
+	HomeHallModeDiscover     = "discover"
+	HomeHallModeBoth         = "both"
 )
+
+func IsValidHomeHallMode(mode string) bool {
+	switch strings.TrimSpace(mode) {
+	case HomeHallModeInspirations, HomeHallModeDiscover, HomeHallModeBoth:
+		return true
+	default:
+		return false
+	}
+}
 
 type FeatureAvailability struct {
 	WelcomeEnabled               bool            `json:"welcomeEnabled"`
@@ -52,6 +65,7 @@ type FeatureAvailability struct {
 	EcommerceVideoEnabled        bool            `json:"ecommerceVideoEnabled"`
 	SiteAssistantEnabled         bool            `json:"siteAssistantEnabled"`
 	EcommerceTryOnFunctions      map[string]bool `json:"ecommerceTryOnFunctions"`
+	HomeHallMode                 string          `json:"homeHallMode"`
 }
 
 // TryOnFunctionEnabled leaves newly registered functions open unless explicitly disabled.
@@ -88,6 +102,7 @@ func DefaultFeatureAvailability() FeatureAvailability {
 		EcommerceVideoEnabled:        false,
 		SiteAssistantEnabled:         false,
 		EcommerceTryOnFunctions:      map[string]bool{},
+		HomeHallMode:                 HomeHallModeInspirations,
 	}
 }
 
@@ -116,6 +131,16 @@ func (s *Service) UpdateFeatureAvailability(actor *model.User, value FeatureAvai
 	}
 	if value.EcommerceTryOnFunctions == nil {
 		value.EcommerceTryOnFunctions = before.EcommerceTryOnFunctions
+	}
+	if strings.TrimSpace(value.HomeHallMode) == "" {
+		value.HomeHallMode = before.HomeHallMode
+		if !IsValidHomeHallMode(value.HomeHallMode) {
+			value.HomeHallMode = HomeHallModeInspirations
+		}
+	} else if !IsValidHomeHallMode(value.HomeHallMode) {
+		return nil, kernel.BadAuthRequest("首页发现板块模式无效")
+	} else {
+		value.HomeHallMode = strings.TrimSpace(value.HomeHallMode)
 	}
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -250,6 +275,9 @@ func (s *Service) readFeatureAvailability() (*model.SystemSetting, FeatureAvaila
 	}
 	if value.EcommerceTryOnFunctions == nil {
 		value.EcommerceTryOnFunctions = map[string]bool{}
+	}
+	if !IsValidHomeHallMode(value.HomeHallMode) {
+		value.HomeHallMode = HomeHallModeInspirations
 	}
 	return setting, value, nil
 }

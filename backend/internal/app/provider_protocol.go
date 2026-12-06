@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 )
 
@@ -84,6 +85,55 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input canvasGeneratio
 			key = uuid.NewString()
 		}
 		request.Extra["idempotencyKey"] = key
+		if input.Mode == "video" {
+			draftID := metadataString(input.Metadata, "videoDraftProviderTaskId")
+			creatingDraft, _ := input.Metadata["videoDraft"].(bool)
+			if creatingDraft || draftID != "" {
+				draft, ok := adapter.Metadata().VideoDrafts[request.Model]
+				if !ok {
+					return nil, errors.New("当前上游型号未声明样片能力")
+				}
+				resolutions := draft.FinalResolutions
+				if creatingDraft {
+					resolutions = []string{draft.Resolution}
+				}
+				resolution := videoResolutionNameRequest(&VideoCapabilityConfig{Resolutions: resolutions}, request.Resolution)
+				if resolution == "" {
+					return nil, errors.New("所选分辨率不符合上游样片协议")
+				}
+				request.Resolution, request.Output.Resolution = resolution, resolution
+				request.VideoDraft = &protocol.VideoDraftRequest{Create: creatingDraft, TaskID: draftID}
+				if referenceOnly, _ := input.Metadata["videoDraftReferenceOnly"].(bool); referenceOnly || draftID != "" {
+					request.Prompt = ""
+				}
+				if draftID != "" {
+					request.Inputs, request.Images, request.Videos, request.Audios = nil, nil, nil, nil
+					request.Duration, request.AspectRatio = 0, ""
+					request.GenerateAudio, request.Watermark = false, false
+					request.Output = protocol.OutputOptions{Resolution: resolution}
+					delete(request.Extra, "videoSeconds")
+				}
+			}
+		}
+		seedanceOptions := request.ProviderOptions[string(model.ChannelInterfaceVolcengineArkSeedance25)]
+		if referenceOnly, _ := input.Metadata["seedanceReferenceOnlyDraft"].(bool); referenceOnly {
+			draft, _ := seedanceOptions["draft"].(bool)
+			if adapter.Metadata().ID != string(model.ChannelInterfaceVolcengineArkSeedance25) || !draft || len(request.Inputs) == 0 {
+				return nil, errors.New("仅参考素材的样片任务必须使用 Seedance 2.5 样片模式并提供参考素材")
+			}
+			request.Prompt = ""
+		}
+		draftTaskID, _ := seedanceOptions["draft_task_id"].(string)
+		if strings.TrimSpace(draftTaskID) != "" {
+			source := metadataString(input.Metadata, "source")
+			if source != "drama_production" && source != "canvas_video" {
+				return nil, errors.New("Seedance Draft 升级缺少受支持的任务来源")
+			}
+			if source == "canvas_video" && adapter.Metadata().ID == string(model.ChannelInterfaceVolcengineArkSeedance25) {
+				// 画布任务标题用于任务中心，Seedance 升级只接收样片任务 ID。
+				request.Prompt = ""
+			}
+		}
 		if err := uploadProtocolMedia(ctx, input, adapter, &request); err != nil {
 			return nil, err
 		}

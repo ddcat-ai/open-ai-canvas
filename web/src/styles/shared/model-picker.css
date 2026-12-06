@@ -1073,14 +1073,18 @@ html:not(.dark) .creation-home .creation-chat-composer .creation-model-picker.ca
     box-shadow: none;
 }
 .app-user-workspace .creation-launchpad .creation-model-picker.canvas-composer-model-picker {
+    width: min(232px, 60cqw) !important;
     min-height: var(--button-height) !important;
     height: var(--button-height) !important;
     padding-inline: 10px 12px;
     font-size: var(--button-font-size-sm);
     border: 0 !important;
 }
-.app-user-workspace .creation-launchpad .creation-model-picker.canvas-composer-model-picker {
-    width: min(232px, 60cqw) !important;
+/* 参与工具栏换行的是选择器外层。先按紧凑宽度排按钮，再把本行余量分给模型名称。 */
+.creation-chat-composer.is-empty .creation-chat-controls > :has(> .creation-model-picker) {
+    flex: 1 1 var(--space-24);
+    min-width: 0;
+    max-width: max-content;
 }
 /* 模型与渠道共用菜单高度约束，长列表在各自区域滚动。 */
 .app-user-workspace .creation-model-picker-menu.is-brand-list {

@@ -1735,7 +1735,7 @@
 
 .admin-mobile-navigation-menu-link {
     display: flex;
-    min-height: 34px;
+    min-height: 44px;
     align-items: center;
     gap: 8px;
 }

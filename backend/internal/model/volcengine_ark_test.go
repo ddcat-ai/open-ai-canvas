@@ -15,6 +15,9 @@ func TestIsVolcengineArkProtocols(t *testing.T) {
 	if !IsVolcengineArkVideoProtocol(ChannelInterfaceVolcengineArkVideo) {
 		t.Fatal("official ark video should match")
 	}
+	if !IsVolcengineArkVideoProtocol(ChannelInterfaceVolcengineArkSeedance25) {
+		t.Fatal("seedance 2.5 ark video should match")
+	}
 	if !IsVolcengineArkVideoProtocol(ChannelInterfaceVolcengineArkAgentPlanVideo) {
 		t.Fatal("agent plan video should match")
 	}

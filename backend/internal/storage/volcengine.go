@@ -77,7 +77,7 @@ func normalizeVolcengineTOSLocation(value Settings) Settings {
 }
 
 // ValidateVolcengineTOSLocation 只接受官方域名，并拒绝 Region、Bucket 与域名不一致的配置。
-// 自定义域名不放行：否则选「火山引擎 TOS」就能接入任意 S3 兼容服务，绕过管理员的个人 S3 开关和
+// 自定义域名不放行：否则选「火山引擎 TOS」就能接入任意 S3 兼容服务，绕过供应商边界和
 // S3 必须先测通的约束；这类服务应选择 S3 兼容存储。只认官方域名也让历史资源总能从域名读出地域。
 func ValidateVolcengineTOSLocation(setting Settings) error {
 	setting = NormalizeSettings(setting)

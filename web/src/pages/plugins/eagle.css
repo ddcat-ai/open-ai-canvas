@@ -1,5 +1,45 @@
+.app-user-workspace .eagle-library-page .studio-band {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--user-border);
+}
+
+.app-user-workspace .eagle-library-page .studio-band .app-page-header {
+    min-height: 0;
+    padding: 0;
+}
+
+.app-user-workspace .eagle-library-page .assets-header-meta {
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+}
+
+.app-user-workspace .eagle-library-page .library-toolbar {
+    min-height: 48px;
+    margin: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--user-border);
+    border-radius: var(--user-radius-control);
+    background: var(--user-surface-muted);
+    box-shadow: none;
+}
+
+.eagle-library-page .eagle-library-frame > .grid {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: var(--space-5);
+}
+
 .eagle-library-page .eagle-folder-sidebar {
     min-width: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--user-border);
+    border-radius: var(--user-radius-card);
+    background: var(--user-surface);
 }
 
 .eagle-library-page .eagle-folder-sidebar-header {
@@ -21,7 +61,7 @@
     color: color-mix(in srgb, var(--foreground) 38%, transparent);
     font-size: var(--fs-tiny);
     font-weight: 600;
-    letter-spacing: .06em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
@@ -58,7 +98,9 @@
     align-items: center;
     border-radius: var(--r-md);
     padding: 8px 4px;
-    transition: background-color var(--motion-state) ease-out, color var(--motion-state) ease-out;
+    transition:
+        background-color var(--motion-state) ease-out,
+        color var(--motion-state) ease-out;
 }
 
 .eagle-library-page .eagle-folder-tree-title {
@@ -94,7 +136,9 @@
     border-radius: var(--r-md);
     background: transparent;
     color: inherit;
-    transition: background-color var(--motion-state) ease-out, color var(--motion-state) ease-out;
+    transition:
+        background-color var(--motion-state) ease-out,
+        color var(--motion-state) ease-out;
 }
 
 .eagle-library-page .eagle-folder-collapse:hover {
@@ -126,10 +170,12 @@
     height: 30px;
     place-items: center;
     border-radius: var(--r-md);
-    background: rgba(10, 10, 10, .62);
+    background: rgba(10, 10, 10, 0.62);
     color: #fff;
     opacity: 0;
-    transition: background-color var(--motion-state) ease-out, opacity var(--motion-state) ease-out;
+    transition:
+        background-color var(--motion-state) ease-out,
+        opacity var(--motion-state) ease-out;
 }
 
 .eagle-library-page .asset-library-card:hover .eagle-cover-download,
@@ -139,7 +185,7 @@
 }
 
 .eagle-library-page .eagle-cover-download:hover {
-    background: rgba(10, 10, 10, .82);
+    background: rgba(10, 10, 10, 0.82);
 }
 
 .eagle-library-page .eagle-cover-download:focus-visible {
@@ -185,6 +231,31 @@
     color: var(--primary-foreground);
 }
 
+@media (min-width: 1024px) {
+    .eagle-library-page .eagle-library-frame > .grid {
+        grid-template-columns: 220px minmax(0, 1fr);
+    }
+
+    .eagle-library-page .eagle-folder-sidebar {
+        position: sticky;
+        top: 12px;
+        display: block;
+        max-height: calc(100dvh - 190px);
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+}
+
+@media (max-width: 1023px) {
+    .eagle-library-page .eagle-folder-sidebar {
+        position: static;
+        display: flex;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+}
+
 @media (max-width: 640px) {
     .eagle-library-page .eagle-folder-tree {
         max-height: 14rem;
@@ -201,5 +272,24 @@
     .eagle-library-page .eagle-drawer-download {
         transition: none;
     }
+}
 
+:root:not([data-skin="longying-ink"]) .eagle-library-page .eagle-folder-sidebar {
+    border-color: color-mix(in srgb, var(--user-border) 72%, transparent);
+    background: var(--user-surface);
+    box-shadow: none;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+:root:not([data-skin="longying-ink"]) .eagle-library-page .eagle-folder-tree .ant-tree-node-content-wrapper.ant-tree-node-selected {
+    background: var(--user-surface-muted);
+    color: var(--user-ink);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .eagle-library-page .eagle-cover-download {
+    border: 1px solid color-mix(in srgb, #fff 26%, transparent);
+    background: color-mix(in srgb, var(--user-surface) 76%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
 }

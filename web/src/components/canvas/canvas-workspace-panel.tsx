@@ -115,7 +115,7 @@ export function CanvasWorkspacePanel({
                     }
                 }}
             >
-                <nav className="canvas-workspace-rail" aria-label="画布左侧菜单" data-canvas-wheel-scroll>
+                <nav className="canvas-workspace-rail" aria-label="画布工作区菜单" data-canvas-wheel-scroll>
                     <div className="canvas-workspace-rail-items">
                         {entries.map(({ id, label, icon: Icon }) => (
                             <button
@@ -124,6 +124,8 @@ export function CanvasWorkspacePanel({
                                 className="canvas-workspace-rail-button"
                                 title={open && tab === id ? `收起${label}` : `打开${label}`}
                                 aria-pressed={open && tab === id}
+                                aria-expanded={open && tab === id}
+                                aria-controls={open && tab === id ? "canvas-workspace-details" : undefined}
                                 onPointerDown={markPointer}
                                 onKeyDown={markKeyboard}
                                 onClick={() => {

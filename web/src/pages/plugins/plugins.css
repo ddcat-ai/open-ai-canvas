@@ -26,14 +26,21 @@
     display: grid;
     width: min(var(--product-content-max), calc(100% - 64px));
     margin: 24px auto 0;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     align-items: start;
+    gap: 28px;
 }
 
 .plugins-sidebar {
-    position: static;
+    position: sticky;
+    top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
     min-width: 0;
     min-height: 0;
+    max-height: calc(100dvh - 120px);
+    overflow: hidden;
     padding: 0;
 }
 
@@ -67,13 +74,18 @@
 
 .plugins-sidebar-nav {
     display: flex;
-    overflow-x: auto;
-    gap: var(--space-1);
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    gap: 2px;
 }
 
 .plugins-sidebar-item {
     display: flex;
-    width: auto;
+    width: 100%;
     flex-shrink: 0;
     white-space: nowrap;
     min-height: 36px;
@@ -246,10 +258,17 @@
 
 .plugins-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
     gap: var(--space-3);
     margin-top: var(--space-3);
+}
+
+/* The shared product shell owns the library auto-fill rule. Keep this page's
+   desktop rhythm explicit so the directory remains a deliberate two-column
+   reading layout at wide widths. */
+.app-product-workspace .plugins-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .plugin-section-empty-hint {
@@ -523,7 +542,10 @@
     font-size: var(--fs-label);
     font-weight: 500;
     cursor: pointer;
-    transition: color 180ms var(--motion-ease-out), background-color 180ms var(--motion-ease-out), box-shadow 180ms var(--motion-ease-out);
+    transition:
+        color 180ms var(--motion-ease-out),
+        background-color 180ms var(--motion-ease-out),
+        box-shadow 180ms var(--motion-ease-out);
 }
 
 .plugin-upload-tab-btn:hover {
@@ -555,7 +577,9 @@
     color: color-mix(in srgb, var(--foreground) 75%, transparent);
     font-size: var(--fs-caption);
     cursor: pointer;
-    transition: color 150ms var(--motion-ease-out), border-color 150ms var(--motion-ease-out);
+    transition:
+        color 150ms var(--motion-ease-out),
+        border-color 150ms var(--motion-ease-out);
 }
 
 .plugin-upload-copy-btn:hover {
@@ -984,6 +1008,9 @@
 
     .plugins-sidebar {
         position: static;
+        display: block;
+        max-height: none;
+        overflow: visible;
         min-height: 0;
         border-right: 0;
         padding: 0;
@@ -1002,8 +1029,11 @@
 
     .plugins-sidebar-nav {
         display: flex;
+        flex-direction: row;
         gap: var(--space-1);
         overflow-x: auto;
+        overflow-y: hidden;
+        padding-right: 0;
         padding-bottom: var(--space-3);
     }
 
@@ -1031,6 +1061,11 @@
         justify-content: flex-start;
     }
 
+    .plugins-grid,
+    .app-product-workspace .plugins-grid {
+        grid-template-columns: 1fr;
+    }
+
     .plugin-upload-layout {
         grid-template-columns: 1fr;
     }
@@ -1045,7 +1080,9 @@
 }
 
 @media (max-width: 640px) {
-    .plugins-page-layout { width: calc(100% - 24px); }
+    .plugins-page-layout {
+        width: calc(100% - 24px);
+    }
     .plugins-page-content {
         padding-inline: 0;
     }
@@ -1066,7 +1103,8 @@
         grid-column: 1 / -1;
     }
 
-    .plugins-grid {
+    .plugins-grid,
+    .app-product-workspace .plugins-grid {
         grid-template-columns: 1fr;
     }
 
@@ -1122,4 +1160,41 @@
     .plugin-icon-tile {
         transition: none;
     }
+}
+
+/* Studio Aurora material for the plugin directory. */
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .plugins-page {
+    background: transparent;
+}
+:root:not([data-skin="longying-ink"]) .plugins-sidebar-item.is-active {
+    background: var(--user-surface-muted);
+    color: var(--user-ink);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card {
+    border: 0;
+    background: var(--user-surface);
+    box-shadow: none;
+    transform: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card:hover,
+:root:not([data-skin="longying-ink"]) .plugin-card:focus-within {
+    border: 0;
+    background: var(--user-card-hover);
+    box-shadow: none;
+    transform: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card:hover .plugin-icon-tile,
+:root:not([data-skin="longying-ink"]) .plugin-card:focus-within .plugin-icon-tile {
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .plugin-icon-tile.is-trusted {
+    background: var(--user-surface-muted);
+    color: var(--status-success);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card-tags span {
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--user-surface-muted);
 }

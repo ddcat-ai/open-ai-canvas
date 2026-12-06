@@ -50,6 +50,7 @@ function customInspirationContent(): Plugin {
 
 export default defineConfig({
     plugins: [react(), resilientPreload(), startupChunks(), customInspirationContent(), inspirationContent(webDir)],
+    worker: { format: "es" },
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
         __APP_CHANGELOG__: JSON.stringify(appChangelog),

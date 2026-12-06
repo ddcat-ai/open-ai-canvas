@@ -2,6 +2,9 @@
     width: auto;
     min-width: 0;
     padding: 0;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .workspace-account-card {
@@ -153,6 +156,11 @@
     transition:
         background var(--user-motion),
         color var(--user-motion);
+}
+
+.workspace-account-card-actions > .workspace-topbar-account-space-credits {
+    min-height: 44px;
+    font-size: var(--fs-label);
 }
 
 .workspace-account-card-actions > :is(a, button):hover,

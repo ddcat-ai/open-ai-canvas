@@ -712,3 +712,7 @@
         transform: none;
     }
 }
+
+:root:not([data-skin="longying-ink"]) .commerce-direction-item > .flylep-direction-card {
+    box-shadow: none;
+}

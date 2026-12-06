@@ -52,6 +52,7 @@ async function mount() {
                         event.preventDefault();
                         setMenu({ type: "canvas", x: event.clientX, y: event.clientY, position: { x: event.clientX, y: event.clientY } });
                     }}
+                    onCanvasDoubleClick={(event) => setMenu({ type: "canvas", x: event.clientX, y: event.clientY, position: { x: event.clientX, y: event.clientY }, createOpen: true })}
                 >
                     <div data-node-id="node" />
                 </CanvasViewport>
@@ -105,8 +106,11 @@ async function mount() {
         host,
         commits,
         pointer,
+        touch: async (type: string, x = 100, y = 100, pointerId = 1) => {
+            await act(async () => viewport.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId, pointerType: "touch", isPrimary: pointerId === 1, clientX: x, clientY: y }) as unknown as Event));
+        },
         contextMenu,
-        menu: () => host.querySelector("[data-canvas-context-menu]"),
+        menu: () => document.querySelector("[data-canvas-context-menu]"),
         uploads: () => uploads,
         async cleanup() {
             await act(async () => root.unmount());
@@ -114,6 +118,40 @@ async function mount() {
         },
     };
 }
+
+test("长按空白打开新增浮层，松手保留，移动和第二指取消长按", async () => {
+    const f = await mount();
+    const hold = () =>
+        act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 550));
+        });
+    try {
+        await f.touch("pointerdown");
+        await hold();
+        await f.touch("pointerup");
+        expect(f.menu()).not.toBeNull();
+        expect(f.menu()!.parentElement).toBe(document.body);
+        expect(document.querySelectorAll(".canvas-context-panel")).toHaveLength(2);
+        await act(async () => document.body.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event));
+        await f.touch("pointerdown");
+        await f.touch("pointermove", 125, 125);
+        await hold();
+        expect(f.menu()).toBeNull();
+        await f.touch("pointerup", 125, 125);
+        await f.touch("pointerdown");
+        await f.touch("pointerdown", 200, 200, 2);
+        await hold();
+        expect(f.menu()).toBeNull();
+        await f.touch("pointerup", 200, 200, 2);
+        await f.touch("pointerup");
+        await f.touch("pointerdown");
+        await f.touch("pointercancel");
+        await hold();
+        expect(f.menu()).toBeNull();
+    } finally {
+        await f.cleanup();
+    }
+});
 
 for (const earlyContextMenu of [true, false]) {
     test(`右键${earlyContextMenu ? "松开前" : "松开后"}弹出菜单，轻微移动不关闭`, async () => {
