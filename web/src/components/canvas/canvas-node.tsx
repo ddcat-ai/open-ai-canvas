@@ -307,6 +307,9 @@ export const CanvasNode = React.memo(function CanvasNode({
                     } as React.CSSProperties
                 }
                 onMouseDown={(event) => onMouseDown(event, data.id)}
+                onPointerDown={(event) => {
+                    if (event.pointerType === "touch") onMouseDown(event, data.id);
+                }}
                 onDoubleClick={(event) => {
                     if (isBatchRoot) {
                         event.stopPropagation();

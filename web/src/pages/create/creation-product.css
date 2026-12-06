@@ -61,7 +61,7 @@
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-topbar-topup:hover {
     background: color-mix(in srgb, var(--user-ink) 14%, transparent) !important;
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-topbar-wallet + .app-workspace-topbar-utilities::before {
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-topbar-wallet + .workspace-topbar-secondary-actions .app-workspace-topbar-utilities::before {
     display: none !important;
 }
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-topbar-utilities {

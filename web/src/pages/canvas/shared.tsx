@@ -61,7 +61,7 @@ export default function SharedCanvasPage() {
     if (loading) return <FullScreenLoader label="正在打开共享画布" detail="读取节点、连线和视图状态" />;
     if (loadError || !project)
         return (
-            <div className="grid h-screen place-items-center px-5" style={{ background: theme.canvas.background }}>
+            <div className="grid h-dvh place-items-center px-5" style={{ background: theme.canvas.background }}>
                 <WorkspaceState
                     icon="error"
                     title="分享链接不可用"
@@ -76,7 +76,7 @@ export default function SharedCanvasPage() {
         );
 
     return (
-        <main className="relative h-screen overflow-hidden">
+        <main className="relative h-dvh overflow-hidden">
             <header className="pointer-events-none absolute inset-x-0 top-0 z-[var(--z-panel-floating)] flex h-16 items-center justify-between px-5" style={{ color: theme.node.text }}>
                 <div className="pointer-events-auto flex min-w-0 items-center gap-3">
                     <Share2 className="size-4" style={{ color: theme.node.muted }} />
@@ -97,7 +97,7 @@ export default function SharedCanvasPage() {
                 project={project}
                 allowTempNodes
                 readOnlyMessage="未授权：分享画布仅供查看，该操作不会执行。"
-                className="relative h-screen overflow-hidden"
+                className="relative h-dvh overflow-hidden"
                 footerHint={
                     <>
                         访客操作仅在当前页面临时生效

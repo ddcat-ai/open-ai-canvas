@@ -2054,6 +2054,20 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+/* A short landscape/keyboard viewport cannot fit the pinned header and footer. */
+@media (max-width: 1023px) and (max-height: 480px) {
+    .wb-composer {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    .wb-composer-head,
+    .wb-composer-scroll {
+        flex: 0 0 auto;
+    }
+    .wb-composer-scroll {
+        overflow: visible;
+    }
+}
 @media (hover: none) {
     .wb-ref-remove,
     .wb-batch-actions,
