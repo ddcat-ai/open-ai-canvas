@@ -281,33 +281,43 @@ add({
   response: { status: "succeeded", images: ref("response.data"), usage: ref("response.usage"), errorPaths: ["error.code"], messagePaths: ["error.message"] }
 });
 
-const arkSeedanceValidations = [
+const arkSeedanceValidations = (optionNamespace) => [
+  { assert: { $or: [gt(len(trim(ref("request.prompt"))), 0), gt(addNumbers(len(ref("request.images")), len(ref("request.videos")), len(ref("request.audios"))), 0)] }, message: "Seedance 至少需要提供提示词或参考媒体" },
   { assert: { $lte: [len(ref("request.images")), 9] }, message: "Seedance 最多支持 9 张参考图片" },
   { assert: { $lte: [len(ref("request.videos")), 3] }, message: "Seedance 最多支持 3 个参考视频" },
   { assert: { $lte: [len(ref("request.audios")), 3] }, message: "Seedance 最多支持 3 个参考音频" },
-  { assert: { $or: [eq(len(ref("request.audios")), 0), gt({ $add: [len(ref("request.images")), len(ref("request.videos"))] }, 0)] }, message: "Seedance 不支持纯音频或文本+音频，请同时添加参考图片或参考视频" }
+  { assert: { $or: [eq(len(ref("request.audios")), 0), gt({ $add: [len(ref("request.images")), len(ref("request.videos"))] }, 0)] }, message: "Seedance 不支持纯音频或文本+音频，请同时添加参考图片或参考视频" },
+  { assert: { $in: [lower(coalesce(ref(`request.providerOptions.${optionNamespace}.service_tier`), "default")), ["default", "flex"]] }, message: "Seedance service_tier 仅支持 default 或 flex" }
 ];
 
-const arkSeedanceParams = [
+const arkSeedanceParams = (optionNamespace) => [
   ["model", "string", true, "model", "Ark endpoint/model ID。"],
-  ["prompt", "string", true, "content[type=text].text", "视频提示词。"],
+  ["prompt", "string", false, "content[type=text].text", "视频提示词；纯图生视频或纯参考素材任务可省略。"],
   ["images", "media[]", false, "content[type=image_url]", "first_frame、last_frame、reference_image 等 role 原样映射。"],
   ["videos", "media[]", false, "content[type=video_url]", "reference_video。"],
   ["audios", "media[]", false, "content[type=audio_url]", "reference_audio/reference_voice。"],
-  ["aspectRatio", "string", false, "ratio", "输出画幅。"],
-  ["resolution", "string", false, "resolution", "输出分辨率档位。"],
-  ["duration", "integer", false, "duration", "输出时长秒数。"],
+  ["aspectRatio", "string", false, "ratio", "输出画幅，缺省使用 adaptive。"],
+  ["resolution", "string", false, "resolution", "输出分辨率档位，缺省使用 720p。"],
+  ["duration", "integer", false, "duration", "输出时长秒数，支持 -1 智能时长，缺省使用 5。"],
   ["generateAudio", "boolean", false, "generate_audio", "是否生成音频。"],
   ["watermark", "boolean", false, "watermark", "是否带水印。"],
-  ["seed", "integer", false, "seed", "providerOptions seed。"],
-  ["camera_fixed", "boolean", false, "camera_fixed", "providerOptions camera_fixed。"]
+  ["seed", "integer", false, `providerOptions.${optionNamespace}.seed`, "随机种子（-1 或正整数）。"],
+  ["camera_fixed", "boolean", false, `providerOptions.${optionNamespace}.camera_fixed`, "是否固定机位。"],
+  ["frames", "integer", false, `providerOptions.${optionNamespace}.frames`, "输出总帧数（满足 25 + 4n，传入时优先于默认时长）。"],
+  ["return_last_frame", "boolean", false, `providerOptions.${optionNamespace}.return_last_frame`, "是否返回生成视频的无水印尾帧图。"],
+  ["web_search", "boolean", false, `providerOptions.${optionNamespace}.web_search`, "是否启用联网搜索工具（映射为 tools=[{type:\"web_search\"}]）。"],
+  ["tools", "array", false, `providerOptions.${optionNamespace}.tools`, "火山方舟工具列表（如 [{type:\"web_search\"}]）。"],
+  ["service_tier", "string", false, `providerOptions.${optionNamespace}.service_tier`, "推理服务等级：default（在线实时）或 flex（离线闲时）。"],
+  ["execution_expires_after", "integer", false, `providerOptions.${optionNamespace}.execution_expires_after`, "任务排队超时阈值，单位秒。"],
+  ["priority", "integer", false, `providerOptions.${optionNamespace}.priority`, "同一 Endpoint 内的任务优先级。"],
+  ["safety_identifier", "string", false, `providerOptions.${optionNamespace}.safety_identifier`, "终端用户安全标识哈希。"]
 ];
 
 const arkSeedanceBody = (optionNamespace) => ({
   model: ref("request.model"),
   content: {
     $concatArrays: [
-      [{ type: "text", text: ref("request.prompt") }],
+      conditional(gt(len(trim(ref("request.prompt"))), 0), [{ type: "text", text: ref("request.prompt") }], []),
       map(sorted(ref("request.images")), "media", {
         type: "image_url",
         image_url: { url: ref("media.value") },
@@ -325,33 +335,60 @@ const arkSeedanceBody = (optionNamespace) => ({
       })
     ]
   },
-  ratio: coalesce(ref("request.aspectRatio"), "16:9"),
-  resolution: coalesce(ref("request.resolution"), "720p"),
-  duration: conditional(gt(ref("request.duration"), 0), ref("request.duration"), 5),
+  ratio: coalesce(ref("request.aspectRatio"), "adaptive"),
+  resolution: lower(coalesce(ref("request.resolution"), "720p")),
+  duration: omit(conditional(
+    { $or: [
+      eq(ref("request.duration"), -1),
+      eq(trim(ref("request.extra.videoSeconds")), "-1"),
+      eq(toInt(ref(`request.providerOptions.${optionNamespace}.duration`)), -1)
+    ] },
+    -1,
+    conditional(
+      gt(ref("request.duration"), 0),
+      ref("request.duration"),
+      conditional(
+        gt(toInt(ref(`request.providerOptions.${optionNamespace}.duration`)), 0),
+        toInt(ref(`request.providerOptions.${optionNamespace}.duration`)),
+        conditional(gt(toInt(ref(`request.providerOptions.${optionNamespace}.frames`)), 0), null, 5)
+      )
+    )
+  )),
+  frames: omit(ref(`request.providerOptions.${optionNamespace}.frames`)),
   generate_audio: ref("request.generateAudio"),
   watermark: ref("request.watermark"),
   seed: omit(ref(`request.providerOptions.${optionNamespace}.seed`)),
-  camera_fixed: omit(ref(`request.providerOptions.${optionNamespace}.camera_fixed`))
+  camera_fixed: omit(ref(`request.providerOptions.${optionNamespace}.camera_fixed`)),
+  return_last_frame: omit(ref(`request.providerOptions.${optionNamespace}.return_last_frame`)),
+  tools: omit(coalesce(
+    ref(`request.providerOptions.${optionNamespace}.tools`),
+    conditional(eq(ref(`request.providerOptions.${optionNamespace}.web_search`), true), [{ type: "web_search" }], null)
+  )),
+  service_tier: omit(lower(ref(`request.providerOptions.${optionNamespace}.service_tier`))),
+  execution_expires_after: omit(ref(`request.providerOptions.${optionNamespace}.execution_expires_after`)),
+  priority: omit(ref(`request.providerOptions.${optionNamespace}.priority`)),
+  safety_identifier: omit(ref(`request.providerOptions.${optionNamespace}.safety_identifier`))
 });
 
 const arkSeedanceResponse = {
   taskId: coalesce(ref("response.id"), ref("response.task_id"), ref("response.data.id"), ref("taskId")),
   status: coalesce(ref("response.status"), ref("response.data.status"), "pending"),
   message: coalesce(ref("response.error.message"), ref("response.message"), ref("response.fail_reason")),
-  videos: coalesce(ref("response.content.video_url"), ref("response.video_url"), ref("response.output.video_url"), ref("response.data.video_url")),
+  videos: coalesce(ref("response.content.video_url"), ref("response.content.file_url"), ref("response.video_url"), ref("response.output.video_url"), ref("response.data.video_url"), ref("response.url")),
+  images: coalesce(ref("response.content.last_frame_url"), ref("response.last_frame_url")),
   usage: ref("response.usage"),
   errorPaths: ["error.code"],
   resultEphemeral: true
 };
 
 add({
-  id: "volcengine-ark-seedance", version: "2.0.1", providerId: "volcengine-ark-video", name: "火山方舟 Seedance 官方视频生成", vendor: "Volcengine", capability: "video",
+  id: "volcengine-ark-seedance", version: "2.0.2", providerId: "volcengine-ark-video", name: "火山方舟 Seedance 官方视频生成", vendor: "Volcengine", capability: "video",
   videoReferences: numberedImages("content"),
   description: "火山方舟官方 Seedance 视频生成接口，使用普通 /api/v3 Contents Generations Tasks 和方舟推理 API Key；不是 Agent Plan 专用线路。",
   readmeIntro: "火山方舟官方声明式协议插件，面向普通 `/api/v3` Contents Generations Tasks 视频生成接口。使用普通方舟 API Key 和 Endpoint，可接入 Seedance 视频模型。",
 
-  baseUrl: "https://ark.cn-beijing.volces.com", auth: bearer, params: arkSeedanceParams, requiresPublicMediaUrls: true,
-  validations: arkSeedanceValidations,
+  baseUrl: "https://ark.cn-beijing.volces.com", auth: bearer, params: arkSeedanceParams("volcengine-ark-video"), requiresPublicMediaUrls: true,
+  validations: arkSeedanceValidations("volcengine-ark-video"),
   notes: "官方 Ark 推理接入：创建/查询/取消走 /api/v3/contents/generations/tasks；插件不根据图片下标推断首尾帧，role 由业务层确定。API Key 来自方舟推理接入控制台。",
   create: jsonCreate("/api/v3/contents/generations/tasks", arkSeedanceBody("volcengine-ark-video")),
   poll: { method: "GET", path: "/api/v3/contents/generations/tasks/{{taskId}}" },
@@ -360,13 +397,13 @@ add({
 });
 
 add({
-  id: "volcengine-ark-agent-plan-seedance", version: "2.0.1", providerId: "volcengine-ark-agent-plan-video", name: "火山方舟 Seedance Agent Plan 视频接口", vendor: "Volcengine", capability: "video",
+  id: "volcengine-ark-agent-plan-seedance", version: "2.0.2", providerId: "volcengine-ark-agent-plan-video", name: "火山方舟 Seedance Agent Plan 视频接口", vendor: "Volcengine", capability: "video",
   videoReferences: numberedImages("content"),
   description: "火山方舟 Agent Plan 专用 Seedance /api/plan/v3 视频生成接口，需要专用 API Key 和 AFP 额度；与普通 /api/v3 分开配置。",
   readmeIntro: "火山方舟 Agent Plan 专用声明式协议插件，使用 `/api/plan/v3` 视频生成接口。需要 Agent Plan 专用 API Key 和 AFP 额度，不能与普通 `/api/v3` 方舟接口混用。",
 
-  baseUrl: "https://ark.cn-beijing.volces.com", auth: bearer, params: arkSeedanceParams, requiresPublicMediaUrls: true,
-  validations: arkSeedanceValidations,
+  baseUrl: "https://ark.cn-beijing.volces.com", auth: bearer, params: arkSeedanceParams("volcengine-ark-agent-plan-video"), requiresPublicMediaUrls: true,
+  validations: arkSeedanceValidations("volcengine-ark-agent-plan-video"),
   notes: "Agent Plan 专属接入：创建/查询/取消走 /api/plan/v3/contents/generations/tasks；请求体与官方 Seedance 协议一致，但必须使用 Agent Plan 专属 API Key 与 AFP 额度，不能与 /api/v3 官方 Key 混用。",
   create: jsonCreate("/api/plan/v3/contents/generations/tasks", arkSeedanceBody("volcengine-ark-agent-plan-video")),
   poll: { method: "GET", path: "/api/plan/v3/contents/generations/tasks/{{taskId}}" },
