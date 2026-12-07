@@ -825,6 +825,46 @@ add({
   })
 });
 
+// Atlas Cloud 图片/视频共用异步任务接口：POST 创建、GET /api/v1/model/prediction/{id} 查询，成功后 data.outputs 为结果 URL 数组。
+// 各模型的专属字段（如 ratio、reference_videos）通过 providerOptions.<id>.body 合并进请求体。
+const atlascloudResponse = (kind) => asyncResponse(kind, {
+  taskId: coalesce(ref("response.data.id"), ref("taskId")),
+  status: coalesce(ref("response.data.status"), "pending"),
+  message: coalesce(ref("response.data.error"), ref("response.message")),
+  [kind + "s"]: ref("response.data.outputs")
+});
+
+add({
+  id: "atlascloud-video", providerId: "atlascloud-video", name: "Atlas Cloud Video", vendor: "Atlas Cloud", capability: "video",
+  baseUrl: "https://api.atlascloud.ai", auth: bearer, params: videoParams, requiresPublicMediaUrls: true,
+  create: jsonCreate("/api/v1/model/generateVideo", {
+    $merge: [{
+      model: ref("request.model"), prompt: ref("request.prompt"),
+      image: omit(firstMediaFieldWithRoles("request.images", ["first_frame", ""], "value")),
+      last_image: omit(firstMediaFieldWithRoles("request.images", ["last_frame"], "value")),
+      reference_images: omit(map(mediaWithRoles("request.images", ["reference_image"]), "media", ref("media.value"))),
+      duration: omit(ref("request.duration")), aspect_ratio: omit(ref("request.aspectRatio")), resolution: omit(ref("request.resolution")),
+      generate_audio: omit(ref("request.generateAudio"))
+    }, coalesce(ref("request.providerOptions.atlascloud-video.body"), {})]
+  }),
+  poll: { method: "GET", path: "/api/v1/model/prediction/{{taskId}}" },
+  response: atlascloudResponse("video")
+});
+
+add({
+  id: "atlascloud-image", providerId: "atlascloud-image", name: "Atlas Cloud Image", vendor: "Atlas Cloud", capability: "image",
+  baseUrl: "https://api.atlascloud.ai", auth: bearer, params: imageParams, requiresPublicMediaUrls: true,
+  create: jsonCreate("/api/v1/model/generateImage", {
+    $merge: [{
+      model: ref("request.model"), prompt: ref("request.prompt"),
+      images: omit(map(sorted(ref("request.images")), "media", ref("media.value"))),
+      aspect_ratio: omit(ref("request.aspectRatio")), resolution: omit(ref("request.resolution")), quality: omit(ref("request.quality"))
+    }, coalesce(ref("request.providerOptions.atlascloud-image.body"), {})]
+  }),
+  poll: { method: "GET", path: "/api/v1/model/prediction/{{taskId}}" },
+  response: atlascloudResponse("image")
+});
+
 add({
   id: "volcengine-jimeng-video", version: "2.0.1", providerId: "volcengine-jimeng-video", name: "火山即梦 官方视频生成", vendor: "Volcengine", capability: "video",
   videoReferences: numberedImages("image-urls"),
