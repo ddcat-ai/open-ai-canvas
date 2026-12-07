@@ -1368,7 +1368,12 @@
     min-width: 0;
 }
 .drama-rail-head > div:first-child > button {
-    flex: none;
+    flex: 0 0 32px;
+}
+@media (min-width: 721px) {
+    .is-pipeline .drama-rail-head > div:first-child > button {
+        flex-basis: 26px;
+    }
 }
 .drama-search {
     display: flex;
