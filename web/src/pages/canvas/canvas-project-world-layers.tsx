@@ -7,6 +7,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { canvasConnectionPath, CanvasConnectionBeam, ConnectionPath } from "@/components/canvas/canvas-connections";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
+import type { CanvasReferencePickState } from "@/components/canvas/canvas-reference-picker";
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
 import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
@@ -57,6 +58,8 @@ type CanvasProjectWorldLayersProps = {
     batchMotionById: Map<string, { x: number; y: number; index: number }>;
     showImageInfo: boolean;
     resourceReferenceByNodeId: Map<string, CanvasResourceReference>;
+    referencePickStates?: ReadonlyMap<string, CanvasReferencePickState>;
+    onPickReference?: (nodeId: string) => void;
     mentionReferencesByNodeId: Map<string, CanvasResourceReference[]>;
     mediaEffectsDisabledNodeId?: string | null;
     selectedNodeBounds: NodeBounds;
@@ -151,24 +154,25 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                 viewBox={`${props.connectionLayerBounds.left} ${props.connectionLayerBounds.top} ${props.connectionLayerBounds.width} ${props.connectionLayerBounds.height}`}
                 style={{ left: props.connectionLayerBounds.left, top: props.connectionLayerBounds.top, width: props.connectionLayerBounds.width, height: props.connectionLayerBounds.height, pointerEvents: "none", zIndex: 0 }}
             >
-                {props.displayConnections.map(({ connection, from, to }) => (
-                    <ConnectionPath
-                        key={connection.id}
-                        connection={connection}
-                        from={from}
-                        to={to}
-                        fromScrollTop={props.scriptScrollTopById[from.id] || 0}
-                        toScrollTop={props.scriptScrollTopById[to.id] || 0}
-                        fromBatchScroll={props.batchScrollById?.[from.id]}
-                        toBatchScroll={props.batchScrollById?.[to.id]}
-                        active={props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id)}
-                        visualMode="hover-only"
-                        // 拖动预览由 Leafer 图形层逐帧同步；隐藏这层静态 SVG 描边，避免两套位置叠出残影。
-                        hideVisual={props.isNodeDragging}
-                        onSelect={() => props.onConnectionSelect(connection.id)}
-                        onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
-                    />
-                ))}
+                {!props.referencePickStates &&
+                    props.displayConnections.map(({ connection, from, to }) => (
+                        <ConnectionPath
+                            key={connection.id}
+                            connection={connection}
+                            from={from}
+                            to={to}
+                            fromScrollTop={props.scriptScrollTopById[from.id] || 0}
+                            toScrollTop={props.scriptScrollTopById[to.id] || 0}
+                            fromBatchScroll={props.batchScrollById?.[from.id]}
+                            toBatchScroll={props.batchScrollById?.[to.id]}
+                            active={props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id)}
+                            visualMode="hover-only"
+                            // 拖动预览由 Leafer 图形层逐帧同步；隐藏这层静态 SVG 描边，避免两套位置叠出残影。
+                            hideVisual={props.isNodeDragging}
+                            onSelect={() => props.onConnectionSelect(connection.id)}
+                            onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
+                        />
+                    ))}
             </svg>
 
             {orderedVisibleNodes.map((node) =>
@@ -217,6 +221,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         showImageInfo={props.showImageInfo}
                         disableMediaEffects={props.mediaEffectsDisabledNodeId === node.id}
                         resourceLabel={props.resourceReferenceByNodeId.get(node.id)}
+                        referencePickState={props.referencePickStates?.get(node.id)}
+                        onPickReference={props.onPickReference}
                         mentionReferences={props.mentionReferencesByNodeId.get(node.id) || EMPTY_RESOURCE_REFERENCES}
                         renderNodeContent={props.renderCanvasNodeContent}
                         drawingProjectId={props.projectId}
@@ -242,9 +248,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                 ),
             )}
 
-            {!props.isNodeDragging ? <BatchConnectionTails {...props} /> : null}
+            {!props.referencePickStates && !props.isNodeDragging ? <BatchConnectionTails {...props} /> : null}
 
-            {props.selectedNodeBounds && !props.selectionBox ? (
+            {!props.referencePickStates && props.selectedNodeBounds && !props.selectionBox ? (
                 <div
                     ref={props.selectionBoundsElementRef}
                     data-canvas-selection-bounds

@@ -263,6 +263,16 @@ export const zhCN = {
         inProgress: "进行中",
         minutesSeconds: "{{minutes}}分{{seconds}}秒",
     },
+    referencePick: {
+        label: "画布参考",
+        instruction: "从画布选择参考",
+        returnToNode: "返回节点",
+        exit: "退出画布参考",
+        selectNode: "选择 {{title}}",
+        deselectNode: "取消选择 {{title}}",
+        deselect: "取消选择",
+        finishToGenerate: "正在选择参考，完成后可生成",
+    },
     mention: {
         previewLabel: "预览{{label}}",
         closeImagePreview: "关闭图片预览",

@@ -265,6 +265,16 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         inProgress: "En cours",
         minutesSeconds: "{{minutes}} min {{seconds}} s",
     },
+    referencePick: {
+        label: "Référence du canevas",
+        instruction: "Choisissez des références sur le canevas",
+        returnToNode: "Revenir au nœud",
+        exit: "Quitter la sélection des références",
+        selectNode: "Sélectionner {{title}}",
+        deselectNode: "Désélectionner {{title}}",
+        deselect: "Désélectionner",
+        finishToGenerate: "Terminez la sélection avant de générer",
+    },
     mention: {
         previewLabel: "Aperçu de {{label}}",
         closeImagePreview: "Fermer l'aperçu de l'image",
