@@ -252,13 +252,13 @@ func (s *Service) runPlaybackTranscode(userID string, resourceID string, src str
 }
 
 type resourcePersister interface {
-	SaveResource(resource *model.Resource) error
+	SaveResourcePlayback(resource *model.Resource) error
 }
 
 func persistPlaybackResource(saver resourcePersister, resource *model.Resource, context string) error {
 	var err error
 	for attempt := 1; attempt <= playbackPersistAttempts; attempt++ {
-		err = saver.SaveResource(resource)
+		err = saver.SaveResourcePlayback(resource)
 		if err == nil {
 			return nil
 		}

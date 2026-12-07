@@ -5,6 +5,14 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 画布双模式迁移
+
+- `internal/canvastransfer/`：统一清单、依赖闭包、敏感信息清理、身份重写、ZIP 校验与画布合并。
+- `internal/app/canvas_transfer_*.go`：权威快照、领取凭证、会话恢复、文件上传、原子提交及取消；`handler/canvas_transfer.go` 注册个人与团队空间接口，service 保持别名出口。
+- `internal/repository/resource_object.go`、`resource_transfer.go`、`database/resource_objects.go`：平台对象映射、账号副本、保留引用和回收竞争保护；Schema 122、123 登记对象与迁移会话。
+- `web/src/services/canvas-transfer.ts`、`canvas-transfer-drawings.ts`：包识别、旧 ZIP 转换、绘图附件、上传恢复及真实服务端写入；`components/canvas/canvas-transfer-dialogs.tsx` 提供列表和编辑器统一入口。
+- `web/src/lib/canvas/canvas-transfer-history.ts`：合并导入的节点、导演戏段和时间线撤销分组，保留已登记资产。
+
 ## 音频节点本机分离
 
 - 工具注册：`web/src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx`；交互面板：`web/src/components/canvas/canvas-audio-stem-dialog.tsx`；画布写回、取消与会话检查：`web/src/pages/canvas/use-canvas-audio-stem.ts`。
