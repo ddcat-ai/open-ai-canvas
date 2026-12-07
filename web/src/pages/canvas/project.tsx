@@ -81,7 +81,6 @@ import { getProject, listCharacters, type ProjectAsset } from "@/services/api/pr
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { persistCanvasAgentCameraFollow, readCanvasAgentCameraFollow } from "@/lib/canvas/canvas-agent-camera-follow";
 import { CanvasShareModal } from "@/components/canvas/canvas-share-modal";
-import { PlazaSubmissionModal } from "./components/plaza-submission-modal";
 import { CanvasScriptEditor, CanvasScriptNodeContent } from "@/components/canvas/canvas-script-node";
 import { StoryboardAssetPickerModal } from "@/components/canvas/storyboard-asset-picker-modal";
 import { bindingForConnectedNode, replaceStoryboardRowAssets, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
@@ -314,7 +313,6 @@ function CanvasViewportPage() {
     const workspaceMode: CanvasWorkspaceMode = "professional";
     const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
     const [shareModalOpen, setShareModalOpen] = useState(false);
-    const [plazaSubmissionOpen, setPlazaSubmissionOpen] = useState(false);
     const [tapNowImportOpen, setTapNowImportOpen] = useState(false);
     const [jimengImportOpen, setJimengImportOpen] = useState(false);
     const [nodeSearchOpen, setNodeSearchOpen] = useState(false);
@@ -2805,19 +2803,6 @@ function CanvasViewportPage() {
         },
         [changeCanvasView],
     );
-    const plazaFocus = searchParams.get("focusNode");
-    useEffect(() => {
-        if (!projectLoaded || !plazaFocus || !nodes.some((node) => node.id === plazaFocus)) return;
-        focusDramaNodes([plazaFocus]);
-        setSearchParams(
-            (current) => {
-                const next = new URLSearchParams(current);
-                next.delete("focusNode");
-                return next;
-            },
-            { replace: true },
-        );
-    }, [projectLoaded, plazaFocus, nodes, focusDramaNodes, setSearchParams]);
     const editAssetNode = useCallback(
         (nodeId: string) => {
             locateAssetNode(nodeId);
@@ -3092,7 +3077,6 @@ function CanvasViewportPage() {
                                     onImportTapNow={() => setTapNowImportOpen(true)}
                                     onImportJimeng={() => setJimengImportOpen(true)}
                                     onShare={workspaceTeamId ? undefined : () => setShareModalOpen(true)}
-                                    onPublishToPlaza={workspaceTeamId ? undefined : () => setPlazaSubmissionOpen(true)}
                                     shortcutRequestNonce={shortcutRequestNonce}
                                     onOpenSearch={() => setNodeSearchOpen(true)}
                                     onEnterFocusMode={enterFocusMode}
@@ -3124,9 +3108,6 @@ function CanvasViewportPage() {
 
                             {batchReferencePickerModal}
                             {!workspaceTeamId && <CanvasShareModal projectId={projectId} open={shareModalOpen} onClose={() => setShareModalOpen(false)} beforeCreate={saveCanvasProject} />}
-                            {!workspaceTeamId && plazaSubmissionOpen && (
-                                <PlazaSubmissionModal key={projectId} projectId={projectId} title={currentProject?.title || ""} nodes={nodes} connections={connections} beforeSubmit={saveCanvasProject} onClose={() => setPlazaSubmissionOpen(false)} />
-                            )}
                             {libTVImportOpen ? (
                                 <Suspense fallback={null}>
                                     <LibTVImportDialog key={projectId} open projectId={projectId} viewport={viewport} viewportSize={size} onClose={() => setLibTVImportOpen(false)} onApply={applyImportedCanvas} />

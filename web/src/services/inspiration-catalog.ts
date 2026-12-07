@@ -10,7 +10,6 @@ import { getPublicInspirationFeed, type InspirationFeed } from "@/services/api/i
 /** manifest.json 里每个来源带的分类码译名表。 */
 type SourceManifest = { revision?: string; count?: number; categories?: Record<string, string> };
 type CatalogManifest = { generatedAt?: string; sources?: Record<string, SourceManifest> };
-type CatalogPack = SourceManifest & { entries: CreationInspiration[] };
 
 export type InspirationCategoryOption = {
     id: string;
@@ -31,8 +30,6 @@ const CATALOG_SOURCES: { key: InspirationSourceId; file: string }[] = [
     { key: "seedance", file: "/inspirations/seedance.json" },
     { key: "haohaoxue", file: "/inspirations/haohaoxue.json" },
     { key: "youmind", file: "/inspirations/youmind.json" },
-    { key: "banana-quicker", file: "/inspirations/banana-quicker.json" },
-    { key: "gpt-image2-freestyle", file: "/inspirations/gpt-image2-freestyle.json" },
 ];
 
 let pending: Promise<InspirationCatalog> | null = null;
@@ -44,10 +41,11 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /** 目录文件是构建期生成的，但仍然是外部数据：形状不对就抛错，不能当成空目录糊过去。 */
-function readCatalogPack(payload: unknown, file: string): CatalogPack {
+function readEntries(payload: unknown, file: string): CreationInspiration[] {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error(`${file} 结构不是目录格式`);
-    if (!Array.isArray((payload as Partial<CatalogPack>).entries)) throw new Error(`${file} 缺少 entries 列表`);
-    return payload as CatalogPack;
+    const entries = (payload as { entries?: unknown }).entries;
+    if (!Array.isArray(entries)) throw new Error(`${file} 缺少 entries 列表`);
+    return entries as CreationInspiration[];
 }
 
 /** 后端定时同步的上新条目只来自这两个来源；其他 sourceId 一律忽略。 */
@@ -102,21 +100,20 @@ async function buildCatalog(): Promise<InspirationCatalog> {
     const [manifest, feed, ...packs] = await Promise.all([
         fetchJson<CatalogManifest>("/inspirations/manifest.json").catch(() => ({ sources: {} }) as CatalogManifest),
         loadFeed(),
-        ...CATALOG_SOURCES.map((source) => fetchJson<unknown>(source.file).then((payload) => readCatalogPack(payload, source.file))),
+        ...CATALOG_SOURCES.map((source) => fetchJson<unknown>(source.file).then((payload) => readEntries(payload, source.file))),
     ]);
 
-    const packsBySource = new Map(CATALOG_SOURCES.map((source, index) => [source.key, packs[index]] as const));
-    const entriesBySource = new Map<InspirationSourceId, CreationInspiration[]>([...packsBySource].map(([sourceId, pack]) => [sourceId, [...pack.entries]]));
-    entriesBySource.set("original", [...curatedInspirations]);
-    // 二开来源各自携带版本和分类。官方来源以内容包清单为准，分类再由上新接口补充。
-    const labelsOf = (sourceId: InspirationSourceId) => ({ ...feed?.categories?.[sourceId], ...packsBySource.get(sourceId)?.categories, ...manifest.sources?.[sourceId]?.categories });
+    const entriesBySource = new Map<InspirationSourceId, CreationInspiration[]>();
+    CATALOG_SOURCES.forEach((source, index) => entriesBySource.set(source.key, [...packs[index]]));
+    entriesBySource.set("original", curatedInspirations);
+    // 静态目录的分类名优先，上游新增的分类码再用上新接口带回的名称。
+    const labelsOf = (sourceId: InspirationSourceId) => ({ ...(feed?.categories?.[sourceId] ?? {}), ...(manifest.sources?.[sourceId]?.categories ?? {}) });
     mergeFeed(entriesBySource, feed, labelsOf);
 
     const categoriesBySource = {} as Record<InspirationSourceId, InspirationCategoryOption[]>;
     const revisions: Record<string, string> = {};
     for (const [sourceId, sourceEntries] of entriesBySource) {
-        const revision = manifest.sources?.[sourceId]?.revision ?? packsBySource.get(sourceId)?.revision;
-        if (revision) revisions[sourceId] = revision;
+        if (manifest.sources?.[sourceId]?.revision) revisions[sourceId] = manifest.sources[sourceId]!.revision!;
         const labels = labelsOf(sourceId);
         const counts = new Map<string, number>();
         for (const entry of sourceEntries) {

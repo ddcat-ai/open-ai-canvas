@@ -1,6 +1,6 @@
 import type { CreationMode } from "@/lib/creation-mode";
 
-export type InspirationSourceId = "original" | "chatgpt-prompts" | "seedance" | "haohaoxue" | "youmind" | "banana-quicker" | "gpt-image2-freestyle";
+export type InspirationSourceId = "original" | "chatgpt-prompts" | "seedance" | "haohaoxue" | "youmind";
 
 export type InspirationSourceInfo = {
     /** 卡片来源行上的短标签。 */
@@ -38,20 +38,6 @@ export const inspirationSources: Record<InspirationSourceId, InspirationSourceIn
         repository: "https://www.haohaoxue.com/prompts/",
         license: "站点公开数据 · 权利归原作者",
         notice: "图片提示词中文正文与封面来自好好学 AI 提示词库（haohaoxue.com）。作者署名取自条目，使用或再分发请核对原作者授权。封面为原提示词示例图。",
-    },
-    "banana-quicker": {
-        label: "Banana Prompt Quicker · MIT",
-        name: "Banana Prompt Quicker",
-        repository: "https://github.com/glidea/banana-prompt-quicker",
-        license: "MIT",
-        notice: "提示词与预览图来自开源 Chrome 扩展 Banana Prompt Quicker（glidea/banana-prompt-quicker）。预览图经 jsDelivr 缓存，按 MIT 许可署名使用；预览图不代表本平台生成结果。",
-    },
-    "gpt-image2-freestyle": {
-        label: "GPT Image 2 案例库 · MIT",
-        name: "awesome-gpt-image-2",
-        repository: "https://github.com/freestylefly/awesome-gpt-image-2",
-        license: "MIT",
-        notice: "案例提示词与封面来自 freestylefly/awesome-gpt-image-2（MIT）。提示词保留英文原文；作者署名取案例的 sourceLabel，原帖链接见详情；封面为原案例画面，不代表本平台生成结果。",
     },
     youmind: {
         label: "YouMind 提示词库 · CC BY 4.0",

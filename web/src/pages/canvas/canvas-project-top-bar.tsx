@@ -50,7 +50,6 @@ type CanvasTopBarProps = Pick<CanvasProjectHeadingProps, "view" | "onViewChange"
     onImportTapNow: () => void;
     onImportJimeng: () => void;
     onShare?: () => void;
-    onPublishToPlaza?: () => void;
     shortcutRequestNonce: number;
     onEnterFocusMode: () => void;
     shortDramaGuide?: { progress: CanvasShortDramaProgress; collapsed: boolean; onToggle: () => void };
@@ -185,7 +184,7 @@ export function CanvasProjectHeading({
     );
 }
 
-export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onShare, onPublishToPlaza, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: CanvasTopBarProps) {
+export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onShare, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: CanvasTopBarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const dockStyle = canvasDockStyle(theme, theme.node.text);
     const user = useUserStore((state) => state.user);
@@ -219,7 +218,6 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                     items: [
                                         { key: "search", icon: <Search className="size-4" />, label: "搜索节点", onClick: onOpenSearch },
                                         { key: "focus", icon: <Focus className="size-4" />, label: "进入专注模式", onClick: onEnterFocusMode },
-                                        ...(onPublishToPlaza ? [{ key: "publish", icon: <Upload className="size-4" />, label: "发布到灵感广场", onClick: onPublishToPlaza }] : []),
                                         ...(onShare ? [{ key: "share", icon: <Share2 className="size-4" />, label: "分享画布", onClick: onShare }] : []),
                                         ...(shortDramaGuide ? [{ key: "guide", icon: <Clapperboard className="size-4" />, label: shortDramaGuide.collapsed ? "展开短剧流程" : "收起短剧流程", onClick: shortDramaGuide.onToggle }] : []),
                                         { type: "divider" },
@@ -303,13 +301,6 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                     </Button>
                                 </CanvasTopBarTooltip>
                             ) : null}
-                            {onPublishToPlaza && (
-                                <CanvasTopBarTooltip label="发布到灵感广场">
-                                    <Button type="text" className="canvas-topbar-action !h-10 !px-2" style={{ color: theme.node.text }} icon={<Upload className="size-4" />} onClick={onPublishToPlaza} aria-label="发布到灵感广场">
-                                        投稿
-                                    </Button>
-                                </CanvasTopBarTooltip>
-                            )}
                             {onShare && (
                                 <CanvasTopBarTooltip label="分享画布">
                                     <Button type="text" className="canvas-topbar-action !h-10 !w-10 !min-w-10 !rounded-xl !p-0" style={{ color: theme.node.text }} icon={<Share2 className="size-4" />} onClick={onShare} aria-label="分享画布" />

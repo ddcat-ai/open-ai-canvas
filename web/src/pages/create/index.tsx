@@ -91,7 +91,6 @@ import {
 import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
-import { PublishedWorkCredits, usePublishedWorks } from "@/pages/inspirations/published-works";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { CreationAgentEntry } from "./creation-agent-entry";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
@@ -213,8 +212,6 @@ export default function CreatePage() {
 
     const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
     const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
-    const showInspirationHall = !workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations"));
-    const publishedWorks = usePublishedWorks(showInspirationHall);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationComposerMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
@@ -1859,27 +1856,27 @@ export default function CreatePage() {
                                 }
                             >
                                 {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
-                                {showInspirationHall ? <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} /> : null}
+                                {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                    <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
+                                ) : null}
                             </Suspense>
-                            {showInspirationHall && (inspirationSourcesVisible || Boolean(publishedWorks.data?.length)) ? (
+                            {inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
                                 <div className="creation-source-notice">
                                     <details>
                                         <summary>{t("create.page.sourcesSummary")}</summary>
-                                        {!workspaceTeamId && <PublishedWorkCredits works={publishedWorks.data ?? []} />}
-                                        {inspirationSourcesVisible &&
-                                            declaredInspirationSources().map((source) => (
-                                                <p key={source.name ?? source.label}>
-                                                    {source.notice}
-                                                    {source.repository ? (
-                                                        <>
-                                                            {" "}
-                                                            <a href={source.repository} target="_blank" rel="noreferrer">
-                                                                {source.name} · {source.license}
-                                                            </a>
-                                                        </>
-                                                    ) : null}
-                                                </p>
-                                            ))}
+                                        {declaredInspirationSources().map((source) => (
+                                            <p key={source.name ?? source.label}>
+                                                {source.notice}
+                                                {source.repository ? (
+                                                    <>
+                                                        {" "}
+                                                        <a href={source.repository} target="_blank" rel="noreferrer">
+                                                            {source.name} · {source.license}
+                                                        </a>
+                                                    </>
+                                                ) : null}
+                                            </p>
+                                        ))}
                                     </details>
                                 </div>
                             ) : null}

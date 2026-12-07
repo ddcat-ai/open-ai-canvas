@@ -41,7 +41,6 @@ const AdminPluginsPage = lazyAdminPage(() => import("@/pages/admin/plugins/plugi
 const AdminOfficialAssetsPage = lazyAdminPage(() => import("@/pages/admin/official-assets-page"));
 const AdminDiscoverCanvasesPage = lazyAdminPage(() => import("@/pages/admin/discover-canvases-page"));
 const AdminOfficialAssetRecommendationsPage = lazyAdminPage(() => import("@/pages/admin/official-asset-recommendations-page"));
-const AdminPlazaPage = lazyAdminPage(() => import("@/pages/admin/plaza/plaza-page"));
 const AdminMCPPage = lazyAdminPage(() => import("@/pages/admin/mcp/mcp-page"));
 const SkillCurationPage = lazyAdminPage(() => import("@/pages/admin/skill-curation-page"));
 const AdminSkillsPage = lazyAdminPage(() => import("@/pages/admin/skills/skills-page"));
@@ -74,7 +73,6 @@ const ForgotPasswordPage = preloadableLazy(() => import("@/pages/auth/forgot-pas
 const CanvasPage = workspaceRoutePages.canvas;
 const CanvasProjectPage = workspaceRoutePages.canvasProject;
 const SharedCanvasPage = preloadableLazy(() => import("@/pages/canvas/shared"));
-const PlazaWorkPage = preloadableLazy(() => import("@/pages/inspirations/work-page"));
 const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const CreatePage = workspaceRoutePages.create;
 const EcommercePage = workspaceRoutePages.ecommerce;
@@ -167,7 +165,6 @@ const routes: RouteObject[] = [
         ],
     },
     { path: "/share/canvas/:token", element: fullScreenDeferred(<SharedCanvasPage />), errorElement: <RouteErrorPage /> },
-    { path: "/works/:id", element: fullScreenDeferred(<PlazaWorkPage />), errorElement: <RouteErrorPage /> },
     // 站点协议可被登录页、钱包和页脚直接打开，不要求登录。
     { path: "/agreement/:kind", element: fullScreenDeferred(<AgreementPage />), errorElement: <RouteErrorPage /> },
     // H5 真人认证回跳页：多在未登录的手机上打开，不进入工作区登录守卫。
@@ -333,7 +330,6 @@ const routes: RouteObject[] = [
                     { path: "official-assets", element: <AdminOfficialAssetsPage /> },
                     { path: "discover-canvases", element: <AdminDiscoverCanvasesPage /> },
                     { path: "official-asset-recommendations", element: <AdminOfficialAssetRecommendationsPage /> },
-                    { path: "plaza", element: <AdminPlazaPage /> },
                     { path: "mcp", element: <AdminMCPPage /> },
                     { path: "workbench-tools", element: <WorkbenchToolsPage /> },
                     { path: "pose-library", element: <PoseLibraryAdminPage /> },

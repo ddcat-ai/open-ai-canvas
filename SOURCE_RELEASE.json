@@ -27,7 +27,6 @@
   "preservedBusinessModules": [
     "canvas-video-analysis",
     "custom-topup-and-billing-copy",
-    "inspiration-catalog-gpt-image2-and-banana",
     "invite-rewards-and-withdrawals",
     "payment-rpc-business-errors",
     "site-agreements",

@@ -149,7 +149,6 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/official-assets", keywords: "官方 素材 角色卡 预设 公共资产", label: "官方素材库", shortLabel: "素材", icon: <LibraryBig className="size-4" /> },
             { path: "/admin/discover-canvases", keywords: "发现 广场 画布 模板 复刻 一键同款", label: "发现画布管理", shortLabel: "发现", icon: <LayoutGrid className="size-4" /> },
             { path: "/admin/official-asset-recommendations", keywords: "素材 推荐 审核 角色卡 退回 发布", label: "素材推荐审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
-            { path: "/admin/plaza", keywords: "作品 投稿 灵感广场 候选 审核 采集 同款 上架", label: "灵感广场", shortLabel: "广场", icon: <Clapperboard className="size-4" /> },
         ],
     },
     {
