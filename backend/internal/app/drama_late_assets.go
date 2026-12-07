@@ -2,9 +2,12 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
@@ -41,15 +44,23 @@ func lateAssetExtractJob(episode *model.DramaEpisode, created []model.DramaCast)
 func (r *dramaRun) submitCastExtract(job *model.DramaJob, reading *dramaSkillReading) (*model.Task, bool, error) {
 	episode, err := r.s.repo.DramaEpisode(r.project.ID, job.EpisodeID)
 	if err != nil {
-		return nil, true, nil
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, true, nil
+		}
+		return nil, false, err
 	}
 	var payload dramaCastExtractPayload
-	_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return nil, false, err
+	}
 	assets := make([]production.LateAsset, 0, len(payload.CastIDs))
 	for _, id := range payload.CastIDs {
 		cast, err := r.s.repo.DramaCast(r.project.ID, id)
 		if err != nil {
-			continue
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return nil, false, err
 		}
 		if dramaCastHasImageBrief(*cast) {
 			continue
@@ -115,7 +126,9 @@ func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error
 		return fmt.Errorf("新设定解析失败：%w", err)
 	}
 	var payload dramaCastExtractPayload
-	_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return err
+	}
 	characters := map[string]production.BibleCharacter{}
 	for _, item := range bible.Characters {
 		characters[production.NormalizeName(item.Name)] = item
@@ -133,7 +146,10 @@ func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error
 	for _, id := range payload.CastIDs {
 		cast, err := r.s.repo.DramaCast(r.project.ID, id)
 		if err != nil {
-			continue
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return err
 		}
 		switch cast.Kind {
 		case "character":

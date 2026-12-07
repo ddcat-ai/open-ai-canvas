@@ -175,14 +175,22 @@ func TestDramaScriptTimingReplayGuardsCurrentDraft(t *testing.T) {
 			}
 			runDramaTicks(t, service, episode.ProjectID, 6)
 			current, err := service.repo.DramaEpisode(episode.ProjectID, episode.ID)
-			if err != nil || current.Error == "" || current.ShotCount != 0 || backend.byKind["script"] != 0 {
+			if change == "still exceeds target" {
+				if err != nil || current.Error != "" || current.ShotCount != 45 || backend.byKind["script"] != 0 {
+					t.Fatalf("over-budget paid result should be applied without a new text task: %+v, %v, calls %d", current, err, backend.byKind["script"])
+				}
+			} else if err != nil || current.Error == "" || current.ShotCount != 0 || backend.byKind["script"] != 0 {
 				t.Fatalf("ineligible result changed the storyboard or dispatched text: %+v, %v, calls %d", current, err, backend.byKind["script"])
 			}
 			if (change == "source changed" || change == "source changed after retry") && current.Error != "原文已修改，无法沿用已有分镜，请确认后重新改编本集" {
 				t.Fatalf("source changes must explain why the paid draft cannot be used: %q", current.Error)
 			}
 			retried, err = service.repo.DramaJob(episode.ProjectID, failed.ID)
-			if err != nil || retried.Status != model.DramaJobFailed || retried.TaskID != taskID || retried.AttemptsJSON != failed.AttemptsJSON {
+			wantJobStatus := model.DramaJobFailed
+			if change == "still exceeds target" {
+				wantJobStatus = model.DramaJobSucceeded
+			}
+			if err != nil || retried.Status != wantJobStatus || retried.TaskID != taskID || retried.AttemptsJSON != failed.AttemptsJSON {
 				t.Fatalf("failed replay must keep the settled task: %+v, %v", retried, err)
 			}
 		})

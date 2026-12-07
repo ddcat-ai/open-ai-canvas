@@ -286,7 +286,7 @@ func bestShotPartition(durations []int64, breaks []bool, limits SegmentLimits, r
 			if limits.MaxMs > 0 && span > limits.MaxMs {
 				break
 			}
-			if render != nil && render.shotCeilings != nil {
+			if render != nil && render.shotCeilings != nil && limits.Mode != SegmentAuto {
 				capacity += render.shotCeilings[end-1]
 			}
 			if end != len(durations) && next[end] == 0 {
@@ -299,7 +299,7 @@ func bestShotPartition(durations []int64, breaks []bool, limits SegmentLimits, r
 					break
 				}
 				requested = int64(seconds) * 1000
-				if render.shotCeilings != nil && requested > capacity+render.roundingRoomMs {
+				if render.shotCeilings != nil && limits.Mode != SegmentAuto && requested > capacity+render.roundingRoomMs {
 					continue
 				}
 			}
