@@ -234,6 +234,10 @@ func (s *Service) upsertStorageLocation(scope string, ownerID string, value ossS
 	if location == nil {
 		location = &model.StorageLocation{ID: newID(), Scope: scope, OwnerID: ownerID, Provider: value.Provider, LocationDigest: digest, ValueJSON: string(encoded)}
 		if err := s.repo.CreateStorageLocation(location); err != nil {
+			// 多实例首次上传可能同时登记同一位置；只有相同唯一键已存在时才复用。
+			if existing, lookupErr := s.repo.StorageLocationByDigest(scope, ownerID, value.Provider, digest); lookupErr == nil {
+				return existing, nil
+			}
 			return nil, err
 		}
 		return location, nil

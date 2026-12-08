@@ -5,6 +5,31 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 画布双模式迁移
+
+个人接口位于 `/api/canvas-transfers`，团队接口位于 `/api/teams/:teamId/workspace/canvas-transfers`。均要求登录；团队仅拥有者可操作，普通成员、非成员及离队用户不可操作，平台管理员身份不替代团队权限。业务响应沿用统一信封，下载接口直接返回 ZIP。
+
+| 方法与路径 | 合同 |
+| --- | --- |
+| `POST /exports` | `{canvasIds, mode: internal或portable, drawings?}`，读取服务端画布并冻结依赖快照，返回清单、数量、体积与有效期；默认 30 天 |
+| `GET /exports` | 返回本人导出包列表 `{items}` |
+| `GET /exports/:id/file` | 下载轻量领取包或含文件的完整包，仅作者可下载 |
+| `DELETE /exports/:id` | 关闭后续领取，已导入副本不受影响 |
+| `POST /imports` | `{requestId, manifest, target:{canvasId?, revision?, x, y}}`；无目标时新建，同账号同 requestId 重试返回原会话 |
+| `GET /imports`、`GET /imports/:id` | 查询本人未完成会话或单个会话，返回完成文件、目标、错误及成功结果 |
+| `POST /imports/:id/files/:fileId` | multipart `file`；检查清单大小、SHA-256 和上传策略，不接受未声明文件 |
+| `POST /imports/:id/commit` | 校验包状态、目标 revision、权限、配额及全部文件后原子提交；重试返回同一结果 |
+| `PATCH /imports/:id/target` | `{canvasId, revision}`；用户明确重试时确认原目标的新版本，不允许更换目标 |
+| `POST /imports/:id/cancel` | 释放未完成会话预留；提交已完成则返回成功结果 |
+
+清单采用 `format=pixelshort.canvas-transfer`、`schemaVersion=1`。internal 只包含本站实例身份和专用领取凭证，不包含源账号登录信息；portable 包含 `transfer.json` 和声明的文件。领取凭证只能在本实例登录接口提交，不放进 URL。缺失文件、受限个人音色、私有供应商资产、个人 OSS 轻量复用会阻止迁移。目标冲突使用 `transfer_target_conflict`，额度不足使用 `transfer_quota_exceeded`，过期或关闭使用 `transfer_expired`，实例不匹配使用 `transfer_instance_mismatch`。
+
+导入支持个人与团队之间互导，画布、资产、资源及配额均归接收空间；团队媒体使用接收团队的资源接口。团队写入在事务内重新校验管理权限，不能通过伪造内容归属键绕过。关闭源包只阻止后续领取，已成功导入副本持续可用。
+
+资源错误按原因区分：`transfer_requires_portable` 表示个人存储需完整包，前端重新打开模式选择并推荐完整模式，须用户确认后继续；`transfer_storage_unresolved` 表示托管归属不明；`transfer_resource_pending` 表示上传或补传未完成；`transfer_resource_unavailable` 表示素材失效；`transfer_read_failed` 表示系统读取失败（500）。提示优先显示节点名称，`details` 携带 `nodeId/resourceId/path`，内部数据库原因不返回客户端。
+
+所有云存储上传均登记存储位置。旧资源没有绑定时，仅在资源的供应商、Endpoint、Bucket 与平台配置完全一致，且当前用户的个人存储历史不匹配时，补齐平台归属后继续导出；明确个人配置版本、失效绑定或归属不明仍拒绝站内共享。补齐使用物理文件条件更新，不覆盖并发迁移或已有绑定。
+
 ## 发现广场与首页展示模式
 
 `GET /api/public/home-hall` 可匿名读取首页展示模式，返回 `homeHallMode`（`inspirations`、`discover` 或 `both`）和 `inspirationSourcesVisible`。响应带 `Cache-Control: no-store`。旧配置没有该字段时按 `inspirations` 处理。

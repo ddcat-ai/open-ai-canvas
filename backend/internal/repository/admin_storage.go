@@ -3,6 +3,7 @@ package repository
 import (
 	"strings"
 
+	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 )
 
@@ -114,7 +115,7 @@ func (r *Repository) ResourceStorageSummary() (ResourceStorageSummary, error) {
 }
 
 func (r *Repository) resourcePhysicalBytes(where string, args ...any) (int64, error) {
-	query := r.db.Model(&model.Resource{}).
+	query := r.resourcePhysicalRows().
 		Select("MAX(size) AS size").
 		Where("status = ?", model.ResourceStatusReady)
 	if where != "" {
@@ -172,7 +173,7 @@ func (r *Repository) ResourceProviderStats() ([]ResourceProviderStat, error) {
 }
 
 func (r *Repository) resourcePhysicalStats(dimensionExpression string) (map[string]int64, error) {
-	query := r.db.Model(&model.Resource{}).
+	query := r.resourcePhysicalRows().
 		Select(dimensionExpression+" AS dimension, MAX(size) AS size").
 		Where("status = ?", model.ResourceStatusReady).
 		Group(dimensionExpression + ", " + resourceProviderExpression() + ", endpoint, bucket, object_key")
@@ -189,6 +190,17 @@ func (r *Repository) resourcePhysicalStats(dimensionExpression string) (map[stri
 		result[row.Dimension] = row.Bytes
 	}
 	return result, err
+}
+
+// 物理统计包含仅由导出包保留、或等待回收的托管对象，再按真实位置去重。
+func (r *Repository) resourcePhysicalRows() *gorm.DB {
+	if !r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		return r.db.Model(&model.Resource{})
+	}
+	columns := "provider, endpoint, bucket, object_key, kind, size, status"
+	resources := r.db.Model(&model.Resource{}).Select(columns)
+	objects := r.db.Model(&model.ResourceObject{}).Select("provider, endpoint, bucket, object_key, kind, size, 'ready' AS status").Where("status <> ?", "deleted")
+	return r.db.Table("(? UNION ALL ?) AS stored_files", resources, objects)
 }
 
 func resourceProviderExpression() string {

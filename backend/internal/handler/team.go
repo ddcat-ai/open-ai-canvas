@@ -41,6 +41,7 @@ func RegisterTeamWorkspaceRoutes(api *gin.RouterGroup, svc *service.Service) {
 	registerTeamAssetRoutes(guarded, svc)
 	registerTeamWalletRoutes(guarded, svc)
 	workspace := guarded.Group("/teams/:teamId/workspace")
+	registerCanvasTransferRoutes(workspace, svc)
 	registerWorkspaceContentRoutes(workspace, svc)
 	registerWorkspaceAssetBatchRoutes(workspace, svc)
 	registerWorkspaceResourceRoutes(workspace, svc)

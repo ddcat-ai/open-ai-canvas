@@ -6,6 +6,7 @@
 package repository
 
 import (
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -64,6 +65,11 @@ func (r *Repository) StorageLocationHistoryCount(scope string, ownerID string) (
 func (r *Repository) StorageLocationResourceCount(id string) (int64, error) {
 	var count int64
 	err := r.db.Model(&model.Resource{}).Where("storage_setting_id = ?", id).Count(&count).Error
+	if err == nil && r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		var objects int64
+		err = r.db.Model(&model.ResourceObject{}).Where("storage_setting_id = ? AND status <> ?", id, "deleted").Where("id NOT IN (?)", r.db.Model(&model.Resource{}).Select("object_id").Where("storage_setting_id = ? AND object_id <> ''", id)).Count(&objects).Error
+		count += objects
+	}
 	return count, err
 }
 
@@ -125,6 +131,20 @@ func (r *Repository) ReleaseDailyUpload(userID string, day string, size int64) e
 
 func (r *Repository) UserStoredFileBytes(userID string) (int64, error) {
 	var total int64
+	if r.db.Migrator().HasTable(&model.ResourceObjectPin{}) {
+		// 有效导出包独占保留的对象继续计入归属方；同一账号的资源和多个保留引用只算一次。
+		err := r.db.Raw(`SELECT COALESCE(SUM(files.size), 0) FROM (
+			SELECT identity, MAX(size) AS size FROM (
+				SELECT COALESCE(NULLIF(object_id, ''), COALESCE(NULLIF(provider, ''), 'local') || ':' || endpoint || ':' || bucket || ':' || object_key) AS identity, size
+				FROM resources WHERE user_id = ? AND status = ?
+				UNION ALL
+				SELECT objects.id AS identity, objects.size FROM resource_objects AS objects
+				JOIN resource_object_pins AS pins ON pins.object_id = objects.id
+				WHERE pins.owner_id = ? AND pins.expires_at > ? AND objects.status = 'ready'
+			) AS held_files GROUP BY identity
+		) AS files`, userID, model.ResourceStatusReady, userID, time.Now()).Scan(&total).Error
+		return total, err
+	}
 	err := r.db.Raw(`
 		SELECT
 			COALESCE((
@@ -133,7 +153,7 @@ func (r *Repository) UserStoredFileBytes(userID string) (int64, error) {
 					SELECT MAX(size) AS size
 					FROM resources
 					WHERE user_id = ? AND status = ?
-					GROUP BY COALESCE(NULLIF(provider, ''), 'local'), endpoint, bucket, object_key
+					GROUP BY COALESCE(NULLIF(object_id, ''), COALESCE(NULLIF(provider, ''), 'local') || ':' || endpoint || ':' || bucket || ':' || object_key)
 				) AS physical_resources
 			), 0)
 	`, userID, model.ResourceStatusReady).Scan(&total).Error
@@ -151,10 +171,65 @@ func (r *Repository) CreateResource(resource *model.Resource) error {
 }
 
 func (r *Repository) SaveResource(resource *model.Resource) error {
+	if resource.ObjectID != "" {
+		return r.db.Transaction(func(tx *gorm.DB) error {
+			if err := lockReadyResourceObject(tx, resource.ObjectID); err != nil {
+				return err
+			}
+			object, err := New(tx).ResourceObject(resource.ObjectID)
+			if err != nil {
+				return err
+			}
+			if ResourceObjectIdentity(resource) != object.ID {
+				return ErrResourceObjectUnavailable
+			}
+			// 共享派生状态由各自的专用写入口维护，普通资源保存不能回写调用方的旧快照。
+			return tx.Omit("PlaybackStatus", "PlaybackObjectKey", "PlaybackError", "ThumbnailStatus", "ThumbnailMimeType", "ThumbnailSize", "ThumbnailWidth", "ThumbnailHeight").Save(resource).Error
+		})
+	}
 	return r.db.Save(resource).Error
 }
 
+// SaveResourcePlayback 仅保存播放判定与转码结果，不覆盖并行生成的缩略图或资源元数据。
+func (r *Repository) SaveResourcePlayback(resource *model.Resource) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var current model.Resource
+		if err := tx.First(&current, "id = ? AND user_id = ?", resource.ID, resource.UserID).Error; err != nil {
+			return err
+		}
+		if ResourceObjectIdentity(&current) != ResourceObjectIdentity(resource) {
+			return ErrResourceObjectUnavailable
+		}
+		if current.ObjectID != "" {
+			if err := lockReadyResourceObject(tx, current.ObjectID); err != nil {
+				return err
+			}
+			if err := tx.Model(&model.ResourceObject{}).Where("id = ?", current.ObjectID).Updates(map[string]any{"playback_status": resource.PlaybackStatus, "playback_object_key": resource.PlaybackObjectKey}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&current).Updates(map[string]any{"playback_status": resource.PlaybackStatus, "playback_object_key": resource.PlaybackObjectKey, "playback_error": resource.PlaybackError}).Error
+	})
+}
+
 func (r *Repository) UpdateResourceThumbnail(source *model.Resource, values map[string]any) (bool, error) {
+	if source.ObjectID != "" {
+		updated := false
+		err := r.db.Transaction(func(tx *gorm.DB) error {
+			if err := lockReadyResourceObject(tx, source.ObjectID); err != nil {
+				return err
+			}
+			legacy := *source
+			legacy.ObjectID = ""
+			var err error
+			updated, err = New(tx).UpdateResourceThumbnail(&legacy, values)
+			if err != nil || !updated {
+				return err
+			}
+			return tx.Model(&model.ResourceObject{}).Where("id = ?", source.ObjectID).UpdateColumns(values).Error
+		})
+		return updated, err
+	}
 	previousStatuses := []string{""}
 	if values["thumbnail_status"] == model.ThumbnailStatusReady {
 		previousStatuses = append(previousStatuses, model.ThumbnailStatusFailed)
@@ -191,7 +266,7 @@ func (r *Repository) Resource(id string) (*model.Resource, error) {
 	if err := r.db.First(&resource, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
-	return &resource, nil
+	return &resource, r.ResolveResourceObject(&resource)
 }
 
 func (r *Repository) ResourceForUser(userID string, id string) (*model.Resource, error) {
@@ -199,7 +274,7 @@ func (r *Repository) ResourceForUser(userID string, id string) (*model.Resource,
 	if err := r.db.First(&resource, "id = ? AND user_id = ?", id, userID).Error; err != nil {
 		return nil, err
 	}
-	return &resource, nil
+	return &resource, r.ResolveResourceObject(&resource)
 }
 
 func (r *Repository) Resources(userID string, limit int) ([]model.Resource, error) {
@@ -214,33 +289,97 @@ func (r *Repository) Resources(userID string, limit int) ([]model.Resource, erro
 // PlaybackPendingVideos 返回本地存储、就绪但尚无播放副本判定结果的视频
 // （H.264 需标记 none、H.265 需触发转码）。
 func (r *Repository) PlaybackPendingVideos(limit int) ([]model.Resource, error) {
-	var resources []model.Resource
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	err := r.db.Where("kind = ? AND status = ? AND provider = ? AND (playback_status = ? OR playback_status IS NULL)",
-		"video", model.ResourceStatusReady, "local", "").Order("created_at asc").Limit(limit).Find(&resources).Error
-	return resources, err
+	return r.localVideosWithPlaybackStatus("", limit)
 }
 
 // PlaybackNoneVideos 返回存量本地视频中旧逻辑遗留、停在 none 的行
 // （规则变更前 H.265/MPEG-4 Part 2 曾被误判为浏览器可播并落 none）。
 // 服务启动回填时对它们重新按 codec 判定，让判定规则变更覆盖规则变更前已导入的文件。
 func (r *Repository) PlaybackNoneVideos(limit int) ([]model.Resource, error) {
+	return r.localVideosWithPlaybackStatus(model.PlaybackStatusNone, limit)
+}
+
+func (r *Repository) localVideosWithPlaybackStatus(status string, limit int) ([]model.Resource, error) {
 	var resources []model.Resource
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	err := r.db.Where("kind = ? AND status = ? AND provider = ? AND playback_status = ?",
-		"video", model.ResourceStatusReady, "local", model.PlaybackStatusNone).
-		Order("created_at asc").Limit(limit).Find(&resources).Error
-	return resources, err
+	query := r.db.Model(&model.Resource{}).Where("kind = ? AND status = ? AND provider = ?", "video", model.ResourceStatusReady, "local")
+	if r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		// 接收方行可能保留领取时的 processing／空状态；筛选和返回值都以对象为准，
+		// 否则启动回填会不断选中同一条已经完成、又无法抢占转码的资源。
+		query = query.Where(`(COALESCE(object_id, '') = '' AND COALESCE(playback_status, '') = ?) OR EXISTS (
+			SELECT 1 FROM resource_objects AS playback_object
+			WHERE playback_object.id = resources.object_id AND playback_object.status = 'ready'
+			AND COALESCE(playback_object.playback_status, '') = ?
+		)`, status, status)
+	} else {
+		query = query.Where("COALESCE(playback_status, '') = ?", status)
+	}
+	if err := query.Order("created_at asc, id asc").Limit(limit).Find(&resources).Error; err != nil {
+		return nil, err
+	}
+	objectIDs := make([]string, 0, len(resources))
+	seen := make(map[string]bool, len(resources))
+	for _, resource := range resources {
+		if resource.ObjectID != "" && !seen[resource.ObjectID] {
+			seen[resource.ObjectID] = true
+			objectIDs = append(objectIDs, resource.ObjectID)
+		}
+	}
+	if len(objectIDs) == 0 {
+		return resources, nil
+	}
+	// 同一物理视频可能有多个账号副本；整批只读取一次对象表，再保留每条资源的业务身份。
+	var objects []model.ResourceObject
+	if err := r.db.Where("id IN ?", objectIDs).Find(&objects).Error; err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*model.ResourceObject, len(objects))
+	for index := range objects {
+		byID[objects[index].ID] = &objects[index]
+	}
+	for index := range resources {
+		if resources[index].ObjectID == "" {
+			continue
+		}
+		object := byID[resources[index].ObjectID]
+		if object == nil {
+			return nil, gorm.ErrRecordNotFound
+		}
+		if err := applyResourceObject(&resources[index], object); err != nil {
+			return nil, err
+		}
+	}
+	return resources, nil
 }
 
 // ClaimPlaybackTranscode 原子地把待判定（空/none）视频置为 processing，返回是否抢占成功。
 // 多实例或多 goroutine 并发转同一资源时仅一个能成功置位，其余返回 false 直接放弃，
 // 避免重复转码同一份文件。
 func (r *Repository) ClaimPlaybackTranscode(id string) (bool, error) {
+	resource, err := r.Resource(id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if resource.ObjectID != "" {
+		claimed := false
+		err := r.db.Transaction(func(tx *gorm.DB) error {
+			result := tx.Model(&model.ResourceObject{}).Where("id = ? AND status = ? AND (playback_status IS NULL OR playback_status IN ?)", resource.ObjectID, "ready", []string{"", model.PlaybackStatusNone}).Update("playback_status", model.PlaybackStatusProcessing)
+			if result.Error != nil {
+				return result.Error
+			}
+			claimed = result.RowsAffected == 1
+			if !claimed {
+				return nil
+			}
+			return tx.Model(&model.Resource{}).Where("id = ? AND object_id = ?", id, resource.ObjectID).Updates(map[string]any{"playback_status": model.PlaybackStatusProcessing, "playback_error": ""}).Error
+		})
+		return claimed, err
+	}
 	res := r.db.Model(&model.Resource{}).
 		Where("id = ? AND (playback_status = ? OR playback_status IS NULL OR playback_status = ?)",
 			id, "", model.PlaybackStatusNone).
@@ -254,6 +393,11 @@ func (r *Repository) ClaimPlaybackTranscode(id string) (bool, error) {
 // ResetStuckPlaybackTranscodes 服务重启时把卡在 processing 的转码记录重置回待判定
 // （进程崩溃后转码 goroutine 随进程消亡，状态永远停在 processing）。
 func (r *Repository) ResetStuckPlaybackTranscodes() error {
+	if r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		if err := r.db.Model(&model.ResourceObject{}).Where("status = ? AND playback_status = ?", "ready", model.PlaybackStatusProcessing).Update("playback_status", "").Error; err != nil {
+			return err
+		}
+	}
 	return r.db.Model(&model.Resource{}).
 		Where("playback_status = ?", model.PlaybackStatusProcessing).
 		Updates(map[string]any{"playback_status": "", "playback_error": ""}).Error

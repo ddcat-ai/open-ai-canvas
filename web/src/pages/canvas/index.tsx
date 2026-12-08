@@ -21,7 +21,8 @@ import type { CanvasExportFile } from "@/types/canvas-export";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
-import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
+import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
+import { useCanvasExport } from "@/components/canvas/use-canvas-export";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import { saveCanvasDrawing, type CanvasDrawingRenderDraft } from "@/lib/canvas/canvas-drawing-storage";
 import { hasRemoteUserDataSyncSession, loadCanvasProjectForEditing, saveRemoteUserDataNow, scheduleRemoteUserDataSync } from "@/services/user-data-sync";
@@ -40,6 +41,7 @@ const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas
 
 export default function CanvasPage() {
     const { message } = App.useApp();
+    const { exporting, exportProjects, canTransfer, transferHint } = useCanvasExport();
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -171,267 +173,19 @@ export default function CanvasPage() {
         }
     };
     const exportSelected = async () => {
-        try {
+        await exportProjects(async () => {
             const selected = [];
             for (const id of selectedIds) {
                 const project = await loadCanvasProjectForEditing(id);
                 if (!project) throw new Error("画布不存在，无法导出");
                 selected.push(project);
             }
-            await exportCanvasProjects(selected, `${brandName}画布-${selected.length}个画布`);
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "导出失败");
-        }
+            return selected;
+        }, `${brandName}画布-${selectedIds.length}个画布`);
     };
     const importCanvas = async (file?: File) => {
-        if (!file) return;
-        const hideLoading = message.loading({ content: "正在解压并准备导入画布...", duration: 0 });
-        try {
-            const zip = await readZip(file);
-            const projectFile = zip.get("projects.json");
-            if (!projectFile) throw new Error("缺少 projects.json 元数据文件");
-            const data = JSON.parse(await projectFile.text()) as CanvasExportFile;
-            if (!Array.isArray(data.projects)) throw new Error("projects.json 中缺少画布列表");
-            for (const item of data.projects) {
-                item.project = migrateCanvasNodeModel(item.project);
-                if (!Array.isArray(item.files)) throw new Error(`画布「${item.project?.title || "未命名画布"}」的媒体清单无效`);
-                const missing = item.files.find((entry) => !zip.get(entry.path));
-                if (missing) throw new Error(`压缩包缺少媒体文件：${missing.path}`);
-            }
-            const remoteSyncEnabled = hasRemoteUserDataSyncSession();
-            // 源画布所属项目可能属于其他账号或已被删除，项目素材关联会直接拒绝；不属于当前账号时按自由画布导入。
-            const ownedProjectIds = !workspaceTeamId && remoteSyncEnabled && data.projects.some((item) => item.project?.projectId) ? new Set((await listProjects()).projects.map(({ project }) => project.id)) : new Set<string>();
-            hideLoading();
-            let remoteSyncWarning: unknown;
-
-            for (const item of data.projects) {
-                const totalFiles = item.files.length;
-                const domainProjectId = item.project.projectId && ownedProjectIds.has(item.project.projectId) ? item.project.projectId : undefined;
-                const importedProjectId = importProject({
-                    ...item.project,
-                    projectId: domainProjectId,
-                    title: item.project.title || "导入画布",
-                    nodes: item.project.nodes || [],
-                });
-
-                if (totalFiles > 0) {
-                    useSyncProgressStore.getState().setProjectProgress(importedProjectId, {
-                        projectId: importedProjectId,
-                        total: totalFiles,
-                        completed: 0,
-                        phase: "uploading",
-                        message: "正在上传媒体至云端",
-                    });
-                }
-
-                try {
-                    const storageKeyMap = new Map<string, { storageKey: string; url: string }>();
-                    const concurrency = 4;
-                    let fileIndex = 0;
-                    const workers = new Array(Math.min(item.files.length, concurrency)).fill(null).map(async () => {
-                        while (fileIndex < item.files.length) {
-                            const current = fileIndex++;
-                            const fileItem = item.files[current];
-                            const blob = zip.get(fileItem.path)!;
-                            const mime = fileItem.mimeType || blob.type || "image/png";
-                            const typedBlob = blob.type ? blob : blob.slice(0, blob.size, mime);
-                            const kind: "image" | "video" | "audio" | "file" = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "file";
-
-                            try {
-                                const resource = await uploadResourceFile(typedBlob, kind, { fileName: fileItem.path.split("/").pop() });
-                                const newStorageKey = resourceStorageKey(resource.id);
-                                const newUrl = resourceFileUrl(resource.id);
-                                await primeResourceBlobCache(newStorageKey, typedBlob).catch(() => "");
-                                storageKeyMap.set(fileItem.storageKey, { storageKey: newStorageKey, url: newUrl });
-                            } catch (uploadErr) {
-                                console.warn("上传资源到后端失败，降级保存本地", uploadErr);
-                                const localUrl = await (fileItem.storageKey.startsWith("image:") ? setImageBlob(fileItem.storageKey, typedBlob) : setMediaBlob(fileItem.storageKey, typedBlob));
-                                if (localUrl) {
-                                    storageKeyMap.set(fileItem.storageKey, { storageKey: fileItem.storageKey, url: localUrl });
-                                }
-                            } finally {
-                                useSyncProgressStore.getState().incrementProjectCompleted(importedProjectId);
-                            }
-                        }
-                    });
-                    await Promise.all(workers);
-
-                    const drawingEngineById = new Map((item.drawingDocuments || []).map((document) => [document.drawingId, document.engine || "tldraw"]));
-                    const remapNodeMedia = (node: CanvasNodeData): CanvasNodeData => {
-                        const oldKey = node.metadata?.storageKey;
-                        const mapped = oldKey ? storageKeyMap.get(oldKey) : undefined;
-                        const isDeadBlob = (val?: string) => typeof val === "string" && val.startsWith("blob:");
-                        const nextStorageKey = mapped ? mapped.storageKey : oldKey && !isDeadBlob(oldKey) ? oldKey : undefined;
-                        const content = mapped ? mapped.url : isDeadBlob(node.metadata?.content) ? "" : node.metadata?.content;
-                        const previewContent = mapped ? mapped.url : isDeadBlob(node.metadata?.previewContent) ? "" : node.metadata?.previewContent;
-                        const isMedia = node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio;
-                        // 包内媒体已重新写入当前账号，节点是导入副本：与复制节点一致，不继承源画布的任务绑定和素材 ID。
-                        // 否则素材登记会把它当作未加载的受管生成结果拒绝，或去读取当前账号无权访问的旧素材，整次导入失败。
-                        let baseMetadata = node.metadata;
-                        if (mapped && isMedia) {
-                            baseMetadata = resetGenerationTaskMetadata(node.metadata, "success");
-                            delete baseMetadata.assetId;
-                        }
-                        return {
-                            ...node,
-                            metadata: {
-                                ...baseMetadata,
-                                ...(nextStorageKey !== undefined ? { storageKey: nextStorageKey } : {}),
-                                ...(content !== undefined ? { content } : {}),
-                                ...(previewContent !== undefined ? { previewContent } : {}),
-                                drawingEngine: node.type === "drawing" && node.metadata?.drawingId ? drawingEngineById.get(node.metadata.drawingId) || node.metadata.drawingEngine || "tldraw" : node.metadata?.drawingEngine,
-                            },
-                        };
-                    };
-
-                    let remappedNodes = (item.project.nodes || []).map(remapNodeMedia);
-                    let remappedTimeline = item.project.timeline
-                        ? {
-                              ...item.project.timeline,
-                              clips: item.project.timeline.clips.map((clip) => {
-                                  const directMedia = clip.directMedia;
-                                  if (!directMedia?.storageKey) return clip;
-                                  const mapped = storageKeyMap.get(directMedia.storageKey);
-                                  return mapped
-                                      ? {
-                                            ...clip,
-                                            // 旧素材不引用新资源，保留会被后端判为素材与资源不匹配；清空后由下方重新登记。
-                                            directMedia: {
-                                                ...directMedia,
-                                                assetId: undefined,
-                                                storageKey: mapped.storageKey,
-                                                url: mapped.url,
-                                                dataUrl: directMedia.dataUrl ? mapped.url : directMedia.dataUrl,
-                                                content: directMedia.content ? mapped.url : directMedia.content,
-                                            },
-                                        }
-                                      : clip;
-                              }),
-                          }
-                        : undefined;
-                    updateProject(importedProjectId, { nodes: remappedNodes, timeline: remappedTimeline });
-
-                    const assetIdByStorageKey = new Map<string, string>();
-                    for (let index = 0; index < remappedNodes.length; index += 1) {
-                        const node = remappedNodes[index];
-                        const isMedia = node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio;
-                        if (!isMedia || !node.metadata?.content) continue;
-                        const storageKey = node.metadata.storageKey || "";
-                        let assetId = storageKey ? assetIdByStorageKey.get(storageKey) : undefined;
-                        if (!assetId) {
-                            const result = await ensureCanvasNodeAsset({ canvasId: importedProjectId, domainProjectId, node, source: "canvas-upload" });
-                            assetId = result.assetId;
-                            if (storageKey) assetIdByStorageKey.set(storageKey, assetId);
-                        }
-                        remappedNodes[index] = { ...node, metadata: { ...node.metadata, assetId } };
-                    }
-                    if (remappedTimeline) {
-                        const clips: typeof remappedTimeline.clips = [];
-                        for (const clip of remappedTimeline.clips) {
-                            const media = clip.directMedia;
-                            const content = media?.url || media?.dataUrl || media?.content || "";
-                            if (!media || media.assetId || !media.storageKey || !content || media.kind === "text") {
-                                clips.push(clip);
-                                continue;
-                            }
-                            let assetId = assetIdByStorageKey.get(media.storageKey);
-                            if (!assetId) {
-                                const type = media.kind === "audio" ? CanvasNodeType.Audio : media.kind === "video" ? CanvasNodeType.Video : CanvasNodeType.Image;
-                                const node: CanvasNodeData = {
-                                    id: media.id,
-                                    type,
-                                    title: media.title,
-                                    position: { x: 0, y: 0 },
-                                    width: media.width || 320,
-                                    height: media.height || (type === CanvasNodeType.Audio ? 120 : 240),
-                                    metadata: { content, storageKey: media.storageKey, naturalWidth: media.width, naturalHeight: media.height, durationMs: media.durationMs, bytes: media.bytes, mimeType: media.mimeType },
-                                };
-                                const result = await ensureCanvasNodeAsset({ canvasId: importedProjectId, domainProjectId, node, source: "canvas-upload" });
-                                assetId = result.assetId;
-                                assetIdByStorageKey.set(media.storageKey, assetId);
-                            }
-                            clips.push({ ...clip, directMedia: { ...media, assetId } });
-                        }
-                        remappedTimeline = { ...remappedTimeline, clips };
-                    }
-                    updateProject(importedProjectId, { nodes: remappedNodes, timeline: remappedTimeline });
-
-                    await Promise.all(
-                        (item.drawingDocuments || []).map((document) => {
-                            const previewFile = document.previewPath ? zip.get(document.previewPath) : undefined;
-                            const preview = previewFile && !previewFile.type ? previewFile.slice(0, previewFile.size, "image/png") : previewFile;
-                            const renderFile = document.generationRender?.path ? zip.get(document.generationRender.path) : undefined;
-                            const renderBlob = renderFile && !renderFile.type ? renderFile.slice(0, renderFile.size, document.generationRender?.mimeType || "image/png") : renderFile;
-                            const render =
-                                renderBlob && document.generationRender
-                                    ? ({
-                                          blob: renderBlob,
-                                          pageId: document.generationRender.pageId,
-                                          width: document.generationRender.width,
-                                          height: document.generationRender.height,
-                                          mimeType: document.generationRender.mimeType,
-                                          background: document.generationRender.background,
-                                      } satisfies CanvasDrawingRenderDraft)
-                                    : undefined;
-                            const engine = document.engine || "tldraw";
-                            return saveCanvasDrawing(
-                                importedProjectId,
-                                document.drawingId,
-                                engine,
-                                document.snapshot,
-                                {
-                                    version: 2,
-                                    engine,
-                                    snapshot: document.snapshot,
-                                    revision: Math.max(0, document.revision - 1),
-                                    updatedAt: document.updatedAt,
-                                    shapeCount: document.shapeCount,
-                                    pageCount: document.pageCount,
-                                },
-                                preview,
-                                render,
-                            );
-                        }),
-                    );
-
-                    useSyncProgressStore.getState().setProjectProgress(importedProjectId, {
-                        phase: "saving",
-                        message: remoteSyncEnabled ? "正在保存画布结构" : "正在保存本地画布",
-                    });
-                    await flushCanvasStorePersistence();
-                    if (remoteSyncEnabled) {
-                        try {
-                            await saveRemoteUserDataNow(importedProjectId);
-                        } catch (syncError) {
-                            remoteSyncWarning ||= syncError;
-                            scheduleRemoteUserDataSync();
-                            console.warn("导入画布云端同步失败，等待自动重试", syncError);
-                        }
-                    }
-                } catch (error) {
-                    useSyncProgressStore.getState().setProjectProgress(importedProjectId, {
-                        phase: "error",
-                        message: error instanceof Error ? error.message : "画布导入未完成",
-                    });
-                    throw error;
-                } finally {
-                    if (!remoteSyncEnabled) useSyncProgressStore.getState().setProjectProgress(importedProjectId, null);
-                }
-            }
-
-            await flushCanvasStorePersistence();
-            if (remoteSyncWarning) {
-                message.warning(`已导入 ${data.projects.length} 个画布，云端同步未完成，将自动重试`);
-            } else {
-                message.success(remoteSyncEnabled ? `已导入 ${data.projects.length} 个画布并完成云端同步` : `已导入 ${data.projects.length} 个画布并保存到本地`);
-            }
-        } catch (error) {
-            hideLoading();
-            console.error("导入画布失败", error);
-            message.error(error instanceof Error ? `导入失败：${error.message}` : "导入失败，请选择有效的画布压缩包");
-        } finally {
-            if (inputRef.current) inputRef.current.value = "";
-        }
+        if (file) useCanvasTransferStore.getState().openImport({ file });
+        if (inputRef.current) inputRef.current.value = "";
     };
 
     useEffect(() => {
@@ -459,7 +213,7 @@ export default function CanvasPage() {
                             <Button type="primary" disabled={!hydrated} icon={<Plus />} onClick={createAndEnter}>
                                 新建画布
                             </Button>
-                            <Button disabled={!hydrated} icon={<FileUp />} onClick={() => inputRef.current?.click()}>
+                            <Button disabled={!hydrated || !canTransfer} title={transferHint} icon={<FileUp />} onClick={() => useCanvasTransferStore.getState().openImport({})}>
                                 导入
                             </Button>
                         </div>
@@ -524,7 +278,7 @@ export default function CanvasPage() {
                                 移出项目
                             </Button>
                         ) : null}
-                        <Button size="small" disabled={!hydrated} icon={<Download className="size-3.5" />} onClick={() => void exportSelected()}>
+                        <Button size="small" disabled={!hydrated || !canTransfer} title={transferHint} loading={exporting} icon={<Download className="size-3.5" />} onClick={() => void exportSelected()}>
                             导出
                         </Button>
                         <Button size="small" danger disabled={!hydrated} onClick={() => setDeleteIds(selectedIds)}>
