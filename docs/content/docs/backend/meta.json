@@ -21,6 +21,7 @@
     "minimax-h3-image",
     "minimax-speech",
     "evolink-seed-audio",
+    "volcengine-ark-audio",
     "system-update",
     "protocol-plugins",
     "request-protocols",
