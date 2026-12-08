@@ -26,6 +26,8 @@ services:
       GIN_MODE: release
     volumes:
       - backend-data:/data
+      # 只读挂载前端产物：首页 HTML 由后端按「站点及外观」渲染后返回。
+      - web-data:/srv/web:ro
     restart: unless-stopped
     stop_grace_period: ${CANVAS_SHUTDOWN_TIMEOUT:-10m}
 
@@ -36,6 +38,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
+    volumes:
+      - web-data:/usr/share/nginx/html
     depends_on:
       backend:
         condition: service_healthy
@@ -43,3 +47,4 @@ services:
 
 volumes:
   backend-data:
+  web-data:

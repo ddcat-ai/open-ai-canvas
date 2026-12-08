@@ -170,6 +170,7 @@ description: 从产品功能快速定位主要代码入口
 - 后台编辑：`web/src/pages/admin/settings/components/update-announcement-editor.tsx`；版本、排序与草稿校验：`web/src/lib/update-announcement.ts`。
 - 统一入口与弹窗：`web/src/components/layout/app-changelog-modal.tsx`、`app-changelog-dialog.tsx`；图文视频展示：`update-announcement-content.tsx`。
 - 服务端持久化、校验、公开投影及媒体访问：`backend/internal/app/appearance_updates.go` 与 `appearance.go`；HTTP 边界：`backend/internal/handler/appearance.go`。
+- 首页 SEO 与图标：`backend/internal/handler/site_index.go` 渲染 `/` 与 `/index.html`（替换 `web/index.html` 的 `site-metadata` 标记块）并输出 `/brand-icon`；`handler/site_metadata.go` 生成 `robots.txt` / `sitemap.xml`。静态模板与内置图标在 `web/index.html`、`web/public/favicon*`、`web/public/apple-touch-icon.png`，nginx 代理与静态回落在 `nginx.conf`。
 
 ## 画布 Agent 界面与底部工具条
 
