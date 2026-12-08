@@ -141,6 +141,9 @@ func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *mo
 		if err := tx.Create(task).Error; err != nil {
 			return err
 		}
+		if err := repo.syncTaskResourceReferences(task, true); err != nil {
+			return err
+		}
 		if task.Operation == "cloud_agent" && task.ProjectID != "" {
 			repo.canvasChanged(task.UserID, task.ProjectID)
 		}
@@ -167,6 +170,9 @@ func (r *Repository) CreateTaskWithActiveLimit(task *model.Task, activeTaskLimit
 			return err
 		}
 		if err := tx.Create(task).Error; err != nil {
+			return err
+		}
+		if err := repo.syncTaskResourceReferences(task, true); err != nil {
 			return err
 		}
 		if task.Operation == "cloud_agent" && task.ProjectID != "" {
@@ -247,6 +253,9 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 		}
 		if updated.RowsAffected != 1 {
 			return ErrTaskNotRetryable
+		}
+		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
+			return err
 		}
 		if err := tx.Delete(&model.TaskTextDelta{}, "user_id = ? AND task_id = ?", userID, taskID).Error; err != nil {
 			return err

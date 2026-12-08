@@ -18,6 +18,7 @@ const detachedReadyResourceRetention = 24 * time.Hour
 func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 	s.runWorkerLoop(func(ctx context.Context) {
 		s.cleanupCanvasTransferSessions()
+		s.backfillTaskResourceReferences(ctx)
 		s.drainResourceDeletionJobs(32)
 		s.cleanupExpiredTeamAssetPublications()
 		s.cleanupStaleAnnouncementImageDrafts()
@@ -31,6 +32,7 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				s.backfillTaskResourceReferences(ctx)
 				s.drainResourceDeletionJobs(32)
 				s.cleanupExpiredTeamAssetPublications()
 				if time.Since(lastPeriodicCleanup) >= time.Hour {
@@ -48,6 +50,12 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 func (s *Service) cleanupCanvasTransferSessions() {
 	if err := s.repo.CleanupCanvasTransfers(time.Now().Add(-7 * 24 * time.Hour)); err != nil {
 		log.Printf("canvas transfer cleanup failed: %v", err)
+	}
+}
+
+func (s *Service) backfillTaskResourceReferences(ctx context.Context) {
+	if err := s.repo.WithContext(ctx).BackfillTaskResourceReferences(50); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "task resource reference backfill failed", "error", err)
 	}
 }
 

@@ -512,6 +512,7 @@ func migrations() []tableMigration {
 		migrateTable[model.CreationConversationMessage]("creation_conversation_messages"),
 		migrateTable[model.CreationConversationResource]("creation_conversation_resources"),
 		migrateTable[model.Task]("tasks"),
+		migrateTable[model.TaskResourceReference]("task_resource_references"),
 		migrateTable[model.WorkbenchTool]("workbench_tools"),
 		migrateTable[model.WorkbenchPreset]("workbench_presets"),
 		migrateTable[model.InspirationFeedEntry]("inspiration_feed_entries"),
