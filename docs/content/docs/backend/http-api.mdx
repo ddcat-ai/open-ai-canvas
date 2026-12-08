@@ -455,6 +455,8 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 模型 HTTP 失败及经过 Provider 错误转换的业务失败，在通用提示后追加经过过滤的 `；上游：具体原因`，供任务错误和画布卡片展示内容安全、提示词、尺寸等可操作信息。只读取上游 `error` / `message` / `msg` / `detail` 消息字段，不回传整个 JSON；消息中的 HTTP(S) URL 隐藏，包含余额、账务、凭据、请求诊断或 HTML 的消息不追加原文，保留通用分类提示。后台响应拦截规则仍对最终用户文案生效；不会修改历史任务错误或改变重试、退款策略。
 
+Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可区分 `output_limit`（Chat Completions 在工具调用期间报告 `finish_reason=length`）、`stream_interrupted`（未收到流结束标记）和 `invalid_tool_arguments`（已结束的工具参数无法解析）。诊断可包含上游结束原因 `finishReason`、请求配置的 `maxOutputTokens` 和上游报告的 `completionTokens`，字段在值缺失时省略。诊断不包含工具参数正文。
+
 ## 相对深度视频处理
 
 视频节点「相对深度」复用 `POST /api/tasks`：`type=canvas_video`、`operation=depth`，`input.config` 指向管理员配置的系统渠道与 `volcengine-mediakit-video-depth` 模型，`input.referenceVideos` 仅含一个 `storageKey=resource:<id>` 的源视频。无需新接口或数据表。独立插件 `volcengine-mediakit-depth` 默认关闭，启用和凭据沿用插件中心与系统渠道合同。
