@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
@@ -296,5 +297,32 @@ func TestRetryTaskPreservesUnresolvedBillingEvidence(t *testing.T) {
 				t.Fatalf("refund entries=%d err=%v", count, err)
 			}
 		})
+	}
+}
+
+// 用户重试后的首次领取属于新 route run，不能被上一次运行留下的 attempts 触发提交保护。
+func TestUserRetryFirstDirectAttemptIsNotBlocked(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	task := model.Task{
+		ID: "direct-retry", UserID: "user", Type: "canvas_video", Operation: "text_to_video",
+		Status: model.TaskStatusFailed, Attempts: 2,
+		InputJSON: `{"mode":"video","config":{"baseUrl":"https://provider.example","model":"seedance"}}`,
+	}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	retried, err := s.repo.RetryTaskWithBilling(task.UserID, &model.Task{ID: task.ID, InputJSON: task.InputJSON}, nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := s.repo.ClaimNextTask("worker", time.Minute)
+	if err != nil || claimed == nil {
+		t.Fatalf("claim: task=%v err=%v", claimed, err)
+	}
+	if claimed.ID != retried.ID {
+		t.Fatalf("claimed %s want %s", claimed.ID, retried.ID)
+	}
+	if _, err := s.beginTaskRouteAttempt(claimed); err != nil {
+		t.Fatalf("first attempt of a user retry inherited the previous run's guard: %v", err)
 	}
 }

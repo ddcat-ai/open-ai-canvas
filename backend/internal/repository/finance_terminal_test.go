@@ -461,3 +461,30 @@ func TestRetryTaskRejectsUncertainOrderUnderLock(t *testing.T) {
 		t.Fatalf("task=%+v err=%v", task, err)
 	}
 }
+
+// 用户重试会开启新的 route run；旧 run 的领取次数不能计入新 run 的提交保护。
+// 否则首次领取就会满足 attempts>1 且无上游 ID，被误判为“旧任务缺少提交记录”。
+func TestRetryTaskResetsAttemptBudgetForNewRouteRun(t *testing.T) {
+	db := newBillingTerminalDB(t, "sqlite")
+	previous := seedBillingTerminalOrder(t, db, "retry-attempt-budget", model.BillingStatusRefunded, model.TaskStatusFailed)
+	if err := db.Model(&model.Task{}).Where("id = ?", previous.TaskID).Updates(map[string]any{
+		"attempts": 2, "route_run": 0, "provider_request_id": "",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	next := model.BillingOrder{ID: "retry-attempt-next", UserID: previous.UserID, TaskID: previous.TaskID, IdempotencyKey: "retry-attempt-next", Status: model.BillingStatusReserved, AmountMicrocredits: 100, ReservedAmountMicrocredits: 100}
+	retried, err := New(db).RetryTaskWithBilling(previous.UserID, &model.Task{ID: previous.TaskID}, &next, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.RouteRun != 1 || retried.Attempts != 0 {
+		t.Fatalf("retry must start a fresh attempt budget: routeRun=%d attempts=%d", retried.RouteRun, retried.Attempts)
+	}
+	claimed, err := New(db).ClaimNextTask("worker", time.Minute)
+	if err != nil || claimed == nil {
+		t.Fatalf("claim: task=%v err=%v", claimed, err)
+	}
+	if claimed.ID != retried.ID || claimed.Attempts != 1 {
+		t.Fatalf("first claim of retried task: id=%s attempts=%d", claimed.ID, claimed.Attempts)
+	}
+}
