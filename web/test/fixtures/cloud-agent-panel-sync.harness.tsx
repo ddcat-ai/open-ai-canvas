@@ -139,7 +139,7 @@ mock.module("@/services/cloud-agent-history", () => ({
     refreshCloudAgentConversations: async (options: any) => {
         refreshRequests.push(options);
         if (options.scope !== "sync-user") return [];
-        // 草稿画布落库前，服务端的画布对话目录返回 404；走真实目录读取，验证它不会把面板卡在“正在准备”。
+        // 草稿画布落库前，如果发出目录请求，服务端会返回 404。
         if (draftCanvasUntilPrepared && !canvasPrepared) {
             const missing = async () => {
                 throw new ApiError("画布不存在", { status: 404, code: 404, reason: "not_found" });
@@ -170,9 +170,11 @@ mock.module("@/services/api/skills", () => ({
     },
 }));
 mock.module("@/services/user-data-sync", () => ({
-    prepareCanvasForCloudAction: async () => {
+    prepareCanvasForCloudAction: async (canvasId: string) => {
         cloudCalls.push("prepare");
         canvasPrepared = true;
+        const { canvas, setCanvas } = useGlobalAgentStore.getState();
+        if (canvas?.canvasId === canvasId && !canvas.hasCloudRevision) setCanvas({ ...canvas, hasCloudRevision: true });
     },
     applyAgentCanvasPatches: async () => {},
     refreshCanvasAfterAgent: async () => {},
@@ -303,7 +305,7 @@ async function mount(
     configureModels(false);
     useGlobalAgentStore.setState({
         open: true,
-        canvas: target.canvasId ? { canvasId: target.canvasId, nodeCount: 2, selectedNodeIds: [], references: [] } : null,
+        canvas: target.canvasId ? { canvasId: target.canvasId, hasCloudRevision: !options.draftCanvas, nodeCount: 2, selectedNodeIds: [], references: [] } : null,
         page: target.pageContext ? { context: target.pageContext, label: "第 1 集 · 镜头 1" } : null,
         prefillRequest: null,
     });
@@ -425,10 +427,13 @@ test("旧轮次结束后仍发现手机新轮次，电脑下一条消息使用�
     }
 });
 
-test("新建草稿画布打开面板时读不到偏好，发送时先落库再读偏好，不会一直卡在排队", async () => {
+test("草稿画布落库前跳过对话目录，首条消息先保存画布并恢复目录查询", async () => {
     const mounted = await mount(chat("draft-canvas", makeRun("first")), [], null, undefined, undefined, { draftCanvas: true });
     try {
         expect(cloudCalls).toEqual(["profile"]);
+        await focus();
+        expect(refreshRequests.length).toBeGreaterThan(0);
+        expect(refreshRequests.every((request) => request.canvasId === undefined)).toBe(true);
         await act(async () => {
             composer.onPromptChange("生成2个小海獭的图片");
         });
@@ -437,6 +442,7 @@ test("新建草稿画布打开面板时读不到偏好，发送时先落库再�
             await settle();
         });
         expect(cloudCalls).toEqual(["profile", "prepare", "profile"]);
+        expect(refreshRequests.some((request) => request.canvasId === "shared-canvas")).toBe(true);
         expect(sent).toEqual(["first"]);
         expect(sendInputs[0]?.profileRevision).toBe("profile");
         expect(generated).toBe(0);
