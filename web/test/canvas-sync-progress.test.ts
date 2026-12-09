@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
+import type { ImageAsset } from "@/stores/use-asset-store";
 import { createCanvasEditLeaseClient } from "../src/services/canvas-edit-leases";
 import type { changeCanvasEditLease } from "../src/services/api/user-data";
 
@@ -115,6 +116,7 @@ export async function applyRemoteCanvasOperations(id, request) {
         } else throw new Error("unexpected operation");
     }
     fixture.checkLeases?.(before, project, request);
+    fixture.validateCanvasAssets?.(project);
     project.revision++;
     const response = { project };
     setRemote(id, project);
@@ -124,7 +126,7 @@ export async function applyRemoteCanvasOperations(id, request) {
 }
 export async function getRemoteCanvasProject(id) { fixture.reads++; fixture.readsById.set(id, (fixture.readsById.get(id) ?? 0) + 1); const hook = fixture.readHook; fixture.readHook = undefined; await hook?.(id); return { project: structuredClone(remoteFor(id)) }; }
 export async function getRemoteAsset(id) { fixture.assetReads.push(id); if (fixture.assetReadErrors.has(id)) throw fixture.assetReadErrors.get(id); return { asset: structuredClone(fixture.remoteAssetsById.get(id)) }; }
-export async function upsertRemoteAsset(asset) { fixture.assetWrites.push(structuredClone(asset)); if (fixture.assetWriteErrors.has(asset.id)) throw fixture.assetWriteErrors.get(asset.id); fixture.remoteAssetsById.set(asset.id, structuredClone(asset)); }
+export async function upsertRemoteAsset(asset) { fixture.assetWrites.push(structuredClone(asset)); if (fixture.beforeAssetWrite) await fixture.beforeAssetWrite(asset); if (fixture.assetWriteErrors.has(asset.id)) throw fixture.assetWriteErrors.get(asset.id); fixture.remoteAssetsById.set(asset.id, structuredClone(asset)); }
 export const assetForRemoteSync = asset => asset;
 export const getRemoteAssetsByIds = async ids => ({ assets: ids.map(id => fixture.remoteAssetsById.get(id)).filter(Boolean) });
 export const parseAssetRecordList = records => records;
@@ -437,6 +439,7 @@ beforeEach(async () => {
     fixture.assetWriteErrors.clear();
     fixture.assetReads = [];
     fixture.assetWrites = [];
+    fixture.beforeAssetWrite = fixture.validateCanvasAssets = undefined;
     useAssetStore.setState({ assets: [] });
     fixture.scope = "sync-test-user";
     fixture.manualTimers = false;
@@ -484,6 +487,71 @@ describe("定向保存与旧 journal 的真实同步集成", () => {
         fixture.assetWriteErrors.clear();
         await sync.saveRemoteUserDataNow("canvas");
         expect(fixture.remote.title).toBe("A edit");
+    });
+
+    test("素材写入期间更换的图片，在新素材入库后随下一批画布操作提交", async () => {
+        fixture.manualTimers = true;
+        const original: ImageAsset = {
+            id: "asset",
+            kind: "image",
+            title: "Original image",
+            coverUrl: "",
+            tags: [],
+            data: { storageKey: "resource:image", dataUrl: "/api/resources/image/file", width: 100, height: 100, bytes: 100, mimeType: "image/png" },
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+        };
+        const replacement: ImageAsset = {
+            ...original,
+            id: "replacement-asset",
+            title: "Replacement image",
+            data: { ...original.data, storageKey: "resource:replacement", dataUrl: "/api/resources/replacement/file" },
+        };
+        fixture.remoteAssetsById.set(original.id, original);
+        fixture.assetReadErrors.set(replacement.id, new ApiError("asset not found", { status: 404 }));
+        useAssetStore.setState({ assets: [original] });
+        await reloadSession();
+
+        const started = deferred();
+        const release = deferred();
+        const events: string[] = [];
+        fixture.beforeAssetWrite = async (asset: ImageAsset) => {
+            if (asset.id === original.id) {
+                started.resolve();
+                await release.promise;
+            }
+            events.push(`asset:${asset.id}`);
+        };
+        fixture.validateCanvasAssets = (project: CanvasProject) => {
+            const media = project.nodes[0]!.metadata!;
+            events.push(`canvas:${media.assetId}`);
+            if (fixture.remoteAssetsById.get(media.assetId)?.data.storageKey !== media.storageKey) {
+                throw new ApiError("画布媒体尚未进入素材库，正在重新对齐", { status: 400, reason: "canvas_media_assets_pending" });
+            }
+        };
+
+        const edited = { ...original, title: "Edited image" };
+        useAssetStore.setState({ assets: [edited] });
+        edit({ title: "Edited canvas" });
+        const saving = sync.saveRemoteUserDataNow("canvas");
+        try {
+            await Promise.race([
+                started.promise,
+                saving.then(() => {
+                    throw new Error("画布保存未等待素材写入");
+                }),
+            ]);
+            useAssetStore.setState({ assets: [edited, replacement] });
+            const node = live().nodes[0]!;
+            edit({ nodes: [{ ...node, metadata: { ...node.metadata, assetId: replacement.id, storageKey: replacement.data.storageKey, content: replacement.data.dataUrl } }] });
+        } finally {
+            release.resolve();
+        }
+        await saving;
+
+        expect(events).toEqual(["asset:asset", "canvas:asset", "asset:replacement-asset", "canvas:replacement-asset"]);
+        expect(fixture.remote).toMatchObject({ title: "Edited canvas", nodes: [{ metadata: { assetId: replacement.id, storageKey: replacement.data.storageKey } }] });
+        expect(useSyncProgressStore.getState().syncingProjects.canvas.phase).toBe("done");
     });
 
     test("素材版本冲突自动备份并采用云端素材，不再永久阻止画布保存", async () => {
