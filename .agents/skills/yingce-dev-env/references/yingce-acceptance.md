@@ -243,3 +243,23 @@ fork CI 一直绿 → **宿主速度问题，不是回归**。判完 `git worktr
 另有一条**文档与代码必须一致**：参数解析只认 `--name=value`，而脚本头写的是 `--name value`——
 照文档跑会静默拿到空值（表现为 401 或连错实例）。两种写法都认，或文档与实现对齐。
 
+
+## 实例 14：退役一个运行时/模块时，三处引用都要查（2026-12-10 实测）
+
+退役旧 pi 执行进程（2026-12-05，票 01-10）时**只改了代码与文档，没改镜像**，
+留下两处引用，连续两次发布判红：
+
+| 引用处 | 症状 | 何时才发现 |
+|---|---|---|
+| `yingce-agent/Dockerfile` 的 `COPY backend/agent-runtime/pi/*` | 多架构构建直接失败：`"/backend/agent-runtime/pi/package.json": not found` | **发布流水线**（质量检查不构建镜像） |
+| `backend/Dockerfile` 复制 Dramagon 运行时只带 4 个入口文件，而 `runtime.mjs` 静态 import `bridge-loop/compaction/llm/session` | 镜像**能构建**，但内置执行体一起来就 import 失败 | 逐文件核对镜像内容时（构建期发现不了） |
+
+**三处引用**：① 代码里的符号引用（grep）② 镜像构建里的引用（Dockerfile 的 COPY 源路径）③
+构建脚本里的引用（CI 矩阵、发布工作流）。只查 ① 就会漏 ②③。
+
+**已落成门禁**：`scripts/verify-dockerfile-copy-paths.mjs`（CI `rest` 分片）校验 Dockerfile 的
+COPY 源路径都存在（反事实实测：把已退役的 pi 路径塞回去 → 精确报出该路径并 exit 1）。
+覆盖不到的一类：**文件在但导入闭包不全**（如上面第二条）——构建期无解，只能逐文件核对镜像内容。
+
+**判据自身也要过门禁**：新写的判据脚本第一次 CI 就被 `scripts/verify-judge-script-gates.mjs` 判红
+（缺环境门/能力门）——那道门禁对自己的同类是认真的，新脚本先在本地跑一遍它再推。

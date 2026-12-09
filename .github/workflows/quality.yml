@@ -113,6 +113,12 @@ jobs:
         if: matrix.shard == 'rest'
         working-directory: ${{ github.workspace }}
         run: node scripts/verify-deploy-profile-generated.mjs
+      # Dockerfile 的 COPY 源路径必须都存在：退役一个运行时/模块时漏改镜像，
+      # 只会在发布流水线的多架构构建里炸（质量检查阶段不构建镜像）。
+      - name: Verify Dockerfile copy source paths
+        if: matrix.shard == 'rest'
+        working-directory: ${{ github.workspace }}
+        run: node scripts/verify-dockerfile-copy-paths.mjs
       # 门禁的门禁：判据脚本自己必须带环境门与真判红路径。
       # 少了这两样，「判据从没真跑过」会被读成「判据通过」。
       - name: Verify judge script gates
