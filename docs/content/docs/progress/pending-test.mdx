@@ -5,6 +5,16 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## 首页 SEO 与站点图标
+
+首页标题、描述、关键词、Open Graph、canonical、theme-color 和图标改由后端按「站点及外观」渲染，未配置时回退内置「影策」默认值；`/brand-icon` 输出管理员上传的 Logo。搜索引擎不执行前端 JS，因此这些内容必须出现在首次返回的 HTML 中。
+
+- [ ] 在管理后台修改品牌名称、SEO 标题/描述/关键词并上传 Logo 后，用 `curl -s https://<域名>/` 确认返回的 HTML 中不再包含内置「影策」，图标指向 `/brand-icon?v=...`，且该地址返回图片而不是 HTML。
+- [ ] 未配置 Logo 的实例确认 `/` 返回 `favicon.ico`、`favicon-32x32.png`、`apple-touch-icon.png` 链接，三个文件均返回图片。
+- [ ] 后端不可用或模板缺失时确认 `/` 回落到磁盘静态页，`/brand-icon` 回落到 `favicon.ico`。
+- [ ] 在必应站长工具或 Google Search Console 对首页请求重新抓取，确认标题、描述与图标更新（索引缓存生效可能需要数天）。
+- 已验证：`go test ./internal/handler` 全量通过；`bun test test/app-icon-neutral-bootstrap.test.ts` 3 项通过；`bun run build`（含 `tsc --noEmit`）通过，`dist/index.html` 保留 `site-metadata` 标记块，四个内置图标进入 `dist/`；本地以 `CANVAS_WEB_INDEX_PATH` 指向 `dist/index.html` 启动后端，`GET /` 返回 200 且 canonical 按原始路径生成，`GET /brand-icon` 在未配置 Logo 时返回 404 供 nginx 回落。上面的线上抓取与后台配置验收项仍未确认。
+
 ## 个人对象存储入口
 
 - [ ] 用管理员账号保存关闭「允许个人对象存储」，在普通用户设置中确认「我的对象存储」入口消失，旧链接回到「个人信息」。重新打开后台开关后，确认入口恢复、已有配置可正常编辑。
