@@ -1,5 +1,6 @@
 import { http } from "./request";
 import { invalidateAuthSessionCache, type LocalUser } from "./auth";
+import type { CaptchaProof } from "./captcha";
 
 export type VerificationPolicy = {
     smsLogin: boolean;
@@ -24,9 +25,9 @@ export function verificationMethods(policy: VerificationPolicy, purpose: "login"
     if (policy.smsAndEmailRegistration) return ["sms_email"];
     return [...(policy.smsRegistration ? ["sms" as const] : []), ...(policy.emailRegistration ? ["email" as const] : [])];
 }
-export const startVerification = (input: { purpose: VerificationPurpose; method: VerificationMethod; email?: string; phone?: string; password?: string }) =>
+export const startVerification = (input: { purpose: VerificationPurpose; method: VerificationMethod; email?: string; phone?: string; password?: string } & CaptchaProof) =>
     http.post<{ ticket: string; expiresIn: number; retryAfter: number }>("/auth/verification", input, input.purpose === "bind" ? undefined : { session: "public" });
-export async function loginVerification(input: VerificationDraft & { turnstileToken?: string }) {
+export async function loginVerification(input: VerificationDraft & CaptchaProof) {
     const result = await http.post<{ user: LocalUser }>("/auth/verification/login", input, { session: "public" });
     invalidateAuthSessionCache();
     return result;

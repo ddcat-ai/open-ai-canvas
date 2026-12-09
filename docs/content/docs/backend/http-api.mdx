@@ -94,12 +94,19 @@ description: 信封、错误码与 OpenAPI
 
 公开 `/auth/settings` 增加 `wechatEnabled`；`/auth/profile` 增加 `linuxdoBound`、`wechatEnabled`、`wechatBound`。登录日志方式新增 `wechat`。微信 API 的业务错误必须同时解析 `errcode`，不能只依据 HTTP 200；外部网络错误不得原样返回。
 
-## 机器人保护（Cloudflare Turnstile）
+## 人机验证（极验第四代 / Cloudflare Turnstile）
 
-- `GET /admin/settings/turnstile`：仅管理员。读取 `data.setting` 中的 `enabled`、`siteKey`、`hasSecretKey`、`updatedBy`、`createdAt` 和 `updatedAt`；永远不返回 Turnstile 密钥原文。
-- `PATCH /admin/settings/turnstile`：仅管理员，提交 `{enabled, siteKey, secretKey}`。`secretKey` 以加密形式保存；提交空字符串表示保留已保存的密钥。启用时必须同时配置站点密钥和密钥，服务端会拒绝不完整配置。
+- 后台入口为「登录与注册 → 人机验证」，从关闭、Cloudflare Turnstile、极验第四代中选择一种。原外观设置中的机器人保护入口和 `/admin/settings/turnstile` 管理接口退场。
+- `GET /admin/settings/captcha`：仅管理员。读取 `data.setting` 中的 `provider`（`none` / `turnstile` / `geetest`）、`siteKey`、`hasSecretKey`、`captchaId`、`hasCaptchaKey`、`updatedBy`、`createdAt`、`updatedAt`。不返回任何验证密钥原文。
+- `PATCH /admin/settings/captcha`：仅管理员，提交 `{provider, siteKey, secretKey, captchaId, captchaKey}`。两种密钥都加密保存，省略或空字符串表示保留已保存值。启用的服务必须有对应 ID 与密钥；切换服务保留另一服务的配置。复用已有系统设置记录，历史 Turnstile 配置继续生效，无需增加数据表。
 
-启用后，公开 `GET /auth/settings` 返回 `turnstileEnabled: true` 和用于浏览器渲染组件的 `turnstileSiteKey`。登录页和注册页先通过 Cloudflare Turnstile 获取一次性令牌，并把令牌作为 `turnstileToken` 提交给密码登录、验证码登录、普通注册或微信注册补全接口。服务端固定调用 Cloudflare 的 Siteverify 地址校验令牌，并把客户端 IP 一并提交；未提交、过期、无效、网络失败或响应格式异常都拒绝登录/注册。首次创建管理员账号也受此校验保护。关闭机器人保护时保持原有登录和注册流程，令牌字段可省略。
+公开 `GET /auth/settings` 的 `captcha` 返回当前服务和必要的公开标识：关闭为 `{provider:"none"}`，Turnstile 为 `{provider:"turnstile",siteKey}`，极验为 `{provider:"geetest",captchaId}`。前端在登录弹窗和独立登录页使用同一验证流程。极验通过官方 `gt4.js` 的 `bind` 模式随业务按钮发起挑战，成功后从 `getValidate()` 获取凭据；关闭、失败、加载超时均不能继续提交。
+
+受保护请求按当前服务携带顶层 `turnstileToken`，或 `geetest: {lot_number, captcha_output, pass_token, gen_time}`。覆盖密码登录、验证码登录、普通注册、微信注册补全，以及 `/auth/verification` 中的登录/注册发码、`/auth/email-code` 和 `/auth/password-reset-code`。个人设置中的已登录绑定验证不额外要求人机验证；找回密码最终提交仍使用原邮箱验证码。已确认注册成功但会话恢复失败时仅重试恢复，不重复注册。
+
+服务端根据已保存配置选择验证服务，不接受客户端切换服务。Turnstile 固定调用官方 Siteverify，沿用服务端客户端 IP 解析结果，在非空时发送 `remoteip`。极验使用服务端保存的 `captchaId`、`captchaKey`，以 HMAC-SHA256 对 `lot_number` 签名，POST 到 `https://gcaptcha4.geetest.com/validate` 完成二次校验；只有明确成功结果才继续业务。验证上游固定为 HTTPS，拒绝重定向，超时为 5 秒。缺失、失效或重复使用的凭据返回 400；网络异常、无效响应或配置异常返回 503。发码与后续登录/注册各自校验，不复用一次验证结果，凭据不写入日志或持久化存储。
+
+首次创建管理员账号同样遵循已配置的验证方式；未配置时默认关闭。配置极验前请先在[极验控制台](https://auth.geetest.com/)创建第四代验证应用，按控制台要求完成站点设置，再将验证 ID 与密钥填入本站后台。对接流程见[官方快捷集成指南](https://docs.geetest.com/gt4/quick_integration_guide)。
 
 ## 官方素材扩展
 
@@ -480,6 +487,8 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 模型 HTTP 失败及经过 Provider 错误转换的业务失败，在通用提示后追加经过过滤的 `；上游：具体原因`，供任务错误和画布卡片展示内容安全、提示词、尺寸等可操作信息。只读取上游 `error` / `message` / `msg` / `detail` 消息字段，不回传整个 JSON；消息中的 HTTP(S) URL 隐藏，包含余额、账务、凭据、请求诊断或 HTML 的消息不追加原文，保留通用分类提示。后台响应拦截规则仍对最终用户文案生效；不会修改历史任务错误或改变重试、退款策略。
 
+Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可区分 `output_limit`（Chat Completions 在工具调用期间报告 `finish_reason=length`）、`stream_interrupted`（未收到流结束标记）和 `invalid_tool_arguments`（已结束的工具参数无法解析）。诊断可包含上游结束原因 `finishReason`、请求配置的 `maxOutputTokens` 和上游报告的 `completionTokens`，字段在值缺失时省略。诊断不包含工具参数正文。
+
 ## 相对深度视频处理
 
 视频节点「相对深度」复用 `POST /api/tasks`：`type=canvas_video`、`operation=depth`，`input.config` 指向管理员配置的系统渠道与 `volcengine-mediakit-video-depth` 模型，`input.referenceVideos` 仅含一个 `storageKey=resource:<id>` 的源视频。无需新接口或数据表。独立插件 `volcengine-mediakit-depth` 默认关闭，启用和凭据沿用插件中心与系统渠道合同。
@@ -623,7 +632,7 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 前端站内登录入口、受保护页面的未登录跳转与退出登录后的去向按 `loginMode` 分发。弹窗模式下直达 `/login`、`/register`、`/forgot-password`（推广链接 `?ref=`、Linux.do 回跳 `?oauth_error=`、书签）会回到可公开访问的页面并打开对应视图，登录成功后进入 `next`。读取 `/auth/settings` 失败时前端退回独立页面。首页创作输入框的未发送内容只在内存中，该入口在两种模式下都使用弹窗。
 ## 站点皮肤主按钮
 
-部署根路径提供搜索引擎元数据：`GET /robots.txt` 返回抓取规则和当前域名的站点地图地址，`GET /sitemap.xml` 返回公开首页、登录注册页以及启用欢迎页的 XML 站点地图。两者不使用 `/api` JSON 信封，站点地图按请求中的转发协议和 Host 生成绝对 URL。
+部署根路径提供搜索引擎元数据：`GET /robots.txt` 返回抓取规则和当前域名的站点地图地址，`GET /sitemap.xml` 返回公开首页、登录注册页以及启用欢迎页的 XML 站点地图。两者不使用 `/api` JSON 信封，站点地图按请求中的转发协议和 Host 生成绝对 URL。`GET /` 与 `GET /index.html` 由后端返回按「站点及外观」渲染的 HTML（标题、描述、关键词、Open Graph、canonical、theme-color 与图标）；`GET /brand-icon` 输出管理员上传的品牌 Logo，未配置时页面使用内置 `favicon.ico`、`favicon-32x32.png` 和 `apple-touch-icon.png`。首页模板读取失败时返回 503，由 nginx 回落到静态产物。
 
 ### 画布配置、更新公告、状态动画包与 Live2D（外观合同版本 11）
 

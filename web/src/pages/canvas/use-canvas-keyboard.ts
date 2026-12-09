@@ -30,6 +30,7 @@ type UseCanvasKeyboardOptions = {
     deleteNodes: (ids: Set<string>) => void;
     deleteConnection: (connectionId: string) => void;
     deselectCanvas: () => void;
+    onExitReferencePick?: () => void;
     zoomCanvasIn: () => void;
     zoomCanvasOut: () => void;
     focusMode: boolean;
@@ -77,6 +78,7 @@ export function useCanvasKeyboard({
     deleteNodes,
     deleteConnection,
     deselectCanvas,
+    onExitReferencePick,
     zoomCanvasIn,
     zoomCanvasOut,
     focusMode,
@@ -128,9 +130,10 @@ export function useCanvasKeyboard({
                 }
                 return;
             }
-            if (isTextEditingTarget) return;
+            const isReferencePickEscape = event.key === "Escape" && Boolean(onExitReferencePick);
+            if (isTextEditingTarget && !isReferencePickEscape) return;
             const isCanvasControlTarget = Boolean(target?.closest("[data-canvas-no-zoom]"));
-            if (isCanvasControlTarget && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
+            if (isCanvasControlTarget && !isReferencePickEscape && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
             if (event.altKey && !isModifierShortcut && key === "l") {
                 event.preventDefault();
                 if (!event.repeat && selectedNodeIdsRef.current.size > 0) beginBatchConnection();
@@ -198,6 +201,13 @@ export function useCanvasKeyboard({
                     (overlay) => overlay.getClientRects().length > 0 && window.getComputedStyle(overlay).visibility !== "hidden" && !overlay.closest('[hidden], [aria-hidden="true"], [inert]'),
                 );
                 if (hasFocusOverlay) return;
+                if (onExitReferencePick) {
+                    if (document.querySelector("[data-canvas-resource-mention-menu]")) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onExitReferencePick();
+                    return;
+                }
                 if (focusMode && !selectedNodeIdsRef.current.size) {
                     event.stopPropagation();
                     exitFocusMode();
@@ -244,6 +254,7 @@ export function useCanvasKeyboard({
         fitCanvasSelection,
         focusMode,
         nodesRef,
+        onExitReferencePick,
         onOpenSearch,
         pasteCopiedNodes,
         pasteSystemClipboard,

@@ -88,8 +88,7 @@ func cloudAgentMediaOptions(a cloudAgentMediaArgs) contract.Options {
 			options.Resolution = &a.Quality
 		}
 	} else if a.Mode == "image" {
-		count := 1
-		options.Count = &count
+		options.Count = a.imageCount
 		if a.ImageResolution != "" {
 			options.ImageResolution = &a.ImageResolution
 		}
