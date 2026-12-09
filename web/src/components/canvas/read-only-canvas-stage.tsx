@@ -17,6 +17,7 @@ import { canvasAppearanceForTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanv
 import { canvasThemes } from "@/lib/canvas-theme";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, isCanvasFolderNode, isFrameNode, isNodeHiddenByCollapsedFrame, resolveFrameConnection } from "@/lib/canvas/canvas-frame";
 import { ensureMediaNodeMinimumSize } from "@/lib/canvas/canvas-node-size";
+import { getCanvasNodesBounds, viewportAtScale } from "@/lib/canvas/canvas-viewport";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import type { PublicCanvasShareProject } from "@/services/api/canvas-share";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
@@ -104,20 +105,19 @@ export function ReadOnlyCanvasStage({
     }, []);
 
     const fitNodesToContainer = useCallback(
-        (targetNodes: CanvasNodeData[]) => {
-            const container = containerRef.current;
-            if (!container || !targetNodes.length) {
+        (container: HTMLDivElement, targetNodes: CanvasNodeData[]) => {
+            // 弹窗入场动画会缩小视觉边界，画布坐标使用未缩放的布局尺寸。
+            const { clientWidth: width, clientHeight: height } = container;
+            if (width <= 0 || height <= 0) return false;
+            const bounds = getCanvasNodesBounds(targetNodes);
+            if (!bounds) {
                 onViewportChange({ x: 0, y: 0, k: 1 });
-                return;
+                return true;
             }
-            const rect = container.getBoundingClientRect();
-            if (rect.width <= 0 || rect.height <= 0) return;
-            const left = Math.min(...targetNodes.map((node) => node.position.x));
-            const top = Math.min(...targetNodes.map((node) => node.position.y));
-            const right = Math.max(...targetNodes.map((node) => node.position.x + node.width));
-            const bottom = Math.max(...targetNodes.map((node) => node.position.y + node.height));
-            const scale = Math.min(1, Math.max(0.05, Math.min((rect.width - 100) / Math.max(right - left, 1), (rect.height - 120) / Math.max(bottom - top, 1))));
-            onViewportChange({ x: rect.width / 2 - ((left + right) / 2) * scale, y: rect.height / 2 - ((top + bottom) / 2) * scale, k: scale });
+            const { left, top, right, bottom } = bounds;
+            const scale = Math.min(1, Math.max(0.05, Math.min((width - 100) / Math.max(right - left, 1), (height - 120) / Math.max(bottom - top, 1))));
+            onViewportChange({ x: width / 2 - ((left + right) / 2) * scale, y: height / 2 - ((top + bottom) / 2) * scale, k: scale });
+            return true;
         },
         [onViewportChange],
     );
@@ -133,8 +133,13 @@ export function ReadOnlyCanvasStage({
         setToolbarNodeId(null);
         setContextMenu(null);
         if (autoFit) {
-            const raf = window.requestAnimationFrame(() => fitNodesToContainer(nextNodes));
-            return () => window.cancelAnimationFrame(raf);
+            const container = containerRef.current;
+            if (!container || fitNodesToContainer(container, nextNodes)) return;
+            const observer = new ResizeObserver(() => {
+                if (fitNodesToContainer(container, nextNodes)) observer.disconnect();
+            });
+            observer.observe(container);
+            return () => observer.disconnect();
         }
         const initial = project.viewport || { x: 0, y: 0, k: 1 };
         viewportRef.current = initial;
@@ -203,15 +208,12 @@ export function ReadOnlyCanvasStage({
     const setZoom = (scale: number) => {
         const container = containerRef.current;
         if (!container) return;
-        const rect = container.getBoundingClientRect();
-        const current = viewportRef.current;
-        onViewportChange({
-            x: rect.width / 2 - ((rect.width / 2 - current.x) / current.k) * scale,
-            y: rect.height / 2 - ((rect.height / 2 - current.y) / current.k) * scale,
-            k: scale,
-        });
+        onViewportChange(viewportAtScale(viewportRef.current, { width: container.clientWidth, height: container.clientHeight }, scale));
     };
-    const resetViewport = () => fitNodesToContainer(nodes);
+    const resetViewport = () => {
+        const container = containerRef.current;
+        if (container) fitNodesToContainer(container, nodes);
+    };
 
     const openContextMenu = (event: ReactMouseEvent, nodeId?: string) => {
         if (!allowTempNodes && !nodeId) return;
