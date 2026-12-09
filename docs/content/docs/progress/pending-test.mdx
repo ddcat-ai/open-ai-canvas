@@ -17,7 +17,7 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 - 已实现：新增专题[部署档位与功能开放](../backend/feature-availability-and-deploy-profile)，写清两层闸的判定口径——部署档位是**编译期模块闸**（闸代码，不闸包体），功能开放是**运行期开关**（四层正交：档位域 / 运行期开关 / 执行体可用性 / 挂件投影），以及五种行状态、角色分层、依赖声明的唯一事实源。
 - 已验证（构建层）：逐模块 10 组合构建（full + personal + 8 个「只关它」）实测——被关域的专属入口残留全为 0；8 域全关只省 1.9 MB / 176 MB ≈ **1.1%**（档位闸的是代码，包体大头是与域无关的静态资源）；`poselib` 关掉后产物零变化（该域前端已无专属产物，档位表里却还留着这个 key）。判据脚本 `scripts/measure-deploy-profile-sizes.mjs` 已在宿主端到端复跑通过并挂进 CI 的 `deploy-matrix` job。
-- 已知边界：该 CI job **未在 GitHub Actions 上实际跑过**（本地判据端到端通过、工作流 YAML 解析通过）。
+- 已验证（CI）：该 CI job 已在 PR #2 上于 GitHub Actions 实际跑通（`Deploy profile matrix` SUCCESS，2026-12-10）。
 - 已验证（用户层，personal 档位实例）：按仓库的档位验收配方起独立实例（独立数据目录 + 独立端口 8081/3001），用真实浏览器逐项核对——
   侧栏只剩 `Create / Assets / Canvas / Skills` 四项，**短剧、电商 Agent、团队空间、工作台工具入口都不在**（模块闸在 UI 层生效，无假入口）；
   直接敲被关域 URL（`/teams`、`/projects`、`/toolbox/image`）都是规范的「404 Page not found … Back to home」页，不是半死的空白页；

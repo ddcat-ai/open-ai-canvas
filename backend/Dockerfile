@@ -67,6 +67,17 @@ RUN --mount=type=cache,target=/root/.cache/go-build set -eu; \
     CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/migrate-sqlite-postgres ./cmd/migrate-sqlite-postgres; \
     CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/mcp-stdio ./cmd/mcp-stdio
 
+# DSH CLI 的安装单独一个 stage：koffi（dsh-terminal 的原生依赖）在 linux-arm64 **没有预编译产物**
+# （@koffi/linux-arm64 未发布），arm64 会退回源码编译 → 需要 cmake 与 C++ 工具链。
+# 放在独立 stage 里，构建工具只留在这一层，不进最终镜像（否则多占几百 MB）。
+# amd64 走预编译产物，不需要工具链也不会编译。
+FROM node:22.19-alpine AS dsh-install
+
+ARG DSH_VERSION=0.2.2-rc.5
+RUN apk add --no-cache --virtual .dsh-build-deps build-base cmake python3 \
+    && npm install -g --omit=dev "@deepseek-ai/dsh@${DSH_VERSION}" \
+    && apk del .dsh-build-deps
+
 FROM node:22.19-alpine
 
 # ffmpeg/ffprobe：短剧抽取剧情段视频最后一帧、时间线合成成片与视频播放转码。
@@ -102,12 +113,16 @@ COPY backend/internal/agent/dramagon/adapters/dsh.mjs \
 # DSH 执行体（CLI 形态）：CLI 本体与影策 profile 都必须**在镜像里**——
 # 只把 adapter 放进镜像，运行时探测仍会得到「CLI 未安装」（版本门槛见
 # backend/internal/agent/runtime/registry.go 的 MinVersion）。
-# ① CLI：装成全局包，PATH 上有 `dsh`，后端进程的 PATH 由 runtime_env.go 透传。
+# ① CLI：从 dsh-install stage 取（那个 stage 里带 arm64 编译原生模块所需的工具链），
+#    PATH 上有 `dsh`，后端进程的 PATH 由 runtime_env.go 透传。
 # ② profile：影策 profile 落在 $DSH_HOME/profiles/yingce（DSH 按 DSH_HOME 找 profile；
 #    DSH_HOME 由部署编排注入，默认 /opt/dsh）。profile 只声明拓扑与 bundle，
 #    渠道 ID / origin / SKU 等运行期事实由每次 run 注入。
-ARG DSH_VERSION=0.2.2-rc.5
-RUN npm install -g --omit=dev "@deepseek-ai/dsh@${DSH_VERSION}" \
+COPY --from=dsh-install /usr/local/lib/node_modules/@deepseek-ai/dsh /usr/local/lib/node_modules/@deepseek-ai/dsh
+# dsh 的可执行入口在 npm 里是**符号链接**（指向包内 lib/bin.js）。COPY 会把符号链接解成普通文件，
+# 而那个文件按同目录 import 相对模块 → 找不到（ERR_MODULE_NOT_FOUND: /usr/local/bin/bin-*.js）。
+# 所以这里显式重建与 npm 一致的相对符号链接，而不是 COPY 那个链接本身。
+RUN ln -sf ../lib/node_modules/@deepseek-ai/dsh/lib/bin.js /usr/local/bin/dsh \
     && mkdir -p /opt/dsh/profiles/yingce
 COPY deploy/dsh/profile-yingce/ /opt/dsh/profiles/yingce/
 ENV DSH_HOME=/opt/dsh
