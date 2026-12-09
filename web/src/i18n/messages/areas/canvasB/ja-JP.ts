@@ -265,6 +265,16 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         inProgress: "進行中",
         minutesSeconds: "{{minutes}}分{{seconds}}秒",
     },
+    referencePick: {
+        label: "キャンバス参照",
+        instruction: "キャンバスから参照を選択",
+        returnToNode: "ノードに戻る",
+        exit: "参照の選択を終了",
+        selectNode: "{{title}}を選択",
+        deselectNode: "{{title}}の選択を解除",
+        deselect: "選択を解除",
+        finishToGenerate: "参照の選択を終了すると生成できます",
+    },
     mention: {
         previewLabel: "{{label}} のプレビュー",
         closeImagePreview: "画像プレビューを閉じる",

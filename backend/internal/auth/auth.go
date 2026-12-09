@@ -33,6 +33,7 @@ var usernameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 type AuthError = kernel.AppError
 
 type RegisterRequest struct {
+	CaptchaProof
 	wechatRegistration *model.OAuthState
 	Context            context.Context `json:"-"`
 	LoginContext       LoginContext    `json:"-"`
@@ -46,18 +47,17 @@ type RegisterRequest struct {
 	Password           string          `json:"password"`
 	AcceptedTerms      bool            `json:"acceptedTerms"`
 	ReferralCode       string          `json:"referralCode"`
-	TurnstileToken     string          `json:"turnstileToken"`
 }
 
 type LoginRequest struct {
+	CaptchaProof
 	Context      context.Context `json:"-"`
 	LoginContext LoginContext    `json:"-"`
 	Username     string          `json:"username"`
 	Password     string          `json:"password"`
 	// AutoRegister 由登录注册一体表单提交：账号不存在且允许注册时返回 account_not_registered，
 	// 客户端据此在同一表单补齐注册信息，不再提示“密码不正确”。
-	AutoRegister   bool   `json:"autoRegister"`
-	TurnstileToken string `json:"turnstileToken"`
+	AutoRegister bool `json:"autoRegister"`
 }
 
 type PublicAuthSettings struct {
@@ -77,9 +77,8 @@ type PublicAuthSettings struct {
 	AgreementTitle            string `json:"agreementTitle,omitempty"`
 	AgreementContent          string `json:"agreementContent,omitempty"`
 	// LoginMode 决定前台登录入口：modal 弹窗，page 跳转独立页面。
-	LoginMode        string `json:"loginMode"`
-	TurnstileEnabled bool   `json:"turnstileEnabled"`
-	TurnstileSiteKey string `json:"turnstileSiteKey,omitempty"`
+	LoginMode string              `json:"loginMode"`
+	Captcha   PublicCaptchaConfig `json:"captcha"`
 }
 
 type AuthSessionResult struct {
@@ -101,7 +100,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	turnstile, err := s.publicTurnstileSetting()
+	captcha, err := s.publicCaptchaConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +112,7 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		if _, registration, err := s.readRegistrationSetting(); err == nil {
 			loginMode = normalizeLoginMode(registration.LoginMode)
 		}
-		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, LoginMode: loginMode, TurnstileEnabled: turnstile.Enabled, TurnstileSiteKey: turnstile.SiteKey}, nil
+		return &PublicAuthSettings{FirstUser: true, RegistrationEnabled: true, LinuxDOEnabled: false, AgreementTitle: agreementTitle, AgreementContent: agreementContent, LoginMode: loginMode, Captcha: captcha}, nil
 	}
 	_, registration, err := s.readRegistrationSetting()
 	if err != nil {
@@ -161,13 +160,12 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 		AgreementTitle:            agreementTitle,
 		AgreementContent:          agreementContent,
 		LoginMode:                 normalizeLoginMode(registration.LoginMode),
-		TurnstileEnabled:          turnstile.Enabled,
-		TurnstileSiteKey:          turnstile.SiteKey,
+		Captcha:                   captcha,
 	}, nil
 }
 
 func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
-	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
 	if !req.AcceptedTerms {
@@ -374,7 +372,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
-	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
 	account := strings.TrimSpace(req.Username)

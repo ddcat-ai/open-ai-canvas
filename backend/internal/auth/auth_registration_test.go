@@ -111,7 +111,7 @@ func TestRegisterAcceptedTermsCreatesEmailUser(t *testing.T) {
 		code = codeFromEmailBody(body)
 		return nil
 	})
-	if err := svc.SendRegistrationEmailCode("member@example.com"); err != nil {
+	if err := svc.SendRegistrationEmailCode(EmailCodeRequest{Email: "member@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := svc.Register(RegisterRequest{Username: "member", Email: "member@example.com", EmailCode: code, Password: "password", AcceptedTerms: true})

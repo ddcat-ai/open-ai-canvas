@@ -39,6 +39,9 @@ const { setActiveUserScope } = await import("@/lib/user-scope");
 const { defaultModelCapabilityConfig } = await import("@/lib/model-capabilities");
 const { useUserStore } = await import("@/stores/use-user-store");
 const { useGlobalAgentStore } = await import("@/stores/use-global-agent-store");
+const { workspaceAgentPage } = await import("@/lib/agent-page-context");
+const { DEFAULT_CANVAS_APPEARANCE } = await import("@/lib/canvas/agent-appearance");
+const { commitPublicAppearance } = await import("@/stores/use-appearance-store");
 const { createModelChannel, defaultConfig, normalizeConfigSnapshot, useConfigStore } = await import("@/stores/use-config-store");
 const { ApiError } = await import("@/services/api/request");
 
@@ -350,6 +353,24 @@ function configureModels(ambiguous: boolean, thinking?: TextThinkingConfig) {
     const config = normalizeConfigSnapshot({ config: { ...defaultConfig, channels, textModel: "paid-channel::paid-model", model: "paid-channel::paid-model" } }).config;
     useConfigStore.setState({ config });
 }
+
+test("站点外观页的输入提示使用已保存的助手名称并随保存更新", async () => {
+    commitPublicAppearance({ canvas: { ...DEFAULT_CANVAS_APPEARANCE, agentName: "星河助手" } });
+    const mounted = await mount(chat("local", null), [], null, { canvasId: "" });
+    try {
+        const page = workspaceAgentPage("/admin/settings/appearance", { admin: true, features: useUserStore.getState().features });
+        await act(async () => useGlobalAgentStore.getState().setPage(page ?? null));
+        expect(composer.placeholder).toBe("问问站点外观怎么用，或告诉星河助手你要做什么…");
+
+        await act(async () => {
+            commitPublicAppearance({ canvas: { ...DEFAULT_CANVAS_APPEARANCE, agentName: "绘境Agent" } });
+        });
+        expect(composer.placeholder).toBe("问问站点外观怎么用，或告诉绘境Agent你要做什么…");
+    } finally {
+        await mounted.close();
+        commitPublicAppearance();
+    }
+});
 
 test("普通聊天和窗口聚焦跳过技能查询，输入技能快捷键才读取已装技能", async () => {
     const mounted = await mount(chat("local", null), []);
