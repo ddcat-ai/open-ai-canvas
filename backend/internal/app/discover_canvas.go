@@ -221,24 +221,29 @@ func (s *Service) resolveDiscoverSnapshotStats(project *model.CanvasProject, req
 		}
 	}
 	coverID = strings.TrimSpace(requestedCoverID)
-	if coverID != "" {
-		if !containsString(resourceIDs, coverID) {
-			return "", nil, 0, 0, 0, "", BadAuthRequest("指定的封面资源必须来自源画布")
-		}
-		res, resErr := s.discoverSourceResource(project, coverID)
-		if resErr != nil {
-			if errors.Is(resErr, gorm.ErrRecordNotFound) {
-				return "", nil, 0, 0, 0, "", BadAuthRequest("指定的封面资源不存在")
-			}
-			return "", nil, 0, 0, 0, "", resErr
-		}
-		if res.Status != model.ResourceStatusReady {
-			return "", nil, 0, 0, 0, "", BadAuthRequest("封面资源尚未就绪")
-		}
-	} else {
+	if coverID == "" {
 		coverID = firstImageID
+	} else if err := s.validateDiscoverCoverResource(coverID); err != nil {
+		return "", nil, 0, 0, 0, "", err
 	}
 	return snapshotJSON, resourceIDs, nodeCount, assetCount, totalBytes, coverID, nil
+}
+
+func (s *Service) validateDiscoverCoverResource(resourceID string) error {
+	resource, err := s.repo.Resource(resourceID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return BadAuthRequest("指定的封面资源不存在")
+	}
+	if err != nil {
+		return err
+	}
+	if resource.Status != model.ResourceStatusReady {
+		return BadAuthRequest("封面资源尚未就绪")
+	}
+	if resource.Kind != "image" {
+		return BadAuthRequest("封面资源必须是图片")
+	}
+	return nil
 }
 
 func (s *Service) discoverSourceResource(project *model.CanvasProject, resourceID string) (*model.Resource, error) {
@@ -393,19 +398,19 @@ func (s *Service) deliverDiscoverCanvasResource(row *model.DiscoverCanvas, resou
 	if resourceID == "" {
 		return nil, NotFound("发现画布资源不存在")
 	}
-	allowed := resourceID == strings.TrimSpace(row.CoverResourceID)
-	if !allowed {
-		for _, id := range model.DecodeDiscoverStringSlice(row.SnapshotResourceIDsJSON) {
-			if id == resourceID {
-				allowed = true
-				break
-			}
+	var resource *model.Resource
+	switch {
+	case containsString(model.DecodeDiscoverStringSlice(row.SnapshotResourceIDsJSON), resourceID):
+		resource, err = s.discoverSnapshotResource(row, resourceID)
+	case resourceID == strings.TrimSpace(row.CoverResourceID):
+		// The administrator can select a standalone image independently of the snapshot owner.
+		resource, err = s.repo.Resource(resourceID)
+		if err == nil && resource.Kind != "image" {
+			return nil, NotFound("发现画布资源不存在")
 		}
-	}
-	if !allowed {
+	default:
 		return nil, NotFound("发现画布资源不存在")
 	}
-	resource, err := s.discoverSnapshotResource(row, resourceID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, NotFound("发现画布资源不存在")
@@ -686,15 +691,8 @@ func (s *Service) AdminUpdateDiscoverCanvas(actor *model.User, id string, req Ad
 	} else if req.CoverResourceID != nil {
 		coverID := strings.TrimSpace(*req.CoverResourceID)
 		if coverID != "" {
-			res, resErr := s.repo.Resource(coverID)
-			if resErr != nil {
-				if errors.Is(resErr, gorm.ErrRecordNotFound) {
-					return DiscoverCanvasItem{}, BadAuthRequest("指定的封面资源不存在")
-				}
-				return DiscoverCanvasItem{}, resErr
-			}
-			if res.Status != model.ResourceStatusReady {
-				return DiscoverCanvasItem{}, BadAuthRequest("封面资源尚未就绪")
+			if err := s.validateDiscoverCoverResource(coverID); err != nil {
+				return DiscoverCanvasItem{}, err
 			}
 		}
 		fields["cover_resource_id"] = coverID

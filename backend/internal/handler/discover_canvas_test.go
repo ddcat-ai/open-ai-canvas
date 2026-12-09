@@ -234,3 +234,93 @@ func TestDiscoverCanvasAndPublicHomeHallHTTPRoutes(t *testing.T) {
 		t.Fatalf("unexpected clone response: %s", res.Body.String())
 	}
 }
+
+func TestDiscoverCanvasStandaloneCoverDelivery(t *testing.T) {
+	router, _, db, _ := newDiscoverHandlerTestRouter(t)
+	admin := model.User{ID: "cover-admin", Username: "cover_admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
+	if err := db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	cookie := testSessionCookie(t, db, admin.ID)
+	source := model.CanvasProject{
+		ID: "cover-source", UserID: "canvas-author", Title: "封面测试画布",
+		PayloadJSON: `{"nodes":[],"connections":[]}`,
+	}
+	if err := db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "https://cos.ap-shanghai.myqcloud.com"
+	const cdn = "https://media.example.com"
+	const bucket = "test-bucket-1250000000"
+	setting := model.SystemSetting{Key: "oss", ValueJSON: `{"enabled":true,"provider":"tencent","endpoint":"` + endpoint + `","bucket":"` + bucket + `","cdnBaseUrl":"` + cdn + `","accessKeyId":"fixture-id","accessKeySecret":"fixture-secret","delivery":{"cdnAuthMode":"public","requireCDN":true}}`}
+	if err := db.Create(&setting).Error; err != nil {
+		t.Fatal(err)
+	}
+	cover := model.Resource{
+		ID: "cover-image", UserID: admin.ID, Kind: "image", Status: model.ResourceStatusReady,
+		Provider: "tencent", Endpoint: endpoint, Bucket: bucket,
+		ObjectKey: "users/cover-admin/image/cover.png", MimeType: "image/png",
+	}
+	unrelated := cover
+	unrelated.ID = "unrelated-image"
+	unrelated.ObjectKey = "users/cover-admin/image/unrelated.png"
+	for _, resource := range []*model.Resource{&cover, &unrelated} {
+		if err := db.Create(resource).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	request := func(method, path, body string, auth *http.Cookie, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if auth != nil {
+			req.AddCookie(auth)
+		}
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != wantStatus {
+			t.Fatalf("%s %s = %d, want %d: %s", method, path, res.Code, wantStatus, res.Body.String())
+		}
+		return res
+	}
+	readItem := func(res *httptest.ResponseRecorder) service.DiscoverCanvasItem {
+		t.Helper()
+		var response struct {
+			Data struct {
+				Item service.DiscoverCanvasItem `json:"item"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &response); err != nil || response.Data.Item.ID == "" {
+			t.Fatalf("missing discover item: %s", res.Body.String())
+		}
+		return response.Data.Item
+	}
+	const adminPath = "/api/admin/discover/canvases"
+	const publicPath = "/api/public/discover/canvases"
+	item := readItem(request(http.MethodPost, adminPath, `{"sourceCanvasId":"`+source.ID+`","publishNow":true}`, cookie, http.StatusOK))
+	updated := readItem(request(http.MethodPatch, adminPath+"/"+item.ID, `{"coverResourceId":"`+cover.ID+`"}`, cookie, http.StatusOK))
+	coverPath := publicPath + "/" + item.ID + "/resources/" + cover.ID + "/file"
+	if updated.CoverURL != coverPath || updated.AssetCount != 0 {
+		t.Fatalf("unexpected cover URL or snapshot stats: %+v", updated)
+	}
+	list := request(http.MethodGet, publicPath, "", nil, http.StatusOK)
+	if !bytes.Contains(list.Body.Bytes(), []byte(coverPath)) {
+		t.Fatalf("public list did not return the cover URL: %s", list.Body.String())
+	}
+	res := request(http.MethodGet, coverPath, "", nil, http.StatusTemporaryRedirect)
+	if location := res.Header().Get("Location"); location != cdn+"/"+cover.ObjectKey {
+		t.Fatalf("cover redirect = %q", location)
+	}
+	request(http.MethodGet, publicPath+"/"+item.ID+"/resources/"+unrelated.ID+"/file", "", nil, http.StatusNotFound)
+	refreshed := readItem(request(http.MethodPatch, adminPath+"/"+item.ID, `{"refreshSnapshot":true}`, cookie, http.StatusOK))
+	if refreshed.CoverURL != coverPath || refreshed.AssetCount != 0 {
+		t.Fatalf("refresh changed the cover or snapshot stats: %+v", refreshed)
+	}
+
+	draft := readItem(request(http.MethodPost, adminPath, `{"sourceCanvasId":"`+source.ID+`","coverResourceId":"`+cover.ID+`"}`, cookie, http.StatusOK))
+	request(http.MethodGet, publicPath+"/"+draft.ID+"/resources/"+cover.ID+"/file", "", nil, http.StatusNotFound)
+	request(http.MethodGet, draft.CoverURL, "", cookie, http.StatusTemporaryRedirect)
+}

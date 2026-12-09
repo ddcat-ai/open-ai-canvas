@@ -36,7 +36,7 @@ description: 信封、错误码与 OpenAPI
 
 管理员通过 `GET/PATCH /api/admin/settings/features` 读取或更新 `homeHallMode`。PATCH 使用完整功能配置对象，省略字段保留当前值，非法模式返回 400。`GET /api/features` 的 `data.features.homeHallMode` 供已登录首页选择布局。
 
-发现广场公开接口不要求登录，统一使用业务信封。`GET /api/public/discover/canvases` 支持 `page`、`pageSize`、`category`、`q` 和 `sort` 查询，返回已上架的卡片、分类计数和分页信息。`GET /api/public/discover/canvases/:id` 返回脱敏的只读画布快照。画布引用的媒体通过 `GET /api/public/discover/canvases/:id/resources/:resourceId/file` 读取，服务端只允许快照资源白名单并支持 `Range`。公开列表、详情和媒体入口按客户端 IP 限流。
+发现广场公开接口不要求登录。`GET /api/public/discover/canvases` 支持 `page`、`pageSize`、`category`、`q` 和 `sort` 查询，返回已上架的卡片、分类计数和分页信息。`GET /api/public/discover/canvases/:id` 返回脱敏的只读画布快照。封面和快照白名单中的媒体通过 `GET /api/public/discover/canvases/:id/resources/:resourceId/file` 读取，支持 `Range`，远端资源按存储配置重定向。管理员可以指定已就绪的独立图片作为封面，封面随模板上架公开。公开列表、详情和媒体入口按客户端 IP 限流。
 
 登录用户可以调用 `POST /api/discover/canvases/:id/like` 幂等切换点赞，并调用 `POST /api/discover/canvases/:id/clone` 创建一键同款任务。复刻会预检存储配额，为当前用户物理复制媒体、创建独立资产并重映射画布引用。小模板同步完成，大模板返回 `cloneId`，通过 `GET /api/discover/clones/:cloneId` 轮询 `running`、`succeeded` 或 `failed` 状态。复刻只读取已上架模板，源资源缺失、未就绪或无权访问时拒绝创建。
 

@@ -2734,7 +2734,7 @@ paths:
     get:
       tags: [discover]
       security: []
-      summary: 读取公开发现画布快照白名单中的媒体
+      summary: 读取已上架发现画布的封面或快照白名单中的媒体
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
         - { in: path, name: resourceId, required: true, schema: { type: string } }
@@ -2742,6 +2742,7 @@ paths:
       responses:
         '200': { description: 媒体内容，响应带 sandbox CSP }
         '206': { description: Range 分段媒体内容 }
+        '307': { description: 跳转至资源配置的 CDN 或对象存储读取地址 }
         '404': { $ref: '#/components/responses/Error' }
   /discover/canvases/{id}/like:
     post:
