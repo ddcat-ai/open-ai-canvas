@@ -651,6 +651,10 @@ export type CanvasNodeMetadata = {
         projectId?: string;
     };
     drawingId?: string;
+    /** 导入组的附属工程身份，撤销时只移除本组内容，素材记录独立保留。 */
+    transferGroup?: { nodeIds: string[]; sceneIds: string[]; clipIds: string[]; trackIds: string[]; createdTimeline?: boolean };
+    /** 导入副本的绘图快照随节点持久化，本机缓存缺失时仍可跨设备恢复。 */
+    drawingDocument?: import("@/lib/canvas/canvas-drawing-storage").CanvasDrawingSnapshot & { previewStorageKey?: string; generationRender?: { storageKey: string; pageId: string; width: number; height: number; mimeType: string; background: "white" } };
     drawingEngine?: "tldraw" | "excalidraw";
     drawingRevision?: number;
     drawingUpdatedAt?: string;
