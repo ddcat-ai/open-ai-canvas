@@ -265,6 +265,16 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         inProgress: "진행 중",
         minutesSeconds: "{{minutes}}분 {{seconds}}초",
     },
+    referencePick: {
+        label: "캔버스 참조",
+        instruction: "캔버스에서 참조를 선택하세요",
+        returnToNode: "노드로 돌아가기",
+        exit: "참조 선택 종료",
+        selectNode: "{{title}} 선택",
+        deselectNode: "{{title}} 선택 해제",
+        deselect: "선택 해제",
+        finishToGenerate: "참조 선택을 마치면 생성할 수 있습니다",
+    },
     mention: {
         previewLabel: "{{label}} 미리보기",
         closeImagePreview: "이미지 미리보기 닫기",

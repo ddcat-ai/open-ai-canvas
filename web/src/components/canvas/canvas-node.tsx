@@ -52,6 +52,7 @@ import { useCanvasConnectionTilt } from "./use-canvas-connection-tilt";
 import { useCanvasNodeResizeStyle } from "./canvas-node-resize-motion";
 import { canvasNodeRendersStatusContent, canvasNodeUsesCustomContent, CanvasNodeContent, CanvasNodeImageInfo, CanvasNodeProducedModel } from "./canvas-node-content";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
+import { CanvasReferenceNodeAction, type CanvasReferencePickState } from "./canvas-reference-picker";
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
@@ -72,6 +73,8 @@ type CanvasNodeProps = {
     disableMediaEffects?: boolean;
     readOnly?: boolean;
     resourceLabel?: CanvasResourceReference;
+    referencePickState?: CanvasReferencePickState;
+    onPickReference?: (nodeId: string) => void;
     mentionReferences?: CanvasResourceReference[];
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
     drawingProjectId?: string;
@@ -132,6 +135,8 @@ export const CanvasNode = React.memo(function CanvasNode({
     batchRecovering = false,
     batchPrimary = false,
     batchMotion,
+    referencePickState,
+    onPickReference,
     onMouseDown,
     onHoverStart,
     onHoverEnd,
@@ -243,6 +248,7 @@ export const CanvasNode = React.memo(function CanvasNode({
         <div
             ref={nodeRef}
             data-node-id={data.id}
+            data-canvas-reference-state={referencePickState}
             data-node-kind={data.metadata?.workflowKind === "character" ? "character" : data.type}
             data-popover-anchor-container
             data-node-lod={effectiveRenderLOD}
@@ -258,6 +264,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 } as CSSProperties
             }
             onMouseEnter={() => {
+                if (onPickReference) return;
                 setHovered(true);
                 onHoverStart(data.id);
             }}
@@ -265,7 +272,13 @@ export const CanvasNode = React.memo(function CanvasNode({
                 setHovered(false);
                 onHoverEnd(data.id);
             }}
-            onContextMenu={(event) => onContextMenu(event, data.id)}
+            onContextMenu={(event) => {
+                if (onPickReference) {
+                    event.preventDefault();
+                    return;
+                }
+                onContextMenu(event, data.id);
+            }}
             onPointerDownCapture={() => resizeMotion?.finishAll()}
         >
             {showChrome ? (
@@ -274,8 +287,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                     scale={scale}
                     dimensionLabel={mediaDimensionLabel}
                     active={isSelected || isFocusRelated}
-                    editable={!readOnly && !data.metadata?.locked && Boolean(onTitleChange)}
-                    editing={isEditingTitle}
+                    editable={!onPickReference && !readOnly && !data.metadata?.locked && Boolean(onTitleChange)}
+                    editing={!onPickReference && isEditingTitle}
                     draft={titleDraft}
                     theme={theme}
                     onDraftChange={(value) => {
@@ -292,6 +305,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             ) : null}
             <div
                 ref={shellRef}
+                inert={Boolean(onPickReference)}
                 className="canvas-node-shell relative h-full w-full overflow-visible rounded-[var(--node-radius)]"
                 data-node-state={nodeState}
                 data-generation-reveal={generationRevealing ? "true" : undefined}
@@ -474,11 +488,14 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
             </div>
 
-            {(showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
+            {!onPickReference && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
                 <ConnectionSideRail side="left" theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
             ) : null}
-            {showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
+            {!onPickReference && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
                 <ConnectionSideRail side="right" theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
+            ) : null}
+            {onPickReference && (referencePickState === "available" || referencePickState === "selected") ? (
+                <CanvasReferenceNodeAction title={resourceLabel?.title || resourceLabel?.label || data.title} selected={referencePickState === "selected"} onClick={() => onPickReference(data.id)} />
             ) : null}
         </div>
     );
@@ -519,6 +536,8 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.batchMotion?.y === next.batchMotion?.y &&
         previous.batchMotion?.index === next.batchMotion?.index &&
         previous.onMouseDown === next.onMouseDown &&
+        previous.referencePickState === next.referencePickState &&
+        previous.onPickReference === next.onPickReference &&
         previous.onHoverStart === next.onHoverStart &&
         previous.onHoverEnd === next.onHoverEnd &&
         previous.onConnectStart === next.onConnectStart &&
