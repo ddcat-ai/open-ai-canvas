@@ -15,6 +15,10 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 - [ ] 在必应站长工具或 Google Search Console 对首页请求重新抓取，确认标题、描述与图标更新（索引缓存生效可能需要数天）。
 - 已验证：`go test ./internal/handler` 全量通过；`bun test test/app-icon-neutral-bootstrap.test.ts` 3 项通过；`bun run build`（含 `tsc --noEmit`）通过，`dist/index.html` 保留 `site-metadata` 标记块，四个内置图标进入 `dist/`；本地以 `CANVAS_WEB_INDEX_PATH` 指向 `dist/index.html` 启动后端，`GET /` 返回 200 且 canonical 按原始路径生成，`GET /brand-icon` 在未配置 Logo 时返回 404 供 nginx 回落。上面的线上抓取与后台配置验收项仍未确认。
 
+## 发现广场自定义封面
+
+- [ ] 部署后用管理员为其他用户的画布模板设置腾讯云 COS 中的独立图片，确认已保存模板和新编辑模板的封面都能在匿名首页通过 CDN 加载。下架后，确认公开封面地址返回 404，管理员仍可从后台预览。
+
 ## 个人对象存储入口
 
 - [ ] 用管理员账号保存关闭「允许个人对象存储」，在普通用户设置中确认「我的对象存储」入口消失，旧链接回到「个人信息」。重新打开后台开关后，确认入口恢复、已有配置可正常编辑。
