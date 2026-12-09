@@ -26,6 +26,7 @@ export type AgentPageActivity = {
  */
 export type AgentCanvasContext = {
     canvasId: string;
+    hasCloudRevision: boolean;
     domainProjectId?: string;
     nodeCount: number;
     selectedNodeIds: string[];
