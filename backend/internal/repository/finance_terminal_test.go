@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -86,6 +87,57 @@ func seedBillingTerminalOrder(t *testing.T, db *gorm.DB, id string, status model
 		}
 	}
 	return order
+}
+
+func TestRefundBillingOrderBoundsReasonPostgres(t *testing.T) {
+	db := newBillingTerminalDB(t, "postgres")
+	repo := New(db)
+	for _, tc := range []struct {
+		name       string
+		size       int
+		orderError string
+		ledgerNote string
+	}{
+		{"ledger-limit", 500, strings.Repeat("中", 500), strings.Repeat("中", 500)},
+		{"ledger-over-limit", 501, strings.Repeat("中", 501), strings.Repeat("中", 497) + "..."},
+		{"order-limit", 1000, strings.Repeat("中", 1000), strings.Repeat("中", 497) + "..."},
+		{"order-over-limit", 1001, strings.Repeat("中", 997) + "...", strings.Repeat("中", 497) + "..."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			order := seedBillingTerminalOrder(t, db, tc.name, model.BillingStatusRunning, model.TaskStatusFailed)
+			reason := strings.Repeat("中", tc.size)
+			for range 2 {
+				if err := repo.RefundBillingOrder(order.ID, reason); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			stored, err := repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.Status != model.BillingStatusRefunded || stored.RefundedAmountMicrocredits != 100 || stored.Error != tc.orderError {
+				t.Fatalf("status=%s refunded=%d error length=%d", stored.Status, stored.RefundedAmountMicrocredits, len([]rune(stored.Error)))
+			}
+			var account model.CreditAccount
+			if err := db.First(&account, "user_id = ?", order.UserID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if account.AvailableMicrocredits != 1100 || account.ReservedMicrocredits != 9900 {
+				t.Fatalf("available=%d reserved=%d", account.AvailableMicrocredits, account.ReservedMicrocredits)
+			}
+			var entries []model.CreditLedgerEntry
+			if err := db.Where("billing_order_id = ?", order.ID).Find(&entries).Error; err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 {
+				t.Fatalf("ledger entries=%d, want 1", len(entries))
+			}
+			if entry := entries[0]; entry.Type != model.CreditLedgerRefund || entry.AmountMicrocredits != 100 || entry.Note != tc.ledgerNote {
+				t.Fatalf("ledger type=%s amount=%d note length=%d", entry.Type, entry.AmountMicrocredits, len([]rune(entry.Note)))
+			}
+		})
+	}
 }
 
 func TestAutoRefundBillingEligibility(t *testing.T) {
