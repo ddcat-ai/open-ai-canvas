@@ -11,9 +11,21 @@ RUN apk add --no-cache ca-certificates wget \
     && adduser -S app -G app
 
 WORKDIR /app
-COPY backend/agent-runtime/pi/package.json backend/agent-runtime/pi/package-lock.json /app/agent-runtime/
-RUN npm ci --omit=dev --ignore-scripts --prefix /app/agent-runtime
-COPY backend/agent-runtime/pi/agent-runtime.mjs /app/agent-runtime/agent-runtime.mjs
+# Agent 运行时：旧 pi 执行进程（agent-runtime.mjs）已随 01-10 退役，现在由 Dramagon 运行时承担。
+# 整份非测试文件都要在——runtime.mjs 静态 import bridge-loop/compaction/llm/session，缺一个就起不来。
+# 全部依赖是 node: 内置模块，不需要 npm install。
+COPY backend/internal/agent/dramagon/runtime.mjs \
+     backend/internal/agent/dramagon/runtime-dsh.mjs \
+     backend/internal/agent/dramagon/mcp-server.mjs \
+     backend/internal/agent/dramagon/bridge-loop.mjs \
+     backend/internal/agent/dramagon/compaction.mjs \
+     backend/internal/agent/dramagon/llm.mjs \
+     backend/internal/agent/dramagon/session.mjs \
+     backend/internal/agent/dramagon/package.json \
+     /app/agent-runtime/
+COPY backend/internal/agent/dramagon/adapters/dsh.mjs \
+     backend/internal/agent/dramagon/adapters/registry.mjs \
+     /app/agent-runtime/adapters/
 COPY yingce-agent/server.mjs yingce-agent/run-directories.mjs yingce-agent/session-admission.mjs /app/
 
 ENV NODE_ENV=production

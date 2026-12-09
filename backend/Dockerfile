@@ -101,9 +101,15 @@ COPY --from=payment-package-smoke /app/plugin-packages/*.yingce-plugin /app/plug
 # 全部依赖是 node: 内置模块，不需要 npm install。
 # 两个入口都在：runtime.mjs 是内置执行体（桥优先），runtime-dsh.mjs 是 DSH 执行体
 # （adapter 优先）——注册表里登记了第二个 key，镜像里就必须真的有那个入口文件。
+# **必须整份非测试文件都在**：runtime.mjs 静态 import bridge-loop/compaction/llm/session，
+# 少一个就是「入口文件在、import 即炸」（实测过：镜像里只有 4 个入口文件，Node 起来就报错）。
 COPY backend/internal/agent/dramagon/runtime.mjs \
      backend/internal/agent/dramagon/runtime-dsh.mjs \
      backend/internal/agent/dramagon/mcp-server.mjs \
+     backend/internal/agent/dramagon/bridge-loop.mjs \
+     backend/internal/agent/dramagon/compaction.mjs \
+     backend/internal/agent/dramagon/llm.mjs \
+     backend/internal/agent/dramagon/session.mjs \
      backend/internal/agent/dramagon/package.json \
      /app/backend/internal/agent/dramagon/
 COPY backend/internal/agent/dramagon/adapters/dsh.mjs \
