@@ -16,7 +16,7 @@ describe("注册服务协议", () => {
         expect(submitIndex).toBeGreaterThan(agreementIndex);
         expect(source).toContain("[agreementAccepted, setAgreementAccepted] = useState(false)");
         expect(source).toContain("(Boolean(pending) && !agreementAccepted)");
-        expect(source).toContain("if (submitting || retryCountdown > 0) return;");
+        expect(source).toMatch(/if \([^\n]*retryCountdown > 0[^\n]*\) return;/);
     });
 
     test("一体表单注册与 Linux.do 注册传递同意状态", () => {

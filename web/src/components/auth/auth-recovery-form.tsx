@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { App, Button, Input } from "antd";
 import { ArrowLeft, MailQuestion, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { AuthView } from "@/lib/auth-entry";
 import { resetPassword, sendPasswordResetEmailCode, type AuthSettings } from "@/services/api/auth";
 import { AuthNotice } from "./auth-form-parts";
+import { CaptchaCancelledError, useAuthCaptcha } from "./use-auth-captcha";
 
 type RecoveryStage = "request" | "reset";
 
@@ -20,6 +21,8 @@ export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSet
     const [sendingCode, setSendingCode] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [countdown, setCountdown] = useState(0);
+    const sendingRef = useRef(false);
+    const captcha = useAuthCaptcha(settings?.captcha, `password-recovery:${stage}`);
     // 配置读取失败时不预先禁用，由找回接口给出真实结果。
     const emailDisabled = settings?.emailEnabled === false;
 
@@ -30,21 +33,29 @@ export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSet
     }, [countdown]);
 
     const sendCode = async (advance: boolean) => {
+        if (sendingRef.current || countdown > 0 || captcha.busy) return;
         const normalizedEmail = email.trim();
         if (!normalizedEmail) {
             message.warning(t("auth.recovery.needEmail"));
             return;
         }
+        sendingRef.current = true;
         setSendingCode(true);
         try {
-            await sendPasswordResetEmailCode(normalizedEmail);
+            await captcha.run((proof) => {
+                // An ambiguous send may already have delivered mail; retain its cooldown.
+                setCountdown(60);
+                return sendPasswordResetEmailCode(normalizedEmail, proof);
+            });
             setEmail(normalizedEmail);
             setCountdown(60);
             if (advance) setStage("reset");
             message.success(t("auth.recovery.sent"));
         } catch (error) {
+            if (error instanceof CaptchaCancelledError) return;
             message.error(error instanceof Error ? error.message : t("auth.recovery.sendFailed"));
         } finally {
+            sendingRef.current = false;
             setSendingCode(false);
         }
     };
@@ -103,10 +114,11 @@ export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSet
                     autoComplete="email"
                     inputMode="email"
                     required
-                    disabled={emailDisabled}
+                    disabled={emailDisabled || sendingCode}
                 />
-                <Button type="primary" htmlType="submit" size="large" block loading={sendingCode} disabled={emailDisabled}>
-                    {t("auth.recovery.send")}
+                {captcha.widget}
+                <Button type="primary" htmlType="submit" size="large" block loading={sendingCode} disabled={emailDisabled || captcha.blocked || captcha.busy || countdown > 0}>
+                    {countdown > 0 ? t("auth.verification.resendIn", { seconds: countdown }) : t("auth.recovery.send")}
                 </Button>
                 {backToLogin}
             </form>
@@ -121,7 +133,7 @@ export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSet
             <div className="auth-form-fields">
                 <div className="auth-code-row">
                     <Input size="large" value={email} readOnly autoComplete="email" aria-label={t("auth.recovery.email")} />
-                    <Button htmlType="button" size="large" className="auth-code-button" onClick={editEmail}>
+                    <Button htmlType="button" size="large" className="auth-code-button" disabled={sendingCode || submitting} onClick={editEmail}>
                         {t("auth.recovery.editEmail")}
                     </Button>
                 </div>
@@ -136,7 +148,15 @@ export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSet
                         autoComplete="one-time-code"
                         required
                     />
-                    <Button htmlType="button" size="large" className="auth-code-button" data-counting={countdown > 0 ? "true" : "false"} loading={sendingCode} disabled={countdown > 0} onClick={() => void sendCode(false)}>
+                    <Button
+                        htmlType="button"
+                        size="large"
+                        className="auth-code-button"
+                        data-counting={countdown > 0 ? "true" : "false"}
+                        loading={sendingCode}
+                        disabled={countdown > 0 || captcha.blocked || captcha.busy}
+                        onClick={() => void sendCode(false)}
+                    >
                         {countdown > 0 ? t("auth.verification.resendIn", { seconds: countdown }) : t("auth.recovery.resend")}
                     </Button>
                 </div>
@@ -163,7 +183,8 @@ export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSet
                     />
                 </div>
             </div>
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting}>
+            {captcha.widget}
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={sendingCode}>
                 {t("auth.recovery.submit")}
             </Button>
             {backToLogin}

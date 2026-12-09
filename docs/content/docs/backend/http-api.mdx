@@ -94,12 +94,19 @@ description: 信封、错误码与 OpenAPI
 
 公开 `/auth/settings` 增加 `wechatEnabled`；`/auth/profile` 增加 `linuxdoBound`、`wechatEnabled`、`wechatBound`。登录日志方式新增 `wechat`。微信 API 的业务错误必须同时解析 `errcode`，不能只依据 HTTP 200；外部网络错误不得原样返回。
 
-## 机器人保护（Cloudflare Turnstile）
+## 人机验证（极验第四代 / Cloudflare Turnstile）
 
-- `GET /admin/settings/turnstile`：仅管理员。读取 `data.setting` 中的 `enabled`、`siteKey`、`hasSecretKey`、`updatedBy`、`createdAt` 和 `updatedAt`；永远不返回 Turnstile 密钥原文。
-- `PATCH /admin/settings/turnstile`：仅管理员，提交 `{enabled, siteKey, secretKey}`。`secretKey` 以加密形式保存；提交空字符串表示保留已保存的密钥。启用时必须同时配置站点密钥和密钥，服务端会拒绝不完整配置。
+- 后台入口为「登录与注册 → 人机验证」，从关闭、Cloudflare Turnstile、极验第四代中选择一种。原外观设置中的机器人保护入口和 `/admin/settings/turnstile` 管理接口退场。
+- `GET /admin/settings/captcha`：仅管理员。读取 `data.setting` 中的 `provider`（`none` / `turnstile` / `geetest`）、`siteKey`、`hasSecretKey`、`captchaId`、`hasCaptchaKey`、`updatedBy`、`createdAt`、`updatedAt`。不返回任何验证密钥原文。
+- `PATCH /admin/settings/captcha`：仅管理员，提交 `{provider, siteKey, secretKey, captchaId, captchaKey}`。两种密钥都加密保存，省略或空字符串表示保留已保存值。启用的服务必须有对应 ID 与密钥；切换服务保留另一服务的配置。复用已有系统设置记录，历史 Turnstile 配置继续生效，无需增加数据表。
 
-启用后，公开 `GET /auth/settings` 返回 `turnstileEnabled: true` 和用于浏览器渲染组件的 `turnstileSiteKey`。登录页和注册页先通过 Cloudflare Turnstile 获取一次性令牌，并把令牌作为 `turnstileToken` 提交给密码登录、验证码登录、普通注册或微信注册补全接口。服务端固定调用 Cloudflare 的 Siteverify 地址校验令牌，并把客户端 IP 一并提交；未提交、过期、无效、网络失败或响应格式异常都拒绝登录/注册。首次创建管理员账号也受此校验保护。关闭机器人保护时保持原有登录和注册流程，令牌字段可省略。
+公开 `GET /auth/settings` 的 `captcha` 返回当前服务和必要的公开标识：关闭为 `{provider:"none"}`，Turnstile 为 `{provider:"turnstile",siteKey}`，极验为 `{provider:"geetest",captchaId}`。前端在登录弹窗和独立登录页使用同一验证流程。极验通过官方 `gt4.js` 的 `bind` 模式随业务按钮发起挑战，成功后从 `getValidate()` 获取凭据；关闭、失败、加载超时均不能继续提交。
+
+受保护请求按当前服务携带顶层 `turnstileToken`，或 `geetest: {lot_number, captcha_output, pass_token, gen_time}`。覆盖密码登录、验证码登录、普通注册、微信注册补全，以及 `/auth/verification` 中的登录/注册发码、`/auth/email-code` 和 `/auth/password-reset-code`。个人设置中的已登录绑定验证不额外要求人机验证；找回密码最终提交仍使用原邮箱验证码。已确认注册成功但会话恢复失败时仅重试恢复，不重复注册。
+
+服务端根据已保存配置选择验证服务，不接受客户端切换服务。Turnstile 固定调用官方 Siteverify，沿用服务端客户端 IP 解析结果，在非空时发送 `remoteip`。极验使用服务端保存的 `captchaId`、`captchaKey`，以 HMAC-SHA256 对 `lot_number` 签名，POST 到 `https://gcaptcha4.geetest.com/validate` 完成二次校验；只有明确成功结果才继续业务。验证上游固定为 HTTPS，拒绝重定向，超时为 5 秒。缺失、失效或重复使用的凭据返回 400；网络异常、无效响应或配置异常返回 503。发码与后续登录/注册各自校验，不复用一次验证结果，凭据不写入日志或持久化存储。
+
+首次创建管理员账号同样遵循已配置的验证方式；未配置时默认关闭。配置极验前请先在[极验控制台](https://auth.geetest.com/)创建第四代验证应用，按控制台要求完成站点设置，再将验证 ID 与密钥填入本站后台。对接流程见[官方快捷集成指南](https://docs.geetest.com/gt4/quick_integration_guide)。
 
 ## 官方素材扩展
 
