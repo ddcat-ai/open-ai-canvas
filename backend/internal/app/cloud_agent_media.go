@@ -168,6 +168,7 @@ func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*Mo
 }
 
 type cloudAgentMediaArgs struct {
+	imageCount                 *int
 	ConfigurationChange        *cloudAgentMediaConfigurationChange `json:"configurationChange,omitempty"`
 	Prepared                   *cloudAgentPreparedMedia            `json:"-"`
 	DraftRunID                 string                              `json:"-"`
@@ -885,6 +886,10 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 				}
 			}
 		}
+	} else if a.Prepared == nil {
+		if err := s.normalizeCloudAgentImageOptions(&a, refs, true); err != nil {
+			return CreateTaskRequest{}, nil, err
+		}
 	}
 	// Validate materialized values as well as the original tool shape.
 	if err := validateCloudAgentMediaShape(a, state); err != nil {
@@ -943,6 +948,12 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 		return CreateTaskRequest{}, nil, err
 	}
 	config := spec.Options.TaskConfig()
+	if a.Mode == "image" && a.Prepared != nil {
+		approvedConfig, _ := a.Prepared.Input["config"].(map[string]any)
+		if count, declared := approvedConfig["count"]; declared {
+			config["count"] = count
+		}
+	}
 	if a.ChannelID != "" {
 		config["channelId"], config["channelModelKey"], config["model"] = a.ChannelID, a.ChannelModelKey, a.ChannelModelKey
 	}
@@ -1039,6 +1050,12 @@ func applyCloudAgentResolvedMediaDefaults(req *CreateTaskRequest, plan *cloudAge
 	}
 	if err := validateCloudAgentResolvedMediaOptions(requested, input); err != nil {
 		return err
+	}
+	if plan.Args.Mode == "image" {
+		options, _ := input["capabilityOptions"].(map[string]any)
+		if count := firstNonEmpty(stringValue(options["count"]), stringValue(config["count"])); count != "" && count != "1" {
+			return BadAuthRequest(cloudAgentSingleImageOnly)
+		}
 	}
 
 	plan.Args.Size = stringValue(config["size"])

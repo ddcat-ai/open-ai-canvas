@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -86,6 +87,57 @@ func seedBillingTerminalOrder(t *testing.T, db *gorm.DB, id string, status model
 		}
 	}
 	return order
+}
+
+func TestRefundBillingOrderBoundsReasonPostgres(t *testing.T) {
+	db := newBillingTerminalDB(t, "postgres")
+	repo := New(db)
+	for _, tc := range []struct {
+		name       string
+		size       int
+		orderError string
+		ledgerNote string
+	}{
+		{"ledger-limit", 500, strings.Repeat("中", 500), strings.Repeat("中", 500)},
+		{"ledger-over-limit", 501, strings.Repeat("中", 501), strings.Repeat("中", 497) + "..."},
+		{"order-limit", 1000, strings.Repeat("中", 1000), strings.Repeat("中", 497) + "..."},
+		{"order-over-limit", 1001, strings.Repeat("中", 997) + "...", strings.Repeat("中", 497) + "..."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			order := seedBillingTerminalOrder(t, db, tc.name, model.BillingStatusRunning, model.TaskStatusFailed)
+			reason := strings.Repeat("中", tc.size)
+			for range 2 {
+				if err := repo.RefundBillingOrder(order.ID, reason); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			stored, err := repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.Status != model.BillingStatusRefunded || stored.RefundedAmountMicrocredits != 100 || stored.Error != tc.orderError {
+				t.Fatalf("status=%s refunded=%d error length=%d", stored.Status, stored.RefundedAmountMicrocredits, len([]rune(stored.Error)))
+			}
+			var account model.CreditAccount
+			if err := db.First(&account, "user_id = ?", order.UserID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if account.AvailableMicrocredits != 1100 || account.ReservedMicrocredits != 9900 {
+				t.Fatalf("available=%d reserved=%d", account.AvailableMicrocredits, account.ReservedMicrocredits)
+			}
+			var entries []model.CreditLedgerEntry
+			if err := db.Where("billing_order_id = ?", order.ID).Find(&entries).Error; err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 {
+				t.Fatalf("ledger entries=%d, want 1", len(entries))
+			}
+			if entry := entries[0]; entry.Type != model.CreditLedgerRefund || entry.AmountMicrocredits != 100 || entry.Note != tc.ledgerNote {
+				t.Fatalf("ledger type=%s amount=%d note length=%d", entry.Type, entry.AmountMicrocredits, len([]rune(entry.Note)))
+			}
+		})
+	}
 }
 
 func TestAutoRefundBillingEligibility(t *testing.T) {
@@ -459,5 +511,32 @@ func TestRetryTaskRejectsUncertainOrderUnderLock(t *testing.T) {
 	task, err := New(db).Task(order.TaskID)
 	if err != nil || task.Status != model.TaskStatusFailed || task.BillingOrderID != order.ID {
 		t.Fatalf("task=%+v err=%v", task, err)
+	}
+}
+
+// 用户重试会开启新的 route run；旧 run 的领取次数不能计入新 run 的提交保护。
+// 否则首次领取就会满足 attempts>1 且无上游 ID，被误判为“旧任务缺少提交记录”。
+func TestRetryTaskResetsAttemptBudgetForNewRouteRun(t *testing.T) {
+	db := newBillingTerminalDB(t, "sqlite")
+	previous := seedBillingTerminalOrder(t, db, "retry-attempt-budget", model.BillingStatusRefunded, model.TaskStatusFailed)
+	if err := db.Model(&model.Task{}).Where("id = ?", previous.TaskID).Updates(map[string]any{
+		"attempts": 2, "route_run": 0, "provider_request_id": "",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	next := model.BillingOrder{ID: "retry-attempt-next", UserID: previous.UserID, TaskID: previous.TaskID, IdempotencyKey: "retry-attempt-next", Status: model.BillingStatusReserved, AmountMicrocredits: 100, ReservedAmountMicrocredits: 100}
+	retried, err := New(db).RetryTaskWithBilling(previous.UserID, &model.Task{ID: previous.TaskID}, &next, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.RouteRun != 1 || retried.Attempts != 0 {
+		t.Fatalf("retry must start a fresh attempt budget: routeRun=%d attempts=%d", retried.RouteRun, retried.Attempts)
+	}
+	claimed, err := New(db).ClaimNextTask("worker", time.Minute)
+	if err != nil || claimed == nil {
+		t.Fatalf("claim: task=%v err=%v", claimed, err)
+	}
+	if claimed.ID != retried.ID || claimed.Attempts != 1 {
+		t.Fatalf("first claim of retried task: id=%s attempts=%d", claimed.ID, claimed.Attempts)
 	}
 }

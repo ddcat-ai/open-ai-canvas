@@ -191,7 +191,7 @@ func discoverCanvasItem(row model.DiscoverCanvas, liked bool, includeSource bool
 	return item
 }
 
-func (s *Service) resolveDiscoverSnapshotStats(project *model.CanvasProject, requestedCoverID string) (snapshotJSON string, resourceIDs []string, nodeCount int, assetCount int, totalBytes int64, coverID string, err error) {
+func (s *Service) resolveDiscoverSnapshotStats(project *model.CanvasProject, actorID, requestedCoverID, previousCoverID string) (snapshotJSON string, resourceIDs []string, nodeCount int, assetCount int, totalBytes int64, coverID string, err error) {
 	snapshotJSON, resourceIDs, nodeCount, err = canvas.BuildDiscoverSnapshot(project)
 	if err != nil {
 		return "", nil, 0, 0, 0, "", err
@@ -223,16 +223,25 @@ func (s *Service) resolveDiscoverSnapshotStats(project *model.CanvasProject, req
 	coverID = strings.TrimSpace(requestedCoverID)
 	if coverID == "" {
 		coverID = firstImageID
-	} else if err := s.validateDiscoverCoverResource(coverID); err != nil {
+	} else if err := s.validateDiscoverCoverResource(coverID, actorID, previousCoverID, resourceIDs); err != nil {
 		return "", nil, 0, 0, 0, "", err
 	}
 	return snapshotJSON, resourceIDs, nodeCount, assetCount, totalBytes, coverID, nil
 }
 
-func (s *Service) validateDiscoverCoverResource(resourceID string) error {
-	resource, err := s.repo.Resource(resourceID)
+func (s *Service) validateDiscoverCoverResource(resourceID, actorID, previousCoverID string, snapshotIDs []string) error {
+	var resource *model.Resource
+	var err error
+	switch {
+	case containsString(snapshotIDs, resourceID):
+		resource, err = s.repo.Resource(resourceID)
+	case resourceID == previousCoverID:
+		resource, err = s.discoverStandaloneCover(resourceID)
+	default:
+		resource, err = s.repo.ResourceForUser(actorID, resourceID)
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return BadAuthRequest("指定的封面资源不存在")
+		return BadAuthRequest("指定的封面资源不存在或无权使用")
 	}
 	if err != nil {
 		return err
@@ -244,6 +253,25 @@ func (s *Service) validateDiscoverCoverResource(resourceID string) error {
 		return BadAuthRequest("封面资源必须是图片")
 	}
 	return nil
+}
+
+func (s *Service) discoverStandaloneCover(resourceID string) (*model.Resource, error) {
+	resource, err := s.repo.Resource(resourceID)
+	if err != nil {
+		return nil, err
+	}
+	if resource.Kind != "image" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	// 旧版本允许按任意资源 ID 保存封面。公开读取仅放行管理员自己上传的独立图片。
+	owner, err := s.repo.User(resource.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if owner.Role != model.UserRoleAdmin {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return resource, nil
 }
 
 func (s *Service) discoverSourceResource(project *model.CanvasProject, resourceID string) (*model.Resource, error) {
@@ -403,11 +431,7 @@ func (s *Service) deliverDiscoverCanvasResource(row *model.DiscoverCanvas, resou
 	case containsString(model.DecodeDiscoverStringSlice(row.SnapshotResourceIDsJSON), resourceID):
 		resource, err = s.discoverSnapshotResource(row, resourceID)
 	case resourceID == strings.TrimSpace(row.CoverResourceID):
-		// The administrator can select a standalone image independently of the snapshot owner.
-		resource, err = s.repo.Resource(resourceID)
-		if err == nil && resource.Kind != "image" {
-			return nil, NotFound("发现画布资源不存在")
-		}
+		resource, err = s.discoverStandaloneCover(resourceID)
 	default:
 		return nil, NotFound("发现画布资源不存在")
 	}
@@ -589,7 +613,7 @@ func (s *Service) AdminCreateDiscoverCanvas(actor *model.User, req AdminCreateDi
 	if err != nil {
 		return DiscoverCanvasItem{}, err
 	}
-	snapshotJSON, resourceIDs, nodeCount, assetCount, totalBytes, coverID, err := s.resolveDiscoverSnapshotStats(project, req.CoverResourceID)
+	snapshotJSON, resourceIDs, nodeCount, assetCount, totalBytes, coverID, err := s.resolveDiscoverSnapshotStats(project, actor.ID, req.CoverResourceID, "")
 	if err != nil {
 		return DiscoverCanvasItem{}, err
 	}
@@ -678,7 +702,7 @@ func (s *Service) AdminUpdateDiscoverCanvas(actor *model.User, id string, req Ad
 		if req.CoverResourceID != nil {
 			requestedCover = *req.CoverResourceID
 		}
-		snapshotJSON, resourceIDs, nodeCount, assetCount, totalBytes, coverID, snapErr := s.resolveDiscoverSnapshotStats(project, requestedCover)
+		snapshotJSON, resourceIDs, nodeCount, assetCount, totalBytes, coverID, snapErr := s.resolveDiscoverSnapshotStats(project, actor.ID, requestedCover, row.CoverResourceID)
 		if snapErr != nil {
 			return DiscoverCanvasItem{}, snapErr
 		}
@@ -691,7 +715,7 @@ func (s *Service) AdminUpdateDiscoverCanvas(actor *model.User, id string, req Ad
 	} else if req.CoverResourceID != nil {
 		coverID := strings.TrimSpace(*req.CoverResourceID)
 		if coverID != "" {
-			if err := s.validateDiscoverCoverResource(coverID); err != nil {
+			if err := s.validateDiscoverCoverResource(coverID, actor.ID, row.CoverResourceID, model.DecodeDiscoverStringSlice(row.SnapshotResourceIDsJSON)); err != nil {
 				return DiscoverCanvasItem{}, err
 			}
 		}

@@ -133,13 +133,14 @@ func (s *Service) cloudAgentPiModel(ctx context.Context, userID, runID string, p
 			return nil, err
 		}
 		var outputLimitErr *cloudAgentPiOutputLimitError
+		var truncatedErr *cloudAgentTruncatedArgumentsError
 		if errors.As(err, &outputLimitErr) {
 			correction = []map[string]any{cloudAgentRuntimeMessage(cloudAgentRuntimeContext{
 				Kind: cloudAgentContextInvalidOutput, Detail: outputLimitErr.Detail,
 				MaxToolCalls: cloudAgentMaxToolCalls, MaxOutputBytes: cloudAgentMaxOutputBytes,
 			})}
-		} else if errors.Is(err, errCloudAgentTruncatedToolArguments) {
-			correction = []map[string]any{cloudAgentRuntimeMessage(cloudAgentRuntimeContext{Kind: cloudAgentContextTruncatedArguments})}
+		} else if errors.As(err, &truncatedErr) {
+			correction = []map[string]any{cloudAgentRuntimeMessage(truncatedErr.context)}
 		}
 	}
 	return nil, lastErr
@@ -177,9 +178,12 @@ const cloudAgentModelStepRetries = 3
 // errCloudAgentAwaitingApproval 运行正在等用户审批，本步模型请求被拒绝（未入队、未计费）。
 var errCloudAgentAwaitingApproval = errors.New("run is waiting for approval")
 
-// errCloudAgentTruncatedToolArguments 标记"模型返回的工具参数不是完整 JSON"：
-// 调用未执行，可以带纠偏上下文重做同一步。
-var errCloudAgentTruncatedToolArguments = errors.New("truncated tool arguments")
+type cloudAgentTruncatedArgumentsError struct {
+	error
+	context cloudAgentRuntimeContext
+}
+
+func (e *cloudAgentTruncatedArgumentsError) Unwrap() error { return e.error }
 
 // cloudAgentPiOutputLimitError 标记整批未执行的输出超限，向有限重试提供具体纠正原因。
 type cloudAgentPiOutputLimitError struct {
@@ -371,9 +375,12 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 				return nil, false, errors.New("Agent request exceeds the context window; compact the conversation before retrying")
 			}
 		}
-		truncated := false
-		if failed, lookupErr := s.repo.Task(taskID); lookupErr == nil && failed != nil && failed.Status != model.TaskStatusSucceeded {
-			truncated = cloudAgentTruncatedToolArguments(failed)
+		failed, lookupErr := s.repo.Task(taskID)
+		truncated := lookupErr == nil && failed != nil && failed.Status != model.TaskStatusSucceeded && cloudAgentTruncatedToolArguments(failed)
+		if truncated {
+			err = &cloudAgentTruncatedArgumentsError{
+				error: fmt.Errorf("truncated tool arguments: %w", err), context: cloudAgentTruncatedArgumentsContext(failed),
+			}
 		}
 		retryable := ctx.Err() == nil && (truncated || s.cloudAgentModelTaskRetryable(taskID))
 		if retryable {
@@ -381,9 +388,6 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 			if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, taskID, "", cloudAgentStepReasoning{}); releaseErr != nil {
 				return nil, false, releaseErr
 			}
-		}
-		if truncated {
-			err = fmt.Errorf("%w: %w", errCloudAgentTruncatedToolArguments, err)
 		}
 		return nil, retryable, err
 	}

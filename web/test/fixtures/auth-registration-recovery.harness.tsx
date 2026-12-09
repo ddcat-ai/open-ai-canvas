@@ -35,6 +35,7 @@ mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ messa
 const applied: AuthSessionPayload[] = [];
 mock.module("@/lib/user-session", () => ({ applyUserSession: async (payload: AuthSessionPayload) => applied.push(payload) }));
 const { AuthLoginForm } = await import("../../src/components/auth/auth-login-form");
+const { AuthRecoveryForm } = await import("../../src/components/auth/auth-recovery-form");
 const { ApiError, http } = await import("../../src/services/api/request");
 const { invalidateAuthSessionCache } = await import("../../src/services/api/auth");
 const { i18n } = await import("../../src/i18n");
@@ -50,6 +51,7 @@ const settings: AuthSettings = {
     smsBindingAvailable: false,
     emailBindingAvailable: false,
     loginMode: "modal",
+    captcha: { provider: "none" },
     smsLogin: false,
     emailLogin: false,
     smsRegistration: false,
@@ -70,6 +72,7 @@ let sessionResponse: () => Promise<AuthSessionPayload>;
 let challenges: Array<Record<string, unknown>> = [];
 
 beforeEach(async () => {
+    delete window.initGeetest4;
     registrations = logins = sessions = authenticated = 0;
     loginExisting = false;
     notifications.length = applied.length = 0;
@@ -150,7 +153,7 @@ async function completeChallenge(token: string) {
 }
 async function beginRegistration(overrides: Partial<AuthSettings> = {}) {
     await showLogin(overrides);
-    if (overrides.turnstileEnabled) await completeChallenge("test-login-token");
+    if (overrides.captcha?.provider === "turnstile") await completeChallenge("test-login-token");
     await submit();
     expect(document.body.textContent).toContain("该账号尚未注册");
     await input("确认密码", "local-test-only-password");
@@ -267,7 +270,7 @@ test("Turnstile 登录转注册重新验证，注册失败可重试，已创建�
         if (sessions === 1) throw new Error("会话暂时离线");
         return { user };
     };
-    await beginRegistration({ turnstileEnabled: true, turnstileSiteKey: "test-site" });
+    await beginRegistration({ captcha: { provider: "turnstile", siteKey: "test-site" } });
     await submit();
     expect(registrations).toBe(0);
     await completeChallenge("registration-token-1");
@@ -284,4 +287,176 @@ test("Turnstile 登录转注册重新验证，注册失败可重试，已创建�
     expect(registrations).toBe(2);
     expect(sessions).toBe(2);
     expect(authenticated).toBe(1);
+});
+
+function installGeetest() {
+    const instances: Array<{ callbacks: Partial<Record<"ready" | "success" | "fail" | "error" | "close", () => void>>; shown: number }> = [];
+    window.initGeetest4 = (_config, callback) => {
+        const state = { callbacks: {} as Partial<Record<"ready" | "success" | "fail" | "error" | "close", () => void>>, shown: 0 };
+        instances.push(state);
+        const lot = `lot-${instances.length}`;
+        const instance = {
+            onReady(fn: () => void) {
+                state.callbacks.ready = fn;
+                return instance;
+            },
+            onSuccess(fn: () => void) {
+                state.callbacks.success = fn;
+                return instance;
+            },
+            onFail(fn: () => void) {
+                state.callbacks.fail = fn;
+                return instance;
+            },
+            onError(fn: () => void) {
+                state.callbacks.error = fn;
+                return instance;
+            },
+            onClose(fn: () => void) {
+                state.callbacks.close = fn;
+                return instance;
+            },
+            showCaptcha() {
+                state.shown++;
+            },
+            getValidate() {
+                return { lot_number: lot, captcha_output: "output", pass_token: "pass", gen_time: "1796500000" };
+            },
+            destroy() {},
+        };
+        callback(instance);
+    };
+    return instances;
+}
+
+test("极验登录转注册分别携带证明，创建后恢复会话不重新挑战", async () => {
+    const instances = installGeetest();
+    const bodies: Array<{ geetest?: { lot_number: string } }> = [];
+    post.mockImplementation(async (path, body) => {
+        bodies.push(body as { geetest?: { lot_number: string } });
+        if (path === "/auth/login") {
+            logins++;
+            throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "username" } });
+        }
+        expect(path).toBe("/auth/register");
+        registrations++;
+        return { user };
+    });
+    sessionResponse = async () => {
+        if (sessions === 1) throw new Error("会话暂时离线");
+        return { user };
+    };
+    await showLogin({ captcha: { provider: "geetest", captchaId: "captcha" } });
+    await act(async () => instances[0].callbacks.ready!());
+    await submit();
+    await submit();
+    expect(logins).toBe(0);
+    expect(instances[0].shown).toBe(1);
+    await act(async () => instances[0].callbacks.success!());
+    expect(logins).toBe(1);
+    await input("确认密码", "local-test-only-password");
+    const registration = instances.at(-1)!;
+    await act(async () => registration.callbacks.ready!());
+    await submit();
+    expect(registrations).toBe(0);
+    await act(async () => registration.callbacks.success!());
+    expect(registrations).toBe(1);
+    expect(bodies[0].geetest?.lot_number).toBeTruthy();
+    expect(bodies[1].geetest?.lot_number).not.toBe(bodies[0].geetest?.lot_number);
+    expect(document.body.textContent).toContain("账号已创建");
+    const count = instances.length;
+    await submit();
+    expect(instances).toHaveLength(count);
+    expect(registrations).toBe(1);
+    expect(authenticated).toBe(1);
+});
+
+test("验证码登录的发码与提交各自验证，取消发码不会启动倒计时", async () => {
+    const instances = installGeetest();
+    const writes: Array<{ path: string; body: unknown }> = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        if (path === "/auth/verification") return { ticket: "ticket", retryAfter: 60, expiresIn: 600 };
+        if (path === "/auth/verification/login") return { user };
+        throw new Error(`Unexpected write: ${String(path)}`);
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <AuthLoginForm settings={{ ...settings, emailLogin: true, captcha: { provider: "geetest", captchaId: "captcha" } }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />,
+        ),
+    );
+    await input("邮箱", "login@example.com");
+    await act(async () => instances[0].callbacks.ready!());
+    const send = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("获取验证码"))!;
+    await act(async () => send().click());
+    await act(async () => instances[0].callbacks.close!());
+    expect(writes).toEqual([]);
+    expect(send()).toBeTruthy();
+    const codeChallenge = instances.at(-1)!;
+    await act(async () => codeChallenge.callbacks.ready!());
+    await act(async () => send().click());
+    await act(async () => codeChallenge.callbacks.success!());
+    expect(writes.map((value) => value.path)).toEqual(["/auth/verification"]);
+    await input("邮件验证码", "123456");
+    const loginChallenge = instances.at(-1)!;
+    await act(async () => loginChallenge.callbacks.ready!());
+    await submit();
+    expect(writes).toHaveLength(1);
+    await act(async () => loginChallenge.callbacks.success!());
+    expect(writes.map((value) => value.path)).toEqual(["/auth/verification", "/auth/verification/login"]);
+    expect(writes.every((value) => Boolean((value.body as { geetest?: unknown }).geetest))).toBe(true);
+    expect(authenticated).toBe(1);
+});
+
+test("找回密码发码由极验保护，取消不发邮件，通过后才进入重置步骤", async () => {
+    const instances = installGeetest();
+    const bodies: unknown[] = [];
+    post.mockImplementation(async (path, body) => {
+        expect(path).toBe("/auth/password-reset-code");
+        bodies.push(body);
+        return { sent: true };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () => root!.render(<AuthRecoveryForm settings={{ ...settings, emailEnabled: true, captcha: { provider: "geetest", captchaId: "captcha" } }} onViewChange={() => {}} />));
+    await input("账号邮箱", "recover@example.com");
+    await act(async () => instances[0].callbacks.ready!());
+    await submit();
+    await act(async () => instances[0].callbacks.close!());
+    expect(bodies).toEqual([]);
+    const next = instances.at(-1)!;
+    await act(async () => next.callbacks.ready!());
+    await submit();
+    await act(async () => next.callbacks.success!());
+    expect(bodies).toMatchObject([{ email: "recover@example.com", geetest: { pass_token: "pass" } }]);
+    expect(document.querySelector('input[autocomplete="one-time-code"]')).not.toBeNull();
+});
+
+test("切换登录方式后，旧发码响应不能覆盖当前验证码票据", async () => {
+    let finishSend!: (value: { ticket: string; retryAfter: number; expiresIn: number }) => void;
+    const writes: string[] = [];
+    post.mockImplementation(async (path) => {
+        writes.push(String(path));
+        if (path === "/auth/verification")
+            return new Promise((resolve) => {
+                finishSend = resolve;
+            });
+        return { user };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    const renderLogin = async (emailLogin: boolean) =>
+        act(async () => root!.render(<AuthLoginForm settings={{ ...settings, emailLogin, smsLogin: !emailLogin }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />));
+    await renderLogin(true);
+    await input("邮箱", "old@example.com");
+    const send = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("获取验证码"))!;
+    await act(async () => send.click());
+    await renderLogin(false);
+    await act(async () => finishSend({ ticket: "stale-email-ticket", retryAfter: 60, expiresIn: 600 }));
+    await input("手机号", "13800138000");
+    await submit();
+    expect(writes).toEqual(["/auth/verification"]);
+    expect(authenticated).toBe(0);
 });

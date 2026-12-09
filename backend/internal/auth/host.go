@@ -54,6 +54,7 @@ type Service struct {
 	host                Host
 	mailSender          func(EmailSettingValue, string, string, string) error
 	turnstileHTTPClient *http.Client
+	geetestHTTPClient   *http.Client
 	emailCodeMu         sync.Mutex
 	registrationMu      sync.Mutex
 	libtvMu             sync.Mutex
@@ -69,6 +70,12 @@ func (s *Service) SetTurnstileHTTPClient(client *http.Client) {
 		return
 	}
 	s.turnstileHTTPClient = client
+}
+
+func (s *Service) SetGeetestHTTPClient(client *http.Client) {
+	if s != nil {
+		s.geetestHTTPClient = client
+	}
 }
 
 type SMSDelivery interface {

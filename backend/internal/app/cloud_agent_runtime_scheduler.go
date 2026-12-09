@@ -300,7 +300,7 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 			result.ToolCalls = calls
 		}
 		if task.Status != model.TaskStatusSucceeded && cloudAgentTruncatedToolArguments(task) {
-			return s.correctCloudAgentTruncatedCalls(run, &state)
+			return s.correctCloudAgentTruncatedCalls(run, &state, task)
 		}
 		if cloudAgentEmptyModelOutput(task) {
 			if state.EmptyOutputNudged < cloudAgentMaxEmptyOutputNudges {

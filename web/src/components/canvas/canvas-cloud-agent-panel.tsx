@@ -10,6 +10,7 @@ import { useLocation, useNavigate } from "react-router";
 import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
+import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { observeCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/lib/canvas/canvas-asset-dnd";
@@ -144,6 +145,7 @@ import "./canvas-cloud-agent.css";
 import { appendAgentError, appendUniqueMessage, applyAgentEvent, positiveNumber, type ApprovalState } from "./canvas-cloud-agent-events";
 import { AgentContextRing, AgentConversation, AgentHeader, AgentHistory, AgentLauncher, ComposerControls } from "./canvas-cloud-agent-panel-parts";
 import { ModelPicker } from "@/components/model-picker";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useGlobalAgentStore, type AgentInsertedNode } from "@/stores/use-global-agent-store";
 
 type AgentPanelView = "chat" | "history" | "settings";
@@ -244,6 +246,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const navigate = useNavigate();
     const currentLocation = useRef({ key: location.key, epoch: 0 });
     if (currentLocation.current.key !== location.key) currentLocation.current = { key: location.key, epoch: currentLocation.current.epoch + 1 };
+    const agentName = useAppearanceStore((state) => state.appearance.canvas?.agentName ?? DEFAULT_CANVAS_APPEARANCE.agentName);
     // 只订阅渲染要用的字段。画布每次选中、拖动或编辑都会重发上下文；订阅整份会让面板和全部消息跟着重渲染。
     // 选中节点只在发送时读取，审批目标节点状态只在有审批时订阅（见 approvalTargetGenerating）。
     const canvasId = useGlobalAgentStore((state) => state.canvas?.canvasId ?? "");
@@ -3111,7 +3114,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         running={running}
                                         placeholder={
                                             pageContext?.kind === "workspace"
-                                                ? `问问${pageLabel}怎么用，或告诉小影你要做什么…`
+                                                ? `问问${pageLabel}怎么用，或告诉${agentName}你要做什么…`
                                                 : pageContext?.kind === "drama"
                                                   ? "问制作进度、比较模型，或打开某集剧本…"
                                                   : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")

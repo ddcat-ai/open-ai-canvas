@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { App, Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
 import { startVerification, type VerificationDraft, type VerificationMethod, type VerificationPurpose } from "@/services/api/verification";
+import type { CaptchaProof } from "@/services/api/captcha";
+import { CaptchaCancelledError, type AuthCaptchaController } from "./use-auth-captcha";
 
 // 字段不显示可见标签：占位文案说明填写内容，aria-label 提供无障碍名称。
 // 「获取验证码」按钮固定最小宽度并使用等宽数字，倒计时文案变化时输入框不跳动。
@@ -12,6 +14,7 @@ export function VerificationFields({
     onChange,
     disabled = false,
     password,
+    captcha,
 }: {
     purpose: VerificationPurpose;
     method: VerificationMethod;
@@ -19,12 +22,23 @@ export function VerificationFields({
     onChange: (value: VerificationDraft) => void;
     disabled?: boolean;
     password?: string;
+    captcha?: AuthCaptchaController;
 }) {
     const { message } = App.useApp();
     const { t } = useTranslation();
     const [sending, setSending] = useState(false);
     const [remaining, setRemaining] = useState(0);
     const inFlight = useRef(false);
+    const mounted = useRef(false);
+    const targetKey = `${purpose}:${method}:${value.email}:${value.phone}`;
+    const targetRef = useRef(targetKey);
+    targetRef.current = targetKey;
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
     const sms = method !== "email",
         email = method !== "sms";
     useEffect(() => {
@@ -34,25 +48,31 @@ export function VerificationFields({
     }, [remaining]);
     const changeTarget = (key: "email" | "phone", target: string) => onChange({ ...value, [key]: target, ticket: "", emailCode: "", smsCode: "" });
     const send = async () => {
-        if (inFlight.current || remaining > 0) return;
+        if (inFlight.current || remaining > 0 || captcha?.busy) return;
         if ((sms && !value.phone.trim()) || (email && !value.email.trim()) || (purpose === "bind" && !password)) {
             message.warning(t("auth.verification.needTarget"));
             return;
         }
         inFlight.current = true;
         setSending(true);
-        // Start cooldown even on ambiguous failures; never encourage instant resends.
-        setRemaining(60);
-        onChange({ ...value, ticket: "", emailCode: "", smsCode: "" });
         try {
-            const result = await startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password });
+            const request = (proof: CaptchaProof) => {
+                if (!mounted.current || targetRef.current !== targetKey) return Promise.reject(new CaptchaCancelledError());
+                // Only start the cooldown once a send is attempted, not when a challenge is cancelled.
+                setRemaining(60);
+                onChange({ ...value, ticket: "", emailCode: "", smsCode: "" });
+                return startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password, ...proof });
+            };
+            const result = captcha && purpose !== "bind" ? await captcha.run(request) : await request({});
+            if (!mounted.current || targetRef.current !== targetKey) return;
             onChange({ ...value, email: email ? value.email.trim().toLowerCase() : "", phone: sms ? value.phone.trim() : "", emailCode: "", smsCode: "", ticket: result.ticket });
             setRemaining(result.retryAfter);
             message.success(purpose === "login" ? t("auth.verification.sentLogin") : t("auth.verification.sent"));
         } catch (error) {
+            if (error instanceof CaptchaCancelledError || !mounted.current || targetRef.current !== targetKey) return;
             message.error(error instanceof Error ? error.message : t("auth.verification.sendFailed"));
         } finally {
-            setSending(false);
+            if (mounted.current) setSending(false);
             inFlight.current = false;
         }
     };
@@ -111,7 +131,7 @@ export function VerificationFields({
                     placeholder={t("auth.verification.codePlaceholder")}
                     disabled={disabled || sending}
                 />
-                <Button className="auth-code-button" size="large" data-counting={counting ? "true" : "false"} loading={sending} disabled={disabled || sending || counting || !targetReady} onClick={() => void send()}>
+                <Button className="auth-code-button" size="large" data-counting={counting ? "true" : "false"} loading={sending} disabled={disabled || sending || counting || !targetReady || captcha?.blocked || captcha?.busy} onClick={() => void send()}>
                     {counting ? t("auth.verification.resendIn", { seconds: remaining }) : t("auth.verification.send")}
                 </Button>
             </div>

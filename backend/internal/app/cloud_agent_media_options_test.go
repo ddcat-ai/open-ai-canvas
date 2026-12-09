@@ -259,7 +259,7 @@ func TestCloudAgentLogicalImageDropsOnlyUndeclaredOptions(t *testing.T) {
 	s.invalidateRouteCatalog()
 	a.Mode, a.LogicalModelID, a.ChannelID, a.ChannelModelKey = "image", logical.ID, "", ""
 	a.Quality, a.ImageResolution, a.Size = "imaginary", "imaginary", "16:9"
-	if err := s.normalizeCloudAgentImageOptions(&a, nil); err != nil {
+	if err := s.normalizeCloudAgentImageOptions(&a, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if a.Quality != "" || a.ImageResolution != "" || a.Size != "16:9" || a.LogicalModelID != logical.ID {

@@ -4,7 +4,7 @@ import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUp, FileText, ImagePlus, LayoutList, LoaderCircle, Maximize2, Music2, Video, X, PenLine } from "lucide-react";
+import { ArrowUp, FileText, ImagePlus, LayoutList, LoaderCircle, Maximize2, Music2, Video, X, PenLine, SquareMousePointer } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 
@@ -60,7 +60,7 @@ import { createPluginHostContext } from "@/services/plugin-host";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { useResolvedCanvasResourceReferences } from "./use-resolved-canvas-resource-references";
 import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
-import { ConnectedReferenceShelf, ReferenceToolsPopover, referenceShelfHeading } from "./canvas-node-prompt-references";
+import { ConnectedReferenceShelf, ReferenceToolsPopover } from "./canvas-node-prompt-references";
 import { PromptModalResizeHandle, PromptResizeHandle, clampExpandedModalSize, clampPromptHeight, estimatePromptContentHeight, promptEditorBounds } from "./canvas-node-prompt-resize";
 import { audioConfigPatch, buildNodeConfig, defaultMode, modeDisplayName, promptPlaceholder, videoConfigPatch } from "./canvas-node-prompt-config";
 import { workspaceTeamId } from "@/lib/workspace-routes";
@@ -78,6 +78,8 @@ type CanvasNodePromptPanelProps = {
     onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => void;
     mentionReferences?: CanvasResourceReference[];
     onAddReference?: (nodeId: string, reference: CanvasResourceReference, isCurrent?: () => boolean) => CanvasResourceReference | undefined | Promise<CanvasResourceReference | undefined>;
+    pickingCanvasReference?: boolean;
+    onToggleCanvasReference?: () => void;
     onRemoveReference?: (nodeId: string, reference: CanvasResourceReference) => void;
     onReorderReferences?: (nodeId: string, orderedNodeIds: string[]) => void;
     onReplaceReference?: (nodeId: string, oldReference: CanvasResourceReference, sourceNodeId: string) => void;
@@ -118,6 +120,8 @@ export function CanvasNodePromptPanel({
     onGenerate,
     mentionReferences = [],
     onAddReference,
+    pickingCanvasReference = false,
+    onToggleCanvasReference,
     onRemoveReference,
     onReorderReferences,
     onReplaceReference,
@@ -297,7 +301,7 @@ export function CanvasNodePromptPanel({
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
     const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
     const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning);
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
     const canExpandPrompt = mode === "image" || mode === "video";
     const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
@@ -438,17 +442,13 @@ export function CanvasNodePromptPanel({
             }}
         >
             {isPortraitTexture ? (
-                <>
-                    <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
-                    {activeReferenceCount > 0 ? <span className="canvas-node-composer-reference-heading">{referenceShelfHeading(activeReferences)}</span> : null}
-                </>
+                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
             ) : (
                 <div className="canvas-node-composer-mode">
                     <span className="canvas-node-composer-mode-icon" style={{ color: monochromeAccent }}>
                         <GenerationModeIcon mode={mode} />
                     </span>
                     <span className="canvas-node-composer-mode-title truncate">{modeDisplayName(mode)}生成</span>
-                    {activeReferenceCount > 0 ? <span className="canvas-node-composer-reference-heading">{referenceShelfHeading(activeReferences)}</span> : null}
                     {videoMode && (
                         <SegmentedControl<CanvasVideoReferenceMode>
                             className="canvas-video-reference-switch"
@@ -467,6 +467,21 @@ export function CanvasNodePromptPanel({
                 </div>
             )}
             <div className="canvas-node-composer-header-tools">
+                {!expanded && onToggleCanvasReference ? (
+                    <Tooltip title={t("canvasB.referencePick.label")}>
+                        <button
+                            type="button"
+                            className="canvas-node-composer-header-action is-icon"
+                            data-canvas-reference-toggle
+                            aria-label={t("canvasB.referencePick.label")}
+                            aria-pressed={pickingCanvasReference}
+                            disabled={Boolean(node.metadata?.locked)}
+                            onClick={onToggleCanvasReference}
+                        >
+                            <SquareMousePointer aria-hidden />
+                        </button>
+                    </Tooltip>
+                ) : null}
                 {!simpleMode && (mode === "image" || mode === "video") ? (
                     <div className="canvas-node-tool-controls canvas-node-tool-controls-inline flex items-center gap-1" data-canvas-no-zoom data-canvas-wheel-scroll onPointerDown={(e) => e.stopPropagation()}>
                         {mode === "image" ? (
@@ -568,7 +583,7 @@ export function CanvasNodePromptPanel({
                     disabled={isSubmitDisabled}
                     aria-busy={isRunning}
                     aria-label={actionLabel}
-                    title={teamGenerationIssue || videoIssue || actionLabel}
+                    title={pickingCanvasReference ? t("canvasB.referencePick.finishToGenerate") : teamGenerationIssue || videoIssue || actionLabel}
                     onClick={() => (expanded ? submitExpandedPrompt() : submit())}
                 >
                     {isRunning ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowUp aria-hidden />}
@@ -731,6 +746,7 @@ export function CanvasNodePromptPanel({
                         value={prompt}
                         readOnly={Boolean(node.metadata?.locked)}
                         references={textareaReferences}
+                        referenceTargetType={node.type}
                         onSelectReference={onAddReference ? (reference, isCurrent) => onAddReference(node.id, reference, isCurrent) : undefined}
                         includeAssetLibrary
                         // 节点生成器引用素材最多：菜单够宽时多列显示素材，右侧放大预览当前选中项。

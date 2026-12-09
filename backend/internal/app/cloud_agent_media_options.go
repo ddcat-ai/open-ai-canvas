@@ -10,6 +10,8 @@ import (
 	"yingce/backend/internal/canvas/contract"
 )
 
+const cloudAgentSingleImageOnly = "所选模型不支持单张图片生成，请选择支持单张生成的模型"
+
 // Resolve configuration separately from content, graph planning and billed
 // execution. User changes, persisted settings and optional LLM hints have
 // different authority; only the last category may be normalized away.
@@ -36,7 +38,7 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 		return BadAuthRequest("所选视频生成时长须匹配模型的整数秒档位，请调整生成时长")
 	}
 	applyCloudAgentMediaDraftOptions(a, options)
-	if err := s.normalizeCloudAgentImageOptions(a, refs); err != nil {
+	if err := s.normalizeCloudAgentImageOptions(a, refs, false); err != nil {
 		return err
 	}
 	applyCloudAgentMediaDraftOptions(a, options)
@@ -158,11 +160,10 @@ func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.O
 	}
 }
 
-// Strip only undeclared optional image hints from LLM-authored calls, before
-// quoting or approval. Supported values, size, model and user approval edits
-// still pass through normal strict task admission; no model call is needed.
-func (s *Service) normalizeCloudAgentImageOptions(a *cloudAgentMediaArgs, refs map[string]any) error {
-	if a.Mode != "image" || (a.Quality == "" && a.ImageResolution == "" && lenAnySlice(refs["referenceImages"]) != 1) {
+// Credit quotes and approvals use the selected model's single-image contract.
+// Direct approval edits keep their other settings for strict task admission.
+func (s *Service) normalizeCloudAgentImageOptions(a *cloudAgentMediaArgs, refs map[string]any, userEdited bool) error {
+	if a.Mode != "image" {
 		return nil
 	}
 	var spec CapabilitySpec
@@ -195,6 +196,16 @@ func (s *Service) normalizeCloudAgentImageOptions(a *cloudAgentMediaArgs, refs m
 	}
 	if normalizeCapability(spec.Capability) != "image" {
 		return ModelCapabilityNotSupported("所选模型与图片生成能力不匹配")
+	}
+	if constraint, declared := spec.Options["count"]; declared {
+		count := 1
+		if !matchOptionConstraint("count", constraint, count) {
+			return BadAuthRequest(cloudAgentSingleImageOnly)
+		}
+		a.imageCount = &count
+	}
+	if userEdited || (a.Quality == "" && a.ImageResolution == "" && lenAnySlice(refs["referenceImages"]) != 1) {
+		return nil
 	}
 	if resolution, declared := spec.Options["imageResolution"]; declared {
 		if _, hasQuality := spec.Options["quality"]; !hasQuality && !a.ConfigurationChange.includes("quality") && a.ImageResolution == "" && a.Quality != "" && matchOptionConstraint("imageResolution", resolution, a.Quality) {

@@ -105,6 +105,8 @@ Pi 请求从同一个运行 `budget.maxSteps` 推导步数上限，0 表示不�
 
 能力与默认值保留在 `options` / `profiles` / `defaults` 中，不要求 LLM 逐项复制。规格默认省略，由所选模型合同解析。尺寸使用 `size`，分辨率使用 `imageResolution`，图片质量使用 `quality`。目录内的 `binding`、`parameter` 属于上游映射，不能直接作为工具字段；单张生成工具不接受 `count` 或 `parameters` 包装。
 
+单张图片任务在报价前核对所选模型的数量能力。模型声明支持数量参数且允许单张时，执行器填入 `1`；未声明数量参数时省略该字段。如果能力范围或最终解析的任务规格无法生成单张，审批前返回明确的模型能力提示。
+
 配置解析集中在 `cloud_agent_media_options.go`，与提示词、素材解析和收费提交分开。已有草稿以 `generationSpec` 中的模型和已配置规格为基线；没有合同的节点读取公开配置。常规工具参数不能覆盖已有配置。用户本轮要求修改时，Agent 传 `configurationChange: { fields, userInstruction }`，并在顶层提供对应值；只允许 `model`、`size`、`quality`、`imageResolution`、`durationSeconds`、`videoGenerateAudio`，其他已有规格继续继承。字段缺值、重复、模式不符或引用不属于最新真实用户消息均返回内部参数纠正信息。
 
 `userInstruction` 是可追溯的变更提案来源，不是语义正确性的证明，更不授予收费权限。执行器不使用关键词猜测自然语言授权；实际配置及引用依据展示在原有审批中，批准后才提交。用户直接调整节点或审批配置继续生效。预算按继承、模型默认和审批编辑后最终解析的实际时长复核，之后继续校验报价、依赖与幂等身份。

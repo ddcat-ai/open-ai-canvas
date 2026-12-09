@@ -264,7 +264,11 @@ func TestDiscoverCanvasStandaloneCoverDelivery(t *testing.T) {
 	unrelated := cover
 	unrelated.ID = "unrelated-image"
 	unrelated.ObjectKey = "users/cover-admin/image/unrelated.png"
-	for _, resource := range []*model.Resource{&cover, &unrelated} {
+	private := cover
+	private.ID = "private-image"
+	private.UserID = source.UserID
+	private.ObjectKey = "users/canvas-author/image/private.png"
+	for _, resource := range []*model.Resource{&cover, &unrelated, &private} {
 		if err := db.Create(resource).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -301,6 +305,11 @@ func TestDiscoverCanvasStandaloneCoverDelivery(t *testing.T) {
 	const adminPath = "/api/admin/discover/canvases"
 	const publicPath = "/api/public/discover/canvases"
 	item := readItem(request(http.MethodPost, adminPath, `{"sourceCanvasId":"`+source.ID+`","publishNow":true}`, cookie, http.StatusOK))
+	request(http.MethodPatch, adminPath+"/"+item.ID, `{"coverResourceId":"`+private.ID+`"}`, cookie, http.StatusBadRequest)
+	if err := db.Model(&model.DiscoverCanvas{}).Where("id = ?", item.ID).Update("cover_resource_id", private.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, publicPath+"/"+item.ID+"/resources/"+private.ID+"/file", "", nil, http.StatusNotFound)
 	updated := readItem(request(http.MethodPatch, adminPath+"/"+item.ID, `{"coverResourceId":"`+cover.ID+`"}`, cookie, http.StatusOK))
 	coverPath := publicPath + "/" + item.ID + "/resources/" + cover.ID + "/file"
 	if updated.CoverURL != coverPath || updated.AssetCount != 0 {

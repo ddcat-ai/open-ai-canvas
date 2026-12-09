@@ -147,7 +147,10 @@ func (s *Service) EmailEnabled() (bool, error) {
 	return value.Enabled && value.Host != "" && value.Port > 0 && value.FromEmail != "", nil
 }
 
-func (s *Service) SendRegistrationEmailCode(rawEmail string) error {
+func (s *Service) SendRegistrationEmailCode(req EmailCodeRequest) error {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.RemoteIP); err != nil {
+		return err
+	}
 	p, err := s.verificationPolicy()
 	if err != nil {
 		return err
@@ -155,7 +158,7 @@ func (s *Service) SendRegistrationEmailCode(rawEmail string) error {
 	if !p.allows("register", "email") {
 		return kernel.Forbidden("邮箱单独验证注册未开启")
 	}
-	email := NormalizeEmail(rawEmail)
+	email := NormalizeEmail(req.Email)
 	if err := ValidateEmail(email); err != nil {
 		return err
 	}

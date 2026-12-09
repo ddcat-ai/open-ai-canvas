@@ -265,6 +265,16 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         inProgress: "In progress",
         minutesSeconds: "{{minutes}}m {{seconds}}s",
     },
+    referencePick: {
+        label: "Canvas reference",
+        instruction: "Choose references from the canvas",
+        returnToNode: "Return to node",
+        exit: "Exit canvas reference mode",
+        selectNode: "Select {{title}}",
+        deselectNode: "Deselect {{title}}",
+        deselect: "Deselect",
+        finishToGenerate: "Finish selecting references to generate",
+    },
     mention: {
         previewLabel: "Preview {{label}}",
         closeImagePreview: "Close image preview",

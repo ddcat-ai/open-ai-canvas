@@ -18,6 +18,8 @@ import (
 )
 
 type VerificationRequest struct {
+	CaptchaProof
+	RemoteIP string `json:"-"`
 	Purpose  string `json:"purpose"`
 	Method   string `json:"method"`
 	Email    string `json:"email"`
@@ -30,12 +32,12 @@ type VerificationTicket struct {
 	RetryAfter int    `json:"retryAfter"`
 }
 type VerificationConfirm struct {
-	Context        context.Context `json:"-"`
-	LoginContext   LoginContext    `json:"-"`
-	Ticket         string          `json:"ticket"`
-	EmailCode      string          `json:"emailCode"`
-	SMSCode        string          `json:"smsCode"`
-	TurnstileToken string          `json:"turnstileToken"`
+	CaptchaProof
+	Context      context.Context `json:"-"`
+	LoginContext LoginContext    `json:"-"`
+	Ticket       string          `json:"ticket"`
+	EmailCode    string          `json:"emailCode"`
+	SMSCode      string          `json:"smsCode"`
 }
 
 func (s *Service) verificationHash(value string) (string, error) {
@@ -66,6 +68,11 @@ func (s *Service) checkVerificationPolicy(p VerificationPolicy, purpose, method 
 	return nil
 }
 func (s *Service) StartVerification(ctx context.Context, actor *model.User, req VerificationRequest) (*VerificationTicket, error) {
+	if req.Purpose == "login" || req.Purpose == "register" {
+		if err := s.VerifyCaptcha(ctx, req.CaptchaProof, req.RemoteIP); err != nil {
+			return nil, err
+		}
+	}
 	p, err := s.verificationPolicy()
 	if err != nil {
 		return nil, err
@@ -297,7 +304,7 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 			err = s.recordLoginFailure(event, err)
 		}
 	}()
-	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
 	if id, secret, ok := strings.Cut(req.Ticket, "."); ok && len(id) <= 36 && len(secret) == 64 {
