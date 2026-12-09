@@ -1865,6 +1865,46 @@
     line-height: 1.55;
 }
 
+/* 窄屏页头收敛（方向 A）：页头只留「标题 + 计数/操作」一行，说明降级成次级文字并进标题行。
+   依据知识库《专注界面元素草图》「每状态只呈现该状态该有的元素」与
+   《同批界面横向对照》「按使用频率决定显示与收起」：
+   密度切换是桌面概念（窄屏本来就是紧凑的），窄屏收起来；
+   桌面态的独立说明行在窄屏没有意义，压成一行次级文字。 */
+@media (max-width: 767px) {
+    .admin-page-header {
+        flex-direction: row;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 10px;
+    }
+
+    .admin-page-title-block {
+        display: flex;
+        min-width: 0;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    /* 说明与面包屑同一行：宽度不够时省略号截断，不撑出第二行。 */
+    .admin-page-description {
+        display: -webkit-box;
+        overflow: hidden;
+        margin-top: 0;
+        font-size: 12px;
+        line-height: 1.4;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 1;
+    }
+
+    /* 计数/刷新等状态区跟在标题右侧同一行，不另起一行。 */
+    .admin-page-actions {
+        flex-wrap: nowrap;
+        justify-content: flex-end;
+    }
+}
+
 .admin-shell .admin-page-theme-toggle {
     width: 36px;
     height: 36px;

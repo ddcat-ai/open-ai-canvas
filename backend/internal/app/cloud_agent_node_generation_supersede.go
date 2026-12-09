@@ -107,7 +107,7 @@ func (s *Service) supersedeCloudAgentApproval(userID, runID string, nodeIDs []st
 		call := state.Calls[state.CallIndex]
 		s.storageMu.Lock()
 		err = s.repo.MutateCloudAgent(userID, runID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-			applyCloudAgentApprovalSupersede(current, &state, call, approvalID, target, task.ID)
+			applyCloudAgentApprovalSupersede(s, current, &state, call, approvalID, target, task.ID)
 			if err := repo.ReleaseCloudAgentResourceLeases(userID, approvalID); err != nil {
 				return err
 			}
@@ -127,7 +127,7 @@ func (s *Service) supersedeCloudAgentApproval(userID, runID string, nodeIDs []st
 
 // applyCloudAgentApprovalSupersede 在同一个检查点里记录决定、关闭审批，并把
 // “用户已手动提交”作为本次工具调用的结果写入历史（同时推进到下一个调用）。
-func applyCloudAgentApprovalSupersede(current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, approvalID, nodeID, taskID string) {
+func applyCloudAgentApprovalSupersede(s *Service, current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, approvalID, nodeID, taskID string) {
 	state.Decisions[approvalID] = cloudAgentApprovalSuperseded
 	state.Approval = nil
 	state.event(current.ID, "approval_decided", map[string]any{
@@ -137,7 +137,7 @@ func applyCloudAgentApprovalSupersede(current *model.CloudAgentExecution, state 
 		"taskId":     taskID,
 		"text":       "你已在画布节点上直接提交了生成，本次审批已自动关闭；Agent 不会重复提交或扣费，结果由画布回写。",
 	})
-	cloudAgentRecordToolResult(current, state, call, map[string]any{
+	s.cloudAgentRecordToolResult(current, state, call, map[string]any{
 		"status":        "superseded_by_user",
 		"taskSubmitted": false,
 		"nodeId":        nodeID,

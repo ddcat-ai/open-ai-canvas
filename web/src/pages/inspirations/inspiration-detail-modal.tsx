@@ -8,7 +8,7 @@ import { MediaPlaceholder } from "@/components/ui/product/media-placeholder";
 import { catalogIdOf, inspirationSourceOf, type CreationInspiration } from "@/lib/inspirations/catalog";
 import { isCustomInspiration } from "@/lib/inspirations/resolve";
 import { modeLabels } from "@/pages/create/creation-types";
-import { useUserStore } from "@/stores/use-user-store";
+import { useWidgets } from "@/stores/use-user-store";
 
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
     return (
@@ -40,7 +40,7 @@ export function InspirationDetailModal({
     onToggleFavorite: (item: CreationInspiration) => void;
     onCopy: (text: string, label: string) => void;
 }) {
-    const showSources = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const showSources = useWidgets().inspirations;
     const [usingPrompt, setUsingPrompt] = useState(false);
     const source = item ? inspirationSourceOf(item) : null;
     const custom = item ? isCustomInspiration(catalogIdOf(item)) : false;

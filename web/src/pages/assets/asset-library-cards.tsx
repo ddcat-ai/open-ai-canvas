@@ -11,10 +11,15 @@ import { AssetMediaPreview } from "@/components/asset-media-preview";
 import { AudioPreviewBar, CharacterAssetCover } from "@/components/assets/asset-rich-cover";
 import { useAudioSampleRate } from "@/hooks/use-audio-sample-rate";
 import { translate } from "@/i18n";
-import { arkCertificationBadgeKey, arkCertificationExpired, type ArkLibraryProgress } from "@/lib/ark-assets";
+import { arkCertificationBadgeKey, arkCertificationExpired } from "@/lib/asset-certification";
+import type { ArkLibraryProgress } from "@/lib/workspace-ark";
 import { assetCategoryLabel } from "@/lib/asset-category";
 import { type LibraryAsset, assetKindIcons } from "./asset-library-format";
 import { assetKindLabel, assetProjectLabel, assetSummary, assetSummaryDetail, formatAssetClock, formatAssetTime } from "./asset-library-format";
+
+// 部署档位模块开关，由 vite.config.ts 的 define 注入（生成器见 backend/cmd/deploy-profile）。
+// 必须是构建期常量：方舟域关闭时素材卡上的认证角标整个不渲染。
+declare const __M_ARK__: boolean;
 
 export function formatExpirationHint(updatedAt: string, retentionDays: number) {
     if (!retentionDays || retentionDays <= 0) return "永久保留";
@@ -218,7 +223,7 @@ export function AssetCover({
                 ) : asset.kind === "entity" || visualMedia ? null : (
                     <span className="assets-cover-badge is-category">{assetCategoryLabel(asset.category)}</span>
                 )}
-                {isTrash ? null : <ArkCoverBadge asset={asset} progress={arkProgress} />}
+                {isTrash || !__M_ARK__ ? null : <ArkCoverBadge asset={asset} progress={arkProgress} />}
             </span>
             {clock ? <span className="assets-cover-clock">{clock}</span> : null}
             {audioPreview ? <AudioPreviewBar asset={asset} /> : null}

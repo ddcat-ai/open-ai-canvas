@@ -777,6 +777,8 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`inten
 
 `GET /admin/billing-orders` 的每条订单额外返回 `userDisplayName`、`userAccount`，按当前页用户 ID 批量读取；字段不入库，普通用户的订单接口不返回。
 
+系统渠道代理的失败订单留在待核对态（`uncertain`），不自动结算也不自动退款，订单 `error` 字段带机器可读原因码前缀，后面附人话原因，便于人工核对时区分上游失败与宿主侧失败：`system_proxy_connect_failed`（连接中断）、`system_proxy_upstream_read_failed`（上游响应读取中断）、`system_proxy_client_write_failed`（响应写回客户端失败）、`system_proxy_response_too_large`（响应体超过上限）、`system_proxy_upstream_524`（上游返回 524）、`system_proxy_settle_failed`（积分结算失败）、`system_proxy_log_write_failed`（调用日志写入失败）、`system_proxy_refund_failed`（退款失败）。原因码只区分失败来源，不改变订单终态。
+
 管理员人工结算按秒音频订单时，服务端核对原任务、活动订单、付款账户和已交付的首个音频资源，从完整原件解码得到时长，再按现行规则向上取整到秒。音频不可核实、余额不足或超出授权上限时，响应给出原因，订单保留原状态。结算、核对依据与审计记录一起提交。
 
 ## 用户任务计费与作品花费口径
@@ -1124,6 +1126,20 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 ## 管理员系统渠道
 
 `POST /api/admin/channels/:id/duplicate` 需要管理员权限，会复制指定系统渠道的连接配置、加密凭证、请求头、模型和价格档，生成新的渠道与模型 ID；复制渠道名称自动追加“ - 副本”。原渠道及其前台供应线路不受影响。
+
+## 管理员渠道 API Key
+
+系统渠道代理的 `Authorization: Bearer yck-...` 凭据由管理台管理。以下接口需要管理员权限（service 层 `RequireAdmin`），写操作写入管理员审计事件（`apikey.issue`、`apikey.revoke`、`apikey.toggle_auth`、`apikey.toggle_channel`）。
+
+| 方法 | 路径 | 行为 |
+| --- | --- | --- |
+| GET | `/api/admin/system-channel-api-keys` | 返回 `{ enabled, channelEnabled, keys }`：`enabled` 是通道总开关，`channelEnabled` 是渠道级开关（渠道 ID → 是否开启），`keys[]` 只有元数据（`id`、`label`、`userId`、`channels`、`enabled`、`createdAt`、`lastUsedAt`、`rateLimitPerMinute`），不含明文与哈希 |
+| POST | `/api/admin/system-channel-api-keys` | 签发，请求体 `{ userId, label?, channels?, rateLimitPerMinute? }`。`userId` 必须是已存在的账号；`channels` 是这把 Key 可用的系统渠道，留空表示跟随渠道开关；`rateLimitPerMinute` 是这把 Key 自己的每分钟调用上限，0 表示沿用账号维度的统一限流。响应 `{ key, item }`：`key` 是明文，只在这次响应里出现一次 |
+| PATCH | `/api/admin/system-channel-api-keys/settings` | 请求体 `{ enabled: boolean }`，调整通道总开关 |
+| PATCH | `/api/admin/system-channel-api-keys/channels/:channelId` | 请求体 `{ enabled: boolean }`，调整某个系统渠道的开关位 |
+| POST | `/api/admin/system-channel-api-keys/:id/revoke` | 吊销一把 Key：置为不可用并写审计，吊销后该 Key 的鉴权立刻失败 |
+
+通道默认关闭：总开关与渠道位都打开时，绑定该渠道的 Key 才在该渠道生效；未开启时 Bearer 头不生效。服务端只保存 Key 的哈希，明文只在签发响应里出现一次，明文与哈希都不进入列表响应、日志、错误文案和审计载荷。最近使用时间按分钟节流写入，并与授权记录分开存放，写使用时间不会覆盖刚写入的吊销结果。
 
 ## 信封
 

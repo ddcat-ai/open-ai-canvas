@@ -1,15 +1,15 @@
 import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access";
 import { createClientUUID } from "@/lib/client-id";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
-import { App, Button } from "antd";
+import { App, Button, Popover } from "antd";
 import { createPortal } from "react-dom";
 import { appQueryClient } from "@/lib/query-client";
 import { AGENT_CHANNELS_CHANGED, dramaAgentDestination, dramaProjectDestination, workspaceAgentDestination, sameAgentRequestTarget, type AgentRequestTarget } from "@/lib/agent-page-context";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { useLocation, useNavigate } from "react-router";
 import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
+import { Cpu, EyeOff, FileText, ImagePlus, MoveDiagonal2, Users, X } from "lucide-react";
 import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { observeCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
@@ -37,18 +37,24 @@ import { emptyAgentContextUsage, presentAgentContextUsage, reduceAgentContextUsa
 import { nanoid } from "nanoid";
 
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import { canvasThemes } from "@/lib/canvas-theme";
+import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { agentSubmissionErrorTitle } from "@/lib/canvas/agent-error-presentation";
 import { ApiError } from "@/services/api/request";
 import { CanvasSyncPendingError, waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import {
+    agentRunConfigFields,
+    applyAgentTeamEvent,
+    buildAgentRunConfig,
+    buildAgentTeam,
     cancelAgentRun,
     deleteAgentConversation,
+    EMPTY_AGENT_TEAM_STATE,
     getAgentCapabilities,
     getAgentProfile,
     getAgentRun,
     createAgentRun,
     decideAgentApproval,
+    isAgentTeamEvent,
     sendAgentInterjection,
     sendAgentPageObservation,
     sendAgentMessage,
@@ -60,7 +66,13 @@ import {
     type AgentProfileScope,
     type AgentProfileView,
     type AgentRun,
+    type AgentRunConfig,
+    type AgentTeamMember,
+    type AgentTeamRole,
+    type AgentTeamState,
 } from "@/services/api/agent";
+import { agentRuntimeDefaultModel, agentRuntimeModelScope, agentRuntimeRunConfig, filterModelOptionsByAgentScope, selectableAgentRuntimes, type AgentRuntimeView } from "@/lib/agent-runtime";
+import { loadAgentRuntimes } from "@/services/api/agent-runtime";
 import { agentApprovalMatchesSettings, agentApprovalTargetGenerating } from "@/lib/canvas/agent-media-approval";
 import { appendAgentPromptPrefill, resolveAgentPromptPrefill } from "@/lib/canvas/agent-prompt-prefill";
 import type { CanvasNodeData } from "@/types/canvas";
@@ -121,7 +133,8 @@ import { canvasCloudAgentConversation, cloudAgentFollowDecision } from "@/lib/ca
 import { resolveCloudAgentModel } from "@/lib/canvas/cloud-agent-model-restore";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { LEGACY_TEXT_THINKING_CONFIG } from "@/lib/text-thinking";
-import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { encodeChannelModel, logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { decodeChannelModel } from "@/lib/channel-model";
 import { modelSupportsImageInspection, selectImageInspectionModel } from "@/lib/canvas/image-to-previs-agent";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -143,7 +156,7 @@ import { useAgentPanelDock } from "./use-agent-panel-dock";
 import { useAgentReasoningPreference } from "./use-agent-reasoning-preference";
 import "./canvas-cloud-agent.css";
 import { appendAgentError, appendUniqueMessage, applyAgentEvent, positiveNumber, type ApprovalState } from "./canvas-cloud-agent-events";
-import { AgentContextRing, AgentConversation, AgentHeader, AgentHistory, AgentLauncher, ComposerControls } from "./canvas-cloud-agent-panel-parts";
+import { AgentContextRing, AgentConversation, AgentHeader, AgentHistory, AgentLauncher, AgentTeamBoard, ComposerControls } from "./canvas-cloud-agent-panel-parts";
 import { ModelPicker } from "@/components/model-picker";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useGlobalAgentStore, type AgentInsertedNode } from "@/stores/use-global-agent-store";
@@ -175,6 +188,234 @@ type AgentDraftPresentation = CloudAgentMessagePresentation & { requiresVision?:
 function currentAgentTarget(): AgentRequestTarget {
     const { canvas, page } = useGlobalAgentStore.getState();
     return canvas ? { canvasId: canvas.canvasId } : { canvasId: "", ...(page ? { pageContext: { ...page.context } } : {}) };
+}
+
+/**
+ * 把任务级模型覆盖叠加到执行 Agent 映射出的 runConfig 上；覆盖为空时不加 model 键。
+ *
+ * 模型覆盖独立于执行 Agent：没有选执行 Agent 时，用户自己选的模型仍然照发（既有契约）。
+ */
+function withRunConfigModel(config: AgentRunConfig | undefined, model: string): AgentRunConfig | undefined {
+    const trimmed = model.trim();
+    if (!trimmed) return config;
+    return { ...(config ?? {}), model: trimmed };
+}
+
+/** 摘要用展示名，不把标识串当文案（选项串与展示名分离）。 */
+function agentRunConfigSummary(agentLabel: string, model: string) {
+    const parts = [agentLabel, model].filter((value): value is string => Boolean(value?.trim()));
+    return parts.length ? parts.join(" · ") : "自动";
+}
+
+/**
+ * 团队协作态把成员清单并进 runConfig；未启用团队协作时不发该键（缺省 = 后端单会话链路）。
+ */
+function withTeamMembers(config: AgentRunConfig | undefined, members: AgentTeamMember[]): AgentRunConfig | undefined {
+    const team = buildAgentTeam(members);
+    if (!team) return config;
+    return { ...(config ?? {}), team };
+}
+
+/** 团队角色的闭集（与后端一致）：manager 派发、worker 执行、peer 平级。 */
+const AGENT_TEAM_ROLES: readonly AgentTeamRole[] = ["manager", "worker", "peer"];
+
+/** 团队角色的中文标签。 */
+function agentTeamRoleLabel(role: AgentTeamRole) {
+    if (role === "manager") return "派发者";
+    if (role === "worker") return "执行者";
+    return "平级协作";
+}
+
+/**
+ * 发起区的「团队协作」：成员清单的最小编辑面（执行体 / 角色 / 模型 / 工作空间）。
+ *
+ * 执行体选项来自管理台清单（与面板的执行 Agent 选择同一处来源），前端不自带适配器
+ * 白名单；成员上限由后端配置——前端不写死上限。
+ */
+function AgentTeamSelector({
+    enabled,
+    members,
+    onToggle,
+    onMembersChange,
+    adapterOptions,
+    modelOptions,
+    theme,
+}: {
+    enabled: boolean;
+    members: AgentTeamMember[];
+    onToggle: (next: boolean) => void;
+    onMembersChange: (next: AgentTeamMember[]) => void;
+    adapterOptions: readonly { value: string; label: string }[];
+    modelOptions: readonly { value: string; label: string }[];
+    theme: CanvasTheme;
+}) {
+    const [open, setOpen] = useState(false);
+    const unavailable = adapterOptions.length === 0;
+    const update = (index: number, patch: Partial<AgentTeamMember>) => onMembersChange(members.map((member, position) => (position === index ? { ...member, ...patch } : member)));
+    const fieldStyle = { background: theme.node.fill, color: theme.node.text, borderColor: theme.node.stroke };
+    return (
+        <Popover
+            open={open}
+            onOpenChange={setOpen}
+            trigger="click"
+            placement="top"
+            arrow={false}
+            content={
+                <div className="flex w-80 flex-col gap-2 text-xs">
+                    <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={enabled} disabled={unavailable} onChange={(event) => onToggle(event.target.checked)} />
+                        <span>发起团队协作</span>
+                    </label>
+                    <span style={{ color: theme.node.faint }}>{unavailable ? "未读取到带适配器的执行 Agent（管理台清单）：团队协作暂不可用。" : "成员各自独立执行，协作只经服务端 mailbox；成员上限由服务端配置。"}</span>
+                    {members.map((member, index) => (
+                        <div key={member.id} className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1">
+                                <span className="min-w-0 flex-1 truncate">{member.id}</span>
+                                <select className="rounded border px-1 py-0.5" style={fieldStyle} value={member.role} onChange={(event) => update(index, { role: event.target.value as AgentTeamRole })}>
+                                    {AGENT_TEAM_ROLES.map((role) => (
+                                        <option key={role} value={role}>
+                                            {agentTeamRoleLabel(role)}
+                                        </option>
+                                    ))}
+                                </select>
+                                <button type="button" className="underline" style={{ color: theme.node.muted }} onClick={() => onMembersChange(members.filter((_, position) => position !== index))}>
+                                    移除
+                                </button>
+                            </div>
+                            <select className="rounded border px-2 py-1" style={fieldStyle} value={member.adapter} onChange={(event) => update(index, { adapter: event.target.value })}>
+                                {adapterOptions.map((option) => (
+                                    <option key={option.value} value={option.value}>
+                                        {option.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <select className="rounded border px-2 py-1" style={fieldStyle} value={member.model} onChange={(event) => update(index, { model: event.target.value })}>
+                                {modelOptions.map((option) => (
+                                    <option key={option.value} value={option.value}>
+                                        {option.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <input className="rounded border px-2 py-1" style={fieldStyle} placeholder="工作空间（可选）" value={member.workspace ?? ""} onChange={(event) => update(index, { workspace: event.target.value })} />
+                        </div>
+                    ))}
+                    <button
+                        type="button"
+                        className="self-start underline"
+                        style={{ color: theme.node.muted }}
+                        onClick={() =>
+                            onMembersChange([
+                                ...members,
+                                {
+                                    id: `member-${members.length + 1}-${Date.now().toString(36)}`,
+                                    role: members.some((member) => member.role === "manager") ? "worker" : "manager",
+                                    adapter: adapterOptions[0]?.value ?? "",
+                                    model: modelOptions[0]?.value ?? "",
+                                },
+                            ])
+                        }
+                    >
+                        添加成员
+                    </button>
+                </div>
+            }
+        >
+            <button
+                type="button"
+                className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[var(--fs-label)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/25"
+                style={{ color: enabled ? theme.accent.primary : theme.node.muted, background: open ? theme.node.fill : "transparent" }}
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                aria-label={`团队协作：${enabled ? `${members.length} 名成员` : "未启用"}，点击展开`}
+                title={unavailable ? "未读取到带适配器的执行 Agent，团队协作暂不可用" : `团队协作（${enabled ? `${members.length} 名成员` : "未启用"}）`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setOpen((value) => !value)}
+            >
+                <Users className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="max-w-16 truncate">{enabled ? `${members.length} 名成员` : "团队"}</span>
+            </button>
+        </Popover>
+    );
+}
+
+/**
+ * 发起区的任务级「执行 Agent」：默认「自动」（不选 = 走后端默认链路），展开后可选执行 Agent 与模型。
+ *
+ * 选项来源是管理台配置（`GET /api/admin/agent-runtimes`）：只列管理员已启用且可用的执行体，
+ * 展示名取配置里的 displayName。读不到配置时不列任何执行体 —— 面板退回今天的行为：
+ * 不发 runConfig 的 agent 键，走后端默认链路。
+ */
+function AgentRunConfigSelector({
+    agent,
+    agentLabel,
+    agentOptions,
+    model,
+    onAgentChange,
+    onModelChange,
+    models,
+    theme,
+    configHint,
+}: {
+    agent: string;
+    agentLabel: string;
+    agentOptions: readonly { value: string; label: string }[];
+    model: string;
+    onAgentChange: (next: string) => void;
+    onModelChange: (next: string) => void;
+    models: string[];
+    theme: CanvasTheme;
+    configHint: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const summary = agentRunConfigSummary(agentLabel, model);
+    const select = (label: string, value: string, options: readonly { value: string; label: string }[], onPick: (next: string) => void) => (
+        <label className="flex min-w-0 flex-col gap-1">
+            <span style={{ color: theme.node.muted }}>{label}</span>
+            <select className="rounded border px-2 py-1" style={{ background: theme.node.fill, color: theme.node.text, borderColor: theme.node.stroke }} value={value} onChange={(event) => onPick(event.target.value)}>
+                <option value="">自动</option>
+                {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </select>
+        </label>
+    );
+    return (
+        <Popover
+            open={open}
+            onOpenChange={setOpen}
+            trigger="click"
+            placement="top"
+            arrow={false}
+            content={
+                <div className="flex w-52 flex-col gap-2 text-xs">
+                    {select("执行 Agent", agent, agentOptions, onAgentChange)}
+                    {select(
+                        "模型",
+                        model,
+                        models.map((item) => ({ value: item, label: item })),
+                        onModelChange,
+                    )}
+                    <span style={{ color: theme.node.faint }}>{configHint}</span>
+                </div>
+            }
+        >
+            <button
+                type="button"
+                className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[var(--fs-label)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/25"
+                style={{ color: summary === "自动" ? theme.node.muted : theme.accent.primary, background: open ? theme.node.fill : "transparent" }}
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                aria-label={`任务运行配置：${summary}，点击展开`}
+                title={`任务运行配置：${summary}（不选即走默认）`}
+                onPointerDown={(event) => event.stopPropagation()}
+            >
+                <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="max-w-24 truncate">{summary}</span>
+            </button>
+        </Popover>
+    );
 }
 
 const AGENT_PAGE_NAVIGATION_TOOLS = new Set(["workspace_open", "workspace_canvas_create", "drama_open_view", "drama_project_create"]);
@@ -344,6 +585,19 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     // 选择器返回节点对象本身：没有审批或目标节点没变时引用不变，不会触发重渲染。
     const approvalTargetGenerating = useGlobalAgentStore((state) => (approvalDetail ? agentApprovalTargetGenerating(approvalDetail, state.canvas?.canvasNodes, state.canvas?.runningNodeId) : undefined));
     const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>("request_approval");
+    // 任务级「执行 Agent」覆盖：选项来源是管理台配置（admin/agent-runtimes），前端不再自带白名单。
+    // 空串 = 「自动」= 不发 runConfig 的 agent 键，走后端默认链路。模型覆盖独立于执行 Agent（REQ-08：模型是 Agent 的属性之一）。
+    const [runConfigSelection, setRunConfigSelection] = useState("");
+    const [runConfigModel, setRunConfigModel] = useState("");
+    // 团队协作（可选）：成员清单随任务级配置发出。成员上限与角色语义由后端裁决——
+    // 前端不写死上限，超限时服务端给出可读拒绝理由。
+    const [teamEnabled, setTeamEnabled] = useState(false);
+    const [teamMembers, setTeamMembers] = useState<AgentTeamMember[]>([]);
+    const teamMemberSeq = useRef(0);
+    // 团队运行事实（来自 run 事件流）：成员、角色、当前状态与任务板。
+    const [teamState, setTeamState] = useState<AgentTeamState>(EMPTY_AGENT_TEAM_STATE);
+    const [agentRuntimes, setAgentRuntimes] = useState<AgentRuntimeView[]>([]);
+    const [agentRuntimesLoaded, setAgentRuntimesLoaded] = useState(false);
     const [contextScope, setContextScope] = useState<AgentContextKey[]>(["canvas"]);
     const [maxCredits, setMaxCredits] = useState("200");
     const [maxGenerationTasks, setMaxGenerationTasks] = useState("0");
@@ -532,6 +786,40 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         const preferred = config.textModel || config.model || "";
         return textModels.includes(preferred) ? preferred : textModels[0] || "";
     }, [config, restoredModelResolution]);
+    // 任务级模型覆盖的可选集合：本轮运行的受管渠道下的文本模型，再按选中的执行 Agent
+    // 在管理台配置的范围收窄。两道收窄都对应后端的同一条判定——跨渠道的模型今天会被
+    // 运行时的模型标识校验拒掉，范围外的模型会被执行 Agent 的配置拒绝，所以这里不该
+    // 把它们列成可选项。
+    const runChannelId = resolveModelRequestConfig(config, selectedModel).channelId;
+    const baseRunConfigModelOptions = useMemo(() => selectableModelsByCapability(config, "text").filter((option) => decodeChannelModel(option)?.channelId === runChannelId), [config, runChannelId]);
+    const runConfigModelOptions = useMemo(() => filterModelOptionsByAgentScope(baseRunConfigModelOptions, agentRuntimeModelScope(agentRuntimes, runConfigSelection)), [baseRunConfigModelOptions, agentRuntimes, runConfigSelection]);
+    // 团队成员的执行体与模型选项：与面板的执行 Agent 选择同源（管理台清单 + 本轮渠道的
+    // 文本模型）。前端不自带适配器白名单，也不写死成员上限。
+    const teamAdapterOptions = useMemo(() => selectableAgentRuntimes(agentRuntimes).flatMap((item) => (item.adapterKey ? [{ value: item.adapterKey, label: item.displayName }] : [])), [agentRuntimes]);
+    const teamModelOptions = useMemo(() => baseRunConfigModelOptions.map((option) => ({ value: modelOptionName(option), label: modelDisplayName(config, option) })), [baseRunConfigModelOptions, config]);
+    // 执行 Agent 选项来源：管理台配置（唯一来源，前端不再自带白名单）。
+    // 读不到配置不是错误：面板退回今天的行为，不列执行体、不发 runConfig 的 agent 键。
+    useEffect(() => {
+        // 未登录时不拉：登录后账号变了再拉一次，别把「未登录」当成「读不到配置」。
+        if (!userId) return;
+        let active = true;
+        void loadAgentRuntimes()
+            .then((runtimes) => {
+                if (active) setAgentRuntimes(runtimes);
+            })
+            .catch(() => {
+                if (active) setAgentRuntimes([]);
+            })
+            .finally(() => {
+                if (active) setAgentRuntimesLoaded(true);
+            });
+        return () => {
+            active = false;
+        };
+    }, [userId]);
+    // 只列管理员已启用且可用的执行体；展示名取配置里的 displayName，不把标识串当文案。
+    const agentRuntimeOptions = useMemo(() => selectableAgentRuntimes(agentRuntimes).map((item) => ({ value: item.key, label: item.displayName })), [agentRuntimes]);
+    const selectedAgentLabel = useMemo(() => agentRuntimeOptions.find((item) => item.value === runConfigSelection)?.label ?? "", [agentRuntimeOptions, runConfigSelection]);
     const thinking = useMemo(() => modelCapabilityConfigFor(config, selectedModel).text?.thinking || LEGACY_TEXT_THINKING_CONFIG, [config, selectedModel]);
     const [reasoningMode, setReasoningMode] = useAgentReasoningPreference(userId, selectedModel, thinking);
     const browsingSkills = canUseSkills && open && (skillsOpen || view === "settings");
@@ -1229,6 +1517,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         return () => window.clearTimeout(timer);
     }, [escapeArmedAt]);
 
+    // 换一轮就把上一轮的团队事实清掉：团队状态属于当前这一轮。
+    useEffect(() => {
+        setTeamState(EMPTY_AGENT_TEAM_STATE);
+    }, [run?.id]);
+
     useEffect(() => {
         if (!run?.id || cloudMissing) return;
         cloudRunTransitionRef.current = run.id;
@@ -1250,6 +1543,10 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 setMessages((current) => (current.some((item) => item.id === `stream-error-${run.id}`) ? current.filter((item) => item.id !== `stream-error-${run.id}`) : current));
                 setContextUsage((current) => reduceAgentContextUsage(current, event));
                 applyAgentEvent(event, setMessages, setRun, setApproval);
+                if (isAgentTeamEvent(event.type)) {
+                    // 团队事件是编排事实（成员、任务板）：单独消费，不混进对话消息流。
+                    setTeamState((current) => applyAgentTeamEvent(current, event));
+                }
                 canvasSyncRef.current?.receive(event);
                 const eventTool = typeof event.payload?.toolName === "string" ? event.payload.toolName : "";
                 const eventCallId = typeof event.payload?.callId === "string" ? event.payload.callId : event.eventId;
@@ -1446,7 +1743,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         return next;
     };
     const pauseOutbox = (reason: AgentOutboxPauseReason, detail?: string) => updateOutbox(conversationScope, (current) => pauseAgentOutbox(current, reason, detail));
-    const currentRunSettings = (): AgentRunSettings => ({
+    const currentRunSettings = (): AgentRunSettings & { runConfig?: AgentRunConfig } => ({
         model: selectedModel,
         permissionMode,
         reasoningMode,
@@ -1455,6 +1752,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         maxCredits,
         maxGenerationTasks,
         maxVideoSeconds,
+        // 入队时一并快照：排队消息发出去时用的仍是按下 Enter 时看到的配置。
+        runConfig: withTeamMembers(withRunConfigModel(agentRuntimeRunConfig(agentRuntimes, runConfigSelection), runConfigModel), teamEnabled ? teamMembers : []),
     });
     // 发送时才读当前选中节点：面板只订阅选中数量，点选节点不会让对话重渲染。排队时在入队那一刻读。
     // 来自输入框的消息：附件节点排在选区前面；用户点了「不带选区」时只带附件。
@@ -1717,7 +2016,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         // 队列项交给待确认提交之后就由它持有（不再留在队列里），失败时按它的结果处理。
         let outboxReleased = false;
         let bubbleId: string | undefined;
-        const settings = outboxItem ? outboxItem.settings : currentRunSettings();
+        const settings: AgentRunSettings & { runConfig?: AgentRunConfig } = outboxItem ? outboxItem.settings : currentRunSettings();
         try {
             const effectiveModel = options?.requiresVision ? selectImageInspectionModel(config, settings.model) : settings.model;
             if (options?.requiresVision && !effectiveModel) throw new Error("当前没有配置支持图片输入的文本模型，请在模型能力设置中为一个文本模型开启图片输入后重试");
@@ -1766,6 +2065,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                         maxGenerationTasks: settings.permissionMode === "read_only" ? 0 : Number(settings.maxGenerationTasks),
                         maxVideoSeconds: settings.permissionMode === "read_only" ? 0 : Number(settings.maxVideoSeconds),
                     },
+                    // 「自动」态整字段不发：请求体保持与既有逐字节一致。
+                    ...agentRunConfigFields(settings.runConfig),
                 };
                 const fingerprint = JSON.stringify({ scope, parent: run?.id, input });
                 if (pending && pending.fingerprint !== fingerprint) throw new Error("上一条请求尚未确认，请恢复原消息与设置后核对，不能覆盖原幂等记录");
@@ -3012,6 +3313,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             ) : null}
                                         </div>
                                     ) : null}
+                                    <AgentTeamBoard theme={theme} state={teamState} />
                                     <AgentConversation
                                         key={activeConversationId}
                                         theme={theme}
@@ -3178,18 +3480,68 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             </>
                                         }
                                         left={
-                                            <ComposerControls
-                                                config={config}
-                                                selectedModel={selectedModel}
-                                                permissionMode={permissionMode}
-                                                theme={theme}
-                                                onPermissionChange={setPermissionMode}
-                                                reasoningMode={reasoningMode}
-                                                onReasoningModeChange={setReasoningMode}
-                                                skillsOpen={skillsOpen}
-                                                onSkillsOpenChange={setSkillsOpen}
-                                                selectedSkillCount={selectedSkillIds.length}
-                                            />
+                                            <>
+                                                <ComposerControls
+                                                    config={config}
+                                                    selectedModel={selectedModel}
+                                                    permissionMode={permissionMode}
+                                                    theme={theme}
+                                                    onPermissionChange={setPermissionMode}
+                                                    reasoningMode={reasoningMode}
+                                                    onReasoningModeChange={setReasoningMode}
+                                                    skillsOpen={skillsOpen}
+                                                    onSkillsOpenChange={setSkillsOpen}
+                                                    selectedSkillCount={selectedSkillIds.length}
+                                                />
+                                                <AgentRunConfigSelector
+                                                    agent={runConfigSelection}
+                                                    agentLabel={selectedAgentLabel}
+                                                    agentOptions={agentRuntimeOptions}
+                                                    model={runConfigModel}
+                                                    onAgentChange={(next) => {
+                                                        setRunConfigSelection(next);
+                                                        // 默认模型取该执行 Agent 配置里的 default_model_key（前端模型 id 带渠道前缀）；
+                                                        // 该模型不在用户可选目录里时不硬塞（会在用户自己的渠道上跑不存在的模型）。
+                                                        const configured = agentRuntimeDefaultModel(agentRuntimes, next);
+                                                        const configuredId = configured.modelKey && configured.channelId ? encodeChannelModel(configured.channelId, configured.modelKey) : "";
+                                                        const allowed = filterModelOptionsByAgentScope(baseRunConfigModelOptions, agentRuntimeModelScope(agentRuntimes, next));
+                                                        if (configuredId && allowed.includes(configuredId)) {
+                                                            setRunConfigModel(configuredId);
+                                                            return;
+                                                        }
+                                                        // 原来的选择落在新范围外 → 清掉：不把范围外的模型跟着发出去。
+                                                        if (runConfigModel && !allowed.includes(runConfigModel)) setRunConfigModel("");
+                                                    }}
+                                                    onModelChange={setRunConfigModel}
+                                                    models={runConfigModelOptions}
+                                                    theme={theme}
+                                                    configHint={agentRuntimesLoaded ? "不选即走默认；只对本次任务生效。" : "未读取到执行 Agent 配置，按默认链路执行。"}
+                                                />
+                                                <AgentTeamSelector
+                                                    enabled={teamEnabled}
+                                                    members={teamMembers}
+                                                    onToggle={(next) => {
+                                                        setTeamEnabled(next);
+                                                        // 开启时先落一份默认成员清单：至少一个派发者与一个执行者。
+                                                        if (next && teamMembers.length === 0) {
+                                                            setTeamMembers(
+                                                                teamAdapterOptions.slice(0, 1).flatMap((adapter, adapterIndex) =>
+                                                                    teamModelOptions.slice(0, 2).map((model, modelIndex) => ({
+                                                                        id: `member-${adapterIndex + 1}-${modelIndex + 1}`,
+                                                                        role: (modelIndex === 0 ? "manager" : "worker") as AgentTeamRole,
+                                                                        adapter: adapter.value,
+                                                                        model: model.value,
+                                                                    })),
+                                                                ),
+                                                            );
+                                                        }
+                                                    }}
+                                                    onMembersChange={setTeamMembers}
+                                                    adapterOptions={teamAdapterOptions}
+                                                    modelOptions={teamModelOptions}
+                                                    theme={theme}
+                                                />
+                                            </>
                                         }
                                     />
                                 </motion.div>

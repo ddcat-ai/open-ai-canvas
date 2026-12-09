@@ -105,6 +105,10 @@ const tasks = [];
 const skipped = [];
 const notCovered = ["Payment plugin artifacts（需要 Docker 双架构构建，由 CI 检查）"];
 
+// 部署档位生成物必须与 deploy/profiles 的当前值一致；提交态偏离 full 且未显式声明时也红。
+// 这条不挑改动范围：生成物入库且被前后端同时读，漂移了就是错构建。
+tasks.push({ name: "deploy:profile-generated", cwd: ROOT, cmd: "node", args: ["scripts/verify-deploy-profile-generated.mjs"], weight: 10 });
+
 if ((!options.only || options.only === "web") && (options.all || workflowChanged || changed.some((file) => file === "Dockerfile" || file.startsWith("docker/") || file.includes("inspiration-content")))) {
     tasks.push({ name: "web:inspiration-release", cwd: ROOT, cmd: "go", args: ["test", "-count=1", "./docker/inspiration-release"], env: { GO111MODULE: "off" }, weight: 10 });
 }
@@ -134,7 +138,14 @@ if (wantBackend) {
         console.error("✗ 有后端改动，但本机没有可用的 go；请安装 backend/go.mod 要求的 Go 版本。");
         process.exit(1);
     }
-    tasks.push({ name: "backend:pi-runtime", cwd: PI_RUNTIME, cmd: "node", args: ["--test", ...readdirSync(PI_RUNTIME).filter((file) => file.endsWith(".test.mjs")).sort()], weight: 50 });
+    // pi runtime 已随 be6e0033 从仓库退役（phase 01 遗留）：目录不在时只跳过这一项。
+    // 不能让 readdirSync 在任务组装阶段把整个脚本带崩——gofmt 与 test 分片才是这脚本的主体。
+    if (existsSync(PI_RUNTIME)) {
+        tasks.push({ name: "backend:pi-runtime", cwd: PI_RUNTIME, cmd: "node", args: ["--test", ...readdirSync(PI_RUNTIME).filter((file) => file.endsWith(".test.mjs")).sort()], weight: 50 });
+    } else {
+        console.log("  跳过 backend:pi-runtime：backend/agent-runtime/pi 已随 be6e0033 退役，本机无该目录");
+        skipped.push("backend:pi-runtime（backend/agent-runtime/pi 不存在：已随 be6e0033 退役）");
+    }
     tasks.push({
         name: "backend:gofmt",
         cwd: BACKEND,
@@ -220,7 +231,8 @@ function runTask(task) {
         let output = "";
         const startedAt = Date.now();
         // 独立进程组：超时或中断时能结束 vite、chrome、go 子进程。
-        const child = spawn(task.cmd, args, { cwd: task.cwd, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", ...task.env }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+        // windowsHide: Windows 上不设它,每个并行子进程都会弹一个控制台窗口(并行数=CPU 核数,满屏闪烁)。
+        const child = spawn(task.cmd, args, { cwd: task.cwd, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", ...task.env }, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
         running.set(task.name, child);
         const collect = (chunk) => {
             output += chunk;

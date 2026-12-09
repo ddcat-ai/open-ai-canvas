@@ -80,6 +80,9 @@ mock.module("motion/react", () => ({ AnimatePresence: ({ children }: any) => chi
 mock.module("antd", () => ({
     App: { useApp: () => ({ message: { info: silent, error: silent, warning: silent, success: silent } }) },
     Dropdown: ({ children }: any) => children,
+    // Popover 被面板的「任务运行配置」浮层用到；桩里少了它,链接期就会报
+    // 「Export named 'Popover' not found」——桩必须覆盖模块实际用到的导出。
+    Popover: ({ children }: any) => children,
     Button: ({ children, loading: _loading, icon, size: _size, ...props }: any) => (
         <button {...props}>
             {icon}
@@ -229,6 +232,7 @@ mock.module("@/components/canvas/canvas-cloud-agent-panel-parts", () => ({
         historyUI = props;
         return <div>历史</div>;
     },
+    AgentTeamBoard: () => null,
 }));
 mock.module("@/components/canvas/canvas-agent-skill-library-modal", () => ({ CanvasAgentSkillLibraryModal: () => null }));
 mock.module("@/components/skills/skill-recommendations-modal", () => ({ SkillRecommendationsModal: () => null }));

@@ -1,0 +1,16 @@
+{
+  "profile": "full",
+  "semanticOnlyModules": {
+    "poselib": "姿势库叶子域已物理搬出编译树（backend/internal/_detached/README.md 记搬移与回滚），前端已无专属产物。它只做语义闸，没有产物贡献——保留 key 是为了让模块表形状稳定，别当成「关它能裁功能/能瘦身」。"
+  },
+  "modules": {
+    "drama": true,
+    "ecommerce": true,
+    "teams": true,
+    "workbench": true,
+    "traffic": true,
+    "ark": true,
+    "poselib": true,
+    "inspiration": true
+  }
+}

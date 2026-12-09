@@ -3,9 +3,9 @@ import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import type { DramaSummary } from "@/lib/canvas/canvas-short-drama-api";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
-import type { DramaSummary } from "@/services/api/drama";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useDocumentTitleStore } from "@/stores/use-document-title-store";
 

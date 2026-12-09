@@ -35,6 +35,9 @@ type (
 	CloudAgentCapabilitySet                = app.CloudAgentCapabilitySet
 	AgentProfileRequest                    = app.AgentProfileRequest
 	AgentProfileView                       = app.AgentProfileView
+	AgentRuntimeConfigRequest              = app.AgentRuntimeConfigRequest
+	AgentRuntimeList                       = app.AgentRuntimeList
+	AgentRuntimeView                       = app.AgentRuntimeView
 	AgentLessonView                        = app.AgentLessonView
 	AgentLessonAdminView                   = app.AgentLessonAdminView
 	AgentMemoryRequest                     = app.AgentMemoryRequest

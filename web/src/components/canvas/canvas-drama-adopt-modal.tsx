@@ -11,10 +11,9 @@ import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { Select } from "@/components/ui/base/select";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Callout } from "@/components/ui/product/callout";
-import { defaultDramaAdoptTarget, type DramaAdoptTarget } from "@/lib/canvas/drama-canvas-projection";
-import { DRAMA_CAST_KIND_LABEL, dramaCastDisplayName } from "@/lib/drama/drama-format";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
-import { adoptDramaSegmentVideo, DRAMA_ERROR_REASON, getDramaCastImpact, getDramaEpisode, setDramaCastImage, type DramaCast, type DramaSegment, type DramaSummary } from "@/services/api/drama";
+import { loadDramaApi, type DramaCast, type DramaSegment, type DramaSummary } from "@/lib/canvas/canvas-short-drama-api";
+import { DRAMA_CAST_KIND_LABEL, DRAMA_ERROR_REASON, dramaCastDisplayName, dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
+import { defaultDramaAdoptTarget, type DramaAdoptTarget } from "@/lib/canvas/canvas-short-drama-nodes";
 import { ApiError } from "@/services/api/request";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -60,12 +59,12 @@ export function CanvasDramaAdoptModal({ node, nodes, summary, cast, onClose, onA
 
     const episodeQuery = useQuery({
         queryKey: dramaKeys.episode(dramaId, episodeId),
-        queryFn: ({ signal }) => getDramaEpisode(dramaId, episodeId, signal),
+        queryFn: async ({ signal }) => (await loadDramaApi()).getDramaEpisode(dramaId, episodeId, signal),
         enabled: isVideo && Boolean(episodeId),
     });
     const impactQuery = useQuery({
         queryKey: dramaKeys.castImpact(dramaId, castId),
-        queryFn: ({ signal }) => getDramaCastImpact(dramaId, castId, signal),
+        queryFn: async ({ signal }) => (await loadDramaApi()).getDramaCastImpact(dramaId, castId, signal),
         enabled: !isVideo && Boolean(castId),
     });
     const segments = useMemo(() => [...(episodeQuery.data?.segments || [])].sort((left, right) => left.index - right.index), [episodeQuery.data?.segments]);
@@ -107,14 +106,15 @@ export function CanvasDramaAdoptModal({ node, nodes, summary, cast, onClose, onA
         if (blocker || submitting) return;
         setSubmitting(true);
         try {
+            const api = await loadDramaApi();
             if (!isVideo && targetCast) {
-                const result = await setDramaCastImage(dramaId, targetCast.id, resourceId, restyle, { source: "canvas", taskId: node.metadata?.taskId });
+                const result = await api.setDramaCastImage(dramaId, targetCast.id, resourceId, restyle, { source: "canvas", taskId: node.metadata?.taskId });
                 const name = dramaCastDisplayName(result.cast);
                 if (result.unchanged) message.info(t("canvasA.dramaAdopt.castUnchanged", { name }));
                 else message.success(result.affectedSegments ? t("canvasA.dramaAdopt.castReplacedRestyle", { name, count: result.affectedSegments }) : t("canvasA.dramaAdopt.castReplaced", { name }));
                 onAdopted(node.id, { kind: "cast", castId: targetCast.id }, resourceId);
             } else if (isVideo && segment && episode) {
-                const result = await adoptDramaSegmentVideo(dramaId, episode.id, segment.index, { resourceId, taskId: node.metadata?.taskId, cascade: cascade && !parallelVideo, expectedRevision: segment.revision });
+                const result = await api.adoptDramaSegmentVideo(dramaId, episode.id, segment.index, { resourceId, taskId: node.metadata?.taskId, cascade: cascade && !parallelVideo, expectedRevision: segment.revision });
                 const label = t("canvasA.dramaAdopt.segmentLabel", { episode: episode.number, segment: segment.index + 1 });
                 if (result.unchanged) {
                     message.info(t("canvasA.dramaAdopt.videoUnchanged", { label }));

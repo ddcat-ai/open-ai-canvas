@@ -1,0 +1,8 @@
+{
+  "name": "@yingce/dramagon-runtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

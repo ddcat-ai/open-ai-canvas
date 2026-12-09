@@ -52,18 +52,20 @@ COPY VERSION /src/VERSION
 ARG BUILD_VERSION
 ARG BUILD_COMMIT=unknown
 ARG BUILD_TIME=unknown
+ARG CANVAS_DEPLOY_PROFILE=full
+COPY deploy/profiles /src/deploy/profiles
+# 部署档位常量表必须在 go build 之前生成：后端模块开关是编译期常量，档位在编译时定格。
+# 生成器只用标准库，GOPROXY=off 保证构建期不联网、不漂移。
+RUN --mount=type=cache,target=/root/.cache/go-build mkdir -p /src/web/src/lib \
+    && cd /src/backend \
+    && GOPROXY=off go run ./cmd/deploy-profile -profile "$CANVAS_DEPLOY_PROFILE"
 RUN --mount=type=cache,target=/root/.cache/go-build set -eu; \
     version="${BUILD_VERSION:-$(tr -d '\r\n' </src/VERSION)}"; \
     ldflags="-s -w -X yingce/backend/internal/buildinfo.Version=${version} -X yingce/backend/internal/buildinfo.Commit=${BUILD_COMMIT} -X yingce/backend/internal/buildinfo.BuildTime=${BUILD_TIME}"; \
     CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/yingce-backend ./cmd/server; \
     CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/migrate-schema ./cmd/migrate-schema; \
-    CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/migrate-sqlite-postgres ./cmd/migrate-sqlite-postgres
-
-FROM node:22.19-alpine AS pi-runtime-deps
-
-WORKDIR /app/backend/agent-runtime/pi
-COPY backend/agent-runtime/pi/package.json backend/agent-runtime/pi/package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts
+    CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/migrate-sqlite-postgres ./cmd/migrate-sqlite-postgres; \
+    CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="$ldflags" -o /out/mcp-stdio ./cmd/mcp-stdio
 
 FROM node:22.19-alpine
 
@@ -81,10 +83,34 @@ RUN mkdir -p /data && chown -R app:app /data
 COPY --from=backend-build /out/yingce-backend /usr/local/bin/yingce-backend
 COPY --from=backend-build /out/migrate-schema /usr/local/bin/migrate-schema
 COPY --from=backend-build /out/migrate-sqlite-postgres /usr/local/bin/migrate-sqlite-postgres
+# MCP 执行桥：DSH 执行形态的工具通道靠它落到影策的工具闸上（与后端可执行文件同目录）。
+COPY --from=backend-build /out/mcp-stdio /usr/local/bin/mcp-stdio
 COPY --from=payment-package-smoke /app/plugin-packages/*.yingce-plugin /app/plugin-packages/
-COPY --from=pi-runtime-deps /app/backend/agent-runtime/pi/node_modules /app/backend/agent-runtime/pi/node_modules
-COPY backend/agent-runtime/pi/package.json backend/agent-runtime/pi/package-lock.json /app/backend/agent-runtime/pi/
-COPY backend/agent-runtime/pi/agent-runtime.mjs /app/backend/agent-runtime/pi/agent-runtime.mjs
+# Dramagon runtime（内嵌 Agent 运行时）：只带 Node 执行所需文件，
+# 全部依赖是 node: 内置模块，不需要 npm install。
+# 两个入口都在：runtime.mjs 是内置执行体（桥优先），runtime-dsh.mjs 是 DSH 执行体
+# （adapter 优先）——注册表里登记了第二个 key，镜像里就必须真的有那个入口文件。
+COPY backend/internal/agent/dramagon/runtime.mjs \
+     backend/internal/agent/dramagon/runtime-dsh.mjs \
+     backend/internal/agent/dramagon/mcp-server.mjs \
+     backend/internal/agent/dramagon/package.json \
+     /app/backend/internal/agent/dramagon/
+COPY backend/internal/agent/dramagon/adapters/dsh.mjs \
+     backend/internal/agent/dramagon/adapters/registry.mjs \
+     /app/backend/internal/agent/dramagon/adapters/
+
+# DSH 执行体（CLI 形态）：CLI 本体与影策 profile 都必须**在镜像里**——
+# 只把 adapter 放进镜像，运行时探测仍会得到「CLI 未安装」（版本门槛见
+# backend/internal/agent/runtime/registry.go 的 MinVersion）。
+# ① CLI：装成全局包，PATH 上有 `dsh`，后端进程的 PATH 由 runtime_env.go 透传。
+# ② profile：影策 profile 落在 $DSH_HOME/profiles/yingce（DSH 按 DSH_HOME 找 profile；
+#    DSH_HOME 由部署编排注入，默认 /opt/dsh）。profile 只声明拓扑与 bundle，
+#    渠道 ID / origin / SKU 等运行期事实由每次 run 注入。
+ARG DSH_VERSION=0.2.2-rc.5
+RUN npm install -g --omit=dev "@deepseek-ai/dsh@${DSH_VERSION}" \
+    && mkdir -p /opt/dsh/profiles/yingce
+COPY deploy/dsh/profile-yingce/ /opt/dsh/profiles/yingce/
+ENV DSH_HOME=/opt/dsh
 
 USER app
 EXPOSE 8080

@@ -1,1 +1,23 @@
+plugin-packages/*.sh text eol=lf
 *.sh text eol=lf
+# Go 源码按 LF 检出：宿主 core.autocrlf=true 会把工作树检出成 CRLF，
+# 导致 gofmt -l 在 Windows 上把全仓 1857/1914 个文件误报为未格式化（CI 跑 Linux 不受影响）。
+# 这里只改检出策略，不改索引内容（索引里本来就是 LF）。
+*.go text eol=lf
+# 电商技能离线快照按原始字节做 sha256 校验（ecommerceskills.methodDigest），
+# 整个嵌入目录必须 LF 检出——CRLF 会改变摘要并在启动时 panic（catalog.go loadManagedCatalog）。
+backend/internal/ecommerceskills/** text eol=lf
+# 工具 schema golden 按字节比对（cloud_agent_tool_golden_test.go），内置技能文档按
+# `\n## 标题` 之类的正则取示例（cloud_agent_storyboard_skill_contract_test.go、
+# cloud_agent_previs_manual_test.go）。Windows autocrlf 检出成 CRLF 会让它们全部失败，
+# 而内容其实逐字节一致——必须钉 LF。
+backend/internal/app/testdata/** text eol=lf
+backend/builtin/** text eol=lf
+# 预演说明书按 ```` ```json\n ```` 这类正则取示例块（cloud_agent_previs_manual_test.go），
+# 同样是 CRLF 一进来就取不到块。
+backend/internal/prompts/previs-manual/** text eol=lf
+# 部署档位生成物由 cmd/deploy-profile 写出（固定 LF），门禁又按字节比对产物与档案。
+# Windows autocrlf 把检出变成 CRLF 后，生成器每次重跑都把文件改回 LF，
+# git status 便反复显示 modified（内容 diff 为空）——必须钉 LF。
+backend/internal/app/modules_generated.go text eol=lf
+web/src/lib/deploy-modules.generated.ts text eol=lf

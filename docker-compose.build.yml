@@ -6,6 +6,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        CANVAS_DEPLOY_PROFILE: ${CANVAS_DEPLOY_PROFILE:-full}
 
   yingce-agent:
     image: open-ai-canvas-yingce-agent:server
@@ -20,6 +21,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        CANVAS_DEPLOY_PROFILE: ${CANVAS_DEPLOY_PROFILE:-full}
 
   web:
     image: open-ai-canvas-web:server
@@ -28,3 +30,4 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_TLDRAW_LICENSE_KEY: ${VITE_TLDRAW_LICENSE_KEY:-}
+        CANVAS_DEPLOY_PROFILE: ${CANVAS_DEPLOY_PROFILE:-full}

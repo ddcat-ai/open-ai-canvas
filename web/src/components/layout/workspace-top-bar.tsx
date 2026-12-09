@@ -1,5 +1,5 @@
 import { ChevronRight, Coins, Ellipsis, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
@@ -12,16 +12,27 @@ import { WorkspaceTopBarExtensionSlot } from "@/components/layout/workspace-top-
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
 import { LanguageMenu } from "@/components/layout/language-menu";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { useUserStore } from "@/stores/use-user-store";
+import { useUserStore, useWidgets } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
+import { deployModuleEnabled } from "@/lib/deploy-modules";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
-import { teamCredits, teamIdFromPath } from "@/lib/team-query-keys";
-import { TeamInvitationTrigger } from "./team-invitation-center";
-import { openSpaceDirectory } from "./team-space-directory";
+import { teamCredits } from "@/lib/space-contract";
+import { loadTeamInvitationCenter, loadTeamSpaceDirectory } from "@/lib/space-domain";
+import { teamIdFromPath } from "@/lib/workspace-routes";
+
+// 团队邀请入口属团队域：核心侧不能静态 import 域内组件（团队域的 chunk 会被打进核心产物，
+// 档位关闭时也删不掉）。这里走域装载器的动态 import——档位关闭时整块不渲染，摇树连 chunk 一起删。
+const TeamInvitationTrigger = lazy(() => loadTeamInvitationCenter().then((module) => ({ default: module.TeamInvitationTrigger })));
+
+/** 空间目录入口：团队域没装载时抛可读错误（入口此时也不会出现）。 */
+async function openSpaceDirectory() {
+    const domain = await loadTeamSpaceDirectory();
+    domain.openSpaceDirectory();
+}
 
 export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
@@ -29,12 +40,16 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
     const user = useUserStore((state) => state.user);
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
+    const widgets = useWidgets();
+    const creditsEnabled = widgets["credits-balance"];
     const teamsEnabled = useUserStore((state) => state.features.teamsEnabled);
+    // 团队入口：编译期档位 AND 运行期开关（D-27）。档位没装团队域时不出现团队入口，
+    // 顶栏退回个人积分与个人钱包。
+    const teamsAvailable = deployModuleEnabled("teams") && teamsEnabled;
     const BalanceMark = useThemePack()?.creditMark ?? Coins;
     const { pathname } = useLocation();
     const teamId = teamIdFromPath(pathname);
-    const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled && !teamsEnabled);
+    const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled && !teamsAvailable);
     const overview = useSpaceCreditOverview();
     const data = overview.isError ? undefined : overview.data;
     const scopedCredit = data?.spaces.find((space) => space.teamId === teamId);
@@ -79,7 +94,11 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
         <div id="workspace-topbar-utilities" hidden={compact && !utilitiesOpen} className={compact ? "workspace-mobile-utilities" : "app-workspace-topbar-utilities"}>
             <LanguageMenu />
             {user ? <TopbarFeedbackButton /> : null}
-            {user && teamsEnabled ? <TeamInvitationTrigger userId={user.id} /> : null}
+            {user && teamsAvailable ? (
+                <Suspense fallback={null}>
+                    <TeamInvitationTrigger userId={user.id} />
+                </Suspense>
+            ) : null}
             {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
             <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} aria-label={t("shell.toggleTheme")} />
         </div>
@@ -103,8 +122,15 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
             <div className="app-workspace-topbar-actions">
                 {creditsEnabled && !compact && (
                     <div className="app-workspace-topbar-wallet">
-                        {teamsEnabled && user ? (
-                            <button type="button" className="app-workspace-topbar-credit-pill space-credit-pill" aria-haspopup="dialog" aria-label={spaceLabel} title={spaceLabel} onClick={openSpaceDirectory}>
+                        {teamsAvailable && user ? (
+                            <button
+                                type="button"
+                                className="app-workspace-topbar-credit-pill space-credit-pill"
+                                aria-haspopup="dialog"
+                                aria-label={spaceLabel}
+                                title={spaceLabel}
+                                onClick={() => void openSpaceDirectory().catch((error) => console.warn("空间目录入口不可用", error))}
+                            >
                                 <BalanceMark aria-hidden />
                                 <span>{spaceTitle}</span>
                                 <strong>{spaceBalance}</strong>
@@ -117,7 +143,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                                 <strong>{balance}</strong>
                             </button>
                         )}
-                        {teamsEnabled && teamId ? (
+                        {teamsAvailable && teamId ? (
                             <Link className="app-workspace-topbar-topup" to={`/teams/${encodeURIComponent(teamId)}/wallet`}>
                                 查看额度
                             </Link>

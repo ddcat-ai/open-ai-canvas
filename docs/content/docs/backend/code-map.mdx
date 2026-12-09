@@ -43,10 +43,10 @@ description: 从产品功能快速定位主要代码入口
 - Web：`services/creation-history-sync.ts` 维护账号队列、修订合并及冲突备份；`creation-history-payload.ts` 定义可持久化字段，`creation-history-media.ts` 上传本地媒体并恢复授权路径；真实入口为 `pages/create/index.tsx`。
 - 迁移：Schema 101；资源引用保护在 `repository/resource_reference.go` 和 `resource_cleanup.go`，SQLite → PostgreSQL 复制清单登记三张历史表。
 
-## Agent 记忆、Pi 与 MCP
+## Agent 记忆、运行时与 MCP
 
 - 用户工作回忆：`app/cloud_agent_memory_recall.go`、`repository/agent_memory_recall.go`；长期偏好沿用 `cloud_agent_memory_document*.go`。冻结注入在 `cloud_agent_skill_catalog.go`，按需检索工具为 `memory_search`。
-- Pi `1.5.2` 与真实运行回归：`backend/agent-runtime/pi/agent-runtime.mjs`、`agent-runtime.compaction.test.mjs`；受管模型桥、真实 Token 计量和缓存前缀在 `app/cloud_agent_pi_model.go`。
+- 内嵌运行时：Dramagon（`backend/internal/agent/dramagon/runtime.mjs`）是唯一内嵌 Agent 运行时；旧 pi 执行进程（`backend/agent-runtime/pi/`）已退役。运行时注册表与进程治理在 `internal/agent/runtime/`，直连 OpenAI 兼容端点的最小执行环在 `dramagon/llm.mjs`。
 - MCP HTTP 接口：`handler/mcp.go` → `service/aliases_mcp.go` → `app/mcp.go`；领域实现 `internal/integrations/mcp/`，`access.go` 负责平台用户与参数范围，`admission.go` 负责共享协调器限流，`outbound/mcp.go` 负责独立出站策略；持久化在 `repository/mcp.go` / `mcp_quota.go`、`model/models_mcp.go`，迁移 100 / 103 在 `database/migration_mcp.go` / `migration_mcp_security.go`。
 - MCP 工具发现、审批预览与执行：`app/cloud_agent_tools_mcp.go`；分类与 Schema 仍使用统一工具注册表。外部 IO 在检查点事务外执行，独立回执防止重复调用。
 - 前端：`web/src/components/mcp/` 与 `services/api/agent-mcp.ts`；个人入口在 Agent 设置，平台市场和连接在 `pages/admin/mcp/`。
@@ -214,7 +214,7 @@ description: 从产品功能快速定位主要代码入口
 
 | 职责 | 入口与边界 |
 | --- | --- |
-| 运行创建与可恢复编排 | `backend/internal/app/cloud_agent.go` 负责权限、幂等和可信历史，`cloud_agent_runtime.go` / `cloud_agent_pi_coordinator.go` 负责编排；Pi 进程与回调桥在 `internal/agent/runtime/`、`internal/agent/yingceagent/`、`agent-runtime/pi/agent-runtime.mjs`，生产远程失败不回退为内嵌重放 |
+| 运行创建与可恢复编排 | `backend/internal/app/cloud_agent.go` 负责权限、幂等和可信历史，`cloud_agent_runtime.go` / `cloud_agent_pi_coordinator.go` 负责编排；Dramagon 进程与回调桥在 `internal/agent/runtime/`、`internal/agent/dramagon/runtime.mjs`、`internal/agent/yingceagent/`（旧 pi 执行进程已退役），生产远程失败不回退为内嵌重放 |
 | 工具注册与执行绑定 | `internal/agent/tool/{policy,registry}.go` 是分类与可见性的单一来源；`app/cloud_agent_tool_registry.go` 和 `cloud_agent_tool_bindings.go` 将全部 29 个定义绑定到读、写、预览、媒体或视觉管线；未知/遗漏绑定在初始化与契约测试中拒绝，执行器不再维护第二套名称分派表 |
 | 批量生成与制作看板 | `app/cloud_agent_media_batch.go` 是 `generate_media_batch` / `media_batch_control`：逐条准入、一张审批、批次状态（`cloudAgentRuntime.MediaBatch`）、后台执行器（提交、回写、阶段收尾与恢复）和重试；`cloud_agent_preflight.go` 是 `canvas_preflight` 只读体检；`cloud_agent_board.go` 是 `canvas_build_board` 的确定性看板布局。前端 `lib/canvas/cloud-agent-media-batch.ts` 合并进度事件，`components/canvas/canvas-cloud-agent-media-batch-bar.tsx` 渲染进度条，`lib/canvas/agent-canvas-entrance.ts` 驱动 Agent 新节点/连线入场 |
 | 参数结构与 schema | `internal/agent/tool/{read_args,schema}.go` 由 8 个读取参数类型生成 schema，实际解码使用同一类型；其余工具保留相邻契约。`app/cloud_agent_tools.go` 输出供应商 schema，golden 测试守工具顺序和字段语义 |
@@ -240,7 +240,7 @@ description: 从产品功能快速定位主要代码入口
 | 分时与上下文 Token 价格 | `web/src/pages/admin/components/channel-model-token-rules.tsx` | 表单换算 `channel-model-price-tier-form.ts`、校验 `channel-model-editor-form.ts`；后端规则结构与时段 / 区间匹配 `model/token_price_rules.go`，保存校验 `app/channel_models_pricing.go`（`normalizeTokenPriceRules`），下单快照 `app/finance.go`（`tokenPriceRuleSnapshot`），结算选档 `repository/finance_billing.go`（`tokenUsageAmount`），目录展示 `app/model_catalog.go` 与 `web/src/lib/model-pricing.ts` |
 | 视频 Token 报价与结算 | `web/src/pages/admin/components/channel-model-price-tier-fields.tsx`、`web/src/components/model-picker.tsx` | `lib/model-pricing.ts`、`services/api/logical-models.ts`；后端 `app/video_token_billing.go` 管像素与时长估算，`app/logical_model_quote.go` 复用准入与价格规则，`app/analytics.go` 提取可信用量，`repository/finance.go` 按订单快照退补差额 |
 | 任务中心（创作历史） | `web/src/pages/tasks/` | 页面编排 `index.tsx`；列表行 `task-list-row.tsx`、网格卡 `task-grid-card.tsx`、详情弹窗 `task-detail-modal.tsx`、状态与积分等共用件 `task-shared.tsx`；样式 `tasks-page.css`；接口 `services/api/task-center.ts`、`services/api/task-text-stream.ts` |
-| 画布姿势库 | `web/src/components/canvas/canvas-pose-library-modal.tsx`（弹窗）、`pages/admin/pose-library/pose-library-page.tsx`（后台导入 / 同步 / 管理） | 接口 `services/api/pose-library.ts`；入口 `lib/canvas/tool-registry/definitions/{main-toolbar-tools,add-node-menu-tools}.tsx`，插入走 `pages/canvas/use-canvas-upload.ts` 的 `handleAssetsInsert`；后端 `internal/poselibrary/`（导入解析 `importer.go`、图片同步 `sync.go`、文件落盘 `files.go`、目录 `catalog.go`、后台维护 `admin.go`）、`app/pose_library_bridge.go`（选用时复制为用户资源，复用 `resource_store.go` 的 `storeFetchedResource`）、`repository/pose_library.go`、`handler/pose_library.go` |
+| 画布姿势库 | 前端组件与页面已随叶子域移出清扫（原 `canvas-pose-library-modal.tsx` 与 `pages/admin/pose-library/`），后端包已物理移出（见 `_detached/README.md`） |
 | 图片 / 视频生成（`/toolbox/image`、`/toolbox/video`） | `web/src/pages/workbench/image-workbench-page.tsx` | 页面编排状态、批量提交与轮询；`workbench-composer.tsx` 创作面板分区；`workbench-gallery.tsx` 按批次的作品画廊；`workbench-viewer.tsx` 大图预览；`workbench-scene-library.tsx` 场景库；`workbench-asset-picker.tsx` 素材库选图；纯函数 `workbench-batches.ts`（拆分任务、按批次归组、解析产物）与 `workbench-presets.ts`（画幅用途、灵感词、场景细分）；样式 `workbench.css`；接口 `services/api/workbench.ts`；后端 `internal/workbench/tasks.go`（任务校验与批次字段）、`internal/app/workbench_bridge.go`、`internal/app/task_output.go`（列表 `clientContext.batchId`） |
 | 产品模型与渠道选择 | `web/src/components/model-picker.tsx`、`pages/admin/components/channel-model-editor.tsx` | `lib/model-picker-groups.ts` 只构建跨渠道展示分组；`lib/user-session.ts` 透传渠道展示名；`components/model-logo.tsx` 按需加载原色图标；后端 `app/channel_models.go` 校验写入，`app/model_catalog.go` 发布目录，schema v24 增加 `channel_label` |
 | 系统渠道规格利润率与批量调价 | `web/src/pages/admin/components/channel-model-manager.tsx`、`channel-model-reprice-dialog.tsx` | 弹窗按模型分组展示多规格、重新计算与逐项编辑；`channel-model-cost-summary.tsx` 展示价格，`channel-model-pricing.ts` 精确四舍五入并组装最终售价；后端 `handler/finance.go` 接收批量请求，`app/channel_model_pricing.go` 校验权限、最终价格及快照版本，`repository/channel_model_pricing.go` 事务保存及版本冲突检测 |
@@ -265,7 +265,7 @@ description: 从产品功能快速定位主要代码入口
 
 云端 Agent 的提示词维护边界见[画布 Agent 提示词与用户意图](/docs/backend/agent-prompt-policy)：行为策略只由 v17 系统合同提供，动态事实由 `cloud_agent_policy.go` 编译，运行状态消息由 `cloud_agent_prompt_context.go` 统一编码；`cloud_agent_anchor.go` 不再推断用户授权或锁定首轮目标。
 
-Pi SDK 执行前的参数校验失败由 `agent-runtime/pi/agent-runtime.mjs` 转为内部 `tool_validation_failed` 事件，`cloud_agent_pi_tool_rejections.go` 复用工具失败记录与调用游标推进。`cloud_agent_media.go` 在模型目录中投影生成工具的参数名称，`cloud_agent_tools.go` 声明尺寸、分辨率和质量三个独立字段。
+运行时执行前的参数校验失败转为内部 `tool_validation_failed` 事件（治理层 `cloud_agent_pi_tool_rejections.go` 复用工具失败记录与调用游标推进）。`cloud_agent_media.go` 在模型目录中投影生成工具的参数名称，`cloud_agent_tools.go` 声明尺寸、分辨率和质量三个独立字段。
 
 | 职责 | 代码位置 |
 | --- | --- |
@@ -344,7 +344,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | `canvas` | 画布公开分享、媒体引用守卫、用户画布/素材库同步 | **已抽出**：`internal/canvas` |
 | `assets` | 资源 URL/引用解析、流式交付类型 | **部分抽出**：`internal/assets`；OSS/配额/转码仍在 `app` |
 | `agentcontext` | Agent 上下文检查点的编码、解析与压缩提示词（provider 中立，不含触发与调度） | **已抽出**：`internal/agentcontext`；触发、暂停与恢复在 `app/cloud_agent_context_compaction.go` |
-| `poselibrary` | 站点姿势库：导入解析、图片同步与本地文件、用户目录、后台维护 | **新建**：`internal/poselibrary`；`app/pose_library_bridge.go` 注入管理员校验与审计，并负责选用时复制为用户资源 |
+| `poselibrary` | 已移出编译树（01-10，可整域摘除的叶子域）；来源与回滚见 `internal/_detached/README.md` | |
 
 组合根原则：`service.New`（委托 `app.New`）组装各域服务；coordinator 不得再持有整个 `*Service` 回灌域包。
 
@@ -406,7 +406,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 - `web/src/services/inspiration-catalog.ts`：按需读取同源内容包，并与后端上新按条目 ID 合并。
 - `web/src/stores/use-inspiration-store.ts`：自建／覆盖／隐藏／收藏的本地持久化与导入导出。
 - `web/scripts/import-inspirations.mjs` 在工作目录生成数据，`web/scripts/inspiration-content.mjs` 按 `web/inspiration-content.lock.json` 打包、校验和解包。Vite 和 Web 镜像使用同一份内容。[图库发布与回退](../overview/inspiration-content)
-- 灵感上新：`backend/internal/inspirations/`（`sources.go` 上游解析，与导入脚本同一套 ID 规则；`sync.go` 定时与手动同步；`feed.go` 公开接口与后台状态）、`app/inspiration_feed_bridge.go`、`handler/inspiration_feed.go`、`repository/inspiration_feed.go`；前端 `services/api/inspiration-feed.ts`、`services/inspiration-catalog.ts`（合并去重）、`pages/admin/components/inspiration-feed-row.tsx`（功能开放页的开关与立即同步）。
+- 灵感上新：上游解析、定时同步与公开接口已移出编译树（可整域摘除的叶子域），前端 `services/api/inspiration-feed.ts`、`services/api/inspiration-catalog.ts`（合并去重）、`pages/admin/components/inspiration-feed-row.tsx`（功能开放页的开关与立即同步）按部署档位与功能开关控制显隐。
 
 ## 画布外观
 
@@ -416,3 +416,29 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 ### 参考素材发送方式
 
 `backend/internal/app/media_transport.go` 管理渠道策略的事务保存、配置继承和请求兼容校验；`provider_media_hydration.go` 按图片、视频、音频分别准备归属校验后的签名 URL 或 Base64。`web/src/pages/admin/components/media-transport-fields.tsx` 提供渠道默认及模型覆盖的共同设置控件。
+
+## 可插拔切面与部署档位
+
+- 计费切面：`backend/internal/billing/`（`billing.go` 切面接口与装配点、`noop.go` 无计费场景的空实现、`credit.go` 真实计费）；宿主装配点在 `app/service.go`，按是否存在计费订单逐次选实现。
+- 反向钩子：`backend/internal/hooks/domain_hooks.go` 定义核心到域的五个钩子接口与注册表（未注册即关闭态）；宿主适配器在 `app/domain_hook_adapters.go`，装配在 `app/service.go`。
+- 认证宿主：`app/auth_bridge.go` 的认证接口与默认实现（委托既有认证域），替换注入点 `app/service.go`。
+- 挂件显隐：`app/widget_registry.go` 从功能开关派生四个挂件的可见性，`handler/feature_availability.go` 在功能接口响应里带挂件投影；前端 `web/src/lib/widget-registry.ts` 与 `stores/use-user-store.ts` 读同一份投影。
+- 部署档位：`deploy/profiles/` 声明两个档位的模块开关，`backend/cmd/deploy-profile/` 生成编译期常量表 `app/modules_generated.go` 与前端 `web/src/lib/deploy-modules.generated.ts`；后端装配点读常量表（`handler/api.go` 按域分组注册、`app/service.go` 的 Worker 启动、`cmd/server/main.go` 的播种），前端 `web/src/lib/workspace-route-modules.ts` 与 `web/src/router.tsx` 按常量条件展开导入站点。
+- 架构门禁：`backend/internal/agent/architecture/`（`ast.go` 判据、`baseline.json` 域登记与豁免基线、`baseline_test.go` 断言）。
+- 叶子域移出记录：`backend/internal/_detached/README.md` 记录来源路径与回滚方式。
+
+## Dramagon Agent 运行时
+
+- 契约层：`backend/internal/agent/contract/`（`events.go` 事件种类与事件结构、`contract.go` 工具描述 / 会话句柄 / 代数栅栏 / 适配器接口）。
+- 适配层：`backend/internal/agent/dramagon/adapters/`（`registry.mjs` 带能力声明校验的注册表、`dsh.mjs` DSH 适配器与事件翻译表）；骨架 `backend/internal/agent/dramagon/runtime.mjs` 按适配器名解析并回灌事件。
+- 工具传输：`backend/internal/agent/dramagon/mcp-server.mjs`（标准输入输出协议，纯传输）；Go 侧白名单与执行桥在 `app/cloud_agent_tools_mcp.go`，执行仍走既有工具执行面。
+- DSH 部署档位：`deploy/dsh/profile-yingce/`（包声明与补丁配置，密钥与渠道经环境变量注入）。
+- 进程治理：`backend/internal/agent/dramagon/` 的 `process_identity*.go`（跨平台进程身份）、`supervisor.go` 与 `termination.go`（监督者与终止阶梯）、`output_sink.go`（有界输出与截断标记）。
+- 容器执行：`container_driver.go`（驱动接口、能力标志、封闭错误码）与 `container_docker.go`（命令行映射）。
+- 团队编排：`mailbox.go`（消息总线）与 `team.go`（角色与共享任务板）。
+- 团队成员执行：`backend/internal/agent/dramagon/team_run.go`（宿主编排一轮协作：manager 经 `Team.Assign` 把子任务派给每个 worker，成员各自独立执行、并行推进，收敛判据是任务板全部终态）。
+- 团队模式宿主编排：`backend/internal/app/cloud_agent_team.go`（团队 run 的调度分叉、成员执行复用既有 run 链路、按成员幂等键复用既有成员 run——进程重启后续跑不重复执行也不重复计费、父 run 的团队事件按编排事实去重）；团队成员受父 run 委派使用同一块画布，委派标识由服务端从父 run 推导（`app/cloud_agent.go`），画布独占判定据此放行被委派的成员（`backend/internal/repository/cloud_agent_canvas.go`），其余画布 run 的互斥语义不变。
+- 团队模式在画布上的呈现：`web/src/services/api/agent.ts`（任务级 `team` 成员清单与团队事件到团队状态的折叠）、`web/src/components/canvas/canvas-cloud-agent-panel.tsx` 与 `canvas-cloud-agent-panel-parts.tsx`（发起区的成员清单编辑面与成员/任务板视图）。成员上限与角色语义由后端裁决（系统设置里的团队成员上限，默认 8），前端不写死上限。
+- 策略层：`backend/internal/agent/dramagon/policy/policy.go`（上下文装配 / 验收 / 恢复三接口）。
+- 任务级运行配置：`backend/internal/agent/dramagon/task_config.go`（配置结构与校验）、`app/cloud_agent_run_config.go`（解析入口）、`app/cloud_agent_pi_request.go`（写入运行时请求）；前端 `web/src/services/api/agent.ts` 与 `web/src/components/canvas/canvas-cloud-agent-panel.tsx`。
+- 模型流量鉴权：`app/apikey_auth.go`（API Key 签发与校验）、`handler/auth.go` 的系统渠道代理凭据解析。

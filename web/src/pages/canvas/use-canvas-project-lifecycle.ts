@@ -29,7 +29,7 @@ import { useSyncProgressStore } from "@/stores/use-sync-progress-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData, ViewportTransform } from "@/types/canvas";
 import type { CanvasHistorySnapshot } from "./use-canvas-history";
-import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { trackSiteTrafficAction } from "@/lib/workspace-traffic";
 
 type UseCanvasProjectLifecycleOptions = {
     projectId: string;

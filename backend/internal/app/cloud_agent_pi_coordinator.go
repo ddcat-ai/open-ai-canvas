@@ -29,6 +29,12 @@ func (s *Service) startCloudAgentPi(userID, runID string) {
 		return
 	}
 
+	// 团队模式（票 01-13）：带任务级团队配置的 run 由宿主编排，不起单会话。
+	// 不带团队配置时这里什么都不做，行为与今天逐字一致。
+	if s.startCloudAgentTeamRun(userID, runID) {
+		return
+	}
+
 	s.piRunnerMu.Lock()
 	if s.piRunners == nil {
 		s.piRunners = make(map[string]context.CancelFunc)
@@ -197,6 +203,19 @@ func (s *Service) failPiRunner(runID, userID string, cause error) {
 			if decodeErr == nil {
 				state.LastError = cause.Error()
 				cloudAgentDropInterjections(runID, "本轮已结束："+truncateRunes(cause.Error(), 120), &state)
+				// 失败终态同样过 policy：验收写 verdict 事件，恢复规划写 recovery_plan 事件。
+				// 两者都只判断不执行；判定不可用时只记日志，绝不能因此丢掉失败检查点。
+				// 这两条写在 run_failed 之前：run_failed 必须仍是最后一条可操作的终态事件。
+				if verdict, verdictErr := s.cloudAgentAcceptRun(context.Background(), runID, "", &state, false, cause.Error()); verdictErr == nil {
+					state.event(runID, "verdict", cloudAgentVerdictPayload(verdict))
+				} else {
+					log.Printf("[Agent] acceptance unavailable run=%s: %v", runID, verdictErr)
+				}
+				if plan, planErr := s.cloudAgentPlanRecovery(context.Background(), userID, runID, cause, 1, cloudAgentStepBudgetExhausted(&state)); planErr == nil {
+					state.event(runID, "recovery_plan", cloudAgentRecoveryPayload(plan))
+				} else {
+					log.Printf("[Agent] recovery plan unavailable run=%s: %v", runID, planErr)
+				}
 				payload := map[string]any{"text": cause.Error()}
 				if agentModelErrorReason(cause) == agentModelFailureSubmission {
 					payload["reason"], payload["taskId"] = string(agentModelFailureSubmission), state.ActiveTaskID
@@ -216,6 +235,39 @@ func (s *Service) failPiRunner(runID, userID string, cause error) {
 			return
 		}
 	}
+}
+
+// cloudAgentRecordVerdict 给收尾路径补写验收结论。
+//
+// 形态与既有两处接线一致：cloudAgentAcceptRun 出结论，state.event(runID, "verdict", ...)
+// 把结论写回事件流——宿主只提供它有权威状态的证据，不替策略层下结论。
+//
+// 验收不可用时只记日志：收尾检查点照常落盘（绝不因为验收不可用把收尾变成失败），
+// 也不改写终态——终态由收尾路径自己决定。
+func (s *Service) cloudAgentRecordVerdict(runID string, state *cloudAgentRuntime, success bool, failure string) {
+	verdict, err := s.cloudAgentAcceptRun(context.Background(), runID, "", state, success, failure)
+	if err != nil {
+		log.Printf("[Agent] acceptance unavailable run=%s: %v", runID, err)
+		return
+	}
+	state.event(runID, "verdict", cloudAgentVerdictPayload(verdict))
+}
+
+// cloudAgentHasVerdictEvent 报告这轮是否已经写过验收结论。
+//
+// 收尾路径可能叠加（失败终态之后还有压缩收尾），判过的轮次不重复写结论：事件流里出现
+// 两条结论会让读者以为判了两次。只看已加载的窗口——结论总是写在收尾那一刻，落在最近
+// 的事件里。
+func cloudAgentHasVerdictEvent(state *cloudAgentRuntime) bool {
+	if state == nil {
+		return false
+	}
+	for _, event := range state.Events {
+		if event.Type == "verdict" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) stopCloudAgentPi(runID string) {
@@ -520,6 +572,12 @@ func (s *Service) completeCloudAgentPiRun(userID, runID string) error {
 			return fmt.Errorf("no assistant response, refusing to mark as completed")
 		}
 
+		// 收尾验收需要会话句柄：读得到就带上快照摘要，读不到按新会话处理（零值句柄）。
+		sessionJSONL := ""
+		if saved, sessionErr := s.repo.CloudAgentPiSession(userID, runID); sessionErr == nil && saved != nil {
+			sessionJSONL = saved.SessionJSONL
+		}
+
 		// 原子更新状态与成功记忆候选。
 		resumed := false
 		err = s.repo.MutateCloudAgent(userID, runID, run.Revision, func(current *model.CloudAgentExecution, txRepo *repository.Repository) error {
@@ -552,17 +610,50 @@ func (s *Service) completeCloudAgentPiRun(userID, runID string) error {
 				return cloudAgentSave(current, &state)
 			}
 
-			if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
+			// 必需工具在本 run 不可用时按「无契约」收尾：可用性判定与建 run 侧的
+			// cloudAgentActionContractForRun 同源（cloudAgentToolAllowed），修复前已落库或经
+			// 其它路径进来的 run 仍带着模型这一轮拿不到的工具，照旧判失败就是随机失败。
+			// 工具可用时两个闸原样严格：没调工具先催办，催办后仍无真实回执仍判失败。
+			requiredTool := state.Request.ActionContract.RequiredTool
+			requiredToolUnavailable := requiredTool != "" && !cloudAgentToolAllowed(state.Request, requiredTool)
+			if requiredToolUnavailable {
+				state.event(runID, "required_action_skipped", map[string]any{
+					"text":         "必需工具 " + requiredTool + " 在本轮不可用，按无契约收尾",
+					"reason":       "required_tool_unavailable",
+					"requiredTool": requiredTool,
+				})
+			}
+			if requiredTool != "" && !requiredToolUnavailable && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
 				state.RequiredActionNudged = true
 				state.PiResumePrompt = cloudAgentPiRequiredActionNudge(&state)
 				resumed = true
 				return cloudAgentSave(current, &state)
 			}
-			if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) {
+			if requiredTool != "" && !requiredToolUnavailable && !cloudAgentActionContractSatisfied(&state) {
 				current.Status = "failed"
 				current.FailureMessage = "用户要求的实际操作尚未完成，Agent 未获得真实成功回执"
+				s.cloudAgentRecordVerdict(runID, &state, false, current.FailureMessage)
 				state.event(runID, "run_failed", map[string]any{"text": current.FailureMessage, "reason": "required_action_not_completed"})
 				return cloudAgentSave(current, &state)
+			}
+
+			// 收尾必经 policy 验收：verdict 以事件写回，三态（accepted / needs_review /
+			// rejected）可从事件流区分。验收判 rejected（既不达标也不待确认）时本轮不标
+			// 完成，按验收理由写失败终态——理由可直接展示给用户。
+			//
+			// 验收不可用不是收尾失败：只记日志，收尾检查点照常落盘（本轮已经答完，不能因为
+			// 验收判定不可用把整轮判成失败），终态也不因此改写。
+			verdict, verdictErr := s.cloudAgentAcceptRun(context.Background(), runID, sessionJSONL, &state, true, "")
+			if verdictErr != nil {
+				log.Printf("[Agent] acceptance unavailable run=%s: %v", runID, verdictErr)
+			} else {
+				state.event(runID, "verdict", cloudAgentVerdictPayload(verdict))
+				if !verdict.Accepted && !verdict.NeedsReview {
+					current.Status = "failed"
+					current.FailureMessage = verdict.Reason
+					state.event(runID, "run_failed", map[string]any{"text": verdict.Reason, "reason": "acceptance_rejected"})
+					return cloudAgentSave(current, &state)
+				}
 			}
 
 			current.Status = "completed"

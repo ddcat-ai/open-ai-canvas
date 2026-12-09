@@ -170,6 +170,7 @@ cd web && bun run dev
 推送到 `main` 或任何会触发 CI 的分支前，必须在隔离工作区通过 CI「Quality checks」中与改动相关的检查；未通过不得推送，也不要推送后再看 CI 修。
 
 1. `git fetch` 后把本地提交 rebase 到最新的远端分支，再验证要推送的那组提交；工作区应干净（未提交改动会混进验证结果）。
+   **rebase 只适用于未推送的本地提交**：已经推送过的提交要改内容时，追加一条修正提交（本地 `reset --soft` 回到那条已推的提交、把修正作新提交、再快进推送），不要改写远端历史——改写已发布历史属拍板权第②类，要人点头。
 2. 在仓库根目录运行 `bun scripts/verify-before-push.mjs`。脚本按相对 `origin/main` 的改动挑选检查并行运行：
    - Web：改动文件格式（`check-changed-formatting.mjs`，与 CI 同口径）、`typecheck`、`lint`、`bun run test`（含 `pretest`）；改动路径含 `previs` 时加跑预演台 Chrome E2E。
    - 后端：`gofmt -l`、非 `internal/app` 包测试、`internal/app` 按 CI 方式分 4 片并行；装有 `golangci-lint` 时加跑 Agent 静态检查。

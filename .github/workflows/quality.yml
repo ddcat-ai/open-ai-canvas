@@ -77,18 +77,11 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
           cache: true
+      # node 供需要拉起内嵌 Dramagon runtime（exec node）的 Go 用例使用；
+      # runtime 只依赖 node: 内置模块，不需要 npm install。
       - uses: actions/setup-node@v4
         with:
           node-version: 22.19.0
-          cache: npm
-          cache-dependency-path: backend/agent-runtime/pi/package-lock.json
-      - name: Install Pi Agent runtime dependencies
-        working-directory: backend/agent-runtime/pi
-        run: npm ci --omit=dev --ignore-scripts
-      - name: Test Pi Agent runtime
-        if: matrix.shard == 'rest'
-        working-directory: backend/agent-runtime/pi
-        run: node --test *.test.mjs
       - name: Checkout Redis source for integration tests
         uses: actions/checkout@v4
         with:
@@ -114,6 +107,24 @@ jobs:
             echo "::error::Go files require gofmt. Run gofmt -w on the files listed above."
             exit 1
           fi
+      # 部署档位生成物入库且被前后端同时读：必须与 deploy/profiles/<档位>.json 逐字节一致。
+      # 比对基准取产物自己声明的档位名；提交态偏离 full 且未显式声明时也红。
+      - name: Verify deploy profile generated artifacts
+        if: matrix.shard == 'rest'
+        working-directory: ${{ github.workspace }}
+        run: node scripts/verify-deploy-profile-generated.mjs
+      # 门禁的门禁：判据脚本自己必须带环境门与真判红路径。
+      # 少了这两样，「判据从没真跑过」会被读成「判据通过」。
+      - name: Verify judge script gates
+        if: matrix.shard == 'rest'
+        working-directory: ${{ github.workspace }}
+        env:
+          JUDGE_GATES: "1"
+        run: node scripts/verify-judge-script-gates.mjs
+      # 逐模块的档位体积与域缺席矩阵：每个域单独关掉后，它的专属入口必须从产物清单消失。
+      # 判据 = 域专属入口残留数 = 0（脚本会真实改写生成产物并跑多次完整构建，结束时还原）。
+      # 逐模块的档位体积与域缺席矩阵另开 deploy-matrix job（见文件末尾）：
+      # 它要跑 10 次完整前端构建，放在后端分片里既拖慢分片又缺 bun（backend job 不装前端依赖）。
       - name: Verify offline installation and inspiration content updates
         if: matrix.shard == 'rest'
         working-directory: ${{ github.workspace }}
@@ -260,3 +271,34 @@ jobs:
         run: |
           google-chrome --version || chromium --version
           bun run test:previs:e2e
+
+  # 部署档位的逐模块矩阵：单独一个 job，因为它同时要 Go（跑档位生成器）和
+  # Bun + 前端依赖（量产物），而后端分片 job 与前端 job 各只有一半工具链。
+  #
+  # 判据（脚本内判红，不靠人看表）：
+  #   ① 每个域单独关掉后，它的专属入口不得残留在产物清单里（残留 > 0 → 档位闸失效）。
+  #   ② personal 档位（8 域全关）按所有域的残留之和判。
+  #   ③ 后端 moduleKeys 里新增的域必须有对应的 DOMAIN_RULES，否则该域根本没被判定（假绿）。
+  # 零贡献 key（关掉后产物零变化）只报 WARN 不判红：档位表是维护者的控制权。
+  deploy-matrix:
+    name: Deploy profile matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+          cache: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Measure deploy profile sizes per module
+        working-directory: ${{ github.workspace }}
+        env:
+          DEPLOY_E2E: "1"
+        run: node scripts/measure-deploy-profile-sizes.mjs

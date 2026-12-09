@@ -10,7 +10,7 @@ import { RouterProvider } from "react-router";
 
 import { AppProviders } from "@/components/layout/app-providers";
 import { router } from "@/router";
-import { installSiteTrafficCollector } from "@/services/site-traffic";
+import { installSiteTrafficCollector } from "@/lib/workspace-traffic";
 
 document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
 

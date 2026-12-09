@@ -30,7 +30,7 @@ writeFileSync(join(process.env.YINGCE_AGENT_RUN_DIR, "ready"), "private session"
 			result := make(chan error, 1)
 			go func() {
 				defer close(finished)
-				result <- Run(ctx, ProcessRequest{Model: map[string]any{"id": "m"}}, noopBridge())
+				result <- Run(ctx, ProcessRequest{Model: json.RawMessage(`{"id":"m"}`)}, noopBridge())
 			}()
 			t.Cleanup(func() { cancel(); <-finished })
 			if mode != "normal" {

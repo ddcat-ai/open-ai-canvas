@@ -13,7 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 123
+// 124 = 本分支的 agent_runtime_configs 迁移（主线 120~123 已被已发布迁移占用，见下）。
+const CurrentSchemaVersion int64 = 124
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -470,6 +471,9 @@ var schemaMigrations = []migration{
 	}},
 	{version: 122, name: "resource_objects", checksum: "sha256:resource-objects-v122", apply: migrateResourceObjects},
 	{version: 123, name: "canvas_transfer", checksum: "sha256:canvas-transfer-v123", apply: migrateCanvasTransfer},
+	{version: agentRuntimeConfigsMigrationVersion, name: agentRuntimeConfigsMigrationName, checksum: agentRuntimeConfigsMigrationChecksum, apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.AgentRuntimeConfig{})
+	}},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
@@ -1327,6 +1331,60 @@ func migrateSchemaV12(tx *gorm.DB) error {
 	return nil
 }
 
+// 本分支的 agent_runtime_configs 迁移在分支上占 120，与主线已发布的 120（drama_batch_pipeline）撞号。
+// 按「已发布一侧让位」的约定：主线 120~123 保持不动，本分支这条迁到 124，
+// 并用 normalizeAgentRuntimeConfigsMigration 归一已经按旧号记账的库（不让用户手工改库）。
+const (
+	agentRuntimeConfigsMigrationName           = "agent_runtime_configs"
+	agentRuntimeConfigsMigrationVersion  int64 = 124
+	agentRuntimeConfigsMigrationChecksum       = "sha256:agent-runtime-configs-v124-20261206"
+	// 旧身份：分支侧曾用 120 + v120 校验和记账，已按旧号记账的库靠它识别。
+	agentRuntimeConfigsLegacyVersion  int64 = 120
+	agentRuntimeConfigsLegacyChecksum       = "sha256:agent-runtime-configs-v120-20261206"
+)
+
+// normalizeAgentRuntimeConfigsMigration 把「按分支旧号（120）记账的 agent_runtime_configs」
+// 改写成新号（124）。只认完整的旧身份（名字 + 校验和都匹配）才改写，其余一律不动。
+// 已经有更晚的迁移记录时拒绝自动改写——那种库的主线迁移已经跑过，手工核对比自动猜安全。
+func normalizeAgentRuntimeConfigsMigration(tx *gorm.DB) error {
+	var legacy schemaMigration
+	if err := tx.First(&legacy, "version = ?", agentRuntimeConfigsLegacyVersion).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return fmt.Errorf("读取 agent 运行时配置迁移记录：%w", err)
+	}
+	if legacy.Name != agentRuntimeConfigsMigrationName || legacy.Checksum != agentRuntimeConfigsLegacyChecksum {
+		return nil
+	}
+
+	var later []schemaMigration
+	if err := tx.Where("version > ?", legacy.Version).Order("version asc").Find(&later).Error; err != nil {
+		return fmt.Errorf("读取 agent 运行时配置迁移后的记录：%w", err)
+	}
+	if len(later) > 0 {
+		return fmt.Errorf("数据库迁移 %d 记录为分支侧的 agent 运行时配置迁移，但已存在后续迁移记录 %d；拒绝自动改写迁移账本", legacy.Version, later[0].Version)
+	}
+	if !tx.Migrator().HasTable(&model.AgentRuntimeConfig{}) {
+		return fmt.Errorf("数据库迁移 %d 记录为分支侧的 agent 运行时配置迁移，但表不完整；请从备份恢复后再升级", legacy.Version)
+	}
+
+	result := tx.Model(&schemaMigration{}).
+		Where("version = ? AND name = ? AND checksum = ?", legacy.Version, legacy.Name, legacy.Checksum).
+		Updates(map[string]any{
+			"version":  agentRuntimeConfigsMigrationVersion,
+			"name":     agentRuntimeConfigsMigrationName,
+			"checksum": agentRuntimeConfigsMigrationChecksum,
+		})
+	if result.Error != nil {
+		return fmt.Errorf("归一化分支侧 agent 运行时配置迁移记录：%w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("归一化分支侧 agent 运行时配置迁移记录影响 %d 行，拒绝继续启动", result.RowsAffected)
+	}
+	return nil
+}
+
 func normalizeLegacyWorkbenchMigration(tx *gorm.DB) error {
 	var legacy schemaMigration
 	if err := tx.First(&legacy, "version = ?", 51).Error; err != nil {
@@ -1400,6 +1458,9 @@ func MigrateSchema(db *gorm.DB) error {
 			return err
 		}
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
+			return err
+		}
+		if err := normalizeAgentRuntimeConfigsMigration(tx); err != nil {
 			return err
 		}
 		plan, err := migrationsForDatabase(tx)

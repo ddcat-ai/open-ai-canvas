@@ -139,6 +139,8 @@ jobs:
             BUILD_VERSION=${{ needs.prepare.outputs.version }}
             BUILD_COMMIT=${{ github.sha }}
             BUILD_TIME=${{ needs.prepare.outputs.build_time }}
+            # 发布链路固定构建 full 档位：档位不随环境变量漂移，要出别的档位必须显式改这一行。
+            CANVAS_DEPLOY_PROFILE=full
           tags: ${{ env.IMAGE }}:sha-${{ github.sha }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}

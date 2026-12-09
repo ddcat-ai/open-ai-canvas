@@ -1,18 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Avatar, Button, Form, Input, Skeleton } from "antd";
 import { BadgeCheck, BarChart3, Crop, ImagePlus, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, lazy, Suspense, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { UserAvatar } from "@/components/layout/user-avatar";
-import { PersonalSpaceCreditOverview } from "@/components/layout/team-space-directory";
 import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { ImageCropDialog, type ImageCropRect } from "@/components/image-crop-dialog";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Callout } from "@/components/ui/product/callout";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { DEFAULT_USER_AVATARS } from "@/lib/default-user-avatars";
+import { deployModuleEnabled } from "@/lib/deploy-modules";
+import { loadTeamSpaceDirectory } from "@/lib/space-domain";
 import { cropProfileAvatar } from "@/services/profile-avatar";
 import { loadProfileSession } from "@/services/profile-session";
 import { applyUserSession } from "@/lib/user-session";
@@ -25,6 +26,10 @@ import { Switch } from "@/components/ui/base/switch";
 import { useUserStore } from "@/stores/use-user-store";
 import { profileAvatarError, profilePasswordError, profileReauthReady, profileSecondsRemaining } from "./profile-validation";
 import "./profile-pane.css";
+
+// 「我的空间积分」属团队域：核心侧的入口在 @/lib/space-domain（那里才有档位常量，
+// 动态 import 必须待在带档位常量的文件里，摇树才删得掉）。域关闭时这一块随域一起消失。
+const PersonalSpaceCreditOverview = lazy(() => loadTeamSpaceDirectory().then((module) => ({ default: module.PersonalSpaceCreditOverview })));
 
 type PasswordFields = { currentPassword: string; newPassword: string; confirmPassword: string };
 type EmailFields = { currentPassword: string; email: string; emailCode: string };
@@ -329,7 +334,11 @@ export function ProfilePane() {
                         </div>
                     </section>
 
-                    <PersonalSpaceCreditOverview />
+                    {deployModuleEnabled("teams") ? (
+                        <Suspense fallback={null}>
+                            <PersonalSpaceCreditOverview />
+                        </Suspense>
+                    ) : null}
 
                     {profile.wechatEnabled || profile.wechatBound ? (
                         <Callout

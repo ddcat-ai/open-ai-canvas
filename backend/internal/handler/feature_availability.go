@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 
+	"yingce/backend/internal/app"
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -42,7 +43,7 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"features": setting})
+		ok(c, gin.H{"features": setting, "widgets": app.ProjectWidgets(setting.FeatureAvailability)})
 	})
 
 	r.GET("/admin/settings/features", func(c *gin.Context) {
@@ -56,7 +57,9 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"features": setting})
+		// widgets 投影与 /features 同源：管理台改完开关，前台拿到的挂件显隐必须跟着变，
+		// 否则只带 features 的响应会把前台的 widgets 留在旧值（实测：任务中心入口关不掉）。
+		ok(c, gin.H{"features": setting, "widgets": app.ProjectWidgets(setting.FeatureAvailability)})
 	})
 
 	r.PATCH("/admin/settings/features", func(c *gin.Context) {
@@ -81,7 +84,7 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"features": setting})
+		ok(c, gin.H{"features": setting, "widgets": app.ProjectWidgets(setting.FeatureAvailability)})
 	})
 }
 

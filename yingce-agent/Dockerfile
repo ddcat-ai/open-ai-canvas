@@ -2,6 +2,10 @@
 
 FROM node:22.19-alpine
 
+# 本镜像不装配部署档位（档位只影响前端产物与后端常量表），声明它只为让
+# CI 的共享 build-args 块不触发「未声明 build-arg」告警。
+ARG CANVAS_DEPLOY_PROFILE=full
+
 RUN apk add --no-cache ca-certificates wget \
     && addgroup -S app \
     && adduser -S app -G app

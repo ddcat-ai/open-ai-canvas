@@ -738,6 +738,11 @@ func (s *Service) finishCloudAgentPiModelStep(userID, runID, taskID, text string
 			}
 			if text != "" {
 				fresh.event(runID, "assistant_message", map[string]any{"messageId": taskID, "text": text})
+				// 模型步自己产出了助手回复，助手回复计数由权威来源累加：桥模式下运行时
+				// 不再发布 message_end（否则前端按不同 messageId 渲染两个相同气泡），
+				// 只靠 handleMessageEnd 计数会让 completeCloudAgentPiRun 以
+				// 「no assistant response」拒绝收尾。压缩摘要步的 text 为空，不计数。
+				fresh.PiAssistantResponses++
 			}
 			if len(callBatches) > 0 {
 				if len(calls) > 0 {
@@ -798,6 +803,11 @@ func (s *Service) finishCloudAgentPiModelStepWithInvalidCalls(userID, runID, tas
 			fresh.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(valid)
 			if text != "" {
 				fresh.event(runID, "assistant_message", map[string]any{"messageId": taskID, "text": text})
+				// 模型步自己产出了助手回复，助手回复计数由权威来源累加：桥模式下运行时
+				// 不再发布 message_end（否则前端按不同 messageId 渲染两个相同气泡），
+				// 只靠 handleMessageEnd 计数会让 completeCloudAgentPiRun 以
+				// 「no assistant response」拒绝收尾。压缩摘要步的 text 为空，不计数。
+				fresh.PiAssistantResponses++
 			}
 			message := map[string]any{"role": "assistant", "content": text, "tool_calls": calls}
 			canonicalAssistantReasoning(message, reasoning.Text, reasoning.Wire, reasoning.Blocks)

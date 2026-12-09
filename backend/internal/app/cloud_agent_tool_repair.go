@@ -64,13 +64,19 @@ func cloudAgentTrackToolRepair(runID string, state *cloudAgentRuntime, call clou
 	return exhausted
 }
 
-func cloudAgentRecordToolResult(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, result any, err error) {
+// cloudAgentRecordToolResult 记录一次工具调用的结果。纠偏预算耗尽时它同时把 run 写成失败终态，
+// 这条终态路径也要有验收结论：结论以事件写回，形态与完成 / 失败两处一致。
+// 收口成方法（不是包级函数）是因为验收结论由 policy 给出，宿主得有 service 句柄才能问它。
+func (s *Service) cloudAgentRecordToolResult(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, result any, err error) {
 	if !cloudAgentToolResult(run.ID, state, call, result, err) {
 		return
 	}
 	run.Status = "failed"
 	run.FailureMessage = truncateRunes(fmt.Sprintf("自动纠正已尝试 %d 次，仍未完成：%s", cloudAgentToolAttemptLimit, cloudAgentSafeToolError(err)), 1000)
 	cloudAgentDropInterjections(run.ID, "本轮已结束："+truncateRunes(run.FailureMessage, 120), state)
+	if !cloudAgentHasVerdictEvent(state) {
+		s.cloudAgentRecordVerdict(run.ID, state, false, run.FailureMessage)
+	}
 	state.event(run.ID, "run_failed", map[string]any{
 		"text": run.FailureMessage, "reason": "tool_retry_exhausted", "toolName": call.Function.Name,
 		"callId": call.ID, "attempts": cloudAgentToolAttemptLimit, "severity": "error", "terminal": true,

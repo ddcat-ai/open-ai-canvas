@@ -906,9 +906,6 @@ export function releaseDramaMedia(projectId: string, target: "assets" | "episode
 
 // ===== 精修画布 =====
 
-/** 服务端稳定原因：预算已用完（含画布精修）、采用时剧情段刚被修改，以及删除生成过视频的集需要输入确认。 */
-export const DRAMA_ERROR_REASON = { budgetExhausted: "drama_budget_exhausted", segmentChanged: "drama_segment_changed", episodeConfirmRequired: "drama_episode_confirm_required" } as const;
-
 export type DramaTakeKind = "cast" | "video" | "final";
 /** pipeline 流水线生成；upload 制作台上传；canvas 从精修画布采用。 */
 export type DramaTakeSource = "pipeline" | "upload" | "canvas";

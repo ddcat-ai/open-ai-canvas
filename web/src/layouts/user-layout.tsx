@@ -10,12 +10,17 @@ import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { workspaceAgentPage } from "@/lib/agent-page-context";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { TeamInvitationCenter } from "@/components/layout/team-invitation-center";
-import { TeamSpaceDirectoryHost } from "@/components/layout/team-space-directory";
 import { AgentPageActivity } from "@/components/layout/agent-page-activity";
 import { getFeatureAvailability } from "@/services/api/auth";
+import { deployModuleEnabled } from "@/lib/deploy-modules";
+import { loadTeamInvitationCenter, loadTeamSpaceDirectory } from "@/lib/space-domain";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
+
+// 团队域的宿主组件按档位装载：核心侧的入口在 @/lib/space-domain（那里才有档位常量，
+// 动态 import 必须待在带档位常量的文件里，摇树才删得掉）。团队域没装载时入口随域一起消失。
+const TeamSpaceDirectoryHost = lazy(() => loadTeamSpaceDirectory().then((module) => ({ default: module.TeamSpaceDirectoryHost })));
+const TeamInvitationCenter = lazy(() => loadTeamInvitationCenter().then((module) => ({ default: module.TeamInvitationCenter })));
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
 // 平台唯一的 Agent 面板按需加载，不拖慢首屏；画布编辑器只发布画布上下文，不再自己渲染面板。
@@ -53,12 +58,15 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         const refresh = async () => {
             if (document.visibilityState !== "visible") return;
             try {
-                const { features } = await getFeatureAvailability();
-                if (active && useUserStore.getState().user?.id === userId) useUserStore.getState().setFeatures(features);
+                const { features, widgets } = await getFeatureAvailability();
+                if (active && useUserStore.getState().user?.id === userId) useUserStore.getState().setFeatures(features, widgets);
             } catch (error) {
                 if (active) console.warn("工作台功能开放状态刷新失败", error);
             }
         };
+        // 挂载时也刷一次：只在 visibilitychange 上刷的话，**页面刷新 / 新开标签页**
+        // 会继续用 localforage 里的旧值（实测：关掉「任务中心」后刷新页面，任务入口仍在）。
+        void refresh();
         document.addEventListener("visibilitychange", refresh);
         return () => {
             active = false;
@@ -121,11 +129,11 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             )}
             {globalAgent}
             {userId ? <AgentPageActivity /> : null}
-            {!adminWorkspace && userId && teamsEnabled ? (
-                <>
+            {!adminWorkspace && userId && teamsEnabled && deployModuleEnabled("teams") ? (
+                <Suspense fallback={null}>
                     <TeamSpaceDirectoryHost key={`directory:${userId}`} userId={userId} />
                     <TeamInvitationCenter key={userId} />
-                </>
+                </Suspense>
             ) : null}
         </ConfigProvider>
     );
