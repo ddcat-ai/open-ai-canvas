@@ -2,14 +2,203 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"yingce/backend/internal/model"
 )
+
+func TestDatabaseBackupStorageFreezesCredentialsAndRestrictsKeys(t *testing.T) {
+	svc, _, _ := newDatabaseBackupTestService(t)
+	ctx := context.Background()
+	first := ossSettingValue{Enabled: true, Provider: s3Provider, Endpoint: "https://s3.example.com", Region: "us-east-1", Bucket: "original", PathPrefix: "prefix", AccessKeyID: "id", AccessKeySecret: "first-secret", CDNBaseURL: "https://cdn.example.com"}
+	a, err := svc.freezeDatabaseBackupLocation(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.Bucket, second.AccessKeySecret = "replacement", "second-secret"
+	b, err := svc.freezeDatabaseBackupLocation(ctx, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID == b.ID || a.Scope != "backup" || strings.Contains(a.ValueJSON, "first-secret") {
+		t.Fatal("backup target was mutable or exposed credentials")
+	}
+	old, err := svc.databaseBackupLocation(ctx, a.ID)
+	if err != nil || old.Bucket != "original" || old.AccessKeySecret != "first-secret" || old.CDNBaseURL != "" {
+		t.Fatalf("snapshot lost: %v", err)
+	}
+	if validDatabaseBackupObject(old, "prefix/assets/user-image.png") || validDatabaseBackupObject(old, "prefix/.yingce-database-backups/../file.zip.age") || !validDatabaseBackupObject(old, "prefix/.yingce-database-backups/test-id.zip.age") {
+		t.Fatal("backup namespace guard failed")
+	}
+	a.Scope = "platform"
+	if err := svc.repo.SaveStorageLocation(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.databaseBackupLocation(ctx, a.ID); err == nil {
+		t.Fatal("ordinary resource storage accepted as backup snapshot")
+	}
+}
+
+func TestDatabaseBackupManualJobUsesPlatformDestinationAtQueueTime(t *testing.T) {
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	svc, _, admin := newDatabaseBackupTestService(t)
+	initializeBackupTestKey(t, svc, admin)
+	var uploadedSize atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/original/prefix/.yingce-database-backups/") {
+			t.Errorf("unexpected destination: %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.Method {
+		case http.MethodPut:
+			size, err := io.Copy(io.Discard, r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			uploadedSize.Store(size)
+		case http.MethodGet:
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", uploadedSize.Load()))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte{0})
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+	value := ossSettingValue{Enabled: true, Provider: s3Provider, Endpoint: server.URL, Region: "us-east-1", Bucket: "original", PathPrefix: "prefix", AccessKeyID: "id", AccessKeySecret: "secret"}
+	saveSetting := func(key string, value any) {
+		t.Helper()
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: key, ValueJSON: string(encoded)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveSetting(ossSettingKey, value)
+	settings := defaultDatabaseBackupSettings()
+	settings.Anchor = time.Now().UTC()
+	settings.Storage.Mode = "platform"
+	saveSetting(databaseBackupSettingKey, settings)
+	job, err := svc.StartDatabaseBackup(context.Background(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.Bucket = "replacement"
+	saveSetting(ossSettingKey, value)
+	if err := svc.runDatabaseBackupTick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := svc.repo.DatabaseBackup(job.ID)
+	if err != nil || finished.Status != "succeeded" || !finished.RemoteAvailable || finished.StorageLocationID != job.StorageLocationID || uploadedSize.Load() == 0 {
+		t.Fatalf("backup did not use the queued destination: %+v, %v", finished, err)
+	}
+}
+
+func TestDatabaseBackupUploadAndDownloadUseFrozenOrigin(t *testing.T) {
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	svc, _, _ := newDatabaseBackupTestService(t)
+	payload := []byte("encrypted-backup-fixture")
+	wrongSize := false
+	deleted := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bucket/prefix/.yingce-database-backups/test-id.zip.age" {
+			t.Errorf("unexpected target %s", r.URL.Path)
+		}
+		switch r.Method {
+		case http.MethodPut:
+			data, _ := io.ReadAll(r.Body)
+			if !bytes.Equal(data, payload) {
+				t.Error("upload changed payload")
+			}
+			w.Header().Set("ETag", `"fixture"`)
+		case http.MethodGet:
+			if r.Header.Get("Range") != "" {
+				size := len(payload)
+				if wrongSize {
+					size++
+				}
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", size))
+				w.WriteHeader(206)
+				_, _ = w.Write(payload[:1])
+			} else {
+				_, _ = w.Write(payload)
+			}
+		case http.MethodDelete:
+			deleted = true
+			w.WriteHeader(204)
+		}
+	}))
+	defer server.Close()
+	location, err := svc.freezeDatabaseBackupLocation(context.Background(), ossSettingValue{Enabled: true, Provider: s3Provider, Endpoint: server.URL, Region: "us-east-1", Bucket: "bucket", PathPrefix: "prefix", AccessKeyID: "id", AccessKeySecret: "secret", CDNBaseURL: "https://unused.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filename := filepath.Join(t.TempDir(), "test-id.zip.age")
+	if err := os.WriteFile(filename, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := "prefix/.yingce-database-backups/test-id.zip.age"
+	if err := svc.uploadDatabaseBackup(context.Background(), location.ID, key, filename, 100); err != nil {
+		t.Fatal(err)
+	}
+	reader, size, err := svc.downloadDatabaseBackupObject(context.Background(), location.ID, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(reader)
+	reader.Close()
+	if err != nil || size != int64(len(payload)) || !bytes.Equal(data, payload) {
+		t.Fatal("download mismatch")
+	}
+	wrongSize = true
+	if err := svc.uploadDatabaseBackup(context.Background(), location.ID, key, filename, 100); err == nil {
+		t.Fatal("wrong remote size accepted")
+	}
+	if err := svc.deleteDatabaseBackupObject(context.Background(), location.ID, "prefix/assets/other"); err == nil || deleted {
+		t.Fatal("unmanaged object deletion attempted")
+	}
+	if err := svc.deleteDatabaseBackupObject(context.Background(), location.ID, key); err != nil || !deleted {
+		t.Fatalf("managed delete failed: %v", err)
+	}
+	_, err = svc.prepareDatabaseBackupStorage(context.Background(), &model.User{Role: model.UserRoleUser}, BackupStorageRequest{Mode: "local"}, BackupStorageConfig{})
+	if err == nil {
+		t.Fatal("non-admin changed backup storage")
+	}
+}
+
+func TestDatabaseBackupRateReaderPreservesSeekAndCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	reader := &backupRateReader{source: bytes.NewReader([]byte("abcdef")), ctx: ctx, bytesPerSecond: 1024}
+	var seeker io.ReadSeeker = reader
+	if _, err := seeker.Seek(2, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2)
+	if n, err := seeker.Read(buf); err != nil || n != 2 || string(buf) != "cd" {
+		t.Fatal("seekable stream failed")
+	}
+	cancel()
+	if _, err := reader.Read(buf); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel ignored: %v", err)
+	}
+}
 
 func TestS3ObjectOperationsUsePathStyleSessionTokenAndNoManagedHeaders(t *testing.T) {
 	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
