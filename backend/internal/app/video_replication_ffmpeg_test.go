@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -50,6 +52,20 @@ func makeReplicationClip(t *testing.T, ffmpegBin, path string, segments int, seg
 	args = append(args, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", path)
 	if out, err := exec.Command(ffmpegBin, args...).CombinedOutput(); err != nil {
 		t.Fatalf("generate clip: %v %s", err, out)
+	}
+}
+
+func TestVideoReplicationFrameReview(t *testing.T) {
+	bin := requireVideoReplicationFFmpeg(t)
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "source.mp4"), filepath.Join(dir, "result.mp4")
+	makeReplicationClip(t, bin, a, 2, 1, false)
+	makeReplicationClip(t, bin, b, 1, 2, false)
+	for _, tc := range []struct{ path, status string }{{a, "warn"}, {b, "review"}} {
+		check, err := compareVideoReplicationFrames(context.Background(), bin, a, tc.path, 0, 2000, 2000)
+		if err != nil || check.Status != tc.status {
+			t.Fatalf("frame check = %v, %v", check, err)
+		}
 	}
 }
 
@@ -183,6 +199,117 @@ func TestVideoReplicationComposeRendersRealTimeline(t *testing.T) {
 		return ids, missing
 	}(); strings.Join(missing, ",") != "2,3" {
 		t.Fatalf("missing shots = %v", missing)
+	}
+}
+
+func TestViralCaptionCuesEnterTimelineAndBurnAsASS(t *testing.T) {
+	captions := &ViralCaptionPlan{Style: "editorial", Cues: []ViralCaptionCue{
+		{StartMs: 500, EndMs: 1800, Text: "先看瓶身"},
+		{StartMs: 3900, EndMs: 5200, Text: "超出成片的尾句"},
+	}}
+	storyboard := VideoReplicationStoryboard{ViralCaptions: captions}
+	runs := []model.VideoReplicationShotRun{{ID: "run", ShotID: videoReplicationNativeShotID, Status: model.VideoReplicationRunSucceeded, OutputResourceID: "video", Selected: true}}
+	timeline, _, missing := buildVideoReplicationTimeline(storyboard, VideoReplicationParameters{Ratio: "9:16", Resolution: "720p"}, &VideoReplicationPlan{Strategy: VideoReplicationStrategyNative, AudioMode: videoReplicationAudioNative, TargetSeconds: 5}, runs, func(string) int64 { return 5000 })
+	if len(missing) != 0 || timeline.BurnSubtitleStyle != "editorial" {
+		t.Fatalf("caption setup missing=%v style=%q", missing, timeline.BurnSubtitleStyle)
+	}
+	var subtitleClips []renderClip
+	for _, clip := range timeline.Clips {
+		if clip.Kind == "subtitle" {
+			subtitleClips = append(subtitleClips, clip)
+		}
+	}
+	if len(subtitleClips) != 2 || subtitleClips[0].StartMs != 500 || subtitleClips[0].DurationMs != 1300 || subtitleClips[1].DurationMs != 1100 {
+		t.Fatalf("caption clips = %+v", subtitleClips)
+	}
+	plan := buildRenderPlan(timeline)
+	if !strings.Contains(plan.SubtitleSRT, "先看瓶身") || !strings.Contains(plan.SubtitleSRT, "超出成片的尾句") {
+		t.Fatalf("subtitle cues should remain available to render: %s", plan.SubtitleSRT)
+	}
+	plan.SubtitleASSPath = "viral-captions.ass"
+	if args := strings.Join(buildRenderFFmpegArgs(plan, "output.mp4"), " "); !strings.Contains(args, "ass=filename='viral-captions.ass'") {
+		t.Fatalf("FFmpeg command does not burn ASS captions: %s", args)
+	}
+	if _, err := viralCaptionASS(captions, 720, 1280); err != nil {
+		t.Skipf("CJK font is not installed in this test environment: %v", err)
+	}
+}
+
+func TestViralCaptionRealASSRender(t *testing.T) {
+	ffmpegBin := requireVideoReplicationFFmpeg(t)
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.mp4")
+	makeReplicationClip(t, ffmpegBin, source, 1, 2, true)
+	frames := map[string][]byte{}
+	for _, font := range []string{"sans", "serif"} {
+		t.Run(font, func(t *testing.T) {
+			if err := requireCaptionRenderer(context.Background(), font, "clean"); err != nil {
+				t.Skipf("ASS renderer or selected CJK font unavailable: %v", err)
+			}
+			captions := &ViralCaptionPlan{Style: "clean", Font: font, Cues: []ViralCaptionCue{{StartMs: 500, EndMs: 1500, Text: "真实中文字幕"}}}
+			ass, err := viralCaptionASS(captions, 360, 640)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assName := "captions-" + font + ".ass"
+			if err := os.WriteFile(filepath.Join(dir, assName), []byte(ass), 0600); err != nil {
+				t.Fatal(err)
+			}
+			plan := buildRenderPlan(renderTestProject("resource:source"))
+			plan.Width, plan.Height, plan.SubtitleASSPath = 360, 640, assName
+			plan.Segments[0].Source = &renderSource{ResourceID: "source", Clip: plan.Segments[0].Clip, Path: source, Ext: ".mp4", HasAudio: true, Width: 360, Height: 640}
+			output := filepath.Join(dir, "captioned-"+font+".mp4")
+			cmd := exec.Command(ffmpegBin, buildRenderFFmpegArgs(plan, output)...)
+			cmd.Dir = dir
+			if raw, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("ASS render failed: %v\n%s", err, raw)
+			}
+			probe, err := probeVideoReplicationFile(context.Background(), output)
+			if err != nil || !probe.HasAudio || probe.Width != 360 || probe.Height != 640 || probe.DurationMs < 1900 || probe.DurationMs > 2100 {
+				t.Fatalf("render changed video/audio contract: %+v err=%v", probe, err)
+			}
+			whitePixels := func(at string) ([]byte, int) {
+				t.Helper()
+				raw, err := exec.Command(ffmpegBin, "-hide_banner", "-loglevel", "error", "-ss", at, "-i", output, "-frames:v", "1", "-an", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1").Output()
+				if err != nil || len(raw) != 360*640*3 {
+					t.Fatalf("decode frame at %s: bytes=%d err=%v", at, len(raw), err)
+				}
+				white := 0
+				for i := 0; i < len(raw); i += 3 {
+					if raw[i] > 180 && raw[i+1] > 180 && raw[i+2] > 180 {
+						white++
+					}
+				}
+				return raw, white
+			}
+			if _, white := whitePixels("0.20"); white != 0 {
+				t.Fatalf("captions appeared before cue: %d white pixels", white)
+			}
+			frame, white := whitePixels("1.00")
+			if white < 100 {
+				t.Fatalf("CJK captions were not burned into the frame: %d white pixels", white)
+			}
+			frames[font] = frame
+			if _, white := whitePixels("1.80"); white != 0 {
+				t.Fatalf("captions remained after cue: %d white pixels", white)
+			}
+			pcm, err := exec.Command(ffmpegBin, "-hide_banner", "-loglevel", "error", "-i", output, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1").Output()
+			if err != nil {
+				t.Fatalf("decode output audio: %v", err)
+			}
+			peak := 0
+			for i := 0; i+1 < len(pcm); i += 2 {
+				sample := int(int16(binary.LittleEndian.Uint16(pcm[i : i+2])))
+				peak = max(peak, sample, -sample)
+			}
+			if peak < 1000 {
+				t.Fatalf("caption render muted source audio: peak=%d", peak)
+			}
+			t.Logf("font=%s captionPixels=%d audioPeak=%d durationMs=%d", font, white, peak, probe.DurationMs)
+		})
+	}
+	if len(frames) == 2 && bytes.Equal(frames["sans"], frames["serif"]) {
+		t.Fatal("sans and serif produced identical glyphs; selected font was not applied")
 	}
 }
 

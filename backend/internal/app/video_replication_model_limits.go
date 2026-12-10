@@ -24,27 +24,56 @@ func (s *Service) applyVideoReplicationModelLimits(userID string, params *VideoR
 	if err != nil {
 		return false
 	}
-	profile := s.videoReplicationModelProfile(provider)
+	profile := s.viralVideoProfile(provider)
 	if profile == nil {
 		return false
 	}
+	applyVideoReplicationProfile(params, profile, provider.InterfaceType, provider.Model)
+	return true
+}
+
+// The total is a route constraint, not a universal Seedance image limit.
+func videoModelReferenceTotalLimit(protocol, modelKey string) int {
+	if protocol == "lec-video" && modelKey == "lec-jw-seedance-2-0-fast" {
+		return 9
+	}
+	return 0
+}
+
+func applyVideoReplicationProfile(params *VideoReplicationParameters, profile *VideoCapabilityConfig, protocol, modelKey string) {
+	params.MaxReferenceTotal = videoModelReferenceTotalLimit(protocol, modelKey)
+	params.ShotSeconds = viralVideoSeconds(profile)
+	if !videoRatioAllowed(profile.Ratios, params.Ratio) {
+		params.Ratio = profile.DefaultRatio
+	}
+	if len(profile.Resolutions) > 0 && videoResolutionNameRequest(profile, params.Resolution) == "" {
+		params.Resolution = profile.DefaultResolution
+	}
+	if !profile.GenerateAudio.Supported {
+		params.GenerateAudio = profile.GenerateAudio.Default
+	}
 	refs := profile.References
 	params.ReferenceDurationBudgetMode = refs.DurationBudgetMode
-	if params.ReferenceMode == "reference" && refs.MaxImages > 0 {
+	if params.ReferenceMode == "reference" {
 		params.MaxReferenceImages = min(refs.MaxImages, videoReplicationParamSanityMax)
+		if params.ReplaceMode != "" && !params.Dance && (refs.MaxImages < 1 || !containsString(profile.Operations, "reference_to_video")) {
+			if refs.MaxImages < 1 {
+				params.ReferenceMode = "none"
+			} else {
+				params.ReferenceMode = "first_frame"
+			}
+		}
 	}
 	if params.MaxReferenceVideos > 0 {
 		params.MaxReferenceVideos = min(refs.MaxVideos, videoReplicationParamSanityMax)
-		if refs.MaxVideoDuration > 0 {
-			params.MaxReferenceVideoSeconds = refs.MaxVideoDuration
-		}
+		params.MaxReferenceVideoSeconds = refs.MaxVideoDuration
+		params.MaxReferenceOutputSeconds = max(0, refs.MaxVideoOutputTotal)
 	}
 	if params.ReferenceMode == "reference" {
 		params.MaxReferenceAudios = min(refs.MaxAudios, videoReplicationParamSanityMax)
 		params.MaxReferenceAudioSeconds = refs.MaxAudioDuration
 	}
 	params.PromptMaxChars = refs.PromptMaxChars
-	return true
 }
 
 // videoReplicationElementLimit 是元素替换清单最多几条：模型每段能收的参考图减去替换目标（商品 / 人物……各至少一张），
@@ -105,6 +134,39 @@ func videoReplicationVoiceBudgetMs(params VideoReplicationParameters, clipSecond
 		return -1
 	}
 	return max(0, int64(limit-clipSeconds)*1000-300)
+}
+
+// videoReplicationVoiceReserveSeconds 是原片编辑时给上传音色让出的参考时长（每段音色约 2 秒，合计至少 5 秒）。
+// 不带音色、不是原片编辑或模型没声明参考视频时长时为 0。
+func videoReplicationVoiceReserveSeconds(params VideoReplicationParameters, voiceCount int) int {
+	if params.ReferenceDurationBudgetMode == "independent" || voiceCount <= 0 || !videoReplicationEditMode(params) || params.MaxReferenceVideoSeconds <= 0 {
+		return 0
+	}
+	return max(5, (voiceCount*2000+300+999)/1000)
+}
+
+// videoReplicationClipSeconds 是本段作为参考视频发给模型的原片片段最长多少秒。
+// 分段只按模型单次最长生成时长决定（用户规则：模型能出 30 秒，≤30 秒就一段直出）；参考视频时长上限和音色预留
+// 只缩短发过去的原片片段（取本段开头），不再因此多切段。
+func videoReplicationClipSeconds(params VideoReplicationParameters, segmentSeconds, voiceCount int) int {
+	clip := segmentSeconds
+	if params.MaxReferenceVideoSeconds > 0 {
+		clip = min(clip, params.MaxReferenceVideoSeconds-videoReplicationVoiceReserveSeconds(params, voiceCount))
+	}
+	if params.MaxReferenceOutputSeconds > 0 && videoReplicationEditMode(params) {
+		clip = min(clip, params.MaxReferenceOutputSeconds-segmentSeconds)
+	}
+	return max(0, clip)
+}
+
+// videoReplicationSegmentMaxSeconds 是本项目单段最长秒数：模型单次最长生成时长；模型有「参考视频 + 输出」合计上限且要发原片时，
+// 单段不超过合计上限的一半（如 Lec Wan 3.0 合计 30 秒 → 单段 15 秒，每段都能带完整原片），宁可拆段也不缩短原片参考。
+func videoReplicationSegmentMaxSeconds(params VideoReplicationParameters, fallback int) int {
+	seconds := videoReplicationModelMaxSeconds(params.ShotSeconds, fallback)
+	if params.MaxReferenceOutputSeconds > 0 && videoReplicationEditMode(params) {
+		seconds = min(seconds, max(videoReplicationModelMinSeconds(params.ShotSeconds), params.MaxReferenceOutputSeconds/2))
+	}
+	return videoReplicationAutoSegmentSeconds(seconds, params.ShotSeconds)
 }
 
 func videoReplicationVoiceSegmentSeconds(params VideoReplicationParameters, voiceCount int) int {

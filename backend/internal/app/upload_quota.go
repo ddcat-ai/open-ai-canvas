@@ -28,13 +28,40 @@ func (s *Service) reserveChunkedUploadQuota(userID string, size int64) (string, 
 	return s.reserveUserUploadQuota(userID, size)
 }
 
+// UploadPurposeTemplateVideo 标记模版成片视频的分片上传。
+const UploadPurposeReplicationVideo = "replication-video"
+const UploadPurposeTemplateVideo = "template-video"
+
+// TemplateVideoUploadMB 是模版成片视频的单文件上限：10 分钟以上的成片常超过普通资源上限，
+// 仍受账号日上传量和存储容量约束。
+const TemplateVideoUploadMB int64 = 2048
+
 func (s *Service) ReserveChunkUploadSession(userID, id string, size int64, expires time.Time, maxSessions int) error {
+	return s.ReserveChunkUploadSessionForPurpose(userID, id, size, expires, maxSessions, "")
+}
+
+func (s *Service) ReserveChunkUploadSessionForPurpose(userID, id string, size int64, expires time.Time, maxSessions int, purpose string) error {
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return err
 	}
-	if size <= 0 || size >= megabytes(policy.Resource.ResourceUploadMB) {
-		return BadAuthRequest(fmt.Sprintf("单个上传文件必须小于 %dMB", policy.Resource.ResourceUploadMB))
+	limitMB := policy.Resource.ResourceUploadMB
+	if purpose == UploadPurposeTemplateVideo && limitMB < TemplateVideoUploadMB {
+		limitMB = TemplateVideoUploadMB
+	}
+	if purpose == UploadPurposeReplicationVideo {
+		if err := s.requireVideoReplication(); err != nil {
+			return err
+		}
+		setting, err := s.videoReplicationSetting()
+		if err != nil {
+			return err
+		}
+		if size <= 0 || size > int64(setting.maxVideoMB())<<20 {
+			return BadAuthRequest(fmt.Sprintf("参考视频不能超过 %d MB", setting.maxVideoMB()))
+		}
+	} else if size <= 0 || size >= megabytes(limitMB) {
+		return BadAuthRequest(fmt.Sprintf("单个上传文件必须小于 %dMB", limitMB))
 	}
 	if !expires.After(time.Now()) || maxSessions <= 0 {
 		return BadAuthRequest("上传会话参数无效")

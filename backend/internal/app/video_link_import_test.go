@@ -62,7 +62,7 @@ func newVideoLinkTestService(t *testing.T, media []byte) (*Service, *httptest.Se
 	}
 	ffmpeg, _ := exec.LookPath("ffmpeg")
 	svc := &Service{repo: repository.New(db), dataDir: t.TempDir()}
-	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"videoWorkbenchEnabled":true}`}); err != nil {
+	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"videoWorkbenchEnabled":true,"ecommerceEnabled":true,"ecommerceVideoEnabled":true}`}); err != nil {
 		t.Fatal(err)
 	}
 	svc.videoLinkParserSvc = videoparser.New(videoparser.Options{HTTPClient: client, FFmpegPath: ffmpeg, YTDLPPath: "/fake/yt-dlp", NoBrowser: true, MaxBytes: videoReplicationMaxVideoBytes, MaxDurationMs: videoReplicationMaxSourceMs}, nil)

@@ -25,6 +25,25 @@ func ecommercePlanImageAllowsText(draft EcommerceDraft, imageType string) bool {
 
 func (s *Service) validateEcommerceWorkbenchText(ctx context.Context, userID string, input canvasGenerationInput, result map[string]any) error {
 	err := s.validateEcommerceWorkbenchResult(userID, input, result)
+	var invalidPlan *AppError
+	freePlanInvalid := err != nil && intValue(input.Metadata["ecommerceFreeDetailQualityVersion"]) == 2 && stringValue(input.Metadata["stage"]) == "planning" && errors.As(err, &invalidPlan) && invalidPlan.Status == 400
+	if errors.Is(err, errFreeDetailQuality) || freePlanInvalid {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return s.repairFreeDetailQuality(ctx, userID, input, result, err)
+	}
+	if err == nil {
+		err = validateReferenceCopyFit(ctx, input, result)
+	}
+	if errors.Is(err, errReferenceCopyPlan) {
+		return s.repairReferenceCopyPlan(ctx, userID, input, result, err)
+	}
+	if err == nil && stringValue(input.Metadata["stage"]) == ecommercePackageRecognitionStage {
+		if enabled, _ := input.Metadata["ecommerceReferenceTextLayers"].(bool); enabled {
+			return s.enrichReferenceText(ctx, userID, result)
+		}
+	}
 	if !errors.Is(err, errEcommercePlanningCopyMissing) {
 		return err
 	}

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,6 +200,11 @@ func (s *Service) prepareVideoReplicationElements(userID, projectID string, para
 		} else {
 			request.ChannelID = params.KeyframeChannelID
 		}
+		if !forced && analysis != nil {
+			raw, _ := json.Marshal(request)
+			sum := sha256.Sum256([]byte(projectID + "|" + analysis.AnalyzedAt.Format(time.RFC3339Nano) + "|" + element.ID + "|" + string(raw)))
+			request.ClientSubmissionID = "vr-image-" + hex.EncodeToString(sum[:16])
+		}
 		indexes = append(indexes, index)
 		requests = append(requests, request)
 	}
@@ -230,18 +237,13 @@ func (s *Service) prepareVideoReplicationElements(userID, projectID string, para
 	}
 }
 
-// videoReplicationWithElements 保留每类目标至少一张及全部用户辅助资料，仅为本段元素让出同类的可选角度。
-// 其他段的元素最后使用空位；放不下的元素仍用文字替换，提示词不会引用未发送的图。
+// 素材已按模型容量打包并绑定编号。生成的元素图只能占用剩余位置，本段优先；没发图的元素按文字替换。
 func videoReplicationWithElements(references []map[string]string, elements []VideoReplicationElement, shot VideoReplicationShot, limit int) []map[string]string {
 	ordered := []VideoReplicationElement{}
-	inShot := 0
 	for pass := 0; pass < 2; pass++ {
 		for _, element := range elements {
 			if element.ResourceID != "" && videoReplicationElementInShot(element, shot, elements) == (pass == 0) {
 				ordered = append(ordered, element)
-				if pass == 0 {
-					inShot++
-				}
 			}
 		}
 	}
@@ -251,21 +253,6 @@ func videoReplicationWithElements(references []map[string]string, elements []Vid
 	out := append([]map[string]string{}, references...)
 	if limit <= 0 {
 		limit = len(out) + len(ordered)
-	}
-	counts := map[string]int{}
-	for _, reference := range out {
-		counts[reference["category"]]++
-	}
-	targetCategories := map[string]bool{}
-	for _, category := range videoReplicationTargetCategory {
-		targetCategories[category] = true
-	}
-	for i := len(out) - 1; i >= 0 && len(out)+inShot > limit; i-- {
-		category := out[i]["category"]
-		if targetCategories[category] && counts[category] > 1 {
-			out = append(out[:i], out[i+1:]...)
-			counts[category]--
-		}
 	}
 	ordered = ordered[:min(len(ordered), max(limit-len(out), 0))]
 	role := "reference"
@@ -353,7 +340,7 @@ func videoReplicationShotSourceFrame(video VideoReplicationVideoAnalysis, shot V
 const videoReplicationImageConcurrency = 2
 
 // videoReplicationImageAttempts 是单张图遇到网络 / 上游临时错误时的最多尝试次数（含第一次）。
-const videoReplicationImageAttempts = 3
+const videoReplicationImageAttempts = 1
 
 // videoReplicationTransientImageError：连接被重置、提前关闭、超时、上游 5xx 等临时错误，重新提交通常就能成功；
 // 审核拒绝、积分不足、参数错误等重试也没用。
@@ -374,7 +361,7 @@ func videoReplicationImageFailureText(message string) string {
 	case message == "":
 		return "出图失败"
 	case videoReplicationTransientImageError(message):
-		return "图片渠道网络异常，已自动重试 " + fmt.Sprint(videoReplicationImageAttempts-1) + " 次仍失败"
+		return "图片渠道网络异常，请检查已提交的任务后重试"
 	default:
 		return clipText(message, 120)
 	}
@@ -408,7 +395,9 @@ func (s *Service) runVideoReplicationImageTasks(userID, projectID string, reques
 	for (len(queue) > 0 || len(tasks) > 0) && time.Now().Before(deadline) {
 		for len(queue) > 0 && len(tasks) < videoReplicationImageConcurrency {
 			position := queue[0]
-			task, err := s.CreateWorkbenchTask(userID, requests[position], "", "vr-element-"+newID())
+			request := requests[position]
+			request.VideoReplicationProjectID = projectID
+			task, err := s.CreateWorkbenchTask(userID, request, "", "vr-element-"+newID())
 			if err != nil {
 				if videoReplicationActiveLimit(err) {
 					break

@@ -79,6 +79,11 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (created *mod
 		normalizedInput["metadata"] = metadata
 	}
 	delete(metadata, "clientSubmissionHash")
+	delete(metadata, "referenceTextLayer")
+	if req.creationPrepare != nil && req.creationPrepare.ReferenceTextLayer != nil {
+		metadata["referenceTextLayer"] = req.creationPrepare.ReferenceTextLayer
+		metadata["detailCreationMode"] = "reference"
+	}
 	if submissionID != "" {
 		metadata["clientSubmissionHash"] = submissionHash
 	}
@@ -96,7 +101,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (created *mod
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireTaskGenerationFeatures(userID, req.ProjectID, taskType, req.Operation, req.workbenchKind, normalizedInput); err != nil {
+	if err := s.requireTaskGenerationFeatures(userID, req.ProjectID, taskType, req.Operation, req.workbenchKind, normalizedInput, req.creationPrepare != nil && req.creationPrepare.Ecommerce); err != nil {
 		return nil, err
 	}
 	prompt, err = s.prepareEcommerceWorkbenchTask(userID, normalizedInput, prompt)
@@ -384,8 +389,16 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (created *mod
 
 // Admission uses server-owned workbench identity and an owned ecommerce project.
 // Client metadata can request a stricter gate, but cannot grant an exemption.
-func (s *Service) requireTaskGenerationFeatures(userID, projectID, taskType, operation, workbenchKind string, input map[string]any) error {
+func (s *Service) requireTaskGenerationFeatures(userID, projectID, taskType, operation, workbenchKind string, input map[string]any, preparingCommerce ...bool) error {
 	metadata, _ := input["metadata"].(map[string]any)
+	if id := strings.TrimSpace(stringValue(metadata["videoReplicationProjectId"])); id != "" {
+		if err := s.requireVideoReplication(); err != nil {
+			return err
+		}
+		if _, err := s.repo.VideoReplicationProject(userID, id); err != nil {
+			return videoReplicationNotFound(err)
+		}
+	}
 	tryOnFunction := ""
 	if stringValue(metadata["source"]) == "ecommerce-tryon" {
 		tryOnFunction = stringValue(metadata["tryonFunction"])
@@ -402,7 +415,7 @@ func (s *Service) requireTaskGenerationFeatures(userID, projectID, taskType, ope
 		}
 	}
 	ecommerceID := strings.TrimSpace(stringValue(metadata["ecommerceProjectId"]))
-	ecommerce := tryOnFunction != ""
+	ecommerce := tryOnFunction != "" || (len(preparingCommerce) > 0 && preparingCommerce[0] && taskType == "canvas_image")
 	if ecommerceID != "" {
 		if _, err := s.repo.EcommerceProject(userID, ecommerceID); err != nil {
 			return NotFound("电商项目不存在")

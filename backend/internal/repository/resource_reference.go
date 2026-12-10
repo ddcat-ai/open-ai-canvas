@@ -255,6 +255,11 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		return snapshot, err
 	}
 	snapshot.Direct = append(snapshot.Direct, history...)
+	clipReferences, err := r.ShopClipResourceReferences(userID, resourceIDs)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Direct = append(snapshot.Direct, clipReferences...)
 	var links []model.CreationConversationResource
 	if err := r.db.Where("user_id = ? AND resource_id IN ?", userID, resourceIDs).Find(&links).Error; err != nil {
 		return snapshot, err
@@ -625,6 +630,13 @@ func (r *Repository) DeleteAssetAndResources(userID string, assetID string, reso
 
 func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, resourceIDs []string, deletionJobs []model.ResourceDeletionJob, deleteReferencedResources bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		clipRefs, err := New(tx).ShopClipResourceReferences(userID, resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(clipRefs) > 0 {
+			return ErrAdminResourceStillReferenced
+		}
 		videoReferences, err := New(tx).VideoReplicationResourceReferences(userID, resourceIDs)
 		if err != nil {
 			return err

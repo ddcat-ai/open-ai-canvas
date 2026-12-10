@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -109,6 +110,75 @@ func TestDramaSettingsPresetMigration(t *testing.T) {
 		}
 	}
 	t.Fatal("settings preset migration not registered")
+}
+
+func TestFullMigrationRepeatsWithoutLosingStoredValues(t *testing.T) {
+	open := func() *gorm.DB {
+		t.Helper()
+		db, err := database.Open(database.Config{Driver: "sqlite", DataDir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlDB, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = sqlDB.Close() })
+		return db
+	}
+	source, target := open(), open()
+	if err := database.MigrateSchema(source); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		`UPDATE id_sequences SET value = 41 WHERE name = 'id:CHANNEL'`,
+		`DELETE FROM mcp_server_templates WHERE id = 'builtin-exa'`,
+		`UPDATE skill_curation_settings SET enabled = true, revision = 3 WHERE id = 1`,
+		`UPDATE skill_curation_roots SET name = 'Edited' WHERE id = 'drama'`,
+		`INSERT INTO video_replication_projects (id,prompt) VALUES ('legacy','preserved')`,
+		`INSERT INTO channel_websites (id,name,deleted_at) VALUES ('archived','deleted site',CURRENT_TIMESTAMP)`,
+	} {
+		if err := source.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := target.Transaction(prepareEmptyTarget); err != nil {
+		t.Fatal(err)
+	}
+	// Check physical tables, not just agreement between two Go lists.
+	var tables []string
+	if err := target.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := validateTargetTableNames(tables); err != nil {
+		t.Fatal(err)
+	}
+	for _, copyRows := range []bool{true, false} {
+		for _, m := range migrations() {
+			if _, err := m.run(source, target, copyRows); err != nil {
+				t.Fatalf("%s copy=%v: %v", m.name, copyRows, err)
+			}
+		}
+	}
+	for _, sql := range []string{
+		`SELECT COUNT(*) FROM video_replication_projects WHERE id='legacy' AND execution_json IS NULL AND auto_lease_token IS NULL AND auto_lease_until IS NULL`,
+		`SELECT COUNT(*) FROM channel_websites WHERE id='archived' AND deleted_at IS NOT NULL`,
+		`SELECT COUNT(*) FROM skill_curation_roots WHERE id='drama' AND name='Edited'`,
+		`SELECT COUNT(*) FROM skill_curation_settings WHERE id=1 AND enabled AND revision=3`,
+		`SELECT COUNT(*) FROM id_sequences WHERE name='id:CHANNEL' AND value=41`,
+		`SELECT NOT EXISTS (SELECT 1 FROM mcp_server_templates WHERE id='builtin-exa')`,
+	} {
+		var count int64
+		if err := target.Raw(sql).Scan(&count).Error; err != nil || count != 1 {
+			t.Fatalf("stored value mismatch: count=%d err=%v: %s", count, err, sql)
+		}
+	}
+	if err := target.Exec(`UPDATE video_replication_projects SET execution_json = '' WHERE id = 'legacy'`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrateTable[model.VideoReplicationProject]("video_replication_projects").run(source, target, false); err == nil || !strings.Contains(err.Error(), "execution_json") {
+		t.Fatalf("empty string accepted in place of NULL: %v", err)
+	}
 }
 
 func TestMigrationDependencyOrder(t *testing.T) {

@@ -174,6 +174,7 @@ type VideoReferenceConfig struct {
 	MaxAudios             int    `json:"maxAudios"`
 	MaxAudioBytes         int64  `json:"maxAudioBytes"`
 	MaxAudioDuration      int    `json:"maxAudioDurationSeconds"`
+	MaxVideoOutputTotal   int    `json:"maxVideoOutputTotalSeconds,omitempty"`
 	MaxTotalVideoDuration *int   `json:"maxTotalVideoDurationSeconds,omitempty"`
 	MaxTotalAudioDuration *int   `json:"maxTotalAudioDurationSeconds,omitempty"`
 }

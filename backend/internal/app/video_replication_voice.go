@@ -12,7 +12,7 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-// 商品视频复刻的声音：Agent 从参考视频识别说话人，按后台登记的音色库为每个说话人推荐音色，
+// 爆款复刻的声音：Agent 从参考视频识别说话人，按后台登记的音色库为每个说话人推荐音色，
 // 用户可改音色、把说话人绑定到某张模特图并试听。生成时每个有口播的镜头提交一个 TTS 任务，
 // 合成时按镜头起点把配音铺在整条时间线上，片段之间的声音是连续的一条轨。
 // TTS 使用后台指定的语音合成模型，走普通 canvas_audio 任务（按模型计费、失败退款）。
@@ -220,7 +220,7 @@ func (s *Service) UpdateVideoReplicationVoiceCast(userID, projectID string, inpu
 }
 
 // createVideoReplicationTTSTask 用后台 TTS 模型创建一个普通 canvas_audio 任务（计费、退款、重启恢复由任务系统负责）。
-func (s *Service) createVideoReplicationTTSTask(userID string, setting VideoReplicationSetting, voiceKey, instructions, text, requestID string, chargeLimit ...*int64) (*model.Task, error) {
+func (s *Service) createVideoReplicationTTSTask(userID, projectID string, setting VideoReplicationSetting, voiceKey, instructions, text, requestID string, chargeLimit ...*int64) (*model.Task, error) {
 	if !setting.ttsReady() {
 		return nil, BadAuthRequest("后台还没有配置配音模型（TTS）")
 	}
@@ -249,7 +249,7 @@ func (s *Service) createVideoReplicationTTSTask(userID string, setting VideoRepl
 		config["channelId"], config["model"] = ref.ChannelID, ref.ModelKey
 		request.Model = ref.ModelKey
 	}
-	metadata := map[string]any{"source": "video-replication"}
+	metadata := map[string]any{"source": "video-replication", "videoReplicationProjectId": projectID}
 	if requestID != "" {
 		metadata["videoReplicationRunId"] = requestID
 	}
@@ -292,7 +292,7 @@ func (s *Service) PreviewVideoReplicationVoice(userID, projectID string, input V
 	if utf8.RuneCountInString(text) > 120 {
 		text = string([]rune(text)[:120])
 	}
-	return s.createVideoReplicationTTSTask(userID, setting, voice.Key, role.Instructions, text, "")
+	return s.createVideoReplicationTTSTask(userID, projectID, setting, voice.Key, role.Instructions, text, "")
 }
 
 // submitVideoReplicationVoiceRuns 为每个有口播的镜头提交一个配音任务（kind=voice），已有进行中或成功版本的跳过。
@@ -353,7 +353,7 @@ func (s *Service) submitVideoReplicationVoiceRuns(project *model.VideoReplicatio
 		if err != nil {
 			return submitted, "", err
 		}
-		task, err := s.createVideoReplicationTTSTask(project.UserID, setting, role.VoiceKey, role.Instructions, text, run.ID, remaining)
+		task, err := s.createVideoReplicationTTSTask(project.UserID, project.ID, setting, role.VoiceKey, role.Instructions, text, run.ID, remaining)
 		if err != nil {
 			_ = s.repo.UpdateVideoReplicationRun(run.ID, map[string]any{"status": model.VideoReplicationRunFailed, "error": "配音提交失败（未扣费）：" + clipText(err.Error(), 300)})
 			if errors.Is(err, repository.ErrBillingChargeLimit) {

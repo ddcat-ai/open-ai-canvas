@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -196,13 +198,13 @@ func TestVideoReplicationReferenceCapacityRejectsDroppedTargetsAndMaterials(t *t
 		{ID: "d", Category: model.VideoReplicationAssetProductDetailImage, ResourceID: "detail"},
 		{ID: "k", Category: model.VideoReplicationAssetPackagingImage, ResourceID: "packaging"},
 	}
-	for _, limit := range []int{2, 3, 5} {
+	for _, limit := range []int{2, 3, 5, 6} {
 		params := VideoReplicationParameters{ReferenceMode: "reference", MaxReferenceImages: limit}
 		refs := videoReplicationReferences("product,model,background", params, assets, nil)
 		err := videoReplicationValidateReferences("product,model,background", assets, refs)
-		if limit == 5 {
+		if limit == len(assets) {
 			if err != nil {
-				t.Fatalf("five slots should cover three targets and both material roles: %v", err)
+				t.Fatalf("all uploaded angles and material roles should fit: %v", err)
 			}
 		} else if err == nil || !strings.Contains(err.Error(), "参考图名额不足") {
 			t.Fatalf("limit %d silently dropped requested references: %v", limit, err)
@@ -225,27 +227,38 @@ func TestVideoReplicationReferencesKeepRequiredMaterialsBeforeExtraAngles(t *tes
 		{ID: "k", Category: model.VideoReplicationAssetPackagingImage, ResourceID: "packaging"},
 	}
 	mentions := []VideoReplicationMention{{AssetID: "p-mentioned"}, {AssetID: "d-mentioned"}}
-	want := []string{"p-mentioned", "m-main", "b-main", "d-mentioned", "d-primary", "d-plain", "k", "p-main", "m-angle"}
-	for _, limit := range []int{6, 7, 9} {
+	want := []string{"p-mentioned", "m-main", "b-main", "d-mentioned", "d-primary", "d-plain", "k", "p-main", "m-angle", "b-angle", "p-angle"}
+	// Only the two supplementary views of the product can share a sheet. People,
+	// backgrounds, the main product, three detail images and packaging stay separate.
+	for _, limit := range []int{6, 7, 9, 10, 11} {
 		refs := videoReplicationReferences("product,model,background", VideoReplicationParameters{ReferenceMode: "reference", MaxReferenceImages: limit}, assets, mentions)
-		if len(refs) != limit {
-			t.Fatalf("limit %d selected %d references", limit, len(refs))
+		err := videoReplicationValidateReferences("product,model,background", assets, refs)
+		if limit < 10 {
+			if err == nil || !strings.Contains(err.Error(), "参考图名额不足") {
+				t.Fatalf("limit %d cannot preserve these subjects and factual references: %v", limit, err)
+			}
+			continue
+		}
+		if err != nil || len(refs) != limit {
+			t.Fatalf("limit %d selected %d references: %v", limit, len(refs), err)
 		}
 		for i, ref := range refs {
 			if ref["assetId"] != want[i] {
 				t.Fatalf("limit %d reference %d=%q, want %q; materials must precede extra angles without losing mention/primary priority", limit, i, ref["assetId"], want[i])
 			}
 		}
-		err := videoReplicationValidateReferences("product,model,background", assets, refs)
-		if limit < 7 {
-			if err == nil || !strings.Contains(err.Error(), "参考图名额不足") {
-				t.Fatalf("six slots cannot fit seven required references: %v", err)
+		for i, ref := range refs {
+			panels := videoReplicationReferenceSources(ref, "AssetIds")
+			if limit == 10 && i == 0 {
+				if !slices.Equal(panels, []string{"p-mentioned", "p-angle"}) {
+					t.Fatalf("wrong supplementary product views: %v", panels)
+				}
+			} else if !slices.Equal(panels, []string{want[i]}) {
+				t.Fatalf("main, identity and factual references must stay separate: %v", panels)
 			}
-		} else if err != nil {
-			t.Fatalf("limit %d can fit all three targets, three detail images and packaging: %v", limit, err)
 		}
 	}
-	// 全片有四种元素，但本段只有两种：9 个名额足以放下 7 张必需资料和本段 2 张元素图。
+	// 全部用户素材先占 11 个名额；只有余下的位置才给本段的梨和茶杯，不够时改为文字。
 	elements := normalizeVideoReplicationElements([]VideoReplicationElement{
 		{From: "花瓶", To: "花篮", ResourceID: "other-vase"},
 		{From: "时钟", To: "挂画", ResourceID: "other-clock"},
@@ -254,32 +267,33 @@ func TestVideoReplicationReferencesKeepRequiredMaterialsBeforeExtraAngles(t *tes
 	})
 	shot := VideoReplicationShot{SceneEdits: "桌上梨→黄色香蕉；左侧茶杯→玻璃杯"}
 	storyboard := VideoReplicationStoryboard{Elements: elements, Shots: []VideoReplicationShot{shot}}
-	for _, limit := range []int{8, 9} {
+	for _, limit := range []int{11, 12, 13} {
 		base := videoReplicationReferences("product,model,background", VideoReplicationParameters{ReferenceMode: "reference", MaxReferenceImages: limit}, assets, mentions)
-		if err := videoReplicationValidateReferences("product,model,background", assets, base); err != nil {
-			t.Fatalf("full model capacity must preserve required materials before per-shot selection: %v", err)
-		}
 		refs := videoReplicationWithElements(base, elements, shot, limit)
 		if len(refs) != limit {
 			t.Fatalf("limit %d selected %d references", limit, len(refs))
 		}
 		if err := videoReplicationValidateReferences("product,model,background", assets, refs); err != nil {
-			t.Fatalf("scene elements displaced required materials: %v", err)
+			t.Fatalf("scene elements displaced an uploaded angle: %v", err)
 		}
-		for i, id := range want[:7] {
+		for i, id := range want {
 			if refs[i]["assetId"] != id {
 				t.Fatalf("limit %d required reference %d changed: %#v", limit, i, refs)
 			}
 		}
-		if refs[7]["resourceId"] != "shot-pear" || (limit == 9 && refs[8]["resourceId"] != "shot-cup") {
-			t.Fatalf("current-shot elements must take slots before other-shot elements: %#v", refs)
-		}
 		clauses := strings.Join(videoReplicationElementClauses(elements, shot, storyboard, refs, "@图片%d", "@视频1"), "；")
-		if !strings.Contains(clauses, "梨替换成 @图片8 中的黄色香蕉") {
-			t.Fatalf("sent element image has the wrong index: %s", clauses)
-		}
-		if limit == 8 && (!strings.Contains(clauses, "茶杯替换成 玻璃杯") || strings.Contains(clauses, "@图片9")) {
-			t.Fatalf("unsent element must use text without an invented image reference: %s", clauses)
+		for i, element := range []struct{ id, from, to string }{{"shot-pear", "梨", "黄色香蕉"}, {"shot-cup", "茶杯", "玻璃杯"}} {
+			idx := len(want) + i
+			target := element.to
+			if idx < len(refs) {
+				if refs[idx]["resourceId"] != element.id {
+					t.Fatalf("wrong scene element at %d: %+v", idx, refs[idx])
+				}
+				target = fmt.Sprintf("@图片%d 中的%s", idx+1, target)
+			}
+			if !strings.Contains(clauses, element.from+"替换成 "+target) || strings.Contains(clauses, fmt.Sprintf("@图片%d", len(refs)+1)) {
+				t.Fatalf("invalid element text or image binding: %s", clauses)
+			}
 		}
 	}
 }

@@ -1,0 +1,24 @@
+{
+  "status": "candidate-runtime",
+  "distribution": "rapidocr_onnxruntime==1.4.4",
+  "upstream": "https://github.com/RapidAI/RapidOCR",
+  "modelOrigin": "https://github.com/PaddlePaddle/PaddleOCR",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "file": "ch_PP-OCRv4_det_infer.onnx",
+      "sha256": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+      "bytes": 4745517
+    },
+    {
+      "file": "ch_PP-OCRv4_rec_infer.onnx",
+      "sha256": "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
+      "bytes": 10857958
+    },
+    {
+      "file": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+      "sha256": "e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c",
+      "bytes": 585532
+    }
+  ]
+}

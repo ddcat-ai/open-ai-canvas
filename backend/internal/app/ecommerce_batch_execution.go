@@ -96,7 +96,7 @@ func (s *Service) StartEcommerceBatchExecution(userID string, req EcommerceBatch
 				}
 			}
 		}
-		if _, err := s.createWorkbenchTask(userID, job.Request, "", "", &creationTaskPreparation{}); err != nil {
+		if _, err := s.createWorkbenchTask(userID, job.Request, "", "", &creationTaskPreparation{Ecommerce: true}); err != nil {
 			return nil, err
 		}
 		encoded, err := json.Marshal(job.Request)

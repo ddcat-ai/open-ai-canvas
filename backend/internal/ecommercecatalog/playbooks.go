@@ -41,6 +41,15 @@ var RootPlaybooks = []Playbook{
 	{"vp", "automotive", "industry-vp", "真实车辆、维修工位或与部件相符的安装环境", "部件外观、安装位置、连接与已确认适配资料", "硬朗几何黑体与等宽数字", "整件大图、安装位置、细节引线与适配信息表", "车辆或部件识别→实际用途→可见安装关系→真实细节→使用环境→已确认适配与规格→完整收束"},
 }
 
+// Category IDs come from the bundled MIT Shopify taxonomy; these original
+// methods describe photographic relationships, never product specifications.
+func init() {
+	FamilyPlaybooks = append(FamilyPlaybooks,
+		Playbook{"ap-2-2-5", "pet", "pet", "猫咪真实活动区、地毯与主人陪玩角，按已知用途安排嗅闻、拨弄或追逐", "猫与独立玩具的接触、真实尺度、可见缝线与部件；不凭空添加猫薄荷或电子机芯", "亲和展示字体配清晰黑体，随本轮设计变化", "低机位互动、环境宽景、局部微距和侧注交替，玩具不与爪嘴融合", "用途识别→猫咪探索→已知玩法→真实局部→主人陪玩→第二细节→另一互动情境→有据选购→购买理由收束"},
+		Playbook{"ap-2-3-7", "pet", "pet", "符合犬只体型的居家陪玩区与已确认可用的户外环境", "犬与独立玩具的真实关系、嘴爪接触边界和尺度；不虚构抗撕咬等级或洁牙疗效", "有活力的展示黑体配清晰正文，不强制可爱贴纸", "互动全景、动作中景、缝线微距和选购信息交替，避免重复手握居中", "用途识别→犬只接近→已知玩法→可见细节→主人陪玩→另一局部→休息归位→已知选购信息→价值收束"},
+	)
+}
+
 // A more specific ancestor overrides the industry method for all descendants.
 var FamilyPlaybooks = []Playbook{
 	{"hg-9", "appliance", "appliance", "与真实用途相符的厨房、清洁或居家使用环境", "完整机身、可见按键、真实操作与已确认配置，不推测性能参数", "清晰几何黑体与等宽规格字", "整机主视觉、操作步骤、可见细节和已知规格交替", "整机识别→真实使用任务→实际操作→可见部件→生活场景→已确认规格→完整收束"},

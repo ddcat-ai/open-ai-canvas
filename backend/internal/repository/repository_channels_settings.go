@@ -91,6 +91,19 @@ func (r *Repository) AdminSystemChannel(id string) (*model.ModelChannel, error) 
 	return &channel, nil
 }
 
+func (r *Repository) EnabledSystemChannelModelsByIDs(ids []string) ([]model.ChannelModel, error) {
+	var items []model.ChannelModel
+	if len(ids) == 0 {
+		return items, nil
+	}
+	err := r.db.Model(&model.ChannelModel{}).
+		Select("channel_models.id, channel_models.channel_id, channel_models.model_key, channel_models.capability").
+		Joins("JOIN model_channels ON model_channels.id = channel_models.channel_id").
+		Where("channel_models.id IN ? AND channel_models.enabled = ? AND model_channels.enabled = ? AND model_channels.scope = ? AND model_channels.deleted_at IS NULL", uniqueStrings(ids), true, true, model.ChannelScopeSystem).
+		Find(&items).Error
+	return items, err
+}
+
 func (r *Repository) DeleteSystemChannel(id string) error {
 	now := time.Now()
 	return r.db.Transaction(func(tx *gorm.DB) error {

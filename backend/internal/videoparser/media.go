@@ -189,6 +189,10 @@ type DownloadedFile struct {
 // Download 把解析结果里的媒体下载到 dir：大小上限、超时、每跳地址校验、内容类型校验；
 // 分离的音视频流用 FFmpeg 合并，非 MP4 容器转封装为 MP4（-c copy，不重新编码）。
 func (s *Service) Download(ctx context.Context, result *Result, dir string, onStage func(Stage)) (file *DownloadedFile, err error) {
+	return s.DownloadWithin(ctx, result, dir, onStage, s.opts.MaxBytes)
+}
+
+func (s *Service) DownloadWithin(ctx context.Context, result *Result, dir string, onStage func(Stage), limit int64) (file *DownloadedFile, err error) {
 	if result == nil {
 		return nil, newError(ErrInvalidLink, "没有可下载的视频", nil)
 	}
@@ -201,13 +205,13 @@ func (s *Service) Download(ctx context.Context, result *Result, dir string, onSt
 	}
 	var downloaded int64
 	defer func() { s.stats.recordDownload(result.Meta.Platform, downloaded, err == nil) }()
-	muxed, video, audio := pickMediaWithin(result.Media, s.opts.MaxBytes, result.Meta.DurationMs)
+	muxed, video, audio := pickMediaWithin(result.Media, limit, result.Meta.DurationMs)
 	if video == nil {
 		return nil, newError(ErrNotVideo, "这条作品没有可用的视频画面", nil)
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.opts.DownloadTimeout)
 	defer cancel()
-	budget := s.opts.MaxBytes
+	budget := limit
 	total := video.SizeBytes
 	if audio != nil {
 		total += audio.SizeBytes
@@ -269,8 +273,8 @@ func (s *Service) Download(ctx context.Context, result *Result, dir string, onSt
 	if err != nil {
 		return nil, err
 	}
-	if info.Size() > s.opts.MaxBytes {
-		return nil, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", s.opts.MaxBytes>>20), nil)
+	if info.Size() > limit {
+		return nil, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", limit>>20), nil)
 	}
 	return &DownloadedFile{Path: output, Size: info.Size(), Merged: true}, nil
 }
@@ -313,7 +317,7 @@ func (s *Service) downloadFrom(ctx context.Context, platform PlatformAdapter, me
 		return 0, err
 	}
 	if budget <= 0 {
-		return 0, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", s.opts.MaxBytes>>20), nil)
+		return 0, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", budget>>20), nil)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
@@ -355,7 +359,7 @@ func (s *Service) downloadFrom(ctx context.Context, platform PlatformAdapter, me
 		return 0, newError(ErrUpstream, fmt.Sprintf("视频地址返回 %d，请稍后重试", resp.StatusCode), nil)
 	}
 	if resp.ContentLength > budget {
-		return 0, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", s.opts.MaxBytes>>20), nil)
+		return 0, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", budget>>20), nil)
 	}
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if strings.HasPrefix(contentType, "text/") || strings.Contains(contentType, "json") || strings.Contains(contentType, "xml") {
@@ -372,7 +376,7 @@ func (s *Service) downloadFrom(ctx context.Context, platform PlatformAdapter, me
 		return written, classifyTransportError(err, "下载视频中断")
 	}
 	if written > budget {
-		return written, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", s.opts.MaxBytes>>20), nil)
+		return written, newError(ErrTooLarge, fmt.Sprintf("视频超过 %d MB，请裁剪后本地上传", budget>>20), nil)
 	}
 	if written == 0 {
 		return 0, newError(ErrMedia, "视频文件为空", nil)

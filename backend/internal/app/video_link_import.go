@@ -21,7 +21,7 @@ import (
 )
 
 // 参考视频链接导入：videoparser 识别平台并解析 → 下载（必要时 FFmpeg 合并音视频）→ ffprobe 校验 →
-// UploadResourceFile 转存到当前存储→ 登记素材库素材 → 替换项目的参考视频。
+// UploadResourceFile 转存到当前存储（平台存储即火山 TOS）→ 登记素材库素材 → 替换项目的参考视频。
 // 后续分析与生成只使用资源 ID（/api/resources/:id/file），不使用会过期的上游地址。
 
 const videoLinkImportTimeout = 6 * time.Minute
@@ -48,6 +48,7 @@ type VideoLinkSource struct {
 	Title         string  `json:"title"`
 	Author        string  `json:"author,omitempty"`
 	SourceURL     string  `json:"sourceUrl"`
+	SizeBytes     int64   `json:"sizeBytes"`
 	DurationMs    int64   `json:"durationMs"`
 	Width         int     `json:"width"`
 	Height        int     `json:"height"`
@@ -136,12 +137,18 @@ func (s *Service) ImportVideoReplicationLinkWithProgress(ctx context.Context, us
 	if err := s.requireVideoReplication(); err != nil {
 		return nil, err
 	}
-	project, err := s.repo.VideoReplicationProject(userID, projectID)
-	if err != nil {
-		return nil, videoReplicationNotFound(err)
+	if projectID != "" {
+		project, err := s.repo.VideoReplicationProject(userID, projectID)
+		if err != nil {
+			return nil, videoReplicationNotFound(err)
+		}
+		if project.Status == model.VideoReplicationStatusAnalyzing {
+			return nil, BadAuthRequest("参考视频分析中，请等待分析完成后再调整素材")
+		}
 	}
-	if project.Status == model.VideoReplicationStatusAnalyzing {
-		return nil, BadAuthRequest("参考视频分析中，请等待分析完成后再调整素材")
+	setting, err := s.videoReplicationSetting()
+	if err != nil {
+		return nil, err
 	}
 	parser := s.videoLinkParser()
 	send(VideoLinkEvent{Stage: "detecting", Message: "正在识别平台"})
@@ -163,12 +170,15 @@ func (s *Service) ImportVideoReplicationLinkWithProgress(ctx context.Context, us
 	meta := parsed.Metadata()
 	send(VideoLinkEvent{Stage: "parsed", Platform: meta.Platform, PlatformLabel: meta.PlatformLabel, Title: meta.Title, DurationMs: meta.DurationMs, Message: "已解析作品信息"})
 	identity := videoLinkIdentity(meta)
-	resource, probe, reused, err := s.videoLinkResource(ctx, userID, parser, parsed, identity, relay, send)
+	resource, probe, reused, err := s.videoLinkResource(ctx, userID, parser, parsed, identity, int64(setting.maxVideoMB())<<20, relay, send)
 	if err != nil {
 		return nil, videoLinkAppError(err)
 	}
-	source := VideoLinkSource{Platform: meta.Platform, PlatformLabel: meta.PlatformLabel, ID: meta.ID, Title: meta.Title, Author: meta.Author, SourceURL: meta.SourceURL,
+	source := VideoLinkSource{SizeBytes: resource.Size, Platform: meta.Platform, PlatformLabel: meta.PlatformLabel, ID: meta.ID, Title: meta.Title, Author: meta.Author, SourceURL: meta.SourceURL,
 		DurationMs: probe.DurationMs, Width: probe.Width, Height: probe.Height, FPS: probe.FPS, HasAudio: probe.HasAudio, Provider: parsed.Provider}
+	if projectID == "" {
+		return &VideoLinkImportResult{Source: source, ResourceID: resource.ID, Reused: reused}, nil
+	}
 	send(VideoLinkEvent{Stage: "registering", Platform: meta.Platform, PlatformLabel: meta.PlatformLabel, Progress: 1, Message: "正在登记到素材库"})
 	assetID, err := s.registerVideoLinkAsset(userID, resource, source, identity)
 	if err != nil {
@@ -202,22 +212,25 @@ func videoLinkIdentity(meta videoparser.Metadata) string {
 }
 
 // videoLinkResource 返回作品对应的资源：已转存过直接复用，否则下载、校验后转存。
-func (s *Service) videoLinkResource(ctx context.Context, userID string, parser *videoparser.Service, parsed *videoparser.Result, identity string, relay func(videoparser.Stage), send func(VideoLinkEvent)) (*model.Resource, videoReplicationProbe, bool, error) {
+func (s *Service) videoLinkResource(ctx context.Context, userID string, parser *videoparser.Service, parsed *videoparser.Result, identity string, limit int64, relay func(videoparser.Stage), send func(VideoLinkEvent)) (*model.Resource, videoReplicationProbe, bool, error) {
 	meta := parsed.Metadata()
 	existing, err := s.resourceForUploadKey(userID, normalizedResourceUploadKey([]string{identity}))
 	if err != nil {
 		return nil, videoReplicationProbe{}, false, err
 	}
 	if existing != nil && existing.Status == model.ResourceStatusReady && existing.Kind == "video" {
+		if existing.Size > limit {
+			return nil, videoReplicationProbe{}, false, BadAuthRequest(fmt.Sprintf("参考视频不能超过 %d MB", limit>>20))
+		}
 		send(VideoLinkEvent{Stage: "reused", Platform: meta.Platform, PlatformLabel: meta.PlatformLabel, Progress: 1, Message: "这条视频已转存过，直接使用素材库里的文件"})
 		return existing, videoReplicationProbe{Width: existing.Width, Height: existing.Height, DurationMs: existing.DurationMs}, true, nil
 	}
-	dir, err := os.MkdirTemp("", "ecv-video-link-")
+	dir, err := os.MkdirTemp("", "meiye-video-link-")
 	if err != nil {
 		return nil, videoReplicationProbe{}, false, err
 	}
 	defer os.RemoveAll(dir)
-	file, err := parser.Download(ctx, parsed, dir, relay)
+	file, err := parser.DownloadWithin(ctx, parsed, dir, relay, limit)
 	if err != nil {
 		return nil, videoReplicationProbe{}, false, err
 	}
@@ -236,12 +249,7 @@ func (s *Service) videoLinkResource(ctx context.Context, userID string, parser *
 		return nil, probe, false, BadAuthRequest(fmt.Sprintf("视频时长 %.1f 秒，超过 %d 分钟，请先在本地剪短", float64(probe.DurationMs)/1000, videoReplicationMaxSourceMs/60000))
 	}
 	send(VideoLinkEvent{Stage: "uploading", Platform: meta.Platform, PlatformLabel: meta.PlatformLabel, Progress: 1, Message: "正在转存到云存储"})
-	handle, err := os.Open(file.Path)
-	if err != nil {
-		return nil, probe, false, err
-	}
-	defer handle.Close()
-	resource, err := s.UploadResourceFile(userID, videoLinkFileName(meta), file.Size, "video", probe.Width, probe.Height, probe.DurationMs, handle, identity)
+	resource, err := s.storeReferenceFile(userID, videoLinkFileName(meta), file.Path, probe, identity)
 	if err != nil {
 		return nil, probe, false, err
 	}

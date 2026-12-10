@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -287,6 +288,17 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 	if !info.Mode().IsRegular() {
 		return nil, nil, errors.New("暂存作品不是普通文件")
 	}
+	if kind == "image" && task.InputJSON != "" {
+		raw, err := s.decryptTaskInputJSON(task.InputJSON)
+		if err != nil { return nil, nil, err }
+		var input struct { Metadata struct { Layer *referenceTextContract `json:"referenceTextLayer"` } `json:"metadata"` }
+		if err := json.Unmarshal([]byte(raw), &input); err != nil { return nil, nil, err }
+		if input.Metadata.Layer != nil {
+			path, err = s.referenceTextFile(task, path, raw)
+			if err != nil { return nil, nil, &referenceTextProcessingError{cause: err} }
+			mimeType = "image/png"
+		}
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, nil, err
@@ -395,6 +407,7 @@ func (s *Service) cleanupMediaCheckpointFiles(task *model.Task) {
 	}
 	for _, item := range checkpoint.Items {
 		if path := s.mediaTempPath(item.TempName); path != "" {
+			_ = os.Remove(path + ".layout.png")
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				_ = s.log(task.UserID, task.ID, "warn", "清理作品暂存文件失败", "")
 			}
@@ -419,6 +432,7 @@ func (s *Service) referencedMediaStagingNames() func(string) bool {
 				for _, item := range checkpoint.Items {
 					if item.TempName != "" {
 						names[item.TempName] = true
+						names[item.TempName+".layout.png"] = true
 					}
 				}
 			}

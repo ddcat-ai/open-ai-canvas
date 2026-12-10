@@ -5,6 +5,21 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 电商画布工作流与智能剪辑
+
+电商工作台沿用现有登录会话和积分账户。用户从 `/shop/canvas` 打开画布，从 `/shop/clip` 创建剪辑项目。以下接口返回统一 JSON 信封。
+
+| 方法及路径 | 用途 |
+| --- | --- |
+| `POST /api/shop/workflow-submissions` | 提交电商画布工作流 |
+| `GET /api/shop/workflow-submissions/:workflowId` | 查看自己的工作流投稿 |
+| `GET /api/admin/shop-workflow-submissions` | 管理员查阅投稿队列 |
+| `GET /api/ecommerce/clips/capabilities` | 查询当前可用剪辑模式、模板和运行条件 |
+| `GET /api/ecommerce/clips`、`GET /api/ecommerce/clips/:id` | 列出自己的剪辑项目，读取进度、计划和成片资源 |
+| `POST /api/ecommerce/clips/quote`、`POST /api/ecommerce/clips` | 获取报价，携带确认积分和幂等键提交剪辑 |
+| `PUT /api/ecommerce/clips/:id/plan` | 保存校对后的剪辑方案 |
+| `POST /api/ecommerce/clips/:id/render`、`retry`、`cancel` | 提交渲染、重试或取消同一项目 |
+
 ## 电商商品视频
 
 用户接口前缀为 `/api/video-replication/projects`，沿用登录 Cookie 和统一 JSON 信封，service 校验功能开关、项目及素材归属。分析和生成是显式写操作，生成需要有效方案确认和幂等键。

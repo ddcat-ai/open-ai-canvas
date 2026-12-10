@@ -3,17 +3,39 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/viraldirector"
 )
 
 func TestVideoReplicationModelFamily(t *testing.T) {
-	cases := map[string]VideoReplicationParameters{
-		VideoReplicationKnowledgeSeedance: {Model: "doubao-seedance-2-0-mini-260128"},
-		VideoReplicationKnowledgeKling:    {Model: "kling-v4", ModelLabel: "可灵 4.0"},
-		"":                                {Model: "minimax-video-768p"},
+	cases := []struct {
+		want   string
+		params VideoReplicationParameters
+	}{
+		{VideoReplicationKnowledgeSeedance, VideoReplicationParameters{Model: "doubao-seedance-2-0-mini-260128"}},
+		{VideoReplicationKnowledgeKling, VideoReplicationParameters{Model: "kling-v4", ModelLabel: "可灵 4.0"}},
+		{VideoReplicationKnowledgeKling, VideoReplicationParameters{Model: "kling/kling-v3-omni-video-generation"}},
+		{VideoReplicationKnowledgeMiniMax, VideoReplicationParameters{Model: "lec-minimax-h3-768p"}},
+		{VideoReplicationKnowledgeMiniMax, VideoReplicationParameters{Model: "x", ModelLabel: "海螺 02"}},
+		{VideoReplicationKnowledgeGrok, VideoReplicationParameters{Model: "grok-imagine-video-1.5-1080p"}},
+		{VideoReplicationKnowledgeWan, VideoReplicationParameters{Model: "wan3.0-video-prime-1080p"}},
+		{VideoReplicationKnowledgeWan, VideoReplicationParameters{Model: "wan2.7-r2v-2026-06-12"}},
+		{VideoReplicationKnowledgeHappyHorse, VideoReplicationParameters{Model: "happyhorse-1.1-r2v"}},
+		{VideoReplicationKnowledgeVidu, VideoReplicationParameters{Model: "vidu/viduq3-pro_text2video"}},
+		{VideoReplicationKnowledgeVeo, VideoReplicationParameters{Model: "veo-3.1-generate-preview"}},
+		{VideoReplicationKnowledgeGeminiOmni, VideoReplicationParameters{Model: "gemini-omni-video", ModelLabel: "Gemini Omni"}},
+		{VideoReplicationKnowledgeMuse, VideoReplicationParameters{Model: "muse2-model"}},
+		{"", VideoReplicationParameters{Model: "sora-2", ModelLabel: "Sora 2"}},
+		{"", VideoReplicationParameters{Model: "gpt-4o-omni"}},
 	}
-	for want, params := range cases {
-		if got := videoReplicationModelFamily(params); got != want {
-			t.Fatalf("%s: got %q want %q", params.Model, got, want)
+	for _, item := range cases {
+		if got := videoReplicationModelFamily(item.params); got != item.want {
+			t.Fatalf("%s/%s: got %q want %q", item.params.Model, item.params.ModelLabel, got, item.want)
+		}
+	}
+	for _, spec := range videoReplicationKnowledgeSpecs {
+		if strings.TrimSpace(spec.content) == "" || videoReplicationKnowledgeNegative(spec.id) == "" {
+			t.Fatalf("knowledge %s needs built-in content and a negative prompt", spec.id)
 		}
 	}
 	if videoReplicationModelFamily(VideoReplicationParameters{Model: "x", ModelLabel: "Seedance 2.0"}) != VideoReplicationKnowledgeSeedance {
@@ -49,6 +71,102 @@ func TestVideoReplicationKnowledgeDefaultsAndToggle(t *testing.T) {
 	}
 }
 
+func TestVideoScriptKnowledgeDefaultsCoverFormatsAndModels(t *testing.T) {
+	formatCount, modelCount, categoryCount, dramaCount := 0, 0, 0, 0
+	for _, spec := range videoScriptKnowledgeSpecs {
+		if strings.TrimSpace(spec.content) == "" {
+			t.Fatalf("script knowledge %s has empty default", spec.id)
+		}
+		switch spec.scope {
+		case "format":
+			formatCount++
+		case "model":
+			modelCount++
+		case "category":
+			categoryCount++
+		case "drama-style":
+			dramaCount++
+		default:
+			t.Fatalf("script knowledge %s has unknown scope %q", spec.id, spec.scope)
+		}
+	}
+	if formatCount != len(viraldirector.Formats)+1 {
+		t.Fatalf("want one script knowledge card per format plus free creation: got %d want %d", formatCount, len(viraldirector.Formats)+1)
+	}
+	if modelCount != len(videoReplicationKnowledgeSpecs) {
+		t.Fatalf("want one script model card per replication model family: got %d want %d", modelCount, len(videoReplicationKnowledgeSpecs))
+	}
+	if categoryCount != len(videoScriptCategoryProfiles) {
+		t.Fatalf("want one editable script category card per profile: got %d want %d", categoryCount, len(videoScriptCategoryProfiles))
+	}
+	if dramaCount != len(viraldirector.DramaStyles) || dramaCount != 10 {
+		t.Fatalf("want ten editable drama styles, got %d", dramaCount)
+	}
+	for id := range viraldirector.Formats {
+		if _, ok := videoScriptKnowledgeSpecByID(videoScriptKnowledgeFormatPrefix + id); !ok {
+			t.Fatalf("missing format knowledge %s", id)
+		}
+	}
+	var setting VideoReplicationSetting
+	enabled, content := setting.scriptKnowledge(videoScriptKnowledgeFormatPrefix + "talking-sell")
+	if !enabled || !strings.Contains(content, "口播带货") {
+		t.Fatal("talking-sell should default to enabled built-in content")
+	}
+	if enabled, content := setting.scriptKnowledge(videoScriptKnowledgeModelPrefix + VideoReplicationKnowledgeWan); !enabled || !strings.Contains(content, "Wan") {
+		t.Fatal("wan script model knowledge should default to enabled built-in content")
+	}
+	if enabled, content := setting.scriptKnowledge(videoScriptKnowledgeFormatPrefix + "category:food"); !enabled || !strings.Contains(content, "食品饮料") || !strings.Contains(content, "自然语速") {
+		t.Fatal("food category script knowledge should default to enabled and include script rules")
+	}
+}
+
+func TestVideoScriptKnowledgeNormalizeAndHardGuards(t *testing.T) {
+	saved, err := normalizeVideoScriptKnowledge([]VideoScriptKnowledgeBase{{ID: "format:talking-sell", Enabled: true, Content: "自定义真人口播规则"}, {ID: "model:seedance", Enabled: false}})
+	if err != nil || len(saved) != 2 {
+		t.Fatalf("normalize script knowledge: %v %+v", err, saved)
+	}
+	if saved[0].Content != "自定义真人口播规则" || saved[1].Enabled {
+		t.Fatalf("unexpected normalized values: %+v", saved)
+	}
+	if _, err := normalizeVideoScriptKnowledge([]VideoScriptKnowledgeBase{{ID: "format:missing"}}); err == nil {
+		t.Fatal("unknown script knowledge id should be rejected")
+	}
+	if _, err := normalizeVideoScriptKnowledge([]VideoScriptKnowledgeBase{{ID: "format:talking-sell", Content: strings.Repeat("x", videoReplicationKnowledgeMaxRunes+1)}}); err == nil {
+		t.Fatal("overlong script knowledge should be rejected")
+	}
+	system := videoScriptKnowledgeSystem([]*videoScriptActiveKnowledge{{ID: "format:talking-sell", Name: "测试", Content: "管理员文本"}})
+	for _, want := range []string{"管理员文本", "必须像真人", "禁止机器人念稿", "2 秒能完成就不要写成 3 秒", "自定义内容是建议"} {
+		if !strings.Contains(system, want) {
+			t.Fatalf("script knowledge system missing %q: %s", want, system)
+		}
+	}
+}
+
+func TestVideoScriptKnowledgeModelPoliciesKeepSemanticContract(t *testing.T) {
+	active := []*videoScriptActiveKnowledge{
+		{ID: videoScriptKnowledgeModelPrefix + VideoReplicationKnowledgeWan, Name: "Wan", Scope: "model", Content: "管理员 Wan 规则"},
+		{ID: videoScriptKnowledgeModelPrefix + VideoReplicationKnowledgeMiniMax, Name: "MiniMax", Scope: "model", Content: "管理员 MiniMax 规则"},
+	}
+	system := videoScriptKnowledgeSystem(active)
+	for _, want := range []string{
+		"系统与安全规则 > 用户明确要求",
+		"模型适配只改变提示词的表达方式",
+		"台词说不完时删减台词",
+		"动作已经完成就切镜",
+		"Wan：按“主体—场景—运动—美学控制—风格—声音”顺序编译",
+		"MiniMax：保留物理过程和方括号运镜语法",
+		"管理员 Wan 规则",
+		"管理员 MiniMax 规则",
+	} {
+		if !strings.Contains(system, want) {
+			t.Fatalf("script model policy missing %q: %s", want, system)
+		}
+	}
+	if got := videoScriptKnowledgeModelPolicies([]*videoScriptActiveKnowledge{{ID: "model:unknown", Scope: "model"}}); !strings.Contains(got, "通用模型编译") {
+		t.Fatalf("unknown model should use conservative compiler policy: %s", got)
+	}
+}
+
 func TestVideoReplicationAdaptVoice(t *testing.T) {
 	params := VideoReplicationParameters{GenerateAudio: true, AudioMode: "generate"}
 	if !videoReplicationAdaptVoice(VideoReplicationTypeProduct, params, "") {
@@ -57,8 +175,12 @@ func TestVideoReplicationAdaptVoice(t *testing.T) {
 	if videoReplicationAdaptVoice(VideoReplicationTypeModel, params, "") {
 		t.Fatal("model-only replacement without notes keeps the original lines")
 	}
-	if !videoReplicationAdaptVoice(VideoReplicationTypeModel, params, "突出防水") {
-		t.Fatal("user notes should adapt voiceover")
+	if videoReplicationAdaptVoice(VideoReplicationTypeModel, params, "突出防水") {
+		t.Fatal("visual notes must not change the voiceover")
+	}
+	params.RewriteVoice = true
+	if !videoReplicationAdaptVoice(VideoReplicationTypeModel, params, "") {
+		t.Fatal("explicit rewrite intent ignored")
 	}
 	params.AudioMode = "mute"
 	if videoReplicationAdaptVoice(VideoReplicationTypeProduct, params, "") {

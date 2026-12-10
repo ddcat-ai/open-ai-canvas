@@ -13,10 +13,10 @@ import (
 	"strings"
 )
 
-// 视频理解的「内嵌画面 + 音轨」输入：只接受公网视频链接的渠道（部分 OpenAI 兼容接口）由模型服务回源下载视频，
-// 跨境时经常超时（签名链接抓取失败、内嵌视频 data URL 被拒绝）。
+// 视频理解的「内嵌画面 + 音轨」输入：只接受公网视频链接的渠道（APIMart OpenAI 兼容接口）由境外服务器回国内存储下载视频，
+// 经常超时（2026-11-04 线上实测：签名链接 66 秒抓取失败，内嵌视频 data URL 被拒绝）。
 // 改为在服务端按时间均匀抽帧（与 Gemini 理解视频时约 1 帧/秒的采样一致），连同完整音轨一起内嵌在请求里发送，
-// 不再需要模型服务回源下载。部分接口单条消息最多 16 张图片，所以画面按时间分到多条消息里。
+// 不再需要模型服务回源下载。APIMart 单条消息最多 16 张图片，所以画面按时间分到多条消息里。
 
 const (
 	videoReplicationInlineImagesPerMessage = 16
@@ -86,7 +86,7 @@ func prepareVideoReplicationInlineMedia(ctx context.Context, ffmpegBin, source s
 
 // videoReplicationInlineMessages 把每个参考视频的画面按时间分成多条消息（每条不超过 16 张，每张前标注秒数），
 // 再附上各视频的完整音轨和分析要求。
-func videoReplicationInlineMessages(system, prompt string, media []videoReplicationInlineMedia) []map[string]any {
+func videoReplicationInlineMessages(system, prompt string, media []videoReplicationInlineMedia, referenceImages ...string) []map[string]any {
 	messages := []map[string]any{{"role": "system", "content": system}}
 	for videoIndex, item := range media {
 		for start := 0; start < len(item.Frames); start += videoReplicationInlineImagesPerMessage {
@@ -99,6 +99,12 @@ func videoReplicationInlineMessages(system, prompt string, media []videoReplicat
 		}
 	}
 	last := []map[string]any{}
+	for index, image := range referenceImages {
+		last = append(last,
+			map[string]any{"type": "text", "text": fmt.Sprintf("用户替换图片 %d（不是原视频帧）：", index+1)},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": image}},
+		)
+	}
 	for videoIndex, item := range media {
 		if item.Audio == "" {
 			last = append(last, map[string]any{"type": "text", "text": fmt.Sprintf("参考视频 V%d 没有音轨。", videoIndex+1)})
@@ -112,7 +118,7 @@ func videoReplicationInlineMessages(system, prompt string, media []videoReplicat
 }
 
 // videoReplicationInlineChatJSON 用「内嵌画面 + 音轨」调用 OpenAI 兼容的视频理解渠道；与其他分析调用一样计量并记成本。
-func (s *Service) videoReplicationInlineChatJSON(ctx context.Context, cfg ecommerceProviderConfig, stage, system, prompt string, media []videoReplicationInlineMedia, out any) error {
+func (s *Service) videoReplicationInlineChatJSON(ctx context.Context, cfg ecommerceProviderConfig, stage, system, prompt string, media []videoReplicationInlineMedia, out any, referenceImages ...string) error {
 	if cfg.TextProvider == nil {
 		return fmt.Errorf("视频理解渠道未配置")
 	}
@@ -122,7 +128,7 @@ func (s *Service) videoReplicationInlineChatJSON(ctx context.Context, cfg ecomme
 	ctx, meter := s.meterVideoReplicationCall(ctx, stage, "text", &provider, 1)
 	callCtx, cancel := context.WithTimeout(ctx, cfg.TextTimeout)
 	defer cancel()
-	body := map[string]any{"model": provider.Model, "messages": videoReplicationInlineMessages(system, prompt, media)}
+	body := map[string]any{"model": provider.Model, "messages": videoReplicationInlineMessages(system, prompt, media, referenceImages...)}
 	_ = ensureChatCompletionStreamUsage(body)
 	result, err := requestTextProvider(withProtocolRegistry(callCtx, s.protocolRegistry()), provider, "/chat/completions", body, "chat-completion", true, nil)
 	s.settleVideoReplicationMeter(meter)

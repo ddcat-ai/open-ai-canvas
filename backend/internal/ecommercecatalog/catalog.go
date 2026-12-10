@@ -387,3 +387,16 @@ func Context(m Match) string {
 	p := m.Playbook
 	return RoutingContext(m) + "具体对象：" + m.Node.Name + "；场景候选：" + p.Scene + "；需要观察：" + p.Focus + "；字体：" + p.Typography + "；信息结构：" + p.Layout + "；叙事候选：" + p.Story + "。只展示与当前子品类和商品证据相符的动作、部件与场景；不得从父类方法推断本商品功能。\n"
 }
+
+// ScriptContext turns the taxonomy playbook into executable ecommerce-video rules.
+// It is method guidance only; product facts still come from the analyzed assets and
+// administrator-confirmed data. Because it uses Match.Playbook, every taxonomy leaf
+// receives a rule without maintaining a card for every SKU or subcategory.
+func ScriptContext(m Match) string {
+	p := m.Playbook
+	return "【全品类电商剧本执行路由】\n" +
+		"分类路径：" + m.Node.Path + "；匹配范围：" + m.MethodScope + "；方法组：" + p.Group + "。\n" +
+		"拍摄场景候选：" + p.Scene + "。镜头重点：" + p.Focus + "。叙事顺序候选：" + p.Story + "。信息结构参考：" + p.Layout + "。\n" +
+		"执行边界：这些是品类方法，不是商品事实。先用素材确认商品外观、部件、动作和实际结果，再选择与当前子品类相符的镜头；不要把父类常识写成当前商品功能。每条卖点都要绑定可见画面或用户确认资料，缺失参数写待确认。\n" +
+		"真人表演：人物先看见、接触或听见，再有细微反应和目的动作；口播按自然语速留出停顿和呼吸。镜头只保留完成任务所需的最短时长，不用慢推、空动作或无意义停留填时长。\n"
+}

@@ -15,12 +15,15 @@ type VideoReplicationLinkInput struct {
 
 // DeleteVideoReplicationProject 删除用户自己的复刻项目；分析、生成或合成进行中时拒绝，避免任务回写到已删除的项目。
 func (s *Service) DeleteVideoReplicationProject(userID, projectID string) error {
-	if err := s.requireVideoReplication(); err != nil {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
 		return err
 	}
 	project, err := s.repo.VideoReplicationProject(userID, projectID)
 	if err != nil {
 		return videoReplicationNotFound(err)
+	}
+	if project.Stage == viralDirectSubmitting {
+		return BadAuthRequest("正在提交视频，请稍候")
 	}
 	switch project.Status {
 	case model.VideoReplicationStatusAnalyzing, model.VideoReplicationStatusGenerating, model.VideoReplicationStatusComposing:
@@ -66,6 +69,9 @@ func (s *Service) videoReplicationKindDisabled(params VideoReplicationParameters
 		return err
 	}
 	kind := params.ReplaceMode
+	if params.Dance {
+		kind = "dance"
+	}
 	if kind != "" && containsString(setting.DisabledKinds, kind) {
 		return BadAuthRequest("该视频功能暂未开放")
 	}

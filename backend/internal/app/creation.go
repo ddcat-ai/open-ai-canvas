@@ -57,7 +57,12 @@ type CreationDetail struct {
 	Run         CreationRunOutput          `json:"run"`
 	Submissions []CreationSubmissionOutput `json:"submissions"`
 }
-type creationTaskPreparation struct{ Order *model.BillingOrder }
+type creationTaskPreparation struct {
+	Order              *model.BillingOrder
+	ReferenceTextLayer *referenceTextContract
+	// Server-only preflight before the new ecommerce project exists.
+	Ecommerce bool
+}
 
 func creationConflict(message string) error {
 	return &AppError{Status: 409, Code: 409, Message: message}

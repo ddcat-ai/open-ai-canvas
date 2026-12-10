@@ -21,6 +21,7 @@ type EcommerceExecution struct {
 	Prompt                 string                        `json:"prompt,omitempty"`
 	AutoGenerate           bool                          `json:"autoGenerate"`
 	Progressive            bool                          `json:"progressive,omitempty"`
+	FreeDetailContinuous   bool                          `json:"freeDetailContinuous,omitempty"`
 	Model                  string                        `json:"model"`
 	LogicalModelID         string                        `json:"logicalModelId,omitempty"`
 	ChannelID              string                        `json:"channelId,omitempty"`

@@ -20,7 +20,7 @@ func videoReplicationAcceptanceProject(t *testing.T, params VideoReplicationPara
 	if err := db.AutoMigrate(&model.SystemSetting{}, &model.ApiCallLog{}, &model.BillingOrder{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"videoWorkbenchEnabled":true}`}); err != nil {
+	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"videoWorkbenchEnabled":true,"ecommerceEnabled":true,"ecommerceVideoEnabled":true}`}); err != nil {
 		t.Fatal(err)
 	}
 	board := VideoReplicationStoryboard{}
@@ -215,7 +215,7 @@ func TestVideoReplicationAcceptanceRetryOnlyFailedShotAndBudget(t *testing.T) {
 	}
 }
 
-// 中转站同时收到多段时自己的数据库被锁、拒了第 1 段：上游没建成任务，这段要自动重新提交，
+// 2026-11-09 中转站同时收到 4 段时自己的 SQLite 被锁、拒了第 1 段：上游没建成任务，这段要自动重新提交，
 // 不能把整个项目判失败；其它段还在生成也照样重新提交。
 func TestVideoReplicationAcceptanceResubmitsShotRejectedAtSubmit(t *testing.T) {
 	params := VideoReplicationParameters{LogicalModelID: "lm", Model: "m", ReferenceMode: "reference", ShotSeconds: []int{5, 10}, Auto: true, ConfirmFirst: true}

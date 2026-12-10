@@ -3,6 +3,12 @@ package service
 import "yingce/backend/internal/app"
 
 type (
+	VideoTargetTrackingInput          = app.VideoTargetTrackingInput
+	VideoTargetPrompt                 = app.VideoTargetPrompt
+	ViralReferenceScript              = app.ViralReferenceScript
+	ViralScript                       = app.ViralScript
+	ViralGenerateInput                = app.ViralGenerateInput
+	ViralReferenceContextInput        = app.ViralReferenceContextInput
 	VideoReplicationProjectInput      = app.VideoReplicationProjectInput
 	VideoReplicationAssetInput        = app.VideoReplicationAssetInput
 	VideoReplicationReorderInput      = app.VideoReplicationReorderInput
@@ -15,6 +21,8 @@ type (
 	VideoReplicationVoiceCast         = app.VideoReplicationVoiceCast
 	VideoReplicationVoicePreviewInput = app.VideoReplicationVoicePreviewInput
 	VideoReplicationLinkInput         = app.VideoReplicationLinkInput
+	ReferenceClipInput                = app.ReferenceClipInput
+	VideoLinkSource                   = app.VideoLinkSource
 	VideoLinkEvent                    = app.VideoLinkEvent
 	VideoLinkImportResult             = app.VideoLinkImportResult
 	VideoLinkImportError              = app.VideoLinkImportError

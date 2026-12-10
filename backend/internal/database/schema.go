@@ -15,6 +15,12 @@ import (
 
 // Models 是应用持久化表的唯一清单，服务启动和跨数据库迁移必须共用它。
 func Models() []any {
+	// Migrations 46 and 47 own these tables, including their initial data.
+	return append(baselineModels(), &model.SkillCurationSetting{}, &model.SkillCurationRoot{},
+		&model.SkillCurationCategory{}, &model.SkillCurationRootAssignment{}, &model.SkillCurationAssignment{})
+}
+
+func baselineModels() []any {
 	return append(teamModels(), []any{
 		&model.ChannelWebsite{},
 		&model.ChannelCatalogSnapshot{},
@@ -138,6 +144,15 @@ func Models() []any {
 		&model.EcommerceAgentRun{},
 		&model.EcommerceAgentPage{},
 		&model.EcommerceAgentCanvasVersion{},
+		&model.ShopWorkflowSubmission{},
+		&model.ShopClipProject{},
+		&model.ShopClipResource{},
+		&model.ShopClipAttempt{},
+		&model.CanvasTemplate{},
+		&model.CanvasTemplateResource{},
+		&model.CanvasTemplateLike{},
+		&model.CanvasTemplateReport{},
+		&model.UserFollow{},
 		&model.VideoReplicationProject{},
 		&model.VideoReplicationAsset{},
 		&model.VideoReplicationShotRun{},
@@ -212,7 +227,7 @@ func migrateSchemaV1(db *gorm.DB) error {
 	if err := migrateLogicalRoutesToChannelModels(db); err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(Models()...); err != nil {
+	if err := db.AutoMigrate(baselineModels()...); err != nil {
 		return err
 	}
 	if err := backfillProjectUnitWordCounts(db); err != nil {

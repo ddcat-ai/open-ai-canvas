@@ -11,7 +11,7 @@ import (
 const videoReplicationProductLockCategory = "product_lock_anchor"
 
 func videoReplicationProductLocked(params VideoReplicationParameters) bool {
-	return params.ReplaceMode == "precise-product" && len(params.Regions) > 0
+	return (params.ReplaceMode == "precise-product" || params.ReplaceMode == "precise-person") && len(params.Regions) > 0
 }
 
 func videoReplicationProductRequiredCategories(videoType string, assets []model.VideoReplicationAsset) []string {
@@ -41,6 +41,7 @@ func videoReplicationProductLockReferenceParams(videoType string, params VideoRe
 		return params, BadAuthRequest("商品框选锁定需要支持参考视频编辑的模型，请更换模型后重新分析")
 	}
 	needed := len(videoReplicationProductRequiredCategories(videoType, assets)) + 1
+	params.MaxReferenceImages = videoReplicationImageSlots(params, assets)
 	if params.MaxReferenceImages < needed {
 		return params, BadAuthRequest(fmt.Sprintf("商品框选锁定需要至少 %d 张参考图名额（含定位图、替换素材及已上传的细节/包装图），当前模型名额不足，请更换模型", needed))
 	}
@@ -98,6 +99,9 @@ func videoReplicationProductLockRule(params VideoReplicationParameters, referenc
 	}
 	for index, reference := range references {
 		if reference["category"] == videoReplicationProductLockCategory && reference["role"] == "reference" && strings.TrimSpace(reference["resourceId"]) != "" {
+			if params.ReplaceMode == "precise-person" {
+				return fmt.Sprintf("人物框选定位：@图片%d 是原视频 %.2f 秒的定位帧，红框只标识要替换的人物。%s。沿原片动作与遮挡关系追踪同一个人，其他人物保持原样；目标离开画面时不新增人物。替换人物外观使用模特图，定位图的原人物外观和红框不能进入成片。", index+1, float64(params.RegionFrameMs)/1000, strings.TrimSpace(params.RegionTarget))
+			}
 			return fmt.Sprintf("商品框选定位：@图片%d 是原视频 %.2f 秒处的定位帧，%d 个红框只标识要替换的原商品。%s。只跟踪这些对象及其对应部件和包装，在移动、旋转、遮挡后再出现和镜头切换时保持同一目标，不把固定屏幕坐标当成目标，不替换后来进入原框位置的其他物品；没框的同类商品保持原样，目标离开画面时不凭空补出。定位图只用于辨认目标，禁止复制其原商品外观、红框、标注、背景或定格画面到成片；新商品外观、细节和包装分别取对应上传参考图。", index+1, float64(params.RegionFrameMs)/1000, len(params.Regions), strings.TrimSpace(params.RegionTarget))
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 var (
 	ecommerceListSeparators = regexp.MustCompile(`[、，,；;\n]+`)
+	errEcommerceInvalidJSON = errors.New("模型返回不是合法 JSON")
 )
 
 // ecommerceParseJSON decodes model output into out without failing on the type
@@ -42,7 +43,7 @@ func ecommerceParseJSON(raw string, out any) error {
 			return nil
 		}
 	}
-	return errors.New("模型返回不是合法 JSON")
+	return errEcommerceInvalidJSON
 }
 
 // Repair only unambiguous syntax errors without changing text inside strings.
@@ -182,6 +183,16 @@ func ecommerceCoerce(dst reflect.Value, src any) {
 	case reflect.Float32, reflect.Float64:
 		if number, ok := ecommerceNumber(src); ok {
 			dst.SetFloat(number)
+		}
+	case reflect.Array:
+		// Pixel coordinates use fixed-size pairs; silently omitting arrays
+		// destroys otherwise valid OCR geometry on recognition round trips.
+		items, ok := src.([]any)
+		if !ok || len(items) != dst.Len() {
+			return
+		}
+		for i, item := range items {
+			ecommerceCoerce(dst.Index(i), item)
 		}
 	case reflect.Slice:
 		items, ok := src.([]any)

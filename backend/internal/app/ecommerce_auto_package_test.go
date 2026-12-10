@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -15,6 +16,42 @@ import (
 	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 )
+
+func TestEcommercePackageFourteenUploadsPreserveAllReferences(t *testing.T) {
+	svc, db, _ := executionFixture(t)
+	for _, mode := range []string{"free", "reference"} {
+		draft := EcommerceDraft{ImageType: "detail", DetailCreationMode: mode}
+		for i := 0; i < 14; i++ {
+			id := fmt.Sprintf("%s-product-%d", mode, i)
+			saveEcommercePackageFixtureImage(t, svc, db, id, "user")
+			role := "detail"
+			if i == 0 {
+				role = "primary"
+			}
+			draft.References = append(draft.References, EcommerceReference{ResourceID: id, Role: role})
+			id = fmt.Sprintf("%s-layout-%d", mode, i)
+			saveEcommercePackageFixtureImage(t, svc, db, id, "user")
+			draft.LayoutReferences = append(draft.LayoutReferences, EcommerceReference{ResourceID: id, Role: "style"})
+		}
+		refs, err := svc.ecommercePackageReferences("user", draft)
+		if err != nil || len(refs) != 28 || refs[13].ID != draft.References[13].ResourceID || refs[27].ID != draft.LayoutReferences[13].ResourceID {
+			t.Fatalf("%s lost uploaded variants: %d %v", mode, len(refs), err)
+		}
+		draft.References = append(draft.References, EcommerceReference{ResourceID: "too-many", Role: "detail"})
+		if _, err := svc.ecommercePackageReferences("user", draft); err == nil {
+			t.Fatal("15th product admitted")
+		}
+		draft.References = draft.References[:14]
+		draft.LayoutReferences = append(draft.LayoutReferences, EcommerceReference{ResourceID: "too-many", Role: "style"})
+		if _, err := svc.ecommercePackageReferences("user", draft); err == nil {
+			t.Fatal("15th layout admitted")
+		}
+		draft.LayoutReferences = draft.LayoutReferences[:14]
+		if _, err := svc.ecommercePackageReferences("other", draft); err == nil {
+			t.Fatal("foreign uploads admitted")
+		}
+	}
+}
 
 func saveEcommercePackageFixtureImage(t *testing.T, svc *Service, db *gorm.DB, id, owner string) {
 	t.Helper()

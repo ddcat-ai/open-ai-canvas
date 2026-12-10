@@ -56,7 +56,7 @@ func videoReplicationVoiceBudgetAnalysis() *VideoReplicationAnalysis {
 	}
 }
 
-func TestVideoReplicationVoiceBudgetPlannerRepairsSpeechAndKeepsTiming(t *testing.T) {
+func TestVideoReplicationVoiceBudgetPlannerPreservesSpeechByAddingLegalSegments(t *testing.T) {
 	f := newVideoReplicationCostFixture(t)
 	const repaired = "看看这块桂花曲奇，拿在手里给大家看一看。"
 	const kept = "试试看这块桂花曲奇。"
@@ -95,25 +95,23 @@ func TestVideoReplicationVoiceBudgetPlannerRepairsSpeechAndKeepsTiming(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.calls.Load() != 2 || len(board.Shots) != 2 || !board.VoiceAdapted || !board.SubtitlesAdapted {
-		t.Fatalf("expected one planning call and one repair: calls=%d board=%+v", f.calls.Load(), board)
+	if f.calls.Load() != 1 || len(board.Shots) != 3 || !board.VoiceAdapted || !board.SubtitlesAdapted {
+		t.Fatalf("expected one planning call and an extra legal segment: calls=%d board=%+v", f.calls.Load(), board)
 	}
-	for index, want := range []struct {
-		text, prompt string
-		seconds      int
-		start, end   int64
-	}{{repaired, "手持曲奇特写", 22, 0, 22000}, {kept, "展示曲奇包装", 16, 22000, 38000}} {
-		shot := board.Shots[index]
-		if shot.Voiceover != want.text || shot.Subtitle != want.text || shot.Prompt != want.prompt || shot.DurationSec != want.seconds || shot.SourceStartMs != want.start || shot.SourceEndMs != want.end {
-			t.Fatalf("repair changed timing, visuals or final subtitles: %+v", shot)
+	if board.Shots[0].Voiceover+board.Shots[1].Voiceover != strings.Repeat("曲奇", 50)+"。" || board.Shots[2].Voiceover != kept {
+		t.Fatal("complete dialogue was changed or lost")
+	}
+	for _, shot := range board.Shots {
+		if shot.Subtitle != shot.Voiceover || !containsInt(params.ShotSeconds, shot.DurationSec) || float64(utf8.RuneCountInString(shot.Voiceover)) > float64(shot.DurationSec)*videoReplicationDefaultCharsPerSecond {
+			t.Fatalf("invalid fitted dialogue: %+v", shot)
 		}
 		if strings.Contains(shot.Voiceover, "鸡腿") {
 			t.Fatal("old product speech returned")
 		}
 	}
 	logs := f.logs(t)
-	if len(logs) != 2 || logs[1].Operation != videoReplicationAnalysisScene+":voice-repair" || logs[1].Status != model.ApiCallStatusSucceeded {
-		t.Fatalf("repair must use the existing metered text path: %+v", logs)
+	if len(logs) != 1 || logs[0].Status != model.ApiCallStatusSucceeded {
+		t.Fatalf("duration fitting must not call another paid text model: %+v", logs)
 	}
 	var account model.CreditAccount
 	if err := f.db.First(&account, "user_id = ?", "owner").Error; err != nil || account.AvailableMicrocredits != 1_000_000 || account.ReservedMicrocredits != 0 {

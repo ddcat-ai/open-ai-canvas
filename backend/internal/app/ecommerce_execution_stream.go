@@ -87,6 +87,11 @@ func streamedEcommercePlan(text string, count int) model.EcommercePlan {
 }
 
 func (s *Service) advanceStreamedEcommerceImages(project *model.EcommerceProject, draft EcommerceDraft, stored *model.EcommercePlan, task *model.Task) error {
+	if ecommerceFreeDetail(draft) {
+		// Novelty and narrative coverage are set-level checks. Do not charge
+		// for an early image before the rest of this new contract is checked.
+		return nil
+	}
 	if ecommercePlanningResumeAfter(task.InputJSON) > 0 {
 		return nil
 	}

@@ -2,6 +2,22 @@ package ecommercecatalog
 
 import "testing"
 
+func TestPetToyLeafMethodsKeepSpeciesAndFidelity(t *testing.T) {
+	for _, tc := range []struct{ id, scene, boundary string }{
+		{"ap-2-2-5", "猫咪", "猫薄荷"},
+		{"ap-2-3-7", "犬只", "抗撕咬"},
+	} {
+		node, ok := Lookup(tc.id)
+		if !ok {
+			t.Fatal("missing taxonomy leaf", tc.id)
+		}
+		method := Method(node)
+		if method.Playbook.ID != tc.id || !contains(method.Playbook.Scene, tc.scene) || !contains(method.Playbook.Focus, tc.boundary) {
+			t.Fatalf("wrong pet toy method: %+v", method)
+		}
+	}
+}
+
 func TestCompleteHierarchyHasBilingualPathsAndAnApplicableMethod(t *testing.T) {
 	meta := Metadata()
 	all := All()
@@ -51,4 +67,23 @@ func TestProductMatchingDistinguishesIndustriesAndSubcategories(t *testing.T) {
 	if unknown.Confidence != "unclassified" {
 		t.Fatal("unknown product forced into a category", unknown)
 	}
+}
+
+func TestScriptContextUsesResolvedPlaybookAndSafeBoundaries(t *testing.T) {
+	match := Resolve("便携榨汁机")
+	context := ScriptContext(match)
+	for _, want := range []string{"全品类电商剧本执行路由", "厨房", "镜头重点", "不是商品事实", "最短时长"} {
+		if !contains(context, want) {
+			t.Fatalf("script context missing %q: %s", want, context)
+		}
+	}
+}
+
+func contains(value, want string) bool {
+	for i := 0; i+len(want) <= len(value); i++ {
+		if value[i:i+len(want)] == want {
+			return true
+		}
+	}
+	return false
 }

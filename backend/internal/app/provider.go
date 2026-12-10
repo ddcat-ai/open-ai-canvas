@@ -284,7 +284,11 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 	}
 	switch input.Mode {
 	case "image":
-		return runImageTask(ctx, input)
+		result, err := runImageTask(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		return ensureReferenceTextRecovery(ctx, input, result)
 	case "text":
 		if input.AgentRequests != nil {
 			input, err = resolveAgentResourcePlaceholders(input, true)
@@ -301,11 +305,7 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			result, taskErr = runTextTask(ctx, input)
 		}
 		if taskErr == nil {
-			if referencePackage, _ := input.Metadata["ecommerceAutoPackage"].(bool); referencePackage {
-				taskErr = s.validateEcommerceWorkbenchText(ctx, userID, input, result)
-			} else {
-				taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)
-			}
+			taskErr = s.validateEcommerceWorkbenchText(ctx, userID, input, result)
 		}
 		if taskErr == nil && promptTemplateOperation != "" {
 			taskErr = validatePromptTemplateResult(promptTemplateOperation, result)

@@ -1,0 +1,17 @@
+services:
+  reference-layout:
+    image: ${REFERENCE_LAYOUT_IMAGE:?Set the verified reference-layout image digest}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    cpus: 1.5
+    pids_limit: 128
+    networks: [backend]
+networks:
+  backend:
+    external: true
+    name: ${REFERENCE_LAYOUT_NETWORK:?Set the existing backend network}

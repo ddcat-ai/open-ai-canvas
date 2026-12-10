@@ -20,8 +20,11 @@ import (
 // videoReplicationAdaptVoice 判断这次是否要按用户商品改写口播：
 //   - 静音、模型不出声时不改（改了也说不出来）；
 //   - 保留音乐和节奏不等于保留原商品台词；分离服务只影响伴奏来源，不能阻止改写；
-//   - 换了商品 / 服饰，或用户写了补充说明时改；只换人物且没写要求时，原台词本来就对，保持不变。
+//   - 换了商品 / 服饰或明确启用 RewriteVoice 时改；画面备注不改变声音意图。
 func videoReplicationAdaptVoice(videoType string, params VideoReplicationParameters, prompt string) bool {
+	if (params.ReplaceMode == "precise-product" || params.ReplaceMode == "precise-person") && params.AudioMode == "keep" {
+		return false
+	}
 	if params.AudioMode == "mute" || !params.GenerateAudio {
 		return false
 	}
@@ -29,10 +32,13 @@ func videoReplicationAdaptVoice(videoType string, params VideoReplicationParamet
 	if params.ReplaceMode == "precise-person" && !params.RewriteVoice && (params.KeepOriginalAudio || params.AudioMode == "keep") && videoReplicationSeparatorURL() == "" {
 		return false
 	}
-	return params.RewriteVoice || videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) || videoReplicationHasTarget(videoType, VideoReplicationTypeApparel) || strings.TrimSpace(prompt) != ""
+	return params.RewriteVoice || videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) || videoReplicationHasTarget(videoType, VideoReplicationTypeApparel)
 }
 
 func videoReplicationAdaptSubtitles(videoType string, params VideoReplicationParameters, analysis *VideoReplicationAnalysis) bool {
+	if (params.ReplaceMode == "precise-product" || params.ReplaceMode == "precise-person") && params.AudioMode == "keep" {
+		return false
+	}
 	return videoReplicationHasSubtitles(analysis) && (params.RewriteVoice || videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) || videoReplicationHasTarget(videoType, VideoReplicationTypeApparel))
 }
 
@@ -52,6 +58,101 @@ func videoReplicationAdaptedLine(original, rewritten string, maxChars, segment i
 }
 
 const videoReplicationVoiceRepairAttempts = 2
+
+// Preserve complete new dialogue by using a longer legal output duration first.
+// Source clip coordinates stay unchanged; the generated ending continues the action.
+func videoReplicationExtendDialogue(params VideoReplicationParameters, segments []videoReplicationAutoSegment, shots []VideoReplicationShot) {
+	maxSeconds := videoReplicationSegmentMaxSeconds(params, params.SegmentSeconds)
+	options := videoReplicationSegmentOptions(params.ShotSeconds)
+	if len(options) == 0 {
+		for seconds := videoReplicationMinSegmentSeconds; seconds <= maxSeconds; seconds++ {
+			options = append(options, seconds)
+		}
+	}
+	for i := range segments {
+		if i >= len(shots) || strings.TrimSpace(segments[i].Lines) == "" {
+			continue
+		}
+		line := videoReplicationCleanVoiceover(shots[i].Voiceover)
+		chars := utf8.RuneCountInString(line)
+		if chars <= segments[i].MaxChars {
+			continue
+		}
+		rate := videoReplicationDefaultCharsPerSecond
+		for _, seconds := range options {
+			if seconds <= segments[i].Seconds || seconds > maxSeconds || float64(seconds)*rate < float64(chars) {
+				continue
+			}
+			segments[i].Seconds, segments[i].MaxChars = seconds, int(float64(seconds)*rate)
+			shots[i].DialogueExtended = true
+			break
+		}
+		// A complete draft longer than one model segment is split below, rather
+		// than rewritten just to satisfy this temporary per-source-shot budget.
+		if chars > segments[i].MaxChars {
+			segments[i].MaxChars = chars
+			shots[i].DialogueExtended = true
+		}
+	}
+}
+
+func videoReplicationSplitDialogueShots(params VideoReplicationParameters, shots []VideoReplicationShot) ([]VideoReplicationShot, error) {
+	maximum := videoReplicationSegmentMaxSeconds(params, params.SegmentSeconds)
+	if maximum <= 0 {
+		return shots, nil
+	}
+	budget := max(1, int(float64(maximum)*videoReplicationDefaultCharsPerSecond))
+	out := []VideoReplicationShot{}
+	for _, shot := range shots {
+		if !shot.DialogueExtended || utf8.RuneCountInString(shot.Voiceover) <= budget {
+			out = append(out, shot)
+			continue
+		}
+		remaining := []rune(shot.Voiceover)
+		parts := []string{}
+		for len(remaining) > 0 {
+			partsNeeded := (len(remaining) + budget - 1) / budget
+			cut := min(budget, (len(remaining)+partsNeeded-1)/partsNeeded)
+			if cut < len(remaining) {
+				for i := cut - 1; i >= cut/2; i-- {
+					if strings.ContainsRune("。！？；，,.!?; \n", remaining[i]) {
+						cut = i + 1
+						break
+					}
+				}
+			}
+			parts = append(parts, string(remaining[:cut]))
+			remaining = remaining[cut:]
+		}
+		for part, line := range parts {
+			next := shot
+			next.ID = ""
+			next.Title = fmt.Sprintf("%s · 口播 %d/%d", shot.Title, part+1, len(parts))
+			next.Voiceover = line
+			if shot.Subtitle == shot.Voiceover {
+				next.Subtitle = line
+			}
+			next.DurationSec = maximum
+			for _, seconds := range videoReplicationSegmentOptions(params.ShotSeconds) {
+				if seconds <= maximum && float64(seconds)*videoReplicationDefaultCharsPerSecond >= float64(utf8.RuneCountInString(line)) {
+					next.DurationSec = seconds
+					break
+				}
+			}
+			span := shot.SourceEndMs - shot.SourceStartMs
+			if span/int64(len(parts)) >= 2000 {
+				next.SourceStartMs = shot.SourceStartMs + span*int64(part)/int64(len(parts))
+				next.SourceEndMs = shot.SourceStartMs + span*int64(part+1)/int64(len(parts))
+			}
+			next.Prompt = fmt.Sprintf("这是同一口播的第%d/%d段，动作与语气承接前段并自然继续，只说本段台词，不重说前段。", part+1, len(parts)) + next.Prompt
+			out = append(out, next)
+		}
+	}
+	if len(out) > videoReplicationMaxShotsOut {
+		return nil, BadAuthRequest("完整台词需要的片段超过当前视频上限，请拆成多个作品；未提交生成")
+	}
+	return out, nil
+}
 
 type videoReplicationVoiceRepairLine struct {
 	Index       int    `json:"index"`

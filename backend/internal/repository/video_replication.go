@@ -24,20 +24,101 @@ func (r *Repository) VideoReplicationProject(userID, id string) (*model.VideoRep
 	return &project, nil
 }
 
-func (r *Repository) VideoReplicationProjects(userID string, limit int) ([]model.VideoReplicationProject, error) {
+func (r *Repository) VideoReplicationProjects(userID string, limit int, viralOnly bool) ([]model.VideoReplicationProject, error) {
 	var projects []model.VideoReplicationProject
-	query := r.db.Select("id", "user_id", "title", "video_type", "status", "stage", "progress", "error", "created_at", "updated_at").
+	query := r.db.Select("id", "user_id", "title", "video_type", "status", "stage", "progress", "error", "created_at", "updated_at", "parameters_json").
 		Where("user_id = ?", userID)
+	if viralOnly {
+		// ParametersJSON is serialized by applyVideoReplicationInput with a top-level viral object.
+		query = query.Where("parameters_json LIKE ?", `%"viral":{%`)
+	}
 	err := query.Order("updated_at DESC").Limit(limit).Find(&projects).Error
 	return projects, err
 }
 
-// ActiveVideoReplicationProjects 返回 since 之后更新、仍在生成或合成中的项目（跨用户，供后台推进）。
+// VideoReplicationCoverAssets 批量读取项目里的图片素材（商品图优先、主图优先），供历史列表挑封面。
+func (r *Repository) VideoReplicationCoverAssets(userID string, projectIDs []string) ([]model.VideoReplicationAsset, error) {
+	var assets []model.VideoReplicationAsset
+	if len(projectIDs) == 0 {
+		return assets, nil
+	}
+	err := r.db.Select("id", "project_id", "category", "resource_id", "is_primary", "sort_order", "mime_type", "created_at").
+		Where("user_id = ? AND project_id IN ? AND mime_type LIKE ? AND resource_id <> ''", userID, projectIDs, "image/%").
+		Order("project_id ASC").
+		Order("CASE WHEN category = 'product_image' THEN 0 ELSE 1 END").
+		Order("is_primary DESC, sort_order ASC, created_at ASC").
+		Find(&assets).Error
+	return assets, err
+}
+
+// VideoReplicationCoverOutputs 批量读取项目已成功的成片（新的在前），没有图片素材时用成片画面当封面。
+func (r *Repository) VideoReplicationCoverOutputs(userID string, projectIDs []string) ([]model.VideoReplicationOutput, error) {
+	var outputs []model.VideoReplicationOutput
+	if len(projectIDs) == 0 {
+		return outputs, nil
+	}
+	err := r.db.Select("id", "project_id", "resource_id", "status", "created_at").
+		Where("user_id = ? AND project_id IN ? AND status = ? AND resource_id <> ''", userID, projectIDs, "succeeded").
+		Order("created_at DESC").Find(&outputs).Error
+	return outputs, err
+}
+
+// VideoReplicationGalleryProjects 返回作品区要展示的项目（完整行）：排除爆款策划的策划稿，
+// 以及还停在草稿、从未出过成片的解析草稿，按更新时间倒序。
+func (r *Repository) VideoReplicationGalleryProjects(userID string, limit int) ([]model.VideoReplicationProject, error) {
+	var projects []model.VideoReplicationProject
+	err := r.db.Where("user_id = ?", userID).
+		Where("parameters_json NOT LIKE ?", `%"viral":{%`).
+		Where("status <> ? OR EXISTS (SELECT 1 FROM video_replication_outputs o WHERE o.project_id = video_replication_projects.id)", model.VideoReplicationStatusDraft).
+		Order("updated_at DESC").Limit(limit).Find(&projects).Error
+	return projects, err
+}
+
+// 按本轮更新时间选取；老项目重新生成及分析完成后的自动提交同样需要后台推进。
 func (r *Repository) ActiveVideoReplicationProjects(since time.Time, limit int) ([]model.VideoReplicationProject, error) {
 	var projects []model.VideoReplicationProject
-	err := r.db.Where("status IN ? AND updated_at >= ?", []string{model.VideoReplicationStatusGenerating, model.VideoReplicationStatusComposing}, since).
+	err := r.db.Where(`updated_at >= ? AND (
+		status IN ?
+		OR (status = ? AND paused = ? AND error = ? AND parameters_json LIKE ? AND parameters_json NOT LIKE ?)
+		OR (status = ? AND paused = ? AND EXISTS (
+			SELECT 1 FROM video_replication_shot_runs runs
+			JOIN tasks ON tasks.id = runs.task_id AND tasks.user_id = video_replication_projects.user_id
+			WHERE runs.project_id = video_replication_projects.id AND runs.status = ?
+				AND tasks.updated_at > runs.updated_at
+				AND ((tasks.status IN ? AND tasks.media_recovery_json <> '') OR (tasks.status = ? AND tasks.result_json <> ''))
+		))
+	)`, since,
+		[]string{model.VideoReplicationStatusGenerating, model.VideoReplicationStatusComposing}, model.VideoReplicationStatusAnalyzed, false, "", `%"auto":true%`, `%"confirmFirst":true%`,
+		model.VideoReplicationStatusFailed, false, model.VideoReplicationRunFailed, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}, model.TaskStatusSucceeded).
+		Where("status <> ? OR auto_lease_until IS NULL OR auto_lease_until < ?", model.VideoReplicationStatusAnalyzed, time.Now().UTC()).
 		Order("updated_at ASC").Limit(limit).Find(&projects).Error
 	return projects, err
+}
+
+func (r *Repository) ClaimVideoReplicationAuto(userID, id, token string, until time.Time) (bool, error) {
+	result := r.db.Model(&model.VideoReplicationProject{}).
+		Where("user_id = ? AND id = ? AND status = ? AND paused = ? AND (auto_lease_until IS NULL OR auto_lease_until < ?)", userID, id, model.VideoReplicationStatusAnalyzed, false, time.Now().UTC()).
+		Updates(map[string]any{"auto_lease_token": token, "auto_lease_until": until})
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *Repository) ApproveVideoReplicationExecution(project *model.VideoReplicationProject, params, execution string) (bool, error) {
+	res := r.db.Model(&model.VideoReplicationProject{}).
+		Where("user_id = ? AND id = ? AND status = ? AND paused = ? AND parameters_json = ? AND storyboard_revision = ? AND execution_json = ?", project.UserID, project.ID, model.VideoReplicationStatusAnalyzed, true, project.ParametersJSON, project.StoryboardRevision, project.ExecutionJSON).
+		Updates(map[string]any{"parameters_json": params, "execution_json": execution, "paused": false, "pause_reason": "", "error": "", "stage": "正在准备生成"})
+	return res.RowsAffected == 1, res.Error
+}
+
+func (r *Repository) RenewVideoReplicationAuto(userID, id, token string, until time.Time) (bool, error) {
+	result := r.db.Model(&model.VideoReplicationProject{}).
+		Where("user_id = ? AND id = ? AND auto_lease_token = ? AND auto_lease_until > ?", userID, id, token, time.Now().UTC()).
+		Update("auto_lease_until", until)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *Repository) ReleaseVideoReplicationAuto(userID, id, token string) error {
+	return r.db.Model(&model.VideoReplicationProject{}).Where("user_id = ? AND id = ? AND auto_lease_token = ?", userID, id, token).
+		Updates(map[string]any{"auto_lease_token": "", "auto_lease_until": nil}).Error
 }
 
 func (r *Repository) UpdateVideoReplicationProject(userID, id string, values map[string]any) error {
@@ -52,6 +133,13 @@ func (r *Repository) UpdateVideoReplicationProject(userID, id string, values map
 	return nil
 }
 
+func (r *Repository) UpdateViralScriptHistory(userID, id, previous, next string) (bool, error) {
+	res := r.db.Model(&model.VideoReplicationProject{}).
+		Where("id = ? AND user_id = ? AND analysis_json = ? AND status <> ?", id, userID, previous, model.VideoReplicationStatusAnalyzing).
+		Updates(map[string]any{"analysis_json": next, "updated_at": time.Now()})
+	return res.RowsAffected == 1, res.Error
+}
+
 // ClaimVideoReplicationAnalysis 只在项目不处于分析中（或租约已过期）时把它切到 analyzing，
 // 防止双击或多个后端进程重复分析同一项目。
 func (r *Repository) ClaimVideoReplicationAnalysis(userID, id string, lease time.Time, startValues map[string]any) (bool, error) {
@@ -59,13 +147,20 @@ func (r *Repository) ClaimVideoReplicationAnalysis(userID, id string, lease time
 	now := time.Now().UTC()
 	query := r.db.Model(&model.VideoReplicationProject{}).
 		Where("id = ? AND user_id = ? AND (status <> ? OR analysis_lease_until IS NULL OR analysis_lease_until < ?)", id, userID, model.VideoReplicationStatusAnalyzing, now)
-	values := map[string]any{"status": model.VideoReplicationStatusAnalyzing, "stage": "素材检查", "progress": 2, "error": "", "analysis_lease_until": lease, "updated_at": now}
+	values := map[string]any{"status": model.VideoReplicationStatusAnalyzing, "stage": "素材检查", "progress": 2, "error": "", "analysis_preview": "", "analysis_lease_until": lease, "updated_at": now}
 	if startValues != nil {
+		query = query.Where("auto_lease_until IS NULL OR auto_lease_until < ?", now)
 		query = query.Where("status NOT IN ?", []string{model.VideoReplicationStatusGenerating, model.VideoReplicationStatusComposing})
 		maps.Copy(values, startValues)
 	}
 	res := query.Updates(values)
 	return res.RowsAffected == 1, res.Error
+}
+
+func (r *Repository) FinishViralDirectSubmission(userID, id string, revision int, stage, message string) error {
+	return r.db.Model(&model.VideoReplicationProject{}).
+		Where("user_id = ? AND id = ? AND status = ? AND storyboard_revision = ?", userID, id, model.VideoReplicationStatusAnalyzed, revision).
+		Updates(map[string]any{"stage": stage, "error": message}).Error
 }
 
 // UpdateVideoReplicationAnalysis 只在租约仍属于本次分析时写入，避免过期分析覆盖新一次的结果。
@@ -474,18 +569,4 @@ func (r *Repository) VideoReplicationProjectOwner(id string) (string, error) {
 		return "", err
 	}
 	return project.UserID, nil
-}
-
-// EnabledSystemChannelModelsByIDs 读取仍然启用的系统渠道模型（渠道与模型都启用、未删除），供商品视频后台校验所选模型。
-func (r *Repository) EnabledSystemChannelModelsByIDs(ids []string) ([]model.ChannelModel, error) {
-	var items []model.ChannelModel
-	if len(ids) == 0 {
-		return items, nil
-	}
-	err := r.db.Model(&model.ChannelModel{}).
-		Select("channel_models.id, channel_models.channel_id, channel_models.model_key, channel_models.capability").
-		Joins("JOIN model_channels ON model_channels.id = channel_models.channel_id").
-		Where("channel_models.id IN ? AND channel_models.enabled = ? AND model_channels.enabled = ? AND model_channels.scope = ? AND model_channels.deleted_at IS NULL", uniqueStrings(ids), true, true, model.ChannelScopeSystem).
-		Find(&items).Error
-	return items, err
 }

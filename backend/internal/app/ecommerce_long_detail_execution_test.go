@@ -11,6 +11,15 @@ import (
 
 func TestEcommercePackageLongDetailCropsAndJoinsDetectedScreens(t *testing.T) {
 	svc, db, req := executionFixture(t)
+	if db.Dialector.Name() == "sqlite" {
+		// This verifies crop/submission content, not concurrent DB admission.
+		// Background thumbnail writes otherwise race the fixture's SQLite writer.
+		connection, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection.SetMaxOpenConns(1)
+	}
 	text := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceChatCompletion), "text-test")
 	text.Text.References.MaxImages = 3
 	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "cm").Update("capability_config_json", mustEncodeModelCapabilityConfig(t, text)).Error; err != nil {

@@ -48,6 +48,28 @@ func (w *taskWorkerCoordinator) processTimelineRender(task *model.Task, ctx cont
 		return w.failTimelineTask(task, "准备合成素材失败", "准备合成素材失败："+renderFailureReason(err))
 	}
 	plan.PropagateID = task.ID
+	if input.Timeline.BurnSubtitleStyle != "" || input.Timeline.BurnText != nil {
+		captionPlan := &ViralCaptionPlan{Style: input.Timeline.BurnSubtitleStyle, Font: input.Timeline.BurnSubtitleFont, Cues: []ViralCaptionCue{}}
+		if text := input.Timeline.BurnText; text != nil {
+			captionPlan.Design, captionPlan.Overlays = text.Design, text.Overlays
+			captionPlan.Style, captionPlan.Font = firstNonEmpty(captionPlan.Style, text.Style), firstNonEmpty(captionPlan.Font, text.Font)
+		}
+		for _, clip := range input.Timeline.Clips {
+			if input.Timeline.BurnSubtitleStyle != "" && clip.Kind == "subtitle" && strings.TrimSpace(clip.Text) != "" && clip.DurationMs > 0 {
+				captionPlan.Cues = append(captionPlan.Cues, ViralCaptionCue{StartMs: clip.StartMs, EndMs: clip.StartMs + clip.DurationMs, Text: clip.Text})
+			}
+		}
+		ass, assErr := viralCaptionASS(captionPlan, plan.Width, plan.Height)
+		if assErr != nil {
+			return w.failTimelineTask(task, "字幕排版失败", "字幕字体不可用或字幕内容无效："+renderFailureReason(assErr))
+		}
+		if ass != "" {
+			if err := os.WriteFile(filepath.Join(workDir, "viral-captions.ass"), []byte(ass), 0600); err != nil {
+				return w.failTimelineTask(task, "字幕排版失败", "无法准备字幕文件："+renderFailureReason(err))
+			}
+			plan.SubtitleASSPath = "viral-captions.ass"
+		}
+	}
 	for _, seg := range plan.Segments {
 		if seg.Source == nil || seg.Kind == "image" {
 			continue

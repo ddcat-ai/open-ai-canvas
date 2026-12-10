@@ -258,7 +258,11 @@ func (s *Service) ecommerceMultimodalJSON(ctx context.Context, cfg ecommerceProv
 	if len(videos) > 0 && cfg.TextProvider == nil {
 		return errors.New("完整视频理解需要在后台配置支持视频输入的文本模型协议")
 	}
-
+	if len(videos) > 0 {
+		if err := s.validateVideoReplicationVisionProtocol(cfg); err != nil {
+			return err
+		}
+	}
 	images = ecommerceVisionImages(cfg, images)
 	if cfg.TextProvider != nil {
 		callCtx, cancel := context.WithTimeout(ctx, cfg.TextTimeout)

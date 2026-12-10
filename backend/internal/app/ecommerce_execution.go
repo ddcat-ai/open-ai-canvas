@@ -104,6 +104,13 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 		return nil, BadAuthRequest("请选择已开放的图片模型")
 	}
 	if req.Draft.AutoPackage != nil {
+		if ecommerceReferenceDetail(req.Draft) {
+			refs, err := s.bindReferenceAnalysis(userID, &req.Draft)
+			if err != nil {
+				return nil, err
+			}
+			req.ReferenceImages = refs
+		}
 		draft := req.Draft
 		if err := validateEcommercePackageSettings(draft); err != nil {
 			return nil, err
@@ -111,7 +118,7 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 		if draft.Resolution == "" || draft.ImageModel == "" {
 			return nil, BadAuthRequest("请选择图片模型与分辨率")
 		}
-		if draft.ImageType == "detail" && (len(draft.LayoutReferences) == 0 || draft.Count == 0) {
+		if draft.ImageType == "detail" && ((!ecommerceFreeDetail(draft) && len(draft.LayoutReferences) == 0) || draft.Count == 0) {
 			return nil, BadAuthRequest("请添加至少一张版式参考图并选择详情图张数")
 		}
 		refs, err := s.ecommercePackageReferences(userID, draft)
@@ -174,11 +181,16 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 	imagePreflight.Prompt = "图片模型预检"
 	imagePreflight.Parameters = normalizedCommerceImageParameters(req.Draft, req.Image.Parameters)
 	imagePreflight.References = ecommerceExecutionReferences(req.Draft, nil)
+	continuous := ecommerceFreeDetail(req.Draft) && req.Draft.Count > 1
+	if continuous && len(imagePreflight.References) > 0 {
+		// Preflight only: reuse an owned input to reserve the additional edge slot.
+		imagePreflight.References = append(imagePreflight.References, imagePreflight.References[0])
+	}
 	if req.Draft.DetailScreenCount != nil {
 		imagePreflight.References = append(imagePreflight.References, workbench.TaskReference{ResourceID: req.Draft.LayoutReferences[0].ResourceID, Kind: "image", Role: "reference"})
 	}
 	if req.Draft.AutoPackage == nil {
-		if _, err := s.createWorkbenchTask(userID, imagePreflight, "", "", &creationTaskPreparation{}); err != nil {
+		if _, err := s.createWorkbenchTask(userID, imagePreflight, "", "", &creationTaskPreparation{Ecommerce: true}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -192,7 +204,7 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 			}
 			seen[slot.Ratio] = true
 			imagePreflight.Parameters["size"] = slot.Ratio
-			if _, err := s.createWorkbenchTask(userID, imagePreflight, "", "", &creationTaskPreparation{}); err != nil {
+			if _, err := s.createWorkbenchTask(userID, imagePreflight, "", "", &creationTaskPreparation{Ecommerce: true}); err != nil {
 				return nil, err
 			}
 		}
@@ -201,6 +213,7 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 	ref := setting.planningRef()
 	run := &model.EcommerceExecution{ID: req.ID, RequestHash: requestHash, Status: "queued", Stage: "planning", StartedAt: time.Now().UTC().Format(time.RFC3339Nano), Prompt: req.Prompt, InputSignature: req.InputSignature, ReferenceImages: req.ReferenceImages, Model: req.Image.Model, LogicalModelID: req.Image.LogicalModelID, ChannelID: req.Image.ChannelID, Parameters: imagePreflight.Parameters, PlanningModel: ref.ModelKey, PlanningChannelID: ref.ChannelID, PlanningLogicalModelID: ref.LogicalModelID}
 	run.AutoGenerate = req.AutoGenerate == nil || *req.AutoGenerate
+	run.FreeDetailContinuous = continuous
 	run.Progressive = req.Progressive && run.AutoGenerate
 	if req.Draft.AutoPackage != nil {
 		run.AutoGenerate, run.Progressive = true, true
@@ -634,6 +647,30 @@ func (s *Service) stepEcommerceExecution(ctx context.Context, project *model.Eco
 
 func (s *Service) submitEcommerceExecutionImage(project *model.EcommerceProject, draft EcommerceDraft, plan *model.EcommercePlan, index int) (*model.EcommerceProject, error) {
 	run, page := draft.Execution, &plan.Images[index]
+	var edge string
+	if run.FreeDetailContinuous && index > 0 {
+		resourceID, ready, err := s.freeDetailPreviousEdge(project.UserID, *plan, index)
+		if err != nil {
+			return nil, err
+		}
+		if !ready {
+			return project, nil
+		}
+		edge = resourceID
+	}
+	imageDraft := draft
+	if ecommerceFreeDetail(draft) && plan.DesignDirection != "" {
+		planningDraft, err := s.freeDetailPlanningDraft(project.UserID, draft)
+		if err != nil {
+			return nil, err
+		}
+		// The image prompt must not reintroduce recognized suggestions that
+		// the validated plan deliberately replaced. Keep the stored brief intact.
+		imageDraft = planningDraft
+	}
+	if err := validateEcommerceFreeDetailPage(draft, *page, index); err != nil {
+		return nil, err
+	}
 	if draft.ReferenceMode == "detail" && page.ReferenceScreen == nil {
 		return nil, BadAuthRequest("本屏缺少参考范围，未提交生成，请重新策划")
 	}
@@ -651,29 +688,25 @@ func (s *Service) submitEcommerceExecutionImage(project *model.EcommerceProject,
 		}
 	}
 	prepared := &creationTaskPreparation{}
-	prompt := ecommerceExecutionImagePrompt(draft, *plan, *page)
-	if draft.AutoPackage != nil && index < len(draft.AutoPackage.Slots) {
-		prompt = ecommercePackageImagePrompt(draft, index) + "\n\n" + prompt
-	}
-	task, err := s.createWorkbenchTask(project.UserID, WorkbenchTaskInput{EcommerceProjectID: project.ID, Kind: "image", Model: run.Model, LogicalModelID: run.LogicalModelID, ChannelID: run.ChannelID, Prompt: prompt, Parameters: parameters, References: ecommerceExecutionReferences(draft, page)}, "", "", prepared)
-	if err != nil {
-		return nil, err
-	}
-	if draft.TypeOptions["detailCreationMode"] == "reference" {
-		var input map[string]any
-		if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
-			return nil, err
-		}
-		metadata, ok := input["metadata"].(map[string]any)
-		if !ok {
-			return nil, errors.New("missing workbench task metadata")
-		}
-		metadata["detailCreationMode"] = "reference"
-		raw, err := json.Marshal(input)
+	if ecommerceReferenceDetail(draft) {
+		contract, err := s.prepareReferenceTextTemplate(context.Background(), project.UserID, run.ID, draft, page)
 		if err != nil {
 			return nil, err
 		}
-		task.InputJSON = string(raw)
+		prepared.ReferenceTextLayer = contract
+	}
+	prompt := ecommerceExecutionImagePrompt(imageDraft, *plan, *page)
+	if imageDraft.AutoPackage != nil && index < len(imageDraft.AutoPackage.Slots) {
+		prompt = ecommercePackageImagePrompt(imageDraft, index) + "\n\n" + prompt
+	}
+	refs := ecommerceExecutionReferences(draft, page)
+	if edge != "" {
+		refs = append(refs, workbench.TaskReference{ResourceID: edge, Kind: "image", Role: "reference"})
+		prompt += "\n【实际接续参考】最后一张输入图是上一段底部20%的实图，仅用于接续，不是商品或版式参考。当前图上沿紧接参考图的最下沿，沿用该处真实色彩、亮度、纹理尺度和曲线切向；不要把参考条复制到本图，不重复其中的商品、人物或文字。过渡在段内展开，禁止接线处加横条、留白、分隔线或突然换底色。"
+	}
+	task, err := s.createWorkbenchTask(project.UserID, WorkbenchTaskInput{EcommerceProjectID: project.ID, Kind: "image", Model: run.Model, LogicalModelID: run.LogicalModelID, ChannelID: run.ChannelID, Prompt: prompt, Parameters: parameters, References: refs}, "", "", prepared)
+	if err != nil {
+		return nil, err
 	}
 	page.TaskID = task.ID
 	return s.saveEcommerceExecution(project, draft, plan, task, prepared)
@@ -711,7 +744,14 @@ func (s *Service) RetryEcommerceExecution(userID, projectID, taskID string) (*mo
 			if task.Status != model.TaskStatusFailed && task.Status != model.TaskStatusCancelled {
 				return nil, BadAuthRequest("只有失败或取消的图片可以重试")
 			}
-			if !run.Active() && run.Stage == "submitted" {
+			if task.MediaRecoveryJSON != "" {
+				if _, err := s.RecoverTaskMedia(userID, task.ID); err != nil {
+					return nil, err
+				}
+				run.Status, run.Error = "running", ""
+				return s.saveEcommerceExecution(project, draft, &plan, nil, nil)
+			}
+			if !run.Active() && (run.Stage == "submitted" || run.FreeDetailContinuous && run.Stage == "submitting") {
 				run.Status, run.Error = "running", ""
 			}
 			return s.submitEcommerceExecutionImage(project, draft, &plan, index)
@@ -811,6 +851,9 @@ func excludeEcommerceExecutionFacts(plan *model.EcommercePlan) {
 }
 
 func ecommerceExecutionReferences(draft EcommerceDraft, page *model.EcommercePlanTask) []workbench.TaskReference {
+	if ecommerceFreeDetail(draft) && page != nil && page.ProductView == "none" {
+		return nil
+	}
 	all := append([]EcommerceReference{}, draft.References...)
 	if draft.ReferenceMode != "detail" {
 		all = append(all, ecommerceLayoutSources(draft)...)
@@ -861,18 +904,47 @@ func normalizedCommerceImageParameters(draft EcommerceDraft, parameters map[stri
 	return result
 }
 
+func referenceDetailPhotoGrid(page model.EcommercePlanTask) bool {
+	return strings.Contains(page.MainVisual, "局部裁图") || strings.Contains(page.MainVisual, "完整外观局部")
+}
+
 func ecommerceExecutionImagePrompt(draft EcommerceDraft, plan model.EcommercePlan, page model.EcommercePlanTask) string {
+	if ecommerceFreeDetail(draft) && page.FreeDetailShot != nil {
+		return freeDetailExecutionPrompt(draft, plan, page)
+	}
+	if ecommerceReferenceDetail(draft) && page.ReferenceScreen != nil && page.ReferenceScreen.TextLayerVersion == 1 {
+		composition, visual, scene := page.Composition, page.MainVisual, page.SceneAdaptation
+		if referenceDetailPhotoGrid(page) {
+			// The original reference's exploded-view wording is descriptive data,
+			// not an instruction to manufacture detachable parts of this product.
+			composition = "按底板保留标题区域；下方为独立细节照片拼贴，每个取景都有完整的矩形照片边界和自己的背景。"
+			visual = strings.Split(visual, "，替换参考")[0]
+			scene = "每个取景使用相同配色的中性摄影背景，独立取景并排入有边框的矩形照片；各照片只展示完整相连的商品外观，放在标题下方，不放在标题背后。"
+		}
+		return "最后一张附图是从参考图提取的版式底板，只包含原屏文字位置与卡片形状，照片区域已经清空。前面的商品图是唯一商品身份依据。在底板的空白照片区域填入本商品照片，严格保留各个卡片的边界、宽高、错位、留白；文字区域必须保持干净，不能让产品或道具侵入。本次只生成照片与设计底图，所有版面标题、正文、编号、英文小标均留空；后续固定文字层会排入文字，不能在底图重复绘字。只保留真实商品自身印字。不能把错位卡片整理成等高网格，照片内环境、道具和互动按下述场景改编。\n固定版式：" + composition + "\n商品替换内容：" + visual + "\n场景改编：" + scene + "\n素材对应：" + ecommercePackageInputOrder(draft) + "\n当前商品资料：" + strings.Join([]string{draft.ProductName, draft.Brand, draft.Colors, draft.Claims}, "\n") + "\n优先按上传的本商品拆解图还原部件与连接关系。没有拆解图时，原来的悬浮部件位置改为有清晰矩形边界的独立局部照片，每个照片内部都显示真实相连的外观；不能把一个商品沿颜色分界切成几段、悬浮拆开、捏造隐藏零件或照搬模板商品的颜色和结构。"
+	}
 	copyRule := "不添加任何新文字，保留商品真实 Logo 与包装原文。"
 	if page.ImageType == "white" || draft.ImageType == "white" {
 		copyRule += "背景为纯白 RGB 255,255,255，完整呈现商品，保留自然接触阴影。"
 	}
 	if ecommercePlanImageAllowsText(draft, page.ImageType) && page.Copy != "" {
 		copyRule = "只允许以下文案和商品自身文字，逐字保留，不增写标签、参数或装饰字；语言：" + draft.Language + "\n" + page.Copy
+		if ecommerceFreeDetail(draft) {
+			copyRule = "必须在成图中清晰排版呈现以下全部文案，逐字保留，不得省略或擅自改成无字场景图；只允许这些文案与商品自身文字，不增写标签、参数或装饰字；语言：" + draft.Language + "\n" + page.Copy + "\n【本屏信息组件】" + page.InformationComponent + "\n文案置于本屏指定留白区，保证对比度和阅读顺序，不遮住商品关键部件或宠物互动。"
+		}
 	}
 	reference := ""
+	if ecommerceFreeDetail(draft) {
+		reference = ecommerceFreeDetailImagePrompt(plan, page)
+	}
 	if screen := page.ReferenceScreen; screen != nil {
 		reference = fmt.Sprintf("【本屏参考·视觉执行】只重绘第 %d 屏；内容：%s；布局：%s；视觉：%s。最后一张附图是当前屏的真实参考裁片，其余商品素材用于身份保真。", screen.ScreenIndex, screen.Content, screen.Layout, screen.Visual)
-		reference += "\n保持裁片对应的主体、人物与环境占比、图文位置、背景、配色、光线、字体和信息组件；商品使用本商品真实外观和原色，不能据此把整套背景改成商品颜色。参考版式优先于通用商品居中、换机位、换场景建议。人物场景按本商品用途改编，原图的品牌、参数、功效和百分比不得移植，文字只用本张白名单。套内版心与尺度一致，边缘延展到画幅，不加外框和补白。"
+		reference += "\n保持裁片对应的主体、人物与环境占比、图文位置、背景、配色、光线、字体和信息组件；商品使用本商品真实外观和原色，不能据此把整套背景改成商品颜色。参考版式优先于通用商品居中、换机位、换场景建议。人物场景按本商品用途改编，原图的品牌、参数、功效和百分比不得移植，文字只用本张白名单。"
+		if ecommerceReferenceDetail(draft) {
+			reference += "参考裁片本身优先于文字概括，原有圆角、边距、留白与每个卡片的宽高和错位均保留；不把卡片改成等高网格，不删原有边缘留白。"
+		} else {
+			reference += "套内版心与尺度一致，边缘延展到画幅，不加外框和补白。"
+		}
 		if index := screen.ScreenIndex - 2; index >= 0 && index < len(plan.Images) && plan.Images[index].ReferenceScreen != nil && plan.Images[index].ReferenceScreen.BottomJoin != "" {
 			reference += "\n【上边缘衔接】" + plan.Images[index].ReferenceScreen.BottomJoin
 		}
@@ -890,14 +962,31 @@ func ecommerceExecutionImagePrompt(draft EcommerceDraft, plan model.EcommercePla
 			reference += "\n只在原屏确有商品处展示商品，原屏没有整件时不能补入整件。"
 		}
 	}
-	return strings.Join([]string{reference, page.Prompt, "【整套视觉系统】" + plan.VisualStrategy, "【本屏拍摄】" + page.DisplayAssignment + "\n" + page.Composition + "\n" + page.MainVisual + "\n" + page.Lighting, "【商品事实】" + plan.ProductSummary + "\n" + draft.LockedDetails, "【画面文字白名单】" + copyRule, ecommerceagent.PlatformKnowledgePrompt(draft.Platform, draft.Region, page.ImageType, draft.TypeOptions["purpose"]), ecommerceagent.LayoutSafetyRule, ecommerceagent.HumanPhotographyKnowledge, "【避免】" + page.NegativePrompt}, "\n\n")
+	if draft.AutoPackage != nil && draft.AutoPackage.ReferenceTaskID != "" {
+		plan.ProductSummary = strings.Join([]string{draft.ProductName, draft.Brand, draft.Colors, draft.Materials, draft.Specifications, draft.Claims}, "\n")
+		page.Prompt = strings.TrimPrefix(page.Prompt, ecommerceProductAnchor+", ")
+		reference += "\n商品身份只来自前面的商品图，最后的参考裁片不提供商品结构证据。只展示商品图已经可见的部位和状态：不能因参考画面打开未展示的盖子、露出未知内胆、增加零件或改变开合方式。未知结构位置改用已见外观的局部裁图；背景与卡片不改。"
+		return strings.Join([]string{reference, "【临摹要求】参考裁片是唯一版式依据，保留其背景、字体、信息层级和相对位置；不能改成另一张商品海报。商品图只决定商品身份，不决定背景色或强调色。", "【本屏替换内容】" + page.Prompt + "\n" + page.Composition + "\n" + page.MainVisual, "【批准文案，全部呈现且每段只排一次】" + copyRule, "【商品资料】" + plan.ProductSummary + "\n" + draft.LockedDetails, "参考中的容量、材质、内部结构、功能承诺、品牌与参数不得复制。不能把用户商品改造成参考里的杯盖、提手或可拆零件，不能把实物按颜色切成悬浮分层；缺少结构证据时只用完整外观局部裁图替代原图示。文字布局按参考裁片；有图标或标签但没有批准文案时留空，不补写卖点。"}, "\n")
+	}
+	human := ecommerceagent.HumanPhotographyKnowledge
+	if ecommerceFreeDetail(draft) {
+		human = "人物仅按本屏实际用途出现，动作自然，手部、接触关系、光向与尺度正确；宠物画面以动物与独立商品的真实关系为主，不添加无关人物。"
+	}
+	return strings.Join([]string{reference, page.Prompt, "【整套视觉系统】" + plan.VisualStrategy, "【本屏拍摄】" + page.DisplayAssignment + "\n" + page.Composition + "\n" + page.MainVisual + "\n" + page.Lighting, "【商品事实】" + plan.ProductSummary + "\n" + draft.LockedDetails, "【画面文字白名单】" + copyRule, ecommerceagent.PlatformKnowledgePrompt(draft.Platform, draft.Region, page.ImageType, draft.TypeOptions["purpose"]), ecommerceagent.LayoutSafetyRule, human, "【避免】" + page.NegativePrompt, freeDetailShotPrompt(page)}, "\n\n")
 }
 
 func (s *Service) ecommerceExecutionCrop(userID, runID string, screen *model.EcommerceReferenceScreen) (string, error) {
-	return s.ecommerceExecutionCropBox(userID, screen.SourceResourceID, fmt.Sprintf("ecommerce-%s-screen-%d", runID, screen.ScreenIndex), 0, screen.Top, 1, screen.Bottom)
+	var pixels [][2]int
+	if screen.TopPixel != nil || screen.BottomPixel != nil {
+		if screen.TopPixel == nil || screen.BottomPixel == nil {
+			return "", BadAuthRequest("参考分屏像素边界不完整")
+		}
+		pixels = append(pixels, [2]int{*screen.TopPixel, *screen.BottomPixel})
+	}
+	return s.ecommerceExecutionCropBox(userID, screen.SourceResourceID, fmt.Sprintf("ecommerce-%s-screen-%d", runID, screen.ScreenIndex), 0, screen.Top, 1, screen.Bottom, pixels...)
 }
 
-func (s *Service) ecommerceExecutionCropBox(userID, sourceID, key string, left, top, right, bottom float64) (string, error) {
+func (s *Service) ecommerceExecutionCropBox(userID, sourceID, key string, left, top, right, bottom float64, exactPixels ...[2]int) (string, error) {
 	if !(left >= 0 && top >= 0 && right <= 1 && bottom <= 1 && right > left && bottom > top) {
 		return "", BadAuthRequest("参考裁片范围无效")
 	}
@@ -926,6 +1015,13 @@ func (s *Service) ecommerceExecutionCropBox(userID, sourceID, key string, left, 
 	}
 	bounds := src.Bounds()
 	rect := image.Rect(bounds.Min.X+int(float64(bounds.Dx())*left), bounds.Min.Y+int(float64(bounds.Dy())*top), bounds.Min.X+int(float64(bounds.Dx())*right), bounds.Min.Y+int(float64(bounds.Dy())*bottom)).Intersect(bounds)
+	if len(exactPixels) > 0 {
+		y := exactPixels[0]
+		if y[0] < 0 || y[1] > bounds.Dy() || y[0] >= y[1] {
+			return "", BadAuthRequest("参考分屏像素边界超出原图")
+		}
+		rect.Min.Y, rect.Max.Y = bounds.Min.Y+y[0], bounds.Min.Y+y[1]
+	}
 	if rect.Empty() {
 		return "", BadAuthRequest("参考裁片范围无效")
 	}

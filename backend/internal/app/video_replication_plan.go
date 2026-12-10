@@ -23,7 +23,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-// 商品视频复刻 2.0 的双引擎：
+// 爆款复刻 2.0 的双引擎：
 //   - native（原生直出）：一个视频生成任务直接输出完整视频，不拆分、不拼接、不剪辑；FFmpeg 只做 ffprobe/黑场等只读检查。
 //   - segmented（智能分段）：按分镜生成多段，FFmpeg 时间线渲染合成完整视频。
 // 任何付费调用都必须基于用户确认过的方案（任务数、模型、预算）；方案对应的分镜或参数变化后需要重新确认。
@@ -94,6 +94,7 @@ type VideoReplicationPlanInput struct {
 }
 
 type VideoReplicationQuality struct {
+	Creative   *ViralOutputReview             `json:"creative,omitempty"`
 	Passed     bool                           `json:"passed"`
 	DurationMs int64                          `json:"durationMs"`
 	ExpectedMs int64                          `json:"expectedMs"`
@@ -283,6 +284,9 @@ func (s *Service) ConfirmVideoReplicationPlan(userID, projectID string, input Vi
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	if err := s.videoReplicationKindDisabled(videoReplicationParameters(project)); err != nil {
+		return nil, err
+	}
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中")
 	}
@@ -385,11 +389,11 @@ func (s *Service) pauseVideoReplicationBudget(project *model.VideoReplicationPro
 
 // videoReplicationSpentCredits 汇总本项目镜头任务的实际账单（已退款的不计）。
 func (s *Service) videoReplicationSpentCredits(userID string, runs []model.VideoReplicationShotRun) (float64, error) {
-	total, err := s.videoReplicationCommittedMicrocredits(userID, runs)
-	return float64(total) / float64(CreditScale), err
+	orders, err := s.videoReplicationRunOrders(userID, runs)
+	return videoReplicationSpentFromOrders(orders), err
 }
 
-func (s *Service) videoReplicationCommittedMicrocredits(userID string, runs []model.VideoReplicationShotRun) (int64, error) {
+func (s *Service) videoReplicationRunOrders(userID string, runs []model.VideoReplicationShotRun) (map[string]model.BillingOrder, error) {
 	ids := []string{}
 	for _, run := range runs {
 		id := run.TaskID
@@ -399,24 +403,33 @@ func (s *Service) videoReplicationCommittedMicrocredits(userID string, runs []mo
 			if err == nil {
 				id = task.ID
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return 0, err
+				return nil, err
 			}
 		}
 		if id != "" {
 			ids = append(ids, id)
 		}
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(userID, ids)
-	if err != nil {
-		return 0, err
-	}
+	return s.repo.BillingOrdersByTaskIDs(userID, ids)
+}
+
+func videoReplicationSpentFromOrders(orders map[string]model.BillingOrder) float64 {
+	return float64(videoReplicationOrderMicrocredits(orders)) / float64(CreditScale)
+}
+
+func (s *Service) videoReplicationCommittedMicrocredits(userID string, runs []model.VideoReplicationShotRun) (int64, error) {
+	orders, err := s.videoReplicationRunOrders(userID, runs)
+	return videoReplicationOrderMicrocredits(orders), err
+}
+
+func videoReplicationOrderMicrocredits(orders map[string]model.BillingOrder) int64 {
 	var total int64
 	for _, order := range orders {
 		if order.Status != model.BillingStatusRefunded {
 			total += order.AmountMicrocredits
 		}
 	}
-	return total, nil
+	return total
 }
 
 // videoReplicationTaskEstimate 按秒数把方案总预估分摊到单个任务，用于提交前的预算判断。
@@ -472,10 +485,21 @@ func videoReplicationNativePrompt(videoType string, params VideoReplicationParam
 var blackDurationPattern = regexp.MustCompile(`black_duration:([0-9.]+)`)
 
 // checkVideoReplicationOutput 对成片做只读质量检查：真实时长、分辨率、音轨、黑场比例。不修改文件。
-func (s *Service) checkVideoReplicationOutput(ctx context.Context, userID, resourceID string, expectedMs int64, wantAudio bool) VideoReplicationQuality {
+func (s *Service) checkVideoReplicationOutput(ctx context.Context, userID, resourceID string, expectedMs int64, wantAudio bool, projectID string) VideoReplicationQuality {
 	var quality VideoReplicationQuality
 	err := s.withVideoReplicationResourceFile(userID, resourceID, 2<<30, func(_ *model.Resource, path string) error {
 		quality = inspectVideoReplicationFile(ctx, path, expectedMs, wantAudio)
+		if quality.Passed {
+			if project, err := s.repo.VideoReplicationProject(userID, projectID); err == nil {
+				params := videoReplicationParameters(project)
+				if params.ReplaceMode != "" && !params.Dance && params.ViralSource == "" {
+					quality.Checks = append(quality.Checks, s.videoReplicationFrameReview(ctx, project, path, quality.DurationMs))
+					if !videoReplicationProductLocked(params) && videoReplicationHasTarget(project.VideoType, VideoReplicationTypeProduct) {
+						quality.Checks = append(quality.Checks, s.reviewVideoReplicationProduct(ctx, project, params, path, quality.DurationMs))
+					}
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -563,7 +587,17 @@ func (s *Service) runVideoReplicationQuality(userID string, output model.VideoRe
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		defer cancel()
-		quality := s.checkVideoReplicationOutput(ctx, userID, output.ResourceID, output.DurationMs, wantAudio)
+		compositeID, err := s.compositeVideoTarget(ctx, userID, output)
+		if err != nil {
+			_ = s.repo.UpdateVideoReplicationOutput(output.ID, map[string]any{"status": "quality_failed", "error": "精准选区合成未完成，请检查选区后重新生成"})
+			slog.Warn("video target composite failed", "outputId", output.ID, "error", err)
+			return
+		}
+		output.ResourceID = compositeID
+		quality := s.checkVideoReplicationOutput(ctx, userID, output.ResourceID, output.DurationMs, wantAudio, output.ProjectID)
+		if quality.Passed {
+			quality.Creative = s.reviewViralOutput(ctx, userID, output)
+		}
 		raw, _ := json.Marshal(quality)
 		status := "succeeded"
 		message := ""
@@ -576,7 +610,7 @@ func (s *Service) runVideoReplicationQuality(userID string, output model.VideoRe
 				}
 			}
 		}
-		if err := s.repo.UpdateVideoReplicationOutput(output.ID, map[string]any{"status": status, "quality_json": string(raw), "error": message}); err != nil {
+		if err := s.repo.UpdateVideoReplicationOutput(output.ID, map[string]any{"status": status, "resource_id": output.ResourceID, "quality_json": string(raw), "error": message}); err != nil {
 			slog.Warn("video replication quality save failed", "outputId", output.ID, "error", err)
 		}
 	}()
@@ -619,9 +653,9 @@ func videoReplicationReferenceSeconds(analysis *VideoReplicationAnalysis) int {
 }
 
 // videoReplicationWithDetectedTalking：原片识别出有人对镜说话（口播 / 对话）时按口播处理，用户没勾「是否口播视频」也一样。
-// 否则换了人、换了声音后提示词里没有口型要求，新面孔的嘴型和台词对不上，一眼假。
+// 否则换了人、换了声音后提示词里没有口型要求，新面孔的嘴型和台词对不上，一眼假。跳舞视频不算口播。
 func videoReplicationWithDetectedTalking(params VideoReplicationParameters, analysis *VideoReplicationAnalysis) VideoReplicationParameters {
-	if !params.Talking && videoReplicationOnCameraSpeech(analysis) {
+	if !params.Talking && !params.Dance && videoReplicationOnCameraSpeech(analysis) {
 		params.Talking = true
 	}
 	return params

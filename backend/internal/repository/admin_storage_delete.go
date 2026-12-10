@@ -66,6 +66,13 @@ func (r *Repository) DeleteAdminResources(resources []model.Resource, deletionJo
 		if len(logReferences) > 0 {
 			return ErrAdminResourceStillReferenced
 		}
+		clipReferences, err := New(tx).ShopClipResourceReferences("", resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(clipReferences) > 0 {
+			return ErrAdminResourceStillReferenced
+		}
 		var current []model.Resource
 		query := tx.Where("id IN ?", resourceIDs)
 		if r.Dialect() == "postgres" {

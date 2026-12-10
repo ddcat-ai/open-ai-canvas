@@ -1,0 +1,17 @@
+rapidocr_onnxruntime==1.4.4
+onnxruntime==1.20.1
+numpy==2.5.5
+opencv-python==5.1.0.95
+Pillow==13.0.0
+PyYAML==6.0.4
+Shapely==2.2.0
+coloredlogs==15.0.1
+flatbuffers==25.12.19
+humanfriendly==10.0
+mpmath==1.3.0
+packaging==26.4
+protobuf==7.36.2
+pyclipper==1.4.0
+six==1.17.0
+sympy==1.14.0
+tqdm==4.70.1

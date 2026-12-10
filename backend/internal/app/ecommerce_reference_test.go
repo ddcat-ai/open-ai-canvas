@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"math"
+	"reflect"
 	"testing"
 
 	"yingce/backend/internal/model"
@@ -54,7 +55,7 @@ func TestEcommerceDetailReferencePersistsSourceScreensAndOwnedCrops(t *testing.T
 	if restoredDraft.ReferenceMode != "detail" || restoredDraft.LayoutReferenceID != "long-reference" || restoredDraft.References[0].Width != 750 || restoredDraft.References[0].Height != 2000 || restoredDraft.References[0].Name != "商品详情长图" {
 		t.Fatalf("source metadata lost: %#v", restoredDraft)
 	}
-	if restoredPlan.ReferenceSummary != plan.ReferenceSummary || *restoredPlan.Images[1].ReferenceScreen != *plan.Images[1].ReferenceScreen || !restoredPlan.Images[0].ManualPrompt {
+	if restoredPlan.ReferenceSummary != plan.ReferenceSummary || !reflect.DeepEqual(restoredPlan.Images[1].ReferenceScreen, plan.Images[1].ReferenceScreen) || !restoredPlan.Images[0].ManualPrompt {
 		t.Fatalf("screen contract or manual edit lost: %#v", restoredPlan)
 	}
 	// Reference-only uploads and crops are protected before image tasks exist.

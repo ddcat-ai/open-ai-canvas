@@ -122,8 +122,11 @@ func TestVideoReplicationReferencesFollowTargetsAndModelCapability(t *testing.T)
 	}
 	// 商品 + 模特同时替换：轮流取图，先保证每个目标至少一张。
 	refs = videoReplicationReferences("product,model", VideoReplicationParameters{ReferenceMode: "reference", MaxReferenceImages: 3}, assets, nil)
-	if len(refs) != 3 || refs[0]["assetId"] != "product-1" || refs[1]["assetId"] != "model-1" || refs[2]["assetId"] != "product-2" {
+	if len(refs) != 4 || refs[0]["assetId"] != "product-1" || refs[1]["assetId"] != "model-1" || refs[2]["assetId"] != "product-2" || refs[3]["assetId"] != "model-2" {
 		t.Fatalf("product+model refs = %+v", refs)
+	}
+	if err := videoReplicationValidateReferences("product,model", assets, refs); err == nil {
+		t.Fatal("unfit distinct identities must be reported, not silently dropped")
 	}
 	refs = videoReplicationReferences("face", VideoReplicationParameters{ReferenceMode: "first_frame", MaxReferenceImages: 5}, assets, nil)
 	if len(refs) != 1 || refs[0]["assetId"] != "face-1" || refs[0]["role"] != "first_frame" {
@@ -407,6 +410,65 @@ func TestSyncVideoReplicationRecoversTaskByRequestID(t *testing.T) {
 	refreshed, _ := svc.repo.VideoReplicationProject("user-1", project.ID)
 	if refreshed.Status != model.VideoReplicationStatusGenerating {
 		t.Fatalf("project status = %s", refreshed.Status)
+	}
+}
+
+func TestVideoReplicationAnalysisStartedAtSurvivesProgressAndReload(t *testing.T) {
+	svc, _ := newVideoReplicationTestService(t)
+	started := time.Now().UTC().Truncate(time.Second)
+	project := &model.VideoReplicationProject{ID: newID(), UserID: "user-1", Status: model.VideoReplicationStatusDraft, CreatedAt: started.Add(-24 * time.Hour)}
+	if err := svc.repo.CreateVideoReplicationProject(project); err != nil {
+		t.Fatal(err)
+	}
+	lease := started.Add(videoReplicationAnalysisLease)
+	if claimed, err := svc.repo.ClaimVideoReplicationAnalysis(project.UserID, project.ID, lease, nil); err != nil || !claimed {
+		t.Fatalf("claim = %v %v", claimed, err)
+	}
+	read := func() *VideoReplicationProjectView {
+		t.Helper()
+		stored, err := svc.repo.VideoReplicationProject(project.UserID, project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := svc.videoReplicationView(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	for _, progress := range []int{2, 36, 60, 85} {
+		if ok, err := svc.repo.UpdateVideoReplicationAnalysis(project.UserID, project.ID, lease, map[string]any{"progress": progress, "stage": "writing"}); err != nil || !ok {
+			t.Fatalf("progress update = %v %v", ok, err)
+		}
+		view := read()
+		if view.AnalysisStartedAt == nil || !view.AnalysisStartedAt.Equal(started) {
+			t.Fatalf("progress %d changed task start: %v", progress, view.AnalysisStartedAt)
+		}
+		raw, err := json.Marshal(view)
+		if err != nil || !strings.Contains(string(raw), "analysisStartedAt") || strings.Contains(string(raw), "analysisLeaseUntil") {
+			t.Fatalf("unexpected timing response: %s %v", raw, err)
+		}
+	}
+	if claimed, err := svc.repo.ClaimVideoReplicationAnalysis(project.UserID, project.ID, lease.Add(time.Minute), nil); err != nil || claimed {
+		t.Fatalf("active task must not restart: %v %v", claimed, err)
+	}
+	if !read().AnalysisStartedAt.Equal(started) {
+		t.Fatal("duplicate claim changed start")
+	}
+	if ok, err := svc.repo.UpdateVideoReplicationAnalysis(project.UserID, project.ID, lease, map[string]any{"status": model.VideoReplicationStatusAnalyzed, "analysis_lease_until": nil}); err != nil || !ok {
+		t.Fatalf("finish = %v %v", ok, err)
+	}
+	finished := read()
+	raw, _ := json.Marshal(finished)
+	if finished.AnalysisStartedAt != nil || strings.Contains(string(raw), "analysisStartedAt") {
+		t.Fatal("completed task still exposes an active timer")
+	}
+	next := started.Add(time.Minute)
+	if claimed, err := svc.repo.ClaimVideoReplicationAnalysis(project.UserID, project.ID, next.Add(videoReplicationAnalysisLease), nil); err != nil || !claimed {
+		t.Fatalf("new run = %v %v", claimed, err)
+	}
+	if !read().AnalysisStartedAt.Equal(next) {
+		t.Fatal("new run reused the previous start")
 	}
 }
 

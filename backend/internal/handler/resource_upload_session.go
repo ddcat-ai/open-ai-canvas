@@ -22,14 +22,17 @@ import (
 // 整体文件仍遵守资源单文件上限；收片前在数据库预留日额度和存储容量。
 // 分片路由需要粘性路由，内存会话失效后重传；配额预留跨实例共享并按时间到期。
 const (
-	chunkUploadChunkSize   = 8 << 20
-	chunkUploadSlackBytes  = 64 << 10 // MaxBytesReader 允许的超片余量
-	chunkUploadTTL         = 90 * time.Minute
-	chunkUploadMaxPerUser  = 32
-	chunkUploadBodyCapJSON = 16 << 10
+	chunkUploadChunkSize  = 8 << 20
+	chunkUploadSlackBytes = 64 << 10 // MaxBytesReader 允许的超片余量
+	chunkUploadTTL        = 90 * time.Minute
+	// 模版成片可达 2GB，慢速上行网络需要更长的会话有效期。
+	chunkUploadTemplateVideoTTL = 4 * time.Hour
+	chunkUploadMaxPerUser       = 32
+	chunkUploadBodyCapJSON      = 16 << 10
 )
 
 type chunkedUploadSession struct {
+	Purpose        string
 	mu             sync.Mutex
 	closed         bool
 	release        func() error
@@ -45,6 +48,15 @@ type chunkedUploadSession struct {
 	ChunkCount     int
 	Dir            string
 	CreatedAt      time.Time
+	// TTL 为 0 时使用 chunkUploadTTL。
+	TTL time.Duration
+}
+
+func (s *chunkedUploadSession) ttl() time.Duration {
+	if s.TTL > 0 {
+		return s.TTL
+	}
+	return chunkUploadTTL
 }
 
 var chunkUploadSessions = struct {
@@ -91,7 +103,7 @@ func removeExpiredChunkSessions() {
 	chunkUploadSessions.Lock()
 	defer chunkUploadSessions.Unlock()
 	for id, sess := range chunkUploadSessions.m {
-		if now.Sub(sess.CreatedAt) > chunkUploadTTL && sess.mu.TryLock() {
+		if now.Sub(sess.CreatedAt) > sess.ttl() && sess.mu.TryLock() {
 			sess.closed = true
 			if sess.release != nil {
 				if err := sess.release(); err != nil {
@@ -149,9 +161,21 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Height         int    `json:"height"`
 			DurationMs     int64  `json:"durationMs"`
 			IdempotencyKey string `json:"idempotencyKey"`
+			Purpose        string `json:"purpose"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		switch req.Purpose {
+		case "":
+		case service.UploadPurposeTemplateVideo, service.UploadPurposeReplicationVideo:
+			if req.Kind != "video" {
+				fail(c, http.StatusBadRequest, fmt.Errorf("此用途只能上传视频文件"))
+				return
+			}
+		default:
+			fail(c, http.StatusBadRequest, fmt.Errorf("上传用途无效"))
 			return
 		}
 		if req.FileName == "" || len(req.FileName) > 255 {
@@ -164,7 +188,11 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		removeExpiredChunkSessions()
 		id, createdAt := newUploadSessionID(), time.Now()
-		if err := svc.ReserveChunkUploadSession(ownerKey, id, req.Size, createdAt.Add(chunkUploadTTL), chunkUploadMaxPerUser); err != nil {
+		ttl := chunkUploadTTL
+		if req.Purpose == service.UploadPurposeTemplateVideo {
+			ttl = chunkUploadTemplateVideoTTL
+		}
+		if err := svc.ReserveChunkUploadSessionForPurpose(ownerKey, id, req.Size, createdAt.Add(ttl), chunkUploadMaxPerUser, req.Purpose); err != nil {
 			failService(c, err)
 			return
 		}
@@ -177,7 +205,7 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		session := &chunkedUploadSession{
+		session := &chunkedUploadSession{Purpose: req.Purpose,
 			ID:             id,
 			release:        release,
 			UserID:         ownerKey,
@@ -191,6 +219,7 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			ChunkCount:     int((req.Size + chunkUploadChunkSize - 1) / chunkUploadChunkSize),
 			Dir:            dir,
 			CreatedAt:      createdAt,
+			TTL:            ttl,
 		}
 		chunkUploadSessions.Lock()
 		chunkUploadSessions.m[session.ID] = session
@@ -212,7 +241,7 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 		index, err := strconv.Atoi(c.Param("index"))
 		session.mu.Lock()
 		defer session.mu.Unlock()
-		if session.closed || time.Since(session.CreatedAt) >= chunkUploadTTL {
+		if session.closed || time.Since(session.CreatedAt) >= session.ttl() {
 			fail(c, http.StatusNotFound, fmt.Errorf("上传会话不存在或已过期，请重新导入"))
 			return
 		}
@@ -264,7 +293,7 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		session.mu.Lock()
 		defer session.mu.Unlock()
-		if session.closed || time.Since(session.CreatedAt) >= chunkUploadTTL {
+		if session.closed || time.Since(session.CreatedAt) >= session.ttl() {
 			fail(c, http.StatusNotFound, fmt.Errorf("上传会话不存在或已过期，请重新导入"))
 			return
 		}
@@ -310,6 +339,13 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		defer fh.Close()
+		if session.Purpose == service.UploadPurposeReplicationVideo {
+			if err := svc.ValidateReferenceUpload(fh); err != nil {
+				dropChunkSession(id)
+				failService(c, err)
+				return
+			}
+		}
 		resource, svcErr := svc.UploadReservedResourceFile(ownerKey, session.ID, session.FileName, session.Size, session.Kind, session.Width, session.Height, session.DurationMs, fh, session.IdempotencyKey)
 		// 无论成败都结束会话：失败时前端会整传重试，不需要保留残片。
 		dropChunkSession(id)

@@ -142,26 +142,70 @@ type EcommercePlanTask struct {
 	SkuID                string                    `json:"skuId,omitempty"`
 	TaskID               string                    `json:"taskId,omitempty"`
 	ReferenceScreen      *EcommerceReferenceScreen `json:"referenceScreen,omitempty"`
+	ReferenceCopy        []EcommerceReferenceCopy  `json:"referenceCopy,omitempty"`
+	SceneAdaptation      string                    `json:"sceneAdaptation,omitempty"`
+	ProductView          string                    `json:"productView,omitempty"`
+	BottomJoin           string                    `json:"bottomJoin,omitempty"`
+	FreeDetailShot       *EcommerceFreeDetailShot  `json:"freeDetailShot,omitempty"`
 	// RoundID is attached only when serving archived rounds, so the client can
 	// address a history edit without re-reading the whole project.
 	RoundID string `json:"roundId,omitempty" gorm:"-"`
 }
 
 type EcommerceReferenceScreen struct {
-	SourceResourceID string  `json:"sourceResourceId"`
-	ScreenIndex      int     `json:"screenIndex"`
-	Top              float64 `json:"top"`
-	Bottom           float64 `json:"bottom"`
-	Content          string  `json:"content"`
-	Layout           string  `json:"layout"`
-	Visual           string  `json:"visual"`
-	ProductView      string  `json:"productView,omitempty"`
-	SourceCopy       string  `json:"sourceCopy,omitempty"`
-	BottomJoin       string  `json:"bottomJoin,omitempty"`
-	ResourceID       string  `json:"resourceId,omitempty"`
+	TextLayerVersion int                            `json:"textLayerVersion,omitempty"`
+	TextRegions      []EcommerceReferenceTextRegion `json:"textRegions,omitempty"`
+	TopPixel         *int                           `json:"topPixel,omitempty"`
+	BottomPixel      *int                           `json:"bottomPixel,omitempty"`
+	Width            int                            `json:"width,omitempty"`
+	Height           int                            `json:"height,omitempty"`
+	SourceResourceID string                         `json:"sourceResourceId"`
+	ScreenIndex      int                            `json:"screenIndex"`
+	Top              float64                        `json:"top"`
+	Bottom           float64                        `json:"bottom"`
+	Content          string                         `json:"content"`
+	Layout           string                         `json:"layout"`
+	Visual           string                         `json:"visual"`
+	ProductView      string                         `json:"productView,omitempty"`
+	SourceCopy       string                         `json:"sourceCopy,omitempty"`
+	BottomJoin       string                         `json:"bottomJoin,omitempty"`
+	ResourceID       string                         `json:"resourceId,omitempty"`
+}
+
+type EcommerceReferenceTextRegion struct {
+	ID         string       `json:"id"`
+	SourceText string       `json:"sourceText"`
+	Confidence float64      `json:"confidence"`
+	Polygon    [][2]float64 `json:"polygon"`
+}
+
+type EcommerceReferenceCopy struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+	Role string `json:"role"`
+}
+
+type EcommerceFreeDetailShot struct {
+	BuyerQuestion string                  `json:"buyerQuestion,omitempty"`
+	HumanFraming  string                  `json:"humanFraming,omitempty"`
+	CopySlots     []EcommerceFreeCopySlot `json:"copySlots"`
+	Role          string                  `json:"role"`
+	Camera        string                  `json:"camera"`
+	Layout        string                  `json:"layout"`
+	Subject       string                  `json:"subject"`
+	Interaction   string                  `json:"interaction"`
+	Evidence      string                  `json:"evidence"`
+}
+
+type EcommerceFreeCopySlot struct {
+	ID       string `json:"id"`
+	Role     string `json:"role"`
+	Text     string `json:"text"`
+	Position string `json:"position"`
 }
 
 type EcommercePlan struct {
+	DesignDirection  string              `json:"designDirection,omitempty"`
 	InputSignature   string              `json:"inputSignature,omitempty"`
 	ProductSummary   string              `json:"productSummary"`
 	ConfirmedFacts   []string            `json:"confirmedFacts"`

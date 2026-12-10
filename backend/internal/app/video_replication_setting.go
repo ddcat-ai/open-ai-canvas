@@ -16,7 +16,7 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-// 电商视频 Agent 后台设置：管理员指定视频理解（识图）与分镜策划模型、开放给用户的视频生成模型及其可选参数。
+// 爆款复刻后台设置：管理员指定视频理解（识图）与分镜策划模型、开放给用户的视频生成模型及其可选参数。
 // 视频时长不在这里配置，也不由用户选择：由参考视频真实时长与所选模型的单次上限自动决定原生直出或智能分段。
 
 const videoReplicationSettingKey = "video_replication_setting"
@@ -46,13 +46,21 @@ type VideoReplicationSetting struct {
 	// TTS：配音 / 试听使用的语音合成模型与可选音色（前台只展示音色名与说明，不展示模型）。
 	TTS *VideoReplicationTTSSetting `json:"tts,omitempty"`
 	// MaxReferenceSeconds 是参考视频时长上限（4–600 秒）；0 表示默认 120 秒。
+	MaxVideoMB          int `json:"maxVideoMB,omitempty"`
 	MaxReferenceSeconds int `json:"maxReferenceSeconds,omitempty"`
-	// DisabledKinds 是电商 Agent 商品视频里关闭的替换类型（replaceMode），前台隐藏、后端拒绝提交。
+	MaxViralSeconds     int `json:"maxViralSeconds,omitempty"`
+	// ViralRecognizeCredits / ViralScriptCredits 是爆款策划商品识别（每次）与脚本生成（每条）的积分价格，0 表示免费。
+	ViralRecognizeCredits float64 `json:"viralRecognizeCredits,omitempty"`
+	ViralScriptCredits    float64 `json:"viralScriptCredits,omitempty"`
+	// DisabledKinds 是电商 Agent 商品视频里关闭的替换类型（replaceMode），前台隐藏、后端拒绝提交；
+	// "dance" 表示关闭跳舞复刻。
 	DisabledKinds []string `json:"disabledKinds,omitempty"`
 	// Knowledge 是 Seedance / 可灵模型提示词知识库的开关与自定义内容；没保存过的知识库默认开启、用内置内容。
 	Knowledge []VideoReplicationKnowledgeBase `json:"knowledge,omitempty"`
-	UpdatedAt time.Time                       `json:"updatedAt,omitempty"`
-	UpdatedBy string                          `json:"updatedBy,omitempty"`
+	// ScriptKnowledge 是仅供电商 Agent「剧本创作」调用的剧本与模型提示词库，和复刻 Knowledge 分开维护。
+	ScriptKnowledge []VideoScriptKnowledgeBase `json:"scriptKnowledge,omitempty"`
+	UpdatedAt       time.Time                  `json:"updatedAt,omitempty"`
+	UpdatedBy       string                     `json:"updatedBy,omitempty"`
 }
 
 type VideoReplicationASRSetting struct {
@@ -79,13 +87,17 @@ type VideoReplicationTTSSetting struct {
 
 // VideoReplicationPublicConfig 是前台读取的配置：只有模型身份、标签与可选参数，不含渠道凭据。
 type VideoReplicationPublicConfig struct {
-	VideoModels         []VideoReplicationVideoModel  `json:"videoModels"`
-	RestrictVideoModels bool                          `json:"restrictVideoModels"`
-	MaxReferenceSeconds int                           `json:"maxReferenceSeconds"`
-	DisabledKinds       []string                      `json:"disabledKinds"`
-	ASRConfigured       bool                          `json:"asrConfigured"`
-	TTSConfigured       bool                          `json:"ttsConfigured"`
-	Voices              []VideoReplicationVoiceOption `json:"voices"`
+	VideoModels           []VideoReplicationVideoModel  `json:"videoModels"`
+	RestrictVideoModels   bool                          `json:"restrictVideoModels"`
+	MaxVideoMB            int                           `json:"maxVideoMB"`
+	MaxReferenceSeconds   int                           `json:"maxReferenceSeconds"`
+	MaxViralSeconds       int                           `json:"maxViralSeconds"`
+	ViralRecognizeCredits float64                       `json:"viralRecognizeCredits"`
+	ViralScriptCredits    float64                       `json:"viralScriptCredits"`
+	DisabledKinds         []string                      `json:"disabledKinds"`
+	ASRConfigured         bool                          `json:"asrConfigured"`
+	TTSConfigured         bool                          `json:"ttsConfigured"`
+	Voices                []VideoReplicationVoiceOption `json:"voices"`
 }
 
 func (setting VideoReplicationSetting) ttsReady() bool {
@@ -138,9 +150,10 @@ type VideoReplicationAdminCheck struct {
 }
 
 type VideoReplicationAdminStatus struct {
-	Setting   VideoReplicationSetting         `json:"setting"`
-	Checks    []VideoReplicationAdminCheck    `json:"checks"`
-	Knowledge []VideoReplicationKnowledgeView `json:"knowledge"`
+	Setting         VideoReplicationSetting         `json:"setting"`
+	Checks          []VideoReplicationAdminCheck    `json:"checks"`
+	Knowledge       []VideoReplicationKnowledgeView `json:"knowledge"`
+	ScriptKnowledge []VideoScriptKnowledgeView      `json:"scriptKnowledge"`
 }
 
 func (s *Service) videoReplicationSetting() (VideoReplicationSetting, error) {
@@ -153,7 +166,7 @@ func (s *Service) videoReplicationSetting() (VideoReplicationSetting, error) {
 	}
 	var setting VideoReplicationSetting
 	if err := json.Unmarshal([]byte(row.ValueJSON), &setting); err != nil {
-		return VideoReplicationSetting{}, errors.New("商品视频复刻设置无效")
+		return VideoReplicationSetting{}, errors.New("爆款复刻设置无效")
 	}
 	if setting.VideoModels == nil {
 		setting.VideoModels = []VideoReplicationVideoModel{}
@@ -276,7 +289,7 @@ func (s *Service) AdminVideoReplicationStatus(actor *model.User) (*VideoReplicat
 		checks = append(checks, VideoReplicationAdminCheck{Name: name, OK: ok, Detail: detail})
 	}
 	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
-		add("影棚视频功能开关", false, "功能开关里「视频」未开放，用户看不到商品视频复刻")
+		add("影棚视频功能开关", false, "功能开关里「视频」未开放，用户看不到爆款复刻")
 	} else {
 		add("影棚视频功能开关", true, "已开放")
 	}
@@ -343,7 +356,7 @@ func (s *Service) AdminVideoReplicationStatus(actor *model.User) (*VideoReplicat
 		}
 		add(view.Name, true, detail)
 	}
-	return &VideoReplicationAdminStatus{Setting: setting, Checks: checks, Knowledge: setting.knowledgeViews()}, nil
+	return &VideoReplicationAdminStatus{Setting: setting, Checks: checks, Knowledge: setting.knowledgeViews(), ScriptKnowledge: setting.scriptKnowledgeViews()}, nil
 }
 
 func (s *Service) UpdateVideoReplicationSetting(actor *model.User, input VideoReplicationSetting) (*VideoReplicationAdminStatus, error) {
@@ -363,6 +376,26 @@ func (s *Service) UpdateVideoReplicationSetting(actor *model.User, input VideoRe
 	if input.MaxReferenceSeconds != 0 && (input.MaxReferenceSeconds < 4 || input.MaxReferenceSeconds > 600) {
 		return nil, BadAuthRequest("参考视频时长上限需为 4–600 秒")
 	}
+	if input.MaxViralSeconds != 0 && (input.MaxViralSeconds < 4 || input.MaxViralSeconds > 3600) {
+		return nil, BadAuthRequest("爆款策划最大时长需为 4–3600 秒")
+	}
+	next.MaxViralSeconds = input.MaxViralSeconds
+	if !validViralFee(input.ViralRecognizeCredits) || !validViralFee(input.ViralScriptCredits) {
+		return nil, BadAuthRequest(fmt.Sprintf("爆款策划积分价格需为 0–%d", viralFeeMaxCredits))
+	}
+	next.ViralRecognizeCredits, next.ViralScriptCredits = input.ViralRecognizeCredits, input.ViralScriptCredits
+	if input.MaxVideoMB < 0 || input.MaxVideoMB > 1024 {
+		return nil, BadAuthRequest("参考视频大小上限需为 1–1024 MB")
+	}
+	if input.MaxVideoMB == 0 {
+		current, err := s.videoReplicationSetting()
+		if err != nil {
+			return nil, err
+		}
+		next.MaxVideoMB = current.MaxVideoMB
+	} else {
+		next.MaxVideoMB = input.MaxVideoMB
+	}
 	next.MaxReferenceSeconds = input.MaxReferenceSeconds
 	// 知识库：请求里没带（旧页面只保存其他设置）时保留已保存的开关与内容。
 	if input.Knowledge == nil {
@@ -376,9 +409,21 @@ func (s *Service) UpdateVideoReplicationSetting(actor *model.User, input VideoRe
 		}
 		next.Knowledge = knowledge
 	}
+	// 剧本知识库同样允许旧页面不带字段：此时保留已保存的剧本库。
+	if input.ScriptKnowledge == nil {
+		if current, err := s.videoReplicationSetting(); err == nil {
+			next.ScriptKnowledge = current.ScriptKnowledge
+		}
+	} else {
+		knowledge, err := normalizeVideoScriptKnowledge(input.ScriptKnowledge)
+		if err != nil {
+			return nil, err
+		}
+		next.ScriptKnowledge = knowledge
+	}
 	for _, kind := range input.DisabledKinds {
 		switch kind {
-		case "model", "clothing", "face", "background", "product", "precise-product", "precise-person", "combination":
+		case "model", "clothing", "face", "background", "product", "precise-product", "precise-person", "combination", "dance", "viral":
 			if !containsString(next.DisabledKinds, kind) {
 				next.DisabledKinds = append(next.DisabledKinds, kind)
 			}
@@ -458,14 +503,14 @@ func (s *Service) UpdateVideoReplicationSetting(actor *model.User, input VideoRe
 
 // VideoReplicationConfig 给前台：开放的视频模型与参数、参考视频上限、ASR 是否可用。
 func (s *Service) VideoReplicationConfig() (*VideoReplicationPublicConfig, error) {
-	if err := s.requireVideoReplication(); err != nil {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
 		return nil, err
 	}
 	setting, err := s.videoReplicationSetting()
 	if err != nil {
 		return nil, err
 	}
-	config := &VideoReplicationPublicConfig{VideoModels: []VideoReplicationVideoModel{}, MaxReferenceSeconds: videoReplicationMaxReferenceSeconds(setting), ASRConfigured: setting.asrModelMode() || setting.asrVisionMode() || strings.TrimSpace(os.Getenv(whisperLangEnv)) != "", TTSConfigured: setting.ttsReady(), Voices: []VideoReplicationVoiceOption{}, DisabledKinds: append([]string{}, setting.DisabledKinds...)}
+	config := &VideoReplicationPublicConfig{VideoModels: []VideoReplicationVideoModel{}, MaxVideoMB: setting.maxVideoMB(), MaxReferenceSeconds: videoReplicationMaxReferenceSeconds(setting), ASRConfigured: setting.asrModelMode() || setting.asrVisionMode() || strings.TrimSpace(os.Getenv(whisperLangEnv)) != "", TTSConfigured: setting.ttsReady(), Voices: []VideoReplicationVoiceOption{}, DisabledKinds: append([]string{}, setting.DisabledKinds...)}
 	if setting.ttsReady() {
 		config.Voices = setting.TTS.Voices
 	}
@@ -475,7 +520,16 @@ func (s *Service) VideoReplicationConfig() (*VideoReplicationPublicConfig, error
 		}
 	}
 	config.RestrictVideoModels = setting.RestrictVideoModels
+	config.MaxViralSeconds = viralPlanMaxSeconds(setting)
+	config.ViralRecognizeCredits, config.ViralScriptCredits = setting.ViralRecognizeCredits, setting.ViralScriptCredits
 	return config, nil
+}
+
+func (setting VideoReplicationSetting) maxVideoMB() int {
+	if setting.MaxVideoMB > 0 {
+		return setting.MaxVideoMB
+	}
+	return 200
 }
 
 func videoReplicationMaxReferenceSeconds(setting VideoReplicationSetting) int {
@@ -512,7 +566,7 @@ func (s *Service) videoReplicationModelAllowed(params VideoReplicationParameters
 		return nil
 	}
 	if setting.RestrictVideoModels {
-		return BadAuthRequest("所选视频模型未在电商视频 Agent 后台开放，请重新选择")
+		return BadAuthRequest("所选视频模型未在爆款复刻后台开放，请重新选择")
 	}
 	return nil
 }

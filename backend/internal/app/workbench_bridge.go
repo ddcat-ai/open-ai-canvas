@@ -130,7 +130,8 @@ func (s *Service) createWorkbenchTask(userID string, req WorkbenchTaskInput, tra
 		}
 	}
 	projectID := strings.TrimSpace(req.EcommerceProjectID)
-	if err := s.requireTaskGenerationFeatures(userID, "", "canvas_"+req.Kind, "", req.Kind, map[string]any{"metadata": map[string]any{"ecommerceProjectId": projectID}}); err != nil {
+	admission := map[string]any{"ecommerceProjectId": projectID, "videoReplicationProjectId": req.VideoReplicationProjectID}
+	if err := s.requireTaskGenerationFeatures(userID, "", "canvas_"+req.Kind, "", req.Kind, map[string]any{"metadata": admission}, prepare != nil && prepare.Ecommerce); err != nil {
 		return nil, err
 	}
 	if req.Kind != WorkbenchKindImage && req.Kind != WorkbenchKindVideo {
@@ -152,6 +153,9 @@ func (s *Service) createWorkbenchTask(userID string, req WorkbenchTaskInput, tra
 		return nil, err
 	}
 	resolved.Input["config"] = providerConfig
+	if prepare != nil && prepare.ReferenceTextLayer != nil {
+		resolved.Input["metadata"].(map[string]any)["referenceTextLayer"] = prepare.ReferenceTextLayer
+	}
 	if req.VideoReplicationProjectID != "" {
 		resolved.Input["metadata"].(map[string]any)["videoReplicationProjectId"] = req.VideoReplicationProjectID
 	}
@@ -181,6 +185,14 @@ func (s *Service) WorkbenchTasks(userID, kind string, activeOnly bool, limit int
 }
 
 func (s *Service) resolveWorkbenchProviderConfig(userID, kind, operation, modelName, logicalModelID, channelID string, parameters map[string]any, input map[string]any) (map[string]any, error) {
+	config, err := workbenchProviderOptions(kind, parameters)
+	if err != nil {
+		return nil, err
+	}
+	return s.resolveWorkbenchConfiguredModel(userID, kind, operation, modelName, logicalModelID, channelID, config, input)
+}
+
+func workbenchProviderOptions(kind string, parameters map[string]any) (map[string]any, error) {
 	config := map[string]any{"mode": kind}
 	if kind == WorkbenchKindImage {
 		for _, key := range []string{"size", "quality", "imageResolution", "count"} {
@@ -200,6 +212,10 @@ func (s *Service) resolveWorkbenchProviderConfig(userID, kind, operation, modelN
 	} else {
 		return nil, BadAuthRequest("工作台类型无效")
 	}
+	return config, nil
+}
+
+func (s *Service) resolveWorkbenchConfiguredModel(userID, kind, operation, modelName, logicalModelID, channelID string, config, input map[string]any) (map[string]any, error) {
 	if logicalModelID != "" {
 		config["model"] = modelName
 		return config, nil

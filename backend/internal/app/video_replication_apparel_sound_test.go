@@ -8,8 +8,10 @@ import (
 )
 
 func TestVideoReplicationStructureCoversApparel(t *testing.T) {
-	if !videoReplicationNeedsStructure("apparel", "") || !videoReplicationNeedsStructure("model,apparel", "") || videoReplicationNeedsStructure("face", "") || !videoReplicationNeedsStructure("face", "把梨换成香蕉") || videoReplicationNeedsStructure("face", "跑鞋复刻") {
-		t.Fatal("structure alignment must run for product and apparel replacement only")
+	for _, target := range []string{"product", "apparel", "model", "face", "background", "model,product,background"} {
+		if !videoReplicationNeedsStructure(target, "") {
+			t.Fatalf("structure alignment skipped %s", target)
+		}
 	}
 	got := videoReplicationStructureAdaptation(VideoReplicationStructureSegment{Source: "双手插进外套侧袋", Match: "无", Action: "双手自然垂放后轻抚衣摆", Camera: "特写口袋 → 改为特写领口刺绣"})
 	for _, want := range []string{"插进外套侧袋", "轻抚衣摆"} {

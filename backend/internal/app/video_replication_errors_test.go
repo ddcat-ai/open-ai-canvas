@@ -77,7 +77,7 @@ func TestVideoReplicationLegacyErrorsAreSafeOnReadWithoutRewritingHistory(t *tes
 	if view.Error != want || view.PauseReason != want || view.Stage != "分析失败" || len(view.Runs) != 1 || view.Runs[0].Error != want || len(view.Outputs) != 1 || view.Outputs[0].Error != want {
 		t.Fatalf("unsafe view: %+v", view)
 	}
-	list, err := svc.VideoReplicationProjects(project.UserID, 30)
+	list, err := svc.VideoReplicationProjects(project.UserID, 30, false)
 	if err != nil || len(list) != 1 || list[0].Error != want {
 		t.Fatalf("unsafe user list: %+v %v", list, err)
 	}

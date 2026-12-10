@@ -93,6 +93,9 @@ func videoReplicationEffectiveDurationMs(params VideoReplicationParameters, sour
 
 // videoReplicationClipKey 覆盖影响视频理解结果的裁剪与框选；变化时不能复用已保存的分析。
 func videoReplicationClipKey(params VideoReplicationParameters) string {
+	if params.TargetTrackingID != "" {
+		return fmt.Sprintf("track:%s:%d:%d", params.TargetTrackingID, params.TrimStartMs, params.TrimEndMs)
+	}
 	parts := []string{fmt.Sprintf("trim:%d-%d", params.TrimStartMs, params.TrimEndMs)}
 	if len(params.Regions) > 0 {
 		if videoReplicationProductLocked(params) {

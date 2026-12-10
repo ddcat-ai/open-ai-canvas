@@ -32,7 +32,7 @@ func (s *Service) PrepareVideoReplicationComparison(ctx context.Context, userID,
 	if strings.TrimSpace(userID) == "" {
 		return nil, Forbidden("请先登录")
 	}
-	if err := s.requireVideoReplication(); err != nil {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
 		return nil, err
 	}
 	project, err := s.repo.VideoReplicationProject(userID, projectID)

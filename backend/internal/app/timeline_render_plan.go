@@ -55,7 +55,11 @@ type renderProject struct {
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
 	// Fit 是画面适配输出画幅的方式：auto（默认，见 renderSegmentFit）、pad（留边）、crop（裁切铺满）。
-	Fit string `json:"fit,omitempty"`
+	Fit               string `json:"fit,omitempty"`
+	BurnSubtitleStyle string `json:"burnSubtitleStyle,omitempty"`
+	BurnSubtitleFont  string `json:"burnSubtitleFont,omitempty"`
+	// BurnText 携带爆款策划的字体排版方案和花字；字幕文字仍来自 subtitle 片段。
+	BurnText *ViralCaptionPlan `json:"burnText,omitempty"`
 }
 
 type renderSource struct {
@@ -85,11 +89,12 @@ type renderSegment struct {
 type renderPlan struct {
 	Segments []renderSegment
 	// AudioOverlays 是音频轨上的独立片段（配音、音乐），在主序列拼接后按 startMs 混入。
-	AudioOverlays []renderSegment
-	SubtitleSRT   string
-	HasMedia      bool
-	Width         int
-	Height        int
+	AudioOverlays   []renderSegment
+	SubtitleSRT     string
+	SubtitleASSPath string
+	HasMedia        bool
+	Width           int
+	Height          int
 	// Fit 是归一化后的适配模式（auto/pad/crop）。
 	Fit string
 	// PropagateID 写入成片 AIGC 标识的传播内容编号，取渲染任务 ID。
@@ -298,7 +303,12 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 	if len(overlays) > 0 {
 		audioOut = "abase"
 	}
+	videoOut := "vout"
 	filters = append(filters, fmt.Sprintf("%sconcat=n=%d:v=1:a=1[vout][%s]", concatInputs.String(), len(plan.Segments), audioOut))
+	if plan.SubtitleASSPath != "" {
+		filters = append(filters, fmt.Sprintf("[vout]ass=filename='%s'[vsub]", strings.ReplaceAll(plan.SubtitleASSPath, "'", "\\\\'")))
+		videoOut = "vsub"
+	}
 	if len(overlays) > 0 {
 		var mixInputs strings.Builder
 		mixInputs.WriteString("[abase]")
@@ -324,7 +334,7 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 
 	args = append(args,
 		"-filter_complex", strings.Join(filters, ";"),
-		"-map", "[vout]", "-map", "[aout]",
+		"-map", fmt.Sprintf("[%s]", videoOut), "-map", "[aout]",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-b:a", "128k",
 		// 不继承任何来源的容器元数据，只写本次合成的 AIGC 隐式标识与说明；use_metadata_tags 让 mp4

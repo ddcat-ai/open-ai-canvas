@@ -76,7 +76,7 @@ LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
 
 # ffmpeg/ffprobe锛氱煭鍓ф娊鍙栧墽鎯呮瑙嗛鏈€鍚庝竴甯с€佹椂闂寸嚎鍚堟垚鎴愮墖涓庤棰戞挱鏀捐浆鐮併€?
 RUN apk add --no-cache ca-certificates tzdata wget ffmpeg yt-dlp chromium \
-        tesseract-ocr tesseract-ocr-data-chi_sim tesseract-ocr-data-eng \
+        font-noto-cjk tesseract-ocr tesseract-ocr-data-chi_sim tesseract-ocr-data-eng \
     && tesseract --list-langs | grep -qx chi_sim \
     && tesseract --list-langs | grep -qx eng \
     && addgroup -S app \
@@ -88,6 +88,7 @@ ENV CANVAS_BACKEND_ADDR=:8080
 ENV CANVAS_BACKEND_DATA_DIR=/data
 
 RUN mkdir -p /data && chown -R app:app /data
+COPY backend/clip-worker/ /app/clip-worker/
 COPY --from=backend-build /out/yingce-backend /usr/local/bin/yingce-backend
 COPY --from=backend-build /out/migrate-schema /usr/local/bin/migrate-schema
 COPY --from=backend-build /out/migrate-sqlite-postgres /usr/local/bin/migrate-sqlite-postgres

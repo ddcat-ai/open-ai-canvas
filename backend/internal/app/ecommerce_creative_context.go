@@ -12,7 +12,10 @@ import (
 )
 
 func ecommerceDraftKnowledgeRequest(draft EcommerceDraft) EcommerceCreativeDirectionsRequest {
-	return EcommerceCreativeDirectionsRequest{useReferenceLayout: draft.AutoPackage != nil && ecommerceUsesVisualReference(draft), ProductName: draft.ProductName, Category: draft.Category, Description: draft.Description, Claims: draft.Claims, Materials: draft.Materials, Colors: draft.Colors, Specifications: draft.Specifications, Platform: draft.Platform, Region: draft.Region, Language: draft.Language, ImageType: draft.ImageType, Count: draft.Count, Instruction: draft.Instruction, Style: draft.Style, StylePrompt: draft.StylePrompt, ReferenceMode: draft.ReferenceMode, Distribution: draft.TypeOptions["distribution"]}
+	if ecommerceFreeDetail(draft) {
+		draft.ReferenceMode = "product"
+	}
+	return EcommerceCreativeDirectionsRequest{ProductName: draft.ProductName, Category: draft.Category, Description: draft.Description, Claims: draft.Claims, Materials: draft.Materials, Colors: draft.Colors, Specifications: draft.Specifications, Platform: draft.Platform, Region: draft.Region, Language: draft.Language, ImageType: draft.ImageType, Count: draft.Count, Instruction: draft.Instruction, Style: draft.Style, StylePrompt: draft.StylePrompt, ReferenceMode: draft.ReferenceMode, Distribution: draft.TypeOptions["distribution"]}
 }
 
 // Search only reviewed, unexpired entries from enabled sources. Built-in methods
@@ -32,6 +35,10 @@ type ecommerceKnowledgeRetrieval struct {
 // from enabled sources, adds shipped KB entries only for never-bootstrapped
 // domains, ranks them and keeps one entry per KB domain before filling up.
 func (s *Service) retrieveEcommerceKnowledge(req EcommerceCreativeDirectionsRequest) (*ecommerceKnowledgeRetrieval, error) {
+	return s.retrieveEcommerceKnowledgeFor(req, false)
+}
+
+func (s *Service) retrieveEcommerceKnowledgeFor(req EcommerceCreativeDirectionsRequest, videoScript bool) (*ecommerceKnowledgeRetrieval, error) {
 	skillPolicy, err := s.ecommerceManagedSkillPolicy()
 	if err != nil {
 		return nil, err
@@ -88,6 +95,12 @@ func (s *Service) retrieveEcommerceKnowledge(req EcommerceCreativeDirectionsRequ
 		if applicable(entry) {
 			matched = append(matched, entry)
 		}
+	}
+	if videoScript {
+		// Keep the same source, approval, expiry and applicability gates, but do
+		// not let image-layout bonuses or the image domain quota select scripts.
+		result.Selected = matched
+		return result, nil
 	}
 	matched = append(matched, ecommerceOriginalVisualKnowledge(req)...)
 	lowered := strings.ToLower(query)
@@ -150,9 +163,11 @@ func (s *Service) ecommerceCreativeContext(req EcommerceCreativeDirectionsReques
 	data, _ := json.Marshal(promptKnowledgeContext(selected))
 	product := strings.Join([]string{req.Category, req.ProductName, req.Description}, " ")
 	kind := ecommerceKnowledgeContentType(req)
-	builtin := ecommerceagent.ReferencePlanningMethod
-	if !req.useReferenceLayout {
-		builtin = ecommerceagent.ProductCreativeKnowledge(product, kind) + "\n" + ecommerceagent.MarketingKnowledge(product)
+	builtin := ecommerceagent.ProductCreativeKnowledge(product, kind)
+	builtin += "\n" + ecommerceagent.MarketingKnowledge(product)
+	visualReference := req.ReferenceMode == "detail" || req.ReferenceMode == "style" || req.ReferenceMode == "layout"
+	if visualReference {
+		builtin = ecommerceagent.ReferencePlanningMethod
 	}
 	industryMatch := ecommercecatalog.ResolveProduct(req.Category, req.ProductName)
 	policy, err := s.ecommerceManagedSkillPolicy()
@@ -164,7 +179,7 @@ func (s *Service) ecommerceCreativeContext(req EcommerceCreativeDirectionsReques
 	} else {
 		builtin += "\n" + ecommercecatalog.Context(industryMatch)
 	}
-	if category == "general" && !req.useReferenceLayout {
+	if category == "general" && !visualReference {
 		// Image-only briefs have no text category yet. Supply the category index to
 		// the same vision task; after observation planning retrieves the exact category.
 		// The shared photography and copy standards above are not repeated per category.

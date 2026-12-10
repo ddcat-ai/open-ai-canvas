@@ -17,6 +17,7 @@ const (
 
 	VideoReplicationAssetReferenceVideo = "reference_video"
 	VideoReplicationAssetProductImage   = "product_image"
+	VideoReplicationAssetViralReference = "viral_reference_image"
 	VideoReplicationAssetModelImage     = "model_image"
 	VideoReplicationAssetApparelImage   = "apparel_image"
 	VideoReplicationAssetFaceImage      = "face_image"
@@ -44,22 +45,26 @@ type VideoReplicationProject struct {
 	// VideoType 是逗号分隔的替换目标（product,model,apparel,face,background），可以为空：只按创作描述复刻。
 	VideoType string `json:"videoType" gorm:"size:64"`
 	// Prompt 保存原始创作描述，@ 引用以 @[node:<素材 ID>] 形式内嵌，提交时由后端解析为素材关系。
-	Prompt         string `json:"prompt" gorm:"type:text"`
-	ParametersJSON string `json:"-" gorm:"type:text"`
-	Status         string `json:"status" gorm:"size:24;index"`
-	Stage          string `json:"stage" gorm:"size:200"`
-	Progress       int    `json:"progress"`
-	Error          string `json:"error" gorm:"type:text"`
-	AnalysisJSON   string `json:"-" gorm:"type:text"`
-	StoryboardJSON string `json:"-" gorm:"type:text"`
+	Prompt          string `json:"prompt" gorm:"type:text"`
+	ParametersJSON  string `json:"-" gorm:"type:text"`
+	Status          string `json:"status" gorm:"size:24;index"`
+	Stage           string `json:"stage" gorm:"size:200"`
+	Progress        int    `json:"progress"`
+	AnalysisPreview string `json:"analysisPreview,omitempty" gorm:"type:text"`
+	Error           string `json:"error" gorm:"type:text"`
+	AnalysisJSON    string `json:"-" gorm:"type:text"`
+	StoryboardJSON  string `json:"-" gorm:"type:text"`
 	// VoiceCastJSON 是说话人与音色、模特图的绑定（Agent 推荐，用户可改）。
 	VoiceCastJSON string `json:"-" gorm:"type:text"`
 	// StoryboardRevision 防止分析重跑与用户编辑互相覆盖。
 	StoryboardRevision int `json:"storyboardRevision"`
 	// AnalysisLeaseUntil 是分析协程的租约；进程重启后租约过期，读取时把项目标为可重新分析。
 	AnalysisLeaseUntil *time.Time `json:"-"`
+	AutoLeaseToken     string     `json:"-"`
+	AutoLeaseUntil     *time.Time `json:"-"`
 	// PlanJSON 是用户确认过的生成方案（原生直出 / 智能分段、任务数、预算）；没有确认方案不允许调用付费模型。
 	PlanJSON        string     `json:"-" gorm:"type:text"`
+	ExecutionJSON   string     `json:"-" gorm:"type:text"`
 	PlanConfirmedAt *time.Time `json:"planConfirmedAt,omitempty"`
 	// Paused 表示智能分段因预算或用户操作暂停自动提交；进行中的任务不受影响。
 	Paused      bool      `json:"paused"`

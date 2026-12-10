@@ -21,11 +21,13 @@ import (
 	"yingce/backend/internal/workbench"
 )
 
-// 商品视频复刻的逐镜头生成与合成。每个镜头版本对应一个普通工作台视频任务：
+// 爆款复刻的逐镜头生成与合成。每个镜头版本对应一个普通工作台视频任务：
 // 预扣、失败退款、超时、重启恢复与取消都由任务系统负责，这里只维护镜头版本与任务的关联。
 // 合成使用时间线渲染任务（本地 ffmpeg，不计费）。
 
 var videoReplicationKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+
+const videoReplicationUpstreamSubmittedCancellationMessage = "第三方请求已提交，任务不可取消"
 
 // videoReplicationSubmitGrace 是提交中版本等待任务回执的时间；超时后按 RequestID 找回任务，找不到才判定未提交。
 const videoReplicationSubmitGrace = 2 * time.Minute
@@ -60,8 +62,9 @@ type videoReplicationRunParameters struct {
 	Mentions   []VideoReplicationMention `json:"mentions"`
 	Strategy   string                    `json:"strategy"`
 	TailFrame  string                    `json:"tailFrameResourceId,omitempty"`
-	// TailRun 是尾帧衔接时取尾帧的上一段版本；上一段换了版本，本段需要按新尾帧重做。
-	TailRun string `json:"tailRunId,omitempty"`
+	// TailRun 是爆款策划尾帧衔接时取尾帧的上一段版本；上一段换了版本，本段需要按新尾帧重做。
+	TailRun     string `json:"tailRunId,omitempty"`
+	RetryPrompt string `json:"retryPrompt,omitempty"`
 }
 
 func (s *Service) GenerateVideoReplication(userID, projectID string, input VideoReplicationGenerateInput, traceID string) (*VideoReplicationProjectView, error) {
@@ -76,6 +79,12 @@ func (s *Service) GenerateVideoReplication(userID, projectID string, input Video
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	if videoReplicationParameters(project).Viral != nil {
+		return nil, BadAuthRequest("爆款策划当前仅生成视频脚本")
+	}
+	if err := s.videoReplicationKindDisabled(videoReplicationParameters(project)); err != nil {
+		return nil, err
+	}
 	if project.Status == model.VideoReplicationStatusAnalyzing {
 		return nil, BadAuthRequest("参考视频分析中，请等待分镜生成")
 	}
@@ -87,6 +96,9 @@ func (s *Service) GenerateVideoReplication(userID, projectID string, input Video
 	}
 	plan, err := requireConfirmedVideoReplicationPlan(project)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.requireVideoTargetTracking(project, videoReplicationParameters(project)); err != nil {
 		return nil, err
 	}
 	if input.Regenerate && project.Paused {
@@ -193,6 +205,11 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 	if err := videoReplicationValidateReferences(project.VideoType, assets, references); err != nil {
 		return 0, "", err
 	}
+	references, err = s.materializeVideoReplicationReferenceSheets(userID, references)
+	if err != nil {
+		return 0, "", err
+	}
+	params.MaxReferenceImages = videoReplicationImageSlots(params, assets)
 	// 替换音频：参考音色随每个片段一起发送，并在提示词里绑定到画面人物；模型收不了参考音频时直接拒绝，不静默换成随机音色。
 	if storyboard.VoiceAdapted && plan.AudioMode == videoReplicationAudioOriginal {
 		return 0, "", BadAuthRequest("已改写的商品口播不能被原视频旧人声覆盖，请重新确认声音方案")
@@ -237,7 +254,7 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 	for _, id := range shotIDs {
 		wanted[strings.TrimSpace(id)] = true
 	}
-	brief := videoReplicationReadablePrompt(project.Prompt, assets)
+	brief := project.Prompt
 	negative := videoReplicationKnowledgeNegative(storyboard.KnowledgeID)
 	targets := []videoReplicationTarget{}
 	if plan.Strategy == VideoReplicationStrategyNative {
@@ -300,9 +317,23 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 	if len(targets) == 0 {
 		return 0, "", nil
 	}
+	for i := range targets {
+		t := &targets[i]
+		refs := references
+		if t.references != nil {
+			refs = t.references
+		}
+		bindings, err := videoReplicationInputBindings(mentions, assets, refs, voices, t.sourceEndMs > t.sourceStartMs, t.tailOf != "")
+		if err != nil {
+			return 0, "", err
+		}
+		t.prompt = videoReplicationMentionPattern.ReplaceAllStringFunc(t.prompt, func(token string) string {
+			return bindings[videoReplicationMentionPattern.FindStringSubmatch(token)[1]]
+		})
+	}
 	if len(videoReplicationVoiceAudios(assets, 1)) > 0 {
 		for _, target := range targets {
-			if target.sourceEndMs > target.sourceStartMs && videoReplicationVoiceDoesNotFit(videoReplicationVoiceBudgetMs(params, target.seconds), len(voices)) {
+			if target.sourceEndMs > target.sourceStartMs && videoReplicationVoiceDoesNotFit(videoReplicationVoiceBudgetMs(params, videoReplicationClipSeconds(params, target.seconds, len(voices))), len(voices)) {
 				return 0, "", BadAuthRequest(videoReplicationVoiceCapacityMessage)
 			}
 		}
@@ -350,8 +381,8 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 		tailFrame := ""
 		targetVoices := voices
 		if target.tailOf == "" && target.sourceEndMs > target.sourceStartMs && len(voices) > 0 {
-			// 按模型能力选择音视频合计预算或独立音频预算，必要时截短参考音色。
-			fitted, reason, err := s.videoReplicationFitVoices(userID, voices, videoReplicationVoiceBudgetMs(params, target.seconds), plan.SourceVoice != "" && len(videoReplicationVoiceAudios(assets, 1)) == 0)
+			// 上游要求参考音视频合计不超过模型参考时长上限：音色按本段原片片段剩下的时长截短。
+			fitted, reason, err := s.videoReplicationFitVoices(userID, voices, videoReplicationVoiceBudgetMs(params, videoReplicationClipSeconds(params, target.seconds, len(voices))), plan.SourceVoice != "" && len(videoReplicationVoiceAudios(assets, 1)) == 0)
 			if err != nil {
 				return submitted, "截取参考音色失败：" + err.Error(), nil
 			}
@@ -369,7 +400,8 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 			taskReferences = append(taskReferences, workbench.TaskReference{ResourceID: tail, Kind: "image", Role: "first_frame"})
 		} else {
 			if target.sourceEndMs > target.sourceStartMs {
-				clip, err := s.videoReplicationSourceClip(project, params, target.shotID, target.sourceStartMs, target.seconds, storyboard.VoiceAdapted && plan.AudioMode == videoReplicationAudioNative && len(targetVoices) == 0)
+				// 原片片段受参考视频时长上限约束（带音色时再让出音色时长），比本段短时只取本段开头。
+				clip, err := s.videoReplicationSourceClip(project, params, target.shotID, target.sourceStartMs, videoReplicationClipSeconds(params, target.seconds, len(targetVoices)), storyboard.VoiceAdapted && plan.AudioMode == videoReplicationAudioNative && len(targetVoices) == 0, target.sourceEndMs-target.sourceStartMs)
 				if err != nil {
 					return submitted, "截取原视频片段失败：" + err.Error(), nil
 				}
@@ -392,9 +424,16 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 		if target.tailOf != "" {
 			visualRefs = nil
 		}
-		required := strings.TrimSpace(lockRule + "\n" + videoReplicationVisualContract(project.VideoType, params, visualRefs))
+		required := strings.TrimSpace(lockRule + "\n" + videoReplicationVisualContract(project.VideoType, params, visualRefs) + "\n" + videoReplicationReferenceSheetRule(visualRefs))
+		if coverage := videoReplicationProductCoverage(project.VideoType, params, *storyboard, target.shotID, visualRefs); coverage != "" {
+			required += "\n" + coverage
+		}
 		if params.ReplaceMode != "precise-person" && target.sourceEndMs > target.sourceStartMs {
-			required += "\n以 @视频1 为编辑底片，只换指定目标；镜头、机位、构图、运镜、切点与动作节奏沿用原片，未指定替换的对象保持原样。\n" + videoReplicationSubtitleRule
+			required += "\n以 @视频1 提供的镜头、机位、构图、运镜、切点与动作节奏为准，逐镜完成替换清单，保留与替换目标无关的对象。\n" + videoReplicationSubtitleRule
+			// 模型收的参考视频比本段短时只发了本段开头：告诉模型后面按原片接着拍满本段时长。
+			if clip := min(videoReplicationClipSeconds(params, target.seconds, len(targetVoices)), int((target.sourceEndMs-target.sourceStartMs+999)/1000)); clip > 0 && clip < target.seconds {
+				required += fmt.Sprintf("\n本段成片 %d 秒；@视频1 只是本段前 %d 秒的原片，后面 %d 秒顺着 @视频1 的镜头、动作和口播自然继续拍完，不重复、不定格、不黑场。", target.seconds, clip, target.seconds-clip)
+			}
 		}
 		budget := videoReplicationPromptBudgetFor(params).without(negative).without(required)
 		if budget.limit <= 0 {
@@ -453,13 +492,7 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 		if !created {
 			continue
 		}
-		parameters := map[string]any{"seconds": target.seconds, "generateAudio": params.GenerateAudio && plan.AudioMode == videoReplicationAudioNative, "watermark": params.Watermark}
-		if params.Ratio != "" {
-			parameters["ratio"] = params.Ratio
-		}
-		if params.Resolution != "" {
-			parameters["resolution"] = params.Resolution
-		}
+		parameters := videoReplicationTaskOptions(params, target.seconds, plan.AudioMode)
 		request := WorkbenchTaskInput{VideoReplicationProjectID: projectID, Kind: WorkbenchKindVideo, Prompt: prompt, Model: params.Model, Parameters: parameters, References: taskReferences}
 		if target.sourceEndMs > target.sourceStartMs && target.tailOf == "" && videoReplicationTopViewSourceDuration(params.Model) {
 			// 只有 Seedance 2.5 原片编辑沿用 -1；2.0 和其他模型发送本段的合法秒数。
@@ -552,13 +585,20 @@ func videoReplicationReferences(videoType string, params VideoReplicationParamet
 		return items
 	}
 	targets := videoReplicationTargets(videoType)
-	limit := params.MaxReferenceImages
+	limit := videoReplicationImageSlots(params, assets)
+	packedLimit := limit
 	role := "reference"
 	if params.ReferenceMode == "first_frame" {
 		limit, role = 1, "first_frame"
 	}
 	if limit <= 0 {
-		limit = 1
+		if params.MaxReferenceTotal > 0 {
+			return nil
+		}
+		limit, packedLimit = 1, 1
+	}
+	if role == "reference" {
+		limit = max(limit, len(assets))
 	}
 	// 先保证每个目标至少一张，再保留全部商品资料；额外角度不能挤掉包装或参数表。
 	queues := make([][]VideoReplicationAssetView, 0, len(targets))
@@ -568,7 +608,7 @@ func videoReplicationReferences(videoType string, params VideoReplicationParamet
 	references := []map[string]string{}
 	add := func(candidate VideoReplicationAssetView) {
 		if len(references) < limit {
-			references = append(references, map[string]string{"assetId": candidate.ID, "resourceId": candidate.ResourceID, "label": candidate.Label, "category": candidate.Category, "role": role})
+			references = append(references, map[string]string{"assetId": candidate.ID, "resourceId": candidate.ResourceID, "label": candidate.Label, "category": candidate.Category, "role": role, "primary": fmt.Sprint(candidate.IsPrimary)})
 		}
 	}
 	for _, queue := range queues {
@@ -595,15 +635,65 @@ func videoReplicationReferences(videoType string, params VideoReplicationParamet
 			break
 		}
 	}
+	if role == "reference" {
+		return videoReplicationPackReferences(references, packedLimit)
+	}
 	return references
 }
 
 // 参考图名额不足时不能悄悄少换一类，也不能丢掉用户提供的包装或展示资料。
+func videoReplicationInputBindings(mentions []VideoReplicationMention, assets []model.VideoReplicationAsset, refs []map[string]string, voices []string, clip, tail bool) (map[string]string, error) {
+	bindings := map[string]string{}
+	if !tail {
+		for i, ref := range refs {
+			bindings[ref["assetId"]] = fmt.Sprintf("@图片%d", i+1)
+			if ref["sheetAssetIds"] != "" {
+				for panel, id := range videoReplicationReferenceSources(ref, "AssetIds") {
+					bindings[id] = fmt.Sprintf("@图片%d 中编号 %d 的视角", i+1, panel+1)
+				}
+			}
+		}
+		for _, asset := range assets {
+			switch asset.Category {
+			case model.VideoReplicationAssetReferenceVideo:
+				if clip && asset.IsPrimary {
+					bindings[asset.ID] = "@视频1"
+				}
+			case model.VideoReplicationAssetVoiceAudio:
+				for i, id := range voices {
+					if id == asset.ResourceID {
+						bindings[asset.ID] = fmt.Sprintf("@音频%d", i+1)
+					}
+				}
+			}
+		}
+	}
+	for _, mention := range mentions {
+		if bindings[mention.AssetID] == "" {
+			return nil, BadAuthRequest("当前生成方案无法将引用的“" + mention.Label + "”发送给模型，请修改引用或更换模型")
+		}
+	}
+	return bindings, nil
+}
+
 func videoReplicationValidateReferences(videoType string, assets []model.VideoReplicationAsset, references []map[string]string) error {
 	categories, resources := map[string]bool{}, map[string]bool{}
+	selected := map[string]bool{}
+	for _, target := range videoReplicationTargets(videoType) {
+		selected[videoReplicationTargetCategory[target]] = true
+	}
+	if selected[model.VideoReplicationAssetProductImage] {
+		selected[model.VideoReplicationAssetProductDetailImage], selected[model.VideoReplicationAssetPackagingImage] = true, true
+	}
 	for _, ref := range references {
+		if ref["referenceCapacityError"] != "" {
+			return BadAuthRequest(ref["referenceCapacityError"])
+		}
 		if ref["resourceId"] != "" {
-			categories[ref["category"]], resources[ref["resourceId"]] = true, true
+			categories[ref["category"]], resources[ref["category"]+":"+ref["resourceId"]] = true, true
+			for _, id := range videoReplicationReferenceSources(ref, "ResourceIds") {
+				resources[ref["category"]+":"+id] = true
+			}
 		}
 	}
 	for _, target := range videoReplicationTargets(videoType) {
@@ -611,11 +701,12 @@ func videoReplicationValidateReferences(videoType string, assets []model.VideoRe
 			return BadAuthRequest("所选模型的参考图名额不足，无法包含全部替换目标；请换用支持更多参考图的模型后重试")
 		}
 	}
-	if videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) {
-		for _, asset := range assets {
-			if (asset.Category == model.VideoReplicationAssetProductDetailImage || asset.Category == model.VideoReplicationAssetPackagingImage) && !resources[asset.ResourceID] {
-				return BadAuthRequest("所选模型的参考图名额不足，未能包含你上传的全部细节、参数资料或包装图；请换用支持更多参考图的模型，或减少这些素材后重试")
-			}
+	for _, asset := range assets {
+		if !selected[asset.Category] {
+			continue
+		}
+		if !resources[asset.Category+":"+asset.ResourceID] {
+			return BadAuthRequest("所选模型的参考图名额不足，无法包含全部角度、细节和包装图，请减少素材或更换模型；尚未提交生成")
 		}
 	}
 	return nil
@@ -774,11 +865,12 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 	active, done := 0, 0
 	for index := range runs {
 		run := &runs[index]
+		visualReference := run.Kind == viralReferenceRunKind
 		// A failed delivery may be restored on its original task. Reconcile failed
 		// runs too, so a recovered task becomes visible instead of submitting a new
 		// paid generation. Explicitly cancelled runs retain the user's choice.
 		if !videoReplicationRunActive(run.Status) && run.Status != model.VideoReplicationRunFailed {
-			if run.Status == model.VideoReplicationRunSucceeded {
+			if run.Status == model.VideoReplicationRunSucceeded && !visualReference {
 				done++
 			}
 			continue
@@ -786,8 +878,13 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 		var task *model.Task
 		previousStatus, previousTaskID := run.Status, run.TaskID
 		if run.TaskID == "" {
+			if run.Status == model.VideoReplicationRunFailed && strings.HasPrefix(run.Error, "上一段尾帧抽取失败：") {
+				continue
+			}
 			if time.Since(run.CreatedAt) < videoReplicationSubmitGrace {
-				active++
+				if !visualReference {
+					active++
+				}
 				continue
 			}
 			found, lookupErr := s.repo.TaskForUserByRequestID(project.UserID, run.ID)
@@ -816,7 +913,14 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 			if resourceID == "" {
 				status = model.VideoReplicationRunFailed
 				values["status"] = status
-				values["error"] = "任务已完成但没有返回媒体文件"
+				switch {
+				case visualReference:
+					values["error"] = "任务已完成但没有返回参考图片"
+				case run.Kind == "voice":
+					values["error"] = "任务已完成但没有返回音频文件"
+				default:
+					values["error"] = "任务已完成但没有返回视频文件"
+				}
 				break
 			}
 			values["output_resource_id"] = resourceID
@@ -824,12 +928,16 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 				values["selected"] = true
 				selected[run.Kind+":"+run.ShotID] = true
 			}
-			done++
+			if !visualReference {
+				done++
+			}
 		case model.VideoReplicationRunFailed, model.VideoReplicationRunCancelled:
 			values["error"] = clipText(firstNonEmpty(task.Error, task.Stage, "生成失败"), 600)
 		default:
 			values["error"] = ""
-			active++
+			if !visualReference {
+				active++
+			}
 		}
 		if status != previousStatus || task.ID != previousTaskID {
 			_ = s.repo.UpdateVideoReplicationRun(run.ID, values)
@@ -839,7 +947,7 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 	planValid := plan != nil && project.PlanConfirmedAt != nil && plan.Digest == videoReplicationDigest(project) && plan.StoryboardRevision == project.StoryboardRevision
 	storyboard := videoReplicationStoryboard(project)
 	// 原生直出：整片任务成功后，模型返回的视频直接成为成片版本，不经过 FFmpeg 剪辑；随后只读质量检查。
-	if plan != nil && plan.Strategy == VideoReplicationStrategyNative && plan.AudioMode != videoReplicationAudioTTS {
+	if plan != nil && plan.Strategy == VideoReplicationStrategyNative && !plan.UsesFFmpegCompose && plan.AudioMode != videoReplicationAudioTTS && (storyboard == nil || storyboard.ViralCaptions == nil) {
 		latest, err := s.repo.VideoReplicationRuns(project.UserID, project.ID)
 		if err != nil {
 			return err
@@ -893,14 +1001,24 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 			break
 		}
 	}
+	// 爆款策划尾帧衔接：上一段完成后抽尾帧提交下一段；链条没走完之前不合成。
+	viralChainOpen, viralFailure := false, ""
+	if planValid && plan.Strategy == VideoReplicationStrategySegmented && plan.Continuity == viralContinuityTail && storyboard != nil && project.Status != model.VideoReplicationStatusAnalyzing {
+		var submitted int
+		submitted, viralChainOpen, viralFailure = s.advanceViralChain(project, plan, *storyboard, active)
+		active += submitted
+	}
 	// 一键生成：任一段失败立即把整个项目标记为失败，并写明是哪一段、什么原因；
 	// 其它段还在生成时也立即报错，不让前端继续等待。
 	params := videoReplicationParameters(project)
 	autoFailure := ""
-	if planValid && params.Auto && storyboard != nil && !project.Paused && project.Status != model.VideoReplicationStatusAnalyzing {
+	if planValid && !viralChainOpen && params.Auto && storyboard != nil && !project.Paused && project.Status != model.VideoReplicationStatusAnalyzing {
 		retried, failure := s.retryVideoReplicationAuto(project, plan, storyboard, active > 0)
 		active += retried
 		autoFailure = failure
+	}
+	if autoFailure == "" {
+		autoFailure = viralFailure
 	}
 	// 替换音频且分离出了原片伴奏：每段一生成完就开始在后台分离人声，等全部完成时多数段已经分离好。
 	if planValid && plan.Instrumental != "" {
@@ -910,7 +1028,7 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 		}
 	}
 	// 全部片段（与配音）成功后自动合成完整视频，用户不需要再点合成；某段重新生成后版本变化会再合成一次。
-	if planValid && storyboard != nil && active == 0 && !project.Paused && (plan.Strategy == VideoReplicationStrategySegmented || plan.AudioMode == videoReplicationAudioTTS) {
+	if planValid && storyboard != nil && active == 0 && !project.Paused && !viralChainOpen && (plan.Strategy == VideoReplicationStrategySegmented || plan.UsesFFmpegCompose || plan.AudioMode == videoReplicationAudioTTS || storyboard.ViralCaptions != nil) {
 		if latest, err := s.repo.VideoReplicationRuns(project.UserID, project.ID); err == nil && videoReplicationComposeReady(*storyboard, plan, latest) == "" {
 			if err := s.composeVideoReplicationOutput(project, plan, videoReplicationAutoComposeKey(*storyboard, plan, latest)); err != nil && err != errVideoReplicationStemsPending {
 				slog.Warn("video replication auto compose failed", "projectId", project.ID, "error", err)
@@ -957,7 +1075,7 @@ func (s *Service) syncVideoReplication(ctx context.Context, project *model.Video
 			composing = true
 		}
 	}
-	if project.Status == model.VideoReplicationStatusAnalyzing {
+	if project.Status == model.VideoReplicationStatusAnalyzing || params.Viral != nil {
 		return nil
 	}
 	native := plan != nil && plan.Strategy == VideoReplicationStrategyNative
@@ -1040,7 +1158,7 @@ func (s *Service) SelectVideoReplicationRun(userID, projectID, runID string) (*V
 
 // CancelVideoReplication 取消进行中的镜头与合成任务；费用按任务系统规则结算（未执行的预扣退回）。
 func (s *Service) CancelVideoReplication(ctx context.Context, userID, projectID string) (*VideoReplicationProjectView, error) {
-	if err := s.requireVideoReplication(); err != nil {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
 		return nil, err
 	}
 	project, err := s.repo.VideoReplicationProject(userID, projectID)
@@ -1060,6 +1178,11 @@ func (s *Service) CancelVideoReplication(ctx context.Context, userID, projectID 
 			continue
 		}
 		if _, err := s.CancelTask(ctx, userID, run.TaskID); err != nil {
+			// 用户取消时，上游已排队或已开始生成是预期的不可取消状态。
+			// 保留该任务让同步流程继续收结果，不把它误报成项目级失败。
+			if err.Error() == videoReplicationUpstreamSubmittedCancellationMessage {
+				continue
+			}
 			failures = append(failures, err.Error())
 		}
 	}
@@ -1070,6 +1193,9 @@ func (s *Service) CancelVideoReplication(ctx context.Context, userID, projectID 
 	for _, output := range outputs {
 		if (output.Status == "queued" || output.Status == "running") && output.TaskID != "" {
 			if _, err := s.CancelTask(ctx, userID, output.TaskID); err != nil {
+				if err.Error() == videoReplicationUpstreamSubmittedCancellationMessage {
+					continue
+				}
 				failures = append(failures, err.Error())
 			}
 		}
@@ -1141,6 +1267,15 @@ func buildVideoReplicationTimeline(storyboard VideoReplicationStoryboard, params
 	video, voice := videoReplicationChosenRuns(runs)
 	width, height := videoReplicationCanvasSize(params.Ratio, params.Resolution)
 	timeline := renderProject{Version: 1, Width: width, Height: height, Fit: "crop", Tracks: []renderTrack{{ID: "video", Kind: "video"}, {ID: "subtitle", Kind: "subtitle"}}}
+	if captions := storyboard.ViralCaptions; captions != nil {
+		if len(captions.Cues) > 0 {
+			timeline.BurnSubtitleStyle = captions.Style
+			timeline.BurnSubtitleFont = captions.Font
+		}
+		if captions.Design != nil || len(captions.Overlays) > 0 {
+			timeline.BurnText = &ViralCaptionPlan{Style: captions.Style, Font: captions.Font, Cues: []ViralCaptionCue{}, Design: captions.Design, Overlays: captions.Overlays}
+		}
+	}
 	dubbed := plan != nil && plan.AudioMode == videoReplicationAudioTTS
 	if dubbed || (plan != nil && plan.AudioMode == videoReplicationAudioMute) {
 		timeline.Tracks[0].Muted = true
@@ -1185,6 +1320,9 @@ func buildVideoReplicationTimeline(storyboard VideoReplicationStoryboard, params
 		if total <= 0 {
 			total = int64(plan.TargetSeconds) * 1000
 		}
+		if params.ViralSource != "" && plan.TargetSeconds > 0 {
+			total = min(total, int64(plan.TargetSeconds)*1000)
+		}
 		timeline.Clips = append(timeline.Clips, renderClip{ID: "full", Kind: "video", TrackID: "video", StartMs: 0, DurationMs: total, SourceDurationMs: total, Volume: 1, DirectMedia: videoReplicationMediaRef(run.OutputResourceID, "video")})
 		runIDs = append(runIDs, run.ID)
 		// 原生整片按分镜时间轴把每句配音放到对应时间点。
@@ -1206,6 +1344,7 @@ func buildVideoReplicationTimeline(storyboard VideoReplicationStoryboard, params
 			}
 			cursor += length
 		}
+		appendViralCaptionClips(&timeline, storyboard.ViralCaptions, total)
 		timeline.DurationMs = total
 		return timeline, runIDs, nil
 	}
@@ -1222,8 +1361,15 @@ func buildVideoReplicationTimeline(storyboard VideoReplicationStoryboard, params
 		}
 		// 模型只能出整秒的视频（14.77 秒的原片段会生成 15 秒）：按原片段长度截掉多出的尾巴，
 		// 让每段在成片里的起点与原视频一致，叠加原音轨时声音和画面不会越拼越错位。
-		if span := shot.SourceEndMs - shot.SourceStartMs; span >= videoReplicationMinSegmentSeconds*500 && durationMs > span {
+		if span := shot.SourceEndMs - shot.SourceStartMs; !shot.DialogueExtended && span >= videoReplicationMinSegmentSeconds*500 && durationMs > span {
 			durationMs = span
+		}
+		if params.ViralSource != "" && plan != nil && plan.TargetSeconds > 0 {
+			// Generated seconds remain billable; only retained footage enters the edit.
+			durationMs = min(durationMs, int64(shot.DurationSec)*1000, int64(plan.TargetSeconds)*1000-cursor)
+			if durationMs <= 0 {
+				break
+			}
 		}
 		clip := renderClip{ID: "shot-" + shot.ID, Kind: "video", TrackID: "video", StartMs: cursor, DurationMs: durationMs, SourceDurationMs: durationMs, Volume: 1, DirectMedia: videoReplicationMediaRef(run.OutputResourceID, "video")}
 		if params.Transition == "fade" {
@@ -1235,8 +1381,25 @@ func buildVideoReplicationTimeline(storyboard VideoReplicationStoryboard, params
 		runIDs = append(runIDs, addVoice(shot.ID, cursor, durationMs)...)
 		cursor += durationMs
 	}
+	appendViralCaptionClips(&timeline, storyboard.ViralCaptions, cursor)
 	timeline.DurationMs = cursor
 	return timeline, runIDs, missing
+}
+
+func appendViralCaptionClips(timeline *renderProject, captions *ViralCaptionPlan, durationMs int64) {
+	if timeline == nil || captions == nil || durationMs <= 0 {
+		return
+	}
+	for index, cue := range captions.Cues {
+		start, end := max(int64(0), cue.StartMs), min(durationMs, cue.EndMs)
+		if end <= start || strings.TrimSpace(cue.Text) == "" {
+			continue
+		}
+		timeline.Clips = append(timeline.Clips, renderClip{
+			ID: fmt.Sprintf("viral-sub-%d", index+1), Kind: "subtitle", TrackID: "subtitle",
+			StartMs: start, DurationMs: end - start, Text: cue.Text,
+		})
+	}
 }
 
 // videoReplicationComposeReady 判断画面（与需要时的配音）是否全部成功、没有进行中的任务；返回缺失说明。
@@ -1366,7 +1529,7 @@ func (s *Service) ComposeVideoReplication(userID, projectID string, input VideoR
 	if err != nil {
 		return nil, err
 	}
-	if plan.Strategy == VideoReplicationStrategyNative && plan.AudioMode != videoReplicationAudioTTS {
+	if plan.Strategy == VideoReplicationStrategyNative && !plan.UsesFFmpegCompose && plan.AudioMode != videoReplicationAudioTTS && storyboardViralCaptions(project) == nil {
 		return nil, BadAuthRequest("原生直出由模型一次输出完整视频，不经过剪辑合成")
 	}
 	if err := s.composeVideoReplicationOutput(project, plan, key); err != nil {
@@ -1624,7 +1787,7 @@ func videoReplicationWithVoicePrompt(prompt, lines string, voiceCount int, refer
 		parts = append(parts, "台词："+lineSpeaker+"逐字说「"+lines+"」，不增减改字。")
 		parts = append(parts, videoReplicationDeliveryRule(sound))
 		if sound.Narration {
-			parts = append(parts, "旁白保持画外声音，画面延续原片的商品、人物与动作，不为台词新增人物、嘴型或对镜口播。")
+			parts = append(parts, "旁白保持画外声音；画面按本段替换要求执行，动作按新商品结构衔接，不为台词新增人物、嘴型或对镜口播。")
 		} else {
 			parts = append(parts, "口型：嘴型与人声逐字同步，开口、停顿、收尾与声音同时发生；说话人正脸或侧脸可见，嘴部不被商品或手遮挡；不说话时嘴自然合上，面部表情随语气自然变化。口语化地说，吐字清楚但不播音腔，不吞字、不含糊。")
 		}

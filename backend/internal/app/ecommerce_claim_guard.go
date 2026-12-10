@@ -37,6 +37,8 @@ var ecommerceClaimPatterns = []struct {
 
 var ecommerceSpecificMaterial = regexp.MustCompile(`(?i)硅胶|聚丙烯|聚碳酸酯|玻璃|纯棉|聚酯|塑料|\bsilicone\b|\bpolypropylene\b|\bpolycarbonate\b`)
 
+var ecommerceReferenceFunction = regexp.MustCompile(`(?i)保温|锁温|防烫|\bthermal\b|\binsulated\b|[0-9]+(?:\.[0-9]+)?\s*(?:cm\b|mm\b|厘米|毫米)`)
+
 func ecommerceMaterialRefersToProduct(text string, start int) bool {
 	prefix := text[:start]
 	if at := strings.LastIndexAny(prefix, "，,。；;！？!?\n"); at >= 0 {
@@ -140,6 +142,13 @@ func findEcommerceClaim(draft EcommerceDraft, plan model.EcommercePlan, page mod
 	verified := ecommercePageEvidence(draft, page)
 	fields := []string{page.Prompt, page.Copy, page.VerifiedClaims}
 	for field, text := range fields {
+		if !hardOnly && ecommerceReferenceDetail(draft) {
+			for _, loc := range ecommerceReferenceFunction.FindAllStringIndex(text, -1) {
+				if !ecommerceClaimIsNegated(text, loc[0]) && !ecommerceClaimHasEvidence(verified, normalizeEcommerceClaim(text[loc[0]:loc[1]])) {
+					return ecommerceUngroundedClaim{field, loc[0], loc[1], fmt.Sprintf("第%d页含参考商品的未确认功能，请使用本商品已确认资料", index+1)}, true
+				}
+			}
+		}
 		for _, check := range ecommerceClaimPatterns {
 			if hardOnly && !check.hard {
 				continue
@@ -213,7 +222,7 @@ const ecommerceUnverifiedClaimMarker = "以下商品主张未经核实"
 // phrase. The removed claims are listed after the marker so the image model
 // does not draw them. It returns the removed claims.
 func groundEcommercePageClaims(draft EcommerceDraft, plan model.EcommercePlan, page *model.EcommercePlanTask, index int) []string {
-	return removeEcommercePageClaims(draft, plan, page, index, true)
+	return removeEcommercePageClaims(draft, plan, page, index, !ecommerceReferenceDetail(draft))
 }
 
 func removeEcommercePageClaims(draft EcommerceDraft, plan model.EcommercePlan, page *model.EcommercePlanTask, index int, hardOnly bool) []string {

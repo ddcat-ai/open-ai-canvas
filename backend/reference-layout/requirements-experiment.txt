@@ -1,0 +1,6 @@
+# Evaluated local experiment versions; not a production dependency lock.
+rapidocr_onnxruntime==1.4.4
+onnxruntime==1.20.1
+numpy==2.5.5
+opencv-python==5.1.0.95
+Pillow==13.0.0

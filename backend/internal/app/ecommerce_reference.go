@@ -31,6 +31,9 @@ func isEcommerceLayoutRole(role string) bool {
 }
 
 func ecommerceUsesVisualReference(draft EcommerceDraft) bool {
+	if ecommerceFreeDetail(draft) {
+		return false
+	}
 	return (draft.ReferenceMode == "detail" || draft.ReferenceMode == "style" || draft.ReferenceMode == "layout") && len(ecommerceLayoutSources(draft)) > 0
 }
 
@@ -141,7 +144,7 @@ func alignEcommerceDetailBoundaries(plan *model.EcommercePlan) {
 }
 
 func (s *Service) validateEcommerceReferencePlanPrefix(userID string, draft EcommerceDraft, plan *model.EcommercePlan, partial bool) error {
-	active := draft.ReferenceMode == "style" || draft.ReferenceMode == "detail"
+	active := !ecommerceFreeDetail(draft) && (draft.ReferenceMode == "style" || draft.ReferenceMode == "detail")
 	if len(plan.ReferenceSummary) > 32000 {
 		return BadAuthRequest("参考图分析摘要过长")
 	}

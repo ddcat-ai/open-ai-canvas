@@ -5,7 +5,20 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-二开主账本当前为 130，第二账本为 8。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–121 在二开依序登记为 120–130，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+二开主账本当前为 130，第二账本为 9。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–121 在二开依序登记为 120–130，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+
+## 电商工作流与视频执行（第二账本第 9 项）
+
+`migrate-schema up` 执行 `commerce_workflows_and_video_execution`。`video_replication_projects` 新增 `analysis_preview`、`execution_json`、`auto_lease_token` 和 `auto_lease_until`，既有项目继续使用原来的分镜和生成记录，升级时租约为空。
+
+| 表 | 保存内容 |
+| --- | --- |
+| `shop_workflow_submissions` | 工作流节点快照、投稿人与审核状态。同一投稿人的同一工作流只有一条记录。 |
+| `shop_clip_projects`、`shop_clip_resources`、`shop_clip_attempts` | 商品混剪计划、项目引用的资源和渲染尝试，分别以用户请求、项目与资源、项目与尝试键去重。 |
+| `canvas_templates`、`canvas_template_resources`、`canvas_template_likes`、`canvas_template_reports` | 投稿模板快照、可公开资源清单、点赞和举报。 |
+| `user_follows` | 以关注人和被关注人组成联合主键的关注关系。 |
+
+`migrate-sqlite-postgres` 复制上述九张表，并按主键逐字段核对记录。数据库升级后，`migrate-schema verify` 校验两个账本。
 
 ## 发现广场与模板复刻（二开 Schema 130，对应上游 121）
 

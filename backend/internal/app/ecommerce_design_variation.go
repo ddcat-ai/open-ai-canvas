@@ -268,7 +268,7 @@ func ecommerceDesignVariationFor(userID, projectID string, draft EcommerceDraft,
 	for _, key := range keys {
 		avoid = append(avoid, ecommerceDesignHistory.recent(key)...)
 	}
-	noText := draft.NoText || draft.ImageType == "white" || draft.ImageType == "three-view" || draft.CloneOptions["copyMode"] == "none" || (draft.CreativeOptions != nil && draft.CreativeOptions.TextMode == "none")
+	noText := !ecommercePlanImageAllowsText(draft, draft.ImageType)
 	variation := ecommerceagent.PickDesignVariation(ecommerceDesignRand(), ecommerceagent.VariationInput{
 		ImageType: draft.ImageType, Platform: draft.Platform, Category: category, Style: style,
 		Region: draft.Region, Language: draft.Language,

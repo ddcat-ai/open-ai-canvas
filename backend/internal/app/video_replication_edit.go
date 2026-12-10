@@ -15,7 +15,7 @@ import (
 // 原片编辑：所选视频模型能接收参考视频（如 Seedance 2.0 / 2.5）时，每一段把对应的原视频片段作为参考视频发送，
 // 提示词只要求「以原片为底，只替换目标」。场景、人物、手部动作、运镜、构图与时长都沿用原片，
 // 不再让模型按文字描述重新想象画面（那样会凭空编出原视频没有的场景、把原商品的配件画到新商品上）。
-// 时长与比例照常按本段秒数和原片比例发送：部分中转协议只接受正整数时长，
+// 时长与比例照常按本段秒数和原片比例发送：现用的 Lec 协议中转站只接受正整数时长，
 // 官方编辑任务的 duration=-1 / ratio=adaptive 会被它直接拒绝（VIDEO_PARAMETER_CONFLICT「视频时长必须为有效正整数」）。
 // TopView 的 Seedance 2.5 编辑使用 duration=-1；2.0 只接受 4–15 秒，不能共用该覆盖。
 
@@ -35,7 +35,7 @@ const videoReplicationEditMaxClipBytes int64 = 18 << 20
 const videoReplicationEditClipVersion = 3
 
 func videoReplicationEditMode(params VideoReplicationParameters) bool {
-	return params.MaxReferenceVideos > 0 && params.ReferenceMode == "reference"
+	return params.MaxReferenceVideos > 0 && params.ReferenceMode == "reference" && !params.Dance
 }
 
 func videoReplicationProductNameRule(name string) string {
@@ -163,7 +163,12 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 	}
 	adaptation := strings.TrimSpace(shot.Adaptation)
 	if adaptation != "" {
-		b.WriteString("本段按新结构调整手部动作：" + adaptation + "；镜头、机位、景别和构图不变。\n")
+		who := ""
+		if tokens, _ := videoReplicationPersonTokens(videoType, references); tokens != "" {
+			// 结构对齐写的是「主播身穿新衬衫…」：不点明是换完后的人，模型会理解成原主播穿上新商品，把原人物留下。
+			who = "（其中的主播、模特、人物都是换成 " + tokens + " 后的人物）"
+		}
+		b.WriteString("本段按新结构调整手部动作" + who + "：" + adaptation + "；镜头、机位、景别和构图不变。\n")
 	}
 	if swapProduct {
 		if details := videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductDetailImage); details != "" {
@@ -205,7 +210,7 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 			keep = append(keep, "人物身上的服装与配饰")
 		}
 	}
-	// 复刻只做替换：镜头、机位、景别、构图、运镜永远锁在原片上。
+	// 复刻只做替换：镜头、机位、景别、构图、运镜永远锁在原片上（要换风格、改镜头去爆款策划）。
 	// 结构对齐只允许按新商品 / 新服装结构微调手部动作，不能改镜头。
 	if adaptation == "" && !swapProduct && !replaced[VideoReplicationTypeApparel] {
 		keep = append(keep, "手部姿势与动作", "机位", "运镜", "景别", "构图")
@@ -257,6 +262,9 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 			outfit := "服装沿用 @视频1 原人物的"
 			if replaced[VideoReplicationTypeApparel] {
 				outfit = "服装按服饰参考图换"
+			} else if swapProduct {
+				// 商品是衣服并穿在原人物身上时：只说「服装沿用原人物」会让模型连人带衣服一起留下。
+				outfit = "服装沿用 @视频1 原人物的（穿在身上的被替换商品换成新商品）"
 			}
 			if swap.target == VideoReplicationTypeFace && !replaced[VideoReplicationTypeModel] {
 				b.WriteString("只换脸：人物的五官、脸型和肤色按 " + swap.tokens + " 还原，发型、身材和配饰沿用 @视频1 原人物，" + outfit + "；")
@@ -313,11 +321,39 @@ const videoReplicationLockShotBriefNote = "上面的要求只改画面里的元�
 // 商品范围不依赖逐元素场景改写：同一商品的桌面、手持和食用状态都属于商品替换。
 // 框选只跟踪选中的实例，不能把未选中的同款商品也一起换掉。
 func videoReplicationProductScopeRule(params VideoReplicationParameters) string {
-	scope := "商品范围：逐帧替换所有实例（桌面、盘中、手持、袋内、入口、咬后、碎块、反射中的同一商品），不改无关物品。"
+	scope := "商品范围：逐镜替换指定商品的所有实例（桌面、盘中、手持、袋内、入口、咬后、碎块及反射中的同一商品），不改无关物品。开盖、拆卸、冲水、遮挡后重现，以及包装印刷与展示卡中的旧商品图也须逐一对应。"
 	if len(params.Regions) > 0 && strings.TrimSpace(params.RegionTarget) != "" && params.ReplaceMode != "precise-person" {
 		scope = "商品范围：只跟踪框选实例及其反射，未框选的同款和其他物品保持原样。"
+	} else if strings.TrimSpace(params.SubjectHint) != "" {
+		scope += "仅替换用户指定的「" + strings.TrimSpace(params.SubjectHint) + "」，不扩大到其他款式。"
+	} else if params.ReplaceMode == "combination" {
+		scope += "用户未限定单件时，同框的同类商品不同款式都要换，不只换最大的一件；被动物叼咬、悬挂、遮挡后或切镜头再次出现时仍换成新商品，不能恢复旧款。"
 	}
 	return scope + "按新商品结构微调握持与手口接触姿势；食品按真实形态衔接散装、拆袋、食用及剩余量，不把食物变成包装或平面照片。"
+}
+
+// 定位记录直接来自结构分析，独立于动作改写和导演描述；提交时为它预留预算。
+func videoReplicationProductCoverage(videoType string, params VideoReplicationParameters, storyboard VideoReplicationStoryboard, shotID string, references []map[string]string) string {
+	if !videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) {
+		return ""
+	}
+	tokens := videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductImage)
+	if tokens == "" {
+		return ""
+	}
+	records := []string{}
+	for index, shot := range storyboard.Shots {
+		if shotID != videoReplicationNativeShotID && shot.ID != shotID {
+			continue
+		}
+		if source := strings.TrimSpace(shot.ProductSource); source != "" {
+			records = append(records, fmt.Sprintf("第%d段原片商品定位：%s", index+1, source))
+		}
+	}
+	if len(records) == 0 {
+		return ""
+	}
+	return "商品替换逐项核对：\n" + strings.Join(records, "\n") + "\n以上是识别旧商品的记录，不是保留旧外观的指令。范围内每一件均按 " + tokens + " 中的新商品替换，保留各自位置、数量与互动，不合并或删除；未见商品的时刻不新增。人物或动物替换完成不代表商品已替换。\n" + videoReplicationProductScopeRule(params)
 }
 
 // 核心规则在任何描述前保留；最终提交时核验它未被台词、负向提示词的预算裁掉。
@@ -439,7 +475,7 @@ func videoReplicationApparelRules(tokens string, storyboard VideoReplicationStor
 
 // videoReplicationSourceClip 从（裁剪后的）参考视频截出这一段，转成适合模型输入的 mp4 并登记为资源，返回资源 ID。
 // 同一段、同一裁剪区间重复提交时复用同一份文件。
-func (s *Service) videoReplicationSourceClip(project *model.VideoReplicationProject, params VideoReplicationParameters, shotID string, startMs int64, seconds int, withAudio bool) (string, error) {
+func (s *Service) videoReplicationSourceClip(project *model.VideoReplicationProject, params VideoReplicationParameters, shotID string, startMs int64, seconds int, withAudio bool, spanMs ...int64) (string, error) {
 	assets, err := s.repo.VideoReplicationAssets(project.UserID, project.ID)
 	if err != nil {
 		return "", err
@@ -454,6 +490,9 @@ func (s *Service) videoReplicationSourceClip(project *model.VideoReplicationProj
 		return "", fmt.Errorf("没有参考视频")
 	}
 	lengthMs := int64(seconds) * 1000
+	if len(spanMs) > 0 && spanMs[0] > 0 {
+		lengthMs = min(lengthMs, spanMs[0])
+	}
 	if limit := int64(params.MaxReferenceVideoSeconds) * 1000; limit > 0 && lengthMs > limit {
 		lengthMs = limit
 	}

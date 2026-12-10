@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -101,11 +102,20 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			params := VideoReplicationParameters{ReplaceMode: tc.mode, ChannelID: "system", Model: "video", ReferenceMode: "reference", MaxReferenceImages: 10, ShotSeconds: []int{10}, GenerateAudio: true, AudioMode: "generate", PromptMaxChars: 8000, FaceConsent: true}
+			precise := strings.HasPrefix(tc.mode, "precise-")
+			if precise {
+				params.MaxReferenceVideos = 1
+				params.TargetTrackingID = newID()
+				params.Regions = []VideoReplicationRegion{{X: .2, Y: .2, W: .3, H: .3}}
+			}
 			svc, project, db := videoReplicationAcceptanceProject(t, params, 1)
 			project.VideoType = tc.targets
 			board := videoReplicationStoryboard(project)
 			board.Shots[0].Prompt = strings.Repeat("人物保持原片机位自然展示新品。", 1000)
 			board.Shots[0].Voiceover = "看看这款新品的细节。"
+			if precise {
+				board.Shots[0].SourceEndMs = 10000
+			}
 			raw, _ := json.Marshal(board)
 			if err := svc.repo.UpdateVideoReplicationProject(project.UserID, project.ID, map[string]any{"video_type": tc.targets, "storyboard_json": string(raw)}); err != nil {
 				t.Fatal(err)
@@ -115,21 +125,85 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 					t.Fatal(err)
 				}
 			}
-			analysis, _ := json.Marshal(VideoReplicationAnalysis{Product: map[string]any{"deliveryTone": "温和自然地讲解新品的质感"}, Voice: &VideoReplicationVoice{Speakers: []VideoReplicationSpeaker{{Tone: "原片夸张叫卖"}}}})
+			analysisData := VideoReplicationAnalysis{Product: map[string]any{"deliveryTone": "温和自然地讲解新品的质感"}, Voice: &VideoReplicationVoice{Speakers: []VideoReplicationSpeaker{{Tone: "原片夸张叫卖"}}}}
+			if precise {
+				// Real local resource storage and FFmpeg, no SAM model or external paid generation.
+				svc, _, _, _ = creationTestServiceOnDatabase(t, db)
+				if err := db.Create(&model.User{ID: project.UserID, Username: "precise-fixture", Role: model.UserRoleUser, Status: model.UserStatusActive}).Error; err != nil {
+					t.Fatal(err)
+				}
+				dir := filepath.Join(svc.dataDir, "resources")
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(dir, "precise-input.mp4")
+				makeReplicationClip(t, requireVideoReplicationFFmpeg(t), path, 1, 10, false)
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, id := range []string{"res-video", "res-mask"} {
+					if err := db.Create(&model.Resource{ID: id, UserID: project.UserID, Kind: "video", Status: model.ResourceStatusReady, MimeType: "video/mp4", Provider: "local", ObjectKey: filepath.Base(path), Size: info.Size()}).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				saveEcommercePackageFixtureImage(t, svc, db, "anchor", project.UserID)
+				assets, err := svc.repo.VideoReplicationAssets(project.UserID, project.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				analysisData.RegionTarget, analysisData.RegionFrameResourceID = "画面中被框选的目标", "anchor"
+				for _, asset := range assets {
+					if asset.Category == model.VideoReplicationAssetReferenceVideo {
+						analysisData.Videos = []VideoReplicationVideoAnalysis{{AssetID: asset.ID, DurationMs: asset.DurationMs, Primary: true}}
+						break
+					}
+				}
+				analysisData.MediaDigest = videoReplicationAnalysisDigest(assets, params)
+			}
+			analysis, _ := json.Marshal(analysisData)
 			if err := svc.repo.UpdateVideoReplicationProject(project.UserID, project.ID, map[string]any{"analysis_json": string(analysis)}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := svc.ConfirmVideoReplicationPlan(project.UserID, project.ID, VideoReplicationPlanInput{Strategy: VideoReplicationStrategySegmented, AudioMode: videoReplicationAudioNative, SpeakLines: true, LipSyncAcknowledged: true}); err != nil {
 				t.Fatal(err)
 			}
-			_, _ = svc.GenerateVideoReplication(project.UserID, project.ID, VideoReplicationGenerateInput{IdempotencyKey: "natural-all-modes"}, "")
+			if precise {
+				if _, err := svc.GenerateVideoReplication(project.UserID, project.ID, VideoReplicationGenerateInput{IdempotencyKey: "missing-track"}, ""); err == nil || !strings.Contains(err.Error(), "跟踪不存在") || len(videoReplicationRunsByShot(t, svc, project)) != 0 {
+					t.Fatalf("generation without a confirmed track must stop before reserving a shot: %v", err)
+				}
+				kind := strings.TrimPrefix(tc.mode, "precise-")
+				if err := svc.saveTargetTracking(project.UserID, &VideoTargetTracking{ID: params.TargetTrackingID, VideoTargetTrackingInput: VideoTargetTrackingInput{ResourceID: "res-video", Kind: kind, EndMs: 10000}, SourceDurationMs: 10000, Status: "succeeded", MaskResourceID: "res-mask"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			view, genErr := svc.GenerateVideoReplication(project.UserID, project.ID, VideoReplicationGenerateInput{IdempotencyKey: "natural-all-modes"}, "")
 			runs := videoReplicationRunsByShot(t, svc, project)["shot_0"]
 			if len(runs) != 1 {
-				t.Fatalf("no final request: %+v", runs)
+				t.Fatalf("no final request: %v, %+v", genErr, view)
 			}
 			for _, required := range []string{"不蜡像脸", "动作有重心", "台词：人物逐字说", "口型：嘴型与人声逐字同步", "温和自然地讲解新品的质感", "不要平铺直叙"} {
 				if !strings.Contains(runs[0].Prompt, required) {
 					t.Fatalf("final request lost %q: %s", required, runs[0].Prompt)
+				}
+			}
+			// 换人 / 换脸是最终请求的第一句硬性要求。
+			switch {
+			case tc.mode == "precise-person":
+				if !strings.HasPrefix(runs[0].Prompt, "人物框选定位：") || !strings.Contains(runs[0].Prompt, "其他人物保持原样") || !strings.Contains(runs[0].Prompt, "只把框选并追踪的人物替换成 @图片1") || strings.Contains(runs[0].Prompt, "每一帧出现的主要人物都必须是") {
+					t.Fatalf("tracked identity and the replacement contract must reach the final request: %s", runs[0].Prompt)
+				}
+			case strings.Contains(tc.targets, "model"):
+				if !strings.HasPrefix(runs[0].Prompt, "换人（必须执行）：成片每一帧出现的主要人物都必须是 @图片") || !strings.Contains(runs[0].Prompt, "不能只换商品不换人") {
+					t.Fatalf("person swap must lead the final request: %.300s", runs[0].Prompt)
+				}
+			case strings.Contains(tc.targets, "face"):
+				if !strings.HasPrefix(runs[0].Prompt, "换脸（必须执行）") {
+					t.Fatalf("face swap must lead the final request: %.300s", runs[0].Prompt)
+				}
+			default:
+				if strings.Contains(runs[0].Prompt, "换人（必须执行）") || strings.Contains(runs[0].Prompt, "换脸（必须执行）") {
+					t.Fatalf("no person target must not ask to swap people: %.300s", runs[0].Prompt)
 				}
 			}
 			if strings.Contains(runs[0].Prompt, "原片夸张叫卖") {
@@ -258,4 +332,22 @@ func TestVideoReplicationNativeDubbedTimelineRetainsAdaptedSubtitles(t *testing.
 		}
 	}
 	t.Fatalf("adapted subtitles were lost in native composition: %+v", timeline.Clips)
+}
+
+// 2026-11-11 wan3.0：结构对齐写「主播身穿新衬衫…」，模型把原主播留下只换了衬衫。
+func TestVideoReplicationEditPromptAdaptationNamesSwappedPerson(t *testing.T) {
+	params := VideoReplicationParameters{PromptMaxChars: 8000}
+	refs := []map[string]string{{"category": model.VideoReplicationAssetProductImage}, {"category": model.VideoReplicationAssetModelImage}}
+	shot := VideoReplicationShot{Adaptation: "主播身穿雾霾蓝衬衫背对镜头展示后背"}
+	prompt := videoReplicationEditPrompt("product,model", params, shot, VideoReplicationStoryboard{}, "", refs)
+	if !strings.Contains(prompt, "本段按新结构调整手部动作（其中的主播、模特、人物都是换成 @图片2 后的人物）：主播身穿") {
+		t.Fatalf("adaptation must say the presenter is the swapped person: %s", prompt)
+	}
+	if !strings.Contains(prompt, "穿在身上的被替换商品换成新商品") {
+		t.Fatalf("worn product must not be locked to the original outfit: %s", prompt)
+	}
+	productOnly := videoReplicationEditPrompt("product", params, shot, VideoReplicationStoryboard{}, "", refs[:1])
+	if strings.Contains(productOnly, "其中的主播、模特、人物都是换成") {
+		t.Fatalf("product-only replication must keep the original presenter: %s", productOnly)
+	}
 }

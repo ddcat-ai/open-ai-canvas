@@ -51,7 +51,7 @@ func TestVideoReplicationPromptsKeepPeopleLifelike(t *testing.T) {
 	}
 }
 
-// 复现场景：Seedance 2.5、换商品+人物、替换音频、23 秒长台词、后台提示词上限 8000 字。
+// 复现 2026-11-10 项目 3be19775：Seedance 2.5、换商品+人物、替换音频、23 秒长台词、后台提示词上限 8000 字。
 // 以前台词拼接写死 3900 字节截断，换人物的表情要求、去字幕规则和反提示词全被截掉。
 func TestVideoReplicationLongVoiceKeepsPersonRulesWithinAdminBudget(t *testing.T) {
 	references := []map[string]string{{"category": model.VideoReplicationAssetProductImage}, {"category": model.VideoReplicationAssetModelImage}}
@@ -106,7 +106,7 @@ func TestVideoReplicationVoicePromptCarriesEmotion(t *testing.T) {
 	}
 }
 
-// 原片有人对镜说话时，用户没勾「是否口播视频」也按口播处理：换人 / 换声音后口型要对上台词。无人说话的原片不受影响。
+// 原片有人对镜说话时，用户没勾「是否口播视频」也按口播处理：换人 / 换声音后口型要对上台词。跳舞和无人说话的原片不受影响。
 func TestVideoReplicationDetectsTalkingFromAnalysis(t *testing.T) {
 	onCamera := &VideoReplicationAnalysis{Voice: &VideoReplicationVoice{Type: "on_camera"}}
 	if !videoReplicationWithDetectedTalking(VideoReplicationParameters{}, onCamera).Talking {
@@ -114,6 +114,9 @@ func TestVideoReplicationDetectsTalkingFromAnalysis(t *testing.T) {
 	}
 	if !videoReplicationWithDetectedTalking(VideoReplicationParameters{}, &VideoReplicationAnalysis{Voice: &VideoReplicationVoice{Type: "dialogue"}}).Talking {
 		t.Fatal("dialogue should enable talking")
+	}
+	if videoReplicationWithDetectedTalking(VideoReplicationParameters{Dance: true}, onCamera).Talking {
+		t.Fatal("dance must not become talking")
 	}
 	for _, kind := range []string{"music", "narration", "silent", ""} {
 		if videoReplicationWithDetectedTalking(VideoReplicationParameters{}, &VideoReplicationAnalysis{Voice: &VideoReplicationVoice{Type: kind}}).Talking {

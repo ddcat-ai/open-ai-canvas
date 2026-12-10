@@ -18,7 +18,7 @@ import (
 func confirmedBudgetFixture(t *testing.T, shots int, budget float64) (*Service, *gorm.DB, *model.VideoReplicationProject, *VideoReplicationPlan) {
 	t.Helper()
 	s, db, _ := agentMediaFixture(t)
-	if err := s.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"videoWorkbenchEnabled":true}`}); err != nil {
+	if err := s.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"videoWorkbenchEnabled":true,"ecommerceEnabled":true,"ecommerceVideoEnabled":true}`}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&model.VideoReplicationProject{}, &model.VideoReplicationAsset{}, &model.VideoReplicationShotRun{}, &model.VideoReplicationOutput{}); err != nil {

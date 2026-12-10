@@ -903,6 +903,7 @@ var yingceSchemaMigrations = []migration{
 	{version: 6, name: "universal_credit_wallet", checksum: "sha256:universal-credit-wallet-v6", apply: migrateUniversalCredits},
 	{version: 7, name: "group_free_image_promotion", checksum: "sha256:group-free-image-promotion-v7", apply: migrateGroupFreeImagePromotion},
 	{version: 8, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
+	{version: 9, name: "commerce_workflows_and_video_execution", checksum: "sha256:yingce-commerce-workflows-and-video-execution-v1", apply: migrateCommerceWorkflowsAndVideoExecution},
 }
 
 func migrateGroupFreeImagePromotion(tx *gorm.DB) error {

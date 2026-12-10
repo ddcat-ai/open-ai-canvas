@@ -12,8 +12,52 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RegisterVideoReplicationRoutes 注册影棚视频「商品视频复刻」接口；归属与功能开关都在 service 校验。
+// RegisterVideoReplicationRoutes 注册影棚视频「爆款复刻」接口；归属与功能开关都在 service 校验。
 func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
+	r.GET("/video-replication/target-tracking/source/:id", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		result, err := svc.VideoTargetSource(c.Request.Context(), user.ID, c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	})
+	r.POST("/video-replication/target-tracking", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var input service.VideoTargetTrackingInput
+		if err := decodeWorkbenchJSON(c, &input); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		result, err := svc.StartVideoTargetTracking(user.ID, input)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	})
+	r.GET("/video-replication/target-tracking/:id", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		result, err := svc.VideoTargetTracking(user.ID, c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	})
 	group := r.Group("/video-replication/projects")
 	group.POST("/:id/outputs/:outputId/comparison-download", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -37,6 +81,31 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, view)
 	}
+	group.GET("/:id/execution", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		view, err := svc.QuoteVideoReplicationExecution(user.ID, c.Param("id"))
+		respond(c, view, err)
+	})
+	group.POST("/:id/execution", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var input struct {
+			Digest string `json:"digest"`
+		}
+		if err := decodeWorkbenchJSON(c, &input); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.ApproveVideoReplicationExecution(user.ID, c.Param("id"), input.Digest)
+		respond(c, view, err)
+	})
 	group.GET("", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
@@ -48,7 +117,22 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		projects, err := svc.VideoReplicationProjects(user.ID, limit)
+		projects, err := svc.VideoReplicationProjects(user.ID, limit, c.Query("kind") == "viral")
+		respond(c, gin.H{"projects": projects}, err)
+	})
+	// 作品区：一次返回最近作品的完整视图（含成片、素材、积分），代替列表 + 逐个详情。
+	group.GET("/gallery", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		limit, err := parsePositiveQueryInt(c.Query("pageSize"), 24)
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		projects, err := svc.VideoReplicationGallery(user.ID, limit)
 		respond(c, gin.H{"projects": projects}, err)
 	})
 	group.POST("", func(c *gin.Context) {
@@ -153,73 +237,103 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		respond(c, view, err)
 	})
 	// 带进度的链接导入（SSE）：识别平台 → 解析 → 下载 / 合并 → 校验 → 转存 → 登记素材库，最后推送 result 或 error 事件。
-	group.POST("/:id/link/stream", func(c *gin.Context) {
+	streamReference := func(clip bool) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			user, err := currentUser(c, svc)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			policy, available := loadRuntimePolicy(c, svc)
+			if !available || !enforceRateLimit(c, "uploads:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+				return
+			}
+			var req struct {
+				service.VideoReplicationLinkInput
+				service.ReferenceClipInput
+			}
+			if err := decodeWorkbenchJSON(c, &req); err != nil {
+				fail(c, http.StatusBadRequest, err)
+				return
+			}
+			c.Header("Content-Type", "text/event-stream; charset=utf-8")
+			c.Header("Cache-Control", "no-cache, no-store, no-transform")
+			c.Header("Connection", "keep-alive")
+			c.Header("X-Accel-Buffering", "no")
+			c.Status(http.StatusOK)
+			var mu sync.Mutex
+			write := func(event service.VideoLinkEvent) {
+				data, err := json.Marshal(event)
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				_, _ = fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", event.Event, data)
+				c.Writer.Flush()
+			}
+			// stop 在持锁时关闭：心跳协程拿到锁后先确认请求未结束再写，处理函数返回后不会再写响应。
+			stop := make(chan struct{})
+			defer func() {
+				mu.Lock()
+				close(stop)
+				mu.Unlock()
+			}()
+			go func() {
+				ticker := time.NewTicker(15 * time.Second)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-stop:
+						return
+					case <-c.Request.Context().Done():
+						return
+					case <-ticker.C:
+						mu.Lock()
+						select {
+						case <-stop:
+							mu.Unlock()
+							return
+						default:
+						}
+						_, _ = fmt.Fprint(c.Writer, ": keepalive\n\n")
+						c.Writer.Flush()
+						mu.Unlock()
+					}
+				}
+			}()
+			var result *service.VideoLinkImportResult
+			if clip {
+				result, err = svc.ClipReplicationReference(c.Request.Context(), user.ID, req.ReferenceClipInput, write)
+			} else {
+				result, err = svc.ImportVideoReplicationLinkWithProgress(c.Request.Context(), user.ID, c.Param("id"), req.VideoReplicationLinkInput, write)
+			}
+			if err != nil {
+				write(service.VideoLinkEvent{Event: "error", Error: service.VideoLinkErrorView(err)})
+				return
+			}
+			write(service.VideoLinkEvent{Event: "result", Result: result})
+		}
+	}
+	group.POST("/:id/link/stream", streamReference(false))
+	r.POST("/video-replication/reference/preview", streamReference(false))
+	r.POST("/video-replication/reference/clip", streamReference(true))
+	r.POST("/video-replication/reference/save", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "uploads:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
-			return
+		var req struct {
+			ResourceID string                  `json:"resourceId"`
+			Source     service.VideoLinkSource `json:"source"`
 		}
-		var req service.VideoReplicationLinkInput
 		if err := decodeWorkbenchJSON(c, &req); err != nil {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		c.Header("Content-Type", "text/event-stream; charset=utf-8")
-		c.Header("Cache-Control", "no-cache, no-store, no-transform")
-		c.Header("Connection", "keep-alive")
-		c.Header("X-Accel-Buffering", "no")
-		c.Status(http.StatusOK)
-		var mu sync.Mutex
-		write := func(event service.VideoLinkEvent) {
-			data, err := json.Marshal(event)
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			_, _ = fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", event.Event, data)
-			c.Writer.Flush()
-		}
-		// stop 在持锁时关闭：心跳协程拿到锁后先确认请求未结束再写，处理函数返回后不会再写响应。
-		stop := make(chan struct{})
-		defer func() {
-			mu.Lock()
-			close(stop)
-			mu.Unlock()
-		}()
-		go func() {
-			ticker := time.NewTicker(15 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-stop:
-					return
-				case <-c.Request.Context().Done():
-					return
-				case <-ticker.C:
-					mu.Lock()
-					select {
-					case <-stop:
-						mu.Unlock()
-						return
-					default:
-					}
-					_, _ = fmt.Fprint(c.Writer, ": keepalive\n\n")
-					c.Writer.Flush()
-					mu.Unlock()
-				}
-			}
-		}()
-		result, err := svc.ImportVideoReplicationLinkWithProgress(c.Request.Context(), user.ID, c.Param("id"), req, write)
-		if err != nil {
-			write(service.VideoLinkEvent{Event: "error", Error: service.VideoLinkErrorView(err)})
-			return
-		}
-		write(service.VideoLinkEvent{Event: "result", Result: result})
+		id, err := svc.SaveReplicationReference(user.ID, req.ResourceID, req.Source)
+		respond(c, gin.H{"id": id}, err)
 	})
 	group.POST("/:id/analyze", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -267,6 +381,98 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		view, err := svc.UpdateVideoReplicationStoryboard(user.ID, c.Param("id"), req.Revision, req.Storyboard)
+		respond(c, view, err)
+	})
+	group.PUT("/:id/viral-reference", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.ViralReferenceScript
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.SaveViralReference(user.ID, c.Param("id"), req)
+		respond(c, view, err)
+	})
+	group.PUT("/:id/viral-scripts/:scriptId", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.ViralScript
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.SaveViralScript(user.ID, c.Param("id"), c.Param("scriptId"), req)
+		respond(c, view, err)
+	})
+	group.DELETE("/:id/viral-batches/:batchId", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		view, err := svc.DeleteViralScriptBatch(user.ID, c.Param("id"), c.Param("batchId"))
+		respond(c, view, err)
+	})
+	group.POST("/:id/viral-scripts/:scriptId/reference-context", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		policy, available := loadRuntimePolicy(c, svc)
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+			return
+		}
+		var req service.ViralReferenceContextInput
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.ReadViralReferenceContext(c.Request.Context(), user.ID, c.Param("id"), c.Param("scriptId"), req)
+		respond(c, view, err)
+	})
+	group.POST("/:id/viral-prepare", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		policy, available := loadRuntimePolicy(c, svc)
+		// Debounced model/text previews must not spend the paid-task admission budget.
+		if !available || !enforceRateLimit(c, "viral-prepare:"+user.ID, max(60, policy.Request.TaskCreatePerMinute), time.Minute) {
+			return
+		}
+		var req service.ViralGenerateInput
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.PrepareViralVideo(user.ID, c.Param("id"), req)
+		respond(c, view, err)
+	})
+	group.POST("/:id/viral-generate", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		policy, available := loadRuntimePolicy(c, svc)
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+			return
+		}
+		var req service.ViralGenerateInput
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.GenerateViralVideo(user.ID, c.Param("id"), req, TraceID(c))
 		respond(c, view, err)
 	})
 	group.POST("/:id/generate", func(c *gin.Context) {
@@ -379,7 +585,7 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 	})
 }
 
-// RegisterVideoReplicationAdminRoutes 电商视频 Agent 后台：分析模型、开放的视频模型与参数、运行状态、项目监控。
+// RegisterVideoReplicationAdminRoutes 爆款复刻后台：分析模型、开放的视频模型与参数、运行状态、项目监控。
 func RegisterVideoReplicationAdminRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/video-replication/config", func(c *gin.Context) {
 		if _, err := currentUser(c, svc); err != nil {

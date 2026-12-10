@@ -14,6 +14,9 @@ import (
 
 func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 	registerEcommerceTextRoutes(r, svc)
+	RegisterShopClipRoutes(r, svc)
+	RegisterShopClipKnowledgeRoutes(r, svc)
+	RegisterShopClipPricingRoutes(r, svc)
 	r.POST("/ecommerce/executions/batch", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
@@ -582,6 +585,27 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, project)
+	})
+	r.DELETE("/ecommerce/projects/:id/current-batch", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+		var req struct {
+			Revision int64 `json:"revision"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		project, ids, err := svc.DeleteEcommerceBatch(user.ID, c.Param("id"), req.Revision)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"project": project, "assetIds": ids})
 	})
 	r.GET("/ecommerce/projects/:id/rounds", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

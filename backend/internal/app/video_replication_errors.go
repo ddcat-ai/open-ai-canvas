@@ -9,6 +9,7 @@ import (
 
 var videoReplicationTransportError = regexp.MustCompile(`(?i)(?:\b(?:post|get|put|patch|delete|head)\s+["']?https?://|\bdial (?:tcp|udp)\b|\bread tcp\b|\bwrite tcp\b|\bnet/http\b|\bproxyconnect\b)`)
 var videoReplicationErrorCredential = regexp.MustCompile(`(?i)(?:\b(?:authorization|proxy-authorization|x-api-key|api[_-]?key|access[_-]?token|session[_-]?token|pass\x77ord|secret)\s*[:=]|\bbearer\s+\S+|\bsk-[a-z0-9]{8,})`)
+var viralScriptErrorPhase = regexp.MustCompile(`^(?:全片结构规划|镜头 [0-9]{1,4}–[0-9]{1,4} 编写|完整脚本校验)(?:未通过)?[：:]`)
 
 // Format both newly reported failures and persisted errors from older releases.
 // Keep the known business step without exposing HTTP request URLs or sensitive headers.
@@ -18,7 +19,7 @@ func videoReplicationFriendlyError(message string) string {
 		return ""
 	}
 	prefix, detail := "", message
-	for _, step := range []string{"视频理解", "商品/模特识别", "分镜重构", "分段规划", "视频生成", "生成", "成片合成", "合成", "分析"} {
+	for _, step := range []string{"视频理解", "商品/模特识别", "分镜重构", "分段规划", "视频生成", "脚本生成", "生成", "成片合成", "合成", "分析"} {
 		for _, colon := range []string{"：", ":"} {
 			candidate := step + "失败" + colon
 			if strings.HasPrefix(message, candidate) {
@@ -29,6 +30,12 @@ func videoReplicationFriendlyError(message string) string {
 		}
 		if prefix != "" {
 			break
+		}
+	}
+	if prefix == "脚本生成失败：" {
+		if phase := viralScriptErrorPhase.FindString(detail); phase != "" {
+			prefix += strings.TrimRight(phase, "：:") + "："
+			detail = strings.TrimSpace(strings.TrimPrefix(detail, phase))
 		}
 	}
 	lower := strings.ToLower(providerErrorURL.ReplaceAllString(detail, ""))

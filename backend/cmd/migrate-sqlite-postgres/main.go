@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -61,13 +59,8 @@ func main() {
 		}
 		copyRows := len(tableNames) == 0
 		if copyRows {
-			if err := database.MigrateSchema(tx); err != nil {
-				return fmt.Errorf("创建目标表结构：%w", err)
-			}
-			// Schema migrations seed this table on a new database. Copy the source's
-			// exact catalog, including local edits and intentionally removed templates.
-			if err := tx.Where("1 = 1").Delete(&model.MCPServerTemplate{}).Error; err != nil {
-				return fmt.Errorf("清空新库预置 MCP 模板：%w", err)
+			if err := prepareEmptyTarget(tx); err != nil {
+				return err
 			}
 		} else {
 			if err := validateTargetTableNames(tableNames); err != nil {
@@ -99,6 +92,19 @@ func main() {
 	}); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func prepareEmptyTarget(tx *gorm.DB) error {
+	if err := database.MigrateSchema(tx); err != nil {
+		return fmt.Errorf("创建目标表结构：%w", err)
+	}
+	// Migrations populate these tables; the source owns their actual values and omissions.
+	for _, seeded := range []any{&model.IDSequence{}, &model.MCPServerTemplate{}, &model.SkillCurationSetting{}, &model.SkillCurationRoot{}} {
+		if err := tx.Where("1 = 1").Delete(seeded).Error; err != nil {
+			return fmt.Errorf("清空新库预置数据 %T：%w", seeded, err)
+		}
+	}
+	return nil
 }
 
 func verifySQLite(db *gorm.DB) error {
@@ -164,71 +170,128 @@ func migrateTable[T any](name string) tableMigration {
 	return tableMigration{
 		name: name,
 		run: func(source *gorm.DB, target *gorm.DB, copyRows bool) (int, error) {
-			primaryKey, err := primaryKeyColumn[T](source)
-			if err != nil {
+			statement := &gorm.Statement{DB: source}
+			if err := statement.Parse(new(T)); err != nil {
 				return 0, err
 			}
-			var sourceRows []T
-			if err := source.Order(primaryKey).Find(&sourceRows).Error; err != nil {
-				return 0, err
-			}
-			if err := validateExplicitStringLengths(source, name, sourceRows); err != nil {
-				return 0, err
-			}
-			if copyRows && len(sourceRows) > 0 {
-				if err := target.CreateInBatches(&sourceRows, 100).Error; err != nil {
-					return 0, err
-				}
-			}
-
-			var targetRows []T
-			if err := target.Order(primaryKey).Find(&targetRows).Error; err != nil {
-				return 0, err
-			}
-			if !equivalent(reflect.ValueOf(sourceRows), reflect.ValueOf(targetRows)) {
-				return 0, errors.New("源数据与目标数据逐字段核对不一致")
-			}
-			return len(sourceRows), nil
+			return copyStoredRows(statement.Schema, source, target, copyRows)
 		},
 	}
 }
 
-// validateExplicitStringLengths catches values that SQLite accepts but
-// PostgreSQL would reject for a GORM size:N column. SQLite does not enforce
-// VARCHAR(N), so this check must happen before the first target insert.
-func validateExplicitStringLengths[T any](db *gorm.DB, tableName string, rows []T) error {
-	statement := &gorm.Statement{DB: db}
-	if err := statement.Parse(new(T)); err != nil {
-		return err
+// Read SQL values, not model structs: a Go string or bool cannot distinguish
+// NULL from its zero value, and Create on a model may apply defaults or hooks.
+func copyStoredRows(table *schema.Schema, source, target *gorm.DB, copyRows bool) (int, error) {
+	if len(table.PrimaryFields) == 0 {
+		return 0, fmt.Errorf("表 %s 必须有主键", table.Table)
 	}
-	if statement.Schema == nil {
-		return fmt.Errorf("表 %s 缺少 GORM schema", tableName)
-	}
-
-	for rowIndex := range rows {
-		rowValue := reflect.ValueOf(rows[rowIndex])
-		key := primaryKeyValue(statement.Schema.PrimaryFields, rowValue)
-		for _, field := range statement.Schema.Fields {
-			limit, ok := explicitStringSize(field)
-			if !ok || field.Serializer != nil || !field.Creatable || !field.Readable {
-				continue
-			}
-			value, zero := field.ValueOf(context.Background(), rowValue)
-			if zero {
-				continue
-			}
-			text, ok := stringValue(value)
-			if !ok {
-				continue
-			}
-			actual := utf8.RuneCountInString(text)
-			if actual <= limit {
-				continue
-			}
-			return fmt.Errorf("表 %s 第 %d 行（主键 %s）列 %s 长度 %d，超过 size:%d", tableName, rowIndex+1, key, field.DBName, actual, limit)
+	fields := make([]*schema.Field, 0, len(table.DBNames))
+	for _, name := range table.DBNames {
+		field := table.FieldsByDBName[name]
+		if !field.IgnoreMigration && field.Readable && field.Creatable {
+			fields = append(fields, field)
 		}
 	}
-	return nil
+	want, err := readStoredRows(source, table, fields)
+	if err != nil {
+		return 0, err
+	}
+	if copyRows && len(want) != 0 {
+		if err := target.Table(table.Table).CreateInBatches(&want, 100).Error; err != nil {
+			return 0, err
+		}
+	}
+	got, err := readStoredRows(target, table, fields)
+	if err != nil {
+		return 0, err
+	}
+	if len(want) != len(got) {
+		return 0, fmt.Errorf("源数据与目标数据行数不一致：%d / %d", len(want), len(got))
+	}
+	for i := range want {
+		for _, f := range fields {
+			left, right := want[i][f.DBName], got[i][f.DBName]
+			if reflect.DeepEqual(left, right) {
+				continue
+			}
+			// JSONB stores a value, not the source spelling. Let PostgreSQL compare
+			// keys and numbers exactly (including values beyond float64 precision).
+			if f.DataType == "jsonb" && target.Dialector.Name() == "postgres" && left != nil && right != nil {
+				var equal bool
+				if err := target.Raw("SELECT CAST(? AS jsonb) = CAST(? AS jsonb)", left, right).Scan(&equal).Error; err != nil {
+					return 0, err
+				}
+				if equal {
+					continue
+				}
+			}
+			return 0, fmt.Errorf("源数据与目标数据逐字段核对不一致：第 %d 行，列 %s", i+1, f.DBName)
+		}
+	}
+	return len(want), nil
+}
+
+func readStoredRows(db *gorm.DB, table *schema.Schema, fields []*schema.Field) ([]map[string]any, error) {
+	columns := make([]string, 0, len(fields))
+	for _, f := range fields {
+		columns = append(columns, db.Statement.Quote(f.DBName))
+	}
+	query := db.Table(table.Table).Select(strings.Join(columns, ", "))
+	for _, f := range table.PrimaryFields {
+		order := db.Statement.Quote(f.DBName)
+		if f.DataType == schema.String {
+			// Match SQLite's byte-wise ordering in a locale-aware PostgreSQL database.
+			if db.Dialector.Name() == "postgres" {
+				order += ` COLLATE "C"`
+			} else {
+				order += " COLLATE BINARY"
+			}
+		}
+		query = query.Order(order)
+	}
+	rows, err := query.Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values, dest := make([]any, len(fields)), make([]any, len(fields))
+	for i := range values {
+		dest[i] = &values[i]
+	}
+	var result []map[string]any
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		row := make(map[string]any, len(fields))
+		for i, f := range fields {
+			v := values[i]
+			switch value := v.(type) {
+			case int64:
+				if f.DataType == schema.Bool {
+					if value != 0 && value != 1 {
+						return nil, fmt.Errorf("表 %s 第 %d 行列 %s 的布尔值无效", table.Table, len(result)+1, f.DBName)
+					}
+					v = value == 1
+				}
+			case []byte:
+				if f.DataType == "jsonb" {
+					v = string(value)
+				}
+			case time.Time:
+				v = value.UTC().Truncate(time.Microsecond)
+			case string:
+				if limit, ok := explicitStringSize(f); ok && f.Serializer == nil {
+					if actual := utf8.RuneCountInString(value); actual > limit {
+						return nil, fmt.Errorf("表 %s 第 %d 行列 %s 长度 %d，超过 size:%d", table.Table, len(result)+1, f.DBName, actual, limit)
+					}
+				}
+			}
+			row[f.DBName] = v
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
 }
 
 func explicitStringSize(field *schema.Field) (int, bool) {
@@ -250,104 +313,6 @@ func explicitStringSize(field *schema.Field) (int, bool) {
 		return 0, false
 	}
 	return limit, true
-}
-
-func stringValue(value any) (string, bool) {
-	if value == nil {
-		return "", false
-	}
-	rv := reflect.ValueOf(value)
-	for rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return "", false
-		}
-		rv = rv.Elem()
-	}
-	if rv.Kind() != reflect.String {
-		return "", false
-	}
-	return rv.String(), true
-}
-
-func primaryKeyValue(fields []*schema.Field, rowValue reflect.Value) string {
-	if len(fields) == 0 {
-		return "<无主键>"
-	}
-	parts := make([]string, 0, len(fields))
-	for _, field := range fields {
-		value, zero := field.ValueOf(context.Background(), rowValue)
-		if zero || value == nil {
-			parts = append(parts, field.DBName+"=<空>")
-			continue
-		}
-		if text, ok := stringValue(value); ok {
-			parts = append(parts, field.DBName+"="+text)
-			continue
-		}
-		parts = append(parts, field.DBName+"="+fmt.Sprint(value))
-	}
-	return strings.Join(parts, ",")
-}
-
-func primaryKeyColumn[T any](db *gorm.DB) (string, error) {
-	statement := &gorm.Statement{DB: db}
-	if err := statement.Parse(new(T)); err != nil {
-		return "", err
-	}
-	if len(statement.Schema.PrimaryFields) == 0 {
-		return "", fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
-	}
-	columns := make([]string, 0, len(statement.Schema.PrimaryFields))
-	for _, field := range statement.Schema.PrimaryFields {
-		columns = append(columns, field.DBName)
-	}
-	return strings.Join(columns, ", "), nil
-}
-
-var timeType = reflect.TypeOf(time.Time{})
-
-func equivalent(left reflect.Value, right reflect.Value) bool {
-	if !left.IsValid() || !right.IsValid() {
-		return left.IsValid() == right.IsValid()
-	}
-	if left.Type() != right.Type() {
-		return false
-	}
-	if left.Type() == timeType {
-		leftTime := left.Interface().(time.Time).Truncate(time.Microsecond)
-		rightTime := right.Interface().(time.Time).Truncate(time.Microsecond)
-		return leftTime.Equal(rightTime)
-	}
-	switch left.Kind() {
-	case reflect.Pointer, reflect.Interface:
-		if left.IsNil() || right.IsNil() {
-			return left.IsNil() == right.IsNil()
-		}
-		return equivalent(left.Elem(), right.Elem())
-	case reflect.Slice, reflect.Array:
-		if left.Len() != right.Len() {
-			return false
-		}
-		for index := 0; index < left.Len(); index++ {
-			if !equivalent(left.Index(index), right.Index(index)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Struct:
-		for index := 0; index < left.NumField(); index++ {
-			field := left.Type().Field(index)
-			if field.Tag.Get("gorm") == "-" || strings.Contains(field.Tag.Get("gorm"), "->") {
-				continue
-			}
-			if !equivalent(left.Field(index), right.Field(index)) {
-				return false
-			}
-		}
-		return true
-	default:
-		return reflect.DeepEqual(left.Interface(), right.Interface())
-	}
 }
 
 func verifyMigrationCoverage(db *gorm.DB) error {
@@ -467,6 +432,11 @@ func migrations() []tableMigration {
 		migrateTable[model.UploadReservation]("upload_reservations"),
 		migrateTable[model.Skill]("skills"),
 		migrateTable[model.SkillLibraryCategory]("skill_library_categories"),
+		migrateTable[model.SkillCurationSetting]("skill_curation_settings"),
+		migrateTable[model.SkillCurationRoot]("skill_curation_roots"),
+		migrateTable[model.SkillCurationCategory]("skill_curation_categories"),
+		migrateTable[model.SkillCurationRootAssignment]("skill_curation_root_assignments"),
+		migrateTable[model.SkillCurationAssignment]("skill_curation_assignments"),
 		migrateTable[model.SkillVersion]("skill_versions"),
 		migrateTable[model.SkillFile]("skill_files"),
 		migrateTable[model.UserSkillState]("user_skill_states"),
@@ -534,6 +504,15 @@ func migrations() []tableMigration {
 		migrateTable[model.PlazaWork]("plaza_works"),
 		migrateTable[model.PlazaWorkResource]("plaza_work_resources"),
 		migrateTable[model.PlazaCanvasOrigin]("plaza_canvas_origins"),
+		migrateTable[model.ShopWorkflowSubmission]("shop_workflow_submissions"),
+		migrateTable[model.ShopClipProject]("shop_clip_projects"),
+		migrateTable[model.ShopClipResource]("shop_clip_resources"),
+		migrateTable[model.ShopClipAttempt]("shop_clip_attempts"),
+		migrateTable[model.CanvasTemplate]("canvas_templates"),
+		migrateTable[model.CanvasTemplateResource]("canvas_template_resources"),
+		migrateTable[model.CanvasTemplateLike]("canvas_template_likes"),
+		migrateTable[model.CanvasTemplateReport]("canvas_template_reports"),
+		migrateTable[model.UserFollow]("user_follows"),
 		migrateTable[model.VideoReplicationProject]("video_replication_projects"),
 		migrateTable[model.VideoReplicationAsset]("video_replication_assets"),
 		migrateTable[model.VideoReplicationShotRun]("video_replication_shot_runs"),

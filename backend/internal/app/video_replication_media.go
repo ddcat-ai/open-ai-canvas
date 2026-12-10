@@ -17,13 +17,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"yingce/backend/internal/model"
 )
 
-// 商品视频复刻的本地媒体处理：ffprobe 真实探测、ffmpeg 场景切换检测、关键帧与音轨抽取。
+// 爆款复刻的本地媒体处理：ffprobe 真实探测、ffmpeg 场景切换检测、关键帧与音轨抽取。
 // 镜头检测使用 ffmpeg 的 scene 评分（与 PySceneDetect ContentDetector 同类的帧间内容差异），
 // 后端镜像只装了 ffmpeg，不额外引入 Python/OpenCV 运行时。
 
@@ -31,7 +30,7 @@ const (
 	videoReplicationMinDurationMs   int64 = 4000
 	videoReplicationMaxDurationMs   int64 = 120000
 	videoReplicationDurationSlackMs int64 = 60
-	videoReplicationMaxVideoBytes   int64 = 100 << 20
+	videoReplicationMaxVideoBytes   int64 = 1024 << 20
 	videoReplicationMaxImageBytes   int64 = 30 << 20
 	videoReplicationDownloadTimeout       = 3 * time.Minute
 	// videoReplicationSceneThreshold 是 ffmpeg scene 分数阈值；广告片硬切通常 > 0.4，0.32 能捕获多数硬切又少误报。
@@ -172,17 +171,22 @@ func validateVideoReplicationDurationLimit(durationMs int64, maxSeconds int) err
 
 // withVideoReplicationResourceFile 把用户资源完整下载到临时文件后交给 fn；超过 maxBytes 或读取卡住时失败。
 func (s *Service) withVideoReplicationResourceFile(userID, resourceID string, maxBytes int64, fn func(resource *model.Resource, path string) error) error {
-	resource, body, err := s.OpenResource(userID, resourceID)
+	return s.withVideoReplicationResourceFileContext(context.Background(), userID, resourceID, maxBytes, fn)
+}
+
+func (s *Service) withVideoReplicationResourceFileContext(ctx context.Context, userID, resourceID string, maxBytes int64, fn func(resource *model.Resource, path string) error) error {
+	readCtx, cancel := context.WithTimeout(ctx, videoReplicationDownloadTimeout)
+	defer cancel()
+	resource, body, err := s.openResourceContext(readCtx, userID, resourceID)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return err
 	}
 	defer body.Close()
-	var stalled atomic.Bool
-	watchdog := time.AfterFunc(videoReplicationDownloadTimeout, func() {
-		stalled.Store(true)
-		_ = body.Close()
-	})
-	defer watchdog.Stop()
+	stopClose := context.AfterFunc(readCtx, func() { _ = body.Close() })
+	defer stopClose()
 	dir, err := os.MkdirTemp("", "yingce-replication-")
 	if err != nil {
 		return err
@@ -194,12 +198,17 @@ func (s *Service) withVideoReplicationResourceFile(userID, resourceID string, ma
 		return err
 	}
 	written, copyErr := io.Copy(file, io.LimitReader(body, maxBytes+1))
-	watchdog.Stop()
 	closeErr := file.Close()
+	readErr := readCtx.Err()
+	stopClose()
+	cancel()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if readErr != nil {
+		return errors.New("读取素材文件超时，请稍后重试")
+	}
 	if copyErr != nil {
-		if stalled.Load() {
-			return errors.New("读取素材文件超时，请稍后重试")
-		}
 		return copyErr
 	}
 	if closeErr != nil {
@@ -321,7 +330,7 @@ func (s *Service) videoReplicationImageDataURL(ctx context.Context, userID, reso
 		return "", err
 	}
 	var dataURL string
-	err = s.withVideoReplicationResourceFile(userID, resourceID, videoReplicationMaxImageBytes, func(resource *model.Resource, input string) error {
+	err = s.withVideoReplicationResourceFileContext(ctx, userID, resourceID, videoReplicationMaxImageBytes, func(resource *model.Resource, input string) error {
 		if resource.Kind != "image" {
 			return errors.New("素材不是图片")
 		}
@@ -409,7 +418,7 @@ func (s *Service) videoReplicationTranscriberFor(userID string) (videoReplicatio
 	}
 	baseURL := strings.TrimSpace(os.Getenv(whisperLangEnv))
 	if baseURL == "" {
-		return nil, "未配置语音识别：请在电商视频 Agent 后台选择语音识别模型"
+		return nil, "未配置语音识别：请在爆款复刻后台选择语音识别模型"
 	}
 	return func(ctx context.Context, wavPath string) ([]timelineTranscriptionSegment, string, error) {
 		started := time.Now()

@@ -126,6 +126,9 @@ func TestVideoReplicationUpstreamErrorHandling(t *testing.T) {
 	if videoReplicationRetryable(tooMany) || !strings.Contains(videoReplicationFriendlyError(tooMany.Error()), "画面数量") {
 		t.Fatal("request-shape errors must not be retried")
 	}
+	if got := videoReplicationFriendlyError("脚本生成失败：全片结构规划：context deadline exceeded"); got != "脚本生成失败：全片结构规划：模型服务响应超时，请稍后重试" {
+		t.Fatalf("timeout message lost the failing phase: %s", got)
+	}
 	if videoReplicationRetryable(nil) || videoReplicationFriendlyError("模型未返回镜头拆解") != "模型未返回镜头拆解" {
 		t.Fatal("other errors pass through unchanged")
 	}

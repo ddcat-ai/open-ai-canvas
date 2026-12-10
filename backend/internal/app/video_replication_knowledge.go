@@ -8,13 +8,21 @@ import (
 	"unicode/utf8"
 )
 
-// 电商视频 Agent 的「模型提示词知识库」：按用户所选视频模型的系列（Seedance / 可灵）把对应的提示词规范交给分镜策划模型，
+// 电商视频 Agent 的「模型提示词知识库」：按用户所选视频模型的系列（Seedance / 可灵 / Veo / 万相 等）把对应的提示词规范交给分镜策划模型，
 // 让逐段提示词按该模型最擅长的写法组织。后台可分别关闭；关闭后 Agent 不调用该知识库，按通用写法规划。
 
 const (
-	VideoReplicationKnowledgeSeedance = "seedance"
-	VideoReplicationKnowledgeKling    = "kling"
-	videoReplicationKnowledgeMaxRunes = 30000
+	VideoReplicationKnowledgeSeedance   = "seedance"
+	VideoReplicationKnowledgeKling      = "kling"
+	VideoReplicationKnowledgeGeminiOmni = "gemini-omni"
+	VideoReplicationKnowledgeVeo        = "veo"
+	VideoReplicationKnowledgeWan        = "wan"
+	VideoReplicationKnowledgeHappyHorse = "happyhorse"
+	VideoReplicationKnowledgeVidu       = "vidu"
+	VideoReplicationKnowledgeMiniMax    = "minimax"
+	VideoReplicationKnowledgeGrok       = "grok"
+	VideoReplicationKnowledgeMuse       = "muse"
+	videoReplicationKnowledgeMaxRunes   = 30000
 )
 
 //go:embed video_replication_knowledge/seedance-2.5.md
@@ -22,6 +30,30 @@ var videoReplicationKnowledgeSeedanceDefault string
 
 //go:embed video_replication_knowledge/kling-4.0.md
 var videoReplicationKnowledgeKlingDefault string
+
+//go:embed video_replication_knowledge/gemini-omni.md
+var videoReplicationKnowledgeGeminiOmniDefault string
+
+//go:embed video_replication_knowledge/veo-3.md
+var videoReplicationKnowledgeVeoDefault string
+
+//go:embed video_replication_knowledge/wan-3.md
+var videoReplicationKnowledgeWanDefault string
+
+//go:embed video_replication_knowledge/happyhorse.md
+var videoReplicationKnowledgeHappyHorseDefault string
+
+//go:embed video_replication_knowledge/vidu.md
+var videoReplicationKnowledgeViduDefault string
+
+//go:embed video_replication_knowledge/minimax-hailuo.md
+var videoReplicationKnowledgeMiniMaxDefault string
+
+//go:embed video_replication_knowledge/grok-imagine.md
+var videoReplicationKnowledgeGrokDefault string
+
+//go:embed video_replication_knowledge/muse.md
+var videoReplicationKnowledgeMuseDefault string
 
 // VideoReplicationKnowledgeBase 是后台保存的一个知识库。Content 为空表示使用内置默认内容。
 type VideoReplicationKnowledgeBase struct {
@@ -50,8 +82,17 @@ type videoReplicationKnowledgeSpec struct {
 }
 
 var videoReplicationKnowledgeSpecs = []videoReplicationKnowledgeSpec{
-	{id: VideoReplicationKnowledgeSeedance, name: "Seedance 2.5 支持库", description: "用户选择 Seedance 系列模型（2.0 mini、2.0 等）时调用：电商带货多镜头提示词规范、产品文字保护锁与五层反提示词。", models: []string{"Seedance 2.0 mini", "Seedance 2.0", "Seedance 2.5"}, keywords: []string{"seedance", "doubao-seedance", "即梦"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeSeedanceDefault)},
+	{id: VideoReplicationKnowledgeSeedance, name: "Seedance 2.5 支持库", description: "用户选择 Seedance 系列模型（2.0 mini、2.0 等）时调用：电商带货多镜头提示词规范、产品文字保护锁与五层反提示词。", models: []string{"Seedance 2.0 mini", "Seedance 2.0", "Seedance 2.5"}, keywords: []string{"seedance", "seendance", "doubao-seedance", "即梦"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeSeedanceDefault)},
 	{id: VideoReplicationKnowledgeKling, name: "可灵 4.0 支持库", description: "用户选择可灵系列模型时调用：主体 + 运动 + 场景 + 镜头语言公式、多镜头时间轴、对白口型同步写法与短语式负向提示词。", models: []string{"可灵 4.0", "可灵 3.x", "可灵 2.x"}, keywords: []string{"kling", "可灵", "keling"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeKlingDefault)},
+	// 以下顺序有意义：Gemini Omni 要排在 Veo 前面（显示名可能同时带 Veo），可灵的 omni 模型已被上面的可灵库先匹配。
+	{id: VideoReplicationKnowledgeGeminiOmni, name: "Gemini Omni 支持库", description: "用户选择 Gemini Omni 时调用：先写任务（生成 / 基于参考视频替换），逐个点名素材用途，「只改什么 + 保持不变什么」清单式导演说明。", models: []string{"Gemini Omni"}, keywords: []string{"gemini+omni", "gemini全模态"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeGeminiOmniDefault)},
+	{id: VideoReplicationKnowledgeVeo, name: "Veo 3 支持库", description: "用户选择 Veo 系列模型时调用：主体 + 动作 + 场景 + 镜头 + 光线 + 风格 + 声音七要素，对白 / 音效 / 环境声分行写，防自动字幕，不含否定词的负向短语。", models: []string{"Veo 3.1", "Veo 3", "Veo 3 Fast"}, keywords: []string{"veo"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeVeoDefault)},
+	{id: VideoReplicationKnowledgeWan, name: "万相 Wan 3.0 支持库", description: "用户选择通义万相系列模型时调用：主体 + 场景 + 运动 + 美学控制 + 风格化公式、美学控制词表、多镜头写法与独立负向提示词。", models: []string{"Wan 3.0", "Wan 2.7", "Wan 2.6", "Wan 2.5"}, keywords: []string{"wan3", "wan2", "wanx", "wan-3", "wan-2", "万相"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeWanDefault)},
+	{id: VideoReplicationKnowledgeHappyHorse, name: "HappyHorse 支持库", description: "用户选择 HappyHorse 系列模型时调用：真人表演与中文口型同步写法、参考生视频与视频编辑的替换 / 保持不变写法。", models: []string{"HappyHorse 1.1", "HappyHorse 1.0"}, keywords: []string{"happyhorse", "happy-horse", "happy horse", "happy_horse"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeHappyHorseDefault)},
+	{id: VideoReplicationKnowledgeVidu, name: "Vidu 支持库", description: "用户选择 Vidu 系列模型时调用：多主体参考图点名与站位、细腻表情表演、运镜与切镜写法。", models: []string{"Vidu Q3", "Vidu Q2"}, keywords: []string{"vidu"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeViduDefault)},
+	{id: VideoReplicationKnowledgeMiniMax, name: "MiniMax 海螺支持库", description: "用户选择 MiniMax 海螺系列模型时调用：物理过程描述、[推进]/[左摇] 等方括号运镜指令（组合与顺序运镜）、首帧与主体参考写法。", models: []string{"MiniMax H3", "Hailuo 02"}, keywords: []string{"minimax", "hailuo", "海螺"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeMiniMaxDefault)},
+	{id: VideoReplicationKnowledgeGrok, name: "Grok Imagine 支持库", description: "用户选择 Grok 视频模型时调用：短句简洁写法、关键要求前置、图生视频只写变化、单镜头生成。", models: []string{"Grok Imagine Video 1.5"}, keywords: []string{"grok"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeGrokDefault)},
+	{id: VideoReplicationKnowledgeMuse, name: "Muse 支持库", description: "用户选择 Muse 视频模型时调用：以文字为主的生成，产品与人物锚点每段逐字重复，不让模型渲染具体文字。", models: []string{"Muse 2"}, keywords: []string{"muse"}, content: videoReplicationKnowledgeText(videoReplicationKnowledgeMuseDefault)},
 }
 
 // videoReplicationKnowledgeText 统一换行：Windows 检出的内置文件是 CRLF，后台提交的是 LF，比较前要一致。
@@ -69,16 +110,26 @@ func videoReplicationKnowledgeSpecByID(id string) (videoReplicationKnowledgeSpec
 }
 
 // videoReplicationModelFamily 按模型键与显示名判断所选视频模型属于哪个知识库；都不匹配返回空。
+// 关键字里的 "+" 表示几个词都要出现（如 gemini+omni），避免单独的 omni 误匹配其他厂商模型。
 func videoReplicationModelFamily(params VideoReplicationParameters) string {
 	name := strings.ToLower(params.Model + " " + params.ModelLabel)
 	for _, spec := range videoReplicationKnowledgeSpecs {
 		for _, keyword := range spec.keywords {
-			if strings.Contains(name, keyword) {
+			if videoReplicationKeywordMatch(name, keyword) {
 				return spec.id
 			}
 		}
 	}
 	return ""
+}
+
+func videoReplicationKeywordMatch(name, keyword string) bool {
+	for _, part := range strings.Split(keyword, "+") {
+		if !strings.Contains(name, part) {
+			return false
+		}
+	}
+	return true
 }
 
 // knowledge 返回某个知识库的生效状态：没保存过的知识库默认开启、使用内置内容。
@@ -109,7 +160,7 @@ func (setting VideoReplicationSetting) knowledgeViews() []VideoReplicationKnowle
 	return views
 }
 
-// normalizeVideoReplicationKnowledge 校验后台提交的知识库：只接受内置的两个 ID；内容与默认一致时不重复保存。
+// normalizeVideoReplicationKnowledge 校验后台提交的知识库：只接受内置的知识库 ID；内容与默认一致时不重复保存。
 func normalizeVideoReplicationKnowledge(input []VideoReplicationKnowledgeBase) ([]VideoReplicationKnowledgeBase, error) {
 	result := []VideoReplicationKnowledgeBase{}
 	for _, item := range input {
@@ -183,9 +234,12 @@ func videoReplicationKnowledgeSystem(knowledge *videoReplicationActiveKnowledge)
 // videoReplicationKnowledgeNegative 是附在每段视频提示词末尾的反提示词，按模型写法区分（可灵用短语列表）。
 func videoReplicationKnowledgeNegative(id string) string {
 	switch id {
-	case VideoReplicationKnowledgeKling:
+	case VideoReplicationKnowledgeVeo:
+		// Veo 的负向写法不带否定词，并单独压住它爱自动加字幕的问题。
+		return "负向：主体漂移，产品变形，肢体畸形，多余手指，文字乱码，编造产品参数，新增字幕，文字贴纸，水印，口型与台词错位，不说话时嘴部乱动，声音与说话人不符，表情僵硬，假笑，蜡像脸，磨皮塑料感，动作僵硬机械，动作卡顿，木偶感，播音腔，机器人念稿。"
+	case VideoReplicationKnowledgeKling, VideoReplicationKnowledgeWan:
 		return "负向：主体漂移，产品变形，肢体畸形，多余手指，文字乱码，编造产品参数，新增字幕，水印，口型与台词错位，不说话时嘴部乱动，声音与说话人不符，表情僵硬，假笑，蜡像脸，磨皮塑料感，动作僵硬机械，动作卡顿，木偶感，播音腔，机器人念稿。"
-	case VideoReplicationKnowledgeSeedance:
+	case VideoReplicationKnowledgeSeedance, VideoReplicationKnowledgeGeminiOmni, VideoReplicationKnowledgeHappyHorse, VideoReplicationKnowledgeVidu, VideoReplicationKnowledgeMiniMax, VideoReplicationKnowledgeGrok, VideoReplicationKnowledgeMuse:
 		return "反提示词：不要主体漂移，不要产品变形，不要肢体畸形，不要多余手指，不要文字乱码、编造产品参数或新增字幕，不要水印，不要人物口型与台词错位，不要不说话时嘴部乱动，不要表情僵硬或假笑，不要蜡像脸和磨皮塑料感，不要动作僵硬机械、卡顿或像木偶，不要播音腔或机器人念稿。"
 	}
 	return ""

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -16,7 +17,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-// 商品视频复刻（影棚视频的一种创作模式）的项目、素材与 @ 引用。
+// 爆款复刻（影棚视频的一种创作模式）的项目、素材与 @ 引用。
 // 工作流：素材检查 → ffmpeg 解析参考视频 → 识图模型理解镜头 → 商品/模特档案 → 策划模型重构分镜
 // → 用户确认/编辑分镜 → 逐镜头提交工作台视频任务 → 时间线渲染任务合成成片。
 
@@ -41,6 +42,7 @@ var videoReplicationShotIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 var videoReplicationCategoryLabels = map[string]string{
 	model.VideoReplicationAssetReferenceVideo:     "参考视频",
 	model.VideoReplicationAssetProductImage:       "商品图片",
+	model.VideoReplicationAssetViralReference:     "分镜参考图",
 	model.VideoReplicationAssetModelImage:         "模特图片",
 	model.VideoReplicationAssetApparelImage:       "服饰图片",
 	model.VideoReplicationAssetFaceImage:          "人脸照片",
@@ -51,6 +53,11 @@ var videoReplicationCategoryLabels = map[string]string{
 }
 
 type VideoReplicationParameters struct {
+	Workspace       string                   `json:"workspace,omitempty"`
+	ViralReviewPlan *ViralCreativeReviewPlan `json:"viralReviewPlan,omitempty"`
+	Viral           *ViralPlanOptions        `json:"viral,omitempty"`
+	// ViralSource 是爆款策划生成项目对应的策划草稿项目 ID：生成项目按选中的脚本逐段提交，不走复刻分析。
+	ViralSource    string `json:"viralSource,omitempty"`
 	Model          string `json:"model,omitempty"`
 	LogicalModelID string `json:"logicalModelId,omitempty"`
 	ChannelID      string `json:"channelId,omitempty"`
@@ -68,6 +75,7 @@ type VideoReplicationParameters struct {
 	Mood               string `json:"mood,omitempty"`
 	ReferenceMode      string `json:"referenceMode,omitempty"`
 	MaxReferenceImages int    `json:"maxReferenceImages,omitempty"`
+	MaxReferenceTotal  int    `json:"maxReferenceTotal,omitempty"`
 	Transition         string `json:"transition,omitempty"`
 	Subtitles          bool   `json:"subtitles"`
 	// FaceConsent 是用户对人脸素材肖像授权的确认；人脸类型没有确认时拒绝生成。
@@ -76,6 +84,7 @@ type VideoReplicationParameters struct {
 	KeepOriginalAudio bool `json:"keepOriginalAudio"`
 	// Auto / SegmentSeconds / AutoEstimate 由「一键生成」在服务端写入：分析完成后自动分段生成并合成，前端保存参数时不能改写。
 	Auto           bool    `json:"auto,omitempty"`
+	SubmissionID   string  `json:"submissionId,omitempty"`
 	SegmentSeconds int     `json:"segmentSeconds,omitempty"`
 	AutoEstimate   float64 `json:"autoEstimate,omitempty"`
 	// MaxVideoTasks 是用户本次一键生成确认的付费视频任务数上限。
@@ -99,17 +108,22 @@ type VideoReplicationParameters struct {
 	// 每段把对应的原视频片段作为参考视频发送，只替换目标，场景、动作与运镜沿用原片。
 	MaxReferenceVideos       int `json:"maxReferenceVideos,omitempty"`
 	MaxReferenceVideoSeconds int `json:"maxReferenceVideoSeconds,omitempty"`
+	// MaxReferenceOutputSeconds 是模型「参考视频 + 输出」合计上限（后台配置，0 不限）：原片编辑时单段不超过它的一半，原片片段与输出各占一半。
+	MaxReferenceOutputSeconds int `json:"maxReferenceOutputSeconds,omitempty"`
 	// MaxReferenceAudioSeconds / PromptMaxChars 同样来自后台渠道给所选模型配的能力（参考音频时长、提示词字数），
 	// 开始生成时由服务端按模型配置重写（applyVideoReplicationModelLimits），不在代码里写死。
 	ReferenceDurationBudgetMode string `json:"referenceDurationBudgetMode,omitempty"`
 	MaxReferenceAudioSeconds    int    `json:"maxReferenceAudioSeconds,omitempty"`
 	PromptMaxChars              int    `json:"promptMaxChars,omitempty"`
+	// Dance 标记电商 Agent「跳舞复刻」提交，用于后台单独开关。
+	Dance bool `json:"dance,omitempty"`
 	// TrimStartMs / TrimEndMs 是「裁剪视频」选定的参考视频区间（相对原视频，毫秒）；TrimEndMs 为 0 表示不裁剪。
 	TrimStartMs int64 `json:"trimStartMs,omitempty"`
 	TrimEndMs   int64 `json:"trimEndMs,omitempty"`
 	// Regions 是用户在原视频 RegionFrameMs 处画面上框出的替换目标（归一化坐标），框几件换几件。
-	Regions       []VideoReplicationRegion `json:"regions,omitempty"`
-	RegionFrameMs int64                    `json:"regionFrameMs,omitempty"`
+	Regions          []VideoReplicationRegion `json:"regions,omitempty"`
+	RegionFrameMs    int64                    `json:"regionFrameMs,omitempty"`
+	TargetTrackingID string                   `json:"targetTrackingId,omitempty"`
 	// Talking 标记口播视频：识别原台词，成片人物口型与台词同步（保留原声时对原声、换音色时说原台词）。
 	Talking bool `json:"talking,omitempty"`
 	// RegionTarget 是分析时识图模型对框选目标的描述，只在服务端生成提示词时临时填入，不随参数保存。
@@ -163,15 +177,16 @@ type VideoReplicationVideoAnalysis struct {
 }
 
 type VideoReplicationSummary struct {
-	Delivery    *VideoReplicationSpeechDelivery `json:"delivery,omitempty"`
-	Structure   string                          `json:"structure,omitempty"`
-	Rhythm      string                          `json:"rhythm,omitempty"`
-	EditingPace string                          `json:"editingPace,omitempty"`
-	Style       string                          `json:"style,omitempty"`
-	Mood        string                          `json:"mood,omitempty"`
-	Hook        string                          `json:"hook,omitempty"`
-	Subtitles   string                          `json:"subtitles,omitempty"`
-	Voiceover   string                          `json:"voiceover,omitempty"`
+	CreativeBrief *ViralCreativeBrief             `json:"creativeBrief,omitempty"`
+	Delivery      *VideoReplicationSpeechDelivery `json:"delivery,omitempty"`
+	Structure     string                          `json:"structure,omitempty"`
+	Rhythm        string                          `json:"rhythm,omitempty"`
+	EditingPace   string                          `json:"editingPace,omitempty"`
+	Style         string                          `json:"style,omitempty"`
+	Mood          string                          `json:"mood,omitempty"`
+	Hook          string                          `json:"hook,omitempty"`
+	Subtitles     string                          `json:"subtitles,omitempty"`
+	Voiceover     string                          `json:"voiceover,omitempty"`
 }
 
 // 表达节奏来自原视频音轨与动作，不作为新商品优惠事实。
@@ -232,6 +247,9 @@ type VideoReplicationCounts struct {
 }
 
 type VideoReplicationAnalysis struct {
+	Viral      *ViralPlanAnalysis                `json:"viral,omitempty"`
+	Background map[string]any                    `json:"background,omitempty"`
+	Materials  []VideoReplicationMaterialProfile `json:"materials,omitempty"`
 	// voiceCast 是分析结束时 Agent 推荐的说话人音色，单独写入项目，不随分析 JSON 保存。
 	voiceCast       VideoReplicationVoiceCast
 	Voice           *VideoReplicationVoice          `json:"voice,omitempty"`
@@ -257,28 +275,37 @@ type VideoReplicationAnalysis struct {
 	Structure *VideoReplicationStructure `json:"structure,omitempty"`
 }
 
+type VideoReplicationMaterialProfile struct {
+	AssetID  string         `json:"assetId"`
+	Category string         `json:"category"`
+	Profile  map[string]any `json:"profile"`
+}
+
 type VideoReplicationShot struct {
-	ID           string `json:"id"`
-	Index        int    `json:"index"`
-	DurationSec  int    `json:"durationSec"`
-	Title        string `json:"title"`
-	ShotSize     string `json:"shotSize,omitempty"`
-	Camera       string `json:"camera,omitempty"`
-	Scene        string `json:"scene,omitempty"`
-	Action       string `json:"action,omitempty"`
-	ProductFocus string `json:"productFocus,omitempty"`
-	Lighting     string `json:"lighting,omitempty"`
-	Mood         string `json:"mood,omitempty"`
-	Subtitle     string `json:"subtitle,omitempty"`
-	Voiceover    string `json:"voiceover,omitempty"`
-	Speaker      string `json:"speaker,omitempty"`
-	SourceShot   string `json:"sourceShot,omitempty"`
+	ID               string `json:"id"`
+	Index            int    `json:"index"`
+	DurationSec      int    `json:"durationSec"`
+	DialogueExtended bool   `json:"dialogueExtended,omitempty"`
+	Title            string `json:"title"`
+	ShotSize         string `json:"shotSize,omitempty"`
+	Camera           string `json:"camera,omitempty"`
+	Scene            string `json:"scene,omitempty"`
+	Action           string `json:"action,omitempty"`
+	ProductFocus     string `json:"productFocus,omitempty"`
+	Lighting         string `json:"lighting,omitempty"`
+	Mood             string `json:"mood,omitempty"`
+	Subtitle         string `json:"subtitle,omitempty"`
+	Voiceover        string `json:"voiceover,omitempty"`
+	Speaker          string `json:"speaker,omitempty"`
+	SourceShot       string `json:"sourceShot,omitempty"`
 	// SourceStartMs / SourceEndMs 是这一段对应的参考视频区间（裁剪后的时间轴）；原片编辑模式按它截取参考视频片段。
 	SourceStartMs int64  `json:"sourceStartMs,omitempty"`
 	SourceEndMs   int64  `json:"sourceEndMs,omitempty"`
 	Prompt        string `json:"prompt"`
 	// Adaptation 是结构对齐后这一段的动作：原片在拆装 / 展示原商品某个部件时，改成新商品上对应部件的做法。
 	Adaptation string `json:"adaptation,omitempty"`
+	// ProductSource 独立保存原片商品的位置、外观和互动记录，不随「沿用原片动作」丢弃。
+	ProductSource string `json:"productSource,omitempty"`
 	// Packaging 表示这一段原片出现了包装盒，需要换成新商品的包装。
 	Packaging bool `json:"packaging,omitempty"`
 	// ProductPresence 是原商品在这一段的存在感（hero / hand / minor / none，来自结构对齐）；为空表示未知。
@@ -328,7 +355,8 @@ type VideoReplicationStoryboard struct {
 	// SubtitlesAdapted：原片字幕已按新商品改写，包含没有人声的纯字幕片段。
 	SubtitlesAdapted bool `json:"subtitlesAdapted,omitempty"`
 	// Subtitles：参考视频带字幕，成片按新口播生成字幕轨（不让视频模型画字，避免乱码）。
-	Subtitles bool `json:"subtitles,omitempty"`
+	Subtitles     bool              `json:"subtitles,omitempty"`
+	ViralCaptions *ViralCaptionPlan `json:"viralCaptions,omitempty"`
 }
 
 type VideoReplicationAssetView struct {
@@ -345,19 +373,23 @@ type VideoReplicationMention struct {
 
 type VideoReplicationProjectView struct {
 	model.VideoReplicationProject
-	Parameters VideoReplicationParameters      `json:"parameters"`
-	Analysis   *VideoReplicationAnalysis       `json:"analysis,omitempty"`
-	Storyboard *VideoReplicationStoryboard     `json:"storyboard,omitempty"`
-	Assets     []VideoReplicationAssetView     `json:"assets"`
-	Mentions   []VideoReplicationMention       `json:"mentions"`
-	Runs       []model.VideoReplicationShotRun `json:"runs"`
-	Outputs    []VideoReplicationOutputView    `json:"outputs"`
-	Plan       *VideoReplicationPlan           `json:"plan,omitempty"`
-	PlanStale  bool                            `json:"planStale"`
-	Spent      float64                         `json:"spentCredits"`
-	VoiceCast  VideoReplicationVoiceCast       `json:"voiceCast"`
+	Parameters    VideoReplicationParameters      `json:"parameters"`
+	Analysis      *VideoReplicationAnalysis       `json:"analysis,omitempty"`
+	Storyboard    *VideoReplicationStoryboard     `json:"storyboard,omitempty"`
+	Assets        []VideoReplicationAssetView     `json:"assets"`
+	Mentions      []VideoReplicationMention       `json:"mentions"`
+	Runs          []model.VideoReplicationShotRun `json:"runs"`
+	Outputs       []VideoReplicationOutputView    `json:"outputs"`
+	Plan          *VideoReplicationPlan           `json:"plan,omitempty"`
+	Execution     *VideoReplicationExecution      `json:"execution,omitempty"`
+	PlanStale     bool                            `json:"planStale"`
+	Spent         float64                         `json:"spentCredits"`
+	ViralRecovery *ViralSegmentRecovery           `json:"viralRecovery,omitempty"`
+	VoiceCast     VideoReplicationVoiceCast       `json:"voiceCast"`
 	// AnalysisFresh 表示已保存的分析与分段方案仍对应当前素材和要求，可以直接确认生成，无需再次分析。
 	AnalysisFresh bool `json:"analysisFresh"`
+	// AnalysisStartedAt 来自本轮固定租约，不随进度更新或页面重开变化。
+	AnalysisStartedAt *time.Time `json:"analysisStartedAt,omitempty"`
 }
 
 type VideoReplicationProjectInput struct {
@@ -420,14 +452,19 @@ func validVideoReplicationType(value string) bool {
 }
 
 func (s *Service) requireVideoReplication() error {
-	return s.RequireFeature(FeatureVideoWorkbench)
+	for _, feature := range []string{FeatureEcommerce, FeatureEcommerceVideo, FeatureVideoWorkbench} {
+		if err := s.RequireFeature(feature); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) CreateVideoReplicationProject(userID string, input VideoReplicationProjectInput) (*VideoReplicationProjectView, error) {
 	if err := s.requireVideoReplication(); err != nil {
 		return nil, err
 	}
-	project := &model.VideoReplicationProject{ID: newID(), UserID: userID, Title: "商品视频复刻", VideoType: "", Status: model.VideoReplicationStatusDraft, ParametersJSON: "{}"}
+	project := &model.VideoReplicationProject{ID: newID(), UserID: userID, Title: "爆款复刻", VideoType: "", Status: model.VideoReplicationStatusDraft, ParametersJSON: "{}"}
 	if err := applyVideoReplicationInput(project, input); err != nil {
 		return nil, err
 	}
@@ -463,8 +500,15 @@ func applyVideoReplicationInput(project *model.VideoReplicationProject, input Vi
 			return err
 		}
 		current := videoReplicationParameters(project)
+		if current.Workspace != "" {
+			params.Workspace = current.Workspace
+		}
 		params.Auto, params.SegmentSeconds, params.AutoEstimate, params.ConfirmFirst = current.Auto, current.SegmentSeconds, current.AutoEstimate, current.ConfirmFirst
 		params.MaxVideoTasks = current.MaxVideoTasks
+		params.SubmissionID = current.SubmissionID
+		// ViralSource 只由爆款策划提交生成时在服务端写入。
+		params.ViralSource = current.ViralSource
+		params.ViralReviewPlan = current.ViralReviewPlan
 		raw, _ := json.Marshal(params)
 		project.ParametersJSON = string(raw)
 	}
@@ -472,6 +516,13 @@ func applyVideoReplicationInput(project *model.VideoReplicationProject, input Vi
 }
 
 func validateVideoReplicationParameters(params *VideoReplicationParameters) error {
+	params.Workspace = strings.TrimSpace(params.Workspace)
+	if len(params.Workspace) > 160 {
+		return BadAuthRequest("工作区标识过长")
+	}
+	if err := validateViralPlanOptions(params); err != nil {
+		return err
+	}
 	if params.KeyframeMaxImages < 0 || params.KeyframeMaxImages > 20 {
 		return BadAuthRequest("元素参考图模型参数无效")
 	}
@@ -533,6 +584,9 @@ func validateVideoReplicationParameters(params *VideoReplicationParameters) erro
 		return BadAuthRequest("提示词上限参数无效")
 	}
 	maxSeconds := 600
+	if params.Viral != nil || params.ViralSource != "" {
+		maxSeconds = 3600
+	}
 	if params.TargetSeconds < 0 || params.TargetSeconds > maxSeconds || params.MaxReferenceImages < 0 || params.MaxReferenceImages > videoReplicationParamSanityMax || len(params.ShotSeconds) > 64 {
 		return BadAuthRequest("视频参数数值无效")
 	}
@@ -552,10 +606,21 @@ func (s *Service) UpdateVideoReplicationProject(userID, id string, input VideoRe
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	if project.Stage == viralDirectSubmitting || (project.Status == model.VideoReplicationStatusAnalyzing && (videoReplicationParameters(project).Viral != nil || (input.Parameters != nil && input.Parameters.Viral != nil))) {
+		return nil, BadAuthRequest("分析中，请等待完成后再修改策划")
+	}
 	if err := applyVideoReplicationInput(project, input); err != nil {
 		return nil, err
 	}
 	values := map[string]any{"title": project.Title, "video_type": project.VideoType, "prompt": project.Prompt, "parameters_json": project.ParametersJSON}
+	if input.Parameters != nil && input.Parameters.Viral != nil {
+		var analysis VideoReplicationAnalysis
+		if json.Unmarshal([]byte(project.AnalysisJSON), &analysis) == nil && analysis.Viral != nil {
+			analysis.Viral.ScriptReady = false
+			raw, _ := json.Marshal(analysis)
+			values["analysis_json"] = string(raw)
+		}
+	}
 	if input.Prompt != nil {
 		assets, err := s.repo.VideoReplicationAssets(userID, id)
 		if err != nil {
@@ -573,31 +638,72 @@ func (s *Service) UpdateVideoReplicationProject(userID, id string, input VideoRe
 
 func videoReplicationNotFound(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return NotFound("商品视频项目不存在")
+		return NotFound("爆款复刻项目不存在")
 	}
 	return err
 }
 
-func (s *Service) VideoReplicationProjects(userID string, limit int) ([]model.VideoReplicationProject, error) {
-	if err := s.requireVideoReplication(); err != nil {
+// VideoReplicationProjectSummary 是历史列表的一行：在项目摘要上附带封面（图片素材优先，没有再用成片）。
+type VideoReplicationProjectSummary struct {
+	model.VideoReplicationProject
+	Workspace            string `json:"workspace"`
+	CoverResourceID      string `json:"coverResourceId,omitempty"`
+	CoverVideoResourceID string `json:"coverVideoResourceId,omitempty"`
+}
+
+func (s *Service) VideoReplicationProjects(userID string, limit int, viralOnly bool) ([]VideoReplicationProjectSummary, error) {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
 		return nil, err
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	projects, err := s.repo.VideoReplicationProjects(userID, limit)
+	projects, err := s.repo.VideoReplicationProjects(userID, limit, viralOnly)
 	if err != nil {
 		return nil, err
 	}
-	for i := range projects {
-		videoReplicationProjectUserErrors(&projects[i])
+	ids := make([]string, 0, len(projects))
+	for _, project := range projects {
+		ids = append(ids, project.ID)
 	}
-	return projects, nil
+	covers := map[string]string{}
+	videos := map[string]string{}
+	// 封面只是展示增强：查询失败时照常返回列表。
+	if assets, err := s.repo.VideoReplicationCoverAssets(userID, ids); err == nil {
+		for _, asset := range assets {
+			if _, ok := covers[asset.ProjectID]; !ok {
+				covers[asset.ProjectID] = asset.ResourceID
+			}
+		}
+	}
+	if outputs, err := s.repo.VideoReplicationCoverOutputs(userID, ids); err == nil {
+		for _, output := range outputs {
+			if _, ok := videos[output.ProjectID]; !ok {
+				videos[output.ProjectID] = output.ResourceID
+			}
+		}
+	}
+	result := make([]VideoReplicationProjectSummary, 0, len(projects))
+	for _, project := range projects {
+		videoReplicationProjectUserErrors(&project)
+		result = append(result, VideoReplicationProjectSummary{VideoReplicationProject: project, Workspace: videoReplicationWorkspace(videoReplicationParameters(&project)), CoverResourceID: covers[project.ID], CoverVideoResourceID: videos[project.ID]})
+	}
+	return result, nil
+}
+
+func videoReplicationWorkspace(params VideoReplicationParameters) string {
+	if params.Workspace != "" {
+		return params.Workspace
+	}
+	if params.Viral != nil || params.ViralSource != "" {
+		return "script"
+	}
+	return "video"
 }
 
 // VideoReplicationProject 读取项目并同步镜头任务与合成任务的最新状态。
 func (s *Service) VideoReplicationProject(userID, id string) (*VideoReplicationProjectView, error) {
-	if err := s.requireVideoReplication(); err != nil {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
 		return nil, err
 	}
 	project, err := s.repo.VideoReplicationProject(userID, id)
@@ -612,10 +718,70 @@ func (s *Service) VideoReplicationProject(userID, id string) (*VideoReplicationP
 			return nil, err
 		}
 	}
+	if project.Stage == viralDirectSubmitting && time.Since(project.UpdatedAt) > videoReplicationAnalysisLease {
+		if err := s.repo.FinishViralDirectSubmission(userID, id, project.StoryboardRevision, "视频提交中断", "脚本已保存。请先查看视频作品中的提交记录，再决定是否重新生成"); err != nil {
+			return nil, err
+		}
+		if project, err = s.repo.VideoReplicationProject(userID, id); err != nil {
+			return nil, videoReplicationNotFound(err)
+		}
+	}
 	if err := s.syncVideoReplication(context.Background(), project); err != nil {
 		return nil, err
 	}
 	return s.videoReplicationView(project)
+}
+
+// VideoReplicationGallery 一次返回作品区的完整项目视图，代替前端「列表 + 逐个详情」的 N+1 请求。
+// 每个项目与单个详情接口走同一套同步逻辑；单个项目出错时跳过，不影响其它作品展示。
+func (s *Service) VideoReplicationGallery(userID string, limit int) ([]*VideoReplicationProjectView, error) {
+	if err := s.RequireFeature(FeatureVideoWorkbench); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 60 {
+		limit = 24
+	}
+	projects, err := s.repo.VideoReplicationGalleryProjects(userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]*VideoReplicationProjectView, len(projects))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for index := range projects {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(index int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			defer func() { _ = recover() }()
+			project := &projects[index]
+			if project.Status == model.VideoReplicationStatusAnalyzing && (project.AnalysisLeaseUntil == nil || project.AnalysisLeaseUntil.Before(time.Now())) {
+				if s.repo.ExpireVideoReplicationAnalysis(userID, project.ID) != nil {
+					return
+				}
+				refreshed, err := s.repo.VideoReplicationProject(userID, project.ID)
+				if err != nil {
+					return
+				}
+				project = refreshed
+			}
+			if s.syncVideoReplication(context.Background(), project) != nil {
+				return
+			}
+			if view, err := s.videoReplicationView(project); err == nil {
+				views[index] = view
+			}
+		}(index)
+	}
+	wg.Wait()
+	result := make([]*VideoReplicationProjectView, 0, len(views))
+	for _, view := range views {
+		if view != nil {
+			result = append(result, view)
+		}
+	}
+	return result, nil
 }
 
 func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (*VideoReplicationProjectView, error) {
@@ -636,6 +802,11 @@ func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (
 	for i := range view.Runs {
 		view.Runs[i].Error = videoReplicationFriendlyError(view.Runs[i].Error)
 	}
+	view.Execution = videoReplicationExecution(project)
+	if project.Status == model.VideoReplicationStatusAnalyzing && project.AnalysisLeaseUntil != nil {
+		started := project.AnalysisLeaseUntil.Add(-videoReplicationAnalysisLease)
+		view.AnalysisStartedAt = &started
+	}
 	for _, output := range outputs {
 		output.Error = videoReplicationFriendlyError(output.Error)
 		item := VideoReplicationOutputView{VideoReplicationOutput: output}
@@ -650,9 +821,6 @@ func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (
 		view.PlanStale = plan.Digest != videoReplicationDigest(project) || plan.StoryboardRevision != project.StoryboardRevision
 	}
 	view.VoiceCast = videoReplicationVoiceCast(project)
-	if spent, err := s.videoReplicationSpentCredits(project.UserID, runs); err == nil {
-		view.Spent = spent
-	}
 	view.Parameters = videoReplicationParameters(project)
 	if strings.TrimSpace(project.AnalysisJSON) != "" {
 		var analysis VideoReplicationAnalysis
@@ -663,6 +831,15 @@ func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (
 	}
 	if storyboard := videoReplicationStoryboard(project); storyboard != nil {
 		view.Storyboard = storyboard
+	}
+	view.ViralRecovery = viralSegmentRecovery(project, view.Plan, view.Storyboard, runs)
+	if orders, err := s.videoReplicationRunOrders(project.UserID, runs); err == nil {
+		view.Spent = videoReplicationSpentFromOrders(orders)
+		if recovery := view.ViralRecovery; recovery != nil && recovery.Failure != nil {
+			recovery.Failure.setBilling(orders[recovery.Failure.taskID])
+		}
+	} else if recovery := view.ViralRecovery; recovery != nil && recovery.Failure != nil && recovery.Failure.taskID != "" {
+		recovery.Failure.BillingStatus = "unknown"
 	}
 	view.Mentions, _ = videoReplicationMentions(project.Prompt, assets)
 	if view.Mentions == nil {
@@ -749,19 +926,30 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
-	if project.Status == model.VideoReplicationStatusAnalyzing {
+	if project.Status == model.VideoReplicationStatusAnalyzing || project.Stage == viralDirectSubmitting {
 		return nil, BadAuthRequest("参考视频分析中，请等待分析完成后再调整素材")
 	}
 	category := strings.TrimSpace(input.Category)
 	if _, ok := videoReplicationCategoryLabels[category]; !ok {
 		return nil, BadAuthRequest("素材类别无效")
 	}
+	params := videoReplicationParameters(project)
+	if category == model.VideoReplicationAssetViralReference && params.Viral == nil {
+		return nil, BadAuthRequest("分镜参考图仅用于爆款策划")
+	}
 	assets, err := s.repo.VideoReplicationAssets(userID, projectID)
 	if err != nil {
 		return nil, err
 	}
 	sameCategory := 0
+	viralImageCount := 0
 	for _, asset := range assets {
+		if params.Viral != nil && viralPlanningImage(category) && viralPlanningImage(asset.Category) {
+			viralImageCount++
+			if asset.ResourceID == strings.TrimSpace(input.ResourceID) {
+				return nil, BadAuthRequest("该图片已添加到商品素材或分镜参考图")
+			}
+		}
 		if asset.Category != category {
 			continue
 		}
@@ -771,6 +959,12 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 		}
 	}
 	limit := videoReplicationMaxImages
+	if (params.Viral != nil || params.ViralSource != "") && viralPlanningImage(category) {
+		limit = 30
+	}
+	if viralImageCount >= limit {
+		return nil, BadAuthRequest(fmt.Sprintf("商品图和分镜参考图合计最多 %d 张", limit))
+	}
 	if category == model.VideoReplicationAssetReferenceVideo {
 		limit = videoReplicationMaxVideos
 	}
@@ -797,11 +991,15 @@ func (s *Service) AddVideoReplicationAsset(userID, projectID string, input Video
 			}
 			return nil, BadAuthRequest("参考视频只支持 MP4、MOV")
 		}
-		if resource.Size > videoReplicationMaxVideoBytes {
-			return nil, BadAuthRequest("参考视频不能超过 100MB")
+		setting, err := s.videoReplicationSetting()
+		if err != nil {
+			return nil, err
+		}
+		if resource.Size > int64(setting.maxVideoMB())<<20 {
+			return nil, BadAuthRequest(fmt.Sprintf("参考视频不能超过 %d MB", setting.maxVideoMB()))
 		}
 		// 以服务器 ffprobe 读取的完整文件为准，不使用浏览器上报的时长与尺寸。
-		err := s.withVideoReplicationResourceFile(userID, resource.ID, videoReplicationMaxVideoBytes, func(_ *model.Resource, path string) error {
+		err = s.withVideoReplicationResourceFile(userID, resource.ID, int64(setting.maxVideoMB())<<20, func(_ *model.Resource, path string) error {
 			probe, probeErr := probeVideoReplicationFile(context.Background(), path)
 			if probeErr != nil {
 				if errors.Is(probeErr, errMediaProbeUnavailable) {
@@ -877,7 +1075,7 @@ func (s *Service) DeleteVideoReplicationAsset(userID, projectID, assetID string)
 	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
-	if project.Status == model.VideoReplicationStatusAnalyzing {
+	if project.Status == model.VideoReplicationStatusAnalyzing || project.Stage == viralDirectSubmitting {
 		return nil, BadAuthRequest("参考视频分析中，请等待分析完成后再调整素材")
 	}
 	if _, err := s.repo.DeleteVideoReplicationAsset(userID, projectID, assetID); err != nil {
@@ -919,12 +1117,30 @@ func (s *Service) UpdateVideoReplicationStoryboard(userID, projectID string, rev
 	if err := s.requireVideoReplication(); err != nil {
 		return nil, err
 	}
-	if _, err := s.repo.VideoReplicationProject(userID, projectID); err != nil {
+	project, err := s.repo.VideoReplicationProject(userID, projectID)
+	if err != nil {
 		return nil, videoReplicationNotFound(err)
 	}
+	// 规范化会原地截断 Shots 底层数组；爆款脚本要用未截断的原稿还原文字。
+	original := storyboard
+	original.Shots = append([]VideoReplicationShot(nil), storyboard.Shots...)
 	normalized, err := normalizeVideoReplicationStoryboard(storyboard, nil)
 	if err != nil {
 		return nil, err
+	}
+	if p := videoReplicationParameters(project); p.Viral != nil {
+		total := 0
+		for i, shot := range storyboard.Shots {
+			if shot.DurationSec < 1 || shot.DurationSec > p.TargetSeconds {
+				return nil, BadAuthRequest("镜头时长无效")
+			}
+			normalized.Shots[i].DurationSec = shot.DurationSec
+			total += shot.DurationSec
+		}
+		restoreViralScriptText(&normalized, original)
+		if total != p.TargetSeconds {
+			return nil, BadAuthRequest("脚本总时长与视频设定不符")
+		}
 	}
 	raw, _ := json.Marshal(normalized)
 	updated, err := s.repo.UpdateVideoReplicationStoryboard(userID, projectID, revision, string(raw))
@@ -982,6 +1198,10 @@ func normalizeVideoReplicationStoryboard(storyboard VideoReplicationStoryboard, 
 		shot.Speaker = clip(shot.Speaker, 24)
 		shot.Prompt = clip(shot.Prompt, 2000)
 		shot.Adaptation = clip(shot.Adaptation, 300)
+		shot.ProductSource = strings.TrimSpace(shot.ProductSource)
+		if utf8.RuneCountInString(shot.ProductSource) > 600 {
+			return storyboard, BadAuthRequest(fmt.Sprintf("镜头 %d 的商品定位记录过长，请重新分析后再生成", index+1))
+		}
 		shot.SceneEdits = clip(shot.SceneEdits, 300)
 		shot.ProductPresence = normalizeVideoReplicationPresence(shot.ProductPresence)
 		if shot.Prompt == "" {
@@ -1007,7 +1227,7 @@ func normalizeVideoReplicationStoryboard(storyboard VideoReplicationStoryboard, 
 	return storyboard, nil
 }
 
-// videoReplicationMinSegmentSeconds 是单段视频的最短时长：多数视频接口要求不少于 4 秒。
+// videoReplicationMinSegmentSeconds 是单段视频的最短时长：多数视频接口（如 Lec API）要求不少于 4 秒。
 const videoReplicationMinSegmentSeconds = 4
 
 // snapVideoReplicationSeconds 把时长取到模型允许的档位；模型档位里有 ≥4 秒的就不取更短的档位。
