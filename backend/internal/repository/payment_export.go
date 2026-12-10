@@ -25,7 +25,9 @@ var ErrPaymentReconciliationRunning = errors.New("正在对账，请稍后再试
 func (r *Repository) paymentReconciliationItemsQuery(runID, result string) *gorm.DB {
 	query := r.db.Model(&model.PaymentReconciliationItem{}).Where("run_id = ?", strings.TrimSpace(runID))
 	if normalized := strings.TrimSpace(result); normalized == "abnormal" {
-		query = query.Where("result NOT IN ?", []string{"matched", "recovered"})
+		query = query.Where("result NOT IN ?", []model.PaymentReconciliationResult{
+			model.PaymentReconciliationMatched, model.PaymentReconciliationRecovered, model.PaymentReconciliationUnchecked,
+		})
 	} else if normalized != "" && normalized != "all" {
 		query = query.Where("result = ?", normalized)
 	}
@@ -65,7 +67,7 @@ func (r *Repository) ExportPaymentReconciliations(filter PaymentReconciliationFi
 }
 
 func (r *Repository) ExportPaymentReconciliationItems(runID, result string, limit int) (run model.PaymentReconciliationRun, items []model.PaymentReconciliationItem, err error) {
-	// A rerun deletes old items and reuses the run ID. Both reads must observe
+	// Importing a replacement bill reuses the run ID. Both reads must observe
 	// the same snapshot, including on PostgreSQL (whose default is read committed).
 	err = r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&run, "id = ?", strings.TrimSpace(runID)).Error; err != nil {

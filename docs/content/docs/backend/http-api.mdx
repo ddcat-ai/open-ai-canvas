@@ -1033,7 +1033,7 @@ Agent 的聊天列表缓存只负责 UI 恢复；运行、技能快照、审批�
 
 ### 支付对账筛选及 CSV 导出
 
-`GET /api/admin/payments/reconciliations` 支持 `providerId`、`status`（`running` / `completed` / `failed`）、`from`、`to`（账单日期，包含起止日）、`page`、`pageSize`。`GET /api/admin/payments/reconciliations/:id/items` 支持 `result`、`page`、`pageSize`；`result=abnormal` 同时选出所有非 `matched`、非 `recovered` 明细，未指定或 `all` 表示全部。具体结果还支持 `matched`、`recovered`、`local_order_not_found`、`provider_record_missing`、`amount_mismatch`、`trade_no_mismatch`、`credit_failed`。
+`GET /api/admin/payments/reconciliations` 支持 `providerId`、`status`（`running` / `completed` / `failed`）、`from`、`to`（账单日期，包含起止日）、`page`、`pageSize`。任务有 `billImportedAt` 时表示本次账单已导入，可结合 `status` 判断是否仍有待核对明细。`GET /api/admin/payments/reconciliations/:id/items` 支持 `result`、`page`、`pageSize`。`result=abnormal` 选出已识别的差异，`unchecked` 单独筛选待核对项，未指定或 `all` 表示全部。具体结果还支持 `invalid_bill_record`、`matched`、`recovered`、`local_order_not_found`、`provider_record_missing`、`amount_mismatch`、`trade_no_mismatch`、`credit_failed`。
 
 三个只读导出接口均在 service 校验管理员权限，返回 `text/csv; charset=utf-8` 附件，设置 `Cache-Control: no-store`。导出复用列表筛选条件，不受 `page`、`pageSize` 影响：
 
@@ -1045,7 +1045,7 @@ Agent 的聊天列表缓存只负责 UI 恢复；运行、技能快照、审批�
 
 最多导出 10000 行数据（不含表头）；超限返回 400 业务错误，提示缩小筛选范围，不截断文件。无匹配数据时接口返回仅含表头的 CSV；前端无数据时禁用导出。导出不查单、不重跑对账、不补发积分。
 
-对账完成不代表无异常，汇总保留异常笔数；失败记录仍可导出汇总及失败原因。明细仅允许已完成的对账，执行中或失败返回 409。对账重跑复用记录并替换明细，明细导出使用可重复读快照，保证汇总与明细来自同一次数据库快照。订单及关联用户身份也在同一快照内读取。
+已完成的对账在汇总中保留异常笔数。失败时可以查看已保存的明细，并导出汇总及失败原因。明细导出仅允许已完成的对账，执行中或失败返回 409。重试复用已导入明细，手动重跑已完成的账单时在新账单导入成功后替换明细。明细导出使用可重复读快照，保证汇总与明细来自同一次数据库快照。订单及关联用户身份也在同一快照内读取。
 
 明细的“记录金额”附带“金额来源”：通常为渠道账单，`provider_record_missing` 为本地订单。该字段不声称同时保存渠道和本地金额，不根据订单当前值推算历史差额。订单金额和积分为订单数据，未支付订单的积分不代表已经发放。
 

@@ -39,6 +39,8 @@ const (
 	PaymentReconciliationCompleted PaymentReconciliationStatus = "completed"
 	PaymentReconciliationFailed    PaymentReconciliationStatus = "failed"
 
+	PaymentReconciliationUnchecked             PaymentReconciliationResult = "unchecked"
+	PaymentReconciliationInvalidBillRecord     PaymentReconciliationResult = "invalid_bill_record"
 	PaymentReconciliationMatched               PaymentReconciliationResult = "matched"
 	PaymentReconciliationRecovered             PaymentReconciliationResult = "recovered"
 	PaymentReconciliationLocalOrderNotFound    PaymentReconciliationResult = "local_order_not_found"
@@ -178,6 +180,8 @@ type PaymentReconciliationRun struct {
 	StartedBy      string                      `json:"startedBy,omitempty" gorm:"size:36;index"`
 	StartedAt      time.Time                   `json:"startedAt"`
 	CompletedAt    *time.Time                  `json:"completedAt,omitempty"`
+	BillImportedAt *time.Time                  `json:"billImportedAt,omitempty"`
+	AttemptID      string                      `json:"-" gorm:"size:36"`
 	CreatedAt      time.Time                   `json:"createdAt"`
 	UpdatedAt      time.Time                   `json:"updatedAt"`
 }
@@ -187,10 +191,12 @@ type PaymentReconciliationItem struct {
 	RunID           string                      `json:"runId" gorm:"size:36;index"`
 	ProviderID      string                      `json:"providerId" gorm:"size:80;index"`
 	PaymentOrderID  string                      `json:"paymentOrderId,omitempty" gorm:"size:36;index"`
-	MerchantOrderNo string                      `json:"merchantOrderNo" gorm:"size:32;index"`
-	ProviderTradeNo string                      `json:"providerTradeNo,omitempty" gorm:"size:96;index"`
+	MerchantOrderNo string                      `json:"merchantOrderNo" gorm:"type:text"`
+	ProviderTradeNo string                      `json:"providerTradeNo,omitempty" gorm:"type:text"`
 	AmountFen       int64                       `json:"amountFen"`
-	Currency        string                      `json:"currency" gorm:"size:8"`
+	Currency        string                      `json:"currency" gorm:"type:text"`
+	ProviderPaidAt  *time.Time                  `json:"-"`
+	CheckedAt       *time.Time                  `json:"-"`
 	Result          PaymentReconciliationResult `json:"result" gorm:"size:48;index"`
 	Resolved        bool                        `json:"resolved" gorm:"index"`
 	Detail          string                      `json:"detail,omitempty" gorm:"size:1000"`

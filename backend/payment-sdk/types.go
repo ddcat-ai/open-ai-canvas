@@ -85,6 +85,7 @@ type BillRecord struct {
 	AmountFen       int64
 	Currency        string
 	PaidAt          time.Time
+	InvalidReason   string `json:",omitempty"`
 }
 
 type Provider interface {

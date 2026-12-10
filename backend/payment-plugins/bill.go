@@ -72,12 +72,12 @@ func parseAlipayTradeBill(raw []byte) ([]BillRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	recordsByOrder := make(map[string]BillRecord)
+	var records []BillRecord
 	foundHeader := false
-	for _, file := range files {
+	for fileIndex, file := range files {
 		rows, err := readBillCSV(decodeAlipayBill(file))
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("解析支付宝账单第 %d 个 CSV：%w", fileIndex+1, err)
 		}
 		headerIndex, columns := findBillHeader(rows, []string{"商户订单号", "支付宝交易号"})
 		if headerIndex < 0 {
@@ -86,13 +86,13 @@ func parseAlipayTradeBill(raw []byte) ([]BillRecord, error) {
 		foundHeader = true
 		amountColumn := firstBillColumn(columns, "订单金额（元）", "订单金额(元)", "订单金额")
 		if amountColumn < 0 {
-			continue
+			return nil, errors.New("支付宝交易账单缺少订单金额列")
 		}
 		businessColumn := firstBillColumn(columns, "业务类型", "交易状态")
 		paidAtColumn := firstBillColumn(columns, "完成时间", "交易付款时间", "交易时间")
-		for _, row := range rows[headerIndex+1:] {
-			if len(recordsByOrder) >= maxTradeBillRecords {
-				return nil, errors.New("支付宝交易账单记录数超过安全限制")
+		for offset, row := range rows[headerIndex+1:] {
+			if len(row) == 0 || strings.HasPrefix(billCell(row, 0), "#") || (len(row) == 1 && billCell(row, 0) == "") {
+				continue
 			}
 			business := billCell(row, businessColumn)
 			if strings.Contains(business, "退款") || strings.Contains(business, "撤销") || strings.Contains(business, "关闭") {
@@ -100,26 +100,23 @@ func parseAlipayTradeBill(raw []byte) ([]BillRecord, error) {
 			}
 			merchantOrderNo := billCell(row, columns["商户订单号"])
 			providerTradeNo := billCell(row, columns["支付宝交易号"])
-			if merchantOrderNo == "" || providerTradeNo == "" {
-				continue
-			}
 			amountFen, err := parseYuanToFen(billCell(row, amountColumn))
-			if err != nil || amountFen <= 0 {
-				continue
+			if len(records) >= maxTradeBillRecords {
+				return nil, errors.New("支付宝交易账单记录数超过安全限制")
 			}
-			recordsByOrder[merchantOrderNo] = BillRecord{
+			record := BillRecord{
 				MerchantOrderNo: merchantOrderNo, ProviderTradeNo: providerTradeNo,
 				ProviderStatus: "SUCCESS", AmountFen: amountFen, Currency: "CNY",
 				PaidAt: parseBillTime(billCell(row, paidAtColumn)),
 			}
+			if merchantOrderNo == "" || providerTradeNo == "" || err != nil || amountFen <= 0 {
+				record.InvalidReason = fmt.Sprintf("账单第 %d 个 CSV 的明细第 %d 行缺少有效的订单号、交易号或金额", fileIndex+1, offset+1)
+			}
+			records = append(records, record)
 		}
 	}
 	if !foundHeader {
 		return nil, errors.New("支付宝交易账单缺少业务明细表头")
-	}
-	records := make([]BillRecord, 0, len(recordsByOrder))
-	for _, record := range recordsByOrder {
-		records = append(records, record)
 	}
 	return records, nil
 }

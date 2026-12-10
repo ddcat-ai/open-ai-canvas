@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -60,200 +61,246 @@ func (s *Service) runPaymentReconciliation(ctx context.Context, actor *model.Use
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.decryptPaymentConfig(config)
-	if err != nil {
-		return nil, err
-	}
-	if err := provider.ValidateConfig(values); err != nil {
-		return nil, BadAuthRequest(err.Error())
-	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	repo := s.repo.WithContext(ctx)
 	startedBy := "system"
 	if actor != nil {
 		startedBy = actor.ID
 	}
-	run, started, err := s.repo.BeginPaymentReconciliation(&model.PaymentReconciliationRun{
+	run, started, err := repo.BeginPaymentReconciliation(&model.PaymentReconciliationRun{
 		ID: newID(), ProviderID: providerID, ConfigID: config.ID, BillDate: billDateValue,
-		Status: model.PaymentReconciliationRunning, StartedBy: startedBy, StartedAt: time.Now(),
+		StartedBy: startedBy,
 	})
 	if err != nil || !started {
 		return run, err
 	}
 	if actor != nil {
 		if err := s.appendAdminAudit(actor, "payment_reconciliation.run", "payment_provider", providerID, "执行支付渠道对账", map[string]any{"billDate": billDateValue, "runId": run.ID}); err != nil {
-			_ = s.repo.FailPaymentReconciliation(run.ID, safePaymentError(err))
-			return nil, err
+			return s.failPaymentReconciliation(run, err)
 		}
 	}
 
-	start := billDate.In(paymentBillLocation)
-	end := start.AddDate(0, 0, 1)
-	localCredited, err := s.repo.CreditedPaymentOrdersBetween(providerID, start, end)
+	if run.BillImportedAt == nil {
+		values, err := s.decryptPaymentConfig(config)
+		if err != nil {
+			return s.failPaymentReconciliation(run, err)
+		}
+		if err := provider.ValidateConfig(values); err != nil {
+			return s.failPaymentReconciliation(run, err)
+		}
+		if err := s.importPaymentReconciliationBill(ctx, repo, provider, values, run, billDate); err != nil {
+			return s.failPaymentReconciliation(run, err)
+		}
+	}
+	items, err := repo.UncheckedPaymentReconciliationItems(run.ID)
 	if err != nil {
 		return s.failPaymentReconciliation(run, err)
 	}
+	for i := range items {
+		item := &items[i]
+		if err := s.checkPaymentReconciliationItem(ctx, repo, item); err != nil {
+			return s.failPaymentReconciliation(run, err)
+		}
+		item.Detail = truncateRunes(item.Detail, 1000)
+		if err := repo.SavePaymentReconciliationItem(run, item); err != nil {
+			return s.failPaymentReconciliation(run, err)
+		}
+	}
+	if err := repo.FinishPaymentReconciliation(run, ""); err != nil {
+		return s.failPaymentReconciliation(run, err)
+	}
+	run, err = repo.PaymentReconciliationRun(run.ID)
+	if err == nil && run.Status == model.PaymentReconciliationFailed {
+		return run, NewAppError(http.StatusBadGateway, run.Error)
+	}
+	return run, err
+}
+
+func (s *Service) importPaymentReconciliationBill(ctx context.Context, repo *repository.Repository, provider payment.Provider, values payment.Config, run *model.PaymentReconciliationRun, billDate time.Time) error {
+	end := billDate.AddDate(0, 0, 1)
+	localCredited, err := repo.CreditedPaymentOrdersBetween(run.ProviderID, billDate, end)
+	if err != nil {
+		return err
+	}
 	records, err := provider.DownloadTradeBill(ctx, values, billDate)
-	if errors.Is(err, payment.ErrTradeBillNotFound) && len(localCredited) == 0 {
-		candidateCount, countErr := s.repo.UnresolvedPaymentOrderCandidateCountOverlapping(providerID, start, end)
+	// A missing Alipay statement cannot prove that no provider-side transaction exists.
+	if errors.Is(err, payment.ErrTradeBillNotFound) && run.ProviderID != PaymentProviderAlipay && len(localCredited) == 0 {
+		candidateCount, countErr := repo.UnresolvedPaymentOrderCandidateCountOverlapping(run.ProviderID, billDate, end)
 		if countErr != nil {
-			return s.failPaymentReconciliation(run, countErr)
+			return countErr
 		}
 		if candidateCount == 0 {
-			records = []payment.BillRecord{}
 			err = nil
 		}
 	}
 	if err != nil {
-		return s.failPaymentReconciliation(run, err)
+		return err
 	}
-
-	items, matched, recovered, failed, err := s.comparePaymentReconciliation(ctx, provider, values, run, billDate, records, localCredited)
-	if err != nil {
-		return s.failPaymentReconciliation(run, err)
-	}
-	if err := s.repo.CompletePaymentReconciliation(run.ID, items, matched, recovered, failed); err != nil {
-		return s.failPaymentReconciliation(run, err)
-	}
-	return s.repo.PaymentReconciliationRun(run.ID)
+	return repo.ImportPaymentReconciliationBill(run, paymentReconciliationBillItems(run, records, localCredited))
 }
 
-func (s *Service) comparePaymentReconciliation(ctx context.Context, provider payment.Provider, values payment.Config, run *model.PaymentReconciliationRun, billDate time.Time, records []payment.BillRecord, localCredited []model.PaymentOrder) ([]model.PaymentReconciliationItem, int, int, int, error) {
+func paymentReconciliationBillItems(run *model.PaymentReconciliationRun, records []payment.BillRecord, localCredited []model.PaymentOrder) []model.PaymentReconciliationItem {
 	items := make([]model.PaymentReconciliationItem, 0, len(records)+len(localCredited))
-	seen := make(map[string]struct{}, len(records))
-	matched, recovered, failed := 0, 0, 0
+	firstByOrder := make(map[string]int, len(records))
+	firstByTrade := make(map[string]int, len(records))
+	seen := make(map[payment.BillRecord]struct{}, len(records))
 	for _, record := range records {
-		merchantOrderNo := strings.TrimSpace(record.MerchantOrderNo)
-		if merchantOrderNo == "" {
+		record.MerchantOrderNo = strings.TrimSpace(record.MerchantOrderNo)
+		record.ProviderTradeNo = strings.TrimSpace(record.ProviderTradeNo)
+		record.PaidAt = record.PaidAt.UTC()
+		if _, duplicate := seen[record]; duplicate {
 			continue
 		}
-		if _, duplicate := seen[merchantOrderNo]; duplicate {
-			continue
-		}
-		seen[merchantOrderNo] = struct{}{}
+		seen[record] = struct{}{}
 		item := model.PaymentReconciliationItem{
-			ID: newID(), RunID: run.ID, ProviderID: run.ProviderID,
-			MerchantOrderNo: merchantOrderNo, ProviderTradeNo: strings.TrimSpace(record.ProviderTradeNo),
+			ID: newID(), RunID: run.ID, ProviderID: run.ProviderID, Result: model.PaymentReconciliationUnchecked,
+			MerchantOrderNo: record.MerchantOrderNo, ProviderTradeNo: record.ProviderTradeNo,
 			AmountFen: record.AmountFen, Currency: record.Currency, CreatedAt: time.Now(),
 		}
-		order, err := s.repo.PaymentOrderByMerchant(run.ProviderID, merchantOrderNo)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			item.Result = model.PaymentReconciliationLocalOrderNotFound
-			item.Detail = "渠道账单存在成功交易，但本地订单不存在"
-			items = append(items, item)
-			failed++
-			continue
+		if !record.PaidAt.IsZero() {
+			item.ProviderPaidAt = &record.PaidAt
 		}
-		if err != nil {
-			return nil, 0, 0, 0, err
+		switch {
+		case record.InvalidReason != "":
+			item.Result, item.Detail = model.PaymentReconciliationInvalidBillRecord, truncateRunes(record.InvalidReason, 1000)
+		case item.MerchantOrderNo == "" || item.ProviderTradeNo == "" || item.AmountFen <= 0 || item.Currency == "":
+			item.Result, item.Detail = model.PaymentReconciliationInvalidBillRecord, "账单记录缺少有效的订单号、交易号、金额或币种"
 		}
-		item.PaymentOrderID = order.ID
-		// 渠道账单记录的是实收金额，按订单的实收快照比对。
-		if record.AmountFen != order.ChargeAmountFen || record.Currency != order.ChargeCurrency {
-			item.Result = model.PaymentReconciliationAmountMismatch
-			item.Detail = fmt.Sprintf("渠道金额 %d %s，本地实收金额 %d %s", record.AmountFen, record.Currency, order.ChargeAmountFen, order.ChargeCurrency)
-			items = append(items, item)
-			failed++
-			continue
+		for _, value := range []*string{&item.MerchantOrderNo, &item.ProviderTradeNo, &item.Currency, &item.Detail} {
+			if strings.ContainsRune(*value, 0) {
+				*value = strings.ReplaceAll(*value, "\x00", "\\x00")
+				item.Result, item.Detail = model.PaymentReconciliationInvalidBillRecord, "账单记录包含空字符"
+			}
 		}
-		if order.ProviderTradeNo != nil && *order.ProviderTradeNo != "" && *order.ProviderTradeNo != record.ProviderTradeNo {
-			item.Result = model.PaymentReconciliationTradeNoMismatch
-			item.Detail = "渠道交易号与本地已记录交易号不一致"
-			items = append(items, item)
-			failed++
-			continue
+		if record.MerchantOrderNo != "" {
+			if first, exists := firstByOrder[record.MerchantOrderNo]; exists {
+				items[first].Result, items[first].Detail = model.PaymentReconciliationInvalidBillRecord, "账单中同一商户订单号出现不一致的明细"
+				item.Result, item.Detail = items[first].Result, items[first].Detail
+			} else {
+				firstByOrder[record.MerchantOrderNo] = len(items)
+			}
 		}
-		if order.Status == model.PaymentOrderCredited {
-			item.Result = model.PaymentReconciliationMatched
-			item.Resolved = true
-			items = append(items, item)
-			matched++
-			continue
+		if record.ProviderTradeNo != "" {
+			if first, exists := firstByTrade[record.ProviderTradeNo]; exists {
+				if items[first].MerchantOrderNo != record.MerchantOrderNo {
+					items[first].Result, items[first].Detail = model.PaymentReconciliationInvalidBillRecord, "账单中同一渠道交易号对应不同商户订单号"
+					item.Result, item.Detail = items[first].Result, items[first].Detail
+				}
+			} else {
+				firstByTrade[record.ProviderTradeNo] = len(items)
+			}
 		}
-
-		// A downloaded bill is a reconciliation hint, not sufficient payment
-		// authorization. This is especially important for Alipay bill URLs that
-		// may use the provider-documented HTTP download host. Confirm every
-		// recovery through the signed API response before granting credits.
-		confirmed, confirmErr := provider.QueryOrder(ctx, values, payment.QueryRequest{MerchantOrderNo: merchantOrderNo})
-		if confirmErr != nil {
-			item.Result = model.PaymentReconciliationCreditFailed
-			item.Detail = "渠道账单显示已支付，但签名查单确认失败：" + safePaymentReconciliationError(confirmErr)
-			items = append(items, item)
-			failed++
-			continue
-		}
-		if strings.TrimSpace(confirmed.MerchantOrderNo) != merchantOrderNo || !confirmed.Paid {
-			item.Result = model.PaymentReconciliationCreditFailed
-			item.Detail = "渠道账单显示已支付，但签名查单未确认该订单已支付"
-			items = append(items, item)
-			failed++
-			continue
-		}
-		if confirmed.AmountFen != order.ChargeAmountFen || confirmed.Currency != order.ChargeCurrency {
-			item.Result = model.PaymentReconciliationAmountMismatch
-			item.Detail = fmt.Sprintf("签名查单金额 %d %s，本地实收金额 %d %s", confirmed.AmountFen, confirmed.Currency, order.ChargeAmountFen, order.ChargeCurrency)
-			items = append(items, item)
-			failed++
-			continue
-		}
-		if strings.TrimSpace(confirmed.ProviderTradeNo) == "" || strings.TrimSpace(confirmed.ProviderTradeNo) != strings.TrimSpace(record.ProviderTradeNo) {
-			item.Result = model.PaymentReconciliationTradeNoMismatch
-			item.Detail = "渠道账单交易号与签名查单交易号不一致"
-			items = append(items, item)
-			failed++
-			continue
-		}
-		paidAt := confirmed.PaidAt
-		if paidAt.IsZero() {
-			paidAt = record.PaidAt
-		}
-		if paidAt.IsZero() {
-			paidAt = billDate.Add(12 * time.Hour)
-		}
-		recoveredOrder, granted, creditErr := s.repo.CompletePaymentOrder(run.ProviderID, merchantOrderNo, repository.PaymentEvidence{
-			ProviderTradeNo: confirmed.ProviderTradeNo, ProviderStatus: confirmed.ProviderStatus,
-			AmountFen: confirmed.AmountFen, Currency: confirmed.Currency, PaidAt: paidAt,
-		})
-		if creditErr != nil {
-			item.Result = model.PaymentReconciliationCreditFailed
-			item.Detail = "渠道账单确认已支付，但自动补发权益失败：" + safePaymentError(creditErr)
-			items = append(items, item)
-			failed++
-			continue
-		}
-		if granted {
-			s.afterStorageOrderGranted(recoveredOrder)
-		}
-		s.grantReferralCommission(recoveredOrder)
-		item.Result = model.PaymentReconciliationRecovered
-		item.Resolved = true
-		item.Detail = "已根据渠道账单自动补发积分"
 		items = append(items, item)
-		recovered++
 	}
 	for _, order := range localCredited {
-		if _, ok := seen[order.MerchantOrderNo]; ok {
+		if _, ok := firstByOrder[order.MerchantOrderNo]; ok {
 			continue
 		}
-		tradeNo := ""
-		if order.ProviderTradeNo != nil {
-			tradeNo = *order.ProviderTradeNo
-		}
-		items = append(items, model.PaymentReconciliationItem{
+		item := model.PaymentReconciliationItem{
 			ID: newID(), RunID: run.ID, ProviderID: run.ProviderID, PaymentOrderID: order.ID,
-			MerchantOrderNo: order.MerchantOrderNo, ProviderTradeNo: tradeNo,
-			AmountFen: order.ChargeAmountFen, Currency: order.ChargeCurrency,
+			MerchantOrderNo: order.MerchantOrderNo, AmountFen: order.ChargeAmountFen, Currency: order.ChargeCurrency,
 			Result: model.PaymentReconciliationProviderRecordMissing,
 			Detail: "本地订单已入账，但渠道成功交易账单中未找到对应记录", CreatedAt: time.Now(),
-		})
-		failed++
+		}
+		if order.ProviderTradeNo != nil {
+			item.ProviderTradeNo = *order.ProviderTradeNo
+		}
+		items = append(items, item)
 	}
-	return items, matched, recovered, failed, nil
+	return items
+}
+
+func (s *Service) checkPaymentReconciliationItem(ctx context.Context, repo *repository.Repository, item *model.PaymentReconciliationItem) error {
+	order, err := repo.PaymentOrderByMerchant(item.ProviderID, item.MerchantOrderNo)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		item.Result, item.Detail = model.PaymentReconciliationLocalOrderNotFound, "渠道账单存在成功交易，但该支付渠道下未找到本地订单"
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	item.PaymentOrderID, item.Detail = order.ID, ""
+	switch {
+	case item.AmountFen != order.ChargeAmountFen || item.Currency != order.ChargeCurrency:
+		item.Result = model.PaymentReconciliationAmountMismatch
+		item.Detail = fmt.Sprintf("渠道金额 %d %s，本地实收金额 %d %s", item.AmountFen, item.Currency, order.ChargeAmountFen, order.ChargeCurrency)
+		return nil
+	case order.ProviderTradeNo != nil && *order.ProviderTradeNo != "" && *order.ProviderTradeNo != item.ProviderTradeNo:
+		item.Result, item.Detail = model.PaymentReconciliationTradeNoMismatch, "渠道账单交易号与本地已记录交易号不一致"
+		return nil
+	case order.Status == model.PaymentOrderCredited:
+		item.Result, item.Resolved = model.PaymentReconciliationMatched, true
+		return nil
+	}
+
+	// Only the signed order query may authorize an entitlement grant.
+	provider, _, values, err := s.paymentRuntimeForOrder(order)
+	if err != nil {
+		item.Detail = "无法加载订单绑定的支付配置：" + safePaymentError(err)
+		return nil
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	confirmed, err := provider.QueryOrder(queryCtx, values, payment.QueryRequest{MerchantOrderNo: order.MerchantOrderNo})
+	cancel()
+	if err != nil {
+		if errors.Is(err, payment.ErrOrderNotFound) || errors.Is(err, payment.ErrOrderNotPaid) {
+			item.Result = model.PaymentReconciliationCreditFailed
+		}
+		item.Detail = "签名查单未确认支付：" + safePaymentReconciliationError(err)
+		return nil
+	}
+	switch {
+	case strings.TrimSpace(confirmed.MerchantOrderNo) != order.MerchantOrderNo || !confirmed.Paid:
+		item.Result, item.Detail = model.PaymentReconciliationCreditFailed, "签名查单未确认该订单已支付"
+		return nil
+	case confirmed.AmountFen != order.ChargeAmountFen || confirmed.Currency != order.ChargeCurrency:
+		item.Result = model.PaymentReconciliationAmountMismatch
+		item.Detail = fmt.Sprintf("签名查单金额 %d %s，本地实收金额 %d %s", confirmed.AmountFen, confirmed.Currency, order.ChargeAmountFen, order.ChargeCurrency)
+		return nil
+	case strings.TrimSpace(confirmed.ProviderTradeNo) != item.ProviderTradeNo:
+		item.Result, item.Detail = model.PaymentReconciliationTradeNoMismatch, "渠道账单交易号与签名查单交易号不一致"
+		return nil
+	}
+	paidAt := confirmed.PaidAt
+	if paidAt.IsZero() && item.ProviderPaidAt != nil {
+		paidAt = *item.ProviderPaidAt
+	}
+	if paidAt.IsZero() {
+		item.Result, item.Detail = model.PaymentReconciliationCreditFailed, "渠道账单和签名查单均缺少支付时间"
+		return nil
+	}
+	recovered, granted, err := repo.CompletePaymentOrder(order.ProviderID, order.MerchantOrderNo, repository.PaymentEvidence{
+		ProviderTradeNo: confirmed.ProviderTradeNo, ProviderStatus: confirmed.ProviderStatus,
+		AmountFen: confirmed.AmountFen, Currency: confirmed.Currency, PaidAt: paidAt,
+	})
+	if err != nil {
+		if errors.Is(err, repository.ErrPaymentOrderStateConflict) || errors.Is(err, repository.ErrPaymentEvidenceMismatch) ||
+			errors.Is(err, repository.ErrPaymentTradeNoConflict) || errors.Is(err, repository.ErrPaymentCreditOverflow) {
+			item.Result = model.PaymentReconciliationCreditFailed
+		}
+		item.Detail = "渠道确认已支付，但补发权益失败：" + safePaymentError(err)
+		return nil
+	}
+	if granted {
+		s.afterStorageOrderGranted(recovered)
+		item.Result, item.Detail = model.PaymentReconciliationRecovered, "已根据渠道账单自动补发订单权益"
+	} else {
+		item.Result = model.PaymentReconciliationMatched
+	}
+	s.grantReferralCommission(recovered)
+	item.Resolved = true
+	return nil
 }
 
 func (s *Service) failPaymentReconciliation(run *model.PaymentReconciliationRun, cause error) (*model.PaymentReconciliationRun, error) {
 	if run != nil {
-		_ = s.repo.FailPaymentReconciliation(run.ID, safePaymentReconciliationError(cause))
-		if latest, err := s.repo.PaymentReconciliationRun(run.ID); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		repo := s.repo.WithContext(ctx)
+		if err := repo.FinishPaymentReconciliation(run, safePaymentReconciliationError(cause)); err != nil {
+			cause = errors.Join(cause, err)
+		} else if latest, err := repo.PaymentReconciliationRun(run.ID); err == nil {
 			run = latest
 		}
 	}
@@ -333,35 +380,70 @@ func (s *Service) maybeRunDailyPaymentReconciliation(ctx context.Context) {
 	if now.Hour() < 10 || (now.Hour() == 10 && now.Minute() < 15) {
 		return
 	}
-	billDate := now.AddDate(0, 0, -1).Format("2006-01-02")
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, paymentBillLocation)
+	yesterday := today.AddDate(0, 0, -1)
 	for _, descriptor := range s.paymentRegistry.Descriptors() {
-		config, err := s.repo.LatestPaymentProviderConfig(descriptor.ID)
+		firstConfig, err := s.repo.WithContext(ctx).FirstPaymentProviderConfig(descriptor.ID)
 		if err != nil {
-			continue
-		}
-		// Disabling a channel stops new orders, but must not stop T+1
-		// reconciliation for payments created before it was disabled.
-		provider, ok := s.paymentRegistry.Get(descriptor.ID)
-		if !ok {
-			continue
-		}
-		values, err := s.decryptPaymentConfig(config)
-		if err != nil || provider.ValidateConfig(values) != nil {
-			continue
-		}
-		existing, err := s.repo.PaymentReconciliationRunByDate(descriptor.ID, billDate)
-		if err == nil {
-			if existing.Status == model.PaymentReconciliationCompleted || (existing.Status == model.PaymentReconciliationRunning && existing.UpdatedAt.After(time.Now().Add(-30*time.Minute))) || (existing.Status == model.PaymentReconciliationFailed && existing.UpdatedAt.After(time.Now().Add(-30*time.Minute))) {
-				continue
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				log.Printf("payment reconciliation config lookup failed: provider=%s error_type=%T", descriptor.ID, err)
 			}
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		}
-		providerContext, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		if _, err := s.runPaymentReconciliation(providerContext, nil, descriptor.ID, billDate); err != nil {
-			// The persisted run contains a safe error code. The worker retries
-			// failed T+1 runs after the cooldown above.
+		// Some other plugin providers have no bill API. Keep the existing daily scope for them.
+		oldest, from := yesterday, yesterday
+		if descriptor.ID == PaymentProviderAlipay {
+			oldest = today.AddDate(0, -3, 0)
+			from = oldest
+			configured := firstConfig.CreatedAt.In(paymentBillLocation)
+			configured = time.Date(configured.Year(), configured.Month(), configured.Day(), 0, 0, 0, 0, paymentBillLocation)
+			if configured.After(from) {
+				from = configured
+			}
 		}
-		cancel()
+		runs, err := s.repo.WithContext(ctx).PaymentReconciliationRunsBetween(descriptor.ID, oldest.Format(time.DateOnly), yesterday.Format(time.DateOnly))
+		if err != nil {
+			log.Printf("payment reconciliation schedule lookup failed: provider=%s error_type=%T", descriptor.ID, err)
+			continue
+		}
+		dates := paymentReconciliationDates(from, yesterday, now.Add(-30*time.Minute), runs)
+		for _, date := range dates {
+			run, err := s.runPaymentReconciliation(ctx, nil, descriptor.ID, date)
+			switch {
+			case err != nil && run != nil:
+				log.Printf("payment reconciliation incomplete: provider=%s bill_date=%s run_id=%s", descriptor.ID, date, run.ID)
+			case err != nil:
+				log.Printf("payment reconciliation start failed: provider=%s bill_date=%s error_type=%T", descriptor.ID, date, err)
+			case err == nil && run != nil && run.Status == model.PaymentReconciliationCompleted && run.ErrorItems > 0:
+				log.Printf("payment reconciliation discrepancies: provider=%s bill_date=%s run_id=%s items=%d", descriptor.ID, date, run.ID, run.ErrorItems)
+			}
+		}
 	}
+}
+
+func paymentReconciliationDates(from, yesterday, retryBefore time.Time, runs []model.PaymentReconciliationRun) []string {
+	byDate := make(map[string]model.PaymentReconciliationRun, len(runs))
+	yesterdayKey := yesterday.Format(time.DateOnly)
+	var retry model.PaymentReconciliationRun
+	for _, run := range runs {
+		byDate[run.BillDate] = run
+		if run.BillDate != yesterdayKey && run.Status != model.PaymentReconciliationCompleted && !run.UpdatedAt.After(retryBefore) &&
+			(retry.BillDate == "" || run.UpdatedAt.Before(retry.UpdatedAt) || (run.UpdatedAt.Equal(retry.UpdatedAt) && run.BillDate < retry.BillDate)) {
+			retry = run
+		}
+	}
+	dates := make([]string, 0, 3)
+	if run, ok := byDate[yesterdayKey]; !ok || (run.Status != model.PaymentReconciliationCompleted && !run.UpdatedAt.After(retryBefore)) {
+		dates = append(dates, yesterdayKey)
+	}
+	if retry.BillDate != "" {
+		dates = append(dates, retry.BillDate)
+	}
+	for day := from; day.Before(yesterday); day = day.AddDate(0, 0, 1) {
+		key := day.Format(time.DateOnly)
+		if _, exists := byDate[key]; !exists {
+			return append(dates, key)
+		}
+	}
+	return dates
 }

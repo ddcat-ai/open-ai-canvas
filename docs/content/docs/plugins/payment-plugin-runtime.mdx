@@ -46,6 +46,8 @@ Manifest 的支付贡献声明 `runtime.backend` 为 `rpc` 或 `wasm`，并通�
 | `verify_notification` | `Notification`，请求体通过 `bodyBase64` 传入 |
 | `download_trade_bill` | `BillRecord[]` |
 
+`BillRecord.InvalidReason` 可携带单条明细的解析失败原因，例如缺失交易号或实收金额无效。宿主保留这些行供管理员核对，只有能与本地订单匹配并经签名查单验证的交易可补发。整份账单缺少必需列时，插件返回失败。
+
 `create_order` 的 `Checkout.value` 随 `mode` 含义不同：`qr_code` 可以是待编码载荷（如微信支付 `weixin://...`），也可以是渠道已经画好的二维码图片 URL（如虎皮椒 `url_qrcode`，形如 `https://api.xunhupay.com/qrcode.png`）。钱包识别图片 URL 后直接展示，不会把图片地址再编码成新的二维码。`redirect` 由宿主包装成 `/api/payments/orders/:id/checkout` 跳转。扫码区固定白底深色码点，避免暗色主题反色后难扫。
 
 `create_order` 的请求中，`AmountFen` / `Currency` 是渠道实收金额与结算货币，`Method` 是用户选中的渠道内支付方式（可选字段，旧插件忽略即可）。
