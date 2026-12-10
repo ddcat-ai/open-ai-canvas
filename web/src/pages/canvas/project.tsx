@@ -3002,12 +3002,14 @@ function CanvasViewportPage() {
         },
         [deleteNodes, nodesRef],
     );
-    // 平台唯一的 Agent 面板挂在布局上；画布只发布自己的上下文。画布加载完成前不发布，避免以未保存画布绑定运行。
+    // 草稿也需要绑定 Agent 的发送目标，服务端确认的画布版本从 1 开始。
     const publishAgentCanvas = useGlobalAgentStore((state) => state.setCanvas);
+    const hasCloudRevision = (currentProject?.revision ?? 0) > 0;
     useEffect(() => {
         if (!projectLoaded || !projectId) return;
         publishAgentCanvas({
             canvasId: projectId,
+            hasCloudRevision,
             domainProjectId: currentProject?.projectId,
             canvasNodes: nodes,
             runningNodeId,
@@ -3026,6 +3028,7 @@ function CanvasViewportPage() {
     }, [
         projectLoaded,
         projectId,
+        hasCloudRevision,
         currentProject?.projectId,
         nodes,
         runningNodeId,
