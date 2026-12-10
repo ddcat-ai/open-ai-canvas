@@ -143,3 +143,21 @@ test("Kacang protocol selection uses the supplier ratio and reference contracts"
         assert.deepEqual(normalizeImageValue(image, { size: "bad", quality: "high", transparentBackground: "true", count: "4" }), { size: ratio, quality: "1k", transparentBackground: "false", count: "1" });
     }
 });
+
+test("HaryAI video protocols take the official presets of the same models", () => {
+    for (const [ours, official, model, alias] of [
+        ["haryai-happywan", "dashscope-happywan-video", "happywan", "happywan"],
+        ["haryai-video", "volcengine-ark-seedance-25", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628"],
+        ["haryai-video", "volcengine-ark-seedance-25", "doubao-seedance-2-5-flash-261115", "dreamina-seedance-2-5-flash-261115"],
+        ["haryai-video", "volcengine-ark-video", "doubao-seedance-2-0-260128", "dreamina-seedance-2-0-260128"],
+        ["haryai-video", "volcengine-ark-video", "doubao-seedance-2-0-mini-260615", "dreamina-seedance-2-0-mini-260615"],
+    ] as const) {
+        const expected = defaultModelCapabilityConfig(official, model).video;
+        assert.deepEqual(defaultModelCapabilityConfig(ours, model).video, expected);
+        assert.deepEqual(defaultModelCapabilityConfig(ours, alias).video, expected);
+    }
+    const happywan = defaultModelCapabilityConfig("haryai-happywan", "happywan").video!;
+    assert.equal(happywan.references.maxImages, 50);
+    assert.equal(happywan.references.maxVideos, 10);
+    assert.equal(happywan.duration.max, 45);
+});
