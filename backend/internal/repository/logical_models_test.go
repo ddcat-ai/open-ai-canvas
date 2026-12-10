@@ -16,7 +16,7 @@ func TestSwitchTaskLogicalRouteUpdatesCostWithoutChangingUnifiedSales(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Task{}, &model.BillingOrder{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}, &model.BillingOrder{}); err != nil {
 		t.Fatal(err)
 	}
 	task := model.Task{ID: "task", UserID: "user", Status: model.TaskStatusRunning, RouteID: "old-route"}
@@ -192,7 +192,7 @@ func TestCreateTaskRejectsArchivedLogicalModel(t *testing.T) {
 // 换线路后结算按新订单快照判断参考视频：数量、毫秒数、是否计费与公式用量必须随新单价一起写入。
 func TestSwitchTaskLogicalRouteCarriesReferenceVideoSnapshot(t *testing.T) {
 	repo, db := newRefundedBillingRecoveryRepository(t)
-	if err := db.AutoMigrate(&model.Task{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}); err != nil {
 		t.Fatal(err)
 	}
 	task := model.Task{ID: "reference-task", UserID: "user", Status: model.TaskStatusRunning, RouteID: "off-route", BillingOrderID: "reference-order"}

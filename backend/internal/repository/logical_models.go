@@ -290,6 +290,9 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		if updated.RowsAffected != 1 {
 			return ErrTaskStateConflict
 		}
+		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
+			return err
+		}
 		if billingOrderID == "" {
 			return nil
 		}

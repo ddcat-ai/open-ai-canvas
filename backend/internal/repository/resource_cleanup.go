@@ -26,7 +26,7 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var current []model.Resource
-		query := tx.Where("id IN ?", resourceIDs)
+		query := tx.Where("id IN ?", resourceIDs).Order("id")
 		if r.Dialect() == "postgres" {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
@@ -35,6 +35,9 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 		}
 		if len(current) != len(resources) {
 			return ErrResourceCleanupSetChanged
+		}
+		if err := New(tx).requireNoTaskResourceReferences(current); err != nil {
+			return err
 		}
 		// The service performs exact JSON parsing before entering this transaction.
 		// This conservative second check closes the common race where an Asset or
