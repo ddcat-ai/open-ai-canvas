@@ -134,6 +134,15 @@ export const zhCN = {
         },
     },
     auth: {
+        phone: {
+            bind: "绑定手机号",
+            change: "更换手机号",
+            unbound: "手机号尚未绑定",
+            saved: "手机号已验证并保存",
+            failed: "保存手机号失败",
+            cancel: "取消",
+            setPasswordFirst: "请先使用原登录方式重新验证身份，在上方设置密码后即可绑定手机。",
+        },
         wechat: {
             completeTitle: "完成微信注册",
             newAccount: "首次使用微信登录，请完成本站注册。已有账号请先登录，再在个人设置中绑定微信。",
@@ -153,7 +162,7 @@ export const zhCN = {
             loginTitle: "欢迎来到{{brand}}",
             registerTitle: "注册{{brand}}账号",
             recoveryTitle: "找回密码",
-            recoveryDescription: "验证账号邮箱后，设置一个新的登录密码。",
+            recoveryDescription: "验证已绑定的联系方式后，设置新的登录密码。",
             dialogLabel: "登录或注册",
             tagline: "AI 驱动的影视与短剧创作平台",
             features: {

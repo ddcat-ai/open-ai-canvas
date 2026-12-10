@@ -133,6 +133,15 @@ export const koKR: Messages = {
         },
     },
     auth: {
+        phone: {
+            bind: "휴대폰 번호 연결",
+            change: "휴대폰 번호 변경",
+            unbound: "연결된 번호 없음",
+            saved: "번호를 인증하고 저장했습니다",
+            failed: "번호를 저장할 수 없습니다",
+            cancel: "취소",
+            setPasswordFirst: "기존 로그인 방식으로 본인 인증을 한 뒤 위에서 비밀번호를 설정하세요.",
+        },
         wechat: {
             completeTitle: "WeChat 가입 완료",
             newAccount: "가입을 완료해 주세요. 기존 계정이 있다면 로그인 후 계정 설정에서 WeChat을 연결하세요.",
@@ -152,7 +161,7 @@ export const koKR: Messages = {
             loginTitle: "{{brand}}에 오신 것을 환영합니다",
             registerTitle: "{{brand}} 계정 만들기",
             recoveryTitle: "비밀번호 재설정",
-            recoveryDescription: "계정 이메일을 인증한 뒤 새 비밀번호를 설정하세요.",
+            recoveryDescription: "등록된 연락처를 인증한 뒤 새 비밀번호를 설정하세요.",
             dialogLabel: "로그인 또는 회원가입",
             tagline: "AI 기반 영상·숏드라마 제작 플랫폼",
             features: {

@@ -23,7 +23,7 @@ export type AuthFormProps = {
 };
 
 /** 服务端确认账号不存在后进入的补充注册步骤；accountKind 决定账号按用户名还是邮箱创建。 */
-type PendingRegistration = { accountKind: "username" | "email" };
+type PendingRegistration = { accountKind: "username" | "email"; direct?: boolean };
 
 /**
  * 登录注册一体表单：密码登录时账号不存在且允许注册，服务端返回 account_not_registered，
@@ -61,7 +61,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const showOIDC = Boolean(settings?.oidcEnabled && !pending);
     const showWechat = Boolean(settings?.wechatEnabled && !pending);
     const showAgreement = Boolean(settings && (pending || canRegister || showOIDC));
-    const verificationRequired = Boolean(settings && registrationVerificationRequired(settings));
+    const verificationRequired = Boolean(settings && (pending?.direct || registrationVerificationRequired(settings)));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
     const verificationUnavailable = Boolean(pending && verificationRequired && !registerMethod);
@@ -221,9 +221,9 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             {pending ? (
                 <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
                     <span>
-                        {t("auth.login.newAccount")}{" "}
+                        {t(pending.direct ? "auth.register.smsTab" : "auth.login.newAccount")}{" "}
                         <button type="button" className="auth-form-link is-strong" onClick={cancelRegistration} disabled={submitting}>
-                            {t("auth.login.changeAccount")}
+                            {t(pending.direct ? "auth.register.toLogin" : "auth.login.changeAccount")}
                         </button>
                     </span>
                 </AuthNotice>
@@ -261,11 +261,11 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                             value={username}
                             onChange={(event) => setUsername(event.target.value)}
                             aria-label={t("auth.login.account")}
-                            placeholder={t("auth.login.accountPlaceholder")}
+                            placeholder={t(pending?.direct ? "auth.register.usernamePlaceholder" : "auth.login.accountPlaceholder")}
                             autoComplete="username"
                             required
                             // 进入补充注册后账号锁定，改账号需要点「修改账号」回到登录。
-                            readOnly={Boolean(pending)}
+                            readOnly={Boolean(pending && !pending.direct)}
                         />
                         <Input.Password
                             size="large"
@@ -315,13 +315,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                 ) : null}
                                 {registerMethod ? <VerificationFields key={registerMethod} purpose="register" method={registerMethod} value={registerVerification} onChange={setRegisterVerification} disabled={submitting} captcha={captcha} /> : null}
                             </>
-                        ) : (
-                            <div className="auth-form-aside">
-                                <button type="button" className="auth-form-link" onClick={() => onViewChange("recovery")}>
-                                    {t("auth.login.forgot")}
-                                </button>
-                            </div>
-                        )}
+                        ) : null}
                     </>
                 ) : (
                     <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} captcha={captcha} />
@@ -341,6 +335,31 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (Boolean(pending) && !agreementAccepted) || captcha.blocked || captcha.busy}>
                 {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
+            {!pending && (
+                <div className="auth-form-aside flex flex-wrap gap-3">
+                    {canRegister && !settings?.firstUser && (settings?.smsRegistration || settings?.smsAndEmailRegistration) && (
+                        <button
+                            type="button"
+                            className="auth-form-link"
+                            disabled={submitting}
+                            onClick={() => {
+                                setUsername("");
+                                setPassword("");
+                                setEmail("");
+                                setConfirmPassword("");
+                                setRegisterVerification({ ...emptyVerification });
+                                setChosenRegisterMethod(settings?.smsAndEmailRegistration ? "sms_email" : "sms");
+                                setPending({ accountKind: "username", direct: true });
+                            }}
+                        >
+                            {t("auth.register.smsTab")}
+                        </button>
+                    )}
+                    <button type="button" className="auth-form-link" onClick={() => onViewChange("recovery")}>
+                        {t("auth.login.forgot")}
+                    </button>
+                </div>
+            )}
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
             {showLinuxDO || showOIDC || showWechat ? (
                 <>

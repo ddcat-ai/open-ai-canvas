@@ -133,6 +133,15 @@ export const frFR: Messages = {
         },
     },
     auth: {
+        phone: {
+            bind: "Associer un numéro",
+            change: "Changer de numéro",
+            unbound: "Aucun numéro associé",
+            saved: "Numéro vérifié et enregistré",
+            failed: "Impossible d’enregistrer le numéro",
+            cancel: "Annuler",
+            setPasswordFirst: "Confirmez votre identité avec votre moyen de connexion initial, puis définissez un mot de passe ci-dessus.",
+        },
         wechat: {
             completeTitle: "Terminer l’inscription WeChat",
             newAccount: "Terminez l’inscription. Si vous avez déjà un compte, connectez-vous puis associez WeChat dans les paramètres du compte.",
@@ -152,7 +161,7 @@ export const frFR: Messages = {
             loginTitle: "Bienvenue sur {{brand}}",
             registerTitle: "Créer votre compte {{brand}}",
             recoveryTitle: "Réinitialiser le mot de passe",
-            recoveryDescription: "Vérifiez l'e-mail du compte, puis définissez un nouveau mot de passe.",
+            recoveryDescription: "Vérifiez vos coordonnées associées, puis définissez un nouveau mot de passe.",
             dialogLabel: "Connexion ou inscription",
             tagline: "Le studio de création vidéo et de mini-séries propulsé par l'IA",
             features: {

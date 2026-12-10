@@ -4,13 +4,14 @@ import type { CaptchaProof } from "./captcha";
 
 export type VerificationPolicy = {
     smsLogin: boolean;
+    smsPasswordReset?: boolean;
     emailLogin: boolean;
     smsRegistration: boolean;
     emailRegistration: boolean;
     smsAndEmailRegistration: boolean;
 };
 export type VerificationMethod = "sms" | "email" | "sms_email";
-export type VerificationPurpose = "login" | "register" | "bind";
+export type VerificationPurpose = "login" | "register" | "bind" | "password_reset";
 export type VerificationDraft = { ticket: string; email: string; phone: string; emailCode: string; smsCode: string };
 export const emptyVerification: VerificationDraft = { ticket: "", email: "", phone: "", emailCode: "", smsCode: "" };
 export const methodLabels: Record<VerificationMethod, string> = { sms: "短信验证码", email: "邮件验证码", sms_email: "短信 + 邮箱双重验证" };

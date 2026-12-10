@@ -41,7 +41,7 @@ func (r *Repository) CreateAuthSessionForUser(expected *model.User, session *mod
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", expected.ID).Error; err != nil {
 			return err
 		}
-		if current.Status != model.UserStatusActive || current.PasswordHash != expected.PasswordHash || current.Email != expected.Email {
+		if current.Status != model.UserStatusActive || current.PasswordHash != expected.PasswordHash || current.Email != expected.Email || current.Phone != expected.Phone {
 			return ErrProfileAuthorization
 		}
 		if err := tx.Create(session).Error; err != nil {

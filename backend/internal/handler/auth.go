@@ -108,7 +108,11 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !available || !enforceRateLimit(c, "password-reset-ip:"+c.ClientIP(), policy.Request.LoginIPPerTenMinutes, 10*time.Minute) {
 			return
 		}
-		if !enforceRateLimit(c, "password-reset-account:"+passwordResetRateLimitSubject(req.Email), policy.Request.LoginAccountPerTenMinutes, 10*time.Minute) {
+		target := req.Email
+		if req.Phone != "" || req.Ticket != "" || req.SMSCode != "" {
+			target = "sms:" + strings.TrimPrefix(strings.TrimSpace(req.Phone), "+86")
+		}
+		if !enforceRateLimit(c, "password-reset-account:"+passwordResetRateLimitSubject(target), policy.Request.LoginAccountPerTenMinutes, 10*time.Minute) {
 			return
 		}
 		if err := svc.ResetPassword(req); err != nil {

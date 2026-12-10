@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"yingce/backend/internal/model"
 )
 
@@ -176,6 +177,13 @@ func (r *Repository) CreateUserWithEmailVerification(user *model.User, verificat
 
 func (r *Repository) ResetUserPasswordWithEmailVerification(userID string, email string, purpose string, verificationCodeID string, passwordHash string, usedAt time.Time) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockProfileUser(tx, userID); err != nil {
+			return err
+		}
+		var user model.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", userID).Error; err != nil {
+			return err
+		}
 		codeResult := tx.Model(&model.EmailVerificationCode{}).
 			Where("id = ? AND email = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?", verificationCodeID, email, purpose, usedAt).
 			Update("used_at", usedAt)
@@ -195,12 +203,7 @@ func (r *Repository) ResetUserPasswordWithEmailVerification(userID string, email
 		if userResult.RowsAffected != 1 {
 			return ErrEmailVerificationCodeInvalid
 		}
-		if err := tx.Delete(&model.AuthSession{}, "user_id = ?", userID).Error; err != nil {
-			return err
-		}
-		return tx.Model(&model.EmailVerificationCode{}).
-			Where("email = ? AND purpose = ? AND used_at IS NULL", email, purpose).
-			Update("used_at", usedAt).Error
+		return invalidatePasswordResetState(tx, userID, email, purpose, usedAt)
 	})
 }
 

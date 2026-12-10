@@ -1,4 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { VerificationFields } from "./verification-fields";
+import { emptyVerification } from "@/services/api/verification";
 import { App, Button, Input } from "antd";
 import { ArrowLeft, MailQuestion, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +12,72 @@ import { CaptchaCancelledError, useAuthCaptcha } from "./use-auth-captcha";
 
 type RecoveryStage = "request" | "reset";
 
-export function AuthRecoveryForm({ settings, onViewChange }: { settings: AuthSettings | null; onViewChange: (view: AuthView) => void }) {
+type RecoveryProps = { settings: AuthSettings | null; onViewChange: (view: AuthView) => void };
+
+export function AuthRecoveryForm(props: RecoveryProps) {
+    const { t } = useTranslation();
+    const [choice, setChoice] = useState<"sms" | "email">("sms");
+    const sms = props.settings?.smsPasswordReset;
+    const email = props.settings?.emailEnabled;
+    return (
+        <>
+            {sms && email && (
+                <div className="auth-form-aside flex gap-2" role="group" aria-label={t("auth.panel.recoveryTitle")}>
+                    {(["sms", "email"] as const).map((method) => (
+                        <Button key={method} type={choice === method ? "primary" : "default"} aria-pressed={choice === method} onClick={() => setChoice(method)}>
+                            {t(method === "sms" ? "auth.verification.smsCode" : "auth.verification.emailCode")}
+                        </Button>
+                    ))}
+                </div>
+            )}
+            {sms && (!email || choice === "sms") ? <SMSRecoveryForm {...props} /> : <EmailRecoveryForm {...props} />}
+        </>
+    );
+}
+
+function SMSRecoveryForm({ settings, onViewChange }: RecoveryProps) {
+    const { t } = useTranslation();
+    const { message } = App.useApp();
+    const captcha = useAuthCaptcha(settings?.captcha, "sms-password-recovery");
+    const [draft, setDraft] = useState({ ...emptyVerification });
+    const [password, setPassword] = useState("");
+    const [confirm, setConfirm] = useState("");
+    const [busy, setBusy] = useState(false);
+    const submit = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (!draft.ticket || busy) return;
+        if (password !== confirm) {
+            message.error(t("auth.recovery.mismatch"));
+            return;
+        }
+        setBusy(true);
+        try {
+            await resetPassword({ phone: draft.phone, ticket: draft.ticket, smsCode: draft.smsCode, password });
+            message.success(t("auth.recovery.success"));
+            onViewChange("login");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : t("auth.recovery.failed"));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <form className="auth-form" onSubmit={submit}>
+            <VerificationFields method="sms" purpose="password_reset" value={draft} onChange={setDraft} disabled={busy} captcha={captcha} />
+            {captcha.widget}
+            <Input.Password size="large" required minLength={8} autoComplete="new-password" aria-label={t("auth.recovery.newPassword")} placeholder={t("auth.recovery.passwordPlaceholder")} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input.Password size="large" required autoComplete="new-password" aria-label={t("auth.recovery.confirmPassword")} placeholder={t("auth.recovery.confirmPlaceholder")} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <Button type="primary" htmlType="submit" size="large" loading={busy} disabled={!draft.ticket || draft.smsCode.length !== 6}>
+                {t("auth.recovery.submit")}
+            </Button>
+            <button type="button" className="auth-form-link" onClick={() => onViewChange("login")}>
+                {t("auth.recovery.back")}
+            </button>
+        </form>
+    );
+}
+
+function EmailRecoveryForm({ settings, onViewChange }: RecoveryProps) {
     const { message } = App.useApp();
     const { t } = useTranslation();
     const [stage, setStage] = useState<RecoveryStage>("request");

@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/base/switch";
 import { useUserStore } from "@/stores/use-user-store";
 import { profileAvatarError, profilePasswordError, profileReauthReady, profileSecondsRemaining } from "./profile-validation";
 import "./profile-pane.css";
+import { ProfilePhone } from "./profile-phone";
 
 type PasswordFields = { currentPassword: string; newPassword: string; confirmPassword: string };
 type EmailFields = { currentPassword: string; email: string; emailCode: string };
@@ -447,6 +448,16 @@ export function ProfilePane() {
                             </Form>
                         </section>
 
+                        <ProfilePhone
+                            key={profile.user.id}
+                            profile={profile}
+                            onSaved={(user) => {
+                                if (useUserStore.getState().user?.id !== user.id) return;
+                                useUserStore.getState().setUser(user);
+                                queryClient.setQueryData<UserProfile>(queryKey, (old) => (old ? { ...old, user } : old));
+                                void profileQuery.refetch();
+                            }}
+                        />
                         <section className="profile-security-card" aria-labelledby="profile-email-title">
                             <div className="profile-card-heading">
                                 <span className="profile-card-icon">
