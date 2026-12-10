@@ -224,7 +224,7 @@ export function closeAdminPaymentOrder(id: string) {
 
 export type PaymentReconciliationStatus = "running" | "completed" | "failed";
 
-export type PaymentReconciliationResult = "matched" | "recovered" | "local_order_not_found" | "provider_record_missing" | "amount_mismatch" | "trade_no_mismatch" | "credit_failed";
+export type PaymentReconciliationResult = "unchecked" | "invalid_bill_record" | "matched" | "recovered" | "local_order_not_found" | "provider_record_missing" | "amount_mismatch" | "trade_no_mismatch" | "credit_failed";
 
 export type PaymentReconciliationRun = {
     id: string;
@@ -232,6 +232,7 @@ export type PaymentReconciliationRun = {
     configId: string;
     billDate: string;
     status: PaymentReconciliationStatus;
+    billImportedAt?: string;
     totalItems: number;
     matchItems: number;
     recoveredItems: number;
