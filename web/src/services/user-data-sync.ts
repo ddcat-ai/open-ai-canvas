@@ -1650,11 +1650,13 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
     repairMissingCanvasAssets(changedProjectIds, incrementalSession);
     const currentProjects = useCanvasStore.getState().projects;
     const currentAssets = useAssetStore.getState().assets;
-    const dirtyProjects = currentProjects.filter((project) => {
-        const dirty = !remoteDeletedProjects.has(project.id) && (pendingCanvasMutations.has(project.id) || !sameCanvasContent(acknowledgedProjects.get(project.id), project));
-        const selected = selectedProjectIds === undefined || selectedProjectIds.has(project.id);
-        return selected && dirty;
-    });
+    const dirtyProjects = currentProjects
+        .filter((project) => {
+            const dirty = !remoteDeletedProjects.has(project.id) && (pendingCanvasMutations.has(project.id) || !sameCanvasContent(acknowledgedProjects.get(project.id), project));
+            const selected = selectedProjectIds === undefined || selectedProjectIds.has(project.id);
+            return selected && dirty;
+        })
+        .map((source) => ({ source, editVersions: canvasEditLeases.versions(source.id) }));
     const canvasAssetIds = selectedProjectIds?.size ? new Set(currentProjects.filter((project) => selectedProjectIds.has(project.id)).flatMap((project) => [...collectAssetIds(project)])) : undefined;
     const dirtyAssets = currentAssets.filter((asset) => {
         const dirty = !sameEntitySnapshot(acknowledgedAssets.get(asset.id), asset);
@@ -1694,7 +1696,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
         }
     }
     const errors: unknown[] = dirtyProjects.length ? [] : [...failedAssets.values()];
-    for (const source of dirtyProjects) {
+    for (const { source, editVersions } of dirtyProjects) {
         const keysToUpload = collectLocalMediaKeys(source);
         const total = keysToUpload.length;
         useSyncProgressStore.getState().setProjectProgress(source.id, {
@@ -1722,12 +1724,12 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
             }
             let current = useCanvasStore.getState().openProject(source.id);
             if (!current) throw new Error("画布已关闭，停止提交操作");
-            const staged = pendingCanvasMutations.get(source.id);
-            if (staged?.rebaseSource && staged.localPrepared?.remoteContentHash && current.remoteContentHash !== staged.localPrepared.remoteContentHash) {
+            const pendingJournal = pendingCanvasMutations.get(source.id);
+            if (pendingJournal?.rebaseSource && pendingJournal.localPrepared?.remoteContentHash && current.remoteContentHash !== pendingJournal.localPrepared.remoteContentHash) {
                 // The replacement journal commits before the projected cache.
                 // A reload in that gap still has the pre-merge draft. Reapply
                 // its staged projection once, preserving later local input.
-                const projected = rebaseCanvasLocalEdits(staged.rebaseSource, staged.localPrepared, current);
+                const projected = rebaseCanvasLocalEdits(pendingJournal.rebaseSource, pendingJournal.localPrepared, current);
                 for (const listener of agentCanvasListeners) listener(projected, current, "sync");
                 useCanvasStore.setState((state) => ({ projects: state.projects.map((item) => (item.id === source.id ? projected : item)) }));
                 await flushCanvasStorePersistence();
@@ -1736,14 +1738,14 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                 if (!current) throw new Error("画布已关闭，停止提交操作");
             }
             const base = acknowledgedProjects.get(source.id);
-            const editVersions = canvasEditLeases.versions(source.id);
-            const prepared = await ensureRemoteResourceReferences(current, uploaded, onMediaUploaded);
+            // 新请求与素材同步使用同一份本地快照；上传期间加入的媒体随下一批提交。
+            const localSnapshot = pendingJournal ? current : source;
+            const prepared = await ensureRemoteResourceReferences(localSnapshot, uploaded, onMediaUploaded);
             requireCurrentSession();
-            const pendingJournal = pendingCanvasMutations.get(source.id);
             let acknowledgedEditVersions = editVersions;
             // Compare live edits with the local snapshot used to prepare the request.
             // Its CDN/blob URLs can differ from the normalized resource payload.
-            let preparedForMutation = current;
+            let preparedForMutation = localSnapshot;
             let savedRevision: number | undefined;
             let remoteSnapshot: CanvasProject | undefined;
             if (pendingJournal) {
@@ -1780,7 +1782,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                 if (!operations.length) {
                     // No cloud write is needed, but local persistence and progress
                     // still need the same completion path as a submitted mutation.
-                    remoteSnapshot = { ...prepared, revision: current.revision };
+                    remoteSnapshot = { ...prepared, revision: localSnapshot.revision };
                 } else {
                     const request: CanvasOperationsRequest = {
                         mutationId: newCanvasMutationId(),
@@ -1792,7 +1794,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                         request.editProofs = await canvasEditLeases.proofs(source.id, ids);
                     }
                     requireCurrentSession();
-                    const entry: PendingCanvasMutation = { projectId: source.id, request, baseline: base, prepared, localPrepared: current, editVersions, editSession: canvasEditLeases.session(), createdAt: new Date().toISOString() };
+                    const entry: PendingCanvasMutation = { projectId: source.id, request, baseline: base, prepared, localPrepared: localSnapshot, editVersions, editSession: canvasEditLeases.session(), createdAt: new Date().toISOString() };
                     pendingCanvasMutations.set(source.id, entry);
                     await persistPendingCanvasMutationJournal();
                     requireCurrentSession();
