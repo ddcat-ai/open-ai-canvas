@@ -81,6 +81,24 @@ describe("canvas asset picker", () => {
     test("rejects stale selections instead of silently dropping them", () => {
         expect(() => assetPickerItemsToInsertPayloads(["missing"], [])).toThrow("所选素材已不存在");
     });
+
+    test("imported external image inserts by URL instead of uploading a new resource", () => {
+        const imported: ImageAsset = {
+            id: "imported-1",
+            kind: "image",
+            title: "导入图",
+            coverUrl: "",
+            tags: [],
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            data: { dataUrl: "https://cdn.example.com/imported.jpeg", width: 1344, height: 756, bytes: 308592, mimeType: "image/jpeg" },
+        };
+        const items: AssetLibraryPickerItem[] = [{ id: imported.id, title: imported.title, category: "material", kindLabel: "图片", asset: imported }];
+
+        expect(assetPickerItemsToInsertPayloads([imported.id], items)).toEqual([
+            { kind: "image", dataUrl: "", url: "https://cdn.example.com/imported.jpeg", storageKey: undefined, title: "导入图", width: 1344, height: 756, bytes: 308592, mimeType: "image/jpeg", assetId: "imported-1" },
+        ]);
+    });
 });
 
 describe("asset picker media kind", () => {
