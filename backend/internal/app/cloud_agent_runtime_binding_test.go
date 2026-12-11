@@ -247,6 +247,105 @@ func TestAgentRuntimeBindingUnnamedRunFollowsDefaultRuntime(t *testing.T) {
 	})
 }
 
+// TestAgentRuntimeBindingUnnamedRunFallsBackToUsableRuntime 断言自动回落：默认执行体被
+// 显式停用但另有可用执行体时，不点名的 run 按候选清单的确定性顺序落到它身上，渠道与模型
+// 由它的配置决定（与点名 run 同一条绑定路径）；回落目标绑不下的任务级模型被拒并给可读原因。
+func TestAgentRuntimeBindingUnnamedRunFallsBackToUsableRuntime(t *testing.T) {
+	t.Run("回落到唯一可用执行体，渠道与模型由它的配置决定", func(t *testing.T) {
+		svc, db := newAgentRuntimeTestService(t)
+		seedAgentRuntimeBindingChannel(t, db, "CHANNEL_000001", "glm-5", "qwen-3")
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: runtime.DefaultRuntime(), Enabled: false,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: "dramagon", Enabled: true, ChannelID: "CHANNEL_000001", DefaultModelKey: "glm-5",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		req := CloudAgentRequest{ChannelID: "CHANNEL_000002", ChannelModelKey: "qwen-3", Model: "qwen-3"}
+		req.RunConfig = &CloudAgentRunConfig{}
+		if err := svc.applyAgentRuntimeBinding(&req); err != nil {
+			t.Fatalf("自动回落不该报错：%v", err)
+		}
+		if req.ChannelID != "CHANNEL_000001" || req.ChannelModelKey != "glm-5" || req.Model != "glm-5" {
+			t.Fatalf("回落后的渠道与模型应完全由可用执行体的配置决定：%+v", req)
+		}
+	})
+
+	t.Run("多个可用执行体时按候选清单顺序取第一个（内置在前）", func(t *testing.T) {
+		svc, db := newAgentRuntimeTestService(t)
+		seedAgentRuntimeBindingChannel(t, db, "CHANNEL_000001", "glm-5")
+		seedAgentRuntimeBindingChannel(t, db, "CHANNEL_000002", "qwen-3")
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: runtime.DefaultRuntime(), Enabled: false,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		// dsh 按 key 升序排在 dramagon 前面吗？不——候选清单内置执行体在前、CLI 在后，
+		// 所以内置的 dramagon 先于 CLI 的 dsh；这里故意先插入 dsh 的配置也不能改变顺序。
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: "dsh", Enabled: true, ChannelID: "CHANNEL_000002", DefaultModelKey: "qwen-3",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: "dramagon", Enabled: true, ChannelID: "CHANNEL_000001", DefaultModelKey: "glm-5",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		req := CloudAgentRequest{RunConfig: &CloudAgentRunConfig{}}
+		if err := svc.applyAgentRuntimeBinding(&req); err != nil {
+			t.Fatalf("自动回落不该报错：%v", err)
+		}
+		if req.ChannelID != "CHANNEL_000001" || req.Model != "glm-5" {
+			t.Fatalf("回落应按候选清单顺序取内置的 dramagon：%+v", req)
+		}
+	})
+
+	t.Run("回落目标的渠道装不下任务级模型时拒绝且原因可读", func(t *testing.T) {
+		svc, db := newAgentRuntimeTestService(t)
+		seedAgentRuntimeBindingChannel(t, db, "CHANNEL_000001", "glm-5")
+		seedAgentRuntimeBindingChannel(t, db, "CHANNEL_000002", "qwen-3")
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: runtime.DefaultRuntime(), Enabled: false,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: "dramagon", Enabled: true, ChannelID: "CHANNEL_000001", DefaultModelKey: "glm-5",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		req := CloudAgentRequest{}
+		req.RunConfig = &CloudAgentRunConfig{Model: "CHANNEL_000002::qwen-3"}
+		err := svc.applyAgentRuntimeBinding(&req)
+		if err == nil || !strings.Contains(err.Error(), "绑定的是渠道") {
+			t.Fatalf("任务级模型不属于回落目标渠道必须被拒绝且原因可读：%v", err)
+		}
+	})
+
+	t.Run("默认停用且另一执行体启用了但没绑定渠道：仍拒绝且不再有可用目标", func(t *testing.T) {
+		svc, db := newAgentRuntimeTestService(t)
+		seedAgentRuntimeBindingChannel(t, db, "CHANNEL_000001", "glm-5")
+		if err := db.Create(&model.AgentRuntimeConfig{
+			AgentKey: runtime.DefaultRuntime(), Enabled: false,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&model.AgentRuntimeConfig{AgentKey: "dramagon", Enabled: true}).Error; err != nil {
+			t.Fatal(err)
+		}
+		req := CloudAgentRequest{ChannelID: "CHANNEL_000001", ChannelModelKey: "glm-5"}
+		req.RunConfig = &CloudAgentRunConfig{}
+		err := svc.applyAgentRuntimeBinding(&req)
+		if err == nil || !strings.Contains(err.Error(), "没有其他可用的执行体") {
+			t.Fatalf("启用了但绑定不齐的执行体不算可用，必须拒绝且原因可读：%v", err)
+		}
+	})
+}
+
 // TestAgentRuntimeBindingNormalizesTaskModel 断言任务级模型的编码形态被归一成裸模型键：
 // 运行时按裸模型键匹配模型标识，编码形态会直接被运行时的模型标识校验拒掉。
 func TestAgentRuntimeBindingNormalizesTaskModel(t *testing.T) {

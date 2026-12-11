@@ -43,15 +43,28 @@ func agentLauncherAvailable(configs []model.AgentRuntimeConfig) bool {
 	if config, configured := byKey[runtime.DefaultRuntime()]; !configured || config.Enabled {
 		return true
 	}
+	_, _, usable := firstUsableAgentRuntime(configs)
+	return usable
+}
+
+// firstUsableAgentRuntime 按候选清单的确定性顺序（内置执行体在前、CLI 在后、组内按 key
+// 升序，即 ListRuntimeDescriptors 的排序）找第一个「已接入生产路径 + 已启用 + 绑定渠道
+// 与默认模型」的执行体。挂件投影与不点名 run 的自动回落共用这一个判定：管理员看管理台
+// 清单（同一份候选顺序）就能预知入口为什么可见、回落会落在谁身上。
+func firstUsableAgentRuntime(configs []model.AgentRuntimeConfig) (string, *model.AgentRuntimeConfig, bool) {
+	byKey := make(map[string]model.AgentRuntimeConfig, len(configs))
+	for _, config := range configs {
+		byKey[config.AgentKey] = config
+	}
 	for _, descriptor := range runtime.ListRuntimeDescriptors() {
 		if descriptor.Integration != runtime.RuntimeIntegrationReady {
 			continue
 		}
 		if config, configured := byKey[descriptor.Key]; configured && runtimeConfigBound(&config) {
-			return true
+			return descriptor.Key, &config, true
 		}
 	}
-	return false
+	return "", nil, false
 }
 
 // runtimeConfigBound 报告一份执行体配置是否「已启用且绑定了渠道与默认模型」——
