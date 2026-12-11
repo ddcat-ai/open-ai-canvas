@@ -19,6 +19,8 @@ func storyboardHandleGuidanceDocument(t *testing.T) map[string]any {
 }
 
 func TestAgentStoryboardHandleErrorsIdentifyTheWrongField(t *testing.T) {
+	// 工具纠偏耗尽那条终态路径要写验收结论，收口成方法后这里要拿得到 service 句柄。
+	s, _, _, _ := creationTestService(t)
 	for _, tc := range []struct{ name, from, to, fromHandle, toHandle, field, issue, guidance string }{
 		{"asset source handle", "asset", "script", "row:r1", "", "fromHandleId", "invalid_node_handle", "省略 fromHandleId"},
 		{"output target handle", "script", "output", "", "row:r1", "toHandleId", "invalid_node_handle", "分镜来源的 fromHandleId"},
@@ -40,7 +42,7 @@ func TestAgentStoryboardHandleErrorsIdentifyTheWrongField(t *testing.T) {
 			call := cloudAgentCall{ID: "bad-handle"}
 			call.Function.Name = "canvas_apply_ops"
 			state := cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "auto", ContextScope: []string{"canvas"}}, Calls: []cloudAgentCall{call}}
-			cloudAgentRecordToolResult(&model.CloudAgentExecution{ID: "run"}, &state, call, nil, err)
+			s.cloudAgentRecordToolResult(&model.CloudAgentExecution{ID: "run"}, &state, call, nil, err)
 			result := state.Events[0].Payload["result"].(map[string]any)
 			if result["field"] != "ops[0]."+tc.field || !strings.Contains(stringValue(result["guidance"]), "本次连线未执行") {
 				t.Fatal("tool receipt lost actionable feedback")

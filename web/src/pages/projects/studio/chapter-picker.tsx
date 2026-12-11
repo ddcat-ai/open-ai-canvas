@@ -5,7 +5,7 @@ import { AlertTriangle, X } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { DEFAULT_SELECTED_CHAPTERS, groupChapterEpisodes } from "@/lib/drama/chapter-selection";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS } from "@/lib/drama/novel-parse";
 import { getDramaChapter, listDramaChapters, produceDramaChapters } from "@/services/api/drama";
 

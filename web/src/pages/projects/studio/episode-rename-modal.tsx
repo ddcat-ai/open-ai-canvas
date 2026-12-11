@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Input } from "antd";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { renameDramaEpisode, type DramaEpisodeRow } from "@/services/api/drama";
 
 export function EpisodeRenameModal({ projectId, episode, onClose }: { projectId: string; episode: DramaEpisodeRow; onClose: () => void }) {

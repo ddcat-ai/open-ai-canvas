@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import type { ArkPortraitOverview } from "@/services/api/ark-portraits";
+import type { ArkPortraitOverview } from "@/lib/workspace-ark";
 import { loadAssetsForUse } from "@/services/user-data-sync";
 import { useAssetStore } from "@/stores/use-asset-store";
 

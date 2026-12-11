@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"yingce/backend/internal/agent/dramagon/console"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -237,11 +238,12 @@ func cloudAgentDropInterjections(runID, reason string, state *cloudAgentRuntime)
 }
 
 // cloudAgentStepBudgetExhausted 当前是否还开得起下一次模型调用（与 advanceCloudAgent 里
-// 步数上限那道闸同一判据：0 表示不限）。
+// 步数上限那道闸同一判据：0 表示不限）。判超算术在 console/budget.go 承载，与准入归一化
+// 同源，两边口径不会漂移。
 func cloudAgentStepBudgetExhausted(state *cloudAgentRuntime) bool {
 	if state == nil {
 		return true
 	}
 	limit := cloudAgentStepLimit(state.Request)
-	return limit > 0 && state.Step >= limit
+	return console.StepsExhausted(state.Step, limit)
 }

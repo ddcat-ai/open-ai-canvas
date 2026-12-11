@@ -98,7 +98,7 @@ if (!response.ok) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	err = Run(ctx, endpoint, token, "127.0.0.1", agentruntime.ProcessRequest{
-		Model: map[string]any{"id": "m"},
+		Model: json.RawMessage(`{"id":"m"}`),
 	}, agentruntime.Bridge{
 		Model: func(context.Context, map[string]json.RawMessage) (any, error) {
 			return map[string]any{"ok": true}, nil

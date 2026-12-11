@@ -5,7 +5,7 @@ import { apiClient, ApiError } from "../src/services/api/request";
 import { createPersonalAssetPublication } from "../src/services/team-asset-publication";
 import { transferTeamCredits } from "../src/services/api/teams";
 import { workspacePath, workspaceApiPath } from "../src/lib/workspace-routes";
-import { parseTeamCreditAmount, teamKeys } from "../src/lib/team-query-keys";
+import { parseTeamCreditAmount, teamKeys } from "../src/lib/space-contract";
 import { setActiveUserScope } from "../src/lib/user-scope";
 
 const originalAdapter = apiClient.defaults.adapter;

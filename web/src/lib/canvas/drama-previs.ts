@@ -2,17 +2,11 @@ import { nanoid } from "nanoid";
 
 import { dramaSegmentPrompt } from "@/lib/canvas/drama-canvas-projection";
 import { createPrevisSceneFromTemplate } from "@/lib/canvas/previs/previs-templates";
-import type { DramaEpisode, DramaSegment, DramaShot } from "@/services/api/drama";
+import type { DramaPrevisRequest } from "@/lib/canvas/canvas-short-drama-contract";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { PrevisAspectRatio, PrevisScene, PrevisShotSize } from "@/types/previs";
 
-export type DramaPrevisRequest = {
-    episode: Pick<DramaEpisode, "id" | "projectId" | "number">;
-    segment: DramaSegment;
-    shots: DramaShot[];
-    aspectRatio: string;
-    sourceNodeId: string;
-};
+export type { DramaPrevisRequest } from "@/lib/canvas/canvas-short-drama-contract";
 
 const ASPECT_RATIOS: ReadonlySet<string> = new Set(["auto", "2.39:1", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]);
 const SHOT_SIZES: Record<string, PrevisShotSize> = {

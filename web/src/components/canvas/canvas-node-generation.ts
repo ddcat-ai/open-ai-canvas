@@ -19,7 +19,7 @@ import { canvasVideoFrameIssue, canvasVideoReferenceMode, videoMediaMentionIssue
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import type { ModelReferenceLimits } from "@/lib/model-selection";
 import type { Asset } from "@/stores/use-asset-store";
-import { arkAssetMatchesImage } from "@/lib/ark-assets";
+import { arkAssetMatchesImage } from "@/lib/asset-certification";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { loadOfficialCharacterForGeneration } from "@/lib/canvas/official-character-generation";
 import { applyCharacterOutfitDefinition, resolveActiveCharacterOutfit } from "@/components/canvas/character-outfits";

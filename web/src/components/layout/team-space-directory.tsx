@@ -5,14 +5,21 @@ import { ArrowUpRight, Building2, Check, Layers2, Plus, Search, UserRound, Users
 import { Link, useLocation, useNavigate } from "react-router";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
-import { teamCredits, teamIdFromPath, teamKeys } from "@/lib/team-query-keys";
+import { teamCredits, teamKeys } from "@/lib/space-contract";
+import { teamIdFromPath } from "@/lib/workspace-routes";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { listTeams, type SpaceCreditOverview, type TeamSpaceCredit } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
 import "./team-spaces.css";
 
 const DIRECTORY_EVENT = "teams:open-space-directory";
-export const openSpaceDirectory = () => window.dispatchEvent(new Event(DIRECTORY_EVENT));
+// 核心侧按部署档位闸动态加载本模块，宿主组件可能比触发方晚挂载。
+// 先记一次待打开请求，宿主挂载时补上这次请求，避免第一次点击落空。
+let pendingOpen = false;
+export const openSpaceDirectory = () => {
+    pendingOpen = true;
+    window.dispatchEvent(new Event(DIRECTORY_EVENT));
+};
 
 type SpaceRow = { id: string; name: string; parentId?: string; parentName?: string; role?: TeamSpaceCredit["role"]; availableMicrocredits?: number; poolAvailableMicrocredits?: number };
 
@@ -75,7 +82,7 @@ function SpaceRows({ spaces, personalBalance, filter = "", activeId, onChoose }:
 export function TeamSpaceDirectoryHost({ userId }: { userId: string }) {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const overview = useSpaceCreditOverview();
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(() => pendingOpen);
     const [search, setSearch] = useState("");
     const searchRef = useRef<InputRef>(null);
     const { pathname } = useLocation();
@@ -83,6 +90,7 @@ export function TeamSpaceDirectoryHost({ userId }: { userId: string }) {
     const client = useQueryClient();
     const list = useQuery({ queryKey: teamKeys.list(userId), queryFn: ({ signal }) => listTeams(signal), enabled: open && !creditsEnabled, staleTime: 15_000 });
     useEffect(() => {
+        pendingOpen = false;
         const show = () => {
             setSearch("");
             setOpen(true);

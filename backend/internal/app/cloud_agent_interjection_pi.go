@@ -171,6 +171,8 @@ func (s *Service) settleCloudAgentPiFinalAnswer(userID, runID string) {
 			}
 			cloudAgentDropInterjections(runID, "本轮已达到模型调用上限", &state)
 			current.Status = "completed"
+			// 收尾路径同样过 policy：结论以事件写回，形态与完成 / 失败两处一致。
+			s.cloudAgentRecordVerdict(runID, &state, true, "")
 			state.event(runID, "run_completed", map[string]any{"text": "Agent 已完成", "timestamp": time.Now().Unix()})
 			return cloudAgentSave(current, &state)
 		})

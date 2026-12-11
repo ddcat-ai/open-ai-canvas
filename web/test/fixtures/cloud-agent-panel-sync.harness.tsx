@@ -38,6 +38,7 @@ const skillsApi = await import("@/services/api/skills");
 const { setActiveUserScope } = await import("@/lib/user-scope");
 const { defaultModelCapabilityConfig } = await import("@/lib/model-capabilities");
 const { useUserStore } = await import("@/stores/use-user-store");
+const { defaultWidgetAvailability } = await import("@/lib/widget-registry");
 const { useGlobalAgentStore } = await import("@/stores/use-global-agent-store");
 const { workspaceAgentPage } = await import("@/lib/agent-page-context");
 const { DEFAULT_CANVAS_APPEARANCE } = await import("@/lib/canvas/agent-appearance");
@@ -80,6 +81,9 @@ mock.module("motion/react", () => ({ AnimatePresence: ({ children }: any) => chi
 mock.module("antd", () => ({
     App: { useApp: () => ({ message: { info: silent, error: silent, warning: silent, success: silent } }) },
     Dropdown: ({ children }: any) => children,
+    // Popover 被面板的「任务运行配置」浮层用到；桩里少了它,链接期就会报
+    // 「Export named 'Popover' not found」——桩必须覆盖模块实际用到的导出。
+    Popover: ({ children }: any) => children,
     Button: ({ children, loading: _loading, icon, size: _size, ...props }: any) => (
         <button {...props}>
             {icon}
@@ -207,7 +211,8 @@ mock.module("@/components/canvas/canvas-cloud-agent-chat-ui", () => ({
     AgentSceneCapsules: () => null,
 }));
 mock.module("@/components/canvas/canvas-cloud-agent-panel-parts", () => ({
-    AgentLauncher: () => null,
+    // 挂件渲染成可断言的标记：入口收起时它不该出现在树上。
+    AgentLauncher: () => <div data-testid="agent-launcher" />,
     AgentContextRing: () => null,
     ComposerControls: (props: any) => {
         controls = props;
@@ -231,6 +236,7 @@ mock.module("@/components/canvas/canvas-cloud-agent-panel-parts", () => ({
         historyUI = props;
         return <div>历史</div>;
     },
+    AgentTeamBoard: () => null,
 }));
 mock.module("@/components/canvas/canvas-agent-skill-library-modal", () => ({ CanvasAgentSkillLibraryModal: () => null }));
 mock.module("@/components/skills/skill-recommendations-modal", () => ({ SkillRecommendationsModal: () => null }));
@@ -305,6 +311,8 @@ async function mount(
     refreshRequests.length = 0;
     setActiveUserScope("sync-user");
     useUserStore.setState({ hydrated: true, user: { id: "sync-user", username: "test", displayName: "test", role: "user", status: "active" } });
+    // 挂件显隐是跨用例持久的 store 状态：每次挂载都从默认投影起步，别把上一条的收起带进来。
+    useUserStore.getState().setFeatures(undefined, defaultWidgetAvailability);
     configureModels(false);
     useGlobalAgentStore.setState({
         open: true,
@@ -1295,5 +1303,71 @@ test("手动重新打开当前云端历史时同步水位，旧 SSE 缓冲不会
         expect(generated).toBe(0);
     } finally {
         await mounted.close();
+    }
+});
+
+test("Agent 入口被收起后挂件与面板一起收起，别的路径叫开也当场收起", async () => {
+    const mounted = await mount(chat("local", null), []);
+    const launcher = () => mounted.host.querySelector('[data-testid="agent-launcher"]');
+    const panel = () => mounted.host.querySelector(".canvas-agent-panel");
+    try {
+        expect(launcher()).not.toBeNull();
+        expect(panel()).not.toBeNull();
+
+        await act(async () => useUserStore.getState().setFeatures(undefined, { "agent-launcher": false }));
+        expect(launcher()).toBeNull();
+        expect(panel()).toBeNull();
+        expect(useGlobalAgentStore.getState().open).toBe(false);
+
+        // 快捷键、页面里的「问 Agent」都走同一个 openAgent：入口已收起时面板不能被重新打开。
+        await act(async () => {
+            useGlobalAgentStore.getState().openAgent();
+            await settle();
+        });
+        expect(panel()).toBeNull();
+        expect(useGlobalAgentStore.getState().open).toBe(false);
+
+        await act(async () => useUserStore.getState().setFeatures(undefined, { "agent-launcher": true }));
+        expect(launcher()).not.toBeNull();
+        await act(async () => {
+            useGlobalAgentStore.getState().openAgent();
+            await settle();
+        });
+        expect(panel()).not.toBeNull();
+    } finally {
+        await mounted.close();
+        useUserStore.getState().setFeatures(undefined, defaultWidgetAvailability);
+    }
+});
+
+test("Agent 入口被收起时，待审批的轮次仍留在面板里，跑完才收起", async () => {
+    const waiting = makeRun("desktop", "waiting_approval");
+    waiting.approval = { approvalId: "approval-two", call: { id: "call", function: { name: "generate_media", arguments: "{}" } } };
+    const mounted = await mount(chat("new-phone", null), [chat("server", waiting)]);
+    const launcher = () => mounted.host.querySelector('[data-testid="agent-launcher"]');
+    const panel = () => mounted.host.querySelector(".canvas-agent-panel");
+    try {
+        expect(conversationUI.approval.approvalId).toBe("approval-two");
+        await act(async () => useUserStore.getState().setFeatures(undefined, { "agent-launcher": false }));
+        // 收起入口不该让人看不到正在跑的东西：挂件与面板都留着。
+        expect(launcher()).not.toBeNull();
+        expect(panel()).not.toBeNull();
+        expect(useGlobalAgentStore.getState().open).toBe(true);
+
+        const observation = subscriptions.at(-1)!;
+        await act(async () => {
+            observation.event({ eventId: "decision", runId: "desktop", seq: 5, type: "approval_decided", payload: { approvalId: "approval-two", decision: "approve" }, createdAt: waiting.updatedAt });
+            observation.event({ eventId: "status", runId: "desktop", seq: 6, type: "run_status", payload: { status: "running", revision: 2 }, createdAt: waiting.updatedAt });
+        });
+        expect(panel()).not.toBeNull();
+        await act(async () => {
+            observation.event({ eventId: "status-done", runId: "desktop", seq: 7, type: "run_status", payload: { status: "completed", revision: 3 }, createdAt: waiting.updatedAt });
+        });
+        expect(panel()).toBeNull();
+        expect(launcher()).toBeNull();
+        expect(useGlobalAgentStore.getState().open).toBe(false);
+    } finally {
+        await mounted.close();
+        useUserStore.getState().setFeatures(undefined, defaultWidgetAvailability);
     }
 });

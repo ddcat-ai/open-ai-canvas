@@ -4,7 +4,8 @@ import { App, Input } from "antd";
 import { AlertTriangle } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { deleteDramaEpisode, DRAMA_ERROR_REASON, type DramaEpisodeRow } from "@/services/api/drama";
+import { deleteDramaEpisode, type DramaEpisodeRow } from "@/services/api/drama";
+import { DRAMA_ERROR_REASON } from "@/lib/canvas/canvas-short-drama-contract";
 import { ApiError } from "@/services/api/request";
 
 // 删除一集：生成过分镜视频的集要输入“第 N 集”才能删除，没有视频的集确认一次即可。

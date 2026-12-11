@@ -3,17 +3,21 @@ import { nanoid } from "nanoid";
 import { createCanvasNode, createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
 import { FRAME_HEADER_HEIGHT, FRAME_PADDING } from "@/lib/canvas/canvas-frame";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
-import { DRAMA_CAST_KIND_LABEL, dramaCastDisplayName } from "@/lib/drama/drama-format";
-import type { DramaCast, DramaCastKind, DramaEpisode, DramaSegment, DramaShot, DramaTake } from "@/services/api/drama";
+import type { DramaCast, DramaCastKind, DramaEpisode, DramaSegment, DramaShot, DramaTake } from "@/lib/canvas/canvas-short-drama-api";
+import { DRAMA_CAST_KIND_LABEL, dramaCastDisplayName } from "@/lib/canvas/canvas-short-drama-contract";
+import { dramaSettingNodes, type DramaProjectionMedia } from "@/lib/canvas/canvas-short-drama-nodes";
 import { CanvasNodeType, type CanvasConnection, type CanvasDramaRef, type CanvasMediaVersion, type CanvasNodeData, type CanvasVideoEditOperation, type Position, type StoryboardColumn, type StoryboardRow } from "@/types/canvas";
 
 // 短剧 → 精修画布的投送：纯函数，只负责把短剧对象排成节点与连线；
 // 素材登记、写入画布和网络请求由调用方完成。节点通过 metadata.dramaRef 回指短剧对象。
+// 画布侧只读节点 metadata 的那部分在 canvas-short-drama-nodes.ts（核心同步可用）。
 
 const DRAMA_CAST_ASSET_CATEGORY: Record<DramaCastKind, "character" | "prop" | "environment"> = { character: "character", prop: "prop", scene: "environment" };
 
-/** 投送时每个对象最多带入的历史版本数；更早的版本仍在制作台的版本记录里。 */
-export const DRAMA_TAKE_PROJECTION_LIMIT = 6;
+/** 设定投送到画布时登记素材用的类别。 */
+export function dramaCastAssetCategory(kind: DramaCastKind) {
+    return DRAMA_CAST_ASSET_CATEGORY[kind];
+}
 
 const GROUP_GAP = 32;
 const REF_SIZE = 240;
@@ -25,17 +29,8 @@ const SCRIPT_HEIGHT = 360;
 const CAST_WIDTH = 240;
 const SEGMENT_STACK_GAP = 120;
 
-export type DramaProjectionMedia = {
-    /** 资源对应的素材记录；画布媒体节点必须带 assetId 才能保存。 */
-    assetIdOf: (resourceId: string) => string | undefined;
-    /** 资源文件地址；节点实际展示时按 storageKey 换取授权地址。 */
-    urlOf: (resourceId: string) => string;
-    imageSizeOf?: (resourceId: string) => { width: number; height: number } | undefined;
-};
-
-export function dramaCastAssetCategory(kind: DramaCastKind) {
-    return DRAMA_CAST_ASSET_CATEGORY[kind];
-}
+/** 投送时每个对象最多带入的历史版本数；更早的版本仍在制作台的版本记录里。 */
+export const DRAMA_TAKE_PROJECTION_LIMIT = 6;
 
 function parseRatio(ratio: string | undefined, fallback: [number, number]): [number, number] {
     const [width, height] = (ratio || "").split(":").map(Number);
@@ -113,27 +108,6 @@ export function dramaTakeVersions(takes: DramaTake[] | undefined, currentResourc
     return { mediaVersions: versions, currentMediaVersionId: current?.id };
 }
 
-/** 节点自身或所在剧情段框上的短剧绑定。 */
-export function dramaRefOf(node: CanvasNodeData | undefined, nodes: CanvasNodeData[]): CanvasDramaRef | undefined {
-    if (!node) return undefined;
-    if (node.metadata?.dramaRef) return node.metadata.dramaRef;
-    const parent = node.parentId ? nodes.find((item) => item.id === node.parentId) : undefined;
-    return parent?.metadata?.dramaRef;
-}
-
-/** 旧节点没有记录投送用途，按所在的剧情段框识别参考图副本。 */
-export function dramaSettingNodes(nodes: CanvasNodeData[], projectId: string) {
-    const segments = new Set(nodes.filter((node) => node.type === CanvasNodeType.Frame && node.metadata?.dramaRef?.kind === "segment").map((node) => node.id));
-    const settings = new Map<string, CanvasNodeData>();
-    for (const node of nodes) {
-        const ref = node.metadata?.dramaRef;
-        if (node.type !== CanvasNodeType.Image || ref?.projectId !== projectId || ref.kind !== "cast" || ref.castRole === "reference") continue;
-        if (!ref.castRole && node.parentId && segments.has(node.parentId)) continue;
-        if (!settings.has(ref.id)) settings.set(ref.id, node);
-    }
-    return settings;
-}
-
 export function findDramaSegmentFrame(nodes: CanvasNodeData[], segmentId: string) {
     return nodes.find((node) => node.type === CanvasNodeType.Frame && node.metadata?.dramaRef?.kind === "segment" && node.metadata.dramaRef.id === segmentId);
 }
@@ -143,7 +117,7 @@ export function findDramaSegmentVideoNode(nodes: CanvasNodeData[], segmentId: st
 }
 
 export function findDramaFinalNode(nodes: CanvasNodeData[], episodeId: string) {
-    return nodes.find((node) => node.metadata?.dramaRef?.kind === "final" && node.metadata.dramaRef.id === episodeId);
+    return nodes.find((node) => node.type === CanvasNodeType.Video && node.metadata?.dramaRef?.kind === "final" && node.metadata.dramaRef.id === episodeId);
 }
 
 /** 投送一个设定需要登记素材的资源：当前参考图与最近的历史版本。 */
@@ -555,72 +529,4 @@ export function buildDramaFinalNode(input: {
         ...dramaTakeVersions(input.takes, input.episode.finalResourceId, input.media, "video"),
     });
     return { ...node, position: input.topLeft, width: size.width, height: size.height };
-}
-
-/** 画布上已有的短剧对象（设定按 castId、剧情段按 segmentId、成片按 episodeId）；值表示短剧侧是否已有更新的版本。 */
-export type DramaCanvasPresence = {
-    cast: ReadonlyMap<string, boolean>;
-    segment: ReadonlyMap<string, boolean>;
-    final: ReadonlyMap<string, boolean>;
-};
-
-export type DramaCurrentMedia = {
-    castImage: (castId: string) => string | undefined | null;
-    segmentVideo: (segmentId: string) => string | undefined | null;
-    finalVideo: (episodeId: string) => string | undefined | null;
-};
-
-/**
- * 短剧侧是否已更新：短剧当前资源与投送时不同，且与节点正在显示的媒体也不同。
- * 未加载到短剧数据（null）时不判断，避免误报。
- */
-export function isDramaNodeStale(node: CanvasNodeData, current: DramaCurrentMedia) {
-    const ref = node.metadata?.dramaRef;
-    if (!ref || node.type === CanvasNodeType.Frame) return false;
-    const latest = ref.kind === "cast" ? current.castImage(ref.id) : ref.kind === "segment" ? current.segmentVideo(ref.id) : current.finalVideo(ref.id);
-    if (latest === null || !latest) return false;
-    const shown = node.metadata?.storageKey?.startsWith("resource:") ? node.metadata.storageKey.slice("resource:".length) : "";
-    return latest !== (ref.baseResourceId || "") && latest !== shown;
-}
-
-export type DramaAdoptTarget = { kind: "cast"; castId: string } | { kind: "segment"; episodeId: string; segmentIndex: number; segmentId: string };
-
-/** 节点默认的采用目标：图片按设定绑定，视频按所在剧情段；无绑定时返回 null，由用户选择。 */
-export function defaultDramaAdoptTarget(node: CanvasNodeData, nodes: CanvasNodeData[]): DramaAdoptTarget | null {
-    const ref = dramaRefOf(node, nodes);
-    if (!ref) return null;
-    if (node.type === CanvasNodeType.Image && ref.kind === "cast") return { kind: "cast", castId: ref.id };
-    if (node.type === CanvasNodeType.Video && ref.kind === "segment" && ref.episodeId && ref.segmentIndex !== undefined) return { kind: "segment", episodeId: ref.episodeId, segmentIndex: ref.segmentIndex, segmentId: ref.id };
-    return null;
-}
-
-/**
- * 画布分镜脚本 → 短剧自动制作的分镜原文：输出 {"shots":[...]} JSON，字段与服务端分镜导入一致，
- * 服务端直接转录，不经过文本模型；台词按“名字：台词”拆出说话人。
- */
-export function canvasStoryboardToDramaSource(node: CanvasNodeData): { text: string; shotCount: number } | null {
-    const rows = node.metadata?.storyboard?.rows || [];
-    // 旧画布或 Agent 写入的行可能缺字段，统一按空串处理。
-    const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-    const shots = rows
-        .map((row) => {
-            const dialogue = text(row.dialogue);
-            const speakerMatch = dialogue.match(/^([^：:\n]{1,20})[：:]\s*([\s\S]+)$/);
-            const characters = (row.characters || []).map((item) => text(item.characterName)).filter(Boolean);
-            const shot: Record<string, unknown> = {
-                action: text(row.plotDescription),
-                imagePrompt: text(row.imageGenerationPrompt),
-                videoPrompt: [row.videoMotionPrompt, row.motion].map(text).filter(Boolean).join("；"),
-                shotSize: text(row.shotSize),
-                camera: text(row.camera),
-                durationSeconds: row.durationSeconds > 0 ? row.durationSeconds : undefined,
-                characters: characters.length ? characters : undefined,
-                speaker: speakerMatch ? speakerMatch[1].trim() : undefined,
-                dialogue: speakerMatch ? speakerMatch[2].trim() : dialogue || undefined,
-            };
-            return Object.fromEntries(Object.entries(shot).filter(([, value]) => value !== undefined && value !== ""));
-        })
-        .filter((shot) => shot.action || shot.dialogue || shot.imagePrompt);
-    if (!shots.length) return null;
-    return { text: JSON.stringify({ shots }), shotCount: shots.length };
 }

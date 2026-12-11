@@ -1,0 +1,25 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "ark",
+  "kind": "feature",
+  "name": "方舟资产",
+  "description": "方舟资产：私有素材与肖像资产组，跨素材库 / 计费 / 生成，属需接口化的域。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "ark-assets" }],
+    "sourcePaths": {
+      "dirs": [],
+      "namePrefixes": ["ark"],
+      "paths": []
+    },
+    "exclusions": [],
+    "domains": [
+      {
+        "domain": "方舟资产",
+        "package": "internal/app",
+        "kind": "interface-first",
+        "evidence": "D-09 域归属实测结论，方舟为非叶子需接口化（Ark 私有素材与肖像资产组跨素材库/计费/生成，耦合在 app 单包内，先抽接口再摘除）；backend/internal/app/provider_ark_private_assets.go:371 callArkPrivateAssetAPI；backend/internal/app/ark_portraits.go:89 ArkPortraitOverview"
+      }
+    ]
+  }
+}

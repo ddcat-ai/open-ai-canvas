@@ -12,7 +12,7 @@ import { UserGroupAvatarRing } from "./user-group-badge";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { openSpaceDirectory } from "./team-space-directory";
+import { loadTeamSpaceDirectory } from "@/lib/space-domain";
 
 /** 顶部与侧栏复用同一账户卡片；顶部额外保留版本和主题偏好。 */
 export function WorkspaceAccountMenu({ showSpaceCredits = false }: { showSpaceCredits?: boolean }) {
@@ -48,7 +48,10 @@ export function WorkspaceAccountMenu({ showSpaceCredits = false }: { showSpaceCr
                                 showSpaceCredits
                                     ? () => {
                                           setMenuOpen(false);
-                                          openSpaceDirectory();
+                                          // 团队域没装载时抛可读错误（入口此时也不会出现）。
+                                          void loadTeamSpaceDirectory()
+                                              .then((domain) => domain.openSpaceDirectory())
+                                              .catch((error) => console.warn("空间目录入口不可用", error));
                                       }
                                     : undefined
                             }

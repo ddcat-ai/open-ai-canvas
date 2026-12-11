@@ -1,0 +1,31 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "traffic",
+  "kind": "feature",
+  "name": "访问统计",
+  "description": "访问统计 + 站点流量：零外部依赖的叶子域，档位关闭时整域不装配（域代码留在树内）。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "traffic-stats" }],
+    "sourcePaths": {
+      "dirs": [],
+      "namePrefixes": ["traffic", "site-traffic"],
+      "paths": []
+    },
+    "exclusions": [],
+    "domains": [
+      {
+        "domain": "访问统计",
+        "package": "internal/app",
+        "kind": "leaf",
+        "evidence": "D-09 域归属实测结论，traffic 为零外部依赖叶子域，可整域不装配；backend/internal/app/analytics.go:11 AnalyticsQuery"
+      },
+      {
+        "domain": "站点流量",
+        "package": "internal/app",
+        "kind": "leaf",
+        "evidence": "D-09 域归属实测结论，site_traffic 为零外部依赖叶子域；backend/internal/app/site_traffic.go:159 siteTrafficUUID；backend/internal/database/migrations.go:350 site_traffic_events v99"
+      }
+    ]
+  }
+}

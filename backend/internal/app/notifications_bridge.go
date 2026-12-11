@@ -16,7 +16,7 @@ type VerificationRequest = auth.VerificationRequest
 type VerificationConfirm = auth.VerificationConfirm
 
 func (s *Service) newSMSDomain() *sms.Service {
-	return sms.New(s.repo, authHost{svc: s}, func(id string) (bool, error) {
+	return sms.New(s.repo, s.authHostFor(), func(id string) (bool, error) {
 		items := s.Plugins()
 		runtime, exists := runtimePluginByID(items, id)
 		if !exists || runtime.Status != "enabled" {
