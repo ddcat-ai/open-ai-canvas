@@ -28,7 +28,20 @@ import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type Ca
 export function generationTaskInput(task: GenerationTask) {
     if (!task.inputJson) return null;
     try {
-        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string }; prompt?: string };
+        return JSON.parse(task.inputJson) as {
+            mode?: CanvasGenerationMode;
+            operation?: string;
+            layering?: { layerCount?: number; layerDescriptions?: string[] };
+            metadata?: {
+                nodeId?: string;
+                sourceNodeId?: string;
+                domainProjectId?: string;
+                layerDecomposition?: boolean;
+                layeredGeneration?: { enabled?: boolean; layerCount?: number; layerDescriptions?: string[] };
+                edit?: string;
+            };
+            prompt?: string;
+        };
     } catch {
         return null;
     }
@@ -430,9 +443,12 @@ export function shouldRecoverCanvasImageOutputs(node: CanvasNodeData) {
 }
 
 async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[]) {
-    if (generationTaskInput(task)?.metadata?.layerDecomposition) return buildImageLayerTaskResult(node, task, nodes);
-    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
+    const taskInput = generationTaskInput(task);
     const images = generationTaskMode(task) === "image" ? parseBackendGenerationResult(task).images || [] : [];
+    // 任务入参是首选口径；节点兜底只接受真实多图结果，旧任务或重试丢参时不会把单图误当图层组。
+    const layered = Boolean(taskInput?.operation === "layered_generation" || taskInput?.layering?.layerCount || taskInput?.metadata?.layeredGeneration?.enabled || (node.metadata?.layeredGeneration?.enabled && images.length > 1));
+    if (taskInput?.metadata?.layerDecomposition || layered) return buildImageLayerTaskResult(node, task, nodes);
+    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
     if (images.length <= 1) return { node: resultNode, additionalNodes: [] as CanvasNodeData[] };
     const children: CanvasNodeData[] = [];
     for (let index = 0; index < images.length; index += 1) {
@@ -492,6 +508,8 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
 
 export async function buildImageLayerTaskResult(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[]) {
     const images = parseBackendGenerationResult(task).images || [];
+    const taskInput = generationTaskInput(task);
+    const layerDescriptions = taskInput?.layering?.layerDescriptions || taskInput?.metadata?.layeredGeneration?.layerDescriptions || node.metadata?.layeredGeneration?.layerDescriptions || [];
     if (node.metadata?.taskId === task.id && node.metadata.content && node.metadata.imageLayerGroup && node.metadata.generationOutputCount === images.length)
         return {
             node: node.metadata.status === "success" ? node : { ...node, metadata: { ...node.metadata, ...completedTaskMetadata(task), status: "success" as const } },
@@ -548,7 +566,7 @@ export async function buildImageLayerTaskResult(node: CanvasNodeData, task: Gene
         children.push({
             id,
             type: CanvasNodeType.Image,
-            title: decoded.layers[index].transparent ? `图层 ${index + 1}` : "底图",
+            title: layerDescriptions[index]?.trim() || (decoded.layers[index].transparent ? `图层 ${index + 1}` : "底图"),
             ...size,
             position: (() => {
                 const position = imageGenerationChildPosition(node.position, size.width, size, index);

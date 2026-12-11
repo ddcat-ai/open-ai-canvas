@@ -104,6 +104,8 @@ add(manchuangSeedanceSpec({ ref, omit, coalesce, map, filter, eq, gt, len, trim,
 add(videoOrderSpec({ ref, omit, coalesce, map, filter, eq, gt, gte, lte, and, len, trim, conditional, sorted, bearer, jsonCreate }));
 add(naonaoVideoSpec({ ref, omit, coalesce, map, filter, eq, gt, lte, len, conditional, sorted, bearer, jsonCreate, asyncResponse }));
 
+const geminiLayeredGeneration = eq(ref("request.operation"), "layered_generation");
+
 add({
   id: "openai-images", providerId: "openai-image", name: "OpenAI Images", vendor: "OpenAI", capability: "image",
   version: "2.2.2",
@@ -441,7 +443,15 @@ const geminiImageSize = omit({
 
 add({
   id: "google-gemini-image", providerId: "gemini-image", name: "Google Gemini Image", vendor: "Google", capability: "image",
+  version: "2.1.1",
   baseUrl: "https://generativelanguage.googleapis.com", auth: { type: "google-api-key", field: "apiKey" }, params: imageParams,
+  imageParameters: [
+    { name: "size", label: "画幅比例", type: "string", binding: "aspectRatio", encoding: "ratio", values: ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"], default: "1:1" },
+    { name: "imageResolution", label: "分辨率", type: "string", binding: "resolution", values: ["1k", "2k", "4k"], default: "1k", pricing: true },
+    { name: "count", label: "生成数量", type: "integer", binding: "imageCount", min: 1, max: 1, step: 1, default: 1 },
+    { name: "seed", label: "随机种子", type: "integer", binding: "providerOptions.gemini-image.seed", enabled: false },
+    { name: "temperature", label: "随机程度", type: "number", binding: "providerOptions.gemini-image.temperature", min: 0, max: 2, enabled: false }
+  ],
   notes: "imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须省略。多图输出由宿主按次创建，不映射 candidateCount。",
   create: jsonCreate("/v1beta/models/{{model}}:generateContent", {
     contents: [{ role: "user", parts: { $concatArrays: [
@@ -450,7 +460,12 @@ add({
     ] } }],
     generationConfig: {
       responseModalities: coalesce(ref("request.providerOptions.gemini-image.responseModalities"), ["TEXT", "IMAGE"]),
-      imageConfig: { aspectRatio: omit(ref("request.aspectRatio")), imageSize: geminiImageSize },
+      imageConfig: {
+        aspectRatio: omit(ref("request.aspectRatio")),
+        imageSize: geminiImageSize,
+        imageOutputOptions: omit(conditional(geminiLayeredGeneration, { mimeType: "image/png" }))
+      },
+      thinkingConfig: omit(conditional(geminiLayeredGeneration, { thinkingLevel: "HIGH", includeThoughts: false })),
       temperature: omit(ref("request.providerOptions.gemini-image.temperature")), topP: omit(ref("request.providerOptions.gemini-image.topP")), topK: omit(ref("request.providerOptions.gemini-image.topK")), seed: omit(ref("request.providerOptions.gemini-image.seed"))
     },
     safetySettings: omit(ref("request.providerOptions.gemini-image.safetySettings")),
@@ -458,10 +473,10 @@ add({
   }),
   response: {
     status: "succeeded",
-    images: map(filter(ref("response.candidates.0.content.parts"), "part", { $or: [ref("part.inlineData"), ref("part.inline_data")] }), "part", {
+    images: map(filter(ref("response.candidates.0.content.parts"), "part", and({ $or: [ref("part.inlineData"), ref("part.inline_data")] }, ne(ref("part.thought"), true))), "part", {
       dataUrl: { $concat: ["data:", coalesce(ref("part.inlineData.mimeType"), ref("part.inline_data.mime_type"), "image/png"), ";base64,", coalesce(ref("part.inlineData.data"), ref("part.inline_data.data"))] }
     }),
-    text: map(filter(ref("response.candidates.0.content.parts"), "part", ref("part.text")), "part", ref("part.text")),
+    text: map(filter(ref("response.candidates.0.content.parts"), "part", and(ref("part.text"), ne(ref("part.thought"), true))), "part", ref("part.text")),
     usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"]
   }
 });

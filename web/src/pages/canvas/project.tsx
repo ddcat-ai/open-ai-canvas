@@ -1749,6 +1749,7 @@ function CanvasViewportPage() {
             return next;
         });
     }, []);
+    const getNodeFromContent = useCallback((nodeId: string) => nodesRef.current.find((node) => node.id === nodeId), []);
     const pendingMediaUpdatesRef = useRef(new Map<string, (node: CanvasNodeData) => CanvasNodeData>());
     const mediaUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const updateMediaNodeFromContent = useCallback((nodeId: string, update: (node: CanvasNodeData) => CanvasNodeData) => {
@@ -1781,10 +1782,12 @@ function CanvasViewportPage() {
             deleteNode: deleteNodeFromContent,
             updateMetadata: updateNodeMetadataFromContent,
             updateNode: updateNodeFromContent,
+            getNode: getNodeFromContent,
             updateMediaNode: updateMediaNodeFromContent,
             openArtCritique,
             addPanoramaCaptureNode,
             extractLayerMaterials,
+            toggleBatchExpanded,
             openMediaVersions: (node: CanvasNodeData) => setMediaVersionNodeId(node.id),
             dramaStaleNodeIds: drama.staleNodeIds,
             refreshFromDrama: drama.active ? drama.refreshNode : undefined,
@@ -1798,11 +1801,13 @@ function CanvasViewportPage() {
             drama.staleNodeIds,
             duplicateNodeFromContent,
             extractLayerMaterials,
+            getNodeFromContent,
             openArtCritique,
             replaceCanvasNodeMedia,
             updateMediaNodeFromContent,
             updateNodeFromContent,
             updateNodeMetadataFromContent,
+            toggleBatchExpanded,
         ],
     );
     const { dismissLastAgentChange, lastAgentChange, undoAgentOps, viewLastAgentChange } = useCanvasOperationHistory({

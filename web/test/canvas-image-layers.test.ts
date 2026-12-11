@@ -11,6 +11,7 @@ import {
     experimentalLayerSignature,
     layerDecompositionConfig,
     imageLayerProviderMetadata,
+    parseLayeredGenerationMetadata,
     validateImageLayerRole,
     validateImageLayerOutput,
     hasUsableLayerTransparency,
@@ -60,6 +61,16 @@ function sample() {
 }
 
 describe("独立透明图层验收", () => {
+    test("分层生成保留逐层名称，空行交给模型自动规划", () => {
+        const capability = { supported: true, minLayers: 3, maxLayers: 6, defaultLayers: 4 };
+        expect(parseLayeredGenerationMetadata({ enabled: true, layerCount: 4, layerDescriptions: ["客厅背景", "猫", "", "标题"] }, capability)).toEqual({
+            layerCount: 4,
+            layerDescriptions: ["客厅背景", "猫", "", "标题"],
+        });
+        expect(parseLayeredGenerationMetadata({ enabled: true, layerCount: 4, layerDescriptions: ["", "", "", ""] }, capability)).toEqual({ layerCount: 4 });
+        expect(() => parseLayeredGenerationMetadata({ enabled: true, layerCount: 2 }, capability)).toThrow("3–6");
+        expect(() => parseLayeredGenerationMetadata({ enabled: true, layerCount: 4, layerDescriptions: ["背景", "猫"] }, capability)).toThrow("4 项");
+    });
     test("原图底板输入仍要求不透明，去背景触发仍不能用单个透明像素冒充", () => {
         expect(() => validateImageLayerRole(opaque, 0)).not.toThrow();
         expect(() => validateImageLayerRole(transparent, 0)).toThrow("背景底图");

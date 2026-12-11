@@ -207,7 +207,7 @@ func (s *Service) resolveLogicalModel(access *userGroupAccess, logicalModelID st
 	}
 	intent = resolveModelRequestIntent(cached.ProductSpec, intent, cached.Defaults)
 	if parameters := cached.ProductSpec.ImageParameters; parameters != nil {
-		if _, err := resolveImageParameterValues(parameters, intent.Options); err != nil {
+		if _, err := resolveImageParameterValues(parameters, imageProtocolParameterValues(intent.Options)); err != nil {
 			return nil, err
 		}
 	}
@@ -386,7 +386,9 @@ func skuSelectorForIntent(intent ModelRequestIntent) map[string]string {
 				selector[name] = fmt.Sprint(value)
 			}
 		}
-		if intent.Inputs["image"] > 0 {
+		if intent.Operation == ImageOperationLayeredGeneration || intent.Operation == ImageOperationDecomposition {
+			selector["operation"] = intent.Operation
+		} else if intent.Inputs["image"] > 0 {
 			selector["operation"] = "image_to_image"
 		} else {
 			selector["operation"] = "text_to_image"

@@ -1093,6 +1093,66 @@ func TestOfficialGeminiImagePrefersQualityOverVideoResolution(t *testing.T) {
 	}
 }
 
+func TestOfficialGeminiImageLayeredGenerationContract(t *testing.T) {
+	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
+	request := GenerationRequest{
+		Model:       "gemini-nano-banana-3",
+		Prompt:      "layered poster",
+		AspectRatio: "16:9",
+		Quality:     "2k",
+		Operation:   "layered_generation",
+	}
+	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, create)
+	generationConfig, _ := body["generationConfig"].(map[string]any)
+	imageConfig, _ := generationConfig["imageConfig"].(map[string]any)
+	outputOptions, _ := imageConfig["imageOutputOptions"].(map[string]any)
+	if outputOptions["mimeType"] != "image/png" {
+		t.Fatalf("layered imageOutputOptions = %#v", outputOptions)
+	}
+	thinkingConfig, _ := generationConfig["thinkingConfig"].(map[string]any)
+	if thinkingConfig["thinkingLevel"] != "HIGH" || thinkingConfig["includeThoughts"] != false {
+		t.Fatalf("layered thinkingConfig = %#v", thinkingConfig)
+	}
+
+	request.Operation = "image"
+	ordinary, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinaryBody := manifestTestBody(t, ordinary)
+	ordinaryGeneration, _ := ordinaryBody["generationConfig"].(map[string]any)
+	ordinaryImage, _ := ordinaryGeneration["imageConfig"].(map[string]any)
+	if ordinaryImage["imageOutputOptions"] != nil || ordinaryGeneration["thinkingConfig"] != nil {
+		t.Fatalf("ordinary request received layering options: %#v", ordinaryGeneration)
+	}
+}
+
+func TestOfficialGeminiImageFiltersThoughtMedia(t *testing.T) {
+	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
+	created, err := adapter.ParseCreate(context.Background(), []byte(`{
+		"candidates":[{"content":{"parts":[
+			{"thought":true,"text":"plan"},
+			{"thought":true,"inlineData":{"mimeType":"image/png","data":"VEhPVUdIVA=="}},
+			{"text":"done"},
+			{"inlineData":{"mimeType":"image/png","data":"TEFZRVIw"}},
+			{"inlineData":{"mimeType":"image/png","data":"TEFZRVIx"}}
+		]}}]
+	}`))
+	if err != nil || created.Result == nil {
+		t.Fatalf("ParseCreate() = %#v, %v", created, err)
+	}
+	if len(created.Result.Images) != 2 || created.Result.Images[0].DataURL != "data:image/png;base64,TEFZRVIw" || created.Result.Images[1].DataURL != "data:image/png;base64,TEFZRVIx" {
+		t.Fatalf("layered images = %#v", created.Result.Images)
+	}
+	if created.Result.Text != "done" {
+		t.Fatalf("visible text = %q", created.Result.Text)
+	}
+}
+
 func TestOfficialGrokImageMapsAspectAndResolution(t *testing.T) {
 	adapter := officialPackageAdapter(t, "xai-grok-images.yingce-plugin", "grok-image")
 	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{

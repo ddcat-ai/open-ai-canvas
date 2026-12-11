@@ -1,5 +1,5 @@
 import { configuredModelMatchesCapability, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
-import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, type ImageLayeringCapabilityConfig } from "@/lib/model-capabilities";
 import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
 export const LAYER_DECOMPOSITION_PROTOCOL = "image-tools-layer-decomposition";
@@ -11,6 +11,42 @@ export const IMAGE_LAYER_REGION_INSTRUCTIONS =
 
 export function supportsLayerDecomposition(config: AiConfig, model: string) {
     return Boolean(model) && resolveModelRequestConfig(config, model).interfaceType === LAYER_DECOMPOSITION_PROTOCOL;
+}
+
+/** 后台按渠道模型显式开启；其他模型即使选了图片节点也不会出现分层入口。 */
+export function layeredGenerationCapability(config: AiConfig, model: string): ImageLayeringCapabilityConfig | undefined {
+    if (!model || !configuredModelMatchesCapability(config, model, "image")) return undefined;
+    const capability = modelCapabilityConfigFor(config, model).image?.layeredGeneration;
+    return capability?.supported ? capability : undefined;
+}
+
+export function supportsLayeredGeneration(config: AiConfig, model: string) {
+    return Boolean(layeredGenerationCapability(config, model));
+}
+
+export type LayeredGenerationRequest = {
+    layerCount: number;
+    layerDescriptions?: string[];
+};
+
+/** 节点层数必须落在当前模型能力范围内；逐层描述为空时交给模型自动规划。 */
+export function parseLayeredGenerationMetadata(value: unknown, capability: ImageLayeringCapabilityConfig | undefined): LayeredGenerationRequest | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const settings = value as Record<string, unknown>;
+    if (settings.enabled !== true) return null;
+    if (!capability) throw new Error("当前图片模型未启用分层生成");
+    const layerCount = Math.floor(Number(settings.layerCount));
+    if (!Number.isSafeInteger(layerCount) || layerCount < capability.minLayers || layerCount > capability.maxLayers) throw new Error(`分层生成图层数须为 ${capability.minLayers}–${capability.maxLayers}`);
+    if (settings.layerDescriptions === undefined) return { layerCount };
+    if (!Array.isArray(settings.layerDescriptions) || settings.layerDescriptions.length !== layerCount) throw new Error(`指定图层须按背景到前景填写 ${layerCount} 项`);
+    const layerDescriptions = settings.layerDescriptions.map((item) => {
+        if (typeof item !== "string") throw new Error("图层描述必须是文本");
+        const value = item.trim();
+        if (value.length > 80) throw new Error("单个图层描述不能超过 80 个字符");
+        return value;
+    });
+    if (!layerDescriptions.some(Boolean)) return { layerCount };
+    return { layerCount, layerDescriptions };
 }
 
 export function supportsExperimentalLayerExtraction(config: AiConfig, model: string) {

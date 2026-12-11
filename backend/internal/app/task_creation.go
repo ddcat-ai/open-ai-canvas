@@ -45,6 +45,14 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err != nil {
 		return nil, err
 	}
+	layeredGeneration, err := taskInputRequestsLayeredGeneration(normalizedInput)
+	if err != nil {
+		return nil, err
+	}
+	if layeredGeneration {
+		// 分层规格是执行合同，不信任调用方是否同步了顶层 operation。
+		req.Operation = ImageOperationLayeredGeneration
+	}
 	draftBinding, err := s.prepareVideoDraftTask(userID, &req, normalizedInput)
 	if err != nil {
 		return nil, err
@@ -488,6 +496,26 @@ func normalizeTaskInput(input map[string]any) (map[string]any, error) {
 	return normalized, nil
 }
 
+func taskInputRequestsLayeredGeneration(input map[string]any) (bool, error) {
+	mode := strings.TrimSpace(stringValue(input["mode"]))
+	layering, hasLayering := input["layering"]
+	if hasLayering && layering != nil {
+		if mode != "image" {
+			return false, BadAuthRequest("只有图片任务可以携带分层生成规格")
+		}
+		return true, nil
+	}
+	metadata, _ := input["metadata"].(map[string]any)
+	settings, _ := metadata["layeredGeneration"].(map[string]any)
+	if settings == nil || settings["enabled"] != true {
+		return false, nil
+	}
+	if mode != "image" {
+		return false, BadAuthRequest("只有图片任务可以开启分层生成")
+	}
+	return true, nil
+}
+
 func workbenchKindFromTaskInput(input map[string]any, taskType string) string {
 	metadata, ok := input["metadata"].(map[string]any)
 	if !ok || metadata["source"] != "workbench" {
@@ -655,11 +683,23 @@ func (s *Service) resolveSystemChannelModelSelection(access *userGroupAccess, in
 		capabilitySpec = &spec
 	}
 	applyChannelCapabilityDefaults(nextConfig, channelModel.Capability, capabilityConfig)
+	// layerCount 属于路由与计价规格，不属于协议声明的图片参数，不能交给参数解析器。
+	var layeredLayerCount any
+	if explicit, ok := input["capabilityOptions"].(map[string]any); ok {
+		if value, exists := explicit[ImageOptionLayerCount]; exists {
+			layeredLayerCount = value
+		}
+	}
+	if layeredLayerCount == nil {
+		if value, exists := nextConfig[ImageOptionLayerCount]; exists && value != nil {
+			layeredLayerCount = value
+		}
+	}
 	if capabilityConfig != nil && capabilityConfig.Image != nil && capabilityConfig.Image.Parameters != nil {
 		parameters := capabilityConfig.Image.Parameters
 		values := declaredImageParameterValues(nextConfig, parameters)
 		if explicit, ok := input["capabilityOptions"].(map[string]any); ok {
-			values = explicit
+			values = imageProtocolParameterValues(explicit)
 		}
 		if value, ok := values["size"]; ok && capabilitySpec != nil && capabilityImageSizePresetMatches(*capabilitySpec, value, values) {
 			values = maps.Clone(values)
@@ -689,6 +729,14 @@ func (s *Service) resolveSystemChannelModelSelection(access *userGroupAccess, in
 		declaredOptions = capabilitySpec.Options
 	}
 	input["capabilityOptions"] = capabilityOptionsFromConfig(channelModel.Capability, nextConfig, declaredOptions)
+	if layeredLayerCount != nil && normalizeCapability(channelModel.Capability) == "image" {
+		options, _ := input["capabilityOptions"].(map[string]any)
+		if options == nil {
+			options = map[string]any{}
+			input["capabilityOptions"] = options
+		}
+		options[ImageOptionLayerCount] = layeredLayerCount
+	}
 
 	intent := ModelRequestIntentFromTaskInput(input, taskType, operation)
 	if capabilitySpec != nil && normalizeCapability(intent.Capability) == "image" {

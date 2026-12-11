@@ -39,6 +39,21 @@ func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
 }
 
 func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
+	for name, config := range map[string]struct {
+		capability ImageLayeringCapabilityConfig
+		minimum    int
+	}{
+		"分层生成":  {capability: value.LayeredGeneration, minimum: 3},
+		"拆分已有图": {capability: value.LayerDecomposition, minimum: 3},
+	} {
+		capability := config.capability
+		if !capability.Supported {
+			continue
+		}
+		if capability.MinLayers < config.minimum || capability.MaxLayers > 6 || capability.MinLayers > capability.MaxLayers || capability.DefaultLayers < capability.MinLayers || capability.DefaultLayers > capability.MaxLayers {
+			return BadAuthRequest(name + "图层数配置必须在 " + strconv.Itoa(config.minimum) + " 到 6 之间，且默认值须处于最小值和最大值范围内")
+		}
+	}
 	if value.ResponseFormat.Supported {
 		switch strings.ToLower(strings.TrimSpace(value.ResponseFormat.Default)) {
 		case "", "auto":

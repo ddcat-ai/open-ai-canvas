@@ -154,6 +154,7 @@ export function systemModelQuoteRequest(config: AiConfig, value: string, capabil
             ...(capability === "image" || capability === "video" ? {} : requirements?.options || {}),
             ...modelRequestOptions(config, capability),
             ...(capability === "image" ? { count: 1 } : {}),
+            ...(capability === "image" && requirements?.options?.layerCount !== undefined ? { layerCount: Number(requirements.options.layerCount) } : {}),
         },
     };
     const durations = referenceVideoQuoteDurations(input);
@@ -242,6 +243,7 @@ function priceSelectorForRequest(capability: ModelCapability | undefined, config
 }
 
 function imagePriceOperation(requirements?: ModelRequirements) {
+    if (requirements?.operation === "layered_generation" || requirements?.operation === "layer_decomposition") return requirements.operation;
     const input = requirements?.input;
     return (input?.imageCount || 0) + (input?.characterCount || 0) > 0 ? "image_to_image" : "text_to_image";
 }

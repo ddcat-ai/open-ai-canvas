@@ -46,6 +46,10 @@ func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRe
 			}
 		}
 	}
+	operation := input.videoOperation()
+	if input.Mode == "image" && hasLayeredGenerationInput(input) {
+		operation = ImageOperationLayeredGeneration
+	}
 	request := protocol.GenerationRequest{
 		ImageParameters: protocolImageParameterValues(input.Config.ImageParameters),
 		Capability:      protocol.Capability(input.Mode),
@@ -60,7 +64,7 @@ func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRe
 		Quality:         input.Config.Quality,
 		GenerateAudio:   parseBool(input.Config.VideoGenerateAudio, false),
 		Watermark:       parseBool(input.Config.VideoWatermark, false),
-		Operation:       input.videoOperation(),
+		Operation:       operation,
 		// InterfaceType 让声明式插件宿主按协议线格式适配参考素材内容块
 		// （如 Anthropic Messages 用 type=image + source，不用 OpenAI image_url）。
 		InterfaceType: strings.TrimSpace(input.Config.InterfaceType),

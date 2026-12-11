@@ -64,6 +64,14 @@ export type TextCapabilityConfig = {
 export type ImageSizeParameter = "none" | "size" | "aspect_ratio";
 export type ImageResponseFormat = "auto" | "b64_json" | "url";
 
+/** 与后端 ImageLayeringCapabilityConfig 对齐；只有后台对当前渠道显式开启后才在画布出现。 */
+export type ImageLayeringCapabilityConfig = {
+    supported: boolean;
+    minLayers: number;
+    maxLayers: number;
+    defaultLayers: number;
+};
+
 /**
  * 普通视频模型提示词字符数的默认上限。
  *
@@ -101,6 +109,10 @@ export type ImageCapabilityConfig = {
     transparentBackground: { supported: boolean; default: boolean };
     responseFormat: { supported: boolean; default?: ImageResponseFormat };
     outputFormat: { supported: boolean };
+    /** 一次提示词直接生成一组带 Alpha 的 PNG 图层。 */
+    layeredGeneration?: ImageLayeringCapabilityConfig;
+    /** 把一张已有图片拆成一组同画幅图层。 */
+    layerDecomposition?: ImageLayeringCapabilityConfig;
     maxOutputs: number;
 };
 
@@ -183,6 +195,14 @@ function normalizeCapabilityStrings(values: string[]) {
     return Array.from(new Set(values.map(normalizeCapabilityString)));
 }
 
+function normalizeImageLayeringCapability(value: ImageLayeringCapabilityConfig | undefined): ImageLayeringCapabilityConfig | undefined {
+    if (!value || value.supported !== true) return undefined;
+    const minLayers = Math.max(3, Math.floor(Number(value.minLayers) || 3));
+    const maxLayers = Math.min(6, Math.max(minLayers, Math.floor(Number(value.maxLayers) || minLayers)));
+    const defaultLayers = Math.min(maxLayers, Math.max(minLayers, Math.floor(Number(value.defaultLayers) || minLayers)));
+    return { supported: true, minLayers, maxLayers, defaultLayers };
+}
+
 export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): ModelCapabilityConfig {
     return {
         ...config,
@@ -211,6 +231,8 @@ export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): M
                       ...config.image.responseFormat,
                       default: normalizeImageResponseFormat(config.image.responseFormat?.default),
                   },
+                  layeredGeneration: normalizeImageLayeringCapability(config.image.layeredGeneration),
+                  layerDecomposition: normalizeImageLayeringCapability(config.image.layerDecomposition),
               }
             : undefined,
         video: config.video

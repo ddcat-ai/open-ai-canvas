@@ -20,6 +20,8 @@ export type ModelInputSummary = {
 export type ModelRequirements = {
     capability?: ModelCapability;
     input?: ModelInputSummary;
+    /** 图片显式操作（如 layered_generation）；未设置时沿用文生图/图生图推断。 */
+    operation?: string;
     videoOperation?: string;
     videoSeconds?: string;
     imageSize?: string;

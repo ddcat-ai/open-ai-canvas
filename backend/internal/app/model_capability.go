@@ -43,11 +43,13 @@ type TextReferenceConfig struct {
 }
 
 type ImageCapabilityConfig struct {
-	Parameters []protocolcontract.ImageParameter `json:"parameters"`
-	References ImageReferenceConfig              `json:"references"`
-	Size       ImageSizeConfig                   `json:"size"`
-	Resolution ImageResolutionConfig             `json:"resolution"`
-	Quality    ImageQualityConfig                `json:"quality"`
+	Parameters         []protocolcontract.ImageParameter `json:"parameters"`
+	References         ImageReferenceConfig              `json:"references"`
+	Size               ImageSizeConfig                   `json:"size"`
+	Resolution         ImageResolutionConfig             `json:"resolution"`
+	Quality            ImageQualityConfig                `json:"quality"`
+	LayeredGeneration  ImageLayeringCapabilityConfig     `json:"layeredGeneration,omitempty"`
+	LayerDecomposition ImageLayeringCapabilityConfig     `json:"layerDecomposition,omitempty"`
 	// ResolutionUsesQuality is reserved for protocols whose documented quality
 	// values are actually resolution tiers (for example Gemini imageSize).
 	ResolutionUsesQuality bool               `json:"resolutionUsesQuality,omitempty"`
@@ -55,6 +57,15 @@ type ImageCapabilityConfig struct {
 	ResponseFormat        ParameterSupport   `json:"responseFormat"`
 	OutputFormat          ParameterSupport   `json:"outputFormat"`
 	MaxOutputs            int                `json:"maxOutputs"`
+}
+
+// ImageLayeringCapabilityConfig exposes prompt-driven raster layer output only on
+// channel models whose provider and billing configuration have been verified.
+type ImageLayeringCapabilityConfig struct {
+	Supported     bool `json:"supported"`
+	MinLayers     int  `json:"minLayers"`
+	MaxLayers     int  `json:"maxLayers"`
+	DefaultLayers int  `json:"defaultLayers"`
 }
 
 type ImageReferenceConfig struct {
@@ -134,6 +145,10 @@ func (video *VideoCapabilityConfig) maxImagesFor(operation string) int {
 }
 
 const (
+	ImageOperationLayeredGeneration = "layered_generation"
+	ImageOperationDecomposition     = "layer_decomposition"
+	ImageOptionLayerCount           = "layerCount"
+
 	VideoProcessingFPSKeepSource = "keep_source"
 	VideoProcessingFPSUserSelect = "user_select"
 	// 轮询上限固定 1 小时，按大模型画质增强 RTF≈20 估算，源视频默认不超过 180 秒。
@@ -322,6 +337,8 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 			image.ResolutionUsesQuality = strings.TrimSpace(protocol) == string(model.ChannelInterfaceGeminiImage)
 			fillMissingImageSizePresets(&image, protocol)
 		}
+		normalizeImageLayeringCapabilityBounds(&image.LayeredGeneration)
+		normalizeImageLayeringCapabilityBounds(&image.LayerDecomposition)
 		value := &ModelCapabilityConfig{Version: 1, MediaTransport: transport, Image: &image}
 		if err := validateImageCapabilityConfig(value.Image); err != nil {
 			return nil, err
@@ -384,6 +401,15 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		return nil, err
 	}
 	return value, nil
+}
+
+func normalizeImageLayeringCapabilityBounds(value *ImageLayeringCapabilityConfig) {
+	if value == nil || !value.Supported {
+		return
+	}
+	value.MinLayers = max(3, value.MinLayers)
+	value.MaxLayers = min(6, max(value.MinLayers, value.MaxLayers))
+	value.DefaultLayers = min(value.MaxLayers, max(value.MinLayers, value.DefaultLayers))
 }
 
 func validateDeclaredVideoProfile(video *VideoCapabilityConfig, metadata protocolcontract.Metadata, modelName string) error {
@@ -598,9 +624,15 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			spec.Options["transparentBackground"] = boolValues(false)
 		}
 		spec.Options["count"] = numericRange(1, float64(image.MaxOutputs), 1)
+		if image.LayeredGeneration.Supported {
+			spec.Operations = append(spec.Operations, "image", ImageOperationLayeredGeneration)
+		}
 		if image.Parameters != nil {
 			spec.Options = imageParameterConstraints(image.Parameters)
 			spec.ImageParameters = publicImageParameters(image.Parameters)
+		}
+		if image.LayeredGeneration.Supported {
+			spec.Options[ImageOptionLayerCount] = numericRange(float64(image.LayeredGeneration.MinLayers), float64(image.LayeredGeneration.MaxLayers), 1)
 		}
 	case "video":
 		if config.Video == nil {
