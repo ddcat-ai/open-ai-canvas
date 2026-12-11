@@ -5058,12 +5058,41 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      security: []
+      summary: 通过邮箱或已验证的手机号重置本地密码并退出所有设备
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [email, emailCode, password]
+                  properties:
+                    email: { type: string, format: email }
+                    emailCode: { type: string, writeOnly: true }
+                    password: { type: string, writeOnly: true }
+                - type: object
+                  required: [phone, ticket, smsCode, password]
+                  properties:
+                    phone: { type: string }
+                    ticket: { type: string, writeOnly: true }
+                    smsCode: { type: string, writeOnly: true }
+                    password: { type: string, writeOnly: true }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /auth/verification:
     post:
       tags: [auth]
       security: []
-      summary: 请求登录、注册或已登录绑定验证码
-      description: login/register 在发送短信或邮件前校验当前人机验证证明；bind 需要登录身份与当前密码，不增加人机验证。每次公开发送需新证明。
+      summary: 请求登录、注册、手机号找回密码或绑定验证码
+      description: login、register、password_reset 在发码前按站点配置校验人机验证。password_reset 仅支持 sms，未知或不符合条件的手机号也返回同形票据。bind 需要登录身份与当前密码。
       requestBody:
         required: true
         content:
@@ -5074,7 +5103,7 @@ paths:
                 - type: object
                   required: [purpose, method]
                   properties:
-                    purpose: { type: string, enum: [login, register, bind] }
+                    purpose: { type: string, enum: [login, register, bind, password_reset] }
                     method: { type: string, enum: [email, sms, sms_email] }
                     email: { type: string }
                     phone: { type: string }

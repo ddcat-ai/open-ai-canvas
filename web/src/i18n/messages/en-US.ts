@@ -132,6 +132,15 @@ export const enUS: Messages = {
         },
     },
     auth: {
+        phone: {
+            bind: "Link phone number",
+            change: "Change phone number",
+            unbound: "No phone number linked",
+            saved: "Phone number verified and saved",
+            failed: "Could not save phone number",
+            cancel: "Cancel",
+            setPasswordFirst: "Verify your identity with your original sign-in method and set a password above before linking a phone.",
+        },
         wechat: {
             completeTitle: "Complete WeChat sign-up",
             newAccount: "Complete registration to use WeChat. If you already have an account, sign in and link WeChat in account settings.",
@@ -151,7 +160,7 @@ export const enUS: Messages = {
             loginTitle: "Welcome to {{brand}}",
             registerTitle: "Create your {{brand}} account",
             recoveryTitle: "Reset your password",
-            recoveryDescription: "Verify your account email, then set a new password.",
+            recoveryDescription: "Verify your linked contact, then set a new password.",
             dialogLabel: "Sign in or sign up",
             tagline: "An AI-powered studio for film and short drama",
             features: {

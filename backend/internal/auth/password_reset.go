@@ -11,14 +11,18 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	"yingce/backend/internal/sms"
 
 	"gorm.io/gorm"
 )
 
-const passwordResetEmailPurpose = "password_reset"
+const passwordResetPurpose = "password_reset"
 const passwordResetCodeTTL = 10 * time.Minute
 
 type PasswordResetRequest struct {
+	Phone     string `json:"phone"`
+	Ticket    string `json:"ticket"`
+	SMSCode   string `json:"smsCode"`
 	Email     string `json:"email"`
 	EmailCode string `json:"emailCode"`
 	Password  string `json:"password"`
@@ -60,7 +64,7 @@ func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
 		s.recordSkippedEmail(EmailPurposePasswordReset, user.ID, email, "账号未设置密码（第三方登录或验证码注册），请用原方式登录后在账号设置中设置密码")
 		return nil
 	}
-	if latest, latestErr := s.repo.LatestEmailVerificationCode(email, passwordResetEmailPurpose); latestErr == nil && time.Since(latest.CreatedAt) < time.Minute {
+	if latest, latestErr := s.repo.LatestEmailVerificationCode(email, passwordResetPurpose); latestErr == nil && time.Since(latest.CreatedAt) < time.Minute {
 		s.recordSkippedEmail(EmailPurposePasswordReset, user.ID, email, "60 秒内已发送过验证码，本次未重复发送")
 		return nil
 	} else if latestErr != nil && !errors.Is(latestErr, gorm.ErrRecordNotFound) {
@@ -71,7 +75,7 @@ func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
 	if err != nil {
 		return err
 	}
-	codeHash, err := s.emailVerificationCodeHash(passwordResetEmailPurpose, email, code)
+	codeHash, err := s.emailVerificationCodeHash(passwordResetPurpose, email, code)
 	if err != nil {
 		return err
 	}
@@ -80,7 +84,7 @@ func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
 		ID:        kernel.NewID(),
 		Email:     email,
 		CodeHash:  codeHash,
-		Purpose:   passwordResetEmailPurpose,
+		Purpose:   passwordResetPurpose,
 		ExpiresAt: now.Add(passwordResetCodeTTL),
 		CreatedAt: now,
 	}
@@ -105,6 +109,34 @@ func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
 }
 
 func (s *Service) ResetPassword(req PasswordResetRequest) error {
+	if req.Ticket != "" || req.SMSCode != "" || req.Phone != "" {
+		if req.Email != "" || req.EmailCode != "" {
+			return invalidPasswordResetCode()
+		}
+		phone, err := sms.NormalizePhone(req.Phone)
+		if err != nil {
+			return err
+		}
+		if err := ValidatePassword(req.Password); err != nil {
+			return err
+		}
+		v, err := s.verifyTicket(passwordResetPurpose, VerificationConfirm{Ticket: req.Ticket, SMSCode: req.SMSCode})
+		if err != nil {
+			return err
+		}
+		if v.Method != "sms" || v.Phone != phone || v.UserID == "" {
+			return invalidPasswordResetCode()
+		}
+		hash, err := HashPassword(req.Password)
+		if err != nil {
+			return err
+		}
+		err = s.repo.ResetUserPasswordWithSMSVerification(v, hash)
+		if errors.Is(err, repository.ErrVerificationInvalid) {
+			return invalidPasswordResetCode()
+		}
+		return err
+	}
 	email := NormalizeEmail(req.Email)
 	if err := ValidateEmail(email); err != nil {
 		return err
@@ -127,7 +159,7 @@ func (s *Service) ResetPassword(req PasswordResetRequest) error {
 	if user.Status != model.UserStatusActive || strings.TrimSpace(user.PasswordHash) == "" {
 		return invalidPasswordResetCode()
 	}
-	record, err := s.repo.LatestEmailVerificationCode(email, passwordResetEmailPurpose)
+	record, err := s.repo.LatestEmailVerificationCode(email, passwordResetPurpose)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return invalidPasswordResetCode()
@@ -137,7 +169,7 @@ func (s *Service) ResetPassword(req PasswordResetRequest) error {
 	if time.Now().After(record.ExpiresAt) {
 		return invalidPasswordResetCode()
 	}
-	expectedHash, err := s.emailVerificationCodeHash(passwordResetEmailPurpose, email, code)
+	expectedHash, err := s.emailVerificationCodeHash(passwordResetPurpose, email, code)
 	if err != nil {
 		return err
 	}
@@ -148,7 +180,7 @@ func (s *Service) ResetPassword(req PasswordResetRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := s.repo.ResetUserPasswordWithEmailVerification(user.ID, email, passwordResetEmailPurpose, record.ID, passwordHash, time.Now()); err != nil {
+	if err := s.repo.ResetUserPasswordWithEmailVerification(user.ID, email, passwordResetPurpose, record.ID, passwordHash, time.Now()); err != nil {
 		if errors.Is(err, repository.ErrEmailVerificationCodeInvalid) {
 			return invalidPasswordResetCode()
 		}

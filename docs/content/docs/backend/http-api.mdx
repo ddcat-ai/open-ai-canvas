@@ -103,6 +103,22 @@ description: 信封、错误码与 OpenAPI
 
 `POST /model-catalog/quote` 与逻辑模型报价沿用 `intent` 合同，图片拆分选项包含 `layerDecomposition`、`maxImages`。图片用量报价增加 `imageUsage={inputImages,maxOutputImages}`，`amountMicrocredits` 为预留上限，`estimated=true`。订单返回实际 `imageUsage={inputImages,outputs:[{index,width,height}],source}`；内部成本快照不进入用户响应。详见[图片用量计费](/docs/backend/image-usage-billing)。
 
+## 短信认证与密码找回
+
+管理员可在 `/admin/settings/sms` 管理短信。管理接口均要求管理员会话。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET/POST /api/admin/sms/channels`、`PUT /api/admin/sms/channels/:id` | 查询、新建、更新渠道。更新须携带读取到的 version；ID 与密钥同时留空保留已保存凭据。 |
+| `POST /api/admin/sms/channels/:id/test` | 按 phone、purpose 试发一条真实短信。试发验证码只用于检查交付。 |
+| `GET /api/admin/sms/records` | 按 page、pageSize 分页；受理状态包含 accepted、rejected、unknown。 |
+| `GET/PUT /api/admin/settings/auth-policy` | 读取或整体保存验证码登录、注册和短信找回策略。短信找回默认关闭。 |
+| `POST /api/auth/verification/bind` | 用已登录身份、bind 场景签发的 ticket 和短信验证码完成手机号绑定或换绑。申请 bind 票据时提交当前密码。 |
+
+短信登录与邮箱验证码登录共用 `POST /api/auth/verification` 和 `POST /api/auth/verification/login`。客户端依据 `GET /api/auth/settings` 的有效策略展示入口。微信使用独立授权流程。
+
+短信找回密码由 `smsPasswordReset` 控制。先用 `purpose=password_reset`、`method=sms`、`phone` 及当前人机验证证明申请验证码，再向 `POST /api/auth/password-reset` 提交 `phone`、`ticket`、`smsCode`、`password`。服务端在事务中核对手机号归属、更新密码、注销会话并作废剩余重置凭据。邮箱方式继续提交 `email`、`emailCode`、`password`。
+
 ## 微信登录
 
 - `GET/PATCH /admin/settings/wechat`：仅管理员；读取 `data.setting`，保存 `{enabled, appId, appSecret, redirectUrl}`。读取仅返回 `hasAppSecret`；密钥留空保留。回调须为 HTTPS 且路径固定为 `/api/auth/wechat/callback`。

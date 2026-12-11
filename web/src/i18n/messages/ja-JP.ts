@@ -133,6 +133,15 @@ export const jaJP: Messages = {
         },
     },
     auth: {
+        phone: {
+            bind: "携帯番号を連携",
+            change: "携帯番号を変更",
+            unbound: "携帯番号は未連携です",
+            saved: "携帯番号を認証して保存しました",
+            failed: "携帯番号を保存できませんでした",
+            cancel: "キャンセル",
+            setPasswordFirst: "元のログイン方法で本人確認を行い、上でパスワードを設定してください。",
+        },
         wechat: {
             completeTitle: "WeChat 登録を完了",
             newAccount: "登録を完了してください。既存のアカウントがある場合は、ログイン後にアカウント設定から WeChat を連携してください。",
@@ -152,7 +161,7 @@ export const jaJP: Messages = {
             loginTitle: "{{brand}} へようこそ",
             registerTitle: "{{brand}} アカウントを作成",
             recoveryTitle: "パスワードの再設定",
-            recoveryDescription: "アカウントのメールを確認してから、新しいパスワードを設定します。",
+            recoveryDescription: "登録した連絡先を確認して、新しいパスワードを設定します。",
             dialogLabel: "ログインまたは新規登録",
             tagline: "AI で映像とショートドラマをつくる制作プラットフォーム",
             features: {

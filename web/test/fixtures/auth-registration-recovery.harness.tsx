@@ -12,6 +12,7 @@ for (const [key, value] of Object.entries({
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
     HTMLInputElement: dom.HTMLInputElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     Element: dom.Element,
     Node: dom.Node,
     SVGElement: dom.SVGElement,
@@ -36,9 +37,11 @@ const applied: AuthSessionPayload[] = [];
 mock.module("@/lib/user-session", () => ({ applyUserSession: async (payload: AuthSessionPayload) => applied.push(payload) }));
 const { AuthLoginForm } = await import("../../src/components/auth/auth-login-form");
 const { AuthRecoveryForm } = await import("../../src/components/auth/auth-recovery-form");
+const { ProfilePhone } = await import("../../src/pages/settings/profile-phone");
 const { ApiError, http } = await import("../../src/services/api/request");
 const { invalidateAuthSessionCache } = await import("../../src/services/api/auth");
 const { i18n } = await import("../../src/i18n");
+const { useAuthSettingsStore } = await import("../../src/stores/use-auth-settings-store");
 
 const user: LocalUser = { id: "registration-fixture", username: "new-user", displayName: "Test", role: "user", status: "active" };
 const settings: AuthSettings = {
@@ -72,6 +75,7 @@ let sessionResponse: () => Promise<AuthSessionPayload>;
 let challenges: Array<Record<string, unknown>> = [];
 
 beforeEach(async () => {
+    useAuthSettingsStore.setState({ settings: null, status: "idle", loadedAt: 0 });
     delete window.initGeetest4;
     registrations = logins = sessions = authenticated = 0;
     loginExisting = false;
@@ -151,6 +155,160 @@ async function completeChallenge(token: string) {
     expect(callback).toBeFunction();
     await act(async () => callback(token));
 }
+
+function buttonByText(label: string) {
+    const button = Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === label);
+    if (!button) throw new Error("Missing button: " + label);
+    return button;
+}
+
+test("后台可在同一页查看三种登录入口并独立保存短信找回开关", async () => {
+    const { default: SMSSettingsPanel } = await import("../../src/pages/admin/components/sms-settings-panel");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { MemoryRouter } = await import("react-router");
+    let saved = { smsLogin: true, emailLogin: true, smsRegistration: false, emailRegistration: true, smsAndEmailRegistration: false, smsPasswordReset: false };
+    get.mockImplementation(async (path) => {
+        if (path === "/admin/sms/channels") return [{ id: "test", name: "测试渠道", provider: "aliyun", enabled: true, pluginEnabled: true, dailyLimit: 50, templates: [{ purpose: "login" }, { purpose: "password_reset" }] }];
+        if (path === "/admin/settings/auth-policy") return saved;
+        if (path === "/admin/sms/records") return { items: [], total: 0 };
+        if (path === "/admin/plugins") return { plugins: [], states: {} };
+        if (path === "/auth/settings") return { ...settings, ...saved, emailEnabled: true, wechatEnabled: true };
+        throw Error("Unexpected request: " + path);
+    });
+    const put = spyOn(http, "put").mockImplementation(async (path, body) => {
+        expect(path).toBe("/admin/settings/auth-policy");
+        saved = { ...saved, ...(body as typeof saved) };
+        return saved;
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        document.body.innerHTML = "<main></main>";
+        root = createRoot(document.querySelector("main")!);
+        await act(async () =>
+            root!.render(
+                <MemoryRouter>
+                    <QueryClientProvider client={client}>
+                        <SMSSettingsPanel />
+                    </QueryClientProvider>
+                </MemoryRouter>,
+            ),
+        );
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(document.body.textContent).toContain("配置微信登录");
+        const label = Array.from(document.querySelectorAll("label")).find((el) => el.textContent?.includes("短信找回密码"));
+        expect(label).toBeTruthy();
+        await act(async () => label!.querySelector("input")!.click());
+        await act(async () => buttonByText("保存认证策略").click());
+        expect(saved).toMatchObject({ smsPasswordReset: true, smsLogin: true, emailLogin: true, smsRegistration: false });
+    } finally {
+        put.mockRestore();
+        client.clear();
+    }
+});
+
+test("短信、邮箱和微信可同时登录，手机号注册使用独立票据并接受协议", async () => {
+    const writes: { path: string; body: unknown }[] = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        return path === "/auth/verification" ? { ticket: "signup-ticket", retryAfter: 60, expiresIn: 600 } : { user };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <AuthLoginForm
+                settings={{ ...settings, smsLogin: true, emailLogin: true, wechatEnabled: true, smsRegistration: true }}
+                settingsFailed={false}
+                onReloadSettings={() => {}}
+                next="/"
+                onAuthenticated={() => authenticated++}
+                onViewChange={() => {}}
+            />,
+        ),
+    );
+    expect(document.querySelector('input[aria-label="手机号"]')).toBeTruthy();
+    expect(document.querySelector('a[href*="/auth/wechat/start"]')).toBeTruthy();
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+    const emailTab = tabs.find((button) => button.textContent?.includes("邮箱"));
+    expect(emailTab).toBeTruthy();
+    await act(async () => emailTab!.click());
+    expect(document.querySelector('input[type="email"]')).toBeTruthy();
+    await act(async () => buttonByText("手机号注册").click());
+    await input("用户名 / 邮箱", "phone-user");
+    await input("密码", "local-test-password");
+    await input("确认密码", "local-test-password");
+    await input("手机号", "13800138000");
+    await act(async () => buttonByText("获取验证码").click());
+    await input("短信验证码", "123456");
+    await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await submit();
+    expect(writes.map((w) => w.path)).toEqual(["/auth/verification", "/auth/register"]);
+    expect(writes[0].body).toMatchObject({ purpose: "register", method: "sms", phone: "13800138000" });
+    expect(writes[1].body).toMatchObject({ ticket: "signup-ticket", smsCode: "123456", acceptedTerms: true, username: "phone-user" });
+});
+
+test("邮箱关闭时，手机找回密码仍可发码并重置", async () => {
+    const writes: { path: string; body: unknown }[] = [];
+    let view = "";
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        return { ticket: "recovery-ticket", retryAfter: 60, expiresIn: 600 };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <AuthRecoveryForm
+                settings={{ ...settings, emailEnabled: false, smsPasswordReset: true }}
+                onViewChange={(v) => {
+                    view = v;
+                }}
+            />,
+        ),
+    );
+    await input("手机号", "13800138000");
+    await act(async () => buttonByText("获取验证码").click());
+    await input("短信验证码", "123456");
+    await input("新密码", "changed-password");
+    await input("确认密码", "changed-password");
+    await submit();
+    expect(writes[0].body).toMatchObject({ purpose: "password_reset", method: "sms" });
+    expect(writes[1]).toEqual({ path: "/auth/password-reset", body: { ticket: "recovery-ticket", phone: "13800138000", smsCode: "123456", password: "changed-password" } });
+    expect(view).toBe("login");
+});
+
+test("个人中心换绑先使用当前密码申请绑定票据，再确认新手机号", async () => {
+    const writes: { path: string; body: unknown }[] = [];
+    get.mockImplementation(async () => ({ ...settings, smsBindingAvailable: true }));
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        return path === "/auth/verification" ? { ticket: "bind-ticket", retryAfter: 60, expiresIn: 600 } : { user: { ...user, phone: "+8613900000000" } };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    let saved: LocalUser | undefined;
+    await act(async () =>
+        root!.render(
+            <ProfilePhone
+                profile={{ user: { ...user, phone: "+8613800000000", phoneVerifiedAt: "2025-01-01" }, hasPassword: true, emailEnabled: false, linuxdoEnabled: false }}
+                onSaved={(value) => {
+                    saved = value;
+                }}
+            />,
+        ),
+    );
+    await act(async () => buttonByText("更换手机号").click());
+    await input("当前密码", "local-test-password");
+    await input("手机号", "13900000000");
+    await act(async () => buttonByText("获取验证码").click());
+    await input("短信验证码", "123456");
+    await submit();
+    expect(writes[0].body).toMatchObject({ purpose: "bind", method: "sms", phone: "13900000000", password: "local-test-password" });
+    expect(writes[1].path).toBe("/auth/verification/bind");
+    expect(saved?.phone).toBe("+8613900000000");
+});
 async function beginRegistration(overrides: Partial<AuthSettings> = {}) {
     await showLogin(overrides);
     if (overrides.captcha?.provider === "turnstile") await completeChallenge("test-login-token");

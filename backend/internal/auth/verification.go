@@ -68,7 +68,7 @@ func (s *Service) checkVerificationPolicy(p VerificationPolicy, purpose, method 
 	return nil
 }
 func (s *Service) StartVerification(ctx context.Context, actor *model.User, req VerificationRequest) (*VerificationTicket, error) {
-	if req.Purpose == "login" || req.Purpose == "register" {
+	if req.Purpose == "login" || req.Purpose == "register" || req.Purpose == passwordResetPurpose {
 		if err := s.VerifyCaptcha(ctx, req.CaptchaProof, req.RemoteIP); err != nil {
 			return nil, err
 		}
@@ -124,7 +124,9 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 	}
 	// Existing, active, verified contacts only. Responses do not disclose whether
 	// an account exists; unknown accounts receive an unusable, equally shaped ticket.
-	if req.Purpose == "login" {
+	existingAccount := req.Purpose == "login" || req.Purpose == passwordResetPurpose
+	var credentialHash string
+	if existingAccount {
 		var user *model.User
 		if email != "" {
 			user, err = s.repo.UserByEmail(email)
@@ -135,10 +137,13 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 			return nil, err
 		}
 		if err == nil && user.Status == model.UserStatusActive && ((email != "" && user.EmailVerifiedAt != nil) || (phone != "" && user.PhoneVerifiedAt != nil)) {
-			userID = user.ID
+			if req.Purpose != passwordResetPurpose || user.PasswordHash != "" {
+				userID = user.ID
+				credentialHash = repository.ProfileCredentialHash(user.PasswordHash)
+			}
 		}
 	}
-	if req.Purpose != "login" {
+	if !existingAccount {
 		if err := s.contactAvailable(email, phone, userID); err != nil {
 			return nil, err
 		}
@@ -150,6 +155,10 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 	now := time.Now()
 	v := &model.AuthVerification{ID: kernel.NewID(), TokenHash: HashToken(hex.EncodeToString(secret)), Purpose: req.Purpose, Method: req.Method, UserID: userID, Email: email, Phone: phone, PolicyHash: p.hash(), CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute)}
 	var emailCode, smsCode string
+	v.CredentialHash = credentialHash
+	if req.Purpose == "bind" {
+		v.CredentialHash = repository.ProfileCredentialHash(actor.PasswordHash)
+	}
 	if email != "" {
 		emailCode, err = randomNumericCode(6)
 		if err != nil {
@@ -189,11 +198,15 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		return nil, err
 	}
 	ticket := &VerificationTicket{Ticket: v.ID + "." + hex.EncodeToString(secret), ExpiresIn: 600, RetryAfter: 60}
-	if req.Purpose == "login" && userID == "" {
+	if existingAccount && userID == "" {
 		return ticket, nil
 	}
 	if phone != "" {
 		if err := s.sms.SendCode(ctx, req.Purpose, phone, smsCode); err != nil {
+			if req.Purpose == passwordResetPurpose {
+				// Keep the public response identical to an ineligible account. The ticket stays unusable.
+				return ticket, nil
+			}
 			return nil, err
 		}
 	}
@@ -267,6 +280,15 @@ func (s *Service) verifyTicket(purpose string, req VerificationConfirm) (*model.
 	}
 	if err := s.checkVerificationPolicy(p, v.Purpose, v.Method); err != nil {
 		return nil, err
+	}
+	if v.Purpose == passwordResetPurpose {
+		available, err := s.smsAvailable(passwordResetPurpose)
+		if err != nil {
+			return nil, err
+		}
+		if !available {
+			return nil, kernel.Forbidden("短信找回密码当前不可用")
+		}
 	}
 	if p.hash() != v.PolicyHash {
 		return nil, kernel.BadAuthRequest("验证策略已更新，请重新获取验证码")

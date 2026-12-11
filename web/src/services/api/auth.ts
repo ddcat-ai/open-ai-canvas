@@ -597,7 +597,7 @@ export function sendPasswordResetEmailCode(email: string, proof: CaptchaProof = 
     return http.post<{ sent: boolean }>("/auth/password-reset-code", { email, ...proof }, { session: "public" });
 }
 
-export function resetPassword(input: { email: string; emailCode: string; password: string }) {
+export function resetPassword(input: { email: string; emailCode: string; password: string } | { phone: string; ticket: string; smsCode: string; password: string }) {
     return http.post<{ reset: boolean }>("/auth/password-reset", input, { session: "public" });
 }
 

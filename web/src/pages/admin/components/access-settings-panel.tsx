@@ -2,7 +2,7 @@ import { App, Button, Form, Input, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
 import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, Mail, MailCheck, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UserPlus, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useBlocker } from "react-router";
+import { Link, useBlocker } from "react-router";
 
 import { cn } from "@/lib/utils";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
@@ -368,6 +368,7 @@ export default function AccessSettingsPanel() {
                     </div>
                 </div>
                 <div className="admin-access-command-actions">
+                    <Link to="/admin/settings/sms">短信渠道与验证码策略</Link>
                     {dirty ? (
                         <Button icon={<RotateCcw className="size-4" />} disabled={savingLinuxDO} onClick={resetLinuxDODraft}>
                             撤销调整
@@ -436,7 +437,7 @@ export default function AccessSettingsPanel() {
                                 <strong>注册必须通过验证码</strong>
                                 <AdminStatusBadge label="切换即保存" tone="info" />
                             </div>
-                            <p>开启时按登录注册策略验证邮箱或手机号（需先配置邮件服务）。关闭后填写的邮箱标记为“未验证”，不能用于邮箱验证码登录，用户可在账号设置中验证。注意：未验证邮箱同样会占用该地址，真实邮箱主人无法再用它注册。</p>
+                            <p>开启时按认证策略验证邮箱、手机号或两者。请先配置对应的邮件服务或短信渠道。关闭后填写的邮箱仍占用该地址，须完成验证后才能用于邮箱验证码登录。</p>
                         </div>
                         <Switch
                             checked={registration.emailVerificationRequired !== false}

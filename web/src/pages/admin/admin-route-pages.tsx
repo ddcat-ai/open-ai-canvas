@@ -13,6 +13,7 @@ const AdminAnnouncementsPanel = lazy(() => import("./components/admin-announceme
 const AdminBannerAnnouncementsPanel = lazy(() => import("./components/admin-banner-announcements-panel"));
 const CreditOperationsPanel = lazy(() => import("./components/credit-operations-panel"));
 const AccessSettingsPanel = lazy(() => import("./components/access-settings-panel"));
+const SMSSettingsPanel = lazy(() => import("./components/sms-settings-panel"));
 const EmailSettingsPanel = lazy(() => import("./components/email-settings-panel"));
 const FeatureAvailabilityPanel = lazy(() => import("./components/feature-availability-panel"));
 const StorageResourcesPanel = lazy(() => import("./components/storage-resources-panel"));
@@ -110,6 +111,14 @@ export function EmailSettingsPage() {
     return (
         <AdminPageFrame title="邮件服务" description="先决定是否发送注册验证码，再配置 SMTP" scroll>
             <EmailSettingsPanel />
+        </AdminPageFrame>
+    );
+}
+
+export function SMSSettingsPage() {
+    return (
+        <AdminPageFrame title="短信与验证码" description="管理发送渠道、认证方式与短信记录" scroll>
+            <SMSSettingsPanel />
         </AdminPageFrame>
     );
 }

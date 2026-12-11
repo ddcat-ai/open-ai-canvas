@@ -197,12 +197,12 @@ func (s *Service) SaveChannel(actor *model.User, id string, req ChannelRequest) 
 	return &ChannelView{SMSChannel: *row, Templates: req.Templates, HasCredentials: true, PluginEnabled: enabled}, nil
 }
 func validateTemplates(provider string, values []Template) error {
-	if len(values) == 0 || len(values) > 3 {
-		return kernel.BadAuthRequest("请配置 1–3 个场景模板")
+	if len(values) == 0 || len(values) > 4 {
+		return kernel.BadAuthRequest("请配置 1–4 个场景模板")
 	}
 	seen := map[string]bool{}
 	for _, t := range values {
-		if (t.Purpose != "login" && t.Purpose != "register" && t.Purpose != "bind") || seen[t.Purpose] || strings.TrimSpace(t.TemplateID) == "" || len(t.TemplateID) > 100 {
+		if (t.Purpose != "login" && t.Purpose != "register" && t.Purpose != "bind" && t.Purpose != "password_reset") || seen[t.Purpose] || strings.TrimSpace(t.TemplateID) == "" || len(t.TemplateID) > 100 {
 			return kernel.BadAuthRequest("模板场景或模板 ID 无效")
 		}
 		seen[t.Purpose] = true
