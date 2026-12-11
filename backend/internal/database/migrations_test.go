@@ -18,6 +18,33 @@ func createUnrelatedUpgradeTables(t *testing.T, db *gorm.DB) {
 	}
 }
 
+func TestDiscoverCanvasCoverMigrationPreservesLegacyCovers(t *testing.T) {
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:discover-cover-v127?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TABLE discover_canvases (id TEXT PRIMARY KEY, cover_resource_id TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO discover_canvases VALUES ('existing', 'picture'), ('empty', '')").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range schemaMigrations {
+		if migration.version == 127 {
+			if err := migration.apply(db); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	for id, mode := range map[string]string{"existing": "custom", "empty": ""} {
+		var row model.DiscoverCanvas
+		if err := db.First(&row, "id = ?", id).Error; err != nil || row.CoverMode != mode {
+			t.Fatalf("legacy row %s: mode %q, err %v", id, row.CoverMode, err)
+		}
+	}
+}
+
 func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 	if len(schemaMigrations) == 0 {
 		t.Fatal("migration plan is empty")

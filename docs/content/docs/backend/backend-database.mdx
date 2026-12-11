@@ -33,7 +33,7 @@ description: 影策后端核心持久化表与状态边界
 
 | 表 | 作用与边界 |
 | --- | --- |
-| `discover_canvases` | 管理员从源画布生成的脱敏快照。`source_canvas_id`、`source_user_id` 标识来源，`snapshot_payload_json` 保存冻结后的画布 JSON，`snapshot_resource_ids_json` 保存媒体白名单，`cover_resource_id` 必须属于该白名单。`status` 为 `draft`、`published` 或 `unpublished`，`deleted_at` 软删除。快照冻结节点、资源引用、统计和排序字段，源画布后续编辑不会改写已上架内容。 |
+| `discover_canvases` | 管理员从源画布生成的脱敏快照。`source_canvas_id`、`source_user_id` 标识来源，`snapshot_payload_json` 保存冻结后的画布 JSON，`snapshot_resource_ids_json` 保存媒体白名单，`cover_resource_id` 保存展示图片。Schema 127 新增 `cover_mode`：空串随快照取源画布封面，`custom` 为管理员指定，`snapshot_custom` 表示固定了快照中已验证归属的图片。迁移把旧条目已有封面视为自定义，管理员可在编辑时切回。`status` 为 `draft`、`published` 或 `unpublished`，`deleted_at` 软删除。快照冻结节点、资源引用、统计和排序字段，源画布后续编辑不会改写已上架内容。 |
 | `discover_canvas_likes` | `discover_id + user_id` 唯一，记录登录用户点赞，删除发现记录时由业务层一并处理。 |
 | `discover_canvas_clones` | 记录当前用户的一键同款任务、进度、复制资产数量和新画布 ID。`status` 为 `running`、`succeeded` 或 `failed`，失败时保留脱敏错误和回滚后的状态。 |
 

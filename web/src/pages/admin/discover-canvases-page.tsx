@@ -64,6 +64,7 @@ function formatBytes(bytes: number) {
 export default function AdminDiscoverCanvasesPage() {
     const { message, modal } = App.useApp();
     const [form] = Form.useForm<DiscoverFormValues>();
+    const customCoverId = Form.useWatch("coverResourceId", form);
 
     const [items, setItems] = useState<DiscoverCanvasItem[]>([]);
     const [total, setTotal] = useState(0);
@@ -152,7 +153,7 @@ export default function AdminDiscoverCanvasesPage() {
             category: record.category || "短剧分镜",
             tagsText: record.tags.join("，"),
             description: record.description,
-            coverResourceId: record.coverResourceId || "",
+            coverResourceId: record.customCover ? record.coverResourceId : "",
             sortOrder: record.sortOrder,
             refreshSnapshot: false,
         });
@@ -192,7 +193,7 @@ export default function AdminDiscoverCanvasesPage() {
                     category: values.category.trim(),
                     tags,
                     description: values.description?.trim() || "",
-                    coverResourceId: values.coverResourceId?.trim() || "",
+                    coverResourceId: (values.coverResourceId?.trim() || "") === (editing.customCover ? editing.coverResourceId : "") ? undefined : values.coverResourceId?.trim() || "",
                     sortOrder: values.sortOrder ?? 0,
                     refreshSnapshot: Boolean(values.refreshSnapshot),
                 });
@@ -444,6 +445,7 @@ export default function AdminDiscoverCanvasesPage() {
                 title={editing ? "编辑发现画布" : "新增发现画布快照"}
                 onOk={() => void form.submit()}
                 confirmLoading={formSaving}
+                okButtonProps={{ disabled: uploadingCover }}
                 okText={editing ? "保存修改" : "生成快照"}
                 destroyOnHidden
                 width={580}
@@ -491,13 +493,20 @@ export default function AdminDiscoverCanvasesPage() {
                         <Input.TextArea rows={2} placeholder="向用户介绍该画布的适用场景和核心玩法" maxLength={500} />
                     </Form.Item>
 
-                    <Form.Item label="自定义封面资源 ID（留空则自动选用画布内首张图片）" name="coverResourceId">
+                    <Form.Item label="发现页封面" extra="留空使用快照中的画布封面；画布未设置时自动选图。自定义封面会在刷新快照时保留。" name="coverResourceId">
                         <Input
-                            placeholder="留空自动选图，或上传图片"
+                            placeholder="使用源画布封面，或指定自定义图片资源 ID"
                             suffix={
-                                <Button size="small" type="link" icon={<CloudUpload className="size-3.5" />} loading={uploadingCover} onClick={() => coverInputRef.current?.click()}>
-                                    上传封面
-                                </Button>
+                                <>
+                                    {customCoverId?.trim() && (
+                                        <Button type="link" size="small" disabled={uploadingCover} onClick={() => form.setFieldValue("coverResourceId", "")}>
+                                            使用源画布封面
+                                        </Button>
+                                    )}
+                                    <Button size="small" type="link" icon={<CloudUpload className="size-3.5" />} loading={uploadingCover} onClick={() => coverInputRef.current?.click()}>
+                                        上传封面
+                                    </Button>
+                                </>
                             }
                         />
                     </Form.Item>

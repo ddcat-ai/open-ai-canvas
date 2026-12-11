@@ -35,6 +35,7 @@ export type CanvasProject = {
     showImageInfo: boolean;
     viewport: ViewportTransform;
     previsScenes: PrevisScene[];
+    cover?: { storageKey: string };
     timeline?: TimelineProject;
 };
 
@@ -53,7 +54,7 @@ type CanvasStore = {
     replaceProjects: (projects: CanvasProject[]) => void;
     updateProject: (
         id: string,
-        patch: Partial<Pick<CanvasProject, "projectId" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "starterMode" | "appearance" | "backgroundMode" | "showImageInfo" | "viewport" | "previsScenes" | "timeline">>,
+        patch: Partial<Pick<CanvasProject, "projectId" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "starterMode" | "appearance" | "backgroundMode" | "showImageInfo" | "viewport" | "previsScenes" | "timeline" | "cover">>,
     ) => void;
 };
 
@@ -62,7 +63,14 @@ export const CANVAS_STORE_KEY = "yingce:canvas_store";
 
 /** Upload placeholders and empty assistant sessions are UI state, not saved work. */
 function hasDraftContent(project: CanvasProject) {
-    return project.nodes.some((node) => !node.metadata?.fileUpload) || project.connections.length > 0 || project.chatSessions.some((session) => session.messages.length > 0) || project.previsScenes.length > 0 || Boolean(project.timeline?.clips.length);
+    return (
+        Boolean(project.cover?.storageKey) ||
+        project.nodes.some((node) => !node.metadata?.fileUpload) ||
+        project.connections.length > 0 ||
+        project.chatSessions.some((session) => session.messages.length > 0) ||
+        project.previsScenes.length > 0 ||
+        Boolean(project.timeline?.clips.length)
+    );
 }
 
 function emptyCanvasProject(id: string, title: string, projectId?: string): CanvasProject {
@@ -803,6 +811,7 @@ export const useCanvasStore = create<CanvasStore>()(
                     connections: source.connections || [],
                     chatSessions: source.chatSessions || [],
                     activeChatId: source.activeChatId || null,
+                    cover: source.cover,
                     starterMode: source.starterMode,
                     appearance: source.appearance ? normalizeCanvasAppearance(source.appearance, "dark") : undefined,
                     backgroundMode: source.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,

@@ -144,6 +144,63 @@ func TestDiscoverCanvasPublishIsolationAndDeleteProtection(t *testing.T) {
 	}
 }
 
+func TestDiscoverCanvasCoverFollowsSnapshotAndPreservesOverride(t *testing.T) {
+	svc, db, _ := newResourceDeletionTestService(t)
+	admin := &model.User{ID: "cover-curator", Username: "cover_curator", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
+	owner := &model.User{ID: "cover-author", Username: "cover_author", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	for _, user := range []*model.User{admin, owner} {
+		if err := db.Create(user).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := seedLocalTestImageResource(t, svc, owner.ID, []byte("first-frame"))
+	second := seedLocalTestImageResource(t, svc, owner.ID, []byte("second-frame"))
+	payload := func(id string) string {
+		return `{"id":"pinned","title":"cover","nodes":[],"connections":[],"cover":{"storageKey":"resource:` + id + `"}}`
+	}
+	project := model.CanvasProject{ID: "pinned", UserID: owner.ID, Title: "cover", PayloadJSON: payload(first.ID), Revision: 1}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+	page, err := svc.UserCanvasProjectsPage(owner.ID, 1, 40, "", "", "")
+	if err != nil || len(page.Projects) != 1 || page.Projects[0].Cover == nil || page.Projects[0].Cover.StorageKey != "resource:"+first.ID {
+		t.Fatalf("list cover without preview nodes: %+v, %v", page, err)
+	}
+	item, err := svc.AdminCreateDiscoverCanvas(admin, AdminCreateDiscoverCanvasRequest{SourceCanvasID: project.ID, PublishNow: true})
+	if err != nil || item.CustomCover || item.CoverResourceID != first.ID {
+		t.Fatalf("create: %+v, %v", item, err)
+	}
+	update := func(req AdminUpdateDiscoverCanvasRequest, want string, custom bool) {
+		t.Helper()
+		result, err := svc.AdminUpdateDiscoverCanvas(admin, item.ID, req)
+		if err != nil || result.CoverResourceID != want || result.CustomCover != custom {
+			t.Fatalf("update: %+v, %v", result, err)
+		}
+	}
+	if err := db.Model(&project).Update("payload_json", payload(second.ID)).Error; err != nil {
+		t.Fatal(err)
+	}
+	detail, err := svc.GetPublicDiscoverCanvas("", item.ID)
+	if err != nil || detail.Item.CoverResourceID != first.ID {
+		t.Fatalf("snapshot changed before refresh: %+v, %v", detail, err)
+	}
+	update(AdminUpdateDiscoverCanvasRequest{RefreshSnapshot: true}, second.ID, false)
+	update(AdminUpdateDiscoverCanvasRequest{CoverResourceID: &second.ID}, second.ID, true)
+	if err := db.Model(&project).Update("payload_json", payload(first.ID)).Error; err != nil {
+		t.Fatal(err)
+	}
+	update(AdminUpdateDiscoverCanvasRequest{RefreshSnapshot: true}, second.ID, true)
+	row, err := svc.repo.DiscoverCanvasByID(item.ID)
+	if err != nil || row.CoverMode != "snapshot_custom" || containsString(model.DecodeDiscoverStringSlice(row.SnapshotResourceIDsJSON), second.ID) {
+		t.Fatalf("pinned image should be independent of the refreshed nodes: %+v, %v", row, err)
+	}
+	if err := db.Delete(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+	reset := ""
+	update(AdminUpdateDiscoverCanvasRequest{CoverResourceID: &reset}, first.ID, false)
+}
+
 func TestDiscoverCanvasRejectsCrossUserResourceReferences(t *testing.T) {
 	svc, db, _ := newResourceDeletionTestService(t)
 	admin := &model.User{ID: "discover-admin-cross-user", Username: "discover-admin-cross-user", Role: model.UserRoleAdmin, Status: model.UserStatusActive}

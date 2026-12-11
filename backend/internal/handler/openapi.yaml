@@ -2894,11 +2894,11 @@ paths:
                 sourceCanvasId: { type: string }
                 title: { type: string }
                 description: { type: string }
-                coverResourceId: { type: string }
+                coverResourceId: { type: string, description: 留空时采用源画布封面或首张可用图片 }
                 category: { type: string }
                 tags: { type: array, items: { type: string }, maxItems: 12 }
                 sortOrder: { type: integer }
-                publish: { type: boolean }
+                publishNow: { type: boolean }
       responses:
         '200': { description: 'data.item 为已创建的发现快照' }
         '400': { $ref: '#/components/responses/Error' }
@@ -2927,7 +2927,7 @@ paths:
               properties:
                 title: { type: string }
                 description: { type: string }
-                coverResourceId: { type: string }
+                coverResourceId: { type: string, description: 缺省沿用封面来源，空串恢复快照封面，非空指定自定义图片 }
                 category: { type: string }
                 tags: { type: array, items: { type: string }, maxItems: 12 }
                 sortOrder: { type: integer }

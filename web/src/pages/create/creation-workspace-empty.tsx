@@ -265,7 +265,7 @@ export function CreationEmptySuggest({ onStartPrompt, onOpenLibrary, onRequireLo
             {recentProjects.map((project) => (
                 <Link key={project.id} to={workspacePath(`/canvas/${project.id}`)} className="creation-recent-popover-item" onPointerEnter={preload} onClick={() => setRecentPopoverOpen(false)}>
                     <span className="creation-recent-popover-thumb">
-                        <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage />
+                        <ProjectPreview project={{ id: project.id, nodes: project.previewNodes, cover: project.cover }} preferLatestImage />
                     </span>
                     <span className="creation-recent-popover-copy">
                         <strong>{project.title || t("create.recent.untitledCanvas")}</strong>
@@ -356,7 +356,7 @@ export function CreationEmptySuggest({ onStartPrompt, onOpenLibrary, onRequireLo
                     >
                         <Link to={workspacePath(`/canvas/${latestCanvas.id}`)} className="creation-bento-tile" onPointerEnter={preload} onFocus={preload} title={latestCanvas.title}>
                             <span className="creation-bento-tile-thumb">
-                                <ProjectPreview project={{ id: latestCanvas.id, nodes: latestCanvas.previewNodes }} preferLatestImage />
+                                <ProjectPreview project={{ id: latestCanvas.id, nodes: latestCanvas.previewNodes, cover: latestCanvas.cover }} preferLatestImage />
                             </span>
                             <span className="creation-bento-tile-copy">
                                 <strong>{latestCanvas.title || t("create.recent.untitledCanvas")}</strong>

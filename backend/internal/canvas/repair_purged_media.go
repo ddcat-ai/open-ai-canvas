@@ -240,7 +240,7 @@ func sanitizePurgedCanvasValue(value any, parentKey, path string, stale map[canv
 		for _, key := range keys {
 			child := item[key]
 			childPath := joinCanvasReferencePath(path, key)
-			if (key == "videoPreview" || key == "imageRotation") && canvasValueHasPurgedReference(child, childPath, stale) {
+			if (key == "videoPreview" || key == "imageRotation" || childPath == "cover") && canvasValueHasPurgedReference(child, childPath, stale) {
 				continue
 			}
 			if text, ok := child.(string); ok {

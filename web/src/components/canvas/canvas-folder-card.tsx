@@ -9,7 +9,9 @@ import { useCanvasExport } from "./use-canvas-export";
 import { formatAbsoluteDateTime, formatRelativeTime } from "@/lib/relative-time";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import type { CanvasLibrarySummary } from "@/services/api/user-data";
-import { loadCanvasProjectForEditing, saveRemoteUserDataNow } from "@/services/user-data-sync";
+import { saveCanvasCover } from "@/services/canvas-cover";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { hasRemoteUserDataSyncSession, loadCanvasProjectForEditing, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +55,16 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
             message.error(error instanceof Error ? error.message : t("canvasB.common.renameFailed"));
         }
     };
+    const resetCover = async () => {
+        const scope = getActiveUserScope();
+        try {
+            if (hasRemoteUserDataSyncSession()) await loadCanvasProjectForEditing(project.id);
+            const saved = await saveCanvasCover(project.id, undefined, scope);
+            message.success(saved === "remote" ? "已恢复自动封面" : "已在本机恢复自动封面");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "恢复自动封面失败");
+        }
+    };
     const exportProject = async () => {
         await exportProjects(
             async () => {
@@ -77,7 +89,7 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
             <div className="canvas-collection-open" role="button" tabIndex={0} aria-label={t("canvasB.folderCard.openCanvas", { title: project.title })} aria-busy={opening} onClick={() => !editing && !opening && onClick()} onKeyDown={handleOpenKeyDown}>
                 <div className="canvas-collection-preview">
                     <div className="canvas-collection-preview-media" aria-hidden="true">
-                        <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage quiet mosaic />
+                        <ProjectPreview project={{ id: project.id, nodes: project.previewNodes, cover: project.cover }} preferLatestImage quiet mosaic />
                     </div>
                     <span className="canvas-collection-badge" title={t("canvasB.folderCard.nodeCount", { count: project.nodeCount })}>
                         <Layers3 aria-hidden="true" />
@@ -154,6 +166,7 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
                         onClick: ({ domEvent }) => domEvent.stopPropagation(),
                         items: [
                             { key: "rename", icon: <Pencil className="size-3.5" />, label: t("canvasB.common.rename"), onClick: () => startEditing(project.id, project.title) },
+                            ...(project.cover ? [{ key: "resetCover", label: "恢复自动封面", onClick: () => void resetCover() }] : []),
                             { key: "export", icon: <Download className="size-3.5" />, label: <span title={transferHint}>{t("canvasB.folderCard.exportCanvas")}</span>, disabled: exporting || !canTransfer, onClick: () => void exportProject() },
                             { type: "divider" },
                             { key: "delete", danger: true, icon: <Trash2 className="size-3.5" />, label: t("common.delete"), onClick: () => setDeleteIds([project.id]) },
