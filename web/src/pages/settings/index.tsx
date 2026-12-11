@@ -1,7 +1,7 @@
 import { App, Button } from "antd";
 import { ArrowLeft, Boxes, Bug, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
@@ -20,11 +20,19 @@ import { RUNNINGHUB_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { ProfilePane } from "./profile-pane";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
-import { ArkAssetsPane } from "./ark-assets-pane";
 import { PreferencesPane } from "./preferences-pane";
-import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
+import { loadArkAssetsPane, loadArkPortraits, type ArkPortraits } from "@/lib/workspace-ark";
 import { getUserOSSSetting, type UserOSSSetting } from "@/services/api/resources";
 import "./settings-page.css";
+
+// 部署档位模块开关，由 vite.config.ts 的 define 注入（生成器见 backend/cmd/deploy-profile）。
+// 必须是构建期常量：方舟域关闭时设置页不出现该分栏，也不发起方舟概览请求。
+declare const __M_ARK__: boolean;
+
+/** 方舟素材库分栏属方舟域：核心侧只在档位开启时装配，域关闭时这个位置整个不存在。 */
+const ArkAssetsPane = __M_ARK__ ? lazy(() => loadArkAssetsPane().then((module) => ({ default: module.ArkAssetsPane }))) : null;
+// 方舟概览的查询键取自域内模块：域模块没装载前用不到真实键，此时查询也是关着的。
+const ARK_OVERVIEW_PENDING_KEY = ["ark-portraits", "pending", "settings"] as const;
 
 type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
 type ConfigSectionGroup = "general" | "creation" | "integrations" | "support";
@@ -81,8 +89,30 @@ export default function SettingsPage() {
     const storageSetting = userOSSQuery.data?.allowUserS3 === true ? userOSSQuery.data : undefined;
     const storageVisible = Boolean(storageSetting);
     // 方舟素材库只在管理员开放后显示；读取中或读取失败时，仅在链接直达该分类时保留入口，由分类内展示加载与重试。
-    const arkOverviewQuery = useQuery({ queryKey: arkPortraitOverviewQueryKey, queryFn: ({ signal }) => getArkPortraitOverview(signal), enabled: Boolean(userId), staleTime: 60_000 });
-    const arkAssetsVisible = arkOverviewQuery.data ? arkOverviewQuery.data.enabled : requestedSection === "ark-assets";
+    // 域客户端按部署档位装载：档位关闭时整段不请求，分类入口也不出现。
+    const [arkPortraits, setArkPortraits] = useState<ArkPortraits | null>(null);
+    useEffect(() => {
+        if (!__M_ARK__) return;
+        let active = true;
+        void loadArkPortraits()
+            .then((module) => {
+                if (active) setArkPortraits(module);
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, []);
+    const arkOverviewQuery = useQuery({
+        queryKey: arkPortraits?.arkPortraitOverviewQueryKey ?? ARK_OVERVIEW_PENDING_KEY,
+        queryFn: ({ signal }) => {
+            if (!arkPortraits) throw new Error("当前部署未启用方舟，认证概览不可用");
+            return arkPortraits.getArkPortraitOverview(signal);
+        },
+        enabled: Boolean(arkPortraits) && Boolean(userId),
+        staleTime: 60_000,
+    });
+    const arkAssetsVisible = __M_ARK__ && (arkOverviewQuery.data ? arkOverviewQuery.data.enabled : requestedSection === "ark-assets");
     const visibleConfigSections = useMemo(
         () =>
             (customChannelsEnabled ? configSections : configSections.filter((section) => section.key !== "channels"))
@@ -229,11 +259,13 @@ export default function SettingsPage() {
                 </div>
             </SettingsPane>
         ) : null,
-        "ark-assets": (
+        "ark-assets": ArkAssetsPane ? (
             <SettingsPane>
-                <ArkAssetsPane />
+                <Suspense fallback={<span role="status">正在加载方舟素材库…</span>}>
+                    <ArkAssetsPane />
+                </Suspense>
             </SettingsPane>
-        ),
+        ) : null,
         feedbacks: (
             <SettingsPane>
                 <FeedbackInboxPane />

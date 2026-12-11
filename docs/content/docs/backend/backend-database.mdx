@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## Agent 运行时配置（Schema 127）
+
+版本 127 `agent_runtime_configs` 新增执行体配置表：每个执行 Agent 一行，保存启用状态、绑定渠道与默认模型、允许的模型范围，画布「执行 Agent」选项与 Agent 入口显隐都从它派生。该迁移在本分支开发期先后与主线已发布的 120（drama_batch_pipeline）、124（task_resource_references）撞号，按「已发布一侧让位」迁至 127；已按旧号（120 或分支侧 124）记账的库由启动时的账本归一自动改写，不需要手工改库，改写前提与拒绝条件见 `normalizeAgentRuntimeConfigsMigration` 及其测试。
+
 ## 可续跑的支付对账（Schema 125）
 
 版本 125 `payment_reconciliation_bill_import` 将对账明细表的商户订单号、渠道交易号和币种改为文本，保留渠道原值。新增 `provider_paid_at` 和 `checked_at`，用于从已导入明细继续核对。

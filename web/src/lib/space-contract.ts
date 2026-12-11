@@ -1,3 +1,9 @@
+// 团队空间（space）的核心契约：核心与团队域共享的查询键、积分格式化与金额解析。
+//
+// 归属说明：这里只有纯函数与常量，不认识团队域的实现，但核心（顶栏、侧栏、积分 hook）也要用，
+// 因此落在核心侧。文件名不带域名 token——部署档位仪器按「文件名 / 目录名前缀」判域，
+// 带 token 会被当成团队域源码，核心再 import 它就又变成一条核心依赖边。
+
 export const teamKeys = {
     all: (userId: string) => ["teams", userId] as const,
     list: (userId: string) => ["teams", userId, "list"] as const,

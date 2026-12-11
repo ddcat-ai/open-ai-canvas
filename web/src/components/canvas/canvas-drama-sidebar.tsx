@@ -4,10 +4,9 @@ import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Fil
 import { Link } from "react-router";
 
 import { CachedResourceImage } from "@/components/cached-resource-image";
-import type { DramaCanvasPresence } from "@/lib/canvas/drama-canvas-projection";
-import { DRAMA_CAST_KIND_LABEL, DRAMA_STATUS_LABEL, dramaCastDisplayName, formatDramaCredits } from "@/lib/drama/drama-format";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
-import { getDramaEpisode, type DramaCast, type DramaEpisodeRow, type DramaSegment, type DramaSummary } from "@/services/api/drama";
+import { loadDramaApi, type DramaCast, type DramaEpisodeRow, type DramaSegment, type DramaSummary } from "@/lib/canvas/canvas-short-drama-api";
+import { DRAMA_CAST_KIND_LABEL, DRAMA_STATUS_LABEL, dramaCastDisplayName, formatDramaCredits, dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
+import type { DramaCanvasPresence } from "@/lib/canvas/canvas-short-drama-nodes";
 
 // 精修画布的短剧侧栏：列出作品的设定与分集，按需投送到画布或定位已投送的节点。
 // 数据只读，写入都经由画布节点的“采用到短剧”。
@@ -180,7 +179,7 @@ function EpisodeItem({
 }) {
     const detailQuery = useQuery({
         queryKey: dramaKeys.episode(dramaId, episode.id),
-        queryFn: ({ signal }) => getDramaEpisode(dramaId, episode.id, signal),
+        queryFn: async ({ signal }) => (await loadDramaApi()).getDramaEpisode(dramaId, episode.id, signal),
         enabled: expanded,
         staleTime: 15_000,
         refetchInterval: expanded && running ? 15_000 : false,

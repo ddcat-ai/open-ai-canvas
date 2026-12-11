@@ -1,44 +1,13 @@
 import { getDramaCanvas, registerDramaCanvasAssets } from "@/services/api/drama";
 import { createCanvasProjectWithRemoteSync, loadAssetsForUse, localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { DRAMA_CANVAS_EDITOR_PARAM, DRAMA_CANVAS_FOCUS_PARAM, DRAMA_CANVAS_PARAM, encodeDramaCanvasFocus, type DramaCanvasAssetItem, type DramaCanvasEditor, type DramaCanvasFocus } from "@/lib/canvas/canvas-short-drama-contract";
 
 // 短剧 ↔ 精修画布的副作用：找到或新建作品的精修画布、拼跳转地址、为投送的媒体登记素材记录。
+// 跳转参数与定位对象的取值规则在核心契约模块 canvas-short-drama-contract.ts（制作台与画布共用）。
 
-export const DRAMA_CANVAS_PARAM = "drama";
-export const DRAMA_CANVAS_FOCUS_PARAM = "dramaFocus";
-export const DRAMA_CANVAS_EDITOR_PARAM = "dramaEditor";
-export type DramaCanvasEditor = "canvas" | "previs" | "timeline";
-
-export function parseDramaCanvasEditor(value: string | null | undefined): DramaCanvasEditor | null {
-    if (!value || value === "canvas") return "canvas";
-    return value === "previs" || value === "timeline" ? value : null;
-}
-
-/** 从制作台跳到画布时要投送或定位的对象。 */
-export type DramaCanvasFocus = { kind: "cast"; castId: string } | { kind: "segment"; episodeId: string; segmentIndex: number } | { kind: "episode"; episodeId: string } | { kind: "final"; episodeId: string };
-
-export function encodeDramaCanvasFocus(focus: DramaCanvasFocus) {
-    switch (focus.kind) {
-        case "cast":
-            return `cast:${focus.castId}`;
-        case "segment":
-            return `segment:${focus.episodeId}:${focus.segmentIndex}`;
-        default:
-            return `${focus.kind}:${focus.episodeId}`;
-    }
-}
-
-export function parseDramaCanvasFocus(value: string | null | undefined): DramaCanvasFocus | null {
-    const [kind, id, index] = (value || "").split(":");
-    if (!id) return null;
-    if (kind === "cast") return { kind, castId: id };
-    if (kind === "segment") {
-        const segmentIndex = Number(index);
-        return Number.isInteger(segmentIndex) && segmentIndex >= 0 ? { kind, episodeId: id, segmentIndex } : null;
-    }
-    if (kind === "episode" || kind === "final") return { kind, episodeId: id };
-    return null;
-}
+export { DRAMA_CANVAS_EDITOR_PARAM, DRAMA_CANVAS_FOCUS_PARAM, DRAMA_CANVAS_PARAM, encodeDramaCanvasFocus, parseDramaCanvasEditor, parseDramaCanvasFocus } from "@/lib/canvas/canvas-short-drama-contract";
+export type { DramaCanvasAssetItem, DramaCanvasEditor, DramaCanvasFocus } from "@/lib/canvas/canvas-short-drama-contract";
 
 /** 作品的精修画布：服务端最近使用的关联画布，其次是本机尚未同步的关联画布，都没有时新建。 */
 export async function resolveDramaCanvas(drama: { id: string; name: string }) {
@@ -66,8 +35,6 @@ export async function openDramaCanvasPath(drama: { id: string; name: string }, f
     if (editor !== "canvas" && focus?.kind !== "segment") throw new Error("请选择需要精修的剧情段");
     return dramaCanvasPath(await resolveDramaCanvas(drama), drama.id, focus, editor);
 }
-
-export type DramaCanvasAssetItem = { resourceId: string; title?: string; category?: string };
 
 const DRAMA_ASSET_BATCH = 64;
 

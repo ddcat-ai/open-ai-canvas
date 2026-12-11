@@ -1,2 +1,2 @@
 [test]
-preload = ["./test/preload-locale.ts"]
+preload = ["./test/preload-locale.ts", "./test/preload-deploy-modules.ts"]

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import { AlertCircle, ChevronDown, ChevronRight, ChevronUp, Loader2 } from "lucide-react";
 
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { subscribeTaskTicker, taskTickerSnapshot } from "@/lib/canvas/task-ticker";
 import { cancelDramaJob, listDramaJobs, type DramaJob, type DramaSummary } from "@/services/api/drama";
 

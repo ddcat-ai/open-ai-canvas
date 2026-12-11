@@ -30,7 +30,7 @@ import { AgentActivityFeed, AgentChatMessage, AgentWorkingMessage, type CloudAge
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { AgentCanvasUndoState, AgentCanvasUndoTarget } from "@/lib/canvas/agent-canvas-undo";
-import type { AgentMediaSettings, AgentPermissionMode, AgentReasoningMode } from "@/services/api/agent";
+import type { AgentMediaSettings, AgentPermissionMode, AgentReasoningMode, AgentTeamState } from "@/services/api/agent";
 import { buildAgentFeedSegments } from "@/lib/canvas/agent-operation-feed";
 import { AgentWelcome } from "./canvas-agent-welcome";
 import { useEffectiveConfig } from "@/stores/use-config-store";
@@ -1131,4 +1131,65 @@ export function ApprovalPreviewItemView({ item, theme, onFocusNode }: { item: Re
             <div className="canvas-agent-approval-summary">{item.summary}</div>
         </article>
     );
+}
+
+/**
+ * 团队协作视图：这一轮团队的成员、角色、当前状态与任务板。
+ *
+ * 团队事件是编排事实（谁在跑、派了什么、回报了什么），与对话消息是两种语义：
+ * 这里单独呈现，不混进对话流。面板只是「看得见」——成员执行由服务端编排。
+ */
+export function AgentTeamBoard({ theme, state }: { theme: CanvasTheme; state: AgentTeamState }) {
+    if (!state.started) return null;
+    return (
+        <section className="flex flex-col gap-1 border-b px-5 py-2 text-xs" aria-label="团队协作" style={{ color: theme.node.text, borderColor: theme.node.stroke }}>
+            <header className="flex items-center justify-between gap-2">
+                <span>团队协作</span>
+                <span style={{ color: theme.node.muted }}>
+                    {state.members.length} 名成员{state.completed ? (state.converged ? " · 已收敛" : " · 未收敛") : " · 进行中"}
+                </span>
+            </header>
+            <ul className="flex flex-col gap-1">
+                {state.members.map((member) => (
+                    <li key={member.id} className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">{member.id}</span>
+                        <span style={{ color: theme.node.muted }}>{agentTeamRoleLabel(member.role)}</span>
+                        <span style={{ color: member.status === "failed" ? theme.node.faint : theme.accent.primary }}>{agentTeamStatusLabel(member.status)}</span>
+                        {member.model ? <span style={{ color: theme.node.faint }}>{member.model}</span> : null}
+                        {member.messages > 0 ? <span style={{ color: theme.node.faint }}>协作消息 {member.messages}</span> : null}
+                        {member.failureMessage ? <span style={{ color: theme.node.faint }}>{member.failureMessage}</span> : null}
+                    </li>
+                ))}
+            </ul>
+            {state.board.length > 0 ? (
+                <ul className="flex flex-col gap-1">
+                    {state.board.map((task) => (
+                        <li key={task.taskId} className="flex flex-wrap items-center gap-2">
+                            <span>{task.title || task.taskId}</span>
+                            <span style={{ color: theme.node.muted }}>{task.status}</span>
+                            {task.assignee ? <span style={{ color: theme.node.muted }}>执行：{task.assignee}</span> : null}
+                            {task.result ? <span>{task.result}</span> : null}
+                            {task.error ? <span style={{ color: theme.node.faint }}>{task.error}</span> : null}
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
+        </section>
+    );
+}
+
+/** 团队角色的中文标签（闭集与后端一致）。 */
+function agentTeamRoleLabel(role: string) {
+    if (role === "manager") return "派发者";
+    if (role === "worker") return "执行者";
+    if (role === "peer") return "平级协作";
+    return role;
+}
+
+/** 成员状态标签。 */
+function agentTeamStatusLabel(status: string) {
+    if (status === "running") return "执行中";
+    if (status === "completed") return "已完成";
+    if (status === "failed") return "失败";
+    return "待命";
 }

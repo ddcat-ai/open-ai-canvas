@@ -402,6 +402,14 @@
     outline-offset: 2px;
 }
 
+/* 窄屏隐藏密度切换：行距密度是桌面概念（窄屏本来就是紧凑的），
+   常驻只会占掉页头标题行的位置。规则与基础规则同源同处，避免被后加载的样式盖掉。 */
+@media (max-width: 767px) {
+    [data-admin-root] .admin-density-toggle {
+        display: none;
+    }
+}
+
 [data-admin-root] .admin-page-location {
     display: flex;
     min-width: 0;
@@ -422,6 +430,15 @@
 
 [data-admin-root] .admin-page-location-separator {
     color: var(--admin-text-placeholder);
+}
+
+/* 窄屏：面包屑的前缀（分组名与它后面的分隔符）隐藏——标题已经是页面名，前缀在窄屏冗余，
+   而它会把标题挤到第二行。规则与面包屑基础规则同源同处，避免被后加载样式盖掉。 */
+@media (max-width: 767px) {
+    [data-admin-root] .admin-page-location > .admin-page-location-section:first-child,
+    [data-admin-root] .admin-page-location > .admin-page-location-section:first-child + .admin-page-location-separator {
+        display: none;
+    }
 }
 
 [data-admin-root] .admin-page-title {

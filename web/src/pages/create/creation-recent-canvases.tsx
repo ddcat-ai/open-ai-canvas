@@ -13,7 +13,7 @@ import { listRemoteCanvasProjectsPage, type CanvasLibrarySummary } from "@/servi
 import { canvasDraftNavigationState, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { RelativeTime } from "@/components/ui/product/relative-time";
-import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { trackSiteTrafficAction } from "@/lib/workspace-traffic";
 
 const RECENT_COUNT = 4;
 

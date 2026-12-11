@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { dramaChoiceKey, dramaTextModelFor } from "@/lib/drama/model-choice";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { getDramaEpisode, rewriteDramaEpisode, type DramaEpisodeRow, type DramaRewriteStep, type DramaSettings, type RewriteDramaEpisodeInput } from "@/services/api/drama";

@@ -1,0 +1,18 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "agents-runtime",
+  "kind": "core-plugin",
+  "name": "Agent 执行体",
+  "description": "Agent 执行体：随部署常驻的核心插件，不占档位模块位（关掉它等于关掉 Agent 能力，而 Agent 是任何档位都要的）。候选与默认由既有运行期注册表推导，不在这里另抄一份；可切换性在运行期的执行体配置上。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "agent-runtime" }],
+    "sourcePaths": {
+      "dirs": [],
+      "namePrefixes": [],
+      "paths": []
+    },
+    "exclusions": [],
+    "domains": []
+  }
+}

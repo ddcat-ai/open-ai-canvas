@@ -1,0 +1,236 @@
+---
+title: 部署档位与功能开放：两层闸的契约
+description: 部署档位（编译期模块闸）与功能开放（运行期开关）的判定口径、依赖声明、角色分层与验收判据。
+---
+
+# 部署档位与功能开放：两层闸的契约
+
+本文写两件容易混的事：**部署档位**（编译期，决定哪些模块进产物）与**功能开放**（运行期，管理员开关）。
+两者的 key 故意不同名（`ecommerce` 档位 vs `ecommerceEnabled` 开关）——排查时先分清是哪一层。
+
+## 一、部署档位（编译期模块闸）
+
+### 1.1 它是什么
+
+`deploy/profiles/<档位>.json` → `backend/cmd/deploy-profile` 生成两份产物：
+`backend/internal/app/modules_generated.go`（后端模块表）与 `web/src/lib/deploy-modules.generated.ts`（前端常量）。
+档位名必须是 `deploy/profiles` 下的文件名（不含路径分隔符）。
+
+### 1.2 它闸的是代码，不是包体（2026-12-09 实测）
+
+逐模块关闭的构建结果（`bun run build` 后的 `web/dist` 字节 + Vite manifest 里的源码入口数）：
+
+| 档位 | 源码入口 | Δ入口 | dist 体积 | Δ体积 | 该域专属入口残留 |
+|---|---:|---:|---:|---:|---:|
+| full（基线） | 124 | — | 176.5 MB | — | — |
+| 只关 poselib | 124 | **0** | 176.5 MB | **0 B** | 0 |
+| 只关 inspiration | 123 | −1 | 176.5 MB | −54 KB | 0 |
+| 只关 traffic | 122 | −2 | 176.4 MB | −145 KB | 0 |
+| 只关 ark | 119 | −5 | 175.8 MB | −124 KB | 0 |
+| 只关 workbench | 120 | −4 | 176.0 MB | −164 KB | 0 |
+| 只关 ecommerce | 118 | −6 | 175.6 MB | −606 KB | 0 |
+| 只关 teams | 116 | −8 | 176.1 MB | −53 KB | 0 |
+| 只关 drama | 114 | −10 | 175.4 MB | −872 KB | 0 |
+| personal（8 域全关） | 88 | −36 | 174.3 MB | **−1.9 MB（1.1%）** | 0 |
+
+三条结论：
+
+1. **档位闸的是代码**：8 个域全关只省 1.9 MB / 176 MB ≈ **1.1%**；包体大头是静态资源（素材、字体、模型资源），与域无关。
+   **不要用包体大小当档位的收益依据**——要省包体得动静态资源，不动档位。
+2. **域入口残留全为 0**：关掉任一域，它的专属入口真的从产物清单里消失（gating 生效，没有「关了还在」的域）。
+3. **零贡献的 key 必须显式声明**：档位表里每个 key 要么有可测的产物贡献，要么在
+   `deploy/profiles/<档位>.json` 的 `semanticOnlyModules` 里写明「它是什么、为什么没有产物贡献、
+   别当成能裁功能/能瘦身」。未声明的零贡献 key 会被逐模块矩阵报 WARN（不判红：档位表是维护者的控制权）。
+   （机制保留：2026-12-05 `poselib` 之所以零贡献，是姿势库被**物理搬出**编译树所致；
+   该误伤已于 2026-12-10 纠正为「域留在树内 + 档位闸控制装配」，现 8 个 key 全部有贡献。）
+
+### 1.3 契约
+
+1. **档位表的每个 key 必须有可测的产物贡献**。新增 key 前先跑一次「只关它」的构建；
+   产物字节与源码入口数都不变的 key 不得进档位表——
+   **除非**它在 `deploy/profiles/<档位>.json` 的 `semanticOnlyModules` 里显式声明了理由。
+2. **档位不得承诺包体收益**。文档里出现「关掉某域可减小包体」的说法时，必须同时给出实测字节数。
+3. **域退役要同步清档位表**：域从前端移除后，对应 key 在同一批改动里清掉。
+4. **验收从两端升级为逐模块**：`scripts/verify-deploy-profile-chunks.mjs` 判「域专属入口残留 = 0」；
+   逐模块组合的构建与体积测量见下节。
+
+### 1.4 怎么量（可复现）
+
+```bash
+# 单个域的体积贡献：临时档位 → 生成器 → 构建 → 量 dist 字节与 manifest 入口数
+# 域规则从 scripts/verify-deploy-profile-chunks.mjs 的 DOMAIN_RULES 现取，避免与仓库脚本漂移
+node .local/deploy-matrix/matrix.mjs        # 10 组合（full/personal + 逐模块关）
+```
+
+产物：`.local/deploy-matrix/size-matrix.md`（表格）、`.local/deploy-matrix/combo-*.json`（单组合明细）。
+
+## 二、功能开放（运行期开关）
+
+### 2.1 四层闸（正交，缺一层就会显示错）
+
+| 层 | 谁决定 | 关掉的后果 |
+|---|---|---|
+| ① 档位域 | 编译期常量 `DEPLOY_MODULES` | 该域的行一律 `notLoaded`；**运行期开关救不回来** |
+| ② 运行期开关 | 管理员在「功能开放」页改 | 行状态 `on` / `off` / `partial` / `blocked` |
+| ③ 执行体可用性 | Agent 运行时清单（`/api/admin/agent-runtimes`） | 侧栏条目还要过这一闸（`sidebarEntryVisible`） |
+| ④ 挂件投影 | 后端 `ProjectWidgets(features)` 派生 | 任务入口 / 积分余额 / 灵感署名 / 公告的显隐 |
+
+**④ 不是第二套开关**：它是 ② 的投影（`backend/internal/app/widget_registry.go`）。
+
+### 2.2 五种行状态
+
+| 状态 | 含义 | 开关 |
+|---|---|---|
+| `on` | 已开放且依赖齐备 | 可点 |
+| `off` | 未开放 | 可点 |
+| `partial` | 开着但缺前置依赖 | 可点（可点的部分生效） |
+| `blocked` | 父开关关着（改了也不生效） | **不可点** |
+| `notLoaded` | 档位没装载这个域 | **不可点** |
+
+判定优先级：`notLoaded` > `blocked` > `off` / `partial` / `on`。
+
+依赖声明（前端面板唯一事实源）：
+
+- 团队空间 → 积分计费
+- 电商 Agent → 图片生成
+- 商品视频 → 视频生成（同时是电商 Agent 的子开关）
+
+**依赖违例是合法存储组合**：电商 Agent 开、图片生成关 → 状态 `partial`（如实告知缺哪一项），
+后端在**操作点**才强制（`ecommerce_agent.go:315/414`、`task_creation.go:334/337`）。
+
+### 2.3 角色分层：管理面 vs 使用面
+
+受开关约束的接口，**admin 默认豁免**（`backend/internal/handler/plugin.go:312` 显式放行），
+普通用户受限。实测：插件中心开关关掉后，admin 仍能进插件中心，普通用户被 403 拒绝。
+
+**新增受开关约束的接口时，守卫里必须显式写「admin 是否豁免」**——这是设计，不是漏洞。
+
+### 2.4 挂件投影的契约（2026-12-09 实测事故的对策）
+
+**事故**：关掉「任务中心」与「积分计费」后，**新登录的用户仍看到任务入口与积分余额**。
+根因：登录/会话恢复的 payload 只有 `features` 没有 `widgets`，而 store 的 `setFeatures`
+在没收到 widgets 时把挂件显隐**重置为默认值（= 全开）**。
+
+三条规则：
+
+1. **任何返回 `features` 的接口必须同时返回 `widgets`**（当前 `/features`、`/admin/settings/features` GET/PATCH 三处同源）。
+2. **前端 store 收到 `features` 但没有 `widgets` 时，保留现值**，不得重置为默认。
+3. **刷新时机**：页面挂载时也要刷一次，**包括管理台工作区**（早期它被跳过，但 `agent-launcher`
+   挂件在管理台也渲染）。只挂在 `visibilitychange` 上的话，页面刷新 / 新开标签页会继续用
+   localforage 里的旧值，「切换即保存，前台立即生效」不成立。
+
+**Agent 启动器走同一个投影通道，但来源不同**：前四个挂件从功能开关派生，`widgets["agent-launcher"]`
+从执行体配置（`agent_runtime_configs`）派生——功能开关里没有「Agent」这一项，不为它另开开关，也不另开接口。
+口径与 run 的准入一致（见 [Agent 运行时](/docs/backend/agent-runtime)）：
+
+- 默认执行体没有被显式停用（含未配置）→ `true`，全新部署开箱就有 Agent；
+- 默认执行体被显式停用，但另有已接入的执行体处于「已启用且绑定了渠道与默认模型」→ `true`；
+- 两者都不成立 → `false`：角落挂件、命令面板条目、管理台移动端按钮一起收起；
+  进行中的轮次与待审批仍留在面板里，跑完才收。
+
+Agent 入口的显隐只有这一个来源：各入口都读 `useWidgets()["agent-launcher"]`，不各自去读管理台的执行体清单
+（那份清单普通用户读不到，按它判断会让管理员关掉的 Agent 对普通用户仍然可见）。
+
+### 2.5 契约
+
+1. **五态互斥且穷尽**，任一组合下不得出现自相矛盾的显示。
+2. **依赖声明只有一份**（前端面板的 `requires`）；后端在操作点强制，不另立依赖表。
+3. **档位 key 与开关名不得同名同义**（`ecommerce` vs `ecommerceEnabled`）——两层是不同的事。
+
+## 三、验收判据（可执行）
+
+| 判据 | 位置 | 覆盖 |
+|---|---|---|
+| 组合穷举（8192 组合 × 档位交叉） | `web/test/feature-flag-combinations.test.ts` | 五态互斥穷尽 / 页头与分组计数一致 / 无孤儿 / 依赖如实列出 |
+| 挂件投影契约 | `web/test/feature-flag-widget-projection.test.ts`、`backend/internal/handler/widget_projection_test.go` | 三接口带 widgets（含 `agent-launcher`）/ store 不重置 / 会话路径补拉 / 挂载刷一次 / 管理台写回带 widgets |
+| Agent 入口跟随执行体配置 | `backend/internal/app/agent_launcher_test.go`、`cloud_agent_runtime_binding_test.go`、`web/test/fixtures/cloud-agent-panel-sync.harness.tsx` | 投影各档配置 / 不点名的 run 跟默认执行体走 / 入口收起后挂件与面板一起收起、在跑的轮次留到结束 / 前后端挂件 key 逐一对照 |
+| 运行时组合（真实后端） | `scripts/verify-feature-flag-runtime.mjs` | 写入与 `/api/features` 逐项一致 / 开关关则 403 且原因可读 / admin 豁免语义 |
+| 档位域缺席 | `scripts/verify-deploy-profile-chunks.mjs` | 被关域的专属入口残留 = 0 |
+
+```bash
+# 运行时判据（需要两个会话：管理员 + 普通用户）
+node scripts/verify-feature-flag-runtime.mjs --base http://127.0.0.1:8080 \
+  --cookie <admin会话> --user-cookie <普通用户会话>
+```
+
+## 四、插件契约与「一切皆插件」的对齐面
+
+插件契约本身（清单形状、三条铁律、与 dsh 的三份对齐面、可执行判据）写在
+[插件系统设计](/docs/plugins/plugin-system)的第 13 节——本文件只讲两层闸的口径，插件规则不在这里重复。
+
+与本文件直接相关的两条：
+
+1. **插件的档位归属必须显式**（core 不可裁 / 属于某个可摘域）。插件随域被摘掉时档位表要同批同步，
+   否则「插件清单」与「产物」分叉——同 §1.2 的假开关（`poselib`）。
+2. **被关域的专属产物残留必须为 0**：判据脚本见 §三。
+
+## 五、防复发门禁：默认档位对上游无感
+
+2026-12 的一次事故把两类改动放了过去：**默认档位里的域被悄悄改掉**，以及**既有功能文件被删掉**。
+根因是生成器只要求档位档案「恰好登记每个 key」（**值可以是 false**），文件删除也没有任何登记点。
+本节写三条契约与两道门禁。
+
+### 5.1 三条契约
+
+1. **默认档位对上游无感**：`deploy/profiles/full.json` 是默认部署，它的功能集合必须与上游一致。
+2. **默认档位必须全开**：`full.json` 的 `modules` 里每个 key 都必须是 `true`——
+   把某个域改成 false 等于「默认部署下线了该域」，而用户在界面上看不出任何变化。
+3. **删除与重命名必须登记**：相对基准线被删掉的文件，必须在 `deploy/removals.json` 的 `removals` 段
+   有登记项；上游可见路径被改名，必须在 `renames` 段登记。
+
+### 5.2 登记表在哪、怎么写
+
+`deploy/removals.json` 分两段：
+
+- `removals`：相对基准线**实际被删掉的文件**（重命名不算删除——文件被搬到别处是加法）。每条写
+  `path` / `reason` / `rollback` / `movedTo`；
+- `renames`：上游可见路径被改名的（`path` = 旧路径，`renamedTo` = 新路径）。每条写
+  `path` / `renamedTo` / `reason` / `rollback`。
+
+两段的 `reason` 与 `rollback` 都不得为空——空登记等于把门禁架空（`renames` 段尤其危险：
+它本身就是一条「加条目即放宽判定」的通道）。
+**加条目是维护者的动作**：脚本只读登记表，不自动追加。
+不再对应任何差集的条目只提示不判红（上游推进后差集会自然缩小）。
+
+### 5.3 判据命令
+
+```bash
+# 负例自检：门禁自己必须真会红（自检红 = 自检通过）
+node scripts/verify-no-silent-removal.mjs --self-test
+node scripts/verify-default-profile-parity.mjs --self-test
+
+# 实跑。上游参考线的解析顺序：YINGCE_UPSTREAM_REF → 仓库既有的 refs/remotes/854771076/main
+# → 都没有就 SKIP 退出 0（判据要能区分「没跑过」与「跑过且通过」）
+YINGCE_UPSTREAM_REF=854771076/main node scripts/verify-no-silent-removal.mjs
+YINGCE_UPSTREAM_REF=854771076/main node scripts/verify-default-profile-parity.mjs
+```
+
+`verify-default-profile-parity.mjs` 判三件事：**默认档位全开**、**上游入口不缺失**、
+**默认执行体是 pi**（读签入生成物里的 `defaultExecutionBody`，不写死字符串）。
+
+### 5.4 基准线取 merge base，不取上游 tip
+
+上游 tip 比我们多两天提交，直接比 tip 会把「我们还没合上游」误判成几百条删除
+（实测 763 条 vs 真实 2 条）。所以基准是 `git merge-base HEAD <上游参考线>`——
+我们与上游线的**共同祖先**。
+
+### 5.5 不对称判定：缺失判红，新增只提示
+
+上游有而我们没有的入口 → **判红**（默认部署的功能集合少了东西）；我们多出来的入口 →
+**只提示不判红**：新增是加法，与「默认执行体保持 pi 是加法」同一条原则，但必须被列出来让人看见。
+
+### 5.6 CI 里怎么跑
+
+`quality.yml` 的后端分片（`rest`）里：先把浅克隆的历史补齐（`git fetch --unshallow`），
+再把上游线取到临时 ref `refs/remotes/upstream/main`（不写入仓库的远端配置、不需要凭据），
+然后带 `YINGCE_UPSTREAM_REF=refs/remotes/upstream/main` 跑两个脚本与它们的 `--self-test`。
+**fetch 失败是工作流红，不是门禁跳过**——门禁静默跳过就等于没有这道门。
+
+## 六、常见误判
+
+| 现象 | 真因 | 别做的推断 |
+|---|---|---|
+| 改完代码浏览器没变 | 宿主挂载的文件不触发容器内 vite 的 watcher（见项目技能 `yingce-dev-env` 实例 7） | 「代码没生效」的玄学 |
+| 开关关了，入口还在 | 挂件投影没跟着回（widgets 丢失） | 「后端没生效」 |
+| 关掉所有域只省 1% | 档位闸的是代码不是静态资源 | 「档位没起作用」 |
+| admin 能进被关掉的功能 | 管理面豁免是设计 | 「守卫漏了」 |

@@ -1,0 +1,13 @@
+{
+  "profile": "full",
+  "modules": {
+    "drama": true,
+    "ecommerce": true,
+    "teams": true,
+    "workbench": true,
+    "traffic": true,
+    "ark": true,
+    "poselib": true,
+    "inspiration": true
+  }
+}

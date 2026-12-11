@@ -1,0 +1,25 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "inspiration",
+  "kind": "feature",
+  "name": "灵感",
+  "description": "灵感域的可摘半：core 半（静态目录 / 每日排序 / 解析）任何档位都装；feed 半（灵感上新：后端同步、公开接口、管理台行）随档位摘除。域实现留在编译树内。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "inspiration-feed" }],
+    "sourcePaths": {
+      "dirs": ["src/pages/inspirations/"],
+      "namePrefixes": ["inspiration-feed", "inspirationFeed"],
+      "paths": ["src/stores/use-inspiration-store.ts", "src/services/inspiration-catalog.ts"]
+    },
+    "exclusions": [],
+    "domains": [
+      {
+        "domain": "灵感 feed",
+        "package": "internal/inspirations",
+        "kind": "leaf",
+        "evidence": "既有功能域，零外部域依赖，可整域不装配；core 半（src/lib/inspirations/ 静态目录 / 每日排序 / 解析）任何档位都装，故不登记进域路径——登记了会把创作页打断；backend/internal/inspirations/service.go:74 New；backend/internal/app/inspiration_feed_bridge.go:38 inspirationFeedDomain"
+      }
+    ]
+  }
+}

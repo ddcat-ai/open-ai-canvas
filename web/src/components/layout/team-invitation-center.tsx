@@ -4,13 +4,17 @@ import { Alert, App, Button, Tag } from "antd";
 import { Link } from "react-router";
 import { UserPlus } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { teamKeys } from "@/lib/team-query-keys";
+import { teamKeys } from "@/lib/space-contract";
 import { ApiError } from "@/services/api/request";
 import { listMyTeamInvitations, respondTeamInvitation } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
 
 const OPEN_INVITATIONS_EVENT = "teams:open-invitations";
+// 核心侧按部署档位闸动态加载本模块，宿主组件可能比触发方晚挂载。
+// 先记一次待打开请求，宿主挂载时补上这次请求，避免第一次点击落空。
+let pendingOpen = false;
 export function openTeamInvitations() {
+    pendingOpen = true;
     window.dispatchEvent(new Event(OPEN_INVITATIONS_EVENT));
 }
 
@@ -43,7 +47,7 @@ export function TeamInvitationTrigger({ userId }: { userId: string }) {
 
 export function TeamInvitationCenter() {
     const userId = useUserStore((state) => state.user?.id) || "";
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(() => pendingOpen);
     const [acceptedTeam, setAcceptedTeam] = useState<string>();
     const queryClient = useQueryClient();
     const { message } = App.useApp();
@@ -54,6 +58,7 @@ export function TeamInvitationCenter() {
         if (session.user?.id === userId) session.setFeatures({ ...session.features, teamsEnabled: false });
     }, [invitations.error, userId]);
     useEffect(() => {
+        pendingOpen = false;
         const show = () => setOpen(true);
         window.addEventListener(OPEN_INVITATIONS_EVENT, show);
         return () => window.removeEventListener(OPEN_INVITATIONS_EVENT, show);

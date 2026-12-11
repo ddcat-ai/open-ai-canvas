@@ -1,0 +1,54 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "ecommerce",
+  "kind": "feature",
+  "name": "电商 Agent",
+  "description": "电商 Agent：商品视频等能力，目录 / 知识 / 技能为子域。",
+  "dependencies": [],
+  "requires": {
+    "capabilities": ["image-generation", "video-generation"]
+  },
+  "contributes": {
+    "capabilities": [
+      { "id": "ecommerce-agent", "feature": "ecommerceEnabled" },
+      { "id": "ecommerce-video", "feature": "ecommerceVideoEnabled" }
+    ],
+    "sourcePaths": {
+      "dirs": [],
+      "namePrefixes": ["ecommerce"],
+      "paths": []
+    },
+    "exclusions": [
+      {
+        "prefix": "src/i18n/messages/areas/ecommerce/",
+        "reason": "同 drama：i18n 区域文案目录属核心 i18n 设施，随核心常驻的只有文案字典（约 1.2KB 源码）；D-29"
+      }
+    ],
+    "domains": [
+      {
+        "domain": "电商",
+        "package": "internal/ecommerceagent",
+        "kind": "interface-first",
+        "evidence": "D-09 域归属实测结论，电商为非叶子需接口化；backend/internal/ecommerceagent/charge.go:10 Charge"
+      },
+      {
+        "domain": "电商目录",
+        "package": "internal/ecommercecatalog",
+        "kind": "interface-first",
+        "evidence": "D-09 电商为实测非叶子需接口化，目录层随电商域一起接口化；D-14 复用既有 ecommercecatalog 包；backend/internal/ecommercecatalog/catalog.go:19"
+      },
+      {
+        "domain": "电商知识",
+        "package": "internal/ecommerceknowledge",
+        "kind": "interface-first",
+        "evidence": "D-09 电商为实测非叶子需接口化，知识层随电商域一起接口化；D-14 复用既有 ecommerceknowledge 包；backend/internal/ecommerceknowledge/bundle.go:24"
+      },
+      {
+        "domain": "电商技能",
+        "package": "internal/ecommerceskills",
+        "kind": "interface-first",
+        "evidence": "D-09 电商为实测非叶子需接口化，技能层随电商域一起接口化；D-14 复用既有 ecommerceskills 包；backend/internal/ecommerceskills/catalog.go:58"
+      }
+    ]
+  }
+}

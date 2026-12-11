@@ -1,0 +1,33 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "poselib",
+  "kind": "feature",
+  "name": "姿势库",
+  "description": "姿势库：站点姿势的导入解析、图片同步、用户目录与管理台维护。域实现留在编译树内；档位关闭时整域不装配（路由不注册、前端不装载），功能本身不下线。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "pose-library" }],
+    "sourcePaths": {
+      "dirs": [
+        "src/pages/admin/pose-library/"
+      ],
+      "namePrefixes": [
+        "pose-library",
+        "poselib"
+      ],
+      "paths": [
+        "src/components/canvas/canvas-pose-library-modal.tsx",
+        "src/components/canvas/canvas-pose-library-modal.css"
+      ]
+    },
+    "exclusions": [],
+    "domains": [
+      {
+        "domain": "姿势库",
+        "package": "internal/poselibrary",
+        "kind": "leaf",
+        "evidence": "既有功能域，零外部域依赖（只依赖 kernel/model/outbound/repository），可整域不装配；backend/internal/poselibrary/service.go:63 New；backend/internal/app/pose_library_bridge.go:60 poseLibraryDomain"
+      }
+    ]
+  }
+}

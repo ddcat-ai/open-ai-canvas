@@ -46,10 +46,9 @@ import { CanvasConfigNodePanel } from "@/components/canvas/canvas-config-node-pa
 import { CanvasActiveTaskPanel } from "@/components/canvas/canvas-active-task-panel";
 import { CanvasDramaSidebar } from "@/components/canvas/canvas-drama-sidebar";
 import { CanvasDramaAdoptModal } from "@/components/canvas/canvas-drama-adopt-modal";
-import { canvasStoryboardToDramaSource } from "@/lib/canvas/drama-canvas-projection";
+import { canvasStoryboardToDramaSource } from "@/lib/canvas/canvas-short-drama-nodes";
 import { CanvasProjectAssetModal } from "@/components/canvas/canvas-project-asset-modal";
 import { CanvasCharacterLibraryModal } from "@/components/canvas/canvas-character-library-modal";
-import { CanvasPoseLibraryModal } from "@/components/canvas/canvas-pose-library-modal";
 import { CanvasCharacterReferenceNodeContent } from "@/components/canvas/canvas-character-reference-node";
 import { CanvasCharacterReferenceModal } from "@/components/canvas/canvas-character-reference-modal";
 import { WorkspaceState } from "@/components/layout/workspace-state";
@@ -224,6 +223,13 @@ const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text
 
 const LibTVImportDialog = lazy(() => import("./components/libtv-import-dialog").then((module) => ({ default: module.LibTVImportDialog })));
 
+// 部署档位模块开关，由 vite.config.ts 的 define 注入（生成器见 backend/cmd/deploy-profile）。
+// 必须是构建期常量：姿势库域关闭时这块弹窗连同它的 import() 一起不存在。
+declare const __M_POSELIB__: boolean;
+
+// 姿势库弹窗属姿势库域：档位装载时才有，import() 也只在装载分支里登记。
+const CanvasPoseLibraryModal = __M_POSELIB__ ? lazy(() => import("@/components/canvas/canvas-pose-library-modal").then((module) => ({ default: module.CanvasPoseLibraryModal }))) : null;
+
 const TapNowImportDialog = lazy(() => import("./components/tapnow-import-dialog").then((module) => ({ default: module.TapNowImportDialog })));
 
 const JimengImportDialog = lazy(() => import("./components/jimeng-import-dialog").then((module) => ({ default: module.JimengImportDialog })));
@@ -331,10 +337,10 @@ function CanvasViewportPage() {
     const [characterReferenceNodeId, setCharacterReferenceNodeId] = useState<string | null>(null);
     const [characterLibraryOpen, setCharacterLibraryOpen] = useState(false);
     const [characterLibraryPosition, setCharacterLibraryPosition] = useState<Position | undefined>();
-    const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
-    const [stylePickerOpen, setStylePickerOpen] = useState(false);
     // 姿势库：null 表示未打开，position 为右键菜单落点，缺省插到视口中心。
     const [poseLibraryRequest, setPoseLibraryRequest] = useState<{ position?: Position } | null>(null);
+    const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
+    const [stylePickerOpen, setStylePickerOpen] = useState(false);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
     const [comparedImageIds, setComparedImageIds] = useState<string[] | null>(null);
     const [collageSources, setCollageSources] = useState<CanvasNodeData[] | null>(null);
@@ -2800,7 +2806,7 @@ function CanvasViewportPage() {
             onUpload: () => handleUploadRequest(),
             onOpenMyAssets: () => openAssetsAtPosition(),
             onOpenProjectCharacters: () => openCharacterLibrary(),
-            onOpenPoseLibrary: () => openPoseLibrary(),
+            onOpenPoseLibrary: __M_POSELIB__ ? () => openPoseLibrary() : undefined,
         },
     });
     const emptyStateKind = resolveCanvasEmptyStateKind({
@@ -3419,7 +3425,7 @@ function CanvasViewportPage() {
                                                 openAssetsAtPosition();
                                             }}
                                             onOpenProjectCharacters={() => openCharacterLibrary()}
-                                            onOpenPoseLibrary={() => openPoseLibrary()}
+                                            onOpenPoseLibrary={__M_POSELIB__ ? () => openPoseLibrary() : undefined}
                                             compact={dramaCanvas}
                                         />
                                     ) : null}
@@ -3695,7 +3701,7 @@ function CanvasViewportPage() {
                                 onUpload={(nodeId, position) => handleUploadRequest(nodeId, position)}
                                 onOpenAssets={openAssetsAtPosition}
                                 onOpenProjectCharacters={(position) => openCharacterLibrary(position)}
-                                onOpenPoseLibrary={(position) => openPoseLibrary(position)}
+                                onOpenPoseLibrary={__M_POSELIB__ ? (position) => openPoseLibrary(position) : undefined}
                                 onUndo={undoCanvas}
                                 onRedo={redoCanvas}
                                 onPaste={pasteAtPosition}
@@ -4085,7 +4091,7 @@ function CanvasViewportPage() {
                                 }}
                                 onClose={closeAssetPicker}
                             />
-                            <CanvasPoseLibraryModal open={Boolean(poseLibraryRequest)} onClose={() => setPoseLibraryRequest(null)} onInsert={(payloads) => handleAssetsInsert(payloads, poseLibraryRequest?.position)} />
+                            {CanvasPoseLibraryModal ? <CanvasPoseLibraryModal open={Boolean(poseLibraryRequest)} onClose={() => setPoseLibraryRequest(null)} onInsert={(payloads) => handleAssetsInsert(payloads, poseLibraryRequest?.position)} /> : null}
                             <CanvasCharacterLibraryModal
                                 open={characterLibraryOpen}
                                 imageResourceId={resourceIdFromStorageKey(selectedCharacterImage?.metadata?.storageKey) || undefined}

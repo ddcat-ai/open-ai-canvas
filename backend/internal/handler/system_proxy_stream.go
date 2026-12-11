@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -11,7 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var errSystemProxyResponseTooLarge = errors.New("系统渠道流式响应超过配置上限")
+var (
+	errSystemProxyResponseTooLarge = errors.New("系统渠道流式响应超过配置上限")
+	// errSystemProxyUpstreamReadFailed 是上游读取失败：上游侧真的不确定，费用要人工核对。
+	errSystemProxyUpstreamReadFailed = errors.New("系统渠道上游响应读取失败")
+	// errSystemProxyClientWriteFailed 是写回客户端失败：宿主侧问题，费用同样要人工核对，但原因可区分。
+	errSystemProxyClientWriteFailed = errors.New("系统渠道响应写回客户端失败")
+)
 
 func isSystemProxyEventStream(resp *http.Response) bool {
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -55,7 +62,7 @@ func streamSystemProxyResponse(c *gin.Context, resp *http.Response, responseLimi
 			chunk := buffer[:read]
 			_, _ = captured.Write(chunk)
 			if _, writeErr := c.Writer.Write(chunk); writeErr != nil {
-				return captured.Bytes(), writeErr
+				return captured.Bytes(), fmt.Errorf("%w: %v", errSystemProxyClientWriteFailed, writeErr)
 			}
 			c.Writer.Flush()
 			remaining -= int64(read)
@@ -64,7 +71,7 @@ func streamSystemProxyResponse(c *gin.Context, resp *http.Response, responseLimi
 			if errors.Is(readErr, io.EOF) {
 				return captured.Bytes(), nil
 			}
-			return captured.Bytes(), readErr
+			return captured.Bytes(), fmt.Errorf("%w: %v", errSystemProxyUpstreamReadFailed, readErr)
 		}
 	}
 }

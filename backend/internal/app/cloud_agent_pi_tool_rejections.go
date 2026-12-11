@@ -36,7 +36,7 @@ func (s *Service) handlePiToolValidationFailure(userID, runID string, data map[s
 				"validationError": stringField(data, "error"),
 			}
 			argumentErr := &cloudAgentArgumentError{BadAuthRequest("工具参数不符合声明，本次调用未执行；请按返回的 parameters 修正参数")}
-			cloudAgentRecordToolResult(current, &state, call, result, argumentErr)
+			s.cloudAgentRecordToolResult(current, &state, call, result, argumentErr)
 			return cloudAgentSave(current, &state)
 		})
 		if !errors.Is(err, repository.ErrCreationConflict) {

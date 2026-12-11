@@ -4,7 +4,7 @@ import { App, Button, Input } from "antd";
 import { Pencil } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { updateDramaChapter, type DramaChapterRef } from "@/services/api/drama";
 
 export function ChapterRenameButton({ projectId, chapter }: { projectId: string; chapter: DramaChapterRef }) {

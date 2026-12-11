@@ -6,7 +6,7 @@ import { AlertCircle, ArrowUpRight, Box, Check, ChevronDown, Clapperboard, Image
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { buildDramaAssetUsage, type DramaAssetUsage, type DramaAssetUsageKind, type DramaShotAssetUsage } from "@/lib/drama/asset-usage";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { getDramaEpisode, type DramaCast, type DramaEpisodeRow } from "@/services/api/drama";
 import { formatDuration, MediaThumb } from "../drama-shared";
 import "./asset-kind.css";
