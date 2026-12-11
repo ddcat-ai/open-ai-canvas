@@ -26,8 +26,12 @@ function persistentNode(node: CanvasNodeData) {
     const cached = projections.get(node);
     if (cached) return cached;
     const metadata = node.metadata;
-    if (!metadata?.taskId) return node;
-    const transient = metadata.status === "loading" ? [...pollingFields, "taskUpdatedAt" as const] : ["taskUpdatedAt" as const];
+    if (!metadata) return node;
+    const transient: (keyof CanvasNodeMetadata)[] = ["imageResultRecovery"];
+    if (metadata.taskId) {
+        transient.push("taskUpdatedAt");
+        if (metadata.status === "loading") transient.push(...pollingFields);
+    }
     if (!transient.some((key) => key in metadata)) return node;
     const nextMetadata = { ...metadata };
     for (const key of transient) delete nextMetadata[key];

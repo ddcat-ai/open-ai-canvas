@@ -130,6 +130,7 @@ export const zhCN = {
         regionEditLabel: "区域标注",
         regionEditDesc: "框选多个区域，在提示词里用 @区域1、@区域2 分别描述修改",
         textEditLabel: "文字编辑",
+        superResolveLabel: "高清",
         textEditDesc: "识别图片中的文字并逐行修改",
         emotionLabel: "表情调整",
         emotionDesc: "调整人物表情，生成新图片",

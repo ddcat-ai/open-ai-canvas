@@ -247,6 +247,23 @@ func (s *Service) OpenResource(userID string, id string) (*model.Resource, io.Re
 	return stream.Resource, stream.Body, nil
 }
 
+// resourceImageDimensions 从已授权资源的文件头补读缺失的尺寸。
+func (s *Service) resourceImageDimensions(resource *model.Resource) (int, int) {
+	if resource.Width > 0 && resource.Height > 0 {
+		return resource.Width, resource.Height
+	}
+	_, body, err := s.OpenResource(resource.UserID, resource.ID)
+	if err != nil {
+		return 0, 0
+	}
+	defer body.Close()
+	header, err := io.ReadAll(io.LimitReader(body, 4<<20))
+	if err != nil {
+		return 0, 0
+	}
+	return imageDimensions(header)
+}
+
 func (s *Service) OpenResourceRange(userID string, id string, rangeHeader string) (*ResourceStream, error) {
 	resource, err := s.repo.ResourceForUser(userID, id)
 	if err != nil {
@@ -298,6 +315,10 @@ func (e *resourceObjectWriteError) Error() string { return e.err.Error() }
 func (e *resourceObjectWriteError) Unwrap() error { return e.err }
 
 func (s *Service) storeResourceWithWriter(userID string, kind string, fileName string, mimeType string, size int64, width int, height int, durationMs int64, body io.Reader, uploadKey *string, forceLocal bool, writeObject func(*model.Resource, string, io.Reader) (string, error), reservationIDs ...string) (*model.Resource, bool, error) {
+	return s.storeResourceWithID(newID(), "", userID, kind, fileName, mimeType, size, width, height, durationMs, body, uploadKey, forceLocal, writeObject, reservationIDs...)
+}
+
+func (s *Service) storeResourceWithID(resourceID, recoveryAssetID, userID, kind, fileName, mimeType string, size int64, width, height int, durationMs int64, body io.Reader, uploadKey *string, forceLocal bool, writeObject func(*model.Resource, string, io.Reader) (string, error), reservationIDs ...string) (*model.Resource, bool, error) {
 	reservationID := ""
 	if len(reservationIDs) > 0 {
 		reservationID = reservationIDs[0]
@@ -330,7 +351,7 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 	}
 	provider := "local"
 	objectKey := localObjectKey(userID, kind, fileName, mimeType, now)
-	resource := model.Resource{ID: newID(), UserID: userID, Kind: kind, Status: model.ResourceStatusPending, Provider: provider, ObjectKey: objectKey, MimeType: mimeType, Size: size, Width: width, Height: height, DurationMs: durationMs, UploadKey: uploadKey, CreatedAt: now, UpdatedAt: now}
+	resource := model.Resource{ID: resourceID, UserID: userID, Kind: kind, Status: model.ResourceStatusPending, Provider: provider, ObjectKey: objectKey, MimeType: mimeType, Size: size, Width: width, Height: height, DurationMs: durationMs, UploadKey: uploadKey, CreatedAt: now, UpdatedAt: now}
 	if useOSS {
 		provider = setting.Provider
 		objectKey = ossObjectKey(setting, userID, kind, fileName, mimeType, now)
@@ -340,7 +361,11 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 		resource.StorageSettingID = storageSettingID
 		resource.ObjectKey = objectKey
 	}
-	if err := s.repo.CreateResource(&resource); err != nil {
+	createResource := s.repo.CreateResource
+	if recoveryAssetID != "" {
+		createResource = func(resource *model.Resource) error { return s.repo.CreateRecoveredResource(resource, recoveryAssetID) }
+	}
+	if err := createResource(&resource); err != nil {
 		if existing, lookupErr := s.resourceForUploadKey(userID, uploadKey); lookupErr == nil && existing != nil {
 			if existing.Status == model.ResourceStatusReady {
 				if err := validateResourceUploadIdentity(existing, kind, mimeType, size); err != nil {
@@ -357,6 +382,9 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 	resource.UpdatedAt = time.Now()
 	if err != nil {
 		err = &resourceObjectWriteError{provider: resource.Provider, err: err}
+		if recoveryAssetID != "" {
+			return nil, true, errors.Join(err, s.discardIncompleteImageRecovery(&resource))
+		}
 		resource.Status = model.ResourceStatusFailed
 		resource.Error = err.Error()
 		if saveErr := s.repo.SaveResource(&resource); saveErr != nil {
@@ -366,7 +394,15 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 	}
 	resource.Status = model.ResourceStatusReady
 	resource.ETag = etag
-	if err := s.saveResourceWithinStorageLimit(&resource, reservationID); err != nil {
+	var recoveryAssetIDs []string
+	if recoveryAssetID != "" {
+		recoveryAssetIDs = append(recoveryAssetIDs, recoveryAssetID)
+	}
+	if err := s.saveResourceWithinStorageLimit(&resource, reservationID, recoveryAssetIDs...); err != nil {
+		if recoveryAssetID != "" {
+			resource.Status = model.ResourceStatusPending
+			return nil, true, errors.Join(err, s.discardIncompleteImageRecovery(&resource))
+		}
 		cleanupErr := s.deleteStoredResourceObject(userID, &resource)
 		if cleanupErr == nil {
 			if deleteErr := s.repo.DeleteResource(userID, resource.ID); deleteErr != nil {

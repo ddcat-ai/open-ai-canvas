@@ -20,6 +20,7 @@ export function canvasTaskBindingStatus(node: CanvasNodeData, task: Pick<Generat
  * 或任务已成功、只是结果回写失败。这类节点只需重新获取原任务结果，不能引导用户重新付费生成。
  */
 export function canvasNodeCanResyncTask(metadata: CanvasNodeMetadata | undefined, nodeType?: CanvasNodeData["type"]) {
+    if (nodeType === "image" && metadata?.imageResultRecovery) return metadata.imageResultRecovery.state === "recoverable" && !metadata.locked;
     if (metadata?.status !== "error" || !metadata.taskId || metadata.isBatchRoot) return false;
     if (metadata.taskStage === "submission_unknown" || metadata.layerExtraction?.rejectedTaskId === metadata.taskId) return false;
     if (metadata.resourceReloadAvailable) return true;
@@ -61,6 +62,7 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
         errorDetails: undefined,
         generationErrorCode: undefined,
         resourceReloadAvailable: undefined,
+        imageResultRecovery: undefined,
         failedPromptFingerprint: undefined,
     };
     delete next.taskId;

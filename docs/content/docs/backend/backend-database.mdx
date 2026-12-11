@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 渠道模型的高清配置（Schema 127）
+
+版本 127 `channel_model_image_upscale_draft` 为 `channel_models` 增加 `image_upscale_draft_json`，保存管理员切换图片协议前的高清档位、默认值和单张源图大小上限。已有记录的默认值为空字符串。该字段只供后台模型编辑读取，当前协议的生效配置仍由 `capability_config_json` 提供。
+
 ## 可续跑的支付对账（Schema 125）
 
 版本 125 `payment_reconciliation_bill_import` 将对账明细表的商户订单号、渠道交易号和币种改为文本，保留渠道原值。新增 `provider_paid_at` 和 `checked_at`，用于从已导入明细继续核对。
@@ -897,6 +901,7 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 | `resources` | 保存资源元数据和实际存储位置引用 | `user_id + upload_key` 唯一约束保证逻辑上传幂等；S3 资源必须通过 `storage_setting_id` 固定绑定创建时的位置；浏览器默认经同源接口读取 |
 | `storage_locations` | 保存平台或个人 S3 位置版本、加密凭据和连接测试摘要 | Endpoint、Bucket、Region、PathStyle、PathPrefix、Provider 组成不可变位置；同位置只轮换凭据，位置变化创建新记录 |
 | `resource_deletion_jobs` | 在业务记录删除后可靠清理物理对象 | 固化资源的存储位置与对象键；删除失败保留任务并重试，S3 404 按幂等成功处理 |
+| `deleted_media_references` | 永久保存已删除素材和资源的身份 | 迁移 128 新增。按账号、对象类型及 ID 唯一，与素材的实际删除同一事务写入。物理文件清理后仍保留，用于阻止已完成任务取回时复活已删除素材 |
 | `resource_offload_jobs` | 平台对象存储写入失败后本地兜底的生成作品补传 | 固化目标位置与对象键；切换条件更新，资源 ID 与访问链接不变，详见本页首节 |
 
 `storage_locations.value_json` 中的 Secret Key 和 Session Token 使用后端设置密钥加密。启用 S3 前，关键位置字段和凭据摘要必须与最近一次 Put、Range Get、Delete 连接测试结果一致；历史资源继续按绑定的位置读取和删除，不随当前配置切换。

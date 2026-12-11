@@ -4,6 +4,13 @@ import { DEFAULT_IMAGE_RATIOS, imagePresetForRatio, imageSizeConfigWithPresets }
 import { protocolImageSizePresets } from "./protocol-image-presets";
 
 export type ImageParameterValue = string | number | boolean;
+export const IMAGE_UPSCALE_OPERATION = "upscale";
+export const IMAGE_UPSCALE_MODEL_PARAMETER = "upscaleModel";
+
+export function isImageUpscaleSizingParameter(name: string) {
+    return name === "targetResolution" || name === "scale";
+}
+
 export type ImageParameter = {
     name: string;
     label: string;
@@ -86,6 +93,25 @@ export function commonImageParameter(name: string): ImageParameter | undefined {
 
 export function imageParameterRequest(profile: ImageCapabilityConfig, config: { imageParameters?: string; size?: string; imageResolution?: string; quality?: string; count?: string; transparentBackground?: string }, strict = false) {
     if (!profile.parameters) return undefined;
+    if (profile.processing === IMAGE_UPSCALE_OPERATION) {
+        const fields = profile.parameters;
+        const values = parseImageParameters(config.imageParameters);
+        const entries = Object.entries(values);
+        if (entries.filter(([name]) => isImageUpscaleSizingParameter(name)).length !== Number(fields.some((field) => isImageUpscaleSizingParameter(field.name)))) {
+            if (strict) throw new Error("请选择当前高清模型支持的目标分辨率或放大倍数");
+            return undefined;
+        }
+        if (entries.some(([name, value]) => !fields.some((field) => field.name === name && value !== "" && imageParameterAccepts(field, value)))) {
+            if (strict) throw new Error("当前高清模型不支持所选参数");
+            return undefined;
+        }
+        const model = fields.find((field) => field.name === IMAGE_UPSCALE_MODEL_PARAMETER);
+        if (model?.required && (values[model.name] ?? model.default) === undefined) {
+            if (strict) throw new Error("请选择图片高清模型");
+            return undefined;
+        }
+        return values;
+    }
     if (strict && config.imageParameters) {
         let parsed: unknown;
         try {
@@ -160,6 +186,42 @@ export function projectImageParameters(profile: ImageCapabilityConfig, parameter
               }
             : { ...profile.size, parameter: "none", values: [], default: "auto", allowCustom: false },
     };
+}
+
+export function resolveImageUpscaleProfile(profile: ImageCapabilityConfig, definitions: ImageParameter[], model: string) {
+    const declared = definitions.filter((field) => field.enabled !== false && imageParameterAppliesTo(field, model));
+    const parameters = declared.map(({ enabled: _enabled, ...definition }) => {
+        const saved = profile.parameters?.find((field) => field.name === definition.name);
+        return saved ? migrateImageParameter(definition, saved) : definition;
+    });
+    return projectImageParameters({ ...profile, processing: IMAGE_UPSCALE_OPERATION, size: { parameter: "none", values: [], default: "auto", allowCustom: false }, references: { ...profile.references, maxImages: 1, maskSupported: false } }, parameters);
+}
+
+function migrateImageParameter(definition: ImageParameter, saved: ImageParameter): ImageParameter {
+    let field = { ...definition };
+    if (field.type === "number" || field.type === "integer") {
+        const { min, max, step } = definition;
+        const inRange = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value) && (min === undefined || value >= min) && (max === undefined || value <= max);
+        const aligned = (value: number, spacing: number) => Math.abs(value / spacing - Math.round(value / spacing)) <= 1e-8;
+        if (inRange(saved.min) && (step === undefined || aligned(saved.min - (min ?? 0), step))) field.min = saved.min;
+        if (inRange(saved.max) && (field.min === undefined || saved.max >= field.min)) field.max = saved.max;
+        if (saved.step !== undefined && Number.isFinite(saved.step) && saved.step > 0 && (step === undefined || (saved.step >= step && aligned(saved.step, step)))) field.step = saved.step;
+        if (definition.values?.length && !definition.values.some((value) => imageParameterAccepts(field, value))) field = { ...definition };
+    }
+
+    const retained = saved.values?.flatMap((value) => {
+        const choice = compatibleImageParameterValue(field, value);
+        return choice === undefined ? [] : [choice];
+    });
+    field.values = retained?.length ? [...new Set(retained)] : definition.values?.filter((value) => imageParameterAccepts(field, value));
+    if (saved.default === undefined) return { ...field, default: undefined };
+    const defaultValue = compatibleImageParameterValue(field, saved.default) ?? compatibleImageParameterValue(field, definition.default) ?? field.values?.[0];
+    return { ...field, default: defaultValue };
+}
+
+function compatibleImageParameterValue(field: ImageParameter, value: ImageParameterValue | undefined) {
+    const canonical = typeof value === "string" && field.values?.length ? field.values.find((option) => typeof option === "string" && option.toLowerCase() === value.toLowerCase()) : value;
+    return canonical !== "" && imageParameterAccepts(field, canonical) ? canonical : undefined;
 }
 
 export function updateImageParameterSize(profile: ImageCapabilityConfig, size: ImageCapabilityConfig["size"]): ImageCapabilityConfig {

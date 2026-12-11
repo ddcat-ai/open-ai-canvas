@@ -241,9 +241,8 @@ func extractProviderTaskID(body []byte) (string, error) {
 	return "", err
 }
 
-// queryProtocolAdapterVideoTask 只读取一次已有的声明式 Provider 任务。
-// 人工恢复走此路径，因此检查本地失败任务时绝不会创建第二个计费任务。
-func queryProtocolAdapterVideoTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, taskID string) (map[string]interface{}, string, error) {
+// fetchProtocolTaskResult 按原任务 ID 查询一次；结果就绪后只下载和解包，由调用方决定如何入库。
+func fetchProtocolTaskResult(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, taskID string) (map[string]interface{}, string, error) {
 	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	request := protocolRequestFromInput(input)
 	state, err := pollProtocolTask(ctx, input.Config, adapter, request, taskID)
@@ -253,8 +252,13 @@ func queryProtocolAdapterVideoTask(ctx context.Context, input canvasGenerationIn
 	providerStatus := string(state.Status)
 	switch state.Status {
 	case protocol.StatusSucceeded:
-		result, err := finishProtocolAdapterResult(ctx, input, adapter, request, taskID, state.Result, defaultVideoPollPolicy())
-		return result, providerStatus, err
+		policy := declarativeProtocolPollPolicy(input.Mode, adapter.Metadata().PollIntervalSeconds)
+		result, err := resolveProtocolAdapterResult(ctx, input, adapter, request, taskID, state.Result, policy)
+		if err != nil {
+			return nil, providerStatus, err
+		}
+		output, err := deliverProtocolResult(ctx, input.Config, input.Mode, taskID, result, policy, nil)
+		return output, providerStatus, err
 	case protocol.StatusFailed, protocol.StatusCancelled:
 		return nil, providerStatus, protocolTaskFailure(ctx, state.Status, state.Message, taskID)
 	case protocol.StatusPending, protocol.StatusProcessing:

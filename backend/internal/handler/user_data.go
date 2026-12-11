@@ -625,6 +625,46 @@ func registerWorkspaceContentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Header("Cache-Control", "no-store")
 		ok(c, status)
 	})
+	r.GET("/canvas-projects/:id/image-result-recovery", func(c *gin.Context) {
+		ownerKey, err := currentContentKey(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		options, err := svc.CanvasImageResultRecoveries(ownerKey, c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		ok(c, options)
+	})
+	r.POST("/canvas-projects/:id/image-result-recovery", func(c *gin.Context) {
+		ownerKey, err := currentContentKey(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		policy, available := loadRuntimePolicy(c, svc)
+		if !available || !enforceRateLimit(c, "canvas-write:"+ownerKey, policy.Request.CanvasWritePerMinute, time.Minute) {
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+		var req struct {
+			NodeID string `json:"nodeId" binding:"required"`
+			TaskID string `json:"taskId" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			failService(c, service.BadAuthRequest("请输入节点 ID 和原任务 ID"))
+			return
+		}
+		result, err := svc.RecoverCanvasImageResult(c.Request.Context(), ownerKey, c.Param("id"), req.NodeID, req.TaskID)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	})
 	r.POST("/canvas-projects/:id/edit-lease", func(c *gin.Context) {
 		ownerKey, err := currentContentKey(c, svc)
 		if err != nil {

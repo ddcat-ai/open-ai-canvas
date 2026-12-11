@@ -127,6 +127,9 @@ func (s *Service) UpsertAssetAs(userID string, raw json.RawMessage, actorID stri
 			return err
 		}
 		if err := s.repo.UpsertAsset(&asset); err != nil {
+			if errors.Is(err, repository.ErrOriginalMediaDeleted) {
+				return kernel.NewAppError(409, err.Error())
+			}
 			return err
 		}
 		if existingErr != nil {

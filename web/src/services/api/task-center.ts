@@ -7,6 +7,7 @@ import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamE
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
 import { observeGenerationTaskStatus, observeGenerationTaskStatuses } from "@/services/generation-completion-tracker";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
+import type { CanvasNodeMetadata } from "@/types/canvas";
 
 export type { BackendEnvelope } from "@/services/api/request";
 
@@ -238,6 +239,20 @@ async function collectGenerationTaskPages<T>(readPage: (request: GenerationTaskP
 
 export function queryGenerationTask(id: string, options?: { signal?: AbortSignal }) {
     return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then(observedTask);
+}
+
+export type CanvasImageResultRecovery = { nodeId: string; taskId: string; resourceId: string; state: NonNullable<CanvasNodeMetadata["imageResultRecovery"]>["state"] };
+
+function canvasImageRecoveryPath(projectId: string) {
+    return `/canvas-projects/${encodeURIComponent(projectId)}/image-result-recovery`;
+}
+
+export function listCanvasImageResultRecoveries(projectId: string, signal?: AbortSignal) {
+    return http.get<CanvasImageResultRecovery[]>(canvasImageRecoveryPath(projectId), { signal });
+}
+
+export function recoverCanvasImageResult(projectId: string, nodeId: string, taskId: string, signal?: AbortSignal) {
+    return http.post<{ state: CanvasImageResultRecovery["state"]; task?: GenerationTask }>(canvasImageRecoveryPath(projectId), { nodeId, taskId }, { signal, timeout: 120_000 });
 }
 
 /** 所有任务读取都汇入完成跟踪，生成完成提醒不依赖某个页面是否还在轮询。 */

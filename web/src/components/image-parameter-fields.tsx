@@ -332,7 +332,19 @@ export function ImageParameterChoices({ field, definition, suggestions, disabled
     );
 }
 
-export function ImageParameterSchemaEditor({ definitions, parameters, disabled, onChange }: { definitions: ImageParameter[]; parameters: ImageParameter[]; disabled?: boolean; onChange: (parameters: ImageParameter[]) => void }) {
+export function ImageParameterSchemaEditor({
+    definitions,
+    parameters,
+    disabled,
+    showEnableSwitch = true,
+    onChange,
+}: {
+    definitions: ImageParameter[];
+    parameters: ImageParameter[];
+    disabled?: boolean;
+    showEnableSwitch?: boolean;
+    onChange: (parameters: ImageParameter[]) => void;
+}) {
     const update = (name: string, patch: Partial<ImageParameter>) => onChange(parameters.map((p) => (p.name === name ? { ...p, ...patch } : p)));
     if (!parameters.length) return null;
     return (
@@ -351,7 +363,7 @@ export function ImageParameterSchemaEditor({ definitions, parameters, disabled, 
                                 <code className="ml-2 text-xs text-muted-foreground">{field.name}</code>
                                 {definition.pricing ? <span className="ml-2 text-xs text-foreground/50">可计价</span> : null}
                             </div>
-                            <Switch aria-label={`启用${field.label}`} checked={field.enabled !== false} disabled={disabled || definition.required} onChange={(enabled) => update(field.name, { enabled })} />
+                            {showEnableSwitch ? <Switch aria-label={`启用${field.label}`} checked={field.enabled !== false} disabled={disabled || definition.required} onChange={(enabled) => update(field.name, { enabled })} /> : null}
                         </div>
                         {field.description ? <p className="text-xs text-foreground/55">{field.description}</p> : null}
                         {field.enabled !== false ? (

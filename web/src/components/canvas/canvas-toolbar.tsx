@@ -218,7 +218,6 @@ export function CanvasToolbar({
         onNodeCrop: () => {},
         onNodeSplit: () => {},
         onNodeUpscale: () => {},
-        onNodeSuperResolve: () => {},
         onNodeAngle: () => {},
         onNodeViewImage: () => {},
         onNodeExtractVideoFrames: () => {},

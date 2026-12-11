@@ -43,6 +43,7 @@ type TextReferenceConfig struct {
 }
 
 type ImageCapabilityConfig struct {
+	Processing string                            `json:"processing,omitempty"`
 	Parameters []protocolcontract.ImageParameter `json:"parameters"`
 	References ImageReferenceConfig              `json:"references"`
 	Size       ImageSizeConfig                   `json:"size"`
@@ -300,6 +301,7 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 			return nil, BadAuthRequest("请配置图片模型能力参数")
 		}
 		image := *input.Image
+		image.Processing = ""
 		image.Size.Values = slices.Clip(image.Size.Values)
 		if image.Parameters == nil {
 			normalizeLegacyImageResolutionConfig(protocol, &image)
@@ -310,6 +312,9 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 		if adapter != nil {
 			metadata := adapter.Metadata()
+			if metadata.ImageOperation == protocolcontract.ImageUpscaleOperation {
+				return normalizeImageUpscaleCapability(image, metadata.ImageParameters, modelName, transport)
+			}
 			if err := resolveImageCapabilityParameters(&image, metadata.ImageParameters, modelName, metadata.Create); err != nil {
 				return nil, err
 			}
@@ -573,7 +578,12 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			return spec, BadAuthRequest("渠道图片模型尚未配置能力参数")
 		}
 		image := config.Image
-		addInputConstraint(spec.Inputs, "image", 0, image.References.MaxImages)
+		minImages := 0
+		if image.Processing == protocolcontract.ImageUpscaleOperation {
+			minImages = 1
+			spec.Operations = []string{protocolcontract.ImageUpscaleOperation}
+		}
+		addInputConstraint(spec.Inputs, "image", minImages, image.References.MaxImages)
 		if image.References.MaskSupported {
 			addInputConstraint(spec.Inputs, "mask", 0, 1)
 		}

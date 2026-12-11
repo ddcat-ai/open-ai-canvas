@@ -131,6 +131,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         regionEditLabel: "Annotation de zones",
         regionEditDesc: "Sélectionnez plusieurs zones et décrivez chaque modification dans le prompt avec @Zone1, @Zone2",
         textEditLabel: "Modifier le texte",
+        superResolveLabel: "Agrandir en HD",
         textEditDesc: "Détecter le texte de l'image et le modifier ligne par ligne",
         emotionLabel: "Expression",
         emotionDesc: "Ajuster l'expression du visage et générer une nouvelle image",

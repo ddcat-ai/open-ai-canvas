@@ -870,7 +870,7 @@ func TestDeclarativeProtocolRecoveryQueriesExistingTaskWithoutCreating(t *testin
 	if !ok {
 		t.Fatal("declarative recovery adapter is unavailable")
 	}
-	result, status, err := queryProtocolAdapterVideoTask(ctx, canvasGenerationInput{Mode: "video", Prompt: "a clip", Config: config}, adapter, "existing-task")
+	result, status, err := fetchProtocolTaskResult(ctx, canvasGenerationInput{Mode: "video", Prompt: "a clip", Config: config}, adapter, "existing-task")
 	if err != nil {
 		t.Fatal(err)
 	}

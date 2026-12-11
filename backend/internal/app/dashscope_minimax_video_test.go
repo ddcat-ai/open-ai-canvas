@@ -82,14 +82,14 @@ func TestDashscopeMiniMaxVideoRuntime(t *testing.T) {
 	if result["mode"] != "video" || creates.Load() != 1 || polls.Load() != 1 || downloads.Load() != 1 {
 		t.Fatalf("result=%#v creates=%d polls=%d downloads=%d", result, creates.Load(), polls.Load(), downloads.Load())
 	}
-	if _, _, err := queryProtocolAdapterVideoTask(ctx, input, adapter, "existing-task"); err != nil {
+	if _, _, err := fetchProtocolTaskResult(ctx, input, adapter, "existing-task"); err != nil {
 		t.Fatal(err)
 	}
 	if creates.Load() != 1 || polls.Load() != 2 || downloads.Load() != 2 {
 		t.Fatalf("recovery creates=%d polls=%d downloads=%d", creates.Load(), polls.Load(), downloads.Load())
 	}
 	emptyResult.Store(true)
-	if _, _, err := queryProtocolAdapterVideoTask(ctx, input, adapter, "existing-task"); err == nil || !strings.Contains(err.Error(), "没有返回结果") {
+	if _, _, err := fetchProtocolTaskResult(ctx, input, adapter, "existing-task"); err == nil || !strings.Contains(err.Error(), "没有返回结果") {
 		t.Fatalf("empty result error = %v", err)
 	}
 	if creates.Load() != 1 || downloads.Load() != 2 {

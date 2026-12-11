@@ -17,6 +17,100 @@ import { projectImageParameters, resolveImageParameters, type ImageParameter } f
 
 const definition = (value: string, capability: ModelProtocolDefinition["capability"], enabled = true): ModelProtocolDefinition => ({ value, capability, enabled, label: value, create: "POST /test", contentType: "application/json", media: "url" });
 
+test("切换图片高清发行版时只沿用仍支持的档位和默认值", () => {
+    const protocol = "fixture-upscale";
+    const profile = defaultModelCapabilityConfig(protocol, "fixture");
+    const saved: ImageParameter[] = [
+        { name: "scale", label: "旧倍率", type: "number", values: [2, 4], default: 4 },
+        { name: "targetResolution", label: "分辨率", type: "string", values: ["2k"], default: "2k" },
+        { name: "upscaleModel", label: "旧算法", type: "string", values: ["detail", "legacy"], default: "legacy" },
+    ];
+    const nextDefinitions: ImageParameter[] = [
+        { name: "scale", label: "放大倍数", type: "integer", values: [2, 8], default: 8 },
+        { name: "targetResolution", label: "目标分辨率", type: "string", values: ["1080p", "2K"], default: "1080p" },
+        { name: "upscaleModel", label: "模型选择", type: "string", values: ["Detail", "Anime"], default: "Anime" },
+    ];
+    profile.image = { ...profile.image!, processing: "upscale", parameters: saved };
+    const values = { ...initialChannelModelValues(null, []), capability: "image" as const, protocol, protocolRelease: "new-release", modelKey: "fixture", capabilityConfig: profile };
+    const protocols: ModelProtocolDefinition[] = [
+        {
+            ...definition(protocol, "image"),
+            releases: [{ pluginId: protocol, version: "2.0.0", sha256: "new-release", current: true, imageOperation: "upscale", create: "POST /test", imageParameters: nextDefinitions }],
+        },
+    ];
+    const migrated = updateChannelModelUpstreamCapabilities(values, protocols);
+    expect(migrated.capabilityConfig?.image?.parameters).toEqual([
+        { ...nextDefinitions[0], values: [2], default: 2 },
+        { ...nextDefinitions[1], values: ["2K"], default: "2K" },
+        { ...nextDefinitions[2], values: ["Detail"], default: "Detail" },
+    ]);
+    expect(updateChannelModelUpstreamCapabilities(migrated, protocols).capabilityConfig).toEqual(migrated.capabilityConfig);
+    expect(values.capabilityConfig.image?.parameters).toEqual(saved);
+});
+
+test("图片高清旧档位全部失效时使用新版档位，并清理不兼容的倍率范围", () => {
+    const protocol = "fixture-upscale";
+    const profile = defaultModelCapabilityConfig(protocol, "fixture");
+    profile.image = {
+        ...profile.image!,
+        processing: "upscale",
+        parameters: [
+            { name: "scale", label: "放大倍数", type: "number", min: 1, max: 5, step: 1, default: 3 },
+            { name: "targetResolution", label: "目标分辨率", type: "string", values: ["4K"], default: "4K" },
+            { name: "upscaleModel", label: "模型选择", type: "string", values: ["legacy"], default: "legacy" },
+        ],
+    };
+    const parameters: ImageParameter[] = [
+        { name: "scale", label: "放大倍数", type: "integer", min: 2, max: 6, step: 2, default: 2 },
+        { name: "targetResolution", label: "目标分辨率", type: "string", values: ["720p", "1080p"], default: "1080p" },
+    ];
+    const values = { ...initialChannelModelValues(null, []), capability: "image" as const, protocol, modelKey: "fixture", capabilityConfig: profile };
+    const migrated = updateChannelModelUpstreamCapabilities(values, [{ ...definition(protocol, "image"), imageOperation: "upscale", imageParameters: parameters }]);
+    expect(migrated.capabilityConfig?.image?.parameters).toEqual([{ ...parameters[0], max: 5, values: undefined }, parameters[1]]);
+});
+
+test("按选定发行版的高清操作决定是否使用高清表单", () => {
+    const protocol = "fixture-image-processing";
+    const profile = defaultModelCapabilityConfig(protocol, "fixture");
+    const field: ImageParameter = { name: "strength", label: "处理强度", type: "integer", values: [1, 2], default: 2 };
+    const values = { ...initialChannelModelValues(null, []), capability: "image" as const, protocol, protocolRelease: "processing-release", modelKey: "fixture", capabilityConfig: profile };
+    const result = updateChannelModelUpstreamCapabilities(values, [
+        {
+            ...definition(protocol, "image"),
+            imageOperation: "upscale",
+            releases: [{ pluginId: protocol, version: "1.0.0", sha256: "processing-release", current: false, create: "POST /test", imageParameters: [field] }],
+        },
+    ]);
+    expect(result.capabilityConfig?.image?.processing).toBeUndefined();
+    expect(result.capabilityConfig?.image?.parameters?.find((parameter) => parameter.name === field.name)).toMatchObject(field);
+});
+
+test("切到普通图片协议时提交普通参数，重新打开后切回高清恢复配置", () => {
+    const upscale = "fixture-upscale";
+    const ordinary = "fixture-image";
+    const scale: ImageParameter = { name: "scale", label: "放大倍数", type: "integer", values: [2, 4], default: 2 };
+    const strength: ImageParameter = { name: "strength", label: "强度", type: "integer", values: [1, 2], default: 1 };
+    const protocols: ModelProtocolDefinition[] = [
+        { ...definition(upscale, "image"), imageOperation: "upscale", imageParameters: [scale] },
+        { ...definition(ordinary, "image"), imageParameters: [strength] },
+    ];
+    const profile = defaultModelCapabilityConfig(upscale, "fixture");
+    const maxImageBytes = 8 * 1024 * 1024;
+    profile.image = { ...profile.image!, processing: "upscale", parameters: [{ ...scale, values: [4], default: 4 }], references: { ...profile.image!.references, maxImages: 1, maxImageBytes } };
+    const values = { ...initialChannelModelValues(null, []), capability: "image" as const, protocol: upscale, modelKey: "fixture", capabilityConfig: profile };
+    const ordinaryValues = changeChannelModelProtocol(values, ordinary, protocols);
+    expect(ordinaryValues.capabilityConfig?.image?.processing).toBeUndefined();
+    expect(ordinaryValues.capabilityConfig?.image?.parameters).toEqual([strength]);
+    expect(ordinaryValues.imageUpscaleDraft).toEqual({ parameters: profile.image.parameters, maxImageBytes });
+
+    const saved = JSON.parse(JSON.stringify({ ...ordinaryValues, priceTiers: [] })) as ChannelModel;
+    const reopened = initialChannelModelValues(saved, protocols);
+    const restored = changeChannelModelProtocol(reopened, upscale, protocols);
+    expect(restored.capabilityConfig?.image?.processing).toBe("upscale");
+    expect(restored.capabilityConfig?.image?.parameters).toEqual(profile.image.parameters);
+    expect(restored.capabilityConfig?.image?.references.maxImageBytes).toBe(maxImageBytes);
+});
+
 for (const shape of ["nil", "empty", "missing-size", "missing-encoding"] as const) {
     for (const pixelsToRatio of [true, false]) {
         test(`${shape} 参数声明，${pixelsToRatio ? "像素转比例" : "比例转像素"} 按目标端点编码并保留能力和价格`, () => {

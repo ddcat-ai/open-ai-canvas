@@ -1,0 +1,606 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "comfyui-image-upscale",
+  "name": "ComfyUI · 图片高清",
+  "version": "4.0.0",
+  "author": "影策",
+  "description": "通过 ComfyUI 工作流执行 SeedVR2、Real-ESRGAN 或 UltraSharp 图片高清。",
+  "documentation": "# ComfyUI · 图片高清\n\n在每个 ComfyUI 系统渠道中绑定一个「ComfyUI · 图片高清」模型，并选择新版协议。画布的「渠道与模型」决定算力服务器，「模型选择」决定高清算法。插件将源图片上传到所选服务器，按算法构建同一个工作流模板中的对应分支，轮询并保存结果。\n\n| 模型选择 | 所需权重 |\n| --- | --- |\n| SeedVR2 · 图片超分 | `seedvr2_3b_int8_convrot.safetensors`、`seedvr2_ema_vae_fp16.safetensors` |\n| Real-ESRGAN · 通用超分 | `RealESRGAN_x4plus.pth` |\n| UltraSharp · 清晰增强 | `4x-UltraSharp.pth` |\n| Real-ESRGAN · 动漫超分 | `RealESRGAN_x4plus_anime_6B.pth` |\n\n支持 2× 和 4×，沿用参考工作流的倍率设置。SeedVR2 将倍率传给模型前的缩放节点。其余三种工作流走原生 4× 模型，再按源图尺寸与所选倍率进行 Lanczos 缩放。\n\n---\n\n# 接口字段\n\n协议使用 ComfyUI 原生接口与 `image` 处理能力，并声明 `imageOperation: \"upscale\"`。`POST /upload/image` 上传一张源图，`POST /prompt` 提交工作流，`GET /history/{prompt_id}` 读取状态与输出节点，`GET /view` 下载结果。\n\n插件接受图片扩展参数 `upscaleModel` 和 `scale`。`upscaleModel` 取插件声明的四个模型名称，省略时使用 SeedVR2。`scale` 可取 `2` 或 `4`。参考图尺寸由宿主读取。通用、动漫和 UltraSharp 共享同一组节点并按模型选择加载权重，用源图宽高计算目标尺寸。SeedVR2 将倍率传入超分前的缩放节点。工作流使用所选渠道地址，ComfyUI 原生接口使用无 Key 鉴权配置。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"comfyui-image-upscale\",\n  \"name\": \"ComfyUI · 图片高清\",\n  \"version\": \"4.0.0\",\n  \"author\": \"影策\",\n  \"description\": \"通过 ComfyUI 工作流执行 SeedVR2、Real-ESRGAN 或 UltraSharp 图片高清。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"runtime\": {\n    \"backend\": \"declarative\"\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"comfyui-image-upscale\",\n        \"label\": \"ComfyUI · 图片高清\",\n        \"kind\": \"processing\",\n        \"imageOperation\": \"upscale\",\n        \"capabilities\": [\n          \"image\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"canvas\"\n        ],\n        \"auth\": {\n          \"type\": \"none\"\n        },\n        \"detachedPolling\": true,\n        \"imageParameters\": [\n          {\n            \"name\": \"upscaleModel\",\n            \"label\": \"模型选择\",\n            \"type\": \"string\",\n            \"values\": [\n              \"SeedVR2 · 图片超分\",\n              \"Real-ESRGAN · 通用超分\",\n              \"UltraSharp · 清晰增强\",\n              \"Real-ESRGAN · 动漫超分\"\n            ],\n            \"default\": \"SeedVR2 · 图片超分\",\n            \"binding\": \"providerOptions.comfyui-image-upscale.upscaleModel\"\n          },\n          {\n            \"name\": \"scale\",\n            \"label\": \"放大倍数\",\n            \"type\": \"integer\",\n            \"values\": [\n              2,\n              4\n            ],\n            \"default\": 2,\n            \"binding\": \"providerOptions.comfyui-image-upscale.scale\"\n          }\n        ],\n        \"upload\": {\n          \"method\": \"POST\",\n          \"path\": \"/upload/image\",\n          \"originPath\": true,\n          \"contentType\": \"multipart/form-data\",\n          \"kinds\": [\n            \"image\"\n          ],\n          \"body\": {\n            \"type\": \"input\"\n          },\n          \"files\": [\n            {\n              \"name\": \"image\",\n              \"source\": {\n                \"$ref\": \"media.value\"\n              },\n              \"filename\": {\n                \"$concat\": [\n                  \"yingce-hd-\",\n                  {\n                    \"$ref\": \"request.extra.idempotencyKey\"\n                  },\n                  \".png\"\n                ]\n              }\n            }\n          ],\n          \"id\": {\n            \"$ref\": \"response.name\"\n          }\n        },\n        \"requestBindings\": [\n          {\n            \"name\": \"upscaleModel\",\n            \"value\": {\n              \"$coalesce\": [\n                {\n                  \"$ref\": \"request.providerOptions.comfyui-image-upscale.upscaleModel\"\n                },\n                \"SeedVR2 · 图片超分\"\n              ]\n            }\n          },\n          {\n            \"name\": \"scale\",\n            \"value\": {\n              \"$ref\": \"request.providerOptions.comfyui-image-upscale.scale\"\n            }\n          },\n          {\n            \"name\": \"seedvr2\",\n            \"value\": {\n              \"$eq\": [\n                {\n                  \"$ref\": \"bindings.upscaleModel\"\n                },\n                \"SeedVR2 · 图片超分\"\n              ]\n            }\n          },\n          {\n            \"name\": \"upscaleWeight\",\n            \"value\": {\n              \"$switch\": {\n                \"cases\": [\n                  {\n                    \"when\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.upscaleModel\"\n                        },\n                        \"Real-ESRGAN · 通用超分\"\n                      ]\n                    },\n                    \"then\": \"RealESRGAN_x4plus.pth\"\n                  },\n                  {\n                    \"when\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.upscaleModel\"\n                        },\n                        \"UltraSharp · 清晰增强\"\n                      ]\n                    },\n                    \"then\": \"4x-UltraSharp.pth\"\n                  },\n                  {\n                    \"when\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.upscaleModel\"\n                        },\n                        \"Real-ESRGAN · 动漫超分\"\n                      ]\n                    },\n                    \"then\": \"RealESRGAN_x4plus_anime_6B.pth\"\n                  }\n                ]\n              }\n            }\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$ref\": \"bindings.seedvr2\"\n                },\n                {\n                  \"$ref\": \"bindings.upscaleWeight\"\n                }\n              ]\n            },\n            \"message\": \"当前 ComfyUI 图片高清模型不受支持\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$ref\": \"bindings.scale\"\n                },\n                [\n                  2,\n                  4\n                ]\n              ]\n            },\n            \"message\": \"ComfyUI 图片高清支持 2× 或 4×\"\n          },\n          {\n            \"assert\": {\n              \"$ref\": \"request.images.0.uploadId\"\n            },\n            \"message\": \"ComfyUI 没有返回上传图片的文件名\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$ref\": \"bindings.seedvr2\"\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"request.images.0.metadata.width\"\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"request.images.0.metadata.height\"\n                        },\n                        0\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"无法读取源图片尺寸\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/prompt\",\n          \"originPath\": true,\n          \"body\": {\n            \"client_id\": {\n              \"$ref\": \"request.extra.idempotencyKey\"\n            },\n            \"prompt\": {\n              \"$merge\": [\n                {\n                  \"1\": {\n                    \"class_type\": \"LoadImage\",\n                    \"inputs\": {\n                      \"image\": {\n                        \"$ref\": \"request.images.0.uploadId\"\n                      }\n                    }\n                  }\n                },\n                {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$ref\": \"bindings.seedvr2\"\n                    },\n                    \"then\": {\n                      \"2\": {\n                        \"class_type\": \"JoinImageWithAlpha\",\n                        \"inputs\": {\n                          \"image\": [\n                            \"1\",\n                            0\n                          ],\n                          \"alpha\": [\n                            \"1\",\n                            1\n                          ]\n                        }\n                      },\n                      \"3\": {\n                        \"class_type\": \"ResizeImageMaskNode\",\n                        \"inputs\": {\n                          \"input\": [\n                            \"2\",\n                            0\n                          ],\n                          \"resize_type\": \"scale by multiplier\",\n                          \"scale_method\": \"lanczos\",\n                          \"resize_type.multiplier\": {\n                            \"$ref\": \"bindings.scale\"\n                          }\n                        }\n                      },\n                      \"4\": {\n                        \"class_type\": \"SeedVR2Preprocess\",\n                        \"inputs\": {\n                          \"resized_images\": [\n                            \"3\",\n                            0\n                          ]\n                        }\n                      },\n                      \"5\": {\n                        \"class_type\": \"UNETLoader\",\n                        \"inputs\": {\n                          \"unet_name\": \"seedvr2_3b_int8_convrot.safetensors\",\n                          \"weight_dtype\": \"default\"\n                        }\n                      },\n                      \"6\": {\n                        \"class_type\": \"VAELoader\",\n                        \"inputs\": {\n                          \"vae_name\": \"seedvr2_ema_vae_fp16.safetensors\"\n                        }\n                      },\n                      \"7\": {\n                        \"class_type\": \"VAEEncodeTiled\",\n                        \"inputs\": {\n                          \"vae\": [\n                            \"6\",\n                            0\n                          ],\n                          \"pixels\": [\n                            \"4\",\n                            0\n                          ],\n                          \"overlap\": 128,\n                          \"tile_size\": 512,\n                          \"temporal_size\": 4096,\n                          \"temporal_overlap\": 8\n                        }\n                      },\n                      \"8\": {\n                        \"class_type\": \"SeedVR2Conditioning\",\n                        \"inputs\": {\n                          \"model\": [\n                            \"5\",\n                            0\n                          ],\n                          \"vae_conditioning\": [\n                            \"7\",\n                            0\n                          ]\n                        }\n                      },\n                      \"9\": {\n                        \"class_type\": \"KSampler\",\n                        \"inputs\": {\n                          \"cfg\": 1,\n                          \"seed\": 755111314014880,\n                          \"model\": [\n                            \"5\",\n                            0\n                          ],\n                          \"steps\": 1,\n                          \"denoise\": 1,\n                          \"negative\": [\n                            \"8\",\n                            1\n                          ],\n                          \"positive\": [\n                            \"8\",\n                            0\n                          ],\n                          \"scheduler\": \"simple\",\n                          \"latent_image\": [\n                            \"7\",\n                            0\n                          ],\n                          \"sampler_name\": \"euler\"\n                        }\n                      },\n                      \"10\": {\n                        \"class_type\": \"VAEDecodeTiled\",\n                        \"inputs\": {\n                          \"vae\": [\n                            \"6\",\n                            0\n                          ],\n                          \"overlap\": 128,\n                          \"samples\": [\n                            \"9\",\n                            0\n                          ],\n                          \"tile_size\": 512,\n                          \"temporal_size\": 4096,\n                          \"temporal_overlap\": 8\n                        }\n                      },\n                      \"11\": {\n                        \"class_type\": \"SeedVR2PostProcessing\",\n                        \"inputs\": {\n                          \"images\": [\n                            \"10\",\n                            0\n                          ],\n                          \"color_correction_method\": \"lab\",\n                          \"original_resized_images\": [\n                            \"3\",\n                            0\n                          ]\n                        }\n                      },\n                      \"12\": {\n                        \"class_type\": \"SaveImage\",\n                        \"inputs\": {\n                          \"images\": [\n                            \"11\",\n                            0\n                          ],\n                          \"filename_prefix\": \"Yingce/ImageUpscale/SeedVR2\"\n                        }\n                      }\n                    },\n                    \"else\": {\n                      \"2\": {\n                        \"class_type\": \"UpscaleModelLoader\",\n                        \"inputs\": {\n                          \"model_name\": {\n                            \"$ref\": \"bindings.upscaleWeight\"\n                          }\n                        }\n                      },\n                      \"3\": {\n                        \"class_type\": \"ImageUpscaleWithModel\",\n                        \"inputs\": {\n                          \"image\": [\n                            \"1\",\n                            0\n                          ],\n                          \"upscale_model\": [\n                            \"2\",\n                            0\n                          ]\n                        }\n                      },\n                      \"4\": {\n                        \"class_type\": \"ImageScale\",\n                        \"inputs\": {\n                          \"image\": [\n                            \"3\",\n                            0\n                          ],\n                          \"crop\": \"disabled\",\n                          \"upscale_method\": \"lanczos\",\n                          \"width\": {\n                            \"$multiply\": [\n                              {\n                                \"$ref\": \"request.images.0.metadata.width\"\n                              },\n                              {\n                                \"$ref\": \"bindings.scale\"\n                              }\n                            ]\n                          },\n                          \"height\": {\n                            \"$multiply\": [\n                              {\n                                \"$ref\": \"request.images.0.metadata.height\"\n                              },\n                              {\n                                \"$ref\": \"bindings.scale\"\n                              }\n                            ]\n                          }\n                        }\n                      },\n                      \"12\": {\n                        \"class_type\": \"SaveImage\",\n                        \"inputs\": {\n                          \"images\": [\n                            \"4\",\n                            0\n                          ],\n                          \"filename_prefix\": \"Yingce/ImageUpscale/Model\"\n                        }\n                      }\n                    }\n                  }\n                }\n              ]\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/history/{{taskId}}\",\n          \"originPath\": true\n        },\n        \"response\": {\n          \"taskIdPaths\": [\n            \"prompt_id\"\n          ],\n          \"errorPaths\": [\n            \"error\"\n          ],\n          \"status\": {\n            \"$switch\": {\n              \"cases\": [\n                {\n                  \"when\": {\n                    \"$eq\": [\n                      {\n                        \"$get\": [\n                          {\n                            \"$ref\": \"response\"\n                          },\n                          {\n                            \"$ref\": \"taskId\"\n                          },\n                          \"status\",\n                          \"status_str\"\n                        ]\n                      },\n                      \"success\"\n                    ]\n                  },\n                  \"then\": \"succeeded\"\n                },\n                {\n                  \"when\": {\n                    \"$eq\": [\n                      {\n                        \"$get\": [\n                          {\n                            \"$ref\": \"response\"\n                          },\n                          {\n                            \"$ref\": \"taskId\"\n                          },\n                          \"status\",\n                          \"status_str\"\n                        ]\n                      },\n                      \"error\"\n                    ]\n                  },\n                  \"then\": \"failed\"\n                },\n                {\n                  \"when\": {\n                    \"$eq\": [\n                      {\n                        \"$get\": [\n                          {\n                            \"$ref\": \"response\"\n                          },\n                          {\n                            \"$ref\": \"taskId\"\n                          },\n                          \"status\",\n                          \"status_str\"\n                        ]\n                      },\n                      \"interrupted\"\n                    ]\n                  },\n                  \"then\": \"cancelled\"\n                }\n              ],\n              \"default\": \"pending\"\n            }\n          },\n          \"message\": {\n            \"$get\": [\n              {\n                \"$ref\": \"response\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              },\n              \"status\",\n              \"status_str\"\n            ]\n          },\n          \"images\": {\n            \"$map\": {\n              \"from\": {\n                \"$get\": [\n                  {\n                    \"$ref\": \"response\"\n                  },\n                  {\n                    \"$ref\": \"taskId\"\n                  },\n                  \"outputs\",\n                  \"12\",\n                  \"images\"\n                ]\n              },\n              \"as\": \"image\",\n              \"in\": {\n                \"url\": {\n                  \"$concat\": [\n                    \"/view?filename=\",\n                    {\n                      \"$queryEscape\": {\n                        \"$ref\": \"image.filename\"\n                      }\n                    },\n                    \"&subfolder=\",\n                    {\n                      \"$queryEscape\": {\n                        \"$ref\": \"image.subfolder\"\n                      }\n                    },\n                    \"&type=output\"\n                  ]\n                }\n              }\n            }\n          },\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "runtime": {
+    "backend": "declarative"
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "comfyui-image-upscale",
+        "label": "ComfyUI · 图片高清",
+        "kind": "processing",
+        "imageOperation": "upscale",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "canvas"
+        ],
+        "auth": {
+          "type": "none"
+        },
+        "detachedPolling": true,
+        "imageParameters": [
+          {
+            "name": "upscaleModel",
+            "label": "模型选择",
+            "type": "string",
+            "values": [
+              "SeedVR2 · 图片超分",
+              "Real-ESRGAN · 通用超分",
+              "UltraSharp · 清晰增强",
+              "Real-ESRGAN · 动漫超分"
+            ],
+            "default": "SeedVR2 · 图片超分",
+            "binding": "providerOptions.comfyui-image-upscale.upscaleModel"
+          },
+          {
+            "name": "scale",
+            "label": "放大倍数",
+            "type": "integer",
+            "values": [
+              2,
+              4
+            ],
+            "default": 2,
+            "binding": "providerOptions.comfyui-image-upscale.scale"
+          }
+        ],
+        "upload": {
+          "method": "POST",
+          "path": "/upload/image",
+          "originPath": true,
+          "contentType": "multipart/form-data",
+          "kinds": [
+            "image"
+          ],
+          "body": {
+            "type": "input"
+          },
+          "files": [
+            {
+              "name": "image",
+              "source": {
+                "$ref": "media.value"
+              },
+              "filename": {
+                "$concat": [
+                  "yingce-hd-",
+                  {
+                    "$ref": "request.extra.idempotencyKey"
+                  },
+                  ".png"
+                ]
+              }
+            }
+          ],
+          "id": {
+            "$ref": "response.name"
+          }
+        },
+        "requestBindings": [
+          {
+            "name": "upscaleModel",
+            "value": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.comfyui-image-upscale.upscaleModel"
+                },
+                "SeedVR2 · 图片超分"
+              ]
+            }
+          },
+          {
+            "name": "scale",
+            "value": {
+              "$ref": "request.providerOptions.comfyui-image-upscale.scale"
+            }
+          },
+          {
+            "name": "seedvr2",
+            "value": {
+              "$eq": [
+                {
+                  "$ref": "bindings.upscaleModel"
+                },
+                "SeedVR2 · 图片超分"
+              ]
+            }
+          },
+          {
+            "name": "upscaleWeight",
+            "value": {
+              "$switch": {
+                "cases": [
+                  {
+                    "when": {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.upscaleModel"
+                        },
+                        "Real-ESRGAN · 通用超分"
+                      ]
+                    },
+                    "then": "RealESRGAN_x4plus.pth"
+                  },
+                  {
+                    "when": {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.upscaleModel"
+                        },
+                        "UltraSharp · 清晰增强"
+                      ]
+                    },
+                    "then": "4x-UltraSharp.pth"
+                  },
+                  {
+                    "when": {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.upscaleModel"
+                        },
+                        "Real-ESRGAN · 动漫超分"
+                      ]
+                    },
+                    "then": "RealESRGAN_x4plus_anime_6B.pth"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ref": "bindings.seedvr2"
+                },
+                {
+                  "$ref": "bindings.upscaleWeight"
+                }
+              ]
+            },
+            "message": "当前 ComfyUI 图片高清模型不受支持"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "bindings.scale"
+                },
+                [
+                  2,
+                  4
+                ]
+              ]
+            },
+            "message": "ComfyUI 图片高清支持 2× 或 4×"
+          },
+          {
+            "assert": {
+              "$ref": "request.images.0.uploadId"
+            },
+            "message": "ComfyUI 没有返回上传图片的文件名"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ref": "bindings.seedvr2"
+                },
+                {
+                  "$and": [
+                    {
+                      "$gt": [
+                        {
+                          "$ref": "request.images.0.metadata.width"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$gt": [
+                        {
+                          "$ref": "request.images.0.metadata.height"
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "无法读取源图片尺寸"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/prompt",
+          "originPath": true,
+          "body": {
+            "client_id": {
+              "$ref": "request.extra.idempotencyKey"
+            },
+            "prompt": {
+              "$merge": [
+                {
+                  "1": {
+                    "class_type": "LoadImage",
+                    "inputs": {
+                      "image": {
+                        "$ref": "request.images.0.uploadId"
+                      }
+                    }
+                  }
+                },
+                {
+                  "$if": {
+                    "condition": {
+                      "$ref": "bindings.seedvr2"
+                    },
+                    "then": {
+                      "2": {
+                        "class_type": "JoinImageWithAlpha",
+                        "inputs": {
+                          "image": [
+                            "1",
+                            0
+                          ],
+                          "alpha": [
+                            "1",
+                            1
+                          ]
+                        }
+                      },
+                      "3": {
+                        "class_type": "ResizeImageMaskNode",
+                        "inputs": {
+                          "input": [
+                            "2",
+                            0
+                          ],
+                          "resize_type": "scale by multiplier",
+                          "scale_method": "lanczos",
+                          "resize_type.multiplier": {
+                            "$ref": "bindings.scale"
+                          }
+                        }
+                      },
+                      "4": {
+                        "class_type": "SeedVR2Preprocess",
+                        "inputs": {
+                          "resized_images": [
+                            "3",
+                            0
+                          ]
+                        }
+                      },
+                      "5": {
+                        "class_type": "UNETLoader",
+                        "inputs": {
+                          "unet_name": "seedvr2_3b_int8_convrot.safetensors",
+                          "weight_dtype": "default"
+                        }
+                      },
+                      "6": {
+                        "class_type": "VAELoader",
+                        "inputs": {
+                          "vae_name": "seedvr2_ema_vae_fp16.safetensors"
+                        }
+                      },
+                      "7": {
+                        "class_type": "VAEEncodeTiled",
+                        "inputs": {
+                          "vae": [
+                            "6",
+                            0
+                          ],
+                          "pixels": [
+                            "4",
+                            0
+                          ],
+                          "overlap": 128,
+                          "tile_size": 512,
+                          "temporal_size": 4096,
+                          "temporal_overlap": 8
+                        }
+                      },
+                      "8": {
+                        "class_type": "SeedVR2Conditioning",
+                        "inputs": {
+                          "model": [
+                            "5",
+                            0
+                          ],
+                          "vae_conditioning": [
+                            "7",
+                            0
+                          ]
+                        }
+                      },
+                      "9": {
+                        "class_type": "KSampler",
+                        "inputs": {
+                          "cfg": 1,
+                          "seed": 755111314014880,
+                          "model": [
+                            "5",
+                            0
+                          ],
+                          "steps": 1,
+                          "denoise": 1,
+                          "negative": [
+                            "8",
+                            1
+                          ],
+                          "positive": [
+                            "8",
+                            0
+                          ],
+                          "scheduler": "simple",
+                          "latent_image": [
+                            "7",
+                            0
+                          ],
+                          "sampler_name": "euler"
+                        }
+                      },
+                      "10": {
+                        "class_type": "VAEDecodeTiled",
+                        "inputs": {
+                          "vae": [
+                            "6",
+                            0
+                          ],
+                          "overlap": 128,
+                          "samples": [
+                            "9",
+                            0
+                          ],
+                          "tile_size": 512,
+                          "temporal_size": 4096,
+                          "temporal_overlap": 8
+                        }
+                      },
+                      "11": {
+                        "class_type": "SeedVR2PostProcessing",
+                        "inputs": {
+                          "images": [
+                            "10",
+                            0
+                          ],
+                          "color_correction_method": "lab",
+                          "original_resized_images": [
+                            "3",
+                            0
+                          ]
+                        }
+                      },
+                      "12": {
+                        "class_type": "SaveImage",
+                        "inputs": {
+                          "images": [
+                            "11",
+                            0
+                          ],
+                          "filename_prefix": "Yingce/ImageUpscale/SeedVR2"
+                        }
+                      }
+                    },
+                    "else": {
+                      "2": {
+                        "class_type": "UpscaleModelLoader",
+                        "inputs": {
+                          "model_name": {
+                            "$ref": "bindings.upscaleWeight"
+                          }
+                        }
+                      },
+                      "3": {
+                        "class_type": "ImageUpscaleWithModel",
+                        "inputs": {
+                          "image": [
+                            "1",
+                            0
+                          ],
+                          "upscale_model": [
+                            "2",
+                            0
+                          ]
+                        }
+                      },
+                      "4": {
+                        "class_type": "ImageScale",
+                        "inputs": {
+                          "image": [
+                            "3",
+                            0
+                          ],
+                          "crop": "disabled",
+                          "upscale_method": "lanczos",
+                          "width": {
+                            "$multiply": [
+                              {
+                                "$ref": "request.images.0.metadata.width"
+                              },
+                              {
+                                "$ref": "bindings.scale"
+                              }
+                            ]
+                          },
+                          "height": {
+                            "$multiply": [
+                              {
+                                "$ref": "request.images.0.metadata.height"
+                              },
+                              {
+                                "$ref": "bindings.scale"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "12": {
+                        "class_type": "SaveImage",
+                        "inputs": {
+                          "images": [
+                            "4",
+                            0
+                          ],
+                          "filename_prefix": "Yingce/ImageUpscale/Model"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/history/{{taskId}}",
+          "originPath": true
+        },
+        "response": {
+          "taskIdPaths": [
+            "prompt_id"
+          ],
+          "errorPaths": [
+            "error"
+          ],
+          "status": {
+            "$switch": {
+              "cases": [
+                {
+                  "when": {
+                    "$eq": [
+                      {
+                        "$get": [
+                          {
+                            "$ref": "response"
+                          },
+                          {
+                            "$ref": "taskId"
+                          },
+                          "status",
+                          "status_str"
+                        ]
+                      },
+                      "success"
+                    ]
+                  },
+                  "then": "succeeded"
+                },
+                {
+                  "when": {
+                    "$eq": [
+                      {
+                        "$get": [
+                          {
+                            "$ref": "response"
+                          },
+                          {
+                            "$ref": "taskId"
+                          },
+                          "status",
+                          "status_str"
+                        ]
+                      },
+                      "error"
+                    ]
+                  },
+                  "then": "failed"
+                },
+                {
+                  "when": {
+                    "$eq": [
+                      {
+                        "$get": [
+                          {
+                            "$ref": "response"
+                          },
+                          {
+                            "$ref": "taskId"
+                          },
+                          "status",
+                          "status_str"
+                        ]
+                      },
+                      "interrupted"
+                    ]
+                  },
+                  "then": "cancelled"
+                }
+              ],
+              "default": "pending"
+            }
+          },
+          "message": {
+            "$get": [
+              {
+                "$ref": "response"
+              },
+              {
+                "$ref": "taskId"
+              },
+              "status",
+              "status_str"
+            ]
+          },
+          "images": {
+            "$map": {
+              "from": {
+                "$get": [
+                  {
+                    "$ref": "response"
+                  },
+                  {
+                    "$ref": "taskId"
+                  },
+                  "outputs",
+                  "12",
+                  "images"
+                ]
+              },
+              "as": "image",
+              "in": {
+                "url": {
+                  "$concat": [
+                    "/view?filename=",
+                    {
+                      "$queryEscape": {
+                        "$ref": "image.filename"
+                      }
+                    },
+                    "&subfolder=",
+                    {
+                      "$queryEscape": {
+                        "$ref": "image.subfolder"
+                      }
+                    },
+                    "&type=output"
+                  ]
+                }
+              }
+            }
+          },
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

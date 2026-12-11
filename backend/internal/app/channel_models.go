@@ -34,10 +34,11 @@ type ChannelModelRequest struct {
 	CacheWriteTokenPriceMicrocredits int64                   `json:"cacheWriteTokenPriceMicrocredits"`
 	PriceConfigured                  bool                    `json:"priceConfigured"`
 	// PriceCurrency 为空指针表示保留已有计价货币（新建时为积分）；取值 credits / USD / CNY。
-	PriceCurrency    *string                        `json:"priceCurrency"`
-	Enabled          *bool                          `json:"enabled"`
-	CapabilityConfig *ModelCapabilityConfig         `json:"capabilityConfig"`
-	PriceTiers       []ChannelModelPriceTierRequest `json:"priceTiers"`
+	PriceCurrency     *string                        `json:"priceCurrency"`
+	Enabled           *bool                          `json:"enabled"`
+	CapabilityConfig  *ModelCapabilityConfig         `json:"capabilityConfig"`
+	ImageUpscaleDraft *ImageUpscaleDraft             `json:"imageUpscaleDraft,omitempty"`
+	PriceTiers        []ChannelModelPriceTierRequest `json:"priceTiers"`
 	// ReferenceVideoBilling 为空指针表示保留已有设置（新建时关闭）；仅视频模型可开启。
 	ReferenceVideoBilling *bool `json:"referenceVideoBilling"`
 }
@@ -117,6 +118,9 @@ func (s *Service) AdminChannelModels(actor *model.User, channelID string) ([]mod
 	}
 	registry := s.protocolRegistry()
 	for index := range items {
+		if items[index].Capability == "image" && items[index].ImageUpscaleDraftJSON != "" {
+			items[index].ImageUpscaleDraft = json.RawMessage(items[index].ImageUpscaleDraftJSON)
+		}
 		normalized, normalizeErr := normalizedChannelModelCapability(&items[index], registry)
 		if normalizeErr != nil {
 			continue
@@ -204,6 +208,11 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 			return nil, validateErr
 		}
 		req.CapabilityConfig = validated
+	}
+	if capability == "image" {
+		if err := saveImageUpscaleDraft(item, req.CapabilityConfig.Image, req.ImageUpscaleDraft); err != nil {
+			return nil, err
+		}
 	}
 	tiers, err := s.normalizeChannelModelPriceTiers(req, capability, protocol, providerModelKey)
 	if err != nil {
@@ -318,6 +327,9 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 		return nil, err
 	}
 	s.invalidateRouteCatalog()
+	if capability == "image" && item.ImageUpscaleDraftJSON != "" {
+		item.ImageUpscaleDraft = json.RawMessage(item.ImageUpscaleDraftJSON)
+	}
 	return item, nil
 }
 

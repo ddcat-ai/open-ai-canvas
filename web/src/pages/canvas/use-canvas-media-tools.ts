@@ -23,6 +23,8 @@ import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-i
 import { isValidGridSplit, layoutGridSplitCells } from "@/lib/canvas/canvas-grid-split";
 import { audioMetadata, buildSourceImageLayerNodeResult, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
+import { mediaVersionFieldsBeforeReplace } from "@/lib/canvas/canvas-media-versions";
+import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { findAvailableGenerationGroupPosition, imageGenerationChildPosition, imageGenerationGroupSize } from "@/lib/canvas/canvas-generation-layout";
 import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
 import { cancelIncompleteImageBatch, reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
@@ -42,6 +44,7 @@ import { imageLayerBackgroundPatch, imageLayerExtractionTargets, resolveImageLay
 import { buildAngleLabel, buildAnglePrompt, createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { validateVideoSegmentBatch } from "@/lib/canvas/canvas-video-regeneration";
 import { videoEnhanceTaskInput, type VideoEnhanceParams } from "@/lib/canvas/canvas-video-enhance";
+import { imageUpscaleSource, imageUpscaleTaskInput, imageUpscaleTaskSourceResourceId, type ImageUpscaleParams, type ImageUpscaleRecord } from "@/lib/canvas/canvas-image-upscale";
 import { videoDepthTaskInput, type VideoDepthParams } from "@/lib/canvas/canvas-video-depth";
 import { listVideoProcessingModels, videoProcessingSourceReference, type VideoProcessingOperation } from "@/lib/canvas/canvas-video-processing";
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
@@ -73,8 +76,9 @@ import { inspectImageLayer } from "@/services/canvas-image-layer-compositor";
 import { calibrateImageLayerPlan } from "@/services/canvas-image-layer-source";
 import { prepareImageLayerPlanningReference, readImageLayerPlanningHistory } from "@/services/canvas-image-layer-planning";
 import { resolveImageRequestSize } from "@/services/api/image-validation";
-import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
-import type { GenerationTask } from "@/services/api/task-center";
+import { canvasNodeCanResyncTask, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { resourceIdFromStorageKey } from "@/services/api/resources";
+import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 
 function normalizeRegionEditQuality(quality: string | undefined, size: string | undefined) {
     const value = String(quality || "")
@@ -146,6 +150,7 @@ export function useCanvasMediaTools({
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const extractingVideoFramesNodeIdRef = useRef<string | null>(null);
+    const rerunningUpscaleIds = useRef(new Set<string>());
     const layerSubmissionIds = useRef(new Set<string>());
     const [activeLayerGroupIds, setActiveLayerGroupIds] = useState<ReadonlySet<string>>(new Set());
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
@@ -2036,78 +2041,141 @@ export function useCanvasMediaTools({
         [effectiveConfig, message, setHoveredNodeId, setToolbarNodeId],
     );
 
-    // 确认处理后才创建结果节点、连线与任务，统一结果回写保留原视频。
-    const processVideoNode = useCallback(
-        async (node: CanvasNodeData, request: { operation: "enhance"; params: VideoEnhanceParams } | { operation: "depth"; params: VideoDepthParams }) => {
-            setVideoProcessingDialog(null);
-            const { operation, params } = request;
-            const source = videoProcessingSourceReference(node);
-            const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Video];
-            const childId = nanoid();
-            const inputOptions = { config: effectiveConfig, source, sourceNodeId: node.id, projectId, nodeId: childId };
-            const input = request.operation === "depth" ? videoDepthTaskInput({ ...inputOptions, params: request.params }) : videoEnhanceTaskInput({ ...inputOptions, params: request.params });
-            const processingMetadata = request.operation === "depth" ? { videoDepth: { sourceNodeId: node.id, ...request.params } } : { videoEnhance: { sourceNodeId: node.id, ...request.params }, vquality: request.params.resolution };
-            const title =
-                request.operation === "depth"
-                    ? translate("canvasPage.mediaTools.titleDepth", { title: node.title || translate("canvasPage.common.video") })
-                    : translate("canvasPage.mediaTools.titleEnhance", { title: node.title || translate("canvasPage.common.video"), resolution: request.params.resolution.toUpperCase() });
-            setRunningNodeId(childId);
-            setNodes((current) => [
-                ...current,
-                {
-                    id: childId,
-                    type: CanvasNodeType.Video,
-                    title,
-                    position: { x: node.position.x + node.width + 96, y: node.position.y },
-                    width: spec.width,
-                    height: spec.height,
-                    metadata: {
-                        prompt: input.prompt,
-                        status: NODE_STATUS_LOADING,
-                        generationMode: "video",
-                        model: params.model,
-                        videoEditOperation: operation,
-                        ...processingMetadata,
-                        taskCreatedAt: new Date().toISOString(),
-                    },
-                },
-            ]);
-            setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
-            setSelectedNodeIds(new Set([childId]));
-            setSelectedConnectionId(null);
-            const controller = startGenerationRequest(childId, node.id, childId);
+    const processMediaNode = useCallback(
+        async (node: CanvasNodeData, request: { operation: "enhance"; params: VideoEnhanceParams } | { operation: "depth"; params: VideoDepthParams } | { operation: "upscale"; params: ImageUpscaleParams; rerun?: true }) => {
+            const rerun = request.operation === "upscale" && request.rerun;
+            const target = rerun ? nodesRef.current.find((item) => item.id === node.id) : undefined;
+            if (rerun && (!target?.metadata?.imageUpscale || target.metadata.locked || isCanvasNodeGenerating(target) || canvasNodeCanResyncTask(target.metadata, target.type) || rerunningUpscaleIds.current.has(node.id))) return;
+
+            const saved = target?.metadata?.imageUpscale;
+            const targetId = target?.id ?? nanoid();
+            const sourceNodeId = saved?.sourceNodeId ?? node.id;
+            let controller: AbortController | undefined;
+            if (target) {
+                rerunningUpscaleIds.current.add(targetId);
+                controller = startGenerationRequest(targetId, sourceNodeId, targetId);
+                setRunningNodeId(targetId);
+            }
+            let imageUpscale: ImageUpscaleRecord | undefined;
+            let taskPending = false;
             let taskId: string | undefined;
             try {
+                const inputOptions = { config: effectiveConfig, projectId, nodeId: targetId };
+                let input: Parameters<typeof runCanvasGenerationTaskToConsumer>[0];
+                let processingMetadata: CanvasNodeData["metadata"];
+                let title: string;
+                if (request.operation === "upscale") {
+                    const previousTaskId = target?.metadata?.taskId;
+                    const sourceTask = saved && !saved.sourceResourceId && previousTaskId ? await queryGenerationTask(previousTaskId, { signal: controller?.signal }) : undefined;
+                    if (controller?.signal.aborted) return;
+                    if (sourceTask && !nodesRef.current.some((item) => item.id === targetId && !item.metadata?.locked && item.metadata?.taskId === previousTaskId)) return;
+                    const source = saved
+                        ? imageUpscaleSource(
+                              saved,
+                              nodesRef.current.find((item) => item.id === sourceNodeId),
+                              sourceTask,
+                          )
+                        : nodeReferenceImage(node);
+                    if (!source) throw new Error("找不到图片高清的源图");
+                    input = imageUpscaleTaskInput({ ...inputOptions, source, params: request.params });
+                    imageUpscale = { ...request.params, sourceNodeId, sourceResourceId: resourceIdFromStorageKey(source.storageKey) || undefined };
+                    processingMetadata = { imageUpscale };
+                    title = `${node.title || translate("canvasPage.common.image")} · 高清`;
+                } else {
+                    setVideoProcessingDialog(null);
+                    const videoOptions = { ...inputOptions, source: videoProcessingSourceReference(node), sourceNodeId };
+                    input = request.operation === "depth" ? videoDepthTaskInput({ ...videoOptions, params: request.params }) : videoEnhanceTaskInput({ ...videoOptions, params: request.params });
+                    processingMetadata = request.operation === "depth" ? { videoDepth: { sourceNodeId, ...request.params } } : { videoEnhance: { sourceNodeId, ...request.params }, vquality: request.params.resolution };
+                    processingMetadata.videoEditOperation = request.operation;
+                    title =
+                        request.operation === "depth"
+                            ? translate("canvasPage.mediaTools.titleDepth", { title: node.title || translate("canvasPage.common.video") })
+                            : translate("canvasPage.mediaTools.titleEnhance", { title: node.title || translate("canvasPage.common.video"), resolution: request.params.resolution.toUpperCase() });
+                }
+                const taskCreatedAt = new Date().toISOString();
+                if (target) {
+                    // 重跑保留现有像素，任务成功后交给通用结果回写替换。
+                    const version = mediaVersionFieldsBeforeReplace(target);
+                    const previousUpscale = saved && { ...saved, sourceResourceId: imageUpscale?.sourceResourceId };
+                    setNodes((current) => current.map((item) => (item.id === targetId ? { ...item, metadata: { ...resetGenerationTaskMetadata(item.metadata, "loading"), ...version, imageUpscale: previousUpscale, taskCreatedAt } } : item)));
+                } else {
+                    const type = input.mode === "image" ? CanvasNodeType.Image : CanvasNodeType.Video;
+                    const spec = NODE_DEFAULT_SIZE[type];
+                    setNodes((current) => [
+                        ...current,
+                        {
+                            id: targetId,
+                            type,
+                            title,
+                            position: { x: node.position.x + node.width + 96, y: node.position.y },
+                            width: spec.width,
+                            height: spec.height,
+                            metadata: { prompt: input.prompt, status: NODE_STATUS_LOADING, generationMode: input.mode, model: request.params.model, ...processingMetadata, taskCreatedAt },
+                        },
+                    ]);
+                    setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: targetId }]);
+                    setSelectedNodeIds(new Set([targetId]));
+                    setSelectedConnectionId(null);
+                    if (imageUpscale) setDialogNodeId(targetId);
+                    controller = startGenerationRequest(targetId, sourceNodeId, targetId);
+                    setRunningNodeId(targetId);
+                }
+                taskPending = true;
                 await runCanvasGenerationTaskToConsumer(
-                    { ...input, signal: controller.signal },
+                    { ...input, signal: controller?.signal },
                     {
                         bindTask: (task) => {
+                            if (controller?.signal.aborted) return;
+                            if (imageUpscale) {
+                                const sourceResourceId = imageUpscaleTaskSourceResourceId(task) || imageUpscale.sourceResourceId;
+                                if (!taskId || sourceResourceId !== imageUpscale.sourceResourceId) {
+                                    imageUpscale = { ...imageUpscale, sourceResourceId };
+                                    const metadata = { imageUpscale, model: imageUpscale.model };
+                                    setNodes((current) => current.map((item) => (item.id === targetId ? { ...item, metadata: { ...item.metadata, ...metadata } } : item)));
+                                }
+                            }
                             taskId = task.id;
-                            bindGenerationTask(childId, task);
+                            bindGenerationTask(targetId, task);
                         },
-                        consumeTask: (task) => applyGenerationTaskResult(childId, task),
+                        consumeTask: (task) => applyGenerationTaskResult(targetId, task),
                     },
                 );
             } catch (error) {
-                if (!controller.signal.aborted && !isGenerationCanceled(error)) {
+                if (!controller?.signal.aborted && !isGenerationCanceled(error)) {
                     const details = generationErrorMessage(error);
                     message.error(details);
-                    if (!isCanvasGenerationDurableAckError(error))
-                        setNodes((current) => current.map((item) => (item.id === childId && item.metadata?.taskId === taskId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item)));
+                    if (taskPending && !isCanvasGenerationDurableAckError(error))
+                        setNodes((current) => current.map((item) => (item.id === targetId && item.metadata?.taskId === taskId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item)));
                 }
             } finally {
-                finishGenerationRequest(childId, controller);
-                setRunningNodeId(null);
+                if (target) rerunningUpscaleIds.current.delete(targetId);
+                if (controller) finishGenerationRequest(targetId, controller);
+                setRunningNodeId((current) => (current === targetId ? null : current));
             }
         },
-        [applyGenerationTaskResult, bindGenerationTask, effectiveConfig, finishGenerationRequest, message, projectId, setConnections, setNodes, setRunningNodeId, setSelectedConnectionId, setSelectedNodeIds, startGenerationRequest],
+        [
+            applyGenerationTaskResult,
+            bindGenerationTask,
+            effectiveConfig,
+            finishGenerationRequest,
+            message,
+            nodesRef,
+            projectId,
+            setConnections,
+            setDialogNodeId,
+            setNodes,
+            setRunningNodeId,
+            setSelectedConnectionId,
+            setSelectedNodeIds,
+            startGenerationRequest,
+        ],
     );
 
     return {
         videoProcessingDialog,
         setVideoProcessingDialog,
         openVideoProcessing,
-        processVideoNode,
+        processMediaNode,
         angleNodeId,
         lightingNodeId,
         emotionNodeId,

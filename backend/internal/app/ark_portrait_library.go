@@ -100,7 +100,7 @@ func (s *Service) createArkLibraryAsset(userID string, libraryAssetID string, re
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	width, height := s.arkResourceDimensions(resource)
+	width, height := s.resourceImageDimensions(resource)
 	if width <= 0 || height <= 0 {
 		return errors.New("无法读取方舟素材图片尺寸，未写入素材库")
 	}
@@ -135,23 +135,6 @@ func (s *Service) createArkLibraryAsset(userID string, libraryAssetID string, re
 		ID: libraryAssetID, UserID: userID, Kind: "image", Category: model.AssetCategoryArk, Status: model.AssetVersionStatusConfirmed,
 		Title: title, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now,
 	})
-}
-
-// arkResourceDimensions 返回图片尺寸；上传时未带尺寸的旧资源从文件头解码。
-func (s *Service) arkResourceDimensions(resource *model.Resource) (int, int) {
-	if resource.Width > 0 && resource.Height > 0 {
-		return resource.Width, resource.Height
-	}
-	_, body, err := s.OpenResource(resource.UserID, resource.ID)
-	if err != nil {
-		return 0, 0
-	}
-	defer body.Close()
-	header, err := io.ReadAll(io.LimitReader(body, 4<<20))
-	if err != nil {
-		return 0, 0
-	}
-	return imageDimensions(header)
 }
 
 // syncArkLibraryAfterActive 在素材通过方舟审核后写入素材库：自建组的图片自动进入「方舟认证」分类，

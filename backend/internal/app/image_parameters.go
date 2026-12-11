@@ -456,6 +456,13 @@ func resolveImageParameterValues(parameters []protocol.ImageParameter, values ma
 	return result, nil
 }
 
+func (profile *ImageCapabilityConfig) resolveParameterValues(values map[string]any) (map[string]any, error) {
+	if profile.Processing == protocol.ImageUpscaleOperation {
+		return resolveImageUpscaleValues(profile.Parameters, values)
+	}
+	return resolveImageParameterValues(profile.Parameters, values)
+}
+
 func validateImageParameterPriceSelector(parameters []protocol.ImageParameter, selector map[string]string) error {
 	allowed := map[string]protocol.ImageParameter{}
 	for _, p := range parameters {
@@ -534,7 +541,7 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 			}
 		}
 	}
-	resolved, err := resolveImageParameterValues(profile.Parameters, values)
+	resolved, err := profile.resolveParameterValues(values)
 	if err != nil {
 		return err
 	}

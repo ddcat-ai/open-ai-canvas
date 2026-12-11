@@ -6,6 +6,7 @@ package repository
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -44,6 +45,22 @@ func (r *Repository) AssetsForUserIDs(userID string, ids []string) ([]model.Asse
 }
 
 func (r *Repository) UpsertAsset(asset *model.Asset) error {
+	if asset.Kind == "image" && strings.HasPrefix(asset.ID, "generation_") {
+		return r.db.Transaction(func(tx *gorm.DB) error {
+			if err := lockUploadStorage(tx, asset.UserID); err != nil {
+				return err
+			}
+			repo := New(tx)
+			if err := repo.RequireOriginalMediaNotDeleted(asset.UserID, asset.ID, ""); err != nil {
+				return err
+			}
+			return repo.upsertAsset(asset)
+		})
+	}
+	return r.upsertAsset(asset)
+}
+
+func (r *Repository) upsertAsset(asset *model.Asset) error {
 	result := r.db.Model(&model.Asset{}).
 		Where("id = ? AND user_id = ?", asset.ID, asset.UserID).
 		Updates(map[string]any{"folder_id": asset.FolderID, "kind": asset.Kind, "category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "title": asset.Title, "payload_json": asset.PayloadJSON, "updated_at": asset.UpdatedAt})

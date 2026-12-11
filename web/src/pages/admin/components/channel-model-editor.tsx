@@ -134,7 +134,10 @@ export function ChannelModelEditor({
                     form.setFieldValue("protocol", definition.value);
                     form.setFieldValue("protocolRelease", next.protocolRelease);
                     // 模板操作早于或晚于建议请求，都应保留用户明确设置的能力。
-                    if (!preserveTemplateCapability.current) form.setFieldValue("capabilityConfig", next.capabilityConfig);
+                    if (!preserveTemplateCapability.current) {
+                        form.setFieldValue("capabilityConfig", next.capabilityConfig);
+                        form.setFieldValue("imageUpscaleDraft", next.imageUpscaleDraft);
+                    }
                     // 自动协议建议不能改写价格，也不构成新的明确协议选择。
                 }
             })
@@ -173,6 +176,7 @@ export function ChannelModelEditor({
             const values = form.getFieldsValue(true);
             const next = updateChannelModelUpstreamCapabilities(values, protocols);
             form.setFieldValue("capabilityConfig", next.capabilityConfig);
+            form.setFieldValue("imageUpscaleDraft", next.imageUpscaleDraft);
             setConfigurationChanged(true);
         } else if (changed.providerModelKey !== undefined || changed.modelKey !== undefined) {
             const values = form.getFieldsValue(true);
@@ -236,6 +240,7 @@ export function ChannelModelEditor({
                 referenceVideoBilling: values.capability === "video" && values.referenceVideoBilling === true,
                 enabled: values.enabled !== false,
                 capabilityConfig,
+                imageUpscaleDraft: values.capability === "image" ? values.imageUpscaleDraft : undefined,
             };
             if (editing) await updateAdminChannelModel(channel.id, editing.id, payload);
             else await createAdminChannelModel(channel.id, payload);
@@ -499,7 +504,7 @@ export function ChannelModelEditor({
                             forceRender: true,
                             children: (
                                 <div className="admin-model-editor-tab-content">
-                                    {configurationChanged && <Alert type="warning" showIcon title="能力或协议已变更" description="引用与参数已恢复为新协议默认值，旧规格条件已在切换能力时清除。价格与计费方式保留，请在保存前核对。" />}
+                                    {configurationChanged && <Alert type="warning" showIcon title="能力或协议已变更" description="引用与参数已按所选协议更新。切换能力时会清除原规格条件，价格与计费方式保留，请在保存前核对。" />}
                                     <CapabilitySections
                                         key={modelCapability}
                                         capability={modelCapability}

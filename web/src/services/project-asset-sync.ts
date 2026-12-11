@@ -657,6 +657,22 @@ export function isGenerationOutputAssetDeletedError(error: unknown): boolean {
     return false;
 }
 
+async function readGenerationAssetTombstones(scope: string, signal?: AbortSignal) {
+    await flushAssetStorePersistence();
+    const document = parseAssetStorageDocumentRecovering(await localForageStorageForScope(scope).getItem(ASSET_STORE_KEY)).document;
+    throwIfAborted(signal);
+    if (scope !== getActiveUserScope()) throw new DOMException("账号已切换，无法恢复生成素材", "AbortError");
+    return document.tombstones.assets;
+}
+
+export async function deletedGenerationImageResults(taskIds: readonly string[], signal?: AbortSignal) {
+    if (!taskIds.length) return new Set<string>();
+    const tombstones = await readGenerationAssetTombstones(getActiveUserScope(), signal);
+    const references = await Promise.all(taskIds.map(async (taskId) => ({ taskId, assetId: await generationAssetId(materializeEffectKey(taskId, 0)) })));
+    throwIfAborted(signal);
+    return new Set(references.filter(({ assetId }) => Boolean(tombstones[assetId])).map(({ taskId }) => taskId));
+}
+
 export async function materializeGenerationTaskAssets(task: GenerationTask, signal?: AbortSignal): Promise<GenerationTask> {
     const scope = getActiveUserScope();
     const ensureCurrentScope = () => {
@@ -668,13 +684,7 @@ export async function materializeGenerationTaskAssets(task: GenerationTask, sign
     ensureCurrentScope();
     const assetIds = [...new Set((materialized.outputs || []).map((output) => output.materializedAssetId).filter((id): id is string => Boolean(id)))];
     if (!assetIds.length) return materialized;
-    const readTombstones = async () => {
-        await flushAssetStorePersistence();
-        ensureCurrentScope();
-        const document = parseAssetStorageDocumentRecovering(await localForageStorageForScope(scope).getItem(ASSET_STORE_KEY)).document;
-        ensureCurrentScope();
-        return document.tombstones.assets;
-    };
+    const readTombstones = () => readGenerationAssetTombstones(scope, signal);
 
     const initialTombstones = await readTombstones();
     if (assetIds.some((id) => Boolean(initialTombstones[id]))) throw new GenerationOutputAssetDeletedError();

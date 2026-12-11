@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"time"
 
 	"gorm.io/gorm"
@@ -66,10 +67,12 @@ type ChannelModel struct {
 	PriceVersion                     int64 `json:"priceVersion"`
 	// PriceCurrency 决定价格档售价的单位：credits 直接是微积分；USD/CNY 是百万分之一货币单位，
 	// 下单时按用户分组兑换比例换算为积分。
-	PriceCurrency        string         `json:"priceCurrency" gorm:"size:16;not null;default:credits"`
-	CapabilityConfigJSON string         `json:"-" gorm:"type:text"`
-	CapabilityVersion    int64          `json:"capabilityVersion"`
-	CapabilityConfig     map[string]any `json:"capabilityConfig,omitempty" gorm:"-"`
+	PriceCurrency         string          `json:"priceCurrency" gorm:"size:16;not null;default:credits"`
+	CapabilityConfigJSON  string          `json:"-" gorm:"type:text"`
+	CapabilityVersion     int64           `json:"capabilityVersion"`
+	CapabilityConfig      map[string]any  `json:"capabilityConfig,omitempty" gorm:"-"`
+	ImageUpscaleDraftJSON string          `json:"-" gorm:"type:text;not null;default:''"`
+	ImageUpscaleDraft     json.RawMessage `json:"imageUpscaleDraft,omitempty" gorm:"-"`
 	// CatalogModelKey 记录来自服务商目录的推荐模型 key，便于排查来源。
 	CatalogModelKey string `json:"catalogModelKey" gorm:"size:120;not null;default:''"`
 	// ReferenceVideoBilling 仅对视频模型生效：开启后挂参考视频的请求按价格档的“带参考视频”价格计费，

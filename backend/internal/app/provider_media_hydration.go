@@ -14,12 +14,16 @@ import (
 	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
 
 func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationInput, policy providerMediaHydrationPolicy) error {
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
 	for groupIndex, group := range groups {
 		mediaPolicy := policy
+		if groupIndex == 0 && input.ImageCapability != nil && input.ImageCapability.Processing == protocol.ImageUpscaleOperation {
+			mediaPolicy.measureImageDimensions = true
+		}
 		// 识图规划与 Agent 看图都发送归属校验后的实际像素，避免供应商无法读取签名 URL。
 		// 视频、音频及其他普通生成任务保留原来的协议策略。
 		inlineVision := input.Mode == "text" && ((input.AgentRequests != nil && input.AgentRequests.Canonical != nil) || metadataString(input.Metadata, "edit") == "layer-planning")
@@ -117,8 +121,10 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		media.DataURL = ""
 		media.MimeType = firstNonEmpty(media.MimeType, resource.MimeType)
 		media.Bytes = resource.Size
-		media.Width = resource.Width
-		media.Height = resource.Height
+		media.Width, media.Height = resource.Width, resource.Height
+		if policy.measureImageDimensions {
+			media.Width, media.Height = s.resourceImageDimensions(resource)
+		}
 		media.DurationMs = resource.DurationMs
 		return nil
 	}
@@ -157,6 +163,9 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	}
 	mimeType := normalizedMediaMimeType(firstNonEmpty(media.MimeType, resource.MimeType), data)
 	width, height := resource.Width, resource.Height
+	if policy.measureImageDimensions && (width <= 0 || height <= 0) {
+		width, height = imageDimensions(data)
+	}
 	if policy.imageOnly {
 		// 按渠道模型声明的单张图片上限决定：没超就不压缩，超了才压回上限以内。
 		compressed := compressImageForTextModel(data, mimeType, policy.maxBytes)

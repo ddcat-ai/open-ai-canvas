@@ -74,6 +74,7 @@ export type ImageResponseFormat = "auto" | "b64_json" | "url";
 export const DEFAULT_VIDEO_PROMPT_MAX_CHARS = 8000;
 
 export type ImageCapabilityConfig = {
+    processing?: "upscale";
     parameters?: import("./image-parameters").ImageParameter[];
     references: {
         promptMaxChars: number;

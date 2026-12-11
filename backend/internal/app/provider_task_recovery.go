@@ -349,26 +349,11 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 		}
 	}
 
-	decryptedInput, err := s.decryptTaskInputJSON(task.InputJSON)
-	if err != nil {
-		return nil, fmt.Errorf("读取任务配置失败：%w", err)
-	}
-	var input canvasGenerationInput
-	if err := json.Unmarshal([]byte(decryptedInput), &input); err != nil {
-		return nil, fmt.Errorf("任务输入解析失败：%w", err)
-	}
-	config, err := s.resolveProviderConfig(input.Config, task)
+	task.ProviderRequestID = providerRequestID
+	lookup, err := s.prepareOriginalTaskResultLookup(ctx, *task)
 	if err != nil {
 		return nil, err
 	}
-	ctx = withProtocolRegistry(ctx, config.registry)
-	adapter, declarative := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)
-	if !declarative {
-		return nil, BadAuthRequest("该任务的请求协议不支持安全查询上游状态")
-	}
-	input.Config = config
-	task.InputJSON = decryptedInput
-	task.ProviderRequestID = providerRequestID
 
 	owner := "manual-recovery:" + newID()
 	if err := s.repo.ClaimFailedTaskProviderRecovery(task.ID, claimUserID, owner, providerTaskRecoveryLeaseDuration); err != nil {
@@ -389,10 +374,7 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 	// failed/refunded。保留请求值用于审计，但把执行生命周期交给恢复租约控制。
 	recoveryCtx, cancelRecovery := providerTaskRecoveryContext(ctx)
 	defer cancelRecovery()
-	queryCtx := withProviderAnalytics(recoveryCtx, s, *task)
-	var result map[string]interface{}
-	var providerStatus string
-	result, providerStatus, err = queryProtocolAdapterVideoTask(queryCtx, input, adapter, providerRequestID)
+	result, providerStatus, err := lookup(recoveryCtx)
 	if err != nil {
 		_ = s.log(task.UserID, task.ID, "error", "人工查询上游视频任务失败", err.Error())
 		return nil, err
@@ -440,6 +422,65 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 	}
 	_ = s.log(task.UserID, task.ID, "info", "人工查询确认生成成功，任务已恢复、完成结算并登记项目产物", providerStatus)
 	return &ProviderTaskQueryResult{Task: taskForOutput(*task), ProviderStatus: providerStatus, Recovered: true, BillingSettled: billingSettled}, nil
+}
+
+func (s *Service) fetchOriginalTaskResult(ctx context.Context, task model.Task) (map[string]interface{}, string, error) {
+	lookup, err := s.prepareOriginalTaskResultLookup(ctx, task)
+	if err != nil {
+		return nil, "", err
+	}
+	return lookup(ctx)
+}
+
+type originalTaskResultLookup func(context.Context) (map[string]interface{}, string, error)
+
+// Resolve the persisted provider binding before the caller takes a recovery lease.
+func (s *Service) prepareOriginalTaskResultLookup(ctx context.Context, task model.Task) (originalTaskResultLookup, error) {
+	s.hydrateTaskProviderRequestID(&task)
+	task.ProviderRequestID = strings.TrimSpace(task.ProviderRequestID)
+	if task.ProviderRequestID == "" {
+		return nil, BadAuthRequest("该任务没有可恢复的上游任务 ID")
+	}
+	decryptedInput, err := s.decryptTaskInputJSON(task.InputJSON)
+	if err != nil {
+		return nil, fmt.Errorf("读取任务配置失败：%w", err)
+	}
+	var input canvasGenerationInput
+	if err := json.Unmarshal([]byte(decryptedInput), &input); err != nil {
+		return nil, fmt.Errorf("任务输入解析失败：%w", err)
+	}
+	if strings.TrimSpace(input.Config.ChannelID) == "" && task.ProtocolBindingJSON != "" {
+		// Completed tasks only retain the public projection of their input.
+		binding, err := decodeTaskProtocolBinding(task.ProtocolBindingJSON)
+		if err != nil {
+			return nil, err
+		}
+		input.Config.ChannelID = binding.ChannelID
+	}
+	config, err := s.resolveProviderConfig(input.Config, &task)
+	if err != nil {
+		return nil, err
+	}
+	adapter, declarative := declarativeProtocolAdapterForContext(withProtocolRegistry(ctx, config.registry), config.InterfaceType)
+	if !declarative || strings.TrimSpace(adapter.Metadata().Poll) == "" {
+		return nil, BadAuthRequest("该任务的请求协议不支持安全查询上游状态")
+	}
+	input.Config = config
+	task.InputJSON = decryptedInput
+	return func(ctx context.Context) (map[string]interface{}, string, error) {
+		ctx = withProviderAnalytics(withProtocolRegistry(ctx, config.registry), s, task)
+		analytics := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
+		if config.ChannelID != "" && analytics.ChannelID != config.ChannelID {
+			channel, err := s.repo.SystemChannel(config.ChannelID)
+			if err != nil {
+				return nil, "", err
+			}
+			analytics.ChannelID, analytics.ProxyURL = config.ChannelID, channel.ProxyURL
+		}
+		analytics.CompletedResultLookup = task.Status == model.TaskStatusSucceeded
+		ctx = context.WithValue(ctx, providerAnalyticsKey{}, analytics)
+		return fetchProtocolTaskResult(ctx, input, adapter, task.ProviderRequestID)
+	}, nil
 }
 
 func providerTaskRecoveryContext(parent context.Context) (context.Context, context.CancelFunc) {

@@ -2,10 +2,11 @@ import { assertMediaSettings, resolvedMediaConfig } from "@/lib/media-settings";
 import type { ThinkingRequest } from "@/lib/text-thinking";
 import { createClientUUID } from "@/lib/client-id";
 import { normalizeAudioFormatForConfig, normalizeAudioVoiceForConfig } from "@/lib/audio-generation";
-import { imageParameterRequest } from "@/lib/image-parameters";
+import { IMAGE_UPSCALE_OPERATION, imageParameterRequest } from "@/lib/image-parameters";
+import { loadRasterImage } from "@/lib/image-raster";
 import { getMediaBlob } from "@/services/file-storage";
 import { getImageBlob } from "@/services/image-storage";
-import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile, type ResourceUploadMeta } from "@/services/api/resources";
 import { createGenerationTask, waitForGenerationTask, type GenerationTask, type CreateTaskInput } from "@/services/api/task-center";
 import { modelCapabilityConfigFor, referenceMediaLimitError } from "@/lib/model-capabilities";
 import { grokImagePromptLimitError } from "@/lib/grok-image-prompt-limit";
@@ -105,7 +106,7 @@ export async function runBackendGenerationTask(
     throwIfAborted(signal);
     assertClientPromptLimit(mode, prompt, config, metadata);
     assertBackendRuntimeConfigured(config, mode);
-    const prepared = await prepareGenerationReferences({ config, mode, referenceImages, referenceVideos, referenceAudios, mask });
+    const prepared = await prepareGenerationReferences({ config, mode, referenceImages, referenceVideos, referenceAudios, mask, signal });
     throwIfAborted(signal);
     return createAndWaitGenerationTask(
         { projectId, mode, prompt, config, referenceImages, referenceVideos, referenceAudios, textHistory, signal, metadata, onTaskUpdate, onTextDelta, streamText, thinkingLevel, clientOperationId, retryOf, attemptGroupId },
@@ -211,6 +212,7 @@ export async function runBackendGenerationTaskBatch(options: BackendGenerationTa
 }
 
 function generationOperation(options: BackendGenerationTaskOptions) {
+    if (options.mode === "image" && modelCapabilityConfigFor(options.config, options.config.model).image?.processing === IMAGE_UPSCALE_OPERATION) return IMAGE_UPSCALE_OPERATION;
     if (options.mode !== "video") return options.mode;
     return resolveVideoOperation(
         {
@@ -253,7 +255,8 @@ async function prepareGenerationReferences({
     referenceVideos = [],
     referenceAudios = [],
     mask,
-}: Pick<BackendGenerationTaskOptions, "config" | "mode" | "referenceImages" | "referenceVideos" | "referenceAudios" | "mask">): Promise<PreparedGenerationReferences> {
+    signal,
+}: Pick<BackendGenerationTaskOptions, "config" | "mode" | "referenceImages" | "referenceVideos" | "referenceAudios" | "mask" | "signal">): Promise<PreparedGenerationReferences> {
     if (mode === "video" && (referenceVideos.length > 0 || referenceAudios.length > 0) && !logicalModelIDForConfig(config) && !resolveGenerationWorkflowExecution(config, mode)) {
         const references = modelCapabilityConfigFor(config, config.model).video?.references;
         if (references) {
@@ -275,7 +278,8 @@ async function prepareGenerationReferences({
     const preferArkAssetUrl = mode === "video" && usesArkVideoAssetReference(config);
     const requiresAudioReference = mode === "audio" && (config.audioMode === "unified_edit" || (config.audioMode !== "tts" && referenceAudios.length > 0));
     if (requiresAudioReference && referenceAudios.length === 0) throw new Error("全能配音需要连接参考音频；请检查音频是否已连接，或切换为文本朗读");
-    const preparedImages = await Promise.all(referenceImages.map((image) => prepareBackendImageReference(image, preferArkAssetUrl)));
+    const requireStoredImage = mode === "image" && modelCapabilityConfigFor(config, config.model).image?.processing === IMAGE_UPSCALE_OPERATION;
+    const preparedImages = await Promise.all(referenceImages.map((image) => prepareBackendImageReference(image, preferArkAssetUrl, requireStoredImage, signal)));
     const preparedVideos = await Promise.all(referenceVideos.map(prepareBackendMediaReference));
     const effectiveAudios = mode === "audio" && config.audioMode === "tts" ? [] : referenceAudios;
     const preparedAudios = await Promise.all(effectiveAudios.map(prepareBackendMediaReference));
@@ -317,13 +321,13 @@ export async function prepareBackendGenerationTask(options: BackendGenerationTas
 function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepared: PreparedGenerationReferences): CreateTaskInput {
     const { projectId, mode, prompt, metadata } = options;
     const config = resolveGenerationWorkflowExecution(options.config, mode) ? options.config : resolvedMediaConfig(options.config, mode);
-    const videoOperation = generationOperation(options);
+    const operation = generationOperation(options);
     const workflow = resolveGenerationWorkflowExecution(config, mode);
     const logicalModelId = workflow ? "" : logicalModelIDForConfig(config);
     return {
         ...(projectId ? { projectId } : {}),
         type: `canvas_${mode}`,
-        operation: mode === "video" ? videoOperation : mode,
+        operation,
         prompt,
         ...(workflow ? { provider: workflow.provider } : {}),
         model: workflow?.taskModel || config.model,
@@ -341,7 +345,7 @@ function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepa
             referenceAudios: prepared.referenceAudios,
             mask: prepared.mask,
             metadata: generationMetadata(config, {
-                ...(mode === "video" ? { videoEditOperation: videoOperation } : {}),
+                ...(mode === "video" ? { videoEditOperation: operation } : {}),
                 ...metadata,
                 ...(options.clientOperationId ? { clientOperationId: options.clientOperationId } : {}),
                 ...(options.retryOf ? { retryOf: options.retryOf } : {}),
@@ -385,17 +389,32 @@ async function prepareBackendMediaReference(media: ReferenceVideo | ReferenceAud
     }
 }
 
-async function prepareBackendImageReference(image: ReferenceImage, preferArkAssetUrl = false) {
+async function prepareBackendImageReference(image: ReferenceImage, preferArkAssetUrl = false, requireStoredImage = false, signal?: AbortSignal) {
     if (preferArkAssetUrl && image.arkAssetId) return backendImageReference(image, { url: `asset://${image.arkAssetId}`, sourceResourceId: resourceIdFromStorageKey(image.storageKey) || undefined });
     if (resourceIdFromStorageKey(image.storageKey)) return backendImageReference(image, { storageKey: image.storageKey });
     const sourceUrl = image.url || image.dataUrl;
-    if (/^https?:\/\//i.test(sourceUrl)) return backendImageReference(image, { url: sourceUrl });
-    const blob = image.storageKey ? await getImageBlob(image.storageKey) : sourceUrl ? await (await fetch(sourceUrl)).blob() : null;
+    if (!requireStoredImage && /^https?:\/\//i.test(sourceUrl)) return backendImageReference(image, { url: sourceUrl });
+    const response = !image.storageKey && sourceUrl ? await fetch(sourceUrl, { signal }) : undefined;
+    if (response && !response.ok) throw new Error("无法读取参考图片，请重新上传后再生成");
+    const blob = image.storageKey ? await getImageBlob(image.storageKey) : response ? await response.blob() : null;
     if (!blob) throw new Error("参考图片尚未保存，请重新上传后再生成");
+    const uploadMeta: ResourceUploadMeta = { fileName: image.name };
+    if (requireStoredImage) {
+        const url = URL.createObjectURL(blob);
+        try {
+            const { naturalWidth, naturalHeight } = await loadRasterImage(url, signal);
+            uploadMeta.width = naturalWidth;
+            uploadMeta.height = naturalHeight;
+            uploadMeta.signal = signal;
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
     try {
-        const resource = await uploadResourceFile(blob, "image", { fileName: image.name });
+        const resource = await uploadResourceFile(blob, "image", uploadMeta);
         return backendImageReference(image, { storageKey: resourceStorageKey(resource.id), type: resource.mimeType || image.type || blob.type });
     } catch (error) {
+        throwIfAborted(uploadMeta.signal);
         throw new Error(error instanceof Error ? `参考图片上传失败：${error.message}` : "参考图片上传失败");
     }
 }
@@ -474,7 +493,7 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         secretKey: requestConfig.secretKey,
         model: requestConfig.model,
         ...generationOptions,
-        capabilityConfig: modelCapabilityConfigFor(config, requestConfig.model),
+        capabilityConfig: profile,
         systemPrompt: config.systemPrompt,
     };
 }

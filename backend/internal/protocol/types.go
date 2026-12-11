@@ -202,6 +202,7 @@ type Metadata struct {
 	Scopes                  []Surface                       `json:"scopes"`
 	Parameters              []Parameter                     `json:"parameters,omitempty"`
 	ImageParameters         []ImageParameter                `json:"imageParameters,omitempty"`
+	ImageOperation          string                          `json:"imageOperation,omitempty"`
 	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
 	VideoModes              VideoModelModes                 `json:"videoModes,omitempty"`
 	VideoOutputs            map[string]VideoOutputLimit     `json:"videoOutputs,omitempty"`
@@ -416,6 +417,7 @@ type ManifestProvider struct {
 	Auth                    ManifestAuth                    `json:"auth,omitempty"`
 	Parameters              []Parameter                     `json:"parameters,omitempty"`
 	ImageParameters         []ImageParameter                `json:"imageParameters,omitempty"`
+	ImageOperation          string                          `json:"imageOperation,omitempty"`
 	VideoReferences         *VideoReferenceContract         `json:"videoReferences,omitempty"`
 	VideoModes              VideoModelModes                 `json:"videoModes,omitempty"`
 	VideoOutputs            map[string]VideoOutputLimit     `json:"videoOutputs,omitempty"`

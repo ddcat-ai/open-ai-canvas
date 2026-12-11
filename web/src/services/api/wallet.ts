@@ -85,6 +85,11 @@ export type CreditPolicy = {
     modelMultiplierBasisPoints: Record<string, number>;
 };
 
+export type ImageUpscaleDraft = {
+    parameters: import("@/lib/image-parameters").ImageParameter[];
+    maxImageBytes: number;
+};
+
 export type ChannelModel = {
     id: string;
     channelId: string;
@@ -114,6 +119,7 @@ export type ChannelModel = {
     referenceVideoBilling?: boolean;
     capabilityVersion?: number;
     capabilityConfig?: import("@/lib/model-capabilities").ModelCapabilityConfig;
+    imageUpscaleDraft?: ImageUpscaleDraft;
     priceTiers: ChannelModelPriceTier[];
     createdAt: string;
     updatedAt: string;
@@ -209,6 +215,7 @@ export type ChannelModelMutation = {
     priceCurrency?: ChannelModel["priceCurrency"];
     referenceVideoBilling?: boolean;
     capabilityConfig?: ChannelModel["capabilityConfig"];
+    imageUpscaleDraft?: ImageUpscaleDraft;
     priceTiers?: Array<Omit<ChannelModelPriceTier, "id" | "channelModelId" | "selectorKey" | "priceVersion" | "createdAt" | "updatedAt">>;
     billingMode?: ChannelModel["billingMode"];
     unitPriceMicrocredits?: number;

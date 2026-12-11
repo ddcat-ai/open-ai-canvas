@@ -49,7 +49,7 @@ function stopCanvasPointer(event: MouseEvent) {
 }
 
 function TaskDetailButton({ node, onOpenTaskDetails }: Pick<CanvasNodeContentProps, "node" | "onOpenTaskDetails">) {
-    const taskId = node.metadata?.taskId;
+    const taskId = node.metadata?.taskId || node.metadata?.imageResultRecovery?.taskId;
     if (!taskId || !onOpenTaskDetails) return null;
     return (
         <button
@@ -128,7 +128,7 @@ function taskTerminalStatus(status?: string) {
     return status === "succeeded" || status === "failed" || status === "cancelled";
 }
 
-type CanvasFailureKind = "uncertain" | "moderation" | "recover-media" | "resync" | "failed";
+type CanvasFailureKind = "uncertain" | "moderation" | "recover-media" | "resync" | "recover-image" | "image-unavailable" | "failed";
 type CanvasFailureView = { kind: CanvasFailureKind; tone: "error" | "warning"; icon: LucideIcon; title: string; description: string; detail?: string };
 
 /**
@@ -138,6 +138,12 @@ type CanvasFailureView = { kind: CanvasFailureKind; tone: "error" | "warning"; i
 function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
     const metadata = node.metadata;
     const reason = generationErrorMessage(metadata?.errorDetails);
+    if (node.type === "image" && metadata?.imageResultRecovery) {
+        const { state } = metadata.imageResultRecovery;
+        if (state === "recoverable" && !metadata.locked) return { kind: "recover-image", tone: "warning", icon: CloudOff, title: "作品载入失败", description: "重新获取原作品，无需再次生成或扣费" };
+        if (state === "deleted") return { kind: "image-unavailable", tone: "warning", icon: CloudOff, title: "素材已删除", description: "原作品已彻底删除" };
+        return { kind: "image-unavailable", tone: "warning", icon: CloudOff, title: "原作品暂不可取回", description: "可在任务详情中查看原任务" };
+    }
     if (isGenerationTaskSubmissionUncertain({ status: (metadata?.taskStatus || "failed") as GenerationTask["status"], stage: metadata?.taskStage })) {
         return { kind: "uncertain", tone: "warning", icon: AlertTriangle, title: "提交结果待确认", description: "为避免重复扣费，未自动重试，可在详情里核对", detail: reason };
     }
@@ -173,12 +179,17 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                     {view.description}
                 </span>
             </span>
-            {view.kind === "uncertain" || view.kind === "moderation" ? null : (
+            {view.kind === "uncertain" || view.kind === "moderation" || view.kind === "image-unavailable" ? null : (
                 <span className="canvas-gen-actions">
                     {view.kind === "recover-media" ? (
                         <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onRetry)}>
                             <RefreshCw aria-hidden="true" />
                             重新保存
+                        </button>
+                    ) : view.kind === "recover-image" ? (
+                        <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onReloadResource)}>
+                            <RefreshCw aria-hidden="true" />
+                            重新获取
                         </button>
                     ) : view.kind === "resync" ? (
                         <>

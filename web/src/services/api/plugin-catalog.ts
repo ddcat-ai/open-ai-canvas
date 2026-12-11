@@ -8,6 +8,7 @@ type PluginProviderCatalogItem = {
     releases?: ModelProtocolDefinition["releases"];
     name: string;
     vendor: string;
+    imageOperation?: ModelProtocolDefinition["imageOperation"];
     upstreamKind?: ModelProtocolDefinition["upstreamKind"];
     categories: string[];
     scopes: string[];
@@ -63,6 +64,7 @@ function toProviderDefinition(item: PluginProviderCatalogItem): ModelProtocolDef
         value: item.id,
         label: item.name,
         vendor: item.vendor,
+        imageOperation: item.imageOperation,
         upstreamKind: item.upstreamKind,
         version: item.version,
         releases: item.releases,

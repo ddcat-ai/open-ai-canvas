@@ -359,6 +359,7 @@ export type CanvasNodeMetadata = {
     errorDetails?: string;
     generationErrorCode?: string;
     resourceReloadAvailable?: boolean;
+    imageResultRecovery?: { taskId: string; originalFileId: string; state: "recoverable" | "deleted" | "unavailable" };
     failedPromptFingerprint?: string;
     lastGenerationRequestFingerprint?: string;
     fontSize?: number;
@@ -578,6 +579,7 @@ export type CanvasNodeMetadata = {
     };
     /** 相对深度视频任务参数，供结果节点重试使用。 */
     videoDepth?: { sourceNodeId: string; model: string };
+    imageUpscale?: import("@/lib/canvas/canvas-image-upscale").ImageUpscaleRecord;
     videoEditOperation?: CanvasVideoEditOperation;
     videoReferenceMode?: CanvasVideoReferenceMode;
     videoRemake?: boolean;

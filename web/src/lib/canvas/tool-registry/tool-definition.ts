@@ -88,7 +88,6 @@ export type ToolbarHandlers = {
     onNodeRotateImage?: (node: CanvasNodeData, direction: -1 | 0 | 1) => void;
     onNodeSplit: (node: CanvasNodeData) => void;
     onNodeUpscale: (node: CanvasNodeData) => void;
-    onNodeSuperResolve: (node: CanvasNodeData) => void;
     onNodeAngle: (node: CanvasNodeData) => void;
     onNodeViewImage: (node: CanvasNodeData) => void;
     onNodeExtractVideoFrames: (node: CanvasNodeData) => void;

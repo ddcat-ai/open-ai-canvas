@@ -456,11 +456,16 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	if req.Header.Get("x-goog-api-key") != "" {
 		apiFormat = "gemini"
 	}
+	logKind := requestKind
+	if metadata.CompletedResultLookup && requestKind == "poll" {
+		// Keep a completed task's result lookup out of the active poll state and log aggregation.
+		logKind = "result-query"
+	}
 	callLog := model.ApiCallLog{
 		APICallProtocol: metadata.Protocol,
 		UserID:          metadata.UserID, TraceID: metadata.TraceID, RequestID: metadata.RequestID, ChannelID: metadata.ChannelID, TaskID: metadata.TaskID, BillingOrderID: metadata.BillingOrderID,
 		Source: "backend-task", Capability: metadata.Capability, Operation: metadata.Operation,
-		RequestKind: requestKind, Billable: providerRequestIsBillable(req.Method, requestKind),
+		RequestKind: logKind, Billable: !metadata.CompletedResultLookup && providerRequestIsBillable(req.Method, requestKind),
 		APIFormat: apiFormat, Method: req.Method, Path: req.URL.Path, Model: metadata.Model,
 		Status: status, StatusCode: statusCode, DurationMs: time.Since(startedAt).Milliseconds(),
 		ErrorCode: errorCode, Error: errorText, ConcurrencyLimit: metadata.ConcurrencyLimit, UpstreamURL: req.URL.Scheme + "://" + req.URL.Host + req.URL.Path,
@@ -501,7 +506,7 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)
 	if err := metadata.Service.LogAPICall(callLog); err != nil {
-		if !channelSlotFailure && metadata.Billing != nil {
+		if !channelSlotFailure && !metadata.CompletedResultLookup && metadata.Billing != nil {
 			if uncertainErr := metadata.Billing.MarkBillingUncertain(metadata.BillingOrderID, "上游调用日志写入失败，费用状态待核对"); uncertainErr != nil {
 				// 这里无法把日志落库错误返回给已完成的 HTTP 请求，只能把计费边界失败写入进程日志，交给待核对审计继续处理。
 				log.Printf("provider billing uncertainty update failed: task_id=%s billing_order_id=%s error=%v", metadata.TaskID, metadata.BillingOrderID, uncertainErr)

@@ -131,6 +131,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         regionEditLabel: "領域マーク",
         regionEditDesc: "複数の領域を囲み、プロンプトで @領域1、@領域2 のように個別に修正内容を記述します",
         textEditLabel: "文字編集",
+        superResolveLabel: "高画質化",
         textEditDesc: "画像内の文字を認識して行ごとに修正します",
         emotionLabel: "表情調整",
         emotionDesc: "人物の表情を調整して新しい画像を生成します",

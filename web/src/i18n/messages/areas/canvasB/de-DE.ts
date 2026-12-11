@@ -131,6 +131,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         regionEditLabel: "Bereichsmarkierung",
         regionEditDesc: "Mehrere Bereiche auswählen und jede Änderung im Prompt mit @Bereich1, @Bereich2 beschreiben",
         textEditLabel: "Text bearbeiten",
+        superResolveLabel: "Hochskalieren",
         textEditDesc: "Text im Bild erkennen und zeilenweise bearbeiten",
         emotionLabel: "Gesichtsausdruck",
         emotionDesc: "Gesichtsausdruck anpassen und ein neues Bild erzeugen",

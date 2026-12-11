@@ -93,6 +93,7 @@ type providerAnalyticsContext struct {
 	Model                 string
 	VideoSeconds          int
 	RequestKind           string
+	CompletedResultLookup bool
 	ProviderRequestID     string
 	ProtocolReceipt       *protocolHTTPReceipt
 	ConcurrencyLimit      int
