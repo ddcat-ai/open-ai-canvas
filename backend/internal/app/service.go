@@ -220,6 +220,7 @@ func (s *Service) StartWorker() {
 	s.startDramaScheduler()
 	s.startInspirationFeedWorker()
 	s.startConsumptionReportWorker()
+	s.startEmailBatchWorker()
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()
 	go s.syncAgentSessionLimit()

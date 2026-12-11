@@ -264,14 +264,14 @@ export default function EmailSettingsPanel() {
                     className="admin-email-section admin-email-delivery-section"
                     icon={<Send className="size-4" aria-hidden="true" />}
                     title="1. 是否发送账户安全邮件"
-                    description="这是注册验证码和密码找回邮件的主开关。关闭时不需要配置 SMTP；开启后再填写连接与发件信息。"
+                    description="这是邮箱登录、注册和密码找回验证码的邮件主开关。开启后填写 SMTP 连接与发件信息。"
                     status={<AdminStatusBadge label={draftEnabled ? (dirty && !setting.enabled ? "待启用" : "已启用") : dirty && setting.enabled ? "待停用" : "未启用"} tone={dirty ? "warning" : draftEnabled ? "success" : "neutral"} />}
                     footer={
                         !draftEnabled ? (
                             <>
                                 <div className="admin-email-footer-note">
                                     <BadgeCheck className="size-4" aria-hidden="true" />
-                                    <span>关闭后，普通邮箱注册和密码找回都无法发送验证码。</span>
+                                    <span>关闭后，邮箱验证码登录、普通邮箱注册和密码找回都无法发送验证码。</span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
                                     {dirty ? (
@@ -293,10 +293,10 @@ export default function EmailSettingsPanel() {
                         </span>
                         <div className="admin-email-policy-copy">
                             <div className="flex flex-wrap items-center gap-2">
-                                <strong>发送注册与密码找回验证码</strong>
+                                <strong>发送登录、注册与密码找回验证码</strong>
                                 <AdminStatusBadge label="保存后生效" tone="info" />
                             </div>
-                            <p>启用后，普通邮箱注册和密码找回使用 6 位验证码；邮件发送失败时不会保留可用验证码。</p>
+                            <p>邮箱登录、注册和密码找回使用 6 位验证码；邮件发送失败时不会保留可用验证码。邮箱登录入口需在“登录与注册”中单独开启。</p>
                             <span>关闭只停止后续账户邮件，不改变新用户注册开关，也不影响已有登录会话。</span>
                         </div>
                         <Switch checked={draftEnabled} disabled={loading || refreshing || saving} aria-label="发送账户安全邮件" onChange={toggleEnabled} />

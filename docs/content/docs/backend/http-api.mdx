@@ -5,6 +5,24 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 邮箱验证码登录与管理员群发
+
+「登录与注册」页的邮箱验证码登录开关复用 `GET/PUT /admin/settings/auth-policy`，与短信设置页使用同一策略，保存时保留其他字段。启用 SMTP 与 `emailLogin` 后，登录页和弹窗复用既有验证码表单。仅已有、启用且邮箱已验证的账号可用；改密后旧登录票据失效，管理员实际更换邮箱时清除旧验证状态。邮箱比较忽略大小写，统一验证码与个人邮箱验证共用六十秒冷却、每个 UTC 小时五次及每日二十次额度，跨午夜仍保留冷却。
+
+管理员在「邮件记录 → 邮件群发」选择全体用户、逐行指定邮箱或搜索多选用户，填写主题和纯文本正文。复用现有 SMTP、通知模板与发送记录，逐封独立投递，收件人互不可见。以下接口位于 `/api` 下，均要求管理员 Cookie：
+
+| 方法与路径 | 合同 |
+| --- | --- |
+| `POST /admin/email-batches` | 提交 `{mode,emails?,userIds?,subject,content,idempotencyKey}`，持久化后返回批次摘要，实际发送在后台执行。 |
+| `GET /admin/email-batches?page=1&pageSize=20` | 返回 `{batches,total,page,pageSize}`。 |
+| `GET /admin/email-batches/:id?page=1&pageSize=20` | 返回 `{batch,recipients,total,page,pageSize}`，查看进度及逐邮箱结果。 |
+
+`mode` 为 `all/emails/users`。`emails` 每行一个地址，错误行会在创建前提示；指定邮箱或用户最多各一万项，全体用户不按此上限截断。邮箱去除首尾空白并忽略大小写去重，不合并 Gmail 别名。全体或指定用户中的无效/空邮箱计入 `skipped`；全体包含未验证和停用账号，不套用验证码登录资格。不存在的指定用户 ID 拒绝创建。
+
+主题最多两百字且不允许控制字符，正文最多两万字并由模板安全转义。`idempotencyKey` 最长 128 字节，相同管理员以同键重试相同内容返回原批次；同键不同内容返回 409。每位管理员每分钟最多提交十次。批次冻结收件人名单；摘要包含 `id,actorId,mode,subject,content,skipped,createdAt,completedAt,total,counts`，`counts` 补齐 `pending/sending/sent/failed/unknown`，`total` 不含跳过用户。
+
+明细包含 `id,batchId,userId,email,status,reason,startedAt,completedAt`。后台同一时刻只发送一封、每秒最多一封；SMTP 关闭时暂停领取。`sent` 代表 SMTP 已接受，DATA 已接受后的 QUIT 错误不改为失败；提交正文阶段无明确回执或超过两分钟未完成的 `sending` 标为 `unknown`，不会自动重发。重启后继续未领取项。邮件日志增加 `admin_broadcast` 用途及 `unknown` 结果，不保存正文。
+
 ## 画布双模式迁移
 
 个人接口位于 `/api/canvas-transfers`，团队接口位于 `/api/teams/:teamId/workspace/canvas-transfers`。均要求登录；团队仅拥有者可操作，普通成员、非成员及离队用户不可操作，平台管理员身份不替代团队权限。业务响应沿用统一信封，下载接口直接返回 ZIP。

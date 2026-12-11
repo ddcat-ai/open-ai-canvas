@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Form, Input, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
 import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, Mail, MailCheck, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UserPlus, UsersRound } from "lucide-react";
@@ -15,6 +16,7 @@ import { getAdminWechatSetting, type WechatSetting } from "@/services/api/wechat
 import { WechatSettingsSection } from "./wechat-settings-section";
 import { CaptchaSettingsSection } from "./captcha-settings-section";
 import { getAdminCaptchaSetting, type AdminCaptchaSetting } from "@/services/api/captcha";
+import { getVerificationPolicy, saveVerificationPolicy, type VerificationPolicy } from "@/services/api/verification";
 
 const LOGIN_MODES: Array<{ mode: AuthLoginMode; label: string; description: string; short: string }> = [
     { mode: "modal", label: "弹窗登录（默认）", description: "在当前页面弹出登录框，登录后留在原页面继续操作；直达 /login 的链接也会改为弹窗。", short: "左侧品牌介绍 + 右侧登录表单" },
@@ -43,6 +45,7 @@ type LinuxDOFormValues = Omit<LinuxDOSetting, "hasClientSecret" | "updatedAt">;
 
 export default function AccessSettingsPanel() {
     const { message, modal } = App.useApp();
+    const queryClient = useQueryClient();
     const brandName = useAppearanceStore((state) => state.appearance.brandName) || "平台";
     const [linuxdo, setLinuxdo] = useState<LinuxDOSetting | null>(null);
     const [wechat, setWechat] = useState<WechatSetting | null>(null);
@@ -52,6 +55,7 @@ export default function AccessSettingsPanel() {
     const [captchaDirty, setCaptchaDirty] = useState(false);
     const [captchaSaving, setCaptchaSaving] = useState(false);
     const [registration, setRegistration] = useState<RegistrationSetting | null>(null);
+    const [verificationPolicy, setVerificationPolicy] = useState<VerificationPolicy | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [savingLinuxDO, setSavingLinuxDO] = useState(false);
@@ -59,6 +63,7 @@ export default function AccessSettingsPanel() {
     const [savingAgreement, setSavingAgreement] = useState(false);
     const [savingLoginMode, setSavingLoginMode] = useState(false);
     const [savingEmailPolicy, setSavingEmailPolicy] = useState<"" | "emailRequired" | "emailVerificationRequired">("");
+    const [savingEmailLogin, setSavingEmailLogin] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [draftLinuxDOEnabled, setDraftLinuxDOEnabled] = useState(false);
     const [agreementTitle, setAgreementTitle] = useState("");
@@ -78,12 +83,13 @@ export default function AccessSettingsPanel() {
             else setRefreshing(true);
             setLoadError("");
             try {
-                const [linuxdoData, registrationData, wechatData, captchaData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting(), getAdminWechatSetting(), getAdminCaptchaSetting()]);
+                const [linuxdoData, registrationData, wechatData, captchaData, policyData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting(), getAdminWechatSetting(), getAdminCaptchaSetting(), getVerificationPolicy()]);
                 if (requestVersion !== requestVersionRef.current) return;
                 setLinuxdo(linuxdoData.setting);
                 setWechat(wechatData.setting);
                 setCaptcha(captchaData);
                 setRegistration(registrationData.setting);
+                setVerificationPolicy(policyData);
                 setAgreementTitle(registrationData.setting.agreementTitle || "");
                 setAgreementContent(registrationData.setting.agreementContent || "");
                 setAgreementDirty(false);
@@ -118,7 +124,7 @@ export default function AccessSettingsPanel() {
         setDraftLinuxDOEnabled(linuxdo.enabled);
     }, [form, linuxdo, loading, registration]);
 
-    const savingAny = savingLinuxDO || savingRegistration || savingLoginMode || savingAgreement || Boolean(savingEmailPolicy) || wechatSaving || captchaSaving;
+    const savingAny = savingLinuxDO || savingRegistration || savingLoginMode || savingAgreement || Boolean(savingEmailPolicy) || savingEmailLogin || wechatSaving || captchaSaving;
     const unsaved = (dirty && !savingLinuxDO) || (agreementDirty && !savingAgreement) || wechatDirty || wechatSaving || captchaDirty || captchaSaving;
     const blocker = useBlocker(unsaved);
 
@@ -257,6 +263,29 @@ export default function AccessSettingsPanel() {
         }
     };
 
+    const changeEmailLogin = async (enabled: boolean) => {
+        if (!verificationPolicy || verificationPolicy.emailLogin === enabled || savingAny || refreshing) return;
+        const requestVersion = requestVersionRef.current;
+        setSavingEmailLogin(true);
+        setSaveError("");
+        try {
+            const policy = await saveVerificationPolicy({ ...verificationPolicy, emailLogin: enabled });
+            if (requestVersion !== requestVersionRef.current) return;
+            setVerificationPolicy(policy);
+            queryClient.setQueryData(["admin-verification-policy"], policy);
+            void queryClient.invalidateQueries({ queryKey: ["admin-public-auth-settings"] });
+            void useAuthSettingsStore.getState().load({ maxAgeMs: 0 });
+            message.success(policy.emailLogin ? "已启用邮箱验证码登录" : "已关闭邮箱验证码登录");
+        } catch (error) {
+            if (requestVersion !== requestVersionRef.current) return;
+            const errorMessage = error instanceof Error ? error.message : "更新邮箱验证码登录设置失败";
+            setSaveError(errorMessage);
+            message.error(errorMessage);
+        } finally {
+            if (requestVersion === requestVersionRef.current) setSavingEmailLogin(false);
+        }
+    };
+
     // 打开方式与注册开关同属 registration 配置：只提交 enabled 与 loginMode，协议正文由服务端保留。
     const changeLoginMode = async (loginMode: AuthLoginMode) => {
         if (!registration || savingLoginMode || loginMode === (registration.loginMode ?? "modal")) return;
@@ -322,7 +351,7 @@ export default function AccessSettingsPanel() {
         setSaveError("");
     };
 
-    if (loading && (!linuxdo || !registration)) {
+    if (loading && (!linuxdo || !registration || !verificationPolicy)) {
         return (
             <div className="admin-settings-stack admin-access-settings" aria-label="正在读取登录与注册配置" role="status">
                 <div className="admin-access-loading-card">
@@ -332,7 +361,7 @@ export default function AccessSettingsPanel() {
         );
     }
 
-    if (!linuxdo || !registration || !wechat || !captcha) {
+    if (!linuxdo || !registration || !wechat || !captcha || !verificationPolicy) {
         return (
             <div className="admin-settings-stack admin-access-settings">
                 <div className="admin-access-load-error" role="alert">
@@ -363,7 +392,7 @@ export default function AccessSettingsPanel() {
                         <p>
                             {dirty || wechatDirty || captchaDirty
                                 ? "完成接入信息后保存生效。"
-                                : `新用户注册${registration.enabled ? "已开放" : "已关闭"} · Linux.do ${linuxdo.enabled ? "已启用" : "未启用"} · 微信 ${wechat.enabled ? "已启用" : "未启用"} · ${(registration.loginMode ?? "modal") === "page" ? "独立页面登录" : "弹窗登录"}`}
+                                : `新用户注册${registration.enabled ? "已开放" : "已关闭"} · 邮箱登录${verificationPolicy.emailLogin ? "已启用" : "未启用"} · Linux.do ${linuxdo.enabled ? "已启用" : "未启用"} · 微信 ${wechat.enabled ? "已启用" : "未启用"} · ${(registration.loginMode ?? "modal") === "page" ? "独立页面登录" : "弹窗登录"}`}
                         </p>
                     </div>
                 </div>
@@ -391,9 +420,9 @@ export default function AccessSettingsPanel() {
                 <SettingsSectionCard
                     className="admin-access-section admin-access-registration-section"
                     icon={<UserPlus className="size-4" aria-hidden="true" />}
-                    title="1. 是否允许创建新账号"
-                    description="先决定是否开放注册。关闭后已有账号仍可登录，已有数据不会删除。"
-                    status={<AdminStatusBadge label={registration.enabled ? "已开放" : "已关闭"} tone={registration.enabled ? "success" : "neutral"} />}
+                    title="1. 账号注册与邮箱登录"
+                    description="注册与邮箱验证码登录分别控制。关闭注册后，已有账号仍可登录。"
+                    status={<AdminStatusBadge label={registration.enabled ? "注册已开放" : "注册已关闭"} tone={registration.enabled ? "success" : "neutral"} />}
                 >
                     <div className="admin-access-registration-policy">
                         <span className="admin-access-policy-icon">
@@ -446,6 +475,20 @@ export default function AccessSettingsPanel() {
                             onChange={(value) => void changeEmailPolicy("emailVerificationRequired", value)}
                             aria-label="注册必须通过验证码，切换后立即生效"
                         />
+                    </div>
+                    <div className="admin-access-registration-policy">
+                        <span className="admin-access-policy-icon">
+                            <MailCheck className="size-5" aria-hidden="true" />
+                        </span>
+                        <div className="admin-access-policy-copy">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <strong>邮箱验证码登录</strong>
+                                <AdminStatusBadge label="切换即保存" tone="info" />
+                            </div>
+                            <p>启用后，登录页与登录弹窗显示邮箱验证码入口，仅已验证邮箱的已有账号可登录，不会自动注册。</p>
+                            <span>需先开启邮件服务；发送验证码和登录均沿用当前人机验证及发送频率限制。</span>
+                        </div>
+                        <Switch checked={verificationPolicy.emailLogin} loading={savingEmailLogin} disabled={loading || refreshing || savingAny} onChange={(value) => void changeEmailLogin(value)} aria-label="邮箱验证码登录，切换后立即生效" />
                     </div>
                 </SettingsSectionCard>
             </div>

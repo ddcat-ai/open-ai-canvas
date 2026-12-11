@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"regexp"
 	"sort"
 	"strconv"
@@ -456,6 +457,16 @@ type smtpStageError struct {
 func (e *smtpStageError) Error() string { return "smtp " + e.stage + ": " + e.err.Error() }
 func (e *smtpStageError) Unwrap() error { return e.err }
 
+// Once message transmission starts, a lost SMTP reply cannot prove non-delivery.
+func EmailDeliveryUncertain(err error) bool {
+	var stageErr *smtpStageError
+	if !errors.As(err, &stageErr) || (stageErr.stage != "write_body" && stageErr.stage != "finish_data") {
+		return false
+	}
+	var reply *textproto.Error
+	return !errors.As(err, &reply) || reply.Code < 400 || reply.Code >= 600
+}
+
 func smtpEncryption(setting EmailSettingValue) string {
 	// 465 是隐式 TLS 端口，按 STARTTLS 连接只会超时；这里按端口纠正，其余端口尊重配置。
 	if setting.Port == 465 && setting.Encryption != "none" {
@@ -524,7 +535,6 @@ func sendSMTPMail(setting EmailSettingValue, recipient string, mailItem Outgoing
 	}
 	stage = "write_body"
 	if _, err := wc.Write(buildMIMEMessage(setting, recipient, mailItem, time.Now())); err != nil {
-		_ = wc.Close()
 		return err
 	}
 	stage = "finish_data"
@@ -532,7 +542,9 @@ func sendSMTPMail(setting EmailSettingValue, recipient string, mailItem Outgoing
 		return err
 	}
 	stage = "quit"
-	return client.Quit()
+	// DATA was accepted. A lost QUIT reply must not turn this into a retryable send.
+	_ = client.Quit()
+	return nil
 }
 
 // buildMIMEMessage 生成 multipart/alternative 邮件。Date 与 Message-ID 是 RFC 5322 必填头，
@@ -593,9 +605,11 @@ const (
 	EmailPurposeEmailChanged      = "email_changed"
 	EmailPurposeTest              = "test"
 	EmailPurposeConsumptionReport = "consumption_report"
+	EmailPurposeAdminBroadcast    = "admin_broadcast"
 	emailLogStatusSent            = "sent"
 	emailLogStatusFailed          = "failed"
 	emailLogStatusSkipped         = "skipped"
+	emailLogStatusUnknown         = "unknown"
 )
 
 // EmailDelivery 描述一次投递的业务上下文，用于发送记录。
@@ -621,6 +635,9 @@ func (s *Service) deliverEmail(setting EmailSettingValue, delivery EmailDelivery
 			"host", setting.Host, "port", setting.Port, "encryption", setting.Encryption,
 			"recipient", maskedEmail(delivery.Recipient), "error", reason)
 		entry.Status = emailLogStatusFailed
+		if EmailDeliveryUncertain(err) {
+			entry.Status = emailLogStatusUnknown
+		}
 		entry.Reason = truncateRunes(reason, 500)
 		var stageErr *smtpStageError
 		if errors.As(err, &stageErr) {

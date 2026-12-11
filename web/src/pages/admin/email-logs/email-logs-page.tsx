@@ -1,7 +1,7 @@
 import { Alert, Button, DatePicker, Grid } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -13,6 +13,7 @@ import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { AdminDrawer } from "../ui/overlays";
 import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
+import { EmailBroadcastPanel } from "./email-broadcast-panel";
 import "./email-logs-page.css";
 
 export const emailPurposeLabels: Record<EmailLogPurpose, string> = {
@@ -23,12 +24,14 @@ export const emailPurposeLabels: Record<EmailLogPurpose, string> = {
     email_changed: "邮箱变更通知",
     test: "测试邮件",
     consumption_report: "消费日报",
+    admin_broadcast: "管理员群发",
 };
 
-const statusMeta: Record<EmailLogStatus, { label: string; tone: "success" | "error" | "neutral" }> = {
+const statusMeta: Record<EmailLogStatus, { label: string; tone: "success" | "error" | "neutral" | "warning" }> = {
     sent: { label: "已投递", tone: "success" },
     failed: { label: "发送失败", tone: "error" },
     skipped: { label: "未发送", tone: "neutral" },
+    unknown: { label: "待核对", tone: "warning" },
 };
 
 const stageLabels: Record<string, string> = {
@@ -63,6 +66,7 @@ export default function EmailLogsPage() {
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
     const [detail, setDetail] = useState<EmailLog | null>(null);
+    const [broadcastOpen, setBroadcastOpen] = useState(false);
     const filtered = Boolean(keyword || purpose || status || from || to);
 
     const update = (patch: Record<string, string | number>, replace = false) => {
@@ -133,7 +137,10 @@ export default function EmailLogsPage() {
             title="邮件发送记录"
             description="每封系统邮件的投递结果，保留 90 天 · 不保存正文和验证码"
             actions={
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button type="primary" icon={<Send className="size-4" />} onClick={() => setBroadcastOpen(true)}>
+                        邮件群发
+                    </Button>
                     <Link to="/admin/settings/email">
                         <Button>邮件服务设置</Button>
                     </Link>
@@ -214,6 +221,7 @@ export default function EmailLogsPage() {
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={data?.total ?? 0} onChange={(next, size) => update({ page: next, pageSize: size })} />}
                 table={{ rowKey: "id", dataSource: data?.logs ?? [], columns, loading, pagination: false, scroll: { x: 904 }, size: "small" }}
             />
+            <EmailBroadcastPanel open={broadcastOpen} onClose={() => setBroadcastOpen(false)} />
             <AdminDrawer detail open={Boolean(detail)} onClose={() => setDetail(null)} title="邮件发送详情">
                 {detail && (
                     <div className="admin-record-layout">

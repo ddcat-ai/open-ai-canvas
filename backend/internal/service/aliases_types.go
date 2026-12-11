@@ -2,6 +2,8 @@ package service
 
 import "yingce/backend/internal/app"
 
+type CreateEmailBatchRequest = app.CreateEmailBatchRequest
+
 type AgentAvatarBundleManifest = app.AgentAvatarBundleManifest
 type AgentAvatarBundleImport = app.AgentAvatarBundleImport
 type Live2DImport = app.Live2DImport

@@ -21,18 +21,18 @@ type EmailLogPage struct {
 	Total    int64            `json:"total"`
 	Page     int              `json:"page"`
 	PageSize int              `json:"pageSize"`
-	// Last24h 是近 24 小时各状态数量（sent/failed/skipped）。
+	// Last24h 是近 24 小时各状态数量（sent/failed/skipped/unknown）。
 	Last24h map[string]int64 `json:"last24h"`
 }
 
-var emailLogPurposes = []string{"", EmailPurposeRegistration, EmailPurposePasswordReset, EmailPurposeVerification, EmailPurposeProfileEmail, EmailPurposeEmailChanged, EmailPurposeTest, EmailPurposeConsumptionReport}
+var emailLogPurposes = []string{"", EmailPurposeRegistration, EmailPurposePasswordReset, EmailPurposeVerification, EmailPurposeProfileEmail, EmailPurposeEmailChanged, EmailPurposeTest, EmailPurposeConsumptionReport, EmailPurposeAdminBroadcast}
 
 func (s *Service) AdminEmailLogs(actor *model.User, query EmailLogQuery, page, pageSize int) (*EmailLogPage, error) {
 	if err := s.host.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
 	filter := repository.EmailLogFilter{Keyword: strings.TrimSpace(query.Keyword), Purpose: strings.TrimSpace(query.Purpose), Status: strings.TrimSpace(query.Status)}
-	if !containsString(emailLogPurposes, filter.Purpose) || !containsString([]string{"", emailLogStatusSent, emailLogStatusFailed, emailLogStatusSkipped}, filter.Status) {
+	if !containsString(emailLogPurposes, filter.Purpose) || !containsString([]string{"", emailLogStatusSent, emailLogStatusFailed, emailLogStatusSkipped, emailLogStatusUnknown}, filter.Status) {
 		return nil, kernel.BadAuthRequest("邮件记录筛选参数无效")
 	}
 	if len([]rune(filter.Keyword)) > 160 {

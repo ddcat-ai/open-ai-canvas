@@ -5,6 +5,15 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 管理员邮件群发（Schema 127）
+
+迁移 `admin_email_batches` 新增两表，不改变现有用户邮箱或 SMTP 配置，并同步统一模型清单与 SQLite → PostgreSQL 迁移清单：
+
+- `email_batches`：`id`、`actor_id`、`idempotency_key`、`request_hash`、`mode`、`subject`、`content`、`skipped`、`created_at`、`completed_at`。管理员与幂等键组合唯一；请求摘要用于拒绝同键不同内容。正文用于投递和管理员查看，不写入普通邮件日志。
+- `email_batch_recipients`：`id`、`batch_id`、`user_id`、`email`、`status`、`reason`、`started_at`、`completed_at`。批次与规范化邮箱组合唯一，状态为 `pending/sending/sent/failed/unknown`。
+
+批次与冻结的收件名单同事务创建。领取通过条件更新从 `pending` 改为 `sending`，SMTP 结果只写入仍为 `sending` 的明细；超过两分钟的中断任务改为 `unknown`，不自动重新发送。未领取项可在重启后继续。进度从明细聚合，全部终结后记录批次完成时间。邮件日志沿用九十天留存规则，新增 `admin_broadcast` 用途；批次记录单独保存。
+
 ## 可续跑的支付对账（Schema 125）
 
 版本 125 `payment_reconciliation_bill_import` 将对账明细表的商户订单号、渠道交易号和币种改为文本，保留渠道原值。新增 `provider_paid_at` 和 `checked_at`，用于从已导入明细继续核对。

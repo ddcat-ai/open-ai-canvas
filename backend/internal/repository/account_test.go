@@ -27,6 +27,45 @@ func profileRepositoryDB(t *testing.T) (*gorm.DB, string) {
 	return db, dsn
 }
 
+func TestLoginVerificationConcurrentConsumption(t *testing.T) {
+	db, dsn := profileRepositoryDB(t)
+	now := time.Now()
+	user := &model.User{ID: "one", Username: "one", Status: model.UserStatusActive, PasswordHash: "hash", Email: "Creator@Example.com", EmailVerifiedAt: &now}
+	ticket := &model.AuthVerification{ID: "login-ticket", UserID: user.ID, Purpose: "login", Method: "email", Email: "creator@example.com", CredentialHash: ProfileCredentialHash(user.PasswordHash), Ready: true, Attempts: 1, ExpiresAt: now.Add(time.Hour)}
+	for _, row := range []any{user, ticket} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		peer, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlDB, _ := peer.DB()
+		t.Cleanup(func() { _ = sqlDB.Close() })
+		go func() {
+			<-start
+			_, err := New(peer).CompleteAuthVerification(ticket, false)
+			results <- err
+		}()
+	}
+	close(start)
+	success := 0
+	for i := 0; i < 2; i++ {
+		if err := <-results; err == nil {
+			success++
+		} else if !errors.Is(err, ErrVerificationInvalid) {
+			t.Fatal(err)
+		}
+	}
+	if success != 1 {
+		t.Fatalf("successful ticket consumers=%d, want 1", success)
+	}
+}
+
 func TestProfilePasswordConcurrentChangeUsesCredentialCompare(t *testing.T) {
 	db, dsn := profileRepositoryDB(t)
 	now := time.Now()

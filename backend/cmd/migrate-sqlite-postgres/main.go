@@ -392,6 +392,8 @@ func migrations() []tableMigration {
 		migrateTable[model.OAuthState]("o_auth_states"),
 		migrateTable[model.EmailVerificationCode]("email_verification_codes"),
 		migrateTable[model.EmailLog]("email_logs"),
+		migrateTable[model.EmailBatch]("email_batches"),
+		migrateTable[model.EmailBatchRecipient]("email_batch_recipients"),
 		migrateTable[model.UserNotificationSetting]("user_notification_settings"),
 		migrateTable[model.AuthVerification]("auth_verifications"),
 		migrateTable[model.NotificationQuota]("notification_quota"),
