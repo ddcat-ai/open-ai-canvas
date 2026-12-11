@@ -61,7 +61,7 @@ export function videoModelCapability(model: string, label: string, profile: Vide
         referenceMode: reference.mode,
         maxReferenceImages: reference.max,
         referenceVideoInput: (profile.references.maxVideos || 0) > 0,
-        maxReferenceVideoSeconds: profile.references.maxTotalVideoDurationSeconds || 0,
+        maxReferenceVideoSeconds: profile.references.maxVideoDurationSeconds || 0,
         firstFrame: operations.includes("image_to_video") && (profile.references.maxImages || 0) > 0,
         lastFrame: false,
         nativeAudio: profile.generateAudio.supported,
@@ -136,6 +136,9 @@ export function segmentSecondOptions(allowed: number[]) {
     return [5, 10, 15];
 }
 
+/**
+ * 按单段上限预估生成次数，服务端可在同样的次数内调整切点。
+ */
 export function voiceReferenceSegmentSeconds(segmentSeconds: number, editSeconds: number, voiceCount: number, editMode: boolean, allowedSeconds: number[], durationBudgetMode?: "combined" | "independent") {
     if (durationBudgetMode === "independent" || !voiceCount || !editMode || editSeconds <= 0) return segmentSeconds;
     const limit = Math.min(segmentSeconds, editSeconds - Math.max(5, Math.ceil((voiceCount * 2000 + 300) / 1000)));

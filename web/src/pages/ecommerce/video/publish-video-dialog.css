@@ -1,0 +1,230 @@
+/* Ecommerce publishing uses workspace surfaces; media previews keep their own contrast. */
+.epv-dialog {
+    color: var(--user-ink);
+}
+.epv-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
+    padding-top: 16px;
+}
+.epv-stage {
+    aspect-ratio: 3/4;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--user-surface-muted);
+    display: grid;
+    place-items: center;
+}
+.epv-comparison {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+}
+.epv-original,
+.epv-result {
+    min-width: 0;
+}
+.epv-comparison strong {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    margin-bottom: 8px;
+}
+.epv-original > video,
+.epv-original > button:first-of-type {
+    width: 100%;
+    aspect-ratio: 3/4;
+    object-fit: contain;
+    border: 0;
+    border-radius: 12px;
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+}
+.epv-original > button:first-of-type {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+}
+.epv-original > video + .ant-btn {
+    margin-top: 12px;
+}
+.epv-preview-tools {
+    flex-wrap: wrap;
+}
+.epv-stage video {
+    width: 100%;
+    height: 100%;
+    max-height: 300px;
+    object-fit: contain;
+}
+.epv-stage > button {
+    border: 0;
+    background: none;
+    color: var(--user-ink-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+}
+.epv-stage strong {
+    color: var(--user-ink);
+    font-size: 16px;
+    font-weight: 600;
+}
+.epv-stage span,
+.epv-note {
+    color: var(--user-ink-muted);
+    font-size: 12px;
+}
+.epv-note {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.epv-preview-tools,
+.epv-reference-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 12px;
+}
+.epv-preview-tools > span,
+.epv-reference-title > strong {
+    margin-right: auto;
+}
+.epv-reference-title {
+    margin-top: 24px;
+}
+.epv-references {
+    display: flex;
+    gap: 12px;
+    margin-top: 12px;
+}
+.epv-references > div,
+.epv-references > button {
+    position: relative;
+    width: calc((100% - 24px) / 3);
+    aspect-ratio: 3/4;
+    border: 0;
+    border-radius: 8px;
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    overflow: hidden;
+}
+.epv-references > button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.epv-references img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.epv-references > div > span {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 4px;
+    text-align: center;
+    background: var(--wb-glass);
+    color: var(--wb-on-media);
+    font-size: 11px;
+}
+.epv-references > div > .ant-btn {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+}
+.epv-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+.epv-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--user-ink-muted);
+    min-width: 0;
+}
+.epv-row {
+    display: grid;
+    grid-template-columns: 1fr 1.5fr;
+    gap: 12px;
+}
+.epv-permission {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+}
+.epv-permission p {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--user-ink-muted);
+}
+.epv-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-top: 20px;
+    margin-top: 24px;
+    border-top: 1px solid var(--user-border);
+}
+.epv-footer > span {
+    margin-right: auto;
+    font-size: 12px;
+    color: var(--user-ink-muted);
+}
+.epv-error {
+    color: var(--status-error);
+    font-size: 13px;
+}
+.epv-success {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 48px 24px;
+}
+.epv-success h2,
+.epv-success p {
+    margin: 0;
+}
+@media (max-width: 760px) {
+    .epv-body {
+        grid-template-columns: 1fr;
+        gap: 24px;
+        max-height: 65vh;
+        overflow: auto;
+    }
+    .epv-stage {
+        aspect-ratio: 3/4;
+    }
+    .epv-references > div,
+    .epv-references > button {
+        max-width: 100px;
+    }
+    .epv-footer {
+        flex-wrap: wrap;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .epv-dialog * {
+        animation: none;
+        transition: none;
+    }
+}

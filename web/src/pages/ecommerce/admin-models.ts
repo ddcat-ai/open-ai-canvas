@@ -4,6 +4,35 @@ import { getCommerceAgentSetting, type CommerceAgentModelRef, type CommerceAgent
 import { modelOptionName } from "@/stores/config-model-options";
 import { resolveModelChannel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 
+export type CommerceModelOverride = { enabled?: boolean; displayName?: string; sortOrder?: number };
+
+/** Derive an ecommerce view of the authorized catalog; overrides never add an unavailable model. */
+export function applyCommerceModelOverrides(config: AiConfig, overrides: Record<string, CommerceModelOverride>): AiConfig {
+    if (!Object.keys(overrides).length) return config;
+    const channels = config.channels.map((channel) => {
+        if (channel.scope !== "system" || !channel.modelCosts) return channel;
+        const byModel = new Map<string, CommerceModelOverride>();
+        const modelCosts = channel.modelCosts.map((cost) => {
+            const rule = (cost.channelModelId && overrides[`channelModel:${cost.channelModelId}`]) || (cost.logicalModelId && overrides[`logicalModel:${cost.logicalModelId}`]);
+            if (!rule) return cost;
+            byModel.set(cost.model, rule);
+            return { ...cost, ...(rule.displayName?.trim() ? { displayName: rule.displayName.trim() } : {}), ...(rule.sortOrder !== undefined ? { sortOrder: rule.sortOrder } : {}) };
+        });
+        if (!byModel.size) return channel;
+        const models = channel.models
+            .map((model, index) => ({ model, index, rule: byModel.get(model) }))
+            .filter(({ rule }) => rule?.enabled !== false)
+            .sort((left, right) => (left.rule?.sortOrder ?? left.index) - (right.rule?.sortOrder ?? right.index))
+            .map(({ model }) => model);
+        return { ...channel, models, modelCosts };
+    });
+    return channels.every((channel, index) => channel === config.channels[index]) ? config : { ...config, channels };
+}
+
+export function useCommerceDisplayConfig(config: AiConfig): AiConfig {
+    return config;
+}
+
 const hasRef = (ref?: CommerceAgentModelRef | null) => Boolean(ref?.channelModelId || ref?.logicalModelId);
 
 /**

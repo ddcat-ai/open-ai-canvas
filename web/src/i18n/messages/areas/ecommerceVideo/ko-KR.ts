@@ -11,6 +11,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         preciseProduct: { label: "정밀 상품", hint: "상품 이미지 업로드" },
         precisePerson: { label: "정밀 인물" },
         combination: { label: "조합", hint: "함께 바꿀 소재를 모두 업로드(최소 1종)" },
+        dance: { label: "댄스 따라하기", hint: "춤출 캐릭터의 전신 이미지 업로드", slot: "캐릭터 이미지" },
         voice: "참고 음색",
     },
     notes: {
@@ -43,6 +44,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
     },
     features: {
         replace: { title: "모델 / 상품 교체", description: "숏폼 영상 링크를 분석하고 피사체 이미지로 같은 스타일의 영상을 만듭니다." },
+        dance: { description: "참고 영상의 동작과 음악으로 캐릭터 댄스 영상을 만듭니다." },
     },
     sharePlatforms: "더우인 / 샤오훙수 / 콰이쇼우 / 위챗 채널스",
     studio: {
@@ -53,6 +55,17 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         composerLabel: "상품 영상 제작 패널",
     },
     results: {
+        segments: {
+            stitch: "자동 연결",
+            stitchWaiting: "모든 구간이 완료되면 자동으로 연결합니다",
+            number: "{{number}}번째 구간",
+            ready: "재생 가능",
+            generating: "생성 중",
+            waiting: "생성 대기",
+            composing: "합치는 중",
+            failed: "생성 미완료",
+            final: "완성 영상",
+        },
         kind: {
             hot: "인기 영상 따라하기",
             model: "모델 교체",
@@ -68,6 +81,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         today: "오늘 {{time}}",
         untitled: "상품 영상",
         referenceVideo: "참고 영상",
+        play: "재생",
         failed: "처리 실패",
         analysisFailed: "분석 실패",
         videoGenerationFailed: "영상 생성 실패",

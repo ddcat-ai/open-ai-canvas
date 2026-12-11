@@ -19,6 +19,8 @@ const DEFAULT_MIN_SIZE = { width: 220, height: 160 } as const;
  * 内置节点保持集中定义；第三方节点通过同一 registry 以命名空间 ID 动态注册。
  */
 const BUILTIN_NODE_TRAITS = {
+    [CanvasNodeType.ProductDetail]: { label: "一键详情", icon: <Table2 />, minSize: { width: 520, height: 600 }, showInCreateMenu: "commerce", acceptsInputKind: ["image", "text"], showOutputConnection: false },
+    [CanvasNodeType.ProductReplica]: { label: "一键复刻", icon: <Table2 />, minSize: { width: 520, height: 600 }, showInCreateMenu: "commerce", acceptsInputKind: ["image", "text"], showOutputConnection: false },
     [CanvasNodeType.Image]: {
         label: "图片",
         icon: <ImageIcon />,

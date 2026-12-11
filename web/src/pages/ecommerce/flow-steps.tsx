@@ -1,27 +1,34 @@
-import { Check, LoaderCircle } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { CommerceFlowStep } from "./flow";
 
-/** 作品区顶部的流程进度：每一步一个圆点，当前步写明正在做什么、下一步做什么。 */
-export function CommerceFlowSteps({ steps }: { steps: CommerceFlowStep[] }) {
-    const current = steps.find((step) => step.status === "current");
+export function CommerceFlowSteps({ steps, restoring }: { steps: CommerceFlowStep[]; restoring: boolean }) {
+    const { t } = useTranslation();
+    const index = steps.findIndex((step) => step.status === "current");
+    const current = steps[index];
+    if (!current) return null;
+
+    const analyzing = current.running && (current.key === "direction" || current.key === "plan");
+    const label = restoring ? "恢复项目" : analyzing ? (current.key === "direction" ? "分析商品" : "策划图片") : current.label;
+    const detail = restoring ? "正在恢复商品创作" : current.detail;
+    const active = restoring || current.running;
+
     return (
-        <nav className="commerce-flow" aria-label="创作流程">
-            <ol>
-                {steps.map((step, index) => (
-                    <li key={step.key} className={`commerce-flow-step is-${step.status}`} aria-current={step.status === "current" ? "step" : undefined}>
-                        <span className="commerce-flow-dot" aria-hidden="true">
-                            {step.status === "done" ? <Check size={12} strokeWidth={2.6} /> : step.running ? <LoaderCircle className="commerce-planning-spin" size={12} /> : index + 1}
-                        </span>
-                        <span className="commerce-flow-label">{step.label}</span>
-                    </li>
+        <div className="commerce-flow" role="status" aria-label={t("ecommerce.flowSteps.label")} data-step={current.key} data-running={active}>
+            <span className="sr-only">{`${index + 1} / ${steps.length} · ${label} · ${detail}`}</span>
+            <span className="commerce-flow-count" aria-hidden="true">
+                <strong>{String(index + 1).padStart(2, "0")}</strong> / {String(steps.length).padStart(2, "0")}
+            </span>
+            <span className="commerce-flow-track" aria-hidden="true">
+                {steps.map((step) => (
+                    <span key={step.key} data-status={step.status} />
                 ))}
-            </ol>
-            {/* 识别、策划进行中时，作品区里的进度提示已写明在做什么，这里只亮当前步。 */}
-            {current?.detail && !(current.running && current.key !== "generate") ? (
-                <p className="commerce-flow-detail" role="status" aria-live="polite">
-                    {current.detail}
-                </p>
-            ) : null}
-        </nav>
+            </span>
+            <div className="commerce-flow-window" aria-hidden="true" title={detail}>
+                <div className="commerce-flow-line" key={`${current.key}-${label}`}>
+                    <strong>{label}</strong>
+                    <span>{detail}</span>
+                </div>
+            </div>
+        </div>
     );
 }

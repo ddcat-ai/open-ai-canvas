@@ -156,6 +156,17 @@ export function batchGenerationRows(source: CanvasNodeData, nodes: CanvasNodeDat
     });
 }
 
+/** Row IDs with an in-flight batch item or output task. */
+export function batchRunningRowIds(source: CanvasNodeData, nodes: CanvasNodeData[]) {
+    const running = new Set((source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image")
+        .flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.rowId)));
+    for (const row of source.metadata?.batchTable?.rows || []) {
+        const output = nodes.find((node) => node.id === row.outputNodeId);
+        if (output?.metadata?.status === "loading") running.add(row.id);
+    }
+    return running;
+}
+
 export function batchInputColumns(node: CanvasNodeData, connections: CanvasConnection[]) {
     const columns = batchReferenceColumns(node.metadata?.batchTable);
     const indexById = new Map(columns.map((column, index) => [column.id, index]));

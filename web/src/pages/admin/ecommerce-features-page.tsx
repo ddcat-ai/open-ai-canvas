@@ -120,12 +120,7 @@ export default function EcommerceFeaturesPage() {
                     ) : null}
 
                     <div className="admin-feature-board" aria-label="电商功能开放">
-                        <Domain
-                            title="1. 电商创作"
-                            description="电商 Agent 的总入口"
-                            icon={<ShoppingBag className="size-4" aria-hidden="true" />}
-                            status={<AdminStatusBadge label={features.ecommerceEnabled ? "已开放" : "已关闭"} tone={features.ecommerceEnabled ? "success" : "neutral"} />}
-                        >
+                        <Domain title="1. 电商创作" description="电商 Agent 的总入口" icon={<ShoppingBag className="size-4" aria-hidden="true" />} status={<AdminStatusBadge label={features.ecommerceEnabled ? "已开放" : "已关闭"} tone={features.ecommerceEnabled ? "success" : "neutral"} />}>
                             <Row
                                 icon={<ImageIcon className="size-4" aria-hidden="true" />}
                                 title="电商创作"
@@ -183,25 +178,7 @@ function Domain({ title, description, icon, status, children }: { title: string;
     );
 }
 
-function Row({
-    icon,
-    title,
-    description,
-    enabled,
-    status,
-    disabled,
-    dependent,
-    onChange,
-}: {
-    icon: ReactNode;
-    title: string;
-    description: string;
-    enabled: boolean;
-    status: string;
-    disabled: boolean;
-    dependent?: boolean;
-    onChange: (checked: boolean) => void;
-}) {
+function Row({ icon, title, description, enabled, status, disabled, dependent, onChange }: { icon: ReactNode; title: string; description: string; enabled: boolean; status: string; disabled: boolean; dependent?: boolean; onChange: (checked: boolean) => void }) {
     return (
         <article className={cn("admin-feature-board-row", !enabled && "is-off", dependent && "is-dependent")}>
             <div className="admin-feature-board-row-copy">

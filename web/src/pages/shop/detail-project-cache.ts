@@ -1,10 +1,20 @@
 import type { StateStorage } from "zustand/middleware";
 
 import { localForageStorageForScope } from "@/lib/localforage-storage";
-import type { EcommerceProject } from "@/services/api/ecommerce";
+import { projectDraft, type EcommerceProject } from "@/services/api/ecommerce";
 
 const KEY = "shop-detail-projects-v1";
 const LIMIT = 100;
+
+function retainedProjects(projects: EcommerceProject[]) {
+    let completed = 0;
+    return projects
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+        .filter((project) => {
+            const status = projectDraft(project).execution?.status || project.status;
+            return ["queued", "running", "planning", "submitting", "awaiting_confirmation"].includes(status) || completed++ < LIMIT;
+        });
+}
 
 /** Result metadata only; generated image bytes stay in the browser's media cache. */
 export function createDetailProjectCache(storageFor: (scope: string) => StateStorage = localForageStorageForScope) {
@@ -26,9 +36,14 @@ export function createDetailProjectCache(storageFor: (scope: string) => StateSto
             const saved = next.get(project.id) || previous.get(project.id);
             next.set(project.id, saved && saved.revision > project.revision ? saved : project);
         }
-        entry.projects = [...next.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, LIMIT);
-        const serialized = JSON.stringify(entry.projects);
-        entry.writes = entry.writes.then(() => storageFor(scope).setItem(KEY, serialized)).catch(() => undefined);
+        // Keep the server list in memory; bound only completed history on disk.
+        // Newer completed work must never evict an active run.
+        entry.projects = [...next.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+        const serialized = JSON.stringify(retainedProjects([...entry.projects]));
+        entry.writes = entry.writes.catch(() => undefined).then(() => storageFor(scope).setItem(KEY, serialized));
+        // Passive caching is best-effort; an explicit flush must report failure
+        // so the outbox retains its recoverable submission until saved.
+        void entry.writes.catch(() => undefined);
         return entry.projects;
     };
     return {
@@ -43,9 +58,9 @@ export function createDetailProjectCache(storageFor: (scope: string) => StateSto
                     const saved: unknown = raw ? JSON.parse(raw) : null;
                     // A server response, local deletion or live update wins over a late disk read.
                     if (entry.projects === null && Array.isArray(saved)) {
-                        entry.projects = saved
-                            .filter((project): project is EcommerceProject => project && typeof project.id === "string" && typeof project.draftJson === "string" && typeof project.planJson === "string" && typeof project.revision === "number")
-                            .slice(0, LIMIT);
+                        entry.projects = retainedProjects(
+                            saved.filter((project): project is EcommerceProject => project && typeof project.id === "string" && typeof project.draftJson === "string" && typeof project.planJson === "string" && typeof project.revision === "number"),
+                        );
                     }
                 } catch {
                     // Server loading remains available when browser storage is unavailable.

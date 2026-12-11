@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Button, Checkbox, Typography } from "antd";
+import { App, Button, Checkbox, Typography } from "antd";
+import { ImagePreviewViewport } from "@/components/canvas/canvas-image-preview";
 import { ArrowDownToLine, Clapperboard, Image as ImageIcon, RotateCcw, Trash2 } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
+import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";
+import { isImageTextReplyError } from "@/lib/generation-error";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { EcommerceDraft, EcommercePlan, EcommercePlanImage } from "@/services/api/ecommerce";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -35,8 +38,11 @@ export function EcommerceOutputGallery({
     onSelect,
     onDownload,
     onRemove,
+    onRemoveBatch,
+    removingBatch = false,
     onRegenerate,
     onRetry,
+    onCancel,
     generationPending,
     regeneratingIds = new Set<string>(),
     regenerationPreviews = {},
@@ -44,7 +50,8 @@ export function EcommerceOutputGallery({
     historyLoading = false,
     onLoadMoreHistory,
     stage,
-    stageActive = false,
+    actions,
+    showEmpty = true,
     nextStep,
     exportCount = 0,
     exportDisabled = false,
@@ -63,8 +70,11 @@ export function EcommerceOutputGallery({
     onSelect: (id: string) => void;
     onDownload: (item: EcommerceExportItem) => void;
     onRemove: (image: EcommercePlanImage) => Promise<void>;
+    onRemoveBatch?: () => Promise<void>;
+    removingBatch?: boolean;
     onRegenerate: (image: EcommercePlanImage) => Promise<void>;
     onRetry: (image: EcommercePlanImage) => void;
+    onCancel?: (image: EcommercePlanImage) => void;
     generationPending: boolean;
     regeneratingIds?: Set<string>;
     regenerationPreviews?: Record<string, string>;
@@ -74,7 +84,8 @@ export function EcommerceOutputGallery({
     onLoadMoreHistory?: () => void;
     /** 本轮流程：已发送的需求、视觉方向、方案审阅与进度，显示在作品之上。 */
     stage?: ReactNode;
-    stageActive?: boolean;
+    actions?: ReactNode;
+    showEmpty?: boolean;
     /** 空态里告诉用户下一步做什么。 */
     nextStep?: string;
     exportCount?: number;
@@ -86,6 +97,7 @@ export function EcommerceOutputGallery({
     /** 开放商品视频时：把这张图带到视频生成做首帧。 */
     onMakeVideo?: (resourceId: string) => void;
 }) {
+    const { modal, message } = App.useApp();
     const [preview, setPreview] = useState<OutputImage | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
     const [filter, setFilter] = useState<OutputFilter>("all");
@@ -106,7 +118,7 @@ export function EcommerceOutputGallery({
         if (state !== "all") counts[state] += 1;
     }
     const visible = (image: EcommercePlanImage, pending: boolean) => filter === "all" || stateOf(image, pending) === filter;
-    const card = (image: EcommercePlanImage, index: number, pending: boolean) => (
+    const card = (image: EcommercePlanImage, index: number, pending: boolean, currentBatch = false) => (
         <OutputCard
             key={image.id}
             image={image}
@@ -122,6 +134,7 @@ export function EcommerceOutputGallery({
             onPreview={(value) => setPreview(value)}
             onDownload={onDownload}
             onRetry={() => onRetry(image)}
+            onCancel={currentBatch && onCancel && image.taskId ? () => onCancel(image) : undefined}
             onEdit={() => setEditing(image.id)}
             onRemove={() => void onRemove(image)}
             onMakeVideo={onMakeVideo}
@@ -129,6 +142,24 @@ export function EcommerceOutputGallery({
     );
     const current = (plan?.images || []).map((image, index) => ({ image, index })).filter(({ image }) => visible(image, generationPending));
     const previous = (plan?.previousImages || []).map((image, index) => ({ image, index })).filter(({ image }) => visible(image, false));
+    const confirmRemoveBatch = () =>
+        modal.confirm({
+            title: `删除本批次的 ${plan?.images.length || 0} 张作品？`,
+            content: "本批次作品及资产库中对应的生成资产将永久删除，刷新后不会恢复。上传素材和之前的批次保留。",
+            okText: "删除批次及资产",
+            cancelText: "取消",
+            okButtonProps: { danger: true },
+            onOk: async () => {
+                try {
+                    await onRemoveBatch?.();
+                    setPreview(null);
+                    setEditing(null);
+                } catch (cause) {
+                    void message.error(cause instanceof Error ? cause.message : "删除未完成，请重试");
+                    throw cause;
+                }
+            },
+        });
 
     return (
         <section className="commerce-output-gallery" aria-label="商品作品">
@@ -140,8 +171,8 @@ export function EcommerceOutputGallery({
                         {counts.failed ? ` · ${counts.failed} 张失败` : ""}
                     </span>
                 </div>
-                <div className="commerce-output-tools">
-                    {images.length ? (
+                {images.length ? (
+                    <div className="commerce-output-tools">
                         <div className="commerce-output-filters" role="group" aria-label="按状态筛选作品">
                             {filters.map(([value, label]) => (
                                 <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
@@ -150,24 +181,30 @@ export function EcommerceOutputGallery({
                                 </button>
                             ))}
                         </div>
-                    ) : null}
-                    {preparedDownload ? (
-                        <Button size="small" href={preparedDownload.url} download={preparedDownload.fileName}>
-                            下载已打包文件
-                        </Button>
-                    ) : null}
-                    {onExport ? (
-                        <Button size="small" icon={<ArrowDownToLine size={14} />} disabled={!exportCount || exportDisabled} onClick={onExport} aria-label={`导出图片，共 ${exportCount} 张`}>
-                            {selected.size ? `导出已选 ${exportCount}` : exportCount > 1 ? `导出全部 ${exportCount}` : "导出"}
-                        </Button>
-                    ) : null}
-                </div>
+                    </div>
+                ) : null}
+                {progress}
+                {actions || preparedDownload || (onExport && images.length > 0) ? (
+                    <div className="commerce-output-actions" role="group" aria-label="本轮操作">
+                        {onExport && images.length ? (
+                            <Button size="small" icon={<ArrowDownToLine size={14} />} disabled={!exportCount || exportDisabled} onClick={onExport} aria-label={`导出图片，共 ${exportCount} 张`}>
+                                {selected.size ? `导出已选 ${exportCount}` : exportCount > 1 ? `导出全部 ${exportCount}` : "导出"}
+                            </Button>
+                        ) : null}
+                        {actions}
+                        {preparedDownload ? (
+                            <Button size="small" href={preparedDownload.url} download={preparedDownload.fileName}>
+                                下载已打包文件
+                            </Button>
+                        ) : null}
+                    </div>
+                ) : null}
             </header>
-            {progress}
             <div className="commerce-output-scroll" data-canvas-wheel-scroll>
-                {stageActive ? <div className="ecs-stage">{stage}</div> : null}
                 {!images.length ? (
-                    stageActive ? null : (
+                    stage ? (
+                        <div className="ecs-stage">{stage}</div>
+                    ) : showEmpty ? (
                         <div className="commerce-output-empty" role="status">
                             <span className="commerce-output-empty-mark" aria-hidden="true">
                                 <ImageIcon size={22} strokeWidth={1.6} />
@@ -175,7 +212,7 @@ export function EcommerceOutputGallery({
                             <strong>这一轮的方案和作品会出现在这里</strong>
                             <span>{nextStep || "在右侧选好场景、添加商品图，再描述想要的画面。"}</span>
                         </div>
-                    )
+                    ) : null
                 ) : (
                     <div className="commerce-output-batches">
                         {current.length ? (
@@ -183,10 +220,26 @@ export function EcommerceOutputGallery({
                                 <header>
                                     <strong>{plan!.images.length > 1 ? "本轮作品" : "本次创作"}</strong>
                                     <span>{plan!.images.length} 张</span>
+                                    {onRemoveBatch ? (
+                                        <Button
+                                            className="commerce-output-delete-batch"
+                                            size="small"
+                                            type="text"
+                                            danger
+                                            icon={<Trash2 size={14} />}
+                                            aria-label="删除本批次"
+                                            disabled={generationPending || (plan?.images || []).some((image) => regenerationPending(image, tasks, false, regeneratingIds))}
+                                            loading={removingBatch}
+                                            onClick={confirmRemoveBatch}
+                                        >
+                                            删除本批次
+                                        </Button>
+                                    ) : null}
                                 </header>
-                                <div className="commerce-output-grid">{current.map(({ image, index }) => card(image, index, generationPending))}</div>
+                                <div className="commerce-output-grid">{current.map(({ image, index }) => card(image, index, generationPending, true))}</div>
                             </section>
                         ) : null}
+                        {stage ? <div className="ecs-stage">{stage}</div> : null}
                         {previous.length ? (
                             <section className="commerce-output-batch" aria-label="之前的商品作品">
                                 <header>
@@ -208,10 +261,18 @@ export function EcommerceOutputGallery({
                 )}
             </div>
             {preview ? (
-                <AppModal open onCancel={() => setPreview(null)} footer={null} width="min(1120px, calc(100vw - 32px))" title={`${String(preview.index + 1).padStart(2, "0")} · ${labelOf(imageTypes, preview.image.imageType)}`}>
+                <AppModal
+                    open
+                    centered
+                    className="commerce-output-preview-modal"
+                    onCancel={() => setPreview(null)}
+                    footer={null}
+                    width="min(1800px, calc(100vw - 32px))"
+                    title={`${String(preview.index + 1).padStart(2, "0")} · ${labelOf(imageTypes, preview.image.imageType)}`}
+                >
                     <div className="commerce-output-preview">
-                        <CommerceResultImage ratio={commerceCanvasAspect(preview.image.ratio)} src={preview.src || ""} alt={`第 ${preview.index + 1} 张商品图片预览`} />
-                        <section>
+                        <ImagePreviewViewport key={preview.image.id} src={preview.src || ""} alt={`第 ${preview.index + 1} 张商品图片预览`} />
+                        <section data-canvas-wheel-scroll tabIndex={0} aria-label="图片说明与提示词">
                             {preview.image.copy ? <p>{preview.image.copy}</p> : null}
                             <Typography.Text type="secondary">{preview.image.prompt}</Typography.Text>
                             <dl>
@@ -268,6 +329,7 @@ function OutputCard({
     onPreview,
     onDownload,
     onRetry,
+    onCancel,
     onEdit,
     onRemove,
     onMakeVideo,
@@ -285,11 +347,13 @@ function OutputCard({
     onPreview: (image: OutputImage) => void;
     onDownload: (item: EcommerceExportItem) => void;
     onRetry: () => void;
+    onCancel?: () => void;
     onEdit: () => void;
     onRemove: () => void;
     onMakeVideo?: (resourceId: string) => void;
 }) {
     const failed = Boolean(task && ["failed", "cancelled"].includes(task.status));
+    const error = task?.error && isImageTextReplyError(task.error) ? "模型只返回了文字，这张图未生成。可单独重试。" : task?.error;
     const status =
         task?.status === "succeeded"
             ? "已完成"
@@ -314,7 +378,7 @@ function OutputCard({
                     ) : working ? (
                         <CommerceGeneratingArtwork queued={!image.taskId || task?.status === "queued"} label={String(index + 1).padStart(2, "0")} />
                     ) : (
-                        <span className="commerce-output-empty-card">{task?.error || "等待生成"}</span>
+                        <span className="commerce-output-empty-card">{error || "等待生成"}</span>
                     )}
                 </button>
                 <span className="commerce-output-card-check">
@@ -336,16 +400,27 @@ function OutputCard({
                         {task!.canRecoverMedia ? "重新保存" : "重试"}
                     </Button>
                 ) : null}
-                <Button size="small" type="text" icon={<RotateCcw size={14} />} onClick={onEdit}>
-                    修改这张
-                </Button>
-                {assetId && resourceId && onMakeVideo ? (
-                    <Button size="small" type="text" icon={<Clapperboard size={14} />} onClick={() => onMakeVideo(resourceId)}>
-                        做成视频
+                {onCancel && (task?.status === "queued" || task?.status === "running" || task?.status === "reconciling") ? (
+                    <Button size="small" type="text" onClick={onCancel}>
+                        取消任务
                     </Button>
                 ) : null}
-                {assetId && resourceId ? <Button size="small" type="text" icon={<ArrowDownToLine size={14} />} aria-label={`下载第 ${index + 1} 张`} onClick={() => onDownload({ image, index, assetId, resourceId })} /> : null}
-                <Button size="small" type="text" icon={<Trash2 size={14} />} aria-label={`从本轮移除第 ${index + 1} 张`} onClick={onRemove} />
+                <AntTooltip title="修改这张">
+                    <Button size="small" type="text" icon={<RotateCcw size={15} />} aria-label={`修改第 ${index + 1} 张`} onClick={onEdit} />
+                </AntTooltip>
+                {assetId && resourceId && onMakeVideo ? (
+                    <AntTooltip title="做成视频">
+                        <Button size="small" type="text" icon={<Clapperboard size={15} />} aria-label={`把第 ${index + 1} 张做成视频`} onClick={() => onMakeVideo(resourceId)} />
+                    </AntTooltip>
+                ) : null}
+                {assetId && resourceId ? (
+                    <AntTooltip title="下载">
+                        <Button size="small" type="text" icon={<ArrowDownToLine size={15} />} aria-label={`下载第 ${index + 1} 张`} onClick={() => onDownload({ image, index, assetId, resourceId })} />
+                    </AntTooltip>
+                ) : null}
+                <AntTooltip title="从本轮移除">
+                    <Button size="small" type="text" icon={<Trash2 size={15} />} aria-label={`从本轮移除第 ${index + 1} 张`} onClick={onRemove} />
+                </AntTooltip>
             </footer>
         </article>
     );

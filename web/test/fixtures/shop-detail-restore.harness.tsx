@@ -39,7 +39,7 @@ const project: EcommerceProject = {
     name: "已生成商品图",
     status: "done",
     revision: 1,
-    draftJson: '{"typeOptions":{"detailCreationMode":"reference"},"count":1}',
+    draftJson: '{"count":1}',
     planJson: '{"images":[{"id":"image","taskId":"image-task"}]}',
     createdAt: completed.createdAt,
     updatedAt: completed.updatedAt,
@@ -102,7 +102,7 @@ test("刷新先恢复本地完成结果，不等待服务端任务查询", async
 });
 
 test("未知旧策划状态不重播思考动画", async () => {
-    await render({ ...project, draftJson: '{"typeOptions":{"detailCreationMode":"reference"},"planningTaskId":"old-planning","count":10}', planJson: "{}" });
+    await render({ ...project, draftJson: '{"planningTaskId":"old-planning","count":10}', planJson: "{}" });
     expect(host.textContent).toContain("正在读取图片记录");
     expect(host.textContent).not.toContain("思考中");
     expect(host.querySelector('[data-status="running"]')).toBeNull();
@@ -118,7 +118,7 @@ test("晚到的缓存不能覆盖最新任务状态", async () => {
 
 test("旧执行记录仍在运行时，完成任务不再重播 Agent 动画", async () => {
     memory = [completed];
-    await render({ ...project, draftJson: '{"typeOptions":{"detailCreationMode":"reference"},"count":1,"execution":{"id":"run","status":"running","stage":"submitted"}}' });
+    await render({ ...project, draftJson: '{"count":1,"execution":{"id":"run","status":"running","stage":"submitted"}}' });
     expect(host.querySelector(".sdw-thumb")).not.toBeNull();
     expect(host.textContent).not.toContain("思考中");
     expect(host.querySelector('[data-status="running"]')).toBeNull();
@@ -136,12 +136,4 @@ test("切账号后不接收旧账号磁盘结果", async () => {
     setActiveUserScope("other");
     await act(async () => restore([completed]));
     expect(host.querySelector(".sdw-thumb")).toBeNull();
-});
-
-test("普通电商项目不会展示成片或删除入口", async () => {
-    memory = [completed];
-    await render({ ...project, draftJson: '{"count":1}' });
-    expect(host.querySelector(".sdw-thumb")).toBeNull();
-    expect(host.querySelector('[aria-label="删除批次"]')).toBeNull();
-    expect(host.textContent).not.toContain(project.name);
 });

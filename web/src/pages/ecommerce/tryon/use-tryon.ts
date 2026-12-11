@@ -1,4 +1,6 @@
 import { App } from "antd";
+import { useShopWorkspace } from "@/pages/shop/shop-context";
+import { commerceDraftKey, imageWorkspace } from "@/lib/commerce-workspace";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -7,7 +9,7 @@ import { quoteModel } from "@/services/api/logical-models";
 import { logicalModelIDForConfig, modelDisplayName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
-import { useCommerceAdminModels } from "../admin-models";
+import { useCommerceAdminModels, useCommerceDisplayConfig } from "../admin-models";
 import { displayImageSizeChoices } from "../catalog";
 import type { CommerceModelProfile } from "../model-catalog";
 import { MAX_TRYON_COUNT, tryOnFunction, type TryOnFunction, type TryOnSlotKey } from "./tryon-kinds";
@@ -31,6 +33,7 @@ import {
     swapTryOnSlots,
     switchTryOnFunction,
     tryOnState,
+    readTryOnDraft,
     updateTryOnDraft,
     watchTryOnTasks,
     type TryOnMarket,
@@ -45,9 +48,6 @@ function referencesPerImage(draft: TryOnDraft) {
             return tryOnFunction(draft.fn).slots.reduce((count, slot) => count + readyImages(draft, slot.key).length, 0);
         case "outfit":
             return 1 + garments;
-        case "fine-outfit":
-            // 精细化换装和普通换装一样：每张图同时提交图一人物和所有服装角度参考。
-            return 1 + garments;
         case "multi-model":
             return (draft.modelSource === "ai" ? (draft.casting === "unified" ? 1 : 0) : 1) + garments;
         case "multi-outfit":
@@ -60,12 +60,6 @@ function referencesPerImage(draft: TryOnDraft) {
         case "smart-face":
         case "smart-head":
             return draft.casting === "unified" && draft.count > 1 ? 2 : 1;
-        case "background":
-        case "scene":
-            // 图一主体 + 图二环境，顺序与 buildTryOnJobs 保持一致。
-            return 2;
-        case "enhance":
-            return 1;
         default:
             return 1;
     }
@@ -73,21 +67,28 @@ function referencesPerImage(draft: TryOnDraft) {
 
 export type TryOnState = ReturnType<typeof useTryOn>;
 
-export function useTryOn({ scope, fn, market, defaultModel = "" }: { scope: string; fn: TryOnFunction; market: TryOnMarket; defaultModel?: string }) {
+export function useTryOn({ scope, fn, market, defaultModel = "", canvasProjectId, watchedBatchIds }: { scope: string; fn: TryOnFunction; market: TryOnMarket; defaultModel?: string; canvasProjectId?: string; watchedBatchIds?: ReadonlySet<string> }) {
     const { message } = App.useApp();
-    const config = useEffectiveConfig();
+    const baseConfig = useEffectiveConfig();
+    const config = useCommerceDisplayConfig(baseConfig);
     const admin = useCommerceAdminModels(config);
     const runtime = useSyncExternalStore(subscribeTryOn, () => tryOnState(scope));
-    const { draft, batches, tasks, notices } = runtime;
+    const pageWorkspace = useShopWorkspace();
+    const workspace = canvasProjectId ? `canvas:${canvasProjectId}` : pageWorkspace;
+    const draftKey = commerceDraftKey(scope, workspace);
+    const draft = useSyncExternalStore(subscribeTryOn, () => readTryOnDraft(scope, draftKey));
+    const { tasks, notices } = runtime;
+    const batches = useMemo(() => runtime.batches.filter((batch) => workspace === "works" || imageWorkspace(batch) === workspace || Boolean(canvasProjectId && watchedBatchIds?.has(batch.id))), [runtime.batches, workspace, canvasProjectId, watchedBatchIds]);
     const [submitting, setSubmitting] = useState(false);
+    const submitInFlight = useRef(false);
     const [visibleBatches, setVisibleBatches] = useState(10);
 
     // 外部选择的功能（批量换装按钮）就是当前功能；只在选择变化时切换，「再次编辑」恢复草稿时由外部同步选择。
     useEffect(() => {
-        switchTryOnFunction(scope, fn);
-    }, [fn, scope]);
+        switchTryOnFunction(scope, fn, draftKey);
+    }, [fn, scope, draftKey]);
 
-    const update = useCallback((patch: Partial<TryOnDraft>) => updateTryOnDraft(scope, (current) => ({ ...current, ...patch })), [scope]);
+    const update = useCallback((patch: Partial<TryOnDraft>) => updateTryOnDraft(scope, (current) => ({ ...current, ...patch }), draftKey), [scope, draftKey]);
 
     // ---------- 模型与规格：和「商品图片」同一套规则 ----------
     // 工作台任务只接受系统模型目录里的模型（逻辑模型或系统渠道），自定义渠道不出现在选项里。
@@ -115,14 +116,14 @@ export function useTryOn({ scope, fn, market, defaultModel = "" }: { scope: stri
         (model: string) => {
             const next = modelCapabilityConfigFor(config, model).image;
             const values = next?.size.values.length ? next.size.values : [next?.size.default || "1:1"];
-            const preferred = tryOnFunction(tryOnState(scope).draft.fn).defaultRatio;
+            const preferred = tryOnFunction(readTryOnDraft(scope, draftKey).fn).defaultRatio;
             update({
                 imageModel: model,
                 ratio: values.includes(ratio) ? ratio : values.includes(preferred) ? preferred : next?.size.default || values[0],
                 resolution: next?.resolution.supported ? next.resolution.default : next?.quality.default || "auto",
             });
         },
-        [config, ratio, scope, update],
+        [config, ratio, scope, draftKey, update],
     );
 
     // ---------- Agent 读图模型 ----------
@@ -145,8 +146,8 @@ export function useTryOn({ scope, fn, market, defaultModel = "" }: { scope: stri
         void discoverRemoteTryOnBatches(scope);
     }, [imageModels.length, admin.loaded, runtime.batchesLoaded, scope]);
 
-    // 只订阅展示中的批次的任务。
-    const shown = useMemo(() => batches.slice(0, visibleBatches), [batches, visibleBatches]);
+    // 画布节点可能比列表的当前页更早，恢复时仍需要订阅它们的任务。
+    const shown = useMemo(() => (canvasProjectId ? batches.filter((batch) => batch.canvasProjectId === canvasProjectId || watchedBatchIds?.has(batch.id)) : batches.slice(0, visibleBatches)), [batches, canvasProjectId, visibleBatches, watchedBatchIds]);
     const watchIds = useMemo(() => [...new Set(shown.flatMap((batch) => [...batch.jobs.map((job) => job.taskId || ""), batch.planning?.taskId || ""]).filter(Boolean))], [shown]);
     useEffect(() => watchTryOnTasks(scope, watchIds), [scope, watchIds.join("|")]);
 
@@ -203,61 +204,68 @@ export function useTryOn({ scope, fn, market, defaultModel = "" }: { scope: stri
     const quoteIssue = creditsEnabled && total === null ? (estimate.loading ? "正在报价，请稍候" : "当前配置暂时无法报价，请稍后重试或更换模型") : "";
     const missing = missingInput({ ...draft, count }) || modelIssue || quoteIssue;
 
-    const generate = useCallback(async () => {
-        if (submitting) return;
-        const latest = { ...tryOnState(scope).draft, imageModel, ratio, resolution, count };
-        const reason = missingInput(latest) || modelIssue || quoteIssue;
-        if (reason) {
-            message.warning(reason);
-            return;
-        }
-        setSubmitting(true);
-        try {
-            const batch = await startTryOnBatch(contextRef.current, latest, modelDisplayName(config, imageModel));
-            message.success(`已开始生成 ${count} 张`);
-            return batch;
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "任务未能保存，请重试");
-        } finally {
-            setSubmitting(false);
-        }
-    }, [config, count, imageModel, message, modelIssue, quoteIssue, ratio, resolution, scope, submitting]);
+    const generate = useCallback(
+        async (resolveNotes?: (notes: string) => string) => {
+            if (submitInFlight.current) return;
+            const latest = { ...readTryOnDraft(scope, draftKey), imageModel, ratio, resolution, count };
+            const reason = missingInput(latest) || modelIssue || quoteIssue;
+            if (reason) {
+                message.warning(reason);
+                return;
+            }
+            submitInFlight.current = true;
+            setSubmitting(true);
+            try {
+                const input = resolveNotes ? { ...latest, notes: resolveNotes(latest.notes) } : latest;
+                const batch = await startTryOnBatch(contextRef.current, input, modelDisplayName(config, imageModel), canvasProjectId, workspace);
+                message.success(`已开始生成 ${count} 张`);
+                return batch;
+            } catch (error) {
+                message.error(error instanceof Error ? error.message : "任务未能保存，请重试");
+            } finally {
+                submitInFlight.current = false;
+                setSubmitting(false);
+            }
+        },
+        [canvasProjectId, config, count, imageModel, message, modelIssue, quoteIssue, ratio, resolution, scope, draftKey, workspace],
+    );
 
     const addFiles = useCallback(
         async (slot: TryOnSlotKey, files: File[]) => {
-            const problems = await addTryOnFiles(scope, slot, files);
+            const problems = await addTryOnFiles(scope, slot, files, draftKey);
             if (problems.length) message.warning(problems.join("；"));
         },
-        [message, scope],
+        [message, scope, draftKey],
     );
     const addResources = useCallback(
         (slot: TryOnSlotKey, picked: Array<{ resourceId: string; name: string; width?: number; height?: number }>) => {
-            const skipped = addTryOnResources(scope, slot, picked);
+            const skipped = addTryOnResources(scope, slot, picked, draftKey);
             if (skipped > 0) message.warning(`已达上限，${skipped} 张未添加`);
         },
-        [message, scope],
+        [message, scope, draftKey],
     );
     const addCatalog = useCallback(
         async (slot: TryOnSlotKey, profile: CommerceModelProfile) => {
             try {
-                await addTryOnCatalog(scope, slot, profile);
+                await addTryOnCatalog(scope, slot, profile, draftKey);
                 message.success(`已添加 ${profile.name}`);
             } catch (cause) {
                 message.error(cause instanceof Error ? cause.message : "添加模特失败");
             }
         },
-        [message, scope],
+        [message, scope, draftKey],
     );
     const swap = useCallback(
         (a: TryOnSlotKey, b: TryOnSlotKey) => {
-            const problem = swapTryOnSlots(scope, a, b);
+            const problem = swapTryOnSlots(scope, a, b, draftKey);
             if (problem) message.info(problem);
         },
-        [message, scope],
+        [message, scope, draftKey],
     );
 
     return {
         scope,
+        workspace,
         config,
         draft,
         update,
@@ -271,9 +279,9 @@ export function useTryOn({ scope, fn, market, defaultModel = "" }: { scope: stri
         slotImages: (slot: TryOnSlotKey) => slotImages(draft, slot),
         addFiles,
         addResources,
-        addReferences: (slot: TryOnSlotKey, selections: import("./reference-catalog").ReferenceSelection[]) => addTryOnReferences(scope, slot, selections),
+        addReferences: (slot: TryOnSlotKey, selections: import("./reference-catalog").ReferenceSelection[]) => addTryOnReferences(scope, slot, selections, draftKey),
         addCatalog,
-        removeImage: (id: string) => removeTryOnImage(scope, id),
+        removeImage: (id: string) => removeTryOnImage(scope, id, draftKey),
         swap,
         imageModel,
         imageModels,
@@ -302,7 +310,7 @@ export function useTryOn({ scope, fn, market, defaultModel = "" }: { scope: stri
         hideJob: (batchId: string, key: string) => hideTryOnJob(scope, batchId, key),
         removeBatch: (batchId: string) => removeTryOnBatch(scope, batchId),
         continueBatch: (batchId: string) => continueTryOnBatch(contextRef.current, batchId),
-        restoreBatch: (batchId: string) => restoreTryOnBatch(scope, batchId),
+        restoreBatch: (batchId: string) => restoreTryOnBatch(scope, batchId, draftKey),
         market,
     };
 }

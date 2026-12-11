@@ -17,7 +17,24 @@ function Glyph({ children }: { children: ReactNode }) {
 
 const ACCENT = "currentColor";
 
-export function FeatureGlyph(_props: { id: EcommerceVideoFeature }) {
+export function FeatureGlyph({ id }: { id: EcommerceVideoFeature }) {
+    if (id === "viral")
+        return (
+            <Glyph>
+                <path d="M4 9.5h4L16 5v14l-8-4.5H4a1.5 1.5 0 0 1-1.5-1.5v-2A1.5 1.5 0 0 1 4 9.5Z" />
+                <path d="M8 9.5v5M5.5 14.5 7 20h3l-1.5-5.2M19.5 8.5l1.5-1M20 12h2M19.5 15.5l1.5 1" />
+            </Glyph>
+        );
+    if (id === "dance") {
+        return (
+            <Glyph>
+                <circle cx={8.5} cy={5} r={1.75} />
+                <path d="m3 9 4 1 4-2 2-3M7 10l1.5 4-4 5M8.5 14l4 2v4" />
+                <path d="M18 12V5l3-1v4l-3 1" />
+                <ellipse cx={16.5} cy={12.5} rx={1.5} ry={1.25} />
+            </Glyph>
+        );
+    }
     return (
         <Glyph>
             <rect x={3} y={3.5} width={9} height={12} rx={2.25} />
@@ -102,7 +119,7 @@ export const KIND_DETAILS: Record<ReplaceKind, { title: string; description: str
     face: { title: "换人脸", description: "只替换面部，保留发型、身材、动作与场景" },
     background: { title: "换背景", description: "人物和商品不动，把场景换成你的背景图" },
     product: { title: "换商品", description: "原视频里拿着 / 展示的商品换成你的商品" },
-    "precise-product": { title: "精准商品", description: "在画面里框住要换的商品，框几件换几件，多角度还原细节" },
-    "precise-person": { title: "精准人物", description: "框住要换的那个人，旁边的人保持不动，可选口播对口型" },
+    "precise-product": { title: "精准商品", description: "选定原片中的商品，让替换沿着它的每一次出场" },
+    "precise-person": { title: "精准人物", description: "锁定画面中的人物，沿用原片动作与镜头表达" },
     combination: { title: "组合替换", description: "商品、模特、背景一起换，传哪类就换哪类" },
 };

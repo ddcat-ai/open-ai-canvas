@@ -115,10 +115,18 @@ export type VideoCapabilityConfig = {
         maxImageBytes: number;
         maxVideos: number;
         maxVideoBytes: number;
+        /** 单段参考视频最长秒数，0 表示不限（生产视频复刻、电商视频与校验仍按单段限制）。 */
+        maxVideoDurationSeconds: number;
+        /** 全部参考视频合计最长秒数，0 或缺省表示不限。 */
         maxTotalVideoDurationSeconds?: number;
         maxAudios: number;
         maxAudioBytes: number;
+        /** 单段参考音频最长秒数，0 表示不限。 */
+        maxAudioDurationSeconds: number;
+        /** 全部参考音频合计最长秒数，0 或缺省表示不限。 */
         maxTotalAudioDurationSeconds?: number;
+        /** 参考视频总时长 + 输出时长合计上限（秒），0 或缺省表示不限。 */
+        maxVideoOutputTotalSeconds?: number;
     };
     duration: {
         selection: "range" | "enum";
@@ -307,7 +315,7 @@ export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = "
         transparentBackground: { supported: true, default: false },
         responseFormat: { supported: true, default: "auto" },
         outputFormat: { supported: true },
-        maxOutputs: 15,
+        maxOutputs: 10,
     };
     if (protocol === "km-kemei-seedream") {
         const presets = kemeiSeedreamPresets();
@@ -333,6 +341,17 @@ export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = "
         image.size = { parameter: "aspect_ratio", values: [...(extendedRatios ? ["auto"] : []), ...ratios], default: stable ? "9:16" : "16:9", allowCustom: false, presets: ratios.map((ratio) => ({ ...imagePresetForRatio("1k", ratio), ratio })) };
         // 稳定版的数值 quality 通过插件命名空间设置，避免与宿主分辨率档混用。
         image.quality = { supported: false, values: [], default: "auto" };
+        image.transparentBackground = { supported: false, default: false };
+        image.responseFormat = { supported: false };
+        image.outputFormat = { supported: false };
+        image.maxOutputs = 1;
+        return image;
+    }
+    if (protocol === "apimart-midjourney") {
+        const ratios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9"];
+        image.references = { ...image.references, promptMaxChars: 4000, maxImages: 20, maskSupported: false };
+        image.size = { parameter: "aspect_ratio", values: ratios, default: "1:1", allowCustom: false, presets: ratios.map((ratio) => imagePresetForRatio("1k", ratio)) };
+        image.quality = { supported: true, values: ["0.25", "0.5", "1", "2"], default: "1" };
         image.transparentBackground = { supported: false, default: false };
         image.responseFormat = { supported: false };
         image.outputFormat = { supported: false };
@@ -495,7 +514,7 @@ export function videoProfileForOperation(profile: VideoCapabilityConfig, operati
 
 export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = ""): ModelCapabilityConfig {
     const text: TextCapabilityConfig = {
-        streaming: true,
+        streaming: !["apimart-gemini-vision", "apimart-claude-vision", "apimart-qwen-vision"].includes(protocol || ""),
         contextWindowTokens: 128_000,
         maxOutputTokens: 16_384,
         // 文本模型的视觉能力必须由管理员明确开启，不能根据模型名猜测。
@@ -516,8 +535,10 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
             maxImageBytes: 30 * 1024 * 1024,
             maxVideos: 0,
             maxVideoBytes: 0,
+            maxVideoDurationSeconds: 0,
             maxAudios: 0,
             maxAudioBytes: 0,
+            maxAudioDurationSeconds: 0,
         },
         duration: { selection: "range", min: 1, max: 15, step: 1, default: 6 },
         ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
@@ -529,6 +550,59 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         operations: ["text_to_video", "image_to_video"],
         defaultOperation: "text_to_video",
     };
+    if (protocol === "lec-video") {
+        video.references.maxImages = 30;
+        video.references.maxImageBytes = 20 * 1024 * 1024;
+        video.references.maxVideos = 10;
+        video.references.maxVideoBytes = 20 * 1024 * 1024;
+        video.references.maxAudios = 10;
+        video.references.maxAudioBytes = 20 * 1024 * 1024;
+        video.duration = { selection: "range", min: 4, max: 30, step: 1, default: 4 };
+        video.ratios = ["16:9", "9:16", "1:1", "21:9", "3:4", "4:3"];
+        video.resolutions = ["480p", "720p", "1080p"];
+        video.defaultResolution = "480p";
+        video.operations.push("reference_to_video", "audio_to_video");
+    }
+    if (protocol === "nezhagate-seedance-25") {
+        video.references.promptMaxChars = 11000;
+        video.references.maxImages = 30;
+        video.references.maxImageBytes = 16 * 1024 * 1024;
+        video.references.maxVideos = 10;
+        video.references.maxVideoBytes = 50 * 1024 * 1024;
+        video.references.maxVideoDurationSeconds = 30;
+        video.references.maxAudios = 10;
+        video.references.maxAudioBytes = 15 * 1024 * 1024;
+        video.references.maxAudioDurationSeconds = 30;
+        video.duration = { selection: "range", min: 4, max: 30, step: 1, default: 4 };
+        video.ratios = ["16:9", "9:16", "1:1", "4:3", "3:4"];
+        video.resolutions = ["480P", "720P", "1080P"];
+        video.defaultResolution = "720P";
+        video.generateAudio = { supported: false, default: true };
+        video.operations.push("reference_to_video", "audio_to_video");
+    }
+    if (protocol === "nezhagate-seedance-25-30s") {
+        video.references.promptMaxChars = 5000;
+        video.references.maxImages = 9;
+        video.references.maxImageBytes = 16 * 1024 * 1024;
+        video.duration = { selection: "enum", values: [30], default: 30 };
+        video.ratios = ["16:9", "9:16", "1:1", "4:3", "3:4"];
+        video.resolutions = ["720P"];
+        video.defaultResolution = "720P";
+        video.generateAudio = { supported: false, default: true };
+    }
+    if (protocol === "apimart-seedance-2") {
+        video.references.promptMaxChars = model.trim().toLowerCase() === "seedance-2.0-mini" ? DEFAULT_VIDEO_PROMPT_MAX_CHARS : 4000;
+        video.references.maxImages = 9;
+        video.references.maxVideos = 3;
+        video.references.maxAudios = 3;
+        video.references.maxVideoDurationSeconds = 15;
+        video.references.maxAudioDurationSeconds = 15;
+        video.duration = { selection: "range", min: 4, max: 15, step: 1, default: 5 };
+        video.ratios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"];
+        video.resolutions = model.trim().toLowerCase() === "seedance-2.0" ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p"];
+        video.generateAudio = { supported: true, default: true };
+        video.operations.push("reference_to_video", "audio_to_video");
+    }
     if (protocol === "volcengine-jimeng-video") {
         video.duration = { selection: "enum", values: [5, 10], default: 5 };
         video.resolutions = ["720p"];
@@ -546,6 +620,8 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.references.maxAudios = 3;
         video.references.maxVideoBytes = 200 * 1024 * 1024;
         video.references.maxAudioBytes = 15 * 1024 * 1024;
+        video.references.maxVideoDurationSeconds = 15;
+        video.references.maxAudioDurationSeconds = 15;
         video.generateAudio = { supported: true, default: true };
     }
     if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video" || protocol === "newapi-channel-1") video.resolutions = ["480p", "720p", "1080p"];
@@ -570,8 +646,10 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.references.maxImageBytes = 30 * 1024 * 1024;
         video.references.maxVideos = 3;
         video.references.maxVideoBytes = 50 * 1024 * 1024;
+        video.references.maxVideoDurationSeconds = 15;
         video.references.maxAudios = 3;
         video.references.maxAudioBytes = 15 * 1024 * 1024;
+        video.references.maxAudioDurationSeconds = 15;
         video.duration = { selection: "enum", values: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], default: 5 };
         video.ratios = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
         video.resolutions = ["768P", "2K"];
@@ -593,7 +671,7 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
     }
     if (protocol === VOLCENGINE_MEDIAKIT_ENHANCE_VIDEO_PROTOCOL) {
         // 与后端默认值一致：只接收一个源视频，帧率默认保持原片。
-        video.references = { ...video.references, minImages: 0, maxImages: 0, maxImageBytes: 0, maxVideos: 1, maxAudios: 0 };
+        video.references = { ...video.references, minImages: 0, maxImages: 0, maxImageBytes: 0, maxVideos: 1, maxVideoDurationSeconds: DEFAULT_VIDEO_PROCESSING_MAX_SOURCE_SECONDS, maxAudios: 0 };
         video.duration = { selection: "range", min: 1, max: DEFAULT_VIDEO_PROCESSING_MAX_SOURCE_SECONDS, step: 1, default: 5 };
         video.ratios = [];
         video.defaultRatio = "";
@@ -606,7 +684,7 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.processing = { fpsPolicy: "keep_source", maxSourceSeconds: DEFAULT_VIDEO_PROCESSING_MAX_SOURCE_SECONDS };
     }
     if (protocol === VOLCENGINE_MEDIAKIT_VIDEO_DEPTH_PROTOCOL) {
-        video.references = { ...video.references, minImages: 0, maxImages: 0, maxImageBytes: 0, maxVideos: 1, maxAudios: 0 };
+        video.references = { ...video.references, minImages: 0, maxImages: 0, maxImageBytes: 0, maxVideos: 1, maxVideoDurationSeconds: MEDIAKIT_DEPTH_MAX_SOURCE_SECONDS, maxAudios: 0 };
         video.duration = { selection: "range", min: 1, max: MEDIAKIT_DEPTH_MAX_SOURCE_SECONDS, step: 1, default: 5 };
         video.ratios = [];
         video.defaultRatio = "";
@@ -618,7 +696,20 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.defaultOperation = "depth";
         video.processing = { fpsPolicy: "keep_source", maxSourceSeconds: MEDIAKIT_DEPTH_MAX_SOURCE_SECONDS };
     }
-    return { version: 1, text, image: defaultImageCapabilityConfig(protocol, model), video };
+    return { version: 1, text, image: defaultImageCapabilityConfig(protocol, model), video: topviewVideoDuration(video, protocol, model) };
+}
+
+function topviewVideoDuration(profile: VideoCapabilityConfig, protocol: ModelProtocol | undefined, model: string): VideoCapabilityConfig {
+    if (protocol !== "topview-video") return profile;
+    const name = model.trim().toLowerCase().replace(/[ _-]/g, "");
+    const max = ["seedance2.0", "seedance2.0fast", "seedance2.0mini", "seedance2.0style"].includes(name) ? 15 : ["seedance2.5", "seedance2.5style", "topviewt1"].includes(name) ? 30 : 0;
+    if (!max) return profile;
+    return {
+        ...profile,
+        durationSupported: true,
+        duration: { selection: "range", min: 4, max, step: 1, default: Math.max(4, Math.min(max, profile.duration.default)) },
+        references: { ...profile.references, ...(profile.references.maxVideos > 0 ? { maxVideoDurationSeconds: max } : {}) },
+    };
 }
 
 export function pluginWorkflowCapabilityConfig(protocol: ModelProtocol, workflow: ModelProtocolWorkflow): ModelCapabilityConfig | undefined {
@@ -683,7 +774,7 @@ export function modelCapabilityConfigFor(
           })()
         : fallback.image;
     const image = configuredImageProfile ? normalizeLegacyImageResolutionConfig(cost?.protocol, configuredImageProfile) : fallback.image;
-    return { ...fallback, ...capabilityConfig, text, image, video };
+    return { ...fallback, ...capabilityConfig, text, image, video: video ? topviewVideoDuration(video, cost?.protocol, modelName) : video };
 }
 
 export function videoDraftCapabilityFor(config: Parameters<typeof modelCapabilityConfigFor>[0], model: string) {

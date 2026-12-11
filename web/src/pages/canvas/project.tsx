@@ -1,4 +1,5 @@
-import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { workspaceTeamId } from "@/lib/workspace-routes";
+import { CloudCanvasWorkspaceContext, useCloudCanvasRoute } from "@/components/canvas/cloud-canvas-workspace";
 import { CanvasWorkspacePanel } from "@/components/canvas/canvas-workspace-panel";
 import { CanvasGestureRenderWindow } from "./canvas-gesture-render-window";
 import { CanvasNodeResizeMotionProvider } from "@/components/canvas/canvas-node-resize-motion";
@@ -10,7 +11,7 @@ import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { createCanvasStateWriter } from "@/lib/canvas/canvas-editor-state";
 import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -174,6 +175,10 @@ import { useCanvasPrevis } from "./use-canvas-previs";
 import { useCanvasGeneration } from "./use-canvas-generation";
 import { useCanvasGenerationBatches } from "./use-canvas-generation-batches";
 import { useCanvasBatchTable } from "./use-canvas-batch-table";
+import { useCommerceWorkflow } from "./use-commerce-workflow";
+import { CommerceWorkflowNode } from "@/components/canvas/commerce-workflow-node";
+import "@/components/canvas/commerce-workflow-node.css";
+import { commerceBusy, isCommerceNode } from "@/lib/canvas/commerce-workflow";
 import { useCanvasGenerationExecutor, type CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
 import { useCanvasGenerationRetry } from "./use-canvas-generation-retry";
 import { useCanvasHistory } from "./use-canvas-history";
@@ -239,6 +244,7 @@ function visibleGenerationBatch(node: CanvasNodeData) {
 
 export default function CanvasPage() {
     const { id } = useParams<{ id: string }>();
+    const workspace = useCloudCanvasRoute();
     useCanvasThemeScope();
     const [mounted, setMounted] = useState(false);
 
@@ -248,7 +254,11 @@ export default function CanvasPage() {
 
     if (!mounted) return <CanvasRefreshShell />;
 
-    return <CanvasViewportPage key={id} />;
+    return (
+        <CloudCanvasWorkspaceContext value={workspace}>
+            <CanvasViewportPage key={`${workspace.libraryPath}/${id}`} />
+        </CloudCanvasWorkspaceContext>
+    );
 }
 
 function CanvasViewportPage() {
@@ -256,6 +266,7 @@ function CanvasViewportPage() {
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
     const navigate = useNavigate();
+    const { isCommerce, commerceNodesEnabled, libraryPath } = useContext(CloudCanvasWorkspaceContext);
     const params = useParams<{ id: string }>();
     const [searchParams, setSearchParams] = useSearchParams();
     const projectId = params.id || "";
@@ -444,6 +455,7 @@ function CanvasViewportPage() {
 
     const { loadError, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveCanvasProject, persistLocalEdits, updateProject } = useCanvasProjectLifecycle({
         projectId,
+        libraryPath,
         projectLoaded,
         nodes,
         connections,
@@ -2108,6 +2120,7 @@ function CanvasViewportPage() {
         removeRow: removeBatchRow,
         reorderReferenceColumns: reorderBatchReferenceColumns,
         updateRow: updateBatchRow,
+        generateConfirmedCommerceRows,
     } = useCanvasBatchTable({
         assets,
         nodesRef,
@@ -2116,6 +2129,32 @@ function CanvasViewportPage() {
         setConnections,
         setSelectedNodeIds,
         enqueueGenerationBatch,
+        readOnly: false,
+    });
+
+    const commerceWorkflow = useCommerceWorkflow({
+        projectId,
+        domainProjectId: currentProject?.projectId,
+        readOnly: !commerceNodesEnabled,
+        nodesRef,
+        connectionsRef,
+        setNodes,
+        setConnections,
+        generateConfirmedRows: generateConfirmedCommerceRows,
+        createFileNode,
+        startGenerationRequest,
+        finishGenerationRequest,
+        bindGenerationTask,
+        applyGenerationTaskResult,
+        onResultCreated: (nodeId) => {
+            const selection = new Set([nodeId]);
+            selectedNodeIdsRef.current = selection;
+            setSelectedNodeIds(selection);
+            setSelectedConnectionId(null);
+            setDialogNodeId(null);
+            setToolbarNodeId(null);
+            fitCanvasSelection();
+        },
     });
 
     useEffect(() => {
@@ -2438,6 +2477,27 @@ function CanvasViewportPage() {
 
     const renderCanvasNodeContent = useCallback(
         (contentNode: CanvasNodeData) => {
+            if (isCommerceNode(contentNode) && contentNode.metadata?.commerceWorkflow)
+                return (
+                    <CommerceWorkflowNode
+                        node={contentNode}
+                        nodes={nodesRef.current}
+                        connections={connections}
+                        theme={theme}
+                        readOnly={!commerceNodesEnabled}
+                        workflow={commerceWorkflow}
+                        patchMetadata={updateNodeMetadataFromContent}
+                        focus={focusCanvasImageNode}
+                        batch={visibleGenerationBatch(contentNode)}
+                        stopBatch={(batchId) => stopRemainingBatchItems(contentNode.id, batchId)}
+                        retryItem={(batchId, itemId) => retryFailedBatchItems(contentNode.id, batchId, itemId)}
+                        disconnect={(sourceId) => {
+                            const node = nodesRef.current.find((item) => item.id === contentNode.id);
+                            if (!node || node.metadata?.locked || node.metadata?.commerceWorkflow?.pending || commerceBusy(node) || commerceWorkflow.activeIds.has(node.id)) return;
+                            setConnections((edges) => edges.filter((edge) => !(edge.toNodeId === node.id && edge.fromNodeId === sourceId)));
+                        }}
+                    />
+                );
             if (contentNode.metadata?.workflowKind === "character" && (contentNode.metadata.characterAssetId || contentNode.metadata.officialAssetId)) {
                 return <CanvasCharacterReferenceNodeContent node={contentNode} />;
             }
@@ -2556,6 +2616,8 @@ function CanvasViewportPage() {
             addScriptRow,
             configInputsById,
             connections,
+            commerceWorkflow,
+            commerceNodesEnabled,
             createAndGenerateScriptVideos,
             createScriptActionBoards,
             createStoryboardFromBatchTable,
@@ -2709,7 +2771,7 @@ function CanvasViewportPage() {
     });
     const emptyStateKind = resolveCanvasEmptyStateKind({
         nodeCount: nodes.length,
-        shortDramaEnabled,
+        shortDramaEnabled: shortDramaEnabled && !isCommerce,
         isProjectLinked: Boolean(currentProject?.projectId),
         starterMode: currentProject?.starterMode,
     });
@@ -2970,7 +3032,8 @@ function CanvasViewportPage() {
             <main className="flex h-full flex-col items-center justify-center gap-4">
                 <p role="alert">{loadError}</p>
                 <Button onClick={retryLoad}>重新加载</Button>
-                <Link to={workspacePath("/canvas")}>返回画布库</Link>
+                <Link to={libraryPath}>返回画布库</Link>
+                {isCommerce && <Link to="/shop">返回电商首页</Link>}
             </main>
         );
     if (!projectLoaded) return <CanvasRefreshShell />;
@@ -3356,6 +3419,7 @@ function CanvasViewportPage() {
                             !dialogNode.metadata?.fileUpload &&
                             dialogNode.type !== CanvasNodeType.Script &&
                             dialogNode.type !== CanvasNodeType.BatchTable &&
+                            !isCommerceNode(dialogNode) &&
                             dialogNode.type !== CanvasNodeType.Drawing &&
                             dialogNode.type !== CanvasNodeType.Panorama &&
                             !(dialogNode.metadata?.workflowKind === "character" && (dialogNode.metadata.characterAssetId || dialogNode.metadata.officialAssetId)) &&

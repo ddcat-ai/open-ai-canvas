@@ -6,6 +6,24 @@
 
 .sdx-package .sdx-title {
     gap: var(--space-1) var(--space-3);
+    flex-wrap: wrap;
+}
+
+.sdx-package .sdx-creation-mode {
+    flex-shrink: 0;
+    border: 1px solid var(--ms-border);
+    border-radius: var(--r-full);
+    background: var(--ms-surface);
+}
+
+.sdx-package .sdx-creation-mode .app-segmented-thumb {
+    border-radius: var(--r-full);
+    background: var(--ms-accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms-accent) 40%, transparent);
+}
+
+.sdx-package .sdx-creation-mode .app-segmented-item[aria-checked="true"] {
+    color: var(--ms-accent-text);
 }
 
 .sdx-package .sdx-step {

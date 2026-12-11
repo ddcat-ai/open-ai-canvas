@@ -1,13 +1,11 @@
-import { createClientUUID } from "@/lib/client-id";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { submissionStorageForScope } from "@/lib/localforage-storage";
-import { getActiveUserScope } from "@/lib/user-scope";
-import { updateCommerceCanvasImage } from "@/pages/ecommerce/continuation";
+import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
 import { assertCommerceClaimsGrounded } from "@/pages/ecommerce/planner";
-import { assertCommerceImageReferenceCapacity, commerceGenerationFormat, commerceImageParameters, commerceImagePrompt, commerceImageReferences, commerceRegenerationVariation, manuallyEditedCommerceImage } from "@/pages/ecommerce/workflow";
-import { getEcommerceProject, listEcommerceRounds, patchEcommerceRoundImage, projectDraft, projectPlan, saveEcommerceProject, type EcommercePlan, type EcommercePlanImage, type EcommerceProject, type EcommerceRound } from "@/services/api/ecommerce";
+import { assertCommerceImageReferenceCapacity, commerceGenerationRatio, commerceImageParameters, commerceImagePrompt, commerceImageReferences, commerceRegenerationVariation, manuallyEditedCommerceImage } from "@/pages/ecommerce/workflow";
+import { getEcommerceProject, listEcommerceRounds, projectDraft, projectPlan, type EcommercePlan, type EcommercePlanImage, type EcommerceProject, type EcommerceRound } from "@/services/api/ecommerce";
 import type { GenerationTask } from "@/services/api/task-center";
-import { createWorkbenchTask } from "@/services/api/workbench";
+import { submitDetailImage } from "./detail-image-recovery";
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 
 /** 详情图里一张已出图的方案：在当前方案里，或在某个历史轮次里。 */
@@ -16,7 +14,6 @@ export type DetailPlanSource = { project: EcommerceProject; plan: EcommercePlan;
 /** 按出图任务 ID 找到这张图的方案（当前方案优先，再翻历史轮次）。还没写进方案的屏（策划仍在保存）返回 null。 */
 export async function findDetailPlanImage(projectId: string, taskId: string): Promise<DetailPlanSource | null> {
     const project = await getEcommerceProject(projectId);
-    if (projectDraft(project).typeOptions?.detailCreationMode !== "reference") return null;
     const plan = projectPlan(project);
     const active = plan?.images.find((image) => image.taskId === taskId);
     if (plan && active) return { project, plan, image: active, round: null };
@@ -61,34 +58,23 @@ export async function editDetailImage(config: AiConfig, source: DetailPlanSource
     // network response. Failure to persist aborts before a billable request.
     await storage.setItem(attemptKey, JSON.stringify({ signature, id: submissionId }));
     if (getActiveUserScope() !== scope) throw new Error("账号已切换，请重新打开图片");
-    const task = await createWorkbenchTask({
-        ecommerceProjectId: source.project.id,
-        clientSubmissionId: submissionId,
-        kind: "image",
-        prompt: `对提供的这张原始成片进行局部修改，输出一张完整图片。保持原图尺寸比例、布局、商品身份、场景、光照及未指定区域不变。保留文字原有字体家族风格、字重、笔画、颜色、字号、倾斜角和基线；无法复现原字体时匹配最接近的字形，不要统一替换成默认黑体。删除文字时修复下方背景纹理，不留色块。\n\n${instruction.trim()}`,
-        model: modelOptionName(original.imageModel),
-        ...(logicalModelId ? { logicalModelId } : { channelId: resolveModelChannel(config, original.imageModel).id }),
-        parameters,
-        references: [{ resourceId, kind: "image", role: "reference" }],
-    });
-    await storage.setItem(attemptKey, JSON.stringify({ signature, id: submissionId, taskId: task.id }));
-    const updated = { ...original, taskId: task.id, prompt: task.prompt || instruction, manualPrompt: true };
-    if (source.round) {
-        await patchEcommerceRoundImage(source.project.id, source.round.id, original.id, { version: source.round.version, image: { ...updated, roundId: source.round.id } });
-        return { task, project: source.project };
-    }
-    const latest = await getEcommerceProject(source.project.id);
-    if (projectDraft(latest).typeOptions?.detailCreationMode !== "reference") throw new Error("项目已切换，请重新打开作品");
-    const plan = projectPlan(latest);
-    const latestImage = plan?.images.find((entry) => entry.id === original.id);
-    if (!plan || !latestImage || (latestImage.taskId !== original.taskId && latestImage.taskId !== task.id)) throw new Error("修改任务已提交，但这张图的方案已更新，请在任务记录中查看结果");
-    const saved = await saveEcommerceProject(
-        latest,
-        projectDraft(latest),
-        updateCommerceCanvasImage(plan, original.id, (current) => ({ ...current, taskId: task.id, prompt: updated.prompt, manualPrompt: true })),
-        latest.activeRoundId ? { historyMode: "rounds", advanceRound: false, activeRoundId: latest.activeRoundId } : undefined,
+    const result = await submitDetailImage(
+        {
+            ecommerceProjectId: source.project.id,
+            clientSubmissionId: submissionId,
+            kind: "image",
+            prompt: `对提供的这张原始成片进行局部修改，输出一张完整图片。保持原图尺寸比例、布局、商品身份、场景、光照及未指定区域不变。保留文字原有字体家族风格、字重、笔画、颜色、字号、倾斜角和基线；无法复现原字体时匹配最接近的字形，不要统一替换成默认黑体。删除文字时修复下方背景纹理，不留色块。\n\n${instruction.trim()}`,
+            model: modelOptionName(original.imageModel),
+            ...(logicalModelId ? { logicalModelId } : { channelId: resolveModelChannel(config, original.imageModel).id }),
+            parameters,
+            references: [{ resourceId, kind: "image", role: "reference" }],
+        },
+        original,
+        source.round?.id,
+        { prompt: instruction, manualPrompt: true },
     );
-    return { task, project: saved };
+    await storage.setItem(attemptKey, JSON.stringify({ signature, id: submissionId, taskId: result.task.id }));
+    return result;
 }
 
 /**
@@ -108,48 +94,37 @@ export async function regenerateDetailImage(config: AiConfig, source: DetailPlan
     const refs = commerceImageReferences(draft, edited, index, false);
     assertCommerceImageReferenceCapacity(refs.length, profile.references.maxImages);
     if (!profile.size.values.includes(edited.ratio) || (profile.resolution.supported && !profile.resolution.values.includes(edited.resolution))) throw new Error("当前模型不支持所选比例或分辨率");
-    const generated = { ...edited, ...commerceGenerationFormat(profile, draft, edited) };
+    const generated = { ...edited, ratio: commerceGenerationRatio(config, draft, edited) };
     const parameters = commerceImageParameters(profile, generated.ratio, generated.resolution);
     // 提示词没改时要求换一版，否则同一提示词会出几乎相同的图。
     const variation = original.prompt === edited.prompt ? `\n\n${commerceRegenerationVariation(draft, edited)}` : "";
     const logicalModelId = logicalModelIDForConfig({ ...config, model: edited.imageModel });
-    const scope = getActiveUserScope();
-    const storage = submissionStorageForScope(scope);
-    const key = `detail-regenerate:${source.project.id}:${original.id}`;
+    // Older clients recorded the request ID before submitting, without the full image receipt.
+    const session = captureUserSession();
+    const storage = submissionStorageForScope(session.scope);
+    const legacyKey = `detail-regenerate:${source.project.id}:${original.id}`;
+    const raw = await storage.getItem(legacyKey);
+    assertCurrentUserSession(session);
+    const attempt = raw ? (JSON.parse(raw) as { signature: string; id: string }) : undefined;
     const signature = JSON.stringify([original.taskId, edit]);
-    const raw = await storage.getItem(key);
-    const savedAttempt = raw ? (JSON.parse(raw) as { signature: string; id: string }) : undefined;
-    const id = savedAttempt?.signature === signature ? savedAttempt.id : createClientUUID();
-    await storage.setItem(key, JSON.stringify({ signature, id }));
-    if (getActiveUserScope() !== scope) throw new Error("账号已切换，请重新打开创作");
-    const task = await createWorkbenchTask({
-        clientSubmissionId: id,
-        ecommerceProjectId: source.project.id,
-        kind: "image",
-        prompt: `${commerceImagePrompt(draft, generated, original.sourceDraft ? draft.productName : plan.productSummary, original.sourceDraft && !generated.referenceScreen ? original.prompt : plan.visualStrategy, parameters, plan.images)}${variation}`,
-        model: modelOptionName(edited.imageModel),
-        ...(logicalModelId ? { logicalModelId } : { channelId: resolveModelChannel(config, edited.imageModel).id }),
-        parameters,
-        references: refs.map((ref) => ({ resourceId: ref.resourceId, kind: "image" as const, role: "reference" as const })),
-    });
-    const updated: EcommercePlanImage = { ...edited, taskId: task.id, sourceDraft: original.sourceDraft };
-    if (round) {
-        await patchEcommerceRoundImage(source.project.id, round.id, original.id, { version: round.version, image: { ...updated, roundId: round.id } });
-        await storage.removeItem(key);
-        return { task, project: source.project };
-    }
-    // 重新读一次项目，用最新 revision 保存，避免覆盖期间别处的修改。
-    const latest = await getEcommerceProject(source.project.id);
-    if (projectDraft(latest).typeOptions?.detailCreationMode !== "reference") throw new Error("项目已切换，请重新打开作品");
-    const latestPlan = projectPlan(latest);
-    if (!latestPlan?.images.some((item) => item.id === original.id && (item.taskId === original.taskId || item.taskId === task.id))) throw new Error("新任务已提交，但这张图已不在当前方案里，请在任务记录里查看");
-    const rounds = Boolean(latest.activeRoundId);
-    const saved = await saveEcommerceProject(
-        latest,
-        projectDraft(latest),
-        updateCommerceCanvasImage(latestPlan, original.id, () => updated),
-        rounds ? { historyMode: "rounds", advanceRound: false, activeRoundId: latest.activeRoundId } : undefined,
+    if (attempt?.signature === signature && !attempt.id) throw new Error("原任务提交编号缺失，请先查看任务记录");
+    const previousId = attempt?.signature === signature ? attempt.id : undefined;
+    const result = await submitDetailImage(
+        {
+            ecommerceProjectId: source.project.id,
+            ...(previousId ? { clientSubmissionId: previousId } : {}),
+            kind: "image",
+            prompt: `${commerceImagePrompt(draft, generated, original.sourceDraft ? draft.productName : plan.productSummary, original.sourceDraft && !generated.referenceScreen ? original.prompt : plan.visualStrategy, parameters, plan.images)}${variation}`,
+            model: modelOptionName(edited.imageModel),
+            ...(logicalModelId ? { logicalModelId } : { channelId: resolveModelChannel(config, edited.imageModel).id }),
+            parameters,
+            references: refs.map((ref) => ({ resourceId: ref.resourceId, kind: "image" as const, role: "reference" as const })),
+        },
+        original,
+        round?.id,
+        { ...edited, sourceDraft: original.sourceDraft },
+        JSON.stringify([original.taskId, edited, draft, plan.productSummary, plan.visualStrategy, refs.map((ref) => ref.resourceId), parameters]),
     );
-    await storage.removeItem(key);
-    return { task, project: saved };
+    if (previousId && (await storage.getItem(legacyKey)) === raw) await storage.removeItem(legacyKey);
+    return result;
 }

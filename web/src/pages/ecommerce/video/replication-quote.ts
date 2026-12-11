@@ -1,5 +1,5 @@
 import { modelQuoteRequest } from "@/lib/model-pricing";
-import { creationVideoConfig } from "@/pages/create/creation-generation-config";
+import { creationVideoConfig } from "@/components/creation-shared/creation-generation-config";
 import { quoteModel } from "@/services/api/logical-models";
 import type { useEffectiveConfig } from "@/stores/use-config-store";
 
@@ -18,8 +18,11 @@ export async function quoteReplicationTasks({
     referenceCount,
     referenceMode,
     referenceVideo = false,
+    referenceVideoDurationsMs,
+    referenceSeconds,
     audioCount = 0,
     generateAudio,
+    continuationReference = false,
     signal,
 }: {
     config: ReturnType<typeof useEffectiveConfig>;
@@ -30,35 +33,45 @@ export async function quoteReplicationTasks({
     referenceCount: number;
     referenceMode: "reference" | "first_frame" | "none";
     referenceVideo?: boolean;
+    referenceVideoDurationsMs?: number[];
+    referenceSeconds?: number[];
     audioCount?: number;
-    generateAudio: boolean;
+    generateAudio?: boolean;
+    continuationReference?: boolean;
     signal?: AbortSignal;
 }): Promise<ReplicationQuote> {
     if (!seconds.length) return { credits: null, estimated: true, usage: false };
-    const distinct = [...new Set(seconds)];
+    const tasks = seconds.map((value, index) => ({ value, reference: referenceSeconds?.[index] ?? value, count: referenceCount + Number(continuationReference && index > 0) }));
+    const taskKey = (task: (typeof tasks)[number]) => `${task.value}:${task.count}:${task.reference}`;
+    const distinct = [...new Map(tasks.map((task) => [taskKey(task), task])).values()];
     const quotes = await Promise.all(
-        distinct.map(async (value) => {
-            const videoConfig = creationVideoConfig(config, model, { ratio: ratio || "", seconds: String(value), videoQuality: (resolution || "").replace(/p$/i, "") });
+        distinct.map(async ({ value, count, reference }) => {
+            const key = taskKey({ value, count, reference });
+            const videoConfig = creationVideoConfig({ ...config, ...(generateAudio === undefined ? {} : { videoGenerateAudio: String(generateAudio) }) }, model, {
+                ratio: ratio || "",
+                seconds: String(value),
+                videoQuality: (resolution || "").replace(/p$/i, ""),
+            });
             const request = modelQuoteRequest(videoConfig, model, "video", {
                 capability: "video",
                 input: {
                     textCount: 1,
-                    imageCount: referenceCount,
-                    referenceImageCount: referenceMode === "reference" ? referenceCount : 0,
-                    videoCount: referenceVideo ? 1 : 0,
-                    videoDurationsMs: referenceVideo ? [value * 1000] : undefined,
+                    imageCount: count,
+                    referenceImageCount: referenceMode === "reference" ? count : 0,
+                    videoCount: referenceVideoDurationsMs?.length ?? (referenceVideo ? 1 : 0),
+                    videoDurationsMs: referenceVideoDurationsMs ?? (referenceVideo ? [reference * 1000] : undefined),
                     audioCount,
                     characterCount: 0,
                 },
                 videoSeconds: String(value),
-                options: { size: ratio, videoSeconds: value, vquality: (resolution || "").replace(/p$/i, ""), videoGenerateAudio: generateAudio, videoWatermark: false },
+                options: { size: ratio, videoSeconds: value, vquality: (resolution || "").replace(/p$/i, ""), ...(generateAudio === undefined ? {} : { videoGenerateAudio: generateAudio }), videoWatermark: false },
             });
-            if (!request) return { value, amount: null as number | null, estimated: true };
+            if (!request) return { key, amount: null as number | null, estimated: true };
             const { quote } = await quoteModel(request, signal);
-            return { value, amount: quote.amountMicrocredits / 1_000_000, estimated: quote.estimated === true };
+            return { key, amount: quote.amountMicrocredits / 1_000_000, estimated: quote.estimated === true };
         }),
     );
     if (quotes.some((item) => item.amount === null)) return { credits: null, estimated: true, usage: true };
-    const bySeconds = new Map(quotes.map((item) => [item.value, item.amount || 0]));
-    return { credits: seconds.reduce((sum, value) => sum + (bySeconds.get(value) || 0), 0), estimated: quotes.some((item) => item.estimated), usage: false };
+    const byTask = new Map(quotes.map((item) => [item.key, item.amount || 0]));
+    return { credits: tasks.reduce((sum, task) => sum + (byTask.get(taskKey(task)) || 0), 0), estimated: quotes.some((item) => item.estimated), usage: false };
 }

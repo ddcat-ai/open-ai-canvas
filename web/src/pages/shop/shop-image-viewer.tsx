@@ -10,6 +10,7 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { displayImageSizeChoices } from "@/pages/ecommerce/catalog";
 import { commerceImageReferences } from "@/pages/ecommerce/workflow";
 import { logicalModelIDForConfig, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
+import { useCommerceDisplayConfig } from "@/pages/ecommerce/admin-models";
 import { modelDisplayName } from "@/stores/config-model-options";
 import { projectDraft } from "@/services/api/ecommerce";
 
@@ -335,7 +336,7 @@ function ratioBox(value: string) {
 export function DetailRegenerateModal({ target, onClose, onSubmitted }: { target: { projectId: string; taskId: string; image: ViewerImage; fallbackPrompt?: string } | null; onClose: () => void; onSubmitted: () => void }) {
     const { message } = App.useApp();
     const baseConfig = useEffectiveConfig();
-    const config = baseConfig;
+    const config = useCommerceDisplayConfig(baseConfig);
     const [source, setSource] = useState<DetailPlanSource | null | undefined>(undefined);
     const [prompt, setPrompt] = useState("");
     const [copy, setCopy] = useState("");
@@ -457,7 +458,6 @@ export function DetailRegenerateModal({ target, onClose, onSubmitted }: { target
                                                     {priceText}
                                                 </span>
                                             }
-
                                             onChange={(next) => {
                                                 const nextProfile = modelCapabilityConfigFor(config, next).image;
                                                 setModel(next);
@@ -466,7 +466,7 @@ export function DetailRegenerateModal({ target, onClose, onSubmitted }: { target
                                                     setResolution(nextProfile.resolution.supported ? (nextProfile.resolution.values.includes(activeResolution) ? activeResolution : nextProfile.resolution.default) : nextProfile.quality.default || "auto");
                                             }}
                                             modelFilter={(value) => imageModels.includes(value)}
-
+                                            closeOnSelect
                                             fullWidth
                                             className="creation-model-picker"
                                             variant="creation"

@@ -79,7 +79,7 @@ describe("ecommerce model references", () => {
                 expect(prompt).toContain("每轮重新策划要换面貌识别点");
             }
             const white = commerceImagePrompt(draft, { ...image, imageType: "white" });
-            expect(white).not.toContain("【人物实拍质感】");
+            expect(white).not.toContain("【人物实拍质感");
             expect(white).toContain("不添加模特或路人");
         }
     });

@@ -54,9 +54,13 @@
 
 /* ---------- 编辑弹窗（裁剪 / 框选） ---------- */
 .ecv-editor {
-    --ecv-good: #16a34a;
+    --ecv-good: var(--status-success);
     display: grid;
     gap: var(--space-3);
+}
+.ecv-editor-modal .ecv-editor {
+    padding: var(--space-5);
+    color: var(--user-ink);
 }
 .ecv-editor-head small {
     display: block;
@@ -79,13 +83,53 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--user-border);
 }
-.ecv-editor-foot > div {
+.ecv-editor-actions {
     display: flex;
     gap: var(--space-2);
 }
 .ecv-editor-primary {
-    border-radius: 999px;
+    min-width: 116px;
+}
+.ecv-clip-progress {
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+.ecv-clip-progress b {
+    font-variant-numeric: tabular-nums;
+    color: var(--user-ink);
+}
+.ecv-clip-progress-track {
+    grid-column: 1 / -1;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: var(--user-border);
+}
+.ecv-clip-progress-track i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--status-success);
+    transform-origin: left;
+    transition: transform 160ms ease-out;
+}
+.ecv-clip-error {
+    flex: 0 0 100%;
+    margin: 0;
+    color: var(--status-error);
+    font-size: var(--fs-caption);
+    overflow-wrap: anywhere;
 }
 .ecv-trim-stage {
     position: relative;
@@ -139,7 +183,7 @@
     background: var(--user-border);
 }
 .ecv-trim-range {
-    background: linear-gradient(90deg, #16a34a, #4ade80);
+    background: var(--status-success);
 }
 .ecv-trim-cursor {
     position: absolute;
@@ -157,9 +201,9 @@
     width: 18px;
     height: 18px;
     margin-left: -9px;
-    border: 2px solid #111827;
+    border: 2px solid var(--user-ink);
     border-radius: 999px;
-    background: #fff;
+    background: var(--user-surface);
     transform: translateY(-50%);
     cursor: ew-resize;
     touch-action: none;
@@ -477,6 +521,9 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .ecv-clip-progress-track i {
+        transition: none;
+    }
     .ecv-anim-box,
     .ecv-anim-badge,
     .ecv-anim-swap,

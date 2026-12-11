@@ -1,5 +1,26 @@
 import { Popover } from "antd";
-import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, Gift, ImagePlay, PanelLeftClose, PanelLeftOpen, Store, UsersRound, Video, Wallet } from "lucide-react";
+import {
+    ChevronRight,
+    ChevronsUpDown,
+    CircleUserRound,
+    Clock3,
+    Gift,
+    FileImage,
+    FolderOpen,
+    GalleryHorizontalEnd,
+    House,
+    ImagePlay,
+    Layers,
+    NotebookPen,
+    Package,
+    Scissors,
+    PanelLeftClose,
+    PanelLeftOpen,
+    Store,
+    UsersRound,
+    Video,
+    Wallet,
+} from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -61,6 +82,26 @@ function toolItem(slug: NavigationToolSlug, to: string, t: TFunction): Workspace
     const tool = navigationTools.find((item) => item.slug === slug);
     return { id: slug, title: tool ? t(tool.labelKey) : slug, icon: tool?.icon, to };
 }
+
+const shopNavigation: { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } = {
+    groups: [
+        {
+            items: [
+                { id: "home", title: "电商首页", icon: House, to: "/shop" },
+                { id: "image", title: "商品生图", icon: ImagePlay, to: "/shop/image" },
+                { id: "detail", title: "详情图", icon: FileImage, to: "/shop/detail" },
+                { id: "canvas", title: "电商画布", icon: Layers, to: "/shop/canvas" },
+                { id: "video", title: "视频复刻", icon: Video, to: "/shop/video" },
+                { id: "clip", title: "智能剪辑", icon: Scissors, to: "/shop/clip" },
+                { id: "script", title: "剧本创作", icon: NotebookPen, to: "/shop/script" },
+                { id: "batch", title: "批量处理", icon: Package, to: "/shop/batch" },
+                { id: "covers", title: "封面管理", icon: GalleryHorizontalEnd, to: "/shop/covers" },
+                { id: "works", title: "我的作品", icon: FolderOpen, to: "/shop/works" },
+            ],
+        },
+    ],
+    footer: [],
+};
 
 function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
     const groups: WorkspaceNavGroup[] = [
@@ -364,6 +405,7 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     const { handleLogout } = useWorkspaceLogout();
     const { t, i18n } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
+    const shopWorkspace = pathname === "/shop" || pathname.startsWith("/shop/");
     const personalNav = useMemo(() => buildNav(features, t, canUseSkills), [features, t, i18n.language, canUseSkills]);
     const teamId = features.teamsEnabled ? teamIdFromPath(pathname) : undefined;
     const base = teamId ? `/teams/${encodeURIComponent(teamId)}` : "";
@@ -382,9 +424,24 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
               ],
               footer: [],
           }
-        : personalNav;
+        : shopWorkspace
+          ? { ...shopNavigation, groups: shopNavigation.groups.map((group) => ({
+                ...group,
+                items: group.items.filter((item) => {
+                    if (item.id === "covers") return user?.role === "admin";
+                    if (item.id === "video" || item.id === "script") return features.ecommerceVideoEnabled && features.videoWorkbenchEnabled;
+                    return true;
+                }),
+            })) }
+          : personalNav;
     const section = pathname.slice(base.length).split("/")[1];
-    const activeId = teamId && (section === "members" || section === "wallet") ? `team-${section}` : pathname === "/teams" ? "teams" : workspaceNavActiveId(pathname.slice(base.length) || "/canvas", searchParams.get("section"));
+    const activeId = shopWorkspace
+        ? pathname.split("/")[2] || "home"
+        : teamId && (section === "members" || section === "wallet")
+          ? `team-${section}`
+          : pathname === "/teams"
+            ? "teams"
+            : workspaceNavActiveId(pathname.slice(base.length) || "/canvas", searchParams.get("section"));
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const sectionsRef = useRef<HTMLDivElement>(null);
@@ -429,7 +486,7 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                                 <NavGroup key={index} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
                             ))}
                         </nav>
-                        {!collapsed && user && !teamId ? <WorkspaceSidebarHistory key={user.id} userId={user.id} onNavigate={onNavigate} /> : null}
+                        {!collapsed && user && !teamId && !shopWorkspace ? <WorkspaceSidebarHistory key={user.id} userId={user.id} onNavigate={onNavigate} /> : null}
                     </div>
                 </div>
             </LayoutGroup>

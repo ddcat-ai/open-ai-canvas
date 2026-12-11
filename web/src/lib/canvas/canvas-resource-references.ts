@@ -21,6 +21,7 @@ export type CanvasResourceReference = {
     /** 仅素材库视频在没有静态封面时使用的首帧回退源。 */
     mediaUrl?: string;
     durationMs?: number;
+    materialCategory?: string;
     storageKey?: string;
     /** 视频首帧是独立的图片资源，不能用视频 storageKey 解析。 */
     previewStorageKey?: string;

@@ -10,10 +10,12 @@ import { promptHasPhrase, togglePromptPhrase } from "@/lib/prompt-phrases";
 import { CreditStar } from "@/components/ui/credit-star";
 import { RollingCreditAmount } from "@/components/rolling-credit-text";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useEcommerceEmbed } from "./embed-context";
 import { ApiError } from "@/services/api/request";
 import { archiveCommercePlan, commerceCanvasImages, continueCommercePlan, updateCommerceCanvasImage } from "./continuation";
-import { CommerceSubmittedRequest, restoreSubmittedCommerceRequest } from "./submitted-request";
+import { restoreSubmittedCommerceRequest } from "./submitted-request";
+import { CommerceSubmittedRequest } from "./submitted-request-message";
 import { commerceFollowupDraft, commerceQuoteSignature } from "./conversation-context";
 import { CreativeOptionsPanel } from "./creative-options-panel";
 import { DetailModeChooser, ReferenceDetailEntry } from "./detail-entry";
@@ -108,6 +110,7 @@ import { activeCommerceReferences, commercePlanningReferenceCount } from "./mode
 import { EcommerceOutputGallery } from "./output-gallery";
 
 const EcommerceVideoStudio = lazy(() => import("./video/ecommerce-video-studio"));
+const ShopAgentWorkspace = lazy(() => import("./shop-agent-workspace"));
 const CREATION_KIND_STORAGE = "ecs-creation-kind";
 import { inspectCommerceImageAsset } from "./quality";
 import { assertCommerceBatchHealthy, CommerceBatchPausedError, submitCommerceTaskWhenSlotAvailable } from "./generation-slot";
@@ -161,7 +164,12 @@ export default function EcommercePage() {
     const scope = getActiveUserScope();
     const enabled = useUserStore((state) => state.features.ecommerceEnabled);
     const [params] = useSearchParams();
+    const location = useLocation();
+    const embed = useEcommerceEmbed();
     if (!userId || scope === "guest") return null;
+    if (embed || location.pathname.startsWith("/shop/") || location.state?.shopAgent === true || params.get("source") === "shop") {
+        return enabled ? <Suspense fallback={null}><ShopAgentWorkspace key={scope} /></Suspense> : <p role="status">电商创作尚未启用</p>;
+    }
     if (params.get("detailMode") === "reference") return enabled ? <ReferenceDetailEntry key={scope} scope={scope} /> : <p role="status">电商创作尚未启用</p>;
     return <EcommerceWorkspace key={scope} scope={scope} />;
 }
@@ -601,6 +609,14 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 navigate(ecommerceProjectEntryUrl(saved), { replace: true });
                 return;
             }
+            if (saved && ecommerceEnabled && projectDraft(saved).execution?.id) {
+                // 服务端执行拥有自己的回执与轮询；旧入口不能把它当成浏览器策划任务再次结算。
+                const next = new URLSearchParams(searchParams);
+                next.set("project", saved.id);
+                next.set("source", "shop");
+                navigate(`/ecommerce?${next}`, { replace: true });
+                return;
+            }
             const seed = !saved && !compatibleCache && newWorkspaceId && searchParams.get("detailMode") === "free" ? await readDetailProduct(scope, newWorkspaceId) : null;
             roundsModeRef.current = false;
             historyRoundsRef.current = [];
@@ -642,7 +658,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 owner.adopt(saved);
                 saved = owner.project;
             }
-            const useCache = compatibleCache && (orphaned || !saved || (compatibleCache.project?.revision || 0) >= saved.revision);
+            const useCache = compatibleCache && !(saved && projectDraft(saved).execution) && (orphaned || !saved || (compatibleCache.project?.revision || 0) >= saved.revision);
             let nextDraft = useCache ? compatibleCache.draft : saved ? projectDraft(saved) : seed || emptyEcommerceDraft();
             let nextPlan = orphaned ? null : useCache ? compatibleCache.plan : saved ? projectPlan(saved) : null;
             if (!orphaned && roundsMode) {
@@ -677,7 +693,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 setComposerTextOverride(null);
             }
 
-            setCreationMode(nextDraft.referenceMode && nextDraft.referenceMode !== "product" ? "ai" : compatibleCache?.creationMode || "ai");
+            setCreationMode(nextDraft.execution || (nextDraft.referenceMode && nextDraft.referenceMode !== "product") ? "ai" : compatibleCache?.creationMode || "ai");
             setAutoGenerate(nextDraft.referenceMode === "detail" ? false : compatibleCache?.autoGenerate || false);
             // Restoring a project never starts paid work by itself: a planning task that
             // finishes after a reload waits for the explicit "continue" action.
@@ -853,18 +869,18 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     };
 
     const settlePlanningTask = useCallback(
-        async (task: GenerationTask, sourceDraft: EcommerceDraft) => {
+        async (task: GenerationTask, submitted: EcommerceDraft | null) => {
             if (!isCurrent(session) || planningRecovered.current === task.id || planningSettling.current === task.id) return;
             planningSettling.current = task.id;
             setPlanningSaveError(false);
             try {
+                const sourceDraft = commercePlanningSource(task, submitted);
                 let nextPlan: EcommercePlan | null = null;
                 let failure = task.error || "策划失败，可重新策划";
                 if (task.status === "succeeded") {
                     try {
                         const result = parseBackendGenerationResult(task);
                         if (!result.text) throw new Error("策划模型没有返回文本");
-                        sourceDraft = commercePlanningSource(task, sourceDraft);
                         nextPlan = continueCommercePlan(parsePlannerOutput(result.text, sourceDraft), projectPlan(session.project!));
                     } catch (cause) {
                         failure = `策划结果未通过校验：${errorText(cause)}`;
@@ -907,13 +923,13 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
         [save, session, scope],
     );
     useEffect(() => {
-        if (!draft.planningTaskId || plan?.images.length) return;
+        if (draft.execution || !draft.planningTaskId || plan?.images.length) return;
         const id = draft.planningTaskId;
         let cancelled = false;
         const receive = (task: GenerationTask) => {
             if (cancelled || !isCurrent(session)) return;
             setPlanningTask(task);
-            if (terminal(task.status)) void settlePlanningTask(task, submittedDraft || draft);
+            if (task.id === id && terminal(task.status)) void settlePlanningTask(task, submittedDraft);
         };
         void queryGenerationTask(id)
             .then(receive)
@@ -925,7 +941,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             cancelled = true;
             unsubscribe();
         };
-    }, [draft.planningTaskId, plan, settlePlanningTask, session, submittedDraft]);
+    }, [draft.execution, draft.planningTaskId, plan, settlePlanningTask, session, submittedDraft]);
 
     useEffect(() => {
         if (!draft.directionsTaskId || draft.creativeDirectionId || restoring) return;
@@ -946,7 +962,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                         input.metadata?.ecommerceFollowupRequested === undefined &&
                         plan?.images.length &&
                         (projectRef.current?.status === "completed" || plan.images.every((image) => image.taskId && tasks[image.taskId]?.status === "succeeded")) &&
-                        plan.inputSignature === commerceInputSignature(commercePlanningSource(task, submittedDraft || draftRef.current))
+                        plan.inputSignature === commerceInputSignature(commercePlanningSource(task, submittedDraft))
                     ) {
                         setDirectionsStatus("idle");
                         setStage("本轮图片已完成，可继续在当前项目创作");
@@ -960,7 +976,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 return;
             }
             try {
-                const source = commercePlanningSource(task, submittedDraft || draftRef.current);
+                const source = commercePlanningSource(task, submittedDraft);
                 if (commerceInputSignature(source) !== commerceInputSignature(draftRef.current)) {
                     setDirectionsStatus("idle");
                     setStage("分析已完成并保存在任务中；当前商品或参数已修改，请按新配置重新分析");
@@ -2003,7 +2019,10 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     // Failed analysis used to render as plain grey text under the greeting; show
     // it as an error with a retry so the user knows what to do next.
     const failure = /^(商品分析未完成|分析结果读取失败|方向推荐提交或保存未完成|策划提交或保存未完成|暂时无法查询分析进度)[：:]\s*(.*)$/s.exec(stageMessage);
-    const failedStage = failure
+    const missingPlanCopy = stageMessage === "策划结果缺少可直接上图的文案";
+    const failedStage = missingPlanCopy
+        ? { title: "部分图片文案未生成", detail: "可以直接重试策划。商品图和配置已保留，画面描述仍可留空。", retry: undefined }
+        : failure
         ? {
               title: failure[1].startsWith("策划") ? "策划未完成" : "商品分析未完成",
               detail: failure[2].replace(/；已提交的任务可在返回项目后恢复$/, ""),
@@ -2177,7 +2196,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const flowSteps = resolveCommerceFlow({
         direct: creationMode === "direct",
         hasProduct: Boolean(productReferences.length || rememberedReferenceCount),
-        hasInstruction: Boolean(composerText.trim()) || Boolean(rememberedReferenceCount),
+        readyToCreate: Boolean(composerText.trim()) || Boolean(rememberedReferenceCount),
         directionsLoading: directionsStatus === "loading" || directionsPending,
         directionsReady: creativeDirections.length > 0,
         directionChosen: Boolean(chosenDirection || draft.creativeDirectionId),
@@ -2230,7 +2249,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                     图片导出未完成：{downloadError}。可以重新点击导出。
                 </p>
             ) : null}
-            {planningSaveError && planningTask ? <Button onClick={() => void settlePlanningTask(planningTask, draft)}>重试保存分析结果</Button> : null}
+            {planningSaveError && planningTask ? <Button onClick={() => void settlePlanningTask(planningTask, submittedDraft)}>重试保存分析结果</Button> : null}
             {plan && plan.inputSignature !== commerceInputSignature(draft) ? (
                 <p className="ecs-notice" role="status">
                     配置已更新。当前方案保留供参考，重新策划后再生成。
@@ -2314,7 +2333,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
             ) : null}
             {!plan?.images.length && draft.creativeDirectionId && !planningPending ? (
                 <Button disabled={busy || uploading || restoring} onClick={() => void requestGenerationConfirmation("plan")}>
-                    按已选方向重新策划
+                    {missingPlanCopy ? "重新策划" : "按已选方向重新策划"}
                 </Button>
             ) : null}
             {plan && plan.images.length > 0 ? (
@@ -2528,14 +2547,14 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                     historyHasMore={historyHasMore}
                     historyLoading={historyLoading}
                     onLoadMoreHistory={() => void loadMoreHistory()}
-                    stage={stagePanel}
-                    stageActive={stageActive}
+                    stage={stageActive ? stagePanel : undefined}
+                    showEmpty={!stageActive}
                     nextStep={nextStep}
                     exportCount={exportItems.length}
                     exportDisabled={busy}
                     onExport={() => runExport("zip")}
                     preparedDownload={preparedDownload}
-                    progress={ecommerceEnabled ? <CommerceFlowSteps steps={flowSteps} /> : null}
+                    progress={ecommerceEnabled ? <CommerceFlowSteps steps={flowSteps} restoring={restoring} /> : null}
                     onMakeVideo={productVideoAvailable ? makeProductVideo : undefined}
                 />
                 <aside className="ecs-composer" aria-label="电商创作面板">

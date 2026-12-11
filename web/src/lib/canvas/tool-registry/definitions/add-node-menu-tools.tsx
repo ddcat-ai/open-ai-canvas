@@ -1,13 +1,13 @@
 import { Folder, FolderOpen, Layers3, Palette, PersonStanding, UploadCloud, UserRound, Workflow } from "lucide-react";
 
 import { translate } from "@/i18n";
-import { getNodeIcon, getNodeLabel } from "@/lib/canvas/node-registry";
+import { canCreateNodeInWorkspace, getNodeIcon, getNodeLabel } from "@/lib/canvas/node-registry";
 import { registerAddNodeMenuCommands, type AddNodeMenuCommand } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType } from "@/types/canvas";
 
 /** 真正创建节点的命令，文案与图标统一取自节点注册表。 */
 function nodeCommand(type: CanvasNodeType, rest: Omit<AddNodeMenuCommand, "id" | "label" | "icon" | "section">): AddNodeMenuCommand {
-    return { id: type, label: getNodeLabel(type), icon: getNodeIcon(type), section: "node", ...rest };
+    return { id: type, label: getNodeLabel(type), icon: getNodeIcon(type), section: "node", ...rest, applicable: (ctx) => canCreateNodeInWorkspace(type, ctx.commerceNodesEnabled) && (rest.applicable?.(ctx) ?? true) };
 }
 
 export const addNodeMenuCommands: AddNodeMenuCommand[] = [
@@ -20,6 +20,8 @@ export const addNodeMenuCommands: AddNodeMenuCommand[] = [
     nodeCommand(CanvasNodeType.Frame, { defaultOrder: 40, applicable: (ctx) => ctx.workspaceMode !== "simple", run: (ctx) => ctx.handlers.onAddFrame() }),
     { id: "folder", label: "文件夹", icon: <Folder />, badge: "6 款", section: "node", defaultOrder: 45, run: (ctx) => ctx.handlers.onAddFolder() },
     nodeCommand(CanvasNodeType.Image, { defaultOrder: 50, run: (ctx) => ctx.handlers.onAddImage() }),
+    nodeCommand(CanvasNodeType.ProductDetail, { defaultOrder: 52, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ProductDetail) }),
+    nodeCommand(CanvasNodeType.ProductReplica, { defaultOrder: 53, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ProductReplica) }),
     { id: "project-character", label: "角色卡", icon: <UserRound />, section: "node", defaultOrder: 55, run: (ctx) => ctx.handlers.onOpenProjectCharacters() },
     nodeCommand(CanvasNodeType.Video, { defaultOrder: 60, run: (ctx) => ctx.handlers.onAddVideo() }),
     nodeCommand(CanvasNodeType.BatchTable, { defaultOrder: 66, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.BatchTable) }),

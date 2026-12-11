@@ -198,9 +198,7 @@ export function missingInput(draft: TryOnDraft): string {
     for (const slot of config.slots) {
         if (slot.key === "model" && usesAiModel(draft)) continue;
         const items = slotImages(draft, slot.key);
-        if (items.some((image) => image.error)) return `${slot.label}有上传失败的图片，请重传或移除后再生成`;
         if (items.some((image) => !image.resourceId && !image.error)) return `${slot.label}还在上传`;
-        if (items.length > slot.max) return `${slot.label}最多 ${slot.max} 张，请移除多余图片`;
         const ready = items.filter((image) => image.resourceId && !image.error).length;
         if (ready < slot.min) return `请上传${slot.label}`;
     }

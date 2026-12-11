@@ -3,10 +3,13 @@ import { captureVideoPoster } from "@/lib/video-poster";
 import { loadCachedResourceObjectUrl } from "@/services/resource-blob-cache";
 import { resolveVideoMediaUrl } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
+import { buildLibTVVideoPreviewUrl } from "@/lib/canvas/libtv-import";
+import { prepareCanvasImage } from "@/services/canvas-image-loader";
+import { getResourceAccess, resolveResourceAccessURL, resourceIdFromStorageKey, resourceStorageKeyFromUrl } from "@/services/api/resources";
 import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
 type VideoPreview = NonNullable<CanvasNodeMetadata["videoPreview"]>;
-type HydratedPoster = { poster: Blob; persisted: Promise<VideoPreview | null> };
+type HydratedPoster = { poster?: Blob; url?: string; expiresAt?: number; persisted: Promise<VideoPreview | null> };
 type CanvasVideoHydrationEntry = {
     promise: Promise<HydratedPoster | null>;
     controller: AbortController;
@@ -15,25 +18,34 @@ type CanvasVideoHydrationEntry = {
 };
 
 const canvasVideoHydrationBySource = new Map<string, CanvasVideoHydrationEntry>();
+// Small posters only; retain a bounded cache so references and nodes share one decode/upload.
+const completedPosters = new Map<string, HydratedPoster>();
 
 export type HydratedCanvasVideoPreview = {
-    /** 页面先用这个 object URL 渲染首帧，不等待 OSS 预览图上传。 */
+    /** 页面使用静态 CDN 地址或本地 object URL 渲染首帧，不等待上传。 */
     localUrl: string;
     /** 持久化上传在首帧已经可见后后台完成；失败不影响本地首帧。 */
     persisted: Promise<VideoPreview | null>;
 };
 
-export function hydrateCanvasVideoPreview(node: CanvasNodeData, signal?: AbortSignal) {
+export async function hydrateCanvasVideoPreview(node: Pick<CanvasNodeData, "id" | "metadata">, signal?: AbortSignal, variant: "thumbnail" | "thumbnail-small" = "thumbnail") {
     const sourceKey = node.metadata?.storageKey || node.metadata?.content || "";
     if (!sourceKey) return Promise.resolve(null);
-    const key = `${getActiveUserScope()}:${sourceKey}`;
+    const key = `${getActiveUserScope()}:${sourceKey}:${variant}`;
+    const cached = completedPosters.get(key);
+    if (cached && (!cached.expiresAt || cached.expiresAt > Date.now() + 30_000) && !signal?.aborted) return Promise.resolve({ localUrl: cached.url || URL.createObjectURL(cached.poster!), persisted: cached.persisted });
+    if (cached) completedPosters.delete(key);
     let entry = canvasVideoHydrationBySource.get(key);
     if (!entry) {
         const controller = new AbortController();
         entry = { promise: Promise.resolve(null), controller, subscribers: 0, settled: false };
-        const request = generateCanvasVideoPreview(node, controller.signal).then(
+        const request = generateCanvasVideoPreview(node, controller.signal, variant).then(
             (result) => {
                 entry!.settled = true;
+                if (result) {
+                    completedPosters.set(key, result);
+                    while (completedPosters.size > 48) completedPosters.delete(completedPosters.keys().next().value!);
+                }
                 return result;
             },
             (error) => {
@@ -60,7 +72,7 @@ export function hydrateCanvasVideoPreview(node: CanvasNodeData, signal?: AbortSi
     return withAbort(shared.promise, signal)
         .then((result) => {
             if (!result) return null;
-            const localUrl = URL.createObjectURL(result.poster);
+            const localUrl = result.url || URL.createObjectURL(result.poster!);
             return { localUrl, persisted: result.persisted };
         })
         .catch((error: unknown) => {
@@ -81,21 +93,48 @@ function clearCanvasVideoHydration(key: string, entry: CanvasVideoHydrationEntry
     if (canvasVideoHydrationBySource.get(key) === entry) canvasVideoHydrationBySource.delete(key);
 }
 
-async function generateCanvasVideoPreview(node: CanvasNodeData, signal?: AbortSignal): Promise<HydratedPoster | null> {
+async function generateCanvasVideoPreview(node: Pick<CanvasNodeData, "id" | "metadata">, signal: AbortSignal | undefined, variant: "thumbnail" | "thumbnail-small"): Promise<HydratedPoster | null> {
     await waitForBrowserIdle(signal);
     throwIfAborted(signal);
-    const storageKey = node.metadata?.storageKey;
+    const scope = getActiveUserScope();
+    const storageKey = node.metadata?.storageKey || resourceStorageKeyFromUrl(node.metadata?.content);
+    if (resourceIdFromStorageKey(storageKey)) {
+        try {
+            const access = await getResourceAccess(storageKey, "display", variant);
+            const url = resolveResourceAccessURL(access.url);
+            await prepareCanvasImage(url, signal || new AbortController().signal, 12_000);
+            throwIfAborted(signal);
+            if (getActiveUserScope() !== scope) throw abortError();
+            return { url, expiresAt: access.expiresAt ? Date.parse(access.expiresAt) : undefined, persisted: Promise.resolve(null) };
+        } catch {
+            if (signal?.aborted || getActiveUserScope() !== scope) throw abortError();
+        }
+    }
     const lease = storageKey ? await loadCachedResourceObjectUrl(storageKey).catch(() => null) : null;
     let captured: Awaited<ReturnType<typeof captureVideoPoster>>;
     try {
         throwIfAborted(signal);
         const source = lease?.url || (await resolveVideoMediaUrl(node.metadata?.storageKey, node.metadata?.content || ""));
         if (!source) return null;
+        const directPoster = buildLibTVVideoPreviewUrl(source);
+        if (directPoster) {
+            try {
+                const response = await fetch(directPoster, { signal, credentials: "omit" });
+                if (!response.ok) throw new Error("视频快照不可用");
+                const poster = await response.blob();
+                throwIfAborted(signal);
+                if (getActiveUserScope() !== scope) throw abortError();
+                return { poster, persisted: Promise.resolve(null) };
+            } catch {
+                if (signal?.aborted || getActiveUserScope() !== scope) throw abortError();
+            }
+        }
         captured = await captureVideoPoster(source, { signal, maxWidth: 400 });
     } finally {
         lease?.release();
     }
     throwIfAborted(signal);
+    if (getActiveUserScope() !== scope) throw abortError();
     if (!captured.poster) return null;
     const persisted = uploadImage(captured.poster)
         .then((preview) => ({

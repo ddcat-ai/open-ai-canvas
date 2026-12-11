@@ -1,4 +1,3 @@
-import { workspacePath } from "@/lib/workspace-routes";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { translate } from "@/i18n";
 import { markAgentCanvasEntrance } from "@/lib/canvas/agent-canvas-entrance";
@@ -34,6 +33,7 @@ import { trackSiteTrafficAction } from "@/services/site-traffic";
 
 type UseCanvasProjectLifecycleOptions = {
     projectId: string;
+    libraryPath: string;
     projectLoaded: boolean;
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
@@ -65,6 +65,7 @@ type UseCanvasProjectLifecycleOptions = {
 
 export function useCanvasProjectLifecycle({
     projectId,
+    libraryPath,
     projectLoaded,
     nodes,
     connections,
@@ -201,7 +202,7 @@ export function useCanvasProjectLifecycle({
             const loadedProject = await waitForCanvasSync(loadCanvasProjectForEditing(projectId, { onLoad: applyRestoredProject }));
             if (cancelled) return;
             if (!loadedProject) {
-                if (!cachedProject) navigate(workspacePath("/canvas"), { replace: true });
+                if (!cachedProject) navigate(libraryPath, { replace: true });
                 return;
             }
             const project = useCanvasStore.getState().projects.find((p) => p.id === projectId) || loadedProject;
@@ -239,7 +240,7 @@ export function useCanvasProjectLifecycle({
         return () => {
             cancelled = true;
         };
-    }, [hydrated, sessionHydrated, loadAttempt, message, navigate, openProject, projectId, resetHistory, setActiveChatId, setBackgroundMode, setCanvasAppearance, setChatSessions, setConnections, setNodes, setShowImageInfo, setViewport]);
+    }, [hydrated, sessionHydrated, libraryPath, loadAttempt, message, navigate, openProject, projectId, resetHistory, setActiveChatId, setBackgroundMode, setCanvasAppearance, setChatSessions, setConnections, setNodes, setShowImageInfo, setViewport]);
 
     useEffect(() => {
         setAddedSkills([]);
@@ -448,8 +449,8 @@ export function useCanvasProjectLifecycle({
     const createAndOpenProject = useCallback(() => {
         trackSiteTrafficAction("new_canvas");
         const id = useCanvasStore.getState().createDraftProject(translate("canvasPage.lifecycle.defaultCanvasName", { index: useCanvasStore.getState().projects.length + 1 }));
-        navigate(workspacePath(`/canvas/${id}`), { state: canvasDraftNavigationState(id) });
-    }, [message, navigate]);
+        navigate(`${libraryPath}/${encodeURIComponent(id)}`, { state: canvasDraftNavigationState(id) });
+    }, [libraryPath, navigate]);
 
     const deleteCurrentProject = useCallback(async () => {
         const drawingIds = nodesRef.current.flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
@@ -463,8 +464,8 @@ export function useCanvasProjectLifecycle({
             void Promise.all(drawingIds.map((drawingId) => removeCanvasDrawing(projectId, drawingId))).catch(() => message.warning(translate("canvasPage.lifecycle.drawingCacheCleanupFailed")));
         }
         cleanupAssetImages();
-        navigate(workspacePath("/canvas"));
-    }, [cleanupAssetImages, message, navigate, nodesRef, projectId]);
+        navigate(libraryPath);
+    }, [cleanupAssetImages, libraryPath, message, navigate, nodesRef, projectId]);
 
     const renameCurrentProject = useCallback(
         (title: string) => {

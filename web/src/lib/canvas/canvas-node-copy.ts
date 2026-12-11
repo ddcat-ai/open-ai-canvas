@@ -154,6 +154,19 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
     delete metadata.mediaVersions;
     delete metadata.currentMediaVersionId;
     metadata.copiedFromNodeId = node.id;
+    if (node.metadata?.commerceWorkflow) {
+        const data = node.metadata.commerceWorkflow;
+        const remap = (id: string) => idMap.get(id) || id;
+        metadata.commerceWorkflow = { ...structuredClone(data), pending: undefined, rawOutput: undefined, autoGenerate: undefined,
+            sourceNodeId: remapOwnedNodeId(data.sourceNodeId, idMap), inputNodeIds: remapReferenceIds(data.inputNodeIds, idMap),
+            inputIdentities: data.inputIdentities ? Object.fromEntries(Object.entries(data.inputIdentities).map(([id, identity]) => [remap(id), identity])) : undefined,
+            extraReferenceNodeIds: remapReferenceIds(data.extraReferenceNodeIds, idMap),
+            extraReferenceIdentities: data.extraReferenceIdentities ? Object.fromEntries(Object.entries(data.extraReferenceIdentities).map(([id, identity]) => [remap(id), identity])) : undefined,
+            templateCopies: data.templateCopies ? structuredClone(Object.fromEntries(Object.entries(data.templateCopies).map(([id, copy]) => [remap(id), copy]))) : undefined,
+            secondaryNodeIds: remapReferenceIds(data.secondaryNodeIds, idMap) || [],
+            screens: data.screens.map((screen) => ({ ...screen, templateNodeId: remapReferenceId(screen.templateNodeId, idMap), referenceNodeIds: remapReferenceIds(screen.referenceNodeIds, idMap) })) };
+        delete metadata.batchTable;
+    }
     if (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) {
         metadata.generationResultPlacement = "replace-node";
     }

@@ -54,6 +54,22 @@ function dependencies(scope: string, initial = project()) {
     };
 }
 
+test("删除批次后拒绝排队中的旧快照，采用新版本继续保存", async () => {
+    const scope = crypto.randomUUID();
+    const initial = project();
+    const server = dependencies(scope, initial);
+    const pending = deferred<{ project: EcommerceProject; assetIds: string[] }>();
+    server.adapter.deleteBatch = () => pending.promise;
+    const owner = createEcommerceSession(scope, initial, crypto.randomUUID(), server.adapter);
+    const deletion = owner.deleteCurrentBatch();
+    const stale = owner.save(emptyEcommerceDraft(), null).catch((error) => error);
+    pending.resolve({ project: { ...initial, revision: 2 }, assetIds: ["generated-asset"] });
+    expect((await deletion).assetIds).toEqual(["generated-asset"]);
+    expect(await stale).toBeInstanceOf(Error);
+    expect(server.revisions).toEqual([]);
+    expect((await owner.save(emptyEcommerceDraft(), null)).revision).toBe(3);
+});
+
 describe("电商项目跨页面恢复", () => {
     test("已发送消息快照与下一轮输入独立，保存草稿后保留且不串项目", async () => {
         const scope = crypto.randomUUID();

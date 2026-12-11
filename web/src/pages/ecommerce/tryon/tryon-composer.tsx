@@ -1,3 +1,4 @@
+import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { Button, Popover, Select, Tooltip } from "antd";
 import { ArrowLeftRight, ArrowUp, Check, FolderOpen, LayoutTemplate, LoaderCircle, Maximize2, Minus, Plus, Sparkles, Users, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type DOMAttributes, type DragEvent, type ReactNode } from "react";
@@ -234,7 +235,7 @@ function SlotStack({ state, slot, chip, images, full, dragging, onAdd, dropHandl
 
 /** 一个上传位：单张位上传后卡片直接显示图片；多张位已传的图叠放在上传位里（见 SlotStack），不再列在下方。 */
 function SlotCard({ state, slot, chip, handlers, flip }: { state: TryOnState; slot: TryOnSlot; chip: string; handlers: SlotHandlers; flip?: boolean }) {
-    const [dragging, setDragging] = useState(false);
+    const [dragging, setDragging] = useNativeDropState();
     const images = state.slotImages(slot.key);
     const single = slot.max === 1;
     const filled = single ? images[0] : undefined;

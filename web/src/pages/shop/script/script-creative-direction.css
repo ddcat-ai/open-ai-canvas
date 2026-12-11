@@ -1,0 +1,23 @@
+/* Creative direction in the existing script review panel; shared surface tokens. */
+.ss-creative-direction > p,
+.ss-creative-direction details > p {
+    color: var(--user-ink-muted);
+    overflow-wrap: anywhere;
+}
+.ss-creative-direction details {
+    margin-block: var(--space-3);
+}
+.ss-creative-frames {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: var(--space-3);
+}
+.ss-creative-frames img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+}
+.ss-creative-direction .ss-insight-grid > label {
+    min-width: 0;
+}

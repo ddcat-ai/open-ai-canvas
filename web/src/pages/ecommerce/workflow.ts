@@ -5,17 +5,19 @@ import { parseBackendGenerationResult, prepareBackendGenerationTask } from "@/se
 import { quoteModel } from "@/services/api/logical-models";
 import { resourceStorageKey } from "@/services/api/resources";
 import { createWorkbenchTask } from "@/services/api/workbench";
-import { createEcommerceProject, normalizeEcommerceReferenceGroups, saveEcommerceProject, type EcommerceDraft, type EcommercePlan, type EcommerceProject } from "@/services/api/ecommerce";
+import { createEcommerceProject, getEcommerceSkillPrompt, normalizeEcommerceReferenceGroups, saveEcommerceProject, type EcommerceDraft, type EcommercePlan, type EcommerceProject } from "@/services/api/ecommerce";
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 import { plannerPrompt, parsePlannerOutput, assertCommercePlanCurrent, groundCommerceClaims, assertCommerceDetailRhythm } from "./planner";
 import { commerceDisplayDirective } from "./display-slots";
+import { freeDetailImageDirection, isFreeDetail } from "./free-detail";
 import { selectedCreationRequirements, typeValidation } from "./type-config";
 import { commerceAutoRatio, imageSizeLabel, labelOf, languages, styles, supportedImageSize, tierImageSize } from "./catalog";
 import { activeCommerceReferences, commerceModelInstruction, commercePlanningReferenceCount } from "./model-context";
 import { commerceAllowsText, commerceCreativeBrief, normalizeCreativeOptions } from "./creative-controls";
-import { commerceLayoutReferences, commerceReferenceImageInstruction, normalizeReferenceDraft, validateCommerceReferencePlan } from "./reference-plan";
+import { commerceLayoutReferences, commerceReferenceImageInstruction, isShopReferencePlan, normalizeReferenceDraft, validateCommerceReferencePlan } from "./reference-plan";
 import { prepareCommerceReferencePlan, prepareCommerceReferenceViews } from "./long-reference-media";
 import { assertCommerceConsumerCopy, commerceTypographyInstruction } from "./consumer-copy";
+import { commerceImageLanguageRule } from "./copy-language";
 import { commercePlatformImageRule, commercePlatformListingMain } from "./platform-style";
 import { commerceRestrictedPhrase } from "./platform-knowledge";
 
@@ -49,6 +51,7 @@ const commerceFixedRegenerationShifts = ["微调商品的摆放角度与朝向�
  * get re-shoot variations that keep their layout contract.
  */
 export function commerceRegenerationVariation(draft: EcommerceDraft, image: EcommercePlan["images"][number], random: () => number = Math.random) {
+    if (draft.referenceMode === "detail" && image.referenceScreen) return "重新绘制本屏，保持本屏主体、商品出镜方式、版心和上下接线，只改善细节与可读性。";
     const fixed = ["white", "sku", "size", "three-view", "package"].includes(image.imageType) || commercePlatformListingMain(draft.platform, image.imageType, draft.typeOptions?.purpose) || Boolean(draft.referenceMode && draft.referenceMode !== "product");
     const hasCopy = commerceAllowsText(draft, image.imageType) && Boolean((image.copy || "").trim());
     const pool = fixed ? commerceFixedRegenerationShifts : [...commerceRegenerationShifts, ...(hasCopy ? [commerceRegenerationLayoutShift] : []), ...(commerceImageUsesModel(draft, image) ? [commerceRegenerationPersonShift] : [])];
@@ -60,21 +63,22 @@ export function commerceRegenerationVariation(draft: EcommerceDraft, image: Ecom
     return `【重新生成·换一版】用户要求在同一方案下换一版，成品要与上一版明显不同：${shift}。保持不变：${hasCopy ? "本张文案逐字不变，" : ""}商品外观与事实、本套色板与字体、人物设定（同一人物）以及平台与类型硬性规则${fixed ? "（统一背景、尺度、视角与参考版式）" : ""}。`;
 }
 
-function isCommercePlanningSnapshot(value: unknown): value is EcommerceDraft {
+function isPlanningSnapshot(value: unknown): value is EcommerceDraft {
     if (!value || typeof value !== "object") return false;
-    const draft = value as EcommerceDraft;
-    return Array.isArray(draft.references) && Array.isArray(draft.skus) && typeof draft.productName === "string";
+    const draft = value as Partial<EcommerceDraft>;
+    return typeof draft.productName === "string" && Array.isArray(draft.references) && Array.isArray(draft.skus);
 }
 
-/**
- * 策划/分析任务读取提交时的参数快照。内部提示词隐私投影会清掉任务的 metadata.ecommerceDraft，
- * 此时用调用方持有的已提交草稿兜底；两者都没有才要求重新策划。
- */
-export function commercePlanningSource(task: GenerationTask, fallback?: EcommerceDraft | null): EcommerceDraft {
-    const input = task.inputJson ? JSON.parse(task.inputJson) : null;
-    const submitted = input?.metadata?.ecommerceDraft;
-    const source = isCommercePlanningSnapshot(submitted) ? submitted : isCommercePlanningSnapshot(fallback) ? fallback : null;
-    if (!source) throw new Error("策划任务缺少提交时的参数快照，请重新策划");
+// A privacy-projected task may omit its internal inputs. Only the submitted draft for this task is a valid fallback.
+export function commercePlanningSource(task: GenerationTask, submittedDraft?: EcommerceDraft | null): EcommerceDraft {
+    let snapshot: unknown;
+    try {
+        snapshot = task.inputJson ? JSON.parse(task.inputJson)?.metadata?.ecommerceDraft : undefined;
+    } catch {
+        // An unreadable snapshot is not evidence of the user's current intent.
+    }
+    const source = isPlanningSnapshot(snapshot) ? snapshot : submittedDraft;
+    if (!isPlanningSnapshot(source)) throw new Error("策划任务缺少提交时的参数快照，请重新策划");
     return { ...normalizeEcommerceReferenceGroups(source), creativeOptions: normalizeCreativeOptions(source) } as EcommerceDraft;
 }
 
@@ -101,20 +105,32 @@ export function commerceImageParameters(profile: ImageCapabilityConfig, ratio: s
 
 export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan["images"][number], productSummary = "", visualStrategy = "", parameters?: Pick<CommerceImageParameters, "size">, pages?: EcommercePlan["images"]) {
     if (!image.manualPrompt && commerceAllowsText(draft, image.imageType)) assertCommerceConsumerCopy(image.copy || "");
+    if (isFreeDetail(draft))
+        return [
+            image.prompt,
+            image.composition,
+            image.mainVisual,
+            image.lighting,
+            "【整页视觉系统】" + visualStrategy,
+            "【商品资料，仅用于事实和出镜部分保真】" + productSummary + "\n" + draft.lockedDetails,
+            commerceImageTextBlock(draft, image),
+            image.negativePrompt && "避免：" + image.negativePrompt,
+            freeDetailImageDirection(image, pages),
+        ]
+            .filter(Boolean)
+            .join("\n\n");
     const reference = commerceReferenceImageInstruction(draft, image);
-    const screen = draft.typeOptions?.detailCreationMode === "reference" && draft.referenceMode === "detail" ? image.referenceScreen : undefined;
-    if (screen || (draft.typeOptions?.detailCreationMode === "reference" && draft.referenceMode === "style" && reference)) {
-        const previous = screen && pages?.find((p) => p.referenceScreen?.screenIndex === screen.screenIndex - 1)?.referenceScreen;
+    const screen = isShopReferencePlan(draft) && draft.referenceMode === "detail" ? image.referenceScreen : undefined;
+    if (screen) {
+        const previous = pages?.find((p) => p.referenceScreen?.screenIndex === screen.screenIndex - 1)?.referenceScreen;
         const subject =
-            screen?.productView === "none"
+            screen.productView === "none"
                 ? "本屏商品不出镜。以原屏的原料、场景、图解或纯信息为主体，不添加包装或商品缩略图。"
-                : screen?.productView === "detail"
+                : screen.productView === "detail"
                   ? "只呈现指定局部，保留真实细节，不另摆整件或包装。"
-                  : screen?.productView === "supporting"
+                  : screen.productView === "supporting"
                     ? "商品仅作配角，保持裁片中的相对大小，让场景或信息主导。"
-                    : screen
-                      ? "依原屏决定商品是否出现及其大小；原屏没有整件时不补画整件。"
-                      : "按本张分镜与借鉴图确定主体位置、景别和图文比例。";
+                    : "依原屏决定商品是否出现及其大小；原屏没有整件时不补画整件。";
         return [
             subject,
             reference,
@@ -124,12 +140,11 @@ export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan[
             image.lighting,
             "独立版式参考决定本屏场景、字体与图文比例；整页美术：" + visualStrategy,
             "商品资料仅用于事实与出镜部分保真：" + [productSummary, draft.lockedDetails].filter(Boolean).join("；"),
-            `按 ${parameters?.size || image.ratio} 原生构图，图内新增文案使用 ${draft.language}。`,
             commercePlatformImageRule(draft.platform, image.imageType, draft.typeOptions?.purpose),
             commerceImageTextBlock(draft, image),
             image.negativePrompt && "避免：" + image.negativePrompt,
             previous?.bottomJoin && "【上边缘衔接】" + previous.bottomJoin,
-            screen?.bottomJoin && "【下边缘衔接】" + screen.bottomJoin,
+            screen.bottomJoin && "【下边缘衔接】" + screen.bottomJoin,
             "背景、台面或曲面满版延伸到接线；边缘不加框、色条、页脚和渐隐白边，文字与关键信息留在画面内。只生成本屏。",
         ]
             .filter(Boolean)
@@ -167,14 +182,14 @@ function commerceImageTextBlock(draft: EcommerceDraft, image: EcommercePlan["ima
     if (!(image.copy || "").trim()) return "【画面文字】不添加新文字。";
     const component = image.informationComponent?.trim();
     const layout = component ? `\n本张版式：${component}` : "";
-    return `【画面文字】把以下已审阅文案作为成品排版，逐字保留，不改写、不增写主张：\n${image.copy}${layout}\n排版：文字的位置、阅读顺序与组件形式按${component ? "本张版式和" : ""}【本张分镜】的构图执行；组件只从【本套美术系统】定义的 UI 套件中选用（例如该套规定的气泡、卡片、编号列表、手写批注、贴纸、便签或角标），不套用与本张版式无关的固定模板。第一行通常是本张主标题，用本套标题字体形成最强层级；“卖点｜说明”格式的行是一组信息，前半句做粗体短卖点、后半句做常规说明，用同一种组件呈现，不画出“｜”符号；末行若是标语，作为收束信息放在本张版式指定的位置。图标与标注只对应真实可见或已确认的信息，并与商品品类相符。文字清晰完整、无错字，与商品互相避让。\n${commerceTextWhitelistRule}`;
+    return `【画面文字】把以下已审阅文案作为成品排版，逐字保留，不改写、不增写主张：\n${image.copy}${layout}\n排版：文字的位置、阅读顺序与组件形式按${component ? "本张版式和" : ""}【本张分镜】的构图执行；组件只从【本套美术系统】定义的 UI 套件中选用（例如该套规定的气泡、卡片、编号列表、手写批注、贴纸、便签或角标），不套用与本张版式无关的固定模板。第一行通常是本张主标题，用本套标题字体形成最强层级；“卖点｜说明”格式的行是一组信息，前半句做粗体短卖点、后半句做常规说明，用同一种组件呈现，不画出“｜”符号；末行若是标语，作为收束信息放在本张版式指定的位置。图标与标注只对应真实可见或已确认的信息，并与商品品类相符。文字清晰完整、无错字，与商品互相避让。\n${commerceTextWhitelistRule}${commerceImageLanguageRule(draft) ? `\n${commerceImageLanguageRule(draft)}` : ""}`;
 }
 
 function baseCommerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan["images"][number], productSummary = "", visualStrategy = "") {
     const sku = draft.skus.find((item) => item.id === image.skuId);
     const imageDraft = { ...draft, imageType: image.imageType };
     const viewpoint =
-        draft.referenceMode !== "detail" && draft.count > 1 && !["sku", "white", "size", "three-view", "package"].includes(image.imageType)
+        draft.referenceMode !== "detail" && draft.referenceMode !== "layout" && draft.count > 1 && !["sku", "white", "size", "three-view", "package"].includes(image.imageType)
             ? "多图分镜：严格执行本张指定的机位、主体朝向、景别和场景；商品参考图用于识别产品及保留可见外观，不要求复制参考图的拍摄角度。本套任意两张都不能沿用同一机位，也不能只换背景、文案或排版。未展示的侧背轮廓只能合理推演，不能新增明确接口、按钮、Logo 或功能。"
             : "";
     const modelPlacement = commerceImageUsesModel(draft, image)
@@ -225,7 +240,9 @@ function baseCommerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan["im
     return [
         commerceDisplayDirective(draft, image),
         image.prompt,
-        commerceProductReshoot(listingMain ? "white" : image.imageType),
+        draft.referenceMode === "detail" || draft.referenceMode === "layout"
+            ? "【商品与版式分工】商品图确定真实身份、原色与标识；独立版式参考决定本屏场景、光线、背景色板、人物与商品占比和图文关系。重新绘制当前商品融入该场景，不用通用棚拍或商品颜色覆盖原图设计。"
+            : commerceProductReshoot(listingMain ? "white" : image.imageType),
         style ? `【本套美术系统】所有图片共同执行的配色、布景、光线、字体与图形规则：${style}` : "",
         `【本张分镜】\n${shot}`,
         `【创作设置】\n${commerceCreativeBrief(imageDraft)}${typeConstraint ? `\n${typeConstraint}` : ""}\n${platformRule}\n本次只输出当前这一张完整成品；不拼接其他页面，不输出九宫格。`,
@@ -285,9 +302,13 @@ function commerceGenerationBaseReferences(draft: EcommerceDraft) {
 }
 
 export function commerceImageReferences(draft: EcommerceDraft, image: EcommercePlan["images"][number], index: number, clone: boolean) {
+    if (isFreeDetail(draft) && image.productView === "none") return [];
     if (draft.referenceMode === "detail") {
         if (!image.referenceScreen?.resourceId) throw new Error(`第${index + 1}屏尚未准备对应参考裁片`);
-        return [...commerceGenerationBaseReferences(draft).filter((ref) => ref.role !== "model" || commerceImageUsesModel(draft, image)), { resourceId: image.referenceScreen.resourceId, role: "style" as const, name: `第${index + 1}屏版式参考` }];
+        return [
+            ...commerceGenerationBaseReferences(draft).filter((ref) => (ref.role === "model" ? commerceImageUsesModel(draft, image) : image.referenceScreen?.productView !== "none")),
+            { resourceId: image.referenceScreen.resourceId, role: "style" as const, name: `第${index + 1}屏版式参考` },
+        ];
     }
     if (clone) {
         const template = commerceLayoutReferences(draft).filter((ref) => ref.role === "style")[index];
@@ -300,7 +321,9 @@ export function commerceImageReferences(draft: EcommerceDraft, image: EcommerceP
 export function commerceImageUsesModel(draft: EcommerceDraft, image: EcommercePlan["images"][number]) {
     // "智能匹配" (model switch off) still lets the plan cast people where a page needs them.
     if (["white", "sku", "size", "three-view", "material", "package"].includes(image.imageType)) return false;
-    return /模特|人物|真人|人像|佩戴|手持|穿着|上身|宝宝|婴儿|妈妈|爸爸|家长|model|person|portrait|wearing|lifestyle|\bbaby\b|\bmother\b|\bparent\b/i.test([image.prompt, image.composition, image.mainVisual].join(" "));
+    return /模特|人物|真人|人像|女性|男性|手部|肩背|脸部|佩戴|手持|穿着|上身|宝宝|婴儿|妈妈|爸爸|家长|model|person|portrait|wearing|lifestyle|woman|women|female|\bman\b|\bbaby\b|\bmother\b|\bparent\b/i.test(
+        [image.prompt, image.composition, image.mainVisual, image.referenceScreen?.visual].join(" "),
+    );
 }
 
 export function commerceRequiredImageReferenceCount(draft: EcommerceDraft, clone = false) {
@@ -318,12 +341,14 @@ export function assertCommerceImageReferenceCapacity(referenceCount: number, mod
 }
 
 /**
- * Resolve saved automatic choices against the current model before quoting or submitting.
- * A saved 自动 becomes the platform/type recommendation as a concrete size inside the
- * resolution tier being priced; without a recommendation it falls back to the model's own
- * auto size, then to a real size. Models whose size values are pixels (parameter mode)
- * cannot receive "auto", so 自动 must never reach them unchanged.
+ * The size an image is generated and quoted at: 自动 becomes the platform and type recommendation
+ * (commerceAutoRatio) when the image model offers that ratio, otherwise it stays the model's own auto size. A set
+ * uses the set's recommendation for every image. The plan itself keeps "auto".
  */
+export function commerceGenerationRatio(config: Config, draft: Pick<EcommerceDraft, "platform" | "imageType"> & Partial<Pick<EcommerceDraft, "typeOptions">>, image: { imageModel: string; ratio: string; resolution?: string; imageType?: string }) {
+    return commerceGenerationFormat(modelCapabilityConfigFor(config, image.imageModel).image, draft, { ...image, resolution: image.resolution || "auto" }).ratio;
+}
+
 export function commerceGenerationFormat(profile: ImageCapabilityConfig | undefined, draft: Pick<EcommerceDraft, "platform" | "imageType"> & Partial<Pick<EcommerceDraft, "typeOptions">>, image: { ratio: string; resolution: string; imageType?: string }) {
     const sizes = profile?.size.values || [];
     const resolution = image.resolution === "auto" && profile?.resolution.supported && !profile.resolution.values.includes("auto") ? profile.resolution.default : image.resolution;
@@ -384,7 +409,8 @@ export async function quoteCommerce(config: Config, draft: EcommerceDraft, count
 export async function submitCommercePlan(config: Config, draft: EcommerceDraft, existing?: EcommerceProject | null) {
     assertCommerceImageReferenceCapacity(commerceRequiredImageReferenceCount(draft), modelCapabilityConfigFor(config, draft.imageModel).image?.references.maxImages || 0);
     const maxImages = modelCapabilityConfigFor(config, draft.agentModel).text?.references.maxImages || 0;
-    const payload = await prepareCommercePlanningPayload(draft, maxImages, "");
+    const skillPrompt = await getEcommerceSkillPrompt(draft.skillIds || []);
+    const payload = await prepareCommercePlanningPayload(draft, maxImages, skillPrompt);
     draft = payload.draft;
     const project = await saveEcommerceProject(existing || (await createEcommerceProject()), draft, null);
     const input = await prepareBackendGenerationTask({
@@ -399,11 +425,11 @@ export async function submitCommercePlan(config: Config, draft: EcommerceDraft, 
     return { task, project: await saveEcommerceProject(project, { ...draft, planningTaskId: task.id }, null) };
 }
 
-export async function settleCommercePlan(task: GenerationTask, draft: EcommerceDraft, project: EcommerceProject) {
+export async function settleCommercePlan(task: GenerationTask, submittedDraft: EcommerceDraft, project: EcommerceProject) {
     if (task.status !== "succeeded") throw new Error(task.error || "策划任务未成功");
     const result = parseBackendGenerationResult(task);
     if (!result.text) throw new Error("策划模型没有返回文本");
-    const source = commercePlanningSource(task, draft);
+    const source = commercePlanningSource(task, submittedDraft);
     const plan = parsePlannerOutput(result.text, source);
     const nextDraft = { ...source, count: source.referenceMode === "detail" ? plan.images.length : source.count, planningTaskId: undefined };
     return { draft: nextDraft, plan, project: await saveEcommerceProject(project, nextDraft, plan) };

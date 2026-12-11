@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "antd";
-import { Check, ChevronDown, Crosshair, Pause, Play, RotateCcw, ScanSearch, Trash2, UserRoundSearch } from "lucide-react";
+import { Check, ChevronDown, Crosshair, LoaderCircle, RotateCcw, ScanSearch, Trash2, UserRoundSearch } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
+import { clipReferenceVideo, type ReferencePreview } from "@/services/api/video-replication";
 import { AppModal } from "@/components/ui/product/app-modal";
 import type { VideoReplicationRegion } from "@/services/api/video-replication";
 
@@ -13,7 +14,7 @@ import "./video-editors.css";
 /*
  * 商品视频的两个编辑弹窗与框选说明卡：
  * - 裁剪视频：双滑块选起止时间，选区循环预览；后端分析时按这个区间截取参考视频。
- * - 框选目标：在参考视频某一帧上拖出方框（框几件换几件 / 只换框住的人），后端识别框里的目标后写进提示词。
+ * - 框选目标：在参考视频中点选或拖出方框，服务端对整段视频做真实分割与跟踪；完成后蒙版用于生成结果合成。
  */
 
 const MIN_CLIP_MS = 4000;
@@ -50,6 +51,8 @@ export function TrimVideoModal({
     onMeta,
     onCancel,
     onApply,
+    resourceId,
+    onClipped,
 }: {
     open: boolean;
     src: string;
@@ -57,14 +60,26 @@ export function TrimVideoModal({
     maxSeconds: number;
     onMeta?: (meta: Meta) => void;
     onCancel: () => void;
-    onApply: (trim: VideoTrim | null) => void;
+    resourceId?: string;
+    onClipped?: (result: ReferencePreview) => void;
+    onApply?: (trim: VideoTrim | null) => void;
 }) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
     const [meta, onLoaded] = useVideoMeta(onMeta);
     const [range, setRange] = useState<VideoTrim>({ startMs: 0, endMs: 0 });
     const [current, setCurrent] = useState(0);
-    const [playing, setPlaying] = useState(false);
+    const [progress, setProgress] = useState<number | null>(null);
+    const [clipError, setClipError] = useState("");
+    const request = useRef<AbortController | null>(null);
+    useEffect(() => {
+        setClipError("");
+        setProgress(null);
+        return () => {
+            request.current?.abort();
+            request.current = null;
+        };
+    }, [open, src]);
     const dragging = useRef<"start" | "end" | null>(null);
     const duration = meta.durationMs;
     const maxMs = maxSeconds * 1000;
@@ -78,7 +93,6 @@ export function TrimVideoModal({
 
     useEffect(() => {
         if (!open) {
-            setPlaying(false);
             videoRef.current?.pause();
         }
     }, [open]);
@@ -96,26 +110,23 @@ export function TrimVideoModal({
     };
 
     const moveHandle = (handle: "start" | "end", ms: number) => {
+        const time = Math.round(Math.min(duration, Math.max(0, ms)));
+        const selected = handle === "start" ? Math.min(time, Math.max(0, duration - MIN_CLIP_MS)) : Math.max(Math.min(MIN_CLIP_MS, duration), time);
+        seek(selected);
         setRange((prev) => {
             if (handle === "start") {
-                let start = Math.min(ms, prev.endMs - MIN_CLIP_MS);
-                start = Math.max(0, Math.max(start, prev.endMs - maxMs));
-                seek(start);
-                return { ...prev, startMs: start };
+                return { startMs: selected, endMs: Math.min(duration, Math.max(selected + MIN_CLIP_MS, Math.min(prev.endMs, selected + maxMs))) };
             }
-            let end = Math.max(ms, prev.startMs + MIN_CLIP_MS);
-            end = Math.min(duration, Math.min(end, prev.startMs + maxMs));
-            seek(end);
-            return { ...prev, endMs: end };
+            return { startMs: Math.max(0, Math.min(selected - MIN_CLIP_MS, Math.max(prev.startMs, selected - maxMs))), endMs: selected };
         });
     };
 
     const onPointerDown = (handle: "start" | "end") => (event: ReactPointerEvent) => {
+        if (request.current) return;
         event.preventDefault();
         dragging.current = handle;
         (event.target as HTMLElement).setPointerCapture(event.pointerId);
         videoRef.current?.pause();
-        setPlaying(false);
     };
     const onPointerMove = (event: ReactPointerEvent) => {
         if (dragging.current) moveHandle(dragging.current, fromPointer(event.clientX));
@@ -124,6 +135,7 @@ export function TrimVideoModal({
         dragging.current = null;
     };
     const onKey = (handle: "start" | "end") => (event: React.KeyboardEvent) => {
+        if (request.current) return;
         const step = event.shiftKey ? 1000 : 100;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
@@ -131,29 +143,49 @@ export function TrimVideoModal({
         }
     };
 
-    const togglePlay = () => {
-        const video = videoRef.current;
-        if (!video) return;
-        if (video.paused) {
-            if (video.currentTime * 1000 < range.startMs || video.currentTime * 1000 >= range.endMs - 50) video.currentTime = range.startMs / 1000;
-            void video.play();
-            setPlaying(true);
-        } else {
-            video.pause();
-            setPlaying(false);
+    async function apply() {
+        if (request.current) return;
+        const selected = { startMs: Math.round(range.startMs), endMs: Math.round(range.endMs) };
+        if (!onClipped) {
+            onApply?.(whole ? null : selected);
+            return;
         }
-    };
+        if (!resourceId) return;
+        videoRef.current?.pause();
+        const controller = new AbortController();
+        request.current = controller;
+        setClipError("");
+        setProgress(0);
+        try {
+            const result = await clipReferenceVideo(
+                resourceId,
+                selected,
+                (p) => {
+                    if (!controller.signal.aborted) setProgress(p);
+                },
+                controller.signal,
+            );
+            if (!controller.signal.aborted) onClipped(result);
+        } catch (error) {
+            if (!controller.signal.aborted) setClipError(error instanceof Error ? error.message : "剪辑失败，请重试");
+        } finally {
+            if (request.current === controller) {
+                request.current = null;
+                setProgress(null);
+            }
+        }
+    }
 
     const length = range.endMs - range.startMs;
     const pct = (ms: number) => (duration ? `${(ms / duration) * 100}%` : "0%");
     const whole = duration > 0 && range.startMs <= 50 && range.endMs >= duration - 50;
+    const clipping = progress !== null;
 
     return (
-        <AppModal open={open} onCancel={onCancel} footer={null} centered width="min(680px, calc(100vw - 32px))" className="ecv-editor-modal" title={null}>
+        <AppModal open={open} onCancel={onCancel} flush footer={null} centered width="min(680px, calc(100vw - 32px))" rootClassName="app-user-overlays" className="ecv-editor-modal" title={null} mask={{ closable: !clipping }}>
             <div className="ecv-editor">
                 <header className="ecv-editor-head">
-                    <small>TRIM REFERENCE VIDEO</small>
-                    <strong>裁剪视频</strong>
+                    <strong>剪辑参考视频</strong>
                 </header>
                 <div className="ecv-trim-stage">
                     <video
@@ -165,14 +197,14 @@ export function TrimVideoModal({
                         onTimeUpdate={(event) => {
                             const ms = event.currentTarget.currentTime * 1000;
                             setCurrent(ms);
-                            // 选区循环播放。
-                            if (!event.currentTarget.paused && ms >= range.endMs) event.currentTarget.currentTime = range.startMs / 1000;
+                            // 播放到选区终点后暂停，保留用户拖动播放头的位置。
+                            if (!event.currentTarget.paused && range.endMs && ms >= range.endMs) event.currentTarget.pause();
                         }}
-                        onClick={togglePlay}
+                        onPlay={(e) => {
+                            if (e.currentTarget.currentTime * 1000 >= range.endMs - 50 || e.currentTarget.currentTime * 1000 < range.startMs) e.currentTarget.currentTime = range.startMs / 1000;
+                        }}
+                        controls
                     />
-                    <button type="button" className="ecv-trim-play" aria-label={playing ? "暂停" : "播放选区"} onClick={togglePlay}>
-                        {playing ? <Pause size={16} /> : <Play size={16} />}
-                    </button>
                 </div>
                 <div className="ecv-trim-track" ref={trackRef} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
                     <span className="ecv-trim-rail" />
@@ -207,20 +239,41 @@ export function TrimVideoModal({
                     </span>
                 </div>
                 <p className="ecv-editor-note">
-                    选区 4–{maxSeconds} 秒，成片时长跟随选区。{duration > maxMs ? `原视频 ${formatClock(duration)}，超出上限的部分需要裁掉。` : ""}
+                    选区 4–{maxSeconds} 秒，成片时长跟随选区。{duration > maxMs ? `原视频 ${formatClock(duration)}。` : ""}
                 </p>
                 <footer className="ecv-editor-foot">
-                    {value ? (
-                        <Button type="text" icon={<RotateCcw size={13} />} onClick={() => onApply(null)} disabled={duration > maxMs + 50}>
+                    {clipping && (
+                        <div className="ecv-clip-progress">
+                            <span role="status">正在剪辑，请保持窗口打开</span>
+                            <b>{progress}%</b>
+                            <div className="ecv-clip-progress-track" role="progressbar" aria-label="剪辑进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+                                <i style={{ transform: `scaleX(${progress / 100})` }} />
+                            </div>
+                        </div>
+                    )}
+                    {clipError && (
+                        <p className="ecv-clip-error" role="alert">
+                            {clipError}
+                        </p>
+                    )}
+                    {value && !onClipped ? (
+                        <Button type="text" icon={<RotateCcw size={13} />} onClick={() => onApply?.(null)} disabled={duration > maxMs + 50}>
                             恢复完整视频
                         </Button>
                     ) : (
                         <span />
                     )}
-                    <div>
-                        <Button onClick={onCancel}>取消</Button>
-                        <Button type="primary" className="ecv-editor-primary" disabled={!duration || length < MIN_CLIP_MS - 50} onClick={() => onApply(whole ? null : { startMs: Math.round(range.startMs), endMs: Math.round(range.endMs) })}>
-                            剪辑并使用
+                    <div className="ecv-editor-actions">
+                        <Button onClick={onCancel}>{clipping ? "取消剪辑" : "取消"}</Button>
+                        <Button
+                            type="primary"
+                            className="ecv-editor-primary"
+                            icon={clipping ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : undefined}
+                            aria-busy={clipping}
+                            disabled={clipping || !duration || length < MIN_CLIP_MS - 50 || (!!onClipped && !resourceId)}
+                            onClick={() => void apply()}
+                        >
+                            {clipping ? "剪辑中" : "剪辑并使用"}
                         </Button>
                     </div>
                 </footer>
@@ -229,158 +282,7 @@ export function TrimVideoModal({
     );
 }
 
-/* ---------------- 框选目标 ---------------- */
-
-const MAX_BOXES: Record<LockKind, number> = { product: 6, person: 2 };
-
-export function RegionSelectModal({
-    open,
-    kind,
-    src,
-    trim,
-    value,
-    onMeta,
-    onCancel,
-    onApply,
-}: {
-    open: boolean;
-    kind: LockKind;
-    src: string;
-    trim: VideoTrim | null;
-    value: VideoRegions | null;
-    onMeta?: (meta: Meta) => void;
-    onCancel: () => void;
-    onApply: (regions: VideoRegions | null) => void;
-}) {
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const stageRef = useRef<HTMLDivElement>(null);
-    const [meta, onLoaded] = useVideoMeta(onMeta);
-    const [frameMs, setFrameMs] = useState(0);
-    const [boxes, setBoxes] = useState<VideoReplicationRegion[]>([]);
-    const [draft, setDraft] = useState<VideoReplicationRegion | null>(null);
-    const origin = useRef<{ x: number; y: number } | null>(null);
-    const startMs = trim?.startMs || 0;
-    const endMs = trim?.endMs || meta.durationMs;
-    const limit = MAX_BOXES[kind];
-
-    useEffect(() => {
-        if (!open) return;
-        setBoxes(value?.boxes || []);
-        setDraft(null);
-    }, [open, value]);
-
-    useEffect(() => {
-        if (!open || !meta.durationMs) return;
-        const initial = value?.boxes.length ? value.frameMs : startMs + Math.min(1000, (endMs - startMs) / 3);
-        setFrameMs(initial);
-        if (videoRef.current) videoRef.current.currentTime = initial / 1000;
-    }, [endMs, meta.durationMs, open, startMs, value]);
-
-    const point = (event: ReactPointerEvent) => {
-        const rect = stageRef.current!.getBoundingClientRect();
-        return { x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) };
-    };
-    const onDown = (event: ReactPointerEvent) => {
-        if (boxes.length >= limit || (event.target as HTMLElement).closest("button")) return;
-        event.preventDefault();
-        stageRef.current?.setPointerCapture(event.pointerId);
-        origin.current = point(event);
-        setDraft({ ...origin.current, w: 0, h: 0 });
-    };
-    const onMove = (event: ReactPointerEvent) => {
-        if (!origin.current) return;
-        const p = point(event);
-        const o = origin.current;
-        setDraft({ x: Math.min(o.x, p.x), y: Math.min(o.y, p.y), w: Math.abs(p.x - o.x), h: Math.abs(p.y - o.y) });
-    };
-    const onUp = () => {
-        if (draft && draft.w >= 0.03 && draft.h >= 0.03) setBoxes((current) => [...current, round(draft)]);
-        origin.current = null;
-        setDraft(null);
-    };
-
-    const aspect = meta.width && meta.height ? meta.width / meta.height : 9 / 16;
-    const label = kind === "product" ? "商品" : "人物";
-
-    return (
-        <AppModal open={open} onCancel={onCancel} footer={null} centered width="min(720px, calc(100vw - 32px))" className="ecv-editor-modal" title={null}>
-            <div className="ecv-editor">
-                <header className="ecv-editor-head">
-                    <small>{kind === "product" ? "LOCK PRODUCTS" : "LOCK PERSON"}</small>
-                    <strong>{kind === "product" ? "框住要换的商品" : "框住要换的人物"}</strong>
-                </header>
-                <p className="ecv-editor-note">
-                    {kind === "product" ? `拖动鼠标框住要替换的商品，框几件换几件（最多 ${limit} 件），没框的保持不变。` : `框住要换的那个人（最多 ${limit} 人），旁边的人保持不动。`}
-                    选一帧目标清楚、没被遮挡的画面。
-                </p>
-                <div className="ecv-region-stage-wrap">
-                    <div
-                        ref={stageRef}
-                        className={`ecv-region-stage${boxes.length >= limit ? " is-full" : ""}`}
-                        style={{ aspectRatio: String(aspect), width: `min(100%, calc(min(52vh, 420px) * ${aspect.toFixed(4)}))` }}
-                        onPointerDown={onDown}
-                        onPointerMove={onMove}
-                        onPointerUp={onUp}
-                        onPointerCancel={onUp}
-                    >
-                        <video ref={videoRef} src={src} muted playsInline preload="auto" onLoadedMetadata={(event) => onLoaded(event.currentTarget)} />
-                        {boxes.map((box, index) => (
-                            <span key={index} className="ecv-region-box" style={boxStyle(box)}>
-                                <em>
-                                    {label}
-                                    {index + 1}
-                                </em>
-                                <button type="button" aria-label={`删除框 ${index + 1}`} onClick={() => setBoxes((current) => current.filter((_, i) => i !== index))}>
-                                    <Trash2 size={11} />
-                                </button>
-                            </span>
-                        ))}
-                        {draft ? <span className="ecv-region-box is-draft" style={boxStyle(draft)} /> : null}
-                    </div>
-                </div>
-                <label className="ecv-region-scrub">
-                    <span>画面 {formatClock(frameMs - startMs)}</span>
-                    <input
-                        type="range"
-                        min={startMs}
-                        max={Math.max(startMs, endMs - 100)}
-                        step={100}
-                        value={frameMs}
-                        disabled={!meta.durationMs}
-                        onChange={(event) => {
-                            const ms = Number(event.target.value);
-                            setFrameMs(ms);
-                            if (videoRef.current) videoRef.current.currentTime = ms / 1000;
-                            // 换了画面，之前框的位置不再对应，清空重框。
-                            if (boxes.length) setBoxes([]);
-                        }}
-                    />
-                </label>
-                <footer className="ecv-editor-foot">
-                    <span className="ecv-region-count">
-                        已框 <b>{boxes.length}</b> / {limit}
-                    </span>
-                    <div>
-                        {value?.boxes.length ? (
-                            <Button type="text" onClick={() => onApply(null)}>
-                                不框选
-                            </Button>
-                        ) : null}
-                        <Button onClick={onCancel}>取消</Button>
-                        <Button type="primary" className="ecv-editor-primary" disabled={!boxes.length} icon={<Check size={14} />} onClick={() => onApply({ frameMs: Math.round(frameMs), boxes })}>
-                            确认框选
-                        </Button>
-                    </div>
-                </footer>
-            </div>
-        </AppModal>
-    );
-}
-
-function round(box: VideoReplicationRegion): VideoReplicationRegion {
-    const r = (value: number) => Math.round(value * 1000) / 1000;
-    return { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) };
-}
+export { VideoTargetModal as RegionSelectModal } from "./video-target-modal";
 
 function boxStyle(box: VideoReplicationRegion) {
     return { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` };

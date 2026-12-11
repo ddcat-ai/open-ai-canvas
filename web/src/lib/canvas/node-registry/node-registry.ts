@@ -27,7 +27,10 @@ export function registerNodeDefinitions(defs: CanvasNodeDefinition[], ownerId = 
 
 /** Registers schema-driven canvas nodes from the unified plugin manifest. */
 export function registerPluginCanvasNodes(pluginId: string, nodes: PluginCanvasNodeContribution[]) {
-    registerNodeDefinitions(nodes.map((node) => canvasNodeDefinitionFromPlugin(pluginId, node)), pluginId);
+    registerNodeDefinitions(
+        nodes.map((node) => canvasNodeDefinitionFromPlugin(pluginId, node)),
+        pluginId,
+    );
 }
 
 /**
@@ -54,9 +57,13 @@ export function listNodeDefinitions() {
     return [...definitions.values()];
 }
 
+export function canCreateNodeInWorkspace(type: CanvasNodeTypeId, commerceNodesEnabled = false) {
+    return definitions.get(type)?.showInCreateMenu !== "commerce" || commerceNodesEnabled;
+}
+
 /** 添加节点菜单可见的节点定义 */
-export function listCreatableNodeDefinitions() {
-    return listNodeDefinitions().filter((def) => def.showInCreateMenu);
+export function listCreatableNodeDefinitions(commerceNodesEnabled = false) {
+    return listNodeDefinitions().filter((def) => def.showInCreateMenu && canCreateNodeInWorkspace(def.type, commerceNodesEnabled));
 }
 
 /** UI 短标签 */

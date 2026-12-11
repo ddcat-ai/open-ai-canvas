@@ -10,9 +10,9 @@ const EcommerceSkillsPage = lazy(() => import("./ecommerce-skills-page"));
 const EcommerceCategoriesPage = lazy(() => import("./ecommerce-categories-page"));
 
 const tabs = [
-    { value: "knowledge", label: "视觉知识库", path: "/admin/ecommerce/library" },
-    { value: "skills", label: "创作 Skills", path: "/admin/ecommerce/library/skills" },
-    { value: "categories", label: "行业品类", path: "/admin/ecommerce/library/categories" },
+    { value: "knowledge", label: "视觉知识库", suffix: "/agent/library" },
+    { value: "skills", label: "创作 Skills", suffix: "/agent/library/skills" },
+    { value: "categories", label: "行业品类", suffix: "/agent/library/categories" },
 ] as const;
 
 type Tab = (typeof tabs)[number]["value"];
@@ -33,7 +33,7 @@ export default function EcommerceManagementPage() {
                     value={active}
                     onChange={(value) => {
                         const target = tabs.find((tab) => tab.value === value);
-                        if (target) navigate(target.path, { replace: true });
+                        if (target) navigate(`/admin${target.suffix.replace("/agent", "/ecommerce")}`, { replace: true });
                     }}
                     options={tabs.map((tab) => ({ value: tab.value, label: tab.label }))}
                 />

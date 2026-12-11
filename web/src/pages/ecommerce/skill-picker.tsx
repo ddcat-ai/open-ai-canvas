@@ -7,7 +7,6 @@ import { addSkill, installSkillUpload, listAddedSkills, listSkills, type Skill }
 import { curationQuery, matchesCuration, useSkillCuration } from "@/components/skills/skill-curation-browser";
 import { fallbackSkillCategories } from "@/pages/skills/skill-catalog";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { InstalledCommerceSkillPicker } from "./installed-skill-picker";
 
 type Props = { selected: string[]; onChange: (ids: string[]) => void; disabled?: boolean };
 
@@ -15,9 +14,10 @@ export function EcommerceSkillPicker(props: Props) {
     const allowed = useSkillLibraryAccess();
     const hydrated = useUserStore((state) => state.hydrated);
     const userId = useUserStore((state) => state.user?.id);
-    if (!hydrated || !userId) return null;
-    // 上游技能权限恢复后，有效账号使用完整选择器；非有效会话仍回退到二开电商只读选择器，保留已安装技能入口。
-    return allowed ? <AuthorizedEcommerceSkillPicker key={userId} {...props} /> : <InstalledCommerceSkillPicker key={userId} {...props} />;
+    useEffect(() => {
+        if (hydrated && !allowed && props.selected.length) props.onChange([]);
+    }, [allowed, hydrated, props.selected, props.onChange]);
+    return allowed ? <AuthorizedEcommerceSkillPicker key={userId} {...props} /> : null;
 }
 
 function AuthorizedEcommerceSkillPicker({ selected, onChange, disabled }: Props) {

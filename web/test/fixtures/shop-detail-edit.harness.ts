@@ -33,7 +33,11 @@ const workbench = await import("../../src/services/api/workbench");
 const { setActiveUserScope } = await import("../../src/lib/user-scope");
 const { defaultModelCapabilityConfig } = await import("../../src/lib/model-capabilities");
 const { createModelChannel, defaultConfig, normalizeConfigSnapshot } = await import("../../src/stores/use-config-store");
-const { completeDetailEditAttempt, editDetailImage } = await import("../../src/pages/shop/detail-regenerate");
+const { completeDetailEditAttempt, editDetailImage, regenerateDetailImage } = await import("../../src/pages/shop/detail-regenerate");
+const { resumeDetailImages, submitDetailImage } = await import("../../src/pages/shop/detail-image-recovery");
+const { retryStoredDetailRequest, sendDetailRequest, resumeDetailRequests } = await import("../../src/pages/shop/detail-outbox");
+const { deliverDetailRecognition } = await import("../../src/pages/shop/detail-recognition-recovery");
+const { submitWorkbenchBatchSlot, loadWorkbenchBatches } = await import("../../src/services/workbench-submission-recovery");
 const profile = defaultModelCapabilityConfig();
 profile.image!.references.maxImages = 2;
 profile.image!.size = { parameter: "size", values: ["1:1", "3:4"], default: "1:1", allowCustom: false };
@@ -98,7 +102,7 @@ beforeEach(() => {
         name: "详情项目",
         status: "draft",
         revision: 3,
-        draftJson: JSON.stringify({ ...ecommerce.emptyEcommerceDraft(), typeOptions: { detailCreationMode: "reference" } }),
+        draftJson: JSON.stringify(ecommerce.emptyEcommerceDraft()),
         planJson: JSON.stringify(plan),
         createdAt: "2026-11-21",
         updatedAt: "2026-11-21",
@@ -165,13 +169,139 @@ test("当前图已换到另一个任务时保留已提交回执并拒绝覆盖�
     latest.planJson = JSON.stringify(plan);
     await expect(editDetailImage(config, source, "selected-output", "改标题", "submission-one")).rejects.toThrow("修改任务已提交，但这张图的方案已更新");
     expect(save).not.toHaveBeenCalled();
-    expect(JSON.parse([...storage.values()][0])).toMatchObject({ id: "submission-one", taskId: task.id });
+    const receipt = [...storage.entries()].find(([key]) => key.startsWith("detail-image-request:"));
+    expect(JSON.parse(receipt![1])).toMatchObject({ input: { clientSubmissionId: "submission-one" }, task: { id: task.id } });
 });
 
 test("任务完成仅移除匹配回执，旧完成事件不能清理新任务", async () => {
     await editDetailImage(config, source, "selected-output", "改标题", "submission-one");
     await completeDetailEditAttempt(source.project.id, source.image.id, "older-task");
-    expect(storage.size).toBe(1);
+    expect([...storage.keys()].filter((key) => key.startsWith("detail-edit-attempt:"))).toHaveLength(1);
     await completeDetailEditAttempt(source.project.id, source.image.id, task.id);
+    expect([...storage.keys()].filter((key) => key.startsWith("detail-edit-attempt:"))).toHaveLength(0);
+});
+
+test("任务受理后保存失败，刷新从回执恢复关联且不再创建收费任务", async () => {
+    save.mockRejectedValueOnce(new Error("保存响应丢失"));
+    await expect(editDetailImage(config, source, "selected-output", "改标题", "submission-one")).rejects.toThrow("保存响应丢失");
+    let restored: EcommerceTypes.EcommerceProject | undefined;
+    await resumeDetailImages("edit-owner", (project) => {
+        restored = project;
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(ecommerce.projectPlan(restored!)?.images[0].taskId).toBe(task.id);
+    expect([...storage.keys()].some((key) => key.startsWith("detail-image-request:"))).toBe(false);
+});
+
+test("重新生成提交响应丢失，切账号不重放，切回后原编号恢复", async () => {
+    const input = { kind: "image" as const, ecommerceProjectId: source.project.id, prompt: "新的构图", model: "image", channelId: "edit-test" };
+    create.mockRejectedValueOnce(new Error("提交响应丢失"));
+    await expect(submitDetailImage(input, source.image, undefined, { prompt: input.prompt })).rejects.toThrow("提交响应丢失");
+    const originalId = create.mock.calls[0][0].clientSubmissionId;
+    expect(originalId).toBeTruthy();
+    setActiveUserScope("another-owner");
+    await resumeDetailImages("edit-owner", () => {
+        throw new Error("wrong account");
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    setActiveUserScope("edit-owner");
+    await resumeDetailImages("edit-owner", () => undefined);
+    expect(create.mock.calls.map(([request]) => request.clientSubmissionId)).toEqual([originalId, originalId]);
+    expect(save.mock.calls.at(-1)?.[2]?.images[0].taskId).toBe(task.id);
+});
+
+test("已有版本的在途重新生成在网络中断和恢复后仍用原编号", async () => {
+    const { prompt, copy, imageModel, ratio, resolution } = source.image;
+    const edit = { prompt, copy, imageModel, ratio, resolution };
+    const key = `detail-regenerate:${source.project.id}:${source.image.id}:user:edit-owner`;
+    storage.set(key, JSON.stringify({ signature: JSON.stringify([source.image.taskId, edit]), id: "pre-upgrade-id" }));
+    const random = spyOn(Math, "random").mockReturnValue(0);
+    create.mockRejectedValueOnce(new Error("断线"));
+    await expect(regenerateDetailImage(config, source, edit)).rejects.toThrow("断线");
+    expect(storage.has(key)).toBe(true);
+    random.mockReturnValue(0.95);
+    await expect(regenerateDetailImage(config, source, { ...edit, prompt: "不同要求" })).rejects.toThrow("上一张图片任务正在恢复");
+    await regenerateDetailImage(config, source, edit);
+    expect(create.mock.calls[0][0]).toEqual(create.mock.calls[1][0]);
+    expect(create.mock.calls.map(([input]) => input.clientSubmissionId)).toEqual(["pre-upgrade-id", "pre-upgrade-id"]);
+    expect(storage.has(key)).toBe(false);
+});
+
+test("读取旧回执期间换账号，不能从新账号发出原图生成", async () => {
+    const { prompt, copy, imageModel, ratio, resolution } = source.image;
+    spyOn(localforage, "getItem").mockImplementationOnce(async () => {
+        setActiveUserScope("other-owner");
+        return null;
+    });
+    await expect(regenerateDetailImage(config, source, { prompt, copy, imageModel, ratio, resolution })).rejects.toThrow("账号已切换");
+    expect(create).not.toHaveBeenCalled();
     expect(storage.size).toBe(0);
+});
+
+test("新回执首次写入失败时，重新生成、识别和批量执行都不出网", async () => {
+    const submit = mock(async () => task);
+    const start = spyOn(ecommerce, "startEcommercePackageExecution").mockResolvedValue(latest);
+    const draft = { ...ecommerce.emptyEcommerceDraft(), autoPackage: { slots: [] } };
+    const storageWrite = spyOn(localforage, "setItem").mockRejectedValue(new Error("存储空间不足"));
+    await expect(submitDetailImage({ kind: "image", ecommerceProjectId: latest.id, prompt: "构图", model: "image" }, source.image, undefined, {})).rejects.toThrow("存储空间不足");
+    await expect(deliverDetailRecognition("edit-owner", { id: "vision", source: draft, inputSignature: "input", settingsSignature: "settings" }, submit)).rejects.toThrow("存储空间不足");
+    await expect(sendDetailRequest("edit-owner", { id: "package", draft, prompt: "plan", inputSignature: "input", referenceImages: [], image: { kind: "image", model: "image", prompt: "image" } })).rejects.toThrow("存储空间不足");
+    expect(storageWrite).toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+});
+
+test("旧版参考详情回执只从原账号用原包接口及完整请求恢复", async () => {
+    const draft = { ...ecommerce.emptyEcommerceDraft(), autoPackage: { slots: [] } };
+    const input = { id: "old-package", draft, inputSignature: "signature", prompt: "原策划", referenceImages: [], image: { kind: "image" as const, model: "image", prompt: "image" } };
+    const key = "reference-detail-request:old-package:user:edit-owner";
+    storage.set(key, JSON.stringify(input));
+    const start = spyOn(ecommerce, "startEcommercePackageExecution").mockRejectedValueOnce(new Error("断线")).mockResolvedValue(latest);
+    const other = spyOn(ecommerce, "startEcommerceExecution");
+    setActiveUserScope("other");
+    await resumeDetailRequests("edit-owner", () => undefined);
+    expect(start).not.toHaveBeenCalled();
+    setActiveUserScope("edit-owner");
+    await expect(retryStoredDetailRequest("edit-owner", input.id, true)).rejects.toThrow("断线");
+    expect(storage.has(key)).toBe(true);
+    const saved = mock();
+    await resumeDetailRequests("edit-owner", saved);
+    expect(start.mock.calls.map(([body]) => body)).toEqual([input, input]);
+    expect(other).not.toHaveBeenCalled();
+    expect(saved).toHaveBeenCalledWith(latest);
+    expect(storage.has(key)).toBe(false);
+});
+
+test("工作台写盘失败不创建任务，响应丢失后恢复同一槽位，已获回执不再提交", async () => {
+    const batch: import("../../src/services/workbench-submission-recovery").LocalBatch = {
+        id: "wb-batch",
+        createdAt: task.createdAt,
+        prompt: "作品",
+        modelLabel: "model",
+        parameters: {},
+        plan: [1, 1],
+        states: ["created", "submitting"],
+        receipts: { 0: task },
+        submitting: true,
+        request: { kind: "video", route: "workbench", prompt: "作品", model: "model", parameters: {}, references: [], generationConfig: {} },
+    };
+    const remote = mock(async (_request: typeof batch.request, _plan: number[], index: number, id: string, submissionId: string) => {
+        expect(JSON.parse(storage.get(`workbench-submission:${id}:user:edit-owner`)!).request).toEqual(batch.request);
+        expect(submissionId).toBe(`${id}:${index}`);
+        return task;
+    });
+    spyOn(localforage, "setItem").mockRejectedValueOnce(new Error("只读磁盘"));
+    await expect(submitWorkbenchBatchSlot("edit-owner", batch, 1, remote)).rejects.toThrow("只读磁盘");
+    expect(remote).not.toHaveBeenCalled();
+    remote.mockRejectedValueOnce(new Error("响应丢失"));
+    await expect(submitWorkbenchBatchSlot("edit-owner", batch, 1, remote)).rejects.toThrow("响应丢失");
+    setActiveUserScope("other");
+    expect(await loadWorkbenchBatches("edit-owner", "video")).toEqual([]);
+    setActiveUserScope("edit-owner");
+    const [restored] = await loadWorkbenchBatches("edit-owner", "video");
+    expect(restored.states).toEqual(["created", "failed"]);
+    await submitWorkbenchBatchSlot("edit-owner", restored, 0, remote);
+    await submitWorkbenchBatchSlot("edit-owner", restored, 1, remote);
+    expect(remote.mock.calls.map((args) => args[4])).toEqual(["wb-batch:1", "wb-batch:1"]);
 });

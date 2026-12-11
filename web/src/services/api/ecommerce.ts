@@ -1,11 +1,20 @@
 import { hasSkillLibraryAccess } from "@/lib/skill-access";
+import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { ApiError, http } from "@/services/api/request";
+import type { CreateWorkbenchTaskInput } from "./workbench";
+import type { CreateTaskInput } from "./task-center";
 
 export type EcommerceReferenceRole = "primary" | "detail" | "sku" | "style" | "logo" | "package" | "competitor" | "model";
 export type EcommerceReference = { resourceId: string; role: EcommerceReferenceRole; name?: string; catalogId?: string; width?: number; height?: number };
-export type EcommerceReferenceMode = "product" | "style" | "detail";
+export type EcommerceReferenceMode = "product" | "style" | "detail" | "layout";
 export type EcommerceLayoutObservation = { resourceId: string; layout: string; visual: string };
 export type EcommerceReferenceScreen = {
+    textLayerVersion?: number;
+    textRegions?: { id: string; sourceText: string; confidence: number; polygon: [number, number][] }[];
+    topPixel?: number;
+    bottomPixel?: number;
+    width?: number;
+    height?: number;
     sourceResourceId: string;
     screenIndex: number;
     top: number;
@@ -36,8 +45,8 @@ export const defaultEcommerceCreativeOptions: EcommerceCreativeOptions = {
     layoutStyle: "auto",
 };
 export type EcommercePackageProduct = Pick<EcommerceDraft, "productName" | "category" | "brand" | "materials" | "specifications" | "packaging" | "audience" | "scene" | "claims"> & { style: string };
-export type EcommercePackageSlot = { kind: "main" | "detail"; ratio: string; title?: string; description?: string };
-export type EcommercePackageRecognition = { product: EcommercePackageProduct; outline: { title: string; description: string }[] };
+export type EcommercePackageSlot = { kind: "main" | "detail"; ratio: string; title?: string; description?: string; referenceScreen?: EcommerceReferenceScreen };
+export type EcommercePackageRecognition = { product: EcommercePackageProduct; outline: { title: string; description: string; ratio?: string; referenceScreen?: EcommerceReferenceScreen }[]; referenceSummary?: string };
 
 export type EcommerceDraft = {
     productName: string;
@@ -61,6 +70,7 @@ export type EcommerceDraft = {
     count: number;
     /** 详情长图按实际屏数生成时为 0，自定义时为所选张数。 */
     detailScreenCount?: number;
+    detailCreationMode?: "reference" | "free";
     language: string;
     noText: boolean;
     agentModel: string;
@@ -79,7 +89,7 @@ export type EcommerceDraft = {
     layoutReferences?: EcommerceReference[];
     skus: EcommerceSku[];
     typeOptions?: Record<string, string>;
-    autoPackage?: { slots: EcommercePackageSlot[] };
+    autoPackage?: { slots: EcommercePackageSlot[]; referenceTaskId?: string; referenceSummary?: string; referenceAnalysisVersion?: number };
     creativeOptions?: EcommerceCreativeOptions;
     cloneOptions?: { copyMode: string; ratioMode: string };
     referenceMode?: EcommerceReferenceMode;
@@ -89,6 +99,9 @@ export type EcommerceDraft = {
     layoutReferenceId?: string;
     execution?: {
         id: string;
+        kind?: "shop-edit" | "tryon";
+        clientState?: unknown;
+        jobs?: Array<{ key: string; taskId?: string; request: CreateWorkbenchTaskInput; dependsOn?: string; anchorAt?: "first" | "last" }>;
         status: "queued" | "running" | "awaiting_confirmation" | "failed" | "completed" | "partial_success";
         stage?: string;
         startedAt?: string;
@@ -124,6 +137,10 @@ export type EcommercePlanImage = {
     resourceId?: string;
     deliveryStatus?: "pending" | "delivered";
     referenceScreen?: EcommerceReferenceScreen;
+    referenceCopy?: { id: string; text: string; role: "copy" | "product-mark" | "measurement" | "decoration" }[];
+    sceneAdaptation?: string;
+    productView?: EcommerceReferenceScreen["productView"];
+    bottomJoin?: string;
     layoutReferenceId?: string;
     sourceDraft?: EcommerceDraft;
     /** Set only on images read from an archived round; edits must patch that round. */
@@ -262,7 +279,7 @@ export function normalizeEcommerceReferenceGroups(draft: EcommerceDraft): Ecomme
     const references = Array.isArray(draft.references) ? draft.references : [];
     const isLayout = (reference: EcommerceReference) => reference.role === "style" || reference.role === "competitor";
     const layoutReferences = Array.isArray(draft.layoutReferences) ? draft.layoutReferences : references.filter(isLayout);
-    return { ...draft, skillIds: draft.skillIds || [], references: references.filter((reference) => !isLayout(reference)), layoutReferences: layoutReferences.filter(isLayout) };
+    return { ...draft, skillIds: hasSkillLibraryAccess() ? draft.skillIds : [], references: references.filter((reference) => !isLayout(reference)), layoutReferences: layoutReferences.filter(isLayout) };
 }
 
 export function projectDraft(project: EcommerceProject): EcommerceDraft {
@@ -280,6 +297,20 @@ export function projectPlan(project: EcommerceProject): EcommercePlan | null {
     } catch {
         return null;
     }
+}
+export type EcommerceBatchExecutionRequest = {
+    id: string;
+    kind: "shop-edit" | "tryon";
+    title: string;
+    clientState: unknown;
+    planning?: CreateTaskInput;
+    jobs: Array<{ key: string; request: CreateWorkbenchTaskInput; dependsOn?: string; anchorAt?: "first" | "last" }>;
+};
+export function startEcommerceBatchExecution(input: EcommerceBatchExecutionRequest) {
+    return http.post<EcommerceProject>("/ecommerce/executions/batch", input);
+}
+export function startEcommerceExecution(input: EcommerceExecutionRequest) {
+    return http.post<EcommerceProject>("/ecommerce/executions", input);
 }
 export async function startEcommercePackageExecution(input: EcommerceExecutionRequest) {
     try {
@@ -300,8 +331,19 @@ export function retryEcommerceExecution(projectId: string, taskId?: string) {
     return http.post<EcommerceProject>(`/ecommerce/projects/${encodeURIComponent(projectId)}/execution/retry`, {}, { params: { taskId } });
 }
 
-export function listEcommerceProjects() {
-    return http.get<{ projects: EcommerceProject[] }>("/ecommerce/projects").then(({ projects }) => projects || []);
+export async function listEcommerceProjects() {
+    const projects = new Map<string, EcommerceProject>();
+    const session = captureUserSession();
+    for (let page = 1; ; page++) {
+        const result = await listEcommerceProjectPage(page, 100);
+        assertCurrentUserSession(session);
+        for (const project of result.projects) {
+            const previous = projects.get(project.id);
+            if (!previous || project.revision >= previous.revision) projects.set(project.id, project);
+        }
+        if (result.projects.length < 100 || page * 100 >= result.total) break;
+    }
+    return [...projects.values()];
 }
 export function listEcommerceProjectPage(page: number, pageSize: 20 | 50 | 100) {
     return http.get<{ projects: EcommerceProject[]; total: number; page: number; pageSize: number }>(`/ecommerce/projects?page=${page}&pageSize=${pageSize}`);
@@ -316,11 +358,14 @@ export function getEcommerceProject(id: string, options?: { history?: "active" }
     const suffix = options?.history ? `?history=${encodeURIComponent(options.history)}` : "";
     return http.get<EcommerceProject>(`/ecommerce/projects/${encodeURIComponent(id)}${suffix}`);
 }
+export function deleteEcommerceBatch(project: EcommerceProject) {
+    return http.deleteWithBody<{ project: EcommerceProject; assetIds: string[] }>(`/ecommerce/projects/${encodeURIComponent(project.id)}/current-batch`, { revision: project.revision });
+}
 export function saveEcommerceProject(project: EcommerceProject, draft: EcommerceDraft, plan: EcommercePlan | null, options?: EcommerceSaveOptions) {
     return http.put<EcommerceProject>(`/ecommerce/projects/${encodeURIComponent(project.id)}`, {
         revision: project.revision,
         name: draft.productName || project.name,
-        draft: { ...draft, skillIds: draft.skillIds || [] },
+        draft: { ...draft, skillIds: hasSkillLibraryAccess() ? draft.skillIds : [] },
         // Round-mode saves never upload archived rounds. The active plan is the
         // only plan the server stores on the project row.
         ...(plan ? { plan: options?.historyMode === "rounds" ? { ...plan, previousImages: undefined } : plan } : {}),

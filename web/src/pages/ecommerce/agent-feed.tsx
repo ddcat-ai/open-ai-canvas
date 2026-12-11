@@ -1,6 +1,8 @@
 import { Button, Popover } from "antd";
 import { Check, Images, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { currentLocale } from "@/i18n";
 import { parseBackendGenerationResult } from "@/services/api/generation-task";
 import { resolveResourceVariantUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -10,6 +12,7 @@ import { imageTypes, labelOf } from "./catalog";
 import { SingleImageEditor } from "./result-gallery";
 import { commerceCopyHasDirections } from "./consumer-copy";
 import { commerceCanvasImages } from "./continuation";
+import { ecommerceText } from "./display-text";
 import { writeCommerceImageTransfer } from "./image-transfer";
 
 function imageSource(task?: GenerationTask) {
@@ -47,6 +50,7 @@ export function EcommerceAgentFeed({
     onRetry: (image: EcommercePlanImage) => void;
     onFocus: (id: string) => void;
 }) {
+    const { t } = useTranslation();
     const [editing, setEditing] = useState<string>();
     const [expanded, setExpanded] = useState<string>();
     const complete = plan?.images.filter((image) => image.taskId && imageSource(tasks[image.taskId])).length || 0;
@@ -57,33 +61,33 @@ export function EcommerceAgentFeed({
         <div className="commerce-agent-feed">
             {direction ? (
                 <div className="commerce-direction-choice">
-                    <small>已选择创意方向</small>
+                    <small>{t("ecommerce.agentFeed.chosenDirection")}</small>
                     <strong>{direction.name}</strong>
                     <span>{direction.summary.split(" 知识约束：{")[0]}</span>
                 </div>
             ) : null}
             {plan && active ? (
-                <section className="commerce-generation-message" role="status" aria-label="图片生成进度">
+                <section className="commerce-generation-message" role="status" aria-label={t("ecommerce.agentFeed.progressLabel")}>
                     <header>
                         <span className="commerce-generation-glyph">
                             <Sparkles size={17} />
                         </span>
-                        <strong>AI 生成中</strong>
+                        <strong>{t("ecommerce.agentFeed.generating")}</strong>
                         <span>
                             {complete} / {total}
                         </span>
                     </header>
                     <div className="commerce-generation-visual">
                         <span className="commerce-yoru-glow" />
-                        <Sparkles size={34} aria-label="正在创作" />
+                        <Sparkles size={34} aria-label={t("ecommerce.agentFeed.creating")} />
                         <span className="commerce-generation-particles" aria-hidden="true" />
                     </div>
-                    <div className="commerce-generation-track" aria-label={`已完成 ${complete} 张，共 ${total} 张`}>
+                    <div className="commerce-generation-track" aria-label={t("ecommerce.agentFeed.progressTrack", { complete, total })}>
                         <span style={{ width: `${total ? (complete / total) * 100 : 0}%` }} />
                     </div>
                     <p>
                         <LoaderCircle size={14} className="commerce-planning-spin" />
-                        小夜正在创作，完成的图片会依次出现在这里和画布上
+                        {t("ecommerce.agentFeed.progressHint")}
                     </p>
                 </section>
             ) : null}
@@ -103,32 +107,32 @@ export function EcommerceAgentFeed({
                                 <span className="commerce-generation-glyph">
                                     <Images size={16} />
                                 </span>
-                                <strong>第 {index + 1} 张未完成</strong>
+                                <strong>{t("ecommerce.agentFeed.failedTitle", { index: index + 1 })}</strong>
                             </header>
-                            <p>{task.error || "任务未能完成，可重试这张图片。"}</p>
+                            <p>{task.error || t("ecommerce.agentFeed.failedDetail")}</p>
                             <Button size="small" onClick={() => onRetry(image)}>
-                                {task.canRecoverMedia ? "重新保存（不扣费）" : "重试这张图片"}
+                                {task.canRecoverMedia ? t("ecommerce.agentFeed.recover") : t("ecommerce.agentFeed.retry")}
                             </Button>
                         </section>
                     );
                 if (!src) return null;
                 return (
-                    <section className="commerce-generated-card" key={`${image.id}:${image.taskId}`} aria-label={`第 ${index + 1} 张生成结果`}>
+                    <section className="commerce-generated-card" key={`${image.id}:${image.taskId}`} aria-label={t("ecommerce.agentFeed.resultLabel", { index: index + 1 })}>
                         <header>
                             <span className="commerce-generation-glyph">
                                 <Check size={16} />
                             </span>
-                            <strong>生成图片</strong>
+                            <strong>{t("ecommerce.agentFeed.generated")}</strong>
                             <small>
                                 {String(index + 1).padStart(2, "0")} / {String(total).padStart(2, "0")}
                             </small>
                         </header>
                         <p>
-                            {labelOf(imageTypes, image.imageType)}
+                            {ecommerceText(labelOf(imageTypes, image.imageType))}
                             <span> · {image.ratio}</span>
                         </p>
-                        <button type="button" className="commerce-generated-preview" onClick={() => onFocus(image.id)} aria-label={`在画布中选择第 ${index + 1} 张图片`}>
-                            <img src={src} alt={`第 ${index + 1} 张商品图片`} draggable onDragStart={(event) => writeCommerceImageTransfer(event.dataTransfer, { resourceId, name: `第 ${index + 1} 张生成结果`, url: src })} />
+                        <button type="button" className="commerce-generated-preview" onClick={() => onFocus(image.id)} aria-label={t("ecommerce.agentFeed.focusLabel", { index: index + 1 })}>
+                            <img src={src} alt={t("ecommerce.agentFeed.imageAlt", { index: index + 1 })} draggable onDragStart={(event) => writeCommerceImageTransfer(event.dataTransfer, { resourceId, name: `第 ${index + 1} 张生成结果`, url: src })} />
                         </button>
                         <footer>
                             <Popover
@@ -140,21 +144,22 @@ export function EcommerceAgentFeed({
                                 content={<SingleImageEditor key={`${image.id}:${image.taskId}`} config={config} draft={image.sourceDraft || draft} image={image} imageModels={imageModels} onClose={() => setEditing(undefined)} onGenerate={onRegenerate} />}
                             >
                                 <Button size="small" icon={<RotateCcw size={14} />} onClick={() => setEditing(image.id)}>
-                                    重新生成{imageCost == null ? "" : `（约 ${imageCost.toLocaleString("zh-CN", { maximumFractionDigits: 3 })} 积分）`}
+                                    {t("ecommerce.agentFeed.regenerate")}
+                                    {imageCost == null ? "" : t("ecommerce.agentFeed.regenerateCost", { amount: imageCost.toLocaleString(currentLocale(), { maximumFractionDigits: 3 }) })}
                                 </Button>
                             </Popover>
                             <Button size="small" icon={<Images size={14} />} onClick={() => setExpanded((id) => (id === image.id ? undefined : image.id))} aria-expanded={expanded === image.id}>
-                                查看文案
+                                {t("ecommerce.agentFeed.viewCopy")}
                             </Button>
                         </footer>
                         {expanded === image.id ? (
                             <div className="commerce-generated-plan">
-                                <strong>性能 / 体验策划</strong>
-                                <p>{image.performanceAngle || "围绕可见结构与实际使用动作组织体验表达；具体性能参数待核验"}</p>
-                                <strong>信息组件</strong>
-                                <p>{image.informationComponent || "按本页内容安排标题、细节放大窗或场景注释，保持移动端可读"}</p>
-                                <strong>画面文案</strong>
-                                <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{!image.copy || commerceCopyHasDirections(image.copy) ? "在重新生成中描述你希望呈现的文字。" : image.copy}</p>
+                                <strong>{t("ecommerce.agentFeed.performance")}</strong>
+                                <p>{image.performanceAngle || t("ecommerce.agentFeed.performanceFallback")}</p>
+                                <strong>{t("ecommerce.agentFeed.information")}</strong>
+                                <p>{image.informationComponent || t("ecommerce.agentFeed.informationFallback")}</p>
+                                <strong>{t("ecommerce.agentFeed.copy")}</strong>
+                                <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{!image.copy || commerceCopyHasDirections(image.copy) ? t("ecommerce.agentFeed.copyFallback") : image.copy}</p>
                             </div>
                         ) : null}
                     </section>

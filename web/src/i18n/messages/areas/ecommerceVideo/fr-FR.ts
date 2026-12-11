@@ -18,6 +18,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         preciseProduct: { label: "Produit précis", hint: "Importez des images du produit" },
         precisePerson: { label: "Personne précise" },
         combination: { label: "Combiné", hint: "Importez tout ce que vous voulez remplacer ensemble (au moins un type)" },
+        dance: { label: "Reproduction de danse", hint: "Importez une image en pied du personnage qui danse", slot: "Image du personnage" },
         voice: "Voix de référence",
     },
     notes: {
@@ -50,6 +51,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
     },
     features: {
         replace: { title: "Remplacement mannequin / produit", description: "Analysez un lien de vidéo courte et recréez-la avec vos images." },
+        dance: { description: "Reprenez les mouvements et la musique de la vidéo de référence pour faire danser votre personnage." },
     },
     sharePlatforms: "Douyin / Xiaohongshu / Kuaishou / WeChat Channels",
     studio: {
@@ -60,8 +62,19 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         composerLabel: "Panneau de création de vidéo produit",
     },
     results: {
+        segments: {
+            stitch: "Assemblage auto",
+            stitchWaiting: "L’assemblage démarre quand tous les segments sont prêts",
+            number: "Segment {{number}}",
+            ready: "Prêt à lire",
+            generating: "Génération en cours",
+            waiting: "En attente de génération",
+            composing: "Assemblage en cours",
+            failed: "Génération incomplète",
+            final: "Vidéo finale",
+        },
         kind: {
-            hot: "Reproduction vidéo",
+            hot: "Reproduction virale",
             model: "Remplacement du mannequin",
             clothing: "Remplacement des vêtements",
             face: "Remplacement du visage",
@@ -75,6 +88,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         today: "Aujourd'hui {{time}}",
         untitled: "Vidéo produit",
         referenceVideo: "Vidéo de référence",
+        play: "Lire",
         failed: "Échec du traitement",
         analysisFailed: "Échec de l’analyse",
         videoGenerationFailed: "Échec de la génération vidéo",

@@ -84,24 +84,26 @@ export function normalizeCreativeOptions(draft: Pick<EcommerceDraft, "creativeOp
     return result;
 }
 
-export function commerceAllowsText(draft: Pick<EcommerceDraft, "noText" | "creativeOptions" | "imageType" | "cloneOptions"> & Partial<Pick<EcommerceDraft, "platform" | "typeOptions">>, imageType = draft.imageType): boolean {
-    return (
-        !draft.noText &&
-        normalizeCreativeOptions(draft).textMode !== "none" &&
-        draft.cloneOptions?.copyMode !== "none" &&
-        !["white", "three-view"].includes(imageType) &&
-        // Amazon-style listing main images must be pure white without any text.
-        !commercePlatformListingMain(draft.platform || "", imageType, draft.typeOptions?.purpose) &&
-        !commercePlatformNoText(draft.platform || "", imageType, draft.typeOptions?.purpose)
-    );
+type CreativeTextDraft = Pick<EcommerceDraft, "noText" | "creativeOptions" | "imageType" | "cloneOptions"> & Partial<Pick<EcommerceDraft, "platform" | "typeOptions">>;
+
+export function commerceTextConstraint(draft: CreativeTextDraft, imageType = draft.imageType): "type" | "reference" | "platform" | undefined {
+    if (["white", "three-view"].includes(draft.imageType) || ["white", "three-view"].includes(imageType)) return "type";
+    if (draft.cloneOptions?.copyMode === "none") return "reference";
+    if (commercePlatformListingMain(draft.platform || "", imageType, draft.typeOptions?.purpose) || commercePlatformNoText(draft.platform || "", imageType, draft.typeOptions?.purpose)) return "platform";
 }
+
+export function commerceAllowsText(draft: CreativeTextDraft, imageType = draft.imageType): boolean {
+    return !draft.noText && normalizeCreativeOptions(draft).textMode !== "none" && !commerceTextConstraint(draft, imageType);
+}
+
+export const commerceTextOnlyCreativeFields: ReadonlySet<keyof EcommerceCreativeOptions> = new Set(["copyTone", "fontStyle", "informationDensity"]);
 
 /** Compact form for image models: only the chosen instructions, no planning meta rules. */
 export function commerceCreativeBrief(draft: EcommerceDraft): string {
     const selected = normalizeCreativeOptions(draft);
     const allowsText = commerceAllowsText(draft);
     return creativeControlFields
-        .filter((field) => allowsText || !["textMode", "copyTone"].includes(field.key))
+        .filter((field) => allowsText || (field.key !== "textMode" && !commerceTextOnlyCreativeFields.has(field.key)))
         .map((field) => {
             const option = field.options.find((entry) => entry.value === selected[field.key])!;
             return `- ${field.label} · ${option.label}：${option.instruction}`;
@@ -110,16 +112,12 @@ export function commerceCreativeBrief(draft: EcommerceDraft): string {
 }
 
 export function commerceCreativeDirection(draft: EcommerceDraft): string {
-    const selected = normalizeCreativeOptions(draft);
     return [
-        `用户创作参数（必须逐项落实到文案、视觉策略和每张提示词）：${JSON.stringify(selected)}`,
-        ...creativeControlFields.map((field) => {
-            const option = field.options.find((entry) => entry.value === selected[field.key])!;
-            return `${field.label} · ${option.label}：${option.instruction}`;
-        }),
+        "用户创作参数（必须落实到整套视觉策略、适用页面的文案及每张图片的提示词）：",
+        commerceCreativeBrief(draft),
         commerceAllowsText(draft)
-            ? "先确定文案内容和层次，再安排文字区域与商品画面；文案模式控制内容量，信息密度控制布局疏密，二者通过分块与留白共同落实。"
-            : "本张的纯图规则优先于所有文案偏好：copy 必须为空，不新增任何排版文字；字体和文案风格保留为设置但本张不执行。",
+            ? "先确定文案内容和层次，再安排文字区域与商品画面。每张允许文字的图片必须填写可直接上图的 copy，并在本张 prompt 写清具体字形、信息密度、背景配色和排版，避免出图时遗漏。"
+            : "本轮纯图规则优先：copy 必须为空，不新增任何排版文字，仅保留商品真实 Logo 和包装原文。色彩节奏和排版方向只应用于画面陈列。",
         "以上用户明确选项优先于默认美术建议与 Skills 中的风格建议；白底、三视图、SKU等创作类型的硬性规则仍优先。colorRhythm 控制系列变化方式，统一视觉系统不等于所有页面背景色完全相同。",
     ].join("\n");
 }

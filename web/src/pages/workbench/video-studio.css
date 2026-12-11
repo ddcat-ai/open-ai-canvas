@@ -1,0 +1,155 @@
+/* 创作模式视频工作台：沿用工作台控件，仅在本页建立蓝色表面与交互层级。
+   明暗由现有 product-accent-blue / user-* token 提供，图片和电商工作台不受影响。 */
+.wb-shell.is-video-studio {
+    --vs-blue: var(--product-accent-blue);
+    grid-template-columns: minmax(360px, 400px) minmax(0, 1fr);
+}
+
+.is-video-studio .wb-composer {
+    --wb-panel: color-mix(in srgb, var(--vs-blue) 10%, var(--user-surface));
+    --wb-muted: color-mix(in srgb, var(--vs-blue) 12%, var(--user-surface-muted));
+    --wb-hover: color-mix(in srgb, var(--vs-blue) 17%, var(--user-surface-hover));
+    --wb-line: color-mix(in srgb, var(--vs-blue) 16%, var(--user-border));
+    --wb-selected-bg: color-mix(in srgb, var(--vs-blue) 15%, var(--user-surface));
+    --wb-selected-fg: var(--vs-blue);
+    --wb-selected-line: color-mix(in srgb, var(--vs-blue) 48%, transparent);
+    background: var(--wb-panel);
+}
+
+.is-video-studio .wb-composer-head {
+    padding: var(--space-5) var(--space-4);
+    border-bottom: 1px solid var(--wb-line);
+}
+
+.vs-heading {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--space-3);
+}
+
+.vs-heading-icon {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: var(--space-10);
+    height: var(--space-10);
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--vs-blue) 16%, var(--wb-panel));
+    color: var(--vs-blue);
+}
+
+.vs-heading-icon svg {
+    width: var(--space-5);
+    height: var(--space-5);
+    stroke-width: 1.75;
+}
+
+.vs-heading-copy {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.vs-heading-copy h1 {
+    margin: 0;
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    line-height: var(--lh-heading);
+}
+
+.vs-heading-copy p {
+    margin: 0;
+    color: var(--wb-ink-2);
+    font-size: var(--fs-caption);
+}
+
+.is-video-studio .wb-section {
+    gap: var(--space-3);
+    padding-block: var(--space-5);
+}
+
+.is-video-studio .wb-section-title {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+}
+
+.is-video-studio .wb-section-title h3 {
+    transition: color var(--wb-motion);
+}
+
+.is-video-studio .wb-section:focus-within .wb-section-title h3 {
+    color: var(--vs-blue);
+}
+
+.is-video-studio .wb-scene-glyph[data-tone="free"] {
+    --wb-tone: var(--vs-blue);
+}
+
+.is-video-studio .wb-scene-current-copy strong,
+.is-video-studio .wb-scene-current-switch,
+.is-video-studio .wb-drop-copy strong {
+    transition: color var(--wb-motion);
+}
+
+.is-video-studio .wb-scene-current:is(:hover, :focus-visible) .wb-scene-current-copy strong,
+.is-video-studio .wb-scene-current:is(:hover, :focus-visible) .wb-scene-current-switch,
+.is-video-studio .wb-drop:is(:hover, :focus-visible) .wb-drop-copy strong {
+    color: var(--vs-blue);
+}
+
+.is-video-studio .wb-prompt {
+    transition:
+        background-color var(--wb-motion),
+        box-shadow var(--wb-motion);
+}
+
+.is-video-studio .wb-prompt:focus-within {
+    box-shadow: inset 0 0 0 1px var(--wb-selected-line);
+}
+
+.is-video-studio .wb-chip {
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: var(--space-1);
+    transition:
+        background-color var(--wb-motion),
+        color var(--wb-motion),
+        text-decoration-color var(--wb-motion);
+}
+
+.is-video-studio .wb-chip:is(:hover, :focus-visible) {
+    color: var(--vs-blue);
+    text-decoration-color: color-mix(in srgb, var(--vs-blue) 50%, transparent);
+}
+
+.is-video-studio .wb-footer {
+    background: var(--wb-panel);
+    border-top-color: var(--wb-line);
+}
+
+@media (max-width: 1180px) {
+    .wb-shell.is-video-studio {
+        grid-template-columns: 340px minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 1023px) {
+    .wb-shell.is-video-studio {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .is-video-studio .wb-composer-head {
+        padding-block: var(--space-3);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .is-video-studio .wb-section-title h3,
+    .is-video-studio .wb-scene-current-copy strong,
+    .is-video-studio .wb-scene-current-switch,
+    .is-video-studio .wb-drop-copy strong,
+    .is-video-studio .wb-prompt,
+    .is-video-studio .wb-chip {
+        transition: none;
+    }
+}

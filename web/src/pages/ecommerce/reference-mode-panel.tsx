@@ -1,3 +1,4 @@
+import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { Select } from "antd";
 import { Images, LoaderCircle, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,8 +12,8 @@ const modeOptions: Array<{ value: EcommerceReferenceMode; label: string; descrip
     { value: "style", label: "参考风格与排版", description: "借鉴下方图片的色彩、构图与排版，用上方自己的商品和已核实资料重新策划。" },
     { value: "detail", label: "长图详情页逐屏参考", description: "按上传顺序识别每张长图中每一屏的内容、排版与画面，逐屏策划生成。" },
 ];
-const uploadLabels: Record<EcommerceReferenceMode, string> = { product: "商品图", style: "风格与排版参考图", detail: "逐屏参考长图" };
-const fallbackNames: Record<EcommerceReferenceMode, string> = { product: "商品参考图", style: "风格参考图", detail: "详情长图" };
+const uploadLabels: Record<EcommerceReferenceMode, string> = { product: "商品图", style: "风格与排版参考图", detail: "逐屏参考长图", layout: "参考图" };
+const fallbackNames: Record<EcommerceReferenceMode, string> = { product: "商品参考图", style: "风格参考图", detail: "详情长图", layout: "版式参考图" };
 
 function referenceName(reference: EcommerceReference, mode: EcommerceReferenceMode, index?: number) {
     const name = reference.name?.trim() || "";
@@ -64,7 +65,7 @@ export function ReferenceModePanel({
     const lastUpload = useRef<{ source: CommerceImageTransfer; mode: EcommerceReferenceMode } | undefined>(undefined);
     const [pending, setPending] = useState(false);
     const [batchProgress, setBatchProgress] = useState("");
-    const [dragging, setDragging] = useState(false);
+    const [dragging, setDragging] = useNativeDropState(() => { depth.current = 0; });
     const [error, setError] = useState("");
     const helpId = useId();
     const busy = uploading || pending;

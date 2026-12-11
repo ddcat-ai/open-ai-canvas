@@ -3,6 +3,7 @@ import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
 export const statusLabel: Record<TaskStatus, string> = {
     queued: "排队中",
     running: "生成中",
+    reconciling: "正在确认生成结果",
     succeeded: "已完成",
     failed: "失败",
     cancelled: "已取消",

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { resumeDetailRequests } from "./detail-outbox";
+import { resumeDetailImages } from "./detail-image-recovery";
 import { useDetailRuns } from "./detail-runs";
 
 // This component reconciles unacknowledged requests only. Analysis and image
@@ -14,6 +15,9 @@ export function DetailRunners({ scope }: { scope: string }) {
             running = true;
             try {
                 await resumeDetailRequests(scope, (project) => {
+                    if (active) useDetailRuns.getState().save("", project);
+                });
+                await resumeDetailImages(scope, (project) => {
                     if (active) useDetailRuns.getState().save("", project);
                 });
             } finally {

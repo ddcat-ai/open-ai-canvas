@@ -7,18 +7,20 @@ import { CreditStar } from "@/components/ui/credit-star";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { createClientUUID } from "@/lib/client-id";
 import { generationErrorMessage } from "@/lib/generation-error";
+import { useCommerceDisplayConfig } from "@/pages/ecommerce/admin-models";
 import { formatCommerceCredits } from "@/pages/ecommerce/catalog";
 import { exportEcommerceLongImage, startEcommerceDownload, type EcommerceExportItem } from "@/pages/ecommerce/export";
 import { outputResourceId } from "@/pages/ecommerce/tryon/tryon-runtime";
 import { detectEcommerceImageText, type EcommerceImageTextDetection } from "@/services/api/ecommerce-text";
 import { type EcommerceProject, type EcommercePlanImage } from "@/services/api/ecommerce";
-import { resourceFileUrl, resourceStorageKey, resourceVariantUrl } from "@/services/api/resources";
+import { resourceStorageKey, resourceVariantUrl } from "@/services/api/resources";
 import { subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { modelDisplayName } from "@/stores/config-model-options";
 import { completeDetailEditAttempt, editDetailImage, findDetailPlanImage } from "./detail-regenerate";
 import { detailTextBoxStyle, detailTextEditInstruction } from "./detail-text-layout";
 import { DetailJoinPreview } from "./detail-join-preview";
+import { DetailPreviewImage } from "./detail-preview-image";
 import { useImageQuote } from "./shop-edits";
 import "./shop-detail-workbench.css";
 
@@ -28,7 +30,7 @@ const emptyEdit = (): EditDraft => ({ instruction: "", values: {} });
 
 export function ShopDetailWorkbench({ initialImages, initialKey, onClose, onSubmitted }: { initialImages: DetailWorkbenchImage[]; initialKey: string; onClose: () => void; onSubmitted: () => void }) {
     const { message } = App.useApp();
-    const config = useEffectiveConfig();
+    const config = useCommerceDisplayConfig(useEffectiveConfig());
     const [images, setImages] = useState(initialImages);
     const [selectedKey, setSelectedKey] = useState(initialKey);
     const [mode, setMode] = useState<"image" | "text">("image");
@@ -185,7 +187,7 @@ export function ShopDetailWorkbench({ initialImages, initialKey, onClose, onSubm
     const longDownload = async () => {
         setExporting(true);
         try {
-            await exportEcommerceLongImage(selected.project.name || "详情图", exportItems(), true);
+            await exportEcommerceLongImage(selected.project.name || "详情图", exportItems());
         } catch (cause) {
             message.error(cause instanceof Error ? cause.message : "长图下载失败");
         } finally {
@@ -229,7 +231,7 @@ export function ShopDetailWorkbench({ initialImages, initialKey, onClose, onSubm
                     <nav className="sdwb-rail" aria-label="本套生成图片" data-canvas-wheel-scroll>
                         {images.map((image, index) => (
                             <button key={image.key} type="button" aria-label={`选择第 ${index + 1} 张`} aria-pressed={selected.key === image.key} onClick={() => select(image.key)}>
-                                <img src={resourceVariantUrl(image.resourceId, "thumbnail")} alt={image.plan?.theme || `详情 ${index + 1}`} />
+                                <DetailPreviewImage key={image.resourceId} resourceId={image.resourceId} width={3} height={4} alt={image.plan?.theme || `详情 ${index + 1}`} />
                                 <span>{String(index + 1).padStart(2, "0")}</span>
                                 {pending[image.key] && !["succeeded", "failed", "cancelled"].includes(pending[image.key].status) ? <i aria-label="正在生成" /> : null}
                             </button>
@@ -249,7 +251,15 @@ export function ShopDetailWorkbench({ initialImages, initialKey, onClose, onSubm
                                         data-selected={selected.key === image.key || undefined}
                                         onClick={() => select(image.key, false)}
                                     >
-                                        <img src={resourceFileUrl(image.resourceId)} alt={image.plan?.theme || `详情 ${index + 1}`} draggable={false} />
+                                        <DetailPreviewImage
+                                            key={image.resourceId}
+                                            resourceId={image.resourceId}
+                                            variant="thumbnail"
+                                            width={Number(image.plan?.ratio?.split(":")[0]) || 3}
+                                            height={Number(image.plan?.ratio?.split(":")[1]) || 4}
+                                            alt={image.plan?.theme || `详情 ${index + 1}`}
+                                            draggable={false}
+                                        />
                                         {index > 0 && (image.plan?.imageType ?? "detail") === "detail" && (images[index - 1].plan?.imageType ?? "detail") === "detail" && <DetailJoinPreview above={images[index - 1].resourceId} below={image.resourceId} />}
                                         {mode === "text" &&
                                             showBoxes &&
@@ -389,7 +399,7 @@ export function ShopDetailWorkbench({ initialImages, initialKey, onClose, onSubm
                     </aside>
                 </div>
             </div>
-            {preview ? <CanvasImagePreview storageKey={resourceStorageKey(selected.resourceId)} alt={selected.plan?.theme || "详情图"} onClose={() => setPreview(false)} /> : null}
+            {preview ? <CanvasImagePreview storageKey={resourceStorageKey(selected.resourceId)} previewSrc={resourceVariantUrl(selected.resourceId, "thumbnail")} alt={selected.plan?.theme || "详情图"} onClose={() => setPreview(false)} /> : null}
         </AppModal>
     );
 }

@@ -1027,6 +1027,16 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     border-radius: 7px;
     box-shadow: 0 10px 28px rgb(0 0 0 / 22%);
 }
+.commerce-canvas-layer > video {
+    display: block;
+    width: min(320px, 42vw);
+    max-width: 320px;
+    max-height: 240px;
+    object-fit: contain;
+    border-radius: 7px;
+    background: var(--user-surface-muted);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 22%);
+}
 .commerce-canvas-layer.is-selected {
     outline: 2px solid var(--user-accent);
     outline-offset: 4px;

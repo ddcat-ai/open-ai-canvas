@@ -1,6 +1,19 @@
 /** 电商 Agent「商品图片 · 批量换装」：可切换的换装功能、上传位与各功能的可选项。界面文字与提示词同为中文。 */
 
-export type TryOnFunction = "outfit" | "fine-outfit" | "model-views" | "multi-model" | "multi-outfit" | "pose" | "face-swap" | "smart-face" | "smart-head" | "background" | "scene" | "enhance" | "print";
+export type TryOnFunction =
+    | "outfit"
+    | "fine-outfit"
+    | "model-views"
+    | "multi-model"
+    | "multi-outfit"
+    | "pose"
+    | "face-swap"
+    | "smart-face"
+    | "smart-head"
+    | "background"
+    | "scene"
+    | "enhance"
+    | "print";
 
 export type TryOnSlotKey = "model" | "garment" | "garment-back" | "background" | "subject" | "pose" | "face";
 
@@ -94,7 +107,11 @@ export const TRYON_FUNCTIONS: TryOnFunctionConfig[] = [
         slots: [slot("model", "图一人物", 1, "限 1 张 · 人物完整清晰", "model"), slot("garment", "服装参考", 3, "最多 3 张 · 同一件衣服", "garment")],
         swap: ["model", "garment"],
         placeholder: "补充要求（选填），例如：保持原图姿势和背景，锁定衣领、袖口、褶皱与印花位置…",
-        examples: ["只替换图一人物身上的服装，锁定衣领、袖口、门襟、口袋、缝线和印花位置", "服装与身体自然贴合，保留真实面料纹理、垂坠、受力褶皱和遮挡关系", "人物脸、发型、手脚、姿势、机位、背景和光线全部沿用图一"],
+        examples: [
+            "只替换图一人物身上的服装，锁定衣领、袖口、门襟、口袋、缝线和印花位置",
+            "服装与身体自然贴合，保留真实面料纹理、垂坠、受力褶皱和遮挡关系",
+            "人物脸、发型、手脚、姿势、机位、背景和光线全部沿用图一",
+        ],
         scenes: false,
         castingNote: { smart: "沿用图一人物", unified: "沿用图一人物" },
         defaultRatio: "auto",
@@ -198,7 +215,11 @@ export const TRYON_FUNCTIONS: TryOnFunctionConfig[] = [
         slots: [slot("subject", "图一主体", 1, "限 1 张 · 人物或商品完整", "subject"), slot("background", "图二背景", 1, "限 1 张 · 目标环境参考", "subject")],
         swap: ["subject", "background"],
         placeholder: "补充要求（选填），例如：主体大小不变、地面接触自然、保留原商品标签…",
-        examples: ["只替换背景，图一人物和商品的轮廓、颜色、文字、姿势和构图保持不变", "按图二环境的透视、光向、色温、接触阴影和反射重新合成", "主体边缘尤其是发丝、透明材质和细小配件自然抠出，不出现光晕和残留背景"],
+        examples: [
+            "只替换背景，图一人物和商品的轮廓、颜色、文字、姿势和构图保持不变",
+            "按图二环境的透视、光向、色温、接触阴影和反射重新合成",
+            "主体边缘尤其是发丝、透明材质和细小配件自然抠出，不出现光晕和残留背景",
+        ],
         scenes: false,
         defaultRatio: "auto",
         badge: "换背景",
@@ -212,7 +233,11 @@ export const TRYON_FUNCTIONS: TryOnFunctionConfig[] = [
         slots: [slot("subject", "图一主体", 1, "限 1 张 · 人物或商品完整", "subject"), slot("background", "图二场景", 1, "限 1 张 · 场景与光线参考", "subject")],
         swap: ["subject", "background"],
         placeholder: "补充要求（选填），例如：主体站在场景中央、保留图一服装和姿势、自然景深…",
-        examples: ["提取图二的空间布局、材质、色调、光线方向和景深，作为图一主体的新拍摄场景", "主体比例、身份、商品外观、服装、姿势和机位以图一为准，不复制图二人物", "主体与环境有真实遮挡、接触阴影和反射，像同一台相机现场拍摄"],
+        examples: [
+            "提取图二的空间布局、材质、色调、光线方向和景深，作为图一主体的新拍摄场景",
+            "主体比例、身份、商品外观、服装、姿势和机位以图一为准，不复制图二人物",
+            "主体与环境有真实遮挡、接触阴影和反射，像同一台相机现场拍摄",
+        ],
         scenes: false,
         defaultRatio: "auto",
         badge: "场景提取",
@@ -225,7 +250,11 @@ export const TRYON_FUNCTIONS: TryOnFunctionConfig[] = [
         sentence: ["增强 ", { slot: "subject" }, " 的脸部细节。"],
         slots: [slot("subject", "图一人像", 1, "限 1 张 · 含清晰面部", "subject")],
         placeholder: "补充要求（选填），例如：保留妆容与年龄感，轻微修复压缩和运动模糊…",
-        examples: ["只增强脸部清晰度、眼神、皮肤纹理和发丝细节，保留本人五官与年龄感", "修复轻微模糊、噪点和压缩痕迹，肤质自然，不磨皮、不换脸、不瘦脸", "脸部增强后的光线、色温、妆容、表情和身体画面与原图一致"],
+        examples: [
+            "只增强脸部清晰度、眼神、皮肤纹理和发丝细节，保留本人五官与年龄感",
+            "修复轻微模糊、噪点和压缩痕迹，肤质自然，不磨皮、不换脸、不瘦脸",
+            "脸部增强后的光线、色温、妆容、表情和身体画面与原图一致",
+        ],
         scenes: false,
         defaultRatio: "auto",
         badge: "脸部增强",

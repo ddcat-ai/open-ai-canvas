@@ -6,6 +6,8 @@ import type { GenerationTask } from "../../src/services/api/task-center";
 import type { RemoteResource } from "../../src/services/api/resources";
 
 const dom = new Window({ url: "http://localhost:3000/ecommerce" });
+// Happy DOM does not implement WAAPI cancellation; the production page and its state remain real.
+Reflect.deleteProperty(dom.Element.prototype, "animate");
 const globals = new Map<string, PropertyDescriptor | undefined>();
 for (const [key, value] of Object.entries({
     window: dom,
@@ -78,6 +80,8 @@ const exportApi = await import("../../src/pages/ecommerce/export");
 const { commerceInputSignature } = await import("../../src/pages/ecommerce/planner");
 const detailEntry = await import("../../src/pages/ecommerce/detail-entry");
 const { default: EcommercePage } = await import("../../src/pages/ecommerce/index");
+// Preload the actual lazy entry before testing task timing in the DOM fixture.
+await import("../../src/pages/ecommerce/shop-agent-workspace");
 const { mockEcommerceImageDelivery } = await import("../helpers/ecommerce-media-fixture");
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -458,6 +462,172 @@ afterAll(() => {
 });
 
 describe("真实电商页面生命周期", () => {
+    test.each([
+        ["queued", "planning", 0, 0],
+        ["running", "planning", 0, 3],
+        ["running", "planning", 1, 4],
+        ["running", "submitting", 1, 4],
+        ["running", "submitted", 2, 4],
+    ] as const)("后台流程恢复 %s/%s/%i：刷新与切页保留步骤且不重复提交", async (status, stage, submitted, step) => {
+        const now = Date.now();
+        spyOn(Date, "now").mockReturnValue(now);
+        const startedAt = new Date(now - 70000).toISOString();
+        draft = {
+            ...draft,
+            count: 2,
+            creativeDirectionId: "selected",
+            planningTaskId: stage === "planning" && status !== "queued" ? "planner" : undefined,
+            execution: { id: "durable-run", status, stage, startedAt, planningTaskId: status === "queued" ? undefined : "planner" },
+        };
+        const saved = project(draft);
+        const images = Array.from({ length: submitted }, (_, index) => planImage(`screen-${index}`, `image-${index}`));
+        saved.planJson = JSON.stringify({ productSummary: "测试", visualStrategy: "自然", images, inputSignature: commerceInputSignature(draft), confirmedFacts: [], uncertainFacts: [], qualityChecks: [] });
+        projects.set(saved.id, saved);
+        tasks.set("planner", { ...runningTask("planner"), createdAt: startedAt, status: stage === "planning" ? "running" : "succeeded" });
+        for (const image of images) tasks.set(image.taskId!, { ...runningTask(image.taskId!), type: "canvas_image" });
+        // A same-revision browser cache must not replace the server-owned workflow.
+        await sessions.writeEcommerceWorkspace(scope, {
+            sessionId: "stale-browser",
+            project: saved,
+            draft: { ...draft, execution: undefined, planningTaskId: undefined, creativeDirectionId: undefined },
+            plan: null,
+            creationMode: "direct",
+            autoGenerate: true,
+        });
+        const check = () => {
+            const panel = host.querySelector(".ecs-thinking .sk-think");
+            expect(panel, host.textContent || "empty page").not.toBeNull();
+            expect(panel!.textContent).toContain("1m10s");
+            expect([...panel!.querySelectorAll(".sk-step")].findIndex((item) => item.getAttribute("data-state") === "active")).toBe(step);
+            if (stage === "planning") expect(host.querySelector('.commerce-flow[data-step="plan"][data-running="true"]')).not.toBeNull();
+            expect(paidSubmissions).toHaveLength(0);
+            expect(saveBodies).toHaveLength(0);
+        };
+        const path = `/ecommerce?source=shop&project=${saved.id}`;
+        await render(path);
+        check();
+        await act(async () => navigate("/other"));
+        await act(async () => navigate(path));
+        check();
+        await act(async () => root!.unmount());
+        host.remove();
+        await render(path);
+        check();
+        expect(taskApi.createGenerationTask).not.toHaveBeenCalled();
+    });
+
+    test("后台流程恢复离开期间继续出图，返回采用服务端新阶段", async () => {
+        const startedAt = new Date(Date.now() - 70000).toISOString();
+        draft = { ...draft, count: 2, creativeDirectionId: "selected", planningTaskId: "planner", execution: { id: "away-run", status: "running", stage: "planning", startedAt, planningTaskId: "planner" } };
+        const saved = project(draft);
+        projects.set(saved.id, saved);
+        tasks.set("planner", { ...runningTask("planner"), createdAt: startedAt });
+        const path = `/ecommerce?source=shop&project=${saved.id}`;
+        await render(path);
+        await act(async () => navigate("/other"));
+        const nextDraft: EcommerceDraft = { ...draft, planningTaskId: undefined, execution: { ...draft.execution!, stage: "submitted" } };
+        const plan = {
+            productSummary: "测试",
+            visualStrategy: "自然",
+            confirmedFacts: [],
+            uncertainFacts: [],
+            qualityChecks: [],
+            images: [planImage("first", "image-first"), planImage("second", "image-second")],
+            inputSignature: commerceInputSignature(nextDraft),
+        };
+        projects.set(saved.id, { ...saved, revision: saved.revision + 5, draftJson: JSON.stringify(nextDraft), planJson: JSON.stringify(plan) });
+        await act(async () => navigate(path));
+        expect(host.querySelector(".sk-think")?.textContent).toContain("已提交 2/2 屏");
+        expect(host.querySelector('.sk-step[data-state="active"]')?.textContent).toContain("逐屏出图");
+        expect(host.querySelector('.commerce-flow[data-step="generate"]')).not.toBeNull();
+        expect(paidSubmissions).toHaveLength(0);
+        expect(saveBodies).toHaveLength(0);
+    });
+
+    test("方向分析计时恢复等待回执时不显示归零，切页后接续原开始时间", async () => {
+        const now = Date.now();
+        spyOn(Date, "now").mockReturnValue(now);
+        draft = { ...draft, directionsTaskId: "directions" };
+        const saved = project(draft);
+        projects.set(saved.id, saved);
+        const task = { ...runningTask("directions"), createdAt: new Date(now - 70000).toISOString() };
+        let resolveTask!: (task: GenerationTask) => void;
+        spyOn(taskApi, "queryGenerationTask").mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolveTask = resolve;
+                }),
+        );
+        const path = `/ecommerce?source=shop&project=${saved.id}`;
+        await render(path);
+        expect(host.querySelector(".sk-think")?.textContent).toContain("正在同步任务进度");
+        expect(host.querySelector(".sk-think")?.textContent).not.toContain("已思考 0s");
+        await act(async () => resolveTask(task));
+        expect(host.querySelector(".sk-think")?.textContent).toContain("1m10s");
+        await act(async () => navigate("/other"));
+        await act(async () => navigate(path));
+        await act(async () => resolveTask(task));
+        expect(host.querySelector(".sk-think")?.textContent).toContain("1m10s");
+        expect(paidSubmissions).toHaveLength(0);
+    });
+
+    test.each([
+        ["已选方向策划失败后输入框保持清空仍能确认重试", "为蓝色耳机生成详情页", "上游暂时不可用", "按已选方向重新策划"],
+        ["Agent 漏写图片文案时可以保留已选方向与空画面描述重试", "", "策划结果缺少可直接上图的文案", "重新策划"],
+    ])("%s", async (_name, instruction, error, retryLabel) => {
+        draft = { ...draft, instruction, creativeDirectionId: "dark-style", creativeRecommendationId: "dark-rec" };
+        const saved = project(draft);
+        projects.set(saved.id, saved);
+        spyOn(http, "post").mockImplementation((async (path: string) => {
+            if (path === "/ecommerce/creative-directions/dark-rec/select") return { recommendationId: "dark-rec", directionId: "dark-style", status: "selected", planningContext: { knowledgeContext: [] } };
+            throw new Error(`unexpected POST ${path}`);
+        }) as typeof http.post);
+        await render(`/ecommerce?project=${saved.id}`);
+        await press("按已选方向重新策划");
+        expect(paidSubmissions).toHaveLength(1);
+        expect(host.querySelector<HTMLTextAreaElement>('[aria-label="电商创作输入"]')?.value).toBe("");
+        const taskId = sessions.peekEcommerceWorkspace(scope)!.draft.planningTaskId!;
+        await act(async () => {
+            const failed = { ...tasks.get(taskId)!, status: "failed" as const, error };
+            tasks.set(taskId, failed);
+            observers.get(taskId)?.forEach((listener) => listener(failed));
+        });
+        if (retryLabel === "重新策划") {
+            const notice = host.querySelector('[role="alert"].ecs-failure');
+            expect(notice?.textContent).toContain("部分图片文案未生成");
+            expect(notice?.textContent).toContain("画面描述仍可留空");
+        } else {
+            expect(host.textContent).toContain(error);
+        }
+        await press(retryLabel);
+        expect(paidSubmissions).toHaveLength(2);
+        const retry = paidSubmissions[1] as { metadata: { stage: string; ecommerceDraft: EcommerceDraft } };
+        expect(retry.metadata.stage).toBe("planning");
+        expect(retry.metadata.ecommerceDraft.creativeDirectionId).toBe("dark-style");
+        expect(retry.metadata.ecommerceDraft.instruction).toBe(instruction);
+    });
+
+    test("不写画面描述也能提交商品识图", async () => {
+        await sessions.writeEcommerceWorkspace(scope, { sessionId: crypto.randomUUID(), draft, plan: null, project: null, creationMode: "ai", autoGenerate: false });
+        await render("/ecommerce?source=shop");
+        expect(host.querySelector<HTMLTextAreaElement>('[aria-label="电商创作输入"]')?.value).toBe("");
+        await act(async () => host.querySelector<HTMLButtonElement>(".ecs-submit")!.click());
+        const confirm = Array.from(document.querySelectorAll("button")).find((button) => button.textContent?.trim() === "确认并开始");
+        expect(confirm).toBeDefined();
+        const previous = paidSubmissions.length;
+        await act(async () => confirm!.click());
+        expect(paidSubmissions.slice(previous)).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ stage: "creative-directions", ecommerceDraft: expect.objectContaining({ instruction: "" }) }) })]);
+    });
+
+    test("缺必填项时定位第一个字段，且不会进入确认或提交模型", async () => {
+        await sessions.writeEcommerceWorkspace(scope, { sessionId: crypto.randomUUID(), draft: { ...draft, imageType: "", references: [], platform: "" }, plan: null, project: null, creationMode: "ai", autoGenerate: false });
+        await render("/ecommerce?source=shop");
+        await press("开始创作");
+        expect(host.querySelector('[data-required-field="scene"][data-invalid="true"]')?.textContent).toContain("请选择创作类型");
+        await press("开始创作");
+        expect(paidSubmissions).toHaveLength(0);
+        expect(document.body.textContent).not.toContain("确认生成配置");
+    });
     test("发送后从对话反复拖图复用原资源，连续导入不清空对话且刷新保留已发送快照", async () => {
         const observer = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
         Object.defineProperty(globalThis, "IntersectionObserver", { value: undefined, configurable: true });

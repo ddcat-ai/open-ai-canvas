@@ -1,4 +1,6 @@
+import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { App, Button } from "antd";
+import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { ArrowUp, Ban, Grid2X2, Image, LoaderCircle, Plus, Rows3, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ClipboardEvent } from "react";
@@ -12,33 +14,22 @@ import { CreditStar } from "@/components/ui/credit-star";
 import { ReferencePromptTextarea } from "@/components/ui/reference-prompt-textarea";
 import { createClientUUID } from "@/lib/client-id";
 import { generationErrorMessage } from "@/lib/generation-error";
-import { localForageStorageForScope, submissionStorageForScope } from "@/lib/localforage-storage";
+import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { useCommerceAdminModels } from "@/pages/ecommerce/admin-models";
+import { useCommerceAdminModels, useCommerceDisplayConfig } from "@/pages/ecommerce/admin-models";
 import { formatCommerceCredits } from "@/pages/ecommerce/catalog";
 import { COMMERCE_IMAGE_ACCEPT, importCommerceImageTransfer, mightContainCommerceImage, readCommerceImageTransfer, type CommerceImageTransfer } from "@/pages/ecommerce/image-transfer";
 import { commerceInputSignature } from "@/pages/ecommerce/planner";
 import { ecommerceHistoryCovers } from "@/pages/ecommerce/project-history";
-import {
-    getEcommerceProject,
-    deleteEcommerceProjects,
-    emptyEcommerceDraft,
-    listEcommerceProjects,
-    projectDraft,
-    type EcommerceDraft,
-    type EcommercePackageProduct,
-    type EcommercePackageSlot,
-    type EcommerceProject,
-    type EcommerceReference,
-} from "@/services/api/ecommerce";
+import { deleteEcommerceProjects, emptyEcommerceDraft, listEcommerceProjects, projectDraft, type EcommerceDraft, type EcommercePackageProduct, type EcommercePackageSlot, type EcommerceProject, type EcommerceReference } from "@/services/api/ecommerce";
 import { ApiError } from "@/services/api/request";
 import { resourceStorageKey, resourceVariantUrl } from "@/services/api/resources";
 import { subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
 import { logicalModelIDForConfig, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { DetailRunners } from "./detail-runner";
 import { detailProjectCache } from "./detail-project-cache";
+import { clearDetailRecognition, deliverDetailRecognition, readDetailRecognition, type DetailRecognitionReceipt } from "./detail-recognition-recovery";
 
 import {
     detailPromptReferences,
@@ -52,6 +43,7 @@ import {
     PACKAGE_RECOGNITION_CREDITS,
     PACKAGE_REFERENCE_LIMIT,
     readPackageRecognition,
+    referenceOutputSlots,
     submitDetailExecution,
     submitPackageRecognition,
     updateDetailPromptReferences,
@@ -60,12 +52,11 @@ import {
 } from "./detail-execution";
 import { useDetailRuns } from "./detail-runs";
 import { ResizablePanes } from "./resizable-panes";
-import { ImagePopover } from "./image-popover";
+import { ScriptPop } from "./script/script-spec";
 import { PackageFooterControls, PackageOutputControls, PackageProductInfoModal, packageProductFieldCount } from "./shop-auto-package-fields";
 import { ShopDetailWorks } from "./shop-detail-works";
 
 import "@/pages/ecommerce/agent-theme.css";
-import "./reference-controls.css";
 import "./shop-detail.css";
 import "./shop-detail-params.css";
 import "./shop-auto-package.css";
@@ -73,25 +64,26 @@ import "./shop-auto-package.css";
 const SCENES = [
     { id: "main", label: "主图", summary: "生成 1 张商品列表首图", icon: Image },
     { id: "set", label: "自动套餐", summary: "一次生成主图和详情图", icon: Grid2X2 },
-    { id: "detail", label: "详情图", summary: "参考版式，自定出图张数", icon: Rows3 },
+    { id: "detail", label: "详情图", summary: "分析参考分屏，逐屏临摹", icon: Rows3 },
 ] as const;
 type PackageScene = (typeof SCENES)[number];
 type SceneSettings = Partial<Record<PackageScene["id"], Pick<EcommerceDraft, "imageModel" | "resolution" | "autoPackage" | "detailScreenCount">>>;
 type UploadKind = "product" | "layout";
-type RecognitionRequest = { id: string; source: EcommerceDraft; inputSignature: string; settingsSignature: string };
-type ProductEditor = { product: EcommercePackageProduct; outline: EcommercePackageSlot[]; recognized: boolean };
+type RecognitionRequest = DetailRecognitionReceipt;
+type ProductEditor = { product: EcommercePackageProduct; outline: EcommercePackageSlot[]; recognized: boolean; referenceTaskId?: string; referenceSummary?: string };
 
-const newDraft = (): EcommerceDraft => ({ ...emptyEcommerceDraft(), typeOptions: { detailCreationMode: "reference" }, imageType: "detail", platform: "taobao", language: "zh-CN", count: 10, style: "", ratio: "", resolution: "" });
+const newDraft = (): EcommerceDraft => ({ ...emptyEcommerceDraft(), imageType: "detail", platform: "taobao", language: "zh-CN", count: 10, style: "", ratio: "", resolution: "" });
 const stripOutline = (slots: EcommercePackageSlot[]) => slots.map(({ kind, ratio }) => ({ kind, ratio }));
 const refLimit = { product: PACKAGE_PRODUCT_LIMIT, layout: PACKAGE_REFERENCE_LIMIT };
-const isReferenceProject = (project: EcommerceProject) => projectDraft(project).typeOptions?.detailCreationMode === "reference";
+const PACKAGE_DRAFT_KEY = "shop-auto-package-draft";
 const isRunning = (project: EcommerceProject) => /generat|planning|running|queued|submitting/i.test(project.status);
 const clearSubmissionError = (error: unknown) => error instanceof ApiError && error.status !== undefined && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status) && !error.retryable;
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
 function restoreDraft(draft: EcommerceDraft) {
     const mode = draft.imageType === "main" || draft.imageType === "single" || draft.imageType === "white" ? "main" : draft.imageType === "detail" ? "detail" : "set";
-    const detailScreenCount = mode === "detail" && hasDetailLongReference(draft.layoutReferences || []) ? (draft.detailScreenCount ?? (draft.autoPackage?.slots.filter((slot) => slot.kind === "detail").length || 0)) : undefined;
+    const detailScreenCount =
+        mode === "detail" && draft.detailCreationMode !== "free" && hasDetailLongReference(draft.layoutReferences || []) ? (draft.detailScreenCount ?? (draft.autoPackage?.slots.filter((slot) => slot.kind === "detail").length || 0)) : undefined;
     return {
         ...newDraft(),
         ...draft,
@@ -101,7 +93,7 @@ function restoreDraft(draft: EcommerceDraft) {
         style: "",
         modelEnabled: false,
         noText: false,
-        typeOptions: { ...draft.typeOptions, detailCreationMode: "reference" },
+        typeOptions: undefined,
         creativeOptions: undefined,
         cloneOptions: undefined,
         creativeRecommendationId: undefined,
@@ -128,14 +120,27 @@ function Thumbs({ items, onRemove }: { items: EcommerceReference[]; onRemove: (r
                     </button>
                 </span>
             ))}
-            {preview ? <CanvasImagePreview storageKey={resourceStorageKey(preview.resourceId)} alt={preview.name || `参考图 ${previewIndex + 1}`} onClose={() => setPreviewId(null)} /> : null}
+            {preview ? (
+                <CanvasImagePreview
+                    storageKey={resourceStorageKey(preview.resourceId)}
+                    previewSrc={resourceVariantUrl(preview.resourceId, "thumbnail")}
+                    alt={preview.name || `参考图 ${previewIndex + 1}`}
+                    navigation={{
+                        index: previewIndex,
+                        total: items.length,
+                        onPrevious: () => setPreviewId(items[(previewIndex - 1 + items.length) % items.length].resourceId),
+                        onNext: () => setPreviewId(items[(previewIndex + 1) % items.length].resourceId),
+                    }}
+                    onClose={() => setPreviewId(null)}
+                />
+            ) : null}
         </>
     );
 }
 
-function UploadTile({ label, hint, busy, big, onTransfer }: { label: string; hint?: string; busy: boolean; big?: boolean; onTransfer: (transfer: CommerceImageTransfer) => void }) {
+function UploadTile({ label, hint, busy, disabled, big, onTransfer }: { label: string; hint?: string; busy: boolean; disabled: boolean; big?: boolean; onTransfer: (transfer: CommerceImageTransfer) => void }) {
     const input = useRef<HTMLInputElement>(null);
-    const [drag, setDrag] = useState(false);
+    const [drag, setDrag] = useNativeDropState();
     return (
         <div className="sdx-upload-tile">
             <input
@@ -155,18 +160,19 @@ function UploadTile({ label, hint, busy, big, onTransfer }: { label: string; hin
                 className="sdx-add"
                 data-big={big || undefined}
                 data-drag={drag || undefined}
-                disabled={busy}
+                disabled={disabled}
+                aria-busy={busy}
                 onClick={() => input.current?.click()}
                 onDragOver={(event) => {
                     if (!mightContainCommerceImage(event.dataTransfer)) return;
                     event.preventDefault();
-                    if (!busy) setDrag(true);
+                    if (!disabled) setDrag(true);
                 }}
                 onDragLeave={() => setDrag(false)}
                 onDrop={(event) => {
                     event.preventDefault();
                     setDrag(false);
-                    if (!busy) onTransfer(readCommerceImageTransfer(event.dataTransfer));
+                    if (!disabled) onTransfer(readCommerceImageTransfer(event.dataTransfer));
                 }}
             >
                 {busy ? <LoaderCircle className="size-5 animate-spin" /> : <Plus className="size-5" strokeWidth={1.6} />}
@@ -192,8 +198,6 @@ function HistoryModal({ open, projects, onOpen, onDeleted, onClose }: { open: bo
             cancelText: "取消",
             onOk: async () => {
                 try {
-                    const latest = await getEcommerceProject(project.id);
-                    if (!isReferenceProject(latest) || latest.revision !== project.revision) throw new Error("项目已更新，请重新打开历史项目");
                     await deleteEcommerceProjects({ ids: [project.id], expectedTotal: 1 });
                     onDeleted([project.id]);
                     message.success("已删除");
@@ -249,52 +253,37 @@ function HistoryModal({ open, projects, onOpen, onDeleted, onClose }: { open: bo
     );
 }
 
-export type ReferenceDetailProps = {
-    initialDraft?: EcommerceDraft;
-    projectId?: string;
-    workspaceKey?: string;
-    onBack: () => void;
-    onProjectCreated?: (id: string) => void;
-    onCopyProduct?: (draft: EcommerceDraft) => void;
-};
-
-export default function ShopDetail(props: ReferenceDetailProps) {
+export default function ShopDetail() {
     const userId = useUserStore((state) => state.user?.id);
     const scope = userId ? getActiveUserScope() : undefined;
-    return (
-        <>
-            <ShopDetailWorkspace key={`${scope}:${props.workspaceKey || props.projectId || "new"}`} {...props} scope={scope} userId={userId} />
-            {scope && <DetailRunners scope={scope} />}
-        </>
-    );
+    return <ShopDetailWorkspace key={scope || "guest"} scope={scope} userId={userId} />;
 }
 
-function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDraft, onBack, onProjectCreated, onCopyProduct }: ReferenceDetailProps & { scope?: string; userId?: string }) {
-    const launch = useRef({ projectId, initialDraft }).current;
-    const cacheKey = `reference-detail-draft:${workspaceKey || launch.projectId || "new"}`;
-    const recognitionKey = `${cacheKey}:recognition`;
-    const [loadError, setLoadError] = useState("");
+function ShopDetailWorkspace({ scope, userId }: { scope?: string; userId?: string }) {
     const { message, modal } = App.useApp();
     const reduced = useReducedMotion();
-    const config = useEffectiveConfig();
+    const config = useCommerceDisplayConfig(useEffectiveConfig());
     const adminModels = useCommerceAdminModels(config, true);
     const [draft, setDraft] = useState(newDraft);
     const [sceneSettings, setSceneSettings] = useState<SceneSettings>({});
     const [draftReady, setDraftReady] = useState(false);
     const [uploading, setUploading] = useState<UploadKind>();
     const uploadLock = useRef(false);
+    const materialRevision = useRef(0);
     const [editor, setEditor] = useState<ProductEditor>();
     const [recognitionBusy, setRecognitionBusy] = useState(false);
     const [recognitionError, setRecognitionError] = useState("");
     const [recognitionTask, setRecognitionTask] = useState<GenerationTask>();
     const recognitionRequest = useRef<RecognitionRequest>(undefined);
+    const restoredRecognition = useRef("");
+    const completedRecognition = useRef("");
     const recognitionLock = useRef(false);
     const [generating, setGenerating] = useState(false);
     const [generationError, setGenerationError] = useState("");
     const generationLock = useRef(false);
     const generationRequest = useRef<{ id: string; signature: string }>(undefined);
     const [historyOpen, setHistoryOpen] = useState(false);
-    const [mobileView, setMobileView] = useState<"compose" | "works">(launch.projectId ? "works" : "compose");
+    const [mobileView, setMobileView] = useState<"compose" | "works">("compose");
     const [status, setStatus] = useState<"all" | "running" | "done">("all");
     const [order, setOrder] = useState<"new" | "old">("new");
     const [projects, setProjects] = useState<EcommerceProject[] | null>(() => (scope ? detailProjectCache.read(scope) : null));
@@ -304,34 +293,31 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     useEffect(() => {
         if (!scope) return;
         let active = true;
-        async function hydrate() {
-            if (launch.projectId) {
-                const project = await getEcommerceProject(launch.projectId);
-                if (!isReferenceProject(project)) throw new Error("此项目不属于参考创作");
-                if (!active) return;
-                setDraft(restoreDraft(projectDraft(project)));
-                setFocusProject({ id: project.id, at: Date.now() });
-                setProjects((current) => [project, ...(current || []).filter((item) => item.id !== project.id)]);
-            } else {
-                const raw = await localForageStorageForScope(scope!).getItem(cacheKey);
-                if (!active) return;
-                const cached = raw ? (JSON.parse(String(raw)) as { draft?: EcommerceDraft; sceneSettings?: SceneSettings }) : undefined;
-                const seed = cached?.draft || launch.initialDraft;
-                if (seed) setDraft(restoreDraft(seed));
-                if (cached?.sceneSettings) setSceneSettings(cached.sceneSettings);
-            }
-            setDraftReady(true);
-        }
-        void hydrate().catch((error) => active && setLoadError(errorText(error, "草稿读取失败，请重新打开")));
+        const storage = localForageStorageForScope(scope);
+        void Promise.resolve(storage.getItem(PACKAGE_DRAFT_KEY))
+            .then(async (saved) => {
+                // The previous page can remain open during deployment or rollback.
+                // Read its draft once without replacing the legacy storage entry.
+                const raw = saved ?? (await storage.getItem("shop-detail-draft"));
+                if (!active || !raw) return;
+                const cached = JSON.parse(String(raw)) as { draft?: EcommerceDraft; sceneSettings?: SceneSettings };
+                const previous = cached.draft;
+                if (previous?.references && (saved || previous.references.length || previous.layoutReferences?.length || previous.productName || previous.instruction || previous.imageModel)) {
+                    setDraft(restoreDraft(previous));
+                    if (saved && cached.sceneSettings) setSceneSettings(cached.sceneSettings);
+                }
+            })
+            .catch(() => active && message.warning("草稿读取失败，可从历史项目继续"))
+            .finally(() => active && setDraftReady(true));
         return () => {
             active = false;
         };
-    }, [cacheKey, launch, scope]);
+    }, [message, scope]);
 
     useEffect(() => {
-        if (!scope || !draftReady || projectId) return;
-        void Promise.resolve(localForageStorageForScope(scope).setItem(cacheKey, JSON.stringify({ draft, sceneSettings }))).catch(() => undefined);
-    }, [cacheKey, scope, draftReady, draft, sceneSettings, projectId]);
+        if (!scope || !draftReady) return;
+        void Promise.resolve(localForageStorageForScope(scope).setItem(PACKAGE_DRAFT_KEY, JSON.stringify({ draft, sceneSettings }))).catch(() => undefined);
+    }, [scope, draftReady, draft, sceneSettings]);
 
     const runs = useDetailRuns((state) => state.runs);
     const savedByRuns = useDetailRuns((state) => state.saved);
@@ -343,9 +329,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
         setProjects((list) => (list || []).filter((project) => !deletedProjects.current.has(project.id)));
     };
     useEffect(() => {
-        const entries = Object.values(savedByRuns)
-            .filter(isReferenceProject)
-            .filter((project) => !project.userId || project.userId === userId);
+        const entries = Object.values(savedByRuns).filter((project) => !project.userId || project.userId === userId);
         if (!entries.length) return;
         setProjects((current) => {
             const list = [...(current || [])];
@@ -363,24 +347,47 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
         if (!scope) return;
         let cancelled = false;
         let receivedServer = false;
-        const savedAtRequest = useDetailRuns.getState().saved;
+        let loading = false;
+        let loadedAt = 0;
+        let timer: ReturnType<typeof setTimeout>;
         void detailProjectCache.load(scope).then((cached) => {
             if (!cancelled && !receivedServer && getActiveUserScope() === scope && cached) setProjects((current) => current || cached);
         });
-        listEcommerceProjects()
-            .then((list) => {
-                if (cancelled || getActiveUserScope() !== scope) return;
-                receivedServer = true;
-                const createdDuringRequest = Object.values(useDetailRuns.getState().saved).filter((project) => savedAtRequest[project.id] !== project && (!project.userId || project.userId === userId));
-                const incoming = [...list, ...createdDuringRequest].filter(isReferenceProject).filter((project) => !deletedProjects.current.has(project.id));
-                setProjects(detailProjectCache.remember(scope, incoming, true));
-            })
-            .catch(async () => {
-                const cached = await detailProjectCache.load(scope);
-                if (!cancelled && getActiveUserScope() === scope) setProjects((current) => current || cached || []);
-            });
+        const refresh = (event?: Event) => {
+            if (cancelled || loading || getActiveUserScope() !== scope) return;
+            // 项目列表是全量分页拉取（老账号可达数 MB）：切回窗口时 30 秒内已成功刷新过就不再重拉。
+            if (event?.type === "focus" && Date.now() - loadedAt < 30_000) return;
+            loading = true;
+            clearTimeout(timer);
+            const savedAtRequest = useDetailRuns.getState().saved;
+            void listEcommerceProjects()
+                .then((list) => {
+                    if (cancelled || getActiveUserScope() !== scope) return;
+                    receivedServer = true;
+                    loadedAt = Date.now();
+                    const createdDuringRequest = Object.values(useDetailRuns.getState().saved).filter((project) => savedAtRequest[project.id] !== project && (!project.userId || project.userId === userId));
+                    const incoming = [...list, ...createdDuringRequest].filter((project) => !deletedProjects.current.has(project.id));
+                    setProjects(detailProjectCache.remember(scope, incoming, true));
+                })
+                .catch(async () => {
+                    const cached = await detailProjectCache.load(scope);
+                    if (!cancelled && getActiveUserScope() === scope) {
+                        setProjects((current) => current || cached || []);
+                        timer = setTimeout(refresh, 10000);
+                    }
+                })
+                .finally(() => {
+                    loading = false;
+                });
+        };
+        refresh();
+        window.addEventListener("online", refresh);
+        window.addEventListener("focus", refresh);
         return () => {
             cancelled = true;
+            clearTimeout(timer);
+            window.removeEventListener("online", refresh);
+            window.removeEventListener("focus", refresh);
         };
     }, [scope, userId]);
 
@@ -393,26 +400,72 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     const imageModel = imageModels.includes(draft.imageModel) ? draft.imageModel : imageModels[0] || "";
     const profile = imageModel ? modelCapabilityConfigFor(config, imageModel).image : undefined;
     const { sizes: ratioValues, defaultSize, resolutions: resolutionChoices, resolution } = packageModelOptions(profile, draft.resolution);
-    const slots = packageSlots(draft, ratioValues, defaultSize);
+    const savedSlots = packageSlots(draft, ratioValues, defaultSize);
+    const referenceOutput = scene.id === "detail" && draft.detailCreationMode !== "free" ? referenceOutputSlots(savedSlots, profile, ratioValues, resolution) : { slots: savedSlots, error: "" };
+    const slots = referenceOutput.slots;
     const product = packageProduct(draft);
     const infoCount = packageProductFieldCount(product);
     const layoutReferences = draft.layoutReferences || [];
-    const longReference = scene.id === "detail" && hasDetailLongReference(layoutReferences);
-    const autoScreens = longReference && !draft.detailScreenCount;
+    const freeCreation = scene.id === "detail" && draft.detailCreationMode === "free";
+    const longReference = scene.id === "detail" && !freeCreation;
+    const autoScreens = longReference && !draft.autoPackage?.referenceTaskId;
     const source: EcommerceDraft = {
         ...draft,
         imageModel,
         resolution,
         ratio: slots[0]?.ratio || defaultSize,
-        autoPackage: { slots },
+        autoPackage: { ...draft.autoPackage, slots, referenceAnalysisVersion: longReference ? 1 : undefined },
         agentModel: adminModels.planningModel,
         count: slots.length,
-        referenceMode: longReference ? "detail" : layoutReferences.length ? "style" : "product",
-        detailScreenCount: longReference ? (autoScreens ? 0 : slots.length) : undefined,
+        detailCreationMode: scene.id === "detail" ? (freeCreation ? "free" : "reference") : undefined,
+        referenceMode: longReference && layoutReferences.length ? "detail" : layoutReferences.length ? "style" : "product",
+        detailScreenCount: longReference && layoutReferences.length ? (autoScreens ? 0 : slots.length) : undefined,
     };
     const sourceSignature = commerceInputSignature(source);
     const currentSignature = useRef(sourceSignature);
     currentSignature.current = sourceSignature;
+    useEffect(() => {
+        if (!scope || !draftReady || !adminModels.visionModel || restoredRecognition.current === scope) return;
+        const revision = materialRevision.current;
+        let active = true;
+        let timer: ReturnType<typeof setTimeout>;
+        const restore = async () => {
+            try {
+                const receipt = await readDetailRecognition(scope);
+                if (!active || getActiveUserScope() !== scope || revision !== materialRevision.current) return;
+                if (!receipt) {
+                    restoredRecognition.current = scope;
+                    return;
+                }
+                if (recognitionLock.current) {
+                    timer = setTimeout(() => void restore(), 500);
+                    return;
+                }
+                recognitionRequest.current = receipt;
+                recognitionLock.current = true;
+                setRecognitionBusy(true);
+                const task = await deliverDetailRecognition(scope, receipt, () => submitPackageRecognition(scope, receipt.id, config, receipt.source, adminModels.visionModel));
+                if (!active || getActiveUserScope() !== scope || revision !== materialRevision.current) {
+                    if (recognitionRequest.current?.id === receipt.id) recognitionLock.current = false;
+                    return;
+                }
+                restoredRecognition.current = scope;
+                setRecognitionTask(task);
+            } catch (error) {
+                if (!active || getActiveUserScope() !== scope || revision !== materialRevision.current) return;
+                recognitionLock.current = false;
+                setRecognitionBusy(false);
+                setRecognitionError(errorText(error, "正在恢复原识别任务，请稍后"));
+                if (!clearSubmissionError(error)) timer = setTimeout(() => void restore(), 10000);
+                else restoredRecognition.current = scope;
+            }
+        };
+        void restore();
+        return () => {
+            active = false;
+            clearTimeout(timer);
+        };
+    }, [scope, draftReady, adminModels.visionModel]);
     const creditsEnabled = useUserStore((store) => store.features.creditsEnabled);
     const generationQuote = usePackageGenerationQuote(config, source, draftReady && creditsEnabled);
     const recognitionCost = creditsEnabled ? PACKAGE_RECOGNITION_CREDITS : null;
@@ -421,23 +474,29 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     const missingSetup = !adminModels.loaded && !adminModels.problem ? "正在读取 Agent 配置…" : adminModels.problem;
     const referenceLimitError = draft.references.length > PACKAGE_PRODUCT_LIMIT || layoutReferences.length > PACKAGE_REFERENCE_LIMIT ? "请移除超过上限的图片" : "";
     const commonReason = !draftReady ? "正在读取草稿…" : uploading ? "图片正在上传…" : !draft.references.length ? "请先上传商品图" : referenceLimitError;
-    const recognitionReason = commonReason || (!adminModels.visionModel ? missingSetup || "后台识别模型不可用" : "") || packageReferenceCapacity(config, adminModels.visionModel, referenceCount);
+    const recognitionReason =
+        commonReason || (longReference && !layoutReferences.length ? "请先上传详情参考图" : "") || (!adminModels.visionModel ? missingSetup || "后台识别模型不可用" : "") || packageReferenceCapacity(config, adminModels.visionModel, referenceCount);
     const imageReferenceCount = longReference ? draft.references.length + 1 : referenceCount;
-    const missingItems = [!draft.references.length && "上传商品图", scene.id === "detail" && !layoutReferences.length && "上传至少 1 张参考图", !infoCount && "手动填写或自动识别商品信息"].filter(Boolean) as string[];
+    const missingItems = [!draft.references.length && "上传商品图", longReference && !layoutReferences.length && "上传至少 1 张参考图", longReference && autoScreens && "自动识别参考分屏", !infoCount && "手动填写或自动识别商品信息"].filter(
+        Boolean,
+    ) as string[];
     const preparationReason = !draftReady
         ? "正在读取草稿…"
         : uploading
           ? "图片正在上传…"
           : recognitionBusy
-            ? "正在识别商品信息…"
+            ? longReference
+                ? "正在分析参考图分屏…"
+                : "正在识别商品信息…"
             : referenceLimitError ||
+              referenceOutput.error ||
               (!profile ? "没有可用的图片模型" : "") ||
               (profile && profile.references.maxImages < imageReferenceCount ? `所选图片模型最多接收 ${profile.references.maxImages} 张图` : "") ||
               (!adminModels.planningModel ? missingSetup || "后台策划模型不可用" : "") ||
               packageReferenceCapacity(config, adminModels.planningModel, referenceCount) ||
               (creditsEnabled && generationCost === null ? (generationQuote.isFetching ? "图片报价中…" : "暂未取得图片报价") : "");
     const generationDisabled = generating || Boolean(preparationReason) || missingItems.length > 0;
-    const displayCount = scene.id === "detail" && !layoutReferences.length ? 0 : slots.length;
+    const displayCount = scene.id === "detail" && !freeCreation && !layoutReferences.length ? 0 : slots.length;
 
     const update = (patch: Partial<EcommerceDraft>) => setDraft((current) => ({ ...current, ...patch }));
     const chooseScene = (item: PackageScene) => {
@@ -449,7 +508,8 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             [scene.id]: { imageModel, resolution, autoPackage: draft.autoPackage ? { slots: stripOutline(slots) } : undefined, detailScreenCount: draft.detailScreenCount },
         }));
         const previous = sceneSettings[item.id];
-        const detailScreenCount = item.id === "detail" && hasDetailLongReference(layoutReferences) ? (previous?.detailScreenCount ?? (previous?.autoPackage?.slots.filter((slot) => slot.kind === "detail").length || 0)) : previous?.detailScreenCount;
+        const detailScreenCount =
+            item.id === "detail" && draft.detailCreationMode !== "free" && hasDetailLongReference(layoutReferences) ? (previous?.detailScreenCount ?? (previous?.autoPackage?.slots.filter((slot) => slot.kind === "detail").length || 0)) : undefined;
         update({ imageType: item.id, imageModel: previous?.imageModel || imageModel, resolution: previous?.resolution || "", autoPackage: previous?.autoPackage, detailScreenCount });
     };
     const changeSlots = (kind: EcommercePackageSlot["kind"], ratios: string[]) => {
@@ -472,7 +532,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             references,
             layoutReferences: layout,
             referenceMode: layout.length ? "style" : "product",
-            detailScreenCount: current.imageType === "detail" && hasDetailLongReference(layout) ? (current.detailScreenCount ?? 0) : current.detailScreenCount,
+            detailScreenCount: current.imageType === "detail" && current.detailCreationMode !== "free" && hasDetailLongReference(layout) ? (current.detailScreenCount ?? 0) : undefined,
             autoPackage: current.autoPackage ? { slots: stripOutline(current.autoPackage.slots) } : undefined,
         });
     const clearProduct = (current: EcommerceDraft) => {
@@ -480,11 +540,34 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
         const { description, colors, dimensions, pricePosition, lockedDetails, skus } = empty;
         return withPackageProduct({ ...current, description, colors, dimensions, pricePosition, lockedDetails, skus }, packageProduct(empty));
     };
+    const resetMaterialActivity = () => {
+        // Old uploads and recognition callbacks must not refill a cleared draft.
+        materialRevision.current += 1;
+        restoredRecognition.current = scope || "";
+        completedRecognition.current = "";
+        if (scope) void clearDetailRecognition(scope).catch(() => message.warning("识别恢复记录未能清空，请重试"));
+        uploadLock.current = false;
+        setUploading(undefined);
+        recognitionRequest.current = undefined;
+        recognitionLock.current = false;
+        setRecognitionTask(undefined);
+        setRecognitionBusy(false);
+        setRecognitionError("");
+        setGenerationError("");
+        generationRequest.current = undefined;
+        setEditor(undefined);
+    };
+    const clearImages = () => {
+        resetMaterialActivity();
+        setSceneSettings((current) => Object.fromEntries(Object.entries(current).map(([key, settings]) => [key, { ...settings, autoPackage: undefined, detailScreenCount: undefined }])));
+        setDraft((current) => clearProduct(changeImages({ ...current, autoPackage: undefined, detailScreenCount: undefined }, [], [])));
+    };
     const importImages = async (transfer: CommerceImageTransfer, kind: UploadKind) => {
-        if ((!transfer.files.length && !transfer.resourceId && !transfer.url) || !scope || !draftReady || uploadLock.current) return;
+        if ((!transfer.files.length && !transfer.resourceId && !transfer.url) || !scope || !draftReady || uploadLock.current || recognitionLock.current) return;
         const existing = kind === "product" ? draft.references : layoutReferences;
         if (existing.length >= refLimit[kind]) return;
         uploadLock.current = true;
+        const revision = materialRevision.current;
         setUploading(kind);
         setRecognitionError("");
         setGenerationError("");
@@ -493,9 +576,10 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                 existingResourceIds: [...draft.references, ...layoutReferences].map((item) => item.resourceId),
                 maxReferences: refLimit[kind] - existing.length,
             });
-            if (getActiveUserScope() !== scope) return;
+            if (getActiveUserScope() !== scope || revision !== materialRevision.current) return;
             if (result.references.length) {
                 setDraft((current) => {
+                    if (revision !== materialRevision.current) return current;
                     const layout = current.layoutReferences || [];
                     if (kind === "layout") return changeImages(current, current.references, [...layout, ...result.references]);
                     const references = [...current.references, ...result.references].map((item, index) => ({ ...item, role: index === 0 ? ("primary" as const) : ("detail" as const) }));
@@ -504,15 +588,22 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             }
             if (result.errors.length) message.error(result.errors.join("；"));
         } catch (error) {
-            if (getActiveUserScope() === scope) message.error(errorText(error, "图片上传失败，请重试"));
+            if (getActiveUserScope() === scope && revision === materialRevision.current) message.error(errorText(error, "图片上传失败，请重试"));
         } finally {
-            uploadLock.current = false;
-            setUploading(undefined);
+            if (revision === materialRevision.current) {
+                uploadLock.current = false;
+                setUploading(undefined);
+            }
         }
     };
     const removeImage = (id: string, kind: UploadKind) => {
-        if (uploadLock.current || recognitionLock.current) return;
+        if (uploadLock.current) return;
         if (kind === "layout") {
+            if (!draft.references.length && layoutReferences.length === 1) {
+                clearImages();
+                return;
+            }
+            resetMaterialActivity();
             setDraft((current) =>
                 changeImages(
                     current,
@@ -529,9 +620,11 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             cancelText: "保留商品图",
             okButtonProps: { danger: true },
             onOk: () => {
-                setRecognitionError("");
-                setGenerationError("");
-                recognitionRequest.current = undefined;
+                if (draft.references.length === 1 && !layoutReferences.length) {
+                    clearImages();
+                    return;
+                }
+                resetMaterialActivity();
                 setDraft((current) => {
                     const references = current.references.filter((item) => item.resourceId !== id).map((item, index) => ({ ...item, role: index === 0 ? ("primary" as const) : item.role === "primary" ? ("detail" as const) : item.role }));
                     return clearProduct(changeImages(current, references, current.layoutReferences || []));
@@ -561,30 +654,25 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
         return () => document.removeEventListener("paste", onPaste);
     }, [scope]);
 
-    const openEditor = () => setEditor({ product, outline: slots, recognized: false });
+    const openEditor = () => setEditor({ product, outline: slots, recognized: false, referenceTaskId: draft.autoPackage?.referenceTaskId, referenceSummary: draft.autoPackage?.referenceSummary });
     const recognize = async (editedProduct = product, editedOutline = slots) => {
         if (!scope || recognitionLock.current || recognitionReason) return;
         recognitionLock.current = true;
         setRecognitionBusy(true);
         setRecognitionError("");
-        const input = withPackageProduct({ ...source, autoPackage: { slots: editedOutline.length === slots.length ? editedOutline : slots } }, editedProduct);
+        const input = withPackageProduct({ ...source, autoPackage: { ...source.autoPackage, slots: editedOutline.length === slots.length ? editedOutline : slots } }, editedProduct);
         const inputSignature = commerceInputSignature(input);
-        const storage = submissionStorageForScope(scope);
+        const previous = recognitionRequest.current;
+        const request = previous?.inputSignature === inputSignature ? previous : { id: createClientUUID(), source: input, inputSignature, settingsSignature: sourceSignature };
+        recognitionRequest.current = request;
         try {
-            const raw = await storage.getItem(recognitionKey);
-            const saved = raw ? (JSON.parse(raw) as { signature: string; id: string }) : undefined;
-            const signature = JSON.stringify([inputSignature, adminModels.visionModel]);
-            const id = saved?.signature === signature ? saved.id : createClientUUID();
-            await storage.setItem(recognitionKey, JSON.stringify({ signature, id }));
-            if (getActiveUserScope() !== scope) throw new Error("账号已切换，请重新打开创作");
-            const request = { id, source: input, inputSignature, settingsSignature: sourceSignature };
-            recognitionRequest.current = request;
-            const task = await submitPackageRecognition(scope, request.id, config, request.source, adminModels.visionModel);
-            if (getActiveUserScope() === scope) setRecognitionTask(task);
+            const task = await deliverDetailRecognition(scope, request, () => submitPackageRecognition(scope, request.id, config, request.source, adminModels.visionModel));
+            if (getActiveUserScope() === scope && recognitionRequest.current === request) setRecognitionTask(task);
         } catch (error) {
+            if (getActiveUserScope() !== scope || recognitionRequest.current !== request) return;
             if (clearSubmissionError(error)) {
                 recognitionRequest.current = undefined;
-                await storage.removeItem(recognitionKey);
+                await clearDetailRecognition(scope, request.id);
             }
             if (getActiveUserScope() === scope) setRecognitionError(errorText(error, "识别提交失败，请重试"));
             recognitionLock.current = false;
@@ -593,9 +681,10 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     };
     useEffect(() => {
         if (!scope || !recognitionTask) return;
+        const activeRequest = recognitionRequest.current;
         let finished = false;
         const receive = (task: GenerationTask) => {
-            if (finished || getActiveUserScope() !== scope || !["succeeded", "failed", "cancelled"].includes(task.status)) return;
+            if (finished || getActiveUserScope() !== scope || !activeRequest || recognitionRequest.current !== activeRequest || task.id !== recognitionTask.id || !["succeeded", "failed", "cancelled"].includes(task.status)) return;
             finished = true;
             const request = recognitionRequest.current;
             recognitionRequest.current = undefined;
@@ -603,26 +692,44 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             setRecognitionTask(undefined);
             setRecognitionBusy(false);
             if (!request) return;
+            completedRecognition.current = request.id;
             try {
-                if (task.status !== "succeeded") {
-                    void submissionStorageForScope(scope)
-                        .removeItem(recognitionKey)
-                        .catch(() => undefined);
-                    throw new Error(generationErrorMessage(task.error || "商品识别没有完成，请重新识别"));
-                }
+                if (task.status !== "succeeded") throw new Error(generationErrorMessage(task.error || "商品识别没有完成，请重新识别"));
                 if (currentSignature.current !== request.settingsSignature) throw new Error("识别期间素材或参数已变化，请重新识别");
                 const result = readPackageRecognition(task, request.source);
+                if (result.referenceTaskId) {
+                    setDraft((current) =>
+                        withPackageProduct(
+                            {
+                                ...current,
+                                count: result.outline.length,
+                                detailScreenCount: result.outline.length,
+                                detailCreationMode: "reference",
+                                referenceMode: "detail",
+                                autoPackage: { slots: result.outline, referenceAnalysisVersion: 1, referenceTaskId: result.referenceTaskId, referenceSummary: result.referenceSummary },
+                            },
+                            result.product,
+                        ),
+                    );
+                }
                 setEditor({ ...result, recognized: true });
             } catch (error) {
                 setRecognitionError(errorText(error, "未能读取识别结果，请重新识别"));
             }
         };
         receive(recognitionTask);
-        if (!finished) return subscribeGenerationTasks([recognitionTask.id], receive);
+        if (!finished) {
+            const unsubscribe = subscribeGenerationTasks([recognitionTask.id], receive);
+            return () => {
+                finished = true;
+                unsubscribe();
+            };
+        }
     }, [recognitionTask, scope]);
 
     const start = async () => {
         if (!scope || generationDisabled || generationLock.current || recognitionLock.current) return;
+        const revision = materialRevision.current;
         const next = source;
         const key = commerceInputSignature(next);
         const retry = generationRequest.current?.signature === key;
@@ -640,17 +747,11 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             generationRequest.current = undefined;
             if (getActiveUserScope() === scope) {
                 store.save(id, project);
-                if (!launch.projectId) {
-                    void localForageStorageForScope(scope).removeItem(cacheKey);
-                    void localForageStorageForScope(scope).removeItem(recognitionKey);
-                }
-                setFocusProject({ id: project.id, at: Date.now() });
-                onProjectCreated?.(project.id);
                 setMobileView("works");
             }
         } catch (error) {
             if (clearSubmissionError(error)) generationRequest.current = undefined;
-            if (getActiveUserScope() === scope) setGenerationError(errorText(error, "生成任务未确认，请重试"));
+            if (getActiveUserScope() === scope && revision === materialRevision.current) setGenerationError(errorText(error, "生成任务未确认，请重试"));
         } finally {
             store.finish(id);
             generationLock.current = false;
@@ -659,13 +760,10 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     };
 
     const shown = useMemo(() => {
-        const list = (projects || []).filter(isReferenceProject).filter((project) => status === "all" || (status === "running" ? isRunning(project) : !isRunning(project)));
+        const list = (projects || []).filter((project) => !projectDraft(project).execution?.kind).filter((project) => status === "all" || (status === "running" ? isRunning(project) : !isRunning(project)));
         return list.sort((a, b) => (order === "new" ? 1 : -1) * (Date.parse(b.updatedAt) - Date.parse(a.updatedAt)));
     }, [projects, status, order]);
     const openProject = (project: EcommerceProject) => {
-        if (!isReferenceProject(project)) return;
-        setDraft(restoreDraft(projectDraft(project)));
-        onProjectCreated?.(project.id);
         setHistoryOpen(false);
         setStatus("all");
         setMobileView("works");
@@ -701,7 +799,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     const uploads = (kind: UploadKind) => {
         const primary = kind === "product";
         const items = primary ? draft.references : layoutReferences;
-        const required = primary || scene.id === "detail";
+        const required = primary || (scene.id === "detail" && !freeCreation);
         const label = primary ? "商品图" : "参考图";
         return (
             <div className={`sdx-upload-col${primary ? "" : " sdx-package-reference"}`} data-required={required || undefined} onPaste={(event) => pasteImages(event, kind)}>
@@ -716,12 +814,13 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                             big={required}
                             label={items.length ? `添加${label}` : `上传${label}`}
                             hint={primary && !items.length ? "点击、拖入或粘贴" : undefined}
-                            busy={Boolean(uploading)}
+                            busy={uploading === kind}
+                            disabled={!draftReady || Boolean(uploading) || recognitionBusy}
                             onTransfer={(transfer) => void importImages(transfer, kind)}
                         />
                     ) : null}
                 </div>
-                <small className="sdx-hint">{primary ? "上传清晰的商品图，可补充包装和细节" : "借鉴构图、配色与排版"}</small>
+                <small className="sdx-hint">{primary ? "可上传多色款式、细节和拆解图" : freeCreation ? "选填，仅作为风格灵感" : "沿用每屏排版，场景按商品调性调整"}</small>
             </div>
         );
     };
@@ -736,7 +835,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
         ["卖点", sellingPoints.length > 1 ? `${sellingPoints[0]} 等 ${sellingPoints.length} 条` : sellingPoints[0]],
     ];
     const extraFields = infoCount - summaryRows.filter(([, value]) => value?.trim()).length;
-    const recognitionLabel = recognitionBusy ? "正在识别…" : infoCount > 0 ? "重新识别" : "自动识别";
+    const recognitionLabel = recognitionBusy ? (longReference ? "正在分析分屏…" : "正在识别…") : longReference ? (autoScreens ? "分析参考分屏" : "重新分析分屏") : infoCount > 0 ? "重新识别" : "自动识别";
     const imagePrice = generationCost !== null && displayCount > 0 ? generationCost : null;
     const generationTip = (
         <div className="sdx-generation-tip">
@@ -745,7 +844,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     <strong>
                         <CreditStar /> {formatCommerceCredits(imagePrice)} 积分{autoScreens ? " / 张" : ""}
                     </strong>
-                    <small>{autoScreens ? "分析参考长图后，按实际张数计算所需积分。" : "所需积分按图片模型和规格预估，以实际结算为准。"}</small>
+                    <small>{autoScreens ? "分析参考长图后，按实际张数计算图片积分。" : "图片积分按模型和规格预估，以实际结算为准。"}</small>
                 </div>
             ) : null}
             {missingItems.length ? (
@@ -770,28 +869,35 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     <motion.header key={scene.id} className="sdx-title" initial={reduced ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                         <h1>{scene.label}</h1>
                         <p>
-                            {scene.summary}
+                            {freeCreation ? "按商品策划，整页连贯设计" : scene.summary}
                             {scene.id === "set" ? "，可逐张设置比例和内容。" : "。"}
                         </p>
+                        {scene.id === "detail" ? (
+                            <SegmentedControl
+                                className="sdx-creation-mode"
+                                size="sm"
+                                ariaLabel="详情图创作模式"
+                                value={freeCreation ? "free" : "reference"}
+                                disabled={!draftReady || Boolean(uploading) || recognitionBusy || generating}
+                                options={[
+                                    { value: "reference", label: "参考创作" },
+                                    { value: "free", label: "自由创作" },
+                                ]}
+                                onChange={(mode) => {
+                                    setRecognitionError("");
+                                    setGenerationError("");
+                                    update({ detailCreationMode: mode, detailScreenCount: mode === "reference" && hasDetailLongReference(layoutReferences) ? slots.length : undefined, count: slots.length, autoPackage: { slots: stripOutline(slots) } });
+                                }}
+                            />
+                        ) : null}
                     </motion.header>
                 </AnimatePresence>
 
                 <section className="sdx-step">
                     <h2>
                         <span>1</span>上传图片
-                        {referenceCount ? (
-                            <Button
-                                type="text"
-                                size="small"
-                                className="sdx-clear"
-                                disabled={Boolean(uploading) || recognitionBusy}
-                                onClick={() => {
-                                    setRecognitionError("");
-                                    setGenerationError("");
-                                    recognitionRequest.current = undefined;
-                                    setDraft((current) => clearProduct(changeImages({ ...current, autoPackage: scene.id === "detail" ? undefined : current.autoPackage, detailScreenCount: undefined }, [], [])));
-                                }}
-                            >
+                        {referenceCount || uploading || recognitionBusy ? (
+                            <Button type="text" size="small" className="sdx-clear" onClick={clearImages}>
                                 清空图片
                             </Button>
                         ) : null}
@@ -813,7 +919,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                             </dl>
                             {extraFields > 0 && !recognitionBusy ? <small>另有 {extraFields} 项资料</small> : null}
                             {!draft.references.length ? <small>添加商品图后可识别资料</small> : null}
-                            {recognitionBusy ? <small role="status">Agent 正在读取图片并拟定逐张内容</small> : null}
+                            {recognitionBusy ? <small role="status">{longReference ? "正在逐段读取参考图，确认每屏布局与比例" : "Agent 正在读取图片并拟定逐张内容"}</small> : null}
                             {recognitionError && !editor ? (
                                 <p className="sdx-info-error" role="alert">
                                     {recognitionError}
@@ -858,10 +964,20 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                         showMain={scene.id !== "detail"}
                         showDetail={scene.id !== "main"}
                         mainCountLocked={scene.id === "main"}
-                        detailCountLocked={scene.id === "detail" && !layoutReferences.length}
+                        detailCountLocked={longReference}
                         detailMinimum={longReference ? layoutReferences.length : undefined}
-                        detailCountMode={longReference ? { automatic: autoScreens, onToggle: () => update({ detailScreenCount: autoScreens ? slots.length : 0 }) } : undefined}
-                        detailHint={scene.id === "detail" ? (!layoutReferences.length ? "上传参考图后可设置张数与比例" : longReference ? "保留参考图的版式与上下屏衔接" : `可设 1–${PACKAGE_OUTPUT_LIMIT} 张，按参考图版式生成`) : undefined}
+                        referenceScreens={longReference ? slots : undefined}
+                        detailHint={
+                            scene.id === "detail"
+                                ? freeCreation
+                                    ? `可设 1–${PACKAGE_OUTPUT_LIMIT} 屏，按商品、补充要求与知识库策划，统一配色和上下衔接`
+                                    : !layoutReferences.length
+                                      ? "上传参考图后，自动识别分屏与比例"
+                                      : autoScreens
+                                        ? "点击自动识别，确定参考图的屏数与比例"
+                                        : "按参考原屏顺序、比例与版式逐屏临摹"
+                                : undefined
+                        }
                         model={
                             <div className="sdx-model">
                                 <ModelPicker
@@ -870,13 +986,13 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                                     value={imageModel}
                                     onChange={changeModel}
                                     modelFilter={(model) => imageModels.includes(model)}
-
+                                    closeOnSelect
                                     fullWidth
                                     className="creation-model-picker"
                                     variant="creation"
-
+                                    mobileBack
                                     showSelectedPrice={false}
-
+                                    adaptiveTrigger
                                     placeholder="选择图片模型"
                                 />
                             </div>
@@ -978,7 +1094,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                             setProjects(
                                 detailProjectCache.remember(
                                     scope,
-                                    list.filter(isReferenceProject).filter((project) => !deletedProjects.current.has(project.id)),
+                                    list.filter((project) => !deletedProjects.current.has(project.id)),
                                     true,
                                 ),
                             );
@@ -986,7 +1102,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     .catch(() => undefined)
             }
             filters={
-                <ImagePopover
+                <ScriptPop
                     placement="bottom"
                     align="end"
                     trigger={(open, toggle) => (
@@ -1022,48 +1138,36 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                             </div>
                         </div>
                     )}
-                </ImagePopover>
+                </ScriptPop>
             }
         />
     );
 
     return (
-        <section className="reference-detail-workspace ms-scope">
-            <header className="reference-detail-toolbar">
-                <Button onClick={onBack}>返回</Button>
-                {onCopyProduct && (
-                    <Button disabled={!draftReady} onClick={() => onCopyProduct(source)}>
-                        以此商品另开创作
-                    </Button>
-                )}
-            </header>
-            {loadError ? (
-                <div role="alert">{loadError}</div>
-            ) : (
-                <ResizablePanes
-                    storageKey="shop-detail"
-                    className={`sp-page sdx-page sdx-package ms-scope sdx-mobile-${mobileView}`}
-                    defaults={{ left: 200, right: 380 }}
-                    leftLimits={{ min: 170, max: 360 }}
-                    rightLimits={{ min: 270, max: 1200 }}
-                    centerMin={630}
-                    left={
-                        <>
-                            <div className="sdx-mobile-tabs" role="group" aria-label="切换详情图面板">
-                                <button type="button" aria-pressed={mobileView === "compose"} onClick={() => setMobileView("compose")}>
-                                    创作
-                                </button>
-                                <button type="button" aria-pressed={mobileView === "works"} onClick={() => setMobileView("works")}>
-                                    作品
-                                </button>
-                            </div>
-                            {left}
-                        </>
-                    }
-                    center={center}
-                    right={right}
-                />
-            )}
+        <>
+            <ResizablePanes
+                storageKey="shop-detail"
+                className={`sp-page sdx-page sdx-package ms-scope sdx-mobile-${mobileView}`}
+                defaults={{ left: 200, right: 380 }}
+                leftLimits={{ min: 170, max: 360 }}
+                rightLimits={{ min: 270, max: 1200 }}
+                centerMin={630}
+                left={
+                    <>
+                        <div className="sdx-mobile-tabs" role="group" aria-label="切换详情图面板">
+                            <button type="button" aria-pressed={mobileView === "compose"} onClick={() => setMobileView("compose")}>
+                                创作
+                            </button>
+                            <button type="button" aria-pressed={mobileView === "works"} onClick={() => setMobileView("works")}>
+                                作品
+                            </button>
+                        </div>
+                        {left}
+                    </>
+                }
+                center={center}
+                right={right}
+            />
             {editor ? (
                 <PackageProductInfoModal
                     open
@@ -1077,13 +1181,31 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     recognizing={recognitionBusy}
                     onRecognize={(editedProduct, editedSlots) => void recognize(editedProduct, editedSlots)}
                     onComplete={(editedProduct, editedSlots) => {
-                        setDraft((current) => withPackageProduct({ ...current, autoPackage: { slots: editedSlots.length === slots.length ? editedSlots : stripOutline(slots) } }, editedProduct));
+                        const nextDraft = withPackageProduct(
+                            {
+                                ...draft,
+                                autoPackage: {
+                                    slots: editedSlots.length === editor.outline.length ? editedSlots : editor.outline,
+                                    referenceAnalysisVersion: editor.referenceTaskId ? 1 : undefined,
+                                    referenceTaskId: editor.referenceTaskId,
+                                    referenceSummary: editor.referenceSummary,
+                                },
+                            },
+                            editedProduct,
+                        );
+                        setDraft(nextDraft);
                         setEditor(undefined);
+                        if (scope && completedRecognition.current) {
+                            const id = completedRecognition.current;
+                            void Promise.resolve(localForageStorageForScope(scope).setItem(PACKAGE_DRAFT_KEY, JSON.stringify({ draft: nextDraft, sceneSettings })))
+                                .then(() => clearDetailRecognition(scope, id))
+                                .catch(() => message.warning("商品信息尚未保存，原识别结果已保留"));
+                        }
                     }}
                     onClose={() => setEditor(undefined)}
                 />
             ) : null}
             <HistoryModal open={historyOpen} projects={shown} onOpen={openProject} onDeleted={onProjectsDeleted} onClose={() => setHistoryOpen(false)} />
-        </section>
+        </>
     );
 }

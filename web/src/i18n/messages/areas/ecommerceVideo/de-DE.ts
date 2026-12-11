@@ -11,6 +11,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         preciseProduct: { label: "Präzises Produkt", hint: "Produktbilder hochladen" },
         precisePerson: { label: "Präzise Person" },
         combination: { label: "Kombiniert", hint: "Alles hochladen, was gemeinsam ersetzt werden soll (mindestens eine Art)" },
+        dance: { label: "Tanz nachstellen", hint: "Ganzkörperbild der tanzenden Figur hochladen", slot: "Figurenbild" },
         voice: "Referenzstimme",
     },
     notes: {
@@ -43,6 +44,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
     },
     features: {
         replace: { title: "Model-/Produkttausch", description: "Kurzvideo-Link analysieren und mit Ihren Motivbildern nachbilden." },
+        dance: { description: "Bewegungen und Musik des Referenzvideos nutzen, um Ihre Figur tanzen zu lassen." },
     },
     sharePlatforms: "Douyin / Xiaohongshu / Kuaishou / WeChat Channels",
     studio: {
@@ -53,8 +55,19 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         composerLabel: "Erstellungsbereich für Produktvideos",
     },
     results: {
+        segments: {
+            stitch: "Automatisch verbinden",
+            stitchWaiting: "Startet automatisch, sobald alle Segmente bereit sind",
+            number: "Abschnitt {{number}}",
+            ready: "Abspielbereit",
+            generating: "Wird generiert",
+            waiting: "Wartet auf Generierung",
+            composing: "Wird zusammengefügt",
+            failed: "Generierung unvollständig",
+            final: "Fertiges Video",
+        },
         kind: {
-            hot: "Video-Remake",
+            hot: "Viral-Remake",
             model: "Modeltausch",
             clothing: "Kleidungstausch",
             face: "Gesichtstausch",
@@ -68,6 +81,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         today: "Heute {{time}}",
         untitled: "Produktvideo",
         referenceVideo: "Referenzvideo",
+        play: "Abspielen",
         failed: "Verarbeitung fehlgeschlagen",
         analysisFailed: "Analyse fehlgeschlagen",
         videoGenerationFailed: "Videogenerierung fehlgeschlagen",

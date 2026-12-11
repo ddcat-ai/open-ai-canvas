@@ -1,0 +1,279 @@
+/* 精准替换全屏选择器；绿色仅表达实际识别轮廓，表面跟随工作台主题。 */
+.vt-editor {
+    color: var(--user-ink);
+    background: var(--user-surface);
+    border-radius: var(--r-2xl);
+    overflow: hidden;
+}
+.vt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-4) var(--space-6);
+    border-bottom: 1px solid var(--user-border);
+}
+.vt-header strong {
+    font-size: var(--fs-heading);
+    font-weight: 600;
+}
+.vt-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    min-height: min(720px, 80dvh);
+}
+.vt-preview {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-4);
+}
+.vt-stage-wrap {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 0;
+}
+.vt-stage {
+    position: relative;
+    max-height: calc(100dvh - 220px);
+    overflow: hidden;
+    border-radius: var(--r-md);
+    touch-action: none;
+    cursor: crosshair;
+    background: var(--user-surface-muted);
+}
+.vt-stage video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+.vt-mask {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+.vt-mask polygon {
+    fill: color-mix(in srgb, var(--status-success) 10%, transparent);
+    stroke: var(--status-success);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+.vt-mask .vt-box {
+    fill: none;
+    stroke: var(--status-success);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
+}
+.vt-mask .vt-target-box {
+    fill: none;
+    stroke: var(--status-success);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+.vt-frame-status {
+    position: absolute;
+    left: var(--space-3);
+    bottom: var(--space-3);
+    max-width: calc(100% - 24px);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--wb-glass);
+    color: var(--wb-on-media);
+    font-size: var(--fs-caption);
+    pointer-events: none;
+}
+.vt-hint {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    color: var(--wb-on-media);
+    background: var(--wb-glass);
+    padding: var(--space-3);
+    border-radius: var(--r-lg);
+    pointer-events: none;
+    font-size: var(--fs-ui);
+}
+.vt-hint small {
+    white-space: nowrap;
+    color: var(--wb-on-media-muted);
+}
+.vt-hint i,
+.vt-pulse {
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--status-success);
+    border-radius: var(--r-full);
+    animation: vt-ring 1.6s ease-out infinite;
+}
+.vt-pulse {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+@keyframes vt-ring {
+    0%,
+    100% {
+        opacity: 1;
+        outline: 0 solid transparent;
+    }
+    65% {
+        opacity: 0.6;
+        outline: 12px solid color-mix(in srgb, var(--status-success) 0%, transparent);
+    }
+    10% {
+        outline: 2px solid color-mix(in srgb, var(--status-success) 40%, transparent);
+    }
+}
+.vt-timeline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+}
+.vt-timeline .ant-slider {
+    flex: 1;
+    min-width: 100px;
+}
+.vt-timeline .ant-slider-rail {
+    background: var(--user-border-strong);
+}
+.vt-timeline small {
+    color: var(--user-ink-muted);
+    white-space: nowrap;
+}
+.vt-timeline kbd {
+    padding: 2px 4px;
+    margin-inline: 2px;
+    border: 1px solid var(--user-border);
+    border-radius: var(--r-xs);
+}
+.vt-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    margin: var(--space-4);
+    padding: var(--space-5);
+    border-radius: var(--r-2xl);
+    background: var(--user-surface-muted);
+    font-size: var(--fs-ui);
+}
+.vt-steps {
+    display: grid;
+    gap: var(--space-4);
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.vt-steps li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--user-ink-soft);
+}
+.vt-steps li[data-active="true"] {
+    color: var(--user-ink);
+    font-weight: 600;
+}
+.vt-steps li[data-complete] svg {
+    color: var(--status-success);
+}
+.vt-sidebar p,
+.vt-status span {
+    color: var(--user-ink-muted);
+    margin: 0;
+    line-height: var(--lh-body);
+}
+.vt-status {
+    display: grid;
+    gap: var(--space-3);
+    font-size: var(--fs-caption);
+}
+.vt-status svg {
+    color: var(--status-success);
+}
+.vt-error {
+    display: grid;
+    gap: var(--space-3);
+    color: var(--status-error);
+    line-height: var(--lh-body);
+}
+.vt-sidebar footer {
+    margin-top: auto;
+    display: grid;
+    gap: var(--space-3);
+    text-align: center;
+}
+.vt-sidebar footer > .vt-footer-hint {
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+.svc-model-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+.svc-model-controls > :first-child {
+    max-width: 280px;
+}
+.svc-specs {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 220px;
+}
+.svc-specs label {
+    display: grid;
+    gap: var(--space-2);
+    font-size: var(--fs-caption);
+}
+.svc-specs p {
+    color: var(--user-ink-muted);
+}
+@media (max-width: 760px) {
+    .vt-body {
+        grid-template-columns: 1fr;
+        max-height: calc(100dvh - 120px);
+        overflow: auto;
+    }
+    .vt-stage {
+        max-height: 45dvh;
+        max-width: 75%;
+    }
+    .vt-timeline small {
+        flex-basis: 100%;
+        text-align: center;
+    }
+    .vt-sidebar {
+        gap: var(--space-4);
+    }
+    .vt-sidebar footer {
+        position: sticky;
+        bottom: 0;
+        background: var(--user-surface-muted);
+        padding-block: var(--space-3);
+    }
+    .vt-steps {
+        gap: var(--space-2);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .vt-hint i,
+    .vt-pulse {
+        animation: none;
+    }
+}

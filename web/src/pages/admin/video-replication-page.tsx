@@ -19,6 +19,7 @@ import {
     type VideoReplicationAdminProject,
     type VideoReplicationAdminStatus,
     type VideoReplicationKnowledgeBase,
+    type VideoReplicationScriptKnowledgeBase,
     type VideoReplicationModelRef,
     type VideoReplicationOverview,
     type VideoReplicationProject,
@@ -47,7 +48,11 @@ const SECTIONS: Record<VideoAgentSection, { title: string; description: string; 
     features: { title: "功能开放", description: "控制前台「商品视频」开放哪些替换类型，以及参考视频时长上限。关闭后前台隐藏该类型，后端也拒绝提交。", editable: true },
     models: { title: "分析与声音模型", description: "视频理解、分镜策划、语音识别与配音模型。前台不展示这些模型。", editable: true },
     "video-models": { title: "视频生成模型", description: "设置商品视频可选的模型、比例、清晰度和音频选项。", editable: true },
-    knowledge: { title: "模型知识库", description: "按用户选择的视频模型调用对应的提示词知识库：Seedance 系列（2.0 mini、2.0 等）调用 Seedance 2.5 支持库，可灵系列调用可灵 4.0 支持库。关闭后 Agent 不调用该知识库，按通用写法规划。", editable: true },
+    knowledge: {
+        title: "剧本创作知识库",
+        description: "仅供电商 Agent 的剧本创作调用。按创作类型与视频模型分别维护叙事、真人表演、镜头连续性、对白和可直接生成的视频提示词；旧版商品视频复刻知识库仍在本页下方独立维护。",
+        editable: true,
+    },
     tasks: { title: "任务管理", description: "所有用户提交的商品视频任务，点击查看素材、子任务（逐段生成）与成片。", editable: false },
 };
 
@@ -60,6 +65,8 @@ export const VIDEO_KIND_SWITCHES: Array<{ id: string; label: string; description
     { id: "precise-product", label: "精准商品", description: "按多角度图严格还原商品细节" },
     { id: "precise-person", label: "精准人物", description: "按多角度照片严格还原人物" },
     { id: "combination", label: "组合替换", description: "商品、模特、背景同时替换" },
+    { id: "dance", label: "跳舞复刻", description: "视频功能切换里的「跳舞复刻」" },
+    { id: "viral", label: "爆款策划", description: "商品识别、信息确认与视频脚本策划" },
 ];
 
 const MODE_LABEL: Record<string, string> = Object.fromEntries([...VIDEO_KIND_SWITCHES.map((item) => [item.id, item.label]), ["legacy", "旧版复刻"]]);
@@ -127,6 +134,12 @@ function timeText(value?: string) {
     return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
 }
 
+function settingForStatus(status: VideoReplicationAdminStatus): VideoReplicationSetting {
+    const next = { ...status.setting, videoModels: status.setting.videoModels || [], knowledge: knowledgeFromStatus(status) };
+    next.scriptKnowledge = scriptKnowledgeFromStatus(status);
+    return next;
+}
+
 /** 配置类页面共用：读取当前设置与模型目录，编辑后整体保存。 */
 function useReplicationSetting(withCatalog: boolean) {
     const { message } = App.useApp();
@@ -145,12 +158,12 @@ function useReplicationSetting(withCatalog: boolean) {
         try {
             const [nextStatus, catalog] = await Promise.all([getVideoReplicationAdminStatus(), withCatalog ? getModelCatalog() : Promise.resolve(null)]);
             setStatus(nextStatus);
-            setSetting({ ...nextStatus.setting, videoModels: nextStatus.setting.videoModels || [], knowledge: knowledgeFromStatus(nextStatus) });
+            setSetting(settingForStatus(nextStatus));
             if (catalog) {
-                const picker: AiConfig = { ...defaultConfig, channels: modelCatalogChannels(catalog) };
+                const sharedPicker: AiConfig = { ...defaultConfig, channels: modelCatalogChannels(catalog) };
                 setOptions({ vision: visionModelOptions(catalog), planning: planningModelOptions(catalog), tts: audioModelOptions(catalog), asr: audioModelOptions(catalog, true) });
-                setPickerConfig(picker);
-                setVideoModels(videoModelOptions(catalog, picker));
+                setPickerConfig(sharedPicker);
+                setVideoModels(videoModelOptions(catalog, sharedPicker));
             }
             setDirty(false);
             setError("");
@@ -173,7 +186,7 @@ function useReplicationSetting(withCatalog: boolean) {
             const payload = { ...setting, ...(setting.tts && !refValue(setting.tts.model) ? { tts: undefined } : {}) };
             const next = await updateVideoReplicationSetting(payload);
             setStatus(next);
-            setSetting({ ...next.setting, videoModels: next.setting.videoModels || [], knowledge: knowledgeFromStatus(next) });
+            setSetting(settingForStatus(next));
             setDirty(false);
             message.success("已保存，新提交的商品视频任务立即生效");
         } catch (cause) {
@@ -192,6 +205,118 @@ function knowledgeFromStatus(status: VideoReplicationAdminStatus): VideoReplicat
     return (status.knowledge || []).map((item) => ({ id: item.id, enabled: item.enabled, content: item.customized ? item.content : "" }));
 }
 
+function scriptKnowledgeFromStatus(status: VideoReplicationAdminStatus): VideoReplicationScriptKnowledgeBase[] {
+    return (status.scriptKnowledge || []).map((item) => ({ id: item.id, enabled: item.enabled, content: item.customized ? item.content : "" }));
+}
+
+function ScriptKnowledgeSection({ state }: { state: SettingState }) {
+    const views = state.status?.scriptKnowledge || [];
+    const items = state.setting.scriptKnowledge || [];
+    const update = (id: string, next: Partial<VideoReplicationScriptKnowledgeBase>) => {
+        state.patch({
+            scriptKnowledge: views.map((view) => ({
+                ...(items.find((item) => item.id === view.id) || { id: view.id, enabled: view.enabled, content: "" }),
+                ...(view.id === id ? next : {}),
+            })),
+        });
+    };
+    const renderCard = (view: (typeof views)[number]) => {
+        const item = items.find((entry) => entry.id === view.id) || { id: view.id, enabled: view.enabled, content: "" };
+        const content = item.content || view.defaultContent;
+        const customized = Boolean(item.content) && item.content !== view.defaultContent;
+        return (
+            <Card
+                key={view.id}
+                size="small"
+                className="vr-script-knowledge-card"
+                title={
+                    <Space wrap>
+                        <strong>{view.name}</strong>
+                        <Tag color={item.enabled ? "green" : "default"}>{item.enabled ? "已开启" : "已关闭"}</Tag>
+                        {customized ? <Tag color="blue">已自定义</Tag> : <Tag>内置内容</Tag>}
+                    </Space>
+                }
+                extra={<Switch checked={item.enabled} onChange={(enabled) => update(view.id, { enabled })} checkedChildren="开启" unCheckedChildren="关闭" />}
+            >
+                <Space direction="vertical" size={10} style={{ width: "100%" }}>
+                    <Typography.Text type="secondary">{view.description}</Typography.Text>
+                    {view.models.length ? (
+                        <Space wrap size={6}>
+                            <Typography.Text type="secondary">适用模型：</Typography.Text>
+                            {view.models.map((name) => (
+                                <Tag key={name}>{name}</Tag>
+                            ))}
+                        </Space>
+                    ) : null}
+                    <Input.TextArea
+                        value={content}
+                        onChange={(event) => update(view.id, { content: event.target.value === view.defaultContent ? "" : event.target.value })}
+                        autoSize={{ minRows: 8, maxRows: 24 }}
+                        maxLength={30000}
+                        showCount
+                        disabled={!item.enabled}
+                    />
+                    <Space>
+                        <Button size="small" disabled={!customized} onClick={() => update(view.id, { content: "" })}>
+                            恢复内置内容
+                        </Button>
+                        {!item.enabled ? <Typography.Text type="secondary">已关闭：剧本 Agent 不调用此条知识。</Typography.Text> : null}
+                    </Space>
+                </Space>
+            </Card>
+        );
+    };
+    if (!views.length) return <Alert type="info" showIcon message={state.loading ? "正在读取剧本创作知识库…" : "后端暂未返回剧本创作知识库，请确认后端已更新"} />;
+    const categories = views.filter((view) => view.scope === "category");
+    const formats = views.filter((view) => view.scope === "format" && view.id !== "format:drama-commerce");
+    const dramaStyles = views.filter((view) => view.scope === "drama-style" || view.id === "format:drama-commerce");
+    const models = views.filter((view) => view.scope === "model");
+    return (
+        <>
+            <Alert
+                type="info"
+                showIcon
+                message="仅电商 Agent 剧本创作调用"
+                description="每次生成剧本会同时读取所选创作类型和视频模型的知识，先把动作、镜头交接和模型提示词规划清楚，减少反复试生成和积分浪费。后台自定义内容只补充导演规则，系统仍强制要求真人表演、自然对白、素材证据、连续时间轴和最短必要镜头；修改后仅影响新提交的剧本任务。"
+            />
+            <section className="vr-script-knowledge-group">
+                <div className="vr-script-knowledge-heading">
+                    <Typography.Title level={4}>短剧带货知识库</Typography.Title>
+                    <Typography.Text type="secondary">基础导演规则与 10 种剧情风格。按用户选择调用对应风格，结合商品、模特和音频策划；修改后用于新分析与新脚本。</Typography.Text>
+                </div>
+                <Alert
+                    type="info"
+                    showIcon
+                    message="案例与来源"
+                    description="内置卡含来源与核查日期。维护近期案例时填写原始链接、发布日期、观测日期和热度指标口径；GitHub 星数与 AI 评审不作为视频爆款证明。配置联网检索后会按商品与风格查询近 30 天资料，未核验时如实标注。"
+                />
+                <div className="vr-script-knowledge-grid">{dramaStyles.map(renderCard)}</div>
+            </section>
+            <section className="vr-script-knowledge-group">
+                <div className="vr-script-knowledge-heading">
+                    <Typography.Title level={4}>全品类电商剧本规则</Typography.Title>
+                    <Typography.Text type="secondary">覆盖母婴、美妆、玩具、宠物、箱包、珠宝、服装、数码、家电、家居、食品、运动、户外、汽车用品、工业工具、办公、园艺和礼赠文创；未知品类使用通用安全规则。</Typography.Text>
+                </div>
+                <div className="vr-script-knowledge-grid">{categories.map(renderCard)}</div>
+            </section>
+            <section className="vr-script-knowledge-group">
+                <div className="vr-script-knowledge-heading">
+                    <Typography.Title level={4}>剧本类型提示词</Typography.Title>
+                    <Typography.Text type="secondary">覆盖自由创作、电商带货、同城到店、品牌广告和剧情短片的全部创作卡。</Typography.Text>
+                </div>
+                <div className="vr-script-knowledge-grid">{formats.map(renderCard)}</div>
+            </section>
+            <section className="vr-script-knowledge-group">
+                <div className="vr-script-knowledge-heading">
+                    <Typography.Title level={4}>视频模型适配提示词</Typography.Title>
+                    <Typography.Text type="secondary">按模型系列组织镜头语言、口型、声音、参考图和连续性写法；未匹配模型时仍使用通用真人规则。</Typography.Text>
+                </div>
+                <div className="vr-script-knowledge-grid">{models.map(renderCard)}</div>
+            </section>
+        </>
+    );
+}
+
 function KnowledgeSection({ state }: { state: SettingState }) {
     const views = state.status?.knowledge || [];
     const items = state.setting.knowledge || [];
@@ -201,11 +326,15 @@ function KnowledgeSection({ state }: { state: SettingState }) {
     if (!views.length) return <Alert type="info" showIcon message={state.loading ? "正在读取知识库…" : "后端暂未返回知识库，请确认后端已更新"} />;
     return (
         <>
+            <ScriptKnowledgeSection state={state} />
+            <Typography.Title level={4} style={{ marginTop: 24 }}>
+                商品视频复刻模型知识库
+            </Typography.Title>
             <Alert
                 type="info"
                 showIcon
                 message="知识库如何生效"
-                description="用户在商品视频里选择 Seedance 系列模型时，分镜策划会按 Seedance 支持库组织每段提示词（公式、镜头词表、产品一致性与文字保护锁、反提示词）；选择可灵系列时按可灵支持库。参考视频有口播、字幕时，Agent 会按用户商品与补充说明改写口播，字幕跟随新口播，用原视频音色（或用户上传的音色）说出并要求口型逐字同步。"
+                description="用户在商品视频或爆款策划里选择某个系列的视频模型时（按模型名与显示名识别，见各库「适用模型」），分镜策划会按该系列的支持库组织每段提示词（公式、镜头与声音写法、产品一致性与文字保护锁、反提示词）；所选模型不属于任何支持库或该库已关闭时按通用写法。参考视频有口播、字幕时，Agent 会按用户商品与补充说明改写口播，字幕跟随新口播，用原视频音色（或用户上传的音色）说出并要求口型逐字同步。"
             />
             {views.map((view) => {
                 const item = items.find((entry) => entry.id === view.id) || { id: view.id, enabled: view.enabled, content: "" };
@@ -419,10 +548,38 @@ function FeaturesSection({ state }: { state: SettingState }) {
             <Card size="small" title="参考视频">
                 <label className="vr-admin-field is-inline">
                     <span>
+                        <strong>视频复刻最大视频大小</strong>
+                        <small>适用于本地上传和链接解析，默认 200 MB。</small>
+                    </span>
+                    <InputNumber min={1} max={1024} precision={0} value={state.setting.maxVideoMB || 200} onChange={(value) => state.patch({ maxVideoMB: Number(value) || 200 })} addonAfter="MB" />
+                </label>
+                <label className="vr-admin-field is-inline">
+                    <span>
                         <strong>参考视频时长上限</strong>
                         <small>管理员自由设置参考视频上限，支持 4–600 秒。</small>
                     </span>
                     <InputNumber min={4} max={600} value={state.setting.maxReferenceSeconds || 120} onChange={(value) => state.patch({ maxReferenceSeconds: Number(value) || 120 })} addonAfter="秒" />
+                </label>
+                <label className="vr-admin-field is-inline">
+                    <span>
+                        <strong>爆款策划最大时长</strong>
+                        <small>前台时长范围和常用选项随此参数同步，支持 4–3600 秒。</small>
+                    </span>
+                    <InputNumber min={4} max={3600} value={state.setting.maxViralSeconds || 60} onChange={(value) => state.patch({ maxViralSeconds: Number(value) || 60 })} addonAfter="秒" />
+                </label>
+                <label className="vr-admin-field is-inline">
+                    <span>
+                        <strong>爆款策划 · 商品识别价格</strong>
+                        <small>每次识别（含重新识别）预扣，成功后结算、失败自动退回；0 为免费。</small>
+                    </span>
+                    <InputNumber min={0} max={10000} step={0.5} value={state.setting.viralRecognizeCredits || 0} onChange={(value) => state.patch({ viralRecognizeCredits: Math.max(0, Number(value) || 0) })} addonAfter="积分/次" />
+                </label>
+                <label className="vr-admin-field is-inline">
+                    <span>
+                        <strong>爆款策划 · 脚本生成价格</strong>
+                        <small>按生成条数计费（每批 1–3 条），成功后结算、失败自动退回；0 为免费。</small>
+                    </span>
+                    <InputNumber min={0} max={10000} step={0.5} value={state.setting.viralScriptCredits || 0} onChange={(value) => state.patch({ viralScriptCredits: Math.max(0, Number(value) || 0) })} addonAfter="积分/条" />
                 </label>
             </Card>
         </>
@@ -622,23 +779,26 @@ function VideoModelsSection({ state }: { state: SettingState }) {
                     setting.videoModels.length >= 30 ? (
                         <Typography.Text type="secondary">已添加 30 个模型</Typography.Text>
                     ) : (
-                        <Select<string | null>
-                            size="small"
-                            className="min-w-32"
-                            classNames={{ placeholder: "vr-admin-add-model-label" }}
-                            aria-label="添加模型"
-                            placeholder="添加模型"
-                            prefix={<Plus size={14} />}
-                            value={null}
-                            showSearch={{ optionFilterProp: "label" }}
-                            placement="bottomRight"
-                            popupMatchSelectWidth={false}
-                            notFoundContent="没有可添加的视频模型"
-                            options={videoModels.filter((item) => item.pickerValue && !usedValues.has(item.value)).map((item) => ({ value: item.value, label: item.label }))}
-                            onChange={(value) => {
-                                if (value) addModel(value);
-                            }}
-                        />
+                        // 与首页创作区同一个模型选择器：按厂商分组、带图标/能力/价格；已添加的置灰。
+                        <div className="vr-admin-add-model" aria-label="添加模型">
+                            <ModelPicker
+                                config={pickerConfig}
+                                capability="video"
+                                variant="creation"
+                                className="creation-model-picker"
+                                showSelectedPrice={false}
+                                showOptionPrices
+                                placeholder="添加模型"
+                                triggerLabel="添加模型"
+                                value={undefined}
+                                modelFilter={listedModel}
+                                modelDisabledReason={(model) => (usedPickerValues.has(model) ? "已添加" : "")}
+                                onChange={(model) => {
+                                    const next = videoModels.find((candidate) => candidate.pickerValue === model);
+                                    if (next) addModel(next.value);
+                                }}
+                            />
+                        </div>
                     )
                 }
             >

@@ -14,7 +14,7 @@ import { GenerationSuccessNotifier } from "@/components/layout/generation-succes
 import { useWorkspaceDocumentTitle } from "@/hooks/use-workspace-document-title";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
-import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
+import { isCloudCanvasEditor, isLocalShopCanvasEditor, isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 
 const WorkspaceCommandPalette = lazy(() => import("@/components/layout/workspace-command-palette").then((module) => ({ default: module.WorkspaceCommandPalette })));
 
@@ -32,11 +32,12 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const dramaStudio = pagePath !== "/projects/new" && /^\/projects\/[^/]+(?:\/e\/[^/]+)?$/.test(pagePath);
     const params = new URLSearchParams(search);
     const episodeCut = dramaStudio && pagePath.includes("/e/") && params.get("tab") === "final" && !["cast", "inbox", "settings"].includes(params.get("view") ?? "");
-    const hideChrome = pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pagePath) || dramaStudio;
+    const hideChrome = pathname.startsWith("/admin") || isCloudCanvasEditor(pathname) || isLocalShopCanvasEditor(pathname) || dramaStudio;
     const showGlobalTopBar = !hideChrome;
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
     const creationWorkspace = pagePath === "/" || pagePath === "/create";
-    const studioAurora = !hideChrome && !spatialWorkbench && !creationWorkspace && !pathname.startsWith("/login") && !pathname.startsWith("/register");
+    const shopWorkspace = pagePath === "/shop" || pagePath.startsWith("/shop/");
+    const studioAurora = !hideChrome && !spatialWorkbench && !creationWorkspace && !shopWorkspace && !pathname.startsWith("/login") && !pathname.startsWith("/register");
     const teamWorkspace = pathname.startsWith("/teams/");
     const effectiveSidebarCollapsed = !mobileViewport && desktopSidebarCollapsed;
 

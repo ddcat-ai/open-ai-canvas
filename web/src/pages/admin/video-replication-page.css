@@ -81,8 +81,8 @@
     display: grid;
     gap: 12px;
 }
-[data-admin-root] .vr-admin .vr-admin-add-model-label {
-    color: var(--admin-text-secondary);
+[data-admin-root] .vr-admin .vr-admin-add-model {
+    min-width: 160px;
 }
 [data-admin-root] .vr-admin-model {
     display: grid;
@@ -309,4 +309,35 @@
     max-height: 220px;
     margin-top: 6px;
     border-radius: 6px;
+}
+
+.vr-script-knowledge-group {
+    display: grid;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+.vr-script-knowledge-heading {
+    display: grid;
+    gap: 2px;
+}
+
+.vr-script-knowledge-heading h4 {
+    margin: 0;
+}
+
+.vr-script-knowledge-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 12px;
+}
+
+.vr-script-knowledge-card {
+    min-width: 0;
+}
+
+@media (max-width: 760px) {
+    .vr-script-knowledge-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

@@ -2092,83 +2092,76 @@
     }
 }
 
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .wb-shell {
-    gap: var(--space-5);
-    padding: var(--space-4);
+/* ---------- 影棚视频：创作模式入口（出品场景上方） ---------- */
+.vr-mode {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+    padding: var(--space-1);
+    border-radius: var(--r-xl);
+    background: var(--wb-muted);
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .wb-composer,
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .wb-gallery {
-    border: 1px solid color-mix(in srgb, var(--wb-line) 62%, transparent);
-    background: color-mix(in srgb, var(--wb-panel) 84%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
-    backdrop-filter: blur(18px) saturate(120%);
-    -webkit-backdrop-filter: blur(18px) saturate(120%);
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .wb-gallery-head {
-    padding: var(--space-4) var(--space-4) var(--space-3);
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .wb-batch {
-    background: color-mix(in srgb, var(--wb-muted) 54%, transparent);
-}
-
-/* Studio Aurora material for image and video workbenches. */
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .wb-shell {
+.vr-mode button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--r-lg);
     background: transparent;
+    color: var(--wb-ink-2);
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background-color var(--wb-motion),
+        color var(--wb-motion),
+        box-shadow var(--wb-motion);
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.wb-composer, .wb-batch, .wb-empty-scene) {
-    border: 1px solid color-mix(in srgb, var(--wb-line) 72%, transparent);
-    background: color-mix(in srgb, var(--wb-panel) 88%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 13%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+.vr-mode button > svg {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
 }
-:root:not([data-skin="longying-ink"]) :is(.wb-kind-switch button.is-active, .wb-chip[aria-pressed="true"], .wb-preset[aria-pressed="true"], .wb-choice.is-active, .wb-count-cell.is-active, .wb-rail-item.is-active) {
-    border-color: color-mix(in srgb, var(--workspace-accent) 30%, var(--wb-line));
-    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--wb-panel));
-    color: var(--workspace-accent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 18%, transparent);
+.vr-mode button span {
+    display: grid;
+    min-width: 0;
 }
-html.dark:not([data-skin="longying-ink"]) :is(.wb-kind-switch button.is-active, .wb-chip[aria-pressed="true"], .wb-preset[aria-pressed="true"], .wb-choice.is-active, .wb-count-cell.is-active, .wb-rail-item.is-active) {
-    border-color: color-mix(in srgb, var(--workspace-accent) 36%, var(--wb-line));
-    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--wb-panel));
+.vr-mode strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: inherit;
+    font-size: var(--fs-ui);
+    font-weight: 600;
+}
+.vr-mode strong em {
+    padding: 0 5px;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--product-accent-violet) 16%, transparent);
+    color: var(--product-accent-violet);
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 16px;
+}
+.vr-mode small {
+    overflow: hidden;
+    color: var(--wb-ink-3);
+    font-size: var(--fs-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vr-mode button:hover {
     color: var(--wb-ink);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 24%, transparent);
 }
-:root:not([data-skin="longying-ink"]) .wb-scene-current {
-    border-color: color-mix(in srgb, var(--wb-line) 74%, transparent);
-    background: color-mix(in srgb, var(--wb-panel) 84%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 11%, transparent);
+.vr-mode button.is-active {
+    background: var(--wb-panel);
+    color: var(--wb-ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
-:root:not([data-skin="longying-ink"]) .wb-scene-current:hover {
-    background: color-mix(in srgb, var(--wb-muted) 84%, transparent);
-}
-:root:not([data-skin="longying-ink"]) .wb-scene-current-switch {
-    border: 1px solid color-mix(in srgb, var(--wb-line) 70%, transparent);
-    background: color-mix(in srgb, var(--wb-panel) 78%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-}
-.wb-prompt:focus-within {
-    box-shadow:
-        inset 0 0 0 1px color-mix(in srgb, #3b82f6 52%, transparent),
-        0 0 0 3px color-mix(in srgb, #3b82f6 12%, transparent);
-}
-.wb-empty-scene > svg {
-    transition: color var(--user-motion);
-}
-.wb-empty-scene:hover > svg {
-    color: var(--user-ink);
-}
-@media (prefers-reduced-motion: reduce) {
-    .wb-shell *,
-    .wb-shell *::before,
-    .wb-shell *::after {
-        transition: none !important;
-        animation: none !important;
-    }
-    .wb-tile.is-output > :is(img, video),
-    .wb-empty-scene > svg {
-        transform: none !important;
-    }
+.vr-mode button:focus-visible {
+    outline: 2px solid var(--wb-selected-line);
+    outline-offset: 1px;
 }

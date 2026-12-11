@@ -1,8 +1,11 @@
 import { localForageStorageForScope } from "@/lib/localforage-storage";
-import { resolveResourceVariantUrl, resourceStorageKey } from "@/services/api/resources";
+import { resourceVariantUrl } from "@/services/api/resources";
+import type { CreateTaskInput } from "@/services/api/task-center";
+import type { CreateWorkbenchTaskInput } from "@/services/api/workbench";
+import type { EcommerceBatchExecutionRequest } from "@/services/api/ecommerce";
 
 import { isTryOnFunction, type TryOnFunction, type TryOnPrintMode } from "./tryon-kinds";
-import { defaultTryOnDraft, type TryOnAnalysis, type TryOnDraft, type TryOnImage, type TryOnJobSpec } from "./tryon-plan";
+import { buildTryOnJobs, defaultTryOnDraft, missingInput, type TryOnAnalysis, type TryOnDraft, type TryOnImage, type TryOnJobSpec } from "./tryon-plan";
 
 /** 本机保存的批量换装草稿与批次记录。任务本身在服务端，这里只记任务编号、提示词与展示信息。 */
 
@@ -10,6 +13,7 @@ export type TryOnJobState = "waiting" | "submitting" | "submitted" | "failed";
 
 export type TryOnJob = TryOnJobSpec & {
     taskId?: string;
+    request?: CreateWorkbenchTaskInput;
     state: TryOnJobState;
     error?: string;
     /** 这张实际提交的比例（自动时按原图比例换算）。 */
@@ -21,6 +25,7 @@ export type TryOnJob = TryOnJobSpec & {
 export type TryOnPlanning = {
     state: "running" | "done" | "failed" | "skipped";
     taskId?: string;
+    request?: CreateTaskInput;
     error?: string;
     garment?: TryOnAnalysis["garment"];
     knowledgeSource?: "backend" | "builtin";
@@ -28,6 +33,7 @@ export type TryOnPlanning = {
 };
 
 export type TryOnBatch = {
+    workspace?: string;
     /** 同时作为服务端任务的批次 ID：tryon_<功能>_<随机串>。 */
     id: string;
     fn: TryOnFunction;
@@ -44,11 +50,34 @@ export type TryOnBatch = {
     jobs: TryOnJob[];
     /** 在其他设备创建、只从服务端任务恢复的批次：没有草稿快照，只能查看与下载。 */
     remote?: boolean;
+    projectId?: string;
+    canvasProjectId?: string;
+    executionRequest?: EcommerceBatchExecutionRequest;
 };
 
 const DRAFT_KEY = "ecommerce-tryon-draft:";
 const BATCHES_KEY = "ecommerce-tryon-batches";
 const MAX_BATCHES = 60;
+
+/** 空任务批次在服务端校验时被拒绝；保留原提交编号，从原素材快照重建后重试。 */
+export function recoverEmptyTryOnBatch(batch: TryOnBatch): TryOnBatch {
+    if (
+        !["fine-outfit", "background", "scene", "enhance"].includes(batch.fn) ||
+        batch.source.fn !== batch.fn ||
+        batch.projectId ||
+        batch.remote ||
+        batch.jobs.length ||
+        batch.executionRequest?.jobs.length ||
+        batch.planning?.taskId ||
+        missingInput(batch.source)
+    )
+        return batch;
+    return {
+        ...batch,
+        executionRequest: undefined,
+        jobs: buildTryOnJobs(batch.source).map((job) => ({ ...job, state: "waiting" as const })),
+    };
+}
 
 function read<T>(key: string): T | null {
     try {
@@ -76,7 +105,7 @@ function storableImages(images: TryOnImage[] = []): TryOnImage[] {
 }
 
 export function restoreImages(images: TryOnImage[] = []): TryOnImage[] {
-    return images.filter((image) => image?.resourceId).map((image) => ({ ...image, previewUrl: image.previewUrl && !image.previewUrl.startsWith("blob:") ? image.previewUrl : resolveResourceVariantUrl(resourceStorageKey(image.resourceId), "thumbnail") }));
+    return images.filter((image) => image?.resourceId).map((image) => ({ ...image, previewUrl: image.previewUrl && !image.previewUrl.startsWith("blob:") ? image.previewUrl : resourceVariantUrl(image.resourceId, "thumbnail") }));
 }
 
 export function snapshotDraft(draft: TryOnDraft): TryOnDraft {
@@ -112,9 +141,12 @@ export async function loadTryOnBatches(scope: string): Promise<TryOnBatch[]> {
         .filter((batch) => batch && typeof batch.id === "string" && isTryOnFunction(batch.fn) && Array.isArray(batch.jobs))
         .map((batch) => ({
             ...batch,
-            // 页面关闭时正在提交的张：任务是否已创建无法确认，标记失败让用户手动重试，避免重复扣费。
-            jobs: batch.jobs.map((job) => (job.state === "submitting" && !job.taskId ? { ...job, state: "failed" as const, error: "页面关闭时这张正在提交，未确认是否已创建，请查看后重试" } : job)),
-            planning: batch.planning?.state === "running" && !batch.planning.taskId ? { ...batch.planning, state: "failed" as const, error: "页面关闭时 Agent 规划尚未提交" } : batch.planning,
+            // New requests carry durable server idempotency keys. Unknown legacy
+            // submissions remain paused instead of risking a second charge.
+            jobs: batch.jobs.map((job) =>
+                job.state === "submitting" && !job.taskId ? (job.request?.clientSubmissionId ? { ...job, state: "waiting" as const } : { ...job, state: "failed" as const, error: "旧任务提交回执未确认，请查看历史记录后重试" }) : job,
+            ),
+            planning: batch.planning,
         }));
 }
 

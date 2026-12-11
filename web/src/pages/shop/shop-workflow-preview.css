@@ -1,0 +1,120 @@
+.sp-workflow-brief {
+    padding: 0 12px 14px;
+    color: var(--ms-muted);
+    font-size: 13px;
+}
+.sp-workflow-brief p {
+    margin: 4px 0;
+}
+.sp-workflow-node-detail {
+    padding: 14px 18px;
+    margin-top: 12px;
+    border: 1px solid var(--ms-border);
+    border-radius: 12px;
+    background: var(--ms-surface);
+    flex: none;
+    max-height: 150px;
+    overflow: auto;
+}
+.sp-workflow-node-detail p {
+    white-space: pre-wrap;
+    line-height: 1.65;
+    margin: 8px 0;
+}
+.sp-workflow-node-detail small {
+    color: var(--ms-muted);
+}
+.sp-workflow-graph [role="button"] {
+    cursor: pointer;
+}
+.sp-workflow-graph [role="button"]:hover rect {
+    stroke: var(--ms-accent-strong);
+    stroke-width: 3px;
+}
+.sp-workflow-preview header,
+.sp-workflow-preview footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    flex: none;
+}
+.sp-workflow-preview {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 150px);
+    min-height: 360px;
+}
+.sp-workflow-preview header > span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ms-muted);
+}
+.sp-workflow-preview footer button,
+.sp-workflow-preview-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--ms-border);
+    border-radius: 8px;
+    padding: 9px 14px;
+    cursor: pointer;
+    background: var(--ms-surface);
+    color: var(--ms-text);
+}
+.sp-workflow-preview-copy {
+    background: var(--ms-text);
+    color: var(--ms-surface);
+    flex: none;
+    white-space: nowrap;
+}
+.sp-workflow-preview-stage {
+    position: relative;
+    flex: 1;
+    min-height: 160px;
+    overflow: hidden;
+    border: 1px solid var(--ms-border);
+    border-radius: 14px;
+    background-color: var(--ms-page);
+    background-image: radial-gradient(var(--ms-border) 1px, transparent 1px);
+    background-size: 20px 20px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    overscroll-behavior: contain;
+}
+.sp-workflow-preview-stage.is-dragging {
+    cursor: grabbing;
+}
+.sp-workflow-preview-content {
+    position: absolute;
+}
+.sp-workflow-preview-stage:focus-visible {
+    outline: 2px solid var(--ms-accent-strong);
+    outline-offset: 2px;
+}
+.sp-workflow-preview footer button:disabled,
+.sp-workflow-preview-copy:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+.sp-workflow-preview footer {
+    justify-content: flex-start;
+    font-size: 12px;
+}
+
+.sp-workflow-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2, 8px);
+}
+.sp-workflow-node-detail img,
+.sp-workflow-node-detail video {
+    display: block;
+    max-width: 100%;
+    max-height: 100px;
+}

@@ -1,26 +1,47 @@
 import localforage from "localforage";
 import { submissionStorageForScope } from "@/lib/localforage-storage";
-import { getActiveUserScope } from "@/lib/user-scope";
-import { startEcommercePackageExecution, type EcommerceExecutionRequest, type EcommerceProject } from "@/services/api/ecommerce";
-type ExecutionRequest = EcommerceExecutionRequest;
+import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
+import { startEcommerceExecution, startEcommerceBatchExecution, startEcommercePackageExecution, type EcommerceBatchExecutionRequest, type EcommerceExecutionRequest, type EcommerceProject } from "@/services/api/ecommerce";
+type ExecutionRequest = EcommerceExecutionRequest | EcommerceBatchExecutionRequest;
 import { ApiError } from "@/services/api/request";
+import { detailProjectCache } from "./detail-project-cache";
 
-const PREFIX = "reference-detail-request:";
+const PREFIX = "shop-detail-request:";
+// Older open tabs replay the legacy prefix against its endpoint. They must
+// never submit a package, even while the application is being rolled back.
+const PACKAGE_PREFIX = "shop-auto-package-request:";
+// Previous integrated deployments persisted pending packages under this prefix.
+const REFERENCE_PREFIX = "reference-detail-request:";
+
+function parseReceipt(key: string, raw: string) {
+    const request = JSON.parse(raw) as ExecutionRequest;
+    const prefix = key.startsWith(REFERENCE_PREFIX) ? REFERENCE_PREFIX : key.startsWith(PACKAGE_PREFIX) ? PACKAGE_PREFIX : PREFIX;
+    if (!request?.id || key !== prefix + request.id || (prefix !== PREFIX && !isPackageRequest(request))) throw new Error("创作回执无效，未提交任务");
+    return request;
+}
 const locks = new Map<string, Promise<EcommerceProject>>();
+
+function isPackageRequest(input: ExecutionRequest) {
+    return !("jobs" in input) && Boolean(input.draft.autoPackage);
+}
 
 // Write the complete request before its HTTP submission. If the response is
 // lost, replay uses the same server idempotency key, never a new paid run.
 export async function sendDetailRequest(scope: string, input: ExecutionRequest) {
     const storage = submissionStorageForScope(scope);
-    const storageKey = PREFIX + input.id;
+    const storageKey = (isPackageRequest(input) ? PACKAGE_PREFIX : PREFIX) + input.id;
     await storage.setItem(storageKey, JSON.stringify(input));
     return deliver(scope, storageKey, input);
 }
 
-export async function retryStoredDetailRequest(scope: string, id: string) {
-    const storageKey = PREFIX + id;
-    const raw = await submissionStorageForScope(scope).getItem(storageKey);
-    return raw ? deliver(scope, storageKey, JSON.parse(raw) as ExecutionRequest) : null;
+export async function retryStoredDetailRequest(scope: string, id: string, autoPackage = false) {
+    const storage = submissionStorageForScope(scope);
+    for (const prefix of autoPackage ? [PACKAGE_PREFIX, REFERENCE_PREFIX] : [PREFIX]) {
+        const storageKey = prefix + id;
+        const raw = await storage.getItem(storageKey);
+        if (raw) return deliver(scope, storageKey, parseReceipt(storageKey, raw));
+    }
+    return null;
 }
 
 function deliver(scope: string, storageKey: string, input: ExecutionRequest) {
@@ -28,10 +49,14 @@ function deliver(scope: string, storageKey: string, input: ExecutionRequest) {
     const existing = locks.get(key);
     if (existing) return existing;
     const work = (async () => {
-        if (getActiveUserScope() !== scope) throw new Error("账号已切换，原账号请求已保留");
+        const session = captureUserSession();
+        if (session.scope !== scope || session.userId === "guest") throw new Error("账号已切换，原账号请求已保留");
         const storage = submissionStorageForScope(scope);
         try {
-            const project = await startEcommercePackageExecution(input);
+            const project = await ("jobs" in input ? startEcommerceBatchExecution(input) : input.draft.autoPackage ? startEcommercePackageExecution(input) : startEcommerceExecution(input));
+            assertCurrentUserSession(session);
+            detailProjectCache.remember(scope, [project]);
+            await detailProjectCache.flush(scope);
             await storage.removeItem(storageKey);
             return project;
         } catch (error) {
@@ -52,14 +77,14 @@ export async function resumeDetailRequests(scope: string, saved: (project: Ecomm
     // Enumerate independent keys instead of a read/modify/write index: two tabs
     // saving simultaneously cannot overwrite each other's recovery entries.
     const suffix = `:user:${scope}`;
-    const keys = (await localforage.keys()).filter((key) => key.startsWith(PREFIX) && key.endsWith(suffix));
+    const keys = (await localforage.keys()).filter((key) => [PREFIX, PACKAGE_PREFIX, REFERENCE_PREFIX].some((prefix) => key.startsWith(prefix)) && key.endsWith(suffix));
     for (const key of keys) {
         if (getActiveUserScope() !== scope) return;
         const storageKey = key.slice(0, -suffix.length);
         const raw = await storage.getItem(storageKey);
         if (!raw) continue;
         try {
-            const input = JSON.parse(String(raw)) as ExecutionRequest;
+            const input = parseReceipt(storageKey, raw);
             const project = await deliver(scope, storageKey, input);
             if (getActiveUserScope() === scope) saved(project);
         } catch {

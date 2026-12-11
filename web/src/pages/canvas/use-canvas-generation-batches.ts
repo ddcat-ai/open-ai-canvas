@@ -1,5 +1,8 @@
+import { isCommerceNode } from "@/lib/canvas/commerce-workflow";
 import { translate } from "@/i18n";
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useContext, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { CloudCanvasWorkspaceContext } from "@/components/canvas/cloud-canvas-workspace";
+import { canCreateNodeInWorkspace } from "@/lib/canvas/node-registry";
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
@@ -36,6 +39,12 @@ type UseCanvasGenerationBatchesOptions = {
 
 export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, nodesRef, connectionsRef, assets, setNodes, handleGenerateNode }: UseCanvasGenerationBatchesOptions) {
     const { message, modal } = App.useApp();
+    const { commerceNodesEnabled } = useContext(CloudCanvasWorkspaceContext);
+    const commerceAccess = useRef(commerceNodesEnabled);
+    useEffect(() => {
+        commerceAccess.current = commerceNodesEnabled;
+        return () => { commerceAccess.current = false; };
+    }, [commerceNodesEnabled]);
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const activeTaskLimit = useUserStore((state) => state.runtimeLimits.activeTaskLimit);
@@ -65,7 +74,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
     const enqueueGenerationBatch = useCallback(
         (sourceNodeId: string, mode: CanvasGenerationBatchMode, targets: BatchTarget[], options?: { concurrency?: number }) => {
             const sourceNode = nodesRef.current.find((node) => node.id === sourceNodeId);
-            if (!sourceNode || !targets.length) return;
+            if (!sourceNode || !targets.length || !canCreateNodeInWorkspace(sourceNode.type, commerceAccess.current)) return;
             const activeNodeIds = new Set((sourceNode.metadata?.generationBatches || []).flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)));
             const availableTargets = targets.filter((target) => !activeNodeIds.has(target.nodeId));
             if (!availableTargets.length) {
@@ -73,6 +82,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 return;
             }
             const now = new Date().toISOString();
+            const concurrency = isCommerceNode(sourceNode) && mode === "batch_image" ? undefined : options?.concurrency;
             const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
             let items: CanvasGenerationBatchItem[];
             try {
@@ -95,7 +105,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 mode,
                 status: "queued",
                 items,
-                concurrency: options?.concurrency ? Math.max(1, Math.min(10, Math.floor(options.concurrency))) : undefined,
+                concurrency: concurrency ? Math.max(1, Math.min(10, Math.floor(concurrency))) : undefined,
                 createdAt: now,
                 updatedAt: now,
             };
@@ -179,9 +189,10 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         schedulingRef.current = true;
         try {
             const currentNodes = nodesRef.current;
+            // 普通入口可以恢复已提交任务的结果，但打开旧文档不能自动提交新的电商收费任务。
             // 没有当前画布的等待项时无需查询任务中心，避免空画布持续轮询。
             const hasWaitingItems = currentNodes.some((sourceNode) =>
-                (sourceNode.metadata?.generationBatches || []).some((batch) => batch.projectId === projectId && batch.status !== "completed" && batch.status !== "cancelled" && batch.items.some((item) => item.status === "waiting")),
+                sourceNode.metadata?.generationBatches?.some((batch) => batch.projectId === projectId && batch.status !== "completed" && batch.status !== "cancelled" && batch.items.some((item) => item.status === "waiting")) && canCreateNodeInWorkspace(sourceNode.type, commerceAccess.current),
             );
             if (!hasWaitingItems) return;
 
@@ -202,7 +213,9 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
 
             const candidates: Array<{ batch: CanvasGenerationBatch; item: CanvasGenerationBatchItem; node: CanvasNodeData }> = [];
             for (const sourceNode of currentNodes) {
-                for (const batch of sourceNode.metadata?.generationBatches || []) {
+                // 并发名额查询期间可能切换工作区或撤销功能开关，按当前权限复核。
+                if (!sourceNode.metadata?.generationBatches?.length || !canCreateNodeInWorkspace(sourceNode.type, commerceAccess.current)) continue;
+                for (const batch of sourceNode.metadata.generationBatches) {
                     if (batch.projectId !== projectId || batch.status === "completed" || batch.status === "cancelled") continue;
                     let batchAvailableSlots = batch.concurrency
                         ? Math.max(0, batch.concurrency - batch.items.filter((item) => ["submitting", "queued", "running"].includes(item.status)).length)
@@ -254,7 +267,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         } finally {
             schedulingRef.current = false;
         }
-    }, [activeTaskLimit, effectiveConfig, handleGenerateNode, isAiConfigReady, nodesRef, projectId, projectLoaded, reconcileBatches, updateBatch]);
+    }, [activeTaskLimit, commerceNodesEnabled, effectiveConfig, handleGenerateNode, isAiConfigReady, nodesRef, projectId, projectLoaded, reconcileBatches, updateBatch]);
 
     const retryFailedBatchItems = useCallback(
         (sourceNodeId: string, batchId: string, itemId?: string) => {

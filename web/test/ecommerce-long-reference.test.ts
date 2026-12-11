@@ -13,7 +13,7 @@ const dom = new Window({ url: "https://commerce.example.com/ecommerce" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
 const adapter = apiClient.defaults.adapter;
 beforeAll(() => {
-    for (const [key, value] of Object.entries({ location: dom.location, window: dom })) {
+    for (const [key, value] of Object.entries({ location: dom.location, window: dom, CustomEvent: dom.CustomEvent, Event: dom.Event })) {
         globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
     }
@@ -211,6 +211,7 @@ describe("ecommerce long reference media", () => {
     let resourceOverrides: Record<string, unknown> = {};
     let uploadOverrides: Record<string, unknown> = {};
     let failUploadAt = 0;
+    let uploadFailureStatus = 500;
     let lostUploadAt = 0;
     let switchAt: "" | "decode" | "encode" | "upload" = "";
     let failEncoding = false;
@@ -317,7 +318,7 @@ describe("ecommerce long reference media", () => {
             if (config.method === "post" && url === "/resources") {
                 const key = String(config.headers.get("X-Idempotency-Key"));
                 uploadKeys.push(key);
-                if (uploadKeys.length === failUploadAt) return respond(null, 503, "第2屏上传失败");
+                if (uploadKeys.length === failUploadAt) return respond(null, uploadFailureStatus, "第2屏上传失败");
                 if (!savedResources.has(key)) savedResources.set(key, `crop-${savedResources.size + 1}`);
                 if (uploadKeys.length === lostUploadAt) throw new Error("上传回执丢失");
                 if (switchAt === "upload") setActiveUserScope("another-account");
@@ -436,9 +437,13 @@ describe("ecommerce long reference media", () => {
         expect(bitmaps[0].closed).toBe(true);
     });
 
-    test("a later failure preserves prior screen receipts and retry reuses their owned crops", async () => {
+    test.each([
+        { status: 500, message: "第2屏上传失败" },
+        { status: 503, message: "系统升级维护中，页面将自动恢复" },
+    ])("HTTP $status preserves prior screen receipts and retry reuses their owned crops", async ({ status, message }) => {
         const original = referencePlan();
         let persisted = original;
+        uploadFailureStatus = status;
         failUploadAt = 2;
         await expect(
             prepareCommerceReferencePlan(referenceDraft(), original, {
@@ -446,7 +451,7 @@ describe("ecommerce long reference media", () => {
                     persisted = plan;
                 },
             }),
-        ).rejects.toThrow("上传失败");
+        ).rejects.toThrow(message);
         expect(persisted.images.map((image) => image.referenceScreen?.resourceId)).toEqual(["crop-1", undefined, undefined]);
         const firstKey = uploadKeys[0];
         const failedKey = uploadKeys[1];

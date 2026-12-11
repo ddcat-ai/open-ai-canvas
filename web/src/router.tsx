@@ -16,9 +16,16 @@ import { AuthScene } from "@/pages/auth/auth-scene";
 import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
-import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { isCloudCanvasEditor, workspaceTeamId } from "@/lib/workspace-routes";
 
 const AdminPage = preloadableLazy(() => import("@/pages/admin"));
+const ShopPage = lazy(() => import("@/pages/shop"));
+const ShopCanvasHomePage = lazy(() => import("@/pages/shop/shop-canvas-home"));
+const ShopCanvasPage = lazy(() => import("@/pages/shop/shop-canvas"));
+const ShopClipKnowledgePage = lazyAdminPage(() => import("@/pages/admin/shop-clip-knowledge-page"));
+const ShopWorkflowsPage = lazyAdminPage(() => import("@/pages/admin/shop-workflows-page"));
+const TemplateReviewsPage = lazyAdminPage(() => import("@/pages/admin/template-reviews/template-reviews-page"));
+const TemplateWorkPage = preloadableLazy(() => import("@/pages/works/template-work-page"));
 const EcommerceManagementPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-management-page"));
 const EcommerceFeaturesPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-features-page"));
 const GarmentLibraryAdminPage = lazyAdminPage(() => import("@/pages/admin/pose-library/garment-library-page"));
@@ -113,7 +120,7 @@ function fullScreenDeferred(element: ReactNode) {
 
 function AuthenticatedWorkspaceLayout() {
     const { pathname } = useLocation();
-    const isCanvasProjectRoute = workspacePagePath(pathname).startsWith("/canvas/");
+    const isCanvasProjectRoute = isCloudCanvasEditor(pathname);
     const fallback = isCanvasProjectRoute ? <CanvasRefreshShell /> : <FullScreenLoader label="正在打开创作空间" detail="准备当前页面" />;
     return (
         <RequireAuth allowAnonymous={isGuestWorkspacePath(pathname)}>
@@ -164,6 +171,7 @@ const routes: RouteObject[] = [
             { path: "/forgot-password", element: fullScreenDeferred(<ForgotPasswordPage />) },
         ],
     },
+    { path: "/works/:id", element: fullScreenDeferred(<TemplateWorkPage />), errorElement: <RouteErrorPage /> },
     { path: "/share/canvas/:token", element: fullScreenDeferred(<SharedCanvasPage />), errorElement: <RouteErrorPage /> },
     // 站点协议可被登录页、钱包和页脚直接打开，不要求登录。
     { path: "/agreement/:kind", element: fullScreenDeferred(<AgreementPage />), errorElement: <RouteErrorPage /> },
@@ -176,6 +184,24 @@ const routes: RouteObject[] = [
         children: [
             { path: "/", element: deferred(<CreatePage />) },
             { path: "/create", element: deferred(<CreatePage />) },
+            {
+                path: "/shop",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="ecommerceEnabled">
+                            <Outlet />
+                        </RequireFeature>
+                    </RequireAuth>
+                ),
+                children: [
+                    { index: true, element: deferred(<ShopPage />) },
+                    { path: "canvas", element: deferred(<ShopCanvasHomePage />) },
+                    { path: "canvas/cloud", element: deferred(<CanvasPage />) },
+                    { path: "canvas/cloud/:id", element: deferred(<CanvasProjectPage />, <CanvasRefreshShell />) },
+                    { path: "canvas/:projectId", element: deferred(<ShopCanvasPage />) },
+                    { path: "*", element: deferred(<ShopPage />) },
+                ],
+            },
             { path: "/ecommerce", element: <RequireAuth>{deferred(<EcommercePage />)}</RequireAuth> },
             {
                 path: "/toolbox/image",
@@ -316,6 +342,10 @@ const routes: RouteObject[] = [
                     { path: "video-agent", element: <Navigate to="/admin/video-agent/overview" replace /> },
                     { path: "video-agent/:section", element: <VideoReplicationAdminPage /> },
                     { path: "ecommerce/video", element: <Navigate to="/admin/video-agent/overview" replace /> },
+                    { path: "ecommerce/clip", element: <ShopClipKnowledgePage /> },
+                    { path: "ecommerce/workflows", element: <ShopWorkflowsPage /> },
+                    { path: "template-reviews", element: <TemplateReviewsPage /> },
+                    { path: "video-replication", element: <Navigate to="/admin/video-agent/overview" replace /> },
                     { path: "ecommerce/features", element: <EcommerceFeaturesPage /> },
                     { path: "ecommerce/library", element: <EcommerceManagementPage /> },
                     { path: "ecommerce/library/skills", element: <EcommerceManagementPage /> },

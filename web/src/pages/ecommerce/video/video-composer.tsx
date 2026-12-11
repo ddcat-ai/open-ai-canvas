@@ -1,5 +1,6 @@
+import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { AutoComplete, Button, Input, Popover, Select, Tooltip } from "antd";
-import { ArrowUp, Check, ChevronDown, Scissors, ClipboardPaste, FolderOpen, Link2, LoaderCircle, Music2, Play, Plus, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Scissors, FolderOpen, Link2, LoaderCircle, Music2, Play, Plus, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 
 import { ModelPicker } from "@/components/model-picker";
@@ -9,12 +10,12 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { resourceFileUrl } from "@/services/api/resources";
 import { WorkbenchAssetPicker } from "@/pages/workbench/workbench-asset-picker";
 
-import { linkProgressPercent, linkProgressText } from "./link-progress";
+import { ReferenceLinkDialog, referencePick } from "./reference-link-dialog";
 import { FeatureGlyph, KIND_DETAILS, KindGlyph } from "./video-glyphs";
 import "./video-chrome.css";
 import { formatClock, LockCard, RegionSelectModal, TrimVideoModal } from "./video-editors";
 import { CompareCard, UploadTipCard } from "./video-illustrations";
-import { AUDIO_CHOICES, FEATURES, REPLACE_KINDS, sharePlatforms, subjectExamples, VOICE_SLOT, type MaterialSlot, type ReplaceKind, type TipKind } from "./video-kinds";
+import { AUDIO_CHOICES, FEATURES, REPLACE_KINDS, subjectExamples, VOICE_SLOT, type MaterialSlot, type ReplaceKind, type TipKind } from "./video-kinds";
 import type { EcommerceVideoState } from "./use-ecommerce-video";
 
 const TIP_STORAGE = "ecv-tip-dismissed:";
@@ -85,7 +86,7 @@ function stop(event: DragEvent) {
 }
 
 /** 替换类型按钮：单色图标与文字，悬浮显示说明卡。 */
-function KindButton({ id, label, pressed, onPick }: { id: ReplaceKind; label: string; pressed: boolean; onPick: () => void }) {
+function KindButton({ id, label, pressed, onPick, comingSoon }: { id: ReplaceKind; label: string; pressed: boolean; onPick: () => void; comingSoon?: boolean }) {
     const detail = KIND_DETAILS[id];
     return (
         <Tooltip
@@ -100,16 +101,19 @@ function KindButton({ id, label, pressed, onPick }: { id: ReplaceKind; label: st
                     </span>
                     <span>
                         <strong>{detail.title}</strong>
-                        <small>{detail.description}</small>
+                        <small>{comingSoon ? "功能暂未开放，敬请期待" : detail.description}</small>
                     </span>
                 </span>
             }
         >
-            <button type="button" className="ecv-kind" aria-pressed={pressed} aria-describedby={undefined} onClick={onPick}>
+            <button type="button" className="ecv-kind" aria-pressed={!comingSoon && pressed} aria-describedby={undefined} onClick={onPick} disabled={comingSoon}>
                 <span className={`ecv-kind-icon is-${id}`}>
                     <KindGlyph id={id} />
                 </span>
-                <span className="ecv-kind-label">{label}</span>
+                <span className="ecv-kind-label">
+                    {label}
+                    {comingSoon ? <small className="ecv-kind-pending">敬请期待</small> : null}
+                </span>
             </button>
         </Tooltip>
     );
@@ -241,20 +245,70 @@ function HoverVideo({ src, startMs = 0, endMs, controls = false }: { src: string
     );
 }
 
-/** 当前视频功能：本模块只提供「模特 / 商品替换」。 */
-export function FeatureSwitcher(_props: { state: EcommerceVideoState }) {
-    const current = FEATURES[0];
+export function FeatureSwitcher({ state }: { state: EcommerceVideoState }) {
+    const [open, setOpen] = useState(false);
+    const root = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const outside = (event: PointerEvent) => {
+            if (!root.current?.contains(event.target as Node)) setOpen(false);
+        };
+        const escape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setOpen(false);
+        };
+        document.addEventListener("pointerdown", outside);
+        document.addEventListener("keydown", escape);
+        return () => {
+            document.removeEventListener("pointerdown", outside);
+            document.removeEventListener("keydown", escape);
+        };
+    }, [open]);
+    const current = FEATURES.find((item) => item.id === state.feature) || FEATURES[0];
+    const items = FEATURES.filter((item) => !state.disabledKinds.includes(item.id));
     return (
-        <div className="ecv-feature">
-            <div className="ecv-feature-card">
-                <span className={`ecv-glyph-tile is-${current.id}`}>
+        <div className="ecv-feature" ref={root} data-open={open}>
+            <button type="button" className="ecv-feature-card" aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen((value) => !value)}>
+                <span key={current.id} className={`ecv-glyph-tile is-${current.id} ecv-swap-in`}>
                     <FeatureGlyph id={current.id} />
                 </span>
-                <span className="ecv-feature-copy">
+                <span key={`copy-${current.id}`} className="ecv-feature-copy ecv-swap-in">
                     <small>当前视频功能</small>
                     <strong>{current.title}</strong>
                     <span>{current.description}</span>
                 </span>
+                <span className="ecv-feature-switch">
+                    切换 <ChevronDown size={13} className={open ? "is-open" : undefined} />
+                </span>
+            </button>
+            <div className="ecv-feature-menu" role="listbox" aria-label="视频功能" aria-hidden={!open} inert={!open}>
+                {items.map((item, index) => {
+                    const selected = item.id === state.feature;
+                    return (
+                        <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            className={selected ? "is-selected" : undefined}
+                            style={{ "--i": index } as CSSProperties}
+                            onClick={() => {
+                                setOpen(false);
+                                state.setFeature(item.id);
+                            }}
+                        >
+                            <span className={`ecv-glyph-tile is-${item.id}`}>
+                                <FeatureGlyph id={item.id} />
+                            </span>
+                            <span className="ecv-feature-copy">
+                                <strong>{item.title}</strong>
+                                <span>{item.description}</span>
+                            </span>
+                            <span className="ecv-feature-check" aria-hidden="true">
+                                {selected ? <Check size={14} /> : null}
+                            </span>
+                        </button>
+                    );
+                })}
             </div>
         </div>
     );
@@ -276,7 +330,7 @@ export function SlotTile({
     renderLibrary?: (button: ReactNode) => ReactNode;
 }) {
     const input = useRef<HTMLInputElement>(null);
-    const [dragging, setDragging] = useState(false);
+    const [dragging, setDragging] = useNativeDropState();
     const items = state.slotImages(slot.key).filter((image) => image.category === slot.category);
     const blocked = Boolean(slot.requires && !state.slotImages(slot.requires).some((image) => image.category === slot.category));
     const full = items.length >= slot.max;
@@ -360,8 +414,9 @@ function formatSeconds(ms: number) {
 }
 
 export function ReferenceVideo({ state, onLibrary, onTrim }: { state: EcommerceVideoState; onLibrary: () => void; onTrim?: () => void }) {
+    const [parseOpen, setParseOpen] = useState(false);
     const input = useRef<HTMLInputElement>(null);
-    const [dragging, setDragging] = useState(false);
+    const [dragging, setDragging] = useNativeDropState();
     const { video } = state;
     // 已有参考视频：左侧换成视频缩略卡（右上角 × 删除），右侧链接输入保持可用，解析成功后直接替换当前视频。
     const picked = video ? (
@@ -375,7 +430,7 @@ export function ReferenceVideo({ state, onLibrary, onTrim }: { state: EcommerceV
                     playsInline
                     onLoadedMetadata={(event) => {
                         const element = event.currentTarget;
-                        state.setVideoMeta({ durationMs: Math.round(element.duration * 1000), width: element.videoWidth, height: element.videoHeight });
+                        state.setVideoMeta({ durationMs: Math.round(element.duration * 1000), width: element.videoWidth, height: element.videoHeight }, video.previewUrl);
                     }}
                 />
             </MediaHoverPreview>
@@ -451,60 +506,24 @@ export function ReferenceVideo({ state, onLibrary, onTrim }: { state: EcommerceV
                 }}
             />
             <span className="ecv-or">或</span>
-            <div className="ecv-link">
-                <Input.TextArea
-                    variant="filled"
-                    value={state.linkText}
-                    autoSize={{ minRows: 3, maxRows: 4 }}
-                    placeholder={video ? "粘贴新的短视频链接，解析后替换当前视频" : `粘贴${sharePlatforms()}等短视频链接`}
-                    disabled={state.linkBusy}
-                    onChange={(event) => state.setLinkText(event.target.value)}
-                    onPaste={(event) => {
-                        // 直接粘贴进输入框也自动解析（输入框原本为空时）。
-                        const text = event.clipboardData.getData("text").trim();
-                        if (text && !state.linkText.trim()) {
-                            event.preventDefault();
-                            void state.parseLink(text);
-                        }
+            <Button icon={<Link2 size={15} />} onClick={() => setParseOpen(true)}>
+                短视频解析
+            </Button>
+            {parseOpen && (
+                <ReferenceLinkDialog
+                    onClose={() => setParseOpen(false)}
+                    onUse={(item) => {
+                        state.pickVideo(item);
+                        setParseOpen(false);
                     }}
                 />
-                {video && !state.linkBusy ? <small className="ecv-link-hint">已上传视频；粘贴新链接解析后会替换当前视频</small> : null}
-                <div className="ecv-link-actions">
-                    <Button size="small" icon={<ClipboardPaste size={13} />} disabled={state.linkBusy} onClick={() => void state.pasteLink()}>
-                        一键粘贴
-                    </Button>
-                    <Button size="small" type="primary" className="ecv-parse" disabled={!state.linkText.trim()} loading={state.linkBusy} icon={<Link2 size={13} />} onClick={() => void state.parseLink()}>
-                        {state.linkBusy ? "解析中" : "解析视频"}
-                    </Button>
-                </div>
-                {state.linkBusy && state.linkProgress ? (
-                    <div className="ecv-link-progress" role="status" aria-live="polite">
-                        <div className="ecv-link-progress-head">
-                            <span>{linkProgressText(state.linkProgress)}</span>
-                            {state.linkProgress.platformLabel ? <span className="ecv-link-platform">{state.linkProgress.platformLabel}</span> : null}
-                        </div>
-                        {state.linkProgress.title ? <small className="ecv-link-title">{state.linkProgress.title}</small> : null}
-                        <div className="ecv-link-progress-bar">
-                            <span style={{ width: `${linkProgressPercent(state.linkProgress)}%` }} />
-                        </div>
-                    </div>
-                ) : null}
-                {!state.linkBusy && state.linkError ? (
-                    <div className="ecv-link-error" role="alert">
-                        <span>{state.linkError.message}</span>
-                        {state.linkError.retryable ? (
-                            <Button size="small" type="link" onClick={() => void state.parseLink()}>
-                                重试
-                            </Button>
-                        ) : null}
-                    </div>
-                ) : null}
-            </div>
+            )}
         </div>
     );
 }
 
-export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }) {
+/** hideSwitchers：电商模式「视频复刻」页把功能与替换类型放在左侧列表，这里不再重复显示。 */
+export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state: EcommerceVideoState; hideSwitchers?: boolean }) {
     const { kindConfig } = state;
     const [compareOpen, setCompareOpen] = useState(true);
     const [lockOpen, setLockOpen] = useState(true);
@@ -512,33 +531,31 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
     const [regionOpen, setRegionOpen] = useState(false);
     const rhythm = kindConfig.audio === "rhythm";
     const videoReady = Boolean(state.video && state.video.resourceId && !state.video.uploading);
-    // 参考视频超过时长上限且还没裁剪：上传完成后直接打开裁剪弹窗。
     const overLimit = Boolean(state.video && state.video.durationMs > state.maxReferenceSeconds * 1000 + 50 && !state.trim);
-    const overLimitKey = overLimit && videoReady ? state.video!.previewUrl : "";
-    useEffect(() => {
-        if (overLimitKey) setTrimOpen(true);
-    }, [overLimitKey]);
     const [library, setLibrary] = useState<{ slot?: MaterialSlot; video?: boolean } | null>(null);
+    const dance = state.feature === "dance";
     const canvasOptions =
         kindConfig.canvas === "ratio"
             ? state.ratios.flatMap((ratio) => state.resolutions.map((resolution) => ({ value: `${ratio}|${resolution}`, label: `${ratio} · ${resolution}` })))
             : state.resolutions.map((resolution) => ({ value: resolution, label: resolution }));
     const canvasValue = kindConfig.canvas === "ratio" ? `${state.ratio}|${state.resolution}` : state.resolution;
     const notesCount = Array.from(state.notes).length;
-    const productKind = kindConfig.targets.includes("product");
+    const productKind = !dance && kindConfig.targets.includes("product");
     const busy = state.submitting;
     const disabledReason = state.missing;
     return (
         <>
             <div className="ecs-composer-scroll ecv-scroll" data-canvas-wheel-scroll>
-                <FeatureSwitcher state={state} />
-                <Section title="替换类型" hint={<span className="ecv-picked">已选择：{kindConfig.label}</span>}>
-                    <div className="ecv-kinds" role="group" aria-label="替换类型">
-                        {REPLACE_KINDS.filter((item) => !state.disabledKinds.includes(item.id)).map((item) => (
-                            <KindButton key={item.id} id={item.id} label={item.label} pressed={state.kind === item.id} onPick={() => state.setKind(item.id)} />
-                        ))}
-                    </div>
-                </Section>
+                {hideSwitchers ? null : <FeatureSwitcher state={state} />}
+                {!dance && !hideSwitchers ? (
+                    <Section title="替换类型" hint={<span className="ecv-picked">已选择：{kindConfig.label}</span>}>
+                        <div className="ecv-kinds" role="group" aria-label="替换类型">
+                            {REPLACE_KINDS.filter((item) => !state.disabledKinds.includes(item.id)).map((item) => (
+                                <KindButton key={item.id} id={item.id} label={item.label} pressed={state.kind === item.id} onPick={() => state.setKind(item.id)} comingSoon={item.comingSoon} />
+                            ))}
+                        </div>
+                    </Section>
+                ) : null}
                 <Section title="素材" hint={kindConfig.materialHint}>
                     <div className="ecv-slots">
                         {kindConfig.slots.map((slot) => (
@@ -601,7 +618,7 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
                 </Section>
                 <Section
                     title="参考视频"
-                    hint={`若视频镜头较多，部分镜头编辑效果不佳，建议分镜后单独编辑 · 4–${state.maxReferenceSeconds} 秒`}
+                    hint={`单次复刻可处理 4–${state.maxReferenceSeconds} 秒`}
                     extra={
                         <button type="button" className={`ecv-trim-button${overLimit ? " is-alert" : ""}`} disabled={!videoReady} title={videoReady ? undefined : "先上传参考视频"} onClick={() => setTrimOpen(true)}>
                             <Scissors size={13} /> {state.trim ? "重新裁剪" : "裁剪视频"}
@@ -638,7 +655,7 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
                                 <input type="checkbox" checked={state.talking} onChange={(event) => state.setTalking(event.target.checked)} />
                                 <span>
                                     是否口播视频
-                                    <small>{state.talking ? "人物面对镜头说话：AI 识别原台词，成片口型与台词同步。" : "不勾也会自动识别：参考视频里有人对镜头说话时，成片照样对口型；走秀、展示类等无人说话的视频不受影响。"}</small>
+                                    <small>{state.talking ? "人物面对镜头说话：AI 识别原台词，成片口型与台词同步。" : "不勾也会自动识别：参考视频里有人对镜头说话时，成片照样对口型；走秀、跳舞、展示类视频不受影响。"}</small>
                                 </span>
                             </label>
                         ) : null}
@@ -712,7 +729,7 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
                         </label>
                     </div>
                     {kindConfig.canvas === "resolution" && state.ratio ? <p className="ecv-hint">画面比例跟随参考视频：{state.ratio}</p> : null}
-                    {state.selectedModel ? (
+                    {state.selectedModel && !dance ? (
                         state.editMode ? (
                             <p className="ecv-mode-note is-edit">原片编辑：以参考视频为底片，场景、手部动作和运镜保持原样，只替换你的商品 / 人物</p>
                         ) : (
@@ -769,10 +786,9 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
                     maxSeconds={state.maxReferenceSeconds}
                     onMeta={state.setVideoMeta}
                     onCancel={() => setTrimOpen(false)}
-                    onApply={(trim) => {
-                        state.setTrim(trim);
-                        // 裁剪区间变了，框选画面不在区间里时清空重框。
-                        if (state.regions && trim && (state.regions.frameMs < trim.startMs || state.regions.frameMs > trim.endMs)) state.setRegions(null);
+                    resourceId={state.video.resourceId}
+                    onClipped={(result) => {
+                        state.pickVideo(referencePick(result));
                         setTrimOpen(false);
                     }}
                 />
@@ -783,6 +799,7 @@ export function EcommerceVideoComposer({ state }: { state: EcommerceVideoState }
                     open={regionOpen}
                     kind={kindConfig.lock}
                     src={state.video.previewUrl}
+                    resourceId={state.video.resourceId}
                     trim={state.trim}
                     value={state.regions}
                     onMeta={state.setVideoMeta}

@@ -1,10 +1,9 @@
 import { App, Button, Input, Select } from "antd";
-import { Check, FolderOpen, Plus, Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, ExternalLink, FolderOpen, Plus, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { EmptyState } from "@/components/ui/product/empty-state";
-import { libraryReferenceEntry, REFERENCE_ANGLES, referenceImageUrl, referenceSelectionKey, type ReferenceAngle, type ReferenceEntry, type ReferenceKind, type ReferenceSelection } from "./reference-catalog";
-import { listPoseLibrary } from "@/services/api/pose-library";
+import { GARMENT_REFERENCES, POSE_REFERENCES, REFERENCE_ANGLES, referenceImageUrl, referenceSelectionKey, searchReferences, type ReferenceAngle, type ReferenceEntry, type ReferenceKind, type ReferenceSelection } from "./reference-catalog";
 import "./reference-library.css";
 
 function ReferenceCard({ entry, angle, onAngle, selected, onToggle, disabled, busy }: { entry: ReferenceEntry; angle: ReferenceAngle; onAngle: (angle: ReferenceAngle) => void; selected: boolean; onToggle: () => void; disabled: boolean; busy: boolean }) {
@@ -51,37 +50,11 @@ export function TryOnReferenceLibrary({ kind, room, onClose, onPersonal, onPick 
     const [angles, setAngles] = useState<Record<string, ReferenceAngle>>({});
     const [selected, setSelected] = useState<ReferenceSelection[]>([]);
     const [adding, setAdding] = useState(false);
-    const [page, setPage] = useState(1);
-    const [visible, setVisible] = useState<ReferenceEntry[]>([]);
-    const [categories, setCategories] = useState<string[]>([]);
-    const [total, setTotal] = useState(0);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
-    useEffect(() => {
-        const controller = new AbortController();
-        setLoading(true);
-        setError("");
-        const timer = window.setTimeout(() => {
-            void listPoseLibrary({ library: kind, keyword: query, category, page, pageSize: 40 }, controller.signal)
-                .then((result) => {
-                    if (controller.signal.aborted) return;
-                    const entries = result.poses.map((pose) => libraryReferenceEntry(pose, kind)).filter((entry) => Object.keys(entry.views).length);
-                    setVisible((previous) => (page === 1 ? entries : [...previous, ...entries]));
-                    setTotal(result.total);
-                    setCategories(result.facets.categories.map((item) => item.name));
-                })
-                .catch((cause) => {
-                    if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "读取素材库失败");
-                })
-                .finally(() => {
-                    if (!controller.signal.aborted) setLoading(false);
-                });
-        }, 200);
-        return () => {
-            window.clearTimeout(timer);
-            controller.abort();
-        };
-    }, [kind, query, category, page]);
+    const [limit, setLimit] = useState(40);
+    useEffect(() => setLimit(40), [kind, query, category]);
+    const entries = kind === "pose" ? POSE_REFERENCES : GARMENT_REFERENCES;
+    const categories = [...new Set(entries.map((entry) => entry.category))];
+    const visible = useMemo(() => searchReferences(entries, query, category), [entries, query, category]);
     const label = kind === "pose" ? "姿势" : "服装";
     const toggle = (selection: ReferenceSelection) =>
         setSelected((current) => {
@@ -131,10 +104,7 @@ export function TryOnReferenceLibrary({ kind, room, onClose, onPersonal, onPick 
                     prefix={<Search size={16} />}
                     placeholder={kind === "pose" ? "搜索姿势、动作或编号，例如：叉腰、坐姿、抬手" : "搜索服装、季节或编号，例如：衬衫、裙、冬季"}
                     value={query}
-                    onChange={(event) => {
-                        setQuery(event.target.value);
-                        setPage(1);
-                    }}
+                    onChange={(event) => setQuery(event.target.value)}
                     aria-label={`搜索${label}素材`}
                 />
                 <Button icon={<FolderOpen size={15} />} onClick={onPersonal} disabled={adding}>
@@ -143,23 +113,14 @@ export function TryOnReferenceLibrary({ kind, room, onClose, onPersonal, onPick 
             </div>
             <div className="ecr-filters" role="group" aria-label={`${label}分类`}>
                 {["", ...categories].map((value) => (
-                    <button
-                        key={value}
-                        type="button"
-                        className="ecs-chip"
-                        aria-pressed={category === value}
-                        onClick={() => {
-                            setCategory(value);
-                            setPage(1);
-                        }}
-                    >
+                    <button key={value} type="button" className="ecr-filter-chip" aria-pressed={category === value} onClick={() => setCategory(value)}>
                         {value || "全部"}
                     </button>
                 ))}
             </div>
             <div className="ecr-meta">
                 <span>
-                    {total} {kind === "pose" ? "个姿势 · 按已导入角度展示" : "套服装搭配"}
+                    {visible.length} {kind === "pose" ? "个姿势 · 支持 5 个拍摄角度" : "套服装搭配"}
                 </span>
                 {kind === "pose" ? (
                     <Select
@@ -175,7 +136,7 @@ export function TryOnReferenceLibrary({ kind, room, onClose, onPersonal, onPick 
                 ) : null}
             </div>
             <div className="ecr-grid" aria-label={`${label}素材列表`}>
-                {visible.map((entry) => {
+                {visible.slice(0, limit).map((entry) => {
                     const preferred = kind === "pose" ? angles[entry.id] || filterAngle : "front";
                     const angle = entry.views[preferred] ? preferred : REFERENCE_ANGLES.find((view) => entry.views[view.id])!.id;
                     const selection = { entry, angle };
@@ -192,24 +153,20 @@ export function TryOnReferenceLibrary({ kind, room, onClose, onPersonal, onPick 
                         />
                     );
                 })}
-                {total > visible.length ? (
+                {visible.length > limit ? (
                     <div className="ecr-more">
-                        <Button loading={loading} onClick={() => setPage((value) => value + 1)}>
-                            加载更多
-                        </Button>
+                        <Button onClick={() => setLimit((value) => value + 40)}>加载更多 · 还有 {visible.length - limit} 项</Button>
                     </div>
                 ) : null}
-                {error ? <p role="alert">{error}</p> : null}
-                {!visible.length && !loading && !error ? (
+                {!visible.length ? (
                     <EmptyState
-                        title="暂无可用素材"
-                        description="可从我的素材选用图片，或联系管理员在后台添加并开放素材。"
+                        title="没有找到匹配素材"
+                        description="试试更短的动作、服装名称，或清除分类筛选。"
                         action={
                             <Button
                                 onClick={() => {
                                     setQuery("");
                                     setCategory("");
-                                    setPage(1);
                                 }}
                             >
                                 清除筛选
@@ -233,7 +190,10 @@ export function TryOnReferenceLibrary({ kind, room, onClose, onPersonal, onPick 
                 </div>
             ) : null}
             <div className="ecr-source">
-                <span>{kind === "pose" ? "单人人偶参考，仅迁移动作与机位，保留你上传的主体。" : "使用本站管理员已开放的服装参考。"}</span>
+                <span>{kind === "pose" ? "单人人偶参考，仅迁移动作与机位，保留你上传的主体。" : "AI 创作的服装搭配参考，非真实商品照片。"}</span>
+                <a href={kind === "pose" ? "https://ai-pose-gallery.pages.dev/" : "https://ai-costume-gallery.pages.dev/"} target="_blank" rel="noopener noreferrer">
+                    素材来源 <ExternalLink size={12} />
+                </a>
             </div>
         </AppModal>
     );

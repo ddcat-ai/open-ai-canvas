@@ -3,10 +3,10 @@ import { BookOpen, Download, FileImage, LoaderCircle, Pencil, RefreshCw, RotateC
 import { useMemo, useState, type CSSProperties } from "react";
 
 import { GenerationImagePreview } from "@/components/ai/generation-image-preview";
-import { CreationMediaPending } from "@/pages/create/creation-workspace-messages";
+import { CreationMediaPending } from "@/components/creation-shared/creation-workspace-messages";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
-import { resourceFileUrl } from "@/services/api/resources";
+import { resourceFileUrl, resourceVariantUrl } from "@/services/api/resources";
 import type { EcommercePlanImage } from "@/services/api/ecommerce";
 import type { GenerationTask } from "@/services/api/task-center";
 

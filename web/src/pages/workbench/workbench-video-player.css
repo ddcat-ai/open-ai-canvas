@@ -1,0 +1,157 @@
+/* 视频作品详情：复用工作台弹窗与全站播放器，只覆盖视频舞台和阅读布局。 */
+.wb-video-viewer-modal {
+    --wb-video-accent: color-mix(in srgb, var(--palette-status-loading) 56%, var(--wb-on-media));
+    --wb-video-stage: color-mix(in srgb, var(--palette-status-loading) 15%, var(--wb-stage));
+}
+
+.wb-video-viewer .wb-viewer-stage {
+    padding: var(--space-4);
+    background: var(--wb-video-stage);
+    outline: none;
+}
+
+.wb-video-stage-head,
+.wb-video-stage-foot {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    color: var(--wb-on-media-muted);
+    font-size: var(--fs-caption);
+}
+
+.wb-video-stage-head {
+    padding: var(--space-1) var(--space-2) var(--space-4);
+    font-variant-numeric: tabular-nums;
+}
+
+.wb-video-stage-head > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--wb-on-media);
+    font-weight: 500;
+}
+
+.wb-video-stage-head svg {
+    width: var(--space-4);
+    height: var(--space-4);
+    color: var(--wb-video-accent);
+}
+
+.wb-video-stage-foot {
+    justify-content: center;
+    padding-top: var(--space-3);
+    font-size: var(--fs-label);
+}
+
+.wb-video-shortcut-label {
+    margin-left: var(--space-2);
+    color: var(--wb-on-media-muted);
+}
+
+.wb-video-viewer .wb-viewer-canvas {
+    border-radius: var(--r-lg);
+    background: var(--wb-stage);
+}
+
+.wb-video-player {
+    position: absolute;
+    inset: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+.wb-video-player .wb-video-poster {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.wb-video-player .wb-video-media:not([data-fullscreen]) {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: var(--r-lg);
+    background: transparent;
+    --video-border-radius: var(--r-lg);
+    --video-controls-color: var(--wb-on-media);
+    --video-bg: transparent;
+}
+
+.wb-video-player .wb-video-media:not([data-fullscreen]) [data-media-provider] {
+    height: 100%;
+    background: transparent;
+}
+
+.wb-video-player .vds-button {
+    transition:
+        background-color var(--wb-motion),
+        opacity var(--wb-motion);
+}
+
+.wb-video-viewer .wb-viewer-strip {
+    padding-top: var(--space-3);
+    padding-bottom: 0;
+}
+
+.wb-video-viewer .wb-viewer-info {
+    border-left: 0;
+}
+
+.wb-video-viewer .wb-viewer-scroll {
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+}
+
+.wb-video-viewer .wb-viewer-prompt {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    line-height: var(--lh-body);
+}
+
+.wb-video-viewer .wb-viewer-block {
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--wb-line);
+}
+
+.wb-video-viewer .wb-text-link {
+    text-decoration-line: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: var(--space-1);
+    transition:
+        color var(--wb-motion),
+        text-decoration-color var(--wb-motion);
+}
+
+.wb-video-viewer .wb-text-link:hover:not(:disabled),
+.wb-video-viewer .wb-text-link:focus-visible {
+    text-decoration-color: currentColor;
+}
+
+@media (max-width: 560px) {
+    .wb-video-viewer .wb-viewer-stage {
+        padding: var(--space-2);
+    }
+    .wb-video-stage-head {
+        padding-bottom: var(--space-2);
+    }
+    .wb-video-stage-foot {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wb-video-player .vds-button,
+    .wb-video-viewer .wb-text-link {
+        transition: none;
+    }
+}

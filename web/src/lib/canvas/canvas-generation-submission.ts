@@ -11,6 +11,7 @@ export type CanvasGenerationRequestFingerprintInput = {
     mode: CanvasNodeGenerationMode;
     prompt: string;
     model: string;
+    systemPrompt?: string;
     options: Record<string, unknown>;
     workflow?: {
         provider?: string;
@@ -55,6 +56,7 @@ export function canvasGenerationRequestFingerprint(input: CanvasGenerationReques
         mode: input.mode,
         prompt: input.prompt.trim(),
         model: input.model,
+        systemPrompt: input.systemPrompt,
         options: input.options,
         workflow: input.workflow,
         operation: input.operation,

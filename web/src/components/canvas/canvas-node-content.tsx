@@ -62,6 +62,8 @@ export function canvasNodeUsesCustomContent(node: CanvasNodeData, isEditingConte
         node.type === CanvasNodeType.Config ||
         node.type === CanvasNodeType.Script ||
         node.type === CanvasNodeType.BatchTable ||
+        node.type === CanvasNodeType.ProductDetail ||
+        node.type === CanvasNodeType.ProductReplica ||
         Boolean(node.metadata?.previsSceneId) ||
         (node.metadata?.workflowKind === "character" && Boolean(node.metadata.characterAssetId || node.metadata.officialAssetId || node.metadata.sharedCharacter)) ||
         (node.metadata?.workflowKind === "story_input" && !isEditingContent) ||

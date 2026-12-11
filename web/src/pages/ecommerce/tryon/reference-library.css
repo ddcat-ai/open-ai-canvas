@@ -17,7 +17,28 @@
     gap: var(--space-2);
     margin: var(--space-4) 0;
 }
-.ecr-filters .ecs-chip[aria-pressed="true"] {
+.ecr-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--r-full);
+    background: var(--user-surface-muted, var(--secondary));
+    color: var(--ecr-muted);
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.ecr-filter-chip:hover {
+    background: var(--user-surface-hover, var(--accent));
+    color: var(--ecr-ink);
+}
+.ecr-filter-chip:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--ring);
+    outline-offset: 2px;
+}
+.ecr-filter-chip[aria-pressed="true"] {
     background: var(--control-selected-bg);
     color: var(--control-selected-fg);
     box-shadow: inset 0 0 0 1px var(--control-selected-border);

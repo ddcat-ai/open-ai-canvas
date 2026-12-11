@@ -1,0 +1,105 @@
+.ref-link-layout {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    min-height: min(56vh, 520px);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+}
+.ref-link-preview {
+    background: #101113;
+    color: #ddd;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+}
+.ref-link-preview video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-height: 62vh;
+    object-fit: contain;
+}
+.ref-link-preview > div {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    font-size: 13px;
+}
+.ref-link-panel {
+    padding: clamp(16px, 2vw, 28px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    min-width: 0;
+    animation: ref-panel-in 0.18s ease-out;
+}
+.ref-link-panel h3,
+.ref-link-panel p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.ref-link-panel p,
+.ref-link-panel footer {
+    font-size: 13px;
+    color: var(--user-ink-muted);
+}
+.ref-link-actions {
+    margin-top: auto;
+    width: 100%;
+    display: grid;
+    gap: 8px;
+}
+.ref-link-actions > div {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.ref-link-panel footer {
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+}
+.ref-link-panel footer span {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ref-link-panel [role="alert"] {
+    color: var(--destructive);
+}
+@keyframes ref-panel-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+@media (max-width: 680px) {
+    .ref-link-layout {
+        grid-template-columns: 1fr;
+        min-height: 0;
+        max-height: 75dvh;
+        overflow: auto;
+    }
+    .ref-link-preview {
+        height: 24dvh;
+    }
+    .ref-link-preview video {
+        max-height: 24dvh;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ref-link-panel {
+        animation: none;
+    }
+}

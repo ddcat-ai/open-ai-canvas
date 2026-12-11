@@ -276,3 +276,40 @@
         opacity: 0.8;
     }
 }
+
+/* 生成中光球（与电商生图同一套），颜色跟随当前阶段。 */
+.ecv-gen .sk-orb {
+    --sk-accent: var(--ecv-gen-accent);
+    --sk-accent-2: var(--ecv-gen-accent-2);
+    --sk-accent-3: #ffffff;
+    margin-bottom: 4px;
+}
+/* 电商模式：青柠绿系。 */
+.ms-scope .ecv-gen {
+    --ecv-gen-accent: #a3e635;
+    --ecv-gen-accent-2: #22d3a6;
+    background: #0c120a;
+}
+.ms-scope .ecv-gen[data-step="1"] {
+    --ecv-gen-accent: #84cc16;
+    --ecv-gen-accent-2: #2dd4bf;
+}
+.ms-scope .ecv-gen[data-step="2"] {
+    --ecv-gen-accent: #bef264;
+    --ecv-gen-accent-2: #34d399;
+}
+.ms-scope .ecv-gen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: linear-gradient(color-mix(in srgb, var(--ecv-gen-accent) 9%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--ecv-gen-accent) 9%, transparent) 1px, transparent 1px);
+    background-size: 22px 22px;
+    mask-image: radial-gradient(circle at 50% 50%, #000, transparent 75%);
+    animation: sk-grid 6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .ms-scope .ecv-gen::after {
+        animation: none;
+    }
+}

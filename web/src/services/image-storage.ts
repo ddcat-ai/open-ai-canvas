@@ -109,6 +109,20 @@ export async function resolveImageUrl(storageKey?: string, fallback = "", option
     return storeLocalMediaObjectUrl("image", storageKey, blob, session);
 }
 
+/**
+ * Resolve an image for a browser preview. Remote resources use the server-side
+ * thumbnail variant so list cards and canvas previews do not pull the original
+ * object from OSS/TOS. Call resolveImageUrl when the caller needs source bytes.
+ */
+export async function resolveImagePreviewUrl(storageKey?: string, fallback = "") {
+    if (!storageKey) return fallback;
+    const resourceId = resourceIdFromStorageKey(storageKey);
+    if (resourceId) {
+        return resolveResourceAccessURL((await getResourceAccess(storageKey, "display", "thumbnail")).url);
+    }
+    return resolveImageUrl(storageKey, fallback);
+}
+
 export async function getImageBlob(storageKey: string) {
     if (resourceIdFromStorageKey(storageKey)) return getCachedResourceBlob(storageKey);
     return store.getItem<Blob>(storageKey);

@@ -85,6 +85,7 @@ export function CommerceStylePicker({
     library,
     disabled,
     degraded,
+    error,
     onClose,
     onConfirm,
 }: {
@@ -93,6 +94,7 @@ export function CommerceStylePicker({
     library: EcommerceCreativeDirection[];
     disabled: boolean;
     degraded: boolean;
+    error?: string;
     onClose: () => void;
     onConfirm: (direction: EcommerceCreativeDirection) => void;
 }) {
@@ -156,7 +158,7 @@ export function CommerceStylePicker({
                             STYLE STUDIO · {total} 种风格
                         </small>
                         <h2>为这件商品选一种视觉风格</h2>
-                        <p>已按这件商品的品类推荐 {total} 套视觉方案，包含专属场景、字体和版式。可以按分类挑选，或点铅笔改写风格。</p>
+                        <p>已按商品品类推荐 {directions.length} 套视觉方案。也可以从风格库挑选，或点铅笔改写风格。</p>
                     </div>
                 </header>
                 <nav className="commerce-style-picker-tabs" role="tablist" aria-label="风格分类">
@@ -237,6 +239,11 @@ export function CommerceStylePicker({
                         )}
                     </div>
                 )}
+                {error ? (
+                    <p role="alert" className="px-4 text-[var(--user-ink)]">
+                        {error}
+                    </p>
+                ) : null}
                 <footer className="commerce-style-picker-footer">
                     <span>
                         {chosen ? (

@@ -13,6 +13,10 @@ import type { WorkbenchKind, WorkbenchTool } from "@/services/api/workbench";
 import type { WorkbenchOutput } from "./workbench-batches";
 import { SceneGlyph } from "./workbench-composer";
 import { workbenchToolSubtitle } from "./workbench-presets";
+import { groupGalleryBatchesByDay } from "./workbench-gallery-groups";
+import { filterVideoGalleryTiles } from "./workbench-gallery-filters";
+import "./shop-video-history.css";
+import "./video-gallery.css";
 
 export type GalleryTile =
     | { type: "output"; key: string; output: WorkbenchOutput; task: GenerationTask }
@@ -50,8 +54,8 @@ export type GalleryActions = {
     makeVideo?: (output: WorkbenchOutput) => void;
     cancelTask: (task: GenerationTask) => void;
     retryTask: (task: GenerationTask) => void;
-    reuse: (batch: GalleryBatch) => void;
-    copyPrompt: (batch: GalleryBatch) => void;
+    reuse: (batch: GalleryBatch, sourceTask?: GenerationTask) => void;
+    copyPrompt: (batch: GalleryBatch, prompt?: string) => void;
     downloadAll: (batch: GalleryBatch) => void;
     cancelBatch: (batch: GalleryBatch) => void;
     retryFailed: (batch: GalleryBatch) => void;
@@ -77,7 +81,7 @@ function tileMinWidth(ratio?: number) {
     return 208;
 }
 
-function useOnceVisible<T extends Element>(onVisible: () => void) {
+function useOnceVisible<T extends Element>(onVisible: () => void, targetKey?: string) {
     const ref = useRef<T | null>(null);
     const callback = useRef(onVisible);
     callback.current = onVisible;
@@ -98,7 +102,7 @@ function useOnceVisible<T extends Element>(onVisible: () => void) {
         );
         observer.observe(element);
         return () => observer.disconnect();
-    }, []);
+    }, [targetKey]);
     return ref;
 }
 
@@ -123,7 +127,54 @@ function TileAction({ label, icon, onClick, primary }: { label: string; icon: Re
     );
 }
 
-function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile: Extract<GalleryTile, { type: "output" }>; kind: WorkbenchKind; actions: GalleryActions }) {
+const VideoPosterFrame = memo(function VideoPosterFrame({ src }: { src: string }) {
+    const surface = useRef<HTMLSpanElement>(null);
+    const media = useRef<HTMLVideoElement>(null);
+    const [loaded, setLoaded] = useState(false);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        const element = surface.current;
+        if (!element) return;
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (entry.isIntersecting) setLoaded(true);
+                else media.current?.pause();
+            },
+            { root: element.closest(".wb-gallery-scroll"), rootMargin: "80px 0px" },
+        );
+        observer.observe(element);
+        return () => {
+            observer.disconnect();
+            media.current?.pause();
+        };
+    }, []);
+    return (
+        <span ref={surface} className="wb-video-poster-frame" aria-hidden>
+            <span className="wb-video-poster-empty">
+                <Clapperboard />
+            </span>
+            {loaded && !failed ? (
+                <video
+                    ref={media}
+                    src={src}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={(event) => {
+                        // 无服务端封面的历史作品只解码首帧；保留已加载的媒体，滚回时不重新挂载或下载。
+                        const video = event.currentTarget;
+                        video.pause();
+                        if (video.readyState < 2 && Number.isFinite(video.duration) && video.duration > 0) video.currentTime = Math.min(0.01, video.duration / 2);
+                    }}
+                    onPlay={(event) => event.currentTarget.pause()}
+                    onError={() => setFailed(true)}
+                />
+            ) : null}
+        </span>
+    );
+});
+
+function OutputTile({ batch, tile, kind, actions, stillPreview = false }: { batch: GalleryBatch; tile: Extract<GalleryTile, { type: "output" }>; kind: WorkbenchKind; actions: GalleryActions; stillPreview?: boolean }) {
     const { output } = tile;
     const [failed, setFailed] = useState(false);
     const [playing, setPlaying] = useState(false);
@@ -132,7 +183,13 @@ function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile:
         if (width > 0 && height > 0 && !batch.ratio) actions.measure(batch.key, width / height);
     };
     const preview =
-        output.kind === "video" ? (
+        output.kind === "video" && stillPreview ? (
+            output.thumbUrl || output.posterUrl ? (
+                <img src={output.thumbUrl || output.posterUrl} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+            ) : (
+                <VideoPosterFrame src={output.url} />
+            )
+        ) : output.kind === "video" ? (
             output.thumbUrl ? (
                 <>
                     <img src={output.thumbUrl} alt="" loading="lazy" onLoad={(event) => reportSize(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
@@ -152,11 +209,14 @@ function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile:
         );
     return (
         <div
-            className={cn("wb-tile is-output", output.kind === "video" && "is-video")}
+            className={cn("wb-tile is-output", output.kind === "video" && "is-video", stillPreview && "is-still-preview")}
             role="button"
             tabIndex={0}
             aria-label={output.kind === "video" ? "预览视频" : "预览图片"}
-            onClick={() => actions.openOutput(batch, output)}
+            onClick={(event) => {
+                event.stopPropagation();
+                actions.openOutput(batch, output);
+            }}
             onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) return;
                 if (event.key === "Enter" || event.key === " ") {
@@ -166,7 +226,7 @@ function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile:
             }}
             onMouseEnter={() => {
                 const video = videoRef.current;
-                if (!video || prefersReducedMotion()) return;
+                if (stillPreview || !video || prefersReducedMotion()) return;
                 video.preload = "auto";
                 void video.play().catch(() => undefined);
             }}
@@ -179,7 +239,7 @@ function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile:
             {failed ? (
                 <span className="wb-tile-state">
                     <ImageOff />
-                    <small>预览不可用</small>
+                    <small>{stillPreview ? "封面暂不可用，点击播放" : "预览不可用"}</small>
                 </span>
             ) : (
                 preview
@@ -187,15 +247,18 @@ function OutputTile({ batch, tile, kind, actions }: { batch: GalleryBatch; tile:
             {output.kind === "video" ? (
                 <span className="wb-tile-play" aria-hidden>
                     <Play />
+                    {stillPreview ? <span>点击播放</span> : null}
                 </span>
             ) : null}
             <span className="wb-tile-scrim" aria-hidden />
-            <span className="wb-tile-actions">
-                <TileAction label="下载" icon={<Download />} onClick={() => actions.download(output, batch)} />
-                {kind === "image" && actions.useAsReference && output.resourceId ? <TileAction label="用作参考图" icon={<ImagePlus />} onClick={() => actions.useAsReference?.(output)} /> : null}
-                {kind === "image" && actions.makeVideo && output.resourceId ? <TileAction label="做成视频" icon={<Clapperboard />} onClick={() => actions.makeVideo?.(output)} /> : null}
-                <TileAction label="查看大图" icon={<Maximize2 />} onClick={() => actions.openOutput(batch, output)} primary />
-            </span>
+            {!stillPreview ? (
+                <span className="wb-tile-actions">
+                    <TileAction label="下载" icon={<Download />} onClick={() => actions.download(output, batch)} />
+                    {kind === "image" && actions.useAsReference && output.resourceId ? <TileAction label="用作参考图" icon={<ImagePlus />} onClick={() => actions.useAsReference?.(output)} /> : null}
+                    {kind === "image" && actions.makeVideo && output.resourceId ? <TileAction label="做成视频" icon={<Clapperboard />} onClick={() => actions.makeVideo?.(output)} /> : null}
+                    <TileAction label="查看大图" icon={<Maximize2 />} onClick={() => actions.openOutput(batch, output)} primary />
+                </span>
+            ) : null}
         </div>
     );
 }
@@ -244,6 +307,199 @@ function FailedTile({ task, actions, busy }: { task: GenerationTask; actions: Ga
         </div>
     );
 }
+
+function GalleryMediaTile({ batch, tile, kind, actions, busyTaskIds, stillPreview = false }: { batch: GalleryBatch; tile: GalleryTile; kind: WorkbenchKind; actions: GalleryActions; busyTaskIds: ReadonlySet<string>; stillPreview?: boolean }) {
+    if (tile.type === "output") return <OutputTile batch={batch} tile={tile} kind={kind} actions={actions} stillPreview={stillPreview} />;
+    if (tile.type === "active") return <ProgressTile tile={tile} actions={actions} busy={busyTaskIds.has(tile.task.id)} />;
+    if (tile.type === "failed") return <FailedTile task={tile.task} actions={actions} busy={busyTaskIds.has(tile.task.id)} />;
+    if (tile.type === "loading")
+        return (
+            <div className="wb-tile is-active" aria-busy="true">
+                <span className="wb-tile-shimmer" aria-hidden />
+            </div>
+        );
+    return (
+        <div className={cn("wb-tile", tile.state === "submitting" ? "is-active" : "is-pending")} aria-busy={tile.state === "submitting"}>
+            {tile.state === "submitting" ? <span className="wb-tile-shimmer" aria-hidden /> : null}
+            <span className="wb-tile-state">
+                {tile.state === "submitting" ? <LoaderCircle className="wb-spin" /> : <CircleAlert />}
+                <strong>{tile.state === "submitting" ? "提交中" : "未提交"}</strong>
+            </span>
+        </div>
+    );
+}
+
+const TimelineBatch = memo(function TimelineBatch({ batch, kind, actions, busyTaskIds }: { batch: GalleryBatch; kind: WorkbenchKind; actions: GalleryActions; busyTaskIds: ReadonlySet<string> }) {
+    const ref = useOnceVisible<HTMLElement>(() => actions.visible(batch.key));
+    const menuItems = [
+        ...(!batch.promptHidden ? [{ key: "copy", label: "复制提示词", disabled: !batch.prompt }] : []),
+        ...(batch.outputs.length > 1 ? [{ key: "download", label: `下载本组 ${batch.outputs.length} 个作品` }] : []),
+        ...(batch.counts.active ? [{ key: "cancel", label: "取消本组未完成任务" }] : []),
+        ...(batch.counts.failed ? [{ key: "retry", label: "重新生成本组失败项" }] : []),
+        ...(batch.resumable ? [{ key: "resume", label: `继续提交剩余 ${batch.resumable} 个` }] : []),
+        ...(batch.localOnly && !batch.submitting ? [{ key: "dismiss", label: "移除这组记录" }] : []),
+    ];
+    return (
+        <>
+            {batch.tiles.map((tile, index) => {
+                const output = tile.type === "output" ? tile.output : undefined;
+                const ratio = output?.width && output.height ? output.width / output.height : batch.ratio || 1;
+                const typeLabel = batch.toolName || (kind === "video" ? "视频生成" : "图片生成");
+                return (
+                    <article ref={index === 0 ? ref : undefined} key={tile.key} className="svh-card" data-state={tile.type} aria-label={`${typeLabel}记录`} style={{ "--wb-tile-ratio": String(ratio) } as CSSProperties}>
+                        <GalleryMediaTile batch={batch} tile={tile} kind={kind} actions={actions} busyTaskIds={busyTaskIds} />
+                        <footer className="svh-card-footer">
+                            {!batch.promptHidden ? (
+                                <Tooltip title={batch.tasks.length ? "复用提示词、素材和参数" : "任务提交后可重新编辑"}>
+                                    <Button type="text" size="small" className="svh-edit" disabled={!batch.tasks.length} onClick={() => actions.reuse(batch)}>
+                                        重新编辑
+                                    </Button>
+                                </Tooltip>
+                            ) : null}
+                            <span className="svh-type" title={typeLabel}>
+                                {typeLabel}
+                            </span>
+                            <Dropdown
+                                trigger={["click"]}
+                                placement="bottomRight"
+                                menu={{
+                                    items: menuItems,
+                                    onClick: ({ key }) => {
+                                        if (key === "copy") actions.copyPrompt(batch);
+                                        if (key === "download") actions.downloadAll(batch);
+                                        if (key === "cancel") actions.cancelBatch(batch);
+                                        if (key === "retry") actions.retryFailed(batch);
+                                        if (key === "resume") actions.resume(batch);
+                                        if (key === "dismiss") actions.dismiss(batch);
+                                    },
+                                }}
+                            >
+                                <button type="button" className="wb-icon-button" data-icon-only aria-label="更多操作">
+                                    <Ellipsis />
+                                </button>
+                            </Dropdown>
+                        </footer>
+                        {tile.type === "pending" && tile.state === "unsubmitted" && batch.resumable ? (
+                            <div className="svh-resume" role="status">
+                                <span>{tile.error || batch.resumeError || "任务未提交，可继续提交"}</span>
+                                <Button size="small" disabled={batch.submitting} onClick={() => actions.resume(batch)}>
+                                    继续提交
+                                </Button>
+                            </div>
+                        ) : null}
+                    </article>
+                );
+            })}
+        </>
+    );
+});
+
+const VideoCardBatch = memo(function VideoCardBatch({ batch, tiles, actions, busyTaskIds }: { batch: GalleryBatch; tiles: GalleryTile[]; actions: GalleryActions; busyTaskIds: ReadonlySet<string> }) {
+    const ref = useOnceVisible<HTMLElement>(() => actions.visible(batch.key), tiles[0]?.key);
+    const menuItems = [
+        ...(batch.outputs.length > 1 ? [{ key: "download", label: `下载本组 ${batch.outputs.length} 条视频` }] : []),
+        ...(batch.counts.active ? [{ key: "cancel", label: "取消本组未完成任务" }] : []),
+        ...(batch.counts.failed ? [{ key: "retry", label: "重新生成本组失败项" }] : []),
+        ...(batch.resumable ? [{ key: "resume", label: `继续提交剩余 ${batch.resumable} 个` }] : []),
+        ...(batch.localOnly && !batch.submitting ? [{ key: "dismiss", label: "移除这组记录" }] : []),
+    ];
+    return (
+        <>
+            {tiles.map((tile, index) => {
+                const output = tile.type === "output" ? tile.output : undefined;
+                const task = "task" in tile ? tile.task : undefined;
+                const promptHidden = batch.promptHidden || task?.promptHidden;
+                const prompt = promptHidden ? "" : task?.prompt || batch.prompt;
+                const title = batch.toolName || "自由创作";
+                return (
+                    <article
+                        ref={index === 0 ? ref : undefined}
+                        key={tile.key}
+                        className={cn("wb-video-card", output && "is-ready")}
+                        data-state={tile.type}
+                        aria-label={`${title}视频作品`}
+                        onClick={
+                            output
+                                ? (event) => {
+                                      event.currentTarget.querySelector<HTMLElement>('.wb-tile[role="button"]')?.focus({ preventScroll: true });
+                                      actions.openOutput(batch, output);
+                                  }
+                                : undefined
+                        }
+                    >
+                        <GalleryMediaTile batch={batch} tile={tile} kind="video" actions={actions} busyTaskIds={busyTaskIds} stillPreview />
+                        <div className="wb-video-card-body">
+                            <div className="wb-video-card-heading">
+                                <h3>{title}</h3>
+                                <RelativeTime value={task?.createdAt || batch.createdAt} />
+                            </div>
+                            {!promptHidden ? (
+                                <p className="wb-video-card-prompt" title={prompt}>
+                                    {prompt || "未填写提示词"}
+                                </p>
+                            ) : null}
+                            <div className="wb-video-card-specs" aria-label="视频规格">
+                                {batch.chips.map((chip) => (
+                                    <span key={chip} className="wb-tag">
+                                        {chip}
+                                    </span>
+                                ))}
+                            </div>
+                            <footer className="wb-video-card-footer" onClick={(event) => event.stopPropagation()}>
+                                {!promptHidden ? (
+                                    <button type="button" className="wb-text-link" title={batch.tasks.length ? "复用提示词、素材和参数" : "任务提交后可重新编辑"} disabled={!batch.tasks.length} onClick={() => actions.reuse(batch, task)}>
+                                        <SquarePen />
+                                        重新编辑
+                                    </button>
+                                ) : null}
+                                <div className="wb-video-card-actions">
+                                    {!promptHidden ? (
+                                        <button type="button" className="wb-icon-button" data-icon-only aria-label="复制提示词" title="复制提示词" disabled={!prompt} onClick={() => actions.copyPrompt(batch, prompt)}>
+                                            <Copy />
+                                        </button>
+                                    ) : null}
+                                    {output ? (
+                                        <button type="button" className="wb-icon-button" data-icon-only aria-label="下载视频" title="下载视频" onClick={() => actions.download(output, batch)}>
+                                            <Download />
+                                        </button>
+                                    ) : null}
+                                    {menuItems.length ? (
+                                        <Dropdown
+                                            trigger={["click"]}
+                                            placement="bottomRight"
+                                            menu={{
+                                                items: menuItems,
+                                                onClick: ({ key }) => {
+                                                    if (key === "download") actions.downloadAll(batch);
+                                                    if (key === "cancel") actions.cancelBatch(batch);
+                                                    if (key === "retry") actions.retryFailed(batch);
+                                                    if (key === "resume") actions.resume(batch);
+                                                    if (key === "dismiss") actions.dismiss(batch);
+                                                },
+                                            }}
+                                        >
+                                            <button type="button" className="wb-icon-button" data-icon-only aria-label="本组更多操作">
+                                                <Ellipsis />
+                                            </button>
+                                        </Dropdown>
+                                    ) : null}
+                                </div>
+                            </footer>
+                            {tile.type === "pending" && tile.state === "unsubmitted" && batch.resumable ? (
+                                <div className="wb-video-card-resume" role="status" onClick={(event) => event.stopPropagation()}>
+                                    <span>{tile.error || batch.resumeError || "任务尚未提交"}</span>
+                                    <Button size="small" disabled={batch.submitting} onClick={() => actions.resume(batch)}>
+                                        继续提交
+                                    </Button>
+                                </div>
+                            ) : null}
+                        </div>
+                    </article>
+                );
+            })}
+        </>
+    );
+});
 
 const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }: { batch: GalleryBatch; kind: WorkbenchKind; actions: GalleryActions; busyTaskIds: ReadonlySet<string> }) {
     const ref = useOnceVisible<HTMLElement>(() => actions.visible(batch.key));
@@ -340,27 +596,9 @@ const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }:
                 </div>
             ) : null}
             <div className="wb-tiles" style={style}>
-                {batch.tiles.map((tile) =>
-                    tile.type === "output" ? (
-                        <OutputTile key={tile.key} batch={batch} tile={tile} kind={kind} actions={actions} />
-                    ) : tile.type === "active" ? (
-                        <ProgressTile key={tile.key} tile={tile} actions={actions} busy={busyTaskIds.has(tile.task.id)} />
-                    ) : tile.type === "failed" ? (
-                        <FailedTile key={tile.key} task={tile.task} actions={actions} busy={busyTaskIds.has(tile.task.id)} />
-                    ) : tile.type === "loading" ? (
-                        <div key={tile.key} className="wb-tile is-active" aria-busy="true">
-                            <span className="wb-tile-shimmer" aria-hidden />
-                        </div>
-                    ) : (
-                        <div key={tile.key} className={cn("wb-tile", tile.state === "submitting" ? "is-active" : "is-pending")} aria-busy={tile.state === "submitting"}>
-                            {tile.state === "submitting" ? <span className="wb-tile-shimmer" aria-hidden /> : null}
-                            <span className="wb-tile-state">
-                                {tile.state === "submitting" ? <LoaderCircle className="wb-spin" /> : <CircleAlert />}
-                                <strong>{tile.state === "submitting" ? "提交中" : "未提交"}</strong>
-                            </span>
-                        </div>
-                    ),
-                )}
+                {batch.tiles.map((tile) => (
+                    <GalleryMediaTile key={tile.key} batch={batch} tile={tile} kind={kind} actions={actions} busyTaskIds={busyTaskIds} />
+                ))}
             </div>
         </article>
     );
@@ -368,6 +606,8 @@ const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }:
 
 export function WorkbenchGallery({
     kind,
+    presentation,
+    directGeneration = false,
     batches,
     loading,
     filter,
@@ -383,6 +623,8 @@ export function WorkbenchGallery({
     onChooseTool,
 }: {
     kind: WorkbenchKind;
+    presentation?: "timeline";
+    directGeneration?: boolean;
     batches: GalleryBatch[];
     loading: boolean;
     filter: GalleryFilter;
@@ -397,41 +639,59 @@ export function WorkbenchGallery({
     onOpenLibrary: () => void;
     onChooseTool: (tool: WorkbenchTool) => void;
 }) {
-    const visible = batches.filter((batch) => galleryBatchMatches(batch, filter, query));
-    // 筛选计数按批次统计，与筛选结果一致；生成中的作品数单独按张 / 条显示。
+    const videoCards = kind === "video" && !presentation;
+    const visible = batches.filter((batch) => (videoCards ? filterVideoGalleryTiles(batch, filter, query).length > 0 : galleryBatchMatches(batch, filter, query)));
+    // 视频网格统计卡片，其他布局仍按批次统计；作品总数只计已拿到的实际产物。
     const totals = batches.reduce(
         (sum, batch) => ({
             outputs: sum.outputs + batch.outputs.length,
             generating: sum.generating + batch.counts.active,
-            activeBatches: sum.activeBatches + (galleryBatchMatches(batch, "active", "") ? 1 : 0),
-            failedBatches: sum.failedBatches + (galleryBatchMatches(batch, "failed", "") ? 1 : 0),
+            activeBatches: sum.activeBatches + (videoCards ? filterVideoGalleryTiles(batch, "active").length : galleryBatchMatches(batch, "active", "") ? 1 : 0),
+            failedBatches: sum.failedBatches + (videoCards ? filterVideoGalleryTiles(batch, "failed").length : galleryBatchMatches(batch, "failed", "") ? 1 : 0),
         }),
         { outputs: 0, generating: 0, activeBatches: 0, failedBatches: 0 },
     );
     const unit = kind === "image" ? "张" : "条";
     return (
-        <section className="wb-gallery" aria-label="作品">
+        <section className="wb-gallery" aria-label={presentation === "timeline" ? "生成记录" : "作品"} data-presentation={videoCards ? "cards" : presentation}>
             <header className="wb-gallery-head">
                 <div className="wb-gallery-title">
-                    <h2>作品</h2>
+                    <h2>{presentation === "timeline" ? "生成记录" : "作品"}</h2>
                     <span>
                         {totals.outputs} {unit}
                         {totals.generating ? ` · ${totals.generating} ${unit}生成中` : ""}
                     </span>
                 </div>
                 <div className="wb-gallery-tools">
-                    <SegmentedControl<GalleryFilter>
-                        size="sm"
-                        ariaLabel="按状态筛选"
-                        value={filter}
-                        onChange={onFilterChange}
-                        options={[
-                            { value: "all", label: "全部" },
-                            { value: "active", label: totals.activeBatches ? `进行中 ${totals.activeBatches}` : "进行中" },
-                            { value: "done", label: "已完成" },
-                            { value: "failed", label: totals.failedBatches ? `失败 ${totals.failedBatches}` : "失败" },
-                        ]}
-                    />
+                    {presentation === "timeline" ? (
+                        <div className="svg-history-filters" role="group" aria-label="按状态筛选">
+                            {(
+                                [
+                                    ["all", "全部"],
+                                    ["active", totals.activeBatches ? `进行中 ${totals.activeBatches}` : "进行中"],
+                                    ["done", "已完成"],
+                                    ["failed", totals.failedBatches ? `失败 ${totals.failedBatches}` : "失败"],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilterChange(value)}>
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
+                        <SegmentedControl<GalleryFilter>
+                            size="sm"
+                            ariaLabel="按状态筛选"
+                            value={filter}
+                            onChange={onFilterChange}
+                            options={[
+                                { value: "all", label: "全部" },
+                                { value: "active", label: totals.activeBatches ? `进行中 ${totals.activeBatches}` : "进行中" },
+                                { value: "done", label: videoCards && totals.outputs ? `已完成 ${totals.outputs}` : "已完成" },
+                                { value: "failed", label: totals.failedBatches ? `失败 ${totals.failedBatches}` : "失败" },
+                            ]}
+                        />
+                    )}
                     <Input className="wb-gallery-search" size="small" allowClear prefix={<Search className="size-3.5" />} placeholder="搜索提示词或场景" aria-label="搜索作品" value={query} onChange={(event) => onQueryChange(event.target.value)} />
                     <Tooltip title="刷新">
                         <button type="button" className="wb-icon-button" data-icon-only aria-label="刷新作品列表" onClick={onRefresh}>
@@ -442,35 +702,69 @@ export function WorkbenchGallery({
             </header>
             <div className="wb-gallery-scroll">
                 {loading && !batches.length ? (
-                    <div className="wb-gallery-skeleton" aria-busy="true" aria-label="正在加载作品">
-                        {Array.from({ length: 2 }, (_, index) => (
-                            <div key={index} className="wb-batch is-skeleton">
-                                <span className="wb-skeleton-line is-short" />
-                                <span className="wb-skeleton-line" />
-                                <div className="wb-tiles" style={{ "--wb-tile-ratio": "1", "--wb-tile-min": "200px" } as CSSProperties}>
-                                    {Array.from({ length: 4 }, (_, tile) => (
-                                        <div key={tile} className="wb-tile is-active">
-                                            <span className="wb-tile-shimmer" aria-hidden />
-                                        </div>
-                                    ))}
+                    videoCards ? (
+                        <div className="wb-video-grid" aria-busy="true" aria-label="正在加载作品">
+                            {Array.from({ length: 6 }, (_, index) => (
+                                <div key={index} className="wb-video-card is-skeleton">
+                                    <div className="wb-tile is-active">
+                                        <span className="wb-tile-shimmer" aria-hidden />
+                                    </div>
+                                    <div className="wb-video-card-body">
+                                        <span className="wb-skeleton-line is-short" />
+                                        <span className="wb-skeleton-line" />
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
-                    </div>
+                            ))}
+                        </div>
+                    ) : presentation === "timeline" ? (
+                        <div className="svh-grid" aria-busy="true" aria-label="正在加载作品">
+                            {Array.from({ length: 6 }, (_, index) => (
+                                <div key={index} className="svh-card">
+                                    <div className="wb-tile is-active">
+                                        <span className="wb-tile-shimmer" aria-hidden />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="wb-gallery-skeleton" aria-busy="true" aria-label="正在加载作品">
+                            {Array.from({ length: 2 }, (_, index) => (
+                                <div key={index} className="wb-batch is-skeleton">
+                                    <span className="wb-skeleton-line is-short" />
+                                    <span className="wb-skeleton-line" />
+                                    <div className="wb-tiles" style={{ "--wb-tile-ratio": "1", "--wb-tile-min": "200px" } as CSSProperties}>
+                                        {Array.from({ length: 4 }, (_, tile) => (
+                                            <div key={tile} className="wb-tile is-active">
+                                                <span className="wb-tile-shimmer" aria-hidden />
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )
                 ) : !batches.length ? (
                     <div className="wb-empty">
                         <WorkspaceState
                             compact
                             icon="assets"
-                            title={kind === "image" ? "上传商品图，一次生成整套商品图" : "用一张商品图，批量生成商品视频"}
-                            description={kind === "image" ? "选好出品场景，上传商品原图，设置数量后生成。主图、场景图、模特图按批次保存在这里。" : "选好镜头场景，上传商品首帧，一次可并行生成多条。生成的视频按批次保存在这里。"}
+                            title={directGeneration ? "生成的视频会显示在这里" : kind === "image" ? "上传商品图，一次生成整套商品图" : "用一张商品图，批量生成商品视频"}
+                            description={
+                                directGeneration
+                                    ? "填写提示词，可添加图片、视频或音频，再选择模型与参数生成。"
+                                    : kind === "image"
+                                      ? "选好出品场景，上传商品原图，设置数量后生成。主图、场景图、模特图按批次保存在这里。"
+                                      : "选好镜头场景，上传商品首帧，一次可并行生成多条。点击作品卡片可播放视频、查看提示词。"
+                            }
                             action={
-                                <Button type="primary" onClick={onOpenLibrary}>
-                                    选择出品场景
-                                </Button>
+                                directGeneration ? undefined : (
+                                    <Button type="primary" onClick={onOpenLibrary}>
+                                        选择出品场景
+                                    </Button>
+                                )
                             }
                         />
-                        {quickTools.length ? (
+                        {!directGeneration && quickTools.length ? (
                             <div className="wb-empty-scenes" role="group" aria-label="常用场景">
                                 {quickTools.slice(0, 3).map((tool) => (
                                     <button key={tool.id} type="button" className="wb-empty-scene" onClick={() => onChooseTool(tool)}>
@@ -497,10 +791,27 @@ export function WorkbenchGallery({
                         }}
                     />
                 ) : (
-                    <div className="wb-batch-list">
-                        {visible.map((batch) => (
-                            <BatchCard key={batch.key} batch={batch} kind={kind} actions={actions} busyTaskIds={busyTaskIds} />
-                        ))}
+                    <div className={videoCards ? "wb-video-grid" : "wb-batch-list"}>
+                        {videoCards
+                            ? visible.map((batch) => <VideoCardBatch key={batch.key} batch={batch} tiles={filterVideoGalleryTiles(batch, filter, query)} actions={actions} busyTaskIds={busyTaskIds} />)
+                            : presentation === "timeline"
+                              ? groupGalleryBatchesByDay(visible).map((group) => (
+                                    <section className="svg-history-day" key={group.key} aria-label={group.label}>
+                                        <header className="svg-history-day-head">
+                                            <h3>{group.label}</h3>
+                                            <span>
+                                                {group.items.reduce((sum, batch) => sum + batch.counts.total, 0)} {unit}
+                                            </span>
+                                            <i aria-hidden />
+                                        </header>
+                                        <div className="svh-grid">
+                                            {group.items.map((batch) => (
+                                                <TimelineBatch key={batch.key} batch={batch} kind={kind} actions={actions} busyTaskIds={busyTaskIds} />
+                                            ))}
+                                        </div>
+                                    </section>
+                                ))
+                              : visible.map((batch) => <BatchCard key={batch.key} batch={batch} kind={kind} actions={actions} busyTaskIds={busyTaskIds} />)}
                         {historyCapped ? <p className="wb-gallery-end">这里显示最近 100 个任务，更早的记录可在任务中心查看。</p> : null}
                     </div>
                 )}

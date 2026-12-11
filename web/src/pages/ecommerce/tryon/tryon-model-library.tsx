@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/product/empty-state";
 
 import { commerceModelCatalog, type CommerceModelProfile } from "../model-catalog";
 
-const thumb = (id: string, _view: "front" | "face") => commerceModelCatalog.find((item) => item.id === id)?.image || "";
+const thumb = (id: string, view: "front" | "face") => `/commerce/tryon/models/${id}-${view}.webp`;
 
 type Filter = { gender: "all" | CommerceModelProfile["gender"]; age: "all" | CommerceModelProfile["age"]; country: string };
 

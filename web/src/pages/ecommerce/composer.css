@@ -1,4 +1,4 @@
-/* 电商创作页（/ecommerce）：左侧方案与作品，右侧创作面板。
+/* 电商创作页（/ecommerce）：左侧创作面板（商品图片 / 商品视频参数），右侧方案与作品。
    与 /toolbox/image 同一套面板规则：面板只有一层表面，区块之间用细分隔线，不套卡片；
    字号只用 --fs-label / --fs-caption / --fs-ui / --fs-body / --fs-heading 五档。
    旧 workspace/studio/agent-theme 仍服务历史弹窗、方向卡片与风格库；这里出现的同名类都在 .ecs-* 作用域内覆盖。 */
@@ -17,25 +17,34 @@
 .ecs-shell {
     --ecs-motion: var(--motion-dur-base) var(--motion-ease-out);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(380px, 420px);
+    grid-template-columns: minmax(380px, 420px) minmax(0, 1fr);
     gap: var(--space-4);
     width: 100%;
     height: 100%;
     min-width: 0;
     min-height: 0;
-    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+    padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
     background: var(--user-page-bg);
     color: var(--user-ink);
 }
 .ecs-mobile-tabs {
     display: none;
 }
+/* DOM 里作品区在前（移动端先显示），桌面端用网格位置把创作面板放到左侧。 */
+.ecs-shell > .ecs-composer {
+    grid-column: 1;
+    grid-row: 1;
+}
+.ecs-shell > .commerce-output-gallery {
+    grid-column: 2;
+    grid-row: 1;
+}
 .ecs-shell :is(button, a, summary, [role="tab"]):focus-visible {
     outline: var(--focus-ring-width, 2px) solid var(--ring);
     outline-offset: 2px;
 }
 
-/* ---------- 右侧创作面板 ---------- */
+/* ---------- 左侧创作面板 ---------- */
 .ecs-composer {
     display: flex;
     flex-direction: column;
@@ -110,6 +119,37 @@
     cursor: not-allowed;
     opacity: 0.42;
 }
+/* 面板右上角的文字按钮（历史项目 / 新建），与商品视频页「历史项目」同一形态。 */
+.ecs-text-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--user-ink-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color var(--ecs-motion),
+        color var(--ecs-motion);
+}
+.ecs-text-button:hover:not(:disabled) {
+    background: var(--user-surface-muted);
+    color: var(--user-ink);
+}
+.ecs-text-button:focus-visible {
+    outline: 2px solid var(--user-focus, currentColor);
+    outline-offset: 1px;
+}
+.ecs-text-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+}
 .ecs-project-line {
     display: flex;
     align-items: baseline;
@@ -129,6 +169,10 @@
     flex: none;
     color: var(--user-ink-soft);
     font-size: var(--fs-caption);
+}
+/* 项目名在「当前图片功能」卡片下方、随面板滚动，左右边距由滚动区提供。 */
+.ecs-composer-scroll > .ecs-project-line {
+    padding-inline: 0;
 }
 .ecs-paused {
     margin: var(--space-3) var(--space-4) 0;
@@ -811,7 +855,33 @@
     min-width: 96px;
 }
 
-/* 本轮流程区：已发送需求、方向选择、方案审阅、进度与错误 */
+/* 方向选择和需要处理的状态。 */
+.ecs-composer [data-invalid="true"] {
+    border-radius: var(--r-md);
+    outline: 1px solid color-mix(in srgb, var(--status-error) 52%, transparent);
+    outline-offset: var(--space-1);
+    animation: ecs-required-reveal var(--motion-dur-slow) var(--motion-ease-out);
+}
+.ecs-required-error {
+    margin: var(--space-1) 0 0;
+    color: var(--status-error);
+    font-size: var(--fs-caption);
+}
+@keyframes ecs-required-reveal {
+    from {
+        outline-offset: var(--space-3);
+        outline-color: transparent;
+    }
+    to {
+        outline-offset: var(--space-1);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ecs-composer [data-invalid="true"] {
+        animation: none;
+    }
+}
+
 .ecs-stage {
     display: grid;
     gap: var(--space-3);
@@ -855,52 +925,6 @@
 .ecs-failure p {
     margin: 2px 0 0;
 }
-.ecs-stage .commerce-direction-choice {
-    justify-self: stretch;
-    max-width: none;
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    border-radius: var(--r-md);
-    background: var(--user-surface);
-}
-.ecs-stage .commerce-direction-choice strong {
-    color: var(--user-ink);
-    font-size: inherit;
-    font-weight: 600;
-}
-.ecs-progress {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border-radius: var(--r-md);
-    background: var(--user-surface);
-    color: var(--user-ink-muted);
-    font-size: var(--fs-caption);
-}
-.ecs-followup {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    gap: var(--space-2);
-    height: 34px;
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: var(--r-md);
-    background: var(--user-surface);
-    color: var(--user-ink);
-    font-size: var(--fs-ui);
-    cursor: pointer;
-}
-.ecs-followup:hover:not(:disabled) {
-    background: var(--user-surface-hover);
-}
-.ecs-stage .commerce-request-message {
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
-}
 .ecs-stage .commerce-direction-message {
     margin: 0;
     padding: var(--space-4);
@@ -910,29 +934,9 @@
 .ecs-stage .flylep-directions-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
 }
-.ecs-review {
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
-}
-.ecs-review > summary {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    cursor: pointer;
-}
-.ecs-review > summary strong {
-    font-size: var(--fs-ui);
-    font-weight: 600;
-}
-.ecs-review > summary span {
-    color: var(--user-ink-soft);
-    font-size: var(--fs-caption);
-}
 .ecs-review-body {
     display: grid;
     gap: var(--space-4);
-    padding: 0 var(--space-4) var(--space-4);
     font-size: var(--fs-caption);
     line-height: var(--lh-body);
 }
@@ -955,12 +959,12 @@
     color: var(--user-ink-soft);
     font-size: var(--fs-caption);
 }
-.ecs-review .ecommerce-plan-list {
+.ecs-review-body .ecommerce-plan-list {
     display: grid;
     gap: 0;
     margin: 0;
 }
-.ecs-review .ecommerce-plan-list section {
+.ecs-review-body .ecommerce-plan-list section {
     display: grid;
     gap: var(--space-2);
     padding: var(--space-3) 0;
@@ -969,7 +973,7 @@
     border-radius: 0;
     background: transparent;
 }
-.ecs-review .ecommerce-plan-list section > header {
+.ecs-review-body .ecommerce-plan-list section > header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -982,7 +986,7 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
-.ecs-review .ecommerce-plan-list section > header .ant-select {
+.ecs-review-body .ecommerce-plan-list section > header .ant-select {
     min-width: 140px;
 }
 .ecs-review-actions {
@@ -991,12 +995,12 @@
     gap: 2px;
     margin-left: auto;
 }
-.ecs-review .ecommerce-plan-list label {
+.ecs-review-body .ecommerce-plan-list label {
     display: grid;
     gap: var(--space-1);
     margin: 0;
 }
-.ecs-review .ecommerce-plan-list label > span {
+.ecs-review-body .ecommerce-plan-list label > span {
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
 }
@@ -1007,7 +1011,7 @@
 /* ---------- 窄屏 ---------- */
 @media (max-width: 1180px) {
     .ecs-shell {
-        grid-template-columns: minmax(0, 1fr) minmax(340px, 380px);
+        grid-template-columns: minmax(340px, 380px) minmax(0, 1fr);
         gap: var(--space-3);
     }
 }
@@ -1020,6 +1024,11 @@
     }
     .ecs-mobile-tabs {
         display: block;
+    }
+    .ecs-shell > .ecs-composer,
+    .ecs-shell > .commerce-output-gallery {
+        grid-column: 1;
+        grid-row: 2;
     }
     .ecs-shell[data-mobile-view="create"] .commerce-output-gallery,
     .ecs-shell[data-mobile-view="works"] .ecs-composer {

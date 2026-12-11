@@ -95,7 +95,7 @@ describe("commerce creative controls reach every execution path", () => {
         const edited = "用新的俯视构图，耳机置于桌面中央";
         const prompt = commerceImagePrompt(selected, { ...planned().images[0], prompt: edited, manualPrompt: true }, "可见黑色耳罩", "旧的金色背景");
         expect(prompt.startsWith(edited)).toBe(true);
-        expect(prompt).toContain("宋体/衬线");
+        expect(prompt).not.toContain("宋体/衬线");
         expect(prompt).toContain("纯图规则仍优先");
         expect(prompt).not.toContain(planned().images[0].copy);
         expect(prompt).not.toContain("旧的金色背景");
@@ -210,22 +210,5 @@ describe("commerce creative controls reach every execution path", () => {
         expect(excludedOnly.description).toBe(source.description);
         result.images[0].copy = "蓝牙5.3";
         expect(() => assertCommerceClaimsGrounded(result, excludedOnly)).toThrow();
-    });
-
-    test("array verifiedClaims from an OpenAI-compatible model is normalized before validation", () => {
-        const result = planned();
-        (result.images[0] as unknown as Record<string, unknown>).verifiedClaims = ["材质：记忆棉", "颜色：黑色"];
-        const parsed = parsePlannerOutput(JSON.stringify(result), draft);
-        expect(parsed.images[0].verifiedClaims).toBe("");
-    });
-
-    test("an explicitly no-text detail page may omit copy", () => {
-        const result = planned();
-        const image = result.images.at(-1)!;
-        image.informationComponent = "无文字陈列｜保留干净画面，只放极简品牌标志，不添加文字";
-        image.copy = "";
-        const parsed = parsePlannerOutput(JSON.stringify(result), draft);
-        expect(parsed.images.at(-1)?.copy).toBe("");
-        expect(parsed.images.at(-1)?.informationComponent).toContain("无文字陈列");
     });
 });

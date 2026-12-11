@@ -1,3 +1,4 @@
+import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { Plus, X } from "lucide-react";
 import { Popover, Select } from "antd";
 import { useRef, useState } from "react";
@@ -37,7 +38,7 @@ export function ReferenceUploader({
     onTransfer: (source: CommerceImageTransfer) => void | Promise<void>;
     onChange: (references: EcommerceReference[]) => void;
 }) {
-    const [dragging, setDragging] = useState(false);
+    const [dragging, setDragging] = useNativeDropState(() => { depth.current = 0; });
     const [pending, setPending] = useState(false);
     const [previews, setPreviews] = useState<Array<{ name: string; url: string }>>([]);
     const [error, setError] = useState("");

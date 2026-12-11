@@ -11,6 +11,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         preciseProduct: { label: "精密商品", hint: "商品画像をアップロード" },
         precisePerson: { label: "精密人物" },
         combination: { label: "組み合わせ", hint: "まとめて差し替えたい素材をすべてアップロード（1 種類以上）" },
+        dance: { label: "ダンス再現", hint: "踊るキャラクターの全身画像をアップロード", slot: "キャラクター画像" },
         voice: "参考音声",
     },
     notes: {
@@ -43,6 +44,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
     },
     features: {
         replace: { title: "モデル・商品の差し替え", description: "ショート動画のリンクを解析し、被写体画像で同じ動画を生成します。" },
+        dance: { description: "参考動画の動きと音楽で、キャラクターのダンス動画を生成します。" },
     },
     sharePlatforms: "抖音 / 小紅書 / 快手 / WeChat Channels",
     studio: {
@@ -53,6 +55,17 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         composerLabel: "商品動画の作成パネル",
     },
     results: {
+        segments: {
+            stitch: "自動結合",
+            stitchWaiting: "すべての区間が完成すると自動で結合します",
+            number: "区間 {{number}}",
+            ready: "再生可能",
+            generating: "生成中",
+            waiting: "生成待ち",
+            composing: "結合中",
+            failed: "生成未完了",
+            final: "完成動画",
+        },
         kind: {
             hot: "人気動画の再現",
             model: "モデル差し替え",
@@ -68,6 +81,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         today: "今日 {{time}}",
         untitled: "商品動画",
         referenceVideo: "参考動画",
+        play: "再生",
         failed: "処理に失敗しました",
         analysisFailed: "分析に失敗しました",
         videoGenerationFailed: "動画生成に失敗しました",

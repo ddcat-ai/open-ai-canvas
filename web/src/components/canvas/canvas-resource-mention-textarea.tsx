@@ -77,7 +77,8 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     activeDropReferenceId?: string | null;
     onReferenceFilesDrop?: (reference: CanvasResourceReference, files: File[]) => void;
     autoLinkEnabled?: boolean;
-    mentionMenuLabels?: { connected?: string; search?: string };
+    mentionMenuLabels?: { connected?: string; unconnected?: string; search?: string };
+    showUnconnectedReferences?: boolean;
 };
 
 // 回车提交语义由调用方决定：false 只在 ⌘/Ctrl+Enter 提交，"both" 两种都提交；Shift+Enter 始终换行。
@@ -109,6 +110,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         onReferenceFilesDrop,
         autoLinkEnabled = false,
         mentionMenuLabels,
+        showUnconnectedReferences = false,
         actionsRef,
         ...props
     },
@@ -520,7 +522,8 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                 // 换到另一个 @ 时重置分类和高亮。
                 key={mention.start}
                 anchor={menuAnchor}
-                connectedReferences={onSelectReference ? mentionCanvasReferences : activeMentionCanvasReferences}
+                connectedReferences={onSelectReference && !showUnconnectedReferences ? mentionCanvasReferences : activeMentionCanvasReferences}
+                unconnectedReferences={showUnconnectedReferences && onSelectReference ? mentionCanvasReferences.filter((item) => !item.active) : undefined}
                 assetReferences={assetReferences}
                 filteredReferences={filteredReferences}
                 query={mention.query}

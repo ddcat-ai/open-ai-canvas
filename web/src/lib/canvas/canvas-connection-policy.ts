@@ -3,6 +3,7 @@ import { getNodeAcceptedInputKinds, getNodeGenerationMode, getNodeInputKind, get
 import { readNodeGenerationSpec, resolveGenerationSelection } from "@/lib/canvas/generation-contract";
 import type { AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
+import { commerceBusy, isCommerceNode } from "./commerce-workflow";
 
 type ConnectionCandidate = Pick<CanvasConnection, "fromNodeId" | "toNodeId">;
 type CanvasConnectionPolicyOptions = {
@@ -13,6 +14,21 @@ type CanvasConnectionPolicyOptions = {
 export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[], connections: CanvasConnection[], candidate: ConnectionCandidate, options: CanvasConnectionPolicyOptions = {}) {
     const target = nodes.find((node) => node.id === candidate.toNodeId);
     if (!target) return "找不到连线目标节点";
+    const source = nodes.find((node) => node.id === candidate.fromNodeId);
+    if (source && isCommerceNode(source)) return "请从独立图片结果卡输出连线";
+    if (isCommerceNode(target)) {
+        if (target.metadata?.commerceWorkflow?.role === "result") return "结果组的产品引用已固定，请从配置节点新建一组；单屏参考图在编辑区添加";
+        if (target.metadata?.locked || commerceBusy(target) || target.metadata?.commerceWorkflow?.pending) return "电商节点正在运行或已锁定，请完成任务后修改引用";
+        const visited = new Set<string>();
+        const queue = [target.id];
+        while (queue.length) {
+            const id = queue.pop()!;
+            if (id === candidate.fromNodeId) return "不能将当前工作流的结果反向连入，避免循环引用";
+            if (visited.has(id)) continue;
+            visited.add(id);
+            connections.filter((edge) => edge.fromNodeId === id).forEach((edge) => queue.push(edge.toNodeId));
+        }
+    }
     if (target.type === CanvasNodeType.BatchTable && target.metadata?.locked) return "批量创作表已锁定";
     const isMediaConversion = target.type === CanvasNodeType.MediaConversion;
     const depthCapture = isMediaConversion && target.metadata?.mediaConversion?.videoDepthOnly;

@@ -5,7 +5,7 @@ import type { VideoReplicationAssetCategory, VideoReplicationParameters, VideoRe
 const tv = (key: string) => translate(`ecommerceVideo.${key}`);
 
 /** 电商 Agent「商品视频」：可切换的视频功能。只列出后端真实可用的功能。 */
-export type EcommerceVideoFeature = "replace";
+export type EcommerceVideoFeature = "replace" | "dance" | "viral";
 
 export type ReplaceKind = NonNullable<VideoReplicationParameters["replaceMode"]>;
 
@@ -33,6 +33,7 @@ export type MaterialSlot = {
 
 export type ReplaceKindConfig = {
     id: ReplaceKind;
+    comingSoon?: boolean;
     label: string;
     materialHint: string;
     slots: MaterialSlot[];
@@ -283,11 +284,9 @@ export const REPLACE_KINDS: ReplaceKindConfig[] = [
                 },
                 tip: "product",
             },
-            PRODUCT_DETAIL_SLOT,
-            PACKAGING_SLOT,
         ],
         lock: "product",
-        audio: "rhythm",
+        audio: "modes",
         canvas: "ratio",
         notesLimit: 200,
         targets: ["product"],
@@ -315,8 +314,7 @@ export const REPLACE_KINDS: ReplaceKindConfig[] = [
             },
         ],
         lock: "person",
-        audio: "rhythm",
-        talking: true,
+        audio: "modes",
         canvas: "ratio",
         notesLimit: 200,
         targets: ["model"],
@@ -375,6 +373,34 @@ export const REPLACE_KINDS: ReplaceKindConfig[] = [
         targets: [],
     },
 ];
+
+export const DANCE_KIND: ReplaceKindConfig = {
+    id: "model",
+    get label() {
+        return tv("kinds.dance.label");
+    },
+    get materialHint() {
+        return tv("kinds.dance.hint");
+    },
+    slots: [
+        {
+            key: "model",
+            get label() {
+                return tv("kinds.dance.slot");
+            },
+            category: "model_image",
+            max: 3,
+            get note() {
+                return tv("notes.max3Angles");
+            },
+            tip: "model",
+        },
+    ],
+    audio: "modes",
+    canvas: "ratio",
+    notesLimit: 500,
+    targets: ["model"],
+};
 
 export function replaceKindConfig(id: ReplaceKind | undefined) {
     return REPLACE_KINDS.find((item) => item.id === id) || REPLACE_KINDS[4];
@@ -440,6 +466,16 @@ export const FEATURES: Array<{ id: EcommerceVideoFeature; title: string; descrip
             return tv("features.replace.description");
         },
     },
+    {
+        id: "dance",
+        get title() {
+            return tv("kinds.dance.label");
+        },
+        get description() {
+            return tv("features.dance.description");
+        },
+    },
+    { id: "viral", title: "爆款策划", description: "识别商品素材，确认卖点，策划视频脚本" },
 ];
 
 export const sharePlatforms = () => tv("sharePlatforms");

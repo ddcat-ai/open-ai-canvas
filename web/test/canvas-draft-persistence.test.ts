@@ -6,6 +6,8 @@ import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, loadCanvasPr
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, withCanvasStorePersistenceSuppressed } from "@/stores/canvas/use-canvas-store";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { getRemoteCanvasProject, type CanvasOperationsRequest } from "@/services/api/user-data";
 
 const originalWindow = globalThis.window;
 const originalAdapter = apiClient.defaults.adapter;
@@ -202,6 +204,50 @@ test("a restored saved canvas takes precedence over stale draft navigation state
     expect(store.openProject(id)?.nodes).toHaveLength(1);
     await flushCanvasStorePersistence();
     expect(useCanvasStore.getState().projects).toHaveLength(1);
+});
+
+test("电商云画布沿用同一草稿 ID：首个原生节点提交云操作，普通画布重开不丢连线、模板或分屏配置", async () => {
+    await syncRemoteUserData(scope);
+    const store = useCanvasStore.getState();
+    const id = store.createDraftProject("商品云画布");
+    expect(canvasDraftNavigationState(id)?.canvasDraft).toMatchObject({ id, title: "商品云画布", scope });
+    expect(requests.filter((path) => path.includes("/canvas-projects"))).toEqual([]);
+    const image = createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 });
+    const detail = createCanvasNode(CanvasNodeType.ProductDetail, { x: 250, y: 0 });
+    const replica = createCanvasNode(CanvasNodeType.ProductReplica, { x: 500, y: 0 });
+    detail.metadata = { ...detail.metadata, commerceWorkflow: { ...detail.metadata!.commerceWorkflow!, productName: "商品 A", screens: [{ id: "screen", title: "封面", copy: "", prompt: "首屏" }] } };
+    replica.metadata = { ...replica.metadata, commerceWorkflow: { ...replica.metadata!.commerceWorkflow!, secondaryNodeIds: [image.id] } };
+    const nodes = [image, detail, replica];
+    const connections = [detail, replica].map((target) => ({ id: `edge-${target.id}`, fromNodeId: image.id, toNodeId: target.id }));
+    const blank = store.openProject(id)!;
+    store.updateProject(id, { nodes, connections });
+    let remote = blank;
+    let creates = 0;
+    apiClient.defaults.adapter = async (config) => {
+        let data: unknown;
+        if (config.method === "patch" && config.url === `/canvas-projects/${id}/operations`) {
+            const body = JSON.parse(config.data) as CanvasOperationsRequest;
+            expect(body.operations[0]).toMatchObject({ type: "create_canvas", id });
+            const submitted = body.operations.flatMap((op) => (op.type === "create_node" ? [op.node] : []));
+            const edges = body.operations.flatMap((op) => (op.type === "create_connection" ? [op.connection] : []));
+            expect(submitted.map((node) => node.type)).toEqual(nodes.map((node) => node.type));
+            remote = { ...blank, revision: 1, nodes: submitted, connections: edges };
+            creates++;
+            data = { project: { id, revision: 1 }, mutationId: body.mutationId };
+        } else if (config.method === "get" && config.url === `/canvas-projects/${id}`) data = { project: remote };
+        else throw new Error(`Unexpected request: ${config.method} ${config.url}`);
+        return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data, msg: "ok" } };
+    };
+    await prepareCanvasForCloudAction(id);
+    expect(creates).toBe(1);
+    expect(canvasDraftNavigationState(id)).toBeUndefined();
+    await flushCanvasStorePersistence();
+    withCanvasStorePersistenceSuppressed(() => useCanvasStore.setState({ projects: [], drafts: {} }));
+    await useCanvasStore.persist.rehydrate();
+    for (const reopened of [store.openProject(id)!, (await getRemoteCanvasProject(id)).project]) {
+        expect(reopened.nodes.map((node) => [node.id, node.type, node.metadata?.commerceWorkflow])).toEqual(nodes.map((node) => [node.id, node.type, node.metadata?.commerceWorkflow]));
+        expect(reopened.connections).toEqual(connections);
+    }
 });
 
 test("account changes hide drafts belonging to the previous user", () => {

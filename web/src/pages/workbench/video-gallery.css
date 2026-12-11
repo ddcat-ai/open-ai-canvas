@@ -1,0 +1,214 @@
+/* 创作模式的视频作品卡片；沿用工作台 token，只作用于 cards 展示，图片与电商时间线保持原样。 */
+.wb-gallery[data-presentation="cards"] .wb-video-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(248px, 100%), 1fr));
+    align-items: start;
+    gap: var(--space-4);
+}
+
+.wb-video-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 344px;
+    min-width: 0;
+    overflow: hidden;
+    padding: var(--space-2);
+    border-radius: var(--r-2xl);
+    background: color-mix(in srgb, var(--wb-muted) 35%, var(--wb-panel));
+    transition: background-color var(--wb-motion);
+}
+
+.wb-video-card.is-ready {
+    cursor: pointer;
+}
+
+.wb-video-card:is(:hover, :focus-within) {
+    background: var(--user-surface-raised);
+}
+
+.wb-video-card > .wb-tile {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--r-md);
+}
+
+.wb-video-card > .wb-tile.is-output {
+    background: var(--wb-stage);
+}
+
+.wb-video-card .wb-tile > img {
+    object-fit: contain;
+}
+
+.wb-video-card .is-output .wb-tile-state,
+.wb-video-card .is-output .wb-tile-state small {
+    color: var(--wb-on-media-muted);
+}
+
+.wb-video-card .wb-tile-play {
+    top: auto;
+    bottom: var(--space-3);
+    left: var(--space-3);
+    display: flex;
+    width: auto;
+    height: auto;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    font-size: var(--fs-caption);
+    line-height: var(--lh-heading);
+    backdrop-filter: none;
+    transition: background-color var(--wb-motion);
+}
+
+.wb-video-card .wb-tile-play > span {
+    opacity: 0.78;
+    transition: opacity var(--wb-motion);
+}
+
+.wb-video-card:is(:hover, :focus-within) .wb-tile-play {
+    background: var(--wb-glass-strong);
+}
+
+.wb-video-card:is(:hover, :focus-within) .wb-tile-play > span {
+    opacity: 1;
+}
+
+.wb-video-poster-empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--wb-on-media-muted);
+    background: var(--wb-stage);
+}
+
+.wb-video-poster-frame,
+.wb-video-poster-frame > video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.wb-video-poster-frame > video {
+    object-fit: contain;
+}
+
+.wb-video-poster-empty > svg {
+    width: var(--space-8);
+    height: var(--space-8);
+    stroke-width: 1.25;
+}
+
+.wb-video-card-body {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-3) var(--space-2) 0;
+}
+
+.wb-video-card-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.wb-video-card-heading h3 {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--wb-ink);
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    line-height: var(--lh-heading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wb-video-card-heading > :last-child {
+    flex-shrink: 0;
+    color: var(--wb-ink-3);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.wb-video-card-prompt {
+    display: -webkit-box;
+    min-height: calc(2 * var(--fs-caption) * 1.65);
+    margin: 0;
+    overflow: hidden;
+    color: var(--wb-ink-2);
+    font-size: var(--fs-caption);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    transition: color var(--wb-motion);
+}
+
+.wb-video-card:is(:hover, :focus-within) .wb-video-card-prompt {
+    color: var(--wb-ink);
+}
+
+.wb-video-card-specs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    min-height: var(--space-5);
+}
+
+.wb-video-card-footer,
+.wb-video-card-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.wb-video-card-footer {
+    justify-content: space-between;
+    margin-top: var(--space-1);
+    padding-top: var(--space-1);
+    border-top: 1px solid var(--wb-line);
+}
+
+.wb-video-card .wb-tile-cancel {
+    opacity: 1;
+}
+
+.wb-video-card .wb-tile-error {
+    -webkit-line-clamp: 2;
+}
+
+.wb-video-card-resume {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    color: var(--wb-ink-2);
+    font-size: var(--fs-caption);
+    overflow-wrap: anywhere;
+}
+
+.wb-video-grid > .wb-gallery-end {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+    .wb-gallery[data-presentation="cards"] .wb-video-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-3);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wb-video-card,
+    .wb-video-card .wb-tile-play,
+    .wb-video-card .wb-tile-play > span,
+    .wb-video-card-prompt {
+        transition: none;
+    }
+}

@@ -938,14 +938,6 @@ html.dark
     outline: 2px solid var(--cm-accent);
     outline-offset: 3px;
 }
-.flylep-composer .flylep-submit .commerce-planning-spin {
-    animation: commerce-submit-spin 0.8s linear infinite;
-}
-@keyframes commerce-submit-spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
 
 /* ---------- 参数弹层 ---------- */
 .flylep-popover {
@@ -2006,9 +1998,6 @@ html.dark
     .ecommerce-page .commerce-canvas-actions .ant-btn:not(:disabled):hover,
     .commerce-followup-retry:hover:not(:disabled) {
         transform: none;
-    }
-    .flylep-composer .flylep-submit .commerce-planning-spin {
-        animation-duration: 2s;
     }
     .ecommerce-page .flylep-composer .flylep-submit {
         transition: none !important;

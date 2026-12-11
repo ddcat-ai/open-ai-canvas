@@ -53,6 +53,7 @@ export async function runBackendCanvasGenerationTask(
         signal,
         metadata,
         onTaskCreated,
+        onTextDelta,
         clientOperationId,
         retryOf,
         attemptGroupId,
@@ -69,6 +70,7 @@ export async function runBackendCanvasGenerationTask(
         signal?: AbortSignal;
         metadata?: Record<string, unknown>;
         onTaskCreated?: (task: GenerationTask) => void;
+        onTextDelta?: (text: string) => void;
         clientOperationId?: string;
         retryOf?: string;
         attemptGroupId?: string;
@@ -103,6 +105,7 @@ export async function runBackendCanvasGenerationTask(
             signal,
             metadata: { nodeId, ...metadata },
             onTaskUpdate: onTaskCreated,
+            onTextDelta,
             clientOperationId,
             retryOf,
             attemptGroupId,

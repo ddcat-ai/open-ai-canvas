@@ -2,15 +2,16 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { isMissingVideoResult } from "@/lib/creation-message-recovery";
 import { workspaceApiPath, workspaceTeamId } from "@/lib/workspace-routes";
 import { createClientUUID } from "@/lib/client-id";
-import { http, apiBaseURL, type BackendEnvelope } from "@/services/api/request";
+import { ApiError, http, apiBaseURL, type BackendEnvelope } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
 import { observeGenerationTaskStatus, observeGenerationTaskStatuses } from "@/services/generation-completion-tracker";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
+import { cacheGenerationTasks, forgetCachedGenerationTask } from "@/services/generation-task-cache";
 
 export type { BackendEnvelope } from "@/services/api/request";
 
-export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type TaskStatus = "queued" | "running" | "reconciling" | "succeeded" | "failed" | "cancelled";
 export type TaskBillingStatus = "reserved" | "running" | "settled" | "refunded" | "uncertain";
 export type ProviderCancelStatus = "requested" | "confirmed" | "uncertain";
 export type GenerationTaskResultState = "NOT_AVAILABLE" | "PENDING_MATERIALIZATION" | "MATERIALIZING" | "READY" | "FAILED_RETRYABLE" | "FAILED_PERMANENT";
@@ -20,6 +21,23 @@ export type GenerationTaskOutput = {
     providerArtifactRef?: string;
     materializedAssetId?: string;
     materializationErrorCode?: string;
+};
+
+export type GenerationRouteAttempt = {
+    id: string;
+    attemptNumber: number;
+    channelId: string;
+    channelName?: string;
+    channelModelId: string;
+    executionModelId?: string;
+    status: string;
+    dispatchState: string;
+    httpStatus?: number;
+    failureCode?: string;
+    switchReason?: string;
+    startedAt: string;
+    completedAt?: string;
+    durationMs?: number;
 };
 
 export type GenerationTask = {
@@ -40,6 +58,12 @@ export type GenerationTask = {
     operation?: string;
     provider?: string;
     model?: string;
+    selectedExecutionModelId?: string;
+    actualExecutionModelId?: string;
+    compatibleModelFallback?: boolean;
+    routeAttemptCount?: number;
+    autoSwitchCount?: number;
+    routeAttempts?: GenerationRouteAttempt[];
     providerRequestId?: string;
     providerCancelStatus?: ProviderCancelStatus;
     providerCancelError?: string;
@@ -159,9 +183,13 @@ export async function createGenerationTask(input: CreateTaskInput) {
         const metadata = input.input?.metadata as { clientOperationId?: string; messageId?: string } | undefined;
         input = { ...input, maxChargeMicrocredits: quote.maxChargeMicrocredits, idempotencyKey: input.idempotencyKey || metadata?.clientOperationId || metadata?.messageId || createClientUUID() };
     }
-    return http.post<GenerationTask>("/tasks", input).then((task) => {
+    const metadata = input.input?.metadata as Record<string, unknown> | undefined;
+    const commerceProjectId = metadata?.source === "ecommerce-agent" && input.type === "canvas_text" && typeof metadata.ecommerceProjectId === "string" ? metadata.ecommerceProjectId : undefined;
+    const path = commerceProjectId ? `/ecommerce/projects/${encodeURIComponent(commerceProjectId)}/tasks` : "/tasks";
+    return http.post<GenerationTask>(path, input).then((task) => {
         recordDiagnosticEvent({ level: "info", category: "task", message: "任务已创建", taskId: task.id, projectId: task.projectId });
         observeGenerationTaskStatus(task);
+        cacheGenerationTasks([task]);
         notifyCanvasTaskCreated(task);
         // 创建任务时积分已被预占，不能等任务结束后才刷新可用余额。
         window.dispatchEvent(new CustomEvent("wallet:updated"));
@@ -174,30 +202,35 @@ export type GenerationTaskPageRequest = {
     projectId?: string;
     activeOnly: boolean;
     cursor?: string;
+    conversationId?: string;
+    messageId?: string;
 };
 
 type GenerationTaskPage<T> = { tasks: T[]; nextCursor?: string };
-type GenerationTaskListOptions = { projectId?: string; activeOnly?: boolean };
+type GenerationTaskListOptions = { projectId?: string; activeOnly?: boolean; conversationId?: string; messageId?: string };
 type GenerationTaskListDependencies = {
     listBackend?(limit: number, options?: GenerationTaskListOptions, signal?: AbortSignal): Promise<GenerationTask[]>;
     listBackendPage?(request: GenerationTaskPageRequest, signal?: AbortSignal): Promise<GenerationTaskPage<GenerationTask>>;
 };
 
 const defaultGenerationTaskListDependencies: GenerationTaskListDependencies = {
-    listBackendPage: async (page, signal) => ({
-        tasks: await http.get<GenerationTask[]>("/tasks", {
-            params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined },
+    listBackendPage: async (page, signal) => {
+        const tasks = await http.get<GenerationTask[]>("/tasks", {
+            params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined, cursor: page.cursor, conversationId: page.conversationId, messageId: page.messageId },
             signal,
-        }),
-    }),
+        });
+        return { tasks, nextCursor: tasks.length === page.limit ? tasks.at(-1)?.id : undefined };
+    },
 };
 
-export async function listGenerationTasks(limit = 30, options?: { projectId?: string; activeOnly?: boolean }, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
+export async function listGenerationTasks(limit = 30, options?: GenerationTaskListOptions, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const boundedLimit = Number.isFinite(limit) ? Math.max(1, Math.min(10_000, Math.trunc(limit))) : 30;
     const baseRequest = {
         limit: Math.min(100, boundedLimit),
         ...(options?.projectId ? { projectId: options.projectId } : {}),
+        ...(options?.conversationId ? { conversationId: options.conversationId } : {}),
+        ...(options?.messageId ? { messageId: options.messageId } : {}),
         activeOnly: options?.activeOnly === true,
     } satisfies GenerationTaskPageRequest;
     const backendPageReader =
@@ -216,9 +249,10 @@ export async function listGenerationTasks(limit = 30, options?: { projectId?: st
     const backendTasks = await collectGenerationTaskPages(backendPageReader, baseRequest, boundedLimit, signal);
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     observeGenerationTaskStatuses(backendTasks);
+    cacheGenerationTasks(backendTasks);
     return backendTasks
         .filter((task) => !options?.projectId || task.projectId === options.projectId)
-        .filter((task) => !options?.activeOnly || task.status === "queued" || task.status === "running")
+        .filter((task) => !options?.activeOnly || task.status === "queued" || task.status === "running" || task.status === "reconciling")
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id))
         .slice(0, boundedLimit);
 }
@@ -240,12 +274,13 @@ async function collectGenerationTaskPages<T>(readPage: (request: GenerationTaskP
 }
 
 export function queryGenerationTask(id: string, options?: { signal?: AbortSignal }) {
-    return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then(observedTask);
+    return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal, timeout: 20_000 }).then(observedTask);
 }
 
 /** 所有任务读取都汇入完成跟踪，生成完成提醒不依赖某个页面是否还在轮询。 */
 function observedTask(task: GenerationTask) {
     observeGenerationTaskStatus(task);
+    cacheGenerationTasks([task]);
     return task;
 }
 
@@ -268,6 +303,7 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
     const publish = (entry: Entry, task: GenerationTask) => {
         if (entry.scope !== getActiveUserScope() || !entry.listeners.size) return;
         entry.latest = task;
+        cacheGenerationTasks([task], entry.scope);
         for (const listener of entry.listeners) listener(task);
     };
     const observe = (id: string, entry: Entry) => {
@@ -281,22 +317,26 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
             const initial = await dependencies.queryTask(id, { signal: controller.signal });
             if (controller.signal.aborted) return;
             publish(entry, initial);
+            entry.failures = 0;
             if (initial.status === "succeeded" || initial.status === "failed" || initial.status === "cancelled") return;
             const terminal = await dependencies.waitTask(id, {
                 initialTask: initial,
                 signal: controller.signal,
                 onTaskUpdate: (task) => {
-                    entry.failures = 0;
-                    publish(entry, task);
+                    if (!controller.signal.aborted) {
+                        entry.failures = 0;
+                        publish(entry, task);
+                    }
                 },
             });
-            publish(entry, terminal);
+            if (!controller.signal.aborted) publish(entry, terminal);
         })()
             .catch((error) => {
                 if (controller.signal.aborted) return;
                 console.warn("生成任务观察中断，将重连原任务", { taskId: id, error });
             })
             .finally(() => {
+                if (entry.controller !== controller) return;
                 entry.observation = undefined;
                 if (controller.signal.aborted || !entry.listeners.size || entry.scope !== getActiveUserScope()) return;
                 if (entry.latest && ["succeeded", "failed", "cancelled"].includes(entry.latest.status)) return;
@@ -309,6 +349,19 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
     };
     let listening = false;
     return {
+        refresh(task: GenerationTask) {
+            cacheGenerationTasks([task]);
+            const entry = entries.get(task.id);
+            if (!entry || entry.scope !== getActiveUserScope()) return;
+            // A retry reuses the task ID. Retire the old terminal observation.
+            entry.controller?.abort();
+            if (entry.retry) clearTimeout(entry.retry);
+            entry.retry = undefined;
+            entry.observation = undefined;
+            entry.failures = 0;
+            publish(entry, task);
+            observe(task.id, entry);
+        },
         subscribe(ids: readonly string[], listener: (task: GenerationTask) => void) {
             if (!listening && typeof window !== "undefined") {
                 window.addEventListener("online", reconnect);
@@ -372,6 +425,7 @@ export function queryTaskTextReplay(id: string, after = 0) {
 export function retryGenerationTask(id: string) {
     // 重试会在服务端预占/结算积分，与 cancel 对齐派发钱包事件，顶栏余额才不会停留在旧值。
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`).then((task) => {
+        generationTaskSubscriptionService.refresh(task);
         const observed = observedTask(task);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
         return observed;
@@ -380,6 +434,7 @@ export function retryGenerationTask(id: string) {
 
 export function recoverGenerationTaskMedia(id: string) {
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/recover-media`).then((task) => {
+        generationTaskSubscriptionService.refresh(task);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
         return task;
     });
@@ -388,6 +443,7 @@ export function recoverGenerationTaskMedia(id: string) {
 export function cancelGenerationTask(id: string) {
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/cancel`).then((task) => {
         observeGenerationTaskStatus(task);
+        cacheGenerationTasks([task]);
         window.dispatchEvent(new CustomEvent("canvas:task-cancelled", { detail: { task } }));
         window.dispatchEvent(new CustomEvent("wallet:updated"));
         return task;
@@ -416,7 +472,8 @@ export function refreshGenerationTaskStatus(id: string, options?: { signal?: Abo
 }
 
 export function deleteGenerationTask(id: string) {
-    return http.delete<void>(`/tasks/${encodeURIComponent(id)}`);
+    const scope = getActiveUserScope();
+    return http.delete<void>(`/tasks/${encodeURIComponent(id)}`).then(() => forgetCachedGenerationTask(id, scope));
 }
 
 export async function listTaskLogs(id: string) {
@@ -512,27 +569,38 @@ export async function waitForGenerationTask(id: string, options?: WaitForGenerat
     const startedAt = Date.now();
     const intervalMs = options?.intervalMs || 2000;
     let lastTask = options?.initialTask;
+    let mediaTask = isMediaGenerationTask(lastTask);
     let lastQueryError: unknown;
     let consecutiveFailures = 0;
+    let signInPromptShown = false;
     try {
-        while (Date.now() - startedAt < (options?.timeoutMs || taskWaitTimeoutMs(lastTask))) {
+        while (((mediaTask || lastTask?.status === "reconciling") && options?.timeoutMs === undefined) || Date.now() - startedAt < (options?.timeoutMs || taskWaitTimeoutMs(lastTask))) {
             if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
             let task: GenerationTask;
             try {
                 task = await queryGenerationTask(id, { signal: options?.signal });
                 lastTask = task;
+                mediaTask = isMediaGenerationTask(task);
                 lastQueryError = undefined;
                 consecutiveFailures = 0;
+                signInPromptShown = false;
                 options?.onTaskUpdate?.(task);
             } catch (error) {
                 lastQueryError = error;
                 consecutiveFailures += 1;
-                // 连续失败说明查询通道已不可用，继续轮询只会空转到整体超时；
-                // 保留少量容忍度（约 10 秒）以跳过瞬时抖动后直接报错，便于用户尽早处理。
-                if (consecutiveFailures >= 5) {
+                // 图片和视频的终态只由后端任务决定。短暂断网不能把仍在上游生成、
+                // 或已经生成但正在保存的任务误判为失败。
+                if ((!mediaTask && consecutiveFailures >= 5) || (error instanceof ApiError && !error.retryable && error.status !== 401)) {
                     throw error instanceof Error ? error : new Error(String(error));
                 }
-                await delay(intervalMs, options?.signal);
+                // 登录失效时任务仍在后台继续，页面要说明原因并在重新登录后自动接上，不能只显示“重新连接”一直转圈。
+                if (mediaTask && lastTask && error instanceof ApiError && error.status === 401 && !signInPromptShown) {
+                    signInPromptShown = true;
+                    options?.onTaskUpdate?.({ ...lastTask, stage: mediaTaskSignInRequiredStage });
+                } else if (mediaTask && consecutiveFailures === 5 && lastTask && !signInPromptShown) {
+                    options?.onTaskUpdate?.({ ...lastTask, stage: "正在重新连接任务状态" });
+                }
+                await delay(mediaTask ? Math.min(15_000, intervalMs * Math.max(1, consecutiveFailures)) : intervalMs, options?.signal);
                 continue;
             }
             if (task.status === "succeeded") {
@@ -555,6 +623,12 @@ export async function waitForGenerationTask(id: string, options?: WaitForGenerat
     throw new Error(lastQueryError instanceof Error ? `任务状态同步失败：${lastQueryError.message}` : "任务执行超时，请稍后重试");
 }
 
+const mediaTaskSignInRequiredStage = "登录状态已失效，请重新登录；作品仍在后台生成，登录后会自动同步";
+
+function isMediaGenerationTask(task?: GenerationTask) {
+    return task?.type === "canvas_image" || task?.type === "canvas_video" || task?.type.startsWith("image_") === true || task?.type.startsWith("video_") === true;
+}
+
 async function waitForGenerationTaskTextEvents(id: string, options: WaitForGenerationTaskOptions) {
     const session = captureUserSession();
     options = { ...options, signal: options.signal ? AbortSignal.any([session.signal, options.signal]) : session.signal };
@@ -571,7 +645,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
         options.onTaskUpdate?.(lastTask);
     }
     const timeoutMs = options.timeoutMs || taskWaitTimeoutMs(lastTask);
-    while (Date.now() - startedAt < timeoutMs) {
+    while ((lastTask?.status === "reconciling" && options.timeoutMs === undefined) || Date.now() - startedAt < timeoutMs) {
         assertCurrentUserSession(session);
         if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         let terminalReceived = false;
@@ -674,7 +748,7 @@ function numberValue(value: unknown) {
 }
 
 function isTaskStatus(value: unknown): value is TaskStatus {
-    return value === "queued" || value === "running" || value === "succeeded" || value === "failed" || value === "cancelled";
+    return value === "queued" || value === "running" || value === "reconciling" || value === "succeeded" || value === "failed" || value === "cancelled";
 }
 
 class TaskTextStreamFatalError extends Error {

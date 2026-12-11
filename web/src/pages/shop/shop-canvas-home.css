@@ -1,0 +1,405 @@
+.sp-canvas-home {
+    height: 100%;
+    overflow: auto;
+    background: var(--ms-page);
+    color: var(--ms-text);
+}
+.sp-canvas-home-content {
+    max-width: 1600px;
+    margin: auto;
+    padding: 40px clamp(24px, 5vw, 72px);
+}
+.sp-canvas-home-heading,
+.sp-canvas-home-heading > div,
+.sp-canvas-workflows {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+.sp-canvas-home-heading h1,
+.sp-canvas-workflows h2 {
+    margin: 0;
+    font-size: 26px;
+}
+.sp-canvas-home-heading span,
+.sp-canvas-project small,
+.sp-canvas-workflows p {
+    color: var(--ms-muted);
+}
+.sp-canvas-home-heading button {
+    border: 1px solid var(--ms-border);
+    background: var(--ms-surface);
+    color: var(--ms-text);
+    padding: 9px;
+    cursor: pointer;
+}
+.sp-canvas-home-heading button[aria-pressed="true"] {
+    background: var(--ms-hover);
+}
+.sp-canvas-projects {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 22px;
+    margin: 32px 0 64px;
+}
+.sp-canvas-project {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+    text-align: left;
+    background: none;
+    border: 0;
+    color: var(--ms-text);
+    cursor: pointer;
+    font: inherit;
+    width: 100%;
+    padding: 0;
+}
+.sp-canvas-project-wrap {
+    position: relative;
+    min-width: 0;
+    padding: var(--space-2);
+    border-radius: var(--r-2xl);
+    background: var(--ms-surface);
+    box-shadow: inset 0 0 0 1px var(--ms-border);
+}
+.sp-canvas-project-preview {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+}
+.sp-canvas-project-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.sp-project-image-count {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--r-full);
+    background: var(--ms-surface);
+    color: var(--ms-text);
+    font-size: var(--fs-caption);
+}
+.sp-project-meta,
+.sp-project-meta small {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+.sp-project-meta {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) var(--space-1);
+}
+.sp-project-meta small {
+    font-size: var(--fs-caption);
+}
+.sp-canvas-project-wrap .sp-canvas-project strong {
+    width: 100%;
+    padding: 0 var(--space-1);
+    font-size: var(--fs-heading);
+    font-weight: 600;
+}
+.sp-canvas-project-preview .cached-resource-image-shell,
+.sp-canvas-project-poster {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+.sp-project-more {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--ms-border);
+    border-radius: 10px;
+    background: var(--ms-surface);
+    color: var(--ms-text);
+    box-shadow: var(--ms-shadow);
+    opacity: 0;
+    cursor: pointer;
+    transition:
+        opacity 160ms ease,
+        transform 160ms ease;
+    transform: translateY(-3px);
+}
+.sp-canvas-project-wrap:hover .sp-project-more,
+.sp-canvas-project-wrap:focus-within .sp-project-more,
+.sp-project-more[aria-expanded="true"] {
+    opacity: 1;
+    transform: none;
+}
+.sp-project-more:focus-visible,
+.sp-workflow-graph [role="button"]:focus-visible {
+    outline: 2px solid var(--ms-accent-strong);
+    outline-offset: 3px;
+}
+.sp-workflow-filters {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+}
+.sp-workflow-filters button {
+    border: 1px solid var(--ms-border);
+    border-radius: 9px;
+    background: var(--ms-surface);
+    color: var(--ms-muted);
+    padding: 8px 16px;
+    cursor: pointer;
+}
+.sp-workflow-filters button[aria-pressed="true"] {
+    background: var(--ms-text);
+    color: var(--ms-surface);
+}
+.sp-workflow-limit {
+    color: var(--ms-muted);
+    font-size: 12px;
+}
+@media (hover: none) {
+    .sp-project-more {
+        opacity: 1;
+        transform: none;
+    }
+}
+.sp-canvas-project-preview {
+    aspect-ratio: 4 / 3;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--ms-border);
+    border-radius: var(--r-md);
+    background: var(--ms-surface-2);
+    color: var(--ms-muted);
+}
+.sp-canvas-project:hover .sp-canvas-project-preview {
+    border-color: var(--ms-accent);
+}
+.sp-canvas-project strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 17px;
+}
+.sp-canvas-projects.is-list {
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+.sp-canvas-projects.is-list .sp-canvas-project {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
+    border-bottom: 1px solid var(--ms-border);
+}
+.sp-canvas-projects.is-list .sp-canvas-project-preview {
+    width: 80px;
+    height: 56px;
+    flex: none;
+}
+.sp-canvas-projects.is-list .sp-project-meta {
+    width: auto;
+    flex: none;
+}
+.sp-canvas-projects.is-list .sp-project-image-count {
+    display: none;
+}
+@media (max-width: 760px) {
+    .sp-canvas-projects.is-list .sp-project-meta {
+        display: none;
+    }
+}
+.sp-canvas-workflows {
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+.sp-canvas-workflows p {
+    margin: 5px 0 0;
+}
+.sp-canvas-workflows label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--ms-border);
+    border-radius: 24px;
+    padding: 10px 14px;
+    background: var(--ms-surface);
+}
+.sp-canvas-workflows input {
+    min-width: 200px;
+    border: 0;
+    background: transparent;
+    color: var(--ms-text);
+    outline: 0;
+}
+.sp-canvas-workflow-empty {
+    width: 100%;
+    min-height: 180px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--ms-muted);
+}
+.sp-canvas-create-form {
+    display: grid;
+    gap: var(--space-4);
+}
+.sp-canvas-project-modal {
+    --unified-input-surface: var(--ms-soft);
+    --unified-input-surface-hover: var(--ms-hover);
+    --unified-input-surface-focus: var(--ms-hover);
+    --unified-input-placeholder: var(--ms-muted);
+    --button-primary-bg: var(--ms-ink);
+    --button-primary-hover-bg: var(--ms-text-2);
+    --button-primary-active-bg: var(--ms-ink);
+    --button-primary-fg: var(--ms-ink-text);
+    --button-primary-shadow: none;
+}
+.sp-canvas-project-modal .ant-modal-container {
+    background: var(--ms-surface);
+    color: var(--ms-text);
+}
+.sp-canvas-project-modal .ant-modal-header {
+    background: transparent;
+}
+.sp-canvas-project-modal .ant-modal-title,
+.sp-canvas-project-modal .ant-modal-close {
+    color: var(--ms-text);
+}
+.sp-canvas-create-form .ant-input {
+    background: var(--ms-soft);
+    border-color: var(--ms-border);
+    color: var(--ms-text);
+}
+.sp-canvas-create-form > div {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+.sp-workflow-cards {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+    margin: 12px 0 32px;
+}
+.sp-workflow-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    text-align: left;
+    min-width: 0;
+    padding: 0 0 13px;
+    border: 1px solid var(--ms-border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--ms-surface);
+    color: var(--ms-text);
+    cursor: pointer;
+}
+.sp-workflow-card > div {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1.75;
+    height: auto;
+    overflow: hidden;
+    background: var(--ms-surface-2);
+    border-bottom: 1px solid var(--ms-border);
+    transition:
+        border-color 180ms ease,
+        box-shadow 180ms ease;
+}
+.sp-workflow-card > div > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.sp-workflow-card > div > img.sp-workflow-sample-cover {
+    object-fit: contain;
+}
+.sp-workflow-card > strong,
+.sp-workflow-card > small {
+    padding: 0 12px;
+}
+@media (max-width: 1200px) {
+    .sp-workflow-cards {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@media (max-width: 850px) {
+    .sp-workflow-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 520px) {
+    .sp-workflow-cards {
+        grid-template-columns: 1fr;
+    }
+    .sp-canvas-home-content {
+        padding: 24px 16px;
+    }
+    .sp-canvas-home-heading span {
+        font-size: 11px;
+    }
+}
+.sp-workflow-card:hover > div {
+    border-color: var(--ms-accent-strong);
+    box-shadow: var(--ms-shadow);
+}
+.sp-workflow-graph {
+    width: 100%;
+    height: 100%;
+}
+.sp-workflow-card > div > span {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: var(--ms-text);
+    color: var(--ms-surface);
+    opacity: 0;
+    transform: translateY(6px);
+    transition:
+        opacity 180ms ease,
+        transform 180ms ease;
+    font-size: 12px;
+}
+.sp-workflow-card:hover > div > span,
+.sp-workflow-card:focus-visible > div > span {
+    opacity: 1;
+    transform: translateY(0);
+}
+.sp-workflow-card strong {
+    font-size: 15px;
+}
+.sp-workflow-card small {
+    color: var(--ms-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+    .sp-workflow-card > div,
+    .sp-workflow-card > div > span {
+        transition: none;
+    }
+    .sp-project-more {
+        transition: none;
+    }
+}

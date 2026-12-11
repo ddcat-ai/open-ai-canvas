@@ -1,5 +1,7 @@
 import { translate } from "@/i18n";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
+import { CloudCanvasWorkspaceContext, COMMERCE_NODE_CREATION_HINT } from "@/components/canvas/cloud-canvas-workspace";
+import { canCreateNodeInWorkspace } from "@/lib/canvas/node-registry";
 import { App } from "antd";
 import { nanoid } from "nanoid";
 import { latchCanvasConnectionApproach, type CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
@@ -105,6 +107,7 @@ export function useCanvasConnectionController({
     onBatchCellConnect,
 }: UseCanvasConnectionControllerOptions) {
     const { message } = App.useApp();
+    const { commerceNodesEnabled } = useContext(CloudCanvasWorkspaceContext);
     const tldrawLicenseKey = useUserStore((state) => state.drawingEngine.tldrawLicenseKey);
     const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
     const [connectingParams, setConnectingParams] = useState<ConnectionHandle | null>(null);
@@ -277,6 +280,12 @@ export function useCanvasConnectionController({
     const createConnectedNode = useCallback(
         async (type: ConnectionCreateNodeType, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
             const nodeType = type === "depth-capture" ? CanvasNodeType.MediaConversion : type;
+            if (!canCreateNodeInWorkspace(nodeType, commerceNodesEnabled)) {
+                message.warning(COMMERCE_NODE_CREATION_HINT);
+                closeConnectionCreateMenu();
+                setConnecting(null);
+                return;
+            }
             if (type === "depth-capture" && !canCreateDepthCapture(pending, nodesRef.current)) {
                 message.warning(translate("canvasPage.depthCapture.requiresVideo"));
                 closeConnectionCreateMenu();
@@ -391,7 +400,7 @@ export function useCanvasConnectionController({
                 setSelectedNodeIds(new Set([newNode.id]));
                 setSelectedConnectionId(null);
                 if (nodeType === CanvasNodeType.Script) setDialogNodeId(null);
-                else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
+                else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.ProductDetail && nodeType !== CanvasNodeType.ProductReplica && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
                 const skippedCount = batchPlan.skipped.length;
                 const duplicateCount = batchPlan.duplicates.length;
                 const suffix = skippedCount || duplicateCount ? translate("canvasPage.connection.skippedSuffix", { count: skippedCount + duplicateCount }) : "";
@@ -458,12 +467,13 @@ export function useCanvasConnectionController({
             setSelectedConnectionId(null);
             if (nodeType === CanvasNodeType.Drawing) setDrawingNodeId(newNode.id);
             else if (nodeType === CanvasNodeType.Script || type === "depth-capture") setDialogNodeId(null);
-            else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
+            else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.ProductDetail && nodeType !== CanvasNodeType.ProductReplica && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
             closeConnectionCreateMenu();
             setConnecting(null);
         },
         [
             closeConnectionCreateMenu,
+            commerceNodesEnabled,
             config,
             connectionsRef,
             defaultDrawingEngine,

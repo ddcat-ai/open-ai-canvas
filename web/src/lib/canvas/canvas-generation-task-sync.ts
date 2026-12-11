@@ -24,14 +24,21 @@ import { imageLayerTargetName } from "@/lib/canvas/canvas-image-layer-plan";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
+import { isCommerceNode, applyCommerceOutput } from "./commerce-workflow";
 
 export function generationTaskInput(task: GenerationTask) {
     if (!task.inputJson) return null;
     try {
-        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string }; prompt?: string };
+        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; clientOperationId?: string; layerDecomposition?: boolean; edit?: string }; prompt?: string };
     } catch {
         return null;
     }
+}
+
+/** Persisted text tasks carry the operation identity in input metadata. */
+export function generationTaskOperationId(task: GenerationTask) {
+    const operation = task.clientOperationId || generationTaskInput(task)?.metadata?.clientOperationId;
+    return typeof operation === "string" ? operation : "";
 }
 
 export function generationTaskNodeId(task: GenerationTask) {
@@ -277,6 +284,16 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
     }
 
     if (!result.text) throw new Error("后端任务没有返回文本");
+    if (isCommerceNode(node) && node.metadata?.commerceWorkflow) {
+        const data = node.metadata.commerceWorkflow;
+        if (!data.pending || generationTaskOperationId(task) !== data.pending.operationId) return node;
+        try {
+            const commerceWorkflow = applyCommerceOutput(data, result.text);
+            return { ...node, metadata: { ...node.metadata, ...completedTaskMetadata(task), status: "success", errorDetails: undefined, commerceWorkflow } };
+        } catch (error) {
+            return { ...node, metadata: { ...node.metadata, ...completedTaskMetadata(task), status: "error", errorDetails: error instanceof Error ? error.message : "策划解析失败", commerceWorkflow: { ...data, rawOutput: result.text } } };
+        }
+    }
     return {
         ...node,
         type: CanvasNodeType.Text,
@@ -397,6 +414,7 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
 }
 
 export function generationTaskOutputsApplied(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node]) {
+    if (generationTaskMode(task) === "text" && isCommerceNode(node) && node.metadata?.commerceWorkflow?.rawOutput && !node.metadata.commerceWorkflow.pending && node.metadata.taskId === task.id) return true;
     if (batchOutputResultPending(node.metadata)) return false;
     if (generationTaskMode(task) !== "text") {
         const assets = useAssetStore.getState().assets;

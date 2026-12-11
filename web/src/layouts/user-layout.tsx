@@ -5,7 +5,7 @@ import { ConfigProvider } from "antd";
 import { AppWorkspaceShell } from "@/components/layout/app-top-nav";
 import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { cn } from "@/lib/utils";
-import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
+import { isCloudCanvasEditor, isLocalShopCanvasEditor, isSpatialWorkbenchPath } from "@/lib/workspace-routes";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { workspaceAgentPage } from "@/lib/agent-page-context";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
@@ -17,7 +17,9 @@ import { getFeatureAvailability } from "@/services/api/auth";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
 import "@/styles/commerce-studio-shell.css";
+import "@/styles/ecommerce-control-shapes.css";
 
+const ShopAgentHost = lazy(() => import("@/pages/shop/shop-agent-host").then((module) => ({ default: module.ShopAgentHost })));
 const workspaceTheme = getWorkspaceAntThemeConfig();
 // 平台唯一的 Agent 面板按需加载，不拖慢首屏；画布编辑器只发布画布上下文，不再自己渲染面板。
 const GlobalAgentPanel = lazy(() => import("@/components/canvas/canvas-cloud-agent-panel").then((module) => ({ default: module.CanvasCloudAgentPanel })));
@@ -27,8 +29,10 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const adminWorkspace = pathname === "/admin" || pathname.startsWith("/admin/");
     const teamWorkspace = pathname.startsWith("/teams/");
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
-    const canvasEditor = /^\/canvas\/[^/]+(?:\/|$)/.test(workspacePagePath(pathname));
-    const productWorkspace = !adminWorkspace && !canvasEditor;
+    const canvasEditor = isCloudCanvasEditor(pathname);
+    const shopWorkspace = pathname === "/shop" || pathname.startsWith("/shop/");
+    const shopCanvasEditor = isLocalShopCanvasEditor(pathname);
+    const productWorkspace = !adminWorkspace && !canvasEditor && !shopCanvasEditor;
     const userId = useUserStore((state) => state.user?.id);
     const admin = useUserStore((state) => state.user?.role === "admin");
     const features = useUserStore((state) => state.features);
@@ -98,9 +102,11 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     // 所有登录页面共用同一个面板实例：跨路由不卸载，对话、运行和事件流都不中断。
     const globalAgent =
         userId && !teamWorkspace ? (
-            <Suspense fallback={null}>
-                <GlobalAgentPanel key={userId} />
-            </Suspense>
+            <div hidden={shopWorkspace && !canvasEditor}>
+                <Suspense fallback={null}>
+                    <GlobalAgentPanel key={userId} />
+                </Suspense>
+            </div>
         ) : null;
 
     return (
@@ -122,6 +128,11 @@ export default function UserLayout({ children }: { children: ReactNode }) {
                 </div>
             )}
             {globalAgent}
+            {shopWorkspace && !canvasEditor && userId && features.ecommerceEnabled ? (
+                <Suspense fallback={null}>
+                    <ShopAgentHost key={userId} active />
+                </Suspense>
+            ) : null}
             {userId ? <AgentPageActivity /> : null}
             {!adminWorkspace && userId && teamsEnabled ? (
                 <>

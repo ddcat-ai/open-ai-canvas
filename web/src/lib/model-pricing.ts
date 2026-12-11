@@ -16,13 +16,13 @@ type ModelCreditCost = {
     logicalPriceTiers?: ModelPriceTier[];
 };
 
-export function requestCreditCost(options: { channelMode: string; modelCosts?: ModelCreditCost[]; model: string; count?: string | number; seconds?: string | number; capability?: ModelCapability; config?: AiConfig; requirements?: ModelRequirements }) {
+export function requestCreditCost(options: { channelMode: string; modelCosts?: ModelCreditCost[]; model: string; modelValue?: string; count?: string | number; seconds?: string | number; capability?: ModelCapability; config?: AiConfig; requirements?: ModelRequirements }) {
     if (options.channelMode !== "remote") return null;
     const cost = options.modelCosts?.find((item) => item.model === options.model) || null;
     if (!cost) return null;
     if (cost.pricePolicy === "channel") {
         if (!options.config) return null;
-        const tiers = priceTiersForCurrentSelection(cost.logicalPriceTiers || [], options.capability, options.config, options.requirements);
+        const tiers = priceTiersForCurrentSelection(cost.logicalPriceTiers || [], options.capability, options.config, options.requirements, options.modelValue);
         if (!tiers.length) return null;
         const first = tiers[0];
         if (!first || first.billingMode === "token" || first.billingMode === "image_usage") return null;
@@ -35,12 +35,12 @@ export function requestCreditCost(options: { channelMode: string; modelCosts?: M
     return creditAmount(cost.billingMode, cost.unitPriceMicrocredits, options.count, options.seconds);
 }
 
-export function priceTiersForCurrentSelection(tiers: ModelPriceTier[], capability: ModelCapability | undefined, config: AiConfig, requirements?: ModelRequirements) {
-    const requested = priceSelectorForRequest(capability, config, requirements);
+export function priceTiersForCurrentSelection(tiers: ModelPriceTier[], capability: ModelCapability | undefined, config: AiConfig, requirements?: ModelRequirements, model = config.model || config.imageModel) {
+    const requested = priceSelectorForRequest(capability, config, requirements, model);
     let bestScore = -1;
     let matched: ModelPriceTier[] = [];
     for (const tier of tiers) {
-        const selector = priceSelectorForTier(tier, Boolean(modelCapabilityConfigFor(config, config.model || config.imageModel).image?.parameters));
+        const selector = priceSelectorForTier(tier, Boolean(modelCapabilityConfigFor(config, model).image?.parameters));
         const conditions = Object.entries(selector).filter(([, value]) => value && value !== "*");
         if (conditions.some(([key, value]) => requested[key] !== value)) continue;
         const score = conditions.length;
@@ -203,7 +203,7 @@ function creditAmount(billingMode: "fixed_request" | "per_second", unitPriceMicr
     return (unitPriceMicrocredits / 1_000_000) * quantity;
 }
 
-function priceSelectorForRequest(capability: ModelCapability | undefined, config: AiConfig, requirements?: ModelRequirements) {
+function priceSelectorForRequest(capability: ModelCapability | undefined, config: AiConfig, requirements?: ModelRequirements, model = config.model || config.imageModel) {
     const requested: Record<string, string> = {};
     if (capability) config = requestPricingConfig(config, config.model || (capability === "image" ? config.imageModel : config.videoModel), capability, requirements);
     if (capability === "video") {
@@ -224,7 +224,7 @@ function priceSelectorForRequest(capability: ModelCapability | undefined, config
     if (capability === "image") {
         requested.operation = imagePriceOperation(requirements);
         const options = modelRequestOptions(config, "image");
-        const profile = modelCapabilityConfigFor(config, config.model || config.imageModel)?.image;
+        const profile = modelCapabilityConfigFor(config, model)?.image;
         if (profile?.parameters) {
             for (const field of profile.parameters) {
                 if (field.enabled !== false && field.pricing && options[field.name] !== undefined) requested[field.name] = String(options[field.name]);
@@ -235,7 +235,7 @@ function priceSelectorForRequest(capability: ModelCapability | undefined, config
             .trim()
             .toLowerCase();
         const imageSize = String(options.size ?? "").trim();
-        Object.assign(requested, imagePriceSelector(imageQuality, imageSize, modelCapabilityConfigFor(config, config.model || config.imageModel)?.image));
+        Object.assign(requested, imagePriceSelector(imageQuality, imageSize, profile, String(options.imageResolution ?? "")));
     }
     return requested;
 }

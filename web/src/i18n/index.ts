@@ -72,3 +72,7 @@ export function switchLocale(next: AppLocale) {
     useLocaleStore.getState().setLocale(next);
     if (typeof window !== "undefined") window.location.reload();
 }
+
+export function sourceAreaCatalog(area: keyof typeof AREA_CATALOGS): unknown {
+    return AREA_CATALOGS[area][DEFAULT_LOCALE];
+}

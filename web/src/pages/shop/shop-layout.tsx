@@ -61,32 +61,14 @@ export function gridLabel(layout: GridLayout) {
 
 export function GridLayoutMenu({ layout, onChange }: { layout: GridLayout; onChange: (patch: Partial<GridLayout>) => void }) {
     return (
-        <ShopDropdown
-            align="end"
-            width={220}
-            icon={<LayoutGrid className="size-3.5" />}
-            label={
-                <>
-                    布局 <em className="si-dim">{gridLabel(layout)}</em>
-                </>
-            }
-        >
+        <ShopDropdown align="end" width={220} icon={<LayoutGrid className="size-3.5" />} label={<>布局 <em className="si-dim">{gridLabel(layout)}</em></>}>
             {() => (
                 <div className="sp-grid-menu">
                     <div className="sp-list-title">每行几列</div>
                     {COLS.map(([value, text], index) => {
                         const active = layout.cols === value;
                         return (
-                            <motion.button
-                                key={String(value)}
-                                type="button"
-                                className="sp-grid-option"
-                                data-active={active || undefined}
-                                onClick={() => onChange({ cols: value })}
-                                initial={{ opacity: 0, x: -4 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                transition={{ delay: index * 0.02 }}
-                            >
+                            <motion.button key={String(value)} type="button" className="sp-grid-option" data-active={active || undefined} onClick={() => onChange({ cols: value })} initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.02 }}>
                                 {active ? <motion.i layoutId="sp-grid-cols-pill" className="sp-grid-pill" transition={{ type: "spring", stiffness: 500, damping: 36 }} /> : null}
                                 <span>{text}</span>
                                 {active ? <Check className="size-3.5" strokeWidth={2.6} /> : null}

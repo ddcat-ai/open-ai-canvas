@@ -1,3 +1,5 @@
+import { commercePlatformNoText } from "./platform-knowledge";
+
 export const platforms = [
     ["taobao", "淘宝"],
     ["tmall", "天猫"],
@@ -215,11 +217,7 @@ export function displayImageSizeChoices(values: string[], current?: string) {
     return [...new Set(values.map(imageSizeLabel))].map((label) => ({ label, value: supportedImageSize(label, values, current) }));
 }
 
-/**
- * Size of a ratio inside the resolution tier a request is priced at.
- * Parameter-mode models list every tier's size, so 3:4 on 1k must be
- * 1024x1360 instead of the 2k 1728x2304 a plain ratio match would pick.
- */
+/** Select a size within the resolution tier priced for this request. */
 export function tierImageSize(presets: Array<{ tier?: string; ratio?: string; size: string }> | undefined, label: string, tier?: string) {
     const sameRatio = (presets || []).filter((preset) => preset.ratio === label);
     return (sameRatio.find((preset) => !tier || preset.tier === tier) || sameRatio[0])?.size;
@@ -232,6 +230,7 @@ export function tierImageSize(presets: Array<{ tier?: string; ratio?: string; si
  * model's own choice, so they have none.
  */
 export function commerceAutoRatio(platform: string, imageType: string, purpose = ""): string | undefined {
+    if (platform === "tiktok" && commercePlatformNoText(platform, imageType, purpose)) return "1:1";
     if (imageType === "marketing" || (imageType === "single" && purpose.includes("Banner"))) return undefined;
     if (platform === "shein") return "3:4";
     if (["xiaohongshu", "douyin", "kuaishou"].includes(platform)) return "3:4";

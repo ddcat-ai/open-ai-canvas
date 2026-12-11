@@ -29,7 +29,7 @@ function copySource(source: string, name: string) {
 writeFileSync(
     dependencies,
     `
-export const fixture = { project: undefined, updates: [], listeners: new Set(), hooks: [], cursor: 0, resets: 0, themeChanges: [] };
+export const fixture = { project: undefined, updates: [], listeners: new Set(), hooks: [], cursor: 0, resets: 0, themeChanges: [], navigations: [] };
 export const workspacePath = (path) => path;
 const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
 function slot(kind, create) {
@@ -72,7 +72,7 @@ export function dispose() {
     fixture.listeners.clear();
 }
 const message = { warning: () => {}, error: () => {}, success: () => {} };
-const navigate = () => {};
+const navigate = (...args) => fixture.navigations.push(args);
 export const App = { useApp: () => ({ message }) };
 export const useNavigate = () => navigate;
 export const useLocation = () => ({ state: null });
@@ -84,7 +84,7 @@ export const trackSiteTrafficAction = () => {};
 export const canvasDraftNavigationState = project => ({ canvasDraft: project });
 const updateProject = (id, patch) => { fixture.updates.push({ id, patch }); fixture.project = { ...fixture.project, ...patch }; };
 const openProject = () => fixture.project;
-const state = () => ({ hydrated: true, projects: [fixture.project], drafts: {}, getDraftProject: () => null, materializeDraft: () => {}, updateProject, openProject, renameProject: () => {} });
+const state = () => ({ hydrated: true, projects: [fixture.project], drafts: {}, createDraftProject: () => "new-id", getDraftProject: () => null, materializeDraft: () => {}, updateProject, openProject, renameProject: () => {} });
 export const useCanvasStore = Object.assign(selector => selector(state()), { getState: state });
 export const useUserStore = selector => selector({ hydrated: true });
 export const useCanvasThemeStore = { getState: () => ({ theme: "dark", setTheme: theme => fixture.themeChanges.push(theme) }) };
@@ -145,10 +145,11 @@ const base = (): CanvasProject => ({
     createdAt: "2026-10-15T00:00:00Z",
     updatedAt: "2026-10-15T00:00:00Z",
 });
-function mount(project = base()) {
+function mount(project = base(), libraryPath = "/canvas") {
     fixture.project = project;
     const options = {
         projectId: project.id,
+        libraryPath,
         projectLoaded: true,
         nodes: project.nodes,
         connections: project.connections,
@@ -223,9 +224,19 @@ beforeEach(() => {
     fixture.hooks = [];
     fixture.cursor = 0;
     fixture.listeners.clear();
+    fixture.navigations = [];
 });
 afterEach(dispose);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+for (const libraryPath of ["/canvas", "/shop/canvas/cloud", "/teams/team-id/canvas"]) {
+    test(`新建草稿与删除返回均保留画布来源 ${libraryPath}`, async () => {
+        const lifecycle = mount(base(), libraryPath).render();
+        lifecycle.createAndOpenProject();
+        await lifecycle.deleteCurrentProject();
+        expect(fixture.navigations).toEqual([[`${libraryPath}/new-id`, { state: { canvasDraft: "new-id" } }], [libraryPath]]);
+    });
+}
 
 test("refresh updates live root state and keeps an unsaved drag in the next persisted edit", () => {
     const before = base();

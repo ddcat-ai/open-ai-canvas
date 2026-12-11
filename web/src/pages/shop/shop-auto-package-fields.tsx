@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/base/select";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { displayImageSizeChoices, formatCommerceCredits, imageSizeLabel, languages, options, platforms } from "@/pages/ecommerce/catalog";
 import type { EcommercePackageProduct, EcommercePackageSlot } from "@/services/api/ecommerce";
+import { resourceVariantUrl } from "@/services/api/resources";
 
 import "./shop-auto-package-fields.css";
 
@@ -61,6 +62,7 @@ type OutputControlsProps = {
     detailMinimum?: number;
     detailCountMode?: { automatic: boolean; onToggle: () => void };
     detailHint?: string;
+    referenceScreens?: EcommercePackageSlot[];
 };
 
 export function PackageOutputControls({
@@ -80,6 +82,7 @@ export function PackageOutputControls({
     detailMinimum,
     detailCountMode,
     detailHint,
+    referenceScreens,
 }: OutputControlsProps) {
     const mainCount = showMain ? mainRatios.length : 0;
     const detailCount = showDetail ? detailRatios.length : 0;
@@ -102,7 +105,32 @@ export function PackageOutputControls({
                 </div>
             </div>
             {showMain ? <PackageOutputRow label="主图" preferredRatio="1:1" ratios={mainRatios} available={availableRatios} maximum={maxCount - detailCount} minimum={detailCount ? 0 : 1} locked={mainCountLocked} onChange={onMainRatiosChange} /> : null}
-            {showDetail ? (
+            {showDetail && referenceScreens ? (
+                <div className="sap-output-row sap-ratio-row">
+                    <strong className="sap-output-label">参考分屏</strong>
+                    <div className="sap-reference-analysis" aria-live="polite">
+                        <output>{referenceScreens.length ? `已识别 ${referenceScreens.length} 屏` : "待分析"}</output>
+                        <ol className="sap-reference-screens">
+                            {referenceScreens.map((slot, index) => {
+                                const screen = slot.referenceScreen;
+                                if (!screen?.width || !screen.height) return null;
+                                return (
+                                    <li key={`${screen.sourceResourceId}-${screen.screenIndex}`}>
+                                        <div className="sap-reference-crop" style={{ aspectRatio: `${screen.width}/${screen.height}` }}>
+                                            <img src={resourceVariantUrl(screen.sourceResourceId, "thumbnail")} alt={`参考第 ${index + 1} 屏`} style={{ transform: `translateY(-${screen.top * 100}%)` }} />
+                                        </div>
+                                        <span>
+                                            第 {index + 1} 屏 · {screen.width}:{screen.height}
+                                        </span>
+                                        <small>{slot.title}</small>
+                                    </li>
+                                );
+                            })}
+                        </ol>
+                        {detailHint ? <p className="sap-ratio-hint">{detailHint}</p> : null}
+                    </div>
+                </div>
+            ) : showDetail ? (
                 <PackageOutputRow
                     label="详情图"
                     preferredRatio="3:4"

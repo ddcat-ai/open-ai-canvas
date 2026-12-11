@@ -34,12 +34,12 @@ export function planWorkbenchBatch(kind: WorkbenchKind, requested: number, maxOu
 }
 
 export function isActiveWorkbenchTask(task: Pick<GenerationTask, "status">) {
-    return task.status === "queued" || task.status === "running";
+    return task.status === "queued" || task.status === "running" || task.status === "reconciling";
 }
 
 export function workbenchTaskStateLabel(task: Pick<GenerationTask, "status" | "stage" | "error">) {
     if (task.status === "queued") return "排队中";
-    if (task.status === "running") return task.stage || "生成中";
+    if (task.status === "running" || task.status === "reconciling") return task.stage || (task.status === "reconciling" ? "正在确认任务状态" : "生成中");
     if (task.status === "succeeded") return "已完成";
     if (task.status === "cancelled") return "已取消";
     return task.error || task.stage || "生成失败";

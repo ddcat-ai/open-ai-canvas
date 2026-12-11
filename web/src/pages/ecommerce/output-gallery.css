@@ -1,5 +1,6 @@
 /* 电商作品区（方案与作品）。卡片只有媒体底色一层，标题与操作排在媒体下方；--ecs-motion 来自 .ecs-shell。 */
 .commerce-output-gallery {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -8,19 +9,20 @@
     color: var(--user-ink);
 }
 .commerce-output-gallery-header {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: 44px;
+    gap: var(--space-1) var(--space-3);
     padding: var(--space-1) var(--space-1) var(--space-3);
 }
 .commerce-output-title {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
     min-width: 0;
+    flex-wrap: wrap;
 }
 .commerce-output-title h2 {
     margin: 0;
@@ -33,11 +35,21 @@
     font-size: var(--fs-caption);
     font-variant-numeric: tabular-nums;
 }
-.commerce-output-tools {
+.commerce-output-tools,
+.commerce-output-actions {
+    grid-column: 2;
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
+    max-inline-size: 76cqi;
     gap: var(--space-2);
+}
+.commerce-output-tools {
+    grid-row: 1;
+}
+.commerce-output-actions {
+    grid-row: 2;
 }
 .commerce-output-filters {
     display: inline-flex;
@@ -124,14 +136,15 @@
 .commerce-output-batch {
     display: grid;
     gap: var(--space-3);
-    padding: var(--space-4);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
+    padding-block: var(--space-2);
 }
 .commerce-output-batch > header {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
+}
+.commerce-output-delete-batch {
+    margin-left: auto;
 }
 .commerce-output-batch > header strong {
     font-size: var(--fs-ui);
@@ -270,11 +283,12 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
     gap: var(--space-5);
-    max-height: min(72vh, 820px);
-}
-.commerce-output-preview > .commerce-result-image-shell {
+    height: calc(100dvh - 160px);
     min-height: 0;
-    max-height: min(72vh, 820px);
+    overflow: hidden;
+}
+.commerce-output-preview > .canvas-image-preview-viewport {
+    min-height: 0;
     background: var(--user-surface-muted);
 }
 .commerce-output-preview > section {
@@ -283,6 +297,13 @@
     flex-direction: column;
     gap: var(--space-3);
     overflow: auto;
+    min-width: 0;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    scrollbar-gutter: stable;
+}
+.commerce-output-preview > section > * {
+    flex-shrink: 0;
 }
 .commerce-output-preview > section > p {
     margin: 0;
@@ -313,110 +334,127 @@
     }
     .commerce-output-preview {
         grid-template-columns: minmax(0, 1fr);
-    }
-    .commerce-output-preview > .commerce-result-image-shell {
-        max-height: 48vh;
+        grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
     }
     .commerce-output-card-check {
         opacity: 1;
     }
 }
 
-/* 流程进度：准备素材 → 选视觉方向 → 确认方案 → 生成图片 → 导出交付。只用前景色深浅区分状态，明暗主题共用。 */
+/* 单行阶段切换，状态文本和进度轨各自保持固定高度。 */
 .commerce-flow {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0 var(--space-1) var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
-}
-.commerce-flow ol {
+    grid-column: 1;
+    grid-row: 2;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-.commerce-flow-step {
-    display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    color: var(--user-ink-soft);
+    min-width: 0;
+    min-height: 28px;
     font-size: var(--fs-caption);
 }
-.commerce-flow-step + .commerce-flow-step::before {
-    content: "";
-    width: 18px;
-    height: 1px;
-    margin-right: var(--space-2);
-    background: var(--user-border-strong);
-}
-.commerce-flow-dot {
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border: 1px solid var(--user-border-strong);
-    border-radius: 999px;
-    font-size: 11px;
+.commerce-flow-count {
+    flex: none;
+    color: var(--user-ink-soft);
     font-variant-numeric: tabular-nums;
 }
-.commerce-flow-step.is-done {
-    color: var(--user-ink-muted);
-}
-.commerce-flow-step.is-done .commerce-flow-dot {
-    border-color: transparent;
-    background: var(--user-surface-muted);
-    color: var(--user-ink);
-}
-.commerce-flow-step.is-current {
+.commerce-flow-count strong,
+.commerce-flow-line strong {
     color: var(--user-ink);
     font-weight: 600;
 }
-.commerce-flow-step.is-current .commerce-flow-dot {
-    border-color: var(--user-ink);
-    background: var(--user-ink);
-    color: var(--user-surface);
-}
-.commerce-flow-detail {
-    margin: 0;
-    color: var(--user-ink-muted);
-    font-size: var(--fs-caption);
-    line-height: var(--lh-body);
-}
-/* 本轮全部完成后的交付区：导出、做成视频、继续下一组都在这里。 */
-.commerce-delivery {
-    display: grid;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
-}
-.commerce-delivery header {
-    display: grid;
-    gap: 2px;
-}
-.commerce-delivery strong {
-    color: var(--user-ink);
-    font-size: var(--fs-ui);
-    font-weight: 600;
-}
-.commerce-delivery p {
-    margin: 0;
-    color: var(--user-ink-muted);
-    font-size: var(--fs-caption);
-}
-.commerce-delivery-actions {
+.commerce-flow-track {
     display: flex;
-    flex-wrap: wrap;
+    flex: none;
+    gap: var(--space-1);
+}
+.commerce-flow-track > span {
+    width: var(--space-2);
+    height: var(--space-1);
+    border-radius: var(--r-full);
+    background: var(--user-border-strong);
+    transition:
+        background-color var(--motion-dur-base) var(--motion-ease-out),
+        width var(--motion-dur-base) var(--motion-ease-out);
+}
+.commerce-flow-track > [data-status="done"] {
+    background: var(--user-ink-soft);
+}
+.commerce-flow-track > [data-status="current"] {
+    width: var(--space-4);
+    background: var(--user-ink);
+}
+.commerce-flow[data-running="true"] .commerce-flow-track > [data-status="current"] {
+    animation: commerce-flow-breathe 1.25s ease-in-out infinite alternate;
+}
+@keyframes commerce-flow-breathe {
+    from {
+        opacity: 0.38;
+    }
+    to {
+        opacity: 1;
+    }
+}
+.commerce-flow-window {
+    display: grid;
+    min-width: 0;
+    overflow: hidden;
+}
+.commerce-flow-line {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: baseline;
     gap: var(--space-2);
+    min-width: 0;
+    line-height: var(--lh-body);
+    white-space: nowrap;
+    animation: commerce-flow-roll var(--motion-dur-slow) var(--motion-ease-out) both;
+}
+@keyframes commerce-flow-roll {
+    from {
+        opacity: 0;
+        transform: translateY(100%);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+.commerce-flow-line > strong {
+    flex: none;
+}
+.commerce-flow-line > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--user-ink-soft);
+}
+@container (560px < width <= 840px) {
+    .commerce-flow-line > span {
+        display: none;
+    }
+}
+@container (max-width: 560px) {
+    .commerce-output-gallery-header {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .commerce-output-title,
+    .commerce-output-tools,
+    .commerce-flow,
+    .commerce-output-actions {
+        grid-column: 1;
+        grid-row: auto;
+    }
+    .commerce-output-tools,
+    .commerce-output-actions {
+        justify-content: flex-start;
+        max-inline-size: none;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
-    .commerce-flow .commerce-planning-spin {
+    .commerce-flow-line,
+    .commerce-flow-track > span,
+    .commerce-flow[data-running="true"] .commerce-flow-track > [data-status="current"] {
         animation: none;
+        transition: none;
     }
 }
 

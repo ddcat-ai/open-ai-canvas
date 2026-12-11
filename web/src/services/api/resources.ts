@@ -81,6 +81,7 @@ export type ArkPrivateAssetSync = {
 };
 
 export type ResourceUploadMeta = {
+    purpose?: "template-video" | "replication-video";
     width?: number;
     height?: number;
     durationMs?: number;
@@ -114,8 +115,8 @@ export class ResourceUploadError extends Error {
 const resourceCache = new Map<string, RemoteResource>();
 const resourceRequests = new Map<string, Promise<RemoteResource>>();
 const missingResourceIds = new Set<string>();
-export type ResourceAccessPurpose = "display" | "copy" | "download" | "browser-process" | "provider-input" | "ecommerce-export";
-export type ResourceAccessVariant = "original" | "playback" | "thumbnail";
+export type ResourceAccessPurpose = "display" | "copy" | "download" | "browser-process" | "provider-input" | "psd-layer" | "ecommerce-export";
+export type ResourceAccessVariant = "original" | "playback" | "thumbnail" | "thumbnail-small";
 export type ResourceAccess = {
     resourceId: string;
     requestedVariant: ResourceAccessVariant;
@@ -288,7 +289,7 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
     // 否则调用方只能靠文案猜测该重试还是该报错。
     try {
         assertCurrent();
-        if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+        if (file.size > CHUNK_UPLOAD_THRESHOLD || meta?.purpose) {
             const resource = await uploadFileInChunks(file, name, kind, meta, assertCurrent, onProgress);
             assertCurrent();
             resourceCache.set(resourceCacheKey(resource.id), resource);
@@ -336,7 +337,7 @@ async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "vid
 async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, assertCurrent: () => void, onProgress?: (uploadedBytes: number, totalBytes: number) => void) {
     const session = await http.post<{ uploadId: string; chunkSize: number; chunkCount: number }>(
         "/resources/uploads",
-        { fileName: name, kind, size: file.size, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs },
+        { fileName: name, kind, size: file.size, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs, ...(meta?.purpose ? { purpose: meta.purpose } : {}) },
         scopedUploadConfig(meta, uploadRequestConfig(meta?.idempotencyKey)),
     );
     assertCurrent();
@@ -384,7 +385,7 @@ function normalizeUploadError(error: unknown): ResourceUploadError {
 }
 
 export async function importResourceFromUrl(url: string, kind: "image" | "video" | "audio" | "file", meta?: Omit<ResourceUploadMeta, "fileName">) {
-    const data = await http.post<{ resource: RemoteResource }>("/resources/import", { url, kind, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs }, scopedUploadConfig(meta, uploadRequestConfig(meta?.idempotencyKey)));
+    const data = await http.post<{ resource: RemoteResource }>("/resources/import", { url, kind, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs, ...(meta?.purpose ? { purpose: meta.purpose } : {}) }, scopedUploadConfig(meta, uploadRequestConfig(meta?.idempotencyKey)));
     scopedUploadConfig(meta);
     resourceCache.set(resourceCacheKey(data.resource.id), data.resource);
     return data.resource;
@@ -665,4 +666,15 @@ function extensionFromMime(mimeType: string, kind: string) {
     if (mimeType.includes("mpeg")) return "mp3";
     if (mimeType.includes("wav")) return "wav";
     return kind === "image" ? "png" : "bin";
+}
+
+export function resourceStorageKeyFromUrl(url?: string) {
+    if (!isResourceUrl(url)) return "";
+    const path = (url || "").split(/[?#]/, 1)[0];
+    const id = path.slice(path.lastIndexOf("/resources/") + "/resources/".length, -"/file".length);
+    try {
+        return id ? resourceStorageKey(decodeURIComponent(id)) : "";
+    } catch {
+        return "";
+    }
 }

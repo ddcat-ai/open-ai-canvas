@@ -18,8 +18,18 @@ export function workspaceApiPath(path: string, teamId = workspaceTeamId, method 
     throw new Error("此功能尚未在当前团队空间开放");
 }
 
+export function isShopWorkspacePath(pathname: string) {
+    return pathname === "/shop" || pathname.startsWith("/shop/");
+}
+
+export function isCloudCanvasEditor(pathname: string) {
+    return /^\/(?:shop\/canvas\/cloud|canvas)\/[^/]+(?:\/|$)/.test(workspacePagePath(pathname));
+}
+
+export function isLocalShopCanvasEditor(pathname: string) {
+    return /^\/shop\/canvas\/(?!cloud(?:\/|$))[^/]+(?:\/|$)/.test(pathname);
+}
+
 export function isSpatialWorkbenchPath(pathname: string) {
-    // 画布列表属于用户工作台，只有具体画布编辑器与运营后台保留各自现有视觉契约。
-    const canvasEditor = /^\/canvas\/[^/]+(?:\/|$)/.test(workspacePagePath(pathname));
-    return !canvasEditor && !pathname.startsWith("/admin");
+    return !isCloudCanvasEditor(pathname) && !isLocalShopCanvasEditor(pathname) && !pathname.startsWith("/admin");
 }

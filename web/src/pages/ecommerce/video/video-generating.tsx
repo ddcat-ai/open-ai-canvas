@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
 import type { VideoReplicationProject } from "@/services/api/video-replication";
 
+import { ShopOrb } from "@/pages/shop/shop-thinking";
+
 import "./video-generating.css";
 
 /*
@@ -50,10 +52,10 @@ function hintOf(step: number) {
     return translate("ecommerceVideo.generating.hintCompose");
 }
 
-export function VideoGeneratingCard({ project }: { project: VideoReplicationProject }) {
+export function VideoGeneratingCard({ project, segment }: { project: VideoReplicationProject; segment?: { title: string; detail: string; composing: boolean } }) {
     const { t } = useTranslation();
     const steps = STEP_KEYS.map((key) => t(`ecommerceVideo.generating.steps.${key}`));
-    const step = stepOf(project);
+    const step = segment ? (segment.composing ? 2 : 1) : stepOf(project);
     const elapsed = useElapsed(startedAt(project));
     // 提交中的项目进度字段还是分析阶段的 100（或上一版成片的 100），不显示百分比。
     const progress = pendingSubmit(project) ? 0 : Math.max(0, Math.min(99, Math.round(project.progress || 0)));
@@ -77,30 +79,33 @@ export function VideoGeneratingCard({ project }: { project: VideoReplicationProj
                 </span>
             ) : null}
             <span className="ecv-gen-body">
+                <ShopOrb size={44} />
                 <span className="ecv-gen-reel" aria-hidden="true">
                     <span />
                     <span />
                     <span />
                 </span>
-                <span key={project.stage} className="ecv-gen-title" role="status">
+                <span key={segment?.title ?? project.stage} className="ecv-gen-title" role="status">
                     {/* 再次生成提交前，阶段文案还是上一版的「完整视频已完成」，不能显示在生成中卡片上。 */}
-                    {(project.status !== "completed" && project.stage) || (project.status === "analyzing" ? t("ecommerceVideo.generating.queued") : t("ecommerceVideo.generating.running"))}
+                    {segment?.title || (project.status !== "completed" && project.stage) || (project.status === "analyzing" ? t("ecommerceVideo.generating.queued") : t("ecommerceVideo.generating.running"))}
                 </span>
                 <span className="ecv-gen-meta">{meta}</span>
                 <span key={step} className="ecv-gen-hint">
-                    {hintOf(step)}
+                    {segment?.detail ?? hintOf(step)}
                 </span>
             </span>
-            <ol className="ecv-gen-steps" aria-label={t("ecommerceVideo.generating.progress", { step: steps[step] })}>
-                {steps.map((label, index) => (
-                    <li key={label} data-state={index < step ? "done" : index === step ? "active" : "todo"} aria-current={index === step ? "step" : undefined}>
-                        <span>
-                            <i />
-                        </span>
-                        <small>{label}</small>
-                    </li>
-                ))}
-            </ol>
+            {!segment && (
+                <ol className="ecv-gen-steps" aria-label={t("ecommerceVideo.generating.progress", { step: steps[step] })}>
+                    {steps.map((label, index) => (
+                        <li key={label} data-state={index < step ? "done" : index === step ? "active" : "todo"} aria-current={index === step ? "step" : undefined}>
+                            <span>
+                                <i />
+                            </span>
+                            <small>{label}</small>
+                        </li>
+                    ))}
+                </ol>
+            )}
         </div>
     );
 }

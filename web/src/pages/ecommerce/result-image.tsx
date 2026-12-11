@@ -1,4 +1,7 @@
+import { useTranslation } from "react-i18next";
 import { useState, type ImgHTMLAttributes } from "react";
+import { ShopCreating } from "@/pages/shop/shop-thinking";
+
 import "./result-image.css";
 
 export function CommerceProgressArtwork({ title, detail }: { title: string; detail: string }) {
@@ -23,24 +26,7 @@ export function CommerceProgressArtwork({ title, detail }: { title: string; deta
 export function CommerceGeneratingArtwork({ queued, label }: { queued: boolean; label: string }) {
     return (
         <span className={`commerce-generating${queued ? " is-queued" : ""}`}>
-            <span className="commerce-generating-aura" aria-hidden="true">
-                <i />
-                <i />
-            </span>
-            <span className="commerce-generating-layout" aria-hidden="true">
-                <i className="is-title" />
-                <i className="is-subtitle" />
-                <i className="is-hero" />
-                <span className="commerce-generating-row">
-                    <i />
-                    <i />
-                </span>
-            </span>
-            <span className="commerce-generating-status">
-                <b aria-hidden="true" />
-                <span>{queued ? "排队中" : "正在生成"}</span>
-                <em>{label}</em>
-            </span>
+            <ShopCreating compact tone={queued ? "wait" : undefined} label={queued ? `第 ${label} 屏排队中` : `第 ${label} 屏创作中`} phrases={queued ? ["等待出图", "排队中"] : undefined} />
         </span>
     );
 }
@@ -48,6 +34,7 @@ export function CommerceGeneratingArtwork({ queued, label }: { queued: boolean; 
 /** Keyed by source in the gallery, so refresh and newly completed images have
  * their own load lifecycle without restarting generation or using fake progress. */
 export function CommerceResultImage({ ratio, rotation = 0, frameRatio, ...props }: ImgHTMLAttributes<HTMLImageElement> & { ratio: number; rotation?: number; frameRatio?: number }) {
+    useTranslation();
     const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
     const [naturalRatio, setNaturalRatio] = useState<number>();
     const quarterTurn = Math.abs(rotation % 180) === 90;

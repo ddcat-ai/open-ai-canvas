@@ -1,5 +1,6 @@
 import { Tooltip } from "antd";
 
+import "../video/video-chrome.css";
 import "./tryon-entry.css";
 import { TryOnFunctionDemo } from "./tryon-demos";
 import { TryOnGlyph } from "./tryon-glyphs";

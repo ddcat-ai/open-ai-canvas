@@ -131,7 +131,7 @@
         border-color 180ms var(--ecv-ease),
         background 180ms var(--ecv-ease);
 }
-.ecv-shell .ecv-kind:hover {
+.ecv-shell .ecv-kind:hover:not(:disabled) {
     border-color: var(--control-selected-border);
     background: var(--user-surface-hover);
 }
@@ -173,6 +173,17 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
+}
+.ecv-shell .ecv-kind:disabled {
+    cursor: not-allowed;
+    filter: grayscale(1);
+    opacity: 0.42;
+}
+.ecv-kind-pending {
+    display: block;
+    margin-top: var(--space-1);
+    font-size: var(--fs-label);
+    color: var(--user-ink-soft);
 }
 
 /* 批量换装仍复用此动画；视频功能图标使用单色静态反馈。 */

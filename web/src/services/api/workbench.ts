@@ -77,8 +77,8 @@ export type WorkbenchToolDirectory = {
 };
 
 export type CreateWorkbenchTaskInput = {
-    clientSubmissionId?: string;
     ecommerceProjectId?: string;
+    clientSubmissionId?: string;
     kind: WorkbenchKind;
     toolId?: string;
     presetId?: string;
@@ -100,6 +100,10 @@ export type CreateWorkbenchTaskInput = {
 };
 
 export type WorkbenchTaskBatch = { id: string; index: number; count: number };
+
+export function deleteTryOnBatch(id: string) {
+    return http.delete<{ assetIds: string[] }>(`/workbench/tryon/batches/${encodeURIComponent(id)}`);
+}
 
 export async function listWorkbenchTasks(kind: WorkbenchKind, limit = 100, activeOnly = false, signal?: AbortSignal) {
     const pageSize = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 100;
@@ -239,7 +243,3 @@ export async function createWorkbenchTask(input: WorkbenchTaskIntent) {
 export type WorkbenchTaskReceipt = {
     task: GenerationTask;
 };
-
-export function deleteTryOnBatch(id: string) {
-    return http.delete<{ assetIds: string[] }>(`/workbench/tryon/batches/${encodeURIComponent(id)}`);
-}

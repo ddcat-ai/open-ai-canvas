@@ -1,0 +1,21 @@
+/* 视频上传位的素材库入口置于卡片下方；按钮与颜色复用电商素材库控件。 */
+.svc-material-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.svc-material-slot-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.svc-material-slot > .shop-material-library-action {
+    align-self: center;
+}

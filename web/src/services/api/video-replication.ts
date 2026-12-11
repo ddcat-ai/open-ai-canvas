@@ -1,18 +1,23 @@
 import { ApiError, apiBaseURL, http } from "@/services/api/request";
+import type { ViralPlanOptions, ViralPlanAnalysis, ViralCreativeBrief } from "./viral-plan";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
 
-/** 电商 Agent「商品视频」模特/商品替换：项目、三类素材、分析与分镜、逐镜头生成版本与成片版本。 */
+/** 影棚视频「爆款复刻」：项目、三类素材、分析与分镜、逐镜头生成版本与成片版本。 */
 
 export type VideoReplicationTarget = "product" | "model" | "apparel" | "face" | "background";
 /** 逗号分隔的替换目标（可为空：只按创作描述复刻）。 */
 export type VideoReplicationType = string;
-export type VideoReplicationAssetCategory = "reference_video" | "product_image" | "model_image" | "apparel_image" | "face_image" | "background_image" | "product_detail_image" | "packaging_image" | "voice_audio";
+export type VideoReplicationAssetCategory = "reference_video" | "product_image" | "viral_reference_image" | "model_image" | "apparel_image" | "face_image" | "background_image" | "product_detail_image" | "packaging_image" | "voice_audio";
 export type VideoReplicationStatus = "draft" | "analyzing" | "analyzed" | "generating" | "composing" | "completed" | "failed";
 export type VideoReplicationRunStatus = "submitting" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export type VideoReplicationRegion = { x: number; y: number; w: number; h: number };
 
 export type VideoReplicationParameters = {
+    workspace?: string;
+    viral?: ViralPlanOptions;
+    /** 爆款策划生成项目：对应的策划草稿项目 ID（服务端写入）。 */
+    viralSource?: string;
     model?: string;
     logicalModelId?: string;
     channelId?: string;
@@ -36,6 +41,7 @@ export type VideoReplicationParameters = {
     keepOriginalAudio?: boolean;
     /** 由「一键生成」在服务端写入：分析完成后自动分段生成并合成。 */
     auto?: boolean;
+    submissionId?: string;
     segmentSeconds?: number;
     autoEstimate?: number;
     maxVideoTasks?: number;
@@ -53,6 +59,7 @@ export type VideoReplicationParameters = {
     /** 框选锁定：在原视频 regionFrameMs 处画面上框出的替换目标，坐标按画面宽高归一化到 0–1。 */
     regions?: VideoReplicationRegion[];
     regionFrameMs?: number;
+    targetTrackingId?: string;
     /** 口播视频：人物口型与原台词同步。 */
     talking?: boolean;
     /** 元素参考图用的系统图片模型：补充要求换画面元素时，每个新元素先出一张参考图再交给视频模型。 */
@@ -73,6 +80,8 @@ export type VideoReplicationParameters = {
     maxReferenceAudioSeconds?: number;
     referenceDurationBudgetMode?: "combined" | "independent";
     promptMaxChars?: number;
+    /** 跳舞复刻提交。 */
+    dance?: boolean;
 };
 
 export type VideoReplicationAsset = {
@@ -126,11 +135,13 @@ export type VideoReplicationVideoAnalysis = {
 };
 
 export type VideoReplicationAnalysis = {
+    mediaDigest?: string;
+    viral?: ViralPlanAnalysis;
     videos: VideoReplicationVideoAnalysis[];
     /** 识图模型对用户框选目标的描述，以及画好红框的那一帧。 */
     regionTarget?: string;
     regionFrameResourceId?: string;
-    summary: { structure?: string; rhythm?: string; editingPace?: string; style?: string; mood?: string; hook?: string; subtitles?: string; voiceover?: string };
+    summary: { creativeBrief?: ViralCreativeBrief; structure?: string; rhythm?: string; editingPace?: string; style?: string; mood?: string; hook?: string; subtitles?: string; voiceover?: string };
     product?: Record<string, unknown> | null;
     model?: Record<string, unknown> | null;
     recommendation: { camera?: string; rhythm?: string; lighting?: string; mood?: string; ratio?: string; seconds?: number };
@@ -197,18 +208,58 @@ export type VideoReplicationOutput = {
 export type VideoReplicationMention = { assetId: string; category: VideoReplicationAssetCategory; label: string };
 
 export type VideoReplicationProjectSummary = {
+    workspace?: string;
     id: string;
     title: string;
     videoType: VideoReplicationType;
     status: VideoReplicationStatus;
     stage: string;
     progress: number;
+    analysisPreview?: string;
     error: string;
     createdAt: string;
     updatedAt: string;
+    /** 仅历史列表返回：项目里的商品图（优先）作封面。 */
+    coverResourceId?: string;
+    /** 仅历史列表返回：没有图片素材时用最近成片的画面作封面。 */
+    coverVideoResourceId?: string;
 };
 
+export type VideoReplicationExecution = {
+    digest: string;
+    approved: boolean;
+    videoTasks: number;
+    imageTasks: number;
+    videoCredits: number;
+    imageCredits: number;
+    estimated: boolean;
+    audioMode: string;
+    referenceSeconds: number[];
+    warnings: string[];
+};
+
+export function getReplicationExecution(id: string) {
+    return http.get<VideoReplicationExecution>(`${base}/${encodeURIComponent(id)}/execution`);
+}
+export function approveReplicationExecution(id: string, digest: string) {
+    return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/execution`, { digest });
+}
+
 export type VideoReplicationProject = VideoReplicationProjectSummary & {
+    viralRecovery?: {
+        total: number;
+        completed: { number: number; resourceId: string }[];
+        failure?: {
+            number: number;
+            shotId: string;
+            attemptId: string;
+            prompt: string;
+            reason: string;
+            billingStatus: string;
+            refundCredits?: number;
+        };
+    };
+    execution?: VideoReplicationExecution;
     prompt: string;
     storyboardRevision: number;
     parameters: VideoReplicationParameters;
@@ -227,6 +278,8 @@ export type VideoReplicationProject = VideoReplicationProjectSummary & {
     planConfirmedAt?: string;
     /** 已保存的分析与分段方案仍对应当前素材和要求，无需再次分析。 */
     analysisFresh: boolean;
+    /** 当前一轮分析的服务端开始时间，进度更新不会改变。 */
+    analysisStartedAt?: string;
 };
 
 export type VideoReplicationProjectPatch = {
@@ -237,6 +290,33 @@ export type VideoReplicationProjectPatch = {
 };
 
 const base = "/video-replication/projects";
+
+function videoReplicationProjectBody(patch: VideoReplicationProjectPatch) {
+    const parameters = patch.parameters;
+    const viral = parameters?.viral;
+    if (!viral) return patch;
+
+    const answers = Object.entries(viral.answers ?? {}).filter(([question, answer]) => question.trim() && answer.trim());
+    const insight = viral.insight;
+    return {
+        ...patch,
+        parameters: {
+            ...parameters,
+            viral: {
+                ...viral,
+                answers: answers.length ? Object.fromEntries(answers) : undefined,
+                insight: insight && {
+                    ...insight,
+                    identity: insight.identity?.trim() ? insight.identity : undefined,
+                    problem: insight.problem?.trim() ? insight.problem : undefined,
+                    usageSteps: insight.usageSteps?.length ? insight.usageSteps : undefined,
+                    proofPlan: insight.proofPlan?.length ? insight.proofPlan : undefined,
+                    unknowns: insight.unknowns?.length ? insight.unknowns : undefined,
+                },
+            },
+        },
+    };
+}
 
 export async function downloadVideoReplicationComparison(projectId: string, outputId: string, signal?: AbortSignal) {
     const response = await http.raw<Blob>({ method: "POST", url: `${base}/${encodeURIComponent(projectId)}/outputs/${encodeURIComponent(outputId)}/comparison-download`, responseType: "blob", timeout: 300_000, signal, validateStatus: () => true });
@@ -252,12 +332,17 @@ export async function downloadVideoReplicationComparison(projectId: string, outp
     return response.data;
 }
 
-export function listVideoReplicationProjects(signal?: AbortSignal) {
-    return http.get<{ projects: VideoReplicationProjectSummary[] }>(base, { params: { pageSize: 30 }, signal }).then((data) => data.projects || []);
+export function listVideoReplicationProjects(signal?: AbortSignal, kind?: "viral", pageSize = 30) {
+    return http.get<{ projects: VideoReplicationProjectSummary[] }>(base, { params: { pageSize, kind }, signal }).then((data) => data.projects || []);
+}
+
+/** 作品区：一次返回最近作品的完整视图（已排除策划稿与未出片的草稿），代替列表 + 逐个详情。 */
+export function listVideoReplicationGallery(signal?: AbortSignal) {
+    return http.get<{ projects: VideoReplicationProject[] }>(`${base}/gallery`, { params: { pageSize: 24 }, signal }).then((data) => data.projects || []);
 }
 
 export function createVideoReplicationProject(patch: VideoReplicationProjectPatch = {}) {
-    return http.post<VideoReplicationProject>(base, patch);
+    return http.post<VideoReplicationProject>(base, videoReplicationProjectBody(patch));
 }
 
 export function getVideoReplicationProject(id: string, signal?: AbortSignal) {
@@ -265,7 +350,7 @@ export function getVideoReplicationProject(id: string, signal?: AbortSignal) {
 }
 
 export function updateVideoReplicationProject(id: string, patch: VideoReplicationProjectPatch) {
-    return http.patch<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}`, patch);
+    return http.patch<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}`, videoReplicationProjectBody(patch));
 }
 
 export function deleteVideoReplicationProject(id: string) {
@@ -283,7 +368,21 @@ export function importVideoReplicationLink(id: string, url: string) {
 
 export type VideoLinkStage = "detecting" | "detected" | "resolving" | "parsing" | "parsed" | "downloading" | "merging" | "probing" | "uploading" | "reused" | "registering" | "done";
 export type VideoLinkProgress = { stage: VideoLinkStage; platform?: string; platformLabel?: string; progress?: number; message?: string; title?: string; durationMs?: number };
-export type VideoLinkSource = { platform: string; platformLabel: string; id: string; title: string; author?: string; sourceUrl: string; durationMs: number; width: number; height: number; fps: number; hasAudio: boolean; provider: string };
+export type VideoLinkSource = {
+    sizeBytes?: number;
+    platform: string;
+    platformLabel: string;
+    id: string;
+    title: string;
+    author?: string;
+    sourceUrl: string;
+    durationMs: number;
+    width: number;
+    height: number;
+    fps: number;
+    hasAudio: boolean;
+    provider: string;
+};
 /** resourceId 是转存后的资源（云存储），assetId 是素材库素材，referenceAssetId 是项目里的参考视频素材。 */
 export type VideoLinkImportResult = { project: VideoReplicationProject; source: VideoLinkSource; resourceId: string; assetId: string; referenceAssetId: string; reused: boolean };
 type VideoLinkFailure = { code: string; message: string; retryable: boolean; platform?: string; status: number };
@@ -294,11 +393,26 @@ type VideoLinkStreamData = VideoLinkProgress & { result?: VideoLinkImportResult;
  * 转存云存储并登记素材库，期间推送阶段事件，最后返回结果或带重试标记的错误。
  */
 export async function importVideoReplicationLinkStream(id: string, text: string, onProgress: (progress: VideoLinkProgress) => void, signal?: AbortSignal): Promise<VideoLinkImportResult> {
-    const response = await fetch(`${String(apiBaseURL).replace(/\/+$/, "")}${base}/${encodeURIComponent(id)}/link/stream`, {
+    return referenceStream<VideoLinkImportResult>(`${base}/${encodeURIComponent(id)}/link/stream`, { url: text }, onProgress, signal);
+}
+
+export type ReferencePreview = Pick<VideoLinkImportResult, "source" | "resourceId">;
+export function previewReferenceLink(text: string, progress: (event: VideoLinkProgress) => void, signal: AbortSignal) {
+    return referenceStream<ReferencePreview>("/video-replication/reference/preview", { url: text }, progress, signal);
+}
+export function clipReferenceVideo(resourceId: string, range: { startMs: number; endMs: number }, progress: (percent: number) => void, signal: AbortSignal) {
+    return referenceStream<ReferencePreview>("/video-replication/reference/clip", { resourceId, ...range }, (event) => progress(Math.round(100 * (event.progress || 0))), signal);
+}
+export function saveReferenceMaterial(preview: ReferencePreview) {
+    return http.post<{ id: string }>("/video-replication/reference/save", { resourceId: preview.resourceId, source: preview.source });
+}
+
+async function referenceStream<T extends ReferencePreview>(path: string, body: unknown, onProgress: (progress: VideoLinkProgress) => void, signal?: AbortSignal): Promise<T> {
+    const response = await fetch(`${String(apiBaseURL).replace(/\/+$/, "")}${path}`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ url: text }),
+        body: JSON.stringify(body),
         signal,
     });
     if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
@@ -313,9 +427,9 @@ export async function importVideoReplicationLinkStream(id: string, text: string,
         }
         throw new ApiError(message, { status: response.status, reason, retryable: response.status >= 500 || response.status === 429 });
     }
-    const state: { result?: VideoLinkImportResult; failure?: VideoLinkFailure } = {};
+    const state: { result?: T; failure?: VideoLinkFailure } = {};
     const onEvent = (event: TaskTextStreamEvent) => {
-        const data = event.data as VideoLinkStreamData;
+        const data = event.data as Omit<VideoLinkStreamData, "result"> & { result?: T };
         if (event.event === "stage") onProgress(data);
         else if (event.event === "result" && data.result) state.result = data.result;
         else if (event.event === "error" && data.error) state.failure = data.error;
@@ -346,12 +460,16 @@ export function deleteVideoReplicationAsset(id: string, assetId: string) {
  * 开始分析。confirmFirst 时只产出复刻方案（不调用付费视频模型），素材与要求未变时服务端直接复用已保存的分析；
  * force 丢弃已保存的分析重新理解参考视频。旧的一键项目（confirmFirst=false）分析完成后自动生成并合成。
  */
-export function startVideoReplication(id: string, input: { segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxVideoTasks?: number; confirmFirst?: boolean; force?: boolean }) {
+export function startVideoReplication(id: string, input: { submissionId?: string; segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxVideoTasks?: number; confirmFirst?: boolean; force?: boolean }) {
     return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/start`, input);
 }
 
+export function retryViralVideoSegment(id: string, segmentRetry: { shotId: string; attemptId: string; prompt: string }) {
+    return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/start`, { segmentRetry });
+}
+
 export function analyzeVideoReplication(id: string) {
-    return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/analyze`, {});
+    return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/analyze`, {}, { headers: { "X-Yingce-Viral-Timeline": "extended" } });
 }
 
 export function saveVideoReplicationStoryboard(id: string, revision: number, storyboard: VideoReplicationStoryboard) {
@@ -378,6 +496,7 @@ export type VideoReplicationStrategy = "native" | "segmented";
 export type VideoReplicationAudioMode = "model_native" | "keep_original" | "mute" | "tts_voiceover";
 
 export type VideoReplicationPlan = {
+    instrumentalResourceId?: string;
     strategy: VideoReplicationStrategy;
     model: string;
     modelLabel?: string;
@@ -431,6 +550,7 @@ export type VideoReplicationVoice = {
 };
 
 export type VideoReplicationQuality = {
+    creative?: { status: "passed" | "deviated" | "unavailable"; detail: string; issues?: { dimension: string; start: number; end: number; expected: string; observed: string; suggestion: string }[]; checkedAt: string };
     passed: boolean;
     durationMs: number;
     expectedMs: number;
@@ -438,7 +558,7 @@ export type VideoReplicationQuality = {
     height: number;
     hasAudio: boolean;
     blackMs: number;
-    checks: Array<{ name: string; status: "pass" | "warn" | "fail" | "skipped"; detail?: string }>;
+    checks: Array<{ name: string; status: "pass" | "warn" | "fail" | "skipped" | "review"; detail?: string }>;
 };
 
 export function confirmVideoReplicationPlan(id: string, input: VideoReplicationPlanInput) {
@@ -463,16 +583,23 @@ export type VideoReplicationVideoModel = VideoReplicationModelRef & {
 };
 
 export type VideoReplicationSetting = {
+    maxViralSeconds?: number;
+    /** 爆款策划商品识别（每次）与脚本生成（每条）的积分价格，0 为免费。 */
+    viralRecognizeCredits?: number;
+    viralScriptCredits?: number;
     vision?: VideoReplicationModelRef;
     planning?: VideoReplicationModelRef;
     videoModels: VideoReplicationVideoModel[];
     restrictVideoModels?: boolean;
+    maxVideoMB?: number;
     maxReferenceSeconds?: number;
     disabledKinds?: string[];
     asr?: { mode: "env" | "model" | "vision"; model: VideoReplicationModelRef; language?: string };
     tts?: { model: VideoReplicationModelRef; voices: VideoReplicationVoiceOption[]; format?: string };
     /** Seedance / 可灵模型提示词知识库的开关与自定义内容（content 为空 = 内置默认内容）。 */
     knowledge?: VideoReplicationKnowledgeBase[];
+    /** 电商剧本与视频模型适配知识库。 */
+    scriptKnowledge?: VideoReplicationScriptKnowledgeBase[];
     updatedAt?: string;
 };
 
@@ -489,11 +616,29 @@ export type VideoReplicationKnowledgeView = {
     defaultContent: string;
 };
 
+export type VideoReplicationScriptKnowledgeBase = { id: string; enabled: boolean; content?: string };
+
+export type VideoReplicationScriptKnowledgeView = {
+    id: string;
+    name: string;
+    description: string;
+    scope: string;
+    models: string[];
+    enabled: boolean;
+    content: string;
+    customized: boolean;
+    defaultContent: string;
+};
+
 export type VideoReplicationPublicConfig = {
+    maxViralSeconds?: number;
+    viralRecognizeCredits?: number;
+    viralScriptCredits?: number;
     videoModels: VideoReplicationVideoModel[];
     restrictVideoModels: boolean;
+    maxVideoMB?: number;
     maxReferenceSeconds: number;
-    /** 后台关闭的替换类型。 */
+    /** 后台关闭的替换类型（含 dance）。 */
     disabledKinds?: string[];
     asrConfigured: boolean;
     ttsConfigured: boolean;
@@ -504,6 +649,7 @@ export type VideoReplicationAdminStatus = {
     setting: VideoReplicationSetting;
     checks: Array<{ name: string; ok: boolean; detail?: string }>;
     knowledge: VideoReplicationKnowledgeView[];
+    scriptKnowledge?: VideoReplicationScriptKnowledgeView[];
 };
 
 export type VideoReplicationAdminProject = {

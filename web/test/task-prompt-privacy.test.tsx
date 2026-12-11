@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TaskListRow } from "@/pages/tasks/task-list-row";
 import { TaskGridCard } from "@/pages/tasks/task-grid-card";
@@ -140,6 +140,22 @@ describe("task prompt privacy in real history components", () => {
             SVGElement: dom.SVGElement,
             Document: dom.Document,
             DocumentFragment: dom.DocumentFragment,
+            Event: dom.Event,
+            EventTarget: dom.EventTarget,
+            CustomEvent: dom.CustomEvent,
+            MouseEvent: dom.MouseEvent,
+            KeyboardEvent: dom.KeyboardEvent,
+            PointerEvent: dom.PointerEvent,
+            localStorage: dom.localStorage,
+            history: dom.history,
+            location: dom.location,
+            HTMLMediaElement: dom.HTMLMediaElement,
+            HTMLVideoElement: dom.HTMLVideoElement,
+            IntersectionObserver: dom.IntersectionObserver,
+            MutationObserver: dom.MutationObserver,
+            requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+            cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
+            matchMedia: dom.matchMedia.bind(dom),
             ResizeObserver: dom.ResizeObserver,
             getComputedStyle: dom.getComputedStyle.bind(dom),
             IS_REACT_ACT_ENVIRONMENT: true,
@@ -147,6 +163,17 @@ describe("task prompt privacy in real history components", () => {
             originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
             Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
         }
+        // Happy DOM has no codecs. Advertise the MP4 capability so Vidstack attaches
+        // its real HTML video provider; decoding itself is browser-level coverage.
+        const codec = spyOn(dom.HTMLMediaElement.prototype, "canPlayType").mockImplementation((type: string) => (type.includes("video/mp4") ? "probably" : ""));
+        let selectedSource: { src: string; type: string } | undefined;
+        dom.document.addEventListener(
+            "source-change",
+            ((event: CustomEvent<{ src: string; type: string }>) => {
+                selectedSource = event.detail;
+            }) as never,
+            true,
+        );
         const { act } = await import("react");
         const { createRoot } = await import("react-dom/client");
         const host = document.createElement("div");
@@ -161,7 +188,14 @@ describe("task prompt privacy in real history components", () => {
                 await act(async () => root.render(<WorkbenchViewer kind="video" batch={value} outputKey={output.key} detail={detail} onNavigate={noop} onClose={noop} onDownload={noop} onReuse={noop} onCopyPrompt={noop} />));
                 const text = document.body.textContent || "";
                 expect(text).toContain("下载视频");
-                expect(document.querySelector('video[src="/result.mp4"]')).not.toBeNull();
+                // Vidstack selects a typed source, then mounts the HTML video provider asynchronously.
+                for (let i = 0; i < 20 && !(selectedSource?.src === output.url && document.querySelector(".wb-viewer video")); i++) {
+                    await act(async () => {
+                        await new Promise((resolve) => setTimeout(resolve, 25));
+                    });
+                }
+                expect(selectedSource).toEqual({ src: output.url, type: "video/mp4" });
+                expect(document.querySelector(".wb-viewer [data-media-provider] video")).not.toBeNull();
                 if (hiddenAt === "ordinary") {
                     expect(text).toContain(secret);
                     expect(text).toContain("复用参数");
@@ -173,6 +207,7 @@ describe("task prompt privacy in real history components", () => {
             }
         } finally {
             await act(async () => root.unmount());
+            codec.mockRestore();
             await dom.happyDOM.abort();
             for (const [key, descriptor] of originals) {
                 if (descriptor) Object.defineProperty(globalThis, key, descriptor);

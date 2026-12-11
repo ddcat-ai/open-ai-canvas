@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
 
+import { WorkspaceModeMenu } from "@/components/mode/workspace-mode-menu";
 import { TopbarFeedbackButton } from "@/components/feedback/topbar-feedback-button";
 import { SystemAnnouncementCenter } from "@/components/layout/system-announcement-center";
 import { WorkspaceAccountMenu } from "@/components/layout/workspace-account-menu";
@@ -20,21 +21,24 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
+import { isShopWorkspacePath } from "@/lib/workspace-routes";
 import { teamCredits, teamIdFromPath } from "@/lib/team-query-keys";
 import { TeamInvitationTrigger } from "./team-invitation-center";
 import { openSpaceDirectory } from "./team-space-directory";
 
-export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
+export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar, floating = false }: { sidebarOpen: boolean; onToggleSidebar: () => void; floating?: boolean }) {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const { t } = useTranslation();
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
     const user = useUserStore((state) => state.user);
+    const ecommerceEnabled = useUserStore((state) => state.features.ecommerceEnabled);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const teamsEnabled = useUserStore((state) => state.features.teamsEnabled);
     const BalanceMark = useThemePack()?.creditMark ?? Coins;
     const { data: billingCopy } = useBillingCopy();
     const { pathname } = useLocation();
+    const ecommerceMode = isShopWorkspacePath(pathname);
     const navigate = useNavigate();
     const teamId = teamIdFromPath(pathname);
     const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled && !teamsEnabled);
@@ -91,21 +95,26 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
     );
 
     return (
-        <header className="app-workspace-topbar">
-            <button type="button" className="app-workspace-mobile-menu app-workspace-topbar-icon-button" aria-expanded={sidebarOpen} aria-label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")} onClick={onToggleSidebar}>
-                {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
-            </button>
-            <nav className="app-workspace-topbar-breadcrumb" aria-label={t("shell.breadcrumb")}>
-                <Link to="/" className="font-medium text-foreground/65 transition-colors hover:text-foreground">
-                    {brandName}
-                </Link>
-                <ChevronRight aria-hidden />
-                <span className="truncate" aria-current="page">
-                    {pageTitle}
-                </span>
-            </nav>
-            <WorkspaceTopBarExtensionSlot />
+        <header className={floating ? "app-workspace-topbar sp-canvas-accountbar" : "app-workspace-topbar"} data-canvas-no-zoom={floating || undefined}>
+            {!floating && (
+                <>
+                    <button type="button" className="app-workspace-mobile-menu app-workspace-topbar-icon-button" aria-expanded={sidebarOpen} aria-label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")} onClick={onToggleSidebar}>
+                        {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+                    </button>
+                    <nav className="app-workspace-topbar-breadcrumb" aria-label={t("shell.breadcrumb")}>
+                        <Link to="/" className="font-medium text-foreground/65 transition-colors hover:text-foreground">
+                            {brandName}
+                        </Link>
+                        <ChevronRight aria-hidden />
+                        <span className="truncate" aria-current="page">
+                            {pageTitle}
+                        </span>
+                    </nav>
+                    <WorkspaceTopBarExtensionSlot />
+                </>
+            )}
             <div className="app-workspace-topbar-actions">
+                {user && ecommerceEnabled && (pathname === "/" || pathname === "/create" || ecommerceMode) ? <WorkspaceModeMenu ecommerce={ecommerceMode} /> : null}
                 {showCredits && !compact ? (
                     <div className="app-workspace-topbar-wallet">
                         {teamsEnabled ? (

@@ -1,6 +1,7 @@
 import type { ModelCatalogResponse } from "@/services/api/logical-models";
 import { systemChannelModelChannels } from "@/lib/user-session";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { applyCommerceModelOverrides, type CommerceModelOverride } from "@/pages/ecommerce/admin-models";
 import { defaultConfig, resolveModelChannel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { encodeChannelModel, modelOptionName } from "@/stores/config-model-options";
 
@@ -11,9 +12,10 @@ export const COMMERCE_VISION_DISABLED_REASON = "未开启识图：渠道管理 �
  * 阶段模型下拉用的模型目录：与创作端同一份公开目录和同一个通用下拉组件，
  * 持久化身份仍是渠道模型行 ID（channelModelId），不是展示名。
  */
-export function commerceStageModelConfig(catalog: ModelCatalogResponse): AiConfig {
+export function commerceStageModelConfig(catalog: ModelCatalogResponse, overrides?: Record<string, CommerceModelOverride>): AiConfig {
     if (catalog.source !== "system" || !Array.isArray(catalog.channels)) throw new Error("模型目录响应无效");
-    return { ...defaultConfig, channels: systemChannelModelChannels(catalog.channels) };
+    const config = { ...defaultConfig, channels: systemChannelModelChannels(catalog.channels) };
+    return overrides ? applyCommerceModelOverrides(config, overrides) : config;
 }
 
 /** 渠道模型行 ID → 下拉选择值（channelId::modelKey）；不在当前目录里时返回空串。 */

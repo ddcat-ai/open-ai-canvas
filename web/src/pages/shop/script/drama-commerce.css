@@ -1,0 +1,215 @@
+/* 短剧带货扩展：沿用电商工作台表面与全局控件，只补充字段布局和渐进展开。 */
+.ss-center[data-drama] .ss-empty {
+    min-height: 0;
+    width: min(100%, 640px);
+    gap: var(--space-3);
+}
+.ss-drama-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: none;
+    width: 100%;
+    text-align: start;
+}
+.ss-drama-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-12);
+    aspect-ratio: 1;
+    border-radius: var(--radius-xl);
+    background: var(--ms-soft);
+    color: var(--ms-text);
+}
+.ss-empty .ss-drama-heading h2 {
+    margin: 0;
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    line-height: 1.35;
+}
+.ss-drama-intro {
+    margin: var(--space-1) 0 0;
+    color: var(--ms-muted);
+    font-size: var(--fs-ui);
+}
+.ss-center[data-drama] .ss-examples {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+    min-height: 0;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-1);
+    scrollbar-width: thin;
+    scrollbar-color: var(--ms-border-strong) transparent;
+}
+.ss-center[data-drama] .ss-examples button {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--ms-surface);
+    color: var(--ms-text-2);
+    font-size: var(--fs-ui);
+    line-height: 1.45;
+    transition: background 0.16s;
+}
+.ss-center[data-drama] .ss-examples button:hover,
+.ss-center[data-drama] .ss-examples button:focus-visible {
+    background: var(--ms-hover);
+    box-shadow: none;
+    transform: none;
+}
+.ss-example-copy {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.ss-example-style {
+    color: var(--ms-text);
+    font-weight: 600;
+}
+.ss-example-arrow {
+    flex: none;
+    color: var(--ms-muted);
+}
+.ss-examples button:hover .ss-example-arrow,
+.ss-examples button:focus-visible .ss-example-arrow {
+    color: var(--ms-text);
+}
+.ss-drama-product {
+    overflow: hidden;
+}
+.ss-drama-product-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-3) 0;
+}
+.ss-drama-product-field label {
+    color: var(--ms-text-2);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+}
+.ss-drama-product-field label span {
+    margin-left: var(--space-1);
+    color: var(--ms-muted);
+    font-weight: 400;
+}
+.ss-drama-video-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+.ss-drama-video-controls > .ss-pop {
+    min-width: 0;
+}
+.ss-drama-style-field {
+    flex: 0 0 10rem;
+    min-width: 0;
+}
+.ss-drama-style-select {
+    width: 100%;
+    min-width: 0;
+    height: var(--user-control-height);
+}
+.ss-drama-style-option {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-block: var(--space-1);
+}
+.ss-drama-style-option strong {
+    font-size: var(--fs-ui);
+    font-weight: 500;
+}
+.ss-drama-style-option small {
+    color: var(--ms-muted);
+    font-size: var(--fs-caption);
+    white-space: normal;
+}
+.ss-drama-style-popup.ant-select-dropdown {
+    max-width: calc(100vw - var(--space-8));
+    padding: var(--space-2);
+    border: 1px solid var(--ms-border);
+    border-radius: var(--r-lg);
+    background: var(--ms-surface);
+    color: var(--ms-text);
+    box-shadow: none;
+}
+.ss-drama-style-popup .ant-select-item {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    color: var(--ms-text);
+}
+.ss-drama-style-popup .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+    background: var(--ms-hover);
+}
+.ss-drama-style-popup .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+    background: var(--ms-soft);
+    color: var(--ms-text);
+    font-weight: 500;
+}
+.ss-drama-style-popup .rc-virtual-list-holder {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ms-border-strong) transparent;
+    overscroll-behavior: contain;
+}
+.ss-drama-recommendation {
+    margin-bottom: var(--space-3);
+    color: var(--ms-muted);
+    font-size: var(--fs-ui);
+}
+@container script-center (max-width: 520px) {
+    .ss-drama-style-field {
+        flex-basis: 9rem;
+    }
+    .ss-empty .ss-drama-heading h2 {
+        font-size: var(--fs-body);
+    }
+}
+@media (max-width: 1024px) {
+    .ss-script-page:has(> .ss-center[data-drama]) {
+        height: auto;
+    }
+    .ss-script-page .ss-center[data-drama] {
+        min-height: 0;
+    }
+    .ss-center[data-drama] .ss-center-body {
+        flex: none;
+        min-height: 280px;
+        padding-block: var(--space-6);
+    }
+}
+@media (max-width: 560px) {
+    .app-user-workspace:has(.ss-center[data-drama]) .app-workspace-topbar {
+        --workspace-reference-topbar: auto;
+        flex-shrink: 0;
+        padding-block: var(--space-2);
+    }
+    .app-user-workspace:has(.ss-center[data-drama]) .app-workspace-topbar-actions {
+        min-width: 0;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+    .app-user-workspace:has(.ss-center[data-drama]) .app-workspace-topbar-actions > button {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ss-center[data-drama] .ss-examples button:hover,
+    .ss-drama-product,
+    .ss-drama-style-field {
+        transition: none;
+        animation: none;
+        transform: none;
+    }
+}

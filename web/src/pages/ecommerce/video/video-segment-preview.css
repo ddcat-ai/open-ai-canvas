@@ -1,0 +1,74 @@
+/* Segment selection and progress inside the existing video work card. */
+.ecv-segment-picker,
+.ecv-segment-options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+}
+
+.ecv-segment-picker {
+    padding-top: var(--space-2);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+}
+
+.ecv-segment-stage {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    text-align: center;
+    animation: ecv-segment-enter var(--motion-dur-base) var(--motion-ease-out) both;
+}
+
+.ecv-segment-stage strong {
+    color: var(--user-ink);
+    font-size: var(--fs-heading);
+    font-weight: 600;
+}
+
+.ecv-result .ecv-segment-options button.ecv-segment-step[data-complete="true"] {
+    --control-selected-fg: color-mix(in srgb, var(--status-success) 72%, var(--user-ink));
+    --control-selected-bg: color-mix(in srgb, var(--status-success) 17%, var(--user-surface));
+    --control-selected-border: var(--status-success);
+    --control-selected-hover-bg: var(--control-selected-bg);
+    color: var(--control-selected-fg);
+    background: var(--control-selected-bg);
+    border-color: transparent;
+}
+
+.ecv-result .ecv-segment-options button.ecv-segment-step[data-complete="true"]:hover,
+.ecv-result .ecv-segment-options button.ecv-segment-step[data-complete="true"][aria-pressed="true"] {
+    border-color: var(--status-success);
+}
+
+.ecv-segment-spin {
+    animation: ecv-segment-spin 1.25s linear infinite;
+}
+
+@keyframes ecv-segment-enter {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes ecv-segment-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ecv-segment-stage,
+    .ecv-segment-spin {
+        animation: none;
+    }
+}

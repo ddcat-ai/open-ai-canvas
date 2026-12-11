@@ -9,6 +9,7 @@ export const zhCN = {
         preciseProduct: { label: "精准商品", hint: "上传产品/商品图" },
         precisePerson: { label: "精准人物" },
         combination: { label: "组合替换", hint: "想一起换的都传上，至少一类" },
+        dance: { label: "跳舞复刻", hint: "上传跳舞角色的全身图", slot: "角色图" },
         voice: "参考音色",
     },
     notes: {
@@ -41,6 +42,7 @@ export const zhCN = {
     },
     features: {
         replace: { title: "模特 / 商品替换", description: "解析短视频链接并结合主体图生成同款。" },
+        dance: { description: "参考视频动作和音乐，生成主体角色跳舞视频。" },
     },
     sharePlatforms: "抖音 / 小红书 / 快手 / 视频号",
     studio: {
@@ -51,8 +53,19 @@ export const zhCN = {
         composerLabel: "商品视频创作面板",
     },
     results: {
+        segments: {
+            stitch: "自动衔接",
+            stitchWaiting: "所有片段完成后自动拼接",
+            number: "第 {{number}} 段",
+            ready: "可播放",
+            generating: "正在生成",
+            waiting: "等待生成",
+            composing: "正在拼接",
+            failed: "生成未完成",
+            final: "成片",
+        },
         kind: {
-            hot: "视频复刻",
+            hot: "爆款复刻",
             model: "模特替换",
             clothing: "服饰替换",
             face: "人脸替换",
@@ -66,6 +79,7 @@ export const zhCN = {
         today: "今天 {{time}}",
         untitled: "商品视频",
         referenceVideo: "参考视频",
+        play: "播放",
         failed: "处理失败",
         analysisFailed: "分析失败",
         videoGenerationFailed: "视频生成失败",

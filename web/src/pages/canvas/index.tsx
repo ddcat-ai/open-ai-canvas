@@ -1,7 +1,8 @@
-import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { workspaceTeamId } from "@/lib/workspace-routes";
+import { useCloudCanvasRoute } from "@/components/canvas/cloud-canvas-workspace";
 import { migrateCanvasNodeModel } from "@/lib/canvas/migrate-canvas-node-model";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal } from "antd";
 import { Select } from "@/components/ui/base/select";
@@ -42,6 +43,7 @@ export default function CanvasPage() {
     const { message } = App.useApp();
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const navigate = useNavigate();
+    const { isCommerce, libraryPath } = useCloudCanvasRoute();
     const [searchParams] = useSearchParams();
     const inputRef = useRef<HTMLInputElement>(null);
     const autoOpenRef = useRef(false);
@@ -110,9 +112,9 @@ export default function CanvasPage() {
             openingProjectIdRef.current = id;
             setOpeningProjectId(id);
             preloadProject();
-            window.requestAnimationFrame(() => navigate(workspacePath(`/canvas/${id}${forwardedQuery}`), { state: canvasDraftNavigationState(id) }));
+            window.requestAnimationFrame(() => navigate(`${libraryPath}/${encodeURIComponent(id)}${forwardedQuery}`, { state: canvasDraftNavigationState(id) }));
         },
-        [forwardedQuery, navigate, preloadProject],
+        [forwardedQuery, libraryPath, navigate, preloadProject],
     );
     const createAndEnter = () => {
         trackSiteTrafficAction("new_canvas");
@@ -451,11 +453,16 @@ export default function CanvasPage() {
         <WorkspacePage className="studio-collection-page">
             <div className="studio-band">
                 <PageHeader
-                    title="自由画布"
-                    description="把镜头、素材和想法留在同一张画布里。"
+                    title={isCommerce ? "电商云画布" : "自由画布"}
+                    description={isCommerce ? "当前账号的云画布，与创作模式共用。" : "把镜头、素材和想法留在同一张画布里。"}
                     meta={<span className="app-projects-header-meta">{totalProjects} 个</span>}
                     actions={
                         <div className="collection-header-actions">
+                            {isCommerce && (
+                                <Link to="/shop/canvas" className="self-center text-sm hover:underline">
+                                    返回电商画布首页
+                                </Link>
+                            )}
                             <Button type="primary" disabled={!hydrated} icon={<Plus />} onClick={createAndEnter}>
                                 新建画布
                             </Button>
@@ -609,7 +616,7 @@ export default function CanvasPage() {
                     onChange={setAssociationProjectId}
                 />
             </Modal>
-            <CanvasHistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} />
+            <CanvasHistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} onOpenProject={enterProject} />
             {deleteDialogOpen ? (
                 <Suspense fallback={null}>
                     <CanvasDeleteProjectsDialog />

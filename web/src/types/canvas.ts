@@ -38,6 +38,8 @@ export enum CanvasNodeType {
     ColorGrade = "colorgrade",
     MediaConversion = "media-conversion",
     BatchTable = "batch-table",
+    ProductDetail = "product-detail",
+    ProductReplica = "product-replica",
 }
 
 /** Runtime IDs contributed by plugins share the persisted node type field. */
@@ -288,6 +290,9 @@ export type CanvasDramaRef = {
 export type CanvasNodeMetadata = {
     /** 同款副本中由使用者自行提供媒体的输入槽。 */
     plazaReplacementInput?: boolean;
+    commerceWorkflow?: import("./commerce-workflow").CommerceWorkflow;
+    /** Native image reference assembly created by the commerce workflow. */
+    imageAssembly?: "vertical";
     /** Credential-free editable generation contract; submitted recipes live with tasks. */
     generationSpec?: GenerationSpec;
     dramaRef?: CanvasDramaRef;
@@ -296,6 +301,7 @@ export type CanvasNodeMetadata = {
     /** Namespaced extension ownership for nodes contributed by a unified plugin. */
     pluginId?: string;
     pluginNodeId?: string;
+    canvasNodeId?: string;
     pluginData?: Record<string, unknown>;
     importSource?:
         | {

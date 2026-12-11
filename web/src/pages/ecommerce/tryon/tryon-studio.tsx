@@ -3,7 +3,8 @@ import { useState, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 
-import "./tryon-chrome.css";
+import "../video/ecommerce-video.css";
+import "../video/video-chrome.css";
 import "./tryon.css";
 import { TryOnComposerSections, TryOnFooter } from "./tryon-composer";
 import { TryOnEntryBlock } from "./tryon-entry";

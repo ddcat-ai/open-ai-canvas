@@ -108,19 +108,7 @@ export function ShopDropdown({
     };
     return (
         <div ref={root} className={`sp-dd ${className || ""}`} data-placement={placement} data-align={align}>
-            <button
-                ref={triggerButton}
-                type="button"
-                className="sp-chip"
-                data-tone={tone}
-                data-open={open || undefined}
-                title={title}
-                aria-label={ariaLabel}
-                disabled={disabled}
-                aria-expanded={open}
-                aria-controls={open ? panelId : undefined}
-                onClick={() => setOpen((value) => !value)}
-            >
+            <button ref={triggerButton} type="button" className="sp-chip" data-tone={tone} data-open={open || undefined} title={title} aria-label={ariaLabel} disabled={disabled} aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen((value) => !value)}>
                 {icon}
                 <span className="sp-chip-label">{label}</span>
                 <ChevronDown className="sp-chip-caret size-3.5" strokeWidth={2} />

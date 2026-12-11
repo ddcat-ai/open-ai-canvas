@@ -24,10 +24,7 @@ export function DetailJoinPreview({ above, below }: { above: string; below: stri
         paint();
         a.addEventListener("load", paint);
         b.addEventListener("load", paint);
-        return () => {
-            a.removeEventListener("load", paint);
-            b.removeEventListener("load", paint);
-        };
+        return () => { a.removeEventListener("load", paint); b.removeEventListener("load", paint); };
     }, [above, below]);
     return <canvas className="sdwb-join" aria-hidden="true" hidden ref={ref} />;
 }

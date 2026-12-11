@@ -7,7 +7,6 @@ import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { exportEcommerceLongImage, startEcommerceDownload, type EcommerceExportItem } from "@/pages/ecommerce/export";
 import { readStreamedScreens } from "@/pages/ecommerce/stream-plan";
-import { resourceIdFromMediaUrl } from "@/pages/workbench/workbench-batches";
 import { outputResourceId } from "@/pages/ecommerce/tryon/tryon-runtime";
 import {
     confirmEcommerceExecution,
@@ -37,8 +36,10 @@ import { COMMERCE_THINKING_STEPS, ShopCreating, ShopThinking } from "./shop-thin
 import { copyText, DetailRegenerateModal } from "./shop-image-viewer";
 import { ShopDetailWorkbench, type DetailWorkbenchImage } from "./shop-detail-workbench";
 import { useEffectiveConfig } from "@/stores/use-config-store";
+import { useCommerceDisplayConfig } from "@/pages/ecommerce/admin-models";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { findDetailPlanImage, regenerateDetailImage } from "./detail-regenerate";
+import { DetailPreviewImage, DetailResultContent } from "./detail-preview-image";
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 const DETAIL_THINKING_STEPS = COMMERCE_THINKING_STEPS.map((step, index) => (index === 2 ? { label: "整理版式", detail: "根据参考素材安排商品、文案和留白" } : step));
@@ -86,8 +87,6 @@ function IconButton({ title, onClick, disabled, children, tone }: { title: strin
  * 详情图右栏：只展示生成出来的图片（按项目分组，新的在前），历史项目在「历史项目」弹窗里。
  * 顶部：导出全部、拼成长图、布局；图片悬浮右上角：重新生成、下载、删除。
  */
-const isReferenceProject = (project: EcommerceProject) => projectDraft(project).typeOptions?.detailCreationMode === "reference";
-
 export function ShopDetailWorks({
     projects,
     pending = [],
@@ -114,7 +113,7 @@ export function ShopDetailWorks({
     const { message, modal } = App.useApp();
     const reduced = useReducedMotion();
     const baseConfig = useEffectiveConfig();
-    const config = baseConfig;
+    const config = useCommerceDisplayConfig(baseConfig);
     const [workbench, setWorkbench] = useState<{ images: DetailWorkbenchImage[]; initialKey: string } | null>(null);
     const [regenTarget, setRegenTarget] = useState<DetailImage | null>(null);
     const scope = useShopScope();
@@ -139,13 +138,11 @@ export function ShopDetailWorks({
     // 策划结束后重新拉一次项目，拿到存进方案里的整套图片。
     const [fresh, setFresh] = useState<Record<string, EcommerceProject>>({});
     useEffect(() => {
-        const visible = Object.values(fresh)
-            .filter(isReferenceProject)
-            .filter((project) => projects?.some((item) => item.id === project.id));
+        const visible = Object.values(fresh).filter((project) => projects?.some((item) => item.id === project.id));
         if (getActiveUserScope() === cacheScope && visible.length) detailProjectCache.remember(cacheScope, visible);
     }, [fresh, projects, cacheScope]);
     const merged = useMemo(() => (projects || []).map((project) => (fresh[project.id] && fresh[project.id].revision >= project.revision ? fresh[project.id] : project)), [projects, fresh]);
-    const ordered = useMemo(() => merged.filter(isReferenceProject).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [merged]);
+    const ordered = useMemo(() => [...merged].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [merged]);
     // Restore server-owned runs and their task receipts on every shop page mount.
     const executions = ordered.flatMap((project) => {
         const run = projectDraft(project).execution;
@@ -182,9 +179,7 @@ export function ShopDetailWorks({
         executionActions.current.add(key);
         setActionPending((current) => ({ ...current, [key]: true }));
         try {
-            const latest = await getEcommerceProject(project.id);
-            if (getActiveUserScope() !== cacheScope || !isReferenceProject(latest) || latest.revision !== project.revision) throw new Error("项目已更新，请重新打开作品");
-            if (taskId && !projectPlan(latest)?.images.some((image) => image.taskId === taskId && projectDraft(latest).execution)) {
+            if (taskId && !projectPlan(project)?.images.some((image) => image.taskId === taskId && projectDraft(project).execution)) {
                 const source = await findDetailPlanImage(project.id, taskId);
                 if (!source) throw new Error("找不到这张图的策划，请从原项目重新生成");
                 const saved = await regenerateDetailImage(config, source, source.image);
@@ -274,13 +269,33 @@ export function ShopDetailWorks({
     const idsKey = taskIds.join("|");
     useEffect(() => {
         if (!taskIds.length) return;
-        return subscribeGenerationTasks(taskIds, (task) => {
+        const updates = new Map<string, GenerationTask>();
+        let frame = 0;
+        const unsubscribe = subscribeGenerationTasks(taskIds, (task) => {
             if (getActiveUserScope() !== cacheScope) return;
-            setTasks((current) => {
-                const previous = current[task.id];
-                return previous && (previous.updatedAt > task.updatedAt || (previous.status === task.status && previous.updatedAt === task.updatedAt)) ? current : { ...current, [task.id]: task };
+            const pending = updates.get(task.id);
+            if (!pending || pending.updatedAt <= task.updatedAt) updates.set(task.id, task);
+            if (frame) return;
+            // History restoration can return hundreds of task receipts together.
+            // Commit once per frame instead of rebuilding every card per receipt.
+            frame = window.requestAnimationFrame(() => {
+                frame = 0;
+                const batch = [...updates.values()];
+                updates.clear();
+                if (getActiveUserScope() !== cacheScope) return;
+                setTasks((current) => {
+                    const changed = batch.filter((next) => {
+                        const previous = current[next.id];
+                        return !previous || (previous.updatedAt <= next.updatedAt && (previous.status !== next.status || previous.updatedAt !== next.updatedAt));
+                    });
+                    return changed.length ? { ...current, ...Object.fromEntries(changed.map((next) => [next.id, next])) } : current;
+                });
             });
         });
+        return () => {
+            unsubscribe();
+            window.cancelAnimationFrame(frame);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [idsKey, cacheScope]);
 
@@ -292,7 +307,7 @@ export function ShopDetailWorks({
                 const task = tasks[slot.taskId];
                 if (!task) return [{ ...slot, key, status: "loading", resourceId: "" }];
                 if (task.status === "succeeded") {
-                    const resourceId = outputResourceId(task) || resourceIdFromMediaUrl(task.previewUrl);
+                    const resourceId = outputResourceId(task);
                     return resourceId ? [{ ...slot, key, status: "done", resourceId }] : [];
                 }
                 if (task.status === "failed" || task.status === "cancelled") return [{ ...slot, key, status: "failed", resourceId: "", error: task.error || (task.status === "cancelled" ? "任务已取消" : "生成失败") }];
@@ -350,7 +365,7 @@ export function ShopDetailWorks({
         }
         setExporting(true);
         try {
-            await exportEcommerceLongImage(latest?.project.name || "详情图", exportItems(items), true);
+            await exportEcommerceLongImage(latest?.project.name || "详情图", exportItems(items));
         } catch (cause) {
             message.error(cause instanceof Error ? cause.message : "拼长图失败");
         } finally {
@@ -394,8 +409,7 @@ export function ShopDetailWorks({
      * 任何一步失败就停下并提示，已完成的步骤不回滚（再点一次删除会继续完成剩下的）。
      */
     const destroy = async (image: DetailImage) => {
-        const project = await getEcommerceProject(image.project.id);
-        if (getActiveUserScope() !== scope || !isReferenceProject(project) || project.revision !== image.project.revision) throw new Error("项目已更新，请重新打开作品");
+        const project = image.project;
         const plan = projectPlan(project);
         if (plan?.images.some((entry) => entry.taskId === image.taskId)) {
             const images = plan.images.filter((entry) => entry.taskId !== image.taskId);
@@ -468,7 +482,6 @@ export function ShopDetailWorks({
                         if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
                     });
                     if (latest) {
-                        if (!isReferenceProject(latest)) throw new Error("此项目不属于参考创作");
                         const draft = projectDraft(latest);
                         const planningId = draft.execution?.planningTaskId || draft.planningTaskId || draft.directionsTaskId;
                         const [active, planningTask] = await Promise.all([
@@ -656,8 +669,8 @@ export function ShopDetailWorks({
                                                 transition={{ delay: Math.min(index, 12) * 0.025, duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                                             >
                                                 {image.status === "done" ? (
-                                                    <>
-                                                        <img className="sdw-thumb" src={resourceVariantUrl(image.resourceId, "thumbnail")} alt={image.plan?.theme || ""} loading="lazy" draggable={false} />
+                                                    <DetailResultContent>
+                                                        <DetailPreviewImage key={image.resourceId} className="sdw-thumb" resourceId={image.resourceId} alt={image.plan?.theme || ""} draggable={false} />
                                                         <button type="button" className="sdw-zoom-hit" aria-label="放大查看" onClick={() => openViewer(image)} />
                                                         <span className="sdw-actions">
                                                             <IconButton title="放大查看" onClick={() => openViewer(image)}>
@@ -682,7 +695,7 @@ export function ShopDetailWorks({
                                                             </IconButton>
                                                         </span>
                                                         {image.plan?.theme ? <span className="sdw-caption">{image.plan.theme}</span> : null}
-                                                    </>
+                                                    </DetailResultContent>
                                                 ) : image.status === "failed" ? (
                                                     <div className="sdw-error" role="alert">
                                                         <CircleAlert aria-hidden />

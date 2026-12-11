@@ -1,5 +1,7 @@
 import { translate } from "@/i18n";
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { CloudCanvasWorkspaceContext, COMMERCE_NODE_CREATION_HINT } from "@/components/canvas/cloud-canvas-workspace";
+import { canCreateNodeInWorkspace } from "@/lib/canvas/node-registry";
 import { App } from "antd";
 import copyToClipboard from "copy-to-clipboard";
 import { nanoid } from "nanoid";
@@ -65,6 +67,7 @@ export function useCanvasNodeOperations({
     onNodesDeleted,
 }: UseCanvasNodeOperationsOptions) {
     const { message } = App.useApp();
+    const { commerceNodesEnabled } = useContext(CloudCanvasWorkspaceContext);
     const effectiveConfig = useEffectiveConfig();
     const tldrawLicenseKey = useUserStore((state) => state.drawingEngine.tldrawLicenseKey);
     const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
@@ -150,6 +153,10 @@ export function useCanvasNodeOperations({
 
     const createNode = useCallback(
         (type: CanvasNodeTypeId, position?: Position, workflowProvider?: "runninghub") => {
+            if (!canCreateNodeInWorkspace(type, commerceNodesEnabled)) {
+                message.warning(COMMERCE_NODE_CREATION_HINT);
+                return;
+            }
             if (type === "depth-capture") {
                 const selection = selectedNodeIdsRef.current;
                 const source = selection.size === 1 ? nodesRef.current.find((item) => selection.has(item.id) && item.type === CanvasNodeType.Video) : undefined;
@@ -182,6 +189,8 @@ export function useCanvasNodeOperations({
                 node.type !== CanvasNodeType.Text &&
                 node.type !== CanvasNodeType.Script &&
                 node.type !== CanvasNodeType.BatchTable &&
+                node.type !== CanvasNodeType.ProductDetail &&
+                node.type !== CanvasNodeType.ProductReplica &&
                 node.type !== CanvasNodeType.Audio &&
                 node.type !== CanvasNodeType.Frame &&
                 node.type !== CanvasNodeType.Drawing &&
@@ -191,6 +200,7 @@ export function useCanvasNodeOperations({
         },
         [
             addDepthCapture,
+            commerceNodesEnabled,
             commitNodes,
             defaultDrawingEngine,
             effectiveConfig.runningHub.enabled,
@@ -458,6 +468,10 @@ export function useCanvasNodeOperations({
             return copy.node.id;
         }
         const sources = isFrameNode(source) ? [source, ...getFrameChildren(source.id, nodesRef.current)] : copyImageLayerSources(source, nodesRef.current);
+        if (sources.some((node) => !canCreateNodeInWorkspace(node.type, commerceNodesEnabled))) {
+            message.warning(COMMERCE_NODE_CREATION_HINT);
+            return;
+        }
         const idMap = new Map(sources.map((node, index) => [node.id, `${node.type}-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`]));
         const independentVideoVariant = duplicateMode === "variant" && source.type === CanvasNodeType.Video;
         const sourceParent = source.parentId ? nodesRef.current.find((node) => node.id === source.parentId) : undefined;
@@ -514,7 +528,7 @@ export function useCanvasNodeOperations({
         });
         if (source.type === CanvasNodeType.Script) setDialogNodeId(null);
         else if (!isFrameNode(source) && source.type !== CanvasNodeType.Drawing) setDialogNodeId(id);
-    }, [cloneDrawingForNode, commitConnections, commitNodes, connectionsRef, nodesRef, selectNodes, setDialogNodeId]);
+    }, [cloneDrawingForNode, commerceNodesEnabled, commitConnections, commitNodes, connectionsRef, message, nodesRef, selectNodes, setDialogNodeId]);
 
     const setPrimaryVersion = useCallback((nodeId: string) => {
         const target = nodesRef.current.find((node) => node.id === nodeId);
@@ -622,6 +636,10 @@ export function useCanvasNodeOperations({
     const pasteCopiedNodes = useCallback((position?: Position) => {
         const clipboard = clipboardRef.current;
         if (!clipboard?.nodes.length) return false;
+        if (clipboard.nodes.some((node) => !canCreateNodeInWorkspace(node.type, commerceNodesEnabled))) {
+            message.warning(COMMERCE_NODE_CREATION_HINT);
+            return true;
+        }
         const center = position || getCanvasCenter();
         const bounds = clipboard.nodes.reduce((current, node) => ({
             left: Math.min(current.left, node.position.x),
@@ -681,7 +699,7 @@ export function useCanvasNodeOperations({
         const primaryNode = nextNodes.find((node) => !node.parentId);
         setDialogNodeId(primaryNode && !isFrameNode(primaryNode) && primaryNode.type !== CanvasNodeType.Drawing && primaryNode.type !== CanvasNodeType.Script ? primaryNode.id : null);
         return true;
-    }, [cloneDrawingForNode, commitConnections, commitNodes, connectionsRef, getCanvasCenter, nodesRef, selectNodes, setContextMenu, setDialogNodeId]);
+    }, [cloneDrawingForNode, commerceNodesEnabled, commitConnections, commitNodes, connectionsRef, getCanvasCenter, message, nodesRef, selectNodes, setContextMenu, setDialogNodeId]);
 
     const restoreCopiedNodesFromText = useCallback((value: string) => {
         const isMarker = value.startsWith(CANVAS_NODES_CLIPBOARD_PREFIX);

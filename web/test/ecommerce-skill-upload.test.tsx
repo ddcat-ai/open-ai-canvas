@@ -28,7 +28,6 @@ const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { App, message, modal, notification } = await import("antd");
 const skills = await import("../src/services/api/skills");
-const commerceSkills = await import("../src/services/api/commerce-skills");
 const curation = await import("../src/components/skills/skill-curation-browser");
 const { setActiveUserScope } = await import("../src/lib/user-scope");
 const { EcommerceSkillPicker } = await import("../src/pages/ecommerce/skill-picker");
@@ -86,7 +85,6 @@ beforeEach(() => {
     library = [{ skillId: "existing-skill", skillName: "已有策划方法", description: "已有说明", isAdded: true, isPrivate: true } as Skill];
     spyOn(curation, "useSkillCuration").mockReturnValue({ curation: null, error: "", retry: () => {} });
     spyOn(skills, "listAddedSkills").mockImplementation(async () => ({ skills: library }));
-    spyOn(commerceSkills, "listCommerceSkillOptions").mockResolvedValue({ skills: [{ skillId: "existing-skill", skillName: "已有策划方法", versionId: "v1", contentHash: "hash" }] });
     spyOn(skills, "listSkills").mockResolvedValue({ skills: [], totalCount: 0, hasMore: false, nextOffset: 0, page: 1, pageSize: 30, categories: [] });
     spyOn(skills, "installSkillUpload").mockImplementation(async (input) => {
         uploads.push(input);

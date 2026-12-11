@@ -23,9 +23,17 @@ const { createRoot } = await import("react-dom/client");
 const { App } = await import("antd");
 const { useCanvasConnectionController } = await import("../../src/pages/canvas/use-canvas-connection-controller");
 const { useCanvasNodeOperations } = await import("../../src/pages/canvas/use-canvas-node-operations");
+const { CloudCanvasWorkspaceContext, useCloudCanvasRoute, SHOP_CLOUD_CANVAS_PATH } = await import("../../src/components/canvas/cloud-canvas-workspace");
+const { MemoryRouter } = await import("react-router");
+const { defaultFeatureAvailability, useUserStore } = await import("../../src/stores/use-user-store");
+const { useCanvasCreateCommands } = await import("../../src/components/canvas/use-canvas-create-commands");
+const { CanvasCreateMenu } = await import("../../src/components/canvas/canvas-create-menu");
+const { CanvasConnectionCreateMenu } = await import("../../src/components/canvas/canvas-workspace-overlays");
+const { useCanvasGenerationBatches } = await import("../../src/pages/canvas/use-canvas-generation-batches");
+const { apiClient } = await import("../../src/services/api/request");
 const { getAddNodeMenuCommands } = await import("../../src/lib/canvas/tool-registry");
 const { CanvasConnectionDrafts } = await import("../../src/components/canvas/canvas-connection-drafts");
-const { defaultConfig } = await import("../../src/stores/use-config-store");
+const { defaultConfig, useConfigStore } = await import("../../src/stores/use-config-store");
 const { canvasThemes } = await import("../../src/lib/canvas-theme");
 const { CanvasNodeType } = await import("../../src/types/canvas");
 const { CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT } = await import("../../src/lib/canvas/canvas-live-viewport");
@@ -45,13 +53,14 @@ const nodes: CanvasNodeData[] = [
     { id: "back", title: "后景", type: CanvasNodeType.Text, position: { x: 300, y: 0 }, width: 200, height: 200 },
 ];
 
-async function mount(initialNodes = nodes, selected: string[] = []) {
+async function mount(initialNodes = nodes, selected: string[] = [], workspacePath?: string) {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     let controller!: ReturnType<typeof useCanvasConnectionController>;
     let createNode!: ReturnType<typeof useCanvasNodeOperations>["createNode"];
     let addDepthCapture!: ReturnType<typeof useCanvasNodeOperations>["addDepthCapture"];
+    let operations!: ReturnType<typeof useCanvasNodeOperations>;
     let edges: CanvasConnection[] = [];
     let canvasNodes = initialNodes;
     const fittedSelections: string[][] = [];
@@ -70,7 +79,7 @@ async function mount(initialNodes = nodes, selected: string[] = []) {
         const containerRef = useRef<HTMLDivElement>(null);
         const selectedNodeIdsRef = useRef(new Set(selected));
         edges = connections;
-        ({ createNode, addDepthCapture } = useCanvasNodeOperations({
+        operations = useCanvasNodeOperations({
             projectId: "test",
             defaultDrawingEngine: "excalidraw",
             nodesRef,
@@ -87,7 +96,8 @@ async function mount(initialNodes = nodes, selected: string[] = []) {
             setContextMenu: noop,
             setDialogNodeId: noop,
             onNodesDeleted: noop,
-        }));
+        });
+        ({ createNode, addDepthCapture } = operations);
         controller = useCanvasConnectionController({
             projectId: "test",
             config: defaultConfig,
@@ -105,10 +115,48 @@ async function mount(initialNodes = nodes, selected: string[] = []) {
             setDialogNodeId: noop,
             setDrawingNodeId: noop,
         });
+        const commands = useCanvasCreateCommands({
+            workspaceMode: "professional",
+            isProjectLinked: false,
+            handlers: {
+                onAddText: noop,
+                onAddImage: noop,
+                onAddVideo: noop,
+                onAddAudio: noop,
+                onAddScript: noop,
+                onAddFrame: noop,
+                onAddFolder: noop,
+                onAddDrawing: noop,
+                onAddWorkflow: noop,
+                onAddExtensionNode: createNode,
+                onChooseStyle: noop,
+                onOpenPrevis: noop,
+                onUpload: noop,
+                onOpenMyAssets: noop,
+                onOpenProjectCharacters: noop,
+            },
+        });
         return (
             <div ref={containerRef}>
                 <button onPointerDown={(event) => controller.handleConnectStart(event, "source", "source")}>start</button>
                 <button onPointerDown={(event) => controller.startBatchConnection(event, ["source"])}>batch</button>
+                {workspacePath && (
+                    <>
+                        <section data-add-menu>
+                            <CanvasCreateMenu commands={commands} />
+                        </section>
+                        <CanvasConnectionCreateMenu
+                            pending={{ position: { x: 20, y: 20 }, connection: { nodeId: "source", handleType: "source" } }}
+                            viewport={viewportRef.current}
+                            viewportSize={{ width: 1200, height: 800 }}
+                            containerRef={containerRef}
+                            canCreateDrawing
+                            getDisabledReason={() => ""}
+                            onClose={noop}
+                            onCreate={(type) => void controller.createConnectedNode(type, { position: { x: 20, y: 20 }, connection: { nodeId: "source", handleType: "source" } })}
+                        />
+                    </>
+                )}
                 {items.map((node) => (
                     <div key={node.id} className="node-element" data-node-id={node.id}>
                         <span>{node.title}</span>
@@ -127,10 +175,24 @@ async function mount(initialNodes = nodes, selected: string[] = []) {
             </div>
         );
     }
+    function RoutedHarness() {
+        const workspace = useCloudCanvasRoute();
+        return (
+            <CloudCanvasWorkspaceContext value={workspace}>
+                <Harness />
+            </CloudCanvasWorkspaceContext>
+        );
+    }
     await act(async () =>
         root.render(
             <App>
-                <Harness />
+                {workspacePath ? (
+                    <MemoryRouter initialEntries={[workspacePath]}>
+                        <RoutedHarness />
+                    </MemoryRouter>
+                ) : (
+                    <Harness />
+                )}
             </App>,
         ),
     );
@@ -139,6 +201,7 @@ async function mount(initialNodes = nodes, selected: string[] = []) {
         host,
         controller: () => controller,
         createNode: (...args: Parameters<typeof createNode>) => createNode(...args),
+        operations: () => operations,
         addDepthCapture: (video: CanvasNodeData) => addDepthCapture(video),
         nodes: () => canvasNodes,
         fittedSelections,
@@ -162,6 +225,148 @@ async function mount(initialNodes = nodes, selected: string[] = []) {
         },
     };
 }
+
+test("电商节点仅在已授权的电商云画布可见、可新建；普通画布保留原菜单和已有节点", async () => {
+    const previousSession = useUserStore.getState();
+    const user = { id: "shop-canvas-user", username: "shop", displayName: "shop", role: "user" as const, status: "active" as const };
+    const types = [CanvasNodeType.ProductDetail, CanvasNodeType.ProductReplica] as const;
+    const captions = types.map((type) => getAddNodeMenuCommands().find((command) => command.id === type)!.label);
+    const originalToolbarIds = ["text", "drawing", "script", "frame", "folder", "image", "project-character", "video", "media-conversion", "batch-table", "depth-capture", "previs", "audio"];
+    const toolbarLabels = originalToolbarIds.map((id) => getAddNodeMenuCommands().find((command) => command.id === id)!.label);
+    const originalConnections = ["文本生成", "分镜脚本", "批量创作表", "图片生成", "生成配置", "绘图", "视频生成", "音频参考", "转换", getAddNodeMenuCommands().find((command) => command.id === "depth-capture")!.label];
+    const existing = { ...nodes[0], id: "legacy-commerce", type: types[0] };
+    try {
+        for (const [url, authenticated, enabled, allowed] of [
+            ["/canvas/test?workspace=commerce", true, true, false],
+            ["/teams/shop/canvas/test", true, true, false],
+            ["/shop/canvas/local", true, true, false],
+            [`${SHOP_CLOUD_CANVAS_PATH}/test`, true, false, false],
+            [`${SHOP_CLOUD_CANVAS_PATH}/test`, false, true, false],
+            [`${SHOP_CLOUD_CANVAS_PATH}/test`, true, true, true],
+        ] as const) {
+            useUserStore.setState({ hydrated: true, user: authenticated ? user : null, features: { ...defaultFeatureAvailability, ecommerceEnabled: enabled } });
+            const h = await mount([nodes[0], existing], [], url);
+            try {
+                const toolbar = [...h.host.querySelectorAll<HTMLButtonElement>("[data-add-menu] [role=group]:first-of-type button")];
+                const labels = toolbar.map((button) => button.querySelectorAll("span")[1].textContent);
+                expect(labels).toEqual(allowed ? [...toolbarLabels.slice(0, 6), ...captions, ...toolbarLabels.slice(6)] : toolbarLabels);
+                const options = [...h.host.querySelectorAll<HTMLButtonElement>("[data-create-option]")];
+                expect(options.map((button) => button.dataset.createOption)).toEqual(allowed ? [...originalConnections.slice(0, 3), ...captions, ...originalConnections.slice(3)] : originalConnections);
+                expect(options.every((button) => button.getAttribute("aria-description")?.trim())).toBe(true);
+                if (allowed) {
+                    await act(async () => toolbar.find((button) => button.title === captions[0])!.click());
+                    await act(async () => options.find((button) => button.dataset.createOption === captions[1])!.click());
+                    expect(
+                        h
+                            .nodes()
+                            .slice(2)
+                            .map((node) => node.type),
+                    ).toEqual(types);
+                    expect(h.edges()).toMatchObject([{ fromNodeId: nodes[0].id, toNodeId: h.nodes()[3].id }]);
+                    expect(h.nodes()[3].metadata?.commerceWorkflow?.followTemplate).toBe(true);
+                } else {
+                    await act(async () => {
+                        h.createNode(types[0]);
+                        await h.controller().createConnectedNode(types[1], { position: { x: 0, y: 0 }, connection: { nodeId: nodes[0].id, handleType: "source" } });
+                        h.operations().duplicateNode(existing.id);
+                        h.operations().restoreCopiedNodesFromText(`open-ai-canvas-nodes-json:${JSON.stringify({ nodes: [existing], connections: [] })}`);
+                        h.operations().pasteCopiedNodes();
+                    });
+                    expect(h.nodes()).toEqual([nodes[0], existing]);
+                    expect(h.edges()).toEqual([]);
+                }
+            } finally {
+                await h.dispose();
+            }
+        }
+    } finally {
+        useUserStore.setState(previousSession);
+    }
+});
+
+test("旧电商批次只在授权编辑器继续；等候名额时离开或关闭开关不提交", async () => {
+    const adapter = apiClient.defaults.adapter;
+    const originalConfig = useConfigStore.getState();
+    useConfigStore.setState({ isAiConfigReady: () => true });
+    const source: CanvasNodeData = {
+        ...nodes[0],
+        type: CanvasNodeType.ProductDetail,
+        metadata: {
+            generationBatches: [
+                {
+                    id: "batch",
+                    projectId: "test",
+                    sourceNodeId: nodes[0].id,
+                    mode: "batch_image",
+                    status: "queued",
+                    createdAt: "",
+                    updatedAt: "",
+                    items: [{ id: "row", rowId: "screen", nodeId: "image", status: "waiting", retryCount: 0 }],
+                },
+            ],
+        },
+    };
+    const image = { ...nodes[0], type: CanvasNodeType.Image, id: "image", metadata: { prompt: "first screen" } };
+    try {
+        for (const mode of ["creative", "leave", "revoke", "authorized"]) {
+            const host = document.createElement("div");
+            document.body.append(host);
+            const root = createRoot(host);
+            const quota = Promise.withResolvers<void>();
+            let unmounted = false;
+            let requests = 0;
+            let submissions = 0;
+            apiClient.defaults.adapter = async (config) => {
+                expect(config.url).toBe("/tasks");
+                requests++;
+                await quota.promise;
+                return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: [], msg: "ok" } };
+            };
+            const nodesRef = { current: [source, image] };
+            function Queue() {
+                useCanvasGenerationBatches({
+                    projectId: "test",
+                    projectLoaded: true,
+                    nodes: nodesRef.current,
+                    nodesRef,
+                    connectionsRef: { current: [] },
+                    assets: [],
+                    setNodes: noop,
+                    handleGenerateNode: async () => {
+                        submissions++;
+                    },
+                });
+                return null;
+            }
+            const renderQueue = (enabled: boolean) =>
+                root.render(
+                    <App>
+                        <CloudCanvasWorkspaceContext value={{ isCommerce: true, commerceNodesEnabled: enabled, libraryPath: SHOP_CLOUD_CANVAS_PATH }}>
+                            <Queue />
+                        </CloudCanvasWorkspaceContext>
+                    </App>,
+                );
+            try {
+                await act(async () => renderQueue(mode !== "creative"));
+                expect(requests).toBe(mode === "creative" ? 0 : 1);
+                if (mode === "leave") {
+                    await act(async () => root.unmount());
+                    unmounted = true;
+                }
+                if (mode === "revoke") await act(async () => renderQueue(false));
+                await act(async () => quota.resolve());
+                expect(submissions).toBe(mode === "authorized" ? 1 : 0);
+            } finally {
+                quota.resolve();
+                if (!unmounted) await act(async () => root.unmount());
+                host.remove();
+            }
+        }
+    } finally {
+        apiClient.defaults.adapter = adapter;
+        useConfigStore.setState(originalConfig);
+    }
+});
 
 for (const batch of [false, true]) {
     test(`${batch ? "批量" : "普通"}连接只在释放时提交到可见前景节点`, async () => {

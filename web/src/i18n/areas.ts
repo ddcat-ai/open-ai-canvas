@@ -11,6 +11,10 @@ import { catalog as drama } from "./messages/areas/drama";
 import { catalog as ecommerce } from "./messages/areas/ecommerce";
 import { catalog as ecommerceVideo } from "./messages/areas/ecommerceVideo";
 
+import { catalog as ecommerceData } from "./messages/areas/ecommerceData";
+import { catalog as ecommerceFlow } from "./messages/areas/ecommerceFlow";
+import { catalog as ecommercePanels } from "./messages/areas/ecommercePanels";
+
 export const AREA_CATALOGS = {
     create,
     library,
@@ -22,4 +26,7 @@ export const AREA_CATALOGS = {
     drama,
     ecommerce,
     ecommerceVideo,
+    ecommerceData,
+    ecommerceFlow,
+    ecommercePanels,
 };

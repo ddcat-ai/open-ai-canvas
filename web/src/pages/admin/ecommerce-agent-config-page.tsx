@@ -1,7 +1,7 @@
 import { Button } from "antd";
 import { ArrowUpRight, Clapperboard, Image as ImageIcon, Layers3, ListChecks, RefreshCw, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { getAdminFeatureAvailability } from "@/services/api/auth";
 import { getCommerceAgentSetting, type CommerceAgentSetting } from "@/services/api/ecommerce-knowledge";
 import type { FeatureAvailability } from "@/stores/use-user-store";
@@ -17,10 +17,12 @@ const hasModel = (ref?: { logicalModelId?: string; channelModelId?: string }) =>
 
 /**
  * 电商 Agent 上线配置：先看「还差什么」，再在同一页补齐阶段模型。
- * 功能开关仍只在「功能开放」修改，这里汇总电商用得到的几项并给出去处。
+ * 功能开关在「功能开放」修改（电商创作与批量换装在电商 Agent → 功能开放），这里汇总电商用得到的几项并给出去处。
  */
 export default function EcommerceAgentConfigPage() {
     const navigate = useNavigate();
+    const { pathname } = useLocation();
+    const adminBase = pathname.startsWith("/admin/ecommerce-suite") ? "/admin/ecommerce-suite" : "/admin";
     const [features, setFeatures] = useState<FeatureAvailability | null>(null);
     const [agentSetting, setAgentSetting] = useState<CommerceAgentSetting | null>(null);
     const [loadError, setLoadError] = useState("");
@@ -41,7 +43,8 @@ export default function EcommerceAgentConfigPage() {
     useEffect(() => {
         void load();
     }, [load]);
-    const openFeatures = () => navigate("/admin/settings/features");
+    const openFeatures = () => navigate(pathname.startsWith("/admin/ecommerce-suite") ? `${adminBase}/platform-features` : "/admin/settings/features");
+    const openEcommerceFeatures = () => navigate(pathname.startsWith("/admin/ecommerce-suite") ? `${adminBase}/agent/features` : "/admin/ecommerce/features");
     const openStageModels = () => document.getElementById(stageModelsAnchor)?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     // 运行时实际生效的模型：识别阶段缺省时沿用策划模型。
     const planningReady = hasModel(agentSetting ?? undefined);
@@ -55,7 +58,7 @@ export default function EcommerceAgentConfigPage() {
                   icon: <ShoppingBag className="size-4" aria-hidden="true" />,
                   ready: features.ecommerceEnabled,
                   required: true,
-                  action: { label: "去功能开放", run: openFeatures },
+                  action: { label: "去功能开放", run: openEcommerceFeatures },
               },
               {
                   key: "image",

@@ -1,5 +1,6 @@
 import type { EcommerceDraft } from "@/services/api/ecommerce";
 import { marketingPlanSlots } from "./marketing-materials";
+import { commercePromotionalPurpose } from "./platform-knowledge";
 
 export type ProductField = "claims" | "scene" | "audience" | "colors" | "materials" | "specifications" | "dimensions" | "packaging" | "brand" | "pricePosition" | "lockedDetails";
 type TypeConfig = { brief: string; fields: ProductField[]; required?: ProductField[]; defaultCount: number; noText?: boolean };
@@ -111,6 +112,7 @@ export const creationOptions: Record<string, CreationOption[]> = {
 };
 export function selectedCreationRequirements(draft: EcommerceDraft) {
     const requirements = Object.fromEntries((creationOptions[draft.imageType] || []).filter((item) => draft.typeOptions?.[item.key]?.trim()).map((item) => [item.label, draft.typeOptions![item.key].trim()]));
+    if (draft.typeOptions?.purpose === commercePromotionalPurpose) requirements["投放用途"] = commercePromotionalPurpose;
     if (draft.imageType === "marketing")
         requirements["物料配置"] = marketingPlanSlots(draft)
             .map((item, index) => `${index + 1}. ${item.category} / ${item.name} / ${item.ratio}`)
@@ -128,6 +130,7 @@ export function typeValidation(draft: EcommerceDraft): string | null {
     if (missing) return `${fieldLabel[missing]}是当前创作类型的真实资料，请填写后再策划`;
     const specific = creationOptions[draft.imageType] || [];
     for (const [key, value] of Object.entries(draft.typeOptions || {})) {
+        if (key === "purpose" && value === commercePromotionalPurpose && ["single", "set", "detail"].includes(draft.imageType)) continue;
         const option = specific.find((item) => item.key === key);
         if ((!option && !(draft.imageType === "marketing" && key === "materialPlan")) || (option?.choices && value && !option.choices.includes(value))) return "创作类型专属参数无效，请重新选择";
     }

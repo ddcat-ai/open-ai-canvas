@@ -11,6 +11,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         preciseProduct: { label: "Precise product", hint: "Upload product images" },
         precisePerson: { label: "Precise person" },
         combination: { label: "Combined", hint: "Upload everything you want to swap together (at least one type)" },
+        dance: { label: "Dance remake", hint: "Upload a full-body image of the dancing character", slot: "Character image" },
         voice: "Reference voice",
     },
     notes: {
@@ -43,6 +44,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
     },
     features: {
         replace: { title: "Model / product swap", description: "Analyze a short-video link and recreate it with your subject images." },
+        dance: { description: "Use the reference video's moves and music to make your character dance." },
     },
     sharePlatforms: "Douyin / Xiaohongshu / Kuaishou / WeChat Channels",
     studio: {
@@ -53,8 +55,19 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         composerLabel: "Product video creation panel",
     },
     results: {
+        segments: {
+            stitch: "Auto stitch",
+            stitchWaiting: "Stitches automatically once all segments are ready",
+            number: "Segment {{number}}",
+            ready: "Ready to play",
+            generating: "Generating",
+            waiting: "Waiting to generate",
+            composing: "Assembling",
+            failed: "Generation incomplete",
+            final: "Final video",
+        },
         kind: {
-            hot: "Video remake",
+            hot: "Viral remake",
             model: "Model swap",
             clothing: "Apparel swap",
             face: "Face swap",
@@ -68,6 +81,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         today: "Today {{time}}",
         untitled: "Product video",
         referenceVideo: "Reference video",
+        play: "Play",
         failed: "Processing failed",
         analysisFailed: "Analysis failed",
         videoGenerationFailed: "Video generation failed",

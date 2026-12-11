@@ -70,6 +70,7 @@ type CanvasNodeProps = {
     connectionApproach?: Position;
     forceInputMounted?: boolean;
     showImageInfo: boolean;
+    seamlessImage?: boolean;
     disableMediaEffects?: boolean;
     readOnly?: boolean;
     resourceLabel?: CanvasResourceReference;
@@ -119,6 +120,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     connectionApproach,
     forceInputMounted = false,
     showImageInfo,
+    seamlessImage = false,
     disableMediaEffects = false,
     readOnly = false,
     resourceLabel,
@@ -174,7 +176,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
     const showConnectionRails = !isConnecting && (hovered || isSelected || isFocusRelated);
     const effectiveRenderLOD: CanvasNodeRenderLOD = renderLOD === "full" || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
-    const showChrome = effectiveRenderLOD === "full";
+    const showChrome = effectiveRenderLOD === "full" && (!seamlessImage || hovered || isSelected || isEditingTitle);
     const nodeState = isFocusRelated ? "focus" : isConnectionTarget ? "target" : isSelected ? "selected" : isRelated && !isBatchChild ? "related" : "idle";
     const showOutputConnection = getNodeDefinition(data.type)?.showOutputConnection !== false;
     const assetTags = data.metadata?.assetTags?.filter((tag) => tag.trim()) || [];
@@ -255,6 +257,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     width: data.width,
                     height: data.height,
                     contain: "layout style",
+                    ...(seamlessImage ? { "--node-radius": "0px" } : {}),
                     ...(entranceDelay === null ? {} : { "--agent-enter-delay": `${entranceDelay}ms` }),
                 } as CSSProperties
             }
@@ -302,8 +305,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                     {
                         background: hasImageContent || hasVideoContent ? "transparent" : theme.node.fill,
                         // 固定占位但不绘制描边，避免聚焦切换时边框宽度变化造成白边跳动。
-                        border: isComposerNode ? "0" : "1px solid transparent",
-                        boxShadow: isComposerNode || !showChrome ? "none" : isSelected || isFocusRelated ? theme.node.hoverShadow : theme.node.shadow,
+                        border: isComposerNode || seamlessImage ? "0" : "1px solid transparent",
+                        boxShadow: seamlessImage || isComposerNode || !showChrome ? "none" : isSelected || isFocusRelated ? theme.node.hoverShadow : theme.node.shadow,
                         outline: !showChrome && isActive ? `1px solid ${theme.node.activeStroke}` : undefined,
                     } as React.CSSProperties
                 }
@@ -507,6 +510,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.connectionApproach?.y === next.connectionApproach?.y &&
         previous.forceInputMounted === next.forceInputMounted &&
         previous.showImageInfo === next.showImageInfo &&
+        previous.seamlessImage === next.seamlessImage &&
         previous.disableMediaEffects === next.disableMediaEffects &&
         previous.readOnly === next.readOnly &&
         previous.resourceLabel === next.resourceLabel &&

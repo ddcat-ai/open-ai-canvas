@@ -80,6 +80,7 @@
 .sdwb-rail img {
     display: block;
     width: 100%;
+    height: auto;
     max-height: 128px;
     object-fit: contain;
     border-radius: var(--r-xs);

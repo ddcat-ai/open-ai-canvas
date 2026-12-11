@@ -44,6 +44,11 @@ test("commerce planning ignores a malformed task snapshot and keeps the submitte
     expect(commercePlanningSource(task(input), draft({ productName: "已提交商品" })).productName).toBe("已提交商品");
 });
 
+test("invalid task JSON cannot replace the submitted snapshot or manufacture an empty draft", () => {
+    expect(commercePlanningSource(task("{"), draft({ productName: "原提交" })).productName).toBe("原提交");
+    expect(() => commercePlanningSource(task("{"))).toThrow("策划任务缺少提交时的参数快照");
+});
+
 test("commerce planning still asks for a new plan when no snapshot or fallback exists", () => {
     expect(() => commercePlanningSource(task(JSON.stringify({ metadata: { source: "ecommerce-agent" } })))).toThrow("策划任务缺少提交时的参数快照，请重新策划");
 });

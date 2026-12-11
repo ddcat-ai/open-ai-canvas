@@ -407,3 +407,43 @@
         transition: none;
     }
 }
+.sap-reference-analysis {
+    flex: 1;
+    min-width: 0;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.sap-reference-screens {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 12px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sap-reference-screens li {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sap-reference-screens small {
+    color: var(--user-ink-soft);
+    overflow-wrap: anywhere;
+}
+
+.sap-reference-crop {
+    width: 100%;
+    overflow: hidden;
+    background: var(--user-surface-muted);
+    border-radius: var(--r-xs);
+}
+
+.sap-reference-crop img {
+    display: block;
+    width: 100%;
+    height: auto;
+}

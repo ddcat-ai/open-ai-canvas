@@ -1,0 +1,5 @@
+.ecv-creative-review {
+    padding: var(--space-3);
+    color: var(--user-ink-muted);
+    overflow-wrap: anywhere;
+}

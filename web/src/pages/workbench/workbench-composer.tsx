@@ -1,8 +1,10 @@
+import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { Button, Dropdown, Progress, Select, Switch } from "antd";
 import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronUp, Clapperboard, FolderOpen, ImagePlus, Images, LayoutGrid, Megaphone, Mic, Palette, PenLine, ScanSearch, ShoppingBag, UserRound, X } from "lucide-react";
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
+import { CreditStar } from "@/components/ui/credit-star";
 import { promptHasPhrase } from "@/lib/prompt-phrases";
 import { cn } from "@/lib/utils";
 import type { WorkbenchKind, WorkbenchPromptPreset, WorkbenchReferenceSlot, WorkbenchTool } from "@/services/api/workbench";
@@ -78,7 +80,7 @@ export function SceneSection({
     onChoose: (tool: WorkbenchTool | null) => void;
     onRetry: () => void;
 }) {
-    const subtitle = tool ? workbenchToolSubtitle(tool) : kind === "image" ? "不套用场景模板，直接描述想要的商品画面" : "不套用场景模板，直接描述镜头里发生什么";
+    const subtitle = tool ? workbenchToolSubtitle(tool) : kind === "image" ? "不套用场景模板，直接描述想要的商品画面" : "直接描述镜头里的动作与变化";
     return (
         <ComposerSection
             title="出品场景"
@@ -213,7 +215,7 @@ function ReferenceGroup({
     onRemove: (reference: WorkbenchReference) => void;
     onRoleChange: (reference: WorkbenchReference, role: WorkbenchReference["role"]) => void;
 }) {
-    const [dragging, setDragging] = useState(false);
+    const [dragging, setDragging] = useNativeDropState();
     const full = items.length >= limit;
     return (
         <div
@@ -272,6 +274,7 @@ export function ReferenceSection({
     onRemove,
     onRoleChange,
     onClear,
+    compact = false,
 }: {
     kind: WorkbenchKind;
     tool: WorkbenchTool | null;
@@ -283,6 +286,7 @@ export function ReferenceSection({
     onRemove: (reference: WorkbenchReference) => void;
     onRoleChange: (reference: WorkbenchReference, role: WorkbenchReference["role"]) => void;
     onClear: () => void;
+    compact?: boolean;
 }) {
     const slots = tool?.inputContract?.slots || [];
     const mediaHint = kind === "image" ? "支持拖拽、粘贴截图" : "图片 / 视频 / 音频，支持拖拽";
@@ -315,7 +319,7 @@ export function ReferenceSection({
         }
         return (
             <ComposerSection title={kind === "image" ? "商品素材" : "参考素材"} hint={`${references.length} / ${unslottedLimit} · ${mediaHint}`} aside={clearAction}>
-                {renderGroup(references, { limit: unslottedLimit, label: kind === "image" ? "上传商品图" : "上传参考素材", detail: kind === "image" ? "白底或实拍图，外观越清晰越好" : "图片可设为首帧或尾帧" })}
+                {renderGroup(references, { limit: unslottedLimit, label: compact ? "添加素材" : kind === "image" ? "上传商品图" : "上传参考素材", detail: kind === "image" ? "白底或实拍图，外观越清晰越好" : "图片可设为首帧或尾帧" })}
             </ComposerSection>
         );
     }
@@ -579,6 +583,7 @@ export function ComposerFooter({
     busy,
     disabledReason,
     onSubmit,
+    compact = false,
 }: {
     kind: WorkbenchKind;
     count: number;
@@ -588,11 +593,12 @@ export function ComposerFooter({
     busy: boolean;
     disabledReason?: string;
     onSubmit: () => void;
+    compact?: boolean;
 }) {
     const unit = kind === "image" ? "张" : "条";
     const label = count > 1 ? `生成 ${count} ${unit}` : kind === "image" ? "生成图片" : "生成视频";
     const button = (
-        <Button className="wb-submit" type="primary" size="large" loading={busy} disabled={Boolean(disabledReason)} onClick={onSubmit}>
+        <Button className="wb-submit" aria-label={label} type="primary" size="large" loading={busy} disabled={Boolean(disabledReason)} onClick={onSubmit}>
             <ArrowUp />
             <span>{label}</span>
         </Button>
@@ -600,7 +606,10 @@ export function ComposerFooter({
     return (
         <footer className="wb-footer">
             <div className="wb-estimate" aria-live="polite">
-                <strong>{estimate || `${count} ${unit}`}</strong>
+                <strong>
+                    {compact && estimate ? <CreditStar /> : null}
+                    {estimate || `${count} ${unit}`}
+                </strong>
                 <span>
                     <LayoutGrid />
                     {estimate ? `${count} ${unit} · ` : ""}
