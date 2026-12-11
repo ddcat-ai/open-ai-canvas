@@ -51,6 +51,8 @@ func Models() []any {
 		&model.OAuthState{},
 		&model.EmailVerificationCode{},
 		&model.EmailLog{},
+		&model.EmailBatch{},
+		&model.EmailBatchRecipient{},
 		&model.UserNotificationSetting{},
 		&model.AuthVerification{},
 		&model.NotificationQuota{},

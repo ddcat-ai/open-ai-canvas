@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 type profileTestHost struct{ nopHost }
@@ -41,6 +43,113 @@ func newProfileTestService(t *testing.T) (*Service, *gorm.DB, *model.User, strin
 		}
 	}
 	return s, db, u, "session-one.token"
+}
+
+func TestVerificationDeliveryCooldownAcrossUTCWindows(t *testing.T) {
+	for _, hour := range []int{12, 23} {
+		t.Run(time.Date(2026, time.December, 11, hour, 59, 50, 0, time.UTC).Format(time.RFC3339), func(t *testing.T) {
+			s, db, user, _ := newProfileTestService(t)
+			start := time.Date(2026, time.December, 11, hour, 59, 50, 0, time.UTC)
+			reserve := func(now time.Time) error {
+				limits, err := s.verificationDeliveryLimits(now, user.Email)
+				if err != nil {
+					return err
+				}
+				return s.repo.ReserveNotificationLimits(limits, now)
+			}
+			if err := reserve(start); err != nil {
+				t.Fatal(err)
+			}
+			if err := reserve(start.Add(20 * time.Second)); !errors.Is(err, repository.ErrNotificationLimit) {
+				t.Fatalf("UTC boundary bypassed cooldown: %v", err)
+			}
+			if err := reserve(start.Add(time.Minute)); err != nil {
+				t.Fatalf("elapsed cooldown rejected: %v", err)
+			}
+			later := start.Add(48*time.Hour - 30*time.Second)
+			if err := reserve(later); err != nil {
+				t.Fatal(err)
+			}
+			var cooldown model.NotificationQuota
+			if err := db.First(&cooldown, "key LIKE ?", "auth-cooldown:%").Error; err != nil {
+				t.Fatal(err)
+			}
+			if !cooldown.ExpiresAt.After(later.Add(time.Minute)) {
+				t.Fatal("active cooldown retains its original cleanup deadline")
+			}
+			if err := reserve(start.Add(48*time.Hour + 10*time.Second)); !errors.Is(err, repository.ErrNotificationLimit) {
+				t.Fatalf("old expiry bypassed cooldown: %v", err)
+			}
+		})
+	}
+}
+
+func TestVerificationDeliveryHourlyAndDailyLimits(t *testing.T) {
+	s, _, user, _ := newProfileTestService(t)
+	start := time.Date(2026, time.December, 11, 10, 0, 0, 0, time.UTC)
+	reserve := func(now time.Time) error {
+		limits, err := s.verificationDeliveryLimits(now, user.Email)
+		if err != nil {
+			return err
+		}
+		return s.repo.ReserveNotificationLimits(limits, now)
+	}
+	for hour := 0; hour < 4; hour++ {
+		for minute := 0; minute < 5; minute++ {
+			if err := reserve(start.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)); err != nil {
+				t.Fatalf("hour %d send %d: %v", hour, minute+1, err)
+			}
+		}
+		if err := reserve(start.Add(time.Duration(hour)*time.Hour + 5*time.Minute)); !errors.Is(err, repository.ErrNotificationLimit) {
+			t.Fatalf("sixth send in hour %d accepted: %v", hour, err)
+		}
+	}
+	if err := reserve(start.Add(4 * time.Hour)); !errors.Is(err, repository.ErrNotificationLimit) {
+		t.Fatalf("twenty-first daily send accepted: %v", err)
+	}
+	if err := reserve(start.Add(24 * time.Hour)); err != nil {
+		t.Fatalf("next day quota did not renew: %v", err)
+	}
+}
+
+func TestProfileAndPublicVerificationShareCooldown(t *testing.T) {
+	for _, publicFirst := range []bool{true, false} {
+		t.Run(map[bool]string{true: "public-first", false: "profile-first"}[publicFirst], func(t *testing.T) {
+			s, db, user, cookie := newProfileTestService(t)
+			if err := db.Create(&model.SystemSetting{Key: authPolicyKey, ValueJSON: `{"emailLogin":true}`}).Error; err != nil {
+				t.Fatal(err)
+			}
+			deliveries := 0
+			s.SetMailSender(func(_ EmailSettingValue, _, _, _ string) error { deliveries++; return nil })
+			public := func() (*VerificationTicket, error) {
+				return s.StartVerification(context.Background(), nil, VerificationRequest{Purpose: "login", Method: "email", Email: " OLD@EXAMPLE.COM "})
+			}
+			profile := func() (*VerificationTicket, error) {
+				return s.SendProfileEmailCode(context.Background(), user, cookie, ProfileEmailCodeRequest{Email: user.Email, CurrentPassword: "old-password"})
+			}
+			first, second := public, profile
+			wantDeliveries := 0
+			if !publicFirst {
+				first, second = profile, public
+				wantDeliveries = 1
+			}
+			if _, err := first(); err != nil {
+				t.Fatal(err)
+			}
+			_, err := second()
+			var appErr *kernel.AppError
+			if !errors.As(err, &appErr) || appErr.Status != 429 {
+				t.Fatalf("second scene bypassed cooldown: %v", err)
+			}
+			var count int64
+			if err := db.Model(&model.AuthVerification{}).Count(&count).Error; err != nil {
+				t.Fatal(err)
+			}
+			if count != 1 || deliveries != wantDeliveries {
+				t.Fatalf("tickets=%d deliveries=%d, want 1 and %d", count, deliveries, wantDeliveries)
+			}
+		})
+	}
 }
 
 func TestProfilePasswordRequiresCurrentCredentialsAndRevokesAllSessions(t *testing.T) {

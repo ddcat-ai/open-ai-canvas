@@ -147,6 +147,56 @@ func TestEncryptedSQLiteBackupPreservesConcurrentSnapshot(t *testing.T) {
 	}
 }
 
+func TestEmailBatchMigrationPreservesQueuedRecipients(t *testing.T) {
+	registered := map[string]bool{"email_batches": false, "email_batch_recipients": false}
+	for _, value := range Models() {
+		parsed, err := schema.Parse(value, &sync.Map{}, schema.NamingStrategy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, needed := registered[parsed.Table]; needed {
+			registered[parsed.Table] = true
+		}
+	}
+	for table, found := range registered {
+		if !found {
+			t.Fatalf("Models does not include %s", table)
+		}
+	}
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, _ := db.DB()
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireSchemaVersion(db); err != nil {
+		t.Fatal(err)
+	}
+	batch := model.EmailBatch{ID: "batch", ActorID: "admin", IdempotencyKey: "request", RequestHash: "hash", Mode: "emails", Subject: "Notice", Content: "Body"}
+	if err := db.Create(&batch).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.EmailBatchRecipient{ID: "recipient", BatchID: batch.ID, Email: "reader@example.com", Status: "pending"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireSchemaVersion(db); err != nil {
+		t.Fatal(err)
+	}
+	var stored model.EmailBatchRecipient
+	if err := db.First(&stored, "id = ?", "recipient").Error; err != nil || stored.Status != "pending" {
+		t.Fatalf("queued recipient changed after repeated migration: %+v %v", stored, err)
+	}
+	if !db.Migrator().HasIndex(&model.EmailBatch{}, "idx_email_batch_actor_key") || !db.Migrator().HasIndex(&model.EmailBatchRecipient{}, "idx_email_batch_recipient") {
+		t.Fatal("email idempotency indexes are missing")
+	}
+}
+
 func TestAssetIDColumnsUseSharedLimit(t *testing.T) {
 	tests := []struct {
 		value any

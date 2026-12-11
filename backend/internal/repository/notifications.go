@@ -24,10 +24,11 @@ func (r *Repository) AttemptLegacyEmailVerification(id string) error {
 }
 
 type NotificationLimit struct {
-	Key       string
-	Limit     int
-	Cooldown  time.Duration
-	ExpiresAt time.Time
+	Key          string
+	Limit        int
+	Cooldown     time.Duration
+	CooldownOnly bool
+	ExpiresAt    time.Time
 }
 
 func reserveNotificationLimits(tx *gorm.DB, limits []NotificationLimit, now time.Time) error {
@@ -36,8 +37,16 @@ func reserveNotificationLimits(tx *gorm.DB, limits []NotificationLimit, now time
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 			return err
 		}
-		result := tx.Model(&model.NotificationQuota{}).Where("key = ? AND count < ? AND next_at <= ?", limit.Key, limit.Limit, now).
-			Updates(map[string]any{"count": gorm.Expr("count + 1"), "next_at": now.Add(limit.Cooldown)})
+		query := tx.Model(&model.NotificationQuota{}).Where("key = ? AND next_at <= ?", limit.Key, now)
+		updates := map[string]any{"next_at": now.Add(limit.Cooldown)}
+		if limit.CooldownOnly {
+			// A stable cooldown key survives date changes and expires after its latest use.
+			updates["expires_at"] = limit.ExpiresAt
+		} else {
+			query = query.Where("count < ?", limit.Limit)
+			updates["count"] = gorm.Expr("count + 1")
+		}
+		result := query.Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -123,7 +132,7 @@ func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bo
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", v.UserID).Error; err != nil {
 			return err
 		}
-		if v.CredentialHash != "" && v.CredentialHash != ProfileCredentialHash(user.PasswordHash) {
+		if (!bind || v.CredentialHash != "") && v.CredentialHash != ProfileCredentialHash(user.PasswordHash) {
 			return ErrVerificationInvalid
 		}
 		if bind && v.Email != "" {
@@ -146,7 +155,7 @@ func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bo
 			}
 		} else {
 			if v.Email != "" {
-				query = query.Where("email = ? AND email_verified_at IS NOT NULL", v.Email)
+				query = query.Where("lower(email) = lower(?) AND email_verified_at IS NOT NULL", v.Email)
 			}
 			if v.Phone != "" {
 				query = query.Where("phone = ? AND phone_verified_at IS NOT NULL", v.Phone)

@@ -49,6 +49,55 @@ tags:
   - name: discover
     description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
+  /admin/email-batches:
+    get:
+      tags: [admin]
+      summary: 分页查看管理员邮件群发批次
+      description: 仅管理员。data={batches,total,page,pageSize}；批次摘要包含主题、正文、跳过人数、完成时间和pending/sending/sent/failed/unknown计数。
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [admin]
+      summary: 创建管理员邮件群发批次
+      description: 仅管理员，复用已启用SMTP，持久化后返回摘要，后台逐封发送。all包含所有有效邮箱账号；emails按行校验去重；users读取指定用户邮箱。同一管理员以相同键重试相同请求返回原批次，不重复发送。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, subject, content, idempotencyKey]
+              properties:
+                mode: { type: string, enum: [all, emails, users] }
+                emails: { type: string, description: 每行一个邮箱，最多10000项 }
+                userIds: { type: array, maxItems: 10000, items: { type: string } }
+                subject: { type: string, minLength: 1, maxLength: 200, description: 不允许控制字符 }
+                content: { type: string, minLength: 1, maxLength: 20000, description: 普通文本，模板自动转义 }
+                idempotencyKey: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /admin/email-batches/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 查看群发进度与逐邮箱结果
+      description: 仅管理员，data={batch,recipients,total,page,pageSize}。sent代表SMTP确认接收；unknown需核对且不会自动重发，重启后继续尚未领取项。
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /admin/settings/database-backup:
     get:
       tags: [admin]

@@ -70,6 +70,100 @@ func profileRequest(router http.Handler, method, path, body, cookie string) *htt
 	return rec
 }
 
+func TestEmailBatchHTTPAuthorizationQueueAndReadback(t *testing.T) {
+	router, db, memberCookie := profileHandlerFixture(t)
+	svc := service.New(repository.New(db), t.TempDir())
+	t.Cleanup(func() { _ = svc.Close() })
+	registerEmailRoutes(router.Group("/api"), svc)
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/admin/email-batches"},
+		{http.MethodGet, "/api/admin/email-batches"},
+		{http.MethodGet, "/api/admin/email-batches/missing"},
+	} {
+		for _, caller := range []struct {
+			cookie string
+			status int
+		}{{"", http.StatusUnauthorized}, {memberCookie, http.StatusForbidden}} {
+			rec := profileRequest(router, route.method, route.path, "{}", caller.cookie)
+			if rec.Code != caller.status {
+				t.Fatalf("%s %s: status=%d want=%d body=%s", route.method, route.path, rec.Code, caller.status, rec.Body.String())
+			}
+		}
+	}
+	admin := model.User{ID: "mail-admin", Username: "mail-admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
+	if err := db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.AuthSession{ID: "mail-admin-session", UserID: admin.ID, TokenHash: auth.HashToken("mail-token"), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.SystemSetting{Key: "email", ValueJSON: `{"enabled":true,"host":"smtp.example.com","port":587,"encryption":"starttls","fromEmail":"noreply@example.com"}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	adminCookie := "mail-admin-session.mail-token"
+	body := `{"mode":"emails","emails":"one@example.com\nONE@example.com\ntwo@example.com","subject":"通知","content":"第一行\n第二行","idempotencyKey":"http-mail-request"}`
+	var batchID string
+	for attempt := 0; attempt < 2; attempt++ {
+		rec := profileRequest(router, http.MethodPost, "/api/admin/email-batches", body, adminCookie)
+		var payload struct {
+			Code int
+			Data struct {
+				ID      string
+				Total   int64
+				Subject string
+				Counts  map[string]int64
+			}
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK || payload.Code != 0 || payload.Data.ID == "" || payload.Data.Total != 2 || payload.Data.Counts["pending"] != 2 || payload.Data.Subject != "通知" {
+			t.Fatalf("queue response: status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		if attempt == 0 {
+			batchID = payload.Data.ID
+		} else if batchID != payload.Data.ID {
+			t.Fatal("HTTP retry created a different batch")
+		}
+	}
+	list := profileRequest(router, http.MethodGet, "/api/admin/email-batches?page=1&pageSize=1", "", adminCookie)
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"total":1`) || !strings.Contains(list.Body.String(), batchID) {
+		t.Fatalf("batch list: %d %s", list.Code, list.Body.String())
+	}
+	detail := profileRequest(router, http.MethodGet, "/api/admin/email-batches/"+batchID+"?page=1&pageSize=1", "", adminCookie)
+	var detailPayload struct {
+		Code int
+		Data struct {
+			Batch      struct{ ID, Content string }
+			Recipients []model.EmailBatchRecipient
+			Total      int64
+			PageSize   int
+		}
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &detailPayload); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Code != http.StatusOK || detailPayload.Code != 0 || detailPayload.Data.Batch.ID != batchID || detailPayload.Data.Batch.Content != "第一行\n第二行" || detailPayload.Data.Total != 2 || detailPayload.Data.PageSize != 1 || len(detailPayload.Data.Recipients) != 1 || detailPayload.Data.Recipients[0].Email != "one@example.com" {
+		t.Fatalf("batch detail: %d %s", detail.Code, detail.Body.String())
+	}
+	for _, invalid := range []string{`{`, `{"mode":"emails","emails":"one@example.com\ninvalid","subject":"通知","content":"内容","idempotencyKey":"bad"}`} {
+		rec := profileRequest(router, http.MethodPost, "/api/admin/email-batches", invalid, adminCookie)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid payload accepted: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	var batches, logs int64
+	if err := db.Model(&model.EmailBatch{}).Count(&batches).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.EmailLog{}).Count(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if batches != 1 || logs != 0 {
+		t.Fatalf("HTTP handler duplicated work or sent synchronously: batches=%d logs=%d", batches, logs)
+	}
+}
+
 func TestProfileRoutesRejectAnonymousBeforeMutation(t *testing.T) {
 	router, _, _ := profileHandlerFixture(t)
 	for _, route := range []struct{ method, path string }{

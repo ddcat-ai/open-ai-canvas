@@ -266,6 +266,9 @@ func (s *Service) UpdateUser(actor *model.User, userID string, req UpdateUserReq
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
+		if normalizeEmail(user.Email) != email {
+			user.EmailVerifiedAt = nil
+		}
 		user.Email = email
 	}
 	if req.Password != "" {

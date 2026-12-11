@@ -2,6 +2,8 @@ package auth
 
 import (
 	"errors"
+	"io"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +21,35 @@ func TestBuildMIMEMessageHasRequiredHeadersAndBothParts(t *testing.T) {
 	}
 	if strings.Contains(raw, "验证码") || !strings.Contains(raw, "Subject: =?UTF-8?q?") {
 		t.Fatal("subject must be Q-encoded and body base64-encoded")
+	}
+}
+
+func TestEmailDeliveryUncertainKeepsSMTPRefusalsDefinite(t *testing.T) {
+	for _, tc := range []struct {
+		stage   string
+		err     error
+		unknown bool
+	}{
+		{"connect", io.EOF, false}, {"data", io.EOF, false}, {"write_body", io.ErrUnexpectedEOF, true}, {"finish_data", io.EOF, true},
+		{"finish_data", &textproto.Error{Code: 451, Msg: "try later"}, false}, {"finish_data", &textproto.Error{Code: 550, Msg: "rejected"}, false},
+	} {
+		if got := EmailDeliveryUncertain(&smtpStageError{stage: tc.stage, err: tc.err}); got != tc.unknown {
+			t.Fatalf("stage=%s, error=%v: unknown=%v", tc.stage, tc.err, got)
+		}
+	}
+	if EmailDeliveryUncertain(nil) || EmailDeliveryUncertain(errors.New("connection lost before send")) {
+		t.Fatal("unclassified error treated as uncertain delivery")
+	}
+	svc, _ := newPasswordResetTestService(t)
+	svc.SetMailSender(func(_ EmailSettingValue, _, _, _ string) error {
+		return &smtpStageError{stage: "finish_data", err: io.EOF}
+	})
+	if err := svc.SendSystemEmail(EmailDelivery{Purpose: EmailPurposeAdminBroadcast, Recipient: "reader@example.com", Mail: OutgoingMail{Subject: "Notice", Text: "Body"}}); !EmailDeliveryUncertain(err) {
+		t.Fatalf("uncertain SMTP outcome was lost: %v", err)
+	}
+	page, err := svc.AdminEmailLogs(&model.User{Role: model.UserRoleAdmin}, EmailLogQuery{Purpose: EmailPurposeAdminBroadcast, Status: "unknown"}, 1, 20)
+	if err != nil || page.Total != 1 || page.Logs[0].Stage != "finish_data" {
+		t.Fatalf("uncertain broadcast log: %+v %v", page, err)
 	}
 }
 

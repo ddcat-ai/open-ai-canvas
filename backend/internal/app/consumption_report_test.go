@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,193 @@ func newConsumptionReportTestService(t *testing.T) (*Service, *gorm.DB, *[]repor
 		return nil
 	})
 	return &Service{repo: repo, coordinator: coordinator, auth: domain}, db, mails
+}
+
+func TestEmailBatchAudienceAndIdempotency(t *testing.T) {
+	for _, mode := range []string{"all", "emails", "users"} {
+		t.Run(mode, func(t *testing.T) {
+			svc, db, mails := newConsumptionReportTestService(t)
+			if err := db.AutoMigrate(&model.EmailBatch{}, &model.EmailBatchRecipient{}); err != nil {
+				t.Fatal(err)
+			}
+			users := []model.User{
+				{ID: "one", Username: "one", Email: "One@Example.com", Status: model.UserStatusActive},
+				{ID: "two", Username: "two", Email: "two@example.com", Status: model.UserStatusDisabled},
+				{ID: "no-mail", Username: "no-mail", Status: model.UserStatusActive},
+			}
+			if err := db.Create(&users).Error; err != nil {
+				t.Fatal(err)
+			}
+			actor := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+			req := CreateEmailBatchRequest{Mode: mode, Emails: " One@Example.com \n\none@example.com\ntwo@example.com", UserIDs: []string{"one", "two", "no-mail", "one"}, Subject: "群发通知", Content: "第一行\r\n第二行 <script>", IdempotencyKey: "request-1"}
+			batch, err := svc.CreateEmailBatch(actor, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSkipped := 1
+			if mode == "emails" {
+				wantSkipped = 0
+			}
+			if batch.Total != 2 || batch.Counts["pending"] != 2 || batch.Skipped != wantSkipped || batch.Content != "第一行\n第二行 <script>" || len(*mails) != 0 {
+				t.Fatalf("incorrect queued batch: %#v mails=%d", batch, len(*mails))
+			}
+			if err := db.Model(&model.User{}).Where("id = ?", "one").Update("email", "changed@example.com").Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&model.SystemSetting{}).Where("key = ?", "email").Update("value_json", `{"enabled":false}`).Error; err != nil {
+				t.Fatal(err)
+			}
+			repeated, err := svc.CreateEmailBatch(actor, req)
+			if err != nil || repeated.ID != batch.ID {
+				t.Fatalf("retry lost original batch: %#v %v", repeated, err)
+			}
+			req.Content = "different content"
+			if _, err := svc.CreateEmailBatch(actor, req); err == nil {
+				t.Fatal("changed content accepted with the same request key")
+			}
+			detail, err := svc.AdminEmailBatch(actor, batch.ID, 1, 1)
+			if err != nil || detail.Total != 2 || len(detail.Recipients) != 1 || detail.Recipients[0].Email != "one@example.com" {
+				t.Fatalf("recipient snapshot or pagination changed: %#v %v", detail, err)
+			}
+			page, err := svc.AdminEmailBatches(actor, 1, 20)
+			if err != nil || page.Total != 1 || len(page.Batches) != 1 {
+				t.Fatalf("duplicate batch created: %#v %v", page, err)
+			}
+		})
+	}
+}
+
+func TestEmailBatchRejectsInvalidRequestBeforeQueueing(t *testing.T) {
+	svc, db, mails := newConsumptionReportTestService(t)
+	if err := db.AutoMigrate(&model.EmailBatch{}, &model.EmailBatchRecipient{}); err != nil {
+		t.Fatal(err)
+	}
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	valid := CreateEmailBatchRequest{Mode: "emails", Emails: "one@example.com", Subject: "Notice", Content: "Content", IdempotencyKey: "request"}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*CreateEmailBatchRequest)
+	}{
+		{"empty", func(r *CreateEmailBatchRequest) { r.Emails = "\n " }},
+		{"invalid-line", func(r *CreateEmailBatchRequest) { r.Emails += "\ninvalid-address" }},
+		{"display-name", func(r *CreateEmailBatchRequest) { r.Emails = "Name <one@example.com>" }},
+		{"multiple-in-line", func(r *CreateEmailBatchRequest) { r.Emails = "one@example.com,two@example.com" }},
+		{"header-injection", func(r *CreateEmailBatchRequest) { r.Subject = "Notice\r\nBcc: two@example.com" }},
+		{"subject-too-long", func(r *CreateEmailBatchRequest) { r.Subject = strings.Repeat("字", 201) }},
+		{"body-too-long", func(r *CreateEmailBatchRequest) { r.Content = strings.Repeat("字", 20001) }},
+		{"unknown-mode", func(r *CreateEmailBatchRequest) { r.Mode = "other" }},
+		{"no-key", func(r *CreateEmailBatchRequest) { r.IdempotencyKey = "" }},
+		{"missing-user", func(r *CreateEmailBatchRequest) { r.Mode, r.UserIDs = "users", []string{"missing"} }},
+		{"too-many-lines", func(r *CreateEmailBatchRequest) { r.Emails = strings.Repeat("one@example.com\n", 10001) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := valid
+			tc.mutate(&req)
+			if _, err := svc.CreateEmailBatch(admin, req); err == nil {
+				t.Fatal("invalid request accepted")
+			}
+		})
+	}
+	member := &model.User{ID: "member", Role: model.UserRoleUser}
+	if _, err := svc.CreateEmailBatch(member, valid); err == nil {
+		t.Fatal("member can send broadcast")
+	}
+	if _, err := svc.AdminEmailBatches(member, 1, 20); err == nil {
+		t.Fatal("member can read broadcasts")
+	}
+	if _, err := svc.AdminEmailBatch(member, "batch", 1, 20); err == nil {
+		t.Fatal("member can read recipients")
+	}
+	if err := db.Model(&model.SystemSetting{}).Where("key = ?", "email").Update("value_json", `{"enabled":false}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateEmailBatch(admin, valid); err == nil {
+		t.Fatal("disabled SMTP accepted a new batch")
+	}
+	var count int64
+	if err := db.Model(&model.EmailBatch{}).Count(&count).Error; err != nil || count != 0 || len(*mails) != 0 {
+		t.Fatalf("invalid request created work: %d mails=%d err=%v", count, len(*mails), err)
+	}
+}
+
+func TestEmailBatchWorkerContinuesAfterFailureAndDoesNotResendInterruptedMail(t *testing.T) {
+	svc, db, _ := newConsumptionReportTestService(t)
+	if err := db.AutoMigrate(&model.EmailBatch{}, &model.EmailBatchRecipient{}); err != nil {
+		t.Fatal(err)
+	}
+	actor := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	batch, err := svc.CreateEmailBatch(actor, CreateEmailBatchRequest{Mode: "emails", Emails: "one@example.com\ntwo@example.com\nthree@example.com", Subject: "Notice", Content: "<script>content</script>\nSecond line", IdempotencyKey: "worker-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := svc.repo.EmailBatchRecipients(batch.ID, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := svc.repo.ClaimEmailBatchRecipient(rows[0].ID, time.Now().Add(-3*time.Minute)); err != nil || !claimed {
+		t.Fatalf("claim interrupted delivery: %v %v", claimed, err)
+	}
+	deliveries := 0
+	svc.auth.SetMailSender(func(_ auth.EmailSettingValue, recipient, subject, body string) error {
+		deliveries++
+		if recipient == rows[0].Email {
+			t.Fatal("interrupted delivery was retried")
+		}
+		if subject != "Notice" || !strings.Contains(body, "Second line") {
+			t.Fatalf("unexpected notice: %s %s", subject, body)
+		}
+		if deliveries == 1 {
+			return errors.New("SMTP rejected recipient")
+		}
+		return nil
+	})
+	if err := svc.runEmailBatchTick(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.runEmailBatchTick(t.Context(), time.Now()); err != nil || deliveries != 1 {
+		t.Fatalf("immediate tick bypassed send rate: deliveries=%d err=%v", deliveries, err)
+	}
+	// Recreate the worker after one failed delivery; queued recipients survive.
+	svc.coordinator, err = platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.runEmailBatchTick(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := svc.AdminEmailBatch(actor, batch.ID, 1, 20)
+	if err != nil || detail.Batch.CompletedAt == nil || detail.Batch.Counts["sent"] != 1 || detail.Batch.Counts["failed"] != 1 || detail.Batch.Counts["unknown"] != 1 || deliveries != 2 {
+		t.Fatalf("incorrect final status: %#v deliveries=%d err=%v", detail, deliveries, err)
+	}
+	logs, err := svc.auth.AdminEmailLogs(actor, auth.EmailLogQuery{Purpose: auth.EmailPurposeAdminBroadcast}, 1, 20)
+	if err != nil || logs.Total != 2 {
+		t.Fatalf("broadcast log filtering failed: %#v %v", logs, err)
+	}
+	if err := svc.runEmailBatchTick(t.Context(), time.Now()); err != nil || deliveries != 2 {
+		t.Fatalf("finished deliveries replayed: %d %v", deliveries, err)
+	}
+}
+
+func TestEmailBatchWorkerPausesWhileSMTPDisabled(t *testing.T) {
+	svc, db, mails := newConsumptionReportTestService(t)
+	if err := db.AutoMigrate(&model.EmailBatch{}, &model.EmailBatchRecipient{}); err != nil {
+		t.Fatal(err)
+	}
+	actor := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	batch, err := svc.CreateEmailBatch(actor, CreateEmailBatchRequest{Mode: "emails", Emails: "one@example.com", Subject: "Notice", Content: "Content", IdempotencyKey: "paused"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.SystemSetting{}).Where("key = ?", "email").Update("value_json", `{"enabled":false}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.runEmailBatchTick(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := svc.AdminEmailBatch(actor, batch.ID, 1, 20)
+	if err != nil || detail.Batch.Counts["pending"] != 1 || detail.Batch.Counts["failed"] != 0 || len(*mails) != 0 {
+		t.Fatalf("disabled SMTP consumed queued recipient: %#v %v", detail, err)
+	}
 }
 
 func TestConsumptionReportSendsOnceAt2359ForSubscribedSpenders(t *testing.T) {

@@ -201,11 +201,10 @@ func (s *Service) SendProfileEmailCode(ctx context.Context, actor *model.User, c
 	if err != nil {
 		return nil, err
 	}
-	deliveryHash, err := s.verificationHash("delivery:" + email)
+	limits, err := s.verificationDeliveryLimits(now, email)
 	if err != nil {
 		return nil, err
 	}
-	limits := []repository.NotificationLimit{{Key: "auth-day:" + deliveryHash + ":" + now.UTC().Format("2006-01-02"), Limit: 20, Cooldown: time.Minute, ExpiresAt: now.Add(48 * time.Hour)}, {Key: "auth-hour:" + deliveryHash + ":" + now.UTC().Format("2006-01-02T15"), Limit: 5, ExpiresAt: now.Add(2 * time.Hour)}}
 	if err := s.repo.CreateAuthVerification(v, limits); err != nil {
 		if errors.Is(err, repository.ErrNotificationLimit) {
 			return nil, kernel.RateLimited("发送过于频繁，请至少等待 60 秒后重试（每小时最多 5 次）")
