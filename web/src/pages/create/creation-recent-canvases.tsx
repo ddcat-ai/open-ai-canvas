@@ -126,7 +126,7 @@ export function CreationRecentCanvases({ onRequireLogin }: { onRequireLogin: () 
                         <div className="creation-canvas-strip-item" role="listitem" key={project.id}>
                             <Link to={workspacePath(`/canvas/${project.id}`)} className="creation-canvas-tile" onPointerEnter={preload} onFocus={preload} title={project.title}>
                                 <span className="creation-canvas-thumbnail" aria-hidden="true">
-                                    <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage />
+                                    <ProjectPreview project={{ id: project.id, nodes: project.previewNodes, cover: project.cover }} preferLatestImage />
                                 </span>
                                 <span className="creation-canvas-copy">
                                     <strong>{project.title || t("create.recent.untitledCanvas")}</strong>

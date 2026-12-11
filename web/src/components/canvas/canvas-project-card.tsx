@@ -169,7 +169,7 @@ export function CanvasProjectCard({ project, projectName, variant = "library", r
  * quiet：内容库卡片用的安静占位。空白画布与仅视频画布共用同一张浅渐变底 + 42px 图标 tile，
  * 不再输出「空白画布 / 等待第一幕」文案；其他调用方保持原有占位。
  */
-export function ProjectPreview({ project, preferLatestImage = false, quiet = false, mosaic = false }: { project: Pick<CanvasProject, "id" | "nodes">; preferLatestImage?: boolean; quiet?: boolean; mosaic?: boolean }) {
+export function ProjectPreview({ project, preferLatestImage = false, quiet = false, mosaic = false }: { project: Pick<CanvasProject, "id" | "nodes" | "cover">; preferLatestImage?: boolean; quiet?: boolean; mosaic?: boolean }) {
     const syncProgress = useSyncProgressStore((state) => state.syncingProjects[project.id]);
     const isSyncing = Boolean(syncProgress && (syncProgress.phase === "uploading" || syncProgress.phase === "saving"));
     const media = projectPreviewMedia(project.nodes, preferLatestImage);
@@ -180,7 +180,9 @@ export function ProjectPreview({ project, preferLatestImage = false, quiet = fal
         </div>
     );
 
-    const content = mosaicItems.length ? (
+    const content = project.cover?.storageKey ? (
+        <CachedResourceImage storageKey={project.cover.storageKey} variant="thumbnail" alt="画布封面" loading="lazy" decoding="async" className="size-full object-cover" fallback={<MediaPlaceholder failed />} />
+    ) : mosaicItems.length ? (
         <div className="canvas-project-mosaic size-full" data-count={mosaicItems.length}>
             {mosaicItems.map((item, index) => (
                 <span key={item.node.id || index} className="canvas-project-mosaic-cell">

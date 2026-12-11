@@ -258,6 +258,12 @@ func BuildDiscoverSnapshot(project *model.CanvasProject) (string, []string, int,
 	if err != nil {
 		return "", nil, 0, err
 	}
+	if cover, ok := source["cover"].(map[string]any); ok {
+		if id := assets.ResourceID(kernel.StringValue(cover["storageKey"])); id != "" {
+			result["cover"] = map[string]string{"storageKey": "resource:" + id}
+			allowedResources[id] = true
+		}
+	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return "", nil, 0, err

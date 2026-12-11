@@ -136,7 +136,9 @@ function CanvasThumbnail({ project }: { project: CanvasLibrarySummary }) {
     const fallback = <PanelsTopLeft />;
     return (
         <span className="workspace-history-thumb" aria-hidden>
-            {image ? (
+            {project.cover?.storageKey ? (
+                <CachedResourceImage storageKey={project.cover.storageKey} variant="thumbnail" alt="" loading="lazy" decoding="async" fallback={fallback} />
+            ) : image ? (
                 <CachedResourceImage storageKey={image.metadata?.storageKey} src={resolveBackendApiUrl(image.metadata?.previewContent || image.metadata?.content || "")} variant="thumbnail" alt="" loading="lazy" decoding="async" fallback={fallback} />
             ) : (
                 fallback

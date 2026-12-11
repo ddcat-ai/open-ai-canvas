@@ -11,6 +11,7 @@ export type DiscoverCanvasItem = {
     description: string;
     coverResourceId: string;
     coverUrl: string;
+    customCover?: boolean;
     category: string;
     tags: string[];
     nodeCount: number;

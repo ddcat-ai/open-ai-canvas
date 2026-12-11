@@ -57,6 +57,7 @@ import { resolveProjectCanvasStyle } from "@/components/canvas/canvas-style-pick
 import { createStyleProfileSnapshot, resolveStyleProfile, serializeStyleProfile } from "@/lib/canvas/style-profile";
 import { CanvasNodeToolbar, CanvasNodeInfoModal } from "@/components/canvas/canvas-node-toolbar";
 import { CanvasMediaVersionModal } from "@/components/canvas/canvas-media-version-modal";
+import { prepareCanvasCover, saveCanvasCover } from "@/services/canvas-cover";
 import { CanvasVideoFrameDialog } from "@/components/canvas/canvas-video-frame-dialog";
 import { CanvasVideoSegmentDialog } from "@/components/canvas/canvas-video-segment-dialog";
 import { CanvasVideoEnhanceDialog } from "@/components/canvas/canvas-video-enhance-dialog";
@@ -265,6 +266,8 @@ function CanvasViewportPage() {
     const [searchParams, setSearchParams] = useSearchParams();
     const projectId = params.id || "";
     const canvasStorageScope = getActiveUserScope();
+    const [coverPicker, setCoverPicker] = useState<{ node: CanvasNodeData; projectId: string; scope: string; timeMs: number } | null>(null);
+    const coverSaving = useRef(false);
     const containerRef = useRef<HTMLDivElement>(null);
     const didInitialCenterRef = useRef(false);
     const toolbarHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1689,6 +1692,27 @@ function CanvasViewportPage() {
     const selectionImages = nodes.filter((node) => selectedNodeIds.has(node.id) && node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey));
     const canCreateImageCollage = selectionImages.length === selectedNodeIds.size && selectionImages.length >= 2 && selectionImages.length <= COLLAGE_MAX_IMAGES;
     const mediaVersionNode = mediaVersionNodeId ? nodeById.get(mediaVersionNodeId) || null : null;
+    const applyCover = async (node: CanvasNodeData, player?: HTMLVideoElement) => {
+        if (coverSaving.current) return;
+        coverSaving.current = true;
+        const notice = `canvas-cover:${projectId}`;
+        message.loading({ key: notice, content: "正在保存画布封面…", duration: 0 });
+        try {
+            const cover = await prepareCanvasCover(node, player);
+            const saved = await saveCanvasCover(projectId, cover, canvasStorageScope);
+            setCoverPicker(null);
+            message.success({ key: notice, content: saved === "remote" ? "已设为画布封面" : "已在本机设为画布封面" });
+        } catch (error) {
+            message.error({ key: notice, content: error instanceof Error ? error.message : "画布封面保存失败" });
+        } finally {
+            coverSaving.current = false;
+        }
+    };
+    const chooseCover = (node: CanvasNodeData) => {
+        if (node.type === CanvasNodeType.Image) return void applyCover(node);
+        const player = containerRef.current?.querySelector<HTMLVideoElement>(`[data-node-id="${CSS.escape(node.id)}"] video`);
+        setCoverPicker({ node, projectId, scope: canvasStorageScope, timeMs: Math.round((player?.currentTime || 0) * 1000) });
+    };
     const frameNode = frameDialogNodeId ? nodeById.get(frameDialogNodeId) || null : null;
     const segmentNode = segmentDialogNodeId ? nodeById.get(segmentDialogNodeId) || null : null;
     const videoProcessingNode = videoProcessingDialog ? nodeById.get(videoProcessingDialog.nodeId) || null : null;
@@ -3591,6 +3615,7 @@ function CanvasViewportPage() {
                                 onGenerateImage={generateImageFromTextNode}
                                 onUpload={(node) => handleUploadRequest(node.id)}
                                 onDownload={downloadNodeImage}
+                                onSetCover={chooseCover}
                                 onDownloadSubtitles={(node) => {
                                     const entries = node.metadata?.subtitleEntries;
                                     if (entries?.length) saveAs(new Blob([serializeSrtEntries(entries)], { type: "application/x-subrip;charset=utf-8" }), `${node.title || "字幕"}.srt`);
@@ -3769,6 +3794,18 @@ function CanvasViewportPage() {
                                 }}
                             />
 
+                            {coverPicker?.projectId === projectId && coverPicker.scope === canvasStorageScope ? (
+                                <CanvasVideoFrameDialog
+                                    key={coverPicker.node.id}
+                                    node={coverPicker.node}
+                                    open
+                                    initialTimeMs={coverPicker.timeMs}
+                                    onClose={() => {
+                                        if (!coverSaving.current) setCoverPicker(null);
+                                    }}
+                                    onSelectCover={(player) => void applyCover(coverPicker.node, player)}
+                                />
+                            ) : null}
                             {frameNode ? <CanvasVideoFrameDialog node={frameNode} open={Boolean(frameNode)} onClose={closeFrameDialog} onConfirm={(params) => void extractVideoFrames(frameNode, params)} /> : null}
 
                             {segmentNode && segmentDialogMode ? (

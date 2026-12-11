@@ -76,6 +76,7 @@ export type ToolbarHandlers = {
     onNodeAnnotate: (node: CanvasNodeData) => void;
     onNodeGenerateImage: (node: CanvasNodeData) => void;
     onNodeUpload: (node: CanvasNodeData) => void;
+    onNodeSetCover?: (node: CanvasNodeData) => void;
     onNodeDownload: (node: CanvasNodeData) => void;
     onNodeSaveAsset: (node: CanvasNodeData) => void;
     onNodeRegionEdit: (node: CanvasNodeData) => void;

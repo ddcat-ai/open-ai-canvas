@@ -24,6 +24,12 @@ function canvas(patch: Partial<CanvasProject> = {}): CanvasProject {
 }
 
 describe("画布 operations 生成", () => {
+    test("设置和清除独立封面使用带基线的画布字段操作", () => {
+        const cover = { storageKey: "resource:cover-image" };
+        expect(buildCanvasOperations(canvas(), canvas({ cover }))).toEqual([{ type: "set_field", field: "cover", beforeValue: null, value: cover }]);
+        expect(buildCanvasOperations(canvas({ cover }), canvas())).toEqual([{ type: "set_field", field: "cover", beforeValue: cover, value: null }]);
+    });
+
     test("生成任务时间戳更新携带taskId身份前置条件", () => {
         const before = canvas({ nodes: [{ id: "video", type: "video", metadata: { taskId: "task-1", taskUpdatedAt: "2026-04-01T00:00:00Z" } }] as CanvasProject["nodes"] });
         const after = canvas({ nodes: [{ id: "video", type: "video", metadata: { taskId: "task-1", taskUpdatedAt: "2026-04-01T00:00:01Z" } }] as CanvasProject["nodes"] });

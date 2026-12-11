@@ -36,7 +36,12 @@ func (s *Service) UserAssetsByIDs(userID string, ids []string) ([]json.RawMessag
 	return result, nil
 }
 
+type canvasCover struct {
+	StorageKey string `json:"storageKey"`
+}
+
 type CanvasLibrarySummary struct {
+	Cover        *canvasCover     `json:"cover,omitempty"`
 	ID           string           `json:"id"`
 	ProjectID    string           `json:"projectId,omitempty"`
 	Title        string           `json:"title"`
@@ -75,6 +80,7 @@ func (s *Service) UserCanvasProjectsPage(userID string, page int, pageSize int, 
 	result := CanvasLibraryPage{Projects: make([]CanvasLibrarySummary, 0, len(projects)), Page: page, PageSize: pageSize, Total: total, HasMore: int64(page)*int64(pageSize) < total}
 	for _, project := range projects {
 		var document struct {
+			Cover *canvasCover     `json:"cover"`
 			Nodes []map[string]any `json:"nodes"`
 		}
 		if err := json.Unmarshal([]byte(project.PayloadJSON), &document); err != nil {
@@ -108,7 +114,7 @@ func (s *Service) UserCanvasProjectsPage(userID string, page int, pageSize int, 
 			item["metadata"] = metadata
 			preview = append(preview, item)
 		}
-		result.Projects = append(result.Projects, CanvasLibrarySummary{ID: project.ID, ProjectID: project.ProjectID, Title: project.Title, Revision: project.Revision, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, NodeCount: len(document.Nodes), PreviewNodes: preview})
+		result.Projects = append(result.Projects, CanvasLibrarySummary{Cover: document.Cover, ID: project.ID, ProjectID: project.ProjectID, Title: project.Title, Revision: project.Revision, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, NodeCount: len(document.Nodes), PreviewNodes: preview})
 	}
 	return result, nil
 }

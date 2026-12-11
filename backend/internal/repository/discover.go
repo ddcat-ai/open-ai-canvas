@@ -87,15 +87,15 @@ func (r *Repository) CreateDiscoverCanvas(item *model.DiscoverCanvas) error {
 	return r.db.Create(item).Error
 }
 
-func (r *Repository) UpdateDiscoverCanvasFields(id string, fields map[string]any) error {
+func (r *Repository) UpdateDiscoverCanvasFields(current *model.DiscoverCanvas, fields map[string]any) error {
 	res := r.db.Model(&model.DiscoverCanvas{}).
-		Where("id = ? AND deleted_at IS NULL", strings.TrimSpace(id)).
+		Where("id = ? AND updated_at = ? AND deleted_at IS NULL", current.ID, current.UpdatedAt).
 		Updates(fields)
 	if res.Error != nil {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+		return ErrCanvasRevisionConflict
 	}
 	return nil
 }

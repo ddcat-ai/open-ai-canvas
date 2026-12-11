@@ -26,10 +26,18 @@ type MediaAssetReference struct {
 // an incomplete pair prevents a durable Resource-only (ghost capacity) state.
 func (s *Service) ValidateCanvasMediaAssets(userID string, raw json.RawMessage) error {
 	var identity struct {
-		ID string `json:"id"`
+		ID    string       `json:"id"`
+		Cover *canvasCover `json:"cover"`
 	}
 	if err := json.Unmarshal(raw, &identity); err != nil {
 		return kernel.BadAuthRequest("画布媒体数据格式错误")
+	}
+	coverID := ""
+	if identity.Cover != nil {
+		coverID = assets.ResourceID(identity.Cover.StorageKey)
+		if coverID == "" || identity.Cover.StorageKey != "resource:"+coverID {
+			return kernel.BadAuthRequest("画布封面缺少有效的图片资源")
+		}
 	}
 	references, err := MediaAssetReferences(raw)
 	if err != nil {
@@ -79,6 +87,9 @@ func (s *Service) ValidateCanvasMediaAssets(userID string, raw json.RawMessage) 
 	}
 	readyResources := make(map[string]struct{}, len(resources))
 	for _, resource := range resources {
+		if resource.ID == coverID && resource.Kind != "image" {
+			return kernel.BadAuthRequest("画布封面必须是图片")
+		}
 		if resource.Status == model.ResourceStatusReady {
 			readyResources[resource.ID] = struct{}{}
 		}
@@ -99,6 +110,15 @@ func (s *Service) ValidateCanvasMediaAssets(userID string, raw json.RawMessage) 
 			}
 		}
 		if published {
+			if resourceID == coverID {
+				resource, err := s.repo.Resource(resourceID)
+				if err != nil {
+					return err
+				}
+				if resource.Kind != "image" || resource.Status != model.ResourceStatusReady {
+					return kernel.BadAuthRequest("画布封面必须是已就绪的图片")
+				}
+			}
 			officialResources[resourceID] = true
 			readyResources[resourceID] = struct{}{}
 		}

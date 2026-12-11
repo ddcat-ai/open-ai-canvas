@@ -13,8 +13,8 @@ import (
 	"yingce/backend/internal/model"
 )
 
-var canvasOperationFields = []string{"title", "projectId", "chatSessions", "activeChatId", "starterMode", "appearance", "backgroundMode", "showImageInfo", "previsScenes", "timeline"}
-var canvasOptionalOperationFields = map[string]struct{}{"projectId": {}, "starterMode": {}, "appearance": {}, "timeline": {}}
+var canvasOperationFields = []string{"title", "projectId", "chatSessions", "activeChatId", "starterMode", "appearance", "backgroundMode", "showImageInfo", "previsScenes", "timeline", "cover"}
+var canvasOptionalOperationFields = map[string]struct{}{"projectId": {}, "starterMode": {}, "appearance": {}, "timeline": {}, "cover": {}}
 
 // CanvasOperationsRequest is the durable write envelope shared by the editor,
 // Agent and media callbacks. MutationID is the retry identity: a lost response

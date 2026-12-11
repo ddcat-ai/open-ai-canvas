@@ -42,11 +42,8 @@ export async function captureVideoFrames(source: Blob | string, timesMs: number[
         if (!video.videoWidth || !video.videoHeight) throw new Error("无法读取视频画面尺寸");
         const normalizedTimes = normalizeVideoFrameTimes(timesMs, video.duration * 1000);
         if (!normalizedTimes.length) throw new Error("请至少选择一个有效时间点");
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.min(video.videoWidth, maxWidth ?? video.videoWidth);
-        canvas.height = Math.max(1, Math.round((video.videoHeight * canvas.width) / video.videoWidth));
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("浏览器无法创建图片画布");
+        const context = createVideoFrameContext(video, maxWidth);
+        const canvas = context.canvas;
         const frames: CapturedVideoFrame[] = [];
         const failures: VideoFrameCaptureFailure[] = [];
         for (const timeMs of normalizedTimes) {
@@ -71,6 +68,33 @@ export async function captureVideoFrames(source: Blob | string, timesMs: number[
         video.load();
         URL.revokeObjectURL(objectUrl);
     }
+}
+
+function createVideoFrameContext(video: HTMLVideoElement, maxWidth?: number) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(video.videoWidth, maxWidth ?? video.videoWidth);
+    canvas.height = Math.max(1, Math.round((video.videoHeight * canvas.width) / video.videoWidth));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("浏览器无法创建图片画布");
+    return context;
+}
+
+// Capture the paused player directly. When a CDN video cannot be read from
+// the canvas, decode the same playback URL through the existing blob path.
+export async function captureVideoCoverFrame(video: HTMLVideoElement) {
+    const timeMs = Math.round(video.currentTime * 1000);
+    const source = video.currentSrc;
+    if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+        try {
+            const context = createVideoFrameContext(video, 1280);
+            context.drawImage(video, 0, 0, context.canvas.width, context.canvas.height);
+            return await canvasToPngBlob(context.canvas);
+        } catch (error) {
+            if (!(error instanceof DOMException && error.name === "SecurityError")) throw error;
+        }
+    }
+    const { frames } = await captureVideoFrames(source, [timeMs], 1280);
+    return frames[0].blob;
 }
 
 async function readVideoBlob(source: Blob | string) {
