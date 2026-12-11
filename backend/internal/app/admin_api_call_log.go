@@ -134,7 +134,7 @@ func (s *Service) mergeAsyncMediaAPICallLog(log model.ApiCallLog) (bool, error) 
 // 写回失败只记进程日志：根日志保持 succeeded 时账单会进入待核对，不会误退款。
 func recordProviderTaskTerminalFailure(ctx context.Context, failure providerTaskTerminalError) {
 	metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
-	if !ok || metadata.Service == nil || metadata.Service.repo == nil {
+	if !ok || metadata.CompletedResultLookup || metadata.Service == nil || metadata.Service.repo == nil {
 		return
 	}
 	probe := model.ApiCallLog{TaskID: metadata.TaskID, UserID: metadata.UserID, ChannelID: metadata.ChannelID, Capability: metadata.Capability, ProviderRequestID: firstNonEmpty(failure.TaskID, metadata.ProviderRequestID)}

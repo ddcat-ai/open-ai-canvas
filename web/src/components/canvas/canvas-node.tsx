@@ -454,8 +454,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                                     onClick={() => onSetBatchPrimary?.(data)}
                                 />
                             ) : null}
-                            {data.metadata?.status === "error" && canResyncTask ? <BatchChildActionButton theme={theme} label="重新获取结果" icon={<RefreshCw className="size-3.5" />} onClick={() => onReloadResource?.(data)} /> : null}
-                            {data.metadata?.status === "error" ? (
+                            {canResyncTask ? <BatchChildActionButton theme={theme} label="重新获取结果" icon={<RefreshCw className="size-3.5" />} onClick={() => onReloadResource?.(data)} /> : null}
+                            {data.metadata?.status === "error" && !data.metadata.imageResultRecovery ? (
                                 <BatchChildActionButton theme={theme} label={data.metadata?.taskCanRecoverMedia ? "重新保存" : "重新生成"} icon={<RotateCcw className="size-3.5" />} onClick={() => onRetry?.(data)} />
                             ) : null}
                             {data.metadata?.status === "error" ? <BatchChildActionButton theme={theme} label="删除" icon={<Trash2 className="size-3.5" />} danger onClick={() => deleteNode?.(data)} /> : null}

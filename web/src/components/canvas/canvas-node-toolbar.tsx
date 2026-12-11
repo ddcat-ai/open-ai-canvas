@@ -57,7 +57,7 @@ type CanvasNodeToolbarProps = {
     rotatingImage?: boolean;
     onSplit: (node: CanvasNodeData, params: ImageSplitParams) => void;
     onUpscale: (node: CanvasNodeData) => void;
-    onSuperResolve: (node: CanvasNodeData) => void;
+    onSuperResolve?: (node: CanvasNodeData) => void;
     onAngle: (node: CanvasNodeData) => void;
     onLighting: (node: CanvasNodeData) => void;
     onPanorama: (node: CanvasNodeData) => void;
@@ -337,7 +337,6 @@ export function CanvasNodeToolbar({
         onNodeRotateImage: onRotateImage,
         onNodeSplit: (target) => onSplit(target, { rows: 2, columns: 2 }),
         onNodeUpscale: onUpscale,
-        onNodeSuperResolve: onSuperResolve,
         onNodeAngle: onAngle,
         onNodeViewImage: onViewImage,
         onNodeExtractVideoFrames: onExtractVideoFrames,
@@ -398,7 +397,7 @@ export function CanvasNodeToolbar({
             onClick: () => tool.run(nodeHoverCtx),
         };
     });
-    const allTools: ToolbarTool[] = hasImage && !simpleMode ? [...registryToolbarTools, ...imageTools] : registryToolbarTools;
+    const allTools: ToolbarTool[] = isImage && !simpleMode ? [...registryToolbarTools, ...imageTools] : registryToolbarTools;
     const compact = layoutLevel >= 1;
     const narrow = layoutLevel >= 2;
     const inGroup = (group: NodeToolbarGroup) => allTools.filter((tool) => tool.group === group).sort(compareToolbarTools);

@@ -35,6 +35,23 @@ func TestTaskForOutputRedactsRoutingAndSecrets(t *testing.T) {
 	}
 }
 
+func TestTaskForOutputPreservesUpscaleSourceID(t *testing.T) {
+	input := `{"mode":"image","config":{"apiKey":"private-key"},"referenceImages":[{"storageKey":"resource:source-1","url":"https://private.example/source.png"}]}`
+	for _, operation := range []string{"upscale", "image"} {
+		output := taskForOutput(model.Task{Type: "canvas_image", Operation: operation, InputJSON: input})
+		var restored map[string]any
+		if err := json.Unmarshal([]byte(output.InputJSON), &restored); err != nil {
+			t.Fatal(err)
+		}
+		if restored["config"] != nil || restored["referenceImages"] != nil {
+			t.Fatalf("private task input exposed: %s", output.InputJSON)
+		}
+		if operation == "upscale" && restored["sourceResourceId"] != "source-1" || operation != "upscale" && restored["sourceResourceId"] != nil {
+			t.Fatalf("incorrect public source for %s: %s", operation, output.InputJSON)
+		}
+	}
+}
+
 func TestTaskForOutputRedactsHistoricalFailure(t *testing.T) {
 	task := model.Task{Error: `模型服务暂时不可用（HTTP 503）；上游：{"error":{"code":"model_not_found","message":"request id abc at https://private.example/task_abc123"}}`, ProviderCancelError: "取消失败 task_abc123"}
 	output := taskForOutput(task)

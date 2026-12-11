@@ -149,6 +149,25 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	if polls.Load() != 2 || downloads.Load() != 2 {
 		t.Fatalf("%d polls, %d downloads for two distinct jobs", polls.Load(), downloads.Load())
 	}
+
+	completed, err := svc.repo.Task(taskIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(completed.InputJSON, `"config"`) {
+		t.Fatal("completed task retained private request config")
+	}
+	retrieved, status, err := svc.fetchOriginalTaskResult(t.Context(), *completed)
+	if err != nil || status != string(protocol.StatusSucceeded) || retrieved["mode"] != "video" || polls.Load() != 3 || downloads.Load() != 3 {
+		t.Fatalf("completed task retrieval: status=%q result=%v polls=%d downloads=%d err=%v", status, retrieved, polls.Load(), downloads.Load(), err)
+	}
+	after, err := svc.repo.Task(completed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != completed.Status || after.ResultJSON != completed.ResultJSON || !after.UpdatedAt.Equal(completed.UpdatedAt) {
+		t.Fatal("result retrieval changed the completed task")
+	}
 }
 
 func TestProviderTaskRecoveryContextSurvivesClientCancellation(t *testing.T) {

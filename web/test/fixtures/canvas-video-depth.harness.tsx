@@ -111,7 +111,7 @@ test("opening and cancelling create nothing; confirming creates one connected re
                         config={config}
                         onClose={() => tools.setVideoProcessingDialog(null)}
                         onConfirm={(params) => {
-                            processing = tools.processVideoNode(source, { operation: "depth", params });
+                            processing = tools.processMediaNode(source, { operation: "depth", params });
                         }}
                     />
                 ) : null}

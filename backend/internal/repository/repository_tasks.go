@@ -147,10 +147,18 @@ func (r *Repository) DeferRunningTaskForProviderPoll(id string, owner string, st
 
 // 人工恢复仅锁定失败任务；旧 worker 的租约可覆盖，但未过期的人工恢复租约不能并发抢占。
 func (r *Repository) ClaimFailedTaskProviderRecovery(id string, userID string, owner string, leaseDuration time.Duration) error {
+	return r.claimTaskProviderRecovery(id, userID, owner, model.TaskStatusFailed, leaseDuration)
+}
+
+func (r *Repository) ClaimSucceededTaskProviderRecovery(id, userID, owner string, leaseDuration time.Duration) error {
+	return r.claimTaskProviderRecovery(id, userID, owner, model.TaskStatusSucceeded, leaseDuration)
+}
+
+func (r *Repository) claimTaskProviderRecovery(id, userID, owner string, status model.TaskStatus, leaseDuration time.Duration) error {
 	now := time.Now()
 	query := r.db.Model(&model.Task{}).Where(
 		"id = ? AND status = ? AND (lease_owner = '' OR lease_owner NOT LIKE ? OR lease_expires_at IS NULL OR lease_expires_at <= ?)",
-		id, model.TaskStatusFailed, "manual-recovery:%", now,
+		id, status, "manual-recovery:%", now,
 	)
 	if strings.TrimSpace(userID) != "" {
 		query = query.Where("user_id = ?", userID)
@@ -431,6 +439,13 @@ func (r *Repository) SuccessfulWorkflowTasksForProject(userID string, projectID 
 	var tasks []model.Task
 	err := r.db.Where("user_id = ? AND project_id = ? AND status = ?", userID, projectID, model.TaskStatusSucceeded).
 		Order("completed_at asc, created_at asc").Find(&tasks).Error
+	return tasks, err
+}
+
+func (r *Repository) SuccessfulCanvasImageTasks(userID, canvasID string) ([]model.Task, error) {
+	var tasks []model.Task
+	err := r.db.Where("user_id = ? AND project_id = ? AND type = ? AND status = ?", userID, canvasID, "canvas_image", model.TaskStatusSucceeded).
+		Order("created_at DESC, id DESC").Find(&tasks).Error
 	return tasks, err
 }
 

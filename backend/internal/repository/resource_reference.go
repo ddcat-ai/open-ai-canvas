@@ -533,6 +533,9 @@ func (r *Repository) DeleteAssetAndResources(userID string, assetID string, reso
 
 func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, resourceIDs []string, deletionJobs []model.ResourceDeletionJob, deleteReferencedResources bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockUploadStorage(tx, userID); err != nil {
+			return err
+		}
 		logReferences, err := New(tx).APICallLogResourceReferences(userID, resourceIDs)
 		if err != nil {
 			return err
@@ -609,6 +612,9 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 			return err
 		}
 		if err := tx.Delete(&model.Asset{}, "id IN ? AND user_id = ?", assetIDs, userID).Error; err != nil {
+			return err
+		}
+		if err := recordDeletedMedia(tx, userID, assetIDs, resourceIDs); err != nil {
 			return err
 		}
 		if len(deletionJobs) > 0 {

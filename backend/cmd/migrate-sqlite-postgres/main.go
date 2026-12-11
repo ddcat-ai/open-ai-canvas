@@ -458,6 +458,7 @@ func migrations() []tableMigration {
 		migrateTable[model.ResourceObjectPin]("resource_object_pins"),
 		migrateTable[model.TeamAssetPublication]("team_asset_publications"),
 		migrateTable[model.ResourceDeletionJob]("resource_deletion_jobs"),
+		migrateTable[model.DeletedMediaReference]("deleted_media_references"),
 		migrateTable[model.ResourceOffloadJob]("resource_offload_jobs"),
 		migrateTable[model.AnnouncementImageDraft]("announcement_image_drafts"),
 		migrateTable[model.Asset]("assets"),

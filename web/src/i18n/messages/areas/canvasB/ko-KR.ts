@@ -131,6 +131,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         regionEditLabel: "영역 표시",
         regionEditDesc: "여러 영역을 선택하고 프롬프트에서 @영역1, @영역2로 각각 수정 내용을 설명합니다",
         textEditLabel: "텍스트 편집",
+        superResolveLabel: "고해상도",
         textEditDesc: "이미지 속 텍스트를 인식해 줄 단위로 수정합니다",
         emotionLabel: "표정 조정",
         emotionDesc: "인물 표정을 조정해 새 이미지를 생성합니다",

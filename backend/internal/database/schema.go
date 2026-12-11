@@ -109,6 +109,7 @@ func Models() []any {
 		&model.ResourceObject{},
 		&model.ResourceObjectPin{},
 		&model.ResourceDeletionJob{},
+		&model.DeletedMediaReference{},
 		&model.ResourceOffloadJob{},
 		&model.AnnouncementImageDraft{},
 		&model.Asset{},

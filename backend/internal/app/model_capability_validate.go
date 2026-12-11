@@ -530,11 +530,6 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if profile == nil {
 		return nil
 	}
-	if profile.Parameters != nil {
-		if _, err := resolveImageParameterValues(profile.Parameters, input.Config.ImageParameters); err != nil {
-			return err
-		}
-	}
 	modelName := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(input.Config.Model)), "models/")
 	if input.Config.InterfaceType == string(model.ChannelInterfaceGrokImage) && modelName == "grok-imagine-image-quality" {
 		const maxPromptBytes = 8000

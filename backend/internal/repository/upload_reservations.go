@@ -92,10 +92,15 @@ func (r *Repository) ReleaseUploadSession(userID, id string) error {
 
 // SaveResourceWithinStorageLimit publishes ready bytes and consumes the session
 // reservation under the same database lock used by admission on every instance.
-func (r *Repository) SaveResourceWithinStorageLimit(resource *model.Resource, limit, dailyLimit int64, reservationID string) error {
+func (r *Repository) SaveResourceWithinStorageLimit(resource *model.Resource, limit, dailyLimit int64, reservationID string, recoveryAssetIDs ...string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockUploadStorage(tx, resource.UserID); err != nil {
 			return err
+		}
+		if len(recoveryAssetIDs) != 0 {
+			if err := New(tx).RequireOriginalMediaNotDeleted(resource.UserID, recoveryAssetIDs[0], resource.ID); err != nil {
+				return err
+			}
 		}
 		now := time.Now()
 		if reservationID != "" {

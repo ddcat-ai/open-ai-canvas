@@ -1,11 +1,11 @@
 import type { ModelCapabilityChoice } from "@/components/model-protocol-picker";
 import type { FormInstance } from "antd";
-import { defaultModelCapabilityConfig, normalizeLegacyImageResolutionConfig, normalizeModelCapabilityConfig, officialVideoCapabilityPreset, type ModelCapabilityConfig } from "@/lib/model-capabilities";
+import { defaultImageCapabilityConfig, defaultModelCapabilityConfig, normalizeLegacyImageResolutionConfig, normalizeModelCapabilityConfig, officialVideoCapabilityPreset, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { imagePresetForRatio, imageSizePresets, imageResolutionTiers } from "@/lib/image-size-presets";
 import { definitionForRelease, modelProtocolSupportsTokenBilling, type ModelProtocolDefinition } from "@/lib/model-protocols";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel, ImageUpscaleDraft } from "@/services/api/wallet";
 import type { ModelTag } from "@/lib/model-tags";
-import { imageParameterAppliesTo, initializeImageRatioDefaults, resolveImageParameters, standardImageSizeEncoding } from "@/lib/image-parameters";
+import { IMAGE_UPSCALE_OPERATION, imageParameterAppliesTo, initializeImageRatioDefaults, resolveImageParameters, resolveImageUpscaleProfile, standardImageSizeEncoding } from "@/lib/image-parameters";
 import { findProtocolWorkflow, resolveWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
 import { defaultPriceTier, legacyPriceTierToForm, normalizeUpstreamModelKey, priceTierToForm, skuSelectorFromForm, tokenRuleClockMinutes, type PriceTierFormValues, type TokenPriceRuleFormValues } from "./channel-model-price-tier-form";
 import { validImagePricingForm } from "@/lib/image-usage-pricing";
@@ -30,6 +30,7 @@ export type ChannelModelFormValues = {
     referenceVideoBilling: boolean;
     enabled: boolean;
     capabilityConfig?: ModelCapabilityConfig;
+    imageUpscaleDraft?: ImageUpscaleDraft;
 };
 
 export type EditorSection = "identity" | "capabilities" | "pricing";
@@ -39,10 +40,11 @@ export function opensModelParameters(model: Pick<ChannelModel, "capability" | "p
 }
 
 export function replaceChannelModelFormValues(form: Pick<FormInstance<ChannelModelFormValues>, "setFieldsValue" | "setFieldValue">, values: ChannelModelFormValues) {
-    const { capabilityConfig, ...fields } = values;
+    const { capabilityConfig, imageUpscaleDraft, ...fields } = values;
     form.setFieldsValue(fields);
     // 整体替换协议配置，避免 setFieldsValue 深合并后残留旧协议字段。
     form.setFieldValue("capabilityConfig", capabilityConfig);
+    form.setFieldValue("imageUpscaleDraft", imageUpscaleDraft);
 }
 
 export function editorSectionForField(name: (string | number)[]): EditorSection {
@@ -69,7 +71,9 @@ export function initialChannelModelValues(item: ChannelModel | null, protocols: 
         capabilityConfig = { ...capabilityConfig, video: { ...(preset || capabilityConfig.video), modeLimits: target.videoModes?.[upstreamModel] } };
     }
     const definitions = target?.imageParameters;
-    if (capabilityConfig?.image && capability === "image" && (definitions || capabilityConfig.image.parameters || standardImageSizeEncoding(target?.create))) {
+    if (capabilityConfig?.image && capability === "image" && target?.imageOperation === IMAGE_UPSCALE_OPERATION) {
+        capabilityConfig = { ...capabilityConfig, image: resolveImageUpscaleProfile(capabilityConfig.image, definitions || [], upstreamModel) };
+    } else if (capabilityConfig?.image && capability === "image" && (definitions || capabilityConfig.image.parameters || standardImageSizeEncoding(target?.create))) {
         const image = capabilityConfig.image;
         if (!item?.capabilityConfig?.image && protocol === "openai-image" && image.size.presets?.length) {
             image.size.defaultTier = "1k";
@@ -93,6 +97,7 @@ export function initialChannelModelValues(item: ChannelModel | null, protocols: 
         referenceVideoBilling: capability === "video" && item?.referenceVideoBilling === true,
         enabled: item?.enabled ?? true,
         capabilityConfig,
+        imageUpscaleDraft: item?.imageUpscaleDraft,
     };
 }
 
@@ -182,6 +187,25 @@ export function updateChannelModelUpstreamCapabilities(values: ChannelModelFormV
         if (modeLimits !== video.modeLimits) return { ...values, capabilityConfig: { ...values.capabilityConfig, video: { ...video, modeLimits } } };
     }
     const definitions = target?.imageParameters;
+    if (values.capability === "image" && target) {
+        const model = values.providerModelKey?.trim() || values.modelKey.trim();
+        const profile = values.capabilityConfig || defaultModelCapabilityConfig(values.protocol, model);
+        const image = profile.image;
+        if (image && target.imageOperation === IMAGE_UPSCALE_OPERATION) {
+            const draft = image.processing === IMAGE_UPSCALE_OPERATION ? undefined : values.imageUpscaleDraft;
+            const settings = draft ? { ...image, parameters: draft.parameters, references: { ...image.references, maxImageBytes: draft.maxImageBytes } } : image;
+            return { ...values, capabilityConfig: { ...profile, image: resolveImageUpscaleProfile(settings, definitions || [], model) } };
+        }
+        if (image?.processing === IMAGE_UPSCALE_OPERATION) {
+            const ordinary = defaultImageCapabilityConfig(values.protocol, model);
+            if (definitions) ordinary.parameters = [];
+            values = {
+                ...values,
+                imageUpscaleDraft: { parameters: image.parameters ?? [], maxImageBytes: image.references.maxImageBytes },
+                capabilityConfig: { ...profile, image: ordinary },
+            };
+        }
+    }
     if (values.capability === "image" && (definitions || values.capabilityConfig?.image?.parameters || standardImageSizeEncoding(target?.create))) {
         const profile = values.capabilityConfig || defaultModelCapabilityConfig(values.protocol, values.providerModelKey || values.modelKey);
         if (profile.image) {

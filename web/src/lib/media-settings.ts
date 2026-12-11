@@ -259,6 +259,7 @@ export function videoSettingIssues(profile: VideoCapabilityConfig, input: VideoS
 export function mediaSettingIssues(config: AiConfig, capability: string, model = config.model): MediaSettingIssue[] {
     if (capability !== "image" && capability !== "video") return [];
     const profile = modelCapabilityConfigFor(config, model);
+    if (capability === "image" && profile.image?.processing) return [];
     if (capability === "video" && profile.video?.processing) return [];
     const issues =
         capability === "image" && profile.image
@@ -276,6 +277,7 @@ export function mediaSettingIssues(config: AiConfig, capability: string, model =
 export function resolvedMediaConfig(config: AiConfig, capability: string, model = config.model): AiConfig {
     const profile = modelCapabilityConfigFor(config, model);
     const protocol = resolveModelRequestConfig(config, model).interfaceType;
+    if (capability === "image" && profile.image?.processing) return config;
     if (capability === "video" && profile.video?.processing) return config;
     if (capability === "image" && profile.image) {
         const adapted = preserveImageSettings(profile.image, config, resolveModelRequestConfig(config, model).interfaceType);

@@ -324,12 +324,13 @@ func TestImageParametersUnboundedQualityUsesDeclaredContract(t *testing.T) {
 	profile := DefaultModelCapabilityConfigForModel("opaque-provider", "opaque-model")
 	profile.Image.Parameters = []protocol.ImageParameter{{Name: "quality", Label: "Quality", Type: "string", Default: "custom", Binding: "quality"}}
 	projectImageParameters(profile.Image)
-	input := canvasGenerationInput{Config: providerConfig{Quality: "custom", ImageParameters: map[string]any{"quality": "custom"}}}
-	if err := validateImageTask(profile.Image, input); err != nil {
+	input := canvasGenerationInput{Config: providerConfig{CapabilityConfig: profile, ImageParameters: map[string]any{"quality": "custom"}}}
+	if err := validateResolvedImageCapability(&input); err != nil {
 		t.Fatalf("unbounded quality rejected: %v", err)
 	}
 	profile.Image.Parameters[0].Values = []any{"standard"}
-	if err := validateImageTask(profile.Image, input); err == nil {
+	profile.Image.Parameters[0].Default = "standard"
+	if err := validateResolvedImageCapability(&input); err == nil {
 		t.Fatal("declared quality restrictions ignored")
 	}
 }

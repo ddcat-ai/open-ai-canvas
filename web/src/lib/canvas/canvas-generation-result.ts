@@ -45,6 +45,12 @@ export function commitCanvasGenerationResult(current: CanvasNodeData[], before: 
     if (result.id !== before.id || (live.metadata?.taskId && live.metadata.taskId !== taskId) || (before.metadata?.taskId && !live.metadata?.taskId)) {
         throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
     }
+    if (
+        before.metadata?.imageResultRecovery?.taskId === taskId &&
+        (live.metadata?.locked || live.metadata?.imageResultRecovery?.state !== "recoverable" || live.metadata?.content !== before.metadata.content || live.metadata?.storageKey !== before.metadata.storageKey)
+    ) {
+        throw new Error("节点已修改，无法挂回原作品");
+    }
     const metadata: CanvasNodeMetadata = { ...live.metadata };
     for (const key of new Set([...Object.keys(before.metadata || {}), ...Object.keys(result.metadata || {})]) as Set<keyof CanvasNodeMetadata>) {
         if (key === "manualTitle" || JSON.stringify(before.metadata?.[key]) === JSON.stringify(result.metadata?.[key])) continue;

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -77,6 +78,33 @@ func evaluateManifestOperator(operator string, operand any, env map[string]any) 
 			return nil, fmt.Errorf("$ref requires a string path")
 		}
 		return manifestPathValue(env, path), nil
+	case "$get":
+		parts, ok := operand.([]any)
+		if !ok || len(parts) < 2 {
+			return nil, fmt.Errorf("$get requires an object and at least one key")
+		}
+		value, err := evaluateManifestValue(parts[0], env)
+		if err != nil {
+			return nil, err
+		}
+		for _, part := range parts[1:] {
+			object, ok := value.(map[string]any)
+			if !ok {
+				return nil, nil
+			}
+			key, err := evaluateManifestValue(part, env)
+			if err != nil {
+				return nil, err
+			}
+			value = object[manifestString(key)]
+		}
+		return value, nil
+	case "$queryEscape":
+		value, err := evaluateManifestValue(operand, env)
+		if err != nil {
+			return nil, err
+		}
+		return url.QueryEscape(manifestString(value)), nil
 	case "$literal":
 		return operand, nil
 	case "$coalesce", "$default":

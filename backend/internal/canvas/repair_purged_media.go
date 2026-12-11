@@ -350,6 +350,15 @@ func resetPurgedCanvasNodeTaskBindings(document, previousDocument any, stale map
 		}
 		delete(metadata, "assetId")
 		delete(metadata, "agentGenerationContinuation")
+		oldTaskID, _ := old["taskId"].(string)
+		newTaskID, _ := metadata["taskId"].(string)
+		if node["type"] == "image" && oldTaskID != "" && (newTaskID == "" || newTaskID == oldTaskID) && (old["status"] == "success" || old["taskStatus"] == "succeeded") {
+			metadata["taskId"] = oldTaskID
+			metadata["taskStatus"] = "succeeded"
+			metadata["status"] = "error"
+			metadata["resourceReloadAvailable"] = true
+			continue
+		}
 		metadata["status"] = "idle"
 		for _, field := range []string{
 			"taskId", "taskClientOperationId", "retryOf", "attemptGroupId", "taskStatus", "taskProgress",

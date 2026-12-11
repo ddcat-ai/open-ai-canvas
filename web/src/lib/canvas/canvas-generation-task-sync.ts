@@ -28,7 +28,12 @@ import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type Ca
 export function generationTaskInput(task: GenerationTask) {
     if (!task.inputJson) return null;
     try {
-        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string }; prompt?: string };
+        return JSON.parse(task.inputJson) as {
+            mode?: CanvasGenerationMode;
+            metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string };
+            prompt?: string;
+            sourceResourceId?: string;
+        };
     } catch {
         return null;
     }
@@ -397,6 +402,7 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
 }
 
 export function generationTaskOutputsApplied(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node]) {
+    if (node.metadata?.imageResultRecovery?.taskId === task.id) return false;
     if (batchOutputResultPending(node.metadata)) return false;
     if (generationTaskMode(task) !== "text") {
         const assets = useAssetStore.getState().assets;
@@ -750,6 +756,7 @@ function completedTaskMetadata(task: GenerationTask): CanvasNodeMetadata {
         taskUpdatedAt: task.updatedAt || task.updated_at,
         errorDetails: undefined,
         resourceReloadAvailable: undefined,
+        imageResultRecovery: undefined,
         generationErrorCode: undefined,
         failedPromptFingerprint: undefined,
     };

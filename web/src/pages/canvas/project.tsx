@@ -60,6 +60,8 @@ import { CanvasMediaVersionModal } from "@/components/canvas/canvas-media-versio
 import { CanvasVideoFrameDialog } from "@/components/canvas/canvas-video-frame-dialog";
 import { CanvasVideoSegmentDialog } from "@/components/canvas/canvas-video-segment-dialog";
 import { CanvasVideoEnhanceDialog } from "@/components/canvas/canvas-video-enhance-dialog";
+import { CanvasImageUpscaleDialog, CanvasImageUpscalePanel } from "@/components/canvas/canvas-image-upscale-dialog";
+import { imageUpscaleSource, listImageUpscaleModels } from "@/lib/canvas/canvas-image-upscale";
 import { CanvasVideoDepthDialog } from "@/components/canvas/canvas-video-depth-dialog";
 import { listVideoProcessingModels } from "@/lib/canvas/canvas-video-processing";
 import { CanvasNodeAnglePanel } from "@/components/canvas/canvas-node-angle-dialog";
@@ -995,7 +997,7 @@ function CanvasViewportPage() {
         videoProcessingDialog,
         setVideoProcessingDialog,
         openVideoProcessing,
-        processVideoNode,
+        processMediaNode,
     } = useCanvasMediaTools({
         projectId,
         domainProjectId: linkedProjectId,
@@ -1693,6 +1695,7 @@ function CanvasViewportPage() {
     const segmentNode = segmentDialogNodeId ? nodeById.get(segmentDialogNodeId) || null : null;
     const videoProcessingNode = videoProcessingDialog ? nodeById.get(videoProcessingDialog.nodeId) || null : null;
     const videoProcessingModels = useMemo(() => ({ enhance: listVideoProcessingModels(effectiveConfig, "enhance"), depth: listVideoProcessingModels(effectiveConfig, "depth") }), [effectiveConfig]);
+    const imageUpscaleModels = useMemo(() => listImageUpscaleModels(effectiveConfig), [effectiveConfig]);
     const textEditorNode = textEditorNodeId ? nodeById.get(textEditorNodeId) || null : null;
     const characterReferenceNode = characterReferenceNodeId ? nodeById.get(characterReferenceNodeId) || null : null;
     const drawingNode = drawingNodeId ? nodeById.get(drawingNodeId) || null : null;
@@ -2384,6 +2387,24 @@ function CanvasViewportPage() {
     const renderCanvasNodePanel = useCallback(
         (panelNode: CanvasNodeData) => {
             if (panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
+            const imageUpscale = panelNode.metadata?.imageUpscale;
+            if (panelNode.type === CanvasNodeType.Image && imageUpscale) {
+                const canResync = canvasNodeCanResyncTask(panelNode.metadata, panelNode.type);
+                return (
+                    <CanvasImageUpscalePanel
+                        key={panelNode.id}
+                        config={effectiveConfig}
+                        models={imageUpscaleModels}
+                        saved={imageUpscale}
+                        sourceAvailable={Boolean(panelNode.metadata?.taskId || imageUpscaleSource(imageUpscale, nodeById.get(imageUpscale.sourceNodeId)))}
+                        running={isCanvasNodeGenerating(panelNode, runningNodeId)}
+                        locked={Boolean(panelNode.metadata?.locked) || canResync}
+                        error={canResync ? "请先重新获取原任务的结果" : panelNode.metadata?.errorDetails}
+                        onClose={() => setDialogNodeId(null)}
+                        onConfirm={(params) => void processMediaNode(panelNode, { operation: "upscale", params, rerun: true })}
+                    />
+                );
+            }
             const supportsCanvasReference = [CanvasNodeType.Text, CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio].some((type) => type === panelNode.type);
             const emptyRemakeImage = panelNode.metadata?.videoRemake
                 ? connectionsRef.current
@@ -2513,9 +2534,11 @@ function CanvasViewportPage() {
             handleReplaceNodeReference,
             handleReplaceNodeReferenceFiles,
             handleUploadRequest,
+            imageUpscaleModels,
             mentionReferencesByNodeId,
             message,
             nodeById,
+            processMediaNode,
             projectId,
             referencePickTargetId,
             runningNodeId,
@@ -3483,7 +3506,7 @@ function CanvasViewportPage() {
                                     node={dialogNode}
                                     viewport={viewport}
                                     containerRef={containerRef}
-                                    panelWidth={showVideoDraftFinal ? 300 : undefined}
+                                    panelWidth={showVideoDraftFinal ? 300 : dialogNode.type === CanvasNodeType.Image && dialogNode.metadata?.imageUpscale ? 460 : undefined}
                                     allowOverflow={dialogNode.type !== CanvasNodeType.Config}
                                     dragOffset={dragPreview?.nodeIds.has(dialogNode.id) ? { x: dragPreview.x, y: dragPreview.y } : null}
                                     isDragging={isNodeDragging && Boolean(dragPreview?.nodeIds.has(dialogNode.id))}
@@ -3610,7 +3633,7 @@ function CanvasViewportPage() {
                                 onCrop={(node) => setCropNodeId(node.id)}
                                 onSplit={(node, params) => void splitImageNode(node, params)}
                                 onUpscale={(node) => setUpscaleNodeId(node.id)}
-                                onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
+                                onSuperResolve={imageUpscaleModels.length ? (node) => setSuperResolveNodeId(node.id) : undefined}
                                 onAngle={(node) => {
                                     setDialogNodeId(null);
                                     setAngleNodeId((current) => (current === node.id ? null : node.id));
@@ -3788,7 +3811,7 @@ function CanvasViewportPage() {
                                     open
                                     config={effectiveConfig}
                                     onClose={() => setVideoProcessingDialog(null)}
-                                    onConfirm={(params) => void processVideoNode(videoProcessingNode, { operation: "enhance", params })}
+                                    onConfirm={(params) => void processMediaNode(videoProcessingNode, { operation: "enhance", params })}
                                 />
                             ) : null}
                             {videoProcessingNode && videoProcessingDialog?.operation === "depth" ? (
@@ -3797,7 +3820,20 @@ function CanvasViewportPage() {
                                     open
                                     config={effectiveConfig}
                                     onClose={() => setVideoProcessingDialog(null)}
-                                    onConfirm={(params) => void processVideoNode(videoProcessingNode, { operation: "depth", params })}
+                                    onConfirm={(params) => void processMediaNode(videoProcessingNode, { operation: "depth", params })}
+                                />
+                            ) : null}
+                            {superResolveNode ? (
+                                <CanvasImageUpscaleDialog
+                                    key={superResolveNode.id}
+                                    node={superResolveNode}
+                                    config={effectiveConfig}
+                                    models={imageUpscaleModels}
+                                    onClose={() => setSuperResolveNodeId(null)}
+                                    onConfirm={(params) => {
+                                        setSuperResolveNodeId(null);
+                                        void processMediaNode(superResolveNode, { operation: "upscale", params });
+                                    }}
                                 />
                             ) : null}
 
@@ -4061,8 +4097,6 @@ function CanvasViewportPage() {
                                 taskLoading={taskDetailLoading}
                                 onCloseTask={() => setTaskDetail(null)}
                                 onCancelTask={cancelCanvasTask}
-                                superResolveNode={superResolveNode}
-                                onCloseSuperResolve={() => setSuperResolveNodeId(null)}
                                 previewNode={previewNode}
                                 onClosePreview={() => setPreviewNodeId(null)}
                                 clearConfirmOpen={clearConfirmOpen}

@@ -2,12 +2,89 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"yingce/backend/internal/protocol"
 )
+
+func TestFetchProtocolTaskResultReadsOriginalImage(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	raw := []byte(`{
+		"apiVersion":"yingce.plugin/v2","id":"example-image-results","version":"1.0.0",
+		"name":"Example","author":"Test","documentation":"# Example",
+		"contributes":{"providers":[{"id":"example-image-results","label":"Example","capabilities":["image"],"scopes":["canvas"],
+			"create":{"method":"POST","path":"/jobs"},"poll":{"method":"GET","path":"/jobs/{{taskId}}"},
+			"result":{"method":"GET","path":"/jobs/{{taskId}}/outputs"},
+			"response":{"taskIdPaths":["id"],"statusPaths":["status"],"images":{"$ref":"response.images"}}
+		}]}
+	}`)
+	adapters, err := protocol.LoadInstalledProviders(raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, pollStatus, resultID string
+		wantDownloads              int32
+		wantErr                    bool
+	}{
+		{name: "original image", pollStatus: "completed", resultID: "original", wantDownloads: 1},
+		{name: "different task result", pollStatus: "completed", resultID: "unrelated", wantErr: true},
+		{name: "still processing", pollStatus: "processing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var downloads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected upstream method: %s", r.Method)
+					http.NotFound(w, r)
+					return
+				}
+				switch r.URL.Path {
+				case "/v1/jobs/original":
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprintf(w, `{"id":"original","status":%q}`, tc.pollStatus)
+				case "/v1/jobs/original/outputs":
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprintf(w, `{"id":%q,"status":"completed","images":[{"url":"/original.png"}]}`, tc.resultID)
+				case "/original.png":
+					downloads.Add(1)
+					w.Header().Set("Content-Type", "image/png")
+					_, _ = w.Write([]byte("original image"))
+				default:
+					t.Errorf("unexpected upstream path: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			input := canvasGenerationInput{Mode: "image", Config: providerConfig{BaseURL: server.URL}}
+			output, status, err := fetchProtocolTaskResult(t.Context(), input, adapters[0], "original")
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "不匹配的任务 ID") || output != nil || downloads.Load() != 0 {
+					t.Fatalf("different task result: output=%v downloads=%d err=%v", output, downloads.Load(), err)
+				}
+				return
+			}
+			if err != nil || downloads.Load() != tc.wantDownloads {
+				t.Fatalf("output=%v downloads=%d err=%v", output, downloads.Load(), err)
+			}
+			if tc.wantDownloads == 0 {
+				if output != nil || status != string(protocol.StatusProcessing) {
+					t.Fatalf("pending result: status=%q output=%v", status, output)
+				}
+				return
+			}
+			images, _ := output["images"].([]interface{})
+			if status != string(protocol.StatusSucceeded) || len(images) != 1 || images[0].(map[string]interface{})["dataUrl"] != dataURL("image/png", []byte("original image")) {
+				t.Fatalf("unexpected result: status=%q output=%v", status, output)
+			}
+		})
+	}
+}
 
 func TestProtocolJSONResultDownloadsReferencedMedia(t *testing.T) {
 	allowLoopbackProviderTest(t)

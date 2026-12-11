@@ -34,7 +34,7 @@ import {
 } from "@/lib/model-capabilities";
 import type { ModelProtocol, ModelProtocolDefinition, ModelProtocolWorkflow } from "@/lib/model-protocols";
 import { ImageParameterChoices, ImageParameterSchemaEditor, ImageParameterSizeEditor } from "@/components/image-parameter-fields";
-import { updateImageParameterSchema, resolveImageParameters, type ImageParameter } from "@/lib/image-parameters";
+import { IMAGE_UPSCALE_OPERATION, resolveImageUpscaleProfile, updateImageParameterSchema, resolveImageParameters, type ImageParameter } from "@/lib/image-parameters";
 import { cleanVideoScreenSpecValues, findProtocolWorkflow, resolveWorkflowVideoScreenSpec, updateWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
 import { VideoCapabilityOptions, VideoCapabilityPreview, VideoDurationOptions, VideoOperationOptions } from "./video-capability-options";
 import { ModelCapabilityPreview } from "./model-capability-preview";
@@ -64,7 +64,19 @@ export function ModelCapabilityEditor({ value, onChange, protocol, definition, c
         return <TextCapabilityEditor value={value} onChange={onChange} protocol={protocol} disabled={disabled} section={section} />;
     }
     if (capability === "image") {
-        return <ImageCapabilityEditor value={value} onChange={onChange} protocol={protocol} model={model} imageParameters={imageParameters} disabled={disabled} templateEditing={templateEditing} section={section} />;
+        return (
+            <ImageCapabilityEditor
+                value={value}
+                onChange={onChange}
+                protocol={protocol}
+                model={model}
+                imageParameters={imageParameters}
+                processing={definition?.imageOperation === IMAGE_UPSCALE_OPERATION}
+                disabled={disabled}
+                templateEditing={templateEditing}
+                section={section}
+            />
+        );
     }
     const workflow = findProtocolWorkflow(workflows, protocol, model);
     const storedProfile = normalizeModelCapabilityConfig(value || defaultModelCapabilityConfig(protocol, model)).video!;
@@ -475,16 +487,37 @@ function ImageCapabilityEditor({
     protocol,
     model,
     imageParameters,
+    processing,
     disabled,
     templateEditing,
     section,
-}: Required<Pick<Props, "model" | "disabled">> & Pick<Props, "value" | "onChange" | "protocol" | "section" | "imageParameters" | "templateEditing">) {
+}: Required<Pick<Props, "model" | "disabled">> & Pick<Props, "value" | "onChange" | "protocol" | "section" | "imageParameters" | "templateEditing"> & { processing: boolean }) {
     const stored = normalizeModelCapabilityConfig(value || { version: 1, image: defaultImageCapabilityConfig(protocol, model) }).image!;
-    const profile = imageParameters ? resolveImageParameters(stored, imageParameters, model, protocol) : stored;
+    const profile = processing ? resolveImageUpscaleProfile(stored, imageParameters ?? [], model) : imageParameters ? resolveImageParameters(stored, imageParameters, model, protocol) : stored;
     const update = (patch: Partial<ImageCapabilityConfig>) => onChange?.({ version: 1, image: { ...profile, ...patch } });
     const updateReferences = (patch: Partial<ImageCapabilityConfig["references"]>) => update({ references: { ...profile.references, ...patch } });
     const updateSize = (patch: Partial<ImageCapabilityConfig["size"]>) => update({ size: { ...profile.size, ...patch } });
     const updateQuality = (patch: Partial<ImageCapabilityConfig["quality"]>) => update({ quality: { ...profile.quality, ...patch } });
+    if (processing) {
+        if (section === "references") {
+            return <NumberField label="单张源图上限 MB" value={bytesToMB(profile.references.maxImageBytes)} min={0} disabled={disabled} onChange={(maxImageBytes) => updateReferences({ maxImageBytes: mbToBytes(maxImageBytes) })} />;
+        }
+        const definitions = imageParameters ?? [];
+        const parameters = profile.parameters ?? [];
+        return (
+            <section className="space-y-3" aria-label="图片高清参数">
+                <h3 className="text-sm font-semibold">图片高清参数</h3>
+                <p className="text-xs text-muted-foreground">{parameters.length ? "可用参数由插件定义。插件同时提供分辨率和倍数时，用户在画布任选一项。" : "使用插件的固定输出规格。"}</p>
+                <ImageParameterSchemaEditor
+                    definitions={definitions}
+                    parameters={parameters}
+                    disabled={disabled}
+                    showEnableSwitch={false}
+                    onChange={(parameters) => onChange?.({ version: 1, image: resolveImageUpscaleProfile({ ...profile, parameters }, definitions, model) })}
+                />
+            </section>
+        );
+    }
     const qualityDefinition: ImageParameter = { name: "quality", label: "图片质量", type: "string", required: true };
     const qualityChoices = profile.quality.supported && (
         <ImageParameterChoices

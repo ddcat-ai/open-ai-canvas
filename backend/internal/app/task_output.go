@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"yingce/backend/internal/assets"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/workbench"
 )
 
@@ -336,7 +338,7 @@ func truncateRunes(value string, limit int) string {
 func taskForOutput(task model.Task) *model.Task {
 	task.CanRecoverMedia = task.MediaRecoveryJSON != "" && task.Status == model.TaskStatusFailed
 	task.Diagnostic = taskExecutionDiagnostic(&task)
-	task.InputJSON = publicTaskInputJSON(task.InputJSON)
+	task.InputJSON = publicTaskInputJSONForOperation(task.InputJSON, task.Operation)
 	// Task.Error 可能来自历史记录中的“前置原因；上游：原文”。
 	// 普通用户任务接口只返回可行动提示，完整上游诊断留在后台请求日志。
 	if strings.TrimSpace(task.Error) != "" {
@@ -351,6 +353,10 @@ func taskForOutput(task model.Task) *model.Task {
 }
 
 func publicTaskInputJSON(raw string) string {
+	return publicTaskInputJSONForOperation(raw, "")
+}
+
+func publicTaskInputJSONForOperation(raw, operation string) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
@@ -370,6 +376,15 @@ func publicTaskInputJSON(raw string) string {
 	}
 	if workbench := publicWorkbenchInput(input); workbench != nil {
 		public["workbench"] = workbench
+	}
+	if operation == protocol.ImageUpscaleOperation && stringValue(input["mode"]) == "image" {
+		images, _ := input["referenceImages"].([]any)
+		if len(images) == 1 {
+			source, _ := images[0].(map[string]any)
+			if id, ok := strings.CutPrefix(stringValue(source["storageKey"]), "resource:"); ok && assets.ValidID(id) != "" {
+				public["sourceResourceId"] = id
+			}
+		}
 	}
 	data, _ := json.Marshal(public)
 	return string(data)

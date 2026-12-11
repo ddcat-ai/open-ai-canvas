@@ -233,14 +233,19 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, errors.New("后端任务队列暂不支持该 Gemini 调用格式，请选择已安装的 Gemini 协议插件")
 		}
 	}
-	if strings.TrimSpace(input.Config.BaseURL) == "" || strings.TrimSpace(input.Config.APIKey) == "" || strings.TrimSpace(input.Config.Model) == "" {
+	var metadata protocol.Metadata
+	if adapter, ok := protocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
+		metadata = adapter.Metadata()
+	}
+	noAuth := metadata.Execution == "declarative" && strings.EqualFold(strings.TrimSpace(metadata.Auth.Type), "none")
+	if strings.TrimSpace(input.Config.BaseURL) == "" || strings.TrimSpace(input.Config.Model) == "" || !noAuth && strings.TrimSpace(input.Config.APIKey) == "" {
 		return nil, errors.New("后端生成任务缺少 Base URL、API Key 或模型名")
 	}
 	if err := validateGenerationInterfaceWithRegistry(config.registry, input.Mode, input.Config.InterfaceType); err != nil {
 		return nil, err
 	}
-	if adapter, ok := protocolAdapterForContext(ctx, input.Config.InterfaceType); ok && protocolAuthUsesSecretKey(adapter.Metadata().Auth) && strings.TrimSpace(input.Config.SecretKey) == "" {
-		return nil, fmt.Errorf("%s 协议缺少 Secret Key，请在渠道中配置后重试", adapter.Metadata().Name)
+	if protocolAuthUsesSecretKey(metadata.Auth) && strings.TrimSpace(input.Config.SecretKey) == "" {
+		return nil, fmt.Errorf("%s 协议缺少 Secret Key，请在渠道中配置后重试", metadata.Name)
 	}
 	if input.Config.ChannelID == "" && (input.Mode == "image" || input.Mode == "video") {
 		input.Config.CapabilityConfig, err = customMediaCapability(input.Mode, input.Config, config.registry)
@@ -316,12 +321,13 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 }
 
 type providerMediaHydrationPolicy struct {
-	forceBase64       bool
-	explicitTransport string
-	requireURL        bool
-	preferURL         bool
-	imageOnly         bool
-	maxBytes          int64
+	forceBase64            bool
+	explicitTransport      string
+	requireURL             bool
+	preferURL              bool
+	imageOnly              bool
+	measureImageDimensions bool
+	maxBytes               int64
 }
 
 func providerMediaHydrationPolicyFor(ctx context.Context, input canvasGenerationInput) providerMediaHydrationPolicy {

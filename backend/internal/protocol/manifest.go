@@ -347,6 +347,32 @@ func ValidateManifest(manifest Manifest) error {
 		default:
 			return fmt.Errorf("unsupported provider kind %q", provider.Kind)
 		}
+		switch operation := manifestProviderImageOperation(manifest.Metadata, provider); operation {
+		case "":
+		case ImageUpscaleOperation:
+			if !provider.Kind.IsProcessing() || provider.Capabilities[0] != CapabilityImage {
+				return fmt.Errorf("provider %q imageOperation upscale requires an image processing provider", provider.ID)
+			}
+			for _, p := range provider.ImageParameters {
+				if p.Name == ImageUpscaleModelParameter {
+					if p.Type != "string" || len(p.Values) == 0 || !strings.HasPrefix(p.Binding, "providerOptions.") {
+						return fmt.Errorf("image upscale provider %q requires a string upscaleModel enum bound to providerOptions", provider.ID)
+					}
+					for _, option := range p.Values {
+						value, _ := option.(string)
+						if strings.TrimSpace(value) == "" {
+							return fmt.Errorf("image upscale provider %q has an empty upscaleModel option", provider.ID)
+						}
+					}
+					continue
+				}
+				if p.Required || !(p.Name == ImageUpscaleScale && (p.Type == "number" || p.Type == "integer") || p.Name == ImageUpscaleResolution && p.Type == "string") {
+					return fmt.Errorf("image upscale provider %q only accepts scale, targetResolution and upscaleModel parameters, with scale and targetResolution optional", provider.ID)
+				}
+			}
+		default:
+			return fmt.Errorf("provider %q has unsupported imageOperation %q", provider.ID, operation)
+		}
 		for _, capability := range provider.Capabilities {
 			if capability != CapabilityText && capability != CapabilityImage && capability != CapabilityVideo && capability != CapabilityAudio {
 				return fmt.Errorf("unsupported protocol capability %q", capability)
@@ -552,11 +578,21 @@ func normalizeManifest(manifest *Manifest) error {
 	return normalizeManifestForProvider(manifest, 0)
 }
 
+func manifestProviderImageOperation(metadata Metadata, provider ManifestProvider) string {
+	// Release 3.0.0 was already installed with an implicit upscale operation.
+	// Keep its pinned models working without treating other image providers as upscale.
+	if provider.ImageOperation == "" && provider.Kind.IsProcessing() && metadata.ID == "comfyui-image-upscale" && provider.ID == metadata.ID && metadata.Version == "3.0.0" {
+		return ImageUpscaleOperation
+	}
+	return provider.ImageOperation
+}
+
 func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	if manifest == nil || index < 0 || index >= len(manifest.Contributes.Providers) {
 		return fmt.Errorf("plugin provider contribution is missing")
 	}
 	provider := manifest.Contributes.Providers[index]
+	manifest.Metadata.ImageOperation = manifestProviderImageOperation(manifest.Metadata, provider)
 	manifest.Metadata.PluginID = manifest.Metadata.ID
 	manifest.Metadata.ID = provider.ID
 	manifest.Metadata.Categories = provider.Capabilities

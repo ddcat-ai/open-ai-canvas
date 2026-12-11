@@ -69,23 +69,30 @@ export function canvasNodeUsesCustomContent(node: CanvasNodeData, isEditingConte
     );
 }
 
+function hasUpscalePreview(node: CanvasNodeData) {
+    return node.type === CanvasNodeType.Image && Boolean(node.metadata?.imageUpscale && (node.metadata.content || node.metadata.storageKey));
+}
+
 /**
  * 内容区是否自己展示“生成中 / 失败”状态（与下方 CanvasNodeContent 的分支保持一致）。
  * 自己展示时节点外层不再叠加同义的状态徽章，避免同一状态出现两遍。
  */
 export function canvasNodeRendersStatusContent(node: CanvasNodeData, options: { isBatchRoot: boolean; isEditingContent: boolean; hasCustomRenderer: boolean }) {
+    if (node.type === CanvasNodeType.Image && node.metadata?.imageResultRecovery) return true;
     const status = node.metadata?.status;
     if (status !== "loading" && status !== "error") return false;
     if (node.metadata?.fileUpload) return false;
     if (options.hasCustomRenderer && node.type === CanvasNodeType.Script) return true;
     if (options.hasCustomRenderer && canvasNodeUsesCustomContent(node, options.isEditingContent)) return false;
     if (node.type === ART_CRITIQUE_NODE_TYPE || node.type === MEDIA_CONVERSION_NODE_TYPE) return false;
+    if (hasUpscalePreview(node)) return false;
     if (options.isBatchRoot) return !node.metadata?.content && !node.metadata?.storageKey;
     return true;
 }
 
 export function CanvasNodeContent(props: CanvasNodeContentProps) {
     if (props.node.metadata?.fileUpload) return <CanvasFileUploadContent node={props.node} theme={props.theme} reduceMotion={props.disableMediaEffects} />;
+    if (props.node.type === CanvasNodeType.Image && props.node.metadata?.imageResultRecovery && props.renderLOD !== "shell") return <ErrorContent {...props} />;
     // Preserve the decoded image across LOD changes; only its surrounding
     // controls and batch previews become lighter in overview mode.
     if (props.node.type === CanvasNodeType.Image && props.renderLOD !== "full" && (props.node.metadata?.content || props.node.metadata?.storageKey)) {
@@ -97,7 +104,7 @@ export function CanvasNodeContent(props: CanvasNodeContentProps) {
     if (hasCustomContent && props.renderNodeContent) return props.renderNodeContent(props.node);
     if (props.node.type === ART_CRITIQUE_NODE_TYPE) return <ArtCritiqueNodeContent node={props.node} />;
     if (props.node.type === MEDIA_CONVERSION_NODE_TYPE) return <MediaConversionNodeContent node={props.node} theme={props.theme} />;
-    if (props.isBatchRoot) return <ImageNodeContent {...props} />;
+    if (props.isBatchRoot || hasUpscalePreview(props.node)) return <ImageNodeContent {...props} />;
     if (props.node.metadata?.status === "loading") return <LoadingContent node={props.node} theme={props.theme} onOpenTaskDetails={props.onOpenTaskDetails} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} onReloadResource={props.onReloadResource} onOpenTaskDetails={props.onOpenTaskDetails} />;
 

@@ -671,6 +671,35 @@ func TestApplyCanvasOperationsRepairsPurgedMediaAndKeepsNodeContent(t *testing.T
 	}
 }
 
+func TestApplyCanvasOperationsPreservesCompletedImageTaskAfterMediaLoss(t *testing.T) {
+	svc := newCanvasOperationTestService(t)
+	before := `{"id":"canvas","nodes":[{"id":"image","type":"image","metadata":{"prompt":"原提示词","status":"success","taskId":"original-task","taskStatus":"succeeded","storageKey":"resource:missing-image","content":"/api/resources/missing-image/file"}}],"connections":[]}`
+	if err := svc.repo.Create(&model.CanvasProject{ID: "canvas", UserID: "user", Revision: 1, PayloadJSON: before}); err != nil {
+		t.Fatal(err)
+	}
+	request := CanvasOperationsRequest{MutationID: "edit-after-image-loss", Operations: []CanvasOperation{{
+		Type: "patch_node", ID: "image", Patch: map[string]json.RawMessage{"metadata.prompt": json.RawMessage(`"新提示词"`)},
+		Before: map[string]json.RawMessage{"metadata.prompt": json.RawMessage(`"原提示词"`)},
+	}}}
+	if _, err := svc.ApplyUserCanvasOperations("user", "canvas", request); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := svc.UserCanvasProject("user", "canvas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Nodes []struct{ Metadata map[string]any }
+	}
+	if err := json.Unmarshal(stored, &doc); err != nil {
+		t.Fatal(err)
+	}
+	metadata := doc.Nodes[0].Metadata
+	if metadata["taskId"] != "original-task" || metadata["taskStatus"] != "succeeded" || metadata["status"] != "error" || metadata["resourceReloadAvailable"] != true || metadata["prompt"] != "新提示词" || metadata["storageKey"] != nil || metadata["content"] != nil {
+		t.Fatalf("completed task or node data lost: %#v", metadata)
+	}
+}
+
 func TestApplyCanvasOperationsRejectsNewMissingAndForeignResources(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

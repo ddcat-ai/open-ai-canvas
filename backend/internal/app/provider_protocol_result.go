@@ -60,6 +60,12 @@ func appendProtocolQuery(rawURL string, values map[string][]string) (string, err
 }
 
 func finishProtocolResult(ctx context.Context, config providerConfig, mode string, taskID string, result *protocol.Result, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
+	return deliverProtocolResult(ctx, config, mode, taskID, result, pollPolicy, recoverProtocolMedia)
+}
+
+type protocolMediaMaterializer func(context.Context, providerConfig, string, []protocol.MediaReference) (map[string]interface{}, bool, error)
+
+func deliverProtocolResult(ctx context.Context, config providerConfig, mode string, taskID string, result *protocol.Result, pollPolicy videoPollPolicy, materialize protocolMediaMaterializer) (map[string]interface{}, error) {
 	if result == nil {
 		return nil, errors.New("声明式协议已完成但没有返回结果")
 	}
@@ -84,11 +90,13 @@ func finishProtocolResult(ctx context.Context, config providerConfig, mode strin
 	if len(references) == 0 {
 		return nil, errors.New("声明式协议已完成但没有返回媒体地址")
 	}
-	if output, handled, err := recoverProtocolMedia(ctx, config, mode, references); handled {
-		if err == nil {
-			attachProtocolUsage(output, mode, result)
+	if materialize != nil {
+		if output, handled, err := materialize(ctx, config, mode, references); handled {
+			if err == nil {
+				attachProtocolUsage(output, mode, result)
+			}
+			return output, err
 		}
-		return output, err
 	}
 	items := make([]interface{}, 0, len(references))
 	for _, reference := range references {
@@ -136,21 +144,30 @@ func attachProtocolUsage(output map[string]interface{}, mode string, result *pro
 	output["usage"] = result.Usage
 }
 
-// finishProtocolAdapterResult 优先消费 create/poll 已返回的内联或 URL 结果，只有插件明确声明独立结果端点时才下载。
-// 空响应或下载失败必须向上失败，不能生成伪素材；application/octet-stream 仅表示传输层未知类型，
-// 不会把未知内容伪装成具体图片、视频或音频 MIME。
 func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, request protocol.GenerationRequest, taskID string, result *protocol.Result, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
-	if protocolResultHasOutput(input.Mode, result) {
-		if err := recordProtocolImageUsage(ctx, input, request, result); err != nil {
+	resolved, err := resolveProtocolAdapterResult(ctx, input, adapter, request, taskID, result, pollPolicy)
+	if err != nil {
+		return nil, err
+	}
+	if protocolResultHasOutput(input.Mode, resolved) {
+		if err := recordProtocolImageUsage(ctx, input, request, resolved); err != nil {
 			return nil, err
 		}
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, result, pollPolicy)
+	}
+	return finishProtocolResult(ctx, input.Config, input.Mode, taskID, resolved, pollPolicy)
+}
+
+// resolveProtocolAdapterResult 优先使用 create/poll 返回的结果，其次使用协议声明的独立结果接口。
+func resolveProtocolAdapterResult(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, request protocol.GenerationRequest, taskID string, result *protocol.Result, pollPolicy videoPollPolicy) (*protocol.Result, error) {
+	if protocolResultHasOutput(input.Mode, result) {
+		return result, nil
 	}
 	resultAdapter, ok := protocolResultEndpoint(adapter)
 	if !ok {
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, result, pollPolicy)
+		return result, nil
 	}
-	spec, err := resultAdapter.BuildResult(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID})
+	poll := protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}
+	spec, err := resultAdapter.BuildResult(ctx, poll)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +189,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	}
 	mimeType = strings.TrimSpace(strings.Split(mimeType, ";")[0])
 	if mimeType == "application/json" || strings.HasSuffix(mimeType, "+json") {
-		state, parseErr := adapter.ParsePoll(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}, data)
+		state, parseErr := parseProtocolPoll(ctx, poll, data, adapter, nil)
 		if parseErr != nil {
 			return nil, fmt.Errorf("解析声明式协议结果清单失败：%w", parseErr)
 		}
@@ -202,10 +219,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 				media[index].URL = base.ResolveReference(reference).String()
 			}
 		}
-		if err := recordProtocolImageUsage(ctx, input, request, state.Result); err != nil {
-			return nil, err
-		}
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, state.Result, pollPolicy)
+		return state.Result, nil
 	}
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
@@ -225,10 +239,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	default:
 		return nil, fmt.Errorf("声明式协议结果下载不支持生成模式 %s", input.Mode)
 	}
-	if err := recordProtocolImageUsage(ctx, input, request, downloaded); err != nil {
-		return nil, err
-	}
-	return finishProtocolResult(ctx, input.Config, input.Mode, taskID, downloaded, pollPolicy)
+	return downloaded, nil
 }
 
 // errProtocolResultNotReady 表示上游已报告完成，但独立结果接口返回的清单里还没有媒体。

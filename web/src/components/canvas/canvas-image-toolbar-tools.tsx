@@ -3,6 +3,7 @@ import { Brush, Camera, Copy, Crop, Eraser, FileText, Globe2, Grid2x2, Layers3, 
 
 import type { CanvasNodeData } from "@/types/canvas";
 import { CANVAS_IMAGE_PRESETS } from "@/lib/canvas/canvas-image-presets";
+import { nodeReferenceImage } from "@/lib/canvas/canvas-project-generation";
 import type { NodeToolbarGroup } from "@/lib/canvas/tool-registry";
 import { translate } from "@/i18n";
 
@@ -42,7 +43,7 @@ type ImageToolHandlers = {
     onPortraitTexture: (node: CanvasNodeData) => void;
     onCrop: (node: CanvasNodeData) => void;
     onUpscale: (node: CanvasNodeData) => void;
-    onSuperResolve: (node: CanvasNodeData) => void;
+    onSuperResolve?: (node: CanvasNodeData) => void;
     onAngle: (node: CanvasNodeData) => void;
     onLighting: (node: CanvasNodeData) => void;
     onPanorama: (node: CanvasNodeData) => void;
@@ -83,6 +84,18 @@ const imageToolDefinitions: ImageToolDefinition[] = [
         group: "primary",
         order: 15,
         run: (node, handlers) => handlers.onTextEdit(node),
+    },
+    {
+        id: "superResolve",
+        label: "canvasB.imageTools.superResolveLabel",
+        icon: () => (
+            <span aria-hidden="true" className="rounded-sm border border-current px-0.5 text-[var(--fs-label)] leading-none">
+                HD
+            </span>
+        ),
+        group: "primary",
+        order: 16,
+        run: (node, handlers) => handlers.onSuperResolve?.(node),
     },
     // 画面调整：保持镜头不变，用模型改人像、光影或主体
     {
@@ -270,17 +283,19 @@ const imageToolDefinitions: ImageToolDefinition[] = [
 ];
 
 export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers) {
-    return imageToolDefinitions.map((tool) => ({
-        id: tool.id,
-        label: translate(tool.label),
-        icon: tool.icon(node),
-        group: tool.group,
-        order: tool.order,
-        section: tool.section ? translate(tool.section) : undefined,
-        description: tool.description ? translate(tool.description) : undefined,
-        active: tool.active?.(node),
-        onClick: () => tool.run(node, handlers),
-    }));
+    return imageToolDefinitions
+        .filter((tool) => (tool.id === "superResolve" ? Boolean(handlers.onSuperResolve && nodeReferenceImage(node)) : Boolean(node.metadata?.content)))
+        .map((tool) => ({
+            id: tool.id,
+            label: translate(tool.label),
+            icon: tool.icon(node),
+            group: tool.group,
+            order: tool.order,
+            section: tool.section ? translate(tool.section) : undefined,
+            description: tool.description ? translate(tool.description) : undefined,
+            active: tool.active?.(node),
+            onClick: () => tool.run(node, handlers),
+        }));
 }
 
 export type NineGridMenuItem = {

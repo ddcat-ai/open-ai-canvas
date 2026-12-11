@@ -67,7 +67,7 @@ func uploadReservationError(err error) error {
 	return err
 }
 
-func (s *Service) saveResourceWithinStorageLimit(resource *model.Resource, reservationID string) error {
+func (s *Service) saveResourceWithinStorageLimit(resource *model.Resource, reservationID string, recoveryAssetIDs ...string) error {
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return err
@@ -76,7 +76,7 @@ func (s *Service) saveResourceWithinStorageLimit(resource *model.Resource, reser
 	if err != nil {
 		return err
 	}
-	return uploadReservationError(s.repo.SaveResourceWithinStorageLimit(resource, storedLimit, megabytes(policy.Resource.DailyUploadMB), reservationID))
+	return uploadReservationError(s.repo.SaveResourceWithinStorageLimit(resource, storedLimit, megabytes(policy.Resource.DailyUploadMB), reservationID, recoveryAssetIDs...))
 }
 
 func (s *Service) reserveGeneratedResourceQuota(userID string, size int64) (string, error) {

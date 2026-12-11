@@ -21,6 +21,7 @@ type PluginProviderCatalogItem struct {
 	Categories        []protocol.Capability       `json:"categories"`
 	Scopes            []protocol.Surface          `json:"scopes"`
 	Kind              protocol.ProviderKind       `json:"kind,omitempty"`
+	ImageOperation    string                      `json:"imageOperation,omitempty"`
 	Create            string                      `json:"create,omitempty"`
 	Poll              string                      `json:"poll,omitempty"`
 	ContentType       string                      `json:"contentType,omitempty"`
@@ -37,6 +38,7 @@ type PluginProviderCatalogItem struct {
 
 type providerReleaseOption struct {
 	protocol.ProviderRelease
+	ImageOperation  string                               `json:"imageOperation,omitempty"`
 	Create          string                               `json:"create"`
 	Poll            string                               `json:"poll,omitempty"`
 	ImageParameters []protocol.ImageParameter            `json:"imageParameters"`
@@ -64,12 +66,14 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 			item.UpstreamKind = plugin.Manifest.UpstreamKind
 			item.ImageParameters = provider.ImageParameters
 			item.Kind = provider.Kind
+			item.ImageOperation = provider.ImageOperation
 			// The registry metadata is the canonical provider projection. This keeps
 			// host-backed dispatch paths out of every user-facing catalog consumer.
 			if adapter, ok := canonicalProviderAdapter(registry, provider.ID); ok {
 				metadata := adapter.Metadata()
 				item.Create, item.Poll, item.ContentType = metadata.Create, metadata.Poll, metadata.ContentType
 				item.TextWire = metadata.TextWire
+				item.ImageOperation = metadata.ImageOperation
 			}
 			// 是否需要第二把密钥只看插件 auth 声明（只下发布尔值，不下发字段名或密钥）。
 			item.RequiresSecretKey = protocolAuthUsesSecretKey(provider.Auth)
@@ -94,9 +98,9 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 				if !exists {
 					index = len(items)
 					byID[id] = index
-					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true, UpstreamKind: protocolUpstreamKind(release.PluginID, sourceByPluginID[release.PluginID])})
+					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, ImageOperation: info.ImageOperation, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true, UpstreamKind: protocolUpstreamKind(release.PluginID, sourceByPluginID[release.PluginID])})
 				}
-				option := providerReleaseOption{ProviderRelease: release, Create: info.Create, Poll: info.Poll, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
+				option := providerReleaseOption{ProviderRelease: release, ImageOperation: info.ImageOperation, Create: info.Create, Poll: info.Poll, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
 				items[index].Releases = append(items[index].Releases, option)
 			}
 		}

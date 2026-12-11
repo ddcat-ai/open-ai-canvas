@@ -31,6 +31,13 @@ type ImageParameter struct {
 	Enabled     *bool    `json:"enabled,omitempty"`
 }
 
+const (
+	ImageUpscaleOperation      = "upscale"
+	ImageUpscaleScale          = "scale"
+	ImageUpscaleResolution     = "targetResolution"
+	ImageUpscaleModelParameter = "upscaleModel"
+)
+
 func (p ImageParameter) IsEnabled() bool { return p.Enabled == nil || *p.Enabled }
 func (p ImageParameter) AppliesTo(model string) bool {
 	return len(p.Models) == 0 || slices.Contains(p.Models, strings.TrimPrefix(strings.TrimSpace(model), "models/"))

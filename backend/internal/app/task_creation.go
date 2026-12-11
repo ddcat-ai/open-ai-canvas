@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
@@ -93,6 +94,14 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		prompt = processing.Prompt
 		normalizedInput["prompt"] = prompt
 	}
+	imageUpscale := req.Operation == protocol.ImageUpscaleOperation
+	if imageUpscale {
+		if taskType != "canvas_image" || stringValue(normalizedInput["mode"]) != "image" || !taskInputUsesSystemChannel(normalizedInput) {
+			return nil, BadAuthRequest("图片高清须使用系统渠道的图片高清模型")
+		}
+		prompt = "图片高清"
+		normalizedInput["prompt"] = prompt
+	}
 	if prompt == "" {
 		return nil, errors.New("prompt is required")
 	}
@@ -151,6 +160,11 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 	if err := s.requireCustomChannelsForTaskInput(normalizedInput); err != nil {
 		return nil, err
+	}
+	if imageUpscale {
+		if err := s.validateImageUpscaleSource(userID, normalizedInput); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.ValidateTaskCapability(normalizedInput); err != nil {
 		return nil, err
@@ -630,6 +644,14 @@ func (s *Service) resolveSystemChannelModelSelection(access *userGroupAccess, in
 	if err != nil {
 		return input, InvalidModelSelection("指定的模型能力配置无效，请联系管理员")
 	}
+	upscaleModel := capabilityConfig != nil && capabilityConfig.Image != nil && capabilityConfig.Image.Processing == protocol.ImageUpscaleOperation
+	if upscaleModel != (operation == protocol.ImageUpscaleOperation) {
+		return input, ModelCapabilityNotSupported("图片高清任务须选择图片高清模型")
+	}
+	if upscaleModel {
+		delete(input, "referenceVideos")
+		delete(input, "referenceAudios")
+	}
 	if legacyImageResolutionProtocol(string(channelModel.Protocol)) && capabilityConfig != nil && capabilityConfig.Image != nil && capabilityConfig.Image.Resolution.Supported {
 		legacyQuality := strings.ToLower(strings.TrimSpace(metadataString(nextConfig, "quality")))
 		if legacyQuality != "" && legacyQuality != "<nil>" && legacyQuality != "auto" && legacyQuality != "any" && !containsCapabilityString(capabilityConfig.Image.Resolution.Values, legacyQuality) {
@@ -667,7 +689,7 @@ func (s *Service) resolveSystemChannelModelSelection(access *userGroupAccess, in
 				values["size"] = encoded
 			}
 		}
-		resolved, parameterErr := resolveImageParameterValues(parameters, values)
+		resolved, parameterErr := capabilityConfig.Image.resolveParameterValues(values)
 		if parameterErr != nil {
 			return input, parameterErr
 		}
