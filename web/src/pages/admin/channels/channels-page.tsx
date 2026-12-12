@@ -709,7 +709,7 @@ export default function ChannelsPage() {
                     <Form.Item name="baseUrl" label="Base URL" rules={[{ required: true, message: "请填写 Base URL" }]}>
                         <Input disabled={Boolean(addingToWebsite)} placeholder="填写云端渠道 Base URL" />
                     </Form.Item>
-                    {editingChannel?.websiteId && <p className="mb-4 text-xs text-foreground/55">修改地址、目录格式、代理或公共请求头会将当前 Key 分组移到独立网站。批量修改请使用“编辑网站”。</p>}
+                    {editingChannel?.websiteId && <p className="mb-4 text-xs text-foreground/55">单独修改或清空代理不会拆分网站。修改地址、目录格式或公共请求头会将当前 Key 分组移到独立网站。批量修改请使用“编辑网站”。</p>}
                     <Form.Item name="apiFormat" label="模型目录格式">
                         <Select
                             disabled={Boolean(addingToWebsite)}

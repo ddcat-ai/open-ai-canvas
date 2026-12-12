@@ -99,7 +99,7 @@ func (s *Service) saveChannelWithMediaTransport(channel *model.ModelChannel, act
 			if lockErr != nil {
 				return lockErr
 			}
-			if !channelMatchesWebsite(*channel, *website) {
+			if !channelMatchesWebsite(*channel, *website) || (create && channel.ProxyURL != website.ProxyURL) {
 				return BadAuthRequest("网站连接已更新，请刷新后重试")
 			}
 		} else if err = repo.EnsureChannelWebsite(channel); err != nil {
