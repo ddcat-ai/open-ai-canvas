@@ -2119,9 +2119,13 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
           ? `先在右侧添加${scene?.materials.required || "商品图"}，作品会显示在这里。`
           : commerceFlowNextStep(flowSteps);
     const roundDelivered = Boolean(plan && submitted > 0 && completed === total);
-    // 商品视频交给视频生成页：带上一张已完成的作品做首帧。两个开关都开着才出现入口。
+    // 商品视频交给视频生成页，已完成的作品可随营销场景一起带入作为参考图。
     const productVideoAvailable = ecommerceVideoEnabled && videoWorkbenchEnabled;
-    const makeProductVideo = (resourceId?: string) => navigate(resourceId ? `/toolbox/video?ref=${encodeURIComponent(resourceId)}` : "/toolbox/video");
+    const makeProductVideo = (resourceId?: string) => {
+        const params = new URLSearchParams({ context: "commerce" });
+        if (resourceId) params.set("ref", resourceId);
+        navigate(`/toolbox/video?${params}`);
+    };
     const firstDeliveredResource = exportItems.find((item) => item.resourceId)?.resourceId;
     const stageActive = Boolean(
         restoring ||

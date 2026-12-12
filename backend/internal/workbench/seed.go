@@ -93,6 +93,13 @@ func builtinCatalog() ([]model.WorkbenchTool, []model.WorkbenchPreset, error) {
 			presets = append(presets, *preset)
 		}
 	}
+	for _, kind := range []string{KindImage, KindVideo} {
+		tools = append(tools, model.WorkbenchTool{
+			ID: freeCreationIDs[kind], Kind: kind, CategoryID: "recommended", Name: "自由创作",
+			Subtitle: "从一句话开始，也可以添加参考素材", Enabled: true, Version: 1, CreatedAt: now, UpdatedAt: now,
+			CapabilityJSON: "{}", GuideJSON: "{}",
+		})
+	}
 	return tools, presets, nil
 }
 
@@ -117,7 +124,8 @@ func builtinToolConfig(entry builtinToolSeed, index int) (json.RawMessage, json.
 		contract.Slots = append(contract.Slots, ReferenceSlot{Key: key, Name: name, MediaTypes: []string{mediaType}, ResourceKind: "asset", MinCount: minCount, MaxCount: 4, Required: i == 0})
 	}
 	capability, err := json.Marshal(map[string]any{
-		"supportedModes": []string{entry.Kind}, "searchKeywords": []string{entry.Name, entry.CategoryID, entry.Focus},
+		"builtinCoverKey": entry.Key,
+		"supportedModes":  []string{entry.Kind}, "searchKeywords": []string{entry.Name, entry.CategoryID, entry.Focus},
 		"surfaces": []string{"workbench"}, "recommended": index < 12 || entry.Key == "product-hero-motion", "recommendationOrder": index + 1,
 		"inputContract": contract,
 	})

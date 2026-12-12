@@ -23,6 +23,7 @@ export type ModelRequirements = {
     /** 图片显式操作（如 layered_generation）；未设置时沿用文生图/图生图推断。 */
     operation?: string;
     videoOperation?: string;
+    requiredVideoOperation?: string;
     videoSeconds?: string;
     imageSize?: string;
     options?: Record<string, unknown>;
@@ -123,14 +124,15 @@ export function modelCompatibilityError(config: AiConfig, model: string, require
     const visualInputCount = input ? input.imageCount + input.characterCount : 0;
     const channel = resolveModelChannel(config, model);
     const logicalCost = channel.modelCosts?.find((item) => item.model === modelOptionName(model));
-    if (capability === "video" && requirements.videoOperation) {
+    const requestedVideoOperation = requirements.requiredVideoOperation || requirements.videoOperation;
+    if (capability === "video" && requestedVideoOperation) {
         const video = modelCapabilityConfigFor(config, model).video;
-        const limit = video?.modeLimits?.[requirements.videoOperation];
+        const limit = video?.modeLimits?.[requestedVideoOperation];
         if (video && limit) {
-            const profile = videoProfileForOperation(video, requirements.videoOperation);
-            if (visualInputCount > profile.references.maxImages) return `${videoOperationLabel(requirements.videoOperation)}最多支持 ${profile.references.maxImages} 张图片`;
+            const profile = videoProfileForOperation(video, requestedVideoOperation);
+            if (visualInputCount > profile.references.maxImages) return `${videoOperationLabel(requestedVideoOperation)}最多支持 ${profile.references.maxImages} 张图片`;
             const ratio = requirements.options?.size;
-            if (typeof ratio === "string" && ratio && limit.ratios.length && !profile.ratios.includes(ratio)) return `${videoOperationLabel(requirements.videoOperation)}不支持 ${ratio} 画幅`;
+            if (typeof ratio === "string" && ratio && limit.ratios.length && !profile.ratios.includes(ratio)) return `${videoOperationLabel(requestedVideoOperation)}不支持 ${ratio} 画幅`;
         }
     }
     const logicalSpecs = logicalCost?.logicalCapabilityProfiles?.length ? logicalCost.logicalCapabilityProfiles : logicalCost?.logicalCapabilitySpec ? [logicalCost.logicalCapabilitySpec] : [];
@@ -157,13 +159,13 @@ export function modelCompatibilityError(config: AiConfig, model: string, require
 
     if (capability === "video") {
         const profile = modelCapabilityConfigFor(config, model).video!;
-        if (requirements.videoSeconds && !videoDurationAllowed(profile, Number(requirements.videoSeconds))) return "不支持当前视频时长";
+        if (profile.durationSupported !== false && requirements.videoSeconds && !videoDurationAllowed(profile, Number(requirements.videoSeconds))) return "不支持当前视频时长";
         if (!input) return "";
         if (visualInputCount > profile.references.maxImages) return `最多支持 ${profile.references.maxImages} 张参考图`;
         if (input.videoCount > profile.references.maxVideos) return `最多支持 ${profile.references.maxVideos} 个参考视频`;
         if (input.audioCount > profile.references.maxAudios) return `最多支持 ${profile.references.maxAudios} 个参考音频`;
-        const operation = resolveVideoOperation(input, requirements.videoOperation);
-        if (operation !== "concat" && !profile.operations.includes(operation)) return `不支持${videoOperationLabel(operation)}`;
+        const operation = modelRequirementsVideoOperation(requirements);
+        if (operation && operation !== "concat" && !profile.operations.includes(operation)) return `不支持${videoOperationLabel(operation)}`;
         return "";
     }
 
@@ -262,7 +264,7 @@ function logicalModelCompatibilityError(spec: NonNullable<NonNullable<AiConfig["
         if (!constraint && count > 0) return `不支持${kind}输入`;
         if (constraint && (count < constraint.min || count > constraint.max)) return `${kind}输入需为 ${constraint.min}-${constraint.max} 个`;
     }
-    const operation = requirements.capability === "video" && input ? resolveVideoOperation(input, requirements.videoOperation) : requirements.videoOperation;
+    const operation = requirements.capability === "video" ? modelRequirementsVideoOperation(requirements) : requirements.videoOperation;
     if (operation && spec.operations?.length && !spec.operations.includes(operation)) return "不支持当前生成模式";
     // 图片创作状态也会携带全局默认视频时长；这个字段只对视频模型有意义，
     // 不能把它拼进图片逻辑模型的能力匹配，否则图片模型会被误判为“不支持当前时长”。
@@ -504,6 +506,10 @@ export function resolveVideoOperation(input: ModelInputSummary, storedOperation?
     if (storedOperation === "reference_to_video" && input.imageCount + input.characterCount > 0) return storedOperation;
     if (storedOperation && !["text_to_video", "image_to_video", "audio_to_video", "extend", "reference_to_video"].includes(storedOperation)) return storedOperation;
     return inferVideoOperation(input);
+}
+
+export function modelRequirementsVideoOperation(requirements?: ModelRequirements) {
+    return requirements?.requiredVideoOperation ?? (requirements?.input ? resolveVideoOperation(requirements.input, requirements.videoOperation) : requirements?.videoOperation);
 }
 
 function videoOperationLabel(operation: string) {

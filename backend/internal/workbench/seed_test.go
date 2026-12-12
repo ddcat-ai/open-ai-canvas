@@ -20,6 +20,12 @@ func TestEnsureBuiltinCatalogPublishesImageAndVideoPresets(t *testing.T) {
 			t.Fatalf("no builtin %s tools", kind)
 		}
 		for _, tool := range tools {
+			if tool.FreeCreation {
+				if tool.BuiltinCoverKey != "free-"+kind || len(tool.Presets) != 0 {
+					t.Fatalf("invalid free entry: %#v", tool)
+				}
+				continue
+			}
 			if len(tool.Presets) != 3 {
 				t.Fatalf("tool %s has %d public presets, want 3", tool.ID, len(tool.Presets))
 			}

@@ -22,6 +22,7 @@ COPY backend/internal/ecommerceagent/platform_knowledge.json /app/backend/intern
 COPY backend/internal/app/appearance_theme_packs.json /app/backend/internal/app/appearance_theme_packs.json
 COPY backend/internal/app/agent_workspace_pages.json /app/backend/internal/app/agent_workspace_pages.json
 COPY backend/internal/app/video_model_presets.json /app/backend/internal/app/video_model_presets.json
+COPY backend/internal/workbench/seed/covers.json /app/backend/internal/workbench/seed/covers.json
 ARG VITE_TLDRAW_LICENSE_KEY
 ARG BUILD_VERSION
 ARG BUILD_COMMIT=unknown

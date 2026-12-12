@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 工作台作品历史（Schema 127）
+
+版本 127 `workbench_history_deletion` 为 `tasks` 增加可空的 `workbench_history_deleted_at`。从图片或视频工作台删除作品记录时，服务端写入删除时间。工作台查询只展示该字段为空的记录，已有任务详情、生成素材与账务记录仍可查询。
+
 ## 可续跑的支付对账（Schema 125）
 
 版本 125 `payment_reconciliation_bill_import` 将对账明细表的商户订单号、渠道交易号和币种改为文本，保留渠道原值。新增 `provider_paid_at` 和 `checked_at`，用于从已导入明细继续核对。

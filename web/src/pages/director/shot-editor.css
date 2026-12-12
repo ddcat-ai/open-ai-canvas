@@ -1,0 +1,155 @@
+.dir-shot-editor {
+    container-type: inline-size;
+    display: grid;
+    min-width: 0;
+    gap: var(--space-3);
+}
+.dir-shot-toolbar,
+.dir-shot-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    color: var(--user-ink-muted);
+    font-size: 13px;
+}
+.dir-shot-view {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: var(--user-radius-control);
+    background: var(--user-surface-muted);
+}
+.dir-shot-view button,
+.dir-shot-details summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--user-ink-muted);
+}
+.dir-shot-view button {
+    min-height: var(--user-control-height-sm);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--user-radius-button-sm);
+}
+.dir-shot-view button:disabled {
+    color: var(--user-ink-soft);
+    cursor: default;
+}
+.dir-shot-view button[aria-pressed="true"] {
+    background: var(--user-surface);
+    border-color: var(--user-border);
+    color: var(--user-ink);
+    font-weight: 600;
+}
+.dir-shot-view button:not(:disabled):hover,
+.dir-shot-details summary:hover {
+    color: var(--user-ink);
+}
+.dir-shot-editor :is(button, summary):focus-visible {
+    outline: 2px solid var(--user-accent);
+    outline-offset: 2px;
+}
+.dir-shot-card {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--user-border);
+    border-radius: var(--user-radius-card);
+    background: var(--user-surface);
+}
+.dir-shot-heading strong {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-variant-numeric: tabular-nums;
+    font-size: 15px;
+    color: var(--user-ink);
+}
+.dir-shot-heading strong span {
+    padding: var(--space-1) var(--space-2);
+    font-size: 12px;
+    color: var(--user-accent);
+    background: var(--user-accent-soft);
+    border-radius: var(--radius-md);
+}
+.dir-shot-refs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+.dir-shot-refs figure {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-inline-end: var(--space-2);
+    margin: 0;
+    overflow: hidden;
+    border-radius: var(--user-radius-media);
+    background: var(--user-surface-muted);
+    font-size: 12px;
+}
+.dir-shot-refs img,
+.dir-shot-refs .cached-resource-image-shell {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    object-fit: cover;
+}
+.dir-shot-refs [role="alert"] {
+    color: var(--destructive);
+}
+.dir-shot-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    align-items: start;
+    gap: var(--space-3);
+}
+.dir-shot-field {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    font-size: 13px;
+    color: var(--user-ink-muted);
+}
+.dir-shot-field textarea {
+    line-height: 1.7;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+}
+.dir-shot-field textarea:not(:hover, :focus) {
+    background: var(--user-surface-muted);
+    border-color: transparent;
+}
+.dir-shot-details summary {
+    min-height: var(--user-control-height-sm);
+    list-style: none;
+}
+.dir-shot-details summary::-webkit-details-marker {
+    display: none;
+}
+.dir-shot-details[open] summary {
+    margin-bottom: var(--space-2);
+}
+.dir-shot-details[open] summary svg {
+    transform: rotate(90deg);
+}
+@container (max-width: 540px) {
+    .dir-shot-card {
+        padding: var(--space-3);
+        gap: var(--space-2);
+    }
+    .dir-shot-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+    .dir-shot-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

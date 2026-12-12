@@ -36,7 +36,23 @@ async function pickedResource(item: AssetLibraryPickerItem): Promise<PickedWorkb
     return { resourceId: id, kind: "image", name: item.title };
 }
 
-export function WorkbenchAssetPicker({ open, accept, maxCount, slotName, onClose, onPick }: { open: boolean; accept: readonly MediaKind[]; maxCount: number; slotName?: string; onClose: () => void; onPick: (assets: PickedWorkbenchAsset[]) => void }) {
+export function WorkbenchAssetPicker({
+    open,
+    accept,
+    maxCount,
+    slotName,
+    onClose,
+    onPick,
+    onUploadFiles,
+}: {
+    open: boolean;
+    accept: readonly MediaKind[];
+    maxCount: number;
+    slotName?: string;
+    onClose: () => void;
+    onPick: (assets: PickedWorkbenchAsset[]) => void;
+    onUploadFiles?: (files: FileList) => void;
+}) {
     const assets = useAssetStore((state) => state.assets);
     const items = useMemo<AssetLibraryPickerItem[]>(
         () =>
@@ -55,6 +71,7 @@ export function WorkbenchAssetPicker({ open, accept, maxCount, slotName, onClose
         [accept, assets],
     );
     const onlyImages = accept.length === 1 && accept[0] === "image";
+    const acceptLabels = accept.map((kind) => (kind === "image" ? "图片" : kind === "video" ? "视频" : "音频")).join("、");
     return (
         <AssetLibraryPickerModal
             remoteLibrary
@@ -66,11 +83,24 @@ export function WorkbenchAssetPicker({ open, accept, maxCount, slotName, onClose
             open={open}
             items={items}
             categoryLabels={CATEGORY_LABELS}
-            title={slotName ? `从素材库选择「${slotName}」` : "从素材库选择参考素材"}
-            eyebrow="商品素材"
+            title={slotName ? `选择或上传「${slotName}」` : "选择或上传参考素材"}
+            eyebrow="参考素材"
             confirmLabel={(count) => (count ? `使用 ${count} 个素材` : "使用所选素材")}
-            emptyDescription="先在素材库中上传商品图，之后可以在这里直接选用。"
+            emptyDescription="可直接点击上传本地文件，或在素材库与官方素材中挑选。"
             footerNote={maxCount > 1 ? `最多再选 ${maxCount} 个，超出部分不会添加` : "选择一个素材"}
+            upload={
+                onUploadFiles
+                    ? {
+                          accept: accept.map((kind) => `${kind}/*`).join(","),
+                          description: `支持上传${acceptLabels}，选中后自动加入工作台`,
+                          onUpload: async (files) => {
+                              onUploadFiles(files);
+                              onClose();
+                              return [];
+                          },
+                      }
+                    : undefined
+            }
             onClose={onClose}
             onConfirm={async (ids, pickedItems) => {
                 const pool = new Map([...items, ...(pickedItems || [])].map((item) => [item.id, item]));

@@ -1,11 +1,15 @@
 package app
 
 import (
+	"errors"
 	"strings"
 
 	"yingce/backend/internal/assets"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 	"yingce/backend/internal/workbench"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -138,6 +142,41 @@ func (s *Service) WorkbenchTasks(userID, kind string, activeOnly bool, limit int
 		return nil, BadAuthRequest("工作台类型无效")
 	}
 	return s.TasksWithOptions(userID, TaskListOptions{Limit: limit, ActiveOnly: activeOnly, WorkbenchKind: kind})
+}
+
+func (s *Service) DeleteWorkbenchHistory(userID, kind, taskID string) ([]string, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	if (kind != WorkbenchKindImage && kind != WorkbenchKindVideo) || strings.TrimSpace(taskID) == "" {
+		return nil, BadAuthRequest("工作台类型或作品记录无效")
+	}
+	task, err := s.repo.WorkbenchHistoryTask(userID, kind, taskID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("作品记录不存在")
+	}
+	if err != nil {
+		return nil, err
+	}
+	taskIDs := []string{task.ID}
+	if context := taskClientContext(task.InputJSON); context != nil && context.BatchID != "" {
+		batch, err := s.repo.WorkbenchHistoryBatch(userID, kind, context.BatchID)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range batch {
+			if peer := taskClientContext(item.InputJSON); item.ID != task.ID && peer != nil && peer.BatchID == context.BatchID {
+				taskIDs = append(taskIDs, item.ID)
+			}
+		}
+	}
+	if err := s.repo.DeleteWorkbenchHistoryTasks(userID, taskIDs); err != nil {
+		if errors.Is(err, repository.ErrWorkbenchHistoryTaskActive) {
+			return nil, NewAppError(409, "这条记录还有任务在排队或生成中，请结束后再删除")
+		}
+		return nil, err
+	}
+	return taskIDs, nil
 }
 
 func (s *Service) resolveWorkbenchProviderConfig(userID, kind, operation, modelName, logicalModelID, channelID string, parameters map[string]any, input map[string]any) (map[string]any, error) {

@@ -69,6 +69,8 @@ type PresetInput struct {
 }
 
 type ToolView struct {
+	FreeCreation        bool              `json:"freeCreation,omitempty"`
+	BuiltinCoverKey     string            `json:"builtinCoverKey,omitempty"`
 	ID                  string            `json:"id"`
 	Kind                string            `json:"kind"`
 	CategoryID          string            `json:"categoryId"`
@@ -180,7 +182,6 @@ func (s *Service) AdminTools(actor *model.User, kind string) ([]ToolView, error)
 			return nil, err
 		}
 		view := toolView(item, presets)
-		view.IconURL, view.CoverURL = "", ""
 		views = append(views, view)
 	}
 	return views, nil
@@ -212,9 +213,19 @@ func (s *Service) CreateTool(actor *model.User, req ToolInput) (*ToolView, error
 	return s.adminToolView(item)
 }
 
+func (s *Service) editableTool(id string) (*model.WorkbenchTool, error) {
+	if isFreeCreationID(id) {
+		return nil, kernel.BadAuthRequest("自由创作入口仅支持更换封面")
+	}
+	return s.repo.WorkbenchTool(id)
+}
+
 func (s *Service) UpdateTool(actor *model.User, id string, req ToolInput) (*ToolView, error) {
 	if err := s.requireAdmin(actor); err != nil {
 		return nil, err
+	}
+	if isFreeCreationID(id) {
+		return s.updateFreeCreationCover(actor, id, req.CoverResourceID)
 	}
 	before, err := s.repo.WorkbenchTool(id)
 	if err != nil {
@@ -249,7 +260,7 @@ func (s *Service) SetToolEnabled(actor *model.User, id string, enabled bool) err
 	if err := s.requireAdmin(actor); err != nil {
 		return err
 	}
-	item, err := s.repo.WorkbenchTool(id)
+	item, err := s.editableTool(id)
 	if err != nil {
 		return err
 	}
@@ -273,7 +284,7 @@ func (s *Service) CreatePreset(actor *model.User, req PresetInput) (*PresetView,
 	if err := s.requireAdmin(actor); err != nil {
 		return nil, err
 	}
-	tool, err := s.repo.WorkbenchTool(strings.TrimSpace(req.ToolID))
+	tool, err := s.editableTool(strings.TrimSpace(req.ToolID))
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +310,9 @@ func (s *Service) UpdatePreset(actor *model.User, id string, req PresetInput) (*
 	}
 	before, err := s.repo.WorkbenchPreset(id)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.editableTool(before.ToolID); err != nil {
 		return nil, err
 	}
 	item, err := normalizePreset(req)
@@ -328,7 +342,7 @@ func (s *Service) SetPresetEnabled(actor *model.User, id string, enabled bool) e
 	if err != nil {
 		return err
 	}
-	if _, err := s.repo.WorkbenchTool(item.ToolID); err != nil {
+	if _, err := s.editableTool(item.ToolID); err != nil {
 		return err
 	}
 	before := item.Enabled
@@ -345,7 +359,6 @@ func (s *Service) adminToolView(item *model.WorkbenchTool) (*ToolView, error) {
 		return nil, err
 	}
 	view := toolView(*item, presets)
-	view.IconURL, view.CoverURL = "", ""
 	return &view, nil
 }
 
@@ -509,6 +522,12 @@ func normalizeTool(req ToolInput) (*model.WorkbenchTool, error) {
 	if err != nil {
 		return nil, kernel.BadAuthRequest(err.Error())
 	}
+	if config.BuiltinCoverKey != "" {
+		kinds, _ := builtinCoverIndex()
+		if kinds[config.BuiltinCoverKey] != item.Kind {
+			return nil, kernel.BadAuthRequest("请选择此工作台类型的内置封面")
+		}
+	}
 	capability := map[string]any{}
 	guide := map[string]any{}
 	_ = json.Unmarshal([]byte(item.CapabilityJSON), &capability)
@@ -578,6 +597,11 @@ func toolView(item model.WorkbenchTool, presets []model.WorkbenchPreset) ToolVie
 		SearchKeywords: config.SearchKeywords, Surfaces: config.Surfaces, Recommended: config.Recommended, RecommendationOrder: config.RecommendationOrder,
 		InputContract: inputContractView(config.InputContract), ResultExample: resultExampleView(config.ResultExample), Enabled: item.Enabled, Version: item.Version, UpdatedAt: item.UpdatedAt,
 		Presets: make([]PresetView, 0, len(presets)),
+	}
+	view.BuiltinCoverKey = builtinCoverForTool(item.ID, item.Kind, config)
+	view.FreeCreation = isFreeCreationID(item.ID)
+	if view.BuiltinCoverKey != "" && view.CoverResourceID == "" {
+		view.CoverURL = "/workbench-covers/" + view.BuiltinCoverKey + ".webp"
 	}
 	for _, preset := range presets {
 		view.Presets = append(view.Presets, presetView(preset))

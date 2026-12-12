@@ -5443,6 +5443,7 @@ paths:
     get:
       tags: [workbench]
       summary: 获取当前用户可用的工作台工具
+      description: data.tools 返回工具与预设，data.freeCreation 单独返回自由创作入口。builtinCoverKey 标识系统内置图，coverUrl 优先使用管理员上传的封面。
       parameters:
         - in: query
           name: kind
@@ -5494,6 +5495,10 @@ paths:
                 ecommerceProjectId:
                   type: string
                   description: 电商工作台提交时关联当前用户的电商项目；服务端校验归属，并对新生成应用电商总开关，图片还需生图开关，视频还需电商视频与原视频开关。
+                operation:
+                  type: string
+                  enum: [text_to_video, image_to_video, reference_to_video, audio_to_video]
+                  description: 视频工具箱传入当前素材类型对应的操作。服务端复核操作及素材类型，所有输入均为普通参考素材。省略时按已有接口的素材角色推导。
                 toolId: { type: string }
                 presetId: { type: string }
                 prompt: { type: string, minLength: 1, maxLength: 32000 }
@@ -5564,10 +5569,50 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /workbench/tasks/{id}:
+    delete:
+      tags: [workbench]
+      summary: 删除当前用户的一条工作台生成记录
+      description: 有合法批次 ID 的任务会整组移除。进行中的任务阻止删除，已生成素材和账务记录仍保留。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: kind
+          required: true
+          schema: { type: string, enum: [image, video] }
+      responses:
+        "200":
+          description: 已移除的任务 ID 列表位于 data.deletedTaskIds，重复删除仍返回成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [deletedTaskIds]
+                        properties:
+                          deletedTaskIds:
+                            type: array
+                            items: { type: string }
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /admin/workbench/tools:
     get:
       tags: [workbench, admin]
       summary: 管理工作台工具目录
+      description: 工具的 builtinCoverKey 标识选定的系统封面。没有上传替换图时 coverUrl 指向该内置图，上传图由 coverResourceId 标识。
       parameters:
         - in: query
           name: kind

@@ -1008,10 +1008,13 @@ export async function deleteAssetsWithRemoteSync(ids: string[]) {
         await flushAssetStorePersistence();
     });
     if (epoch !== sessionEpoch) throw new Error("账号已切换，请刷新原账号素材库确认删除结果");
-    // 列表查询也会进入同步队列，必须在退出删除队列后触发，不能在队列内等待刷新。
-    // 刷新慢或失败不应阻塞确认弹窗关闭，也不能把已完成的删除报告为失败。
+    refreshAssetLibraryQueries("删除");
+}
+
+function refreshAssetLibraryQueries(action: "保存" | "删除") {
+    // 查询刷新独立于写操作，刷新失败不会改变写入结果。
     void Promise.all([appQueryClient.invalidateQueries({ queryKey: ["asset-library"] }, { throwOnError: true }), appQueryClient.invalidateQueries({ queryKey: ["asset-picker"] }, { throwOnError: true })]).catch((error) => {
-        console.warn("素材删除后列表刷新失败", error);
+        console.warn(`素材${action}后列表刷新失败`, error);
     });
 }
 
@@ -1135,14 +1138,14 @@ export async function deleteCanvasProjectsWithRemoteSync(ids: string[]) {
 }
 
 /** Persist asset records without replaying unrelated pending canvas edits. */
-export function saveRemoteAssetsNow() {
+export function saveRemoteAssetsNow(assetIds?: readonly string[]) {
     const epoch = sessionEpoch;
     if (!activeRemoteUserId) throw new Error("云端同步会话尚未建立，当前素材已保留在本地");
     requireRemoteUserDataBaseline();
     return withRemoteUserDataSyncExclusive(async () => {
         requireRemoteUserDataBaseline();
         if (epoch !== sessionEpoch) throw new Error("账号已切换，已停止旧会话保存");
-        await saveRemoteUserDataBatch(new Map<string, string>(), { projectId: [] });
+        await saveRemoteUserDataBatch(new Map<string, string>(), { projectId: [], assetIds });
     });
 }
 
@@ -1631,7 +1634,7 @@ async function syncRemoteAssetBatch(dirtyAssets: Asset[], uploaded: Map<string, 
     }
 }
 
-async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: { projectId?: string | readonly string[] } = {}) {
+async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: { projectId?: string | readonly string[]; assetIds?: readonly string[] } = {}) {
     const epoch = sessionEpoch;
     const requireCurrentSession = () => {
         if (epoch !== sessionEpoch) throw new Error("账号已切换，已停止旧会话保存");
@@ -1658,7 +1661,9 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
         })
         .map((source) => ({ source, editVersions: canvasEditLeases.versions(source.id) }));
     const canvasAssetIds = selectedProjectIds?.size ? new Set(currentProjects.filter((project) => selectedProjectIds.has(project.id)).flatMap((project) => [...collectAssetIds(project)])) : undefined;
+    const selectedAssetIds = options.assetIds && new Set(options.assetIds);
     const dirtyAssets = currentAssets.filter((asset) => {
+        if (selectedAssetIds && !selectedAssetIds.has(asset.id)) return false;
         const dirty = !sameEntitySnapshot(acknowledgedAssets.get(asset.id), asset);
         const selected = !canvasAssetIds || canvasAssetIds.has(asset.id) || (typeof asset.metadata?.canvasId === "string" && selectedProjectIds!.has(asset.metadata.canvasId));
         return selected && dirty;
@@ -1695,6 +1700,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
             failedAssets.set(asset.id, error);
         }
     }
+    if (dirtyAssets.some((asset) => !failedAssets.has(asset.id))) refreshAssetLibraryQueries("保存");
     const errors: unknown[] = dirtyProjects.length ? [] : [...failedAssets.values()];
     for (const { source, editVersions } of dirtyProjects) {
         const keysToUpload = collectLocalMediaKeys(source);

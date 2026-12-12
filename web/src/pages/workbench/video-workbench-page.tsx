@@ -1,5 +1,5 @@
-import { WorkbenchPage } from "./image-workbench-page";
+import { WorkbenchRoute } from "./workbench-route";
 
 export default function VideoWorkbenchPage() {
-    return <WorkbenchPage kind="video" />;
+    return <WorkbenchRoute kind="video" />;
 }

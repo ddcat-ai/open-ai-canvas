@@ -34,6 +34,8 @@ type ResultExample struct {
 }
 
 type catalogConfig struct {
+	BuiltinCoverKey     string        `json:"builtinCoverKey,omitempty"`
+	CatalogSeedKey      string        `json:"catalogSeedKey,omitempty"`
 	InputContract       InputContract `json:"inputContract"`
 	SearchKeywords      []string      `json:"searchKeywords,omitempty"`
 	Surfaces            []string      `json:"surfaces,omitempty"`
@@ -56,6 +58,12 @@ func parseCatalogConfig(capabilityJSON, guideJSON string) (catalogConfig, error)
 			return config, fmt.Errorf("inputContract: %w", err)
 		}
 	}
+	if raw, ok := capability["builtinCoverKey"]; ok {
+		if err := json.Unmarshal(raw, &config.BuiltinCoverKey); err != nil {
+			return config, fmt.Errorf("builtinCoverKey: %w", err)
+		}
+	}
+	_ = json.Unmarshal(capability["catalogSeedKey"], &config.CatalogSeedKey)
 	if raw, ok := capability["searchKeywords"]; ok {
 		_ = json.Unmarshal(raw, &config.SearchKeywords)
 	}

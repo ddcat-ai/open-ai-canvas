@@ -204,7 +204,11 @@ func protocolVideoImageReferences(input canvasGenerationInput) []protocol.MediaR
 	}
 	for index, value := range input.ReferenceImages {
 		item := protocolMediaReference(value, "image", index)
-		item.Role = protocolReferenceRole(value.Role, "image", videoImageRoleOrDefault(input, value, fallbackRole))
+		if value.Role == "reference" && metadataString(input.Metadata, "source") == "workbench" {
+			item.Role = "reference_image"
+		} else {
+			item.Role = protocolReferenceRole(value.Role, "image", videoImageRoleOrDefault(input, value, fallbackRole))
+		}
 		if item.URL != "" || item.DataURL != "" {
 			result = append(result, item)
 		}
