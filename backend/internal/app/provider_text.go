@@ -48,7 +48,7 @@ func executeProtocolCreateRequest(ctx context.Context, input canvasGenerationInp
 				spec.Body = body
 			}
 		}
-		data, err := executeProtocolRequest(ctx, input.Config, spec)
+		data, err := executeGeminiAware(ctx, input, spec)
 		return data, nil, err
 	}
 	body := protocolBodyObject(spec.Body)
