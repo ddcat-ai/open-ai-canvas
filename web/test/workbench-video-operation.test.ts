@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { workbenchVideoOperation } from "../src/pages/workbench/workbench-input";
 import { inferVideoOperation } from "../src/lib/model-selection";
 
-test("video workbench distinguishes frames from reference media", () => {
+test("video workbench chooses the operation by media type", () => {
     const first = { kind: "image", role: "first_frame" };
     const last = { kind: "image", role: "last_frame" };
     const reference = { kind: "image", role: "reference" };
@@ -13,13 +13,13 @@ test("video workbench distinguishes frames from reference media", () => {
         [[], "text_to_video"],
         [[first], "image_to_video"],
         [[last, first], "image_to_video"],
-        [[reference], "reference_to_video"],
-        [[{ kind: "image" }], "reference_to_video"],
-        [[first, reference], "reference_to_video"],
+        [[reference], "image_to_video"],
+        [[{ kind: "image" }], "image_to_video"],
+        [[first, reference], "image_to_video"],
         [[video], "reference_to_video"],
         [[audio], "audio_to_video"],
         [[first, audio], "image_to_video"],
-        [[reference, audio], "reference_to_video"],
+        [[reference, audio], "image_to_video"],
     ] as const) {
         expect(workbenchVideoOperation(references)).toBe(operation);
     }

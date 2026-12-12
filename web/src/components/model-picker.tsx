@@ -41,6 +41,8 @@ type ModelPickerProps = {
     modelDisabledReason?: (model: string) => string;
     /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
+    /** 工作台的窄触发器只显示简短型号，悬停时仍显示完整名称。 */
+    compactLabel?: boolean;
     /** 仅视频节点使用：插件声明支持 videoDrafts 时的样片→成片模式。 */
     videoDraftMode?: boolean;
     onVideoDraftModeChange?: (enabled: boolean) => void;
@@ -69,6 +71,7 @@ export function ModelPicker({
     catalogSource = "session",
     modelDisabledReason,
     adaptiveTrigger = false,
+    compactLabel = false,
     videoDraftMode = false,
     onVideoDraftModeChange,
 }: ModelPickerProps) {
@@ -117,7 +120,8 @@ export function ModelPicker({
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
     const selectedVideoDraft = Boolean(videoDraftMode && current && videoDraftCapabilityFor(config, current));
-    const currentLabelParts = adaptiveTrigger && current ? triggerLabelParts(config, current, creationVariant, showConfiguredModelName) : null;
+    const compactTrigger = compactLabel && current ? compactModelTrigger(config, current, showConfiguredModelName, capability === "video") : null;
+    const currentLabelParts = compactTrigger || (adaptiveTrigger && current ? triggerLabelParts(config, current, creationVariant, showConfiguredModelName) : null);
 
     useLayoutEffect(() => {
         if (!open) return;
@@ -462,7 +466,7 @@ export function ModelPicker({
                     aria-haspopup="listbox"
                     aria-expanded={open}
                     aria-label={placeholder}
-                    title={current ? pickerModelOptionLabel(config, current, showConfiguredModelName) : placeholder}
+                    title={compactTrigger?.title || (current ? pickerModelOptionLabel(config, current, showConfiguredModelName) : placeholder)}
                     onKeyDown={handleTriggerKeyDown}
                 >
                     <span className="canvas-model-picker-label flex min-w-0 items-center gap-2">
@@ -471,7 +475,7 @@ export function ModelPicker({
                         </span>
                         <span className="canvas-model-picker-trigger-text min-w-0 flex-1 truncate">
                             {current ? (
-                                adaptiveTrigger && currentLabelParts ? (
+                                currentLabelParts ? (
                                     <>
                                         <span className="canvas-model-picker-trigger-primary">{selectedVideoDraft ? videoDraftOptionLabel(currentLabelParts.primary) : currentLabelParts.primary}</span>
                                         {currentLabelParts.secondary ? <span className="canvas-model-picker-trigger-secondary">{` · ${currentLabelParts.secondary}`}</span> : null}
@@ -698,6 +702,22 @@ function triggerLabelParts(config: AiConfig, model: string, creationVariant: boo
         if (channel.scope !== "system") secondary = `（${channel.name}）`;
     }
     return { primary: displayName, secondary: secondary && secondary !== displayName ? secondary : "" };
+}
+
+function compactModelTrigger(config: AiConfig, model: string, showConfiguredModelName: boolean, isVideo: boolean) {
+    const { primary, secondary } = triggerLabelParts(config, model, true, showConfiguredModelName);
+    const title = !secondary && isDirectSystemModel(config, model) ? primary : pickerModelOptionLabel(config, model, showConfiguredModelName);
+    const name = primary === "系统模型" && secondary ? secondary : primary;
+    // 仅格式化没有另取展示名的公开型号，保留自定义名称及平台未公开的型号。
+    if (!isVideo || name !== modelOptionName(model) || !/^(?:doubao[-_])?(?:seedance|veo|sora|kling|wan)[-_]/i.test(name)) return { primary: name, secondary: "", title };
+    const shortName = name
+        .replace(/^doubao[-_]/i, "")
+        .replace(/[-_]\d{6,8}$/, "")
+        .replace(/(\d)[-_](\d)(?=[-_]|$)/, "$1.$2")
+        .split(/[-_]+/)
+        .map((part) => (/^[it]2v$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
+        .join(" ");
+    return { primary: shortName, secondary: "", title };
 }
 
 function channelTierPriceSummary(

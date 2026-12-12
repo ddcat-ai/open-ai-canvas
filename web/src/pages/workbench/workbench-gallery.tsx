@@ -76,7 +76,7 @@ function tileMinWidth(ratio?: number) {
     return 208;
 }
 
-function useOnceVisible<T extends Element>(onVisible: () => void) {
+export function useOnceVisible<T extends Element>(onVisible: () => void) {
     const ref = useRef<T | null>(null);
     const callback = useRef(onVisible);
     callback.current = onVisible;
@@ -452,7 +452,7 @@ export function WorkbenchGallery({
                             compact
                             icon="assets"
                             title={kind === "image" ? "上传商品图，一次生成整套商品图" : "用一张商品图，批量生成商品视频"}
-                            description={kind === "image" ? "选好出品场景，上传商品原图，设置数量后生成。主图、场景图、模特图按批次保存在这里。" : "选好镜头场景，上传商品首帧，一次可并行生成多条。生成的视频按批次保存在这里。"}
+                            description={kind === "image" ? "选好出品场景，上传商品原图，设置数量后生成。主图、场景图、模特图按批次保存在这里。" : "填写画面描述，也可以添加参考图或参考视频。生成的视频按批次保存在这里。"}
                             action={
                                 <Button type="primary" onClick={onOpenLibrary}>
                                     选择出品场景

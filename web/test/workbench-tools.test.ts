@@ -43,8 +43,8 @@ describe("workbenchTaskSnapshot", () => {
 
 describe("filterWorkbenchTools", () => {
     test("combines category and case-insensitive text search", () => {
-        expect(filterWorkbenchTools(tools, "people", "侧脸").map((tool) => tool.id)).toEqual(["face"]);
-        expect(filterWorkbenchTools(tools, "people", "商品")).toEqual([]);
+        expect(filterWorkbenchTools(tools, "character", "侧脸").map((tool) => tool.id)).toEqual(["face"]);
+        expect(filterWorkbenchTools(tools, "character", "商品")).toEqual([]);
     });
 
     test("searches tool description and returns all tools for blank query", () => {

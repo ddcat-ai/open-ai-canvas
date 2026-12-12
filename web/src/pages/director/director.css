@@ -1,0 +1,544 @@
+.dir-studio {
+    container: director-studio / inline-size;
+    display: flex;
+    flex-direction: column;
+    width: min(1080px, 100%);
+    height: 100%;
+    margin: auto;
+    background: var(--user-surface);
+    color: var(--user-ink);
+    border-radius: var(--user-radius-card);
+    font-size: 14px;
+    line-height: 1.55;
+    --dir-gap: clamp(14px, 3cqi, 28px);
+}
+.dir-modal .dir-studio {
+    height: min(740px, calc(100dvh - 40px));
+}
+.dir-studio h1,
+.dir-studio h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 600;
+    line-height: 1.4;
+    margin: 0;
+    color: var(--user-ink);
+}
+.dir-studio h1 {
+    font-size: 19px;
+}
+.dir-studio h2 {
+    font-size: 17px;
+}
+.dir-studio small,
+.dir-price,
+.dir-model > span {
+    font-size: 13px;
+    color: var(--user-ink-muted);
+    font-weight: 400;
+}
+.dir-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+.dir-heading {
+    border-bottom: 1px solid var(--user-border);
+    padding: var(--space-3) var(--dir-gap);
+}
+.dir-heading small {
+    margin-right: auto;
+}
+.dir-heading h1 > svg,
+.dir-done svg {
+    color: var(--user-accent);
+}
+.dir-history {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    width: min(330px, calc(100vw - 60px));
+    max-height: min(420px, 55dvh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+.dir-history-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1);
+}
+.dir-history-row button {
+    min-width: 0;
+    display: grid;
+    border-radius: var(--user-radius-media);
+    cursor: pointer;
+}
+.dir-history-restore {
+    gap: var(--space-1);
+    text-align: left;
+    padding: var(--space-2);
+}
+.dir-history-delete {
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--user-ink-muted);
+}
+.dir-history-row button:not(:disabled):is(:hover, :focus-visible) {
+    background: var(--user-surface-hover);
+}
+.dir-history-delete:not(:disabled):is(:hover, :focus-visible) {
+    color: var(--status-error);
+}
+.dir-history-row button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+.dir-history strong {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+}
+.dir-history small {
+    color: var(--user-ink-muted);
+    font-size: 12px;
+}
+.dir-steps {
+    display: flex;
+    align-items: center;
+    width: min(650px, 100%);
+    margin: 0 auto;
+    padding: var(--dir-gap) var(--dir-gap) var(--space-1);
+}
+.dir-steps li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 500;
+    color: var(--user-ink-muted);
+    white-space: nowrap;
+}
+.dir-steps li:not(:last-child) {
+    flex: 1;
+}
+.dir-steps li:not(:last-child)::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    margin: 0 var(--space-4) 0 var(--space-2);
+    background: var(--user-border-strong);
+}
+.dir-steps b {
+    display: grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    background: var(--user-surface-muted);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+}
+.dir-steps .dir-active {
+    color: var(--user-ink);
+}
+.dir-steps [aria-current] {
+    font-weight: 600;
+}
+.dir-steps [aria-current] b {
+    color: var(--user-surface);
+    background: var(--user-ink);
+}
+.dir-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.dir-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+    min-width: 0;
+    gap: var(--dir-gap);
+    padding: var(--dir-gap);
+    margin: 0;
+    border: 0;
+}
+.dir-stack,
+.dir-model {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.dir-field,
+.dir-model {
+    gap: var(--space-2);
+}
+.dir-field > strong > small {
+    margin-left: var(--space-2);
+}
+.dir-inset {
+    background: color-mix(in srgb, var(--user-surface-muted) 65%, var(--user-surface));
+    padding: clamp(14px, 2.2cqi, 22px);
+    border-radius: var(--user-radius-card);
+}
+.dir-intro {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    min-height: 345px;
+    text-align: center;
+}
+.dir-intro p {
+    font-size: 13px;
+    color: var(--user-ink-muted);
+    line-height: 1.85;
+}
+.dir-examples {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--space-3);
+}
+.dir-examples img {
+    width: clamp(64px, 9cqi, 90px);
+    aspect-ratio: 0.86;
+    border: 3px solid var(--user-surface);
+    border-radius: var(--user-radius-control);
+    object-fit: cover;
+    box-shadow: var(--shadow-sm);
+    transform: rotate(-9deg);
+}
+.dir-examples img:nth-child(2) {
+    position: relative;
+    z-index: 1;
+    margin-inline: -12px;
+    transform: translateY(-7px);
+}
+.dir-examples img:last-child {
+    transform: rotate(9deg);
+}
+.dir-images {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-2);
+    border-radius: var(--user-radius-card);
+}
+.dir-images[data-dragging="true"] {
+    outline: 2px solid var(--user-accent);
+    outline-offset: 2px;
+}
+.dir-images figure,
+.dir-add {
+    aspect-ratio: 1;
+    min-width: 0;
+    isolation: isolate;
+    position: relative;
+    display: grid;
+    place-items: center;
+    background: var(--user-surface-muted);
+    overflow: hidden;
+    border-radius: var(--user-radius-media);
+}
+.dir-images img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.dir-images figcaption,
+.dir-images figure button {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    background: var(--user-surface);
+    font-size: 12px;
+}
+.dir-images figcaption {
+    left: 0;
+    bottom: 0;
+    padding: 1px 6px;
+    border-top-right-radius: var(--radius-md);
+}
+.dir-images figure button {
+    top: 4px;
+    right: 4px;
+    padding: 4px;
+    border-radius: 50%;
+}
+.dir-add {
+    border: 1px dashed var(--user-border-strong);
+}
+.dir-add:only-child {
+    grid-column: 1/-1;
+    aspect-ratio: auto;
+    min-height: 186px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: var(--space-2);
+    border-radius: var(--user-radius-card);
+    background: linear-gradient(120deg, var(--user-surface-muted), color-mix(in srgb, var(--user-accent) 5%, var(--user-surface)));
+}
+.dir-add:hover {
+    border-color: var(--user-accent);
+}
+.dir-add > svg {
+    color: var(--user-accent);
+}
+.dir-advanced {
+    border-top: 1px solid var(--user-border);
+}
+.dir-advanced > summary,
+.dir-done {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+.dir-advanced > summary {
+    padding-block: var(--space-3);
+    font-weight: 500;
+    list-style: none;
+    cursor: pointer;
+    font-size: 13px;
+}
+.dir-advanced > summary::-webkit-details-marker {
+    display: none;
+}
+.dir-advanced[open] > summary svg {
+    transform: rotate(180deg);
+}
+.dir-creatives {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+.dir-creatives button {
+    display: flex;
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    padding: 5px;
+    border: 1px solid var(--user-border);
+    border-radius: var(--user-radius-control);
+}
+.dir-creatives button:hover {
+    border-color: var(--user-border-strong);
+    background: var(--user-card-hover);
+}
+.dir-creatives button[aria-pressed="true"] {
+    border-color: var(--control-selected-border);
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
+    box-shadow: inset 0 0 0 1px var(--control-selected-fg);
+}
+.dir-creatives img {
+    width: 100%;
+    aspect-ratio: 1.45;
+    border-radius: var(--user-radius-media);
+    object-fit: cover;
+}
+.dir-creatives i {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--user-ink);
+    color: var(--user-surface);
+}
+.dir-creatives strong,
+.dir-creatives small {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-inline: 5px;
+}
+.dir-creatives strong {
+    margin-top: var(--space-2);
+    margin-bottom: var(--space-1);
+}
+.dir-creatives em {
+    font-style: normal;
+    font-weight: 500;
+    font-size: 11px;
+    padding-inline: 4px;
+    border-radius: var(--radius-md);
+    color: var(--user-accent);
+    background: var(--user-surface);
+}
+.dir-creatives small {
+    margin-bottom: 5px;
+    font-size: 12px;
+}
+.dir-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+}
+.dir-select {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--user-surface);
+    border-radius: var(--user-radius-control);
+    border: 1px solid var(--user-border);
+}
+.dir-select span {
+    position: absolute;
+    top: 6px;
+    left: 10px;
+    font-size: 12px;
+    color: var(--user-ink-muted);
+    pointer-events: none;
+}
+.dir-select select {
+    appearance: none;
+    min-width: 0;
+    width: 100%;
+    padding: 24px 24px 7px 10px;
+    color: var(--user-ink);
+    background: var(--user-surface);
+    text-overflow: ellipsis;
+    cursor: pointer;
+    font-weight: 500;
+}
+.dir-select svg {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+.dir-field video {
+    max-height: 185px;
+    width: 100%;
+    background: var(--user-surface-muted);
+    border-radius: var(--user-radius-control);
+}
+.dir-preview {
+    grid-column: 1/-1;
+}
+.dir-studio button:not(:disabled) {
+    cursor: pointer;
+}
+.dir-studio :is(button, summary):focus-visible,
+.dir-select:focus-within {
+    outline: 2px solid var(--user-accent);
+    outline-offset: 2px;
+}
+.dir-studio footer {
+    border-top: 1px solid var(--user-border);
+    padding: var(--space-4) var(--dir-gap);
+    justify-content: flex-end;
+}
+.dir-price {
+    margin-right: auto;
+}
+.dir-error {
+    color: var(--destructive);
+    margin: var(--space-2) var(--dir-gap);
+    max-height: 12vh;
+    overflow: auto;
+}
+@container director-studio (max-width: 820px) {
+    .dir-creatives {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@container director-studio (max-width: 700px) {
+    .dir-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .dir-intro {
+        min-height: 0;
+    }
+    .dir-examples {
+        display: none;
+    }
+    .dir-add:only-child {
+        min-height: 125px;
+    }
+    .dir-heading h1 {
+        font-size: 16px;
+        margin-right: auto;
+    }
+    .dir-heading small {
+        order: 1;
+        flex-basis: 100%;
+    }
+    .dir-steps li {
+        font-size: 12px;
+        gap: var(--space-1);
+    }
+    .dir-steps b {
+        width: 20px;
+        height: 20px;
+        font-size: 12px;
+    }
+    .dir-steps li:not(:last-child)::after {
+        margin: 0 var(--space-1) 0 0;
+    }
+    .dir-studio footer {
+        padding: var(--space-3) var(--dir-gap);
+        gap: var(--space-1);
+    }
+    .dir-price {
+        order: -1;
+        flex-basis: 100%;
+    }
+}
+@container director-studio (max-width: 420px) {
+    .dir-heading {
+        gap: var(--space-1);
+    }
+    .dir-heading button {
+        padding-inline: 4px;
+        font-size: 12px;
+    }
+    .dir-heading h1 > svg {
+        display: none;
+    }
+    .dir-images {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .dir-studio footer button {
+        padding-inline: 6px;
+        font-size: 13px;
+    }
+    .dir-studio footer button svg {
+        display: none;
+    }
+    .dir-creatives {
+        gap: var(--space-2);
+    }
+}
+@media (max-height: 520px) {
+    .dir-studio {
+        overflow-y: auto;
+    }
+    .dir-scroll {
+        flex-shrink: 0;
+        min-height: 185px;
+    }
+}

@@ -1,10 +1,11 @@
 import { createClientUUID } from "@/lib/client-id";
+import { builtinWorkbenchCover, builtinWorkbenchCovers, builtinWorkbenchCoverUrl } from "@/lib/workbench-covers";
 import { App, Button, Form, Input, InputNumber, Select, Switch, Upload } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
 import type { ColumnsType } from "antd/es/table";
 import { CloudUpload, Edit3, Plus, RefreshCw, Search, Trash2, Shapes } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminDataTable, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
@@ -29,6 +30,7 @@ import "./workbench-tools.css";
 
 type ToolDraft = {
     id?: string;
+    freeCreation?: boolean;
     kind: WorkbenchKind;
     categoryId: string;
     name: string;
@@ -39,6 +41,7 @@ type ToolDraft = {
     iconResourceId?: string;
     iconUrl?: string;
     coverResourceId?: string;
+    builtinCoverKey?: string;
     coverUrl?: string;
     sortOrder: number;
     enabled: boolean;
@@ -60,6 +63,7 @@ type UploadMedia = (file: File, kind: "image" | "video") => Promise<MediaValue>;
 
 const emptyDraft = (kind: WorkbenchKind = "image"): ToolDraft => ({
     kind,
+    builtinCoverKey: `free-${kind}`,
     categoryId: "recommended",
     name: "",
     subtitle: "",
@@ -98,6 +102,7 @@ function makeDraft(tool: WorkbenchTool): ToolDraft {
     return {
         ...emptyDraft(tool.kind),
         ...tool,
+        builtinCoverKey: tool.builtinCoverKey,
         capability,
         guideConfig: record(tool.guide),
         guideText: normalizeWorkbenchGuide(tool.guide),
@@ -114,15 +119,35 @@ function makeDraft(tool: WorkbenchTool): ToolDraft {
     };
 }
 
-function ResourceUpload({ label, value, kind = "image", disabled, upload, onChange }: { label: string; value: MediaValue; kind?: "image" | "video"; disabled: boolean; upload: UploadMedia; onChange: (value: MediaValue) => void }) {
+function ResourceUpload({
+    label,
+    value,
+    fallback,
+    children,
+    kind = "image",
+    disabled,
+    upload,
+    onChange,
+}: {
+    label: string;
+    value: MediaValue;
+    fallback?: { url: string; name: string };
+    children?: ReactNode;
+    kind?: "image" | "video";
+    disabled: boolean;
+    upload: UploadMedia;
+    onChange: (value: MediaValue) => void;
+}) {
     const [uploading, setUploading] = useState(false);
+    const preview = value.id ? value.url : fallback?.url || value.url;
     return (
         <div className="admin-workbench-resource-upload">
-            <div className="admin-workbench-resource-preview">{value.url ? kind === "video" ? <video src={value.url} controls preload="metadata" /> : <img src={value.url} alt={label} /> : <Shapes className="size-5" />}</div>
+            <div className="admin-workbench-resource-preview">{preview ? kind === "video" ? <video src={preview} controls preload="metadata" /> : <img src={preview} alt={label} /> : <Shapes className="size-5" />}</div>
             <div className="admin-workbench-resource-actions">
                 <strong>{label}</strong>
-                <small>{value.id ? (value.url ? "已上传" : "已上传，预览暂不可用") : "选择文件上传"}</small>
-                <div>
+                <small>{value.id ? (value.url ? "已上传" : "已上传，预览暂不可用") : fallback ? `当前使用内置封面 · ${fallback.name}` : "选择文件上传"}</small>
+                {children}
+                <div className="admin-workbench-resource-buttons">
                     <Upload
                         disabled={disabled}
                         accept={`${kind}/*`}
@@ -140,12 +165,20 @@ function ResourceUpload({ label, value, kind = "image", disabled, upload, onChan
                         }}
                     >
                         <Button size="small" disabled={disabled} loading={uploading} icon={<CloudUpload className="size-3.5" />}>
-                            {value.id ? "替换文件" : "上传文件"}
+                            {fallback ? "上传替换" : value.id ? "替换文件" : "上传文件"}
                         </Button>
                     </Upload>
                     {value.id && (
-                        <Button size="small" disabled={disabled} type="text" danger aria-label={`移除${label}`} icon={<Trash2 className="size-3.5" />} onClick={() => onChange({})}>
-                            移除
+                        <Button
+                            size="small"
+                            disabled={disabled}
+                            type="text"
+                            danger={!fallback}
+                            aria-label={fallback ? "恢复内置封面" : `移除${label}`}
+                            icon={fallback ? <RefreshCw className="size-3.5" /> : <Trash2 className="size-3.5" />}
+                            onClick={() => onChange({})}
+                        >
+                            {fallback ? "恢复内置封面" : "移除"}
                         </Button>
                     )}
                 </div>
@@ -224,6 +257,8 @@ export default function WorkbenchToolsPage() {
     const [draft, setDraft] = useState<ToolDraft>(emptyDraft());
     const [form] = Form.useForm();
     const editorBusy = saving || uploadCount > 0;
+    const builtinCover = builtinWorkbenchCover(draft.builtinCoverKey);
+    const coverOptions = useMemo(() => builtinWorkbenchCovers.filter((cover) => cover.kind === draft.kind).map((cover) => ({ value: cover.key, label: cover.name })), [draft.kind]);
 
     const reload = useCallback(async () => {
         setLoading(true);
@@ -244,14 +279,17 @@ export default function WorkbenchToolsPage() {
     const openEditor = async (tool?: WorkbenchTool) => {
         const next = tool ? makeDraft(tool) : emptyDraft(kind);
         if (tool) {
-            [next.iconUrl, next.coverUrl] = await Promise.all([resolveWorkbenchResourceURL(next.iconResourceId), resolveWorkbenchResourceURL(next.coverResourceId)]);
+            next.iconUrl = await resolveWorkbenchResourceURL(next.iconResourceId);
+            next.coverUrl = next.coverResourceId ? tool.coverUrl || (await resolveWorkbenchResourceURL(next.coverResourceId)) : undefined;
             next.inputContract.slots = await Promise.all(next.inputContract.slots.map(async (slot) => ({ ...slot, coverUrl: await resolveWorkbenchResourceURL(slot.coverResourceId), sampleUrl: await resolveWorkbenchResourceURL(slot.sampleResourceId) })));
             next.resultExample.imageUrls = await Promise.all((next.resultExample.imageResourceIds || []).map(async (id) => (await resolveWorkbenchResourceURL(id)) || ""));
             next.resultExample.videoUrl = await resolveWorkbenchResourceURL(next.resultExample.videoResourceId);
         }
         setDraft(next);
-        form.resetFields();
-        form.setFieldsValue({ ...next, resultTitle: next.resultExample.title || "", resultDescription: next.resultExample.description || "" });
+        if (!next.freeCreation) {
+            form.resetFields();
+            form.setFieldsValue({ ...next, resultTitle: next.resultExample.title || "", resultDescription: next.resultExample.description || "" });
+        }
         setEditorOpen(true);
     };
 
@@ -278,7 +316,7 @@ export default function WorkbenchToolsPage() {
         if (editorBusy) return;
         let values: ToolDraft & { resultTitle?: string; resultDescription?: string };
         try {
-            values = await form.validateFields();
+            values = draft.freeCreation ? draft : await form.validateFields();
         } catch {
             return;
         }
@@ -306,6 +344,7 @@ export default function WorkbenchToolsPage() {
                 enabled: values.enabled,
                 capability: {
                     ...draft.capability,
+                    builtinCoverKey: draft.builtinCoverKey,
                     supportedModes: values.supportedModes,
                     searchKeywords: values.searchKeywords,
                     surfaces: values.surfaces,
@@ -349,7 +388,7 @@ export default function WorkbenchToolsPage() {
             dataIndex: "name",
             render: (_, tool) => (
                 <div className="admin-workbench-tool-main">
-                    <span className="admin-workbench-tool-icon">{tool.iconUrl ? <img src={tool.iconUrl} alt="" /> : <Shapes className="size-4" />}</span>
+                    <span className="admin-workbench-tool-icon">{tool.coverUrl || tool.iconUrl ? <img src={tool.coverUrl || tool.iconUrl} alt="" loading="lazy" /> : <Shapes className="size-4" />}</span>
                     <AdminRecordCell primary={tool.name} secondary={tool.subtitle || tool.description} />
                 </div>
             ),
@@ -365,7 +404,7 @@ export default function WorkbenchToolsPage() {
             render: (enabled: boolean, tool) => (
                 <div className="admin-workbench-tool-status">
                     <AdminStatusBadge label={enabled ? "已开放" : "未开放"} tone={enabled ? "success" : "neutral"} />
-                    <Switch checked={enabled} aria-label={`${enabled ? "下线" : "开放"}${tool.name}`} onChange={(checked) => void toggle(tool, checked)} />
+                    {!tool.freeCreation && <Switch checked={enabled} aria-label={`${enabled ? "下线" : "开放"}${tool.name}`} onChange={(checked) => void toggle(tool, checked)} />}
                 </div>
             ),
         },
@@ -414,8 +453,27 @@ export default function WorkbenchToolsPage() {
                 />
             </div>
             <AdminModal
+                title="自由创作封面"
+                open={editorOpen && Boolean(draft.freeCreation)}
+                onCancel={() => !editorBusy && setEditorOpen(false)}
+                onOk={() => void save()}
+                okText="保存"
+                okButtonProps={{ disabled: editorBusy }}
+                confirmLoading={saving}
+                destroyOnHidden
+            >
+                <ResourceUpload
+                    label={draft.kind === "image" ? "图片自由创作封面" : "视频自由创作封面"}
+                    value={{ id: draft.coverResourceId, url: draft.coverUrl }}
+                    fallback={{ name: "自由创作", url: builtinWorkbenchCoverUrl(`free-${draft.kind}`) }}
+                    disabled={editorBusy}
+                    upload={upload}
+                    onChange={(value) => setDraft((current) => ({ ...current, coverResourceId: value.id, coverUrl: value.url }))}
+                />
+            </AdminModal>
+            <AdminModal
                 title={draft.id ? "编辑工作台工具" : "新建工作台工具"}
-                open={editorOpen}
+                open={editorOpen && !draft.freeCreation}
                 onCancel={() => !editorBusy && setEditorOpen(false)}
                 onOk={() => void save()}
                 okText={uploadCount ? "等待上传完成" : "保存"}
@@ -443,6 +501,7 @@ export default function WorkbenchToolsPage() {
                                     setDraft((current) => ({
                                         ...current,
                                         kind: value,
+                                        builtinCoverKey: `free-${value}`,
                                         inputContract: { ...current.inputContract, slots: value === "image" ? current.inputContract.slots.map((slot) => ({ ...slot, mediaTypes: ["image"] })) : current.inputContract.slots },
                                     }));
                                     form.setFieldValue("supportedModes", [value]);
@@ -479,10 +538,27 @@ export default function WorkbenchToolsPage() {
                         <ResourceUpload
                             label="工具封面"
                             value={{ id: draft.coverResourceId, url: draft.coverUrl }}
+                            fallback={builtinCover ? { name: builtinCover.name, url: builtinWorkbenchCoverUrl(builtinCover.key) } : undefined}
                             disabled={editorBusy}
                             upload={upload}
                             onChange={(value) => setDraft((current) => ({ ...current, coverResourceId: value.id, coverUrl: value.url }))}
-                        />
+                        >
+                            <Select
+                                aria-label="选择系统内置封面"
+                                placeholder="选择系统内置封面"
+                                showSearch={{ optionFilterProp: "label" }}
+                                disabled={editorBusy}
+                                value={draft.builtinCoverKey}
+                                options={coverOptions}
+                                optionRender={({ data }) => (
+                                    <span className="admin-workbench-cover-option">
+                                        <img src={builtinWorkbenchCoverUrl(data.value)} alt="" loading="lazy" />
+                                        {data.label}
+                                    </span>
+                                )}
+                                onChange={(builtinCoverKey: string) => setDraft((current) => ({ ...current, builtinCoverKey, coverResourceId: undefined, coverUrl: undefined }))}
+                            />
+                        </ResourceUpload>
                     </div>
                     <div className="admin-workbench-section-title">
                         <strong>用户需要提供什么</strong>

@@ -414,12 +414,7 @@ func (r *Repository) TasksWithWorkbenchKind(userID string, limit int, projectID 
 		query = query.Where("status IN ?", []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning})
 	}
 	if workbenchKind != "" {
-		taskType := "canvas_" + workbenchKind
-		if r.db.Dialector.Name() == "postgres" {
-			query = query.Where("(workbench_kind = ? AND type = ?) OR (type = ? AND input_json::jsonb -> 'metadata' ->> 'source' = ? AND input_json::jsonb -> 'metadata' ->> 'workbenchKind' = ?)", workbenchKind, taskType, taskType, "workbench", workbenchKind)
-		} else {
-			query = query.Where("(workbench_kind = ? AND type = ?) OR (type = ? AND json_extract(input_json, '$.metadata.source') = ? AND json_extract(input_json, '$.metadata.workbenchKind') = ?)", workbenchKind, taskType, taskType, "workbench", workbenchKind)
-		}
+		query = workbenchTaskKind(query, workbenchKind).Where("workbench_history_deleted_at IS NULL")
 	}
 	err := query.Order("created_at desc").Limit(limit).Find(&tasks).Error
 	return tasks, err

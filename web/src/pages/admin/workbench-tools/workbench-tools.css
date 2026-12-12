@@ -23,7 +23,7 @@
 }
 .admin-workbench-tool-icon {
     display: grid;
-    width: 38px;
+    width: 61px;
     height: 38px;
     flex: none;
     place-items: center;
@@ -106,10 +106,26 @@
 .admin-workbench-resource-actions small {
     color: var(--admin-text-muted);
 }
-.admin-workbench-resource-actions > div {
+.admin-workbench-resource-buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 4px;
+}
+.admin-workbench-resource-upload:has(.ant-select) .admin-workbench-resource-preview {
+    width: 112px;
+    height: 70px;
+}
+.admin-workbench-cover-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+.admin-workbench-cover-option img {
+    width: 64px;
+    aspect-ratio: 8 / 5;
+    object-fit: cover;
+    border-radius: var(--r-sm);
 }
 .admin-workbench-section-title {
     display: flex;

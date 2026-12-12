@@ -24,6 +24,13 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
+		for i := range tools {
+			if tools[i].FreeCreation {
+				entry := tools[i]
+				ok(c, gin.H{"tools": append(tools[:i], tools[i+1:]...), "freeCreation": entry})
+				return
+			}
+		}
 		ok(c, gin.H{"tools": tools})
 	})
 	r.GET("/workbench/tasks", func(c *gin.Context) {
@@ -43,6 +50,19 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, tasks)
+	})
+	r.DELETE("/workbench/tasks/:id", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ids, err := svc.DeleteWorkbenchHistory(user.ID, c.Query("kind"), c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"deletedTaskIds": ids})
 	})
 	r.POST("/workbench/tasks", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

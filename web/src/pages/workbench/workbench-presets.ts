@@ -2,33 +2,28 @@ import type { WorkbenchKind, WorkbenchTool } from "@/services/api/workbench";
 
 import { workbenchCategoryLabel } from "./workbench-catalog";
 
-/**
- * 电商出品的页面级预设：画幅用途提示、灵感短语与场景细分。
- * 这些只是帮助用户更快写出可用的提示词和选对画幅，最终参数仍以所选模型能力为准。
- */
-
 export type RatioUsage = { label: string; title: string };
 
 const IMAGE_RATIO_USAGE: Record<string, RatioUsage> = {
-    "1:1": { label: "主图", title: "淘宝 / 天猫 / 京东 / 拼多多 / 亚马逊商品主图" },
-    "3:4": { label: "服饰主图", title: "天猫服饰主图、小红书笔记封面" },
-    "4:3": { label: "横版", title: "横版商品图、详情页配图" },
-    "9:16": { label: "竖屏", title: "抖音 / 快手 / 视频号竖屏、开屏与直播间海报" },
-    "16:9": { label: "横幅", title: "详情页首屏、店铺 Banner" },
-    "2:3": { label: "海报", title: "竖版海报、详情长图分屏" },
+    "1:1": { label: "方形", title: "头像、方形插画或动态配图" },
+    "3:4": { label: "竖版", title: "人像、竖版封面" },
+    "4:3": { label: "横版", title: "照片、横版配图" },
+    "9:16": { label: "竖屏", title: "手机壁纸、故事封面" },
+    "16:9": { label: "横屏", title: "视频封面、风景、演示文稿" },
+    "2:3": { label: "海报", title: "竖版海报、插画" },
     "3:2": { label: "横版", title: "横版海报与图文配图" },
     "4:5": { label: "信息流", title: "社媒信息流竖图" },
-    "5:4": { label: "横版", title: "横版商品图" },
-    "21:9": { label: "通栏", title: "店铺通栏横幅" },
+    "5:4": { label: "横版", title: "横版照片或插画" },
+    "21:9": { label: "超宽", title: "全景风景、宽幅画面" },
 };
 
 const VIDEO_RATIO_USAGE: Record<string, RatioUsage> = {
-    "9:16": { label: "竖屏短视频", title: "抖音 / 快手 / 视频号投放与直播切片" },
-    "1:1": { label: "主图视频", title: "淘宝 / 京东商品主图视频" },
-    "3:4": { label: "种草竖版", title: "小红书视频笔记、服饰主图视频" },
-    "4:3": { label: "横版", title: "横版商品展示" },
-    "16:9": { label: "详情横屏", title: "详情页视频、店铺首页横屏" },
-    "21:9": { label: "宽银幕", title: "品牌片头与店铺通栏" },
+    "9:16": { label: "竖屏", title: "手机竖屏观看" },
+    "1:1": { label: "方形", title: "方形动态或循环短片" },
+    "3:4": { label: "竖版", title: "竖幅人物、日常记录" },
+    "4:3": { label: "横版", title: "传统横向画幅" },
+    "16:9": { label: "横屏", title: "电脑、电视或横屏视频" },
+    "21:9": { label: "宽银幕", title: "电影感宽屏画面" },
     adaptive: { label: "跟随素材", title: "按参考素材的画幅生成" },
 };
 
@@ -41,10 +36,37 @@ export function workbenchRatioUsage(kind: WorkbenchKind, ratio: string): RatioUs
     return kind === "image" ? IMAGE_RATIO_USAGE[key] : VIDEO_RATIO_USAGE[key];
 }
 
-export const WORKBENCH_SPEC_TIPS: Record<WorkbenchKind, string> = {
-    image: "主图常用 1:1、2K 以上；服饰类用 3:4，投放素材用 9:16。",
-    video: "主图视频常用 1:1 或 3:4、5–10 秒；短视频投放用 9:16，开场 3 秒内露出商品。",
+export const WORKBENCH_EXAMPLES = {
+    image: {
+        text: [
+            { label: "画水彩小猫", prompt: "画一只趴在窗台晒太阳的橘猫，用温暖的水彩画风。" },
+            { label: "做读书会封面", prompt: "做一张读书会封面，画一本摊开的书和一杯茶，上方留白方便加标题。" },
+            { label: "画雨夜街景", prompt: "画一条雨后的街道，路灯倒映在水洼里，远处有人撑着伞。" },
+        ],
+        photo: [
+            { label: "换背景", prompt: "把背景换成阳光下的草地，保留原图主体的样子和位置。" },
+            { label: "换画风", prompt: "把整张图改成柔和的水彩风，保留原来的构图和主体轮廓。" },
+        ],
+    },
+    video: {
+        text: [
+            { label: "雨后的水滴", prompt: "雨刚停，屋檐上的水滴慢慢落入水洼，镜头保持静止。" },
+            { label: "猫咪眨眼", prompt: "一只猫坐在窗边轻轻眨眼，窗帘被风吹动，镜头保持静止。" },
+        ],
+        photo: [
+            { label: "镜头慢慢靠近", prompt: "镜头缓慢靠近画面主体，保持原来的外观、背景和光线。" },
+            { label: "让画面轻轻动起来", prompt: "保留原图构图，让主体自然地轻微动一下，镜头保持静止。" },
+        ],
+    },
 };
+
+export function isCommerceWorkbenchCategory(category?: string) {
+    return category === "ecommerce" || category === "product";
+}
+
+export function isCommerceWorkbenchTool(tool: WorkbenchTool) {
+    return isCommerceWorkbenchCategory(tool.categoryId) || Boolean(tool.inputContract?.slots.some((slot) => (slot.required || slot.minCount > 0) && slot.name.startsWith("商品")));
+}
 
 export type InspirationGroup = { key: string; label: string; phrases: string[] };
 
@@ -94,28 +116,62 @@ export function toolMatchesFacet(tool: WorkbenchTool, facet: SceneFacet) {
 export function filterWorkbenchTools(tools: WorkbenchTool[], category: string, query: string, facet?: SceneFacet) {
     const normalized = query.trim().toLocaleLowerCase();
     return tools.filter(
-        (tool) =>
-            (category === "all" || (category === "recommended" ? tool.recommended || tool.categoryId === category : tool.categoryId === category)) &&
-            (!facet || toolMatchesFacet(tool, facet)) &&
-            (!normalized || `${toolSearchText(tool)} ${workbenchCategoryLabel(tool.categoryId).toLocaleLowerCase()}`.includes(normalized)),
+        (tool) => (category === "all" || workbenchUseCase(tool) === category) && (!facet || toolMatchesFacet(tool, facet)) && (!normalized || `${toolSearchText(tool)} ${workbenchCategoryLabel(tool.categoryId).toLocaleLowerCase()}`.includes(normalized)),
     );
 }
 
-/** 页面里电商分类优先；后台目录的原始顺序不变。未知分类排在最后。 */
-const PAGE_CATEGORY_ORDER = ["recommended", "ecommerce", "product", "people", "scene", "enhancement", "short-video", "drama-character", "drama-scene", "storyboard"];
+const PAGE_USE_CASES = new Map([
+    ["edit-photo", "改照片"],
+    ["cover", "做封面"],
+    ["character", "人物与角色"],
+    ["scene", "做场景"],
+    ["animate-photo", "让照片动起来"],
+    ["short-video", "做短片"],
+    ["storyboard", "做分镜"],
+    ["ecommerce", "商品营销"],
+]);
 
-export function workbenchPageCategories(tools: WorkbenchTool[]) {
-    const present = new Set(tools.map((tool) => tool.categoryId));
-    const hasRecommended = tools.some((tool) => tool.recommended);
-    const known = PAGE_CATEGORY_ORDER.filter((id) => (id === "recommended" ? hasRecommended : present.has(id)));
-    const unknown = [...present].filter((id) => !PAGE_CATEGORY_ORDER.includes(id));
-    return [...known, ...unknown].map((value) => ({ value, label: value === "recommended" ? "推荐" : workbenchCategoryLabel(value) }));
+export function workbenchUseCase(tool: WorkbenchTool) {
+    if (isCommerceWorkbenchTool(tool)) return "ecommerce";
+    const category = tool.categoryId;
+    if (tool.kind === "image") {
+        if (category === "enhancement" || /换背景|写真真实感增强/.test(tool.name)) return "edit-photo";
+        if (category === "short-video") return "cover";
+    } else if (/图生视频|参考图轻动作|首尾帧过渡|镜头运动测试/.test(tool.name)) {
+        return "animate-photo";
+    }
+    if (category === "people" || category === "drama-character") return "character";
+    return category === "drama-scene" ? "scene" : category;
 }
 
-/** 快捷场景：后台标为推荐的电商工具优先，其次电商与商品分类。 */
-export function workbenchQuickTools(tools: WorkbenchTool[], limit = 6) {
-    const score = (tool: WorkbenchTool) => (tool.recommended ? 0 : 2) + (tool.categoryId === "ecommerce" || tool.categoryId === "product" ? 0 : 1);
-    return [...tools].sort((a, b) => score(a) - score(b) || (a.recommendationOrder ?? a.sortOrder) - (b.recommendationOrder ?? b.sortOrder)).slice(0, limit);
+export function sortWorkbenchTools(tools: WorkbenchTool[]) {
+    return [...tools].sort(
+        (a, b) => Number(isCommerceWorkbenchTool(a)) - Number(isCommerceWorkbenchTool(b)) || Number(Boolean(b.recommended)) - Number(Boolean(a.recommended)) || (a.recommendationOrder ?? a.sortOrder) - (b.recommendationOrder ?? b.sortOrder),
+    );
+}
+
+export function workbenchPageCategories(tools: WorkbenchTool[]) {
+    const present = new Set(tools.map(workbenchUseCase));
+    const known = [...PAGE_USE_CASES.keys()].filter((id) => present.has(id));
+    const unknown = [...present].filter((id) => !PAGE_USE_CASES.has(id));
+    return [...known, ...unknown].map((value) => ({ value, label: PAGE_USE_CASES.get(value) || workbenchCategoryLabel(value) }));
+}
+
+export const WORKBENCH_TEMPLATE_BATCH_SIZE = 3;
+
+export function workbenchTemplateBatch(tools: readonly WorkbenchTool[], previous: readonly WorkbenchTool[] = []) {
+    const previousIds = new Set(previous.map((tool) => tool.id));
+    const fresh = tools.filter((tool) => !previousIds.has(tool.id));
+    const repeats = tools.filter((tool) => previousIds.has(tool.id));
+    const batch: WorkbenchTool[] = [];
+    const size = Math.min(WORKBENCH_TEMPLATE_BATCH_SIZE, tools.length);
+
+    while (batch.length < size) {
+        const pool = fresh.length ? fresh : repeats;
+        const index = Math.floor(Math.random() * pool.length);
+        batch.push(...pool.splice(index, 1));
+    }
+    return batch;
 }
 
 export type SceneTone = "product" | "people" | "scene" | "detail" | "marketing" | "video" | "creative";

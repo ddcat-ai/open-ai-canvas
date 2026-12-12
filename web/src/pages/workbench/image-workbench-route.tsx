@@ -1,5 +1,5 @@
-import { WorkbenchPage } from "./image-workbench-page";
+import { WorkbenchRoute } from "./workbench-route";
 
 export default function ImageWorkbenchRoute() {
-    return <WorkbenchPage kind="image" />;
+    return <WorkbenchRoute kind="image" />;
 }

@@ -46,6 +46,8 @@ export type WorkbenchResultExample = {
 };
 
 export type WorkbenchTool = {
+    freeCreation?: boolean;
+    builtinCoverKey?: string;
     id: string;
     kind: WorkbenchKind;
     categoryId: string;
@@ -74,11 +76,13 @@ export type WorkbenchTool = {
 
 export type WorkbenchToolDirectory = {
     tools: WorkbenchTool[];
+    freeCreation?: WorkbenchTool;
 };
 
 export type CreateWorkbenchTaskInput = {
     ecommerceProjectId?: string;
     kind: WorkbenchKind;
+    operation?: "text_to_video" | "image_to_video" | "reference_to_video" | "audio_to_video";
     toolId?: string;
     presetId?: string;
     workbench?: { kind: WorkbenchKind; toolId: string; presetId?: string };
@@ -110,9 +114,17 @@ export async function listWorkbenchTasks(kind: WorkbenchKind, limit = 100, activ
     return tasks;
 }
 
-export async function listWorkbenchTools(kind: WorkbenchKind, signal?: AbortSignal, admin = false) {
-    const response = await http.get<{ tools: WorkbenchTool[] }>(admin ? "/admin/workbench/tools" : "/workbench/tools", { params: { kind }, signal });
-    if (admin) return response;
+export function deleteWorkbenchHistory(kind: WorkbenchKind, taskId: string) {
+    return http.delete<{ deletedTaskIds: string[] }>(`/workbench/tasks/${encodeURIComponent(taskId)}`, { params: { kind } });
+}
+
+export async function listWorkbenchTools(kind: WorkbenchKind, signal?: AbortSignal, admin = false): Promise<WorkbenchToolDirectory> {
+    const response = await http.get<WorkbenchToolDirectory>(admin ? "/admin/workbench/tools" : "/workbench/tools", { params: { kind }, signal });
+    if (admin) {
+        return {
+            tools: await Promise.all(response.tools.map(async (tool) => (tool.coverResourceId && !tool.coverUrl ? { ...tool, coverUrl: await resolveWorkbenchResourceURL(tool.coverResourceId) } : tool))),
+        };
+    }
     const tools = await Promise.all(
         response.tools.map(async (tool) => ({
             ...tool,
@@ -121,7 +133,7 @@ export async function listWorkbenchTools(kind: WorkbenchKind, signal?: AbortSign
             presets: Array.isArray(tool.presets) ? tool.presets.filter((preset) => preset.enabled !== false) : [],
         })),
     );
-    return { tools };
+    return { tools, freeCreation: response.freeCreation };
 }
 
 async function resourceDisplayUrl(resourceId: string, variant: "thumbnail" | "original" = "thumbnail") {

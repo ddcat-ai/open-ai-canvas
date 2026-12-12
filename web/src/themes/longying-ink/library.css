@@ -213,7 +213,7 @@
     border-color: #ece6da;
     box-shadow: 0 0 0 1.5px #ece6da;
 }
-:root[data-skin="longying-ink"] :is(.wb-shell, .wb-library-modal, .wb-viewer-modal) {
+:root[data-skin="longying-ink"] :is(.wb-shell, .wb-library-modal, .wb-viewer-modal, .wb-assist-modal, .wb-simple-modal, .wb-spec-popover) {
     --wb-page: var(--ly-stage);
     --wb-panel: var(--ly-sheet);
     --wb-muted: var(--ly-wash);
@@ -228,225 +228,122 @@
     --wb-selected-line: var(--ly-ink);
     --wb-thumb: var(--ly-raised);
     --wb-stage: var(--ly-darkroom);
+    --wb-matte: var(--ly-wash);
     --wb-glass: var(--scrim-strong);
     --wb-glass-strong: rgb(18 17 14 / 0.82);
 }
 
-:root[data-skin="longying-ink"] .wb-composer {
+:root[data-skin="longying-ink"] :is(.wb-composer, .wb-stage, .wb-queue) {
     border-radius: var(--ly-r-card);
     background: var(--ly-sheet);
     box-shadow: var(--ly-shadow-sheet);
 }
 
-:root[data-skin="longying-ink"] .wb-kind-switch {
+:root[data-skin="longying-ink"] :is(.wb-kind-switch, .wb-stage-view-toggle) {
     padding: 3px;
     border-radius: var(--ly-r-control);
     background: var(--ly-wash);
     box-shadow: inset 0 0 0 1px var(--ly-hair);
 }
-:root[data-skin="longying-ink"] .wb-kind-switch button {
+:root[data-skin="longying-ink"] :is(.wb-kind-switch button, .wb-stage-toggle-btn) {
     border-radius: var(--ly-r-chip);
     color: var(--ly-ink-muted);
 }
-:root[data-skin="longying-ink"] .wb-kind-switch button.is-active {
+:root[data-skin="longying-ink"] :is(.wb-kind-switch button.is-active, .wb-stage-toggle-btn.is-active) {
     background: var(--ly-raised);
     color: var(--ly-ink);
     font-weight: 600;
     box-shadow: var(--ly-shadow-sheet);
 }
-:root[data-skin="longying-ink"] .wb-composer-scroll {
-    container-type: scroll-state;
-    padding-bottom: 0;
-    scroll-padding-block-end: 28px;
-}
-:root[data-skin="longying-ink"] .wb-composer-scroll > .wb-section:last-child {
-    padding-bottom: 28px;
-}
-:root[data-skin="longying-ink"] .wb-composer-scroll::after {
-    content: "";
-    display: block;
-    position: sticky;
-    inset-block-end: 0;
-    z-index: 2;
-    align-self: stretch;
-    flex: none;
-    block-size: 28px;
-    margin-block-start: -28px;
-    background: linear-gradient(to bottom, transparent, var(--ly-sheet) 88%);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--ly-dur-hover) var(--ly-ease);
-}
-@container scroll-state(scrollable: block-end) {
-    :root[data-skin="longying-ink"] .wb-composer-scroll::after {
-        opacity: 1;
-    }
-}
-@supports not (container-type: scroll-state) {
-    :root[data-skin="longying-ink"] .wb-composer-scroll {
-        padding-bottom: 20px;
-        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
-        mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
-    }
-    :root[data-skin="longying-ink"] .wb-composer-scroll::after {
-        display: none;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    :root[data-skin="longying-ink"] .wb-composer-scroll::after {
-        transition: none;
-    }
-}
-:root[data-skin="longying-ink"] .wb-chip {
+:root[data-skin="longying-ink"] :is(.wb-chip, .wb-dock-chip) {
     border-color: var(--ly-hair);
     border-radius: var(--ly-r-chip);
     color: var(--ly-ink-muted);
 }
-:root[data-skin="longying-ink"] .wb-chip:hover {
+:root[data-skin="longying-ink"] :is(.wb-chip:hover, .wb-dock-chip:hover) {
     border-color: var(--ly-hair-strong);
     background: var(--ly-wash);
     color: var(--ly-ink);
 }
-:root[data-skin="longying-ink"] .wb-chip[aria-pressed="true"] {
+:root[data-skin="longying-ink"] :is(.wb-chip[aria-pressed="true"], .wb-dock-chip.is-active) {
     border-color: var(--ly-ink);
     background: var(--ly-wash-press);
     color: var(--ly-ink);
     font-weight: 600;
 }
-:root[data-skin="longying-ink"] .wb-scene-current {
+:root[data-skin="longying-ink"] .wb-unified-card {
     border-radius: var(--ly-r-control);
+    background: var(--ly-wash);
     box-shadow: inset 0 0 0 1px var(--ly-hair);
 }
-:root[data-skin="longying-ink"] .wb-scene-current-switch {
-    border-radius: var(--ly-r-chip);
-    background: var(--ly-raised);
-    box-shadow: 0 0 0 1px var(--ly-hair);
-    color: var(--ly-ink-muted);
-}
-:root[data-skin="longying-ink"] .wb-prompt {
+:root[data-skin="longying-ink"] :is(.wb-dock-model, .wb-dock-more-btn) {
     border-radius: var(--ly-r-control);
-    box-shadow: inset 0 0 0 1px var(--ly-hair);
+    border-color: var(--ly-hair);
 }
-:root[data-skin="longying-ink"] .wb-prompt:focus-within {
-    background: var(--ly-raised);
-    box-shadow: inset 0 0 0 1px var(--ly-ink);
-}
-:root[data-skin="longying-ink"] .wb-footer {
+:root[data-skin="longying-ink"] .wb-composer-dock {
     border-top-color: var(--ly-divider);
     background: var(--ly-sheet);
 }
-:root[data-skin="longying-ink"] :is(.wb-tag, .wb-badge) {
+:root[data-skin="longying-ink"] .wb-tag {
     border-radius: var(--ly-r-badge);
 }
-:root[data-skin="longying-ink"] .wb-badge.is-required {
-    background: color-mix(in srgb, var(--ly-seal) 12%, transparent);
-    color: var(--ly-seal);
-}
-:root[data-skin="longying-ink"] :is(.wb-ref-role, .wb-viewer-counter) {
+:root[data-skin="longying-ink"] .wb-viewer-counter {
     border-radius: var(--ly-r-chip);
 }
-:root[data-skin="longying-ink"] :is(.wb-ref-remove, .wb-ref-role, .wb-tile-action, .wb-tile-play, .wb-viewer-nav) {
+:root[data-skin="longying-ink"] :is(.wb-ref-remove, .wb-stage-grid-action, .wb-viewer-nav, .wb-queue-star, .wb-queue-delete) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
-:root[data-skin="longying-ink"] .wb-tile-play {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--ly-r-control);
-}
-:root[data-skin="longying-ink"] .wb-tile-shimmer {
-    background: var(--ly-wash);
-    animation: none;
-}
-:root[data-skin="longying-ink"] :is(.wb-gallery-tools, .wb-mobile-tabs) .app-segmented {
+:root[data-skin="longying-ink"] .wb-mobile-tabs .app-segmented {
     height: 32px;
     padding: 3px;
     border-radius: var(--ly-r-control);
     background: var(--ly-wash);
     box-shadow: inset 0 0 0 1px var(--ly-hair);
 }
-:root[data-skin="longying-ink"] :is(.wb-gallery-tools, .wb-mobile-tabs) .app-segmented-thumb {
+:root[data-skin="longying-ink"] .wb-mobile-tabs .app-segmented-thumb {
     inset-block: 3px;
     border-radius: var(--ly-r-chip);
     background: var(--ly-raised);
     box-shadow: var(--ly-shadow-sheet);
 }
-:root[data-skin="longying-ink"] :is(.wb-gallery-tools, .wb-mobile-tabs) .app-segmented-item {
+:root[data-skin="longying-ink"] .wb-mobile-tabs .app-segmented-item {
     padding-inline: 10px;
     border-radius: var(--ly-r-chip);
     color: var(--ly-ink-muted);
     font-size: var(--fs-caption);
     font-weight: 500;
 }
-:root[data-skin="longying-ink"] :is(.wb-gallery-tools, .wb-mobile-tabs) .app-segmented-item:hover:not(:disabled):not([aria-checked="true"]) {
+:root[data-skin="longying-ink"] .wb-mobile-tabs .app-segmented-item:hover:not(:disabled):not([aria-checked="true"]) {
     background: transparent;
     color: var(--ly-ink);
 }
-:root[data-skin="longying-ink"] :is(.wb-gallery-tools, .wb-mobile-tabs) .app-segmented-item[aria-checked="true"] {
+:root[data-skin="longying-ink"] .wb-mobile-tabs .app-segmented-item[aria-checked="true"] {
     background: transparent;
     color: var(--ly-ink);
     font-weight: 600;
 }
-:root[data-skin="longying-ink"] .wb-gallery-title h2 {
-    font-size: 18px;
-    letter-spacing: 0.02em;
-}
-:root[data-skin="longying-ink"] .wb-gallery-scroll {
-    padding-bottom: 88px;
-}
-:root[data-skin="longying-ink"] .wb-batch {
+:root[data-skin="longying-ink"] .wb-onboard-hero {
     border-radius: var(--ly-r-card);
-    background: var(--ly-sheet);
-    box-shadow: var(--ly-shadow-sheet);
+    border-color: var(--ly-hair);
+    background-color: var(--ly-wash);
 }
-:root[data-skin="longying-ink"] .wb-tile {
-    border-radius: var(--ly-r-media);
+:root[data-skin="longying-ink"] :is(.wb-quick-template, .wb-scene-card, .wb-stage-grid-item, .wb-queue-item, .wb-queue-rail-thumb) {
+    border-radius: var(--ly-r-control);
+    border-color: var(--ly-hair);
 }
-:root[data-skin="longying-ink"] .wb-empty {
-    gap: 20px;
-    padding: max(40px, 11vh) 16px 88px;
-}
-:root[data-skin="longying-ink"] .wb-empty .workspace-state {
-    padding-block: 16px 8px;
-}
-:root[data-skin="longying-ink"] .wb-empty .workspace-signal-icon {
-    width: 56px;
-    height: 56px;
-}
-:root[data-skin="longying-ink"] .wb-empty .workspace-state h2 {
-    margin-top: 16px;
-    color: var(--ly-ink);
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-}
-:root[data-skin="longying-ink"] .wb-empty .workspace-state p {
-    max-width: 40ch;
-    color: var(--ly-ink-muted);
-    line-height: 1.7;
-}
-:root[data-skin="longying-ink"] .wb-empty-scenes {
-    gap: 12px;
-}
-:root[data-skin="longying-ink"] .wb-empty-scene {
-    border-radius: var(--ly-r-card);
-    background: var(--ly-sheet);
-    box-shadow: var(--ly-shadow-sheet);
-    padding: 12px 14px;
-    transition:
-        background-color var(--ly-dur-hover) var(--ly-ease),
-        box-shadow var(--ly-dur-hover) var(--ly-ease);
-}
-:root[data-skin="longying-ink"] .wb-empty-scene:hover {
+:root[data-skin="longying-ink"] :is(.wb-quick-template:hover, .wb-scene-card:hover) {
     background: var(--ly-raised);
-    box-shadow:
-        0 0 0 1px var(--ly-hair-strong),
-        0 1px 2px rgb(62 46 24 / 0.05);
+    border-color: var(--ly-hair-strong);
 }
-:root[data-skin="longying-ink"].dark .wb-empty-scene:hover {
-    box-shadow:
-        0 0 0 1px var(--ly-hair-strong),
-        var(--ly-gloss);
+:root[data-skin="longying-ink"] :is(.wb-stage-grid-item.is-selected, .wb-queue-item.is-active, .wb-queue-rail-thumb.is-active) {
+    border-color: var(--ly-ink);
+    box-shadow: inset 0 0 0 1px var(--ly-ink);
+}
+:root[data-skin="longying-ink"] .wb-queue-live-pill {
+    border-radius: var(--ly-r-chip);
+    background: color-mix(in srgb, var(--ly-seal) 12%, transparent);
+    color: var(--ly-seal);
 }
 :root[data-skin="longying-ink"] .app-user-workspace .task-center-page > div {
     padding-bottom: 88px;

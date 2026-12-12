@@ -14,6 +14,7 @@ import (
 type TaskInput struct {
 	EcommerceProjectID string          `json:"ecommerceProjectId,omitempty"`
 	Kind               string          `json:"kind"`
+	Operation          string          `json:"operation,omitempty"`
 	ToolID             string          `json:"toolId"`
 	PresetID           string          `json:"presetId,omitempty"`
 	Workbench          *TaskWorkbench  `json:"workbench,omitempty"`
@@ -86,12 +87,19 @@ type TaskResolution struct {
 
 func (s *Service) ResolveTask(userID string, req TaskInput) (*TaskResolution, error) {
 	toolID := strings.TrimSpace(req.ToolID)
+	if isFreeCreationID(toolID) {
+		return nil, kernel.BadAuthRequest("自由创作无需指定工具")
+	}
 	presetID := strings.TrimSpace(req.PresetID)
 	if req.Workbench != nil && (req.Workbench.Kind != req.Kind || strings.TrimSpace(req.Workbench.ToolID) != toolID || (strings.TrimSpace(req.Workbench.PresetID) != "" && strings.TrimSpace(req.Workbench.PresetID) != presetID)) {
 		return nil, kernel.BadAuthRequest("工作台任务范围字段不一致")
 	}
 	if !validKind(req.Kind) {
 		return nil, kernel.BadAuthRequest("工作台类型无效")
+	}
+	requestedOperation := strings.TrimSpace(req.Operation)
+	if requestedOperation != "" && req.Kind != KindVideo {
+		return nil, kernel.BadAuthRequest("仅视频工作台支持指定生成模式")
 	}
 	if toolID == "" && presetID != "" {
 		return nil, kernel.BadAuthRequest("使用提示词预设前必须选择创作工具")
@@ -146,6 +154,12 @@ func (s *Service) ResolveTask(userID string, req TaskInput) (*TaskResolution, er
 		if !validReferenceRole(req.Kind, ref.Kind, role) {
 			return nil, kernel.BadAuthRequest("参考素材角色无效")
 		}
+		if requestedOperation != "" {
+			if role != "" && role != "reference" {
+				return nil, kernel.BadAuthRequest("按素材类型生成的视频仅支持普通参考素材")
+			}
+			role = "reference"
+		}
 		if role == "first_frame" || role == "last_frame" {
 			if frameRoles[role] {
 				return nil, kernel.BadAuthRequest("首帧和尾帧各只能指定一个素材")
@@ -170,7 +184,10 @@ func (s *Service) ResolveTask(userID string, req TaskInput) (*TaskResolution, er
 	metadata := map[string]any{"source": "workbench", "workbenchKind": req.Kind}
 	operation := "image"
 	if req.Kind == KindVideo {
-		operation = videoOperation(refs)
+		operation = videoOperation(refs, requestedOperation != "")
+		if requestedOperation != "" && requestedOperation != operation {
+			return nil, kernel.BadAuthRequest("视频生成模式与参考素材类型不匹配")
+		}
 		// Provider adapters read the same operation and frame identities as admission.
 		metadata["videoEditOperation"] = operation
 		for _, ref := range refs {
@@ -246,22 +263,22 @@ func (s *Service) ResolveTask(userID string, req TaskInput) (*TaskResolution, er
 	return &TaskResolution{TaskType: map[string]string{KindImage: "canvas_image", KindVideo: "canvas_video"}[req.Kind], Operation: operation, Input: input, Parameters: parameters, Prompt: strings.TrimSpace(req.Prompt), Model: modelName, LogicalModelID: logicalModelID, ChannelID: channelID, Tool: tool, Preset: preset}, nil
 }
 
-func videoOperation(refs []TaskReference) string {
-	hasFrame, hasAudio := false, false
+func videoOperation(refs []TaskReference, byMediaKind bool) string {
+	hasImage, hasAudio := false, false
 	for _, ref := range refs {
 		switch ref.Kind {
 		case "video":
 			return "reference_to_video"
 		case "image":
-			if ref.Role != "first_frame" && ref.Role != "last_frame" {
+			if !byMediaKind && ref.Role != "first_frame" && ref.Role != "last_frame" {
 				return "reference_to_video"
 			}
-			hasFrame = true
+			hasImage = true
 		case "audio":
 			hasAudio = true
 		}
 	}
-	if hasFrame {
+	if hasImage {
 		return "image_to_video"
 	}
 	if hasAudio {
