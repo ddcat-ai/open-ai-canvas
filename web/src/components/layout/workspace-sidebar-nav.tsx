@@ -1,5 +1,5 @@
 import { Popover } from "antd";
-import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, ImagePlay, PanelLeftClose, PanelLeftOpen, Store, UsersRound, Video, Wallet, FileText } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, ImagePlay, PanelLeftClose, PanelLeftOpen, Store, UsersRound, Video, Wallet, FileText, BookOpen } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -68,6 +68,7 @@ function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boo
             items: [
                 { ...toolItem("create", "/", t), id: "home", title: t("nav.sidebar.home") },
                 { ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") },
+                { id: "prompts", title: "提示词库", collapsedTitle: "提示词", icon: BookOpen, to: "/prompts" },
                 { ...toolItem("canvas", "/canvas", t), title: t("nav.sidebar.canvas") },
                 ...(features.teamsEnabled ? [{ id: "teams", title: "公司与团队", collapsedTitle: "团队", icon: UsersRound, to: "/teams" }] : []),
                 ...(features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),

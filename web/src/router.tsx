@@ -70,6 +70,7 @@ const RegisterPage = preloadableLazy(() => import("@/pages/auth/register"));
 const ForgotPasswordPage = preloadableLazy(() => import("@/pages/auth/forgot-password"));
 const CanvasPage = workspaceRoutePages.canvas;
 const CanvasProjectPage = workspaceRoutePages.canvasProject;
+const PromptLibraryPage = preloadableLazy(() => import("@/pages/prompts/prompt-library-page"));
 const SharedCanvasPage = preloadableLazy(() => import("@/pages/canvas/shared"));
 const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const CreatePage = workspaceRoutePages.create;
@@ -191,6 +192,7 @@ const routes: RouteObject[] = [
                 ),
             },
             { path: "/assets", element: <RequireAuth>{deferred(<AssetsPage />)}</RequireAuth> },
+            { path: "/prompts", element: <RequireAuth>{deferred(<PromptLibraryPage />)}</RequireAuth> },
             {
                 path: "/teams",
                 element: (

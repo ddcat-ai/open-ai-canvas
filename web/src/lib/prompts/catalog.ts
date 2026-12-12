@@ -7,7 +7,7 @@ export type CanvasPromptPreset = {
     description: string;
     prompt: string;
     modes: CanvasGenerationMode[];
-    source: "builtin" | "skill";
+    source: "builtin" | "skill" | "library";
 };
 
 export const CANVAS_BUILTIN_PRESETS: CanvasPromptPreset[] = [

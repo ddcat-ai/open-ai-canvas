@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-12",
+  "categories": [
+    {
+      "id": "youmind-gpt-image-2",
+      "name": "YouMind GPT Image 2",
+      "description": "YouMind OpenLab 的 GPT Image 2 中文提示词库。",
+      "repository": "https://github.com/YouMind-OpenLab/awesome-gpt-image-2",
+      "license": "CC BY 4.0",
+      "count": 126,
+      "file": "youmind-gpt-image-2.json"
+    },
+    {
+      "id": "youmind-nano-banana-pro",
+      "name": "YouMind Nano Banana Pro",
+      "description": "YouMind OpenLab 的 Nano Banana Pro 提示词库。",
+      "repository": "https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts",
+      "license": "CC BY 4.0",
+      "count": 128,
+      "file": "youmind-nano-banana-pro.json"
+    },
+    {
+      "id": "github-seedance",
+      "name": "Seedance 视频案例",
+      "description": "EvoLinkAI 整理的 163 条 Seedance 2.x 电影级视频提示词，含运镜、分镜与时长。",
+      "repository": "https://github.com/EvoLinkAI/awesome-seedance-2.0-prompts",
+      "license": "CC BY 4.0",
+      "count": 163,
+      "file": "github-seedance.json"
+    },
+    {
+      "id": "github-nano-banana",
+      "name": "Nano Banana Pro 精选",
+      "description": "YouMind OpenLab 的 Nano Banana Pro 中文提示词，含电商、海报、信息图与分镜。",
+      "repository": "https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts",
+      "license": "CC BY 4.0",
+      "count": 129,
+      "file": "github-nano-banana.json"
+    }
+  ]
+}
