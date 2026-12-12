@@ -13,6 +13,7 @@ import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
@@ -38,7 +39,7 @@ import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { useCanvasThemeStore, useCanvasThemeScope } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { App, Button } from "antd";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, X } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { getNodeSpec } from "@/constant/canvas";
 import { CanvasConfigComposer } from "@/components/canvas/canvas-config-composer";
@@ -363,6 +364,21 @@ function CanvasViewportPage() {
     const [focusDockRevealed, setFocusDockRevealed] = useState(false);
     // 画布 / 资产视图写在 URL 上，刷新和分享链接都能回到同一视图；专注模式只服务画布编辑。
     const canvasView: CanvasProjectView = searchParams.get("view") === "assets" && !focusMode ? "assets" : "canvas";
+
+    // 资产视图是整页浮层：锁住页面滚动，避免画布内容把文档撑宽后裁掉浮层右侧和底部。
+    useEffect(() => {
+        if (canvasView !== "assets") return;
+        const root = document.documentElement;
+        const body = document.body;
+        const previousRootOverflow = root.style.overflow;
+        const previousBodyOverflow = body.style.overflow;
+        root.style.overflow = "hidden";
+        body.style.overflow = "hidden";
+        return () => {
+            root.style.overflow = previousRootOverflow;
+            body.style.overflow = previousBodyOverflow;
+        };
+    }, [canvasView]);
 
     useEffect(() => {
         persistCanvasHideNodeConnections(hideNodeConnections);
@@ -4107,19 +4123,37 @@ function CanvasViewportPage() {
                                 onInsertFolder={handleProjectFolderInsert}
                             />
 
-                            {canvasView === "assets" ? (
-                                <div className="canvas-asset-view-layer absolute bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0">
-                                    <CanvasAssetView
-                                        nodes={nodes}
-                                        onLocate={locateAssetNode}
-                                        onEdit={editAssetNode}
-                                        onRename={renameAssetNodes}
-                                        onPromoteVersion={promoteAssetVersion}
-                                        onDownloadMedia={downloadNodeImage}
-                                        onUpload={() => handleUploadRequest()}
-                                    />
-                                </div>
-                            ) : null}
+                            {canvasView === "assets" && typeof document !== "undefined"
+                                ? createPortal(
+                                      <div
+                                          className="canvas-asset-view-overlay fixed inset-0 z-[var(--z-panel-floating)] flex items-center justify-center bg-black/35 p-6 backdrop-blur-sm md:p-[100px]"
+                                          onPointerDown={(event) => {
+                                              if (event.target === event.currentTarget) changeCanvasView("canvas");
+                                          }}
+                                      >
+                                          <div className="canvas-asset-view-layer relative flex h-full w-full min-h-0 overflow-hidden rounded-[var(--r-xl)] border border-border bg-background shadow-2xl">
+                                              <CanvasAssetView
+                                                  nodes={nodes}
+                                                  onLocate={locateAssetNode}
+                                                  onEdit={editAssetNode}
+                                                  onRename={renameAssetNodes}
+                                                  onPromoteVersion={promoteAssetVersion}
+                                                  onDownloadMedia={downloadNodeImage}
+                                                  onUpload={() => handleUploadRequest()}
+                                              />
+                                              <button
+                                                  type="button"
+                                                  className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm transition hover:bg-foreground/5 hover:text-foreground"
+                                                  aria-label="关闭资产视图"
+                                                  onClick={() => changeCanvasView("canvas")}
+                                              >
+                                                  <X className="size-4" />
+                                              </button>
+                                          </div>
+                                      </div>,
+                                      document.body,
+                                  )
+                                : null}
                         </section>
                     </div>
                 </CanvasOverlayLayerProvider>
