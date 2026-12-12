@@ -116,6 +116,16 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	if usageMetadata, ok := payload["usageMetadata"].(map[string]any); ok && log.Capability != "video" {
 		inputTokens, inputAvailable := firstInt64Value(usageMetadata, "promptTokenCount")
 		outputTokens, outputAvailable := firstInt64Value(usageMetadata, "candidatesTokenCount")
+		if log.Capability == "text" && outputTokens >= 0 {
+			thoughts := firstInt64(usageMetadata, "thoughtsTokenCount")
+			if thoughts > 0 && thoughts <= (1<<63-1)-outputTokens {
+				total, hasTotal := firstInt64Value(usageMetadata, "totalTokenCount")
+				if !hasTotal || !inputAvailable || total-inputTokens >= outputTokens+thoughts {
+					outputTokens += thoughts
+					outputAvailable = true
+				}
+			}
+		}
 		if inputAvailable {
 			log.InputTokens = inputTokens
 		}
