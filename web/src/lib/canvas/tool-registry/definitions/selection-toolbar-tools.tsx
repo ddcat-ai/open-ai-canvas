@@ -10,13 +10,16 @@ import {
     AlignVerticalSpaceAround,
     AlignVerticalSpaceBetween,
     AtSign,
+    Boxes,
     Columns2,
     FolderTree,
     Grid2X2,
     Grid3X3,
     LayoutTemplate,
     Link2,
+    Orbit,
     PanelTop,
+    Radar,
     Workflow,
 } from "lucide-react";
 
@@ -55,7 +58,10 @@ export const selectionToolbarTools: ToolDefinition[] = [
     { id: "selection-arrange-row", toolbar: "selection", category: "arrange", label: "横向排列", icon: <AlignHorizontalSpaceAround />, defaultVisible: false, defaultOrder: 90, run: (ctx) => ctx.handlers.onArrange("row") },
     { id: "selection-arrange-column", toolbar: "selection", category: "arrange", label: "纵向排列", icon: <AlignVerticalSpaceAround />, defaultVisible: false, defaultOrder: 100, run: (ctx) => ctx.handlers.onArrange("column") },
     { id: "selection-arrange-grid", toolbar: "selection", category: "arrange", label: "宫格排列", icon: <Grid3X3 />, defaultVisible: false, defaultOrder: 110, run: (ctx) => ctx.handlers.onArrange("grid") },
-    { id: "selection-arrange-flow", toolbar: "selection", category: "arrange", label: "按连线整理", icon: <Workflow />, defaultVisible: false, defaultOrder: 120, run: (ctx) => ctx.handlers.onArrange("flow") },
+    { id: "selection-arrange-fan", toolbar: "selection", category: "arrange", label: "扇形排列", icon: <Radar />, defaultVisible: false, defaultOrder: 112, run: (ctx) => ctx.handlers.onArrange("fan") },
+    { id: "selection-arrange-ring", toolbar: "selection", category: "arrange", label: "圆形排列", icon: <Orbit />, defaultVisible: false, defaultOrder: 114, run: (ctx) => ctx.handlers.onArrange("ring") },
+    { id: "selection-arrange-pack", toolbar: "selection", category: "arrange", label: "紧凑排列", icon: <Boxes />, defaultVisible: false, defaultOrder: 116, run: (ctx) => ctx.handlers.onArrange("pack") },
+    { id: "selection-arrange-flow", toolbar: "selection", category: "arrange", label: "按连线分层", icon: <Workflow />, defaultVisible: false, defaultOrder: 120, run: (ctx) => ctx.handlers.onArrange("flow") },
     {
         id: "selection-create-storyboard",
         toolbar: "selection",
