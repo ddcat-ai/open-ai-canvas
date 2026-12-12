@@ -158,6 +158,10 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 // prompt_tokens_details.cache_creation_input_tokens 与 cache_write_tokens。Anthropic 原生 usage 的
 // input_tokens 不含 cache_read_input_tokens 和 cache_creation_input_tokens，这里补齐成总输入。
 func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
+	if isChatUsage(log) {
+		applyChatUsage(log, usage)
+		return
+	}
 	inputTokens, inputAvailable := firstInt64Value(usage, "input_tokens", "prompt_tokens")
 	outputTokens, outputAvailable := firstInt64Value(usage, "output_tokens", "completion_tokens")
 	if outputAvailable {
