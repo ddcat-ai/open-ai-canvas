@@ -159,7 +159,8 @@ test("保存使用最新版本并保留其他窗口新改的图文元数据", as
     latest = { ...latest, revision: 9, planJson: JSON.stringify(plan) };
     await editDetailImage(config, source, "selected-output", "改标题", "submission-one");
     expect(save.mock.calls[0][0].revision).toBe(9);
-    expect(save.mock.calls[0][2]?.images[0]).toMatchObject({ copy: "另一个窗口确认的新文案", composition: "新排版", resourceId: "current-resource", taskId: task.id, manualPrompt: true });
+    expect(save.mock.calls[0][2]?.images[0]).toMatchObject({ copy: "另一个窗口确认的新文案", composition: "新排版", resourceId: "current-resource", taskId: task.id, prompt: "原提示词" });
+    expect(save.mock.calls[0][2]?.images[0]?.manualPrompt).toBeFalsy();
     expect(save.mock.calls[0][2]?.images[1]).toEqual(plan.images[1]);
 });
 
@@ -191,6 +192,20 @@ test("任务受理后保存失败，刷新从回执恢复关联且不再创建�
     expect(create).toHaveBeenCalledTimes(1);
     expect(ecommerce.projectPlan(restored!)?.images[0].taskId).toBe(task.id);
     expect([...storage.keys()].some((key) => key.startsWith("detail-image-request:"))).toBe(false);
+});
+
+test("服务端重绘在写盘后提交，响应丢失后沿用同一编号", async () => {
+    source.project.draftJson = JSON.stringify({ autoPackage: {}, execution: { status: "completed" } });
+    const edit = { prompt: "新的构图", copy: "原文案", imageModel, ratio: "3:4", resolution: "2k" };
+    const remote = spyOn(ecommerce, "regenerateEcommerceExecutionImage").mockImplementation(async (_, request) => {
+        expect([...storage.values()].some((value) => value.includes(request.clientSubmissionId!))).toBe(true);
+        throw new Error("重绘响应丢失");
+    });
+    for (let i = 0; i < 2; i++) await expect(regenerateDetailImage(config, source, edit)).rejects.toThrow("重绘响应丢失");
+    const ids = remote.mock.calls.map(([, request]) => request.clientSubmissionId);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(create).not.toHaveBeenCalled();
 });
 
 test("重新生成提交响应丢失，切账号不重放，切回后原编号恢复", async () => {
@@ -304,4 +319,26 @@ test("工作台写盘失败不创建任务，响应丢失后恢复同一槽位�
     await submitWorkbenchBatchSlot("edit-owner", restored, 0, remote);
     await submitWorkbenchBatchSlot("edit-owner", restored, 1, remote);
     expect(remote.mock.calls.map((args) => args[4])).toEqual(["wb-batch:1", "wb-batch:1"]);
+});
+
+test("有商品原图时改图自动附带原商品图锚定外观，且不覆写原策划提示词", async () => {
+    const draft = ecommerce.emptyEcommerceDraft();
+    draft.geometryLock = "宽扁圆形磨砂盒，高宽比约 1:1.6";
+    draft.references = [
+        { resourceId: "product-main", role: "primary" },
+        { resourceId: "product-detail", role: "detail" },
+    ];
+    source.project.draftJson = JSON.stringify(draft);
+    latest.draftJson = source.project.draftJson;
+    await editDetailImage(config, source, "selected-output", "把背景换成暖木桌面", "submission-anchor");
+    const request = create.mock.calls[0][0];
+    // profile.image.references.maxImages === 2 => output + primary product photo
+    expect(request.references).toEqual([
+        { resourceId: "selected-output", kind: "image", role: "reference" },
+        { resourceId: "product-main", kind: "image", role: "reference" },
+    ]);
+    expect(request.prompt).toContain("输入图 1 是需要局部修改的当前成片");
+    expect(request.prompt).toContain("输入图 2 是商品原始实拍图");
+    expect(request.prompt).toContain("宽扁圆形磨砂盒");
+    expect(save.mock.calls[0][2]?.images[0].prompt).toBe("原提示词");
 });

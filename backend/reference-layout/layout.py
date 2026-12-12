@@ -26,7 +26,8 @@ def decode(data: bytes) -> Image.Image:
             if source.width * source.height > MAX_PIXELS:
                 raise ValueError("image pixels exceed limit")
             source.load()
-            return source.convert("RGB")
+            upright = ImageOps.exif_transpose(source)
+            return upright.convert("RGB")
     except (OSError, Image.DecompressionBombError) as error:
         raise ValueError("invalid image") from error
 
@@ -367,7 +368,12 @@ def restore_cards(source: Image.Image, generated: Image.Image, clean: Image.Imag
                                  pixels[:, :3].reshape(-1, 3), pixels[:, -3:].reshape(-1, 3)))
         fitted = Image.new('RGB', size, tuple(int(v) for v in np.median(border, axis=0)))
         slot = np.round(np.array(photo_rectangle(left['box'], regions, replacements))*np.tile(scale, 2)).astype(int)
-        photo = ImageOps.contain(crop, (max(1, slot[2]-slot[0]), max(1, slot[3]-slot[1])), method=Image.Resampling.LANCZOS)
+        slot_w, slot_h = max(1, slot[2]-slot[0]), max(1, slot[3]-slot[1])
+        # Avoid severely crushing/shrinking a product if the generated card does
+        # not match the remaining text-free sub-rectangle cleanly.
+        if crop.width > 0 and crop.height > 0 and min(slot_w/crop.width, slot_h/crop.height) < .50:
+            return clean
+        photo = ImageOps.contain(crop, (slot_w, slot_h), method=Image.Resampling.LANCZOS)
         fitted.paste(photo, ((slot[0]+slot[2]-photo.width)//2-dest[0],
                              (slot[1]+slot[3]-photo.height)//2-dest[1]))
         mask = Image.new('L', size)
@@ -447,8 +453,15 @@ def finalize(source: Image.Image, generated: Image.Image, regions: list[dict], r
         center = points.mean(axis=0)
         in_copy_slot = any(texts[region["id"]] and cv2.pointPolygonTest(
             np.asarray(region["polygon"], dtype=np.float32), tuple(center), False) >= 0 for region in scaled)
-        if not in_copy_slot and token in known:
-            continue
+        if not in_copy_slot:
+            is_known_mark = token in known or (
+                len(token) >= 2 and any(len(k) >= 2 and (token in k or k in token) for k in known)
+            )
+            if is_known_mark:
+                continue
+            confidence = float(actual.get("confidence", 1.0))
+            if confidence < 0.72 and token not in copy_tokens:
+                continue
         remove.append(actual)
     clean, _ = remove_text(generated, remove, preserve_ornaments=False)
     clean = restore_cards(source, generated, clean, regions, replacements, detail_photo_grid=detail_photo_grid)

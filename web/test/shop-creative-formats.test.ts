@@ -19,7 +19,7 @@ test("each visual category has 36 independently addressable atlas cells", () => 
         const models = SCRIPT_MODELS.filter((item) => item.category === category.id);
         expect(models).toHaveLength(["child", "young", "middle", "senior"].includes(category.id) ? 25 : 36);
         expect(new Set(models.map((item) => item.image || `${item.row}:${item.column}`)).size).toBe(models.length);
-        expect(models.every((item) => (item.image ? item.image.endsWith(".png") : item.atlas.endsWith(`/${category.id}.png`)))).toBe(true);
+        expect(models.every((item) => (item.image ? item.image.endsWith(".webp") && item.thumbnail?.endsWith("-thumb.webp") : item.atlas.endsWith(`/${category.id}.png`)))).toBe(true);
     }
 });
 

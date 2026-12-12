@@ -195,15 +195,15 @@ func resizeResourceThumbnail(data []byte) (resourceThumbnail, error) {
 	if len(data) > resourceThumbnailSourceBytes {
 		return resourceThumbnail{}, nil
 	}
-	metadata, _, err := image.DecodeConfig(bytes.NewReader(data))
+	metadata, _, err := decodeImageConfigWithEXIF(data)
 	if err != nil {
 		return resourceThumbnail{}, err
 	}
 	longest := max(metadata.Width, metadata.Height)
-	if metadata.Width <= 0 || metadata.Height <= 0 || metadata.Width > resourceThumbnailSourcePixels/metadata.Height || (longest <= resourceThumbnailEdge && len(data) <= resourceThumbnailSmallBytes) {
+	if metadata.Width <= 0 || metadata.Height <= 0 || metadata.Width > resourceThumbnailSourcePixels/metadata.Height || (longest <= resourceThumbnailEdge && len(data) <= resourceThumbnailSmallBytes && exifOrientation(data) <= 1) {
 		return resourceThumbnail{}, nil
 	}
-	source, _, err := image.Decode(bytes.NewReader(data))
+	source, _, err := decodeImageWithEXIF(data)
 	if err != nil {
 		return resourceThumbnail{}, err
 	}

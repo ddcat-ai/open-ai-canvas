@@ -1712,7 +1712,7 @@ export function EcommerceResultCanvas({
                                     ...(layer.type === "draft" && layer.draftKind === "product-video" ? { ["--sp-video-node-ratio" as string]: aspectRatioOf(layer.normalVideoDraft?.ratio) || 16 / 9 } : {}),
                                     ...(layer.type === "text"
                                         ? {
-                                              fontFamily: layer.fontFamily === "Commerce Sans" ? '"Yunhe Display", cursive' : layer.fontFamily === "Commerce Serif" ? '"Longying Serif", serif' : layer.fontFamily,
+                                              fontFamily: layer.fontFamily,
                                               fontSize: layer.fontSize ? `${layer.fontSize}px` : undefined,
                                               color: layer.color,
                                               fontWeight: layer.fontWeight,

@@ -34,7 +34,7 @@ export function manuallyEditedCommerceImage(original: EcommercePlan["images"][nu
 }
 
 const commerceRegenerationShifts = [
-    "换机位：改用与上一版明显不同的拍摄角度与高度（如三分之四侧视、俯拍或低机位），商品朝向随之改变",
+    "换机位：在原商品图可见角度的 ±30° 安全范围内微调拍摄视角与距离，保持商品真实比例与轮廓不变",
     "换构图：把商品移到画面另一侧，或在偏轴、对角线、居中对称中换一种构图，留白区随之换位",
     "换场景：保持同一使用情境，换一个具体环境、台面材质或道具组合，并改变时段光线",
     "换光影：改变主光方向与光比（侧逆光、顶部柔光或窗光），重新安排阴影与高光的走向",
@@ -88,8 +88,8 @@ export const commercePhotoQualityStandard =
 
 /** Reference photos lock product identity only; every page re-shoots the product in its own scene. */
 export function commerceProductReshoot(imageType: string) {
-    if (["white", "three-view", "sku", "size"].includes(imageType)) return "【商品重拍】参考图只锁定商品身份（外形、颜色、Logo、结构）。重新拍摄干净完整的商品，不沿用参考照片的背景、光线、手部、污渍或残留内容物。";
-    return "【商品重拍】参考图只锁定商品身份（外形、颜色、Logo、结构、刻度、接口等可见细节），不是要贴进画面的素材。按本张分镜在新场景中重新拍摄商品：新机位、新布光，商品干净完整、无指纹污渍和杂物，按本张分镜放在与主题匹配的台面、台座、真实使用环境或使用者手中，并有真实接触阴影。不沿用参考照片的背景、光线、裁切、手部、杂物或内容物状态（例如参考图里的半瓶奶只是拍摄时的偶然状态）；严格按本张分镜写明的“商品状态”呈现：空置、满、半满、使用中、拆解组件、收纳、密封演示等，没写明时按本张目的选择最能说明卖点的状态。";
+    if (["white", "three-view", "sku", "size"].includes(imageType)) return "【商品重拍】参考图只锁定商品身份（外形、自然高宽比、颜色、Logo、部件结构）。重新拍摄干净完整的商品，不沿用参考照片的背景、光线、手部、污渍或残留内容物。";
+    return "【商品重拍】参考图严格锁定商品身份（外形轮廓、自然高宽比、部件数量、颜色、Logo、刻度、接口等可见细节）。按本张分镜在新场景中重新拍摄干净完整的商品，放在与主题匹配的台面、真实使用环境或使用者手中并形成自然接触阴影；不沿用参考照片的杂乱背景、手部或污渍。严禁为了改变姿态而拉伸、压扁、改造结构，未上传拆解图/开盖图或未明确要求时不得强行拆解、透明透视、开盖或倒置商品。";
 }
 
 const commerceArtifactGuard = "避免 AI 痕迹：扭曲或乱码文字、变形 Logo、多余或融化的部件、错误的手指、重复图案、无来源的光斑粒子和漂浮杂物。没有内部结构资料时，不绘制写实爆炸图、剖面或内部零件。";
@@ -105,8 +105,15 @@ export function commerceImageParameters(profile: ImageCapabilityConfig, ratio: s
 
 export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan["images"][number], productSummary = "", visualStrategy = "", parameters?: Pick<CommerceImageParameters, "size">, pages?: EcommercePlan["images"]) {
     if (!image.manualPrompt && commerceAllowsText(draft, image.imageType)) assertCommerceConsumerCopy(image.copy || "");
-    if (isFreeDetail(draft))
+    if (isFreeDetail(draft)) {
+        const geometryLock = [draft.geometryLock && `外观几何锁：${draft.geometryLock}`, draft.printedTexts && `商品原包装印字：${draft.printedTexts}`, draft.lockedDetails && `必须保留细节：${draft.lockedDetails}`].filter(Boolean).join("\n");
+        const shotFidelity =
+            image.productView === "none"
+                ? "【本屏拍摄合同】本屏商品不出镜，不放产品、包装或Logo贴图。"
+                : `【逐部件保真优先】所有附带参考图均为本商品实拍图（唯一商品身份依据）。逐个比对原图可见轮廓、自然高宽比、部件数量、颜色边界与包装原文；严禁拉伸、压扁、增删部件或迁移色块；若新机位露出原图不可见的背面或底面，改用原图可见角度，不凭空补造结构。${image.freeDetailShot?.evidence ? `\n商品证据与保真：${image.freeDetailShot.evidence}` : ""}`;
         return [
+            shotFidelity,
+            geometryLock && image.productView !== "none" ? `【商品几何保真锁】\n${geometryLock}` : "",
             image.prompt,
             image.composition,
             image.mainVisual,
@@ -119,6 +126,7 @@ export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan[
         ]
             .filter(Boolean)
             .join("\n\n");
+    }
     const reference = commerceReferenceImageInstruction(draft, image);
     const screen = isShopReferencePlan(draft) && draft.referenceMode === "detail" ? image.referenceScreen : undefined;
     if (screen) {
@@ -302,7 +310,14 @@ function commerceGenerationBaseReferences(draft: EcommerceDraft) {
 }
 
 export function commerceImageReferences(draft: EcommerceDraft, image: EcommercePlan["images"][number], index: number, clone: boolean) {
-    if (isFreeDetail(draft) && image.productView === "none") return [];
+    if (isFreeDetail(draft)) {
+        if (image.productView === "none") return [];
+        // Free-detail inspiration images guide the planning vision model only;
+        // never send competitor/style photos to the image generator as edit sources.
+        return normalizeEcommerceReferenceGroups(draft).references.filter(
+            (ref) => (ref.role !== "sku" || ref.resourceId === draft.skus.find((sku) => sku.id === image.skuId)?.resourceId) && (ref.role !== "model" || (draft.modelEnabled && commerceImageUsesModel(draft, image))),
+        );
+    }
     if (draft.referenceMode === "detail") {
         if (!image.referenceScreen?.resourceId) throw new Error(`第${index + 1}屏尚未准备对应参考裁片`);
         return [
@@ -315,7 +330,13 @@ export function commerceImageReferences(draft: EcommerceDraft, image: EcommerceP
         if (!template) throw new Error(`第 ${index + 1} 张缺少版式模板`);
         return [...draft.references.filter((ref) => ref.role === "primary" || (ref.role === "model" && commerceImageUsesModel(draft, image))), template];
     }
-    return activeCommerceReferences(draft).filter((ref) => (ref.role !== "sku" || ref.resourceId === draft.skus.find((sku) => sku.id === image.skuId)?.resourceId) && (ref.role !== "model" || commerceImageUsesModel(draft, image)));
+    const baseProductRefs = normalizeEcommerceReferenceGroups(draft).references.filter(
+        (ref) => (ref.role !== "sku" || ref.resourceId === draft.skus.find((sku) => sku.id === image.skuId)?.resourceId) && (ref.role !== "model" || (draft.modelEnabled && commerceImageUsesModel(draft, image))),
+    );
+    const layouts = commerceLayoutReferences(draft);
+    if (!layouts.length) return baseProductRefs;
+    const assigned = (image.layoutReferenceId && layouts.find((ref) => ref.resourceId === image.layoutReferenceId)) || layouts[Math.max(0, index) % layouts.length];
+    return assigned ? [...baseProductRefs, assigned] : baseProductRefs;
 }
 
 export function commerceImageUsesModel(draft: EcommerceDraft, image: EcommercePlan["images"][number]) {
@@ -327,11 +348,13 @@ export function commerceImageUsesModel(draft: EcommerceDraft, image: EcommercePl
 }
 
 export function commerceRequiredImageReferenceCount(draft: EcommerceDraft, clone = false) {
+    if (isFreeDetail(draft)) return normalizeEcommerceReferenceGroups(draft).references.filter((ref) => ref.role !== "model" || draft.modelEnabled).length;
     if (draft.referenceMode === "detail") return commerceGenerationBaseReferences(draft).length + 1;
-    const references = activeCommerceReferences(draft);
-    if (clone) return references.filter((ref) => ref.role === "primary" || ref.role === "model").length + 1;
-    if (draft.imageType === "sku") return Math.max(0, ...draft.skus.map((sku) => references.filter((ref) => ref.role !== "sku" || ref.resourceId === sku.resourceId).length));
-    return references.length;
+    const productRefs = normalizeEcommerceReferenceGroups(draft).references.filter((ref) => ref.role !== "model" || draft.modelEnabled);
+    const layoutCount = Math.min(1, commerceLayoutReferences(draft).length);
+    if (clone) return productRefs.filter((ref) => ref.role === "primary" || ref.role === "model").length + 1;
+    if (draft.imageType === "sku") return Math.max(0, ...draft.skus.map((sku) => productRefs.filter((ref) => ref.role !== "sku" || ref.resourceId === sku.resourceId).length)) + layoutCount;
+    return productRefs.length + layoutCount;
 }
 
 export function assertCommerceImageReferenceCapacity(referenceCount: number, modelMaxImages: number) {

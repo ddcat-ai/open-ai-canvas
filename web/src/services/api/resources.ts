@@ -639,21 +639,60 @@ export function playbackVariantUrl(id: string) {
     return `${base}/resources/${encodeURIComponent(id)}/file?variant=playback`;
 }
 
-export async function getResourceBlob(storageKey: string, purpose: ResourceAccessPurpose = "browser-process") {
+export async function getResourceBlob(
+    storageKey: string,
+    purpose: ResourceAccessPurpose = "browser-process",
+    variant: ResourceAccessVariant = "original",
+    options: { timeoutMs?: number } = {},
+) {
     const id = resourceIdFromStorageKey(storageKey);
     if (!id) return null;
-    const access = await getResourceAccess(storageKey, purpose);
-    const resolvedUrl = resolveResourceAccessURL(access.url);
-    const isPublicSigned = access.url.includes("/public/resources/");
-    // CDN/origin/public-signed URLs carry their own authorization and must not
-    // receive the application session cookie. Only session-bound private URLs
-    // require include + no-store; public signed URLs return ACAO:* with no Vary:Origin
-    // so both browsers and edge caches can reuse them safely.
-    const credentials = !isPublicSigned && (access.delivery === "platform-local" || access.delivery === "platform-proxy") ? "include" : "omit";
-    const cacheMode: RequestCache = isPublicSigned || credentials === "omit" ? "default" : "no-store";
-    const response = await fetch(resolvedUrl, { credentials, mode: "cors", cache: cacheMode, signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error(`资源读取失败（${response.status}）`);
-    return response.blob();
+    const generation = accessGeneration;
+    const scope = getActiveUserScope();
+    const timeoutMs = Math.max(5_000, options.timeoutMs ?? 60_000);
+    let access = await getResourceAccess(storageKey, purpose, variant);
+    for (let attempt = 0; ; attempt++) {
+        assertResourceRequestCurrent(generation, scope);
+        try {
+            // Storage and public-signed URLs carry their own authorization and must not
+            // receive the session cookie. Platform streams remain session-bound and
+            // recheck resource ownership server-side.
+            const isPublicSigned = access.url.includes("/public/resources/");
+            const credentials = !isPublicSigned && (access.delivery === "platform-local" || access.delivery === "platform-proxy") ? "include" : "omit";
+            // 同一签名地址可能已被 <img> 缓存为无 CORS 头的响应，读取原图时跳过 HTTP 缓存；
+            // 平台公开签名地址固定返回 ACAO:* 且不带 Vary:Origin，可以复用浏览器缓存。
+            const cacheMode: RequestCache = isPublicSigned ? "default" : "no-store";
+            const response = await fetch(resolveResourceAccessURL(access.url), { credentials, mode: "cors", cache: cacheMode, signal: AbortSignal.timeout(timeoutMs) });
+            assertResourceRequestCurrent(generation, scope);
+            if (!response.ok) {
+                const message =
+                    response.status === 401
+                        ? "登录状态已失效，请重新登录后读取图片或文件"
+                        : response.status === 403
+                          ? "无权读取这张图片或文件，请确认当前账号后重试"
+                          : response.status === 404
+                            ? "图片或文件不存在或已移除，请重新上传"
+                            : response.status === 429
+                              ? "图片或文件读取过于频繁，请稍后重试"
+                              : `图片或文件读取失败（${response.status}），请稍后重试`;
+                throw new ApiError(message, { status: response.status });
+            }
+            const blob = await response.blob();
+            assertResourceRequestCurrent(generation, scope);
+            return blob;
+        } catch (error) {
+            assertResourceRequestCurrent(generation, scope);
+            const networkFailure = error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
+            if (attempt === 0 && (networkFailure || (error instanceof ApiError && error.retryable))) {
+                // Retry bytes only after reauthorization; never change purpose,
+                // bypass an ownership refusal, or repeat uploads/model tasks.
+                access = await getResourceAccess(storageKey, purpose, variant, "", { forceRefresh: true });
+                continue;
+            }
+            if (networkFailure) throw new ApiError("图片或文件读取失败，请检查网络后重试", { reason: "resource_read_failed", retryable: true, cause: error });
+            throw error;
+        }
+    }
 }
 
 function extensionFromMime(mimeType: string, kind: string) {

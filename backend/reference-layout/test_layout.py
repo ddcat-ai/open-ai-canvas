@@ -181,6 +181,38 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse(np.any((pixels[:220,:,0] > 150) & (pixels[:220,:,1] < 80)))
         self.assertTrue(np.any((pixels[240:,:,0] > 150) & (pixels[240:,:,1] < 80)))
 
+    def test_decode_applies_exif_orientation_transpose(self):
+        import io
+        image = Image.new('RGB', (120, 60), (200, 200, 200))
+        ImageDraw.Draw(image).rectangle((0, 0, 30, 20), fill=(255, 0, 0))
+        exif = image.getexif()
+        exif[0x0112] = 6  # Rotate 90 CW -> portrait 60x120
+        buf = io.BytesIO()
+        image.save(buf, format='JPEG', exif=exif.tobytes())
+        decoded = decode(buf.getvalue())
+        self.assertEqual(decoded.size, (60, 120))
+        self.assertGreater(decoded.getpixel((55, 5))[0], 180)
+
+    def test_finalize_preserves_product_subtokens_and_low_confidence_surface_print(self):
+        source = Image.new('RGB', (240, 400), (230, 230, 230))
+        generated = source.copy()
+        draw = ImageDraw.Draw(generated)
+        draw.rectangle((40, 40, 120, 80), fill=(20, 20, 20))
+        draw.rectangle((40, 140, 120, 180), fill=(20, 20, 20))
+        draw.rectangle((40, 260, 120, 300), fill=(20, 20, 20))
+        actual = [
+            {'sourceText': '500ml', 'confidence': 0.98, 'polygon': [[35, 35], [125, 35], [125, 85], [35, 85]]},
+            {'sourceText': 'S02', 'confidence': 0.55, 'polygon': [[35, 135], [125, 135], [125, 185], [35, 185]]},
+            {'sourceText': 'HOT SALE', 'confidence': 0.96, 'polygon': [[35, 255], [125, 255], [125, 305], [35, 305]]},
+        ]
+        with patch('layout.validate_copy', return_value={}), patch('layout.render_text', side_effect=lambda clean, *args: clean):
+            result = finalize(source, generated, [], [], actual, ['OPUS 500ml'], 'unused.ttf')
+        # Product mark '500ml' (substring of 'OPUS 500ml') and low-confidence 'S02' stay untouched
+        self.assertLess(result.getpixel((80, 60))[0], 40)
+        self.assertLess(result.getpixel((80, 160))[0], 40)
+        # High-confidence stray marketing banner 'HOT SALE' is erased
+        self.assertGreater(min(result.getpixel((80, 280))), 200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@ import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { App, Button } from "antd";
 import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { ArrowUp, Ban, Grid2X2, Image, LoaderCircle, Plus, Rows3, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowUp, Ban, Globe, Grid2X2, Image, LoaderCircle, Plus, Rows3, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { createPortal } from "react-dom";
 
@@ -53,7 +53,7 @@ import {
 import { useDetailRuns } from "./detail-runs";
 import { ResizablePanes } from "./resizable-panes";
 import { ScriptPop } from "./script/script-spec";
-import { PackageFooterControls, PackageOutputControls, PackageProductInfoModal, packageProductFieldCount } from "./shop-auto-package-fields";
+import { defaultWebSearchPlatforms, ECOMMERCE_WEB_SEARCH_PLATFORMS, PackageFooterControls, PackageOutputControls, PackageProductInfoModal, packageProductFieldCount } from "./shop-auto-package-fields";
 import { ShopDetailWorks } from "./shop-detail-works";
 
 import "@/pages/ecommerce/agent-theme.css";
@@ -834,6 +834,21 @@ function ShopDetailWorkspace({ scope, userId }: { scope?: string; userId?: strin
         ["品类", product.category],
         ["卖点", sellingPoints.length > 1 ? `${sellingPoints[0]} 等 ${sellingPoints.length} 条` : sellingPoints[0]],
     ];
+    const webSearchEnabled = Boolean(draft.webSearch);
+    const activeWebSearchPlatforms = draft.webSearchPlatforms?.length ? draft.webSearchPlatforms : defaultWebSearchPlatforms(draft.platform);
+    const toggleWebSearch = () => {
+        const next = !webSearchEnabled;
+        update({
+            webSearch: next,
+            webSearchPlatforms: next ? activeWebSearchPlatforms : draft.webSearchPlatforms,
+        });
+    };
+    const toggleWebSearchPlatform = (platformId: string) => {
+        const exists = activeWebSearchPlatforms.includes(platformId);
+        if (exists && activeWebSearchPlatforms.length <= 1) return;
+        const next = exists ? activeWebSearchPlatforms.filter((item) => item !== platformId) : [...activeWebSearchPlatforms, platformId];
+        update({ webSearch: true, webSearchPlatforms: next });
+    };
     const extraFields = infoCount - summaryRows.filter(([, value]) => value?.trim()).length;
     const recognitionLabel = recognitionBusy ? (longReference ? "正在分析分屏…" : "正在识别…") : longReference ? (autoScreens ? "分析参考分屏" : "重新分析分屏") : infoCount > 0 ? "重新识别" : "自动识别";
     const imagePrice = generationCost !== null && displayCount > 0 ? generationCost : null;
@@ -908,7 +923,42 @@ function ShopDetailWorkspace({ scope, userId }: { scope?: string; userId?: strin
                             <div className="sdx-info-title">
                                 <strong>商品信息</strong>
                                 {infoCount ? <small data-filled>已填 {infoCount} 项</small> : null}
+                                <AntTooltip title="开启后 Agent 将实时搜索抖音、抖店、小红书、拼多多等平台近期同款爆品的功能切入、高转化文案与每屏内容结构作为灵感借鉴" placement="top">
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={webSearchEnabled}
+                                        aria-label="电商联网"
+                                        className="sdx-web-search-toggle"
+                                        data-active={webSearchEnabled || undefined}
+                                        disabled={!draftReady || recognitionBusy || generating}
+                                        onClick={toggleWebSearch}
+                                    >
+                                        <Globe className="size-3.5" aria-hidden />
+                                        <span>电商联网</span>
+                                        <i className="sdx-web-search-track" aria-hidden />
+                                    </button>
+                                </AntTooltip>
                             </div>
+                            {webSearchEnabled ? (
+                                <div className="sdx-web-search-platforms" role="group" aria-label="电商联网参考平台">
+                                    {ECOMMERCE_WEB_SEARCH_PLATFORMS.map(([id, label]) => {
+                                        const selected = activeWebSearchPlatforms.includes(id);
+                                        return (
+                                            <button
+                                                key={id}
+                                                type="button"
+                                                className="sdx-web-search-chip"
+                                                aria-pressed={selected}
+                                                disabled={!draftReady || recognitionBusy || generating}
+                                                onClick={() => toggleWebSearchPlatform(id)}
+                                            >
+                                                {label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : null}
                             <dl>
                                 {summaryRows.map(([label, value], index) => (
                                     <div className="contents" key={label}>

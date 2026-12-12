@@ -63,11 +63,17 @@ test("慢磁盘读取不能覆盖期间收到的服务器结果或删除", async
     expect(await loading).toEqual([]);
 });
 
-test("仅保留最近 100 个项目", () => {
-    const cache = createDetailProjectCache(storage().forScope);
+test("内存保留完整列表，刷新后恢复最近 100 个已完成项目和全部在途项目", async () => {
+    const { forScope } = storage();
+    const cache = createDetailProjectCache(forScope);
     cache.remember(
         "owner",
         Array.from({ length: 140 }, (_, index) => project(`project-${index}`)),
     );
-    expect(cache.read("owner")).toHaveLength(100);
+    cache.remember("owner", [{ ...project("active"), status: "running" }]);
+    expect(cache.read("owner")).toHaveLength(141);
+    await cache.flush("owner");
+    const restored = await createDetailProjectCache(forScope).load("owner");
+    expect(restored).toHaveLength(101);
+    expect(restored?.some((item) => item.id === "active")).toBe(true);
 });

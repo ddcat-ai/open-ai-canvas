@@ -126,7 +126,7 @@ import { isTryOnFunction, TRYON_FUNCTIONS, type TryOnFunction } from "./tryon/tr
 import { inspectCommerceImageAsset } from "./quality";
 import { assertCommerceBatchHealthy, CommerceBatchPausedError, submitCommerceTaskWhenSlotAvailable } from "./generation-slot";
 import { ecommerceTypeConfig, typeValidation } from "./type-config";
-import { downloadEcommerceImage, exportEcommerceLongImage, exportEcommerceZip, type EcommerceExportItem, type EcommerceDownload } from "./export";
+import { downloadEcommerceImage, downloadEcommercePackage, exportEcommerceLongImage, exportEcommerceZip, type EcommerceExportItem, type EcommerceDownload } from "./export";
 import "./workspace.css";
 import "./studio.css";
 import "./interaction.css";
@@ -2244,15 +2244,24 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const roundImageIds = new Set(plan?.images.map((image) => image.id));
     const longImageItems = selectedExportIds.size ? exportItems : exportItems.filter((item) => roundImageIds.has(item.image.id));
     const runExport = (kind: "zip" | "long") => {
-        if (kind === "zip" && startEcommerceDownload(exportItems)) {
+        if (kind === "zip" && exportItems.length === 1 && startEcommerceDownload(exportItems)) {
             setDownloadError("");
             return;
         }
         setBusy(true);
         setDownloadError("");
-        const action = kind === "zip" ? (exportItems.length === 1 ? downloadEcommerceImage(exportItems[0]) : exportEcommerceZip(draft.productName, exportItems)) : exportEcommerceLongImage(draft.productName, longImageItems);
+        const action =
+            kind === "zip"
+                ? exportItems.length === 1
+                    ? downloadEcommerceImage(exportItems[0])
+                    : exportItems.every((item) => item.resourceId)
+                      ? downloadEcommercePackage(draft.productName, exportItems)
+                      : exportEcommerceZip(draft.productName, exportItems)
+                : exportEcommerceLongImage(draft.productName, longImageItems);
         void action
-            .then(downloadReady)
+            .then((result) => {
+                if (result) downloadReady(result);
+            })
             .catch(downloadFailed)
             .finally(() => setBusy(false));
     };

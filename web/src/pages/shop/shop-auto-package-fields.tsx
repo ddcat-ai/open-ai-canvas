@@ -14,12 +14,33 @@ import "./shop-auto-package-fields.css";
 const packagePlatforms = [
     ["taobao", "淘宝"],
     ["douyin", "抖音"],
+    ["doudian", "抖店"],
+    ["xiaohongshu", "小红书"],
+    ["pdd", "拼多多"],
+    ["jd", "京东"],
     ["tiktok", "TikTok Shop"],
     ["amazon", "Amazon"],
     ["temu", "Temu"],
     ["shopee", "Shopee"],
     ["lazada", "Lazada"],
 ] as const;
+
+export const ECOMMERCE_WEB_SEARCH_PLATFORMS = [
+    ["douyin", "抖音"],
+    ["doudian", "抖店"],
+    ["xiaohongshu", "小红书"],
+    ["pdd", "拼多多"],
+    ["taobao", "淘宝/天猫"],
+    ["jd", "京东"],
+] as const;
+
+export function defaultWebSearchPlatforms(platform: string): string[] {
+    const normalized = platform === "tmall" ? "taobao" : platform;
+    const known = new Set<string>(ECOMMERCE_WEB_SEARCH_PLATFORMS.map(([id]) => id));
+    const defaults = ["douyin", "doudian", "xiaohongshu", "pdd"];
+    if (known.has(normalized) && !defaults.includes(normalized)) return [normalized, ...defaults.slice(0, 3)];
+    return defaults;
+}
 
 export const packageLanguages = [
     ...languages,
@@ -321,7 +342,7 @@ const productGroups: { label: string; fields: ProductField[] }[] = [
     {
         label: "如何呈现",
         fields: [
-            { key: "style", label: "视觉风格", placeholder: "例如：留白、低饱和配色", limit: 200 },
+            { key: "style", label: "视觉与字体风格", placeholder: "例如：高对比现代衬线/几何细黑字体、低饱和奶油灰蓝配色", limit: 200 },
             { key: "audience", label: "目标人群", placeholder: "例如：通勤人群、户外爱好者", limit: 200 },
             { key: "scene", label: "适用场景", placeholder: "例如：通勤、露营、办公室", limit: 200 },
         ],
@@ -329,7 +350,7 @@ const productGroups: { label: string; fields: ProductField[] }[] = [
 ];
 
 export function packageProductFieldCount(product: EcommercePackageProduct) {
-    return productGroups.reduce((count, group) => count + group.fields.filter((field) => product[field.key].trim()).length, product.claims.trim() ? 1 : 0);
+    return productGroups.reduce((count, group) => count + group.fields.filter((field) => (product[field.key] || "").trim()).length, product.claims.trim() ? 1 : 0);
 }
 
 type ProductModalProps = {

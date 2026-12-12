@@ -395,7 +395,19 @@ func (s *Service) ecommerceMultimodalJSON(ctx context.Context, cfg ecommerceProv
 	return ecommerceParseJSON(response.Choices[0].Message.Content, out)
 }
 
+type ecommerceImageRef struct {
+	Data []byte
+	MIME string
+}
+
 func ecommerceImage(ctx context.Context, cfg ecommerceProviderConfig, taskID, prompt, ratio, mime string, reference []byte, estimatedCostMicrocredits int64) ([]byte, string, error) {
+	return ecommerceImageWithRefs(ctx, cfg, taskID, prompt, ratio, []ecommerceImageRef{{Data: reference, MIME: mime}}, estimatedCostMicrocredits)
+}
+
+func ecommerceImageWithRefs(ctx context.Context, cfg ecommerceProviderConfig, taskID, prompt, ratio string, references []ecommerceImageRef, estimatedCostMicrocredits int64) ([]byte, string, error) {
+	if len(references) == 0 {
+		return nil, "", errors.New("缺少商品参考图片")
+	}
 	size, err := ecommerceImageSize(cfg, ratio)
 	if err != nil {
 		return nil, "", err
@@ -408,19 +420,29 @@ func ecommerceImage(ctx context.Context, cfg ecommerceProviderConfig, taskID, pr
 	_ = writer.WriteField("prompt", prompt)
 	_ = writer.WriteField("size", size)
 	_ = writer.WriteField("n", "1")
-	ext := "png"
-	if mime == "image/jpeg" {
-		ext = "jpg"
+	fieldName := "image"
+	if len(references) > 1 {
+		fieldName = "image[]"
 	}
-	if mime == "image/webp" {
-		ext = "webp"
-	}
-	part, err := writer.CreateFormFile("image", "product."+ext)
-	if err != nil {
-		return nil, "", err
-	}
-	if _, err = part.Write(reference); err != nil {
-		return nil, "", err
+	for i, ref := range references {
+		ext := "png"
+		if ref.MIME == "image/jpeg" {
+			ext = "jpg"
+		}
+		if ref.MIME == "image/webp" {
+			ext = "webp"
+		}
+		fileName := "product." + ext
+		if len(references) > 1 {
+			fileName = fmt.Sprintf("product-%d.%s", i+1, ext)
+		}
+		part, err := writer.CreateFormFile(fieldName, fileName)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err = part.Write(ref.Data); err != nil {
+			return nil, "", err
+		}
 	}
 	if err = writer.Close(); err != nil {
 		return nil, "", err

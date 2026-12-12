@@ -48,8 +48,8 @@ export function updateDetailPromptReferences(previous: EcommerceDraft, next: Eco
 }
 
 export function packageProduct(draft: EcommerceDraft): EcommercePackageProduct {
-    const { productName, category, brand, materials, specifications, packaging, audience, scene, claims, stylePrompt } = draft;
-    return { productName, category, brand, materials, specifications, packaging, audience, scene, claims, style: stylePrompt };
+    const { productName, category, brand, materials, specifications, packaging, audience, scene, claims, stylePrompt, geometryLock, printedTexts } = draft;
+    return { productName, category, brand, materials, specifications, packaging, audience, scene, claims, style: stylePrompt, ...(geometryLock ? { geometryLock } : {}), ...(printedTexts ? { printedTexts } : {}) };
 }
 
 export function withPackageProduct(draft: EcommerceDraft, product: EcommercePackageProduct): EcommerceDraft {
@@ -137,8 +137,11 @@ export function referenceOutputSlots(slots: EcommercePackageSlot[], profile: Ima
             return Math.abs(aw / ah / ratio - 1) - Math.abs(bw / bh / ratio - 1);
         })[0];
         if (!size && profile.size.allowCustom && profile.size.parameter !== "none") {
-            if (profile.size.parameter === "aspect_ratio") size = `${width}:${height}`;
-            else {
+            if (profile.size.parameter === "aspect_ratio") {
+                const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+                const d = gcd(Math.round(width), Math.round(height)) || 1;
+                size = `${Math.round(width) / d}:${Math.round(height) / d}`;
+            } else {
                 const edge = Math.max(0, ...sizes.filter((v) => v.includes("x")).flatMap(dimensions)) || (parseFloat(resolution) || 2) * 1024;
                 const scale = edge / Math.max(width, height);
                 size = `${Math.max(16, Math.round((width * scale) / 16) * 16)}x${Math.max(16, Math.round((height * scale) / 16) * 16)}`;
@@ -211,6 +214,8 @@ export function readPackageRecognition(task: GenerationTask, source: EcommerceDr
             return [field, typeof value === "string" ? value : ""];
         }),
     ) as EcommercePackageProduct;
+    if (typeof result.product.geometryLock === "string" && result.product.geometryLock.trim()) product.geometryLock = result.product.geometryLock.trim();
+    if (typeof result.product.printedTexts === "string" && result.product.printedTexts.trim()) product.printedTexts = result.product.printedTexts.trim();
     if (!Object.values(product).some((value) => value.trim())) throw new Error("未识别到商品信息，请更换清晰的商品图后重试");
     const outline = (
         reference
@@ -242,7 +247,13 @@ export function packageImageParameters(profile: ImageCapabilityConfig, size: str
 
 export function usePackageGenerationQuote(config: AiConfig, draft: EcommerceDraft, enabled: boolean) {
     const profile = modelCapabilityConfigFor(config, draft.imageModel).image;
-    const refs = draft.detailScreenCount !== undefined ? draft.references.length + 1 : activeCommerceReferences(draft).length;
+    const isFree = draft.imageType === "detail" && draft.detailCreationMode === "free";
+    const refs =
+        draft.detailScreenCount !== undefined
+            ? draft.references.length + 1
+            : isFree
+              ? draft.references.length
+              : draft.references.length + Math.min(1, draft.layoutReferences?.length || 0);
     const ratios = new Map<string, number>();
     const slots = draft.autoPackage?.slots || [];
     for (const slot of draft.detailScreenCount === 0 ? slots.slice(0, 1) : slots) ratios.set(slot.ratio, (ratios.get(slot.ratio) || 0) + 1);
@@ -278,7 +289,8 @@ export async function submitDetailExecution(scope: string, id: string, config: A
     if (!profile) throw new Error("所选图片模型不可用");
     const refs = detailReferenceImages(draft);
     const longDetail = draft.detailScreenCount !== undefined;
-    const generationRefs = longDetail ? refs.slice(0, draft.references.length) : refs;
+    const isFree = draft.imageType === "detail" && draft.detailCreationMode === "free";
+    const generationRefs = longDetail || isFree ? refs.slice(0, draft.references.length) : refs.slice(0, draft.references.length + Math.min(1, draft.layoutReferences?.length || 0));
     assertCommerceImageReferenceCapacity(generationRefs.length + Number(longDetail), profile.references.maxImages);
     const problem = packageReferenceCapacity(config, draft.agentModel, refs.length);
     if (problem) throw new Error(problem);

@@ -160,7 +160,7 @@ func TestEcommerceSeparatedReferenceGroupsRejectInvalidPlansAndOwnership(t *test
 			p.Images[0].ReferenceScreen.SourceResourceID = "product"
 		}},
 		{"too many total references", func(d *EcommerceDraft, _ *model.EcommercePlan) {
-			for i := 0; i < 23; i++ {
+			for len(d.References)+len(d.LayoutReferences) < 29 {
 				d.References = append(d.References, EcommerceReference{ResourceID: "product", Role: "detail"})
 			}
 		}},

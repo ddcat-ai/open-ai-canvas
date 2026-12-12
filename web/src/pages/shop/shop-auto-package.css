@@ -221,6 +221,104 @@
     color: var(--status-success);
 }
 
+.sdx-web-search-toggle {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: var(--r-full);
+    border: 1px solid var(--ms-border);
+    background: var(--ms-surface);
+    color: var(--ms-muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.sdx-web-search-toggle:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ms-accent) 45%, var(--ms-border));
+    color: var(--ms-text);
+}
+
+.sdx-web-search-toggle[data-active] {
+    border-color: color-mix(in srgb, var(--ms-accent) 55%, transparent);
+    background: var(--ms-accent-soft);
+    color: var(--ms-accent-text);
+}
+
+.sdx-web-search-toggle:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.sdx-web-search-track {
+    position: relative;
+    display: inline-block;
+    width: 22px;
+    height: 12px;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--ms-muted) 32%, transparent);
+    transition: background-color 0.16s ease;
+}
+
+.sdx-web-search-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ms-surface);
+    transition: transform 0.16s ease;
+}
+
+.sdx-web-search-toggle[data-active] .sdx-web-search-track {
+    background: var(--ms-accent);
+}
+
+.sdx-web-search-toggle[data-active] .sdx-web-search-track::after {
+    transform: translateX(10px);
+}
+
+.sdx-web-search-platforms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.sdx-web-search-chip {
+    padding: 2px 7px;
+    border-radius: var(--r-full);
+    border: 1px solid var(--ms-border);
+    background: var(--ms-surface);
+    color: var(--ms-muted);
+    font-size: 11px;
+    line-height: 1.35;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.sdx-web-search-chip:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ms-accent) 40%, var(--ms-border));
+    color: var(--ms-text);
+}
+
+.sdx-web-search-chip[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--ms-accent) 50%, transparent);
+    background: color-mix(in srgb, var(--ms-accent) 14%, var(--ms-surface));
+    color: var(--ms-accent-text);
+    font-weight: 500;
+}
+
+.sdx-web-search-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .sdx-info-actions {
     margin-top: auto;
     padding-top: var(--space-1);

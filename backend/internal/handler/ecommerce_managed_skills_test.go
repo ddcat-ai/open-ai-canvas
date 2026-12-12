@@ -13,6 +13,9 @@ import (
 
 func TestEcommerceManagedSkillsHTTPRequiresAdministratorAndPersistsSwitch(t *testing.T) {
 	router, db, dir := newGitHubSkillHTTPTest(t)
+	if err := db.Model(&model.User{}).Where("id = ?", "github-owner").Update("role", model.UserRoleUser).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.AutoMigrate(&model.SystemSetting{}, &model.AdminAuditEvent{}); err != nil {
 		t.Fatal(err)
 	}

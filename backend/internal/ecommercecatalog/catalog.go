@@ -226,7 +226,7 @@ var aliases = map[string]string{
 	"精华液": "hb-3-2-9-21", "精华": "hb-3-2-9-21", "洗面奶": "hb-3-2", "护肤": "hb-3-2",
 	"马桶": "ha-10-3-6-2", "坐便器": "ha-10-3-6-2", "座便器": "ha-10-3-6-2", "toilet": "ha-10-3-6-2",
 	"榨汁机": "hg-11-7-29", "果汁机": "hg-11-7-29", "破壁机": "hg-11-7-17-1", "搅拌机": "hg-11-7-17", "juicer": "hg-11-7-29", "blender": "hg-11-7-17-1",
-	"耳机": "el-2-2-7-1", "headphone": "el-2-2-7-1", "奶瓶": "bt-10-16-6", "baby bottle": "bt-10-16-6", "连衣裙": "aa-1-4", "面包": "fb-2-1-3", "bread": "fb-2-1-3",
+	"耳机": "el-2-2-7-1", "头戴式耳机": "el-2-2-7-1-5", "头戴耳机": "el-2-2-7-1-5", "蓝牙耳机": "el-2-2-7-1", "无线耳机": "el-2-2-7-1", "降噪耳机": "el-2-2-7-1-5", "headphone": "el-2-2-7-1", "headphones": "el-2-2-7-1", "奶瓶": "bt-10-16-6", "baby bottle": "bt-10-16-6", "连衣裙": "aa-1-4", "面包": "fb-2-1-3", "bread": "fb-2-1-3",
 	"轮胎": "vp-1-4-20-3", "汽车配件": "vp-1", "狗粮": "ap-2-3-3", "猫粮": "ap-2-2-1", "牙刷": "hb-3-12-17", "沙发": "fr-22", "sofa": "fr-22", "咖啡": "fb-1-3",
 	"电商商品": "na", "商品": "na", "general": "na", "taxonomy": "na", "办公": "os", "office": "os", "文具": "os-11", "五金": "ha", "hardware": "ha", "工业": "bi", "industrial": "bi", "服务": "se", "service": "se", "软件": "so", "software": "so",
 	"母婴": "bt", "maternal": "bt", "baby": "bt", "母婴用品": "bt", "数码": "el", "数码产品": "el", "tech": "el", "食品": "fb", "food": "fb", "食品饮品": "fb",
@@ -385,7 +385,14 @@ func RoutingContext(m Match) string {
 
 func Context(m Match) string {
 	p := m.Playbook
-	return RoutingContext(m) + "具体对象：" + m.Node.Name + "；场景候选：" + p.Scene + "；需要观察：" + p.Focus + "；字体：" + p.Typography + "；信息结构：" + p.Layout + "；叙事候选：" + p.Story + "。只展示与当前子品类和商品证据相符的动作、部件与场景；不得从父类方法推断本商品功能。\n"
+	out := RoutingContext(m) + "具体对象：" + m.Node.Name + "；场景候选：" + p.Scene + "；需要观察：" + p.Focus + "；推荐高级字体与字色：" + p.Typography + "；信息结构：" + p.Layout + "；叙事候选：" + p.Story + "。"
+	if p.HeroStyle != "" {
+		out += "高转化首屏开篇策略：" + p.HeroStyle + "。"
+	}
+	if p.BuyerShareGuide != "" {
+		out += "买家分享/实拍拼贴屏决策（" + p.BuyerShareFit() + "）：" + p.BuyerShareGuide + "。"
+	}
+	return out + "只展示与当前子品类和商品证据相符的动作、部件与场景；不得从父类方法推断本商品功能。\n"
 }
 
 // ScriptContext turns the taxonomy playbook into executable ecommerce-video rules.

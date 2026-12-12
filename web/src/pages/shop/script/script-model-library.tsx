@@ -21,7 +21,10 @@ async function presetFile(preset: ScriptModel) {
     const response = await fetch(preset.image || preset.atlas);
     if (!response.ok) throw new Error("内置模特图片加载失败，请重试");
     const original = await response.blob();
-    if (preset.image) return new File([original], `${preset.name}.png`, { type: original.type || "image/png" });
+    if (preset.image) {
+        const extension = preset.image.endsWith(".webp") ? "webp" : "png";
+        return new File([original], `${preset.name}.${extension}`, { type: original.type || `image/${extension}` });
+    }
     const bitmap = await createImageBitmap(original);
     try {
         const canvas = document.createElement("canvas");

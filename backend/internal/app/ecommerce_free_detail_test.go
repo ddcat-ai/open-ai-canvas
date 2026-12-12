@@ -137,14 +137,17 @@ func TestEcommerceFreeDetailExecutionWithoutReference(t *testing.T) {
 		if err := json.Unmarshal([]byte(task.InputJSON), &imageInput); err != nil {
 			t.Fatal(err)
 		}
-		if len(imageInput.ReferenceImages) != 1 || !strings.Contains(task.Prompt, seam) || page.ReferenceScreen != nil {
+		if i == 0 && (len(imageInput.ReferenceImages) != 1 || !strings.Contains(task.Prompt, seam) || page.ReferenceScreen != nil) {
 			t.Fatalf("screen %d lost subject or shared edge", i+1)
+		}
+		if i == 1 && (len(imageInput.ReferenceImages) != 0 || !strings.Contains(task.Prompt, seam) || page.ReferenceScreen != nil) {
+			t.Fatalf("screen 2 (productView=none) should not receive raw image strip or product packshot: refs=%+v", imageInput.ReferenceImages)
 		}
 		if i == 1 && (!strings.Contains(task.Prompt, "本屏商品不出镜") || strings.Contains(task.Prompt, ecommerceProductAnchor)) {
 			t.Fatal("information screen was forced to show product")
 		}
-		if i == 1 && (!strings.Contains(task.Prompt, "实际接续参考") || imageInput.ReferenceImages[0].ID == "free-product") {
-			t.Fatal("information segment lost its actual edge or received a product packshot")
+		if i == 1 && (!strings.Contains(task.Prompt, "实际接续参考") || !strings.Contains(task.Prompt, "#")) {
+			t.Fatal("information segment lost its measured bottom-edge color continuity")
 		}
 	}
 }
@@ -157,8 +160,13 @@ func TestEcommerceFreeDetailOptionalInspirationAndValidation(t *testing.T) {
 	if ecommerceUsesVisualReference(draft) || ecommercePackageLayoutNumber(draft, 0) != 0 || ecommerceDraftKnowledgeRequest(draft).ReferenceMode != "product" {
 		t.Fatal("inspiration changed free creation into reference replication")
 	}
-	if len(ecommerceExecutionReferences(draft, nil)) != 1 {
-		t.Fatal("optional inspiration was dropped")
+	if len(ecommerceExecutionReferences(draft, nil)) != 0 {
+		t.Fatal("free creation leaked inspiration/competitor photo into image generation")
+	}
+	draft.References = []EcommerceReference{{ResourceID: "own-product", Role: "primary"}}
+	gotRefs := ecommerceExecutionReferences(draft, nil)
+	if len(gotRefs) != 1 || gotRefs[0].ResourceID != "own-product" {
+		t.Fatalf("free creation should send only product photos to image generator, got %+v", gotRefs)
 	}
 	if err := (&Service{}).validateEcommerceReferencePlan("user", draft, &model.EcommercePlan{}); err != nil {
 		t.Fatalf("optional inspiration required a replication summary: %v", err)

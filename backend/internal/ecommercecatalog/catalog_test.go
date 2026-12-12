@@ -38,8 +38,25 @@ func TestCompleteHierarchyHasBilingualPathsAndAnApplicableMethod(t *testing.T) {
 			leaves++
 		}
 		m := Method(node)
-		if m.Playbook.ID == "" || m.Playbook.Scene == "" || m.Playbook.Focus == "" || m.Playbook.Typography == "" || m.Playbook.Story == "" {
+		if m.Playbook.ID == "" || m.Playbook.Scene == "" || m.Playbook.Focus == "" || m.Playbook.Typography == "" || m.Playbook.Story == "" || m.Playbook.HeroStyle == "" {
 			t.Fatal("unrouted category", node.ID)
+		}
+		if fit := m.Playbook.BuyerShareFit(); fit != "recommended" && fit != "optional" && fit != "avoid" {
+			t.Fatalf("invalid buyer share fit %q for %s", fit, node.ID)
+		}
+	}
+	for _, tc := range []struct{ query, wantFit string }{
+		{"头戴式耳机", "recommended"},
+		{"母婴用品", "recommended"},
+		{"儿童玩具", "recommended"},
+		{"精华液", "recommended"},
+		{"连衣裙", "recommended"},
+		{"工业设备", "avoid"},
+		{"五金工具", "avoid"},
+	} {
+		m := Resolve(tc.query)
+		if got := m.Playbook.BuyerShareFit(); got != tc.wantFit {
+			t.Fatalf("%s buyer share fit = %q, want %q (playbook=%s)", tc.query, got, tc.wantFit, m.Playbook.ID)
 		}
 	}
 	if roots != 26 || leaves != 50427 || len(LevelTwo()) != 220 {

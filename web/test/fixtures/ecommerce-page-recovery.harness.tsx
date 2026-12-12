@@ -1559,7 +1559,7 @@ describe("真实电商页面生命周期", () => {
         draft =
             mode === "product"
                 ? { ...draft, references: [...draft.references, ...Array.from({ length: 20 }, (_, index) => ({ resourceId: `product-detail-${index}`, role: "detail" as const }))] }
-                : { ...draft, referenceMode: "style", layoutReferences: Array.from({ length: 20 }, (_, index) => ({ resourceId: `style-${index}`, role: "style" as const })) };
+                : { ...draft, referenceMode: "style", references: [...draft.references, ...Array.from({ length: 19 }, (_, index) => ({ resourceId: `product-detail-${index}`, role: "detail" as const }))], layoutReferences: [{ resourceId: "style-0", role: "style" }] };
         const mediaPreparation = spyOn(referenceMedia, "prepareCommerceReferenceViews").mockImplementation(async (source) => ({ draft: source, views: [] }));
         await sessions.writeEcommerceWorkspace(scope, { sessionId: crypto.randomUUID(), draft, plan: null, project: null, creationMode: "ai", autoGenerate: false });
         await render();

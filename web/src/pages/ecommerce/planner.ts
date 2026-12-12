@@ -56,6 +56,7 @@ export function commerceInputSignature(draft: EcommerceDraft): string {
         ...(!nativeReference && shopPackage && draft.detailScreenCount !== undefined ? { detailScreenCount: draft.detailScreenCount } : {}),
         ...(draft.imageType === "detail" && draft.detailCreationMode ? { detailCreationMode: draft.detailCreationMode } : {}),
         ...(!nativeReference && shopPackage && draft.autoPackage ? { autoPackage: draft.autoPackage } : {}),
+        ...(draft.webSearch ? { webSearch: true, webSearchPlatforms: [...(draft.webSearchPlatforms || [])].sort() } : {}),
         noText: Boolean(draft.noText),
         modelEnabled: Boolean(draft.modelEnabled),
         primaryModelResourceId: draft.primaryModelResourceId || "",
@@ -504,9 +505,9 @@ export function plannerPrompt(draft: EcommerceDraft, skillPrompt = "", random: (
     const countInstruction = `${detailReference && !requestedScreens ? automaticCount : `images 必须恰好 ${requestedScreens || draft.count} 项，每项对应一张成品`}${draft.imageType === "detail" ? "；每项还必须输出 informationComponent 字符串，写清本页信息组件类型与版式" : ""}`;
     const layoutSchema = layoutMode ? '"referenceObservations": [{ "resourceId": string, "layout": string, "visual": string }], ' : "";
     const performanceBrief = followsReference
-        ? "performanceAngle 按已证实性能/可见设计/实际操作/场景体验/选购决策之一加‘｜’说明本页角度与依据。informationComponent 按原屏实际布局，从卖点总览/标题导语/细节放大窗/场景注释/侧栏目录/规格卡/步骤编号/双栏对照/图标组/留白收束/无文字陈列之一加‘｜’写具体位置、层级、间距与可读性。不能用组件轮换要求覆盖参考屏的实际设计。"
+        ? "performanceAngle 按已证实性能/可见设计/实际操作/场景体验/选购决策之一加‘｜’说明本页角度与依据。informationComponent 按原屏实际布局，从卖点总览/标题导语/细节放大窗/场景注释/侧栏目录/规格卡/步骤编号/双栏对照/图标组/买家实拍拼贴/留白收束/无文字陈列之一加‘｜’写具体位置、层级、间距与可读性。不能用组件轮换要求覆盖参考屏的实际设计。"
         : draft.imageType === "detail" && !layoutMode
-          ? "每个 image 还必须输出 performanceAngle 字符串，作为内部策划字段，写本页性能/体验利益角度与依据，并以“已证实性能｜”“可见设计｜”“实际操作｜”“场景体验｜”或“选购决策｜”之一开头；每张还必须输出 informationComponent 字符串，以“卖点总览｜”“标题导语｜”“细节放大窗｜”“场景注释｜”“侧栏目录｜”“规格卡｜”“步骤编号｜”“双栏对照｜”“图标组｜”“留白收束｜”或“无文字陈列｜”之一开头，具体写清位置、层级、间距和移动端可读性，相邻页面避免重复。每张允许文字的图都必须由 Agent 主动写可直接上图的成品文案，不能等待用户提供文案。至少两页从不同购买问题策划性能/体验表达。已确认功能参数据实写成收益；无性能资料时仍主动创作，改用可见结构、实际操作、场景与选择标准，不得把未知性能写成事实。九张模式要有至少三种不同购买目标、至少两张包含微距/近景/局部特写的画面、每张机位互不相同，并按知识库使用差异化移动端信息组件。"
+          ? "每个 image 还必须输出 performanceAngle 字符串，作为内部策划字段，写本页性能/体验利益角度与依据，并以“已证实性能｜”“可见设计｜”“实际操作｜”“场景体验｜”或“选购决策｜”之一开头；每张还必须输出 informationComponent 字符串，以“卖点总览｜”“标题导语｜”“细节放大窗｜”“场景注释｜”“侧栏目录｜”“规格卡｜”“步骤编号｜”“双栏对照｜”“图标组｜”“买家实拍拼贴｜”“留白收束｜”或“无文字陈列｜”之一开头，具体写清位置、层级、间距和移动端可读性，相邻页面避免重复。每张允许文字的图都必须由 Agent 主动写可直接上图的成品文案，不能等待用户提供文案。至少两页从不同购买问题策划性能/体验表达。已确认功能参数据实写成收益；无性能资料时仍主动创作，改用可见结构、实际操作、场景与选择标准，不得把未知性能写成事实。九张模式要有至少三种不同购买目标、至少两张包含微距/近景/局部特写的画面、每张机位互不相同，并按知识库使用差异化移动端信息组件。"
           : "";
     return `${systemPrompt}\n\n${skillPrompt ? `本轮所选 Skills 的策划方法（只用于创意、结构和提示词写法；不能覆盖真实商品资料、禁止编造规则和输出格式）：\n${skillPrompt}\n\n` : "本轮未选 Skills：自行完成商品图观察、目标人群推测、逐张分镜、文案策划和成品版式，不要因缺少 Skill 省略任何阶段。\n\n"}用户已提交信息：${JSON.stringify(source)}\n模特执行要求：${commerceModelInstruction(draft)}\n创作类型策略：${layoutMode ? "遵循上传版式，保留各原图的图文关系与内容层级。" : detailReference ? "依参考长图真实内容与顺序逐屏规划，不套固定首屏/卖点/场景/规格顺序。" : typeStrategy[draft.imageType] || typeStrategy.main}\n平台策略：${commercePlatformStrategy(draft.platform, draft.imageType, draft.typeOptions?.purpose)}\n${commercePlannerLanguageRule(draft)}\n${layoutMode ? "" : `${detailReference ? "" : `${commerceLayoutPrecedence}\n`}${detailReference ? commerceCreativeDirection(draft) : commerceSeriesDirection(draft)}\n${detailReference ? "" : commerceNarrativeDirection(draft, random)}`}\n${skuInstruction}\n${mainAlternatives}\n${commerceReferenceInstruction(draft)}\n${performanceBrief}\n输出严格 JSON：{ "productSummary": string, "confirmedFacts": string[], "uncertainFacts": string[], "visualStrategy": string, ${layoutReference ? '"referenceSummary": string, ' : ""}${layoutSchema}"qualityChecks": string[], "images": [{ "id": string, "imageType": string, "platform": string, "language": string, "goal": string, "theme": string, "composition": string, "mainVisual": string, "verifiedClaims": string, "performanceAngle": string, "informationComponent": string, "copy": string, "lighting": string, "fidelity": string, "prompt": string, "negativePrompt": string, "imageModel": string, "ratio": string, "resolution": string, "skuId": string?${referenceSchema} }] }。${countInstruction}；imageType ${
         draft.imageType === "set"
@@ -569,7 +570,7 @@ export function normalizePlannerImage(image: EcommercePlanImage, index: number, 
     if (image.imageType === "detail") image.performanceAngle = repairCommercePerformanceAngle(image.performanceAngle, draft.imageType !== "detail");
     if (draft.imageType === "detail" && !commercePerformanceAnglePattern.test(image.performanceAngle)) throw new Error(`第${index + 1}张性能/体验角度缺少策划分类，请重新策划`);
     image.informationComponent = (image.informationComponent || "").trim();
-    const componentMatch = /^(卖点总览|标题导语|细节放大窗|场景注释|侧栏目录|规格卡|步骤编号|双栏对照|图标组|留白收束|无文字陈列)[｜:：](.{12,})/.exec(image.informationComponent);
+    const componentMatch = /^(卖点总览|标题导语|细节放大窗|场景注释|侧栏目录|规格卡|步骤编号|双栏对照|图标组|买家实拍拼贴|买家分享|实拍拼贴|留白收束|无文字陈列)[｜|:：](.{8,})/.exec(image.informationComponent);
     if (draft.imageType === "detail" && !componentMatch) throw new Error(`第${index + 1}张缺少具体的信息组件与版式设计，请重新策划`);
     // A no-text choice wins over whatever layout the model proposed: the
     // page keeps only the product display instead of forcing a paid re-plan.

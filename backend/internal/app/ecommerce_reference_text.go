@@ -352,6 +352,42 @@ func (s *Service) referenceTextBytes(userID, id string) ([]byte, error) {
 	return data, nil
 }
 
+// ecommerceReferenceProductTexts collects real printed strings on the product
+// (brand, recognized printed packaging text, model/capacity tokens) so layout
+// finalization never paints over authentic product markings with cv2.inpaint.
+func ecommerceReferenceProductTexts(draft EcommerceDraft) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, 16)
+	add := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || len([]rune(trimmed)) > 64 || seen[trimmed] {
+			return
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	add(draft.Brand)
+	for _, field := range []string{draft.PrintedTexts, draft.Brand, draft.ProductName, draft.Specifications, draft.Dimensions, draft.LockedDetails} {
+		for _, segment := range strings.FieldsFunc(field, func(r rune) bool {
+			return strings.ContainsRune(",，、;；|/／\n\r\t()（）[]【】\"'“”", r)
+		}) {
+			segment = strings.TrimSpace(segment)
+			if len([]rune(segment)) >= 2 {
+				add(segment)
+			}
+			for _, token := range strings.Fields(segment) {
+				if len([]rune(token)) >= 2 {
+					add(token)
+				}
+			}
+			if len(out) >= 64 {
+				return out
+			}
+		}
+	}
+	return out
+}
+
 func (s *Service) prepareReferenceTextTemplate(ctx context.Context, userID, runID string, draft EcommerceDraft, page *model.EcommercePlanTask) (*referenceTextContract, error) {
 	if err := validateReferenceTextSize(page.Ratio, draft.Resolution); err != nil {
 		return nil, err
@@ -370,7 +406,7 @@ func (s *Service) prepareReferenceTextTemplate(ctx context.Context, userID, runI
 	if err != nil {
 		return nil, err
 	}
-	contract := &referenceTextContract{Version: 1, SourceID: sourceID, Regions: page.ReferenceScreen.TextRegions, Replacements: page.ReferenceCopy, ProductTexts: []string{draft.Brand}, DetailPhotoGrid: referenceDetailPhotoGrid(*page)}
+	contract := &referenceTextContract{Version: 1, SourceID: sourceID, Regions: page.ReferenceScreen.TextRegions, Replacements: page.ReferenceCopy, ProductTexts: ecommerceReferenceProductTexts(draft), DetailPhotoGrid: referenceDetailPhotoGrid(*page)}
 	response, err := callReferenceLayout(ctx, referenceLayoutRequest{Action: "compose", Source: source, Regions: contract.Regions, Replacements: contract.Replacements})
 	if err != nil {
 		return nil, err

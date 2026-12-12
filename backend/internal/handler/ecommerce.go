@@ -301,6 +301,31 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, gin.H{"skills": items})
 	})
+	r.POST("/ecommerce/projects/:id/execution/regenerate", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		policy, available := loadRuntimePolicy(c, svc)
+		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
+		var req service.EcommerceRegenerateImageRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		project, task, err := svc.RegenerateEcommerceExecutionImage(user.ID, c.Param("id"), req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"project": project, "task": task})
+	})
+	// Normal clients keep the established persisted-task admission endpoint.
+	// Managed ecommerce runs create their analysis task from the server worker.
 	r.POST("/ecommerce/projects/:id/tasks", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

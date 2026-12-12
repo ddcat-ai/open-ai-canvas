@@ -11,6 +11,7 @@ import (
 	"yingce/backend/internal/ecommerceagent"
 	"yingce/backend/internal/ecommercecatalog"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/workbench"
 )
 
 var errFreeDetailQuality = errors.New("详情页策划未达到交付要求")
@@ -76,6 +77,15 @@ func (s *Service) prepareFreeDetailPackage(userID, projectID string, draft Ecomm
 	}
 	prompt += "\n每屏freeDetailShot追加copySlots数组，列全画面上的所有文字：[{id,role,text,position}]。id本屏唯一；role只选headline/body/label/caption；text为最终原文，position用一句话说明具体图文位置。恰好一个headline，辅助正文与每个图标短词分别列一项，不能设计三枚带字图标却只提供一句导语。每屏最多8项，copy必须等于全部text按阅读顺序逐行合并，所有字号及布局围绕这些文字决定，不让生图补词。无文字模式输出空数组及空copy。"
 	prompt += "\n" + freeDetailWholePageMethod
+	if draft.WebSearch {
+		research := searchEcommerceDetailBenchmarks(context.Background(), draft)
+		if research != nil {
+			metadata["ecommerceWebResearch"] = research
+			if block := ecommerceWebResearchPrompt(research); block != "" {
+				prompt += block
+			}
+		}
+	}
 	input["prompt"] = prompt
 	return prompt, nil
 }
@@ -189,9 +199,9 @@ func freeDetailHistoryPrompt(recent []model.EcommercePlan) string {
 const freeDetailQualityMethod = `【自由创作交付合同 v2，优先于通用示例】
 输出严格JSON：{"productSummary":string,"confirmedFacts":string[],"uncertainFacts":string[],"designDirection":string,"visualStrategy":string,"qualityChecks":string[],"images":[{"id":"image-1起递增","imageType":"detail","theme":string,"composition":string,"mainVisual":string,"performanceAngle":string,"informationComponent":string,"copy":string,"prompt":string,"productView":"whole/detail/supporting/none之一","bottomJoin":string,"freeDetailShot":{"role":string,"camera":string,"layout":string,"subject":string,"interaction":string,"evidence":string}}]}。只输出这些字段，其余平台、语言、模型、画幅和分辨率由服务端按用户设置补全。
 先完成整套购买叙事与设计，再生成图片。知识库是方法来源，不是本商品事实。系统识别生成且未被商家修改的风格与大纲只是建议，本轮重新设计；商家编辑的大纲、明确补充要求与选定风格必须落实。不要把自由创作强行变成同色台座加居中商品。
-每屏追加 freeDetailShot 对象：role=hook/benefit/scene/detail/decision/closing，camera=front/three-quarter/overhead/low/eye-level/macro，layout=editorial/split/side-caption/full-scene/detail-window/steps/information/quiet-close，subject=product/person/pet/environment/information，interaction=具体动作、接触部位与尺度关系，evidence=本屏商品身份与可见表面的参考依据。全部必填；无互动写清静物状态，不以字段标签代替具体画面。camera 与 layout 必须真实反映 composition、mainVisual 和 prompt。
-上面斜杠只分隔可选值，每个枚举字段只能选一个值，严禁输出“front/three-quarter”“pet/product”或自创wide、centered等值。宠物与商品同框时subject取pet；人物使用时取person。informationComponent必须是“分类｜至少12个汉字的具体位置、层级、间距和可读性说明”，分类仅选卖点总览、标题导语、细节放大窗、场景注释、侧栏目录、规格卡、步骤编号、双栏对照、图标组、留白收束、无文字陈列；不能只填分类。只要用户没有选择无文字，每屏copy都必须提供可直接上图的独立标题与必要短句，不擅自改成无文字页。
-单屏完成识别、用途与选购信息；多屏首屏 hook，最后一屏 closing：总结已证实购买理由和选购提示、自然结束背景，不重复首屏，不编造优惠、售后、认证或参数。中间每屏职责、数量与顺序由本商品需要回答的问题决定，整套标题不重复。纯商品或用户明确禁用场景时改用真实细节与信息，不强行放人物。
+每屏追加 freeDetailShot 对象：role=hook/benefit/scene/detail/decision/closing，camera=front/three-quarter/overhead/low/eye-level/macro，layout=editorial/split/side-caption/full-scene/detail-window/steps/information/collage/quiet-close，subject=product/person/pet/environment/information，interaction=具体动作、接触部位与尺度关系，evidence=本屏商品身份与可见表面的参考依据。全部必填；无互动写清静物状态，不以字段标签代替具体画面。camera 与 layout 必须真实反映 composition、mainVisual 和 prompt。
+上面斜杠只分隔可选值，每个枚举字段只能选一个值，严禁输出“front/three-quarter”“pet/product”或自创wide、centered等值。宠物与商品同框时subject取pet；人物使用时取person。informationComponent必须是“分类｜至少12个汉字的具体位置、层级、间距和可读性说明”，分类仅选卖点总览、标题导语、细节放大窗、场景注释、侧栏目录、规格卡、步骤编号、双栏对照、图标组、买家实拍拼贴、留白收束、无文字陈列；不能只填分类。只要用户没有选择无文字，每屏copy都必须提供可直接上图的独立标题与必要短句，不擅自改成无文字页。
+单屏完成识别、用途与选购信息；多屏首屏 hook 必须打造一线品牌杂志级吸睛开篇大片（主体立体光影+高级定制字体主副标+精炼核心亮点微条）；最后一屏 closing 用高级氛围定格或质感陈列自然收束（禁止生硬纯白编号清单如“选购前，先看清这些 01..05”），不重复首屏，不编造优惠、售后、认证或参数。中间每屏职责、数量与顺序由本商品需要回答的问题决定，整套标题不重复。纯商品或用户明确禁用场景时改用真实细节与信息，不强行放人物。
 品类决定真实使用者。若本商品的用途适合展示互动，呈现真实的使用关系；宠物与独立商品的接触边界清楚，不融合，不用伤害、惊恐或强迫动作。物种、体型和用途以商品资料为准，不把宠物用品当婴幼儿用品；不能全品类照搬宠物模板。
 多角度服务保真：仅一个正面参考时用正面范围内轻微三分之四、俯拍、局部与场景景别获得变化，不强行生成未知背面或90度侧面；不臆造开口、配件、内部结构。记录并保持轮廓、部件数量、相对比例、接缝、图案、颜色与Logo位置，商品图中的手、台座、装饰字和声波不属于实物。文字只来自本页copy白名单。
 最近方案不是模板：至少一半页面改变版式与拍摄关系、场景或叙事位置，标题、背景换色不算差异。整套保持统一字体和色板，具体图文网格、主视觉占比、留白与场景节奏必须区别上一套。历史中的visualStrategy、实际画面与文字布局只用于辨认重复，不能沿用为本轮模板；没有商家锁定风格时，在背景与光线、字体层级、图文网格中至少选择两项做可见变化，不能只换设计方向名称或枚举标签。商家锁定的风格与商品本色仍须保留。qualityChecks 是待验收清单，不宣称图片已通过质检。`
@@ -284,7 +294,7 @@ func validateFreeDetailQuality(draft EcommerceDraft, plan model.EcommercePlan) e
 			issues = append(issues, fmt.Sprintf("第%d屏缺少freeDetailShot", i+1))
 			continue
 		}
-		if !allowed(shot.Role, "hook|benefit|scene|detail|decision|closing") || !allowed(shot.Camera, "front|three-quarter|overhead|low|eye-level|macro") || !allowed(shot.Layout, "editorial|split|side-caption|full-scene|detail-window|steps|information|quiet-close") || !allowed(shot.Subject, "product|person|pet|environment|information") {
+		if !allowed(shot.Role, "hook|benefit|scene|detail|decision|closing") || !allowed(shot.Camera, "front|three-quarter|overhead|low|eye-level|macro") || !allowed(shot.Layout, "editorial|split|side-caption|full-scene|detail-window|steps|information|collage|quiet-close") || !allowed(shot.Subject, "product|person|pet|environment|information") {
 			issues = append(issues, fmt.Sprintf("第%d屏的role/camera/layout/subject须各用一个合法枚举值", i+1))
 		}
 		if len([]rune(strings.TrimSpace(shot.Interaction))) < 4 || len([]rune(strings.TrimSpace(shot.Evidence))) < 4 {
@@ -324,7 +334,13 @@ func freeDetailShotPrompt(page model.EcommercePlanTask) string {
 
 // Planning has already applied the retrieved methods. Send one executable
 // contract, not the planner's skills catalogue and repeated display assignment.
+// Product identity, input-image mapping and geometry fidelity come first where
+// image models weigh attention most heavily.
 func freeDetailExecutionPrompt(draft EcommerceDraft, plan model.EcommercePlan, page model.EcommercePlanTask) string {
+	return freeDetailExecutionPromptForRefs(draft, plan, page, ecommerceExecutionReferences(draft, &page))
+}
+
+func freeDetailExecutionPromptForRefs(draft EcommerceDraft, plan model.EcommercePlan, page model.EcommercePlanTask, refs []workbench.TaskReference) string {
 	copyRule := "不添加新文字，保留实物Logo与包装文字。"
 	if page.ProductView == "none" {
 		copyRule = "本屏不添加新文字，也不出现商品、包装或Logo贴图。"
@@ -336,18 +352,37 @@ func freeDetailExecutionPrompt(draft EcommerceDraft, plan model.EcommercePlan, p
 		slots, _ := json.Marshal(page.FreeDetailShot.CopySlots)
 		copyRule += "\n批准的文字与位置清单：" + string(slots) + "。只排text内容，id、role、position不能印在图中；每项一次，不另加图标文案。"
 	}
-	return strings.Join([]string{
-		ecommerceFreeDetailImagePrompt(plan, page), page.Prompt,
-		"整套视觉：" + plan.VisualStrategy,
-		"构图：" + page.Composition + "\n本屏主体：" + page.MainVisual + "\n光线：" + page.Lighting,
-		"商品资料：" + plan.ProductSummary + "\n" + draft.LockedDetails,
+	parts := make([]string, 0, 12)
+	if order := ecommerceExecutionInputOrder(draft, &page, refs); order != "" {
+		parts = append(parts, "【输入图分工】"+order)
+	}
+	if page.ProductView != "none" {
+		if !strings.Contains(page.Prompt, ecommerceProductAnchor) {
+			parts = append(parts, ecommerceProductAnchor)
+		}
+		if lock := ecommerceProductGeometryLockLine(draft); lock != "" {
+			parts = append(parts, "【商品几何保真锁】\n"+lock)
+		}
+	}
+	if shotBlock := freeDetailShotPrompt(page); shotBlock != "" {
+		parts = append(parts, shotBlock)
+	}
+	match := ecommercecatalog.ResolveProduct(draft.Category, draft.ProductName)
+	typographyDirective := "【高级字体与版式审美】严格遵循整套视觉与品类推荐字体气质（" + defaultString(match.Playbook.Typography, "现代精致人文无衬线或轻衬线字体，主副标有字重与字号反差，字距舒展") + "）；文字主色与整体色板协调高级（如深石墨、暖深炭、深焙棕、墨灰蓝等），拒绝生硬呆板的默认纯黑大粗黑体与廉价大色块促销角标；精致细线、半透明微胶囊与大面积呼吸留白并存，确保一线品牌画报质感。"
+	parts = append(parts,
+		page.Prompt,
+		"构图："+page.Composition+"\n本屏主体："+page.MainVisual+"\n光线："+page.Lighting,
+		"商品资料："+plan.ProductSummary+"\n"+draft.LockedDetails,
+		"整套视觉："+plan.VisualStrategy,
+		typographyDirective,
 		copyRule,
+		ecommerceFreeDetailImagePrompt(plan, page),
 		"参考图背景中的广告排字、气泡和声波不是商品部件，不复刻。所有操作均针对独立商品，使用者与商品部件边界清楚、尺度自然。",
-		freeDetailShotPrompt(page),
 		freeDetailMerchandisingExecution(page),
 		"背景满版；文字、标签和引线完整位于画幅横纵8%–92%内；一主标题加一组辅助信息，字号清楚、对比充足、组间留白，不遮挡商品关键部件或实际互动。排版说明不印在图中。",
-		"避免：" + page.NegativePrompt,
-	}, "\n")
+		"避免："+page.NegativePrompt,
+	)
+	return strings.Join(parts, "\n")
 }
 
 func validateFreeDetailNovelty(plan model.EcommercePlan, history any) error {

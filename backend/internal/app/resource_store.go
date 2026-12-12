@@ -128,6 +128,9 @@ func (s *Service) uploadResourceFile(userID, reservationID, fileName string, siz
 		resource, _, err := s.storeResource(userID, kind, fileName, mimeType, size, width, height, durationMs, file, uploadKey, false, reservationID)
 		return resource, err
 	}
+	if normalizedReader, normalizedSize, normW, normH, changed := peekAndNormalizeJPEGUpload(file, size, mimeType); changed {
+		file, size, width, height = normalizedReader, normalizedSize, normW, normH
+	}
 	day, err := s.reserveChunkedUploadQuota(userID, size)
 	if err != nil {
 		return nil, err

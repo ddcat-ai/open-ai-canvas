@@ -164,6 +164,9 @@ html.dark .sh-mode-pill {
     grid-template-columns: 230px 230px minmax(0, 1fr);
     gap: 12px;
 }
+.sh-tool-grid[data-video-only] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .sh-feature {
     position: relative;
     display: flex;
@@ -558,7 +561,8 @@ html.dark .sh-capsule-go {
     .sh-hero {
         padding-top: 48px;
     }
-    .sh-tool-grid {
+    .sh-tool-grid,
+    .sh-tool-grid[data-video-only] {
         grid-template-columns: 1fr;
     }
 }

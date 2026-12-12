@@ -4,7 +4,7 @@ import { App } from "antd";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, ArrowUp, ChevronDown, Expand, Heart, LoaderCircle, Play, Shrink } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import { useTryOn } from "@/pages/ecommerce/tryon/use-tryon";
 import type { EcommerceVideoState } from "@/pages/ecommerce/video/use-ecommerce-video";
@@ -114,6 +114,8 @@ function CaseCard({ item, index, onOpen }: { item: CanvasTemplate; index: number
 
 export default function ShopHome() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const caseCenter = searchParams.get("view") === "cases";
     const { message } = App.useApp();
     const reduced = useReducedMotion();
     const scope = useShopScope();
@@ -125,6 +127,7 @@ export default function ShopHome() {
     const [expanded, setExpanded] = useState(false);
     const [toolTab, setToolTab] = useState<"tools" | "video">("tools");
     const [casesOpen, setCasesOpen] = useState(false);
+    const showCases = caseCenter || casesOpen;
     const [caseTab, setCaseTab] = useState<"image" | "video" | "canvas">("canvas");
     const [caseFilter, setCaseFilter] = useState("all");
     const [templates, setTemplates] = useState<CanvasTemplate[] | null>(null);
@@ -167,13 +170,16 @@ export default function ShopHome() {
         return () => document.removeEventListener("keydown", escape);
     }, [expanded]);
     useEffect(() => {
-        if (!casesOpen || templates) return;
+        if (!showCases || templates) return;
         const controller = new AbortController();
         listPublicCanvasTemplates({ pageSize: 100 }, controller.signal)
             .then((list) => setTemplates(list.items || []))
             .catch(() => !controller.signal.aborted && setTemplates([]));
         return () => controller.abort();
-    }, [casesOpen, templates]);
+    }, [showCases, templates]);
+    useEffect(() => {
+        if (caseCenter) page.current?.scrollTo({ top: 0 });
+    }, [caseCenter]);
 
     const focusComposer = () => {
         page.current?.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
@@ -256,6 +262,7 @@ export default function ShopHome() {
     return (
         <div ref={page} className="sp-page sh-home ms-scope">
             <div className="sh-dots" aria-hidden />
+            {!caseCenter ? <>
             <section className="sh-hero">
                 <motion.h1 className="sh-title" initial={reduced ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                     <span>用 {brand}</span>
@@ -293,7 +300,7 @@ export default function ShopHome() {
                     ))}
                 </header>
                 <AnimatePresence mode="wait">
-                    <motion.div key={toolTab} className="sh-tool-grid" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
+                    <motion.div key={toolTab} className="sh-tool-grid" data-video-only={toolTab === "video" || undefined} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
                         <button type="button" className="sh-feature is-brain" onClick={() => navigate("/shop/script")}>
                             <img src="/login-showcase/product.webp" alt="" />
                             <span className="sh-feature-shade" />
@@ -309,7 +316,7 @@ export default function ShopHome() {
                             <strong>深度复刻</strong>
                             <small>爆款视频照着拍，商品、人物、背景一起换</small>
                         </button>
-                        <div className="sh-tiles">
+                        {toolTab === "tools" ? <div className="sh-tiles">
                             {TOOLS.map((tile, index) => (
                                 <motion.button
                                     key={tile.key}
@@ -330,12 +337,14 @@ export default function ShopHome() {
                                     </span>
                                 </motion.button>
                             ))}
-                        </div>
+                        </div> : null}
                     </motion.div>
                 </AnimatePresence>
             </section>
+            </> : null}
 
             <section ref={cases} className="sh-cases">
+                {caseCenter ? <h1 className="sh-title">电商案例中心</h1> : (
                 <button type="button" className="sh-case-pill" aria-expanded={casesOpen} onClick={() => (casesOpen ? setCasesOpen(false) : openCases())}>
                     <span className="sh-case-avatars" aria-hidden>
                         {CASE_COVERS.map((key) => (
@@ -350,8 +359,9 @@ export default function ShopHome() {
                     </span>
                     <ChevronDown className="sh-case-caret size-4" data-open={casesOpen || undefined} />
                 </button>
+                )}
                 <AnimatePresence initial={false}>
-                    {casesOpen ? (
+                    {showCases ? (
                         <motion.div className="sh-case-body" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
                             <div className="sh-case-head">
                                 <div className="sh-case-tabs">
@@ -375,8 +385,8 @@ export default function ShopHome() {
                                         </button>
                                     ))}
                                 </div>
-                                <button type="button" className="sh-case-center" onClick={() => navigate("/inspirations")}>
-                                    案例中心 <ArrowRight className="size-3.5" />
+                                <button type="button" className="sh-case-center" onClick={() => navigate(caseCenter ? "/shop" : "/shop?view=cases")}>
+                                    {caseCenter ? "返回电商首页" : "案例中心"} <ArrowRight className="size-3.5" aria-hidden />
                                 </button>
                             </div>
                             {caseFilters.length ? (
@@ -410,7 +420,7 @@ export default function ShopHome() {
             </section>
 
             <AnimatePresence>
-                {capsule && !expanded ? (
+                {!caseCenter && capsule && !expanded ? (
                     <motion.button
                         type="button"
                         className="sh-capsule"
@@ -430,7 +440,7 @@ export default function ShopHome() {
             </AnimatePresence>
 
             <AnimatePresence>
-                {expanded ? (
+                {!caseCenter && expanded ? (
                     <motion.div className="sh-expanded" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onPointerDown={(event) => event.target === event.currentTarget && setExpanded(false)}>
                         <motion.div className="sh-expanded-inner" initial={reduced ? false : { scale: 0.94, y: 20 }} animate={{ scale: 1, y: 0 }} transition={{ type: "spring", stiffness: 320, damping: 30 }}>
                             {composerNode}

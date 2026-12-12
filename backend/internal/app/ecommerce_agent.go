@@ -110,6 +110,9 @@ func (s *Service) ecommerceReference(userID, rawURL string) (string, []byte, str
 	if len(raw) > 10<<20 {
 		return "", nil, "", ecommerceErr("INVALID_INPUT", "商品图超过 10 MB")
 	}
+	if normalized, normMIME, _, _, changed := normalizeImageBytesEXIF(raw, mime); changed {
+		raw, mime = normalized, normMIME
+	}
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw), raw, mime, nil
 }
 
@@ -558,12 +561,15 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 	if err = emit(ecommerceagent.Event{Event: "node_finished", Data: map[string]any{"step": map[string]string{"name": "plan_done", "label": "分镜完成"}, "outputs": map[string]any{"answer": strings.Join(answerParts, " "), "options": analysis.Recommendations}}}); err != nil {
 		return nil, err
 	}
-	var reference []byte
-	var mime string
+	var references []ecommerceImageRef
 	if cfg.Mode == "live" {
-		_, reference, mime, err = s.ecommerceReference(userID, req.FileInfoList[0].URL)
-		if err != nil {
-			return nil, err
+		limit := min(len(req.FileInfoList), 5)
+		for i := 0; i < limit; i++ {
+			_, refBytes, refMime, refErr := s.ecommerceReference(userID, req.FileInfoList[i].URL)
+			if refErr != nil {
+				return nil, refErr
+			}
+			references = append(references, ecommerceImageRef{Data: refBytes, MIME: refMime})
 		}
 	}
 	type result struct {
@@ -581,7 +587,7 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 			if cfg.Mode == "mock" {
 				page.URL = ecommerceagent.MockImage(page, analysis.Brief.Category)
 			} else {
-				data, upstreamURL, e := ecommerceImage(workCtx, cfg, runID, page.Prompt, page.AspectRatio, mime, reference, unit)
+				data, upstreamURL, e := ecommerceImageWithRefs(workCtx, cfg, runID, page.Prompt, page.AspectRatio, references, unit)
 				if e == nil {
 					page.URL, e = s.ecommerceAgentGeneratedURL(userID, data, upstreamURL, page.AspectRatio)
 				}

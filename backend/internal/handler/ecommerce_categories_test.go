@@ -12,6 +12,9 @@ import (
 
 func TestEcommerceCategoriesHTTPRequiresAdministratorAndBrowsesHierarchy(t *testing.T) {
 	router, db, dir := newGitHubSkillHTTPTest(t)
+	if err := db.Model(&model.User{}).Where("id = ?", "github-owner").Update("role", model.UserRoleUser).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.AutoMigrate(&model.EcommerceKnowledgeEntry{}); err != nil {
 		t.Fatal(err)
 	}

@@ -182,12 +182,12 @@ describe("ecommerce long reference boundaries", () => {
         expect(prompt).not.toContain("逐图改变叙事、景别、构图和信息布局");
     });
 
-    test("style uses every inspiration while product mode ignores the retained inspiration group", () => {
+    test("style plans with every inspiration but sends only one per screen", () => {
         const draft = { ...referenceDraft(), referenceMode: "style" as const, layoutReferences: [...referenceDraft().layoutReferences!, { resourceId: "second-reference", role: "style" as const, width: 800, height: 3600 }] };
         expect(activeCommerceReferences(draft).map((ref) => ref.resourceId)).toEqual(["product-photo", "long-reference", "second-reference"]);
         expect(commercePlanningReferenceCount(draft)).toBe(9);
-        expect(commerceRequiredImageReferenceCount(draft)).toBe(3);
-        expect(commerceImageReferences(draft, screenImage(1, 0, 1), 0, false).map((ref) => ref.resourceId)).toEqual(["product-photo", "long-reference", "second-reference"]);
+        expect(commerceRequiredImageReferenceCount(draft)).toBe(2);
+        expect(commerceImageReferences(draft, screenImage(1, 0, 1), 0, false).map((ref) => ref.resourceId)).toEqual(["product-photo", "long-reference"]);
         const product = { ...draft, referenceMode: "product" as const };
         expect(activeCommerceReferences(product).map((ref) => ref.resourceId)).toEqual(["product-photo"]);
         expect(commercePlanningReferenceCount(product)).toBe(1);

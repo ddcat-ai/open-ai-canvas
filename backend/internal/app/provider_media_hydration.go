@@ -175,6 +175,12 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	}
 	mimeType := normalizedMediaMimeType(firstNonEmpty(media.MimeType, resource.MimeType), data)
 	width, height := resource.Width, resource.Height
+	if strings.HasPrefix(strings.ToLower(mimeType), "image/") && exifOrientation(data) > 1 {
+		if normalized, normMIME, w, h, changed := normalizeImageBytesEXIF(data, mimeType); changed {
+			data, mimeType = normalized, normMIME
+			width, height = w, h
+		}
+	}
 	if policy.imageOnly {
 		// 按渠道模型声明的单张图片上限决定：没超就不压缩，超了才压回上限以内。
 		compressed := compressImageForTextModel(data, mimeType, policy.maxBytes)

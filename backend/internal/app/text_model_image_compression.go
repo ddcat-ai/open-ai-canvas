@@ -108,10 +108,17 @@ type textModelImage struct {
 // 后者交给调用方原有的上限判断决定这次请求是否成立。
 func compressImageForTextModel(data []byte, mimeType string, limit int64) textModelImage {
 	unchanged := textModelImage{Data: data, MIME: mimeType}
+	rotated := exifOrientation(data) > 1
+	if rotated {
+		if normalized, normMIME, w, h, changed := normalizeImageBytesEXIF(data, mimeType); changed {
+			data, mimeType = normalized, normMIME
+			unchanged = textModelImage{Data: data, MIME: mimeType, Width: w, Height: h, Compressed: true}
+		}
+	}
 	if limit <= 0 || int64(len(data)) <= limit {
 		return unchanged
 	}
-	source, _, err := image.Decode(bytes.NewReader(data))
+	source, _, err := decodeImageWithEXIF(data)
 	if err != nil {
 		return unchanged
 	}

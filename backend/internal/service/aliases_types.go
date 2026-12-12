@@ -27,6 +27,7 @@ type (
 	EcommerceKnowledgeEvidence             = app.EcommerceKnowledgeEvidence
 	DeleteEcommerceProjectsRequest         = app.DeleteEcommerceProjectsRequest
 	EcommerceRoundImageUpdateRequest       = app.EcommerceRoundImageUpdateRequest
+	EcommerceRegenerateImageRequest        = app.EcommerceRegenerateImageRequest
 	BindProjectAssetImageRequest           = app.BindProjectAssetImageRequest
 	PaymentOrderQuery                      = app.PaymentOrderQuery
 	PaymentReconciliationQuery             = app.PaymentReconciliationQuery

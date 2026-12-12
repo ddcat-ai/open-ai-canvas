@@ -145,9 +145,11 @@
     height: auto;
     transform: translateY(-50%);
     pointer-events: none;
+    z-index: 2;
 }
 .sdwb-text-box {
     position: absolute;
+    z-index: 3;
     border: 1px solid var(--ms-accent);
     padding: 0;
     margin: 0;

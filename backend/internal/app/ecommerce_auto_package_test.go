@@ -269,7 +269,8 @@ func TestEcommercePackageDetailCountIndependentOfLayoutReferences(t *testing.T) 
 	for _, ref := range input.ReferenceImages {
 		generationRefs = append(generationRefs, ref.ID)
 	}
-	if !slices.Equal(generationRefs, wantReferences) || input.Config.Size != "1024x1024" || input.Config.Count != "1" || !strings.Contains(input.Prompt, "本张主要借鉴 @参考图1") {
-		t.Fatalf("third output did not keep all references, size and one-output billing: %+v", input)
+	wantSlotRefs := []string{"detail-product", "detail-layout-a"}
+	if !slices.Equal(generationRefs, wantSlotRefs) || input.Config.Size != "1024x1024" || input.Config.Count != "1" || !strings.Contains(input.Prompt, "本张主要借鉴 @参考图1") {
+		t.Fatalf("third output did not isolate its assigned layout reference, size and one-output billing: refs=%v input=%+v", generationRefs, input)
 	}
 }

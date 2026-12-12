@@ -354,6 +354,7 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 | `POST /api/ecommerce/executions/auto-package` | 提交包含 `draft.autoPackage` 的套餐，服务端按已保存的配置、商品图和版式图校验各屏。 |
 | `POST /api/ecommerce/executions/batch` | 保存批量图片修改。`kind` 取 `shop-edit`，`jobs` 包含 1 至 20 个带唯一 `key` 的图片请求。`dependsOn` 可引用前一项任务的结果。 |
 | `POST /api/ecommerce/projects/:id/execution/confirm` | 对等待确认的策划提交 `decision`，`approve` 接受待确认事实，`exclude` 排除后继续。 |
+| `POST /api/ecommerce/projects/:id/execution/regenerate` | 单屏重绘，传入 `imageId`、原 `taskId`、`clientSubmissionId`、提示词 `prompt`、文案 `copy` 和模型规格。返回 `project` 与 `task`。原屏已更新或整批仍在执行时拒绝提交。 |
 | `POST /api/ecommerce/projects/:id/execution/retry` | 恢复失败的策划或提交阶段。携带 `?taskId=…` 时单独重新提交本轮失败或已取消的图片。 |
 | `POST /api/ecommerce/detail/text-detection` | 对当前用户的图片执行文字区域识别，供作品页局部文字修改使用。 |
 

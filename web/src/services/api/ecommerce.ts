@@ -44,7 +44,7 @@ export const defaultEcommerceCreativeOptions: EcommerceCreativeOptions = {
     informationDensity: "balanced",
     layoutStyle: "auto",
 };
-export type EcommercePackageProduct = Pick<EcommerceDraft, "productName" | "category" | "brand" | "materials" | "specifications" | "packaging" | "audience" | "scene" | "claims"> & { style: string };
+export type EcommercePackageProduct = Pick<EcommerceDraft, "productName" | "category" | "brand" | "materials" | "specifications" | "packaging" | "audience" | "scene" | "claims"> & { style: string; geometryLock?: string; printedTexts?: string };
 export type EcommercePackageSlot = { kind: "main" | "detail"; ratio: string; title?: string; description?: string; referenceScreen?: EcommerceReferenceScreen };
 export type EcommercePackageRecognition = { product: EcommercePackageProduct; outline: { title: string; description: string; ratio?: string; referenceScreen?: EcommerceReferenceScreen }[]; referenceSummary?: string };
 
@@ -64,6 +64,10 @@ export type EcommerceDraft = {
     scene: string;
     pricePosition: string;
     lockedDetails: string;
+    geometryLock?: string;
+    printedTexts?: string;
+    webSearch?: boolean;
+    webSearchPlatforms?: string[];
     platform: string;
     region: string;
     imageType: string;
@@ -141,6 +145,17 @@ export type EcommercePlanImage = {
     sceneAdaptation?: string;
     productView?: EcommerceReferenceScreen["productView"];
     bottomJoin?: string;
+    freeDetailShot?: {
+        role?: string;
+        camera?: string;
+        layout?: string;
+        subject?: string;
+        interaction?: string;
+        evidence?: string;
+        buyerQuestion?: string;
+        humanFraming?: string;
+        copySlots?: Array<{ id: string; role: string; text: string; position: string }>;
+    };
     layoutReferenceId?: string;
     sourceDraft?: EcommerceDraft;
     /** Set only on images read from an archived round; edits must patch that round. */
@@ -329,6 +344,24 @@ export function confirmEcommerceExecution(projectId: string, decision: "exclude"
 
 export function retryEcommerceExecution(projectId: string, taskId?: string) {
     return http.post<EcommerceProject>(`/ecommerce/projects/${encodeURIComponent(projectId)}/execution/retry`, {}, { params: { taskId } });
+}
+
+export type EcommerceRegenerateImageInput = {
+    imageId: string;
+    taskId?: string;
+    clientSubmissionId?: string;
+    prompt: string;
+    copy: string;
+    imageModel?: string;
+    model?: string;
+    logicalModelId?: string;
+    channelId?: string;
+    ratio?: string;
+    resolution?: string;
+};
+
+export function regenerateEcommerceExecutionImage(projectId: string, input: EcommerceRegenerateImageInput) {
+    return http.post<{ project: EcommerceProject; task: import("./task-center").GenerationTask }>(`/ecommerce/projects/${encodeURIComponent(projectId)}/execution/regenerate`, input);
 }
 
 export async function listEcommerceProjects() {

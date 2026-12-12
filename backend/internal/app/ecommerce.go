@@ -51,6 +51,10 @@ type EcommerceDraft struct {
 	Scene                    string                    `json:"scene"`
 	PricePosition            string                    `json:"pricePosition"`
 	LockedDetails            string                    `json:"lockedDetails"`
+	GeometryLock             string                    `json:"geometryLock,omitempty"`
+	PrintedTexts             string                    `json:"printedTexts,omitempty"`
+	WebSearch                bool                      `json:"webSearch,omitempty"`
+	WebSearchPlatforms       []string                  `json:"webSearchPlatforms,omitempty"`
 	Platform                 string                    `json:"platform"`
 	Region                   string                    `json:"region"`
 	ImageType                string                    `json:"imageType"`

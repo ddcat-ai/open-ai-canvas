@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { exportEcommerceLongImage, startEcommerceDownload, type EcommerceExportItem } from "@/pages/ecommerce/export";
+import { downloadEcommercePackage, exportEcommerceLongImage, type EcommerceExportItem } from "@/pages/ecommerce/export";
 import { readStreamedScreens } from "@/pages/ecommerce/stream-plan";
 import { outputResourceId } from "@/pages/ecommerce/tryon/tryon-runtime";
 import {
@@ -131,6 +131,7 @@ export function ShopDetailWorks({
         };
     }, [cacheScope]);
     const [exporting, setExporting] = useState(false);
+    const [packaging, setPackaging] = useState(false);
     const executionActions = useRef(new Set<string>());
     const [actionPending, setActionPending] = useState<Record<string, boolean>>({});
     const deletingBatches = useRef(new Set<string>());
@@ -352,10 +353,17 @@ export function ShopDetailWorks({
         link.click();
         link.remove();
     };
-    const exportAll = () => {
-        if (!done.length) return;
-        startEcommerceDownload(exportItems(done));
-        message.success(`开始导出 ${done.length} 张`);
+    const exportAll = async () => {
+        if (!done.length || packaging) return;
+        setPackaging(true);
+        try {
+            await downloadEcommercePackage(latest?.project.name || "详情图", exportItems(done));
+            message.success(`开始导出 ${done.length} 张`);
+        } catch (cause) {
+            message.error(cause instanceof Error ? cause.message : "打包导出失败");
+        } finally {
+            setPackaging(false);
+        }
     };
     const longImage = async () => {
         const items = latest?.images.filter((image) => image.status === "done") || [];
@@ -533,8 +541,8 @@ export function ShopDetailWorks({
                     我的详情图 <small>{done.length}</small>
                 </h3>
                 <span className="sdw-tools">
-                    <IconButton title="导出全部（ZIP）" onClick={exportAll} disabled={!done.length}>
-                        <Download className="size-4" />
+                    <IconButton title="导出全部（ZIP）" onClick={() => void exportAll()} disabled={packaging || !done.length}>
+                        {packaging ? <LoaderCircle className="sp-spin size-4" /> : <Download className="size-4" />}
                     </IconButton>
                     <IconButton title="把最近一套拼成长图" onClick={() => void longImage()} disabled={exporting || !latest}>
                         {exporting ? <LoaderCircle className="sp-spin size-4" /> : <Rows3 className="size-4" />}
