@@ -6,7 +6,8 @@ import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, getFrameChildIds, getFrameChildren, isFrameNode } from "@/lib/canvas/canvas-frame";
-import { alignCanvasNodes, layoutCanvasAuto, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
+import { alignCanvasNodes, layoutCanvasAuto, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
+import { arrangeCanvasNodes, type CanvasArrangeMode } from "@/lib/canvas/canvas-node-arrangement";
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
@@ -206,10 +207,14 @@ export function useCanvasNodeOperations({
         message.success("已创建背板");
     }, [commitNodes, message, nodesRef, selectNodes, selectedNodeIdsRef]);
 
-    const arrangeSelectedNodes = useCallback((mode: "row" | "column" | "grid" | "flow") => {
+    const arrangeSelectedNodes = useCallback((mode: CanvasArrangeMode) => {
         const selected = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id) && !node.metadata?.locked && !isFrameNode(node));
         if (selected.length < 2) return;
-        const positions = mode === "flow" ? layoutCanvasFlow(selected, connectionsRef.current) : layoutCanvasNodes(selected, mode);
+        const positions = arrangeCanvasNodes(
+            selected.map((node) => ({ id: node.id, position: node.position, width: node.width, height: node.height })),
+            connectionsRef.current.map((connection) => ({ source: connection.fromNodeId, target: connection.toNodeId })),
+            mode,
+        );
         commitNodes(nodesRef.current.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
         message.success(mode === "flow" ? translate("canvasPage.nodeOps.arrangedByFlow") : translate("canvasPage.nodeOps.arrangedSelection"));
     }, [commitNodes, connectionsRef, message, nodesRef, selectedNodeIdsRef]);
