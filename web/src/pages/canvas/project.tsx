@@ -19,6 +19,8 @@ import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sy
 import { canvasAssetHandoffIds } from "@/lib/canvas/canvas-asset-handoff";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
+import { runBackendGenerationTask } from "@/services/api/generation-task";
+import { buildAutoExtendPlanPrompt, canvasContextForAutoExtend, fallbackAutoExtendPlan, parseAutoExtendPlan, type CanvasAutoExtendRequest } from "@/lib/canvas/canvas-auto-extend";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
@@ -77,6 +79,7 @@ import { CanvasReferencePickerBar, type CanvasReferencePickState } from "@/compo
 import { CanvasVideoDraftActions } from "@/components/canvas/canvas-video-draft-actions";
 import { handleListGenerate } from "./list-mode-generator";
 import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
+import { CanvasAutoExtendComposer } from "@/components/canvas/canvas-auto-extend-composer";
 import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
@@ -333,6 +336,8 @@ function CanvasViewportPage() {
     const [characterLibraryPosition, setCharacterLibraryPosition] = useState<Position | undefined>();
     const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
     const [stylePickerOpen, setStylePickerOpen] = useState(false);
+    const [workflowPanelOpen, setWorkflowPanelOpen] = useState(false);
+    const [autoExtendBusy, setAutoExtendBusy] = useState(false);
     // 姿势库：null 表示未打开，position 为右键菜单落点，缺省插到视口中心。
     const [poseLibraryRequest, setPoseLibraryRequest] = useState<{ position?: Position } | null>(null);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
@@ -882,6 +887,50 @@ function CanvasViewportPage() {
         setPoseLibraryRequest({ position });
         setContextMenu(null);
     }, []);
+    const handleAutoExtendSubmit = useCallback(async (request: CanvasAutoExtendRequest) => {
+        const textModel = effectiveConfig.textModels.includes(effectiveConfig.textModel)
+            ? effectiveConfig.textModel
+            : effectiveConfig.textModels[0] || "";
+        if (!textModel) {
+            message.error("还没有可用的文本模型，请先启用一个文本模型");
+            return;
+        }
+        setWorkflowPanelOpen(false);
+        setAutoExtendBusy(true);
+        let plan = fallbackAutoExtendPlan(request);
+        let usedFallback = false;
+        try {
+            const context = canvasContextForAutoExtend(nodesRef.current, connectionsRef.current, request.source === "continue" ? 28 : 12);
+            const prompt = buildAutoExtendPlanPrompt(request, context);
+            const result = await runBackendGenerationTask({
+                projectId: linkedProjectId || undefined,
+                mode: "text",
+                prompt,
+                config: { ...effectiveConfig, model: textModel },
+                metadata: { source: "canvas-auto-extend" },
+            });
+            const parsed = parseAutoExtendPlan(result.text || "");
+            if (parsed) plan = parsed;
+            else usedFallback = true;
+        } catch (error) {
+            usedFallback = true;
+            message.warning(error instanceof Error ? `模型请求失败：${error.message}` : "模型请求失败，已使用本地骨架");
+        } finally {
+            setAutoExtendBusy(false);
+        }
+        const anchorId = selectedNodeIdsRef.current.size === 1 ? [...selectedNodeIdsRef.current][0] : undefined;
+        const anchor = anchorId ? nodesRef.current.find((node) => node.id === anchorId) : undefined;
+        const origin = anchor
+            ? { x: anchor.position.x + (anchor.width || 320) + 96, y: anchor.position.y }
+            : getCanvasCenter();
+        const count = applyAutoExtendPlan(plan, origin, anchorId);
+        if (!count) {
+            message.error("没有生成可落地的节点，请换一句更具体的设定重试");
+            return;
+        }
+        window.setTimeout(() => fitCanvasSelection(), 60);
+        message.success(`${usedFallback ? "已用本地骨架" : "已自动延伸"} ${count} 个节点：${plan.title}`);
+    }, [applyAutoExtendPlan, connectionsRef, effectiveConfig, fitCanvasSelection, getCanvasCenter, linkedProjectId, message, nodesRef, selectedNodeIdsRef]);
     const selectedCharacterImage = nodes.find((node) => selectedNodeIds.has(node.id) && node.type === CanvasNodeType.Image && resourceIdFromStorageKey(node.metadata?.storageKey));
     const selectedCharacterAudio = nodes.find((node) => selectedNodeIds.has(node.id) && node.type === CanvasNodeType.Audio && resourceIdFromStorageKey(node.metadata?.storageKey));
 
@@ -1077,6 +1126,7 @@ function CanvasViewportPage() {
 
     const {
         alignSelectedNodes,
+        applyAutoExtendPlan,
         autoArrangeCanvasNodes,
         arrangeSelectedNodes,
         spreadSelectedNodes,
@@ -4119,6 +4169,14 @@ function CanvasViewportPage() {
                                         onUpload={() => handleUploadRequest()}
                                     />
                                 </div>
+                            ) : null}
+                            {canvasView === "canvas" ? (
+                                <CanvasAutoExtendComposer
+                                    open={workflowPanelOpen}
+                                    onOpenChange={setWorkflowPanelOpen}
+                                    onSubmit={handleAutoExtendSubmit}
+                                    busy={autoExtendBusy}
+                                />
                             ) : null}
                         </section>
                     </div>
