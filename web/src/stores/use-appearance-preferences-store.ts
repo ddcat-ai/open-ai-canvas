@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { AGENT_AVATAR_STATES, DEFAULT_CANVAS_APPEARANCE, type AgentAvatarState, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
+import { AGENT_AVATAR_STATES, DEFAULT_CANVAS_APPEARANCE, agentAvatarPreset, type AgentAvatarState, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
 import { DEFAULT_CLASSIC_SKIN } from "@/lib/skin-themes";
 import { themePackFor } from "@/themes/registry";
 import { useAppearanceStore } from "./use-appearance-store";
@@ -14,7 +14,8 @@ export type PersonalAssistantAvatar = {
     entry?: string;
     clipStates?: Partial<Record<AgentAvatarState, string>>;
 };
-export type PersonalAppearancePreferences = { skinId: string; avatar: "site" | "classic" | "orb" | "custom"; customAvatar?: PersonalAssistantAvatar };
+export type PersonalAvatarChoice = "site" | "classic" | "orb" | "custom" | `preset:${string}`;
+export type PersonalAppearancePreferences = { skinId: string; avatar: PersonalAvatarChoice; customAvatar?: PersonalAssistantAvatar };
 const DEFAULT_PREFERENCES: PersonalAppearancePreferences = { skinId: "", avatar: "site" };
 
 type AppearancePreferencesStore = {
@@ -44,9 +45,10 @@ function normalizeCustomAvatar(value: unknown): PersonalAssistantAvatar | undefi
 function normalizePreferences(value: unknown): PersonalAppearancePreferences {
     const candidate = value && typeof value === "object" ? (value as Partial<PersonalAppearancePreferences>) : {};
     const customAvatar = normalizeCustomAvatar(candidate.customAvatar);
+    const preset = candidate.avatar?.startsWith("preset:") ? agentAvatarPreset(candidate.avatar.slice("preset:".length)) : undefined;
     return {
         skinId: typeof candidate.skinId === "string" && candidate.skinId.length <= 128 ? candidate.skinId : "",
-        avatar: candidate.avatar === "custom" && customAvatar ? "custom" : candidate.avatar === "classic" || candidate.avatar === "orb" ? candidate.avatar : "site",
+        avatar: candidate.avatar === "custom" && customAvatar ? "custom" : candidate.avatar === "classic" || candidate.avatar === "orb" ? candidate.avatar : preset ? candidate.avatar! : "site",
         ...(customAvatar ? { customAvatar } : {}),
     };
 }
@@ -58,7 +60,7 @@ export const useAppearancePreferencesStore = create<AppearancePreferencesStore>(
             update: (userId, patch) => {
                 if (!userId) throw new Error("An account is required to save appearance preferences");
                 if (patch.skinId && !personalSkin(patch.skinId)) throw new Error("Unknown theme");
-                if (patch.avatar && !["site", "classic", "orb", "custom"].includes(patch.avatar)) throw new Error("Unknown assistant appearance");
+                if (patch.avatar && !["site", "classic", "orb", "custom"].includes(patch.avatar) && !(patch.avatar.startsWith("preset:") && agentAvatarPreset(patch.avatar.slice("preset:".length)))) throw new Error("Unknown assistant appearance");
                 if (patch.customAvatar && !normalizeCustomAvatar(patch.customAvatar)) throw new Error("Invalid assistant appearance");
                 set((state) => {
                     const next = { ...state.byUser[userId], ...patch };
@@ -100,13 +102,19 @@ export function resolvePersonalCanvasAppearance(site: CanvasAppearance, avatar: 
             avatarAssetScope: "personal",
             avatarType: uploaded.type,
             avatarBundleResourceId: uploaded.type === "bundle" ? uploaded.resourceId : "",
+            avatarImage: "",
             avatarClipStates: uploaded.clipStates,
             live2dResourceId: uploaded.type === "live2d" ? uploaded.resourceId : "",
             live2dEntry: uploaded.entry ?? "",
         };
     }
-    if (avatar === "orb") return { ...site, avatarType: "orb" };
-    return { ...site, avatarType: "bundle", avatarBundleResourceId: "", avatarClipStates: DEFAULT_CANVAS_APPEARANCE.avatarClipStates };
+    if (avatar === "orb") return { ...site, avatarType: "orb", avatarImage: "" };
+    if (avatar.startsWith("preset:")) {
+        const preset = agentAvatarPreset(avatar.slice("preset:".length));
+        if (!preset) return site;
+        return { ...site, avatarType: "image", avatarImage: preset.image, avatarBundleResourceId: "", live2dResourceId: "", live2dEntry: "" };
+    }
+    return { ...site, avatarType: "bundle", avatarBundleResourceId: "", avatarImage: "", avatarClipStates: DEFAULT_CANVAS_APPEARANCE.avatarClipStates };
 }
 
 export function useEffectiveCanvasAppearance() {

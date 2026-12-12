@@ -74,6 +74,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     const { avatar: avatarPreference } = usePersonalAppearancePreferences();
     const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
     const live = appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
+    const imageAvatar = appearance.avatarType === "image" && Boolean(appearance.avatarImage);
     const avatarState = agentAvatarStateForRunStatus(status);
     const assetScope = appearance.avatarAssetScope ?? "public";
     const bundleManifestURL = appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, "avatar.json", assetScope, appearanceRevision) : "/doll/avatar.json";
@@ -134,8 +135,8 @@ export const AgentLauncher = memo(function AgentLauncher({
     // 动作切换保留上一帧，只在首次加载或更换动画包时展示占位。
     const avatarLoading = !collapsed && (bundleManifestLoading || !appearanceResolved || (media && readyBundleURL !== bundleManifestURL));
     const showBuiltinPoster = appearanceResolved && !collapsed && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && (bundleManifestLoading || media);
-    const aspectRatio = live ? 0.75 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
-    const largeAvatar = live || media || bundleManifestLoading;
+    const aspectRatio = live ? 0.75 : imageAvatar ? 0.72 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
+    const largeAvatar = live || media || bundleManifestLoading || imageAvatar;
     const pathname = workspacePagePath(useLocation().pathname);
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
@@ -170,7 +171,7 @@ export const AgentLauncher = memo(function AgentLauncher({
                     reducedMotion && "is-reduced-motion",
                     bodyHitOnly && "is-body-hit",
                     keepsAvatarSize && live && "canvas-agent-launcher-live2d",
-                    keepsAvatarSize && (media || bundleManifestLoading) && "canvas-agent-launcher-media",
+                    keepsAvatarSize && (media || bundleManifestLoading || imageAvatar) && "canvas-agent-launcher-media",
                 )}
                 style={{ ...position, width, height, color: theme.node.text, "--canvas-agent-launcher-shadow": theme.spatial.shadow, ...(hidden ? { display: "none" } : null) } as CSSProperties}
                 aria-hidden={hidden || undefined}
@@ -194,7 +195,9 @@ export const AgentLauncher = memo(function AgentLauncher({
                     </>
                 ) : collapsed || compactOrb ? (
                     <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={30} color="#7164f6" />
-                ) : !appearanceResolved ? null : live ? (
+                ) : !appearanceResolved ? null : imageAvatar ? (
+                    <img src={appearance.avatarImage} className="canvas-agent-launcher-image" alt="" aria-hidden="true" draggable={false} />
+                ) : live ? (
                     <Live2DAvatar
                         url={live2DModelURL(appearance.live2dResourceId, appearance.live2dEntry, assetScope)}
                         width={width}
