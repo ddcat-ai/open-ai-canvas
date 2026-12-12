@@ -263,7 +263,7 @@ func executeDeclarativeAgentWithGeminiCache(ctx context.Context, input canvasGen
 			executeSpec, cacheUsed = prepared, used
 		}
 	}
-	body, err := executeProtocolRequest(ctx, input.Config, executeSpec)
+	body, err := executeGeminiAware(ctx, input, executeSpec)
 	if err == nil || input.Config.InterfaceType != officialGeminiAgentInterface || !cacheUsed || !geminiRequestUsesCachedContent(executeSpec) || !isGeminiCachedContentNotFound(err, stringValue(protocolBodyObject(executeSpec.Body)["cachedContent"])) {
 		return body, err
 	}
@@ -285,7 +285,7 @@ func executeDeclarativeAgentWithGeminiCache(ctx context.Context, input canvasGen
 	// The rebuilt request is intentionally executed only once. If it receives
 	// another CachedContent 404, the first stale-cache recovery already happened;
 	// preserve the provider error instead of recursively rebuilding forever.
-	return executeProtocolRequest(ctx, input.Config, rebuilt)
+	return executeGeminiAware(ctx, input, rebuilt)
 }
 
 func claudeAgentBody(request map[string]interface{}) map[string]interface{} {
