@@ -1,0 +1,29 @@
+.canvas-prompt-library-modal {
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 24px);
+}
+
+.canvas-prompt-library-modal :is(.ant-modal-container, .ant-modal-content) {
+    display: flex;
+    max-height: calc(100dvh - 24px);
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.canvas-prompt-library-modal .ant-modal-body {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+}
+
+.canvas-prompt-library-modal .ant-modal-header {
+    margin-bottom: 0;
+    padding-bottom: 12px;
+}
+
+@media (max-width: 767px) {
+    .canvas-prompt-library-modal .ant-modal-body > div {
+        height: calc(100dvh - 128px);
+    }
+}

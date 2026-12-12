@@ -4,7 +4,7 @@ import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUp, ChevronDown, ChevronUp, FileText, ImagePlus, Layers3, LayoutList, LoaderCircle, Maximize2, Music2, Video, X, PenLine, SquareMousePointer } from "lucide-react";
+import { ArrowUp, BookOpen, ChevronDown, ChevronUp, FileText, ImagePlus, Layers3, LayoutList, LoaderCircle, Maximize2, Music2, Video, X, PenLine, SquareMousePointer } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 
@@ -38,6 +38,7 @@ import { layeredGenerationCapability } from "@/lib/canvas/canvas-image-layers";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 import { CanvasVideoPromptTools } from "./canvas-video-prompt-tools";
 import { CanvasPresetPicker, type CanvasPromptPreset } from "./canvas-preset-picker";
+import { CanvasPromptLibraryDialog } from "./canvas-prompt-library-dialog";
 import { CanvasNineGridPicker } from "./canvas-nine-grid-picker";
 import { getNineGridMenuItems } from "./canvas-image-toolbar-tools";
 import { CanvasChooseImageStylePicker } from "./canvas-choose-image-style-picker";
@@ -158,6 +159,7 @@ export function CanvasNodePromptPanel({
     const expandedPromptEditorActionsRef = useRef<CanvasResourceMentionTextareaActions | null>(null);
     const [presetOpen, setPresetOpen] = useState(false);
     const [expandedPresetOpen, setExpandedPresetOpen] = useState(false);
+    const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
     const [nineGridOpen, setNineGridOpen] = useState(false);
     const [expandedNineGridOpen, setExpandedNineGridOpen] = useState(false);
     const [styleToolOpen, setStyleToolOpen] = useState(false);
@@ -612,6 +614,14 @@ export function CanvasNodePromptPanel({
                 {showPromptTemplates ? (
                     <CanvasPresetPicker mode={mode} skillReferences={skillReferences} open={expanded ? expandedPresetOpen : presetOpen} onOpenChange={expanded ? setExpandedPresetOpen : setPresetOpen} onSelect={applyPreset} dense appearance="quiet" />
                 ) : null}
+                {!simpleMode && mode === "image" ? (
+                    <Tooltip title="提示词库">
+                        <button type="button" className="canvas-node-composer-header-action is-labeled" onClick={() => setPromptLibraryOpen(true)} aria-label="打开提示词库">
+                            <BookOpen />
+                            <span>提示词库</span>
+                        </button>
+                    </Tooltip>
+                ) : null}
                 {canOptimizePrompt ? (
                     <Tooltip title="用 AI 润色提示词">
                         <button type="button" className="canvas-node-composer-header-action is-labeled" onClick={() => setPromptOptimizerOpen(true)} aria-label="润色提示词">
@@ -1012,6 +1022,14 @@ export function CanvasNodePromptPanel({
                     </div>
                 </AppModal>
             </div>
+            <CanvasPromptLibraryDialog
+                open={promptLibraryOpen}
+                onClose={() => setPromptLibraryOpen(false)}
+                onSelect={(preset) => {
+                    applyPreset(preset);
+                    setPromptLibraryOpen(false);
+                }}
+            />
         </CanvasPromptOptimizerDrawer>
     );
 }
