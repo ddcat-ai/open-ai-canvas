@@ -296,6 +296,41 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialAtlaraChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "atlara-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "atlara-chat" || provider.BaseURL != "https://api.atlara.ai" || provider.Auth.Type != "bearer" {
+		t.Fatalf("Atlara provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "atlara-chat.yingce-plugin", "atlara-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "DeepSeek-V4.1-Flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "DeepSeek-V4.1-Flash" {
+		t.Fatalf("Atlara request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"atlara ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "atlara ok" {
+		t.Fatalf("Atlara response = %#v", result)
+	}
+}
+
 func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
 	if err != nil {
