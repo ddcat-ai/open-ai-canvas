@@ -4,6 +4,7 @@ import { buildGenerationTaskNodeResult } from "@/lib/canvas/canvas-generation-ta
 import { getActiveUserScope, setActiveUserScope } from "@/lib/user-scope";
 import { apiClient } from "@/services/api/request";
 import { clearResourceAccessCache } from "@/services/api/resources";
+import { projectGenerationTaskResult } from "@/services/project-asset-sync";
 import type { GenerationTask } from "@/services/api/task-center";
 import { applyCanvasGenerationTaskNodeEffect } from "@/services/canvas-generation-consumer";
 import * as resourceCache from "@/services/resource-blob-cache";
@@ -52,6 +53,32 @@ function playbackAdapter(onAccess?: () => void) {
 }
 
 describe("生成视频交付", () => {
+    for (const video of [
+        { resourceId: "generated-video" },
+        { resourceId: "generated-video", dataUrl: "https://stale.invalid/video.mp4" },
+        { url: "/api/resources/generated-video/file", storageKey: "resource:old" },
+        { dataUrl: "/api/resources/generated-video/file?download=1" },
+        { dataUrl: "/api/teams/team-a/workspace/resources/generated-video/file" },
+        { dataUrl: "https://upstream.invalid/resources/other/file", storageKey: "resource:generated-video" },
+    ]) {
+        test(`任务回填和素材登记使用同一成片资源，输入 ${JSON.stringify(video)}`, async () => {
+            const completed = { ...task, resultJson: JSON.stringify({ video }) };
+            expect(projectGenerationTaskResult(completed).outputs?.[0]?.providerArtifactRef).toBe("resource:generated-video");
+            playbackAdapter();
+            const result = await buildGenerationTaskNodeResult(node, completed);
+            expect(result.metadata).toMatchObject({ storageKey: "resource:generated-video", content: "https://media.example.test/playback.mp4", status: "success" });
+        });
+    }
+
+    test("精简任务只有云端预览地址时，使用资源 ID 登记视频", () => {
+        const result = projectGenerationTaskResult({ ...task, resultJson: undefined, previewKind: "video", previewUrl: "/api/resources/generated-video/file?variant=playback" });
+        expect(result.outputs?.[0]?.providerArtifactRef).toBe("resource:generated-video");
+    });
+
+    test("缺少视频地址且资源标识无效时，不能把空地址当成已生成视频", () => {
+        expect(() => projectGenerationTaskResult({ ...task, resultJson: JSON.stringify({ video: { resourceId: "bad/id" } }) })).toThrow("后端任务没有返回视频");
+    });
+
     test("整段缓存超时不影响已持久化视频通过播放地址回填", async () => {
         playbackAdapter();
         const result = await buildGenerationTaskNodeResult(node, task);
