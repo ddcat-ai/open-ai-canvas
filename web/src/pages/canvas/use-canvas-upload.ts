@@ -11,6 +11,7 @@ import { getActiveUserScope } from "@/lib/user-scope";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
 import { getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
 import { audioMetadata, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
+import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { isAudioFile } from "@/lib/canvas/canvas-project-generation";
 import { fitImageNodeSize, fitNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
@@ -857,6 +858,13 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                     ),
                 );
                 if (!session.active || scope !== getActiveUserScope()) return [];
+                // 找回一个视频后视口会居中到它，下一次插入需要避开这个中心点。
+                created.forEach((node, index) => {
+                    const payload = payloads[index];
+                    if (payload?.kind === "video" && payload.avoidOverlap) {
+                        node.position = findAvailableGenerationGroupPosition([...nodesRef.current, ...created.slice(0, index)], node.position, node);
+                    }
+                });
                 setNodes((current) => [...current, ...created]);
                 setSelectedNodeIds(new Set(created.map((node) => node.id)));
                 setSelectedConnectionId(null);
@@ -868,7 +876,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 throw error;
             }
         },
-        [createAssetPayloadNode, message, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
+        [createAssetPayloadNode, message, nodesRef, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const handleAssetsInsert = useCallback(

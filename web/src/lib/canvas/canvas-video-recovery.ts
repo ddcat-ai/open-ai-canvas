@@ -31,5 +31,5 @@ export function unlinkedCanvasVideos(projectId: string, nodes: CanvasNodeData[],
 export function recoveredVideoPayload(asset: Asset, resourceId: string) {
     if (asset.kind !== "video" || asset.status === "archived" || !resourceId || resourceIdFromStorageKey(asset.data.storageKey) !== resourceId) return;
     const [payload] = canvasAssetHandoffPayloads([asset], [asset.id]).payloads;
-    if (payload?.kind === "video") return { ...payload, url: resourceFileUrl(resourceId) };
+    if (payload?.kind === "video") return { ...payload, url: resourceFileUrl(resourceId), avoidOverlap: true };
 }

@@ -205,6 +205,13 @@ test("重开旧快照自动发现同节点新结果和未保存的新节点，�
         expect(renderedNodes).toHaveLength(3);
         expect(focused).toEqual(renderedNodes.slice(1).map((node) => node.id));
         expect(renderedNodes[0]).toEqual(existing);
+        for (const [index, node] of renderedNodes.entries()) {
+            for (const other of renderedNodes.slice(0, index)) {
+                const separateX = node.position.x >= other.position.x + other.width || other.position.x >= node.position.x + node.width;
+                const separateY = node.position.y >= other.position.y + other.height || other.position.y >= node.position.y + node.height;
+                expect(separateX || separateY, "连续找回的视频不能遮住已有节点或上一次找回的视频").toBe(true);
+            }
+        }
         for (const [index, id] of ["new-a", "new-b"].entries()) {
             expect(renderedNodes[index + 1]).toMatchObject({ type: "video", metadata: { assetId: "asset-" + id, storageKey: "resource:" + id, content: "/api/resources/" + id + "/file" } });
         }
