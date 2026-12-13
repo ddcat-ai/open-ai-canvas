@@ -369,7 +369,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         { signal, managed: true },
                     );
                     const currentNode = nodesRef.current.find((node) => node.id === nodeId);
-                    if (task.status === "succeeded" && (!currentNode || !generationTaskOutputsApplied(currentNode, materialized, nodesRef.current))) {
+                    if (task.status === "succeeded" && currentNode?.metadata?.taskId === task.id && !generationTaskOutputsApplied(currentNode, materialized, nodesRef.current)) {
                         // attach effect 可能已经完成，但旧画布快照仍停留在 loading。
                         // 最终以节点是否真实拿到媒体结果为准，不能只信幂等记录。
                         const output = materialized.outputs?.find((item) => item.outputIndex === 0);
@@ -498,12 +498,20 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     if (recoveringTaskIdsRef.current.has(taskId)) return;
                     recoveringTaskIdsRef.current.add(taskId);
                     const continuationOnly = !node.metadata?.taskId && node.metadata?.agentGenerationContinuation?.taskId === taskId && !discoveredTask;
+                    const canRecover = (task: GenerationTask) => {
+                        if (!isCurrentProject() || task.id !== taskId || (task.projectId && task.projectId !== startedProjectId)) return false;
+                        const live = nodesRef.current.find((item) => item.id === node.id);
+                        if (!live || generationRequestsRef.current.has(node.id)) return false;
+                        if (continuationOnly) return live.metadata?.agentGenerationContinuation?.taskId === taskId;
+                        const target = generationTaskNodeId(task);
+                        if (target && target !== node.id) return false;
+                        return live.metadata?.taskId === taskId || (!node.metadata?.taskId && !live.metadata?.taskId && live.metadata?.status === NODE_STATUS_LOADING);
+                    };
                     try {
                         const completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
-                            const live = nodesRef.current.find((item) => item.id === node.id);
-                            if (isCurrentProject() && !continuationOnly && live && (!live.metadata?.taskId || live.metadata.taskId === taskId)) bindGenerationTask(node.id, task);
+                            if (!continuationOnly && canRecover(task)) bindGenerationTask(node.id, task);
                         });
-                        if (!isCurrentProject()) return;
+                        if (!canRecover(completed)) return;
                         await recoverCanvasGenerationTaskNode({
                             projectId: startedProjectId,
                             node,

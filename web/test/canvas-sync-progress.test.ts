@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
+import { CanvasNodeType } from "@/types/canvas";
 import type { ImageAsset } from "@/stores/use-asset-store";
 import { createCanvasEditLeaseClient } from "../src/services/canvas-edit-leases";
 import type { changeCanvasEditLease } from "../src/services/api/user-data";
@@ -17,6 +18,7 @@ const paths: Record<string, string> = {
     "json-canonicalize": import.meta.resolve("json-canonicalize"),
     zustand: import.meta.resolve("zustand"),
     "@/services/api/resources": join(dir, "resources.ts"),
+    "@/services/generation-artifact-sink": fileURLToPath(new URL("services/generation-artifact-sink.ts", root)),
     "@/lib/workspace-routes": fileURLToPath(new URL("lib/workspace-routes.ts", root)),
     "@/lib/canvas/sync-recovery": fileURLToPath(new URL("lib/canvas/sync-recovery.ts", root)),
     "@/lib/canvas/canvas-sync-rebase": join(dir, "rebase.ts"),
@@ -56,6 +58,8 @@ export const useCanvasStore = createStore((set, get) => ({
 }));
 export const useAssetStore = createStore(() => ({ assets: [] }));
 export const getActiveUserScope = () => fixture.scope;
+export const captureUserSession = () => ({ scope: fixture.scope });
+export const assertCurrentUserSession = session => { if (session.scope !== fixture.scope) throw new DOMException("账号已切换", "AbortError"); };
 export const localForageStorageForScope = () => ({ getItem: async key => fixture.data.get(key) ?? null, setItem: async (key, value) => { await fixture.saveHook?.(key, value); if (fixture.setError) throw fixture.setError; fixture.data.set(key, value); }, removeItem: async key => { fixture.data.delete(key); } });
 export async function flushCanvasStorePersistence() { fixture.flushes++; const hook = fixture.beforeFlush; fixture.beforeFlush = undefined; hook?.(); if (fixture.flushError) throw fixture.flushError; }
 export const flushAssetStorePersistence = async () => {};
@@ -98,6 +102,10 @@ export async function applyRemoteCanvasOperations(id, request) {
         } else if (operation.type === "create_node") {
             if (!project || project.nodes.some(node => node.id === operation.node.id)) conflict();
             project.nodes.push(structuredClone(operation.node));
+        } else if (operation.type === "remove_node") {
+            const index = project.nodes.findIndex(node => node.id === operation.id);
+            if (index < 0 || !equal(project.nodes[index], operation.expected)) conflict();
+            project.nodes.splice(index, 1);
         } else if (operation.type === "set_field") {
             if (!equal(project[operation.field], operation.beforeValue)) conflict();
             project[operation.field] = operation.value;
@@ -462,6 +470,152 @@ afterAll(() => {
 });
 
 describe("定向保存与旧 journal 的真实同步集成", () => {
+    for (const type of [CanvasNodeType.Image, CanvasNodeType.Video]) {
+        const loading = { ...base().nodes[0]!, type, id: "target", metadata: { taskId: "task", status: "loading" as const } };
+        const completed = { ...loading, metadata: { taskId: "task", status: "success" as const, assetId: "finished-asset", storageKey: "resource:finished", content: "/api/resources/finished/file" } };
+
+        test(`${type} 绑定和结果立即排队，普通编辑不推迟提交，回填不依赖任务时间戳`, async () => {
+            fixture.manualTimers = true;
+            const delays = () => [...fixture.timers.values()].map((timer) => timer.delay);
+            edit({ title: "edited" });
+            expect(delays()).toEqual([1200]);
+            edit({ nodes: [...base().nodes, loading] });
+            edit({ title: "again" });
+            expect(delays()).toEqual([0]);
+            const [id, timer] = [...fixture.timers][0]!;
+            fixture.timers.delete(id);
+            const posted = deferred();
+            fixture.postHook = () => posted.resolve();
+            timer.callback();
+            await posted.promise;
+            await sync.withRemoteUserDataSyncExclusive(async () => {});
+            expect(fixture.remote.nodes[1].metadata.taskId).toBe("task");
+            edit({ nodes: [...base().nodes, completed] });
+            expect(delays()).toEqual([0]);
+            await sync.saveRemoteUserDataNow("canvas");
+            expect(fixture.writes[1].operations[0].before["metadata.taskId"]).toBe("task");
+            expect(fixture.remote.nodes[1]).toMatchObject(completed);
+        });
+
+        test(`${type} 旧回执不能覆盖随后回填的媒体及改名`, async () => {
+            fixture.manualTimers = true;
+            const pending = { ...loading, metadata: { ...loading.metadata, taskUpdatedAt: "2026-01-01T00:00:01Z" } };
+            edit({ nodes: [...base().nodes, pending] });
+            const edited = { ...completed, title: "renamed" };
+            fixture.afterPostHook = () => {
+                fixture.afterPostHook = undefined;
+                edit({ nodes: [...base().nodes, edited] });
+            };
+            await sync.saveRemoteUserDataNow("canvas");
+            expect(live().nodes[1]).toMatchObject(edited);
+            expect(fixture.remote.nodes[1]).toMatchObject(edited);
+            expect(fixture.writes).toHaveLength(2);
+        });
+
+        test(`${type} 及混合编辑的操作日志不可写时不发送，恢复后按持久化的请求重放`, async () => {
+            fixture.manualTimers = true;
+            fixture.setError = new DOMException("Failed to write blobs (IOError)", "UnknownError");
+            edit({ nodes: [...base().nodes, completed] });
+            await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("Failed to write blobs");
+            edit({ title: "later edit" });
+            await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("Failed to write blobs");
+            expect(fixture.writes).toHaveLength(0);
+            fixture.setError = undefined;
+            fixture.postHook = (_id: string, request: unknown) => expect(journal()[0].request).toEqual(request);
+            await sync.saveRemoteUserDataNow("canvas");
+            expect(fixture.remote.title).toBe("later edit");
+            expect(fixture.remote.nodes[1]).toMatchObject(completed);
+            expect(journal()).toEqual([]);
+        });
+
+        test(`${type} 已回读后本地写失败，保留原日志，刷新重放不重复创建`, async () => {
+            fixture.manualTimers = true;
+            fixture.flushError = new DOMException("Failed to write blobs (IOError)", "UnknownError");
+            edit({ nodes: [...base().nodes, completed] });
+            await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("Failed to write blobs");
+            expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "pending", errorKind: "local", cloudRevision: 8, pendingChanges: 0 });
+            const original = journal()[0].request;
+            fixture.flushError = undefined;
+            await reloadSession();
+            await sync.saveRemoteUserDataNow("canvas");
+            expect(fixture.writes).toEqual([original, original]);
+            expect(fixture.remote.revision).toBe(8);
+            expect(fixture.remote.nodes).toHaveLength(2);
+            expect(journal()).toEqual([]);
+        });
+
+        test.each([false, true])(`${type} 回执丢失后区分旧缓存和后续主动删除（主动删除 %s）`, async (deleted) => {
+            fixture.manualTimers = true;
+            edit({ nodes: [...base().nodes, completed], updatedAt: "2026-01-02" });
+            fixture.afterPostHook = () => {
+                throw new Error("response lost");
+            };
+            await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("response lost");
+            const request = journal()[0].request;
+            fixture.afterPostHook = undefined;
+            useCanvasStore.setState({ projects: [deleted ? { ...base(), updatedAt: "2026-01-03" } : base()] });
+            await reloadSession();
+            await sync.saveRemoteUserDataNow("canvas");
+            expect(fixture.writes[1]).toEqual(request);
+            expect(fixture.remote.nodes).toHaveLength(deleted ? 1 : 2);
+            expect(fixture.writes).toHaveLength(deleted ? 3 : 2);
+            expect(journal()).toEqual([]);
+        });
+
+        test(`${type} 云端换任务后拒绝旧结果，保留后续改名和云端版本指针`, async () => {
+            fixture.manualTimers = true;
+            edit({ nodes: [...base().nodes, loading] });
+            await sync.saveRemoteUserDataNow("canvas");
+            fixture.remote.nodes[1].metadata = { taskId: "replacement", status: "loading", currentMediaVersionId: "remote" };
+            fixture.remote.revision++;
+            edit({ nodes: [...base().nodes, { ...completed, title: "renamed", metadata: { ...completed.metadata, currentMediaVersionId: "old", generationEffectKeys: ["old-effect"] } }] });
+            await sync.saveRemoteUserDataNow("canvas");
+            expect(fixture.remote.nodes[1].title).toBe("renamed");
+            expect(fixture.remote.nodes[1].metadata).toEqual({ taskId: "replacement", status: "loading", currentMediaVersionId: "remote" });
+            expect(journal()).toEqual([]);
+        });
+
+        test(`${type} 回读同版本却缺少目标资源时不清日志，不覆盖本地成片`, async () => {
+            fixture.manualTimers = true;
+            edit({ nodes: [...base().nodes, completed] });
+            fixture.readHook = () => {
+                fixture.remote.nodes[1].metadata.storageKey = "resource:old";
+            };
+            await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("云端尚未确认");
+            expect(live().nodes[1]).toMatchObject(completed);
+            expect(journal()[0].request).toEqual(fixture.writes[0]);
+            expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "pending", pendingChanges: 1 });
+        });
+    }
+
+    test("旧请求回执丢失后新增素材上传失败，仍按原请求确认旧版本并保留后续草稿", async () => {
+        fixture.manualTimers = true;
+        edit({ title: "Confirmed title" });
+        fixture.afterPostHook = () => {
+            throw new ApiError("response lost", { status: 503, retryable: true });
+        };
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("response lost");
+        fixture.afterPostHook = undefined;
+        const original = journal()[0].request;
+        const asset = { id: "later", kind: "text", title: "Later asset", data: { content: "Later" } };
+        fixture.assetReadErrors.set(asset.id, new ApiError("not found", { status: 404 }));
+        fixture.assetWriteErrors.set(asset.id, new ApiError("upload unavailable", { status: 503, retryable: true }));
+        useAssetStore.setState({ assets: [asset] });
+        const node = live().nodes[0]!;
+        edit({ nodes: [{ ...node, metadata: { ...node.metadata, assetId: asset.id } }] });
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("upload unavailable");
+        expect(fixture.writes[1]).toEqual(original);
+        expect(journal()).toEqual([]);
+        expect(fixture.remote.revision).toBe(8);
+        expect(fixture.remote.nodes[0].metadata.assetId).toBe("asset");
+        expect(live().nodes[0]?.metadata?.assetId).toBe(asset.id);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas.phase).toBe("pending");
+        fixture.assetWriteErrors.clear();
+        await sync.saveRemoteUserDataNow("canvas");
+        expect(fixture.remote.nodes[0].metadata.assetId).toBe(asset.id);
+        expect(fixture.remote.revision).toBe(9);
+    });
+
     test("素材上传失败只暂停引用它的画布，其他画布仍保存完成", async () => {
         fixture.manualTimers = true;
         const asset = { id: "asset", kind: "text", title: "Asset", data: { content: "Original" }, metadata: {}, createdAt: "2026-01-01", updatedAt: "2026-01-01" };

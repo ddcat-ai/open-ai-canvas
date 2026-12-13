@@ -14,3 +14,8 @@ export async function loadOrStoreGenerationArtifact<TArtifact>(dependencies: {
 export function generationArtifactStorageKey(effectKey: string, mediaType: "image" | "video" | "audio", scope = "local"): string {
     return `generation-${mediaType}:${scope}:${encodeURIComponent(effectKey)}`;
 }
+
+// 旧缓存可能保存了 HTTP 200 的错误页，不能把它当作生成结果继续上传。
+export function isUsableGenerationMedia(blob: Blob | null): blob is Blob {
+    return Boolean(blob?.size && !/^(text\/|application\/json)/i.test(blob.type));
+}

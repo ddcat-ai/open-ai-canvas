@@ -277,6 +277,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         done: "캔버스 작업이 완료되었습니다",
     },
     syncStatus: {
+        cloudSavedLocalFailed: "클라우드에 저장되었습니다. 로컬 확인에 실패했습니다.",
         syncing: "캔버스 동기화 중",
         synced: "동기화됨",
         notSynced: "아직 동기화되지 않음",

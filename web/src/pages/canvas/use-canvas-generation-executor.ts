@@ -22,6 +22,7 @@ import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime } from "@/services/skill-runtime";
 import { loadPromptMentionedAssets } from "@/services/user-data-sync";
+import { isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import type { GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
@@ -460,6 +461,8 @@ export function useCanvasGenerationExecutor({
                             return;
                         }
                         message.error(failure.errorDetails);
+                        // 回填失败已由消费端按任务身份标记，不能再按旧节点列表覆盖当前结果。
+                        if (isCanvasGenerationDurableAckError(error)) return;
                         setNodes((current) =>
                             current.map((node) => (node.id === nodeId || pendingNodeIds.includes(node.id) ? (node.id === nodeId && !markSourceStatus ? node : { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, ...failure } }) : node)),
                         );

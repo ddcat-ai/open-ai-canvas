@@ -5,14 +5,16 @@
 import { getResourceBlob, isResourceUrl, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { getImageBlob } from "@/services/image-storage";
 import { getMediaBlob } from "@/services/file-storage";
+import { isUsableGenerationMedia } from "@/services/generation-artifact-sink";
 import { rebaseCanvasBatchInputSignatures } from "@/lib/canvas/canvas-batch-input-signature";
+import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 
 export function numberValue(value: unknown) {
     const number = Number(value);
     return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
-export const LOCAL_STORAGE_KEY_PATTERN = /^(image|video|audio|file|video-reference|audio-reference):/;
+export const LOCAL_STORAGE_KEY_PATTERN = /^(image|video|audio|file|video-reference|audio-reference|generation-image|generation-video):/;
 
 export function collectLocalMediaKeys(value: unknown, set = new Set<string>()): string[] {
     if (!value || typeof value !== "object") return [...set];
@@ -152,8 +154,14 @@ export async function inlineMediaUploadIdentity(dataUrl: string) {
 }
 
 export async function uploadLocalStorageKey(storageKey: string, payload: Record<string, unknown>) {
-    const blob = storageKey.startsWith("image:") ? await getImageBlob(storageKey) : await getMediaBlob(storageKey);
-    if (!blob) throw new Error(`本地媒体不存在，无法同步：${storageKey}`);
+    const session = captureUserSession();
+    // 生成缓存的 effectKey 已做 URL 编码，两个分隔符之间是完整的个人或团队 scope。
+    const generated = storageKey.startsWith("generation-");
+    if (generated && storageKey.slice(storageKey.indexOf(":") + 1, storageKey.lastIndexOf(":")) !== session.scope) throw new Error("生成媒体不属于当前工作区");
+    const blob = storageKey.startsWith("image:") || storageKey.startsWith("generation-image:") ? await getImageBlob(storageKey) : await getMediaBlob(storageKey);
+    assertCurrentUserSession(session);
+    if (!blob) throw new Error("本地媒体不存在，无法同步");
+    if (generated && !isUsableGenerationMedia(blob)) throw new Error("生成媒体缓存无效，请重新获取任务结果");
     const kind = blob.type.startsWith("image/") ? "image" : blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
     const resource = await uploadResourceFile(blob, kind, {
         fileName: typeof payload.originalFileName === "string" ? payload.originalFileName : blob instanceof File ? blob.name : undefined,

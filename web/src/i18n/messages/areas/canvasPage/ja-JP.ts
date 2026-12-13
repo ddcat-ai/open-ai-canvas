@@ -277,6 +277,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         done: "キャンバス操作が完了しました",
     },
     syncStatus: {
+        cloudSavedLocalFailed: "クラウドに保存済みです。ローカルでの確認に失敗しました。",
         syncing: "キャンバスを同期中",
         synced: "同期済み",
         notSynced: "未同期",

@@ -276,6 +276,7 @@ export const zhCN = {
         done: "画布操作已完成",
     },
     syncStatus: {
+        cloudSavedLocalFailed: "云端已保存，本地确认失败",
         syncing: "正在同步画布",
         synced: "已同步",
         notSynced: "尚未同步",

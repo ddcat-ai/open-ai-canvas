@@ -277,6 +277,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         done: "Canvas operation complete",
     },
     syncStatus: {
+        cloudSavedLocalFailed: "Saved in the cloud. Local confirmation failed.",
         syncing: "Syncing canvas",
         synced: "Synced",
         notSynced: "Not synced yet",

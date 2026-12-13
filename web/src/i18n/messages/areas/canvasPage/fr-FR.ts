@@ -277,6 +277,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         done: "Opération sur le canevas terminée",
     },
     syncStatus: {
+        cloudSavedLocalFailed: "Enregistré dans le cloud. La confirmation locale a échoué.",
         syncing: "Synchronisation du canevas",
         synced: "Synchronisé",
         notSynced: "Pas encore synchronisé",

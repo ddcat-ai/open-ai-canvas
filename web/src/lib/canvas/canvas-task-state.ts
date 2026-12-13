@@ -9,6 +9,8 @@ export function canvasTaskBindingStatus(node: CanvasNodeData, task: Pick<Generat
     if (task.status === "failed" || task.status === "cancelled" || extraction?.rejectedTaskId === task.id) return "error";
     if (batchOutputResultPending(node.metadata)) return "loading";
     if (task.status === "succeeded" && Boolean(node.metadata?.content || node.metadata?.storageKey)) {
+        // 原位重新生成时保留上一版媒体，只有结果回填才能把正在生成的节点改成成功。
+        if (!extraction && (node.type === "image" || node.type === "video") && (node.metadata?.status === "loading" || node.metadata?.status === "error" || (node.metadata?.taskId && node.metadata.taskId !== task.id))) return "loading";
         if (!extraction || (extraction.phase === "complete" && node.metadata?.taskId === task.id)) return "success";
         if (extraction.phase === "background-removal-required" && extraction.extractionTaskId === task.id) return "idle";
     }

@@ -277,6 +277,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         done: "Arbeitsflächen-Vorgang abgeschlossen",
     },
     syncStatus: {
+        cloudSavedLocalFailed: "In der Cloud gespeichert. Lokale Bestätigung fehlgeschlagen.",
         syncing: "Arbeitsfläche wird synchronisiert",
         synced: "Synchronisiert",
         notSynced: "Noch nicht synchronisiert",

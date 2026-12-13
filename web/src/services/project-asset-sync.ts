@@ -3,6 +3,7 @@ import { canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { readImageMeta } from "@/lib/image-utils";
 import { parseAssetStorageDocumentRecovering } from "@/lib/asset-storage-revision";
 import { parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
+import { resourceIdFromFileUrl, resourceStorageKey } from "@/services/api/resources";
 import { ApiError } from "@/services/api/request";
 import { linkProjectAsset, moveProjectAsset, updateProjectAssetCategory } from "@/services/api/projects";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
@@ -11,7 +12,7 @@ import { createGenerationTaskMaterializer, createIdempotentMaterializeOutput, ma
 import { withGenerationArtifactCommitLock } from "@/services/generation-asset-repository";
 import { uploadGeneratedAssetToConfiguredSources } from "@/services/external-asset-sources";
 import { getImageBlob, resolveImageUrl, setImageBlob } from "@/services/image-storage";
-import { generationArtifactStorageKey, loadOrStoreGenerationArtifact } from "@/services/generation-artifact-sink";
+import { generationArtifactStorageKey, isUsableGenerationMedia, loadOrStoreGenerationArtifact } from "@/services/generation-artifact-sink";
 import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
 import { getCachedResourceBlob } from "@/services/resource-blob-cache";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
@@ -353,7 +354,9 @@ async function syncAssetToProject(assetId: string, domainProjectId: string, cate
 function generationTaskResult(task: GenerationTask): BackendGenerationResult {
     if (task.resultJson) return parseBackendGenerationResult(task);
     if (!task.previewUrl) return {};
-    return task.previewKind === "video" ? { mode: "video", video: { dataUrl: task.previewUrl } } : { mode: "image", images: [{ dataUrl: task.previewUrl }] };
+    if (task.previewKind !== "video") return { mode: "image", images: [{ dataUrl: task.previewUrl }] };
+    const id = resourceIdFromFileUrl(task.previewUrl);
+    return { mode: "video", video: { dataUrl: task.previewUrl, storageKey: id ? resourceStorageKey(id) : undefined } };
 }
 
 export function projectGenerationTaskResult(task: GenerationTask, result?: BackendGenerationResult): GenerationTask {
@@ -390,6 +393,14 @@ export function projectGenerationTaskResult(task: GenerationTask, result?: Backe
     };
 }
 
+async function downloadGenerationMedia(url: string, signal?: AbortSignal) {
+    const response = await fetch(url, { credentials: "same-origin", signal });
+    if (!response.ok) throw new Error(`生成媒体下载失败（HTTP ${response.status}）`);
+    const blob = await response.blob();
+    if (!isUsableGenerationMedia(blob)) throw new Error("生成媒体返回的内容无效");
+    return blob;
+}
+
 async function storedGenerationImage(result: NonNullable<BackendGenerationResult["images"]>[number], effectKey: string, scope: string, signal?: AbortSignal) {
     throwIfAborted(signal);
     if (result.storageKey) {
@@ -409,8 +420,11 @@ async function storedGenerationImage(result: NonNullable<BackendGenerationResult
     const storageKey = generationArtifactStorageKey(effectKey, "image", scope);
     const blob = await loadOrStoreGenerationArtifact({
         effectKey: storageKey,
-        read: (key) => getImageBlob(key),
-        materialize: async () => (await fetch(result.dataUrl, { signal })).blob(),
+        read: async (key) => {
+            const blob = await getImageBlob(key);
+            return isUsableGenerationMedia(blob) ? blob : null;
+        },
+        materialize: () => downloadGenerationMedia(result.dataUrl, signal),
         write: async (key, artifact) => {
             await setImageBlob(key, artifact);
         },
@@ -436,8 +450,11 @@ async function storedGenerationMedia(dataUrl: string, effectKey: string, mediaTy
     const storageKey = generationArtifactStorageKey(effectKey, mediaType, scope);
     const blob = await loadOrStoreGenerationArtifact({
         effectKey: storageKey,
-        read: (key) => getMediaBlob(key),
-        materialize: async () => (await fetch(dataUrl, { signal })).blob(),
+        read: async (key) => {
+            const blob = await getMediaBlob(key);
+            return isUsableGenerationMedia(blob) ? blob : null;
+        },
+        materialize: () => downloadGenerationMedia(dataUrl, signal),
         write: async (key, artifact) => {
             await setMediaBlob(key, artifact);
         },
