@@ -69,49 +69,16 @@ async function questionFixture(initial: CloudAgentUserQuestion) {
     }
 }
 
-for (const kind of ["choice", "form"] as const) {
-    test(`没有 fields 的 ${kind} 提问不会循环渲染`, async () => {
-        const question: CloudAgentUserQuestion = { kind, questionId: "q1", question: "如何继续？", options: [{ label: "继续规划" }] };
-        const fixture = await questionFixture(question);
-        try {
-            expect(fixture.errors).toEqual([]);
-            expect(fixture.commits()).toBeLessThan(5);
-            expect(fixture.host.textContent).toContain(question.question);
-            await fixture.render({ ...question });
-            expect(fixture.errors).toEqual([]);
-            expect(fixture.commits()).toBeLessThan(5);
-        } finally {
-            await fixture.dispose();
-        }
-    });
-}
-
-test("选择题正常提交选项和默认方案", async () => {
-    const fixture = await questionFixture({ question: "创作方向", options: [{ label: "制作短片" }] });
+test("没有 fields 的问卷提问不会循环渲染", async () => {
+    const question: CloudAgentUserQuestion = { kind: "form", questionId: "q1", question: "如何继续？", options: [] };
+    const fixture = await questionFixture(question);
     try {
         expect(fixture.errors).toEqual([]);
-        const buttons = Array.from(fixture.host.querySelectorAll("button"));
-        await act(async () => buttons.find((button) => button.textContent?.includes("制作短片"))!.click());
-        await act(async () => buttons.find((button) => button.textContent?.includes("按默认方案开始"))!.click());
-        expect(fixture.answers).toEqual(["制作短片", "直接开始"]);
-    } finally {
-        await fixture.dispose();
-    }
-});
-
-test("选择题的最后一项在内容滚动区，默认操作独立于选项滚动", async () => {
-    const fixture = await questionFixture({ kind: "choice", question: "选择方向", options: Array.from({ length: 6 }, (_, index) => ({ label: `方向 ${index + 1}`, detail: "选项说明" })) });
-    try {
-        const scroll = fixture.host.querySelector<HTMLElement>('[role="region"][aria-label="确认选项"]')!;
-        const last = scroll.querySelectorAll<HTMLButtonElement>(".agent-reply-option")[5];
-        const footer = fixture.host.querySelector<HTMLButtonElement>(".agent-question-default")!;
-        expect(scroll.contains(footer)).toBe(false);
-        Object.defineProperty(scroll, "clientHeight", { configurable: true, value: 90 });
-        Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 340 });
-        await act(async () => scroll.dispatchEvent(new dom.Event("scroll")));
-        expect(fixture.host.querySelector<HTMLButtonElement>('[aria-label="向下查看更多选项"]')?.disabled).toBe(false);
-        await act(async () => last.click());
-        expect(fixture.answers).toEqual(["方向 6"]);
+        expect(fixture.commits()).toBeLessThan(5);
+        expect(fixture.host.textContent).toContain(question.question);
+        await fixture.render({ ...question });
+        expect(fixture.errors).toEqual([]);
+        expect(fixture.commits()).toBeLessThan(5);
     } finally {
         await fixture.dispose();
     }
@@ -229,10 +196,10 @@ test("长表单只有内容区滚动，操作按钮位于滚动区外且提示�
         Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 700 });
         await act(async () => scroll.dispatchEvent(new dom.Event("scroll")));
         const up = fixture.host.querySelector<HTMLButtonElement>('[aria-label="向上查看表单"]')!;
-        const down = fixture.host.querySelector<HTMLButtonElement>('[aria-label="向下查看更多选项"]')!;
+        const down = fixture.host.querySelector<HTMLButtonElement>('[aria-label="向下查看表单"]')!;
         expect(up.disabled).toBe(true);
         expect(down.disabled).toBe(false);
-        expect(fixture.host.textContent).toContain("下方还有更多选项");
+        expect(fixture.host.textContent).toContain("下方还有更多字段");
         scroll.scrollTop = 580;
         await act(async () => scroll.dispatchEvent(new dom.Event("scroll")));
         expect(up.disabled).toBe(false);

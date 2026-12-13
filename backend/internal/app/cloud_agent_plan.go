@@ -204,8 +204,9 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 		Question   string `json:"question"`
 		QuestionID string `json:"questionId"`
 		Options    []struct {
-			Label  string `json:"label"`
-			Detail string `json:"detail"`
+			Label       string `json:"label"`
+			Detail      string `json:"detail"`
+			Recommended bool   `json:"recommended"`
 		} `json:"options"`
 		Fields []struct {
 			ID      string `json:"id"`
@@ -244,6 +245,10 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 		entry := map[string]any{"label": truncateRunes(label, 120)}
 		if detail := strings.TrimSpace(option.Detail); detail != "" {
 			entry["detail"] = truncateRunes(detail, 240)
+		}
+		// 推荐标记只给界面预选用；指纹只看选项文字，换个推荐项不算重复确认。
+		if option.Recommended {
+			entry["recommended"] = true
 		}
 		options = append(options, entry)
 	}

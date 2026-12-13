@@ -1,5 +1,6 @@
 import { agentPageReceiptTools, agentToolCategory, agentToolName, agentToolRetryLabel, agentToolStatus, friendlyAgentToolSummary } from "./agent-tool-presentation";
 import { agentToolRetry } from "./agent-tool-retry";
+import { agentMediaBatchWithResults } from "./cloud-agent-media-batch";
 
 /**
  * 只把辅助活动折进工作记录。正文、错误和需要用户决定的事项始终是独立入口。
@@ -17,7 +18,7 @@ export type AgentFeedRecord = {
     mediaBatch?: unknown;
 };
 
-export type AgentFeedSegment<T> = { kind: "activity"; key: string; items: T[] } | { kind: "message"; key: string; item: T };
+export type AgentFeedSegment<T> = { kind: "activity"; key: string; items: T[] } | { kind: "media"; key: string; item: T } | { kind: "message"; key: string; item: T };
 
 function record(value: unknown): Record<string, unknown> {
     return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -30,7 +31,7 @@ function record(value: unknown): Record<string, unknown> {
  */
 export function isAgentCarrierRecord(item: AgentFeedRecord): boolean {
     if (item.role === "user" || item.text || item.title) return false;
-    // 批量生成进度同理：由输入区上方的批次进度条渲染。
+    // 批量生成进度同理：由输入区上方的批次进度条渲染；已有成功条目时另外在时间线里出结果卡。
     return Boolean(item.planItems?.length) || Boolean(item.question) || Boolean(item.mediaBatch);
 }
 
@@ -107,6 +108,12 @@ export function buildAgentFeedSegments<T extends AgentFeedRecord>(messages: read
     for (const item of messages) {
         const failureRunId = item.role === "error" ? item.id.match(/^(.+):\d+$/)?.[1] : undefined;
         if (failureRunId && terminalErrors.has(`terminal-${failureRunId}`)) continue;
+        // 批次一旦有成功的条目，这条进度消息就在它发生的位置出一张结果卡。
+        if (agentMediaBatchWithResults(item.mediaBatch)) {
+            pageActivity = undefined;
+            segments.push({ kind: "media", key: item.id, item });
+            continue;
+        }
         if (isAgentCarrierRecord(item)) continue;
         if (isAgentReasoningRecord(item) || isAgentOperationRecord(item)) {
             const last = segments[segments.length - 1];
