@@ -280,6 +280,8 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         syncing: "Arbeitsfläche wird synchronisiert",
         synced: "Synchronisiert",
         notSynced: "Noch nicht synchronisiert",
+        unsaved: "Ungespeichert",
+        delayed: "Die Bestätigung dauert länger. Bitte lokale Daten nicht löschen.",
     },
     selectionToolbar: {
         ariaLabel: "Layout-Werkzeuge für Mehrfachauswahl",
@@ -510,6 +512,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         sameTypeRequired: "Wählen Sie eine Mediendatei desselben Typs wie dieser Knoten",
         assetMissing: "Asset nicht gefunden",
         mediaReplaced: "Medium ersetzt, kann rückgängig gemacht werden",
+        missingLocalVersion: "Einige ältere Dateien fehlen auf diesem Gerät und konnten nicht im Versionsverlauf gespeichert werden.",
         assetsInserted: "{{count}} Assets eingefügt",
         assetsInsertFailed: "Assets konnten nicht eingefügt werden",
         projectAssetsInserted: "{{count}} Projekt-Assets übernommen",

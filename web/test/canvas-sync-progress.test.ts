@@ -17,6 +17,7 @@ const paths: Record<string, string> = {
     "json-canonicalize": import.meta.resolve("json-canonicalize"),
     zustand: import.meta.resolve("zustand"),
     "@/services/api/resources": join(dir, "resources.ts"),
+    "@/services/generation-artifact-sink": fileURLToPath(new URL("services/generation-artifact-sink.ts", root)),
     "@/lib/workspace-routes": fileURLToPath(new URL("lib/workspace-routes.ts", root)),
     "@/lib/canvas/sync-recovery": fileURLToPath(new URL("lib/canvas/sync-recovery.ts", root)),
     "@/lib/canvas/canvas-sync-rebase": join(dir, "rebase.ts"),
@@ -98,6 +99,9 @@ export async function applyRemoteCanvasOperations(id, request) {
         } else if (operation.type === "create_node") {
             if (!project || project.nodes.some(node => node.id === operation.node.id)) conflict();
             project.nodes.push(structuredClone(operation.node));
+        } else if (operation.type === "create_connection") {
+            if (![operation.connection.fromNodeId, operation.connection.toNodeId].every(id => project.nodes.some(node => node.id === id))) conflict();
+            project.connections.push(structuredClone(operation.connection));
         } else if (operation.type === "set_field") {
             if (!equal(project[operation.field], operation.beforeValue)) conflict();
             project[operation.field] = operation.value;
@@ -131,7 +135,7 @@ export const assetForRemoteSync = asset => asset;
 export const getRemoteAssetsByIds = async ids => ({ assets: ids.map(id => fixture.remoteAssetsById.get(id)).filter(Boolean) });
 export const parseAssetRecordList = records => records;
 export const deleteRemoteAssets = unexpected, deleteRemoteCanvasProject = unexpected, getRemoteUserDataSnapshot = unexpected, listRemoteAssetsPage = unexpected;
-export const getImageBlob = unexpected, getMediaBlob = unexpected, rebaseAssetSnapshot = unexpected, canvasNodeToAsset = unexpected;
+export const getImageBlob = async key => fixture.missingBlobs?.has(key) ? null : unexpected(), getMediaBlob = getImageBlob, rebaseAssetSnapshot = unexpected, canvasNodeToAsset = unexpected;
 const defaultLeases = { reset() {}, session: () => "test-session", versions: () => ({}), proofs: async () => { if (fixture.proofError) throw fixture.proofError; return []; }, acknowledged() {}, invalidate() {}, async yield() {} };
 export let canvasEditLeases = defaultLeases;
 export const setLeaseClient = client => { canvasEditLeases = client ?? defaultLeases; };
@@ -436,6 +440,7 @@ beforeEach(async () => {
     fixture.errors.clear();
     fixture.remoteAssetsById.clear();
     fixture.assetReadErrors.clear();
+    fixture.missingBlobs = new Set();
     fixture.assetWriteErrors.clear();
     fixture.assetReads = [];
     fixture.assetWrites = [];
@@ -462,6 +467,160 @@ afterAll(() => {
 });
 
 describe("定向保存与旧 journal 的真实同步集成", () => {
+    test("关联视频素材时只保存当前视频，不能因另一张缺图报错或提交画布", async () => {
+        fixture.manualTimers = true;
+        const missing = { id: "lost", kind: "image", title: "缺图", data: { storageKey: "image:absent" }, metadata: { canvasId: "canvas" } };
+        const video = { id: "clip", kind: "video", title: "成片", data: { storageKey: "resource:clip" }, metadata: { canvasId: "canvas" } };
+        fixture.missingBlobs.add(missing.data.storageKey);
+        for (const asset of [missing, video]) fixture.assetReadErrors.set(asset.id, new ApiError("not found", { status: 404 }));
+        useAssetStore.setState({ assets: [missing, video] });
+        edit({ title: "未提交的画布" });
+        await sync.saveRemoteAssetsNow(video.id);
+        expect(fixture.assetReads).toEqual([video.id]);
+        expect(fixture.assetWrites.map((item: { id: string }) => item.id)).toEqual([video.id]);
+        expect(fixture.writes).toHaveLength(0);
+        await expect(sync.saveRemoteAssetsNow(missing.id)).rejects.toThrow("本地媒体不存在");
+        await expect(sync.saveRemoteAssetsNow("removed")).rejects.toThrow("素材不存在");
+    });
+
+    test("两张图片只有本地引用时先保存同一画布的视频任务，保留旧图及新图连线，补齐后只提交余下修改", async () => {
+        fixture.manualTimers = true;
+        const images = ["lost-1", "lost-2"].map((id) => ({ id, kind: "image", title: id, data: { storageKey: "image:" + id }, metadata: { canvasId: "canvas" } }));
+        for (const asset of images) {
+            fixture.missingBlobs.add(asset.data.storageKey);
+            fixture.assetReadErrors.set(asset.id, new ApiError("not found", { status: 404 }));
+        }
+        useAssetStore.setState({ assets: images });
+        const imageNodes = images.map((asset, i) => ({ ...live().nodes[0]!, id: i ? "new-image" : "image", title: asset.title, metadata: { assetId: asset.id, storageKey: asset.data.storageKey } }));
+        const videos = ["first", "second"].map((id) => ({ ...live().nodes[0]!, type: "video" as const, id, metadata: { taskId: "task-" + id } }));
+        const connections = [{ id: "link", fromNodeId: "new-image", toNodeId: videos[0]!.id }];
+        edit({ nodes: [...imageNodes, ...videos], connections });
+        fixture.timers.clear();
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.remote.nodes).toEqual([...base().nodes, ...videos]);
+        expect(fixture.remote.connections).toEqual([]);
+        expect(fixture.writes).toHaveLength(1);
+        expect(JSON.stringify(fixture.writes)).not.toContain("lost-");
+        expect(fixture.assetWrites).toHaveLength(0);
+        expect(journal()).toEqual([]);
+        expect(live().nodes).toEqual([...imageNodes, ...videos]);
+        expect(live().connections).toEqual(connections);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "pending", errorKind: "resources", cloudRevision: 8, pendingChanges: 1 });
+        expect(fixture.timers.size).toBe(0);
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.writes).toHaveLength(1);
+        expect(fixture.timers.size).toBe(0);
+        sync.resetRemoteUserDataSync();
+        await sync.initializeRemoteUserDataSession("sync-test-user");
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.writes).toHaveLength(1);
+        const ready = images.map((asset) => ({ ...asset, data: { storageKey: "resource:" + asset.id } }));
+        useAssetStore.setState({ assets: ready });
+        edit({ nodes: live().nodes.map((node) => (node.metadata?.assetId ? { ...node, metadata: { ...node.metadata, storageKey: "resource:" + node.metadata.assetId } } : node)) });
+        await sync.saveRemoteUserDataNow("canvas");
+        expect(fixture.assetWrites).toHaveLength(2);
+        expect(fixture.remote.connections).toEqual(connections);
+        expect(fixture.remote.nodes).toHaveLength(4);
+        expect(fixture.writes).toHaveLength(2);
+        expect(fixture.remote.nodes[0].metadata.assetId).toBe("lost-1");
+        expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "done", cloudRevision: 9, pendingChanges: 0 });
+    });
+
+    test("未登记素材的本地文件缺失时也不丢掉其他节点的修改，缺失本身不生成空请求", async () => {
+        fixture.manualTimers = true;
+        fixture.missingBlobs.add("image:absent");
+        const node = { ...live().nodes[0]!, metadata: { storageKey: "image:absent" } };
+        edit({ nodes: [node] });
+        fixture.timers.clear();
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.writes).toEqual([]);
+        expect(fixture.timers.size).toBe(0);
+        edit({ title: "Keep me" });
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(live().nodes).toEqual([node]);
+        expect(fixture.remote.title).toBe("Keep me");
+        expect(fixture.remote.nodes).toEqual(base().nodes);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas.message).toContain("Image");
+    });
+
+    test("云端旧节点本身只有失效的本地引用，找回新片时仍能保存且不覆盖旧节点", async () => {
+        fixture.manualTimers = true;
+        const storageKey = "generation-video:scope:missing";
+        fixture.missingBlobs.add(storageKey);
+        const broken = { ...live().nodes[0]!, type: "video" as const, id: "old", metadata: { storageKey, content: "blob:gone" } };
+        fixture.remote = { ...base(), nodes: [broken, ...base().nodes] };
+        edit({ nodes: structuredClone(fixture.remote.nodes) });
+        await reloadSession();
+        const recovered = { ...broken, id: "recovered", metadata: { storageKey: "resource:real", content: "/api/resources/real/file" } };
+        edit({ nodes: [...live().nodes, recovered] });
+        await sync.saveRemoteUserDataNow("canvas");
+        expect(fixture.remote.nodes).toEqual([broken, ...base().nodes, recovered]);
+        expect(fixture.writes[0].operations).toEqual([{ type: "create_node", node: recovered }]);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "done", pendingChanges: 0 });
+    });
+
+    test("缺图时在首批保存途中完成的视频也自动提交，不因缺图循环重试", async () => {
+        fixture.manualTimers = true;
+        fixture.missingBlobs.add("image:absent");
+        const missing = { ...live().nodes[0]!, metadata: { storageKey: "image:absent" } };
+        const video = { ...missing, type: "video" as const, id: "new-video", metadata: { taskId: "new-task" } };
+        edit({ nodes: [missing, video] });
+        fixture.timers.clear();
+        const completed = { ...video, metadata: { taskId: "new-task", storageKey: "resource:finished", content: "/api/resources/finished/file" } };
+        fixture.afterPostHook = () => {
+            fixture.afterPostHook = undefined;
+            edit({ nodes: [missing, completed] });
+        };
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.timers.size).toBe(1);
+        const [id, timer] = [...fixture.timers][0]!;
+        fixture.timers.delete(id);
+        const started = deferred();
+        fixture.postHook = () => started.resolve();
+        timer.callback();
+        await started.promise;
+        await sync.withRemoteUserDataSyncExclusive(async () => {});
+        expect(fixture.remote.nodes).toEqual([...base().nodes, completed]);
+        expect(fixture.writes).toHaveLength(2);
+        expect(fixture.timers.size).toBe(0);
+        expect(live().nodes).toContainEqual(missing);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "pending", errorKind: "resources" });
+    });
+
+    test.each([false, true])("移除草稿里的缺失节点后恢复云端确认状态，不把孤立素材标为已上传（登记素材：%s）", async (registered) => {
+        fixture.manualTimers = true;
+        const asset = { id: "missing", kind: "image", title: "lost", data: { storageKey: "image:absent" }, metadata: { canvasId: "canvas", nodeId: "lost" } };
+        const missing = { ...live().nodes[0]!, id: "lost", metadata: { storageKey: asset.data.storageKey, ...(registered ? { assetId: asset.id } : {}) } };
+        fixture.missingBlobs.add(asset.data.storageKey);
+        if (registered) {
+            fixture.assetReadErrors.set(asset.id, new ApiError("not found", { status: 404 }));
+            useAssetStore.setState({ assets: [asset] });
+        }
+        edit({ nodes: [...live().nodes, missing] });
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        edit({ nodes: base().nodes });
+        await sync.prepareCanvasForCloudAction("canvas");
+        expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "done", pendingChanges: 0, errorKind: undefined, cloudRevision: 7 });
+        expect(fixture.writes).toEqual([]);
+    });
+
+    test("可保存部分发生版本冲突时重新对齐，不能让缺图重新卡住视频或在重放后删除本地节点", async () => {
+        fixture.manualTimers = true;
+        fixture.missingBlobs.add("image:absent");
+        const missing = { ...live().nodes[0]!, id: "new-image", metadata: { storageKey: "image:absent" } };
+        const video = { ...live().nodes[0]!, type: "video" as const, id: "video", metadata: { taskId: "save-me" } };
+        edit({ nodes: [...live().nodes, missing, video] });
+        fixture.remote.title = "Edited elsewhere";
+        fixture.errors.set("canvas:1", new ApiError("conflict", { status: 409, reason: "canvas_field_conflict" }));
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.remote.nodes).toEqual([...base().nodes, video]);
+        expect(live().nodes).toEqual(expect.arrayContaining([missing, video]));
+        expect(live().title).toBe("Edited elsewhere");
+        expect(journal()).toEqual([]);
+        expect(fixture.writes).toHaveLength(2);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas.errorKind).toBe("resources");
+    });
+
     test("素材上传失败只暂停引用它的画布，其他画布仍保存完成", async () => {
         fixture.manualTimers = true;
         const asset = { id: "asset", kind: "text", title: "Asset", data: { content: "Original" }, metadata: {}, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
@@ -552,6 +711,57 @@ describe("定向保存与旧 journal 的真实同步集成", () => {
         expect(events).toEqual(["asset:asset", "canvas:asset", "asset:replacement-asset", "canvas:replacement-asset"]);
         expect(fixture.remote).toMatchObject({ title: "Edited canvas", nodes: [{ metadata: { assetId: replacement.id, storageKey: replacement.data.storageKey } }] });
         expect(useSyncProgressStore.getState().syncingProjects.canvas.phase).toBe("done");
+    });
+
+    test("旧请求回执丢失后新增素材上传失败，仍按原请求确认旧版本并保留后续草稿", async () => {
+        fixture.manualTimers = true;
+        edit({ title: "Confirmed title" });
+        fixture.afterPostHook = () => {
+            throw new ApiError("response lost", { status: 503, retryable: true });
+        };
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("response lost");
+        fixture.afterPostHook = undefined;
+        const original = journal()[0].request;
+        const asset = { id: "later", kind: "text", title: "Later asset", data: { content: "Later" } };
+        fixture.assetReadErrors.set(asset.id, new ApiError("not found", { status: 404 }));
+        fixture.assetWriteErrors.set(asset.id, new ApiError("upload unavailable", { status: 503, retryable: true }));
+        useAssetStore.setState({ assets: [asset] });
+        const node = live().nodes[0]!;
+        edit({ nodes: [{ ...node, metadata: { ...node.metadata, assetId: asset.id } }] });
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("upload unavailable");
+        expect(fixture.writes[1]).toEqual(original);
+        expect(journal()).toEqual([]);
+        expect(fixture.remote.revision).toBe(8);
+        expect(fixture.remote.nodes[0].metadata.assetId).toBe("asset");
+        expect(live().nodes[0]?.metadata?.assetId).toBe(asset.id);
+        expect(useSyncProgressStore.getState().syncingProjects.canvas.phase).toBe("pending");
+        fixture.assetWriteErrors.clear();
+        await sync.saveRemoteUserDataNow("canvas");
+        expect(fixture.remote.nodes[0].metadata.assetId).toBe(asset.id);
+        expect(fixture.remote.revision).toBe(9);
+    });
+
+    test("旧素材同 ID 的新本地文件缺失时，仍能确认已经送达的部分保存请求", async () => {
+        fixture.manualTimers = true;
+        const asset = { id: "asset", kind: "image", title: "changed", data: { storageKey: "image:absent" } };
+        fixture.assetReadErrors.set(asset.id, new ApiError("not found", { status: 404 }));
+        fixture.missingBlobs.add(asset.data.storageKey);
+        useAssetStore.setState({ assets: [asset] });
+        const missing = { ...live().nodes[0]!, metadata: { assetId: asset.id, storageKey: asset.data.storageKey } };
+        const video = { ...live().nodes[0]!, type: "video" as const, id: "saved-video", metadata: { taskId: "saved-task" } };
+        edit({ nodes: [missing, video] });
+        fixture.afterPostHook = () => {
+            throw new ApiError("response lost", { status: 503, retryable: true });
+        };
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("response lost");
+        fixture.afterPostHook = undefined;
+        const original = journal()[0].request;
+        await expect(sync.saveRemoteUserDataNow("canvas")).rejects.toThrow("本地媒体不存在");
+        expect(fixture.writes[1]).toEqual(original);
+        expect(journal()).toEqual([]);
+        expect(fixture.remote.nodes).toEqual([...base().nodes, video]);
+        expect(live().nodes).toEqual(expect.arrayContaining([missing, video]));
+        expect(useSyncProgressStore.getState().syncingProjects.canvas).toMatchObject({ phase: "pending", errorKind: "resources", cloudRevision: 8 });
     });
 
     test("素材版本冲突自动备份并采用云端素材，不再永久阻止画布保存", async () => {

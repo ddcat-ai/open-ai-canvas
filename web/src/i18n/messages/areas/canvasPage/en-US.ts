@@ -280,6 +280,8 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         syncing: "Syncing canvas",
         synced: "Synced",
         notSynced: "Not synced yet",
+        unsaved: "Unsaved changes",
+        delayed: "Saving is taking longer than usual. Keep local data until saving is confirmed.",
     },
     selectionToolbar: {
         ariaLabel: "Multi-select layout tools",
@@ -510,6 +512,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         sameTypeRequired: "Choose a media file of the same type as this node",
         assetMissing: "Asset not found",
         mediaReplaced: "Media replaced. You can undo this",
+        missingLocalVersion: "Some old files are missing on this device and could not be kept in the version history.",
         assetsInserted: "Inserted {{count}} assets",
         assetsInsertFailed: "Failed to insert assets",
         projectAssetsInserted: "Imported {{count}} project assets",

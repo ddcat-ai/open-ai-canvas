@@ -27,9 +27,13 @@ function rebaseValue(before: unknown, remote: unknown, local: unknown, verified:
         const base = new Map((Array.isArray(before) ? before : []).map((item) => [item.id, item]));
         const current = new Map(remote.map((item) => [item.id, item]));
         const edited = new Map(local.map((item) => [item.id, item]));
-        const baseOrder = [...base.keys()].filter((id) => edited.has(id));
+        const baseIds = [...base.keys()];
+        const baseOrder = baseIds.filter((id) => edited.has(id));
         const localOrder = local.map((item) => item.id).filter((id) => base.has(id));
-        const order = verified && !equal(baseOrder, localOrder) ? [...edited.keys(), ...current.keys()] : [...current.keys(), ...edited.keys()];
+        // 部分保存后，留在草稿里的节点仍在原位置。挪到末尾会改变图层顺序并触发多余的自动保存。
+        const remoteOrder = [...current.keys()];
+        const preferLocalOrder = verified && (!equal(baseOrder, localOrder) || equal(baseIds, remoteOrder));
+        const order = preferLocalOrder ? [...edited.keys(), ...remoteOrder] : [...remoteOrder, ...edited.keys()];
         return [...new Set(order)].flatMap((id) => {
             const old = base.get(id);
             const incoming = current.get(id);
@@ -45,7 +49,7 @@ function rebaseValue(before: unknown, remote: unknown, local: unknown, verified:
 }
 
 export function rebaseCanvasLocalEdits(baseline: CanvasProject | undefined, remote: CanvasProject, local: CanvasProject): CanvasProject {
-    const merged = { ...rebaseValue(baseline, remote, local, Boolean(baseline)) as CanvasProject };
+    const merged = { ...(rebaseValue(baseline, remote, local, Boolean(baseline)) as CanvasProject) };
     const oldNodes = new Map(baseline?.nodes.map((node) => [node.id, node]));
     const remoteNodes = new Map(remote.nodes.map((node) => [node.id, node]));
     const localNodes = new Map(local.nodes.map((node) => [node.id, node]));
@@ -55,7 +59,7 @@ export function rebaseCanvasLocalEdits(baseline: CanvasProject | undefined, remo
         if (!incoming) return node;
         const edited = localNodes.get(node.id);
         if (baseline && edited) {
-            const text = (before: unknown, other: unknown, current: unknown) => typeof other === "string" && typeof current === "string" && (before === undefined || typeof before === "string") ? mergeCanvasText(before || "", other, current) : current;
+            const text = (before: unknown, other: unknown, current: unknown) => (typeof other === "string" && typeof current === "string" && (before === undefined || typeof before === "string") ? mergeCanvasText(before || "", other, current) : current);
             const metadata = { ...node.metadata };
             for (const field of ["prompt", "composerContent", ...(["text", "script", "markdown"].includes(node.type) ? ["content"] : [])] as const) {
                 const key = field as "prompt" | "composerContent" | "content";
@@ -89,5 +93,13 @@ export function rebaseCanvasLocalEdits(baseline: CanvasProject | undefined, remo
         return { ...node, metadata };
     });
     const ids = new Set(merged.nodes.map((node) => node.id));
-    return { ...merged, id: remote.id, revision: remote.revision, updatedAt: remote.updatedAt, remoteContentHash: remote.remoteContentHash, viewport: local.viewport, connections: merged.connections.filter((connection) => ids.has(connection.fromNodeId) && ids.has(connection.toNodeId)) };
+    return {
+        ...merged,
+        id: remote.id,
+        revision: remote.revision,
+        updatedAt: remote.updatedAt,
+        remoteContentHash: remote.remoteContentHash,
+        viewport: local.viewport,
+        connections: merged.connections.filter((connection) => ids.has(connection.fromNodeId) && ids.has(connection.toNodeId)),
+    };
 }

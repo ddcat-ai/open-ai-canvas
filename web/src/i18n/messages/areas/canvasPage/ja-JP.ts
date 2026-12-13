@@ -280,6 +280,8 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         syncing: "キャンバスを同期中",
         synced: "同期済み",
         notSynced: "未同期",
+        unsaved: "未保存の変更",
+        delayed: "保存の確認に時間がかかっています。ローカルデータを消去しないでください。",
     },
     selectionToolbar: {
         ariaLabel: "複数選択ノードのレイアウトツール",
@@ -510,6 +512,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         sameTypeRequired: "このノードと同じ種類のメディアファイルを選択してください",
         assetMissing: "素材が見つかりません",
         mediaReplaced: "メディアを置き換えました。元に戻せます",
+        missingLocalVersion: "この端末に一部の古いファイルが見つからないため、バージョン履歴に残せませんでした。",
         assetsInserted: "{{count}} 件の素材を挿入しました",
         assetsInsertFailed: "素材の挿入に失敗しました",
         projectAssetsInserted: "{{count}} 件のプロジェクト素材を取り込みました",

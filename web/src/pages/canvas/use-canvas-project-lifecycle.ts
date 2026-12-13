@@ -520,7 +520,12 @@ export function useCanvasProjectLifecycle({
                 }
                 return true;
             } catch (error) {
-                console.warn("画布等待后台同步", error);
+                const progress = useSyncProgressStore.getState().syncingProjects[projectId];
+                if (progress?.errorKind === "resources" && progress.message) {
+                    message.warning({ key: `canvas-save:${projectId}`, content: progress.message, duration: 6 });
+                } else {
+                    console.warn("画布等待后台同步", error);
+                }
                 return false;
             }
         },

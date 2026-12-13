@@ -1,8 +1,47 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { ensureRemoteResourceReferences, restoreRemoteTextNodeContents } from "@/services/user-data-sync-media";
+import * as resources from "@/services/api/resources";
+import * as files from "@/services/file-storage";
+import { generationArtifactStorageKey } from "@/services/generation-artifact-sink";
+import { collectLocalMediaKeys, ensureRemoteResourceReferences, MissingLocalMediaError, restoreRemoteTextNodeContents } from "@/services/user-data-sync-media";
 
 describe("画布资源引用同步", () => {
+    test("没有资源 ID 的生成视频上传一次，素材、节点和历史版本不写入本机临时地址", async () => {
+        const storageKey = generationArtifactStorageKey("materialize:clip:0", "video", "alice");
+        const blob = new Blob(["clip"], { type: "video/mp4" });
+        const read = spyOn(files, "getMediaBlob").mockResolvedValue(blob);
+        const upload = spyOn(resources, "uploadResourceFile").mockResolvedValue({ id: "saved-clip" } as resources.RemoteResource);
+        try {
+            const metadata = { storageKey, content: "blob:local-video" };
+            const source = { data: { storageKey, url: metadata.content }, metadata, mediaVersions: [{ media: metadata }] };
+            expect(collectLocalMediaKeys(source)).toEqual([storageKey]);
+            const saved = await ensureRemoteResourceReferences(source);
+            expect(read).toHaveBeenCalledWith(storageKey);
+            expect(upload).toHaveBeenCalledTimes(1);
+            expect(upload).toHaveBeenCalledWith(blob, "video", expect.objectContaining({ idempotencyKey: storageKey }));
+            expect(saved.data).toEqual({ storageKey: "resource:saved-clip", url: "/api/resources/saved-clip/file" });
+            expect(saved.metadata).toEqual({ storageKey: "resource:saved-clip", content: "/api/resources/saved-clip/file" });
+            expect(saved.mediaVersions[0]?.media).toEqual(saved.metadata);
+            expect(metadata.storageKey).toBe(storageKey);
+        } finally {
+            read.mockRestore();
+            upload.mockRestore();
+        }
+    });
+
+    test("生成缓存里只有旧错误页时，不能当视频上传或确认已保存", async () => {
+        const storageKey = generationArtifactStorageKey("materialize:bad:0", "video", "alice");
+        const read = spyOn(files, "getMediaBlob").mockResolvedValue(new Blob(["<html>"], { type: "text/html" }));
+        const upload = spyOn(resources, "uploadResourceFile").mockRejectedValue(new Error("不能上传网页"));
+        try {
+            await expect(ensureRemoteResourceReferences({ storageKey, content: "blob:invalid" })).rejects.toBeInstanceOf(MissingLocalMediaError);
+            expect(upload).not.toHaveBeenCalled();
+        } finally {
+            read.mockRestore();
+            upload.mockRestore();
+        }
+    });
+
     test("文本节点保留正文，只同步资源定位键", async () => {
         const node = {
             type: "text",
