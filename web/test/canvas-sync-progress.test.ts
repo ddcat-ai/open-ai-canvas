@@ -645,6 +645,56 @@ describe("定向保存与旧 journal 的真实同步集成", () => {
         expect(live().title).toBe("New account edit");
     });
 
+    test("视频首次绑定、换任务及成片落库立刻排入保存，普通编辑不推迟它也不单独加速", async () => {
+        fixture.manualTimers = true;
+        const delay = () => [...fixture.timers.values()].map((timer) => timer.delay);
+        const submit = async () => {
+            expect(delay()).toEqual([0]);
+            const [id, timer] = [...fixture.timers][0]!;
+            fixture.timers.delete(id);
+            const posted = deferred();
+            fixture.postHook = () => posted.resolve();
+            timer.callback();
+            await posted.promise;
+            await sync.withRemoteUserDataSyncExclusive(async () => {});
+        };
+        edit({ title: "edited" });
+        expect(delay()).toEqual([1200]);
+        const video = { ...live().nodes[0]!, type: "video" as const, id: "video", metadata: { taskId: "old" } };
+        edit({ nodes: [...live().nodes, video] });
+        edit({ title: "one more edit" });
+        await submit();
+        expect(fixture.remote.nodes[1].metadata.taskId).toBe("old");
+        edit({ nodes: [live().nodes[0]!, { ...video, metadata: { taskId: "new" } }] });
+        await submit();
+        expect(fixture.remote.nodes[1].metadata.taskId).toBe("new");
+        edit({ nodes: [live().nodes[0]!, { ...video, metadata: { taskId: "new", storageKey: "resource:finished" } }] });
+        await submit();
+        expect(fixture.remote.nodes[1].metadata.storageKey).toBe("resource:finished");
+        edit({ nodes: [live().nodes[0]!, { ...live().nodes[1]!, title: "finished" }] });
+        expect(delay()).toEqual([1200]);
+    });
+
+    test("同批两条视频完成时，首条的保存回执不会把第二条的成片退回加载中", async () => {
+        fixture.manualTimers = true;
+        const timestamp = "2026-01-01T00:00:01Z";
+        const first: CanvasProject["nodes"][number] = { ...live().nodes[0]!, type: "video", id: "first", metadata: { taskId: "first-task", status: "success", storageKey: "resource:first" } };
+        const second: CanvasProject["nodes"][number] = { ...first, id: "second", metadata: { taskId: "second-task", status: "loading", taskStatus: "succeeded", taskUpdatedAt: timestamp } };
+        edit({ nodes: [...base().nodes, first, second] });
+        const completed: CanvasProject["nodes"][number] = {
+            ...second,
+            metadata: { taskId: "second-task", status: "success", taskStatus: "succeeded", assetId: "second-asset", storageKey: "resource:second", content: "/api/resources/second/file" },
+        };
+        fixture.afterPostHook = () => {
+            fixture.afterPostHook = undefined;
+            edit({ nodes: [...base().nodes, first, completed] });
+        };
+        await sync.saveRemoteUserDataNow("canvas");
+        expect(live().nodes[2]).toMatchObject(completed);
+        expect(fixture.remote.nodes[2]).toMatchObject(completed);
+        expect(fixture.writes).toHaveLength(2);
+    });
+
     test("同一画布重复保存只提交一个事务，不重复堆积请求", async () => {
         fixture.manualTimers = true;
         edit({ title: "Single flight" });
