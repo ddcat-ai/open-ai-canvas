@@ -30,8 +30,10 @@ import type { CloudAgentChatAttachment } from "./canvas-cloud-agent-attachments"
 import { useAssetStore } from "@/stores/use-asset-store";
 import { saveAs } from "file-saver";
 import { buildAgentDebugExport } from "@/lib/canvas/agent-debug-export";
-import { agentPlanVisible, latestAgentPlanItems, latestAgentPlanTerminal, pendingAgentQuestion } from "@/lib/canvas/cloud-agent-plan";
+import { agentQuestionMode, agentPlanVisible, dismissAgentQuestion, latestAgentPlanItems, latestAgentPlanTerminal, pendingAgentQuestion } from "@/lib/canvas/cloud-agent-plan";
 import { latestAgentMediaBatch } from "@/lib/canvas/cloud-agent-media-batch";
+import { buildAgentMediaResults, sameAgentMediaResults, type AgentMediaResult } from "@/lib/canvas/cloud-agent-media-results";
+import { AgentChoiceQuestionCard } from "./canvas-agent-choice-question-card";
 import { AgentMediaBatchBar } from "./canvas-cloud-agent-media-batch-bar";
 import { emptyAgentContextUsage, presentAgentContextUsage, reduceAgentContextUsage, type AgentContextUsage } from "@/lib/canvas/agent-context-usage";
 import { nanoid } from "nanoid";
@@ -235,6 +237,7 @@ const EMPTY_IDS: string[] = [];
 const CONVERSATION_AUTOSAVE_DELAY_MS = 600;
 const CONVERSATION_AUTOSAVE_MAX_WAIT_MS = 3000;
 const EMPTY_REFERENCES: CanvasResourceReference[] = [];
+const EMPTY_MEDIA_RESULTS: readonly AgentMediaResult[] = [];
 const agentSkillLookupPattern = /@(?!\[)|@\[skill:|(?:^|\s)[/、]/u;
 
 /**
@@ -389,6 +392,14 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const mediaBatch = useMemo(() => latestAgentMediaBatch(messages), [messages]);
     const [dismissedMediaBatchId, setDismissedMediaBatchId] = useState<string | null>(null);
     const pendingQuestion = useMemo(() => pendingAgentQuestion(messages), [messages]);
+    // 结果卡只订阅批次条目对应的节点内容：画布上其他节点的拖动、编辑不会让面板重渲染。
+    const mediaResultsRef = useRef<readonly AgentMediaResult[]>(EMPTY_MEDIA_RESULTS);
+    const mediaResults = useGlobalAgentStore((state) => {
+        const next = buildAgentMediaResults(messages, state.canvas?.canvasNodes);
+        if (sameAgentMediaResults(mediaResultsRef.current, next)) return mediaResultsRef.current;
+        mediaResultsRef.current = next;
+        return next;
+    });
     const [scenePresets, setScenePresets] = useState<SkillPreset[]>([]);
     const [presetApplyingId, setPresetApplyingId] = useState("");
     const presetApplyingRef = useRef<string | null>(null);
@@ -541,6 +552,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const installedSkills = useMemo(() => (canUseSkills ? skills.filter((skill) => skill.isAdded) : []), [skills, canUseSkills]);
     // 消息和输入框共用的引用表：每次渲染都新建会让全部消息重新解析 Markdown。
     const conversationReferences = useMemo(() => [...references.filter((reference) => canUseSkills || reference.kind !== "skill"), ...buildSkillMentionReferences(installedSkills)], [references, installedSkills, canUseSkills]);
+    // 提问卡和问卷条共用的禁用条件：别处有 Agent 在跑、审批提交中或连接不可用时都不能作答。
+    const questionDisabled = otherAgentRunning || approvalSubmitting || connectionStatus !== "connected";
     const installedSkillIds = useMemo(() => new Set(installedSkills.map((skill) => skill.skillId)), [installedSkills]);
 
     const [createdSkills, setCreatedSkills] = useState<Skill[]>([]);
@@ -3017,6 +3030,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         key={activeConversationId}
                                         theme={theme}
                                         messages={messages}
+                                        mediaResults={mediaResults}
                                         nodeCount={canvasId ? nodeCount : null}
                                         dramaPageLabel={pageContext?.kind === "drama" ? pageLabel : undefined}
                                         workspacePageLabel={pageContext?.kind === "workspace" ? pageLabel : undefined}
@@ -3085,13 +3099,17 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         <AgentMediaBatchBar batch={mediaBatch} theme={theme} onFocusNode={onFocusNode} onDismiss={() => setDismissedMediaBatchId(mediaBatch.batchId)} />
                                     ) : null}
                                     {pendingQuestion ? (
-                                        <AgentQuestionBar
-                                            question={pendingQuestion}
-                                            theme={theme}
-                                            disabled={otherAgentRunning || approvalSubmitting || connectionStatus !== "connected"}
-                                            onAnswer={(label) => void submit(label)}
-                                            onRecordDecision={insertAgentMarkdown ? (record) => insertAgentMarkdown(record.markdown, record.title) : undefined}
-                                        />
+                                        agentQuestionMode(pendingQuestion) === "form" ? (
+                                            <AgentQuestionBar
+                                                question={pendingQuestion}
+                                                theme={theme}
+                                                disabled={questionDisabled}
+                                                onAnswer={(label) => void submit(label)}
+                                                onRecordDecision={insertAgentMarkdown ? (record) => insertAgentMarkdown(record.markdown, record.title) : undefined}
+                                            />
+                                        ) : (
+                                            <AgentChoiceQuestionCard question={pendingQuestion} theme={theme} disabled={questionDisabled} onAnswer={(label) => void submit(label)} onIgnore={() => setMessages((current) => dismissAgentQuestion(current))} />
+                                        )
                                     ) : null}
                                     {historyHydrated && !pendingHydrated ? (
                                         <div className="flex items-center gap-2 px-5 py-2 text-xs" role="status">

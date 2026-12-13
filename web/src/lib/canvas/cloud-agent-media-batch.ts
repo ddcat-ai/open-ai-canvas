@@ -86,3 +86,20 @@ export function agentMediaBatchCounts(batch: CloudAgentMediaBatchProgress) {
 export function agentMediaBatchPhaseLabel(phase: CloudAgentMediaBatchPhase) {
     return ({ approval: "等待批准", canary: "试跑中", canary_done: "试跑完成，等待放行", running: "执行中", done: "已结束" } as const)[phase];
 }
+
+/** 已经生成成功的条目：结果卡只展示这些，失败和排队中的仍由批次进度条负责。 */
+export function agentMediaBatchResults(batch: CloudAgentMediaBatchProgress): CloudAgentMediaBatchItem[] {
+    return batch.items.filter((item) => item.status === "succeeded");
+}
+
+/** 消息上未知的批次进度：至少有一条成功结果时才值得在时间线里出结果卡。 */
+export function agentMediaBatchWithResults(value: unknown): CloudAgentMediaBatchProgress | null {
+    const batch = record(value) as Partial<CloudAgentMediaBatchProgress>;
+    return typeof batch.batchId === "string" && Array.isArray(batch.items) && batch.items.some((item) => record(item).status === "succeeded") ? (batch as CloudAgentMediaBatchProgress) : null;
+}
+
+const MODE_LABEL: Record<string, string> = { image: "图片", video: "视频", audio: "音频" };
+
+export function agentMediaBatchResultTitle(batch: CloudAgentMediaBatchProgress): string {
+    return `${MODE_LABEL[batch.mode] || "媒体"}已生成 ×${agentMediaBatchResults(batch).length}`;
+}

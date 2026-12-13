@@ -48,6 +48,18 @@ describe("Agent operation feed", () => {
         expect(isAgentCarrierRecord(answered)).toBe(false);
     });
 
+    it("turns a batch with finished items into a media segment in place and keeps it out of the folded group", () => {
+        type MediaRow = Row & { mediaBatch?: unknown };
+        const step = (id: string): MediaRow => ({ id, role: "tool", title: "model_list", text: "已获取可用模型", detail: { eventType: "tool_completed" } });
+        const batch = (status: string): MediaRow => ({ id: "media-batch-run1-b1", role: "tool", text: "", mediaBatch: { batchId: "b1", mode: "video", phase: "running", total: 2, items: [{ index: 0, nodeId: "n1", status }] } });
+        const queued = [step("t1"), batch("submitted"), step("t2")];
+        expect(kinds(queued)).toEqual(["activity"]);
+        const segments = buildAgentFeedSegments([step("t1"), batch("succeeded"), step("t2"), step("t3")]);
+        expect(segments.map((segment) => segment.kind)).toEqual(["activity", "media", "activity"]);
+        expect(segments[1]).toMatchObject({ kind: "media", key: "media-batch-run1-b1" });
+        expect(idsOf(segments[2])).toEqual(["t2", "t3"]);
+    });
+
     it("reports the latest step, including an in-flight and a failed one", () => {
         expect(agentOperationLabel(step("t1", "canvas_get_state", "工具执行成功"))).toBe("已读取画布清单（未查看画面）");
         expect(agentOperationLabel(step("t2", "canvas_apply_ops", "", {}))).toBe("准备更新画布内容");

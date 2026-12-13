@@ -267,6 +267,10 @@
                 "label": {
                   "description": "选项文字",
                   "type": "string"
+                },
+                "recommended": {
+                  "description": "推荐项，界面会预选",
+                  "type": "boolean"
                 }
               },
               "required": [

@@ -276,7 +276,13 @@ export function applyAgentEvent(
     }
     if (event.type === "user_question") {
         const options = Array.isArray(payload.options)
-            ? (payload.options as Array<{ label?: unknown; detail?: unknown }>).map((option) => ({ label: String(option?.label || "").trim(), detail: option?.detail === undefined ? undefined : String(option.detail) })).filter((option) => option.label)
+            ? (payload.options as Array<{ label?: unknown; detail?: unknown; recommended?: unknown }>)
+                  .map((option) => ({
+                      label: String(option?.label || "").trim(),
+                      detail: option?.detail === undefined ? undefined : String(option.detail),
+                      recommended: option?.recommended === true,
+                  }))
+                  .filter((option) => option.label)
             : [];
         const fields = Array.isArray(payload.fields)
             ? (payload.fields as Array<Record<string, unknown>>)

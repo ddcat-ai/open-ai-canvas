@@ -27,6 +27,8 @@ import { Button, Input, Popover } from "antd";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import type { AgentContextPhase, AgentContextUsageView } from "@/lib/canvas/agent-context-usage";
 import { AgentActivityFeed, AgentChatMessage, AgentWorkingMessage, type CloudAgentChatMessage } from "./canvas-cloud-agent-chat-ui";
+import { AgentMediaResultCard } from "./canvas-agent-media-result-card";
+import type { AgentMediaResult } from "@/lib/canvas/cloud-agent-media-results";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { AgentCanvasUndoState, AgentCanvasUndoTarget } from "@/lib/canvas/agent-canvas-undo";
@@ -569,9 +571,12 @@ function agentReplyOptionsTarget(messages: readonly CloudAgentChatMessage[]): { 
     return null;
 }
 
+const EMPTY_MEDIA_RESULTS: readonly AgentMediaResult[] = [];
+
 export function AgentConversation({
     theme,
     messages,
+    mediaResults = EMPTY_MEDIA_RESULTS,
     references,
     busy,
     activity = "running",
@@ -601,6 +606,8 @@ export function AgentConversation({
 }: {
     theme: CanvasTheme;
     messages: CloudAgentChatMessage[];
+    /** 批次里已成功的条目；时间线在批次消息的位置出结果卡，封面和比例取自画布节点。 */
+    mediaResults?: readonly AgentMediaResult[];
     references: CanvasResourceReference[];
     busy: boolean;
     activity?: "submitting" | "queued" | "running" | "stopping";
@@ -725,19 +732,26 @@ export function AgentConversation({
                     ) : null}
                     {segments.slice(startIndex).map((segment, offset) => {
                         const index = startIndex + offset;
-                        return segment.kind === "activity" ? (
-                            <AgentActivityFeed
-                                key={segment.key}
-                                items={segment.items}
-                                onInspect={pauseFollow}
-                                theme={theme}
-                                references={linkReferences}
-                                onFocusNode={onFocusNode}
-                                onUndo={onUndo ? stableUndo : undefined}
-                                undoStates={undoStates}
-                                live={liveActivity && index === segments.length - 1}
-                            />
-                        ) : (
+                        if (segment.kind === "activity") {
+                            return (
+                                <AgentActivityFeed
+                                    key={segment.key}
+                                    items={segment.items}
+                                    onInspect={pauseFollow}
+                                    theme={theme}
+                                    references={linkReferences}
+                                    onFocusNode={onFocusNode}
+                                    onUndo={onUndo ? stableUndo : undefined}
+                                    undoStates={undoStates}
+                                    live={liveActivity && index === segments.length - 1}
+                                />
+                            );
+                        }
+                        if (segment.kind === "media") {
+                            const result = mediaResults.find((item) => item.id === segment.item.id);
+                            return result ? <AgentMediaResultCard key={segment.key} result={result} onFocusNode={onFocusNode} /> : null;
+                        }
+                        return (
                             <AgentChatMessage
                                 key={segment.key}
                                 item={segment.item}

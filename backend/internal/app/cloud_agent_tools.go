@@ -156,7 +156,7 @@ func cloudAgentAllToolSchemas() []map[string]any {
 			"questionId": str("可选的稳定问题标识"),
 			"options": map[string]any{"type": "array", "minItems": 2, "maxItems": 6, "items": map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"label": str("选项文字"), "detail": str("可选：一句补充说明")},
+				"properties": map[string]any{"label": str("选项文字"), "detail": str("可选：一句补充说明"), "recommended": map[string]any{"type": "boolean", "description": "推荐项，界面会预选"}},
 				"required":   []string{"label"}, "additionalProperties": false,
 			}},
 			"fields": map[string]any{"type": "array", "minItems": 1, "maxItems": cloudAgentAskUserMaxFields, "description": "多个相关创作参数组成的动态表单；与 options 二选一", "items": map[string]any{

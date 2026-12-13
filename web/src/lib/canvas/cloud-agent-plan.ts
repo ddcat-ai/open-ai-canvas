@@ -1,4 +1,4 @@
-import type { CloudAgentPlanItem, CloudAgentUserQuestion } from "@/components/canvas/canvas-cloud-agent-chat-ui";
+import type { CloudAgentChatMessage, CloudAgentPlanItem, CloudAgentUserQuestion } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 
 type PlanCarrier = { planItems?: CloudAgentPlanItem[]; planTerminal?: boolean };
 
@@ -46,6 +46,11 @@ type QuestionCarrier = { role: string; question?: CloudAgentUserQuestion };
  * 这个选择器决定「现在该不该把选项面板亮给用户」。
  */
 export function pendingAgentQuestion(messages: readonly QuestionCarrier[]): CloudAgentUserQuestion | undefined {
+    const index = pendingQuestionIndex(messages);
+    return index < 0 ? undefined : messages[index].question;
+}
+
+function pendingQuestionIndex(messages: readonly QuestionCarrier[]): number {
     let index = -1;
     for (let cursor = messages.length - 1; cursor >= 0; cursor -= 1) {
         if (messages[cursor].question) {
@@ -53,10 +58,35 @@ export function pendingAgentQuestion(messages: readonly QuestionCarrier[]): Clou
             break;
         }
     }
-    if (index < 0) return undefined;
+    if (index < 0) return -1;
     // 之后只要出现过用户发言，就说明这道题已经答过了。
     for (let cursor = index + 1; cursor < messages.length; cursor += 1) {
-        if (messages[cursor].role === "user") return undefined;
+        if (messages[cursor].role === "user") return -1;
     }
-    return messages[index].question;
+    return index;
+}
+
+/** ask_user 的两种形态：多个相关参数的问卷，或一道单选题。没有标记的旧记录按有没有字段判断。 */
+export function agentQuestionMode(question: CloudAgentUserQuestion): "form" | "choice" {
+    return question.kind || (question.fields?.length ? "form" : "choice");
+}
+
+/** 单选提问卡预选哪一项：模型标了 recommended 的第一项，都没标时是第一项。 */
+export function agentChoiceDefaultIndex(options: readonly { recommended?: boolean }[]): number {
+    const recommended = options.findIndex((option) => option.recommended === true);
+    return recommended >= 0 ? recommended : 0;
+}
+
+/**
+ * 「忽略」待回答的提问：把它改写成一行系统记录，不再等待回答，也不向 Agent 发送任何内容。
+ * 只改本机的消息；换设备打开同一会话时，服务端重放的提问仍会出现。
+ */
+export function dismissAgentQuestion(messages: CloudAgentChatMessage[]): CloudAgentChatMessage[] {
+    const index = pendingQuestionIndex(messages);
+    if (index < 0) return messages;
+    return messages.map((message, cursor) => {
+        if (cursor !== index) return message;
+        const { question: dismissed, ...record } = message;
+        return { ...record, role: "system" as const, text: `已忽略提问：${dismissed?.question || ""}` };
+    });
 }

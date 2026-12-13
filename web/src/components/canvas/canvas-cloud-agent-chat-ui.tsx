@@ -51,7 +51,13 @@ type CloudAgentOperationImpact = {
     warning?: string;
 };
 export type CloudAgentPlanItem = { id: string; title: string; status: "pending" | "doing" | "done" };
-export type CloudAgentFormOption = { id?: string; label: string; detail?: string; recommended?: boolean };
+export type CloudAgentQuestionOption = {
+    label: string;
+    detail?: string;
+    /** 模型标记的推荐项：单选提问卡预选它，没标时预选第一项。 */
+    recommended?: boolean;
+};
+export type CloudAgentFormOption = CloudAgentQuestionOption & { id?: string };
 export type CloudAgentFormField = {
     id: string;
     title: string;
@@ -66,7 +72,7 @@ export type CloudAgentFormField = {
 };
 export type CloudAgentUserQuestion = {
     question: string;
-    options: Array<{ label: string; detail?: string }>;
+    options: CloudAgentQuestionOption[];
     fields?: CloudAgentFormField[];
     kind?: "choice" | "form";
     questionId?: string;
@@ -107,8 +113,9 @@ export type CloudAgentChatMessage = {
     planItems?: CloudAgentPlanItem[];
     /** 运行已进入终态，但计划项仍未全部完成；用于历史恢复时停止显示 loading。 */
     planTerminal?: boolean;
-    /** 批量生成进度（media_batch_progress 合并结果），由输入区上方的批次进度条渲染。 */
+    /** 批量生成进度（media_batch_progress 合并结果）：进度条在输入区上方，已有成功条目时时间线里另出结果卡。 */
     mediaBatch?: CloudAgentMediaBatchProgress;
+    /** ask_user 的提问：单选由提问卡、问卷由 AgentQuestionBar 渲染，都在输入区上方。 */
     question?: CloudAgentUserQuestion;
     formAnswer?: CloudAgentFormAnswer;
     /** 上下文压缩状态；数值只展示 Pi SDK 实际提供的估计值。 */
@@ -1232,6 +1239,7 @@ export function agentDecisionRecord(question: CloudAgentUserQuestion, displayAns
     return { title: `决策确认单 · ${title}`, markdown: lines.join("\n") };
 }
 
+/** ask_user 的问卷形态：多个相关参数组成的紧凑表单；单选题由 AgentChoiceQuestionCard 渲染。 */
 export function AgentQuestionBar({
     question,
     theme,
@@ -1254,7 +1262,6 @@ export function AgentQuestionBar({
         if (!sections.length) return fields;
         return [...fields.filter((field) => !field.section), ...sections.flatMap((section) => fields.filter((field) => field.section === section))];
     }, [fields]);
-    const isForm = question.kind === "form" || fields.length > 0;
     const fieldDefaultValue = (field: CloudAgentFormField): string | string[] => {
         if (field.defaultValue !== undefined) {
             if (field.type === "multi_select") return Array.isArray(field.defaultValue) ? field.defaultValue : [field.defaultValue];
@@ -1288,7 +1295,7 @@ export function AgentQuestionBar({
         observer.observe(el);
         if (fieldsContentRef.current) observer.observe(fieldsContentRef.current);
         return () => observer.disconnect();
-    }, [question.questionId, isForm, updateScrollEdges]);
+    }, [question.questionId, updateScrollEdges]);
 
     useEffect(() => {
         setValues(Object.fromEntries(fields.map((field) => [field.id, fieldDefaultValue(field)])));
@@ -1363,8 +1370,8 @@ export function AgentQuestionBar({
                 <HelpCircle className="mt-[1px] size-3.5 shrink-0" style={{ color: theme.accent.primary }} />
                 <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 text-[var(--fs-label)] opacity-55">
-                        <span>{question.round && question.maxRounds ? `确认 ${question.round}/${question.maxRounds}` : isForm ? "需求确认" : "需要确认"}</span>
-                        {scrollable ? <span>{scrollEdges.below ? "下方还有更多选项" : "已到表单底部"}</span> : null}
+                        <span>{question.round && question.maxRounds ? `确认 ${question.round}/${question.maxRounds}` : "需求确认"}</span>
+                        {scrollable ? <span>{scrollEdges.below ? "下方还有更多字段" : "已到表单底部"}</span> : null}
                     </div>
                     <div className="text-xs font-semibold leading-5 wrap-anywhere">{question.question}</div>
                 </div>
@@ -1373,185 +1380,149 @@ export function AgentQuestionBar({
                         <button type="button" aria-label="向上查看表单" disabled={!scrollEdges.above} onClick={() => fieldsScrollRef.current?.scrollBy({ top: -Math.max(80, fieldsScrollRef.current.clientHeight * 0.8) })}>
                             <ChevronUp className="size-3.5" />
                         </button>
-                        <button type="button" aria-label="向下查看更多选项" disabled={!scrollEdges.below} onClick={() => fieldsScrollRef.current?.scrollBy({ top: Math.max(80, fieldsScrollRef.current.clientHeight * 0.8) })}>
+                        <button type="button" aria-label="向下查看表单" disabled={!scrollEdges.below} onClick={() => fieldsScrollRef.current?.scrollBy({ top: Math.max(80, fieldsScrollRef.current.clientHeight * 0.8) })}>
                             <ChevronDown className="size-3.5" />
                         </button>
                     </div>
                 ) : null}
             </div>
-            <div ref={fieldsScrollRef} className="agent-question-scroll" tabIndex={0} role="region" aria-label={isForm ? "需求确认表单内容" : "确认选项"} onScroll={updateScrollEdges} data-canvas-wheel-scroll>
+            <div ref={fieldsScrollRef} className="agent-question-scroll" tabIndex={0} role="region" aria-label="需求确认表单内容" onScroll={updateScrollEdges} data-canvas-wheel-scroll>
                 <div ref={fieldsContentRef}>
-                    {isForm ? (
-                        <>
-                            <div className="px-3 pt-2 text-[var(--fs-label)] opacity-50">已填入推荐值，可按需修改；不重要的字段可以留空。</div>
-                            <div className="agent-question-fields px-3 py-2">
-                                {orderedFields.map((field, index) => {
-                                    const options = field.options || [];
-                                    const custom = customFields[field.id] || values[field.id] === "other";
-                                    const sectionTitle = field.section && field.section !== orderedFields[index - 1]?.section ? field.section : "";
-                                    return (
-                                        <Fragment key={field.id}>
-                                            {sectionTitle ? <div className="agent-question-section">{sectionTitle}</div> : null}
-                                            <div className="agent-question-field" data-agent-field-id={field.id}>
-                                                <label className="agent-question-field-label" htmlFor={`agent-field-${field.id}`}>
-                                                    {field.title}
-                                                    {field.required ? <span className="ml-0.5 opacity-70">*</span> : null}
-                                                </label>
-                                                <div className="min-w-0 flex-1">
-                                                    {field.type === "textarea" ? (
-                                                        <textarea
-                                                            id={`agent-field-${field.id}`}
-                                                            rows={2}
-                                                            value={values[field.id] || ""}
-                                                            placeholder={field.placeholder}
-                                                            disabled={disabled}
-                                                            className="agent-question-input agent-question-textarea"
-                                                            onChange={(event) => updateValue(field, event.target.value)}
-                                                            onMouseDown={stop}
-                                                            onPointerDown={stop}
-                                                        />
-                                                    ) : field.type === "text" ? (
-                                                        <input
-                                                            id={`agent-field-${field.id}`}
-                                                            value={values[field.id] || ""}
-                                                            placeholder={field.placeholder}
-                                                            disabled={disabled}
-                                                            className="agent-question-input"
-                                                            onChange={(event) => updateValue(field, event.target.value)}
-                                                            onMouseDown={stop}
-                                                            onPointerDown={stop}
-                                                        />
-                                                    ) : (
-                                                        <div className="agent-question-options" role={field.type === "multi_select" ? "group" : "radiogroup"} aria-label={field.title}>
-                                                            {options.map((option) => {
-                                                                const optionId = option.id || option.label;
-                                                                const selectedValues = values[field.id];
-                                                                const selected = field.type === "multi_select" ? Array.isArray(selectedValues) && selectedValues.includes(optionId) : selectedValues === optionId;
-                                                                return (
-                                                                    <button
-                                                                        key={optionId}
-                                                                        type="button"
-                                                                        disabled={disabled}
-                                                                        aria-pressed={selected}
-                                                                        className={`agent-question-chip${selected ? " is-selected" : ""}`}
-                                                                        style={selected ? { background: theme.accent.primary, color: theme.accent.onPrimary } : { background: theme.toolbar.itemHover }}
-                                                                        title={option.detail || option.label}
-                                                                        onMouseDown={stop}
-                                                                        onPointerDown={stop}
-                                                                        onClick={(event) => {
-                                                                            stop(event);
-                                                                            updateValue(field, optionId);
-                                                                        }}
-                                                                    >
-                                                                        {option.label}
-                                                                    </button>
-                                                                );
-                                                            })}
-                                                        </div>
-                                                    )}
-                                                    {field.allowCustom && (custom || field.type === "text") ? (
-                                                        <input
-                                                            value={custom && values[field.id] !== "other" ? values[field.id] || "" : ""}
-                                                            placeholder={field.placeholder || "输入自定义内容"}
-                                                            disabled={disabled}
-                                                            className="agent-question-input mt-2"
-                                                            onChange={(event) => updateValue(field, event.target.value)}
-                                                            onMouseDown={stop}
-                                                            onPointerDown={stop}
-                                                        />
-                                                    ) : null}
+                    <div className="px-3 pt-2 text-[var(--fs-label)] opacity-50">已填入推荐值，可按需修改；不重要的字段可以留空。</div>
+                    <div className="agent-question-fields px-3 py-2">
+                        {orderedFields.map((field, index) => {
+                            const options = field.options || [];
+                            const custom = customFields[field.id] || values[field.id] === "other";
+                            const sectionTitle = field.section && field.section !== orderedFields[index - 1]?.section ? field.section : "";
+                            return (
+                                <Fragment key={field.id}>
+                                    {sectionTitle ? <div className="agent-question-section">{sectionTitle}</div> : null}
+                                    <div className="agent-question-field" data-agent-field-id={field.id}>
+                                        <label className="agent-question-field-label" htmlFor={`agent-field-${field.id}`}>
+                                            {field.title}
+                                            {field.required ? <span className="ml-0.5 opacity-70">*</span> : null}
+                                        </label>
+                                        <div className="min-w-0 flex-1">
+                                            {field.type === "textarea" ? (
+                                                <textarea
+                                                    id={`agent-field-${field.id}`}
+                                                    rows={2}
+                                                    value={values[field.id] || ""}
+                                                    placeholder={field.placeholder}
+                                                    disabled={disabled}
+                                                    className="agent-question-input agent-question-textarea"
+                                                    onChange={(event) => updateValue(field, event.target.value)}
+                                                    onMouseDown={stop}
+                                                    onPointerDown={stop}
+                                                />
+                                            ) : field.type === "text" ? (
+                                                <input
+                                                    id={`agent-field-${field.id}`}
+                                                    value={values[field.id] || ""}
+                                                    placeholder={field.placeholder}
+                                                    disabled={disabled}
+                                                    className="agent-question-input"
+                                                    onChange={(event) => updateValue(field, event.target.value)}
+                                                    onMouseDown={stop}
+                                                    onPointerDown={stop}
+                                                />
+                                            ) : (
+                                                <div className="agent-question-options" role={field.type === "multi_select" ? "group" : "radiogroup"} aria-label={field.title}>
+                                                    {options.map((option) => {
+                                                        const optionId = option.id || option.label;
+                                                        const selectedValues = values[field.id];
+                                                        const selected = field.type === "multi_select" ? Array.isArray(selectedValues) && selectedValues.includes(optionId) : selectedValues === optionId;
+                                                        return (
+                                                            <button
+                                                                key={optionId}
+                                                                type="button"
+                                                                disabled={disabled}
+                                                                aria-pressed={selected}
+                                                                className={`agent-question-chip${selected ? " is-selected" : ""}`}
+                                                                style={selected ? { background: theme.accent.primary, color: theme.accent.onPrimary } : { background: theme.toolbar.itemHover }}
+                                                                title={option.detail || option.label}
+                                                                onMouseDown={stop}
+                                                                onPointerDown={stop}
+                                                                onClick={(event) => {
+                                                                    stop(event);
+                                                                    updateValue(field, optionId);
+                                                                }}
+                                                            >
+                                                                {option.label}
+                                                            </button>
+                                                        );
+                                                    })}
                                                 </div>
-                                            </div>
-                                        </Fragment>
-                                    );
-                                })}
-                            </div>
-                            <div className="agent-question-field px-3 pb-2">
-                                <label className="agent-question-field-label" htmlFor="agent-question-additional-notes">
-                                    补充说明
-                                </label>
-                                <textarea
-                                    id="agent-question-additional-notes"
-                                    rows={2}
-                                    value={additionalNotes}
-                                    placeholder="还有需要特别说明的场景、人物、节奏或限制吗？"
-                                    disabled={disabled}
-                                    className="agent-question-input agent-question-textarea"
-                                    onChange={(event) => setAdditionalNotes(event.target.value)}
-                                    onMouseDown={stop}
-                                    onPointerDown={stop}
-                                />
-                            </div>
-                        </>
-                    ) : (
-                        <div className="agent-question-choices px-3 py-2">
-                            <AgentReplyOptionCards
-                                label={question.question}
-                                disabled={disabled}
-                                options={question.options.map((option, index) => ({ marker: String(index + 1), title: option.label, detail: option.detail, text: option.label }))}
-                                onSelect={(option) => onAnswer(option.text)}
-                            />
-                        </div>
-                    )}
+                                            )}
+                                            {field.allowCustom && (custom || field.type === "text") ? (
+                                                <input
+                                                    value={custom && values[field.id] !== "other" ? values[field.id] || "" : ""}
+                                                    placeholder={field.placeholder || "输入自定义内容"}
+                                                    disabled={disabled}
+                                                    className="agent-question-input mt-2"
+                                                    onChange={(event) => updateValue(field, event.target.value)}
+                                                    onMouseDown={stop}
+                                                    onPointerDown={stop}
+                                                />
+                                            ) : null}
+                                        </div>
+                                    </div>
+                                </Fragment>
+                            );
+                        })}
+                    </div>
+                    <div className="agent-question-field px-3 pb-2">
+                        <label className="agent-question-field-label" htmlFor="agent-question-additional-notes">
+                            补充说明
+                        </label>
+                        <textarea
+                            id="agent-question-additional-notes"
+                            rows={2}
+                            value={additionalNotes}
+                            placeholder="还有需要特别说明的场景、人物、节奏或限制吗？"
+                            disabled={disabled}
+                            className="agent-question-input agent-question-textarea"
+                            onChange={(event) => setAdditionalNotes(event.target.value)}
+                            onMouseDown={stop}
+                            onPointerDown={stop}
+                        />
+                    </div>
                 </div>
             </div>
             <div>
-                {isForm && validation ? (
+                {validation ? (
                     <div className="agent-question-validation px-3 pb-1 text-[var(--fs-label)]" role="alert">
                         {validation}
                     </div>
                 ) : null}
                 <div className="agent-question-actions px-3 pb-2">
-                    {isForm ? (
-                        <>
-                            <button
-                                type="button"
-                                disabled={disabled}
-                                className="agent-question-default"
-                                onMouseDown={stop}
-                                onPointerDown={stop}
-                                onClick={(event) => {
-                                    stop(event);
-                                    submitForm(true);
-                                }}
-                            >
-                                按推荐方案开始
-                            </button>
-                            <button
-                                type="button"
-                                disabled={disabled}
-                                className="agent-question-submit"
-                                style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}
-                                onMouseDown={stop}
-                                onPointerDown={stop}
-                                onClick={(event) => {
-                                    stop(event);
-                                    submitForm();
-                                }}
-                            >
-                                确认并继续
-                            </button>
-                        </>
-                    ) : (
-                        <>
-                            <span className="mr-auto text-[var(--fs-label)] opacity-50">{question.allowFreeform === false ? "请从上面选一项。" : "也可以在下方输入框里补充说明。"}</span>
-                            <button
-                                type="button"
-                                disabled={disabled}
-                                title="使用安全默认方案继续"
-                                className="agent-question-default max-w-full rounded-md border-0 px-3 py-2 text-left text-xs font-medium transition focus-visible:outline focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50"
-                                style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}
-                                onMouseDown={stop}
-                                onPointerDown={stop}
-                                onClick={(event) => {
-                                    stop(event);
-                                    onAnswer("直接开始");
-                                }}
-                            >
-                                按默认方案开始
-                            </button>
-                        </>
-                    )}
+                    <button
+                        type="button"
+                        disabled={disabled}
+                        className="agent-question-default"
+                        onMouseDown={stop}
+                        onPointerDown={stop}
+                        onClick={(event) => {
+                            stop(event);
+                            submitForm(true);
+                        }}
+                    >
+                        按推荐方案开始
+                    </button>
+                    <button
+                        type="button"
+                        disabled={disabled}
+                        className="agent-question-submit"
+                        style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}
+                        onMouseDown={stop}
+                        onPointerDown={stop}
+                        onClick={(event) => {
+                            stop(event);
+                            submitForm();
+                        }}
+                    >
+                        确认并继续
+                    </button>
                 </div>
             </div>
         </div>
