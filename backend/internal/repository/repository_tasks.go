@@ -401,19 +401,40 @@ func (r *Repository) Tasks(userID string, limit int, projectID string, activeOnl
 }
 
 func (r *Repository) TasksWithWorkbenchKind(userID string, limit int, projectID string, activeOnly bool, workbenchKind string) ([]model.Task, error) {
-	var tasks []model.Task
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	return r.TaskHistoryRows(userID, TaskHistoryQuery{Limit: limit, ProjectID: projectID, ActiveOnly: activeOnly, WorkbenchKind: workbenchKind})
+}
+
+type TaskHistoryCursor struct {
+	CreatedAt time.Time `json:"createdAt"`
+	ID        string    `json:"id"`
+}
+
+type TaskHistoryQuery struct {
+	Limit            int
+	ProjectID        string
+	ActiveOnly       bool
+	WorkbenchKind    string
+	VideoResultsOnly bool
+	Before           *TaskHistoryCursor
+}
+
+func (r *Repository) TaskHistoryRows(userID string, options TaskHistoryQuery) ([]model.Task, error) {
+	var tasks []model.Task
 	query := r.db.Select("id", "project_id", "type", "workbench_kind", "status", "stage", "media_stage", "media_recovery_json", "progress", "prompt", "operation", "provider", "model", "input_json", "result_json", "error", "billing_order_id", "provider_request_id", "provider_cancel_status", "provider_cancel_error", "provider_cancel_attempts", "provider_cancel_requested_at", "provider_cancelled_at", "provider_cancel_next_check_at", "attempts", "started_at", "completed_at", "created_at", "updated_at", "agent_run_id", "generation_id", "approval_id", "authorized_charge_microcredits", "execution_diagnostic_json", "cancellation_source", "cancellation_actor_id", "cancellation_requested_at").
 		Where("user_id = ?", userID)
-	if strings.TrimSpace(projectID) != "" {
-		query = query.Where("project_id = ?", strings.TrimSpace(projectID))
+	if projectID := strings.TrimSpace(options.ProjectID); projectID != "" {
+		query = query.Where("project_id = ?", projectID)
 	}
-	if activeOnly {
+	if options.ActiveOnly {
 		query = query.Where("status IN ?", []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning})
 	}
-	if workbenchKind != "" {
+	if options.VideoResultsOnly {
+		query = query.Where("type = ? AND status = ?", "canvas_video", model.TaskStatusSucceeded)
+	}
+	if workbenchKind := options.WorkbenchKind; workbenchKind != "" {
 		taskType := "canvas_" + workbenchKind
 		if r.db.Dialector.Name() == "postgres" {
 			query = query.Where("(workbench_kind = ? AND type = ?) OR (type = ? AND input_json::jsonb -> 'metadata' ->> 'source' = ? AND input_json::jsonb -> 'metadata' ->> 'workbenchKind' = ?)", workbenchKind, taskType, taskType, "workbench", workbenchKind)
@@ -421,7 +442,10 @@ func (r *Repository) TasksWithWorkbenchKind(userID string, limit int, projectID 
 			query = query.Where("(workbench_kind = ? AND type = ?) OR (type = ? AND json_extract(input_json, '$.metadata.source') = ? AND json_extract(input_json, '$.metadata.workbenchKind') = ?)", workbenchKind, taskType, taskType, "workbench", workbenchKind)
 		}
 	}
-	err := query.Order("created_at desc").Limit(limit).Find(&tasks).Error
+	if before := options.Before; before != nil {
+		query = query.Where("created_at < ? OR (created_at = ? AND id < ?)", before.CreatedAt, before.CreatedAt, before.ID)
+	}
+	err := query.Order("created_at DESC, id DESC").Limit(options.Limit).Find(&tasks).Error
 	return tasks, err
 }
 

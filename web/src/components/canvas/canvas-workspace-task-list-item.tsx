@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, ChevronDown, ChevronUp, Clock3, Coins, LoaderCircle, MoreHorizontal, XCircle } from "lucide-react";
 import { Dropdown, type MenuProps } from "antd";
+import { MediaPreview } from "@/components/media-preview";
 
 import { taskBillingLabel } from "@/lib/generation-task-billing";
 import { canCancelGenerationTask, formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
@@ -10,7 +11,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { progressFillStyle } from "@/lib/progress-fill";
 
 // 任务列表项：任务面板与历史面板共用；进度、时长、计费与取消菜单都在这里渲染。
-export const TaskListItem = memo(function TaskListItem({ task, onCancelTask }: { task: GenerationTask; onCancelTask?: (task: GenerationTask) => void }) {
+export const TaskListItem = memo(function TaskListItem({ task, onCancelTask, videoUrl }: { task: GenerationTask; onCancelTask?: (task: GenerationTask) => void; videoUrl?: string }) {
     const { t } = useTranslation();
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const [expanded, setExpanded] = useState(false);
@@ -79,6 +80,7 @@ export const TaskListItem = memo(function TaskListItem({ task, onCancelTask }: {
 
             {expanded ? (
                 <div className="mt-2 border-t border-border/50 px-1 pt-2 text-[var(--fs-label)] leading-3 text-foreground/50">
+                    {videoUrl ? <MediaPreview src={videoUrl} kind="video" alt={task.prompt} controls className="mb-2 aspect-video w-full rounded-md object-contain" /> : null}
                     <div className="flex items-center justify-between gap-2">
                         <span>{t("canvasC.taskItem.stage")}</span>
                         <span className="max-w-[200px] truncate text-right text-foreground/70">{generationTaskStageLabel(task)}</span>

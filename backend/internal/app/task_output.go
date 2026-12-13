@@ -254,6 +254,19 @@ func taskMediaPreviewWithPoster(raw string, taskType string) (string, string, st
 		defaultKind = "video"
 	}
 	previewURL, previewKind := findTaskMediaPreview(payload, defaultKind)
+	// 优先使用成片的持久地址。临时上游链接可能已经过期，参考素材和元数据不能当成输出。
+	if taskType == "canvas_video" && (previewKind != "video" || !isResourceFileURL(previewURL)) {
+		result, _ := payload.(map[string]any)
+		video, _ := result["video"].(map[string]any)
+		id, _ := video["resourceId"].(string)
+		id = validCanvasResourceID(id)
+		if key, _ := video["storageKey"].(string); id == "" && strings.HasPrefix(key, "resource:") {
+			id = canvasResourceID(key)
+		}
+		if id != "" {
+			previewURL, previewKind = resourceFileURL(id), "video"
+		}
+	}
 	posterURL := findTaskMediaPoster(payload)
 	if previewKind == "image" && posterURL == "" {
 		posterURL = previewURL

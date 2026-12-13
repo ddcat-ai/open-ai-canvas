@@ -394,6 +394,7 @@ type (
 	TapNowImportWarning                    = app.TapNowImportWarning
 	TaskBillingSummary                     = app.TaskBillingSummary
 	TaskClientContext                      = app.TaskClientContext
+	TaskHistoryPage                        = app.TaskHistoryPage
 	TaskListOptions                        = app.TaskListOptions
 	TaskSummary                            = app.TaskSummary
 	TextCapabilityConfig                   = app.TextCapabilityConfig
