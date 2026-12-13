@@ -14,3 +14,8 @@ export async function loadOrStoreGenerationArtifact<TArtifact>(dependencies: {
 export function generationArtifactStorageKey(effectKey: string, mediaType: "image" | "video" | "audio", scope = "local"): string {
     return `generation-${mediaType}:${scope}:${encodeURIComponent(effectKey)}`;
 }
+
+// 旧缓存可能存了回退到应用首页的 HTTP 200 响应，不能当成成片继续上传。
+export function isUsableGenerationMedia(blob: Blob | null): blob is Blob {
+    return !!blob?.size && !/^(text\/|application\/json)/i.test(blob.type);
+}

@@ -280,6 +280,8 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         syncing: "Synchronisation du canevas",
         synced: "Synchronisé",
         notSynced: "Pas encore synchronisé",
+        unsaved: "Non enregistré",
+        delayed: "Enregistrement en attente de confirmation. Conservez les données locales.",
     },
     selectionToolbar: {
         ariaLabel: "Outils de disposition de la sélection multiple",
@@ -510,6 +512,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         sameTypeRequired: "Choisissez un fichier média du même type que ce nœud",
         assetMissing: "Élément introuvable",
         mediaReplaced: "Média remplacé, action annulable",
+        missingLocalVersion: "Certains anciens fichiers sont introuvables sur cet appareil et n’ont pas pu être conservés dans l’historique des versions.",
         assetsInserted: "{{count}} éléments insérés",
         assetsInsertFailed: "Échec de l’insertion des éléments",
         projectAssetsInserted: "{{count}} ressources du projet importées",

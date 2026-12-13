@@ -238,13 +238,12 @@ function markCanvasLocalPersistencePending(projects: CanvasProject[], error?: st
     setCanvasLocalPersistenceProgress(projects, {
         localPhase: error ? "error" : "pending",
         localError: error,
-        errorKind: error ? "local" : undefined,
         pendingWrites: 1,
     });
 }
 
 function markCanvasLocalPersistenceSaved(projects: CanvasProject[], savedAt: string) {
-    setCanvasLocalPersistenceProgress(projects, { localPhase: "saved", localSavedAt: savedAt, localError: undefined, errorKind: undefined, pendingWrites: 0 });
+    setCanvasLocalPersistenceProgress(projects, { localPhase: "saved", localSavedAt: savedAt, localError: undefined, pendingWrites: 0 });
 }
 
 function recordCanvasNodePersistenceCounts(before: CanvasProject[], after: CanvasProject[]) {

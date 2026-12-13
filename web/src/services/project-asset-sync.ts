@@ -11,14 +11,14 @@ import { createGenerationTaskMaterializer, createIdempotentMaterializeOutput, ma
 import { withGenerationArtifactCommitLock } from "@/services/generation-asset-repository";
 import { uploadGeneratedAssetToConfiguredSources } from "@/services/external-asset-sources";
 import { getImageBlob, resolveImageUrl, setImageBlob } from "@/services/image-storage";
-import { generationArtifactStorageKey, loadOrStoreGenerationArtifact } from "@/services/generation-artifact-sink";
+import { generationArtifactStorageKey, isUsableGenerationMedia, loadOrStoreGenerationArtifact } from "@/services/generation-artifact-sink";
 import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
 import { getCachedResourceBlob } from "@/services/resource-blob-cache";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { CanvasSyncPendingError } from "@/lib/canvas/sync-recovery";
 import { createCanvasProjectAssetLinkQueue, type PendingCanvasProjectAssetLink } from "@/lib/canvas/project-asset-link-queue";
 import { appQueryClient } from "@/lib/query-client";
-import { hasRemoteUserDataSyncSession, loadAssetsForUse, saveRemoteUserDataNow, subscribeRemoteUserDataReady } from "@/services/user-data-sync";
+import { hasRemoteUserDataSyncSession, loadAssetsForUse, saveRemoteAssetsNow, subscribeRemoteUserDataReady } from "@/services/user-data-sync";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { normalizeAssetCategory } from "@/lib/asset-category";
 import { generationAssetTitle } from "@/lib/generation-asset-title";
@@ -150,7 +150,7 @@ async function persistCanvasNodeAsset(options: EnsureCanvasNodeAssetOptions): Pr
         return { assetId: asset.id, created, linkedToProject: sync.linked, syncPending: sync.pending };
     }
     try {
-        await saveRemoteUserDataNow([]);
+        await saveRemoteAssetsNow(asset.id);
         throwIfAborted(options.signal);
         return { assetId: asset.id, created, linkedToProject: false, syncPending: false };
     } catch (error) {
@@ -281,7 +281,7 @@ async function performCanvasProjectAssetLink(job: PendingCanvasProjectAssetLink,
     }
 
     // 项目关联依赖后端 assets 记录，先强制完成素材同步，不能依赖延迟自动同步的时序。
-    await saveRemoteUserDataNow([]);
+    await saveRemoteAssetsNow(asset.id);
     ensureCurrentScope();
     const { asset: linkedAsset } = await linkProjectAsset(
         job.domainProjectId,
@@ -302,7 +302,7 @@ async function performCanvasProjectAssetLink(job: PendingCanvasProjectAssetLink,
         primaryVersionId: linked.primaryVersionId,
         metadata: { ...asset.metadata, projectIds: [...new Set([...linkedProjectIds, job.domainProjectId])] },
     });
-    await saveRemoteUserDataNow([]);
+    await saveRemoteAssetsNow(asset.id);
     ensureCurrentScope();
 }
 
@@ -436,8 +436,17 @@ async function storedGenerationMedia(dataUrl: string, effectKey: string, mediaTy
     const storageKey = generationArtifactStorageKey(effectKey, mediaType, scope);
     const blob = await loadOrStoreGenerationArtifact({
         effectKey: storageKey,
-        read: (key) => getMediaBlob(key),
-        materialize: async () => (await fetch(dataUrl, { signal })).blob(),
+        read: async (key) => {
+            const cached = await getMediaBlob(key);
+            return isUsableGenerationMedia(cached) ? cached : null;
+        },
+        materialize: async () => {
+            const response = await fetch(dataUrl, { credentials: "same-origin", signal });
+            if (!response.ok) throw new Error(`生成媒体下载失败（HTTP ${response.status}）`);
+            const blob = await response.blob();
+            if (!isUsableGenerationMedia(blob)) throw new Error("生成媒体返回的内容无效");
+            return blob;
+        },
         write: async (key, artifact) => {
             await setMediaBlob(key, artifact);
         },

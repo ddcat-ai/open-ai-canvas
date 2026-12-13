@@ -1,10 +1,11 @@
 // 用户数据同步前的媒体上行：把本地存储键、内联 data URL 上传成资源引用，再写入远端。
 //
-// 同一份内联数据按内容摘要去重上传；上传失败时整批同步失败并进入重试，不写入半成品。
+// 同一份内联数据按内容摘要去重上传。缺少本地文件时让调用方保留受影响的草稿。
 
 import { getResourceBlob, isResourceUrl, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { getImageBlob } from "@/services/image-storage";
 import { getMediaBlob } from "@/services/file-storage";
+import { isUsableGenerationMedia } from "@/services/generation-artifact-sink";
 import { rebaseCanvasBatchInputSignatures } from "@/lib/canvas/canvas-batch-input-signature";
 
 export function numberValue(value: unknown) {
@@ -12,7 +13,7 @@ export function numberValue(value: unknown) {
     return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
-export const LOCAL_STORAGE_KEY_PATTERN = /^(image|video|audio|file|video-reference|audio-reference):/;
+export const LOCAL_STORAGE_KEY_PATTERN = /^(image|video|audio|file|video-reference|audio-reference|generation-video):/;
 
 export function collectLocalMediaKeys(value: unknown, set = new Set<string>()): string[] {
     if (!value || typeof value !== "object") return [...set];
@@ -151,9 +152,28 @@ export async function inlineMediaUploadIdentity(dataUrl: string) {
     return `inline:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+export class MissingLocalMediaError extends Error {
+    readonly permanent = true;
+
+    constructor(
+        readonly storageKey: string,
+        titles: string[] = [],
+    ) {
+        const affected = titles.length ? `（${titles.slice(0, 3).join("、")}${titles.length > 3 ? "等" : ""}）` : "";
+        super(`本地媒体不存在${affected}，请重新添加缺失的文件或移除对应节点后再保存`);
+    }
+}
+
+export async function getLocalMediaBlob(storageKey: string) {
+    if (storageKey.startsWith("image:")) return getImageBlob(storageKey);
+    const blob = await getMediaBlob(storageKey);
+    if (storageKey.startsWith("generation-video:") && !isUsableGenerationMedia(blob)) return null;
+    return blob;
+}
+
 export async function uploadLocalStorageKey(storageKey: string, payload: Record<string, unknown>) {
-    const blob = storageKey.startsWith("image:") ? await getImageBlob(storageKey) : await getMediaBlob(storageKey);
-    if (!blob) throw new Error(`本地媒体不存在，无法同步：${storageKey}`);
+    const blob = await getLocalMediaBlob(storageKey);
+    if (!blob) throw new MissingLocalMediaError(storageKey);
     const kind = blob.type.startsWith("image/") ? "image" : blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
     const resource = await uploadResourceFile(blob, kind, {
         fileName: typeof payload.originalFileName === "string" ? payload.originalFileName : blob instanceof File ? blob.name : undefined,
