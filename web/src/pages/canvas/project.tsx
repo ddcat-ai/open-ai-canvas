@@ -3131,6 +3131,7 @@ function CanvasViewportPage() {
                         onOpen={() => setWorkspaceOpen(true)}
                         onInsertAssets={handleProjectAssetsInsert}
                         projectId={projectId}
+                        discoverVideos={projectLoaded && savedProject}
                         nodes={nodes}
                         selectedNodeIds={selectedNodeIds}
                         onClose={() => setWorkspaceOpen(false)}

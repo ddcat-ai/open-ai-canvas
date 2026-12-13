@@ -3,7 +3,8 @@ import { CanvasWorkspaceHistoryPanel } from "./canvas-workspace-history-panel";
 import type { InsertAssetPayload } from "./asset-picker-modal";
 import { useDeferredValue, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "antd";
-import { PanelLeftClose, PanelLeftOpen, Layers3, Images, ListChecks, History, X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Layers3, Images, ListChecks, History, Film, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { searchCanvasNodes } from "@/lib/canvas/canvas-node-search";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
@@ -11,7 +12,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
-import { useCanvasWorkspaceTasks } from "@/pages/canvas/use-canvas-workspace-tasks";
+import { useCanvasRecoveryVideos, useCanvasWorkspaceTasks } from "@/pages/canvas/use-canvas-workspace-tasks";
 import { CanvasWorkspaceNodeListPanel } from "./canvas-workspace-node-list-panel";
 import { CanvasWorkspaceTaskPanel } from "./canvas-workspace-task-panel";
 import "./canvas-workspace-panel.css";
@@ -19,6 +20,7 @@ import "./canvas-workspace-panel.css";
 export function CanvasWorkspacePanel({
     heading,
     projectId,
+    discoverVideos,
     nodes,
     selectedNodeIds,
     onClose,
@@ -32,21 +34,24 @@ export function CanvasWorkspacePanel({
 }: {
     heading: ReactNode;
     projectId: string;
+    discoverVideos: boolean;
     nodes: CanvasNodeData[];
     selectedNodeIds: Set<string>;
     onClose: () => void;
     open: boolean;
     onOpen: () => void;
-    onInsertAssets: (payloads: InsertAssetPayload[]) => Promise<unknown>;
+    onInsertAssets: (payloads: InsertAssetPayload[]) => Promise<CanvasNodeData[]>;
     onFocus: (id: string) => void;
     onAssets: () => void;
     onProjectAssets?: () => void;
     onCancelTask: (task: GenerationTask) => void;
 }) {
+    const { t } = useTranslation();
     const [tab, setTab] = useState("nodes");
     const theme = canvasThemes[useActiveTheme()];
     const [query, setQuery] = useState("");
-    const history = tab === "history";
+    const videosOnly = tab === "videos";
+    const history = tab === "history" || videosOnly;
     const deferredQuery = useDeferredValue(query);
     const config = useEffectiveConfig();
     const results = useMemo(() => (open && tab === "nodes" ? searchCanvasNodes(nodes, deferredQuery, nodes.length, config) : []), [open, tab, nodes, deferredQuery, config]);
@@ -61,7 +66,9 @@ export function CanvasWorkspacePanel({
     const markKeyboard = (event: KeyboardEvent<HTMLElement>) => {
         if (event.key === "Tab" || event.key === "Enter" || event.key === " ") event.currentTarget.dataset.inputModality = "keyboard";
     };
-    const tasks = useCanvasWorkspaceTasks(projectId, open && (tab === "tasks" || history));
+    const recovery = useCanvasRecoveryVideos(projectId, nodes, discoverVideos || (open && videosOnly));
+    const workspace = useCanvasWorkspaceTasks(projectId, open && (tab === "tasks" || tab === "history"), tab === "history" ? "history" : "active");
+    const tasks = videosOnly ? recovery : workspace;
     const content = (
         <div className="canvas-workspace-panel relative flex h-full min-h-0 flex-col text-foreground" data-canvas-wheel-scroll>
             <button className="canvas-workspace-close" type="button" aria-label="关闭工作区" onClick={closePanel}>
@@ -78,14 +85,24 @@ export function CanvasWorkspacePanel({
                     ) : tasks.loading ? (
                         <p className="p-4">正在加载任务…</p>
                     ) : history ? (
-                        <CanvasWorkspaceHistoryPanel tasks={tasks.allTasks} refreshing={tasks.refreshing} onRefresh={() => void tasks.refetch()} onCancelTask={onCancelTask} />
-                    ) : (
-                        <CanvasWorkspaceTaskPanel
-                            tasks={history ? tasks.allTasks : tasks.tasks.filter((t) => t.status === "queued" || t.status === "running")}
+                        <CanvasWorkspaceHistoryPanel
+                            key={projectId}
+                            projectId={projectId}
+                            nodes={nodes}
+                            onInsertAssets={onInsertAssets}
+                            onFocus={onFocus}
+                            tasks={tasks.allTasks}
+                            recoveryVideos={videosOnly ? recovery.videos : undefined}
+                            onToggleVideos={() => setTab(videosOnly ? "history" : "videos")}
+                            hasMore={tasks.hasMore}
+                            onLoadMore={() => void tasks.fetchMore()}
+                            refreshFailed={tasks.refreshFailed}
                             refreshing={tasks.refreshing}
                             onRefresh={() => void tasks.refetch()}
                             onCancelTask={onCancelTask}
                         />
+                    ) : (
+                        <CanvasWorkspaceTaskPanel tasks={tasks.tasks.filter((t) => t.status === "queued" || t.status === "running")} refreshing={tasks.refreshing} onRefresh={() => void tasks.refetch()} onCancelTask={onCancelTask} />
                     )}
                 </>
             )}
@@ -96,6 +113,7 @@ export function CanvasWorkspacePanel({
         { id: "assets", label: "素材库", icon: Images },
         { id: "tasks", label: "任务", icon: ListChecks },
         { id: "history", label: "历史", icon: History },
+        ...((discoverVideos && recovery.videos.size) || (open && videosOnly) ? [{ id: "videos", label: t("canvasC.workspaceHistory.recover"), icon: Film }] : []),
     ];
     return (
         <div
@@ -122,7 +140,7 @@ export function CanvasWorkspacePanel({
                                 key={id}
                                 type="button"
                                 className="canvas-workspace-rail-button"
-                                title={open && tab === id ? `收起${label}` : `打开${label}`}
+                                title={id === "videos" ? t("canvasC.workspaceHistory.unlinkedVideos") : open && tab === id ? `收起${label}` : `打开${label}`}
                                 aria-pressed={open && tab === id}
                                 aria-expanded={open && tab === id}
                                 aria-controls={open && tab === id ? "canvas-workspace-details" : undefined}

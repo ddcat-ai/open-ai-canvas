@@ -87,11 +87,31 @@ func registerTaskReadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		tasks, err := svc.TasksWithOptions(ownerKey, service.TaskListOptions{
+		options := service.TaskListOptions{
 			Limit:      pageSize,
 			ProjectID:  c.Query("projectId"),
 			ActiveOnly: c.Query("activeOnly") == "true",
-		})
+		}
+		switch c.Query("pagination") {
+		case "cursor":
+			options.VideoResultsOnly = c.Query("videoResultsOnly") == "true"
+			page, err := svc.TaskHistory(ownerKey, options, c.Query("cursor"))
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, page)
+			return
+		case "":
+			if c.Query("cursor") != "" || c.Query("videoResultsOnly") != "" {
+				failService(c, service.BadAuthRequest("任务游标和视频筛选需要使用分页模式"))
+				return
+			}
+		default:
+			failService(c, service.BadAuthRequest("任务分页模式无效"))
+			return
+		}
+		tasks, err := svc.TasksWithOptions(ownerKey, options)
 		if err != nil {
 			failService(c, err)
 			return
@@ -110,6 +130,19 @@ func registerTaskReadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, task)
+	})
+	r.GET("/tasks/:id/output-asset", func(c *gin.Context) {
+		ownerKey, err := currentContentKey(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		asset, err := svc.TaskOutputAsset(ownerKey, c.Param("id"), c.Query("resourceId"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"asset": asset})
 	})
 }
 
