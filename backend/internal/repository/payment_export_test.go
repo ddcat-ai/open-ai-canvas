@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,11 +129,14 @@ func TestPaymentExportKeepsSnapshotWhenRerunCompletesBetweenReads(t *testing.T) 
 		}
 		replaced = true
 		writerRepo := New(writer)
-		_, started, err := writerRepo.BeginPaymentReconciliation(&model.PaymentReconciliationRun{ID: "unused", ProviderID: run.ProviderID, BillDate: run.BillDate})
+		attempt, started, err := writerRepo.BeginPaymentReconciliation(&model.PaymentReconciliationRun{ID: "rerun", ProviderID: run.ProviderID, BillDate: run.BillDate})
 		if err != nil || !started {
 			t.Fatalf("could not rerun: %v", err)
 		}
-		if err := writerRepo.CompletePaymentReconciliation(run.ID, []model.PaymentReconciliationItem{{ID: "new", RunID: run.ID, Result: model.PaymentReconciliationRecovered, Resolved: true}}, 0, 1, 0); err != nil {
+		if err := writerRepo.ImportPaymentReconciliationBill(attempt, []model.PaymentReconciliationItem{{ID: "new", RunID: run.ID, Result: model.PaymentReconciliationRecovered, Resolved: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := writerRepo.FinishPaymentReconciliation(attempt, ""); err != nil {
 			t.Fatal(err)
 		}
 	}); err != nil {
@@ -145,5 +149,56 @@ func TestPaymentExportKeepsSnapshotWhenRerunCompletesBetweenReads(t *testing.T) 
 	latest, newItems, err := New(writer).ExportPaymentReconciliationItems(run.ID, "", 10001)
 	if err != nil || latest.RecoveredItems != 1 || len(newItems) != 1 || newItems[0].ID != "new" {
 		t.Fatalf("rerun not committed: %+v %v %v", latest, newItems, err)
+	}
+}
+
+func TestPaymentReconciliationResumesImportedBill(t *testing.T) {
+	db := openPaymentTestDB(t)
+	if err := db.AutoMigrate(&model.PaymentReconciliationRun{}, &model.PaymentReconciliationItem{}); err != nil {
+		t.Fatal(err)
+	}
+	repo := New(db)
+	request := model.PaymentReconciliationRun{ID: "first", ProviderID: "alipay-qr-pay", BillDate: "2026-11-30", ConfigID: "first-config"}
+	first, started, err := repo.BeginPaymentReconciliation(&request)
+	if err != nil || !started {
+		t.Fatalf("begin: %t, %v", started, err)
+	}
+	longNumber := strings.Repeat("x", 80)
+	items := []model.PaymentReconciliationItem{
+		{ID: "long", RunID: first.ID, MerchantOrderNo: longNumber, Result: model.PaymentReconciliationUnchecked},
+		{ID: "normal", RunID: first.ID, Result: model.PaymentReconciliationUnchecked},
+	}
+	if err := repo.ImportPaymentReconciliationBill(first, items); err != nil {
+		t.Fatal(err)
+	}
+	items[1].Result, items[1].Resolved = model.PaymentReconciliationMatched, true
+	if err := repo.SavePaymentReconciliationItem(first, &items[1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.FinishPaymentReconciliation(first, "interrupted"); err != nil {
+		t.Fatal(err)
+	}
+	request.ID, request.ConfigID = "retry", "rotated-config"
+	retry, started, err := repo.BeginPaymentReconciliation(&request)
+	if err != nil || !started || retry.BillImportedAt == nil || retry.ConfigID != "first-config" {
+		t.Fatalf("resume: %+v, %t, %v", retry, started, err)
+	}
+	pending, err := repo.UncheckedPaymentReconciliationItems(retry.ID)
+	if err != nil || len(pending) != 1 || pending[0].MerchantOrderNo != longNumber {
+		t.Fatalf("unchecked: %+v, %v", pending, err)
+	}
+	if err := repo.FinishPaymentReconciliation(first, "stale worker"); err == nil {
+		t.Fatal("previous attempt was allowed to finish the active run")
+	}
+	pending[0].Result = model.PaymentReconciliationLocalOrderNotFound
+	if err := repo.SavePaymentReconciliationItem(retry, &pending[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.FinishPaymentReconciliation(retry, ""); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := repo.PaymentReconciliationRun(first.ID)
+	if err != nil || saved.Status != model.PaymentReconciliationCompleted || saved.MatchItems != 1 || saved.ErrorItems != 1 {
+		t.Fatalf("summary: %+v, %v", saved, err)
 	}
 }

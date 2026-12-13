@@ -162,6 +162,12 @@ func (r *Repository) ChangeProfilePhone(expected *model.User, session *model.Aut
 			}
 			return err
 		}
+		// Invalidate outstanding SMS challenges even if this number is bound again later.
+		if err := tx.Model(&model.AuthVerification{}).
+			Where("user_id = ? AND phone <> '' AND purpose IN ? AND used_at IS NULL", expected.ID, []string{"login", "password_reset", "bind"}).
+			Update("used_at", now).Error; err != nil {
+			return err
+		}
 		return tx.Where("user_id = ?", expected.ID).Delete(&model.AuthSession{}).Error
 	})
 	return now, err

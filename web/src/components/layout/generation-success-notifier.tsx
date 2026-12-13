@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 
 import { translate } from "@/i18n";
 import { generationNoticeKind, generationNoticePromptExcerpt, generationNoticeThumbnail } from "@/lib/generation-notice";
+import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { ApiError } from "@/services/api/request";
 import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { forgetGenerationTask, staleActiveGenerationTaskIds, subscribeGenerationTaskSuccess } from "@/services/generation-completion-tracker";
@@ -54,8 +55,9 @@ export function GenerationSuccessNotifier() {
             const canvasId = canvasIds.size === 1 && first.projectId && projects.some((project) => project.id === first.projectId) ? first.projectId : "";
             const canvasTitle = canvasId ? projects.find((project) => project.id === canvasId)?.title?.trim() || translate("nav.pageTitles.canvas") : "";
             const current = pathnameRef.current;
-            const onCanvas = Boolean(canvasId) && (current === `/canvas/${canvasId}` || current.startsWith(`/canvas/${canvasId}/`));
-            const target = canvasId ? (onCanvas ? "" : `/canvas/${encodeURIComponent(canvasId)}`) : taskCenterEnabledRef.current && current !== "/tasks" ? "/tasks" : "";
+            const taskCenterPath = !workspaceTeamId && taskCenterEnabledRef.current ? "/tasks" : "";
+            const target = canvasId ? workspacePath(`/canvas/${encodeURIComponent(canvasId)}`) : taskCenterPath;
+            const showAction = target && current !== target && (!canvasId || !current.startsWith(`${target}/`));
             const kind = generationNoticeKind(first);
             const title = tasks.length > 1 ? translate(away ? "shell.generationNotice.awayDone" : "shell.generationNotice.batchDone", { count: tasks.length }) : translate(`shell.generationNotice.done.${kind || "image"}`);
             const excerpt = tasks.length === 1 ? generationNoticePromptExcerpt(first.prompt) : "";
@@ -78,7 +80,7 @@ export function GenerationSuccessNotifier() {
                             </span>
                         </span>
                     ) : undefined,
-                actions: target ? (
+                actions: showAction ? (
                     <Button
                         size="small"
                         onClick={() => {

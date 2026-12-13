@@ -37,9 +37,17 @@ func cloudAgentTruncatedToolArguments(task *model.Task) bool {
 	return agentModelTaskReason(task) == agentModelFailureArguments
 }
 
-func (s *Service) correctCloudAgentTruncatedCalls(run *model.CloudAgentExecution, state *cloudAgentRuntime) error {
+func cloudAgentTruncatedArgumentsContext(task *model.Task) cloudAgentRuntimeContext {
+	context := cloudAgentRuntimeContext{Kind: cloudAgentContextTruncatedArguments}
+	if diagnostic := taskExecutionDiagnostic(task); diagnostic != nil && diagnostic.AgentToolStream != nil && diagnostic.AgentToolStream.Failure == agentToolStreamOutputLimit {
+		context.Detail = "上游报告已达到本步输出长度上限，工具调用批次未完成"
+	}
+	return context
+}
+
+func (s *Service) correctCloudAgentTruncatedCalls(run *model.CloudAgentExecution, state *cloudAgentRuntime, task *model.Task) error {
 	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
-		state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentRuntimeMessage(cloudAgentRuntimeContext{Kind: cloudAgentContextTruncatedArguments}))
+		state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentRuntimeMessage(cloudAgentTruncatedArgumentsContext(task)))
 		state.ActiveTaskID = ""
 		state.Calls = nil
 		state.CallIndex = 0

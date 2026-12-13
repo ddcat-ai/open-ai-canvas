@@ -251,7 +251,7 @@ func (s *Service) AdminSetting(actor *model.User) (*PublicSetting, error) {
 	}
 	if setting == nil {
 		// Report actual existing availability without writing a new global switch.
-		for _, purpose := range []string{"login", "register", "bind"} {
+		for _, purpose := range smsPurposes {
 			available, err := s.Available(purpose)
 			if err != nil {
 				return nil, err
@@ -360,13 +360,15 @@ func (s *Service) UpdateSetting(actor *model.User, req SettingRequest, audits ..
 	return publicSetting(setting, value), nil
 }
 
+var smsPurposes = [...]string{"login", "register", "bind", "password_reset"}
+
 func managedTemplates(provider, templateID string) []Template {
 	name := "code"
 	if provider == Tencent {
 		name = "0"
 	}
-	result := make([]Template, 0, 3)
-	for _, purpose := range []string{"login", "register", "bind"} {
+	result := make([]Template, 0, len(smsPurposes))
+	for _, purpose := range smsPurposes {
 		result = append(result, Template{Purpose: purpose, TemplateID: templateID, Parameters: []Parameter{{Name: name, Value: "code"}}})
 	}
 	return result

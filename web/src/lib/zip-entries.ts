@@ -39,7 +39,7 @@ function decodeName(bytes: Uint8Array, utf8Flag: boolean) {
     }
 }
 
-export async function listZipEntries(file: Blob): Promise<ZipEntry[]> {
+export async function listZipEntries(file: Blob, limits: { maxEntries?: number; maxDirectoryBytes?: number } = {}): Promise<ZipEntry[]> {
     if (file.size < 22) throw new Error("不是有效的 ZIP 压缩包");
     const tailStart = Math.max(0, file.size - MAX_EOCD_SEARCH);
     const tail = await bytesAt(file, tailStart, file.size);
@@ -64,6 +64,7 @@ export async function listZipEntries(file: Blob): Promise<ZipEntry[]> {
         directorySize = uint64(record, 40);
         directoryOffset = uint64(record, 48);
     }
+    if ((limits.maxEntries !== undefined && count > limits.maxEntries) || (limits.maxDirectoryBytes !== undefined && directorySize > limits.maxDirectoryBytes)) throw new Error("压缩包目录超过导入限制");
     if (directoryOffset + directorySize > file.size) throw new Error("压缩包目录超出文件范围，可能未下载完整");
     const directory = await bytesAt(file, directoryOffset, directoryOffset + directorySize);
     const raw = new Uint8Array(directory.buffer, directory.byteOffset, directory.byteLength);

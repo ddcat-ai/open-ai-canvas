@@ -146,7 +146,7 @@ func TestRegistrationBindsNormalizedInviteWithoutChangingVerification(t *testing
 				code = codeFromEmailBody(body)
 				return nil
 			})
-			if err := svc.SendRegistrationEmailCode("member@example.com"); err != nil {
+			if err := svc.SendRegistrationEmailCode(EmailCodeRequest{Email: "member@example.com"}); err != nil {
 				t.Fatal(err)
 			}
 			req := RegisterRequest{Username: "member", Email: "member@example.com", EmailCode: code,

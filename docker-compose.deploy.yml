@@ -107,6 +107,8 @@ services:
     volumes:
       - ${CANVAS_DATA_PATH:-backend-data}:/data
       - ${CANVAS_UPDATER_SOCKET_DIR:-/run/open-ai-canvas-updater}:/run/open-ai-canvas-updater
+      # 只读挂载前端产物：首页 HTML 由后端按「站点及外观」渲染后返回。
+      - ${CANVAS_WEB_DATA_PATH:-web-data}:/srv/web:ro
     mem_limit: ${CANVAS_BACKEND_MEMORY_LIMIT:-4g}
     cpus: ${CANVAS_BACKEND_CPUS:-2}
     pids_limit: ${CANVAS_BACKEND_PIDS_LIMIT:-256}

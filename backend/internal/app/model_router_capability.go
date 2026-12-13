@@ -314,10 +314,7 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 		issues = append(issues, CapabilityIssue{Kind: kind, Name: name, Reason: reason, Allowed: allowedValue})
 	}
 	if spec.Capability == "image" && spec.ImageParameters != nil {
-		values := make(map[string]any, len(intent.Options))
-		for name, value := range intent.Options {
-			values[name] = value
-		}
+		values := imageProtocolParameterValues(intent.Options)
 		// Size may already be encoded as a pixel preset by an older client.
 		parameters := append([]protocol.ImageParameter(nil), spec.ImageParameters...)
 		for index := range parameters {
@@ -354,8 +351,12 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 	if normalizeCapability(intent.Capability) != normalizeCapability(spec.Capability) {
 		addIssue("capability", "capability", "能力类型不匹配")
 	}
-	if operation := normalizeCapabilityValue(intent.Operation); operation != "" && len(spec.Operations) > 0 && !containsNormalized(spec.Operations, operation) {
-		addIssue("operation", "operation", "不支持操作 "+intent.Operation)
+	if operation := normalizeCapabilityValue(intent.Operation); operation != "" {
+		if operation == ImageOperationLayeredGeneration && !containsNormalized(spec.Operations, operation) {
+			addIssue("operation", "operation", "当前图片模型未启用分层生成")
+		} else if len(spec.Operations) > 0 && !containsNormalized(spec.Operations, operation) {
+			addIssue("operation", "operation", "不支持操作 "+intent.Operation)
+		}
 	}
 	for inputType, count := range intent.Inputs {
 		if count < 0 {
@@ -543,6 +544,8 @@ func capabilityOptionLabel(name string) string {
 		return "透明背景"
 	case "count":
 		return "输出数量"
+	case ImageOptionLayerCount:
+		return "图层数"
 	case "videoSeconds":
 		return "视频时长"
 	case "vquality":
@@ -682,7 +685,7 @@ func canonicalModelOptionName(capability, value string) string {
 func isCapabilityOptionFor(capability string, name string) bool {
 	switch normalizeCapability(capability) {
 	case "image":
-		return name == "size" || name == "quality" || name == "imageResolution" || name == "transparentBackground" || name == "count"
+		return name == "size" || name == "quality" || name == "imageResolution" || name == "transparentBackground" || name == "count" || name == ImageOptionLayerCount
 	case "video":
 		return name == "size" || name == "videoSeconds" || name == "vquality" || name == "videoGenerateAudio" || name == "videoWatermark" || name == "fpsBand"
 	case "audio":

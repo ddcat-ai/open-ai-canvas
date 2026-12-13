@@ -19,6 +19,24 @@ const completedTaskObservationKeys = [
     "resourceReloadAvailable",
 ] as const satisfies readonly (keyof CanvasNodeMetadata)[];
 
+function durableGenerationTaskId(node: CanvasNodeData) {
+    if (node.metadata?.taskId) return node.metadata.taskId;
+    const versions = node.metadata?.mediaVersions || [];
+    const current = versions.find((version) => version.id === node.metadata?.currentMediaVersionId);
+    const latest = current || [...versions].sort((left, right) => right.number - left.number)[0];
+    return latest?.generation?.taskId;
+}
+
+function completedResultSupersedesDurableTask(result: CanvasNodeData, saved: CanvasNodeData, taskId: string) {
+    const savedTaskId = durableGenerationTaskId(saved);
+    if (savedTaskId === taskId) return true;
+    if (!savedTaskId) return false;
+    // A completed result may replace a task binding that only reached local UI state.
+    // The superseded task must already be present in this node's result history;
+    // a result for another task cannot claim a newer durable binding that it never produced.
+    return Boolean(result.metadata?.mediaVersions?.some((version) => version.generation?.taskId === savedTaskId));
+}
+
 export type VerifiedCanvasRecoveryBinding = { nodeId: string; taskId: string; previousTaskId?: string; revision: number };
 
 export function completedGenerationObservationBase(baseNodes: CanvasNodeData[], resultNodes: CanvasNodeData[], durableNodes: CanvasNodeData[], taskId: string, effectKey: string, verifiedBinding?: VerifiedCanvasRecoveryBinding): CanvasNodeData[] {
@@ -28,15 +46,19 @@ export function completedGenerationObservationBase(baseNodes: CanvasNodeData[], 
         const result = results.get(base.id);
         const saved = durable.get(base.id);
         if (!saved || base.metadata?.taskId !== taskId || result?.metadata?.taskId !== taskId || result.metadata.taskStatus !== "succeeded" || result.metadata.status !== "success" || !result.metadata.generationEffectKeys?.includes(effectKey)) return base;
-        const savedTaskId = saved.metadata?.taskId;
-        if (savedTaskId !== taskId && !(verifiedBinding?.nodeId === base.id && verifiedBinding.taskId === taskId && verifiedBinding.previousTaskId === savedTaskId)) throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
+        const verifiedRecovery = verifiedBinding?.nodeId === base.id && verifiedBinding.taskId === taskId && verifiedBinding.previousTaskId === saved.metadata?.taskId;
+        if (!verifiedRecovery && !completedResultSupersedesDurableTask(result, saved, taskId)) throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
         // UI recovery/polling can lead durable state. Only observations of this completed task
-        // use the latest saved baseline; prompt, media, geometry and task identity remain fenced.
-        const metadata = { ...base.metadata, taskId: savedTaskId };
+        // use the latest saved baseline. The task identity starts from the durable point so a
+        // proven successor replaces its lagging binding, while prompt, media and geometry stay fenced.
+        const metadata = { ...base.metadata };
+        const savedMetadata = saved.metadata || {};
         for (const key of completedTaskObservationKeys) {
-            if (saved.metadata && Object.prototype.hasOwnProperty.call(saved.metadata, key)) Object.assign(metadata, { [key]: saved.metadata[key] });
+            if (Object.prototype.hasOwnProperty.call(savedMetadata, key)) Object.assign(metadata, { [key]: savedMetadata[key] });
             else delete metadata[key];
         }
+        if (savedMetadata.taskId) metadata.taskId = savedMetadata.taskId;
+        else delete metadata.taskId;
         return { ...base, metadata };
     });
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestCommerceTaskPromptProjection(t *testing.T) {
 			if output.ResultJSON == "" || !strings.Contains(output.ResultJSON, "result-1") {
 				t.Fatal("generated media result lost")
 			}
-			if task != before {
+			if !reflect.DeepEqual(task, before) {
 				t.Fatal("public projection mutated task execution data")
 			}
 		})

@@ -1,19 +1,19 @@
 # HaryAI 接口字段
 
-## 协议身份
+插件 ID：`haryai`。模型列表：`GET /v1/models`。两个视频协议，Seedance 用火山方舟的格式，HappyWan 用阿里云百炼（DashScope）的格式。
 
-- 插件 ID：`haryai`。
-- Provider ID：`haryai-video`。
+## HaryAI 视频（Seedance）
+
+- Provider ID：`haryai-video`（影策里显示为「HaryAI 视频（Seedance）」）。
 - 能力：`video`。
 - 默认 Base URL：`https://api.haryai.com`。
 - 鉴权：`Authorization: Bearer <HaryAI API Key>`。
 - 创建：`POST /api/v3/contents/generations/tasks`。
 - 查询：`GET /api/v3/contents/generations/tasks/{{taskId}}`。
-- 模型列表：`GET /v1/models`。
 
 请求和响应与火山方舟 Seedance 2.5 官方插件（`volcengine-ark-seedance-25`）相同，区别只有两处：参考素材不要求公网 URL，以及没有取消任务。下面的字段表沿用该插件；厂商扩展键的命名空间是 `haryai-video`。
 
-## 统一字段映射
+### 统一字段映射
 
 短剧只带上一段尾帧时使用首帧模式和 `adaptive` 画幅。同时带人物或场景图时使用全模态参考，上一段尾帧是第一张普通参考图。
 
@@ -30,7 +30,7 @@
 | `generateAudio` | boolean | 否 | `generate_audio` | 是否生成有声视频。 |
 | `watermark` | boolean | 否 | `watermark` | 是否添加 AI 生成水印。 |
 
-## Seedance 2.5 扩展参数
+### Seedance 2.5 扩展参数
 
 以下字段位于 `providerOptions.haryai-video` 命名空间：
 
@@ -46,7 +46,7 @@
 
 不提供 `body` / `extra_body` 任意覆盖；传入这两个参数或 Seedance 2.5 不支持的 `seed`、`camera_fixed`、`frames`、`service_tier` 时拒绝请求。
 
-## 请求映射
+### 请求映射
 
 | 上游位置 | 值或转换表达式 |
 | --- | --- |
@@ -64,7 +64,7 @@
 | `poll.path` | `/api/v3/contents/generations/tasks/{{taskId}}` |
 | `cancel.path` | `/api/v3/contents/generations/tasks/{{taskId}}` |
 
-## 输入约束
+### 输入约束
 
 - 最多 30 张参考图片、10 个参考视频、10 个参考音频。
 - 参考视频和音频的公网地址或 `asset://` 素材 ID由宿主提供；插件不上传素材，也不把本地路径放进请求。
@@ -73,7 +73,7 @@
 - `draft=true` 必须同时选择 `resolution=480p`。视频和音频各自总时长均不得超过 30 秒；媒体格式、大小、实际时长及模型判定由上游继续校验。
 - 插件允许纯音频请求，因为 Seedance 2.5 官方支持该组合；Seedance 2.0 应继续使用 `volcengine-ark-seedance` 旧版插件。
 
-## 响应映射
+### 响应映射
 
 创建和查询响应均支持以下字段：
 
@@ -88,12 +88,48 @@
 
 `content.video_url`、`content.last_frame_url` 等地址标记为临时媒体，由宿主下载并持久化。`queued`、`running`、`succeeded`、`failed`、`expired`、`cancelled` 按统一状态规范解析；`error.code` 非零时任务强制判定失败。
 
-## 官方资料
+### 官方资料
 
 - [创建视频生成任务](https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api)
 - [查询视频生成任务](https://ark.volcengine.com/region:cn-beijing/docs/get-video-generation-task-api)
 - [取消或删除视频生成任务](https://ark.volcengine.com/region:cn-beijing/docs/cancel-or-delete-video-generation-tasks-api)
 - [Seedance 2.5 使用说明](https://ark.volcengine.com/region:cn-beijing/docs/seedance-2-5)
+
+## HaryAI 视频（HappyWan）
+
+- Provider ID：`haryai-happywan`（影策里显示为「HaryAI 视频（HappyWan）」）。
+- 能力：`video`。
+- 默认 Base URL：`https://api.haryai.com`。
+- 鉴权：`Authorization: Bearer <HaryAI API Key>`。
+- 创建：`POST /api/v1/services/aigc/video-generation/video-synthesis`。
+- 查询：`GET /api/v1/tasks/{{taskId}}`。
+
+请求和响应沿用阿里云百炼 HappyWan 官方插件（`dashscope-happywan-video`），区别如下：
+
+- 参考素材不要求公网 URL，影策本地的素材随请求内嵌发送。
+- 模型名只有 `happywan`。
+- 提示词必填，带参考素材时也一样。
+- 没有指定 `reference_task_type` 时，按影策的视频编辑模式选择：视频续写是 `extend`；局部修改、元素替换、运镜调整和风格迁移是 `edit`；其他是 `auto`。`edit` 和 `extend` 的画幅固定为 `adaptive`，`edit` 的时长固定为 `-1`（跟随输入视频）。
+
+### 统一字段映射
+
+| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |
+| --- | --- | --- | --- | --- |
+| `model` | string | 是 | `model` | HaryAI 的视频模型名，以渠道拉取的模型列表为准。 |
+| `prompt` | string | 否 | `input.prompt` | 视频提示词，最多 25000 字符；带参考素材时也需要。 |
+| `images` | media[] | 否 | `input.media[].type=first_frame/last_frame/reference_image` | 首帧、尾帧或参考图片，显式 role 决定类型。 |
+| `videos` | media[] | 否 | `input.media[].type=reference_video` | 参考视频。 |
+| `audios` | media[] | 否 | `input.media[].type=reference_audio` | 参考音频。 |
+| `duration` | integer | 否 | `parameters.duration` | 输出时长秒数；不传使用智能时长 -1，传值时范围 2～45。 |
+| `aspectRatio` | string | 否 | `parameters.ratio` | 画幅比例，默认 adaptive。 |
+| `resolution` | string | 否 | `parameters.resolution` | 分辨率档位，默认 1080P。 |
+| `generateAudio` | boolean | 否 | `parameters.audio` | 是否生成输出声轨；参考音频是输入素材，与开关无关。 |
+| `watermark` | boolean | 否 | `parameters.watermark` | 水印开关，默认关闭。 |
+| `providerOptions` | object | 否 | `provider-specific fields` | 插件命名空间内的厂商扩展字段。 |
+
+### 扩展参数
+
+以下字段位于 `providerOptions.haryai-happywan` 命名空间：`reference_task_type`（`auto`、`reference`、`edit` 或 `extend`）、`audio`、`return_last_frame`、`output_format`（`mp4` 或 `mov`）。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -105,9 +141,9 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "haryai",
   "name": "HaryAI",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "HaryAI",
-  "description": "通过 HaryAI 网关生成 Seedance 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
+  "description": "通过 HaryAI 网关生成 Seedance 和 HappyWan 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
   "permissions": [
     "generation.run",
     "media.read"
@@ -337,7 +373,7 @@
                 30
               ]
             },
-            "message": "Seedance 2.5 最多支持 30 张参考图片"
+            "message": "Seedance 最多支持 30 张参考图片"
           },
           {
             "assert": {
@@ -350,7 +386,7 @@
                 10
               ]
             },
-            "message": "Seedance 2.5 最多支持 10 个参考视频"
+            "message": "Seedance 最多支持 10 个参考视频"
           },
           {
             "assert": {
@@ -363,7 +399,7 @@
                 10
               ]
             },
-            "message": "Seedance 2.5 最多支持 10 个参考音频"
+            "message": "Seedance 最多支持 10 个参考音频"
           },
           {
             "assert": {
@@ -418,7 +454,7 @@
                 }
               ]
             },
-            "message": "Seedance 2.5 时长应为 -1 或 4-30 秒"
+            "message": "Seedance 时长应为 -1 或 4-30 秒"
           },
           {
             "assert": {
@@ -449,7 +485,7 @@
                 1
               ]
             },
-            "message": "Seedance 2.5 最多一个首帧"
+            "message": "Seedance 最多一个首帧"
           },
           {
             "assert": {
@@ -480,7 +516,7 @@
                 1
               ]
             },
-            "message": "Seedance 2.5 最多一个尾帧"
+            "message": "Seedance 最多一个尾帧"
           },
           {
             "assert": {
@@ -543,7 +579,7 @@
                 }
               ]
             },
-            "message": "Seedance 2.5 尾帧必须同时提供首帧"
+            "message": "Seedance 尾帧必须同时提供首帧"
           },
           {
             "assert": {
@@ -628,7 +664,7 @@
                 }
               ]
             },
-            "message": "Seedance 2.5 图片 role 仅支持 first_frame、last_frame、reference_image"
+            "message": "Seedance 图片 role 仅支持 first_frame、last_frame、reference_image"
           },
           {
             "assert": {
@@ -744,7 +780,7 @@
                 }
               ]
             },
-            "message": "Seedance 2.5 首尾帧不能与全模态参考混用"
+            "message": "Seedance 首尾帧不能与全模态参考混用"
           },
           {
             "assert": {
@@ -816,7 +852,7 @@
                 }
               ]
             },
-            "message": "Seedance 2.5 首尾帧仅支持 adaptive 比例"
+            "message": "Seedance 首尾帧仅支持 adaptive 比例"
           },
           {
             "assert": {
@@ -855,7 +891,7 @@
                 }
               ]
             },
-            "message": "Seedance 2.5 edit/extend 必须提供参考视频"
+            "message": "Seedance edit/extend 必须提供参考视频"
           },
           {
             "assert": {
@@ -876,7 +912,7 @@
                 ]
               ]
             },
-            "message": "Seedance 2.5 任务类型必须为 auto/reference/edit/extend"
+            "message": "Seedance 任务类型必须为 auto/reference/edit/extend"
           },
           {
             "assert": {
@@ -887,7 +923,7 @@
                 null
               ]
             },
-            "message": "Seedance 2.5 不支持扩展参数 body"
+            "message": "Seedance 不支持扩展参数 body"
           },
           {
             "assert": {
@@ -898,7 +934,7 @@
                 null
               ]
             },
-            "message": "Seedance 2.5 不支持扩展参数 seed"
+            "message": "Seedance 不支持扩展参数 seed"
           },
           {
             "assert": {
@@ -909,7 +945,7 @@
                 null
               ]
             },
-            "message": "Seedance 2.5 不支持扩展参数 extra_body"
+            "message": "Seedance 不支持扩展参数 extra_body"
           },
           {
             "assert": {
@@ -920,7 +956,7 @@
                 null
               ]
             },
-            "message": "Seedance 2.5 不支持扩展参数 service_tier"
+            "message": "Seedance 不支持扩展参数 service_tier"
           },
           {
             "assert": {
@@ -931,7 +967,7 @@
                 null
               ]
             },
-            "message": "Seedance 2.5 不支持扩展参数 frames"
+            "message": "Seedance 不支持扩展参数 frames"
           },
           {
             "assert": {
@@ -942,7 +978,7 @@
                 null
               ]
             },
-            "message": "Seedance 2.5 不支持扩展参数 camera_fixed"
+            "message": "Seedance 不支持扩展参数 camera_fixed"
           }
         ],
         "create": {
@@ -1257,6 +1293,2589 @@
             "error.code"
           ],
           "resultEphemeral": true
+        }
+      },
+      {
+        "id": "haryai-happywan",
+        "label": "HaryAI 视频（HappyWan）",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.haryai.com",
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "videoReferences": {
+          "layout": "input-media",
+          "token": "参考图{n}",
+          "dramaTailFrame": "reference-image"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "HaryAI 的视频模型名，以渠道拉取的模型列表为准。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": false,
+            "mapping": "input.prompt",
+            "description": "视频提示词，最多 25000 字符；带参考素材时也需要。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[].type=first_frame/last_frame/reference_image",
+            "description": "首帧、尾帧或参考图片，显式 role 决定类型。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[].type=reference_video",
+            "description": "参考视频。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[].type=reference_audio",
+            "description": "参考音频。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "parameters.duration",
+            "description": "输出时长秒数；不传使用智能时长 -1，传值时范围 2～45。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "parameters.ratio",
+            "description": "画幅比例，默认 adaptive。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "parameters.resolution",
+            "description": "分辨率档位，默认 1080P。"
+          },
+          {
+            "name": "generateAudio",
+            "type": "boolean",
+            "required": false,
+            "mapping": "parameters.audio",
+            "description": "是否生成输出声轨；参考音频是输入素材，与开关无关。"
+          },
+          {
+            "name": "watermark",
+            "type": "boolean",
+            "required": false,
+            "mapping": "parameters.watermark",
+            "description": "水印开关，默认关闭。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields",
+            "description": "插件命名空间内的厂商扩展字段。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$trim": {
+                    "$ref": "request.model"
+                  }
+                },
+                [
+                  "happywan"
+                ]
+              ]
+            },
+            "message": "HappyWan · 模型名应为 happywan"
+          },
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.prompt"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "HappyWan · 需要提示词，带参考素材时也需要"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.prompt"
+                    }
+                  }
+                },
+                25000
+              ]
+            },
+            "message": "HappyWan · 提示词不能超过 25000 字符"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$ref": "request.resolution"
+                    }
+                  }
+                },
+                [
+                  "",
+                  "480p",
+                  "720p",
+                  "1080p"
+                ]
+              ]
+            },
+            "message": "HappyWan · resolution 仅支持 480P、720P、1080P"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$trim": {
+                    "$ref": "request.aspectRatio"
+                  }
+                },
+                [
+                  "",
+                  "adaptive",
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ]
+              ]
+            },
+            "message": "HappyWan · 不支持该画幅比例"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    [
+                      0,
+                      -1
+                    ]
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        2
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        45
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan · 输出时长须为 2～45 秒，或使用智能时长 -1"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "subject_reference",
+                                        "style_reference"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          "reference_voice"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.role"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "image"
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "video"
+                                        ]
+                                      },
+                                      "then": "reference_video",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "audio"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.kind"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "first_frame"
+                        ]
+                      }
+                    }
+                  }
+                },
+                1
+              ]
+            },
+            "message": "HappyWan · 最多一个首帧"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "subject_reference",
+                                        "style_reference"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          "reference_voice"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.role"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "image"
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "video"
+                                        ]
+                                      },
+                                      "then": "reference_video",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "audio"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.kind"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "last_frame"
+                        ]
+                      }
+                    }
+                  }
+                },
+                1
+              ]
+            },
+            "message": "HappyWan · 最多一个尾帧"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.inputs"
+                          },
+                          "as": "media",
+                          "where": {
+                            "$in": [
+                              {
+                                "$coalesce": [
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$in": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          [
+                                            "subject_reference",
+                                            "style_reference"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              "reference_voice"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.role"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "image"
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "video"
+                                            ]
+                                          },
+                                          "then": "reference_video",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "audio"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.kind"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.inputs"
+                          },
+                          "as": "media",
+                          "where": {
+                            "$in": [
+                              {
+                                "$coalesce": [
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$in": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          [
+                                            "subject_reference",
+                                            "style_reference"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              "reference_voice"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.role"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "image"
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "video"
+                                            ]
+                                          },
+                                          "then": "reference_video",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "audio"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.kind"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$len": {
+                        "$ref": "request.inputs"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan · 首帧、尾帧不能与参考图片、参考视频或参考音频混用"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "subject_reference",
+                                        "style_reference"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          "reference_voice"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.role"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "image"
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "video"
+                                        ]
+                                      },
+                                      "then": "reference_video",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "audio"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.kind"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "reference_image"
+                        ]
+                      }
+                    }
+                  }
+                },
+                50
+              ]
+            },
+            "message": "HappyWan · 参考图片上限为 50 张"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "subject_reference",
+                                        "style_reference"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          "reference_voice"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.role"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "image"
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "video"
+                                        ]
+                                      },
+                                      "then": "reference_video",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "audio"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.kind"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "reference_video"
+                        ]
+                      }
+                    }
+                  }
+                },
+                10
+              ]
+            },
+            "message": "HappyWan · 参考视频上限为 10 段"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "subject_reference",
+                                        "style_reference"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          "reference_voice"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.role"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "image"
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "video"
+                                        ]
+                                      },
+                                      "then": "reference_video",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "audio"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.kind"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "reference_audio"
+                        ]
+                      }
+                    }
+                  }
+                },
+                10
+              ]
+            },
+            "message": "HappyWan · 参考音频上限为 10 段"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.inputs"
+                  }
+                },
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$in": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "subject_reference",
+                                        "style_reference"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          "reference_voice"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.role"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "image"
+                                    ]
+                                  },
+                                  "then": "reference_image",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "video"
+                                        ]
+                                      },
+                                      "then": "reference_video",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "audio"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.kind"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          [
+                            "first_frame",
+                            "last_frame",
+                            "reference_image",
+                            "reference_video",
+                            "reference_audio"
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "message": "HappyWan · 存在不支持的输入角色"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$and": [
+                          {
+                            "$eq": [
+                              {
+                                "$ref": "media.kind"
+                              },
+                              "image"
+                            ]
+                          },
+                          {
+                            "$not": {
+                              "$in": [
+                                {
+                                  "$coalesce": [
+                                    {
+                                      "$if": {
+                                        "condition": {
+                                          "$in": [
+                                            {
+                                              "$ref": "media.role"
+                                            },
+                                            [
+                                              "subject_reference",
+                                              "style_reference"
+                                            ]
+                                          ]
+                                        },
+                                        "then": "reference_image",
+                                        "else": {
+                                          "$if": {
+                                            "condition": {
+                                              "$eq": [
+                                                {
+                                                  "$ref": "media.role"
+                                                },
+                                                "reference_voice"
+                                              ]
+                                            },
+                                            "then": "reference_audio",
+                                            "else": {
+                                              "$ref": "media.role"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "$if": {
+                                        "condition": {
+                                          "$eq": [
+                                            {
+                                              "$ref": "media.kind"
+                                            },
+                                            "image"
+                                          ]
+                                        },
+                                        "then": "reference_image",
+                                        "else": {
+                                          "$if": {
+                                            "condition": {
+                                              "$eq": [
+                                                {
+                                                  "$ref": "media.kind"
+                                                },
+                                                "video"
+                                              ]
+                                            },
+                                            "then": "reference_video",
+                                            "else": {
+                                              "$if": {
+                                                "condition": {
+                                                  "$eq": [
+                                                    {
+                                                      "$ref": "media.kind"
+                                                    },
+                                                    "audio"
+                                                  ]
+                                                },
+                                                "then": "reference_audio",
+                                                "else": {
+                                                  "$ref": "media.kind"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                [
+                                  "first_frame",
+                                  "last_frame",
+                                  "reference_image"
+                                ]
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "HappyWan · image 素材与所选角色不匹配"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$and": [
+                          {
+                            "$eq": [
+                              {
+                                "$ref": "media.kind"
+                              },
+                              "video"
+                            ]
+                          },
+                          {
+                            "$not": {
+                              "$in": [
+                                {
+                                  "$coalesce": [
+                                    {
+                                      "$if": {
+                                        "condition": {
+                                          "$in": [
+                                            {
+                                              "$ref": "media.role"
+                                            },
+                                            [
+                                              "subject_reference",
+                                              "style_reference"
+                                            ]
+                                          ]
+                                        },
+                                        "then": "reference_image",
+                                        "else": {
+                                          "$if": {
+                                            "condition": {
+                                              "$eq": [
+                                                {
+                                                  "$ref": "media.role"
+                                                },
+                                                "reference_voice"
+                                              ]
+                                            },
+                                            "then": "reference_audio",
+                                            "else": {
+                                              "$ref": "media.role"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "$if": {
+                                        "condition": {
+                                          "$eq": [
+                                            {
+                                              "$ref": "media.kind"
+                                            },
+                                            "image"
+                                          ]
+                                        },
+                                        "then": "reference_image",
+                                        "else": {
+                                          "$if": {
+                                            "condition": {
+                                              "$eq": [
+                                                {
+                                                  "$ref": "media.kind"
+                                                },
+                                                "video"
+                                              ]
+                                            },
+                                            "then": "reference_video",
+                                            "else": {
+                                              "$if": {
+                                                "condition": {
+                                                  "$eq": [
+                                                    {
+                                                      "$ref": "media.kind"
+                                                    },
+                                                    "audio"
+                                                  ]
+                                                },
+                                                "then": "reference_audio",
+                                                "else": {
+                                                  "$ref": "media.kind"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                [
+                                  "reference_video"
+                                ]
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "HappyWan · video 素材与所选角色不匹配"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "request.inputs"
+                      },
+                      "as": "media",
+                      "where": {
+                        "$and": [
+                          {
+                            "$eq": [
+                              {
+                                "$ref": "media.kind"
+                              },
+                              "audio"
+                            ]
+                          },
+                          {
+                            "$not": {
+                              "$in": [
+                                {
+                                  "$coalesce": [
+                                    {
+                                      "$if": {
+                                        "condition": {
+                                          "$in": [
+                                            {
+                                              "$ref": "media.role"
+                                            },
+                                            [
+                                              "subject_reference",
+                                              "style_reference"
+                                            ]
+                                          ]
+                                        },
+                                        "then": "reference_image",
+                                        "else": {
+                                          "$if": {
+                                            "condition": {
+                                              "$eq": [
+                                                {
+                                                  "$ref": "media.role"
+                                                },
+                                                "reference_voice"
+                                              ]
+                                            },
+                                            "then": "reference_audio",
+                                            "else": {
+                                              "$ref": "media.role"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "$if": {
+                                        "condition": {
+                                          "$eq": [
+                                            {
+                                              "$ref": "media.kind"
+                                            },
+                                            "image"
+                                          ]
+                                        },
+                                        "then": "reference_image",
+                                        "else": {
+                                          "$if": {
+                                            "condition": {
+                                              "$eq": [
+                                                {
+                                                  "$ref": "media.kind"
+                                                },
+                                                "video"
+                                              ]
+                                            },
+                                            "then": "reference_video",
+                                            "else": {
+                                              "$if": {
+                                                "condition": {
+                                                  "$eq": [
+                                                    {
+                                                      "$ref": "media.kind"
+                                                    },
+                                                    "audio"
+                                                  ]
+                                                },
+                                                "then": "reference_audio",
+                                                "else": {
+                                                  "$ref": "media.kind"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                [
+                                  "reference_audio"
+                                ]
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "HappyWan · audio 素材与所选角色不匹配"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                        },
+                        {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$ref": "request.operation"
+                                },
+                                "extend"
+                              ]
+                            },
+                            "then": "extend",
+                            "else": {
+                              "$if": {
+                                "condition": {
+                                  "$in": [
+                                    {
+                                      "$ref": "request.operation"
+                                    },
+                                    [
+                                      "inpaint",
+                                      "replace_element",
+                                      "camera_motion",
+                                      "style_transfer"
+                                    ]
+                                  ]
+                                },
+                                "then": "edit",
+                                "else": ""
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                [
+                  "",
+                  "auto",
+                  "reference",
+                  "edit",
+                  "extend"
+                ]
+              ]
+            },
+            "message": "HappyWan · reference_task_type 仅支持 auto、reference、edit 或 extend"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ne": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                            },
+                            {
+                              "$if": {
+                                "condition": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "request.operation"
+                                    },
+                                    "extend"
+                                  ]
+                                },
+                                "then": "extend",
+                                "else": {
+                                  "$if": {
+                                    "condition": {
+                                      "$in": [
+                                        {
+                                          "$ref": "request.operation"
+                                        },
+                                        [
+                                          "inpaint",
+                                          "replace_element",
+                                          "camera_motion",
+                                          "style_transfer"
+                                        ]
+                                      ]
+                                    },
+                                    "then": "edit",
+                                    "else": ""
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "reference"
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$add": [
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "request.inputs"
+                              },
+                              "as": "media",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$in": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              [
+                                                "subject_reference",
+                                                "style_reference"
+                                              ]
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.role"
+                                                  },
+                                                  "reference_voice"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.role"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "image"
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "video"
+                                                ]
+                                              },
+                                              "then": "reference_video",
+                                              "else": {
+                                                "$if": {
+                                                  "condition": {
+                                                    "$eq": [
+                                                      {
+                                                        "$ref": "media.kind"
+                                                      },
+                                                      "audio"
+                                                    ]
+                                                  },
+                                                  "then": "reference_audio",
+                                                  "else": {
+                                                    "$ref": "media.kind"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "reference_image"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "request.inputs"
+                              },
+                              "as": "media",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$in": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              [
+                                                "subject_reference",
+                                                "style_reference"
+                                              ]
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.role"
+                                                  },
+                                                  "reference_voice"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.role"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "image"
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "video"
+                                                ]
+                                              },
+                                              "then": "reference_video",
+                                              "else": {
+                                                "$if": {
+                                                  "condition": {
+                                                    "$eq": [
+                                                      {
+                                                        "$ref": "media.kind"
+                                                      },
+                                                      "audio"
+                                                    ]
+                                                  },
+                                                  "then": "reference_audio",
+                                                  "else": {
+                                                    "$ref": "media.kind"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "reference_video"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "request.inputs"
+                              },
+                              "as": "media",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$in": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              [
+                                                "subject_reference",
+                                                "style_reference"
+                                              ]
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.role"
+                                                  },
+                                                  "reference_voice"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.role"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "image"
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "video"
+                                                ]
+                                              },
+                                              "then": "reference_video",
+                                              "else": {
+                                                "$if": {
+                                                  "condition": {
+                                                    "$eq": [
+                                                      {
+                                                        "$ref": "media.kind"
+                                                      },
+                                                      "audio"
+                                                    ]
+                                                  },
+                                                  "then": "reference_audio",
+                                                  "else": {
+                                                    "$ref": "media.kind"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "reference_audio"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan · 参考生视频任务需要至少一项参考素材"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ne": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                            },
+                            {
+                              "$if": {
+                                "condition": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "request.operation"
+                                    },
+                                    "extend"
+                                  ]
+                                },
+                                "then": "extend",
+                                "else": {
+                                  "$if": {
+                                    "condition": {
+                                      "$in": [
+                                        {
+                                          "$ref": "request.operation"
+                                        },
+                                        [
+                                          "inpaint",
+                                          "replace_element",
+                                          "camera_motion",
+                                          "style_transfer"
+                                        ]
+                                      ]
+                                    },
+                                    "then": "edit",
+                                    "else": ""
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "edit"
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.inputs"
+                          },
+                          "as": "media",
+                          "where": {
+                            "$eq": [
+                              {
+                                "$coalesce": [
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$in": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          [
+                                            "subject_reference",
+                                            "style_reference"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              "reference_voice"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.role"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "image"
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "video"
+                                            ]
+                                          },
+                                          "then": "reference_video",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "audio"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.kind"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              "reference_video"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan · 编辑任务必须包含参考视频"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ne": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                            },
+                            {
+                              "$if": {
+                                "condition": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "request.operation"
+                                    },
+                                    "extend"
+                                  ]
+                                },
+                                "then": "extend",
+                                "else": {
+                                  "$if": {
+                                    "condition": {
+                                      "$in": [
+                                        {
+                                          "$ref": "request.operation"
+                                        },
+                                        [
+                                          "inpaint",
+                                          "replace_element",
+                                          "camera_motion",
+                                          "style_transfer"
+                                        ]
+                                      ]
+                                    },
+                                    "then": "edit",
+                                    "else": ""
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "extend"
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.inputs"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "request.inputs"
+                              },
+                              "as": "media",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$in": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              [
+                                                "subject_reference",
+                                                "style_reference"
+                                              ]
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.role"
+                                                  },
+                                                  "reference_voice"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.role"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "image"
+                                            ]
+                                          },
+                                          "then": "reference_image",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "video"
+                                                ]
+                                              },
+                                              "then": "reference_video",
+                                              "else": {
+                                                "$if": {
+                                                  "condition": {
+                                                    "$eq": [
+                                                      {
+                                                        "$ref": "media.kind"
+                                                      },
+                                                      "audio"
+                                                    ]
+                                                  },
+                                                  "then": "reference_audio",
+                                                  "else": {
+                                                    "$ref": "media.kind"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "reference_video"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "$len": {
+                            "$ref": "request.inputs"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan · 延长任务只接受参考视频"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.haryai-happywan.output_format"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                [
+                  "",
+                  "mp4",
+                  "mov"
+                ]
+              ]
+            },
+            "message": "HappyWan · output_format 仅支持 mp4 或 mov"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v1/services/aigc/video-generation/video-synthesis",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "prompt": {
+                "$omitEmpty": {
+                  "$ref": "request.prompt"
+                }
+              },
+              "media": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
+                        "$ref": "request.inputs"
+                      }
+                    },
+                    "as": "media",
+                    "in": {
+                      "type": {
+                        "$coalesce": [
+                          {
+                            "$if": {
+                              "condition": {
+                                "$in": [
+                                  {
+                                    "$ref": "media.role"
+                                  },
+                                  [
+                                    "subject_reference",
+                                    "style_reference"
+                                  ]
+                                ]
+                              },
+                              "then": "reference_image",
+                              "else": {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      "reference_voice"
+                                    ]
+                                  },
+                                  "then": "reference_audio",
+                                  "else": {
+                                    "$ref": "media.role"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "$if": {
+                              "condition": {
+                                "$eq": [
+                                  {
+                                    "$ref": "media.kind"
+                                  },
+                                  "image"
+                                ]
+                              },
+                              "then": "reference_image",
+                              "else": {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "media.kind"
+                                      },
+                                      "video"
+                                    ]
+                                  },
+                                  "then": "reference_video",
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "audio"
+                                        ]
+                                      },
+                                      "then": "reference_audio",
+                                      "else": {
+                                        "$ref": "media.kind"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "url": {
+                        "$coalesce": [
+                          {
+                            "$ref": "media.dataUrl"
+                          },
+                          {
+                            "$ref": "media.value"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "parameters": {
+              "reference_task_type": {
+                "$omitEmpty": {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                        },
+                        {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$ref": "request.operation"
+                                },
+                                "extend"
+                              ]
+                            },
+                            "then": "extend",
+                            "else": {
+                              "$if": {
+                                "condition": {
+                                  "$in": [
+                                    {
+                                      "$ref": "request.operation"
+                                    },
+                                    [
+                                      "inpaint",
+                                      "replace_element",
+                                      "camera_motion",
+                                      "style_transfer"
+                                    ]
+                                  ]
+                                },
+                                "then": "edit",
+                                "else": ""
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "resolution": {
+                "$omitEmpty": {
+                  "$upper": {
+                    "$ref": "request.resolution"
+                  }
+                }
+              },
+              "ratio": {
+                "$omitEmpty": {
+                  "$if": {
+                    "condition": {
+                      "$in": [
+                        {
+                          "$lower": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                                },
+                                {
+                                  "$if": {
+                                    "condition": {
+                                      "$eq": [
+                                        {
+                                          "$ref": "request.operation"
+                                        },
+                                        "extend"
+                                      ]
+                                    },
+                                    "then": "extend",
+                                    "else": {
+                                      "$if": {
+                                        "condition": {
+                                          "$in": [
+                                            {
+                                              "$ref": "request.operation"
+                                            },
+                                            [
+                                              "inpaint",
+                                              "replace_element",
+                                              "camera_motion",
+                                              "style_transfer"
+                                            ]
+                                          ]
+                                        },
+                                        "then": "edit",
+                                        "else": ""
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        [
+                          "edit",
+                          "extend"
+                        ]
+                      ]
+                    },
+                    "then": "adaptive",
+                    "else": {
+                      "$trim": {
+                        "$ref": "request.aspectRatio"
+                      }
+                    }
+                  }
+                }
+              },
+              "duration": {
+                "$omitEmpty": {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$lower": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.providerOptions.haryai-happywan.reference_task_type"
+                                },
+                                {
+                                  "$if": {
+                                    "condition": {
+                                      "$eq": [
+                                        {
+                                          "$ref": "request.operation"
+                                        },
+                                        "extend"
+                                      ]
+                                    },
+                                    "then": "extend",
+                                    "else": {
+                                      "$if": {
+                                        "condition": {
+                                          "$in": [
+                                            {
+                                              "$ref": "request.operation"
+                                            },
+                                            [
+                                              "inpaint",
+                                              "replace_element",
+                                              "camera_motion",
+                                              "style_transfer"
+                                            ]
+                                          ]
+                                        },
+                                        "then": "edit",
+                                        "else": ""
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "edit"
+                      ]
+                    },
+                    "then": -1,
+                    "else": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "request.duration"
+                            },
+                            0
+                          ]
+                        },
+                        "then": null,
+                        "else": {
+                          "$ref": "request.duration"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "audio": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.haryai-happywan.audio"
+                  },
+                  {
+                    "$ref": "request.generateAudio"
+                  }
+                ]
+              },
+              "return_last_frame": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.haryai-happywan.return_last_frame"
+                }
+              },
+              "output_format": {
+                "$omitEmpty": {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.haryai-happywan.output_format"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                }
+              },
+              "watermark": {
+                "$ref": "request.watermark"
+              }
+            }
+          },
+          "headers": {
+            "X-DashScope-Async": "enable"
+          },
+          "originPath": true
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/api/v1/tasks/{{taskId}}",
+          "intervalSeconds": 15,
+          "originPath": true
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.output.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$lower": {
+                      "$ref": "response.output.task_status"
+                    }
+                  },
+                  "unknown"
+                ]
+              },
+              "then": "failed",
+              "else": {
+                "$ref": "response.output.task_status"
+              }
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.output.message"
+              },
+              {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$lower": {
+                          "$ref": "response.output.task_status"
+                        }
+                      },
+                      "unknown"
+                    ]
+                  },
+                  "then": "HappyWan 任务不存在或已超过 24 小时查询有效期",
+                  "else": null
+                }
+              }
+            ]
+          },
+          "videos": {
+            "$ref": "response.output.video_url"
+          },
+          "errorPaths": [
+            "code",
+            "output.code"
+          ],
+          "resultEphemeral": true,
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "messagePaths": [
+            "message",
+            "output.message"
+          ]
         }
       }
     ]

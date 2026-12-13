@@ -216,6 +216,19 @@ func verifyTeamSessionRoutes(t *testing.T, db *gorm.DB, dir string) {
 		{"type": "create_connection", "connection": gin.H{"id": "link", "fromNodeId": "note", "toNodeId": "end"}},
 	}}
 	call(member, "PATCH", canvasPath+"/operations", save, 200, nil)
+	// 能编辑画布不代表具有对外转交权限，团队迁移仅开放给管理角色。
+	transferPath := workspace + "/canvas-transfers"
+	for _, actor := range []string{member, other} {
+		call(actor, "GET", transferPath+"/exports", nil, 403, nil)
+		call(actor, "POST", transferPath+"/exports", gin.H{"canvasIds": []string{"shared-story"}, "mode": "internal"}, 403, nil)
+	}
+	call(owner, "GET", transferPath+"/exports", nil, 200, nil)
+	var teamTransfer service.CanvasTransferExportResponse
+	call(owner, "POST", transferPath+"/exports", gin.H{"canvasIds": []string{"shared-story"}, "mode": "internal"}, 200, &teamTransfer)
+	var teamImport service.CanvasTransferImportStatus
+	call(owner, "POST", transferPath+"/imports", gin.H{"requestId": "http-team-roundtrip", "manifest": teamTransfer.Manifest}, 200, &teamImport)
+	call(member, "POST", transferPath+"/imports/"+teamImport.ID+"/commit", nil, 403, nil)
+	call(owner, "POST", transferPath+"/imports/"+teamImport.ID+"/commit", nil, 200, nil)
 	verifyWorkspaceAssetLifecycle(t, db, call, team.ID, owner, member, source.ID)
 	call(other, "GET", workspace+"/tasks", nil, 403, nil)
 	call(owner, "POST", base+"/leave", nil, 409, nil)

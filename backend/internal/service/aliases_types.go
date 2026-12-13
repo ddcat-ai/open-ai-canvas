@@ -314,7 +314,7 @@ type (
 	PublicModelChannel                     = app.PublicModelChannel
 	PublicOSSSetting                       = app.PublicOSSSetting
 	PublicRegistrationSetting              = app.PublicRegistrationSetting
-	PublicTurnstileSetting                 = app.PublicTurnstileSetting
+	PublicCaptchaSetting                   = app.PublicCaptchaSetting
 	PublicRuntimeLimits                    = app.PublicRuntimeLimits
 	NativeVideoProtocolSetting             = app.NativeVideoProtocolSetting
 	NativeVideoProtocolsRequest            = app.NativeVideoProtocolsRequest
@@ -323,7 +323,8 @@ type (
 	RegisterRequest                        = app.RegisterRequest
 	RegisterTaskOutputRequest              = app.RegisterTaskOutputRequest
 	RegistrationSettingRequest             = app.RegistrationSettingRequest
-	TurnstileSettingRequest                = app.TurnstileSettingRequest
+	CaptchaSettingRequest                  = app.CaptchaSettingRequest
+	EmailCodeRequest                       = app.EmailCodeRequest
 	ReorderProjectUnitsRequest             = app.ReorderProjectUnitsRequest
 	ReplaceCharacterRepresentationsRequest = app.ReplaceCharacterRepresentationsRequest
 	ReplaceProjectUnitShotInput            = app.ReplaceProjectUnitShotInput

@@ -16,7 +16,7 @@ import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecov
 type LogColumn = ColumnType<ApiCallLog> & { width: number };
 
 const missing = <span className="admin-log-missing">—</span>;
-const imageOperations: Record<string, string> = { text_to_image: "文生图", image_to_image: "图生图" };
+const imageOperations: Record<string, string> = { text_to_image: "文生图", image_to_image: "图生图", layered_generation: "分层生成", layer_decomposition: "拆分已有图" };
 
 function RequestCell({ log }: { log: ApiCallLog }) {
     const operation = log.operation || "";

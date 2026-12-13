@@ -19,6 +19,8 @@ import (
 )
 
 type VerificationRequest struct {
+	CaptchaProof
+	RemoteIP      string `json:"-"`
 	SessionCookie string `json:"-"`
 	Purpose       string `json:"purpose"`
 	Method        string `json:"method"`
@@ -37,14 +39,14 @@ type BindVerificationResult struct {
 }
 
 type VerificationConfirm struct {
-	SessionCookie  string          `json:"-"`
-	Context        context.Context `json:"-"`
-	LoginContext   LoginContext    `json:"-"`
-	Ticket         string          `json:"ticket"`
-	EmailCode      string          `json:"emailCode"`
-	SMSCode        string          `json:"smsCode"`
-	TurnstileToken string          `json:"turnstileToken"`
-	AgreeToTerms   bool            `json:"agreeToTerms"`
+	CaptchaProof
+	SessionCookie string          `json:"-"`
+	Context       context.Context `json:"-"`
+	LoginContext  LoginContext    `json:"-"`
+	Ticket        string          `json:"ticket"`
+	EmailCode     string          `json:"emailCode"`
+	SMSCode       string          `json:"smsCode"`
+	AgreeToTerms  bool            `json:"agreeToTerms"`
 }
 
 func (s *Service) verificationHash(value string) (string, error) {
@@ -75,6 +77,11 @@ func (s *Service) checkVerificationPolicy(p VerificationPolicy, purpose, method 
 	return nil
 }
 func (s *Service) StartVerification(ctx context.Context, actor *model.User, req VerificationRequest) (*VerificationTicket, error) {
+	if req.Purpose == "login" || req.Purpose == "register" || req.Purpose == passwordResetPurpose {
+		if err := s.VerifyCaptcha(ctx, req.CaptchaProof, req.RemoteIP); err != nil {
+			return nil, err
+		}
+	}
 	p, err := s.verificationPolicy()
 	if err != nil {
 		return nil, err
@@ -141,12 +148,10 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 			return nil, kernel.Unauthorized("当前密码不正确")
 		}
 		userID = actor.ID
+		credentialHash = repository.ProfileCredentialHash(actor.PasswordHash)
 	}
-	// Login codes can only be delivered to an existing, verified contact.
-	// Unknown contacts would otherwise receive a ticket but no message, so the
-	// client is steered to registration when signup is open; disabled or
-	// unverified accounts get an actionable error instead of waiting forever.
-	if req.Purpose == "login" {
+	existingAccount := req.Purpose == "login" || req.Purpose == passwordResetPurpose
+	if existingAccount {
 		var user *model.User
 		accountKind := "phone"
 		if email != "" {
@@ -158,25 +163,33 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			enabled, policyErr := s.RegistrationEnabled()
-			if policyErr != nil {
-				return nil, policyErr
+		// Only login offers registration guidance. Password recovery always returns
+		// an unusable ticket for an unknown or ineligible account.
+		if req.Purpose == "login" {
+			switch {
+			case errors.Is(err, gorm.ErrRecordNotFound):
+				enabled, policyErr := s.RegistrationEnabled()
+				if policyErr != nil {
+					return nil, policyErr
+				}
+				if enabled {
+					return nil, &kernel.AppError{Status: 404, Code: kernel.CodeAccountNotRegistered, Reason: kernel.ReasonAccountNotRegistered,
+						Message: "该邮箱或手机号尚未注册，请先完成注册", Details: map[string]any{"accountKind": accountKind}}
+				}
+			case user.Status != model.UserStatusActive:
+				return nil, kernel.Forbidden("该账号已停用，请联系管理员")
+			case (email != "" && user.EmailVerifiedAt == nil) || (phone != "" && user.PhoneVerifiedAt == nil):
+				return nil, kernel.Forbidden("该邮箱或手机号尚未验证，请使用密码登录后在账号设置中完成验证")
 			}
-			if enabled {
-				return nil, &kernel.AppError{Status: 404, Code: kernel.CodeAccountNotRegistered, Reason: kernel.ReasonAccountNotRegistered,
-					Message: "该邮箱或手机号尚未注册，请先完成注册", Details: map[string]any{"accountKind": accountKind}}
+		}
+		if err == nil && user.Status == model.UserStatusActive && ((email != "" && user.EmailVerifiedAt != nil) || (phone != "" && user.PhoneVerifiedAt != nil)) {
+			if req.Purpose != passwordResetPurpose || user.PasswordHash != "" {
+				userID = user.ID
+				credentialHash = repository.ProfileCredentialHash(user.PasswordHash)
 			}
-		case user.Status != model.UserStatusActive:
-			return nil, kernel.Forbidden("该账号已停用，请联系管理员")
-		case (email != "" && user.EmailVerifiedAt == nil) || (phone != "" && user.PhoneVerifiedAt == nil):
-			return nil, kernel.Forbidden("该邮箱或手机号尚未验证，请使用密码登录后在账号设置中完成验证")
-		default:
-			userID = user.ID
 		}
 	}
-	if req.Purpose != "login" {
+	if !existingAccount {
 		if err := s.contactAvailable(email, phone, userID); err != nil {
 			return nil, err
 		}
@@ -235,11 +248,15 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		return nil, err
 	}
 	ticket := &VerificationTicket{Ticket: v.ID + "." + hex.EncodeToString(secret), ExpiresIn: 600, RetryAfter: retryAfter}
-	if req.Purpose == "login" && userID == "" {
+	if existingAccount && userID == "" {
 		return ticket, nil
 	}
 	if phone != "" {
 		if err := s.sms.SendCode(ctx, req.Purpose, phone, smsCode); err != nil {
+			if req.Purpose == passwordResetPurpose {
+				// Keep the public response identical to an ineligible account. The ticket stays unusable.
+				return ticket, nil
+			}
 			return nil, err
 		}
 	}
@@ -324,6 +341,15 @@ func (s *Service) verifyTicket(purpose string, req VerificationConfirm) (*model.
 	if err := s.checkVerificationPolicy(p, v.Purpose, v.Method); err != nil {
 		return nil, err
 	}
+	if v.Purpose == passwordResetPurpose {
+		available, err := s.smsAvailable(passwordResetPurpose)
+		if err != nil {
+			return nil, err
+		}
+		if !available {
+			return nil, kernel.Forbidden("短信找回密码当前不可用")
+		}
+	}
 	if p.hash() != v.PolicyHash {
 		return nil, kernel.BadAuthRequest("验证策略已更新，请重新获取验证码")
 	}
@@ -367,7 +393,7 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 	if err := s.requireAgreementConsent(req.AgreeToTerms); err != nil {
 		return nil, err
 	}
-	if err := s.VerifyTurnstile(req.Context, req.TurnstileToken, req.LoginContext.IP); err != nil {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
 	if id, secret, ok := strings.Cut(req.Ticket, "."); ok && len(id) <= 36 && len(secret) == 64 {

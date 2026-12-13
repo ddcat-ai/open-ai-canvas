@@ -114,6 +114,11 @@ func (s *Service) resolveResourceAccessWithStorage(resource *model.Resource, opt
 	if resource == nil {
 		return nil, NotFound("资源不存在")
 	}
+	resolved := *resource
+	if err := s.repo.ResolveResourceObject(&resolved); err != nil {
+		return nil, err
+	}
+	resource = &resolved
 	if teamID, team := model.TeamIDFromContentKey(resource.UserID); team {
 		if options.Purpose == assets.PurposeProvider {
 			return nil, Forbidden("空间媒体不能生成公开访问地址")

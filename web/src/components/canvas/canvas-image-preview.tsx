@@ -53,6 +53,11 @@ function CanvasImagePreviewDialog({ src = "", storageKey, previewSrc = "", alt =
     const navigable = Boolean(navigation && navigation.total > 1);
     // Esc / 关闭按钮先走弹窗关闭动画，结束后再通知调用方卸载，焦点由弹窗还给触发元素。
     const [open, setOpen] = useState(true);
+    // 常驻挂载的调用方（如首页创作结果图）关闭后不会卸载组件；换图或再次预览时需要重新展开。
+    useEffect(() => {
+        if (!src && !storageKey) return;
+        setOpen(true);
+    }, [src, storageKey]);
     const heading = title || alt;
 
     useEffect(() => {

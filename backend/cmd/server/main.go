@@ -143,6 +143,7 @@ func run(ctx context.Context) error {
 	handler.RegisterOAuthCallbackRoutes(r, svc)
 	handler.RegisterCanvasAPI(api, svc)
 	handler.RegisterSiteMetadataRoutes(r, svc)
+	handler.RegisterSiteIndexRoutes(r, svc)
 	r.NoRoute(handler.SystemProxyNoRouteHandler(svc))
 
 	listener, err := net.Listen("tcp", addr)

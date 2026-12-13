@@ -74,8 +74,8 @@ LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
       org.opencontainers.image.revision="${BUILD_COMMIT}" \
       org.opencontainers.image.created="${BUILD_TIME}"
 
-# ffmpeg/ffprobe锛氱煭鍓ф娊鍙栧墽鎯呮瑙嗛鏈€鍚庝竴甯с€佹椂闂寸嚎鍚堟垚鎴愮墖涓庤棰戞挱鏀捐浆鐮併€?
-RUN apk add --no-cache ca-certificates tzdata wget ffmpeg yt-dlp chromium \
+# ffmpeg/ffprobe：短剧抽取剧情段视频最后一帧、时间线合成成片与视频播放转码。
+RUN apk add --no-cache ca-certificates tzdata wget ffmpeg postgresql17-client yt-dlp chromium \
         font-noto-cjk tesseract-ocr tesseract-ocr-data-chi_sim tesseract-ocr-data-eng \
     && tesseract --list-langs | grep -qx chi_sim \
     && tesseract --list-langs | grep -qx eng \

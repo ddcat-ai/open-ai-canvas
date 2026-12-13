@@ -20,6 +20,7 @@ type CanvasViewportProps = {
     onCanvasMouseDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
     boxSelectEnabled?: boolean;
     panOverNodes?: boolean;
+    referencePicking?: boolean;
     onCanvasDoubleClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
     onCanvasDeselect?: () => void;
     onContextMenu?: (event: React.MouseEvent) => void;
@@ -59,6 +60,7 @@ export function CanvasViewport({
     onCanvasMouseDown,
     boxSelectEnabled = false,
     panOverNodes = false,
+    referencePicking = false,
     onCanvasDoubleClick,
     onCanvasDeselect,
     onContextMenu,
@@ -338,6 +340,7 @@ export function CanvasViewport({
             spacePressed: spacePressedRef.current,
         });
         if (pointerIntent === "select") {
+            if (referencePicking) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             onCanvasMouseDown?.(event);
@@ -517,6 +520,7 @@ export function CanvasViewport({
         <div
             ref={containerRef}
             data-canvas-viewport
+            data-canvas-reference-mode={referencePicking || undefined}
             data-popover-anchor-container
             data-canvas-pan-state={isSpacePressed || !boxSelectEnabled ? "grab" : undefined}
             className={`relative h-full w-full select-none overflow-clip touch-none ${isSpacePressed || !boxSelectEnabled ? "cursor-grab" : "canvas-cursor-select"}`}

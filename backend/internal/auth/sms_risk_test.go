@@ -73,6 +73,33 @@ func TestSmsVerificationSwitchPreventsSendAndTicketWrites(t *testing.T) {
 	}
 }
 
+func TestSmsRecoveryUsesConfiguredRiskAtConsumption(t *testing.T) {
+	svc, db, user, stub := newSmsVerificationTestService(t)
+	risk := sms.RiskSetting{MaxVerifyAttempts: 6, SendIntervalSeconds: 120, DailySendLimit: 10}
+	saveVerificationSmsRisk(t, db, true, risk)
+	phone := normalizedPhone(t, phoneBindRequest().Phone)
+	if err := db.Model(user).Updates(map[string]any{"phone": phone, "phone_verified_at": time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateVerificationPolicy(user, VerificationPolicy{SMSPasswordReset: true}); err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := svc.StartVerification(context.Background(), nil, VerificationRequest{Purpose: passwordResetPurpose, Method: "sms", Phone: phone})
+	if err != nil || ticket.RetryAfter != risk.SendIntervalSeconds || stub.lastSend != passwordResetPurpose {
+		t.Fatalf("recovery send: ticket=%+v err=%v", ticket, err)
+	}
+	req := PasswordResetRequest{Ticket: ticket.Ticket, Phone: phone, SMSCode: "wrong", Password: "new-password"}
+	for i := 1; i < risk.MaxVerifyAttempts; i++ {
+		if err := svc.ResetPassword(req); err == nil {
+			t.Fatal("accepted wrong code")
+		}
+	}
+	req.SMSCode = stub.code
+	if err := svc.ResetPassword(req); err != nil {
+		t.Fatalf("last allowed attempt rejected: %v", err)
+	}
+}
+
 func TestSmsVerificationCooldownAndDailyLimitUseSavedRisk(t *testing.T) {
 	svc, db, user, stub := newSmsVerificationTestService(t)
 	risk := sms.RiskSetting{MaxVerifyAttempts: 3, SendIntervalSeconds: 300, DailySendLimit: 2}

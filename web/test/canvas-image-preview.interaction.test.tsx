@@ -249,6 +249,39 @@ test("切换图片和关闭重开都恢复完整适配状态", async () => {
     }
 });
 
+test("常驻挂载的调用方关闭后再次点击仍能重新打开", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    let source = portrait;
+    const render = () =>
+        root.render(
+            <ConfigProvider theme={{ token: { motion: false } }}>
+                <CanvasImagePreview
+                    src={source}
+                    alt="常驻预览测试"
+                    onClose={() => {
+                        source = "";
+                        render();
+                    }}
+                />
+            </ConfigProvider>,
+        );
+    try {
+        await act(async () => render());
+        await act(async () => document.querySelector<HTMLImageElement>(".canvas-image-preview-modal img")!.dispatchEvent(new dom.Event("load") as unknown as Event));
+        const closeButton = document.querySelector<HTMLButtonElement>(".canvas-image-preview-modal .ant-modal-close")!;
+        await act(async () => closeButton.click());
+        expect(document.querySelector(".canvas-image-preview-modal")).toBeNull();
+        source = landscape;
+        await act(async () => render());
+        expect(document.querySelector(".canvas-image-preview-modal")).not.toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
 test("拖动平移放大图，捕获指针并隔离底层画布，取消后停止移动", async () => {
     const f = await fixture();
     try {

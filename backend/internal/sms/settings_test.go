@@ -116,6 +116,20 @@ func TestSmsMissingSettingsPreserveNativeChannels(t *testing.T) {
 	}
 }
 
+func TestManagedSmsPasswordResetAvailability(t *testing.T) {
+	svc, _, _, admin := newSettingsTestService(t)
+	req := configuredSettingRequest()
+	for _, enabled := range []bool{true, false} {
+		req.Enabled = enabled
+		if _, err := svc.UpdateSetting(admin, req); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := svc.Available("password_reset"); err != nil || got != enabled {
+			t.Fatalf("password reset availability=%v want=%v err=%v", got, enabled, err)
+		}
+	}
+}
+
 func TestSmsSettingsRetainSecretsAndManualChannels(t *testing.T) {
 	svc, db, _, admin := newSettingsTestService(t)
 	native, err := svc.SaveChannel(admin, "", ChannelRequest{

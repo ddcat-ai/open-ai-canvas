@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -925,7 +926,7 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 		reserved = order.AmountMicrocredits
 	}
 	now := time.Now()
-	updates := map[string]any{"status": model.BillingStatusRefunded, "error": errorText, "refunded_amount_microcredits": reserved, "plan_consumed_microcredits": int64(0), "refunded_at": &now, "updated_at": now}
+	updates := map[string]any{"status": model.BillingStatusRefunded, "error": truncateRefundReason(errorText, 1000), "refunded_amount_microcredits": reserved, "plan_consumed_microcredits": int64(0), "refunded_at": &now, "updated_at": now}
 	if err := updateBillingOrderState(tx, order, updates); err != nil {
 		return err
 	}
@@ -946,13 +947,23 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 		Model:                      order.Model,
 		ChannelID:                  order.ChannelID,
 		Scene:                      order.Scene,
-		Note:                       errorText,
+		Note:                       truncateRefundReason(errorText, 500),
 	}).Error; err != nil {
 		return err
 	}
 	return reclaimDepartedBillingAccount(tx, order)
 }
 
+func truncateRefundReason(reason string, limit int) string {
+	if utf8.RuneCountInString(reason) <= limit {
+		return reason
+	}
+	// The truncation suffix is part of the database column limit.
+	return kernel.TruncateRunes(reason, limit-len("..."))
+}
+
+// tokenUsageAmount 返回实际费用与命中的分时规则序号（0 表示基础价）。上下文档位按 usage.InputTokens
+// 判定，它包含缓存命中与缓存写入，与上游计费口径的“输入上下文”一致。
 func tokenUsageAmount(order model.BillingOrder, usage *BillingUsage) (int64, int, error) {
 	if usage == nil {
 		return 0, 0, ErrBillingUsageUnavailable

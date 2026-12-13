@@ -1,0 +1,74 @@
+---
+title: 百炼 HappyWan 视频
+description: 阿里云百炼 HappyWan 全能参考视频协议的渠道配置、业务空间 Endpoint、媒体角色和任务生命周期
+---
+
+# 百炼 HappyWan 视频
+
+`dashscope-happywan-video` 是独立声明式协议插件，适配百炼的 `happywan`、`happywan-prime` 和 `happywan-prime-us`。它与百炼 Wan 3.0、MiniMax 视频使用不同的模型、Endpoint 和素材合同，不按模型名称自动切换协议。
+
+## 渠道配置
+
+| 配置 | 值 |
+| --- | --- |
+| 协议 | DashScope HappyWan Video（`dashscope-happywan-video`） |
+| Base URL | `https://{WorkspaceId}.{region}.maas.aliyuncs.com` |
+| API Key | 与模型、Endpoint 同地域的百炼 API Key |
+| 模型 ID | `happywan`、`happywan-prime` 或账号实际开放的 `happywan-prime-us` |
+
+HappyWan 只支持**业务空间专属域名**，不能填写公共 `https://dashscope.aliyuncs.com`。北京地域为 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com`，其他地域按控制台显示的 Endpoint 填写。模型、Endpoint 和 API Key 必须属于同一地域，跨地域调用会失败；模型也需在对应地域单独开通。
+
+插件源码位于 `plugin-packages/dashscope-happywan-video/`，运行时从随应用分发的 `dashscope-happywan-video.yingce-plugin` 安装。尚未升级后端时，也可以在「插件管理」上传该包；更新包后重启后端，管理员停用的插件不会被更新过程自动启用。
+
+## 生成参数
+
+- 提示词：与素材至少提供一项，最多 25000 字符；超长部分由上游截断。全能参考模式可用「图1」「视频1」「音频1」指代素材。
+- 时长：不传时使用上游默认的智能时长 `-1`；传具体值时为 2～45 秒整数。
+- 分辨率：`480P`、`720P`、`1080P`，默认 `1080P`。
+- 比例：`adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`，默认 `adaptive`。
+- 输出声轨：`parameters.audio`，默认开启；参考音频是输入素材，与输出声轨开关无关。
+- 水印：`parameters.watermark`，默认关闭。
+- 尾帧静帧：`providerOptions.dashscope-happywan-video.return_last_frame`，默认关闭。
+- 输出格式：`providerOptions.dashscope-happywan-video.output_format`，支持 `mp4`（默认）或 `mov`。
+
+渠道模型的「能力与参数」按上述范围配置。插件不发送 `seed`、`prompt_extend` 等 HappyWan 文档未声明的参数。
+
+## 媒体角色与约束
+
+| 统一角色 | 百炼 `input.media[].type` |
+| --- | --- |
+| `first_frame` | `first_frame` |
+| `last_frame` | `last_frame` |
+| `reference_image`、`subject_reference`、`style_reference`，或未指定角色的图片 | `reference_image` |
+| `reference_video`，或未指定角色的视频 | `reference_video` |
+| `reference_audio`、`reference_voice`，或未指定角色的音频 | `reference_audio` |
+
+- 首帧、尾帧各最多 1 张；首帧/尾帧与参考图片、参考视频、参考音频**互斥**，不能在同一请求中混用。可以只用首帧、只用尾帧或首尾帧成对提交。
+- 参考图片最多 50 张，参考视频最多 10 段、总时长不超过 45 秒，参考音频最多 10 段、总时长不超过 45 秒。三类参考素材之间可以自由组合。
+- 上游只接收 HTTP/HTTPS 公网地址、OSS 临时地址或 Base64；宿主先把资源转换为可公开读取的短期地址。上传、资源归属和出站安全仍由宿主处理。
+- 插件校验角色、数量、地址形式和已测得的素材总时长；素材编码、单文件大小等剩余约束仍须满足上游要求。
+
+## 任务类型
+
+`providerOptions.dashscope-happywan-video.reference_task_type` 可显式选择上游任务类型，默认 `auto`：
+
+| 取值 | 约束 |
+| --- | --- |
+| `auto` | 文生视频和图生视频使用；由上游根据素材自动判定。 |
+| `reference` | 参考生视频，至少需要一项参考素材；ratio 和 duration 无额外限制。 |
+| `edit` | 视频编辑，必须包含参考视频；`ratio` 必须为 `adaptive`，`duration` 必须为 `-1`；可与参考图片、参考音频组合。 |
+| `extend` | 视频延长，输入素材只能是参考视频；`ratio` 必须为 `adaptive`。单向延长时 `duration` 是新增片段长度，双向延长时是输入与新增片段的总长度。 |
+
+插件按文本、首帧/首尾帧、全能参考三种画布生成方式接收素材；编辑和延长通过上述扩展键显式指定，不会因为出现参考视频就自动切换任务类型。
+
+## 请求与任务
+
+1. 创建：`POST /api/v1/services/aigc/video-generation/video-synthesis`，Bearer 鉴权，设置 `X-DashScope-Async: enable`。
+2. 查询：`GET /api/v1/tasks/{task_id}`，继续使用同一业务空间和 Bearer 鉴权，建议约 15 秒轮询一次。
+3. 请求路径相对于域名根目录，避免拼入渠道地址已有的 `/compatible-mode/v1` 等路径。
+
+创建后保存 `output.task_id`，恢复查询原任务，不再次提交收费生成。`PENDING`、`RUNNING` 分别映射为等待和处理中；`SUCCEEDED` 读取 `output.video_url`；`FAILED`、`CANCELED`、`UNKNOWN` 为终态。任务 ID 和结果 URL 都只有 24 小时有效期，`UNKNOWN` 会提示任务不存在或已超过查询有效期；宿主会立即下载并持久化临时视频，不把供应商 URL 当作永久资源。
+
+顶层 `code/message` 和任务内 `output.code/output.message` 都保留失败语义。`usage` 原样保留输出时长、输入视频时长、fps、SR 和 ratio 等统计，不直接改写本地计费规则；HappyWan 按输出分辨率和秒数计费，具体报价仍由渠道模型维护。
+
+接口依据：[阿里云百炼 HappyWan 视频生成 API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)。

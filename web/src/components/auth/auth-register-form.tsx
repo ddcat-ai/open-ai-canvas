@@ -3,7 +3,7 @@ import { App, Button, Divider, Input } from "antd";
 import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { TurnstileWidget } from "./turnstile-widget";
+import { CaptchaCancelledError, useAuthCaptcha } from "./use-auth-captcha";
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { clearInviteCode, readInviteCode } from "@/lib/auth-entry";
 import { getAuthSession, linuxDOLoginURL, register } from "@/services/api/auth";
@@ -25,9 +25,6 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const [submitting, setSubmitting] = useState(false);
     const [registerCountdown, setRegisterCountdown] = useState(0);
     const registering = useRef(false);
-    const [turnstileToken, setTurnstileToken] = useState("");
-    const [turnstileResetKey, setTurnstileResetKey] = useState(0);
-    const turnstileRequired = Boolean(settings?.turnstileEnabled && settings.turnstileSiteKey);
     // 二开邀请码由登录路由从 ?invite= 写入会话缓存；弹窗与独立页面都从这里读取。
     const [inviteCode, setInviteCode] = useState(readInviteCode);
     const inviteRegistration = Boolean(inviteCode.trim());
@@ -37,6 +34,7 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
     const methods = settings ? verificationMethods(settings, "register") : [];
     const method = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : (methods[0] ?? "email");
     const verificationUnavailable = Boolean(settings && !settings.firstUser && methods.length === 0);
+    const captcha = useAuthCaptcha(settings?.captcha, `register:${method}`);
     const disabled = !settings || registrationClosed || verificationUnavailable;
 
     useEffect(() => {
@@ -47,7 +45,7 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
 
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (registering.current || registerCountdown > 0) return;
+        if (disabled || captcha.busy || captcha.blocked || registering.current || registerCountdown > 0) return;
         if (password !== confirmPassword) {
             message.error(t("auth.register.mismatch"));
             return;
@@ -55,17 +53,18 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
         registering.current = true;
         setSubmitting(true);
         try {
-            if (turnstileRequired && !turnstileToken) throw new Error("请完成安全验证");
             if (!settings?.firstUser && !verification.ticket) throw new Error(t("auth.register.needCode"));
-            await register({
-                username: inviteRegistration ? "" : username,
-                ...(settings?.firstUser ? { email } : verification),
-                password,
-                acceptedTerms: true,
-                turnstileToken: turnstileToken || undefined,
-                agreeToTerms: siteConsentRequired ? true : undefined,
-                ...(inviteCode.trim() ? { inviteCode: inviteCode.trim().toUpperCase() } : {}),
-            });
+            await captcha.run((proof) =>
+                register({
+                    username: inviteRegistration ? "" : username,
+                    ...(settings?.firstUser ? { email } : verification),
+                    password,
+                    acceptedTerms: true,
+                    ...proof,
+                    agreeToTerms: siteConsentRequired ? true : undefined,
+                    ...(inviteCode.trim() ? { inviteCode: inviteCode.trim().toUpperCase() } : {}),
+                }),
+            );
             clearInviteCode();
             const { applyUserSession } = await import("@/lib/user-session");
             await applyUserSession(await getAuthSession());
@@ -73,10 +72,7 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
             message.success(settings?.firstUser ? t("auth.register.adminCreated") : t("auth.register.success"));
             onAuthenticated();
         } catch (error) {
-            if (turnstileRequired) {
-                setTurnstileToken("");
-                setTurnstileResetKey((value) => value + 1);
-            }
+            if (error instanceof CaptchaCancelledError) return;
             if (error instanceof ApiError && error.status === 429) setRegisterCountdown(Math.max(1, Math.ceil((error.retryAfterMs ?? 60000) / 1000)));
             message.error(error instanceof Error ? error.message : t("auth.register.failed"));
         } finally {
@@ -163,7 +159,7 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
                         disabled={disabled}
                     />
                 ) : methods.length > 0 ? (
-                    <VerificationFields key={method} purpose="register" method={method} value={verification} onChange={setVerification} disabled={disabled || submitting} />
+                    <VerificationFields key={method} purpose="register" captcha={captcha} method={method} value={verification} onChange={setVerification} disabled={disabled || submitting} />
                 ) : null}
                 <div className="auth-form-pair">
                     <Input.Password
@@ -189,10 +185,10 @@ export function AuthRegisterForm({ settings, settingsFailed, onReloadSettings, n
                 </div>
             </div>
 
-            {turnstileRequired ? <TurnstileWidget siteKey={settings?.turnstileSiteKey ?? ""} resetKey={turnstileResetKey} onToken={setTurnstileToken} /> : null}
+            {captcha.widget}
             <SiteAgreementConsent required={siteConsentRequired} />
 
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={disabled || registerCountdown > 0 || (turnstileRequired && !turnstileToken)}>
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={disabled || registerCountdown > 0 || captcha.blocked || captcha.busy}>
                 {registerCountdown > 0 ? t("auth.register.retryIn", { seconds: registerCountdown }) : t("auth.register.submit")}
             </Button>
             {settings?.linuxdoEnabled && !settings.smsAndEmailRegistration ? (

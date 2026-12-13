@@ -12,6 +12,7 @@ for (const [key, value] of Object.entries({
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
     HTMLInputElement: dom.HTMLInputElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     Element: dom.Element,
     Node: dom.Node,
     SVGElement: dom.SVGElement,
@@ -35,9 +36,12 @@ mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ messa
 const applied: AuthSessionPayload[] = [];
 mock.module("@/lib/user-session", () => ({ applyUserSession: async (payload: AuthSessionPayload) => applied.push(payload) }));
 const { AuthLoginForm } = await import("../../src/components/auth/auth-login-form");
+const { AuthRecoveryForm } = await import("../../src/components/auth/auth-recovery-form");
+const { ProfilePhone } = await import("../../src/pages/settings/profile-phone");
 const { ApiError, http } = await import("../../src/services/api/request");
 const { invalidateAuthSessionCache } = await import("../../src/services/api/auth");
 const { i18n } = await import("../../src/i18n");
+const { useAuthSettingsStore } = await import("../../src/stores/use-auth-settings-store");
 
 const user: LocalUser = { id: "registration-fixture", username: "new-user", displayName: "Test", role: "user", status: "active" };
 const settings: AuthSettings = {
@@ -50,6 +54,7 @@ const settings: AuthSettings = {
     smsBindingAvailable: false,
     emailBindingAvailable: false,
     loginMode: "modal",
+    captcha: { provider: "none" },
     smsLogin: false,
     emailLogin: false,
     smsRegistration: false,
@@ -70,6 +75,8 @@ let sessionResponse: () => Promise<AuthSessionPayload>;
 let challenges: Array<Record<string, unknown>> = [];
 
 beforeEach(async () => {
+    useAuthSettingsStore.setState({ settings: null, status: "idle", loadedAt: 0 });
+    delete window.initGeetest4;
     registrations = logins = sessions = authenticated = 0;
     loginExisting = false;
     notifications.length = applied.length = 0;
@@ -119,7 +126,7 @@ afterAll(() => {
 });
 
 async function input(label: string, value: string) {
-    const node = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    const node = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"], input[id="${label}"]`)!;
     expect(node).toBeTruthy();
     await act(async () => {
         Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(node, value);
@@ -149,14 +156,204 @@ async function completeChallenge(token: string) {
     expect(callback).toBeFunction();
     await act(async () => callback(token));
 }
+
+function buttonByText(label: string) {
+    const button = Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === label);
+    if (!button) throw new Error("Missing button: " + label);
+    return button;
+}
+
+test("后台可在同一页查看三种登录入口并独立保存短信找回开关", async () => {
+    const { default: SMSSettingsPanel } = await import("../../src/pages/admin/components/sms-settings-panel");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { createMemoryRouter, RouterProvider } = await import("react-router");
+    let saved = { smsLogin: true, emailLogin: true, smsRegistration: false, emailRegistration: true, smsAndEmailRegistration: false, smsPasswordReset: false };
+    get.mockImplementation(async (path) => {
+        if (path === "/admin/sms/channels") return [{ id: "test", name: "测试渠道", provider: "aliyun", enabled: true, pluginEnabled: true, dailyLimit: 50, templates: [{ purpose: "login" }, { purpose: "password_reset" }] }];
+        if (path === "/admin/settings/auth-policy") return saved;
+        if (path === "/admin/sms/records") return { items: [], total: 0 };
+        if (path === "/admin/plugins") return { plugins: [], states: {} };
+        if (path === "/auth/settings") return { ...settings, ...saved, emailEnabled: true, wechatEnabled: true };
+        throw Error("Unexpected request: " + path);
+    });
+    const put = spyOn(http, "put").mockImplementation(async (path, body) => {
+        expect(path).toBe("/admin/settings/auth-policy");
+        saved = { ...saved, ...(body as typeof saved) };
+        return saved;
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        document.body.innerHTML = "<main></main>";
+        root = createRoot(document.querySelector("main")!);
+        await act(async () =>
+            root!.render(
+                <QueryClientProvider client={client}>
+                    <RouterProvider router={createMemoryRouter([{ path: "/", element: <SMSSettingsPanel /> }])} />
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(document.body.textContent).toContain("配置微信登录");
+        const label = Array.from(document.querySelectorAll("label")).find((el) => el.textContent?.includes("短信找回密码"));
+        expect(label).toBeTruthy();
+        await act(async () => label!.querySelector("input")!.click());
+        await act(async () => buttonByText("保存认证策略").click());
+        expect(saved).toMatchObject({ smsPasswordReset: true, smsLogin: true, emailLogin: true, smsRegistration: false });
+    } finally {
+        put.mockRestore();
+        client.clear();
+    }
+});
+
+test("短信、邮箱和微信可同时登录，手机号注册使用独立票据并接受协议", async () => {
+    const writes: { path: string; body: unknown }[] = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        return path === "/auth/verification" ? { ticket: "signup-ticket", retryAfter: 60, expiresIn: 600 } : { user };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <AuthLoginForm
+                settings={{ ...settings, smsLogin: true, emailLogin: true, wechatEnabled: true, smsRegistration: true }}
+                settingsFailed={false}
+                onReloadSettings={() => {}}
+                next="/"
+                onAuthenticated={() => authenticated++}
+                onViewChange={() => {}}
+            />,
+        ),
+    );
+    expect(document.querySelector('input[aria-label="手机号"]')).toBeTruthy();
+    expect(document.querySelector('a[href*="/auth/wechat/start"]')).toBeTruthy();
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+    const emailTab = tabs.find((button) => button.textContent?.includes("邮箱"));
+    expect(emailTab).toBeTruthy();
+    await act(async () => emailTab!.click());
+    expect(document.querySelector('input[type="email"]')).toBeTruthy();
+    await act(async () => buttonByText("手机号注册").click());
+    await input("用户名 / 手机号 / 邮箱", "phone-user");
+    await input("密码", "local-test-password");
+    await input("确认密码", "local-test-password");
+    await input("手机号", "13800138000");
+    await act(async () => buttonByText("获取验证码").click());
+    await input("短信验证码", "123456");
+    await submit();
+    expect(writes.map((w) => w.path)).toEqual(["/auth/verification", "/auth/register"]);
+    expect(writes[0].body).toMatchObject({ purpose: "register", method: "sms", phone: "13800138000" });
+    expect(writes[1].body).toMatchObject({ ticket: "signup-ticket", smsCode: "123456", acceptedTerms: true, username: "phone-user" });
+});
+
+test("邮箱关闭时，手机找回密码仍可发码并重置", async () => {
+    const writes: { path: string; body: unknown }[] = [];
+    let view = "";
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        return { ticket: "recovery-ticket", retryAfter: 60, expiresIn: 600 };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <AuthRecoveryForm
+                settings={{ ...settings, emailEnabled: false, smsPasswordReset: true }}
+                onViewChange={(v) => {
+                    view = v;
+                }}
+            />,
+        ),
+    );
+    await input("手机号", "13800138000");
+    await act(async () => buttonByText("获取验证码").click());
+    await input("短信验证码", "123456");
+    await input("新密码", "changed-password");
+    await input("确认密码", "changed-password");
+    await submit();
+    expect(writes[0].body).toMatchObject({ purpose: "password_reset", method: "sms" });
+    expect(writes[1]).toEqual({ path: "/auth/password-reset", body: { ticket: "recovery-ticket", phone: "13800138000", smsCode: "123456", password: "changed-password" } });
+    expect(view).toBe("login");
+});
+
+test("个人中心换绑先使用当前密码申请绑定票据，再确认新手机号", async () => {
+    const writes: { path: string; body: unknown }[] = [];
+    get.mockImplementation(async () => ({ ...settings, smsBindingAvailable: true }));
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        return path === "/auth/verification" ? { ticket: "bind-ticket", retryAfter: 60, expiresIn: 600 } : { user: { ...user, phone: "+8613900000000" } };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    let saved: LocalUser | undefined;
+    await act(async () =>
+        root!.render(
+            <ProfilePhone
+                profile={{ user: { ...user, phone: "+8613800000000", phoneVerifiedAt: "2025-01-01" }, hasPassword: true, emailEnabled: false, linuxdoEnabled: false }}
+                onSaved={(value) => {
+                    saved = value;
+                }}
+            />,
+        ),
+    );
+    await act(async () => buttonByText("更换手机号").click());
+    await input("当前密码", "local-test-password");
+    await input("手机号", "13900000000");
+    await act(async () => buttonByText("获取验证码").click());
+    await input("短信验证码", "123456");
+    await submit();
+    expect(writes[0].body).toMatchObject({ purpose: "bind", method: "sms", phone: "13900000000", password: "local-test-password" });
+    expect(writes[1].path).toBe("/auth/verification/bind");
+    expect(saved?.phone).toBe("+8613900000000");
+});
+test("个人设置联系方式卡片使用换绑票据，成功后触发会话清理", async () => {
+    const { ProfileContactCard } = await import("../../src/pages/settings/profile-contact-card");
+    const phone = "139" + "0".repeat(8);
+    const oldPhone = "138" + "1".repeat(8);
+    const writes: unknown[] = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path, body });
+        return path === "/auth/verification" ? { ticket: "contact-bind", retryAfter: 45, expiresIn: 600 } : { user: { ...user, phone }, sessionInvalidated: true };
+    });
+    let finished = false;
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <ProfileContactCard
+                contact="phone"
+                profile={{ user: { ...user, phone: oldPhone, phoneVerifiedAt: "2025-01-01" }, hasPassword: true, emailEnabled: false, linuxdoEnabled: false, smsEnabled: true }}
+                pending={null}
+                begin={() => true}
+                end={() => {}}
+                finish={async () => {
+                    finished = true;
+                }}
+            />,
+        ),
+    );
+    expect(document.body.textContent).toContain("138 **** 1111");
+    await input("profile-phone_currentPassword", "local-test-password");
+    await input("profile-phone_target", phone);
+    await act(async () => document.querySelector<HTMLButtonElement>(".profile-code-row button")!.click());
+    await input("profile-phone_code", "123456");
+    await submit();
+    expect(writes).toEqual([
+        { path: "/auth/verification", body: { purpose: "bind", method: "sms", phone, password: "local-test-password" } },
+        { path: "/auth/verification/bind", body: { ticket: "contact-bind", smsCode: "123456" } },
+    ]);
+    expect(finished).toBe(true);
+});
 async function beginRegistration(overrides: Partial<AuthSettings> = {}) {
     await showLogin(overrides);
-    if (overrides.turnstileEnabled) await completeChallenge("test-login-token");
+    if (overrides.captcha?.provider === "turnstile") await completeChallenge("test-login-token");
     await submit();
     expect(document.body.textContent).toContain("该账号尚未注册");
     await input("确认密码", "local-test-only-password");
     if (!overrides.firstUser) {
         await input("邮箱", "recovery@example.test");
+        if (overrides.captcha?.provider === "turnstile") await completeChallenge("send-code-token");
         await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("获取验证码"))!.click());
         await input("邮件验证码", "123456");
         notifications.length = 0;
@@ -260,12 +457,13 @@ test("同一轮快速提交和恢复中重复提交不会重复发请求", async
 test("Turnstile 登录转注册重新验证，注册失败可重试，已创建后仅恢复会话", async () => {
     const tokens: unknown[] = [];
     post.mockImplementation(async (path, body) => {
-        if (path === "/auth/verification") return { ticket: "registration-ticket", retryAfter: 60 };
         tokens.push((body as { turnstileToken?: string }).turnstileToken);
+        if (path === "/auth/verification") return { ticket: "registration-ticket", retryAfter: 60 };
         if (path === "/auth/login") {
             logins++;
             throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "username" } });
         }
+        if (path === "/auth/verification") return { ticket: "gt-ticket", retryAfter: 60 };
         expect(path).toBe("/auth/register");
         registrations++;
         if (registrations === 1) throw new Error("暂时离线");
@@ -275,7 +473,7 @@ test("Turnstile 登录转注册重新验证，注册失败可重试，已创建�
         if (sessions === 1) throw new Error("会话暂时离线");
         return { user };
     };
-    await beginRegistration({ turnstileEnabled: true, turnstileSiteKey: "test-site" });
+    await beginRegistration({ captcha: { provider: "turnstile", siteKey: "test-site" } });
     await submit();
     expect(registrations).toBe(0);
     await completeChallenge("registration-token-1");
@@ -288,7 +486,7 @@ test("Turnstile 登录转注册重新验证，注册失败可重试，已创建�
     expect(document.body.textContent).toContain("账号已创建");
     expect(document.querySelector(".auth-turnstile")).toBeNull();
     await submit();
-    expect(tokens).toEqual(["test-login-token", "registration-token-1", "registration-token-2"]);
+    expect(tokens).toEqual(["test-login-token", "send-code-token", "registration-token-1", "registration-token-2"]);
     expect(registrations).toBe(2);
     expect(sessions).toBe(2);
     expect(authenticated).toBe(1);
@@ -368,4 +566,184 @@ test("密码入口保留原密码和邮箱，按双通道策略分别验证", as
     await submit();
     expect(registerBody).toMatchObject({ firstLogin: true, ticket: "dual-ticket", smsCode: "123456", emailCode: "654321", email: account, password: "local-test-only-password" });
     expect(authenticated).toBe(1);
+});
+function installGeetest() {
+    const instances: Array<{ callbacks: Partial<Record<"ready" | "success" | "fail" | "error" | "close", () => void>>; shown: number }> = [];
+    window.initGeetest4 = (_config, callback) => {
+        const state = { callbacks: {} as Partial<Record<"ready" | "success" | "fail" | "error" | "close", () => void>>, shown: 0 };
+        instances.push(state);
+        const lot = `lot-${instances.length}`;
+        const instance = {
+            onReady(fn: () => void) {
+                state.callbacks.ready = fn;
+                return instance;
+            },
+            onSuccess(fn: () => void) {
+                state.callbacks.success = fn;
+                return instance;
+            },
+            onFail(fn: () => void) {
+                state.callbacks.fail = fn;
+                return instance;
+            },
+            onError(fn: () => void) {
+                state.callbacks.error = fn;
+                return instance;
+            },
+            onClose(fn: () => void) {
+                state.callbacks.close = fn;
+                return instance;
+            },
+            showCaptcha() {
+                state.shown++;
+            },
+            getValidate() {
+                return { lot_number: lot, captcha_output: "output", pass_token: "pass", gen_time: "1796500000" };
+            },
+            destroy() {},
+        };
+        callback(instance);
+    };
+    return instances;
+}
+
+test("极验登录转注册分别携带证明，创建后恢复会话不重新挑战", async () => {
+    const instances = installGeetest();
+    const bodies: Array<{ geetest?: { lot_number: string } }> = [];
+    post.mockImplementation(async (path, body) => {
+        bodies.push(body as { geetest?: { lot_number: string } });
+        if (path === "/auth/login") {
+            logins++;
+            throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "username" } });
+        }
+        if (path === "/auth/verification") return { ticket: "gt-ticket", retryAfter: 60 };
+        expect(path).toBe("/auth/register");
+        registrations++;
+        return { user };
+    });
+    sessionResponse = async () => {
+        if (sessions === 1) throw new Error("会话暂时离线");
+        return { user };
+    };
+    await showLogin({ captcha: { provider: "geetest", captchaId: "captcha" } });
+    await act(async () => instances[0].callbacks.ready!());
+    await submit();
+    await submit();
+    expect(logins).toBe(0);
+    expect(instances[0].shown).toBe(1);
+    await act(async () => instances[0].callbacks.success!());
+    expect(logins).toBe(1);
+    await input("确认密码", "local-test-only-password");
+    await input("邮箱", "recovery@example.test");
+    const sendCode = instances.at(-1)!;
+    await act(async () => sendCode.callbacks.ready!());
+    await act(async () => buttonByText("获取验证码").click());
+    await act(async () => sendCode.callbacks.success!());
+    await input("邮件验证码", "123456");
+    const registration = instances.at(-1)!;
+    await act(async () => registration.callbacks.ready!());
+    await submit();
+    expect(registrations).toBe(0);
+    await act(async () => registration.callbacks.success!());
+    expect(registrations).toBe(1);
+    expect(bodies[0].geetest?.lot_number).toBeTruthy();
+    expect(bodies[1].geetest?.lot_number).not.toBe(bodies[0].geetest?.lot_number);
+    expect(bodies[2].geetest?.lot_number).toBeTruthy();
+    expect(bodies[2].geetest?.lot_number).not.toBe(bodies[1].geetest?.lot_number);
+    expect(document.body.textContent).toContain("账号已创建");
+    const count = instances.length;
+    await submit();
+    expect(instances).toHaveLength(count);
+    expect(registrations).toBe(1);
+    expect(authenticated).toBe(1);
+});
+
+test("验证码登录的发码与提交各自验证，取消发码不会启动倒计时", async () => {
+    const instances = installGeetest();
+    const writes: Array<{ path: string; body: unknown }> = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body });
+        if (path === "/auth/verification") return { ticket: "ticket", retryAfter: 60, expiresIn: 600 };
+        if (path === "/auth/verification/login") return { user };
+        throw new Error(`Unexpected write: ${String(path)}`);
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () =>
+        root!.render(
+            <AuthLoginForm settings={{ ...settings, emailLogin: true, captcha: { provider: "geetest", captchaId: "captcha" } }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />,
+        ),
+    );
+    await input("邮箱", "login@example.com");
+    await act(async () => instances[0].callbacks.ready!());
+    const send = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("获取验证码"))!;
+    await act(async () => send().click());
+    await act(async () => instances[0].callbacks.close!());
+    expect(writes).toEqual([]);
+    expect(send()).toBeTruthy();
+    const codeChallenge = instances.at(-1)!;
+    await act(async () => codeChallenge.callbacks.ready!());
+    await act(async () => send().click());
+    await act(async () => codeChallenge.callbacks.success!());
+    expect(writes.map((value) => value.path)).toEqual(["/auth/verification"]);
+    await input("邮件验证码", "123456");
+    const loginChallenge = instances.at(-1)!;
+    await act(async () => loginChallenge.callbacks.ready!());
+    await submit();
+    expect(writes).toHaveLength(1);
+    await act(async () => loginChallenge.callbacks.success!());
+    expect(writes.map((value) => value.path)).toEqual(["/auth/verification", "/auth/verification/login"]);
+    expect(writes.every((value) => Boolean((value.body as { geetest?: unknown }).geetest))).toBe(true);
+    expect(authenticated).toBe(1);
+});
+
+test("找回密码发码由极验保护，取消不发邮件，通过后才进入重置步骤", async () => {
+    const instances = installGeetest();
+    const bodies: unknown[] = [];
+    post.mockImplementation(async (path, body) => {
+        expect(path).toBe("/auth/password-reset-code");
+        bodies.push(body);
+        return { sent: true };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    await act(async () => root!.render(<AuthRecoveryForm settings={{ ...settings, emailEnabled: true, captcha: { provider: "geetest", captchaId: "captcha" } }} onViewChange={() => {}} />));
+    await input("账号邮箱", "recover@example.com");
+    await act(async () => instances[0].callbacks.ready!());
+    await submit();
+    await act(async () => instances[0].callbacks.close!());
+    expect(bodies).toEqual([]);
+    const next = instances.at(-1)!;
+    await act(async () => next.callbacks.ready!());
+    await submit();
+    await act(async () => next.callbacks.success!());
+    expect(bodies).toMatchObject([{ email: "recover@example.com", geetest: { pass_token: "pass" } }]);
+    expect(document.querySelector('input[autocomplete="one-time-code"]')).not.toBeNull();
+});
+
+test("切换登录方式后，旧发码响应不能覆盖当前验证码票据", async () => {
+    let finishSend!: (value: { ticket: string; retryAfter: number; expiresIn: number }) => void;
+    const writes: string[] = [];
+    post.mockImplementation(async (path) => {
+        writes.push(String(path));
+        if (path === "/auth/verification")
+            return new Promise((resolve) => {
+                finishSend = resolve;
+            });
+        return { user };
+    });
+    document.body.innerHTML = "<main></main>";
+    root = createRoot(document.querySelector("main")!);
+    const renderLogin = async (emailLogin: boolean) =>
+        act(async () => root!.render(<AuthLoginForm settings={{ ...settings, emailLogin, smsLogin: !emailLogin }} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />));
+    await renderLogin(true);
+    await input("邮箱", "old@example.com");
+    const send = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("获取验证码"))!;
+    await act(async () => send.click());
+    await renderLogin(false);
+    await act(async () => finishSend({ ticket: "stale-email-ticket", retryAfter: 60, expiresIn: 600 }));
+    await input("手机号", "13800138000");
+    await submit();
+    expect(writes).toEqual(["/auth/verification"]);
+    expect(authenticated).toBe(0);
 });

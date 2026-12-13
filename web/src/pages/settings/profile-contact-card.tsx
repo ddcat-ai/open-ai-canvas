@@ -102,7 +102,7 @@ export function ProfileContactCard({ contact, profile, pending, begin, end, fini
             </div>
             <div className="profile-current-email">
                 <span>{phone ? t("account.settings.profile.currentPhone") : t("account.settings.profile.currentEmail")}</span>
-                <strong>{current || t("account.settings.profile.emailUnbound")}</strong>
+                <strong>{phone ? current?.replace(/(\d{3})\d{4}(\d{4})$/, "$1 **** $2") || t("auth.phone.unbound") : current || t("account.settings.profile.emailUnbound")}</strong>
                 {current ? (
                     <span className={`profile-email-status${verified ? " is-verified" : ""}`}>
                         {verified ? <BadgeCheck className="size-3.5" /> : null}

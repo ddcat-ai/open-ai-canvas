@@ -81,11 +81,6 @@ export function ReferenceToolsPopover({
     );
 }
 
-export function referenceShelfHeading(references: CanvasResourceReference[]) {
-    const label = references.every((reference) => reference.kind === "image" || reference.kind === "character") ? "参考图" : "参考素材";
-    return `${label} · ${references.length}`;
-}
-
 export function ConnectedReferenceShelf({
     targetNodeId,
     references,

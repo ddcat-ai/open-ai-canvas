@@ -24,7 +24,7 @@ func newSubscriptionBillingRepository(t *testing.T) (*Repository, *gorm.DB) {
 	if err := db.AutoMigrate(
 		&model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.ApiCallLog{},
 		&model.SubscriptionPlan{}, &model.SubscriptionPlanSpec{}, &model.UserSubscription{}, &model.SubscriptionQuotaGrant{}, &model.SubscriptionQuotaAllocation{},
-		&model.PaymentOrder{}, &model.RedeemBatch{}, &model.RedeemCode{}, &model.Task{}, &model.LogicalModel{}, &model.ChannelModel{},
+		&model.PaymentOrder{}, &model.RedeemBatch{}, &model.RedeemCode{}, &model.Task{}, &model.TaskResourceReference{}, &model.LogicalModel{}, &model.ChannelModel{},
 	); err != nil {
 		t.Fatal(err)
 	}

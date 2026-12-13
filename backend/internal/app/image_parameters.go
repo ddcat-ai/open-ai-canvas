@@ -456,6 +456,18 @@ func resolveImageParameterValues(parameters []protocol.ImageParameter, values ma
 	return result, nil
 }
 
+// layerCount 是图片路由与计费选项，不是协议层声明的图片参数。
+// 参数解析器只处理协议参数，避免分层请求被普通图片参数校验提前拒绝。
+func imageProtocolParameterValues(options map[string]any) map[string]any {
+	values := make(map[string]any, len(options))
+	for name, value := range options {
+		if name != ImageOptionLayerCount {
+			values[name] = value
+		}
+	}
+	return values
+}
+
 func validateImageParameterPriceSelector(parameters []protocol.ImageParameter, selector map[string]string) error {
 	allowed := map[string]protocol.ImageParameter{}
 	for _, p := range parameters {
@@ -465,7 +477,7 @@ func validateImageParameterPriceSelector(parameters []protocol.ImageParameter, s
 	}
 	for name, value := range selector {
 		if name == "operation" {
-			if value != "text_to_image" && value != "image_to_image" && value != "" && value != "*" {
+			if value != "text_to_image" && value != "image_to_image" && value != ImageOperationLayeredGeneration && value != ImageOperationDecomposition && value != "" && value != "*" {
 				return BadAuthRequest("图片价格生成方式无效")
 			}
 			continue

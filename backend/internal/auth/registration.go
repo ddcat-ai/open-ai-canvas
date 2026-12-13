@@ -105,7 +105,7 @@ func (s *Service) UpdateRegistrationSetting(actor *model.User, req RegistrationS
 			return nil, err
 		}
 		if len(methods) == 0 {
-			return nil, kernel.BadAuthRequest("当前没有可用的注册验证方式，请先配置并开启邮件服务")
+			return nil, kernel.BadAuthRequest("当前没有可用的注册验证方式，请先配置邮件或短信渠道并开启对应注册策略")
 		}
 	}
 	if req.AgreementTitle != nil {

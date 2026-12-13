@@ -22,6 +22,17 @@
     }
   },
   {
+    "provider": "dashscope-happywan-video", "models": ["", "happywan", "happywan-prime", "happywan-prime-us"],
+    "video": {
+      "references": {"promptMaxChars":25000,"minImages":0,"maxImages":50,"maxImageBytes":0,"maxVideos":10,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":45,"maxAudios":10,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":45},
+      "duration":{"selection":"range","min":2,"max":45,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],"defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
     "provider": "volcengine-ark-video", "models": ["doubao-seedance-2-0-260128"],
     "video": {
       "references":{"promptMaxChars":8000,"minImages":0,"maxImages":9,"maxImageBytes":31457280,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":15},
@@ -107,6 +118,81 @@
       "resolutions":["720p"],"defaultResolution":"720p",
       "generateAudio":{"supported":false,"default":false},"watermark":{"supported":true,"default":false},
       "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "haryai-happywan", "models": ["", "happywan"],
+    "video": {
+      "references":{"promptMaxChars":25000,"minImages":0,"maxImages":50,"maxImageBytes":0,"maxVideos":10,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":45,"maxAudios":10,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":45},
+      "duration":{"selection":"range","min":2,"max":45,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],
+      "defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "haryai-video", "models": ["", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":30,"maxImageBytes":31457280,"maxVideos":10,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":10,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","audio_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "haryai-video", "models": ["doubao-seedance-2-5-flash-261115", "dreamina-seedance-2-5-flash-261115"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":10,"maxImageBytes":31457280,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"adaptive",
+      "resolutions":["480p","720p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","audio_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "haryai-video", "models": ["doubao-seedance-2-0-260128", "dreamina-seedance-2-0-260128"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":9,"maxImageBytes":31457280,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":15},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "haryai-video", "models": ["doubao-seedance-2-0-fast-260128", "dreamina-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "dreamina-seedance-2-0-mini-260615"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":9,"maxImageBytes":31457280,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":15},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"adaptive",
+      "resolutions":["480p","720p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
     }
   }
 ]

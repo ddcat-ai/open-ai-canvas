@@ -14,6 +14,7 @@
 ## 设计沉淀
 
 - [电商批量换装](content/docs/canvas/batch-tryon.mdx)：换装任务、姿势与服装素材库、后台功能开放和批次删除。
+- Nano Banana 3 原生分层生成、已有图片拆分、渠道开关与画布交互（调研方案）。 [Nano Banana 3 画布分层设计](design/nano-banana-3-layering.md)
 
 - [短剧拆镜与段间连续性调研](design/short-drama-shot-continuity-research.md)：对照制作台、同类产品和公开 Skill，区分同镜续拍、同场换镜与换场，附真实样片回查方法（调研建议，未实施）。
 

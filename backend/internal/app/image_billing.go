@@ -32,8 +32,25 @@ func imageBillingReservation(intent ModelRequestIntent) (int64, int64, error) {
 		}
 		outputs = count
 	}
+	if intent.Operation == ImageOperationLayeredGeneration {
+		if value, exists := intent.Options[ImageOptionLayerCount]; exists {
+			count, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
+			if err != nil || count < 3 || count > 6 {
+				return 0, 0, BadAuthRequest("分层生成图层数须为 3 到 6")
+			}
+			outputs = count
+		} else {
+			return 0, 0, BadAuthRequest("分层生成缺少图层数")
+		}
+		if value, exists := intent.Options["count"]; exists {
+			count, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
+			if err != nil || count != 1 {
+				return 0, 0, BadAuthRequest("分层生成一次只能生成一组图层")
+			}
+		}
+	}
 	layers := parseBool(fmt.Sprint(intent.Options["layerDecomposition"]), false)
-	if layers {
+	if layers && intent.Operation != ImageOperationLayeredGeneration {
 		if inputs != 1 {
 			return 0, 0, BadAuthRequest("图层拆分必须输入一张图片")
 		}

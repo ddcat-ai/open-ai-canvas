@@ -9,6 +9,7 @@ describe("登录注册站点协议", () => {
         const login = read("components/auth/auth-login-form.tsx");
 
         expect(login).toContain("<SiteAgreementConsent required={siteConsentRequired} />");
+        expect(login).toMatch(/if \([^\n]*retryCountdown > 0[^\n]*\) return;/);
         expect(login).not.toContain("Checkbox");
         expect(login).not.toContain("agreementAccepted");
         expect(login).not.toContain("AuthAgreementDialog");

@@ -66,6 +66,17 @@
 
 SEO 标题建议控制在 70 字符内，描述 200 字符内，关键词 300 字符内。Google 支持 title 与 description，但忽略 `meta keywords`；界面必须如实说明关键词不保证影响 Google 排名。客户端路由切换后 canonical 使用当前 origin 与 path，不包含查询串或 hash。
 
+### 5.1 首页 HTML 与图标的服务端渲染
+
+搜索引擎爬虫不执行前端 JS，所以 title、description、keywords、Open Graph、Twitter Card、canonical、theme-color 和站点图标必须出现在静态 HTML 中；前端只在客户端路由切换后写 DOM，覆盖不到首次抓取。
+
+- `web/index.html` 保留 `<!--site-metadata:start-->` 与 `<!--site-metadata:end-->` 包裹的标记块，块内是内置「影策」默认值。`vite build` 原样输出该块，后端不可用或直接预览 `dist` 时它仍是可抓取的降级页面。
+- 后端 `handler/site_index.go` 在 `GET /` 与 `GET /index.html` 读取模板，把标记块替换为当前「站点及外观」：品牌名称、SEO 标题/描述/关键词、按请求 Host 与转发协议生成的 canonical 与 `og:url`、当前皮肤的 `theme-color`，以及图标链接。
+- 已上传自定义 Logo 时图标指向 `/brand-icon?v=<配置版本>`，由后端从外观资源输出 PNG / JPEG / WebP；未配置时使用内置 `favicon.ico`、`favicon-32x32.png` 与 `apple-touch-icon.png`。图标不能落在 `/api/` 下，`robots.txt` 只放行页面路径。
+- 管理员文案写入 HTML 前统一转义，品牌名或 SEO 文案不能破坏 head 结构。
+- 模板读取失败时返回 503，由 nginx 回落到磁盘上的静态 `index.html`；HTML 响应使用 `Cache-Control: no-cache, must-revalidate`，修改配置后无需重新构建前端。
+- 生产编排把前端产物卷同时挂载给 nginx（`/usr/share/nginx/html`）和后端（只读 `/srv/web`）。模板位置可用 `CANVAS_WEB_INDEX_PATH` 覆盖，默认 `/srv/web/index.html`。
+
 备案展示默认关闭。开启时必须填写备案号，页脚显示原样备案号并使用 `https://beian.miit.gov.cn/`，新窗口打开且设置 `noopener noreferrer`。不自动补造省份、序号或公安备案；版权和备案独立控制。
 
 参考：

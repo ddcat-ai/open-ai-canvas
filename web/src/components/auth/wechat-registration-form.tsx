@@ -9,7 +9,7 @@ import { getAuthSession, invalidateAuthSessionCache, type AuthSettings } from "@
 import { cancelWechatRegistration, completeWechatRegistration, getWechatRegistration, type WechatRegistrationInfo } from "@/services/api/wechat";
 import { emptyVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
 import { VerificationFields } from "./verification-fields";
-import { TurnstileWidget } from "./turnstile-widget";
+import { CaptchaCancelledError, useAuthCaptcha } from "./use-auth-captcha";
 import { SiteAgreementConsent, AuthAgreementDialog, AuthNotice, AuthTabs, useAuthAgreement } from "./auth-form-parts";
 
 export function WechatRegistrationForm({ settings, settingsFailed, onReloadSettings, next }: { settings: AuthSettings | null; settingsFailed: boolean; onReloadSettings: () => void; next: string }) {
@@ -28,12 +28,10 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     const [email, setEmail] = useState("");
     const [accepted, setAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
-    const [turnstileToken, setTurnstileToken] = useState("");
-    const [turnstileResetKey, setTurnstileResetKey] = useState(0);
     const required = settings ? registrationVerificationRequired(settings) : true;
     const methods = settings && required ? verificationMethods(settings, "register") : [];
-    const turnstileRequired = Boolean(settings?.turnstileEnabled && settings.turnstileSiteKey);
     const method = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
+    const captcha = useAuthCaptcha(settings?.captcha, `wechat-register:${method || "email"}`);
     const blocked = !settings || settingsFailed || !settings.registrationEnabled || (required && !method);
     useEffect(() => {
         if (createdAccount) recoveryNoticeRef.current?.focus();
@@ -82,7 +80,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     };
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (submittingRef.current || (!createdAccount && (blocked || !info || !accepted || (turnstileRequired && !turnstileToken)))) return;
+        if (submittingRef.current || (!createdAccount && (blocked || !info || !accepted || captcha.blocked || captcha.busy))) return;
         submittingRef.current = true;
         setSubmitting(true);
         setError("");
@@ -90,25 +88,24 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
         try {
             if (!account) {
                 const contactEmail = method === "email" || method === "sms_email" ? verification.email : email.trim();
-                const result = await completeWechatRegistration({
-                    ...(required ? verification : {}),
-                    email: contactEmail,
-                    acceptedTerms: accepted,
-                    agreeToTerms: settings?.agreementConsentRequired ? true : undefined,
-                    inviteCode: readInviteCode() || undefined,
-                    turnstileToken: turnstileToken || undefined,
-                });
-                // The registration ticket and Turnstile token are consumed; only restore this confirmed account.
+                const result = await captcha.run((proof) =>
+                    completeWechatRegistration({
+                        ...(required ? verification : {}),
+                        email: contactEmail,
+                        acceptedTerms: accepted,
+                        agreeToTerms: settings?.agreementConsentRequired ? true : undefined,
+                        inviteCode: readInviteCode() || undefined,
+                        ...proof,
+                    }),
+                );
+                // The registration ticket and captcha proof are consumed; only restore this confirmed account.
                 account = { userId: result.user?.id || "", next: safeAuthNext(result.next) };
                 setCreatedAccount(account);
                 clearInviteCode();
             }
             await restoreCreatedAccount(account);
         } catch (cause) {
-            if (!account && turnstileRequired) {
-                setTurnstileToken("");
-                setTurnstileResetKey((value) => value + 1);
-            }
+            if (cause instanceof CaptchaCancelledError) return;
             setError(cause instanceof Error ? cause.message : account ? t("auth.login.sessionUnavailable") : "微信注册失败");
         } finally {
             submittingRef.current = false;
@@ -165,7 +162,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     }}
                 />
             ) : null}
-            {required && method ? <VerificationFields key={method} purpose="register" method={method} value={verification} onChange={setVerification} disabled={submitting} /> : null}
+            {required && method ? <VerificationFields key={method} purpose="register" method={method} value={verification} onChange={setVerification} disabled={submitting} captcha={captcha} /> : null}
             {method !== "email" && method !== "sms_email" ? (
                 <Input
                     size="large"
@@ -178,7 +175,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     disabled={submitting}
                 />
             ) : null}
-            {turnstileRequired ? <TurnstileWidget siteKey={settings?.turnstileSiteKey ?? ""} resetKey={turnstileResetKey} onToken={setTurnstileToken} /> : null}
+            {captcha.widget}
             {settings && !settingsFailed ? (
                 <div className="auth-agreement-row" data-accepted={accepted ? "true" : "false"}>
                     <Checkbox checked={accepted} onChange={(event) => setAccepted(event.target.checked)}>
@@ -190,7 +187,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                 </div>
             ) : null}
             <SiteAgreementConsent required={Boolean(settings?.agreementConsentRequired)} />
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={blocked || !info || !accepted || (required && !verification.ticket) || (turnstileRequired && !turnstileToken)}>
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={blocked || !info || !accepted || (required && !verification.ticket) || captcha.blocked || captcha.busy}>
                 {t("auth.wechat.submit", { defaultValue: "完成注册并登录" })}
             </Button>
             <Button size="large" block disabled={submitting} onClick={() => void cancel()}>
