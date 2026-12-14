@@ -813,6 +813,8 @@ func (s *Service) videoReplicationView(project *model.VideoReplicationProject) (
 	if strings.TrimSpace(project.AnalysisJSON) != "" {
 		var analysis VideoReplicationAnalysis
 		if json.Unmarshal([]byte(project.AnalysisJSON), &analysis) == nil {
+			restoreStudioTimelines(&analysis)
+			s.restoreFixedStudioVoice(project.UserID, view.Parameters, analysis.Viral)
 			view.Analysis = &analysis
 			view.AnalysisFresh = project.Status != model.VideoReplicationStatusAnalyzing && analysis.PlanDigest != "" && analysis.PlanDigest == videoReplicationPlanDigest(project, assets)
 		}

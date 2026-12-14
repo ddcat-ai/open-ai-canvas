@@ -391,6 +391,52 @@ func TestPluginRuntimeIsTheProtocolSourceOfTruth(t *testing.T) {
 	}
 }
 
+func TestPluginRuntimeReloadsSharedReleases(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("CANVAS_PLUGIN_REGISTRY_FOLLOWER", "")
+	writer, err := newPluginRuntime(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(writer.registryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CANVAS_PLUGIN_REGISTRY_FOLLOWER", "true")
+	reader, err := newPluginRuntime(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(writer.registryPath)
+	if err != nil || !sameOfficialPluginFile(before, after) {
+		t.Fatal("follower rewrote the shared registry")
+	}
+	manifest := []byte(`{"apiVersion":"yingce.plugin/v1","id":"shared-video","version":"1.0.0","name":"Shared Video","author":"Test","documentation":"# Shared Video","contributes":{"providers":[{"id":"shared-video","label":"Shared Video","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks","fields":{"prompt":"request.prompt"}},"response":{"statusPaths":["status"]}}]}}`)
+	first, err := writer.install(testPluginPackage(t, manifest), "shared-video.yingce-plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selectModelRelease(reader.registrySnapshot(), "shared-video", first.SHA256); err != nil {
+		t.Fatalf("running follower missed first release: %v", err)
+	}
+	second, err := writer.install(testPluginPackage(t, bytes.ReplaceAll(manifest, []byte("1.0.0"), []byte("1.1.0"))), "shared-video.yingce-plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selectModelRelease(reader.registrySnapshot(), "shared-video", second.SHA256); err != nil {
+		t.Fatalf("running follower missed updated release: %v", err)
+	}
+	if _, err := reader.registrySnapshot().BoundRelease("shared-video", first.SHA256); err != nil {
+		t.Fatalf("existing tasks lost the first release: %v", err)
+	}
+	if _, err := writer.setEnabled("shared-video", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selectModelRelease(reader.registrySnapshot(), "shared-video", second.SHA256); err == nil {
+		t.Fatal("follower continued selecting disabled release")
+	}
+}
+
 func TestPluginRuntimeDropsRemovedOfficialProtocol(t *testing.T) {
 	staleManifest := json.RawMessage(`{"apiVersion":"yingce.plugin/v2","id":"removed-official-protocol","version":"1.0.0","name":"Removed Official Protocol","author":"Test","documentation":"# Removed\n\n## 影策运行时合同","contributes":{"providers":[{"id":"removed-official-protocol","label":"Removed","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks","body":{"prompt":{"$ref":"request.prompt"}}},"response":{"status":"pending"}}]}}`)
 	registryData, err := json.Marshal([]pluginRegistryRecord{{ID: "removed-official-protocol", Raw: staleManifest, Source: PluginOriginOfficial}})

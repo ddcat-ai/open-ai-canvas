@@ -2,7 +2,7 @@ import { useNativeDropState } from "@/hooks/use-native-drop-state";
 import { Button, Input, Popover } from "antd";
 import { FolderOpen, Link2, Maximize2, Play, Plus, Video, X } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
-import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
+import { CanvasImagePreview } from "@/components/canvas/media-gallery-preview";
 import { linkProgressPercent, linkProgressText } from "./link-progress";
 import { formatClock } from "./video-editors";
 import { MediaHoverPreview } from "./video-composer";

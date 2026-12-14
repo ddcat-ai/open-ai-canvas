@@ -189,7 +189,7 @@ func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, a
 				}
 			}
 			data, mime, parser, err := executeTextWireStream(ctx, input.Config, spec, body, wire, func() *streamingAgentParser {
-				parser := newStreamingAgentParser(wire, input.OnTextDelta)
+				parser := newStreamingAgentRequestParser(wire, body, input.OnTextDelta)
 				parser.emitReasoning = input.OnReasoningDelta
 				return parser
 			})

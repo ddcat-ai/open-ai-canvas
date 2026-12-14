@@ -1,5 +1,5 @@
 import type { VideoCapabilityConfig } from "@/lib/model-capabilities";
-import type { ViralDirectorPlan, ViralInsight, ViralOverlayPosition, ViralPlanAnalysis, ViralPlanOptions, ViralScript, ViralScriptInputs, ViralScriptShot, ViralTextDesign, ViralTextFont, ViralVoiceBinding } from "@/services/api/viral-plan";
+import type { ViralDirectorPlan, ViralInsight, ViralOverlayPosition, ViralPlanAnalysis, ViralPlanOptions, ViralProductEntryPace, ViralScript, ViralScriptInputs, ViralScriptShot, ViralTextDesign, ViralTextFont, ViralVoiceBinding } from "@/services/api/viral-plan";
 
 export const VIRAL_SCENES = ["电商带货", "同城到店", "上门服务", "教育培训"] as const;
 export const VIRAL_LANGUAGES = ["中文", "英文", "日文", "德文", "法文"] as const;
@@ -159,6 +159,10 @@ export function normalizeViralAnalysis(a?: ViralPlanAnalysis | null): ViralPlanA
     };
 }
 
+export function normalizeViralProductEntryPace(value?: string | null): ViralProductEntryPace {
+    return value === "early" || value === "mid" || value === "late" ? value : "";
+}
+
 /**
  * 草稿缓存可能缺字段或带着已移除的字段：
  * 只保留当前字段并补齐默认值——后端解析请求时拒绝未知字段。
@@ -170,7 +174,7 @@ export function normalizeViralOptions(value?: Partial<ViralPlanOptions> | null):
         conflictResolution: typeof v.conflictResolution === "string" ? v.conflictResolution : undefined,
         referenceDelivery: v.referenceDelivery === "frames" ? "frames" : "video",
         referenceFrameIds: textList(v.referenceFrameIds),
-        stage: v.stage === "script" ? "script" : "recognize",
+        stage: v.stage === "script" || v.stage === "story" ? v.stage : "recognize",
         confirmed: Boolean(v.confirmed),
         displayOnly: Boolean(v.displayOnly),
         subtitles: v.subtitles === true && (v.mode === "studio" || !v.displayOnly),
@@ -185,6 +189,13 @@ export function normalizeViralOptions(value?: Partial<ViralPlanOptions> | null):
         dramaStyle: v.format === "drama-commerce" ? text(v.dramaStyle) : "",
         mode: v.mode === "direct" || v.mode === "studio" ? v.mode : undefined,
         autoMatch: v.autoMatch,
+        webSearch: v.webSearch === true,
+        studioFlow: v.studioFlow === true || undefined,
+        studioChoices: v.studioChoices,
+        studioStoryId: v.studioStoryId,
+        studioAssets: Array.isArray(v.studioAssets) ? v.studioAssets : undefined,
+        productEntryPace: normalizeViralProductEntryPace(v.productEntryPace) || undefined,
+        storyRevision: typeof v.storyRevision === "string" ? v.storyRevision : undefined,
         platform: text(v.platform),
         language: v.language && (VIRAL_LANGUAGES as readonly string[]).includes(v.language) ? v.language : DEFAULT_VIRAL_OPTIONS.language,
         contentType: VIRAL_CONTENT_TYPES.includes(v.contentType as (typeof VIRAL_CONTENT_TYPES)[number]) ? v.contentType : "智能匹配",
@@ -213,6 +224,12 @@ export function viralOptionsKey(options?: Partial<ViralPlanOptions> | null) {
         options?.platform || "",
         options?.mode || "",
         options?.autoMatch,
+        Boolean(options?.webSearch),
+        Boolean(options?.studioFlow),
+        viralCreativeKey(options?.studioChoices),
+        options?.studioStoryId || "",
+        options?.studioAssets || [],
+        normalizeViralProductEntryPace(options?.productEntryPace),
         options?.language,
         options?.contentType || "智能匹配",
         options?.filmingMethod || "智能匹配",
@@ -232,7 +249,7 @@ export function viralOptionsKey(options?: Partial<ViralPlanOptions> | null) {
     ]);
 }
 
-export function viralCreativeKey(brief?: import("@/services/api/viral-plan").ViralCreativeBrief) {
+export function viralCreativeKey(brief?: Record<string, unknown> | null) {
     const stable = (value: unknown): unknown => {
         if (Array.isArray(value)) return value.map(stable);
         if (value && typeof value === "object")
@@ -244,6 +261,12 @@ export function viralCreativeKey(brief?: import("@/services/api/viral-plan").Vir
         return value;
     };
     return brief ? JSON.stringify(stable(brief)) : "";
+}
+
+/** 规范化视频创作的模板/选项键，避免空字符串与 undefined 导致草稿状态误判。 */
+export function viralStudioChoicesKey(choices?: Record<string, string | undefined> | null) {
+    const cleaned = Object.fromEntries(Object.entries(choices || {}).filter(([, value]) => typeof value === "string" && value.trim() !== ""));
+    return viralCreativeKey(cleaned);
 }
 /** 生成预览必须使用选中批次的设定，不能从正在编辑的下一批草稿读取。 */
 export function viralSubtitleSettings(inputs?: ViralScriptInputs) {

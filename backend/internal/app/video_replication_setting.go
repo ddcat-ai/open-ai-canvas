@@ -87,6 +87,7 @@ type VideoReplicationTTSSetting struct {
 
 // VideoReplicationPublicConfig 是前台读取的配置：只有模型身份、标签与可选参数，不含渠道凭据。
 type VideoReplicationPublicConfig struct {
+	ViralWebSearchReady   bool                          `json:"viralWebSearchReady"`
 	VideoModels           []VideoReplicationVideoModel  `json:"videoModels"`
 	RestrictVideoModels   bool                          `json:"restrictVideoModels"`
 	MaxVideoMB            int                           `json:"maxVideoMB"`
@@ -522,6 +523,7 @@ func (s *Service) VideoReplicationConfig() (*VideoReplicationPublicConfig, error
 	config.RestrictVideoModels = setting.RestrictVideoModels
 	config.MaxViralSeconds = viralPlanMaxSeconds(setting)
 	config.ViralRecognizeCredits, config.ViralScriptCredits = setting.ViralRecognizeCredits, setting.ViralScriptCredits
+	config.ViralWebSearchReady = volcWebSearchConfigured()
 	return config, nil
 }
 

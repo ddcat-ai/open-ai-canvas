@@ -129,6 +129,10 @@ func (s *Service) videoReplicationInlineChatJSON(ctx context.Context, cfg ecomme
 	callCtx, cancel := context.WithTimeout(ctx, cfg.TextTimeout)
 	defer cancel()
 	body := map[string]any{"model": provider.Model, "messages": videoReplicationInlineMessages(system, prompt, media, referenceImages...)}
+	if qwenOmniChatVideo(provider) {
+		body["modalities"] = []string{"text"}
+		applyTextThinking(body, canvasGenerationInput{Config: provider, TextOptions: canvasTextOptions{ThinkingLevel: cfg.TextThinkingLevel}}, "chat-completion")
+	}
 	_ = ensureChatCompletionStreamUsage(body)
 	result, err := requestTextProvider(withProtocolRegistry(callCtx, s.protocolRegistry()), provider, "/chat/completions", body, "chat-completion", true, nil)
 	s.settleVideoReplicationMeter(meter)

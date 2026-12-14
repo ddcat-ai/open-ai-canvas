@@ -157,6 +157,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         items: [
             { path: "/admin/ecommerce/workflows", keywords: "画布 工作流 模板 投稿 审核", label: "电商工作流", shortLabel: "流程", icon: <ListChecks className="size-4" /> },
             { path: "/admin/ecommerce/agent", keywords: "电商 Agent 模型 配置", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" /> },
+            { path: "/admin/ecommerce/douyin", label: "爆款视频采集", shortLabel: "榜单", icon: <Database className="size-4" /> },
             { path: "/admin/ecommerce/features", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
             { path: "/admin/ecommerce/library", keywords: "电商 知识 技能 品类", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" /> },
         ],

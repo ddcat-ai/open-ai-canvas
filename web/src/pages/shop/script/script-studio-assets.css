@@ -1,0 +1,252 @@
+/* The studio shares the short-drama asset browser's tabs, filters and cover cards. */
+.ss-brain-scroll[data-asset-step] {
+    padding: 0;
+}
+.ss-asset-browser {
+    --drama-line: var(--ms-border);
+    --drama-line-strong: var(--ms-border-strong);
+    --drama-muted: var(--ms-muted);
+    --drama-faint: var(--text-secondary);
+    --drama-sunken: var(--ms-soft);
+    --drama-err: var(--status-error);
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+.ss-asset-toolbar {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--drama-line);
+}
+.ss-asset-toolbar-row,
+.ss-asset-batch,
+.ss-asset-tools,
+.ss-asset-binding,
+.ss-asset-binding > span {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+.ss-asset-toolbar-row {
+    justify-content: space-between;
+}
+.ss-asset-batch {
+    margin-inline-start: auto;
+}
+.ss-asset-batch > span,
+.ss-asset-model > span,
+.ss-asset-detail-heading small,
+.ss-asset-binding > span,
+.ss-asset-notice {
+    color: var(--drama-muted);
+    font-size: var(--fs-label);
+}
+.ss-asset-models {
+    justify-content: start;
+}
+.ss-asset-model {
+    display: grid;
+    flex: 0 1 226px;
+    min-width: 0;
+    gap: var(--space-1);
+}
+.ss-asset-banner {
+    margin: 0;
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--drama-line);
+}
+.ss-asset-workbench {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 36%);
+}
+.ss-asset-results {
+    min-width: 0;
+    padding: var(--space-4) var(--space-5) var(--space-6);
+}
+.ss-asset-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-bottom: var(--space-3);
+}
+.ss-asset-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 174px), 1fr));
+    gap: var(--space-3);
+    align-items: start;
+}
+.ss-asset-card-media,
+.ss-asset-detail-media {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: var(--library-cover-surface);
+}
+.ss-asset-browser .generation-pending-host {
+    position: absolute;
+    inset: 0;
+    --creation-text: var(--user-ink);
+    --creation-muted: var(--user-ink-muted);
+    --creation-surface: var(--user-surface);
+    --creation-surface-muted: var(--user-surface-muted);
+    --creation-border: var(--user-border);
+}
+.ss-asset-browser .generation-pending-host .creation-media-pending {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+.ss-asset-browser .generation-pending-host .creation-media-pending-body {
+    gap: var(--space-1);
+    padding: var(--space-2);
+}
+.ss-asset-browser .generation-pending-host .creation-media-pending-title { font-size: var(--fs-ui); }
+.ss-asset-browser .generation-pending-host .creation-media-pending-hint { display: none; }
+.ss-asset-placeholder {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--text-secondary);
+    background: radial-gradient(ellipse at 50% 80%, var(--ms-soft), transparent 78%);
+}
+.ss-asset-placeholder[data-kind="audio"] {
+    background:
+        repeating-linear-gradient(90deg, transparent 0 8px, color-mix(in oklab, var(--ms-muted) 12%, transparent) 8px 9px),
+        var(--library-cover-surface);
+}
+.ss-asset-status {
+    position: absolute;
+    top: var(--space-2);
+    inset-inline-end: var(--space-2);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 3px 7px;
+    border: 1px solid var(--drama-line);
+    border-radius: var(--r-full);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: var(--fs-micro);
+    font-weight: 500;
+}
+.ss-asset-status[data-status="ready"] { color: var(--status-success); }
+.ss-asset-status[data-status="failed"] { color: var(--status-error); }
+.ss-asset-card-voice {
+    margin: 0 var(--space-3);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--drama-line);
+}
+.ss-asset-detail {
+    min-width: 0;
+    padding: var(--space-4);
+    border-inline-start: 1px solid var(--drama-line);
+    background: color-mix(in oklab, var(--ms-soft) 62%, transparent);
+}
+.ss-asset-identity {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+}
+.ss-asset-detail-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+.ss-asset-detail-heading h3 {
+    margin-top: var(--space-1);
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.ss-asset-detail-media { border-radius: var(--radius-lg); }
+.ss-asset-description,
+.ss-asset-sample {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.ss-asset-tools {
+    gap: var(--space-1);
+}
+.ss-asset-generate {
+    background: var(--ms-surface);
+}
+.ss-asset-voice {
+    display: grid;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--drama-line);
+}
+.ss-asset-voice h4 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-body);
+    font-weight: 600;
+}
+.ss-asset-binding > span {
+    color: var(--status-success);
+}
+.ss-asset-empty {
+    display: grid;
+    place-items: center;
+    min-height: 120px;
+    text-align: center;
+    color: var(--drama-muted);
+    font-size: var(--fs-label);
+}
+.ss-studio-upload {
+    position: relative;
+    cursor: pointer;
+}
+.ss-studio-upload[data-disabled] { opacity: 0.55; cursor: default; }
+.ss-studio-upload input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: inherit;
+}
+.ss-studio-upload:focus-within,
+.ss-asset-browser button:focus-visible {
+    outline: 2px solid var(--workspace-accent);
+    outline-offset: 2px;
+}
+.ss-asset-back { display: none; }
+@media (max-width: 960px) {
+    .ss-asset-back {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        justify-self: start;
+        color: var(--ms-muted);
+        font-size: var(--fs-label);
+    }
+    .ss-asset-workbench { grid-template-columns: minmax(0, 1fr); }
+    .ss-asset-detail {
+        border-inline-start: 0;
+        border-top: 1px solid var(--drama-line);
+        scroll-margin: var(--space-2);
+    }
+    .ss-asset-detail-media { max-width: 420px; }
+}
+@media (max-width: 560px) {
+    .ss-asset-toolbar, .ss-asset-results { padding-inline: var(--space-3); }
+    .ss-asset-toolbar-row .drama-tabs { width: 100%; justify-content: space-between; }
+    .ss-asset-toolbar-row .drama-tab { padding-inline: var(--space-2); }
+    .ss-asset-model { flex: 1 1 120px; }
+    .ss-asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ss-asset-batch { width: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ss-asset-browser .drama-cast-card { transition: none; }
+}

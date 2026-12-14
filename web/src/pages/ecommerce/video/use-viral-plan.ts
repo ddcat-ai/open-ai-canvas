@@ -14,10 +14,10 @@ import {
     listVideoReplicationProjects,
     type VideoReplicationProject,
 } from "@/services/api/video-replication";
-import { deleteViralScriptBatch, saveViralScript, type ViralGenerateInput, type ViralInsight, type ViralPlanOptions, type ViralScript } from "@/services/api/viral-plan";
+import { deleteViralScriptBatch, saveViralScript, type ViralGenerateInput, type ViralInsight, type ViralPlanOptions, type ViralScript, type ViralStudioAssetSelection } from "@/services/api/viral-plan";
 import { submitViralVideo } from "./viral-submission";
 import { durationValues } from "./replication-strategy";
-import { DEFAULT_VIRAL_OPTIONS, EMPTY_INSIGHT, normalizeViralAnalysis, normalizeViralInsight, normalizeViralOptions, planViralSegments, viralPreviewSegments, viralMaterialLimit, viralOptionsKey, viralCreativeKey } from "./viral-plan-model";
+import { DEFAULT_VIRAL_OPTIONS, EMPTY_INSIGHT, normalizeViralAnalysis, normalizeViralInsight, normalizeViralOptions, normalizeViralProductEntryPace, planViralSegments, viralPreviewSegments, viralMaterialLimit, viralOptionsKey, viralCreativeKey, viralStudioChoicesKey } from "./viral-plan-model";
 import type { EcommerceVideoState } from "./use-ecommerce-video";
 
 export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
@@ -30,7 +30,7 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
     const [confirmed, setConfirmed] = useState(false);
     const [seconds, setSeconds] = useState(15);
     const [busy, setBusy] = useState(false);
-    const [submittingStage, setSubmittingStage] = useState<"recognize" | "script" | null>(null);
+    const [submittingStage, setSubmittingStage] = useState<"recognize" | "story" | "script" | null>(null);
     const [error, setError] = useState("");
     const [hydrating, setHydrating] = useState(true);
     const [selectedId, setSelectedId] = useState("");
@@ -44,12 +44,49 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
     const max = state.publicConfig?.maxViralSeconds || 60;
     const limit = viralMaterialLimit(state.profile);
     const productImages = state.images.filter((i) => i.slot === "viral-product");
-    const planningReferences = state.images.filter((i) => i.slot === "viral-reference");
+    const studioMedia = [...(project?.parameters.viral?.studioAssets || []), ...(options.studioAssets || [])];
+    const studioImageIds = new Set(studioMedia.flatMap((item) => item.imageId ? [item.imageId] : []));
+    const studioAudioIds = new Set(studioMedia.flatMap((item) => item.audioId ? [item.audioId] : []));
+    const planningReferences = state.images.filter((i) => i.slot === "viral-reference" && !studioImageIds.has(i.resourceId));
     const images = [...productImages, ...planningReferences];
-    const voices = state.images.filter((i) => i.category === "voice_audio");
+    const voices = state.images.filter((i) => i.category === "voice_audio" && !studioAudioIds.has(i.resourceId));
     const maxAudios = Math.max(0, state.profile?.references.maxAudios || 0);
     const allowedSeconds = useMemo(() => durationValues(state.profile), [state.profile]);
     const analysis = useMemo(() => normalizeViralAnalysis(project?.analysis?.viral), [project?.analysis?.viral]);
+    const story = analysis?.studioStory;
+    const updateStudioAsset = useCallback((storyId: string, id: string, changes: Partial<Omit<ViralStudioAssetSelection, "id">>, expected?: { kind: "image" | "audio"; taskId: string }) => {
+        setOptions((current) => {
+            if (current.studioStoryId !== storyId) return current;
+            const assets = current.studioAssets || [];
+            const previous = assets.find((item) => item.id === id);
+            if (expected && previous?.[expected.kind === "image" ? "imageTask" : "audioTask"] !== expected.taskId) return current;
+            return { ...current, studioAssets: [...assets.filter((item) => item.id !== id), { ...previous, ...changes, id }] };
+        });
+    }, []);
+    const audioCapability = state.profile?.generateAudio;
+    const generateAudio = audioCapability?.supported === false
+        ? audioCapability.default
+        : state.canGenerateAudio && (state.audioLocked ? state.buildParameters().generateAudio : state.audio !== "mute");
+    const storyReady = Boolean(story && story.id === options.studioStoryId && story.seconds === seconds &&
+        story.supplement === options.supplement.trim() && (story.platform || "") === (options.platform || "") &&
+        story.language === options.language && story.displayOnly === options.displayOnly && story.generateAudio === generateAudio && story.webSearch === Boolean(options.webSearch) &&
+        viralStudioChoicesKey(story.choices) === viralStudioChoicesKey(options.studioChoices) &&
+        normalizeViralProductEntryPace(story.productEntryPace) === normalizeViralProductEntryPace(options.productEntryPace) &&
+        viralCreativeKey(story.confirmedAnswers || {}) === viralCreativeKey(options.answers || {}) &&
+        viralCreativeKey(story.confirmedInsight ? normalizeViralInsight(story.confirmedInsight) : undefined) ===
+            viralCreativeKey(options.insight ? normalizeViralInsight(options.insight) : undefined));
+    const studioAssets = options.studioFlow && !options.format && story && story.id === options.studioStoryId ? options.studioAssets || [] : [];
+    const studioImages = [...images.map((image) => image.resourceId), ...studioAssets.map((asset) => asset.imageId)].filter(Boolean);
+    const studioVoices = [...voices.map((voice) => voice.resourceId), ...studioAssets.filter((asset) => !asset.audioPreviewOnly).map((asset) => asset.audioId)].filter(Boolean);
+    const studioAssetPending = studioAssets.some((asset) => asset.imagePending || (asset.audioPending && !asset.audioPreviewOnly));
+    const studioAssetIssue = !studioAssets.length ? ""
+        : new Set(studioImages).size !== studioImages.length || new Set(studioVoices).size !== studioVoices.length
+          ? "请移除重复的图片或声音"
+          : studioImages.length > limit
+            ? `当前模型最多支持 ${limit} 张参考图，请移除 ${studioImages.length - limit} 张图片或切换模型`
+            : studioVoices.length > maxAudios
+              ? `当前模型最多支持 ${maxAudios} 段参考声音，请移除 ${studioVoices.length - maxAudios} 段声音或切换模型`
+              : "";
     const analysisDigest = project?.analysis?.mediaDigest;
     const batches = useMemo(() => {
         const saved = analysis?.batches || [];
@@ -62,12 +99,29 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
     // Model adaptation uses the saved script through the deterministic prepare API.
     // Product, material and creative-direction changes still require fresh analysis.
     const modelLockIssue = "";
-    const scriptModelIssue =
-        selectedBatch && ((selectedBatch.inputs?.format || "") !== (options.format || "") || (selectedBatch.inputs?.dramaStyle || "") !== (options.dramaStyle || ""))
-            ? "创作类型或剧情风格已变化，请重新分析并生成脚本"
-            : selectedBatch && (viralCreativeKey(selectedBatch.inputs?.creativeBrief) !== viralCreativeKey(options.creativeBrief || analysis?.creativeBrief) || (selectedBatch.inputs?.conflictResolution || "") !== (options.conflictResolution || ""))
-              ? "创作方向已变化，请重新生成脚本"
-              : "";
+    const assetReferences = (items?: ViralStudioAssetSelection[]) => JSON.stringify((items || [])
+        .map((item) => [item.id, item.imageId || "", item.audioPreviewOnly ? "" : item.audioId || ""])
+        .filter(([, imageId, audioId]) => imageId || audioId)
+        .sort(([a], [b]) => a.localeCompare(b)));
+    const scriptModelIssue = (() => {
+        if (studioAssetIssue) return studioAssetIssue;
+        if (studioAssetPending) return "请等待剧情资产生成完成";
+        if (!selectedBatch) return "";
+        const inputs = selectedBatch.inputs;
+        if (options.studioFlow && !options.format &&
+            (!storyReady || inputs?.studioStoryId !== options.studioStoryId ||
+                assetReferences(inputs?.studioAssets) !== assetReferences(options.studioAssets))) {
+            return "请按当前剧情生成分镜";
+        }
+        if ((inputs?.format || "") !== (options.format || "") || (inputs?.dramaStyle || "") !== (options.dramaStyle || "")) {
+            return "创作类型或剧情风格已变化，请重新分析并生成脚本";
+        }
+        if (viralCreativeKey(inputs?.creativeBrief) !== viralCreativeKey(options.creativeBrief || analysis?.creativeBrief) ||
+            (inputs?.conflictResolution || "") !== (options.conflictResolution || "")) {
+            return "创作方向已变化，请重新生成脚本";
+        }
+        return "";
+    })();
     // 模型只在任务执行期间禁用；原始分析和台词保留，生成预检适配当前模型。
     const modelLocked = busy || project?.status === "analyzing" || project?.stage === "正在提交视频";
     const requestModelChange = (model: string) => {
@@ -90,12 +144,12 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
     // 参考音色可以随时调整，商品图和人物图直接参与识别与脚本策划。
     const savedImages =
         project?.assets
-            .filter((a) => a.category === "product_image" || a.category === "viral_reference_image")
+            .filter((a) => a.category === "product_image" || (a.category === "viral_reference_image" && !studioImageIds.has(a.resourceId)))
             .map((a) => `${a.category}:${a.resourceId}`)
             .sort() || [];
     const readyImages = images.filter((i) => i.resourceId);
     const samePlanningImages = JSON.stringify(savedImages) === JSON.stringify(readyImages.map((i) => `${i.category}:${i.resourceId}`).sort());
-    const recognizedImagesMatch = Boolean(analysis && analysis.materials.length === readyImages.length && readyImages.every((i) => analysis.materials.some((m) => m.resourceId === i.resourceId)));
+    const recognizedImagesMatch = Boolean(analysis && analysis.materials.filter((m) => !studioImageIds.has(m.resourceId)).length === readyImages.length && readyImages.every((i) => analysis.materials.some((m) => m.resourceId === i.resourceId)));
     const planningImagesChanged = lockModel && state.feature === "viral" && Boolean(project && (analysis || project.error || error)) && (!samePlanningImages || Boolean(analysis?.materials.length && !recognizedImagesMatch));
     const fresh = Boolean(
         analysis &&
@@ -103,6 +157,7 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
         (analysis.format ?? (options.mode ? "" : project?.parameters.viral?.format) ?? "") === (options.format || "") &&
         (analysis.dramaStyle || "") === (options.dramaStyle || "") &&
         (options.format !== "drama-commerce" || (analysis.productName || "") === state.productName.trim()) &&
+        (!options.studioFlow || Boolean(options.format) || analysis.studioChoices === undefined || viralStudioChoicesKey(analysis.studioChoices) === viralStudioChoicesKey(options.studioChoices)) &&
         samePlanningImages &&
         readyImages.length === images.length &&
         recognizedImagesMatch &&
@@ -116,7 +171,8 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
     const stage = project?.parameters.viral?.stage;
     const directPlanning = project?.parameters.viral?.mode === "direct" && (project.progress >= 36 || project.stage === "正在提交视频");
     const scriptRunning = submittingStage === "script" || (serverRunning && (stage === "script" || directPlanning));
-    const recognizing = submittingStage === "recognize" || (project?.status === "analyzing" && !scriptRunning);
+    const storyRunning = submittingStage === "story" || (serverRunning && stage === "story");
+    const recognizing = submittingStage === "recognize" || (project?.status === "analyzing" && !scriptRunning && !storyRunning);
     const referenceImagesRunning = Boolean(project?.runs?.some((run) => run.kind === "viral_reference" && ["submitting", "queued", "running"].includes(run.status)));
     const insight: ViralInsight = options.insight || analysis?.insight || EMPTY_INSIGHT;
 
@@ -188,6 +244,11 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
             remember(p);
             if (!cached || serverActive) restoreMaterials.current(p);
             const restoredOptions = !serverActive && cached ? cached.options : normalizeViralOptions(p.parameters.viral);
+            const savedStory = p.analysis?.viral?.studioStory;
+            if (!serverActive && p.status === "analyzed" && currentStage === "story" && savedStory && restoredOptions.studioStoryId !== savedStory.id) {
+                restoredOptions.studioStoryId = savedStory.id;
+                restoredOptions.studioAssets = [];
+            }
             if (p.status === "analyzed" && currentStage === "recognize" && !p.parameters.viral?.confirmed && restoredOptions.conflictResolution === undefined) {
                 setOptions({ ...restoredOptions, conflictResolution: p.analysis?.viral?.suggestedConflictResolution });
             } else {
@@ -305,6 +366,18 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
                         setStep(1);
                     }
                     if (p.parameters.viral?.mode === "direct") void state.refreshProjects();
+                    if (p.status === "analyzed" && p.parameters.viral?.stage === "story") {
+                        const savedStory = p.analysis?.viral?.studioStory;
+                        if (savedStory) {
+                            setOptions((current) => ({
+                                ...current,
+                                studioStoryId: savedStory.id,
+                                studioAssets: [],
+                                productEntryPace: normalizeViralProductEntryPace(savedStory.productEntryPace) || undefined,
+                                storyRevision: undefined,
+                            }));
+                        }
+                    }
                     if (p.status === "analyzed" && p.parameters.viral?.stage === "script") {
                         const last = p.analysis?.viral?.batches?.at(-1);
                         if (last?.scripts[0]) setSelectedId(last.scripts[0].id);
@@ -342,6 +415,8 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
             stage: "recognize",
             mode: undefined,
             confirmed: false,
+            studioStoryId: undefined,
+            studioAssets: undefined,
             insight: null,
             descriptions: {},
             answers: {},
@@ -432,11 +507,14 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
         ratio: state.ratio,
         resolution: state.resolution,
     });
-    const generateAudio = state.canGenerateAudio && (state.audioLocked ? state.buildParameters().generateAudio : state.audio !== "mute");
-    const run = async (runStage: "recognize" | "script" | "draft", overrides: Partial<ViralPlanOptions> = {}) => {
+    const run = async (runStage: "recognize" | "story" | "script" | "draft", overrides: Partial<ViralPlanOptions> = {}) => {
         if (lock.current || running || planningImagesChanged || (runStage !== "draft" && missing)) return false;
         if (runStage === "script" && (options.creativeBrief || analysis?.creativeBrief)?.conflicts?.length && !options.conflictResolution?.trim()) {
             setError("请先在创作方向中说明冲突如何处理，再生成脚本");
+            return false;
+        }
+        if (runStage === "script" && studioAssetIssue) {
+            setError(studioAssetIssue);
             return false;
         }
         if (runStage === "script" && !fresh) {
@@ -459,12 +537,44 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
                 ...options,
                 ...overrides,
                 stage: runStage === "draft" ? options.stage : runStage,
-                confirmed: runStage === "script" || (runStage === "draft" && confirmed),
+                confirmed: runStage === "story" || runStage === "script" || (runStage === "draft" && confirmed),
                 conflictResolution: runStage === "recognize" ? undefined : options.conflictResolution,
                 insight: runStage === "recognize" ? null : options.insight,
                 descriptions: runStage === "recognize" ? {} : options.descriptions,
                 answers: runStage === "recognize" ? undefined : (overrides.answers ?? options.answers),
             };
+            if (!viral.studioFlow || viral.format) {
+                viral.studioFlow = undefined;
+                viral.studioChoices = undefined;
+                viral.studioAssets = undefined;
+                viral.studioStoryId = undefined;
+                viral.productEntryPace = undefined;
+                viral.storyRevision = undefined;
+                if (viral.stage === "story") viral.stage = "recognize";
+            }
+            if (viral.studioFlow && runStage === "recognize") {
+                viral.studioStoryId = undefined;
+                viral.studioAssets = undefined;
+                viral.storyRevision = undefined;
+            }
+            if (viral.studioFlow && runStage === "script") {
+                viral.storyRevision = undefined;
+            }
+            const generated: { resourceId: string; name: string; category: "viral_reference_image" | "voice_audio" }[] = [];
+            if (viral.studioFlow && story && story.id === viral.studioStoryId && runStage !== "recognize") {
+                const bindings = [...viral.bindings.filter((binding) => !studioAudioIds.has(binding.audioResourceId))];
+                for (const asset of story.assets) {
+                    const picked = viral.studioAssets?.find((item) => item.id === asset.id);
+                    if (picked?.imageId) generated.push({ resourceId: picked.imageId, name: asset.name, category: "viral_reference_image" });
+                    if (picked?.audioId && !picked.audioPreviewOnly && asset.kind === "character") {
+                        generated.push({ resourceId: picked.audioId, name: asset.name, category: "voice_audio" });
+                        bindings.push({ audioResourceId: picked.audioId, imageResourceIds: picked.imageId ? [picked.imageId] : [], role: asset.name, default: false });
+                    }
+                }
+                viral.bindings = bindings;
+            } else if (viral.studioFlow) {
+                viral.bindings = viral.bindings.filter((binding) => !studioAudioIds.has(binding.audioResourceId));
+            }
             if (viral.mode === "studio") viral.textOverlays = viral.subtitles;
             const params = {
                 ...modelParams(),
@@ -483,7 +593,7 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
                 viral,
             };
             let p = project;
-            const desired = [...images, ...voices, ...(state.video?.resourceId ? [{ resourceId: state.video.resourceId, category: "reference_video" as const, name: state.video.name }] : [])].filter((item) => item.resourceId);
+            const desired = [...images, ...voices, ...generated, ...(state.video?.resourceId ? [{ resourceId: state.video.resourceId, category: "reference_video" as const, name: state.video.name }] : [])].filter((item) => item.resourceId);
             if (
                 runStage === "draft" &&
                 p &&
@@ -512,13 +622,16 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
                 return true;
             }
             submittedId = p.id;
-            setOptions(viral);
+            setOptions((current) => ({ ...viral, studioAssets: current.studioStoryId === viral.studioStoryId ? current.studioAssets : viral.studioAssets }));
             p = await analyzeVideoReplication(p.id);
             remember(p);
             if (p.status === "analyzed") {
                 if (runStage === "recognize") {
                     adoptRecognition(p);
                     setStep(1);
+                } else if (runStage === "story") {
+                    const savedStory = p.analysis?.viral?.studioStory;
+                    if (savedStory) setOptions((current) => ({ ...current, studioStoryId: savedStory.id, studioAssets: [] }));
                 } else {
                     setSelectedId(p.analysis?.viral?.batches?.at(-1)?.scripts[0]?.id || "");
                 }
@@ -609,7 +722,8 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
             }
             if (userRef.current !== user) return null;
             if (current !== project && activeProject.current === project.id) remember(current);
-            current = await updateVideoReplicationProject(current.id, { parameters: { ...current.parameters, viral: { ...options, stage: current.parameters.viral?.stage || "script" } } });
+            const bindings = options.studioFlow ? current.parameters.viral?.bindings || options.bindings : options.bindings;
+            current = await updateVideoReplicationProject(current.id, { parameters: { ...current.parameters, viral: { ...options, bindings, stage: current.parameters.viral?.stage || "script" } } });
             if (userRef.current !== user) return null;
             if (activeProject.current === project.id) remember(current);
             const created = await submitViralVideo(user, project.id, {
@@ -720,6 +834,12 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
         busy,
         hydrating,
         scriptRunning,
+        story,
+        storyReady,
+        storyRunning,
+        updateStudioAsset,
+        studioAssetIssue,
+        studioAssetPending,
         recognizing,
         error,
         missing,

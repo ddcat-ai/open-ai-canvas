@@ -10,6 +10,22 @@
 
 Mye 是面向商品运营、内容团队和独立卖家的开源电商工作台。上传商品图后，可以在同一个项目里做主图和详情图，也可以从参考视频出发复刻拍摄结构，或按短剧带货、口播、促销等场景编写脚本。自部署时，管理员可以自行配置模型渠道、额度、计费、任务和存储。
 
+## [V11.0 · 从商品图到整组素材](https://github.com/WMRBYY/Mye-e-commerce-Agents-full-process/releases/tag/V11.0)
+
+在 **120 种图片工作流** 中挑选构图，查看制作链路，再复制为自己的画布。以护肤品为例，同一张商品图可以连接到白底主图和同风格细节图，两个节点的提示词都能单独调整。
+
+![电商画布中的商品与服饰图片工作流](docs/screenshots/11-workflows.png)
+
+<details>
+<summary>展开查看复制后的护肤品画布</summary>
+
+![一个商品输入连接白底主图和同风格细节图两个节点](docs/screenshots/11-canvas.png)
+
+左侧放入商品图，右侧分别设置构图和细节要求。复制项目会保留节点与连线，示例图不会作为你的生成结果。
+</details>
+
+**做带货视频时**，可以先在「爆款视频」查找同类商品的拍摄方式，再到「剧本创作」选择开场、风格与演示技巧。完整变化见[更新日志](CHANGELOG.md)。
+
 ## 功能实拍
 
 ### 工作台与生图
@@ -63,12 +79,14 @@ docker compose up -d --build
 
 可选的「电商联网」使用火山引擎 Web 搜索。在项目根目录的本地 `.env` 中填写自己的 `VOLC_WEB_SEARCH_API_KEY`，执行 `docker compose up -d backend` 让配置生效。留空时可继续使用本地商品资料策划详情页。
 
+榜单采集需在服务端配置 `SANDBASE_API_KEY`，再到「电商 Agent → 爆款视频采集」设置采集计划。联网搜索可选配 `BRAVE_SEARCH_API_KEY`。第三方服务可能收费，请勿提交本地 `.env`。
+
 首次启动使用独立 SQLite 数据卷。可按需要接入 PostgreSQL、Redis、对象存储与支付插件。模型服务、素材许可和商户资料由部署者自行配置。配置项见 [环境变量示例](.env.example)。
 
 <details>
 <summary>查看全新自部署实例的实拍</summary>
 
-![自部署电商首页实拍，左侧为七个电商入口](docs/screenshots/self-hosted-workspace.png)
+![自部署电商首页实拍，早期版本界面](docs/screenshots/self-hosted-workspace.png)
 
 </details>
 
@@ -79,6 +97,7 @@ docker compose up -d --build
 | --- | --- |
 | `/shop/image`、`/shop/detail` | 生图记录、主图、详情图及自动套餐 |
 | `/shop/canvas` | 电商画布与可复用工作流 |
+| `/shop/hot`、`/admin/ecommerce/douyin` | 抖音爆款视频中心与榜单采集设置 |
 | `/shop/video`、`/shop/script`、`/shop/works` | 复刻、编写剧本、查看产出 |
 | `/admin` | 模型、渠道、价格、用户、权限、任务和运营 |
 | `web/src/pages/shop`、`web/src/pages/ecommerce` | 电商页面与交互 |

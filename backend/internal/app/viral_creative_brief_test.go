@@ -203,6 +203,9 @@ func TestViralCreativeReviewerSeesDirectionForEveryType(t *testing.T) {
 				t.Errorf("review lost %s", want)
 			}
 		}
+		if !strings.Contains(system, studioContinuityReview) || !strings.Contains(prompt, "selectedDirection") {
+			t.Error("type missing continuity checks")
+		}
 		if !strings.Contains(system, "服化道") {
 			t.Error("missing art-direction review")
 		}

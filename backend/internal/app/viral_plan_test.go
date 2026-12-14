@@ -309,6 +309,32 @@ func TestViralHistoryListsOnlyOwnedPlanningProjects(t *testing.T) {
 	}
 }
 
+func TestViralVoiceChatSendsQwenOmniInputAudio(t *testing.T) {
+	svc, _ := mockEcommerceAgentService(t)
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		for _, required := range []string{"\"type\":\"input_audio\"", "\"data\":\"data:audio/mpeg;base64,YXVkaW8=\"", "\"format\":\"mp3\"", "\"modalities\":[\"text\"]", "\"stream\":true", "voice director", "listen"} {
+			if !strings.Contains(body, required) || strings.Contains(body, "audio_url") || r.URL.Path != "/v1/chat/completions" {
+				t.Errorf("unexpected Qwen audio request %s %s", r.URL.Path, body)
+				http.Error(w, "Invalid value: audio_url", http.StatusBadRequest)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"description\\\":\\\"自然轻快\\\"}\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+	cfg := ecommerceProviderConfig{TextTimeout: 5 * time.Second, TextProvider: &providerConfig{
+		InterfaceType: "chat-completion", BaseURL: upstream.URL + "/v1", Model: "qwen3.8-omni-flash", APIKey: "fixture-key",
+	}}
+	var result map[string]any
+	if err := svc.viralVoiceChatJSON(context.Background(), cfg, "voice director", "listen", "YXVkaW8=", &result); err != nil || result["description"] != "自然轻快" {
+		t.Fatalf("voice profile=%v, err=%v", result, err)
+	}
+}
+
 func TestViralVoiceChatSendsGeminiAudio(t *testing.T) {
 	svc, _ := mockEcommerceAgentService(t)
 	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")

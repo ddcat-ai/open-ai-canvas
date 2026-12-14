@@ -14,6 +14,8 @@ export type CanvasNodeActionContextValue = {
     updateMetadata?: (nodeId: string, patch: CanvasNodeMetadata) => void;
     /** 更新单个节点；媒体尺寸回写使用它，避免触发全量节点时间戳归并。 */
     updateNode?: (nodeId: string, update: (node: CanvasNodeData) => CanvasNodeData) => void;
+    /** 图层管理需要读取子层名称和缩略图，不把完整节点列表透传到每个画布节点。 */
+    getNode?: (nodeId: string) => CanvasNodeData | undefined;
     /** 合并延迟提交媒体测量结果，避免首屏图片同时解码时反复刷新画布。 */
     updateMediaNode?: (nodeId: string, update: (node: CanvasNodeData) => CanvasNodeData) => void;
     /** 改节点宽高；图片首次量到真实尺寸后按比例校正节点用。 */
@@ -24,6 +26,8 @@ export type CanvasNodeActionContextValue = {
     /** 全景节点导出截图：上传 dataUrl 并在源节点右侧创建派生图片节点。 */
     addPanoramaCaptureNode?: (node: CanvasNodeData, dataUrl: string, title: string) => Promise<void> | void;
     extractLayerMaterials?: (node: CanvasNodeData) => Promise<void> | void;
+    /** 展开或收起图片组的画布子节点。 */
+    toggleBatchExpanded?: (rootId: string) => void;
     /** 打开媒体版本面板；只读页面不提供，节点角标随之隐藏。 */
     openMediaVersions?: (node: CanvasNodeData) => void;
     /** 短剧侧已有更新版本的节点（关联短剧的精修画布）；集合内容不变时引用保持不变。 */

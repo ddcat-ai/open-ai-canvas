@@ -2,6 +2,38 @@ import { http } from "./request";
 import type { VideoReplicationProject, VideoReplicationSourceShot } from "./video-replication";
 
 export type ViralVoiceBinding = { audioResourceId: string; imageResourceIds: string[]; role: string; default: boolean };
+export type ViralStudioChoices = { template?: string; skill?: string; creative?: string; hook?: string; style?: string };
+export type ViralStudioAssetSelection = { id: string; imageId?: string; audioId?: string; imageTask?: string; audioTask?: string; imageFailed?: boolean; audioFailed?: boolean; imagePending?: boolean; audioPending?: boolean; audioPreviewOnly?: boolean };
+export type ViralWebResearch = { status: "found" | "empty" | "unavailable"; queries?: string[]; sources?: { title: string; url: string; publishTime: string; site?: string; summary?: string }[] };
+export type ViralProductEntryPace = "" | "auto" | "early" | "mid" | "late";
+export type ViralStudioTimingPlan = {
+    trendInsights?: string;
+    golden3sStrategy?: string;
+    productEntryWindow?: string;
+    productEntryReason?: string;
+};
+export type ViralStudioStory = {
+    decision?: { total: number; idea: { approach: string; hook: string; arc: string }; lessons: string[] | null; final: { scores: number[]; reason: string } };
+    id: string;
+    title: string;
+    opening: string;
+    plot: string;
+    timingPlan?: ViralStudioTimingPlan;
+    productEntryPace?: ViralProductEntryPace;
+    storyRevision?: string;
+    seconds: number;
+    choices: ViralStudioChoices;
+    supplement: string;
+    platform?: string;
+    language: string;
+    displayOnly: boolean;
+    generateAudio: boolean;
+    confirmedAnswers?: Record<string, string>;
+    confirmedInsight?: ViralInsight;
+    webSearch: boolean;
+    webResearch?: ViralWebResearch;
+    assets: { id: string; kind: "character" | "scene"; name: string; description: string; prompt: string; voiceOnly?: boolean; voiceText?: string; voicePrompt?: string; voiceGender?: "female" | "male" }[];
+};
 export type ViralCreativeBrief = {
     version: 1;
     genre: string;
@@ -43,6 +75,13 @@ export type ViralOverlayPosition = "top" | "center" | "upper-left" | "upper-righ
 /** 按产品调性生成的字体与排版方案，后期叠加字幕与花字时使用。 */
 export type ViralTextDesign = { font: ViralTextFont; primary: string; accent: string; layout: string; reason: string };
 export type ViralPlanOptions = {
+    webSearch?: boolean;
+    studioFlow?: boolean;
+    studioChoices?: ViralStudioChoices;
+    studioStoryId?: string;
+    studioAssets?: ViralStudioAssetSelection[];
+    productEntryPace?: ViralProductEntryPace;
+    storyRevision?: string;
     creativeBrief?: ViralCreativeBrief;
     conflictResolution?: string;
     referenceDelivery?: "video" | "frames";
@@ -50,7 +89,7 @@ export type ViralPlanOptions = {
     mode?: "direct" | "studio";
     autoMatch?: boolean;
     platform?: string;
-    stage: "recognize" | "script";
+    stage: "recognize" | "story" | "script";
     confirmed?: boolean;
     /** 业务场景：电商带货 / 同城到店 / 品牌广告 / 剧情短片 / 上门服务 / 教育培训。 */
     scene: string;
@@ -116,6 +155,9 @@ export type ViralScript = {
     segmentSeconds?: number[];
 };
 export type ViralScriptInputs = {
+    webResearch?: ViralWebResearch;
+    studioStoryId?: string;
+    studioAssets?: ViralStudioAssetSelection[];
     mediaDigest?: string;
     creativeBrief?: ViralCreativeBrief;
     conflictResolution?: string;
@@ -147,6 +189,7 @@ export type ViralScriptInputs = {
 };
 export type ViralScriptBatch = { id: string; index: number; seconds: number; createdAt: string; scripts: ViralScript[]; error?: string; inputs?: ViralScriptInputs };
 export type ViralPlanAnalysis = {
+    studioStory?: ViralStudioStory;
     creativeBrief?: ViralCreativeBrief;
     suggestedConflictResolution?: string;
     modelFamily?: string;
@@ -156,6 +199,7 @@ export type ViralPlanAnalysis = {
     format?: string;
     dramaStyle?: string;
     productName?: string;
+    studioChoices?: ViralStudioChoices;
     sourceResourceIds: string[];
     sourceTrimStartMs: number;
     sourceTrimEndMs: number;

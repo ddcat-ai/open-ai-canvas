@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Input, InputNumber, Select, Switch } from "antd";
 import { AlertCircle, BookCopy, Brush, Clapperboard, Film, FolderOpen, Inbox, Package, Lock, MapPinned, Maximize2, RefreshCw, ScrollText, Upload, UserRound, UsersRound, Cpu, Play, Plus, Link2, Shirt, Trash2 } from "lucide-react";
 
-import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
+import { CanvasImagePreview } from "@/components/canvas/media-gallery-preview";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoRatioIssue, dramaVideoResolutionIssue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";

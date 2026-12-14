@@ -6,7 +6,7 @@ import covers from "@/pages/skills/skill-showcase-images.json";
 import type { Skill } from "@/services/api/skills";
 import "./skill-showcase-cover.css";
 
-const CanvasImagePreview = lazy(() => import("@/components/canvas/canvas-image-preview").then((module) => ({ default: module.CanvasImagePreview })));
+const CanvasImagePreview = lazy(() => import("@/components/canvas/media-gallery-preview").then((module) => ({ default: module.CanvasImagePreview })));
 const generatedCovers: Record<string, { thumbnail: string; full: string }> = covers;
 
 export function SkillShowcaseCover({ skill, variant }: { skill: Pick<Skill, "skillId" | "skillName" | "showcaseMedia">; variant: "card" | "detail" }) {

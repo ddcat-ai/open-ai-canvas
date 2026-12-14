@@ -89,6 +89,9 @@ func TestViralPlanningSwitchesToChunksAndReviewsCompleteScript(t *testing.T) {
 				switch {
 				case strings.Contains(system, "独立脚本质检员"):
 					reviews++
+					if !strings.Contains(system, studioContinuityReview) {
+						t.Error("missing continuity review")
+					}
 					var reviewed struct {
 						Shots []ViralScriptShot `json:"shots"`
 					}
@@ -119,10 +122,17 @@ func TestViralPlanningSwitchesToChunksAndReviewsCompleteScript(t *testing.T) {
 							if !strings.Contains(prompt, "重新审查") {
 								t.Error("the invalid shot number was not rejected")
 							}
-							issues = append(issues, viralScriptReviewIssue{Shot: 2, Quote: plan.Shots[1].Visual, Detail: "用确切的使用动作体现已有结果"})
+							issues = append(issues, viralScriptReviewIssue{Shot: 2, Field: "visual", Detail: "用确切的使用动作体现已有结果"})
 						case 3:
 							if !strings.Contains(prompt, repairedVisual) {
 								t.Error("final review did not receive the localized repair")
+							}
+							fallthrough
+						case 4:
+							issues = append(issues, viralScriptReviewIssue{Shot: 7, Quote: reviewed.Shots[6].Visual, Detail: "第6镜松手后未交代站位，第8镜才拿到湿巾，物理交互断裂"}, viralScriptReviewIssue{Shot: 9, Quote: reviewed.Shots[8].Visual, Detail: "缺少摆动原因"})
+						case 5:
+							if !strings.Contains(prompt, "松手后自然停止") || strings.Contains(prompt, "擅自增加对白") {
+								t.Error("incorrect linked repair")
 							}
 							issues = append(issues, viralScriptReviewIssue{Shot: 2, Quote: repairedVoiceover, Detail: "台词时长严重溢出，建议缩短"})
 						}
@@ -130,6 +140,9 @@ func TestViralPlanningSwitchesToChunksAndReviewsCompleteScript(t *testing.T) {
 					viralChunkRespond(w, map[string]any{"pass": len(issues) == 0, "issues": issues}, stream)
 				case strings.Contains(system, "分镜修订编导"):
 					repairs++
+					if !strings.Contains(prompt, `"actionHistory":[`) || !strings.Contains(system, studioShotContinuity) {
+						t.Error("missing cross-shot repair context")
+					}
 					if seconds == 60 {
 						if !strings.Contains(system, "【单镜头可拍性】") || !strings.Contains(prompt, "2.5秒内包含过多连续动作") {
 							t.Error("localized repair omitted the review feedback or execution constraints")
@@ -146,10 +159,38 @@ func TestViralPlanningSwitchesToChunksAndReviewsCompleteScript(t *testing.T) {
 						}}, stream)
 						return
 					}
+					if seconds == 45 && repairs >= 2 {
+						var req struct {
+							Requests []struct {
+								Shot    int
+								Current ViralScriptShot
+							}
+						}
+						if json.Unmarshal([]byte(prompt), &req) != nil || len(req.Requests) != 4 {
+							t.Error("expected 6-9 as a single repair")
+							return
+						}
+						var patch []viralScriptChunkShot
+						for i, r := range req.Requests {
+							if r.Shot != 6+i {
+								t.Error("wrong repair scope")
+							}
+							r.Current.Visual += "，" + []string{"松手", "走到同侧", "拿起湿巾", "松手后自然停止"}[i]
+							if i == 0 {
+								r.Current.Voiceover = "擅自增加对白"
+							}
+							patch = append(patch, viralScriptChunkShot{Shot: r.Shot, ViralScriptShot: r.Current})
+						}
+						viralChunkRespond(w, map[string]any{"shots": patch}, stream)
+						return
+					}
 					shot := viralScriptChunkShot{Shot: 2, ViralScriptShot: ViralScriptShot{Visual: repairedVisual, Camera: "中景", Performance: "角色展示明确结果", Evidence: "@图片2", Transition: "同动作衔接下一镜", Voiceover: repairedVoiceover, Delivery: "自然说话"}}
 					viralChunkRespond(w, map[string]any{"shots": []viralScriptChunkShot{shot}}, stream)
 				case strings.Contains(system, "阶段：全片结构规划"):
 					structures++
+					if !strings.Contains(system, studioCausality) {
+						t.Error("structure missing audience test")
+					}
 					if seconds == 60 && !strings.Contains(system, "【单镜头可拍性】") {
 						t.Error("long-script structure planner omitted shot execution constraints")
 					}
@@ -250,7 +291,7 @@ func TestViralPlanningSwitchesToChunksAndReviewsCompleteScript(t *testing.T) {
 			cuts := viralScriptSegmentCuts(segments, actual)
 			wantReviews := 1
 			if seconds == 45 {
-				wantReviews = 3
+				wantReviews = 5
 			} else if seconds == 60 {
 				wantReviews = 2
 			}
@@ -260,14 +301,14 @@ func TestViralPlanningSwitchesToChunksAndReviewsCompleteScript(t *testing.T) {
 			if generateAudio && (!batch.Inputs.GenerateAudio || batch.Scripts[0].Shots[0].Voiceover != voiceover || batch.Scripts[0].Shots[0].Delivery == "") {
 				t.Fatal("planning lost the audio setting, locked dialogue, or default delivery")
 			}
-			if seconds == 45 && (repairs != 1 || batch.Scripts[0].Shots[1].Visual != repairedVisual || batch.Scripts[0].Shots[0].Visual == repairedVisual) {
+			if seconds == 45 && (repairs != 3 || batch.Scripts[0].Shots[1].Visual != repairedVisual || batch.Scripts[0].Shots[0].Visual == repairedVisual) {
 				t.Fatal("content review did not repair only its targeted shot")
 			}
 			if seconds == 45 {
 				script := batch.Scripts[0]
 				shot := script.Shots[1]
-				if actual <= seconds || shot.Voiceover != repairedVoiceover || !viralDialogueFits(shot.Voiceover, shot.End-shot.Start) {
-					t.Fatalf("expected an intact revised line with time to finish in %d seconds: %+v", actual, shot)
+				if actual != seconds || len(cuts) != 3 || cuts[0] != 15 || cuts[1] != 30 || cuts[2] != seconds || shot.Voiceover != repairedVoiceover || !viralDialogueFits(shot.Voiceover, shot.End-shot.Start) {
+					t.Fatalf("expected intact dialogue within 45 seconds and fixed cuts, got %ds %v: %+v", actual, cuts, shot)
 				}
 				input := viralDirectInput(VideoReplicationParameters{Viral: options, GenerateAudio: true}, *batch)
 				if err := validateViralExecutionDialogue(script, input.Segments); err != nil {

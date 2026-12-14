@@ -12,6 +12,8 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { useResolvedCanvasResourceReferences } from "./use-resolved-canvas-resource-references";
 import { InlineReferencePreview, referencePreviewUrl, syncInlineMentionPreviews } from "./canvas-mention-chips";
 import { MentionMenu, clamp, mentionCaretRect, type MentionMenuKeyboard } from "./canvas-mention-menu";
+import { getDisallowedCanvasReferenceTypes, isCanvasReferenceTypeAllowed } from "@/lib/canvas/canvas-resource-mention";
+import type { CanvasNodeTypeId } from "@/types/canvas";
 import { MentionHoverPreview, useMentionHoverPreview } from "./canvas-mention-hover-preview";
 import {
     editableMentionTokenEndingAt,
@@ -75,6 +77,7 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     sendOnEnter?: boolean | "both";
     onContentSizeChange?: (height: number) => void;
     includeAssetLibrary?: boolean;
+    referenceTargetType?: CanvasNodeTypeId;
     activeDropReferenceId?: string | null;
     onReferenceFilesDrop?: (reference: CanvasResourceReference, files: File[]) => void;
     autoLinkEnabled?: boolean;
@@ -107,6 +110,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         sendOnEnter = true,
         onContentSizeChange,
         includeAssetLibrary = false,
+        referenceTargetType,
         activeDropReferenceId,
         onReferenceFilesDrop,
         autoLinkEnabled = false,
@@ -156,13 +160,15 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     const [nativeDropReferenceId, setNativeDropReferenceId] = useNativeDropState<string | null>(undefined, null);
     const [previewReference, setPreviewReference] = useState<CanvasResourceReference | null>(null);
     const canvasReferences = useResolvedCanvasResourceReferences(references, { resolvePreviews: highlightLabels });
-    const rawAssetReferences = useMemo(() => (includeAssetLibrary ? buildAssetMentionReferences(assets) : []), [assets, includeAssetLibrary]);
+    const disallowedReferenceTypes = useMemo(() => (referenceTargetType ? getDisallowedCanvasReferenceTypes(referenceTargetType) : []), [referenceTargetType]);
+    const rawAssetReferences = useMemo(() => (includeAssetLibrary ? buildAssetMentionReferences(assets).filter((item) => isCanvasReferenceTypeAllowed(disallowedReferenceTypes, item.kind)) : []), [assets, disallowedReferenceTypes, includeAssetLibrary]);
     const assetReferences = useResolvedCanvasResourceReferences(rawAssetReferences, { resolvePreviews: highlightLabels });
     const activeCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.active), [canvasReferences]);
     // 工具标签只能经九宫格等面板入口插入，@ 引用菜单不再重复展示。
-    const mentionCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.kind !== "tool"), [canvasReferences]);
+    const mentionCanvasReferences = useMemo(() => canvasReferences.filter((item) => item.kind !== "tool" && isCanvasReferenceTypeAllowed(disallowedReferenceTypes, item.kind)), [canvasReferences, disallowedReferenceTypes]);
     const activeMentionCanvasReferences = useMemo(() => mentionCanvasReferences.filter((item) => item.active), [mentionCanvasReferences]);
-    const availableReferences = useMemo(() => [...(onSelectReference ? mentionCanvasReferences : activeMentionCanvasReferences), ...assetReferences], [onSelectReference, mentionCanvasReferences, activeMentionCanvasReferences, assetReferences]);
+    const menuCanvasReferences = onSelectReference ? mentionCanvasReferences : activeMentionCanvasReferences;
+    const availableReferences = useMemo(() => [...menuCanvasReferences, ...assetReferences], [assetReferences, menuCanvasReferences]);
     // 只在有查询词时使用；空查询时菜单按连线节点、技能和素材库分类分组展示。
     const mentionQuery = mention?.query.trim().toLowerCase() || "";
     const filteredReferences = useMemo(

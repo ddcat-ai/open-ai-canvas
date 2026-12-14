@@ -145,7 +145,7 @@ func TestCloudAgentRecoveryProducesFactsWithoutChangingGoal(t *testing.T) {
 			case cloudAgentContextInvalidOutput:
 				err = s.correctCloudAgentOutput(run, &state, "超过协议限制")
 			case cloudAgentContextTruncatedArguments:
-				err = s.correctCloudAgentTruncatedCalls(run, &state)
+				err = s.correctCloudAgentTruncatedCalls(run, &state, nil)
 			}
 			if err != nil {
 				t.Fatal(err)

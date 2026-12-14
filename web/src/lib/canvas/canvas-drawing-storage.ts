@@ -2,7 +2,7 @@ import localforage from "localforage";
 
 import type { CanvasDrawingEngine } from "@/lib/canvas/canvas-drawing-engine";
 import { readImageMeta } from "@/lib/image-utils";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope, captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { imageToDataUrl } from "@/services/image-storage";
 
 export type CanvasDrawingSnapshot = {
@@ -44,21 +44,45 @@ function drawingKey(projectId: string, drawingId: string) {
     return `${getActiveUserScope()}:${projectId}:${drawingId}`;
 }
 
-export async function loadCanvasDrawing(projectId: string, drawingId: string) {
+export async function loadCanvasDrawing(projectId: string, drawingId: string, options: { hydrateImages?: boolean } = {}) {
     if (!projectId || !drawingId) return null;
+    const session = captureUserSession();
     const saved = await drawingStore.getItem<CanvasDrawingSnapshot | LegacyCanvasDrawingSnapshot>(drawingKey(projectId, drawingId));
-    return normalizeCanvasDrawingSnapshot(saved);
+    const normalized = normalizeCanvasDrawingSnapshot(saved || (await importedDrawing(projectId, drawingId)));
+    assertCurrentUserSession(session);
+    if (normalized?.engine !== "excalidraw" || options.hydrateImages === false || !normalized.snapshot || typeof normalized.snapshot !== "object") return normalized;
+    const snapshot = normalized.snapshot as Record<string, unknown>;
+    if (!snapshot.files || typeof snapshot.files !== "object") return normalized;
+    const files: Record<string, unknown> = {};
+    for (const [id, value] of Object.entries(snapshot.files)) {
+        if (!value || typeof value !== "object") {
+            files[id] = value;
+            continue;
+        }
+        const file = value as Record<string, unknown>;
+        if (typeof file.dataURL !== "string" || file.dataURL.startsWith("data:")) {
+            files[id] = file;
+            continue;
+        }
+        const resourceId = file.dataURL.match(/\/resources\/([\w-]+)\/file/)?.[1];
+        const dataURL = await imageToDataUrl({ url: file.dataURL, storageKey: resourceId ? `resource:${resourceId}` : undefined });
+        assertCurrentUserSession(session);
+        files[id] = { ...file, dataURL };
+    }
+    return { ...normalized, snapshot: { ...snapshot, files } };
 }
 
-export async function saveCanvasDrawing(
-    projectId: string,
-    drawingId: string,
-    engine: CanvasDrawingEngine,
-    snapshot: unknown,
-    previous?: CanvasDrawingSnapshot | null,
-    preview?: Blob | null,
-    render?: CanvasDrawingRenderDraft | null,
-) {
+async function importedDrawing(projectId: string, drawingId: string) {
+    const { useCanvasStore } = await import("@/stores/canvas/use-canvas-store");
+    return (
+        useCanvasStore
+            .getState()
+            .openProject(projectId)
+            ?.nodes.find((node) => node.metadata?.drawingId === drawingId)?.metadata?.drawingDocument || null
+    );
+}
+
+export async function saveCanvasDrawing(projectId: string, drawingId: string, engine: CanvasDrawingEngine, snapshot: unknown, previous?: CanvasDrawingSnapshot | null, preview?: Blob | null, render?: CanvasDrawingRenderDraft | null) {
     const summary = summarizeCanvasDrawing(engine, snapshot);
     const revision = (previous?.revision || 0) + 1;
     const updatedAt = new Date().toISOString();
@@ -85,20 +109,14 @@ export async function saveCanvasDrawing(
     return next;
 }
 
-export async function createCanvasDrawingFromImage(
-    projectId: string,
-    drawingId: string,
-    engine: CanvasDrawingEngine,
-    image: { url: string; storageKey?: string; name: string; mimeType?: string },
-) {
+export async function createCanvasDrawingFromImage(projectId: string, drawingId: string, engine: CanvasDrawingEngine, image: { url: string; storageKey?: string; name: string; mimeType?: string }) {
     const dataUrl = await imageToDataUrl({ url: image.url, storageKey: image.storageKey, name: image.name, mimeType: image.mimeType });
     if (!dataUrl?.startsWith("data:image/")) throw new Error("无法读取来源图片");
 
     const { width, height, mimeType } = await readImageMeta(dataUrl);
     const source = { dataUrl, width, height, mimeType: mimeType || image.mimeType || "image/png", name: image.name || "来源图片" };
-    const document = engine === "excalidraw"
-        ? (await import("@/lib/canvas/canvas-drawing-excalidraw-document")).createExcalidrawDrawingFromImage(source)
-        : await (await import("@/lib/canvas/canvas-drawing-tldraw-document")).createTldrawDrawingFromImage(source);
+    const document =
+        engine === "excalidraw" ? (await import("@/lib/canvas/canvas-drawing-excalidraw-document")).createExcalidrawDrawingFromImage(source) : await (await import("@/lib/canvas/canvas-drawing-tldraw-document")).createTldrawDrawingFromImage(source);
 
     // 来源图必须进入绘图快照本身，不能继续依赖可能被替换或清理的原节点 URL。
     try {
@@ -112,12 +130,23 @@ export async function createCanvasDrawingFromImage(
 
 export async function loadCanvasDrawingPreview(projectId: string, drawingId: string) {
     if (!projectId || !drawingId) return null;
-    return drawingPreviewStore.getItem<Blob>(drawingKey(projectId, drawingId));
+    const preview = await drawingPreviewStore.getItem<Blob>(drawingKey(projectId, drawingId));
+    if (preview) return preview;
+    const document = await importedDrawing(projectId, drawingId);
+    if (!document?.previewStorageKey) return null;
+    const { getImageBlob } = await import("@/services/image-storage");
+    return getImageBlob(document.previewStorageKey);
 }
 
 export async function loadCanvasDrawingRender(projectId: string, drawingId: string) {
     if (!projectId || !drawingId) return null;
-    return drawingRenderStore.getItem<CanvasDrawingRender>(drawingKey(projectId, drawingId));
+    const saved = await drawingRenderStore.getItem<CanvasDrawingRender>(drawingKey(projectId, drawingId));
+    if (saved) return saved;
+    const document = await importedDrawing(projectId, drawingId);
+    if (!document?.generationRender) return null;
+    const { getImageBlob } = await import("@/services/image-storage");
+    const blob = await getImageBlob(document.generationRender.storageKey);
+    return blob ? { ...document.generationRender, blob, version: 1 as const, revision: document.revision, updatedAt: document.updatedAt } : null;
 }
 
 export async function saveCanvasDrawingRenderPublication(projectId: string, drawingId: string, revision: number, publication: Pick<CanvasDrawingRenderDraft, "storageKey" | "url">) {
@@ -130,22 +159,14 @@ export async function saveCanvasDrawingRenderPublication(projectId: string, draw
 
 export async function removeCanvasDrawing(projectId: string, drawingId: string) {
     if (!projectId || !drawingId) return;
-    await Promise.all([
-        drawingStore.removeItem(drawingKey(projectId, drawingId)),
-        drawingPreviewStore.removeItem(drawingKey(projectId, drawingId)),
-        drawingRenderStore.removeItem(drawingKey(projectId, drawingId)),
-    ]);
+    await Promise.all([drawingStore.removeItem(drawingKey(projectId, drawingId)), drawingPreviewStore.removeItem(drawingKey(projectId, drawingId)), drawingRenderStore.removeItem(drawingKey(projectId, drawingId))]);
 }
 
 export async function cloneCanvasDrawing(projectId: string, sourceDrawingId: string, targetDrawingId: string) {
-    const [source, preview, render] = await Promise.all([
-        loadCanvasDrawing(projectId, sourceDrawingId),
-        loadCanvasDrawingPreview(projectId, sourceDrawingId),
-        loadCanvasDrawingRender(projectId, sourceDrawingId),
-    ]);
+    const [source, preview, render] = await Promise.all([loadCanvasDrawing(projectId, sourceDrawingId), loadCanvasDrawingPreview(projectId, sourceDrawingId), loadCanvasDrawingRender(projectId, sourceDrawingId)]);
     if (!source) return null;
     const renderDraft = render
-        ? {
+        ? ({
               blob: render.blob,
               pageId: render.pageId,
               width: render.width,
@@ -154,19 +175,19 @@ export async function cloneCanvasDrawing(projectId: string, sourceDrawingId: str
               background: render.background,
               storageKey: render.storageKey,
               url: render.url,
-          } satisfies CanvasDrawingRenderDraft
+          } satisfies CanvasDrawingRenderDraft)
         : undefined;
     return saveCanvasDrawing(projectId, targetDrawingId, source.engine, source.snapshot, null, preview || undefined, renderDraft);
 }
 
 export function summarizeCanvasDrawing(engine: CanvasDrawingEngine, snapshot: unknown) {
     if (engine === "excalidraw") {
-        const root = snapshot && typeof snapshot === "object" ? snapshot as Record<string, unknown> : {};
+        const root = snapshot && typeof snapshot === "object" ? (snapshot as Record<string, unknown>) : {};
         const elements = Array.isArray(root.elements) ? root.elements : [];
         return { shapeCount: elements.filter((element) => Boolean(element) && typeof element === "object" && !(element as { isDeleted?: boolean }).isDeleted).length, pageCount: 1 };
     }
-    const root = snapshot && typeof snapshot === "object" ? snapshot as Record<string, unknown> : {};
-    const document = root.document && typeof root.document === "object" ? root.document as Record<string, unknown> : root;
+    const root = snapshot && typeof snapshot === "object" ? (snapshot as Record<string, unknown>) : {};
+    const document = root.document && typeof root.document === "object" ? (root.document as Record<string, unknown>) : root;
     const pages = pagesFromSnapshot(document);
     const store = document.store;
     const shapeCount = countRecords(document.shapes, "shape:") || countRecords(store, "shape:");
@@ -203,13 +224,7 @@ async function createInitialDrawingRender(dataUrl: string, width: number, height
     if (!context) throw new Error("浏览器无法创建绘图预览");
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(
-        source,
-        Math.round(INITIAL_DRAWING_RENDER_PADDING * scale),
-        Math.round(INITIAL_DRAWING_RENDER_PADDING * scale),
-        Math.max(1, Math.round(width * scale)),
-        Math.max(1, Math.round(height * scale)),
-    );
+    context.drawImage(source, Math.round(INITIAL_DRAWING_RENDER_PADDING * scale), Math.round(INITIAL_DRAWING_RENDER_PADDING * scale), Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
     const blob = await canvasToPngBlob(canvas);
     return {
         blob,
@@ -232,6 +247,6 @@ function loadDrawingImage(dataUrl: string) {
 
 function canvasToPngBlob(canvas: HTMLCanvasElement) {
     return new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("无法生成绘图预览")), "image/png");
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("无法生成绘图预览"))), "image/png");
     });
 }

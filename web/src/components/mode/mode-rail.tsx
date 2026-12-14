@@ -39,6 +39,7 @@ function railItems(mode: WorkspaceMode, features: ReturnType<typeof useUserStore
             { id: "canvas", label: "画布", commerceIcon: "canvas", to: "/shop/canvas" },
             { id: "video", label: "视频复刻", commerceIcon: "video", to: "/shop/video" },
             { id: "script", label: "剧本创作", commerceIcon: "script", to: "/shop/script" },
+            { id: "hot", label: "爆款视频", commerceIcon: "hot", to: "/shop/hot" },
             { id: "works", label: "作品", commerceIcon: "folder", to: "/shop/works" },
         ];
     return [

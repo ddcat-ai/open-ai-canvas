@@ -5,9 +5,11 @@ const router = readFileSync(new URL("../src/router.tsx", import.meta.url), "utf8
 
 describe("ecommerce canvas route isolation", () => {
     test("loads the ecommerce canvas lazily behind the authenticated workspace guard", () => {
-        expect(router).toContain('const ShopCanvasPage = lazy(() => import("@/pages/shop/shop-canvas"));');
+        expect(router).not.toContain('@/pages/shop/shop-canvas"');
+        expect(router).not.toContain('/marketing');
         expect(router).toContain('{ path: "/shop/canvas", element: <RequireAuth>{deferred(<ShopCanvasHomePage />)}</RequireAuth> },');
-        expect(router).toContain('{ path: "/shop/canvas/:projectId", element: <RequireAuth>{deferred(<ShopCanvasPage />)}</RequireAuth> },');
+        expect(router).toContain('path: "/shop/canvas/:id"');
+        expect(router).toContain('<ShopProjectEntry><CanvasProjectPage /></ShopProjectEntry>');
     });
 
     test("keeps the exact ecommerce canvas route ahead of the legacy shop wildcard", () => {

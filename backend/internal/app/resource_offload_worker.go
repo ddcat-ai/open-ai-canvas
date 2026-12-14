@@ -95,6 +95,11 @@ func (s *Service) processResourceOffloadJob(ctx context.Context, job *model.Reso
 		s.cancelResourceOffload(job, owner, resource, "资源已删除或已不使用这份本地文件")
 		return
 	}
+	if resource.ObjectID != "" {
+		// 正常路径会在迁移及领取前排除待补传文件；异常旧任务保留重试，不能取消原补传。
+		s.retryResourceOffload(job, owner, "shared_object", "共享对象仍有存储迁移冲突，请稍后重试")
+		return
+	}
 	// 转码会把播放副本状态写回资源行，等转码结束再切换，避免远端资源带上本地播放副本。
 	if resource.PlaybackStatus == model.PlaybackStatusProcessing {
 		s.retryResourceOffload(job, owner, job.LastErrorCode, "等待播放副本转码完成")

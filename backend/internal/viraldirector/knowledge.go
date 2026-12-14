@@ -60,6 +60,11 @@ func ProductProof(name, category, scene string) Selection {
 	return readSelection([]string{"physical-product-proof", categoryProfile(name, category, scene)})
 }
 
+// WebResearch adapts public case studies into original, shootable choices.
+func WebResearch() Selection {
+	return readSelection([]string{"web-research"})
+}
+
 func readSelection(ids []string) Selection {
 	var sections []string
 	for _, id := range ids {

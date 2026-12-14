@@ -128,6 +128,17 @@ func (r *Repository) ResourceStorageReferenceCount(resource *model.Resource, exc
 	if len(excludedResourceIDs) > 0 {
 		query = query.Where("id NOT IN ?", excludedResourceIDs)
 	}
+	if resource.ObjectID != "" {
+		// 全局对象引用不受账号归属限制，接收方的独立资源同样保护原始文件。
+		provider := resource.Provider
+		if provider == "" {
+			provider = "local"
+		}
+		query = r.db.Model(&model.Resource{}).Where("(object_id = ? OR (endpoint = ? AND bucket = ? AND object_key = ? AND COALESCE(NULLIF(provider, ''), 'local') = ?))", resource.ObjectID, resource.Endpoint, resource.Bucket, resource.ObjectKey, provider)
+		if len(excludedResourceIDs) > 0 {
+			query = query.Where("id NOT IN ?", excludedResourceIDs)
+		}
+	}
 	var count int64
 	err := query.Count(&count).Error
 	return count, err

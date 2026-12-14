@@ -1,5 +1,6 @@
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { takeHotLaunch } from "./hot-launch";
+import { useEffect, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { useEcommerceVideo } from "@/pages/ecommerce/video/use-ecommerce-video";
@@ -26,14 +27,20 @@ export default function ShopVideo() {
     const location = useLocation();
     const navigate = useNavigate();
 
+    const appliedRender = useRef<typeof state | null>(null);
+    const pending = useRef<{ work: EcommerceWorkRemix; started: number; loaded: boolean } | null>(null);
     // 剧本创作会把视频功能切到 viral；回到复刻页时切回复刻。
     useEffect(() => {
         if (state.feature === "viral") state.setFeature("replace");
     }, [state.feature, state.setFeature]);
     // 首页 / 作品页带过来的入口：指定功能、做同款素材或提示词。
     useEffect(() => {
-        const incoming = location.state as { videoFeature?: unknown; workRemix?: EcommerceWorkRemix; workPrompt?: unknown } | null;
+        const incoming = location.state as { hotLaunch?: string; videoFeature?: unknown; workRemix?: EcommerceWorkRemix; workPrompt?: unknown } | null;
         if (!incoming) return;
+        if (incoming.hotLaunch) {
+            const work = takeHotLaunch(incoming.hotLaunch);
+            if (work) pending.current = { work, started: Date.now(), loaded: false };
+        }
         if (incoming.videoFeature === "dance" || incoming.videoFeature === "replace") state.setFeature(incoming.videoFeature);
         if (incoming.videoFeature === "viral") {
             navigate("/shop/script", { replace: true });
@@ -45,6 +52,43 @@ export default function ShopVideo() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [location.key]);
 
+    useEffect(() => {
+        const task = pending.current;
+        if (!task) return;
+        if (Date.now() - task.started > 60000) {
+            pending.current = null;
+            return;
+        }
+        if (!state.draftHydrated || state.publicConfigLoading || !state.publicConfig || !state.config) return;
+        const { work } = task;
+        if (!task.loaded) {
+            if (!state.applyWorkRemix(work)) {
+                pending.current = null;
+                return;
+            }
+            appliedRender.current = state;
+            task.loaded = true;
+            return;
+        }
+        if (appliedRender.current === state) return;
+        appliedRender.current = null;
+        const ref = work.materials.find((v) => v.category === "reference_video");
+        const images = work.materials.filter((v) => v.category === "product_image");
+        if (
+            state.kind !== work.replaceMode ||
+            state.feature !== "replace" ||
+            state.notes !== work.prompt ||
+            state.video?.resourceId !== ref?.resourceId ||
+            state.images.length !== images.length ||
+            images.some((v, i) => v.resourceId !== state.images[i]?.resourceId)
+        ) {
+            pending.current = null;
+            return;
+        }
+        if (state.missing === "正在估算积分" || !state.selectedModel || state.submitting) return;
+        pending.current = null;
+        void state.generate();
+    }, [state]);
     const items: Item[] = [
         ...REPLACE_KINDS.filter((kind) => !state.disabledKinds.includes(kind.id)).map((kind) => ({
             id: kind.id,

@@ -162,7 +162,7 @@ type failingResourceSaver struct {
 	calls     int
 }
 
-func (s *failingResourceSaver) SaveResource(*model.Resource) error {
+func (s *failingResourceSaver) SaveResourcePlayback(*model.Resource) error {
 	s.calls++
 	if s.calls <= s.failTimes {
 		return errors.New("db busy")

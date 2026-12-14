@@ -14,10 +14,10 @@ import (
 )
 
 type cloudAgentPlanItem struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Status   string `json:"status"`
-	Verified bool   `json:"verified,omitempty"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Verified bool `json:"verified,omitempty"`
 }
 
 func cloudAgentPendingPlanItems(plan []cloudAgentPlanItem) []string {
@@ -247,9 +247,7 @@ func cloudAgentAdvanceOmniPlan(runID string, state *cloudAgentRuntime, call clou
 		if cloudAgentOmniMultiMediaStep.MatchString(title) {
 			return
 		}
-		var args struct {
-			Mode string `json:"mode"`
-		}
+		var args struct{ Mode string `json:"mode"` }
 		if json.Unmarshal([]byte(call.Function.Arguments), &args) != nil {
 			return
 		}
@@ -337,11 +335,10 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 			AllowCustom  bool            `json:"allowCustom"`
 			Placeholder  string          `json:"placeholder"`
 		} `json:"fields"`
-		AllowFreeform  *bool  `json:"allowFreeform"`
-		RecordDecision bool   `json:"recordDecision"`
-		Round          int    `json:"round"`
-		MaxRounds      int    `json:"maxRounds"`
-		Presentation   string `json:"presentation"`
+		AllowFreeform  *bool `json:"allowFreeform"`
+		RecordDecision bool  `json:"recordDecision"`
+		Round          int   `json:"round"`
+		MaxRounds      int   `json:"maxRounds"`
 	}
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
 		return nil, BadAuthRequest("工具参数必须是只含支持字段的JSON对象")
@@ -363,7 +360,7 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 		options = append(options, entry)
 	}
 	fields := make([]map[string]any, 0, len(args.Fields))
-	validTypes := map[string]bool{"single_select": true, "multi_select": true, "segmented": true, "text": true, "textarea": true, "model_picker": true, "image_upload": true}
+	validTypes := map[string]bool{"single_select": true, "multi_select": true, "segmented": true, "text": true, "textarea": true, "model_picker": true}
 	for _, field := range args.Fields {
 		id := strings.TrimSpace(field.ID)
 		title := strings.TrimSpace(field.Title)
@@ -406,9 +403,8 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 			}
 			fieldOptions = append(fieldOptions, optionEntry)
 		}
-		optionLimit := 8
-		if len(fieldOptions) > optionLimit {
-			fieldOptions = fieldOptions[:optionLimit]
+		if len(fieldOptions) > 8 {
+			fieldOptions = fieldOptions[:8]
 		}
 		if len(fieldOptions) > 0 {
 			entry["options"] = fieldOptions

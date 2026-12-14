@@ -1,3 +1,5 @@
+import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { saveRemoteUserDataNow, loadCanvasProjectForEditing } from "@/services/user-data-sync";
 import { useEffect, useRef, useState } from "react";
 import { App, Dropdown, Tooltip } from "antd";
 import { Clock3, Layers } from "lucide-react";
@@ -270,9 +272,12 @@ export function ShopCanvasProjectCard({ project, scope, userId, onOpen, onChange
                         void run(
                             editing === "delete"
                                 ? remove
-                                : () => {
+                                : async () => {
                                       if (!name.trim()) throw new Error("请输入项目名称");
+                                      if (project.unified && !(await loadCanvasProjectForEditing(project.id))) throw new Error("项目不存在");
+                                      useCanvasStore.getState().renameProject(project.id, name.trim());
                                       update({ name: name.trim() });
+                                      if (project.unified) await saveRemoteUserDataNow(project.id);
                                   },
                         );
                     }}

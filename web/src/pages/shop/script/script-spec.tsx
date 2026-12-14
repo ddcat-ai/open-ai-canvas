@@ -95,7 +95,7 @@ export function ScriptSpecButton({ state, p, placement = "top", compact = false 
             trigger={(open, toggle) => (
                 <button type="button" className="ss-spec-chip" data-open={open || undefined} data-compact={compact || undefined} onClick={toggle} disabled={p.running}>
                     <SlidersHorizontal className="size-3.5" />
-                    <span className="ss-spec-meta">{[state.ratio, `${p.seconds}秒`, state.resolution ? state.resolution.toUpperCase() : "", state.canGenerateAudio ? (audioOn ? "有声" : "静音") : ""].filter(Boolean).join(" · ")}</span>
+                    <span className="ss-spec-meta">{[state.ratio, `${p.seconds}秒`, state.resolution ? state.resolution.toUpperCase() : "", state.profile ? (audioOn ? "有声" : "静音") : ""].filter(Boolean).join(" · ")}</span>
                     <ChevronDown className="ss-caret size-3.5" />
                 </button>
             )}

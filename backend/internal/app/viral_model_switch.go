@@ -60,6 +60,12 @@ func (s *Service) quoteViralVideo(userID string, params VideoReplicationParamete
 			return 0, err
 		}
 		intent := ModelRequestIntentFromTaskInput(normalized, resolved.TaskType, resolved.Operation)
+		if len(videos) > 0 {
+			intent.ReferenceVideoDurationsMs = nil
+			for _, v := range videos {
+				intent.ReferenceVideoDurationsMs = append(intent.ReferenceVideoDurationsMs, v.DurationMs)
+			}
+		}
 		if i > 0 && viralTailFrameFits(len(shots), len(images), params.MaxReferenceImages, len(voices)+len(videos), params.MaxReferenceTotal) {
 			intent.Inputs["image"]++ // previous segment's tail frame
 		}

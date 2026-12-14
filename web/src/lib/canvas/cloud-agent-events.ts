@@ -286,8 +286,8 @@ export function applyAgentEvent(
                   .map((field) => ({
                       id: String(field.id || "").trim(),
                       title: String(field.title || field.label || "").trim(),
-                      type: ["single_select", "multi_select", "segmented", "text", "textarea", "model_picker", "image_upload"].includes(String(field.type))
-                          ? (String(field.type) as "single_select" | "multi_select" | "segmented" | "text" | "textarea" | "model_picker" | "image_upload")
+                      type: ["single_select", "multi_select", "segmented", "text", "textarea", "model_picker"].includes(String(field.type))
+                          ? (String(field.type) as "single_select" | "multi_select" | "segmented" | "text" | "textarea" | "model_picker")
                           : "single_select",
                       options: Array.isArray(field.options)
                           ? (field.options as Array<Record<string, unknown>>)
@@ -321,7 +321,6 @@ export function applyAgentEvent(
                     options,
                     fields: isForm ? fields : undefined,
                     kind: isForm ? "form" : "choice",
-                    ...(payload.presentation === "pages" ? { presentation: "pages" as const } : {}),
                     questionId: payload.questionId === undefined ? id : String(payload.questionId),
                     allowFreeform: payload.allowFreeform !== false,
                     round: Number.isFinite(Number(payload.round)) ? Number(payload.round) : undefined,

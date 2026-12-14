@@ -210,11 +210,27 @@ func TestDramaCommerceRecentSearchUsesProductAndStyle(t *testing.T) {
 }
 
 func TestDramaCommercePlanningSendsStyleAssetsParametersAndKeepsSnapshot(t *testing.T) {
-	for _, mode := range []string{"direct", "studio"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, name := range []string{"direct", "studio", "studio-web"} {
+		t.Run(name, func(t *testing.T) {
+			webSearch := name == "studio-web"
+			mode := strings.TrimSuffix(name, "-web")
 			svc, db, _, _ := creationTestService(t)
 			t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 			t.Setenv("BRAVE_SEARCH_API_KEY", "")
+			t.Setenv("VOLC_WEB_SEARCH_API_KEY", "test-only")
+			t.Setenv("VOLC_WEB_SEARCH_URL", "")
+			previous := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = previous })
+			http.DefaultTransport = viralSearchTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host != "open.feedcoopapi.com" {
+					return previous.RoundTrip(r)
+				}
+				if !webSearch {
+					t.Error("requested web search with the studio toggle off")
+				}
+				body := `{"Result":{"WebResults":[{"Title":"参考案例：递杯化解误会","Url":"https://www.douyin.com/video/123","PublishTime":"` + time.Now().UTC().Format(time.RFC3339) + `","Summary":"用递杯动作接续可见的矛盾"}]}}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+			})
 			plan, _, _ := viralChunkFixture(15)
 			plan.Overview = []string{"家庭温情：用一次递杯表达关心。"}
 			for i, role := range viraldirector.Structure(viraldirector.DramaCommerceFormat) {
@@ -235,10 +251,14 @@ func TestDramaCommercePlanningSendsStyleAssetsParametersAndKeepsSnapshot(t *test
 					return
 				}
 				calls++
-				for _, want := range []string{"家庭温情", "family-warmth", "随行保温杯特别系列", "9:16", "1080p", "15", "保留杯身图案", "蓝色外套", "@图片2", "参考音色", "温和女声", "音频1", "英文", "未核验近期平台热度", "0–1 秒直接切进", "1–3 秒只留一个具体悬念", "关掉声音也要能从画面看懂"} {
+				for _, want := range []string{"家庭温情", "family-warmth", "随行保温杯特别系列", "9:16", "1080p", "15", "保留杯身图案", "蓝色外套", "@图片2", "参考音色", "温和女声", "音频1", "英文", "电商 Agent 剧本创作知识库", "0–1 秒直接切进", "1–3 秒只留一个具体悬念", "关掉声音也要能从画面看懂"} {
 					if !strings.Contains(system+prompt, want) {
 						t.Errorf("planning request missing %s", want)
 					}
+				}
+				if strings.Contains(prompt, "参考案例：递杯化解误会") != webSearch ||
+					strings.Contains(system, "# 联网案例转译") != webSearch {
+					t.Errorf("planner sources or research skill did not match webSearch=%v", webSearch)
 				}
 				viralChunkRespond(w, plan, stream)
 			}))
@@ -253,7 +273,7 @@ func TestDramaCommercePlanningSendsStyleAssetsParametersAndKeepsSnapshot(t *test
 					t.Fatal(err)
 				}
 			}
-			options := &ViralPlanOptions{Format: viraldirector.DramaCommerceFormat, DramaStyle: "family-warmth", Mode: mode, Scene: "电商带货", Language: "英文", Supplement: "保留杯身图案", Count: 1, Bindings: []ViralVoiceBinding{{AudioResourceID: "voice", Role: "母亲", Default: true}}}
+			options := &ViralPlanOptions{Format: viraldirector.DramaCommerceFormat, DramaStyle: "family-warmth", Mode: mode, WebSearch: webSearch, Scene: "电商带货", Language: "英文", Supplement: "保留杯身图案", Count: 1, Bindings: []ViralVoiceBinding{{AudioResourceID: "voice", Role: "母亲", Default: true}}}
 			params := VideoReplicationParameters{Viral: options, ProductName: "随行保温杯特别系列", Model: "seedance", Ratio: "9:16", Resolution: "1080p", TargetSeconds: 15, ShotSeconds: []int{15}}
 			analysis := &VideoReplicationAnalysis{Viral: &ViralPlanAnalysis{Insight: ViralInsight{Name: params.ProductName}, Materials: []ViralMaterialAnalysis{{ResourceID: "product", Name: "图片1", Description: "杯身图案"}, {ResourceID: "cast", Name: "图片2", Description: "【人物】蓝色外套"}}, VoiceProfiles: map[string]string{"voice": "温和女声"}}}
 			assets := []model.VideoReplicationAsset{{ResourceID: "product", Category: model.VideoReplicationAssetProductImage}, {ResourceID: "cast", Category: model.VideoReplicationAssetViralReference}, {ResourceID: "voice", Category: model.VideoReplicationAssetVoiceAudio}}
@@ -263,6 +283,10 @@ func TestDramaCommercePlanningSendsStyleAssetsParametersAndKeepsSnapshot(t *test
 			}
 			if calls != 1 || batch.Inputs.DramaStyle != options.DramaStyle || batch.Inputs.ProductName != params.ProductName || len(batch.Inputs.VoiceResourceIDs) != 1 || !strings.Contains(viralDramaDeliveryInstructions(batch.Inputs), "家庭温情") {
 				t.Fatalf("snapshot or final model instructions lost choices: %+v calls=%d", batch.Inputs, calls)
+			}
+			research := batch.Inputs.WebResearch
+			if (research != nil) != webSearch || (research != nil && (research.Status != "found" || len(research.Sources) != 1)) {
+				t.Fatalf("wrong research snapshot for webSearch=%v: %+v", webSearch, research)
 			}
 		})
 	}

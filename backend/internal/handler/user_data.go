@@ -20,6 +20,8 @@ import (
 )
 
 func RegisterUserDataRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerCanvasTransferRoutes(r, svc)
+
 	r.GET("/public/inspirations/videos/:digest", func(c *gin.Context) {
 		cdnURL, err := svc.InspirationVideoCDNURL(c.Param("digest"))
 		if err != nil {

@@ -434,6 +434,8 @@ export type CanvasNodeMetadata = {
     batchUsesReferenceImages?: boolean;
     primaryImageId?: string;
     imageBatchExpanded?: boolean;
+    /** 后台为当前模型开启原生分层后，一次提示词返回一组从底到顶的 PNG 图层。 */
+    layeredGeneration?: { enabled: boolean; layerCount: number; layerDescriptions?: string[] };
     /** 拆层请求身份与画布展开位置分离，恢复任务时沿用同一结果消费流程。 */
     layerDecomposition?: { sourceNodeId: string; canvas?: { width: number; height: number } };
     /** 一次拆分从视觉规划起计时；刷新不续发尚未提交的拆图请求。 */
@@ -659,6 +661,10 @@ export type CanvasNodeMetadata = {
         projectId?: string;
     };
     drawingId?: string;
+    /** 导入组的附属工程身份，撤销时只移除本组内容，素材记录独立保留。 */
+    transferGroup?: { nodeIds: string[]; sceneIds: string[]; clipIds: string[]; trackIds: string[]; createdTimeline?: boolean };
+    /** 导入副本的绘图快照随节点持久化，本机缓存缺失时仍可跨设备恢复。 */
+    drawingDocument?: import("@/lib/canvas/canvas-drawing-storage").CanvasDrawingSnapshot & { previewStorageKey?: string; generationRender?: { storageKey: string; pageId: string; width: number; height: number; mimeType: string; background: "white" } };
     drawingEngine?: "tldraw" | "excalidraw";
     drawingRevision?: number;
     drawingUpdatedAt?: string;

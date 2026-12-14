@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { ShopCanvasGlyph } from "./shop-canvas-glyph";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { resourceStorageKey, resolveResourceVariantUrl, type ResourceAccessVariant } from "@/services/api/resources";
-import { commerceConnectionPath } from "./shop-canvas-graph";
+
 import type { ShopWorkflow } from "./shop-canvas-workflows";
-import type { CanvasLayer } from "@/pages/ecommerce/result-canvas";
+import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
 import "@/components/mode/mode-shell.css";
 import "./shop-workflow-preview.css";
 
@@ -259,4 +259,9 @@ export function ShopWorkflowPreview({ workflow, onClose, title, placeholder, ...
             {workflow ? <ShopWorkflowPreviewContent key={workflow.id} workflow={workflow} {...options} /> : placeholder}
         </AppModal>
     );
+}
+
+function commerceConnectionPath(from: { x: number; y: number }, to: { x: number; y: number }) {
+    const bend = Math.max(56, Math.abs(to.x - from.x) * 0.48);
+    return `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`;
 }

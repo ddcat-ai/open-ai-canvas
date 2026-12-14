@@ -139,3 +139,54 @@ test("可见弹出菜单优先处理 Esc；关闭后无选中可退出专注模�
     expect(options.exitFocusMode).toHaveBeenCalledTimes(1);
     expect(options.deselectCanvas).not.toHaveBeenCalled();
 });
+
+test("画布参考模式保留搜索、缩放、撤销和画布粘贴", async () => {
+    const options = await mount({
+        onExitReferencePick: mock(() => {}),
+        onOpenSearch: mock(() => {}),
+        zoomCanvasIn: mock(() => {}),
+        zoomCanvasOut: mock(() => {}),
+        zoomToActualSize: mock(() => {}),
+        undoCanvas: mock(() => {}),
+        pasteSystemClipboard: mock(() => true),
+    });
+    const canvas = document.querySelector('[data-testid="canvas"]')!;
+    await act(async () => {
+        for (const key of ["f", "=", "-", "0", "z"]) {
+            canvas.dispatchEvent(new dom.KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }) as unknown as Event);
+        }
+        canvas.dispatchEvent(new dom.ClipboardEvent("paste", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(options.onOpenSearch).toHaveBeenCalledTimes(1);
+    expect(options.zoomCanvasIn).toHaveBeenCalledTimes(1);
+    expect(options.zoomCanvasOut).toHaveBeenCalledTimes(1);
+    expect(options.zoomToActualSize).toHaveBeenCalledTimes(1);
+    expect(options.undoCanvas).toHaveBeenCalledTimes(1);
+    expect(options.pasteSystemClipboard).toHaveBeenCalledTimes(1);
+    expect(options.onExitReferencePick).not.toHaveBeenCalled();
+});
+
+test("画布参考模式沿用输入框和控件的快捷键焦点规则，Esc 优先交给浮层", async () => {
+    const options = await mount({ onExitReferencePick: mock(() => {}), deleteNodes: mock(() => {}), pasteSystemClipboard: mock(() => true) });
+    const input = document.createElement("input");
+    const control = document.createElement("button");
+    control.setAttribute("data-canvas-no-zoom", "");
+    document.body.append(input, control);
+    await act(async () => {
+        for (const target of [input, control]) {
+            target.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }) as unknown as Event);
+        }
+        input.dispatchEvent(new dom.ClipboardEvent("paste", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(options.deleteNodes).not.toHaveBeenCalled();
+    expect(options.pasteSystemClipboard).not.toHaveBeenCalled();
+
+    const { element, close } = overlay("ant-modal-wrap");
+    await escape(close);
+    expect(options.onExitReferencePick).not.toHaveBeenCalled();
+    element.remove();
+    const exitEvent = await escape(control);
+    expect(exitEvent.defaultPrevented).toBe(true);
+    expect(options.onExitReferencePick).toHaveBeenCalledTimes(1);
+    expect(options.deselectCanvas).not.toHaveBeenCalled();
+});

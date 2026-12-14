@@ -162,7 +162,7 @@ export function YoruWidget() {
         } finally { if (abort.current === controller) { setBusy(false); abort.current = null; } }
     };
 
-    if (!settings.enabled || pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pathname) || /^\/marketing(?:\/|$)/.test(pathname)) return null;
+    if (!settings.enabled || pathname.startsWith("/admin") || /^\/(?:shop\/)?canvas\/[^/]+/.test(pathname)) return null;
     // 缩小态：电商青柠绿光球，停在小夜原来的位置；悬停才展开名字。
     if (hidden) return <button className="yoru-restore" type="button" style={{ right:position.right, bottom:position.bottom }} onClick={() => { setHidden(false); localStorage.removeItem(`${preferenceKey}:hidden`); }} aria-label={t("workspace.yoru.show")} title={settings.name || "小夜"}><span className="yoru-orb" aria-hidden="true"><span className="yoru-orb-ring"/><span className="yoru-orb-core"/><span className="yoru-orb-glint"/></span><span className="yoru-restore-label">{settings.name || "小夜"}</span></button>;
     return <div className={`yoru-root yoru-${expression}${open ? " is-open" : ""}${paused || !settings.motionEnabled ? " yoru-still" : ""}`} style={{ right:position.right, bottom:position.bottom, ["--yoru-size" as string]:`${settings.avatarSize || 180}px`, ["--yoru-width" as string]:`${Math.round((settings.avatarSize || 180) * 0.67)}px`, ["--yoru-right" as string]:`${position.right}px`, ["--yoru-bottom" as string]:`${position.bottom}px`, ["--yoru-panel-width" as string]:`${panelSize.width}px`, ["--yoru-panel-height" as string]:`${panelSize.height}px` }}>

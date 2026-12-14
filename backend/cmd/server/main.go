@@ -74,6 +74,9 @@ func run(ctx context.Context) error {
 	}
 
 	repo := repository.New(db)
+	if len(os.Args) == 2 && os.Args[1] == "douyin-migrate" {
+		return database.MigrateDouyin(db)
+	}
 	addr := env("CANVAS_BACKEND_ADDR", ":8080")
 	svc := service.New(repo, dataDir)
 	if updaterToken := strings.TrimSpace(os.Getenv("CANVAS_UPDATER_TOKEN")); updaterToken != "" {
@@ -155,6 +158,7 @@ func run(ctx context.Context) error {
 	registerSystemStatusRoutes(api, status)
 	handler.RegisterOAuthCallbackRoutes(r, svc)
 	handler.RegisterCanvasAPI(api, svc)
+	go svc.RunDouyinSchedule(ctx)
 	handler.RegisterSiteMetadataRoutes(r, svc)
 	r.NoRoute(handler.SystemProxyNoRouteHandler(svc))
 

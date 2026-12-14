@@ -55,7 +55,7 @@ export type CloudAgentFormOption = { id?: string; label: string; detail?: string
 export type CloudAgentFormField = {
     id: string;
     title: string;
-    type: "single_select" | "multi_select" | "segmented" | "text" | "textarea" | "model_picker" | "image_upload";
+    type: "single_select" | "multi_select" | "segmented" | "text" | "textarea" | "model_picker";
     options?: CloudAgentFormOption[];
     defaultValue?: string | string[];
     required?: boolean;
@@ -66,7 +66,6 @@ export type CloudAgentFormField = {
 };
 export type CloudAgentUserQuestion = {
     question: string;
-    presentation?: "pages";
     options: Array<{ label: string; detail?: string }>;
     fields?: CloudAgentFormField[];
     kind?: "choice" | "form";
@@ -215,12 +214,12 @@ function agentFormValueLabel(value: string) {
     return AGENT_FORM_VALUE_LABELS[value] || value.replace(/_/g, " ");
 }
 
-function AgentFormAnswerCard({ answer, theme, heading = "已确认创作方向" }: { answer: CloudAgentFormAnswer; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; heading?: string }) {
+function AgentFormAnswerCard({ answer, theme }: { answer: CloudAgentFormAnswer; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
     const values = answer.displayAnswers && Object.keys(answer.displayAnswers).length ? answer.displayAnswers : answer.answers;
     const entries = Object.entries(values).filter(([, value]) => (Array.isArray(value) ? value.length > 0 : value.trim()));
     return (
         <div className="agent-form-answer-card" style={{ color: theme.node.text }}>
-            <div className="agent-form-answer-heading">{heading}</div>
+            <div className="agent-form-answer-heading">已确认创作方向</div>
             {answer.useRecommendedDefaults ? <div className="agent-form-answer-note">已采用推荐方案</div> : null}
             {entries.length ? (
                 <div className="agent-form-answer-list">
@@ -575,7 +574,7 @@ export const AgentChatMessage = memo(function AgentChatMessage({
     const copyable = !isStreaming && !formAnswer && Boolean(item.text.trim()) && (isUser || item.role === "assistant");
     const author = item.role === "assistant" ? assistantName : undefined;
     return (
-        <div className={`agent-message-row flex items-start gap-3 ${isUser ? "justify-end" : "justify-start"}`} data-agent-message-id={item.id} data-agent-role={item.role} data-agent-interjection={item.interjection || undefined} role={author ? "group" : undefined} aria-label={author}>
+        <div className={`agent-message-row flex items-start gap-3 ${isUser ? "justify-end" : "justify-start"}`} data-agent-role={item.role} data-agent-interjection={item.interjection || undefined} role={author ? "group" : undefined} aria-label={author}>
             <div className={`flex min-w-0 max-w-full flex-col ${isUser ? "items-end" : "flex-1 items-stretch"}`}>
                 <div className={`agent-message-body min-w-0 text-sm leading-6 ${isUser ? "agent-message-user px-3 py-2 text-left" : "max-w-full text-left"}`} style={{ color }}>
                     {item.interjection ? (
@@ -627,7 +626,7 @@ export const AgentChatMessage = memo(function AgentChatMessage({
                             {userCanvasMarkdown}
                         </AIMessageMarkdown>
                     ) : formAnswer ? (
-                        <AgentFormAnswerCard answer={formAnswer} theme={theme} heading={item.text === "我已确认以上信息" ? item.text : undefined} />
+                        <AgentFormAnswerCard answer={formAnswer} theme={theme} />
                     ) : (
                         <AgentMessageText text={item.text} references={references} />
                     )}

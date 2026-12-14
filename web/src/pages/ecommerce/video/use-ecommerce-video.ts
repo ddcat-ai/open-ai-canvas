@@ -1021,6 +1021,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 setProjects((current) => [project, ...current.filter((item) => item.id !== project.id)]);
                 options?.onSubmitted?.(project);
                 void clearReplicationSubmission(receiptOwner).catch(() => undefined);
+                window.dispatchEvent(new Event("wallet:updated"));
                 message.success("已开始生成，AI 正在分析参考视频");
             };
             if (window.navigator.locks?.request) {
@@ -1285,8 +1286,10 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         (project: VideoReplicationProject) => {
             const params = project.parameters;
             const reference = project.assets.find((asset) => asset.category === "reference_video");
+            const studioMedia = new Set(params.viral?.studioFlow ? params.viral.studioAssets?.flatMap((asset) => [asset.imageId, asset.audioId]) : []);
             setImages(
                 project.assets.flatMap((asset): DraftImage[] => {
+                    if (studioMedia.has(asset.resourceId)) return [];
                     if (asset.category !== "product_image" && asset.category !== "viral_reference_image" && asset.category !== "voice_audio") return [];
                     return [
                         {

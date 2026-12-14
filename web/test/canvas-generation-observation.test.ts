@@ -30,13 +30,13 @@ const project = (nodes: CanvasNodeData[]): CanvasProject => ({
     viewport: { x: 0, y: 0, k: 1 },
     previsScenes: [],
 });
-function rebase(durableNodes: CanvasNodeData[], local = result) {
+function rebase(durableNodes: CanvasNodeData[], local = result, baseline = base) {
     const document = parseCanvasStorageDocument(null, [project(durableNodes)]);
     if (!durableNodes.length) document.tombstones.nodes.canvas = { video: 2 };
     return rebaseCanvasProjects({
         document,
         baseRevision: 1,
-        baseProjects: [project(completedGenerationObservationBase([base], [local], durableNodes, "task", "effect"))],
+        baseProjects: [project(completedGenerationObservationBase([baseline], [local], durableNodes, "task", "effect"))],
         localProjects: [project([local])],
     });
 }
@@ -52,6 +52,63 @@ test("a replaced or cleared task binding rejects the old completed task", () => 
     for (const taskId of ["new-task", undefined]) {
         expect(() => rebase([{ ...saved, metadata: { ...saved.metadata, taskId } }])).toThrow("旧任务结果不能覆盖");
     }
+});
+
+test("a completed successor replaces a lagging durable task binding recorded in its media history", () => {
+    const previousTaskId = "previous-task";
+    const durable = {
+        ...saved,
+        metadata: {
+            ...saved.metadata,
+            taskId: undefined,
+            currentMediaVersionId: "v1",
+            mediaVersions: [
+                {
+                    id: "v1",
+                    number: 1,
+                    createdAt: "2026-12-11T00:00:00Z",
+                    source: "generate" as const,
+                    media: { content: "old" },
+                    generation: { taskId: previousTaskId },
+                },
+            ],
+        },
+    };
+    const local = {
+        ...result,
+        metadata: {
+            ...result.metadata,
+            currentMediaVersionId: "v2",
+            mediaVersions: [
+                ...durable.metadata.mediaVersions,
+                {
+                    id: "v2",
+                    number: 2,
+                    createdAt: "2026-12-11T00:00:01Z",
+                    source: "generate" as const,
+                    media: { content: "generated" },
+                    generation: { taskId: "task" },
+                },
+            ],
+        },
+    };
+    const currentBinding = {
+        ...base,
+        metadata: {
+            ...base.metadata,
+            currentMediaVersionId: "v1",
+            mediaVersions: durable.metadata.mediaVersions,
+        },
+    };
+    const merged = rebase([durable], local, currentBinding);
+    expect(merged.conflicts).toHaveLength(0);
+    expect(merged.document.state.projects[0].nodes[0].metadata).toMatchObject({
+        taskId: "task",
+        status: "success",
+        taskStatus: "succeeded",
+        content: "generated",
+        currentMediaVersionId: "v2",
+    });
 });
 
 test("actual media and prompt conflicts still prevent a clean rebase", () => {

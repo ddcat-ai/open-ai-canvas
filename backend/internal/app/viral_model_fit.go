@@ -146,22 +146,62 @@ func viralUniquePrompt(parts ...string) string {
 	return strings.Join(blocks, "\n")
 }
 
+func viralShotMentionsPrimaryProduct(shot ViralScriptShot) bool {
+	for _, match := range viralImageMention.FindAllStringSubmatch(shot.Visual, -1) {
+		if match[1] == "1" {
+			return true
+		}
+	}
+	return false
+}
+
+func viralSegmentProductPresence(shots []ViralScriptShot, start, end int) (inAnyShot, inThisSegment, inOpening bool) {
+	for _, shot := range shots {
+		if !viralShotMentionsPrimaryProduct(shot) {
+			continue
+		}
+		inAnyShot = true
+		if shot.End > float64(start) && shot.Start < float64(end) {
+			inThisSegment = true
+			if start == 0 && shot.Start < 3 {
+				inOpening = true
+			}
+		}
+	}
+	return
+}
+
 func viralFittedScriptPrompt(script ViralScript, inputs *ViralScriptInputs, start, end int) string {
 	var out strings.Builder
+	inAnyShot, inThisSegment, inOpening := viralSegmentProductPresence(script.Shots, start, end)
+	omitProductHeader := inAnyShot && !inThisSegment
 	for _, group := range [][]string{script.Overview, script.SceneLighting} {
 		fmt.Fprintln(&out, strings.Join(group, "；"))
 	}
 	fmt.Fprintln(&out, strings.Join(script.Alignment, "；"))
-	if p := script.ProductClarity; p != nil {
+	if p := script.ProductClarity; p != nil && !omitProductHeader {
 		fmt.Fprintf(&out, "商品事实：%s；使用：%s；证明：%s\n", p.Identity, p.Usage, p.Proof)
 	}
 	fmt.Fprintln(&out, viralCreativeSegmentAlignment(script, start, end))
 	if d := script.Director; d != nil {
-		fmt.Fprintf(&out, "调性：%s；节奏：%s；道具：%s\n", d.Tone, d.Pacing, d.PropPolicy)
+		if omitProductHeader {
+			fmt.Fprintf(&out, "调性：%s；节奏：%s\n", d.Tone, d.Pacing)
+		} else {
+			fmt.Fprintf(&out, "调性：%s；节奏：%s；道具：%s\n", d.Tone, d.Pacing, d.PropPolicy)
+		}
 		fmt.Fprintf(&out, "兑现：%s；剪辑：%s\n", d.HookPayoff, d.EditStyle)
 		if start == 0 {
-			fmt.Fprintf(&out, "开场：%s；首帧：%s；三秒事件：%s；商品关联：%s\n", d.OpeningStyle, d.HookFirstFrame, d.HookBy3s, d.HookProductLink)
+			if omitProductHeader || (inAnyShot && !inOpening) {
+				fmt.Fprintf(&out, "开场：%s；首帧：%s；三秒事件：%s\n", d.OpeningStyle, d.HookFirstFrame, d.HookBy3s)
+			} else {
+				fmt.Fprintf(&out, "开场：%s；首帧：%s；三秒事件：%s；商品关联：%s\n", d.OpeningStyle, d.HookFirstFrame, d.HookBy3s, d.HookProductLink)
+			}
 		}
+	}
+	if omitProductHeader {
+		fmt.Fprintln(&out, "本段暂不出场商品，专注人物冲突、场景氛围与镜头动作，严禁提前画出商品。")
+	} else if start == 0 && inAnyShot && inThisSegment && !inOpening {
+		fmt.Fprintln(&out, "商品出场时序：前段未标注 @图片1 的镜头严禁提前出现或手持商品，必须严格等到下方标明 @图片1 的时间码镜头才让商品入画。")
 	}
 	for _, shot := range script.Shots {
 		if shot.End <= float64(start) || shot.Start >= float64(end) {
@@ -266,8 +306,17 @@ func viralSplitDenseShot(script ViralScript, index int, inputs *ViralScriptInput
 	// Global descriptions are carried into the same continuation rather than
 	// silently discarded when they themselves exceed one provider request.
 	if index == 0 {
-		text = viralUniquePrompt(strings.Join(script.Overview, "；"), strings.Join(script.SceneLighting, "；"), text)
+		// Preserve the director constraint in every continuation, including
+		// the budget check. Do not flatten it into just the opening shot.
+		lighting := script.SceneLighting
 		base.Overview, base.SceneLighting = nil, nil
+		if len(lighting) > 0 && strings.HasPrefix(lighting[0], studioRenderPrefix) {
+			base.SceneLighting = lighting[:1:1]
+			lighting = lighting[1:]
+			text = viralUniquePrompt("镜头："+shot.Camera, shot.Visual, "表演："+shot.Performance, "证据："+shot.Evidence, "声音："+shot.Sound, "衔接："+shot.Transition, strings.Join(script.Overview, "；"), strings.Join(lighting, "；"))
+		} else {
+			text = viralUniquePrompt(strings.Join(script.Overview, "；"), strings.Join(lighting, "；"), text)
+		}
 	}
 	var split []ViralScriptShot
 	for text != "" {

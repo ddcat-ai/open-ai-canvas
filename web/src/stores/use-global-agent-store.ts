@@ -4,35 +4,10 @@ import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal"
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { CloudAgentMessagePresentation } from "@/services/cloud-agent-conversations";
 import type { CanvasNodeData } from "@/types/canvas";
-import type { AgentPermissionMode } from "@/services/api/agent";
 import { agentPageContextKey, type AgentPageContext, type AgentRequestTarget } from "@/lib/agent-page-context";
 
-export type AgentPrefillRequest = CloudAgentMessagePresentation & { id: number; text: string; autoSubmit?: boolean; requiresVision?: boolean; target?: AgentRequestTarget; newConversation?: boolean; conversationId?: string; modelOverride?: string; permissionOverride?: AgentPermissionMode };
+export type AgentPrefillRequest = CloudAgentMessagePresentation & { id: number; text: string; autoSubmit?: boolean; requiresVision?: boolean; target?: AgentRequestTarget; newConversation?: boolean };
 
-/**
- * 整页对话（如营销 Agent 对话页）把唯一的 Agent 面板铺进页面里的一个容器。
- * 只改变面板的摆放位置；对话、提问卡片和工具步骤仍是画布助手原有的 UI 和逻辑。
- */
-export type AgentPageSurface = { host: HTMLElement; key: string; hidden?: boolean };
-export type AgentSurfaceConversation = { id: string; title: string; marketing?: boolean; updatedAt?: string; canvasId?: string };
-export type AgentSurfaceState = {
-    activeConversationId: string;
-    conversations: AgentSurfaceConversation[];
-    running: boolean;
-    statusLabel: string;
-    /** 最近一条助手回复（截断），整页对话「同步到画布」时带入画布助手。 */
-    lastAssistantText: string;
-    messageCount: number;
-    runId?: string;
-    canvasId?: string;
-    activeTool?: string;
-    activeToolPhase?: string;
-    waitingForAnswer?: boolean;
-    historyReady?: boolean;
-    openingConversationId?: string;
-    pendingSubmission?: boolean;
-};
-export type AgentSurfaceCommand = { id: number; type: "new" } | { id: number; type: "open"; conversationId: string };
 /** 画布为 Agent 输入框新建的节点，输入框据此显示附件卡片。 */
 export type AgentInsertedNode = { nodeId: string; title: string; kind: "image" | "text" | "video" | "audio"; previewUrl?: string };
 
@@ -52,6 +27,7 @@ export type AgentPageActivity = {
  */
 export type AgentCanvasContext = {
     canvasId: string;
+    hasCloudRevision: boolean;
     domainProjectId?: string;
     nodeCount: number;
     selectedNodeIds: string[];
@@ -90,13 +66,6 @@ type GlobalAgentStore = {
     prefillRequest: AgentPrefillRequest | null;
     /** 本机 UI 偏好：在画布里是否停靠到右侧，以及停靠宽度。账号切换不影响。 */
     dock: AgentPanelDockPreference;
-    surface: AgentPageSurface | null;
-    surfaceState: AgentSurfaceState | null;
-    surfaceCommand: AgentSurfaceCommand | null;
-    setSurface: (surface: AgentPageSurface | null) => void;
-    setSurfaceState: (state: AgentSurfaceState | null) => void;
-    sendSurfaceCommand: (command: Omit<AgentSurfaceCommand, "id"> & { conversationId?: string }) => void;
-    clearSurfaceCommand: (id: number) => void;
     openAgent: () => void;
     closeAgent: () => void;
     setCanvas: (canvas: AgentCanvasContext | null) => void;
@@ -156,7 +125,6 @@ function stabilizeCanvasContext(previous: AgentCanvasContext | null, next: Agent
 
 let persistDockTimer: ReturnType<typeof setTimeout> | undefined;
 let prefillSequence = 0;
-let surfaceCommandSequence = 0;
 
 // 拖动调宽时每帧都会更新，合并后再写本地存储。
 function persistDockPreference(dock: AgentPanelDockPreference) {
@@ -178,43 +146,6 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
     pageActivity: null,
     prefillRequest: null,
     dock: readDockPreference(),
-    surface: null,
-    surfaceState: null,
-    surfaceCommand: null,
-    setSurface: (surface) => set((state) => (state.surface?.host === surface?.host && state.surface?.key === surface?.key && state.surface?.hidden === surface?.hidden ? state : { surface, ...(surface ? {} : { surfaceState: null, surfaceCommand: null }) })),
-    setSurfaceState: (surfaceState) =>
-        set((state) => {
-            const previous = state.surfaceState;
-            if (
-                previous &&
-                surfaceState &&
-                previous.activeConversationId === surfaceState.activeConversationId &&
-                previous.running === surfaceState.running &&
-                previous.statusLabel === surfaceState.statusLabel &&
-                previous.runId === surfaceState.runId &&
-                previous.canvasId === surfaceState.canvasId &&
-                previous.activeTool === surfaceState.activeTool &&
-                previous.activeToolPhase === surfaceState.activeToolPhase &&
-                previous.waitingForAnswer === surfaceState.waitingForAnswer &&
-                previous.historyReady === surfaceState.historyReady &&
-                previous.openingConversationId === surfaceState.openingConversationId &&
-                previous.pendingSubmission === surfaceState.pendingSubmission &&
-                previous.lastAssistantText === surfaceState.lastAssistantText &&
-                previous.messageCount === surfaceState.messageCount &&
-                previous.conversations.length === surfaceState.conversations.length &&
-                previous.conversations.every((item, index) => {
-                    const next = surfaceState.conversations[index];
-                    return item.id === next.id && item.title === next.title && item.marketing === next.marketing && item.updatedAt === next.updatedAt && item.canvasId === next.canvasId;
-                })
-            )
-                return state;
-            return { surfaceState };
-        }),
-    sendSurfaceCommand: (command) =>
-        set(() => ({
-            surfaceCommand: command.type === "open" && command.conversationId ? { id: ++surfaceCommandSequence, type: "open", conversationId: command.conversationId } : { id: ++surfaceCommandSequence, type: "new" },
-        })),
-    clearSurfaceCommand: (id) => set((state) => (state.surfaceCommand?.id === id ? { surfaceCommand: null } : state)),
     openAgent: () => set({ open: true }),
     closeAgent: () => set({ open: false }),
     setPage: (page) =>
@@ -256,5 +187,5 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
         set({ dock });
         persistDockPreference(dock);
     },
-    reset: () => set({ open: false, canvas: null, page: null, pageActivity: null, prefillRequest: null, surface: null, surfaceState: null, surfaceCommand: null }),
+    reset: () => set({ open: false, canvas: null, page: null, pageActivity: null, prefillRequest: null }),
 }));

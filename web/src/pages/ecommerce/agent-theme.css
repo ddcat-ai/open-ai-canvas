@@ -1251,15 +1251,6 @@ html.dark
 }
 
 /* ---------- 画布：右上角操作、右下角图层、底部工具条 ---------- */
-.commerce-result-canvas .commerce-canvas-actions {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
 .ecommerce-page .commerce-canvas-actions .ant-btn {
     display: inline-flex;
     align-items: center;
@@ -1328,58 +1319,6 @@ html.dark
         transform: scale(1);
         opacity: 1;
     }
-}
-
-.commerce-result-canvas .commerce-canvas-layer-toggle {
-    position: absolute;
-    right: 16px;
-    bottom: 18px;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 4px;
-    border: 1px solid var(--cm-line);
-    border-radius: 999px;
-    background: var(--cm-glass);
-    box-shadow: var(--cm-float-shadow);
-    backdrop-filter: blur(16px);
-}
-.commerce-result-canvas .commerce-canvas-layer-toggle button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 34px;
-    min-height: 34px;
-    padding: 0 13px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--user-ink-muted);
-    cursor: pointer;
-    font-size: 12.5px;
-    font-weight: 500;
-    transition:
-        background 0.2s,
-        color 0.2s;
-}
-.commerce-result-canvas .commerce-canvas-layer-toggle button svg {
-    width: 16px;
-    height: 16px;
-}
-.commerce-result-canvas .commerce-canvas-layer-toggle button:hover:not(:disabled) {
-    background: var(--cm-track);
-    color: var(--user-ink);
-}
-.commerce-result-canvas .commerce-canvas-layer-toggle button[aria-expanded="true"],
-.commerce-result-canvas .commerce-canvas-layer-toggle button[aria-expanded="true"]:hover:not(:disabled) {
-    background: var(--cm-pill-bg);
-    color: var(--cm-pill-fg);
-    box-shadow: var(--cm-pill-shadow);
-}
-.commerce-result-canvas .commerce-canvas-layer-toggle button:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
 }
 .commerce-canvas-layer-toggle .commerce-count-badge {
     margin-left: 1px;
@@ -1452,66 +1391,6 @@ html.dark
 
 /* 底部工具条：胶囊容器 + 36px 圆形工具；选中工具为浅色圆 + logo 色图标。
    位置由画布按可见区域计算（--commerce-toolbar-x），始终落在左侧面板与右下角图层组之间。 */
-.commerce-result-canvas .commerce-canvas-toolbar {
-    position: absolute;
-    z-index: 5;
-    bottom: 18px;
-    left: var(--commerce-toolbar-x, calc(50% + var(--commerce-sidebar-width, 0px) / 2));
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 5px;
-    transform: translateX(-50%);
-    border: 1px solid var(--cm-line);
-    border-radius: 999px;
-    background: var(--cm-glass);
-    box-shadow: var(--cm-float-shadow);
-    backdrop-filter: blur(16px);
-}
-.commerce-result-canvas .commerce-canvas-toolbar button {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--user-ink-muted);
-    cursor: pointer;
-    transition:
-        background 0.2s,
-        color 0.2s,
-        transform 0.25s var(--cm-ease);
-}
-.commerce-result-canvas .commerce-canvas-toolbar button svg {
-    width: 19px;
-    height: 19px;
-}
-.commerce-result-canvas .commerce-canvas-toolbar button:hover:not(:disabled) {
-    background: var(--cm-track);
-    color: var(--user-ink);
-    transform: none;
-}
-.commerce-result-canvas .commerce-canvas-toolbar button:active:not(:disabled) {
-    transform: scale(0.94);
-}
-.commerce-result-canvas .commerce-canvas-toolbar button.is-active,
-.commerce-result-canvas .commerce-canvas-toolbar button.is-active:hover {
-    background: transparent;
-    color: var(--cm-pill-fg);
-}
-.commerce-result-canvas .commerce-canvas-toolbar button:disabled {
-    cursor: not-allowed;
-    opacity: 0.38;
-}
-.commerce-result-canvas .commerce-canvas-toolbar button:focus-visible {
-    outline: 2px solid var(--cm-accent);
-    outline-offset: 2px;
-}
 .commerce-canvas-tool-active {
     position: absolute;
     inset: 0;
@@ -1585,9 +1464,6 @@ html.dark
 .commerce-canvas-group-outline > span {
     border-color: var(--cm-accent);
     background: var(--user-surface);
-}
-.commerce-result-canvas .commerce-canvas-group-outline {
-    border-color: var(--cm-accent);
 }
 .commerce-selection-rotate {
     border-color: var(--cm-line);
@@ -1961,21 +1837,6 @@ html.dark
     .flylep-composer {
         padding: 6px 10px 10px;
     }
-    .commerce-result-canvas .commerce-canvas-actions {
-        top: 12px;
-        right: 10px;
-    }
-    .commerce-result-canvas .commerce-canvas-layer-toggle {
-        right: 10px;
-    }
-    .commerce-result-canvas .commerce-canvas-toolbar {
-        gap: 2px;
-    }
-    .commerce-result-canvas .commerce-canvas-toolbar button {
-        width: 34px;
-        min-width: 34px;
-        height: 34px;
-    }
 }
 @media (prefers-reduced-motion: reduce) {
     .flylep-project-actions button,
@@ -1985,7 +1846,6 @@ html.dark
     .commerce-direction-message .flylep-direction-card,
     .commerce-direction-message footer button,
     .ecommerce-page .commerce-canvas-actions .ant-btn,
-    .commerce-result-canvas .commerce-canvas-toolbar button,
     .commerce-followup-retry {
         transition: none;
     }

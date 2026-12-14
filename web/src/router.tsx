@@ -85,7 +85,8 @@ const TemplateWorkPage = preloadableLazy(() => import("@/pages/works/template-wo
 const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const EcommercePage = workspaceRoutePages.ecommerce;
 const ShopPage = workspaceRoutePages.shop;
-const ShopCanvasPage = lazy(() => import("@/pages/shop/shop-canvas"));
+const ShopProjectEntry = lazy(() => import("@/pages/shop/shop-project-entry"));
+const DouyinPage = lazyAdminPage(() => import("@/pages/admin/douyin-page"));
 const ShopCanvasHomePage = lazy(() => import("@/pages/shop/shop-canvas-home"));
 const ImageWorkbenchPage = workspaceRoutePages.imageWorkbench;
 const VideoWorkbenchPage = workspaceRoutePages.videoWorkbench;
@@ -120,7 +121,7 @@ function fullScreenDeferred(element: ReactNode) {
 
 function AuthenticatedWorkspaceLayout() {
     const { pathname } = useLocation();
-    const isCanvasProjectRoute = workspacePagePath(pathname).startsWith("/canvas/");
+    const isCanvasProjectRoute = /^\/(?:shop\/)?canvas\//.test(workspacePagePath(pathname));
     const fallback = isCanvasProjectRoute ? <CanvasRefreshShell /> : <WorkspaceOpeningLoader />;
     const workspace = (
         <Suspense fallback={fallback}>
@@ -196,7 +197,7 @@ const routes: RouteObject[] = [
             { path: "/shop", element: <RequireAuth>{deferred(<ShopPage />)}</RequireAuth> },
             // 电商专属画布：与创作模式的 /canvas 路由和旧 ShopPage 子路由隔离。
             { path: "/shop/canvas", element: <RequireAuth>{deferred(<ShopCanvasHomePage />)}</RequireAuth> },
-            { path: "/shop/canvas/:projectId", element: <RequireAuth>{deferred(<ShopCanvasPage />)}</RequireAuth> },
+            { path: "/shop/canvas/:id", element: <RequireAuth>{deferred(<ShopProjectEntry><CanvasProjectPage /></ShopProjectEntry>, <CanvasRefreshShell />)}</RequireAuth> },
             { path: "/shop/*", element: <RequireAuth>{deferred(<ShopPage />)}</RequireAuth> },
             {
                 path: "/toolbox/image",
@@ -300,6 +301,7 @@ const routes: RouteObject[] = [
                     { path: "ecommerce", element: <Navigate to="/admin/ecommerce/agent" replace /> },
                     { path: "ecommerce/workflows", element: <ShopWorkflowsPage /> },
                     { path: "ecommerce/agent", element: <EcommerceAgentConfigPage /> },
+                    { path: "ecommerce/douyin", element: <DouyinPage /> },
                     { path: "ecommerce/features", element: <EcommerceFeaturesPage /> },
                     { path: "video-agent", element: <Navigate to="/admin/video-agent/overview" replace /> },
                     { path: "video-agent/:section", element: <VideoReplicationAdminPage /> },

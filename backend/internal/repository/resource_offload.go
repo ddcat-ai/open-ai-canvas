@@ -85,6 +85,7 @@ func (r *Repository) FinishResourceOffloadJob(id, owner string, status model.Res
 func (r *Repository) SwitchResourceToObjectStorage(job *model.ResourceOffloadJob, etag string) (bool, error) {
 	result := r.db.Model(&model.Resource{}).
 		Where("id = ? AND user_id = ? AND provider = ? AND object_key = ? AND status = ?", job.ResourceID, job.UserID, "local", job.LocalObjectKey, model.ResourceStatusReady).
+		Where("COALESCE(object_id, '') = ''").
 		Updates(map[string]any{
 			"provider": job.TargetProvider, "endpoint": job.TargetEndpoint, "bucket": job.TargetBucket,
 			"storage_setting_id": job.TargetStorageSettingID, "object_key": job.TargetObjectKey, "e_tag": etag,
@@ -171,5 +172,8 @@ func (r *Repository) ExpediteResourceOffloadJobs(provider, endpoint, bucket stri
 func (r *Repository) LocalObjectReferenced(objectKey string) (bool, error) {
 	var count int64
 	err := r.db.Model(&model.Resource{}).Where("COALESCE(provider, '') IN ? AND object_key = ?", []string{"", "local"}, objectKey).Count(&count).Error
+	if err == nil && count == 0 && r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		err = r.db.Model(&model.ResourceObject{}).Where("COALESCE(provider, '') IN ? AND object_key = ? AND status <> ?", []string{"", "local"}, objectKey, "deleted").Count(&count).Error
+	}
 	return count > 0, err
 }

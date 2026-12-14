@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { connectCanvasResourceMention } from "@/lib/canvas/canvas-resource-mention";
+import { canvasReferenceCycleNodeIds, connectCanvasResourceMention, getDisallowedCanvasReferenceTypes, isCanvasReferenceTypeAllowed } from "@/lib/canvas/canvas-resource-mention";
 import { buildNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import { canvasResourceMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -81,3 +81,27 @@ for (const type of [CanvasNodeType.Image, CanvasNodeType.Video]) {
         expect(connectCanvasResourceMention(linked.nodes, linked.connections, "video", "media", "duplicate").connections).toHaveLength(1);
     });
 }
+
+test("canvas and asset reference menus share the generation node type restrictions", () => {
+    const types = [CanvasNodeType.Text, CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio] as const;
+    const allowedTypes = (type: CanvasNodeType) => types.filter((source) => isCanvasReferenceTypeAllowed(getDisallowedCanvasReferenceTypes(type), source));
+    expect(allowedTypes(CanvasNodeType.Text)).toEqual(types);
+    expect(allowedTypes(CanvasNodeType.Video)).toEqual(types);
+    expect(allowedTypes(CanvasNodeType.Image)).toEqual([CanvasNodeType.Text, CanvasNodeType.Image]);
+    expect(allowedTypes(CanvasNodeType.Audio)).toEqual([CanvasNodeType.Text, CanvasNodeType.Audio]);
+    expect(isCanvasReferenceTypeAllowed(getDisallowedCanvasReferenceTypes(CanvasNodeType.Audio), "character")).toBe(true);
+
+    const image = { ...nodes[1], id: "image", type: CanvasNodeType.Image };
+    const video = { ...nodes[1], metadata: { storageKey: "resource:video" } };
+    expect(() => connectCanvasResourceMention([image, video], [], image.id, video.id, "invalid")).toThrow("当前节点类型不支持");
+});
+
+test("canvas picker excludes direct and transitive cycle candidates", () => {
+    const edges = [
+        { id: "one", fromNodeId: "target", toNodeId: "child" },
+        { id: "two", fromNodeId: "child", toNodeId: "grandchild" },
+        { id: "three", fromNodeId: "already-linked", toNodeId: "target" },
+        { id: "four", fromNodeId: "grandchild", toNodeId: "child" },
+    ];
+    expect(canvasReferenceCycleNodeIds(edges, "target")).toEqual(new Set(["target", "child", "grandchild"]));
+});

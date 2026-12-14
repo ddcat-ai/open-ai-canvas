@@ -172,7 +172,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             <WorkspaceStorageLimitNotice />
             <GenerationSuccessNotifier />
             {userScope ? <DetailRunners key={userScope} scope={userScope} /> : null}
-            <ModelSetupGuide hidden={episodeCut || editorChromeHidden || pathname === "/marketing" || pathname === "/marketing/chat" || teamWorkspace || pathname === "/login" || pathname === "/register"} />
+            <ModelSetupGuide hidden={episodeCut || editorChromeHidden || teamWorkspace || pathname === "/login" || pathname === "/register"} />
         </>
     );
 }

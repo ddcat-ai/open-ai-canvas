@@ -4,7 +4,7 @@ import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUp, FileText, ImagePlus, LayoutList, LoaderCircle, Maximize2, Music2, Video, X, PenLine } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronUp, FileText, ImagePlus, Layers3, LayoutList, LoaderCircle, Maximize2, Music2, Video, X, PenLine, SquareMousePointer } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 
@@ -36,6 +36,7 @@ import { splitMentionText } from "./canvas-mention-editable";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { canvasAudioVoiceBindings } from "@/lib/canvas/canvas-audio-voice-bindings";
 import { CanvasResourceMentionTextarea, type CanvasResourceMentionTextareaActions } from "./canvas-resource-mention-textarea";
+import { layeredGenerationCapability } from "@/lib/canvas/canvas-image-layers";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 import { CanvasVideoPromptTools } from "./canvas-video-prompt-tools";
 import { CanvasPresetPicker, type CanvasPromptPreset } from "./canvas-preset-picker";
@@ -61,7 +62,7 @@ import { promptOptimizerPlugin, PROMPT_OPTIMIZER_PLUGIN_ID } from "@/lib/plugins
 import { createPluginHostContext } from "@/services/plugin-host";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { useResolvedCanvasResourceReferences } from "./use-resolved-canvas-resource-references";
-import { ConnectedReferenceShelf, ReferenceToolsPopover, referenceShelfHeading } from "./canvas-node-prompt-references";
+import { ConnectedReferenceShelf, ReferenceToolsPopover } from "./canvas-node-prompt-references";
 import { PromptModalResizeHandle, PromptResizeHandle, clampExpandedModalSize, clampPromptHeight, estimatePromptContentHeight, promptEditorBounds } from "./canvas-node-prompt-resize";
 import { audioConfigPatch, buildNodeConfig, defaultMode, modeDisplayName, promptPlaceholder, videoConfigPatch } from "./canvas-node-prompt-config";
 import { workspaceTeamId } from "@/lib/workspace-routes";
@@ -79,6 +80,8 @@ type CanvasNodePromptPanelProps = {
     onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => void;
     mentionReferences?: CanvasResourceReference[];
     onAddReference?: (nodeId: string, reference: CanvasResourceReference, isCurrent?: () => boolean) => CanvasResourceReference | undefined | Promise<CanvasResourceReference | undefined>;
+    pickingCanvasReference?: boolean;
+    onToggleCanvasReference?: () => void;
     onRemoveReference?: (nodeId: string, reference: CanvasResourceReference) => void;
     onReorderReferences?: (nodeId: string, orderedNodeIds: string[]) => void;
     onReplaceReference?: (nodeId: string, oldReference: CanvasResourceReference, sourceNodeId: string) => void;
@@ -119,6 +122,8 @@ export function CanvasNodePromptPanel({
     onGenerate,
     mentionReferences = [],
     onAddReference,
+    pickingCanvasReference = false,
+    onToggleCanvasReference,
     onRemoveReference,
     onReorderReferences,
     onReplaceReference,
@@ -163,6 +168,7 @@ export function CanvasNodePromptPanel({
     const [motionToolOpen, setMotionToolOpen] = useState(false);
     const [expandedMotionToolOpen, setExpandedMotionToolOpen] = useState(false);
     const [expandedPromptOpen, setExpandedPromptOpen] = useState(false);
+    const [layerAssignmentsOpen, setLayerAssignmentsOpen] = useState(false);
     const [expandedModalSize, setExpandedModalSize] = useState<{ width: number; height: number } | null>(null);
     const expandedModalRef = useRef<HTMLDivElement>(null);
     const [promptContentHeight, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
@@ -232,9 +238,24 @@ export function CanvasNodePromptPanel({
         ),
     };
     const config = buildNodeConfig(globalConfig, node, mode, requirements, referenceImageSize);
+    // 只有后台为当前渠道模型显式开启分层生成时才暴露入口；其他模型保持普通参数栏。
+    const imageLayeringCapability = mode === "image" ? layeredGenerationCapability(config, config.model) : undefined;
+    const layeredGenerationEnabled = Boolean(imageLayeringCapability && node.metadata?.layeredGeneration?.enabled);
+    const layeredLayerCount = imageLayeringCapability
+        ? Math.min(imageLayeringCapability.maxLayers, Math.max(imageLayeringCapability.minLayers, Math.floor(Number(node.metadata?.layeredGeneration?.layerCount) || imageLayeringCapability.defaultLayers)))
+        : 0;
+    const layeredLayerDescriptions = useMemo(
+        () =>
+            Array.from({ length: layeredLayerCount }, (_, index) => {
+                const value = node.metadata?.layeredGeneration?.layerDescriptions?.[index];
+                return typeof value === "string" ? value : "";
+            }),
+        [layeredLayerCount, node.metadata?.layeredGeneration?.layerDescriptions],
+    );
+    const filledLayerDescriptions = layeredLayerDescriptions.filter((value) => value.trim()).length;
     const resolvedRequirements: ModelRequirements = {
         ...requirements,
-        options: modelRequestOptions(config, mode),
+        ...(layeredGenerationEnabled ? { operation: "layered_generation", options: { ...modelRequestOptions(config, mode), layerCount: layeredLayerCount } } : { options: modelRequestOptions(config, mode) }),
         videoSeconds: mode === "video" ? config.videoSeconds : undefined,
     };
     const videoProfile = mode === "video" ? modelCapabilityConfigFor(config, config.model).video : undefined;
@@ -244,7 +265,7 @@ export function CanvasNodePromptPanel({
         return promptOptimizerPlugin.createPromptOptimizer(createPluginHostContext(promptOptimizerPlugin, promptOptimizerInstallation, globalConfig));
     }, [globalConfig, promptOptimizerEnabled, promptOptimizerInstallation]);
     // 张数是拆单数，上限与执行链路的 getGenerationCount 保持一致。
-    const generationCount = getGenerationCount(config.count);
+    const generationCount = layeredGenerationEnabled ? 1 : getGenerationCount(config.count);
     const priceChannel = resolveModelChannel(config, config.model);
     const configuredCredits = requestCreditCost({
         channelMode: priceChannel.scope === "system" ? "remote" : "local",
@@ -299,7 +320,7 @@ export function CanvasNodePromptPanel({
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
     const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
     const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning);
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
     const canExpandPrompt = mode === "image" || mode === "video";
     const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
@@ -317,12 +338,30 @@ export function CanvasNodePromptPanel({
 
     useEffect(() => {
         setExpandedPromptOpen(false);
+        setLayerAssignmentsOpen(false);
         setExpandedPresetOpen(false);
         setExpandedModalSize(null);
         setPromptContentHeight(estimatePromptContentHeight(normalizedSavedPrompt, false, fontSize));
         setExpandedPromptContentHeight(estimatePromptContentHeight(normalizedSavedPrompt, true, fontSize));
         setManualPromptHeight(null);
     }, [node.id]);
+
+    // 后台把最低层数从 2 收紧到 3 后，旧画布节点必须同步成同一份有效规格。
+    useEffect(() => {
+        if (!imageLayeringCapability || !layeredGenerationEnabled) return;
+        const saved = node.metadata?.layeredGeneration;
+        if (!saved) return;
+        const savedDescriptions = saved?.layerDescriptions;
+        const normalizedDescriptions = Array.isArray(savedDescriptions) && savedDescriptions.length === layeredLayerCount && savedDescriptions.every((value) => typeof value === "string") ? savedDescriptions : undefined;
+        if (saved.layerCount === layeredLayerCount && (savedDescriptions === undefined || normalizedDescriptions !== undefined)) return;
+        onConfigChange(node.id, {
+            layeredGeneration: {
+                enabled: true,
+                layerCount: layeredLayerCount,
+                ...(normalizedDescriptions ? { layerDescriptions: normalizedDescriptions } : {}),
+            },
+        });
+    }, [imageLayeringCapability, layeredGenerationEnabled, layeredLayerCount, node.id, node.metadata?.layeredGeneration, onConfigChange]);
 
     useEffect(() => {
         if (!expandedPromptOpen) return;
@@ -377,11 +416,41 @@ export function CanvasNodePromptPanel({
     const removeMotionToolMention = () => updatePromptFromCurrent((currentPrompt) => removeToolMentions(currentPrompt, "motion"));
 
     const changeModel = (model: string) => {
-        if (model !== config.model)
+        if (model !== config.model) {
+            const supportsLayering = Boolean(layeredGenerationCapability(config, model));
             onConfigChange(node.id, {
                 model,
+                ...(node.metadata?.layeredGeneration && !supportsLayering ? { layeredGeneration: undefined } : {}),
                 ...(node.metadata?.videoDraftStage ? { videoDraftStage: undefined, videoDraftSourceTaskId: undefined, videoDraftResolution: undefined, videoDraftError: undefined } : {}),
             });
+        }
+    };
+
+    const changeImageLayeringMode = (next: "standard" | "layered") => {
+        if (!imageLayeringCapability) return;
+        if (next === "layered" && !layeredGenerationEnabled) {
+            onConfigChange(node.id, { layeredGeneration: { enabled: true, layerCount: imageLayeringCapability.defaultLayers } });
+        } else if (next === "standard" && layeredGenerationEnabled) {
+            onConfigChange(node.id, { layeredGeneration: undefined });
+        }
+    };
+
+    const changeLayeredLayerCount = (value: number | null) => {
+        if (!imageLayeringCapability) return;
+        const layerCount = Math.min(imageLayeringCapability.maxLayers, Math.max(imageLayeringCapability.minLayers, Math.floor(Number(value) || imageLayeringCapability.defaultLayers)));
+        const layerDescriptions = Array.from({ length: layerCount }, (_, index) => layeredLayerDescriptions[index] || "");
+        onConfigChange(node.id, { layeredGeneration: { enabled: true, layerCount, ...(layerDescriptions.some(Boolean) ? { layerDescriptions } : {}) } });
+    };
+
+    const changeLayeredLayerDescription = (index: number, value: string) => {
+        if (!imageLayeringCapability || !layeredGenerationEnabled) return;
+        const layerDescriptions = Array.from({ length: layeredLayerCount }, (_, itemIndex) => (itemIndex === index ? value.slice(0, 80) : layeredLayerDescriptions[itemIndex] || ""));
+        onConfigChange(node.id, { layeredGeneration: { enabled: true, layerCount: layeredLayerCount, layerDescriptions } });
+    };
+
+    const resetLayeredLayerDescriptions = () => {
+        if (!imageLayeringCapability || !layeredGenerationEnabled) return;
+        onConfigChange(node.id, { layeredGeneration: { enabled: true, layerCount: layeredLayerCount } });
     };
 
     const changeVideoMode = (next: CanvasVideoReferenceMode) => {
@@ -428,17 +497,27 @@ export function CanvasNodePromptPanel({
             }}
         >
             {isPortraitTexture ? (
-                <>
-                    <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
-                    {activeReferenceCount > 0 ? <span className="canvas-node-composer-reference-heading">{referenceShelfHeading(activeReferences)}</span> : null}
-                </>
+                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
             ) : (
                 <div className="canvas-node-composer-mode">
                     <span className="canvas-node-composer-mode-icon" style={{ color: monochromeAccent }}>
                         <GenerationModeIcon mode={mode} />
                     </span>
                     <span className="canvas-node-composer-mode-title truncate">{modeDisplayName(mode)}生成</span>
-                    {activeReferenceCount > 0 ? <span className="canvas-node-composer-reference-heading">{referenceShelfHeading(activeReferences)}</span> : null}
+                    {mode === "image" && imageLayeringCapability ? (
+                        <SegmentedControl<"standard" | "layered">
+                            className="canvas-video-reference-switch canvas-image-layer-mode-switch"
+                            size="sm"
+                            ariaLabel="图片分层方式"
+                            value={layeredGenerationEnabled ? "layered" : "standard"}
+                            disabled={Boolean(node.metadata?.locked) || isRunning}
+                            options={[
+                                { value: "standard", label: "普通生成" },
+                                { value: "layered", label: "分层生成" },
+                            ]}
+                            onChange={changeImageLayeringMode}
+                        />
+                    ) : null}
                     {videoMode && (
                         <SegmentedControl<CanvasVideoReferenceMode>
                             className="canvas-video-reference-switch"
@@ -457,6 +536,21 @@ export function CanvasNodePromptPanel({
                 </div>
             )}
             <div className="canvas-node-composer-header-tools">
+                {!expanded && onToggleCanvasReference ? (
+                    <Tooltip title={t("canvasB.referencePick.label")}>
+                        <button
+                            type="button"
+                            className="canvas-node-composer-header-action is-icon"
+                            data-canvas-reference-toggle
+                            aria-label={t("canvasB.referencePick.label")}
+                            aria-pressed={pickingCanvasReference}
+                            disabled={Boolean(node.metadata?.locked)}
+                            onClick={onToggleCanvasReference}
+                        >
+                            <SquareMousePointer aria-hidden />
+                        </button>
+                    </Tooltip>
+                ) : null}
                 {!simpleMode && (mode === "image" || mode === "video") ? (
                     <div className="canvas-node-tool-controls canvas-node-tool-controls-inline flex items-center gap-1" data-canvas-no-zoom data-canvas-wheel-scroll onPointerDown={(e) => e.stopPropagation()}>
                         {mode === "image" ? (
@@ -540,7 +634,8 @@ export function CanvasNodePromptPanel({
             );
         const showCost = creditsEnabled && credits !== null;
         const formattedCredits = credits?.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
-        const actionLabel = isRunning ? "生成中" : showCost ? `${routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分，生成` : "生成";
+        const layeredAction = mode === "image" && layeredGenerationEnabled;
+        const actionLabel = isRunning ? (layeredAction ? "分层生成中" : "生成中") : showCost ? `${routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分，${layeredAction ? "分层生成" : "生成"}` : layeredAction ? "分层生成" : "生成";
         return (
             <div className="canvas-node-generate">
                 {showCost ? (
@@ -558,7 +653,7 @@ export function CanvasNodePromptPanel({
                     disabled={isSubmitDisabled}
                     aria-busy={isRunning}
                     aria-label={actionLabel}
-                    title={teamGenerationIssue || videoIssue || actionLabel}
+                    title={pickingCanvasReference ? t("canvasB.referencePick.finishToGenerate") : teamGenerationIssue || videoIssue || actionLabel}
                     onClick={() => (expanded ? submitExpandedPrompt() : submit())}
                 >
                     {isRunning ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowUp aria-hidden />}
@@ -663,6 +758,22 @@ export function CanvasNodePromptPanel({
                         // 图片模式下，显示相机配置与镜头配置
                         <>
                             <CanvasCameraControlPopover cameraControl={node.metadata?.cameraControl} onCameraControlChange={(options) => onConfigChange(node.id, { cameraControl: options })} theme={theme} compact={!expanded} />
+                            {layeredGenerationEnabled && imageLayeringCapability ? (
+                                <Tooltip title="层数含背景：第 1 层为不透明底图，其余层为透明前景">
+                                    <span className="flex items-center gap-1 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }} data-canvas-no-zoom>
+                                        层
+                                        <InputNumber
+                                            size="small"
+                                            min={imageLayeringCapability.minLayers}
+                                            max={imageLayeringCapability.maxLayers}
+                                            value={layeredLayerCount}
+                                            onChange={changeLayeredLayerCount}
+                                            aria-label="分层生成图层数"
+                                            className="!h-7 !w-14 [&_.ant-input-number-input]:!text-[var(--fs-tiny)]"
+                                        />
+                                    </span>
+                                </Tooltip>
+                            ) : null}
                             <CanvasImageSettingsPopover
                                 config={config}
                                 countLimit={batchLimit}
@@ -700,6 +811,69 @@ export function CanvasNodePromptPanel({
             </div>
         );
 
+    const renderLayeredLayerAssignments = (expanded: boolean) => {
+        if (mode !== "image" || !layeredGenerationEnabled || !imageLayeringCapability) return null;
+        const controlId = `canvas-layer-assignments-${node.id}`;
+        return (
+            <div className="shrink-0" data-canvas-no-zoom>
+                <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-[var(--r-md)] px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--control-focus-ring)]"
+                    style={{ color: theme.node.text, background: "transparent" }}
+                    aria-expanded={layerAssignmentsOpen}
+                    aria-controls={controlId}
+                    onClick={() => setLayerAssignmentsOpen((open) => !open)}
+                >
+                    <Layers3 className="size-3.5 shrink-0" style={{ color: theme.node.muted }} aria-hidden />
+                    <span className="text-[var(--fs-tiny)] font-medium">指定图层</span>
+                    <span className="min-w-0 flex-1 truncate text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                        {filledLayerDescriptions ? layeredLayerDescriptions.filter(Boolean).join(" / ") : "自动规划"}
+                    </span>
+                    {layerAssignmentsOpen ? <ChevronUp className="size-3.5 shrink-0" aria-hidden /> : <ChevronDown className="size-3.5 shrink-0" aria-hidden />}
+                </button>
+                {layerAssignmentsOpen ? (
+                    <div id={controlId} className="mt-1 grid gap-1 rounded-[var(--r-lg)] px-2 py-2" style={{ background: theme.toolbar.itemHover }}>
+                        {layeredLayerDescriptions.map((value, index) => {
+                            const label = index === 0 ? "背景" : `前景 ${index}`;
+                            return (
+                                <label key={index} className="grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2">
+                                    <span className="text-[var(--fs-tiny)]" style={{ color: index === 0 ? theme.node.text : theme.node.muted }}>
+                                        {label}
+                                    </span>
+                                    <input
+                                        type="text"
+                                        value={value}
+                                        maxLength={80}
+                                        disabled={Boolean(node.metadata?.locked) || isRunning}
+                                        placeholder={index === 0 ? "完整背景，未填则由模型规划" : "主体、道具或文字，可留空"}
+                                        aria-label={`${label}图层描述`}
+                                        className="min-w-0 border-0 bg-transparent px-1 py-1 text-[var(--fs-tiny)] outline-none placeholder:opacity-35 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--control-focus-ring)]"
+                                        style={{ color: theme.node.text, fontSize: expanded ? 14 : undefined, caretColor: theme.node.text }}
+                                        onChange={(event) => changeLayeredLayerDescription(index, event.target.value)}
+                                    />
+                                </label>
+                            );
+                        })}
+                        <div className="flex items-center justify-between gap-3 px-1 pt-1">
+                            <span className="text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                                第 1 张是不透明背景，其余层保留透明像素和原始坐标。
+                            </span>
+                            <button
+                                type="button"
+                                className="shrink-0 rounded-[var(--r-sm)] px-1.5 py-0.5 text-[var(--fs-tiny)] transition-colors hover:bg-black/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--control-focus-ring)] disabled:opacity-35 dark:hover:bg-white/10"
+                                style={{ color: theme.node.text, background: "transparent" }}
+                                disabled={!filledLayerDescriptions || Boolean(node.metadata?.locked) || isRunning}
+                                onClick={resetLayeredLayerDescriptions}
+                            >
+                                改为自动
+                            </button>
+                        </div>
+                    </div>
+                ) : null}
+            </div>
+        );
+    };
+
     const renderPromptEditor = (expanded: boolean, fill = false) => {
         const bounds = expanded ? expandedPromptBounds : promptBounds;
         const height = expanded ? expandedComposerHeight : composerHeight;
@@ -722,6 +896,7 @@ export function CanvasNodePromptPanel({
                         value={editorPrompt}
                         readOnly={Boolean(node.metadata?.locked)}
                         references={textareaReferences}
+                        referenceTargetType={node.type}
                         onSelectReference={onAddReference ? (reference, isCurrent) => onAddReference(node.id, reference, isCurrent) : undefined}
                         includeAssetLibrary
                         // 节点生成器引用素材最多：菜单够宽时多列显示素材，右侧放大预览当前选中项。
@@ -738,10 +913,11 @@ export function CanvasNodePromptPanel({
                                 : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent py-2 text-[var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
                         }
                         style={{ color: theme.node.text, outline: "none", boxShadow: "none", fontSize, lineHeight: 1.6 }}
-                        placeholder={selectedPresetPlaceholder || promptPlaceholder(mode, hasImageContent, hasTextContent)}
+                        placeholder={selectedPresetPlaceholder || (mode === "image" && layeredGenerationEnabled ? "描述画面，模型会一次生成背景与透明前景图层" : promptPlaceholder(mode, hasImageContent, hasTextContent))}
                         aria-label={`${modeDisplayName(mode)}提示词`}
                     />
                 </div>
+                {renderLayeredLayerAssignments(expanded)}
                 {!expanded && <PromptResizeHandle height={height} min={bounds.min} max={bounds.max} onResize={setManualPromptHeight} />}
                 {videoMode === "frames" && (
                     <div className="canvas-node-composer-parameters shrink-0">

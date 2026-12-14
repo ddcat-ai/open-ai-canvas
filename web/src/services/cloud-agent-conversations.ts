@@ -13,7 +13,6 @@ export type CloudAgentDraftPrefill = CloudAgentMessagePresentation & {
     text: string;
     target: AgentRequestTarget;
     requiresVision?: boolean;
-    modelOverride?: string;
 };
 
 export type CloudAgentConversationMessage = {

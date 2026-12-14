@@ -25,7 +25,14 @@ import { ScriptModelLibrary } from "./script/script-model-library";
 import { ShopMaterialLibraryButton } from "./shop-material-library-button";
 import { useMaterialPaste, type PasteTarget } from "./use-material-paste";
 import { ShopPromptPopup } from "./shop-creation-dock";
-import type { ShopCanvasReferenceInput } from "./shop-canvas-graph";
+type ShopCanvasReferenceInput = {
+    nodeId?: string;
+    resourceId?: string;
+    kind: "image" | "video" | "audio" | "text";
+    name?: string;
+    materialCategory?: string;
+};
+
 import "./shop-video-library.css";
 
 const PRODUCT_TYPES = ["上衣", "裤子", "裙子", "连衣裙", "外套", "鞋子", "帽子", "包", "项链", "耳环", "眼镜", "手表", "口红", "护肤品", "饮料", "零食", "手机", "小家电"];
@@ -463,7 +470,10 @@ export function ShopVideoComposer({
     const missing = state.missing;
     const busy = state.submitting;
     const disabled = Boolean(missing) || busy;
-    const actionHint = busy ? "正在提交视频生成，请稍候" : missing || (state.estimatedVideoTasks ? `预计生成 ${state.estimatedVideoTasks} 次` : "成片时长跟随参考视频");
+    const agent = state.publicConfig?.viralRecognizeCredits ?? 0;
+    const actionHint = busy
+        ? "正在提交视频生成，请稍候"
+        : missing || (state.estimatedVideoTasks ? `预计生成 ${state.estimatedVideoTasks} 次 · Agent 分析 ${agent} 积分 · 模型生成 ${state.estimate.credits === null ? state.estimate.label : state.estimate.credits + " 积分"}` : "成片时长跟随参考视频");
     const start = (
         <motion.button type="button" className="svc-go" data-ready={!disabled || undefined} disabled={disabled} aria-busy={busy} onClick={() => void state.generate()} whileTap={reduced ? undefined : { scale: 0.97 }}>
             <span className="svc-go-price">
@@ -472,7 +482,7 @@ export function ShopVideoComposer({
                 ) : (
                     <>
                         <CreditStar />
-                        <RollingCreditAmount value={state.estimate.credits} maximumFractionDigits={2} />
+                        <RollingCreditAmount value={state.estimate.credits + agent} maximumFractionDigits={6} />
                     </>
                 )}
             </span>

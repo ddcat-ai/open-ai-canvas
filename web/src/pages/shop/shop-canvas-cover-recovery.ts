@@ -1,6 +1,6 @@
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
-import type { CanvasLayer } from "@/pages/ecommerce/result-canvas";
+import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
 import { loadTryOnBatches } from "@/pages/ecommerce/tryon/tryon-store";
 import { outputResourceId } from "@/pages/ecommerce/tryon/tryon-runtime";
 import { queryGenerationTask } from "@/services/api/task-center";

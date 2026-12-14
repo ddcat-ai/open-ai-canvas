@@ -9,7 +9,7 @@ import { yoruBody, yoruBlink, yoruTail } from "@/assets/yoru";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useEffectiveCanvasAppearance, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy, isAgentAvatarBundleManifest, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
-import { type CSSProperties, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { useAgentLauncherPosition } from "./use-agent-launcher-position";
 import { matchPath, useLocation } from "react-router";
@@ -149,7 +149,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     }, []);
     const avatarLoading = !useYoruAvatar && !themeCapsule && (bundleManifestLoading || !appearanceResolved || (Boolean(mediaURL && !mediaError) && readyBundleURL !== bundleManifestURL));
     const pathname = workspacePagePath(useLocation().pathname);
-    const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
+    const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname) || matchPath("/shop/canvas/:id", pathname));
     // 主题胶囊：正文距右边缘 20px，额外留出滚动条和拖动热区；画布内或窄屏退化为小圆球。
     const capsule = themeCapsule && !inCanvasEditor && viewport.width >= 640;
     const compactOrb = themeCapsule && !capsule;
@@ -680,7 +680,6 @@ export function AgentConversation({
     onRetryRun,
     retryingRun = false,
     ecommerceMode = false,
-    inlineQuestion,
 }: {
     theme: CanvasTheme;
     messages: CloudAgentChatMessage[];
@@ -718,7 +717,6 @@ export function AgentConversation({
     onRetryRun?: () => void;
     retryingRun?: boolean;
     ecommerceMode?: boolean;
-    inlineQuestion?: ReactNode;
 }) {
     const appearance = useEffectiveCanvasAppearance();
     const reducedMotion = useReducedMotion();
@@ -800,7 +798,7 @@ export function AgentConversation({
 
     return (
         <div className="agent-conversation-frame">
-            <div ref={scrollRef} data-agent-conversation className="agent-conversation min-h-0 flex-1 overflow-y-auto thin-scrollbar" onScroll={(event) => syncScrollPosition(event.currentTarget)}>
+            <div ref={scrollRef} data-agent-conversation className="agent-conversation thin-scrollbar min-h-0 flex-1 overflow-y-auto" onScroll={(event) => syncScrollPosition(event.currentTarget)}>
                 {showWelcome && onDraftPrompt && (onChooseSkill || ecommerceMode) ? (
                     <AgentWelcome
                         appearance={appearance}
@@ -872,9 +870,8 @@ export function AgentConversation({
                             onReject={onReject}
                         />
                     ) : null}
-                    {inlineQuestion}
                     <AnimatePresence initial={false}>
-                        {busy && !approval && !inlineActivity && !inlineQuestion ? (
+                        {busy && !approval && !inlineActivity ? (
                             <motion.div
                                 key="working"
                                 className="agent-working-reveal"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,9 +45,20 @@ func TestViralDirectAnalysisRespectsPauseAndPreservesScript(t *testing.T) {
 			if when == "before-analysis" {
 				pause()
 			}
-			planningCalls := 0
+			planningCalls, reviewCalls := 0, 0
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _, stream, _ := viralChunkRequest(t, r)
+				system, _, stream, _ := viralChunkRequest(t, r)
+				if strings.Contains(system, "独立脚本质检员") {
+					reviewCalls++
+					if !strings.Contains(system, studioContinuityReview) {
+						t.Error("direct review missing continuity")
+					}
+					viralChunkRespond(w, map[string]any{"pass": true, "issues": []any{}}, stream)
+					return
+				}
+				if !strings.Contains(system, studioCausality) || !strings.Contains(system, studioShotContinuity) {
+					t.Error("direct missing action continuity")
+				}
 				planningCalls++
 				if when == "during-planning" {
 					pause()
@@ -78,7 +90,7 @@ func TestViralDirectAnalysisRespectsPauseAndPreservesScript(t *testing.T) {
 				t.Fatal(err)
 			}
 			var analysis VideoReplicationAnalysis
-			if err := json.Unmarshal([]byte(saved.AnalysisJSON), &analysis); err != nil || analysis.Viral == nil || !analysis.Viral.ScriptReady || len(analysis.Viral.Batches) != 1 || planningCalls != 1 {
+			if err := json.Unmarshal([]byte(saved.AnalysisJSON), &analysis); err != nil || analysis.Viral == nil || !analysis.Viral.ScriptReady || len(analysis.Viral.Batches) != 1 || planningCalls != 1 || reviewCalls != 1 {
 				t.Fatalf("script not preserved: %+v calls=%d err=%v", analysis, planningCalls, err)
 			}
 			var projects, orders, tasks int64

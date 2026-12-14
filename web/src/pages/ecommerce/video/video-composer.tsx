@@ -748,8 +748,8 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                     ) : (
                         <strong>
                             <CreditStar />
-                            <RollingCreditAmount value={state.estimate.credits} maximumFractionDigits={3} />
-                            <span>预计积分</span>
+                            <RollingCreditAmount value={state.estimate.credits + (state.publicConfig?.viralRecognizeCredits ?? 0)} maximumFractionDigits={6} />
+                            <span>预计积分（含 Agent 分析 {state.publicConfig?.viralRecognizeCredits ?? 0}）</span>
                         </strong>
                     )}
                     <span>{disabledReason || (state.estimatedVideoTasks ? `预计生成 ${state.estimatedVideoTasks} 次` : "成片时长跟随参考视频")}</span>

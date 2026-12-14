@@ -3,7 +3,7 @@ package app
 import "testing"
 
 func TestViralThinkingOffIsScopedAndRespectsAdminContract(t *testing.T) {
-	input := canvasGenerationInput{Config: providerConfig{Model: "qwen3.8-flash", BaseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1"}, TextOptions: canvasTextOptions{ThinkingLevel: ThinkingLevelOff}, Metadata: map[string]any{"source": "viral-script", "stage": "planning"}}
+	input := canvasGenerationInput{Config: providerConfig{Model: "qwen3.8-flash", BaseURL: qianwenPlanningTestURL}, TextOptions: canvasTextOptions{ThinkingLevel: ThinkingLevelOff}, Metadata: map[string]any{"source": "viral-script", "stage": "planning"}}
 	body := map[string]any{}
 	if !applyQianwenViralThinking(body, input, "chat-completion") || body["enable_thinking"] != false {
 		t.Fatal("script off must reach official upstream")
@@ -30,3 +30,5 @@ func TestViralThinkingOffIsScopedAndRespectsAdminContract(t *testing.T) {
 		}
 	}
 }
+
+const qianwenPlanningTestURL = "https://maas.qianwenaiapi.com/compatible-mode/v1"

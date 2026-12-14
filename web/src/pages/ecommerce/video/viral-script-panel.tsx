@@ -28,9 +28,18 @@ export function useViralMedia(p: ViralPlan): { images: ViralMedia[]; voices: Vir
         const saved = ["product_image", "viral_reference_image"].flatMap((category) => assets.filter((asset) => asset.category === category).sort((a, b) => a.sortOrder - b.sortOrder));
         const source = saved.length ? saved.map((a) => ({ resourceId: a.resourceId, name: a.name })) : p.images.map((i) => ({ resourceId: i.resourceId, name: i.name }));
         const images = source.filter((i) => i.resourceId).map((i, index) => ({ resourceId: i.resourceId, label: `图片${index + 1}`, kind: "image" as const, name: i.name }));
-        const voices = p.voices.filter((v) => v.resourceId && !v.error).map((v, index) => ({ resourceId: v.resourceId, label: `音频${index + 1}`, kind: "audio" as const, name: v.name }));
+        const studioBatch = p.batches.find((batch) => batch.id === p.selected?.batchId)?.inputs;
+        const savedVoices = p.options.studioFlow && studioBatch?.studioStoryId && studioBatch.voiceResourceIds
+            ? studioBatch.voiceResourceIds.flatMap((id) => {
+                const voice = assets.find((asset) => asset.category === "voice_audio" && asset.resourceId === id);
+                return voice ? [voice] : [];
+            })
+            : p.voices.filter((voice) => voice.resourceId && !voice.error);
+        const voices = savedVoices.map((voice, index) => ({
+            resourceId: voice.resourceId, label: `音频${index + 1}`, kind: "audio" as const, name: voice.name,
+        }));
         return { images, voices };
-    }, [p.project?.assets, p.images, p.voices]);
+    }, [p.project?.assets, p.images, p.voices, p.options.studioFlow, p.batches, p.selected?.batchId]);
 }
 
 function viralBatchVoices(voices: ViralMedia[], ids?: string[]) {

@@ -2982,10 +2982,6 @@
     color: var(--user-accent);
     font-size: 11px;
 }
-.commerce-result-canvas {
-    position: absolute;
-    inset: 0;
-}
 .commerce-canvas-results .ecommerce-result-grid {
     width: 100%;
     grid-template-columns: repeat(var(--commerce-columns, 4), 260px);
@@ -3219,16 +3215,6 @@
         height: 670px;
         max-height: 85dvh;
         min-height: 480px;
-    }
-    .commerce-result-canvas {
-        position: relative;
-        order: 2;
-        height: 65dvh;
-        min-height: 380px;
-    }
-    .commerce-result-canvas > [data-canvas-viewport] {
-        position: absolute;
-        inset: 0;
     }
     .commerce-settings-modal .ecommerce-grid {
         display: flex;

@@ -438,12 +438,12 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
             )}
             {output?.quality?.creative && (
                 <details className="ecv-creative-review" open={output.quality.creative.status !== "passed"}>
-                    <summary>{output.quality.creative.status === "passed" ? "创作方向检查完成" : output.quality.creative.status === "deviated" ? "需核对题材与画风" : "创作方向尚未核实"}</summary>
+                    <summary>{output.quality.creative.status === "passed" ? "成片内容检查完成" : output.quality.creative.status === "deviated" ? "成片有待核对的片段" : "成片内容尚未核实"}</summary>
                     <p>{output.quality.creative.detail}</p>
                     {(output.quality.creative.issues || []).map((issue, index) => (
                         <div key={index}>
                             <strong>
-                                {issue.start}–{issue.end} 秒
+                                {issue.start}–{issue.end} 秒 · {issue.dimension === "sound" ? "声音" : issue.dimension === "product" ? "商品" : issue.dimension === "story" ? "剧情" : "画面"}
                             </strong>
                             <p>策划：{issue.expected}</p>
                             <p>成片：{issue.observed}</p>

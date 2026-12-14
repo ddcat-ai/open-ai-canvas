@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "./commerce-rail-icon.css";
 
 const artwork = {
+    hot: <path d="M4 20V10h4v10zm6 0V4h4v16zm6 0v-7h4v7z" />,
     home: (
         <>
             <path opacity=".45" d="m2.7 9.1 8-6a2.2 2.2 0 0 1 2.6 0l8 6a1.2 1.2 0 0 1-1.4 1.9l-7.9-5.9L4.1 11a1.2 1.2 0 0 1-1.4-1.9Z" />

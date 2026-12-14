@@ -194,7 +194,7 @@ export const AGENT_TOOL_METADATA: Record<string, AgentToolMetadataEntry> = {
 /** 画布上"读到清单"的只读工具：无像素，chip 必须是存在式。 */
 const AGENT_CANVAS_READ_TOOLS = new Set(["canvas_get_state", "canvas_list_node_types", "canvas_read_storyboard", "canvas_read_batch_table"]);
 /** 非画布信息的只读工具（模型、任务、技能、偏好）。`skills_load` 是历史事件名，保留兼容。 */
-const AGENT_INFO_READ_TOOLS = new Set(["model_list", "task_get", "skill_search", "skill_market_search", "skill_read_file", "skills_load", "marketing_workflow", "agent_profile_read", "drama_get_context", "canvas_preflight", "memory_search", "mcp_list_tools", "web_search"]);
+const AGENT_INFO_READ_TOOLS = new Set(["model_list", "task_get", "skill_search", "skill_market_search", "skill_read_file", "skills_load", "agent_profile_read", "drama_get_context", "canvas_preflight", "memory_search", "mcp_list_tools", "web_search"]);
 const AGENT_VISION_TOOLS = new Set(["canvas_inspect_image"]);
 const AGENT_CREATE_TOOLS = new Set(["generate_media", "generate_media_batch", "canvas_build_board", "canvas_create_storyboard", "canvas_create_character", "image_annotation_render"]);
 const AGENT_OPERATE_TOOLS = new Set(["canvas_apply_ops", "canvas_arrange_nodes", "canvas_edit_storyboard", "canvas_edit_batch_table", "image_layer_split", "image_text_detect", "media_batch_control"]);
@@ -365,8 +365,6 @@ export function friendlyAgentToolSummary(toolName: string, text: string, detail?
         if (result.writebackReason || result.status === "succeeded") return "生成成功，画布回写未完成";
         return "任务已提交，但生成结果未完成";
     }
-    if (toolName === "marketing_workflow") return "技能准备 · 已载入营销流程与商品核对规则";
-    if (toolName === "marketing_reference_images") return text;
     if (toolName === "skills_load") {
         if (failed) return "Skills 技能加载失败";
         // 新事件：availableCount 是本轮可自动发现的已安装技能数，skillIds 只列用户固定的技能。
