@@ -2,36 +2,12 @@
  * 在 workspace.css、studio.css 之后加载；只追加新类名或提高选择器层级覆盖，不改动原有规则。 */
 
 /* ------------------------------ 画布：框选与对齐排布 ------------------------------ */
-
-.commerce-result-canvas .commerce-canvas-selection-box {
-    border: 1px solid color-mix(in srgb, var(--cm-accent) 72%, transparent);
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--cm-accent) 11%, transparent);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%);
-}
 .commerce-canvas-results .ecommerce-result[data-marquee-hit] {
     outline: 2px solid color-mix(in srgb, var(--cm-accent) 80%, transparent);
     outline-offset: 3px;
 }
 
 /* 排布时图片沿过渡滑到新位置；外框与排布按钮在动画结束后按新位置重新出现。 */
-.commerce-result-canvas[data-arranging] .commerce-canvas-results .ecommerce-result {
-    transition:
-        translate 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-        outline-color 0.35s ease,
-        box-shadow 0.45s ease;
-}
-.commerce-result-canvas[data-arranging] .commerce-canvas-group-outline,
-.commerce-result-canvas[data-arranging] .commerce-arrange-bar,
-.commerce-result-canvas:has([data-node-dragging]) .commerce-arrange-bar,
-.commerce-result-canvas:has(> [data-canvas-viewport-interacting="true"]) .commerce-arrange-bar,
-.commerce-result-canvas:has(> [data-canvas-viewport-interacting="true"]) .commerce-canvas-group-outline {
-    opacity: 0;
-    pointer-events: none;
-}
-.commerce-result-canvas .commerce-canvas-group-outline {
-    transition: opacity 0.14s ease;
-}
 
 .commerce-arrange-bar {
     position: absolute;
@@ -69,18 +45,6 @@
     flex: none;
     box-shadow: none;
     backdrop-filter: none;
-}
-.commerce-result-canvas[data-result-dragging] .commerce-selected-tools,
-.commerce-result-canvas:has(> [data-canvas-viewport-interacting="true"]) .commerce-selected-tools {
-    visibility: hidden;
-    pointer-events: none;
-}
-.commerce-result-canvas[data-result-dragging] .ecommerce-result {
-    transition: none !important;
-}
-.commerce-result-canvas[data-result-dragging] .ecommerce-result,
-.commerce-result-canvas:has(> [data-canvas-viewport-interacting="true"]) .ecommerce-result {
-    box-shadow: none;
 }
 .commerce-arrange-bar > button {
     display: inline-flex;
@@ -251,7 +215,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .commerce-result-canvas[data-arranging] .commerce-canvas-results .ecommerce-result,
     .commerce-arrange-bar,
     .commerce-arrange-bar > button {
         animation: none;

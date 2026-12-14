@@ -22,6 +22,7 @@ import { canvasEditLeases } from "@/services/canvas-edit-leases";
 import { startCanvasSyncPolling } from "@/services/canvas-sync-polling";
 import { subscribeCanvasRealtime } from "@/services/canvas-realtime";
 import { getActiveUserScope } from "@/lib/user-scope";
+import { readShopCanvasProjects, saveShopCanvasProjects } from "@/pages/shop/shop-canvas-projects";
 import { waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
@@ -446,11 +447,14 @@ export function useCanvasProjectLifecycle({
         [projectId, projectLoaded, updateProject, viewportRef],
     );
 
+    const shopScope = libraryPath === "/shop/canvas" && userId ? getActiveUserScope() : undefined;
     const createAndOpenProject = useCallback(() => {
         trackSiteTrafficAction("new_canvas");
-        const id = useCanvasStore.getState().createDraftProject(translate("canvasPage.lifecycle.defaultCanvasName", { index: useCanvasStore.getState().projects.length + 1 }));
+        const name = translate("canvasPage.lifecycle.defaultCanvasName", { index: useCanvasStore.getState().projects.length + 1 });
+        const id = useCanvasStore.getState().createDraftProject(name);
+        if (shopScope) saveShopCanvasProjects(shopScope, [{ id, name, updatedAt: new Date().toISOString() }, ...readShopCanvasProjects(shopScope)]);
         navigate(`${libraryPath}/${encodeURIComponent(id)}`, { state: canvasDraftNavigationState(id) });
-    }, [libraryPath, navigate]);
+    }, [libraryPath, navigate, shopScope]);
 
     const deleteCurrentProject = useCallback(async () => {
         const drawingIds = nodesRef.current.flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
@@ -464,8 +468,9 @@ export function useCanvasProjectLifecycle({
             void Promise.all(drawingIds.map((drawingId) => removeCanvasDrawing(projectId, drawingId))).catch(() => message.warning(translate("canvasPage.lifecycle.drawingCacheCleanupFailed")));
         }
         cleanupAssetImages();
+        if (shopScope) saveShopCanvasProjects(shopScope, readShopCanvasProjects(shopScope).filter((item) => item.id !== projectId));
         navigate(libraryPath);
-    }, [cleanupAssetImages, libraryPath, message, navigate, nodesRef, projectId]);
+    }, [cleanupAssetImages, libraryPath, message, navigate, nodesRef, projectId, shopScope]);
 
     const renameCurrentProject = useCallback(
         (title: string) => {

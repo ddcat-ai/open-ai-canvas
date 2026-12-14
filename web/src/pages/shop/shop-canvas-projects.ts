@@ -1,7 +1,7 @@
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { shopCanvasGeneratedCoverCandidates } from "./shop-canvas-project-cover";
 
-export type ShopCanvasProject = { id: string; name: string; updatedAt: string; coverKey?: string };
+export type ShopCanvasProject = { id: string; name: string; updatedAt: string; unified?: boolean; coverKey?: string };
 
 export const SHOP_CANVAS_SNAPSHOT_SAVED = "shop-canvas-snapshot-saved";
 
@@ -10,7 +10,8 @@ export function shopCanvasProjectLayerKey(userId: string, projectId: string) {
 }
 
 export function shopCanvasCoverCandidates(value: unknown) {
-    return shopCanvasGeneratedCoverCandidates(value).map((cover) => cover.resourceId);
+    const generated = Array.isArray(value) ? value.filter((layer) => layer?.type !== "image" || layer.generationKey) : [];
+    return shopCanvasGeneratedCoverCandidates(generated).map((cover) => cover.resourceId);
 }
 
 export async function readShopCanvasCoverCandidates(scope: string, storageKey: string) {

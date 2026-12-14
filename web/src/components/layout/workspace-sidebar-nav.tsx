@@ -6,6 +6,7 @@ import {
     Clock3,
     Gift,
     FileImage,
+    Flame,
     FolderOpen,
     GalleryHorizontalEnd,
     House,
@@ -94,6 +95,7 @@ const shopNavigation: { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] 
                 { id: "video", title: "视频复刻", icon: Video, to: "/shop/video" },
                 { id: "clip", title: "智能剪辑", icon: Scissors, to: "/shop/clip" },
                 { id: "script", title: "剧本创作", icon: NotebookPen, to: "/shop/script" },
+                { id: "hot", title: "爆款视频", icon: Flame, to: "/shop/hot" },
                 { id: "batch", title: "批量处理", icon: Package, to: "/shop/batch" },
                 { id: "covers", title: "封面管理", icon: GalleryHorizontalEnd, to: "/shop/covers" },
                 { id: "works", title: "我的作品", icon: FolderOpen, to: "/shop/works" },
@@ -425,14 +427,17 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
               footer: [],
           }
         : shopWorkspace
-          ? { ...shopNavigation, groups: shopNavigation.groups.map((group) => ({
-                ...group,
-                items: group.items.filter((item) => {
-                    if (item.id === "covers") return user?.role === "admin";
-                    if (item.id === "video" || item.id === "script") return features.ecommerceVideoEnabled && features.videoWorkbenchEnabled;
-                    return true;
-                }),
-            })) }
+          ? {
+                ...shopNavigation,
+                groups: shopNavigation.groups.map((group) => ({
+                    ...group,
+                    items: group.items.filter((item) => {
+                        if (item.id === "covers") return user?.role === "admin";
+                        if (item.id === "video" || item.id === "script") return features.ecommerceVideoEnabled && features.videoWorkbenchEnabled;
+                        return true;
+                    }),
+                })),
+            }
           : personalNav;
     const section = pathname.slice(base.length).split("/")[1];
     const activeId = shopWorkspace

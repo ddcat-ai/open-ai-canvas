@@ -1,5 +1,6 @@
 import { workspaceTeamId } from "@/lib/workspace-routes";
 import { CloudCanvasWorkspaceContext, useCloudCanvasRoute } from "@/components/canvas/cloud-canvas-workspace";
+import { getCanvasNodesBounds, viewportForBounds } from "@/lib/canvas/canvas-viewport";
 import { useCanvasTransferAccess } from "@/hooks/use-canvas-transfer-access";
 import { CanvasWorkspacePanel } from "@/components/canvas/canvas-workspace-panel";
 import { CanvasGestureRenderWindow } from "./canvas-gesture-render-window";
@@ -719,8 +720,24 @@ function CanvasViewportPage() {
         const el = containerRef.current;
         if (!el) return;
 
+        let previousWidth = 0;
         const updateSize = () => {
             const rect = el.getBoundingClientRect();
+            const enteredNarrowView = rect.width > 0 && rect.width < 768 && (!previousWidth || previousWidth >= 768);
+            previousWidth = rect.width;
+            if (isCommerce && enteredNarrowView && rect.height > 0) {
+                const current = viewportRef.current;
+                const visible = nodesRef.current.some(({ position, width, height }) => {
+                    const x = (position.x + width / 2) * current.k + current.x;
+                    const y = (position.y + height / 2) * current.k + current.y;
+                    return x > 0 && x < rect.width && y > 0 && y < rect.height;
+                });
+                const bounds = !visible && getCanvasNodesBounds(nodesRef.current);
+                if (bounds) {
+                    viewportRef.current = viewportForBounds(bounds, rect, { padding: 36, maxScale: 1 });
+                    setViewport(viewportRef.current);
+                }
+            }
             setSize((current) => (current.width === rect.width && current.height === rect.height ? current : { width: rect.width, height: rect.height }));
             if (!didInitialCenterRef.current) {
                 didInitialCenterRef.current = true;
@@ -737,7 +754,7 @@ function CanvasViewportPage() {
         const resizeObserver = new ResizeObserver(updateSize);
         resizeObserver.observe(el);
         return () => resizeObserver.disconnect();
-    }, [projectLoaded]);
+    }, [projectLoaded, isCommerce, nodesRef, viewportRef]);
 
     const {
         fitCanvasContent,
@@ -2872,7 +2889,7 @@ function CanvasViewportPage() {
         nodeCount: nodes.length,
         shortDramaEnabled: shortDramaEnabled && !isCommerce,
         isProjectLinked: Boolean(currentProject?.projectId),
-        starterMode: currentProject?.starterMode,
+        starterMode: isCommerce ? "freeform" : currentProject?.starterMode,
     });
     // 短剧精修画布：左侧换成短剧侧栏，不再显示通用工作区轨道（主页/节点/素材库/任务/历史），底部工具条收紧。
     // 关联的不是短剧（404）时 loadFailed 为真，回到普通画布。

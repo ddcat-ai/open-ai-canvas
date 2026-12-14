@@ -161,6 +161,11 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 	if batchInputs == nil {
 		return nil, BadAuthRequest("脚本缺少创作记录，请重新生成脚本")
 	}
+	if viralStudioFlow(draftParams) && (!viralStudioStoryMatches(analysis.Viral.StudioStory, draftParams) ||
+		batchInputs.StudioStoryID != draftParams.Viral.StudioStoryID ||
+		!slices.Equal(batchInputs.StudioAssets, viralStudioAssetReferences(draftParams.Viral.StudioAssets))) {
+		return nil, BadAuthRequest("剧情或素材已更新，请重新写分镜")
+	}
 	if batchInputs.Format != draftParams.Viral.Format {
 		return nil, BadAuthRequest("创作类型已变化，请按当前类型重新生成脚本")
 	}
@@ -202,6 +207,14 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 		longest = max(longest, segment.Seconds)
 	}
 	target, _ := analysis.Viral.Batches[b].scriptTimeline(script)
+	limit := viralPlanMaxSeconds(setting)
+	fixed := analysis.Viral.Batches[b].fixedStudio()
+	if fixed {
+		if err := fitStudioTimeline(&script, target, batchInputs.SegmentSeconds); err != nil {
+			return nil, BadAuthRequest(err.Error())
+		}
+		limit = target
+	}
 	if target < 4 || target > viralPlanMaxSeconds(setting) || (!input.AutoFit && total < target) {
 		return nil, BadAuthRequest("视频片段需覆盖脚本时长，且目标时长在后台开放范围内")
 	}
@@ -282,7 +295,7 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 	params.ShotSeconds = allowed
 	params.MaxReferenceTotal = videoModelReferenceTotalLimit(provider.InterfaceType, providerChannelModelKey(provider))
 	var fittedSegments []ViralGenerateSegment
-	script, fittedSegments, err = viralAutoFitScript(script, batchInputs, allowed, viralPlanMaxSeconds(setting))
+	script, fittedSegments, err = viralAutoFitScript(script, batchInputs, allowed, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -308,8 +321,11 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 		if needsSpeech {
 			params.GenerateAudio = true
 		}
-		if params.GenerateAudio && !profile.GenerateAudio.Supported {
+		if params.GenerateAudio && !profile.GenerateAudio.Supported && !profile.GenerateAudio.Default {
 			return nil, BadAuthRequest("这条剧本包含对白，当前模型不支持生成声音；请选支持声音的模型，台词已完整保留")
+		}
+		if !profile.GenerateAudio.Supported {
+			params.GenerateAudio = profile.GenerateAudio.Default
 		}
 		if len(images) < profile.References.MinImages {
 			return nil, BadAuthRequest(fmt.Sprintf("所选模型至少需要 %d 张参考图，请切换模型", profile.References.MinImages))
@@ -365,7 +381,7 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 		script = viralRemapScriptImages(script, imageMapping)
 		batchInputs = viralRemapExecutionInputs(batchInputs, imageMapping)
 		// Rebuild the generated body using the same grouped image numbering.
-		script, fittedSegments, err = viralAutoFitScript(script, batchInputs, allowed, viralPlanMaxSeconds(setting))
+		script, fittedSegments, err = viralAutoFitScript(script, batchInputs, allowed, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -390,7 +406,7 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 	styleBinding += viralDramaIdentityBindings(batchInputs, analysis.Viral.Materials, images)
 	// Assume a tail whenever a second segment could be added by prompt fitting.
 	possibleTail := viralTailFrameFits(2, len(images), params.MaxReferenceImages, len(selectedVoices)+len(referenceVideos), params.MaxReferenceTotal)
-	script, fittedSegments, err = viralFitExecutionPrompts(script, batchInputs, fittedSegments, params, profile, provider.InterfaceType, allowed, viralPlanMaxSeconds(setting), bindings, styleBinding, possibleTail, len(images)+1)
+	script, fittedSegments, err = viralFitExecutionPrompts(script, batchInputs, fittedSegments, params, profile, provider.InterfaceType, allowed, limit, bindings, styleBinding, possibleTail, len(images)+1)
 	if err != nil {
 		return nil, err
 	}
@@ -403,6 +419,9 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 		for i := range input.Segments {
 			input.Segments[i].Start, input.Segments[i].End = fittedSegments[i].Start, fittedSegments[i].End
 		}
+	}
+	if fixed && (script.ExtendedSeconds != target || !viralTimelineMatches(script.Shots, target) || len(input.Segments) == 0 || input.Segments[len(input.Segments)-1].End != target) {
+		return nil, BadAuthRequest(fmt.Sprintf("当前分段无法保持所选 %d 秒，请精简分镜或切换模型", target))
 	}
 	target = script.ExtendedSeconds
 	params.TargetSeconds, params.ViralReviewPlan.Script = target, script
@@ -841,6 +860,51 @@ func (s *Service) viralSubmitMaterial(project *model.VideoReplicationProject) (*
 	return material, nil
 }
 
+// viralPruneSegmentReferences drops image references that are never cited in a
+// segment's prompt (for example, omitting @图片1 product in a delayed-reveal
+// opening segment so the video model cannot hallucinate the product early) and
+// remaps the remaining @图片N indices in a single collision-free pass.
+func viralPruneSegmentReferences(prompt string, references []map[string]string) (string, []map[string]string) {
+	if len(references) <= 1 {
+		return prompt, references
+	}
+	used := map[int]bool{}
+	for _, match := range viralImageMention.FindAllStringSubmatch(prompt, -1) {
+		index, err := strconv.Atoi(match[1])
+		if err == nil && index >= 1 && index <= len(references) {
+			used[index] = true
+		}
+	}
+	if len(used) == 0 || len(used) == len(references) {
+		return prompt, references
+	}
+	kept := make([]map[string]string, 0, len(used))
+	remap := make(map[int]int, len(used))
+	for i, ref := range references {
+		oldIndex := i + 1
+		if !used[oldIndex] {
+			continue
+		}
+		kept = append(kept, ref)
+		remap[oldIndex] = len(kept)
+	}
+	remapped := viralImageMention.ReplaceAllStringFunc(prompt, func(token string) string {
+		match := viralImageMention.FindStringSubmatch(token)
+		if len(match) != 2 {
+			return token
+		}
+		oldIndex, err := strconv.Atoi(match[1])
+		if err != nil {
+			return token
+		}
+		if newIndex, ok := remap[oldIndex]; ok {
+			return fmt.Sprintf("@图片%d", newIndex)
+		}
+		return token
+	})
+	return remapped, kept
+}
+
 // submitViralTarget 提交一段；返回是否新建了任务，以及给用户看的失败说明。
 func (s *Service) submitViralTarget(project *model.VideoReplicationProject, plan *VideoReplicationPlan, material *viralMaterial, t viralTarget, key, traceID string) (bool, string, error) {
 	userID, projectID, params := project.UserID, project.ID, material.params
@@ -848,8 +912,8 @@ func (s *Service) submitViralTarget(project *model.VideoReplicationProject, plan
 	if t.index >= 0 {
 		label = fmt.Sprintf("片段 %d", t.index+1)
 	}
-	references := material.references
-	prompt, tailFrame, tailRun := t.prompt, "", ""
+	prompt, references := viralPruneSegmentReferences(t.prompt, material.references)
+	tailFrame, tailRun := "", ""
 	prepareFailure := ""
 	explicitFirstFrame := false
 	if t.tail != nil {

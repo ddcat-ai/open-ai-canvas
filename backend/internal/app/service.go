@@ -30,6 +30,7 @@ import (
 )
 
 type Service struct {
+	douyin                    douyinState
 	videoLinkParserOnce       sync.Once
 	videoLinkParserSvc        *videoparser.Service
 	repo                      *repository.Repository
@@ -136,6 +137,7 @@ const taskWorkerConcurrency = 3
 const taskLogPayloadLimit = 4000
 
 type CreateTaskRequest struct {
+	studioAssetApproval   bool
 	ClientSubmissionID    string `json:"clientSubmissionId,omitempty"`
 	submissionFingerprint string
 	creationPrepare       *creationTaskPreparation

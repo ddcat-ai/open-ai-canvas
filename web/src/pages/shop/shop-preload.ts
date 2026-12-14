@@ -3,12 +3,13 @@ import { preloadableLazy, type PreloadableComponent } from "@/lib/preloadable-la
 /** 电商模式各页面的代码入口。单独成一个小模块：侧栏悬停预下载时只引入这里，不把页面本身打进外壳。 */
 export const SHOP_PAGE_LOADERS = {
     home: () => import("./shop-home"),
-    canvas: () => import("./shop-canvas"),
+    canvas: () => import("./shop-canvas-home"),
     image: () => import("./shop-image"),
     detail: () => import("./shop-detail"),
     video: () => import("./shop-video"),
     clip: () => import("./shop-clip"),
     script: () => import("./shop-script"),
+    hot: () => import("./shop-hot"),
     batch: () => import("./shop-batch"),
     works: () => import("./shop-works"),
     covers: () => import("./shop-covers-studio"),

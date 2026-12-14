@@ -93,6 +93,78 @@ func TestViralFitDenseSingleShotPreservesDescriptionAndFacts(t *testing.T) {
 	}
 }
 
+func TestViralFittedPromptGuardsDelayedProductEntrance(t *testing.T) {
+	delayedToSeg2 := ViralScript{
+		Overview:       []string{"复古武侠雨夜棚景"},
+		ProductClarity: &ViralProductClarity{Identity: "镜头3亮相@图片1浅蓝耳机", Usage: "镜头3戴上耳机按侧键", Proof: "镜头4破阵"},
+		Director: &ViralDirectorPlan{
+			Tone:            "悬疑张力",
+			Pacing:          "前15秒铺垫冲突，16秒亮出耳机",
+			PropPolicy:      "严格按@图片1浅蓝耳机外形执行",
+			OpeningStyle:    "纯冲突开场",
+			HookFirstFrame:  "雨夜鼓阵围攻@图片2女侠",
+			HookBy3s:        "鼓声震碎灯影，女侠孤立无援",
+			HookProductLink: "第16秒亮出@图片1破局",
+			HookPayoff:      "耳机破阵收尾",
+			EditStyle:       "急推快切",
+		},
+		Shots: []ViralScriptShot{
+			{Start: 0, End: 8, Visual: "全景演武棚 @图片5，鼓手围攻 @图片2 女侠", Camera: "俯拍", Performance: "眉头紧锁"},
+			{Start: 8, End: 15, Visual: "近景 @图片2 被锣声逼退", Camera: "急推", Performance: "剑尖颤抖"},
+			{Start: 15, End: 30, Visual: "特写 @图片2 从袖中亮出 @图片1 浅蓝耳机戴上", Camera: "特写", Performance: "眼神骤定"},
+		},
+	}
+	seg1 := viralFittedScriptPrompt(delayedToSeg2, &ViralScriptInputs{StudioStoryID: "story-1"}, 0, 15)
+	if strings.Contains(seg1, "@图片1") || strings.Contains(seg1, "商品事实：") || strings.Contains(seg1, "商品关联：") {
+		t.Fatalf("segment 1 leaked delayed product into prompt: %s", seg1)
+	}
+	if !strings.Contains(seg1, "本段暂不出场商品") {
+		t.Fatalf("segment 1 missing explicit no-product guard: %s", seg1)
+	}
+	if extra := viralMissingDirection(delayedToSeg2, seg1, 0, 15); strings.Contains(extra, "道具依据") || strings.Contains(extra, "@图片1") {
+		t.Fatalf("viralMissingDirection re-injected product prop into no-product segment: %s", extra)
+	}
+	seg2 := viralFittedScriptPrompt(delayedToSeg2, &ViralScriptInputs{StudioStoryID: "story-1"}, 15, 30)
+	if !strings.Contains(seg2, "商品事实：") || !strings.Contains(seg2, "道具：严格按@图片1浅蓝耳机外形执行") || strings.Contains(seg2, "本段暂不出场商品") {
+		t.Fatalf("segment 2 lost product guidance when product actually enters: %s", seg2)
+	}
+
+	delayedWithinSeg1 := delayedToSeg2
+	delayedWithinSeg1.Shots = []ViralScriptShot{
+		{Start: 0, End: 8, Visual: "全景演武棚 @图片5，鼓手围攻 @图片2 女侠", Camera: "俯拍", Performance: "眉头紧锁"},
+		{Start: 8, End: 15, Visual: "特写 @图片2 亮出 @图片1 浅蓝耳机戴上", Camera: "特写", Performance: "眼神骤定"},
+	}
+	midSeg1 := viralFittedScriptPrompt(delayedWithinSeg1, &ViralScriptInputs{StudioStoryID: "story-1"}, 0, 15)
+	if !strings.Contains(midSeg1, "商品出场时序：前段未标注 @图片1 的镜头严禁提前出现或手持商品") || strings.Contains(midSeg1, "商品关联：") {
+		t.Fatalf("mid-segment delayed product missing timing guard: %s", midSeg1)
+	}
+}
+
+func TestViralPruneSegmentReferencesDropsUnusedProductAndRemaps(t *testing.T) {
+	refs := []map[string]string{
+		{"resourceId": "prod-1", "role": "reference"},
+		{"resourceId": "hero-2", "role": "reference"},
+		{"resourceId": "foe-3", "role": "reference"},
+		{"resourceId": "mentor-4", "role": "reference"},
+		{"resourceId": "scene-5", "role": "reference"},
+	}
+	prompt := "0-8秒：全景 @图片5，@图片2 与 @图片3 对峙。\n8-15秒：近景 @图片2 回头望向 @图片5。"
+	remapped, kept := viralPruneSegmentReferences(prompt, refs)
+	if len(kept) != 3 || kept[0]["resourceId"] != "hero-2" || kept[1]["resourceId"] != "foe-3" || kept[2]["resourceId"] != "scene-5" {
+		t.Fatalf("unexpected pruned references: %+v", kept)
+	}
+	wantPrompt := "0-8秒：全景 @图片3，@图片1 与 @图片2 对峙。\n8-15秒：近景 @图片1 回头望向 @图片3。"
+	if remapped != wantPrompt {
+		t.Fatalf("unexpected remapped prompt:\ngot:  %s\nwant: %s", remapped, wantPrompt)
+	}
+
+	// Legacy prompt without @图片N keeps all references intact.
+	legacy, keptLegacy := viralPruneSegmentReferences("纯文字画面描述，无引用编号", refs)
+	if legacy != "纯文字画面描述，无引用编号" || len(keptLegacy) != len(refs) {
+		t.Fatalf("legacy prompt was altered: %q len=%d", legacy, len(keptLegacy))
+	}
+}
+
 func TestViralPrepareIsReadOnlyAndSubmissionUsesPreparedPlan(t *testing.T) {
 	s, db, params, images := newViralBillingFixture(t, "fixed_request", []int{15})
 	item, err := s.repo.ChannelModelByKey(params.ChannelID, params.Model)

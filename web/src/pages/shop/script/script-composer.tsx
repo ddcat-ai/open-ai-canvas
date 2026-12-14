@@ -1,5 +1,5 @@
 import { useNativeDropState } from "@/hooks/use-native-drop-state";
-import { App, Input, Popover } from "antd";
+import { App, Input, Popover, Switch } from "antd";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowUp, AtSign, ImagePlus, LoaderCircle, Mic, Scissors, UserRound, Video, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
@@ -19,6 +19,7 @@ import { TrimVideoModal } from "@/pages/ecommerce/video/video-editors";
 import { referencePick } from "@/pages/ecommerce/video/reference-link-dialog";
 import { resourceFileUrl } from "@/services/api/resources";
 import { modelDisplayName } from "@/stores/use-config-store";
+import type { StudioCatalog } from "@/services/api/studio-catalog";
 import "@/pages/ecommerce/composer.css";
 import "@/pages/ecommerce/output-gallery.css";
 import "@/pages/ecommerce/video/ecommerce-video.css";
@@ -30,6 +31,7 @@ import { ShopMediaLibrary } from "../shop-media-library";
 import { ShopReferencePreview } from "../shop-reference-preview";
 import { useMaterialPaste } from "../use-material-paste";
 import { ScriptModelLibrary } from "./script-model-library";
+import { applyStudioChoicePrompt, StudioChoiceControls, StudioSelectedTemplate } from "./script-studio-catalog";
 import { SCRIPT_MODEL_LIMIT } from "./script-model-catalog";
 import { DRAMA_COMMERCE_FORMAT, DRAMA_STYLES, dramaStyle } from "./drama-styles";
 import "./drama-commerce.css";
@@ -40,7 +42,7 @@ import "./script.css";
  * 剧本创作输入框：场景使用商品图 / 模特图 / 音频参考，视频创作保留图片 / 视频 / 参考音频。
  * 剧本创作页和电商首页「视频」共用组件，草稿与任务按账号和入口分别保存。
  */
-export function ScriptComposer({ state, p, format, textareaRef }: { state: EcommerceVideoState; p: ViralPlan; format: ScriptFormat; textareaRef?: RefObject<HTMLTextAreaElement | null> }) {
+export function ScriptComposer({ state, p, format, textareaRef, studioCatalog }: { state: EcommerceVideoState; p: ViralPlan; format: ScriptFormat; textareaRef?: RefObject<HTMLTextAreaElement | null>; studioCatalog?: StudioCatalog }) {
     const { message } = App.useApp();
     const reduced = useReducedMotion();
     const productNameID = useId();
@@ -65,6 +67,7 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
     }, [p.materialReset]);
 
     const freeCreation = format.id === "free";
+    const guidedStudio = state.workspace === "script" && freeCreation;
     const dramaCommerce = format.id === DRAMA_COMMERCE_FORMAT;
     const selectedDramaStyle = dramaStyle(p.options.dramaStyle);
     const productLabel = freeCreation ? "图片" : "商品图";
@@ -189,10 +192,11 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
         }
         setBrainView(1);
         setBrainOpen(true);
-        await p.run("recognize", { mode: "studio", format: format.id === "free" ? "" : format.id, scene: format.scene });
+        await p.run("recognize", { mode: "studio", format: format.id === "free" ? "" : format.id, scene: format.scene, ...(guidedStudio ? { studioFlow: true, subtitles: false } : {}) });
     };
     const openBrain = () => {
-        setBrainView(p.scriptRunning || (p.scripts.length && p.fresh && !p.recognizing) ? 2 : 1);
+        const hasScript = p.scriptRunning || (p.scripts.length > 0 && p.fresh && !p.recognizing && (!guidedStudio || (p.storyReady && !p.scriptModelIssue)));
+        setBrainView(guidedStudio ? (p.storyRunning ? 2 : hasScript ? 4 : p.storyReady ? 3 : 1) : hasScript ? 2 : 1);
         setBrainOpen(true);
     };
     const generate = () => {
@@ -364,6 +368,20 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
                         </motion.div>
                     ) : null}
                 </AnimatePresence>
+                {guidedStudio ? (
+                    <StudioSelectedTemplate
+                        catalog={studioCatalog}
+                        templateId={p.options.studioChoices?.template}
+                        disabled={p.running}
+                        onRemove={() => {
+                            const previous = p.options.studioChoices;
+                            const nextChoices = { ...previous, template: undefined };
+                            const supplement = applyStudioChoicePrompt(p.options.supplement, previous, nextChoices, studioCatalog, "template");
+                            p.patch({ studioChoices: nextChoices, supplement });
+                            requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
+                        }}
+                    />
+                ) : null}
                 <ReferencePromptTextarea
                     ref={textarea}
                     actionsRef={promptActions}
@@ -405,6 +423,14 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
                         session={Boolean(brainSession)}
                         label={<BrainButtonLabel p={p} />}
                         fee={recognizeFee}
+                        research={
+                            guidedStudio && state.publicConfig?.viralWebSearchReady ? (
+                                <label className="flex items-center justify-between gap-3 py-2 text-xs">
+                                    识别时联网研究近期趋势
+                                    <Switch size="small" checked={!!p.options.webSearch} onChange={(webSearch) => p.patch({ webSearch })} />
+                                </label>
+                            ) : null
+                        }
                         modelLabel={modelDisplayName(state.config, state.selectedModel)}
                         images={productImages.filter((image) => image.resourceId).map((image) => image.previewUrl || resourceFileUrl(image.resourceId))}
                         running={p.running}
@@ -454,13 +480,29 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
                             <ScriptSpecButton state={state} p={p} />
                         </>
                     ) : null}
+                    {guidedStudio && (
+                        <StudioChoiceControls
+                            catalog={studioCatalog}
+                            choices={p.options.studioChoices || {}}
+                            disabled={p.running}
+                            onChange={(studioChoices, changed) => {
+                                if (changed === "creative" || changed === "skill") {
+                                    const supplement = applyStudioChoicePrompt(p.options.supplement, p.options.studioChoices, studioChoices, studioCatalog, changed);
+                                    p.patch({ studioChoices, supplement });
+                                    requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
+                                } else {
+                                    p.patch({ studioChoices });
+                                }
+                            }}
+                        />
+                    )}
                     <span className="ss-bar-gap" />
                     {hasMaterials ? (
                         <button type="button" className="ss-clear" onClick={clearMaterials} disabled={p.running}>
                             <X className="size-3.5" /> 清空素材
                         </button>
                     ) : null}
-                    {quote.enabled ? (
+                    {!guidedStudio && quote.enabled ? (
                         <Tooltip
                             title={`视频按所选模型计费，调用 ${quotedSegments.length} 次、共生成 ${quotedSegments.reduce((sum, segment) => sum + segment.seconds, 0)} 秒。${directFee ? `另含素材识别与脚本费用 ${creditsLabel(directFee)} 积分。` : "复用当前脚本，无需再次支付识别与脚本费用。"}`}
                         >
@@ -470,10 +512,12 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
                             </span>
                         </Tooltip>
                     ) : null}
-                    <motion.button type="button" className="ss-generate" onClick={generate} disabled={p.running} whileTap={reduced ? undefined : { scale: 0.94 }}>
-                        {p.running ? <LoaderCircle className="size-4 animate-spin" /> : null}
-                        生成 <ArrowUp className="size-4" />
-                    </motion.button>
+                    {!guidedStudio && (
+                        <motion.button type="button" className="ss-generate" onClick={generate} disabled={p.running} whileTap={reduced ? undefined : { scale: 0.94 }}>
+                            {p.running ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                            生成 <ArrowUp className="size-4" />
+                        </motion.button>
+                    )}
                 </div>
             </div>
             {modelLib && !freeCreation ? (
@@ -557,6 +601,7 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
                 view={brainView}
                 setView={setBrainView}
                 onGenerate={() => setPreview(true)}
+                studioCatalog={studioCatalog}
             />
             <ViralPreviewModal
                 state={state}
@@ -576,6 +621,7 @@ export function ScriptComposer({ state, p, format, textareaRef }: { state: Ecomm
 
 /** 灵犀中枢入口：悬停说明，点击先弹出「用这些素材开始识别？」确认卡；已有进行中的策划时直接回到弹窗。 */
 function BrainButton({
+    research,
     ready,
     session,
     label,
@@ -588,6 +634,7 @@ function BrainButton({
 }: {
     ready: boolean;
     session: boolean;
+    research: ReactNode;
     label: ReactNode;
     fee: number;
     modelLabel: string;
@@ -636,6 +683,7 @@ function BrainButton({
                     <div className="ss-brain-confirm ms-scope" role="dialog" aria-labelledby={titleId}>
                         <strong id={titleId}>以 {modelLabel} 开始分析？</strong>
                         <p>灵犀将依据所选模型的生成能力规划分镜。同系列模型可以随时切换并重新报价；更换模型类型后需要重新分析。</p>
+                        {research}
                         <div className="ss-brain-confirm-images">
                             {images.slice(0, 6).map((src, index) => (
                                 <img key={`${index}-${src}`} src={src} alt="" />

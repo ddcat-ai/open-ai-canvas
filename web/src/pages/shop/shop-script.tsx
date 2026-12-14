@@ -19,6 +19,7 @@ import { ScriptProgress } from "./script/script-progress";
 import { ResizablePanes } from "./resizable-panes";
 import { SCRIPT_FORMAT_GROUPS, SCRIPT_FORMATS, scriptFormat, type ScriptFormat, type ScriptFormatId } from "./script-formats";
 import { ScriptComposer } from "./script/script-composer";
+import { applyStudioChoicePrompt, StudioTemplateGallery, useStudioCatalog } from "./script/script-studio-catalog";
 import { DRAMA_COMMERCE_FORMAT, dramaExamples, dramaStyle } from "./script/drama-styles";
 import { SCRIPT_FORMAT_COVERS } from "./shop-covers";
 import "./script/script.css";
@@ -66,6 +67,7 @@ function ShopScriptWorkspace({ state }: { state: EcommerceVideoState }) {
     const [switching, setSwitching] = useState(false);
     const drafts = useScriptDrafts(state.refreshProjects);
     const format = scriptFormat(p.options.format ?? formatId);
+    const studioCatalog = useStudioCatalog(format.id === "free");
     const isDramaCommerce = format.id === DRAMA_COMMERCE_FORMAT;
     const selectedDramaStyle = dramaStyle(p.options.dramaStyle);
     const examples = isDramaCommerce ? dramaExamples(p.options.dramaStyle) : format.examples.map((text) => ({ text, style: "" }));
@@ -214,7 +216,7 @@ function ShopScriptWorkspace({ state }: { state: EcommerceVideoState }) {
                             </div>
                         </header>
 
-                        <div className="ss-center-body" data-session={directRunning || directSubmitted || Boolean(directError) || undefined}>
+                        <div className="ss-center-body" data-studio={format.id === "free" || undefined} data-session={directRunning || directSubmitted || Boolean(directError) || undefined}>
                             {directRunning ? (
                                 <ScriptProgress key={activeDraft || composerKey} p={p} />
                             ) : directError ? (
@@ -229,6 +231,17 @@ function ShopScriptWorkspace({ state }: { state: EcommerceVideoState }) {
                                     </div>
                                     <small className="ss-run-note">在视频作品查看生成进度，脚本可从灵犀中枢打开。</small>
                                 </div>
+                            ) : format.id === "free" ? (
+                                <StudioTemplateGallery catalog={studioCatalog.data?.catalog} loading={studioCatalog.isPending} failed={studioCatalog.isError}
+                                    onRetry={() => void studioCatalog.refetch()} selected={p.options.studioChoices?.template}
+                                    onSelect={(template) => {
+                                        if (p.running) return;
+                                        const previous = p.options.studioChoices;
+                                        const nextChoices = { ...previous, template: previous?.template === template ? undefined : template };
+                                        const supplement = applyStudioChoicePrompt(p.options.supplement, previous, nextChoices, studioCatalog.data?.catalog, "template");
+                                        p.patch({ studioChoices: nextChoices, supplement });
+                                        requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
+                                    }} />
                             ) : (
                                 <AnimatePresence mode="wait">
                                     <motion.div key={exampleKey} className="ss-empty" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : 0.15 }}>
@@ -284,7 +297,7 @@ function ShopScriptWorkspace({ state }: { state: EcommerceVideoState }) {
                             )}
                         </div>
 
-                        <ScriptComposer key={composerKey} state={state} p={p} format={format} textareaRef={textarea} />
+                        <ScriptComposer key={composerKey} state={state} p={p} format={format} textareaRef={textarea} studioCatalog={studioCatalog.data?.catalog} />
                     </main>
                 }
                 right={

@@ -1,4 +1,4 @@
-import type { CanvasLayer } from "@/pages/ecommerce/result-canvas";
+import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
 import type { ShopWorkflowCategory } from "@/pages/shop/shop-canvas-workflows";
 import { compactApiParams, http } from "./request";
 

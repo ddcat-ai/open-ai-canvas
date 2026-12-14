@@ -1,0 +1,258 @@
+.drama-filter {
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: var(--fs-tiny);
+    color: var(--drama-muted);
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+.drama-filter:hover {
+    background: var(--surface-hover);
+}
+.drama-filter[aria-pressed="true"] {
+    color: var(--foreground);
+    background: var(--surface);
+    border-color: var(--drama-line-strong);
+}
+.drama-filter b {
+    margin-left: 4px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--drama-faint);
+}
+.drama-filter.is-alert b {
+    color: var(--drama-err);
+}
+
+.drama-tabs {
+    display: inline-flex;
+    padding: 4px;
+    gap: 2px;
+    border-radius: var(--radius-lg);
+    background: var(--drama-sunken);
+    border: 1px solid var(--drama-line);
+}
+.drama-tab {
+    height: 30px;
+    padding: 0 16px;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-label);
+    color: var(--drama-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.drama-tab:hover {
+    color: var(--foreground);
+}
+.drama-tab:is([aria-selected="true"], [aria-checked="true"]) {
+    background: var(--surface);
+    color: var(--foreground);
+    box-shadow: var(--shadow-xs);
+}
+.drama-tab-count {
+    font-size: var(--fs-micro);
+    font-weight: 500;
+    color: var(--drama-faint);
+    font-variant-numeric: tabular-nums;
+}
+.drama-tabs.is-block {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+}
+.drama-tabs.is-block .drama-tab {
+    justify-content: center;
+    height: 34px;
+    font-variant-numeric: tabular-nums;
+}
+
+.drama-cast-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    gap: 14px;
+}
+.drama-cast-grid.is-square {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+.drama-cast-grid.is-wide {
+    grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
+}
+.drama-cast-card {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--drama-line);
+    text-align: left;
+    transition:
+        background-color 150ms ease-out,
+        border-color 150ms ease-out;
+}
+.drama-cast-card:hover {
+    background: var(--library-surface);
+    border-color: var(--drama-line-strong);
+}
+.drama-cast-card-trigger {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+}
+.drama-voice-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+    border-radius: var(--radius-sm);
+}
+.drama-voice-preview:disabled {
+    color: var(--drama-faint);
+}
+.drama-voice-preview:focus-visible {
+    outline: 2px solid var(--workspace-accent);
+    outline-offset: 2px;
+}
+.drama-cast-card[aria-current="true"] {
+    border-color: var(--workspace-accent);
+}
+/* 参考图按生成画幅完整显示（contain）；图片层绝对定位并裁在媒体框内，不会盖住下方名称。 */
+.drama-cast-card-media {
+    position: relative;
+    aspect-ratio: var(--drama-cast-ratio, 3 / 4);
+    overflow: hidden;
+    background: var(--library-cover-surface);
+}
+.drama-cast-card-edit-cue {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--surface) 84%, transparent);
+    border: 1px solid var(--drama-line);
+    backdrop-filter: blur(6px);
+    color: var(--foreground);
+    font-size: var(--fs-tiny);
+    font-weight: 500;
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+}
+.drama-cast-card:hover .drama-cast-card-edit-cue,
+.drama-cast-card:focus-within .drama-cast-card-edit-cue {
+    opacity: 1;
+}
+.drama-cast-card-media > .cached-resource-image-shell,
+.drama-cast-hero > .cached-resource-image-shell {
+    position: absolute;
+    inset: 0;
+    grid-template-rows: minmax(0, 1fr);
+}
+.drama-cast-card-media img,
+.drama-cast-hero img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+.drama-cast-media-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+}
+.drama-cast-media-state.is-loading {
+    position: absolute;
+    inset: 0;
+    background: var(--drama-sunken);
+}
+.drama-cast-card-media > .drama-cast-media-state:not(.is-loading),
+.drama-cast-hero > .drama-cast-media-state:not(.is-loading) {
+    position: absolute;
+    inset: 0;
+    justify-content: center;
+}
+.drama-cast-card-body {
+    display: grid;
+    gap: 4px;
+    padding: 12px 14px 10px;
+}
+.drama-cast-card-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.drama-cast-card-title strong {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-body);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.drama-cast-role-tag {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--drama-sunken);
+    color: var(--drama-muted);
+    font-size: var(--fs-micro);
+}
+.drama-cast-card-desc {
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: var(--fs-tiny);
+    line-height: 1.5;
+    color: var(--drama-muted);
+}
+.drama-cast-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px 12px;
+    border-top: 1px solid var(--drama-line);
+}
+.drama-cast-look-count {
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+}
+.drama-cast-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+.drama-category-filter {
+    min-width: 10em;
+}
+.drama-cast-card .drama-category-badge {
+    flex: none;
+    width: fit-content;
+    max-width: 120px;
+    padding: 1px 7px;
+    border-radius: var(--radius-sm);
+    background: var(--workspace-accent-soft);
+    color: var(--workspace-accent);
+    font-size: var(--fs-micro);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

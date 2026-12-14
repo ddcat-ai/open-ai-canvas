@@ -81,6 +81,7 @@ type pluginRuntime struct {
 	mu              sync.RWMutex
 	mutationMu      sync.Mutex
 	registryPath    string
+	registryFile    os.FileInfo
 	packageDir      string
 	plugins         map[string]pluginRecord
 	registry        *protocol.Registry
@@ -155,7 +156,11 @@ func newPluginRuntime(dataDir string) (*pluginRuntime, error) {
 		return nil, fmt.Errorf("create plugin package directory: %w", err)
 	}
 	center := &pluginRuntime{registryPath: filepath.Join(dataDir, "plugin_registry.json"), packageDir: packageDir, plugins: make(map[string]pluginRecord)}
-	if err := center.bootstrapBuiltInPlugins(); err != nil {
+	if os.Getenv("CANVAS_PLUGIN_REGISTRY_FOLLOWER") == "true" {
+		if _, err := os.Stat(center.registryPath); err != nil {
+			return nil, fmt.Errorf("共享插件 registry 不可用：%w", err)
+		}
+	} else if err := center.bootstrapBuiltInPlugins(); err != nil {
 		return nil, err
 	}
 	if err := center.reload(); err != nil {
@@ -418,6 +423,14 @@ func officialPluginPackageDir() (string, error) {
 func (c *pluginRuntime) reload() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.reloadLocked()
+}
+
+func (c *pluginRuntime) reloadLocked() error {
+	info, err := os.Stat(c.registryPath)
+	if err != nil {
+		return err
+	}
 	stored, err := c.readRegistry()
 	if err != nil {
 		return err
@@ -545,8 +558,6 @@ func (c *pluginRuntime) reload() error {
 		record.Status = "enabled"
 		plugins[id] = record
 	}
-	c.plugins = plugins
-	c.registry = registry
 	// Payment adapters are loaded exclusively from validated plugin packages.
 	// An empty registry is intentional when the official package is unavailable;
 	// payment writes must fail closed instead of silently using host code.
@@ -619,6 +630,8 @@ func (c *pluginRuntime) reload() error {
 		return err
 	}
 	c.plugins = plugins
+	c.registry = registry
+	c.registryFile = info
 	return nil
 }
 
@@ -813,8 +826,28 @@ func (item pluginRecord) view() PluginView {
 }
 
 func (c *pluginRuntime) registrySnapshot() *protocol.Registry {
+	// The admin API atomically replaces this file. Other processes sharing the
+	// data directory must see the new release before selecting or binding it.
 	c.mu.RLock()
-	defer c.mu.RUnlock()
+	info, err := os.Stat(c.registryPath)
+	if c.registryPath == "" || (err == nil && c.registryFile != nil && sameOfficialPluginFile(c.registryFile, info)) {
+		registry := c.registry
+		c.mu.RUnlock()
+		return registry
+	}
+	c.mu.RUnlock()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	info, err = os.Stat(c.registryPath)
+	if err != nil {
+		return emptyProtocolRegistry
+	}
+	if c.registryFile == nil || !sameOfficialPluginFile(c.registryFile, info) {
+		if err := c.reloadLocked(); err != nil {
+			return emptyProtocolRegistry
+		}
+	}
 	return c.registry
 }
 

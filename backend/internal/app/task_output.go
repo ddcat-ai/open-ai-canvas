@@ -209,7 +209,7 @@ func taskClientContext(raw string) *TaskClientContext {
 	metadata := input.Metadata
 	title := []rune(strings.TrimSpace(metadata.AssetTitle))
 	context := &TaskClientContext{NodeID: metadata.NodeID, AssetTitle: string(title[:min(len(title), 200)])}
-	if metadata.Source == "create-page" && metadata.ConversationID != "" && metadata.MessageID != "" {
+	if (metadata.Source == "create-page" || metadata.Source == "studio-asset") && metadata.ConversationID != "" && metadata.MessageID != "" {
 		context.ConversationID = metadata.ConversationID
 		context.MessageID = metadata.MessageID
 		context.BatchIndex = metadata.BatchIndex

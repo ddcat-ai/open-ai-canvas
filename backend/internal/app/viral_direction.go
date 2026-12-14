@@ -19,13 +19,14 @@ import (
 // ViralDirectorPlan makes creative intent reviewable alongside the actual shots.
 // It is not a score or a guarantee of the upstream model's visual performance.
 type ViralDirectorPlan struct {
-	Tone            string `json:"tone"`
-	Pacing          string `json:"pacing"`
-	HookFirstFrame  string `json:"hookFirstFrame"`
-	HookBy3s        string `json:"hookBy3s"`
-	HookProductLink string `json:"hookProductLink"`
-	HookPayoff      string `json:"hookPayoff"`
-	PropPolicy      string `json:"propPolicy"`
+	Parts           []studioPart `json:"parts,omitempty"`
+	Tone            string       `json:"tone"`
+	Pacing          string       `json:"pacing"`
+	HookFirstFrame  string       `json:"hookFirstFrame"`
+	HookBy3s        string       `json:"hookBy3s"`
+	HookProductLink string       `json:"hookProductLink"`
+	HookPayoff      string       `json:"hookPayoff"`
+	PropPolicy      string       `json:"propPolicy"`
 	// OpeningStyle 写开场出现方式（钩子机制 + 主体入画方式）；EditStyle 写按产品与参考片定的剪辑节奏和转场清单。
 	OpeningStyle string `json:"openingStyle,omitempty"`
 	EditStyle    string `json:"editStyle,omitempty"`

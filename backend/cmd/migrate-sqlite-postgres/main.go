@@ -99,7 +99,7 @@ func prepareEmptyTarget(tx *gorm.DB) error {
 		return fmt.Errorf("创建目标表结构：%w", err)
 	}
 	// Migrations populate these tables; the source owns their actual values and omissions.
-	for _, seeded := range []any{&model.IDSequence{}, &model.MCPServerTemplate{}, &model.SkillCurationSetting{}, &model.SkillCurationRoot{}} {
+	for _, seeded := range []any{&model.IDSequence{}, &model.MCPServerTemplate{}, &model.SkillCurationSetting{}, &model.SkillCurationRoot{}, &model.DouyinSetting{}} {
 		if err := tx.Where("1 = 1").Delete(seeded).Error; err != nil {
 			return fmt.Errorf("清空新库预置数据 %T：%w", seeded, err)
 		}
@@ -491,6 +491,11 @@ func migrations() []tableMigration {
 		migrateTable[model.DiscoverCanvasClone]("discover_canvas_clones"),
 		migrateTable[model.CanvasTransferExport]("canvas_transfer_exports"),
 		migrateTable[model.CanvasTransferImport]("canvas_transfer_imports"),
+		migrateTable[model.DouyinSetting]("douyin_settings"),
+		migrateTable[model.DouyinVideo]("douyin_videos"),
+		migrateTable[model.DouyinPoint]("douyin_points"),
+		migrateTable[model.DouyinCall]("douyin_calls"),
+		migrateTable[model.DouyinTrend]("douyin_trends"),
 		migrateTable[model.PromptTemplate]("prompt_templates"),
 		migrateTable[model.UserPromptCustomization]("user_prompt_customizations"),
 		migrateTable[model.Announcement]("announcements"),

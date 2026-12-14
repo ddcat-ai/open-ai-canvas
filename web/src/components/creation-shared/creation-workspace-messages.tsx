@@ -62,7 +62,7 @@ import { resolveMediaUrl } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
 import { Button, Dropdown, Popover, message } from "antd";
 import { downloadBrowserMedia, startBrowserDownload } from "@/services/browser-download";
-import { CanvasImagePreview, type CanvasImagePreviewNavigation } from "@/components/canvas/canvas-image-preview";
+import { CanvasImagePreview, type CanvasImagePreviewNavigation } from "@/components/canvas/media-gallery-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { CREATION_IMAGE_ASSET_DND_TYPE } from "./creation-image-transfer";
 import "./creation-workspace-messages.css";
@@ -857,9 +857,9 @@ function CreationDownloadHoverCard({ children, onDownload }: { children: ReactNo
  * 生成中卡片：按最终画面比例占位，标题跟随真实任务阶段（排队 / 生成 / 保存 / 载入），
  * 底部三段进度与耗时；页面与任务连接中断时给出“立即刷新”，不把等待中断说成失败。
  */
-export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRetry: () => void }) {
+export function CreationMediaPending({ item, refreshing, onRefresh, onRetry, audio }: { item: CreationMessage; refreshing?: boolean; onRefresh?: () => void; onRetry?: () => void; audio?: boolean }) {
     const mode: CreationMode = item.mode || "image";
-    const kind = mode === "video" ? "video" : "image";
+    const kind = audio ? "audio" : mode === "video" ? "video" : "image";
     const phase: GenerationPhase = item.taskIds?.length ? generationTaskPhase({ status: item.generationStatus || "running", stage: item.generationStage, mediaStage: item.generationMediaStage }) : "submitting";
     const uncertain = phase === "uncertain";
     const progress =
@@ -870,7 +870,7 @@ export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: {
             : null;
     const elapsed = useTaskElapsed(item.createdAt);
     const { t } = useTranslation();
-    const hint = mode === "image" && phase === "saving" ? undefined : generationPhaseHint(phase, kind, item.generationStage);
+    const hint = kind === "image" && phase === "saving" ? undefined : generationPhaseHint(phase, kind, item.generationStage);
     const aspectRatio = creationMediaAspectRatio(item.settings?.ratio, mode);
     const specs = creationPendingSpecs(item);
     const Icon = mode === "video" ? Film : ImageIcon;
@@ -891,14 +891,14 @@ export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: {
             ) : null}
             <span className="creation-media-pending-body">
                 <span className="creation-media-pending-title" role="status">
-                    {mode === "image" && phase === "saving" ? "正在载入图片" : generationPhaseLabel(phase, kind, item.generationStage)}
+                    {kind === "image" && phase === "saving" ? "正在载入图片" : generationPhaseLabel(phase, kind, item.generationStage)}
                 </span>
                 <span className="creation-media-pending-meta">{[progress !== null ? `${progress}%` : "", item.createdAt ? t("createWorkspace.pending.elapsed", { elapsed }) : ""].filter(Boolean).join(" · ")}</span>
                 {hint ? <span className="creation-media-pending-hint">{hint}</span> : null}
             </span>
             <span className="creation-media-pending-foot">
-                {item.syncInterrupted ? (
-                    <CreationSyncNotice refreshing={refreshing} onRefresh={onRefresh} onRetry={onRetry} />
+                {item.syncInterrupted && onRefresh && onRetry ? (
+                    <CreationSyncNotice refreshing={Boolean(refreshing)} onRefresh={onRefresh} onRetry={onRetry} />
                 ) : uncertain ? null : (
                     <GenerationPhaseSteps step={generationPhaseStep(phase)} progress={progress} labels={mode === "image" ? ["排队", "生成", "完成"] : undefined} />
                 )}

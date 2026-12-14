@@ -13,10 +13,15 @@ func viralMissingDirection(script ViralScript, prompt string, start, end int) st
 		return strings.TrimSpace(value) != "" && !strings.Contains(prompt, strings.TrimSpace(value))
 	}
 	if d := script.Director; d != nil {
-		for _, field := range []struct{ label, value string }{
-			{"调性", d.Tone}, {"节奏", d.Pacing}, {"道具依据", d.PropPolicy},
+		inAnyShot, inThisSegment, _ := viralSegmentProductPresence(script.Shots, start, end)
+		omitProductProp := inAnyShot && !inThisSegment
+		for _, field := range []struct {
+			label, value string
+			skip         bool
+		}{
+			{"调性", d.Tone, false}, {"节奏", d.Pacing, false}, {"道具依据", d.PropPolicy, omitProductProp},
 		} {
-			if missing(field.value) {
+			if !field.skip && missing(field.value) {
 				lines = append(lines, field.label+"："+field.value)
 			}
 		}

@@ -1456,6 +1456,31 @@ html.dark .ss-primary {
     gap: 6px;
     margin: 8px 0 6px;
 }
+.ss-reference-thumb {
+    position: relative;
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #17181c;
+    color: white;
+    cursor: pointer;
+}
+.ss-reference-thumb video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: .74;
+}
+.ss-reference-thumb svg { position: absolute; left: 17px; top: 10px; filter: drop-shadow(0 1px 3px #000); }
+.ss-reference-thumb span { position: absolute; inset: auto 0 0; font-size: 10px; line-height: 18px; background: #000a; }
+.ss-reference-player { margin: auto; padding: 0; background: #111; border: none; border-radius: 14px; }
+.ss-reference-player::backdrop { background: #000b; }
+.ss-reference-player video { max-width: 90vw; max-height: 80dvh; display: block; }
+.ss-reference-player button { position: absolute; top: 8px; right: 8px; z-index: 1; padding: 8px; color: white; background: #000a; border-radius: 50%; cursor: pointer; }
 .ss-brain-assets img {
     width: 48px;
     height: 48px;
@@ -2011,6 +2036,31 @@ html.dark .ss-switch[data-on] {
     margin: 0 0 8px;
     font-size: 14px;
 }
+.ss-web-research {
+    min-width: 0;
+    margin-block: 0 12px;
+    font-size: 13px;
+}
+.ss-web-research summary {
+    cursor: pointer;
+}
+.ss-web-research p,
+.ss-web-research small {
+    color: var(--ms-muted);
+}
+.ss-web-research ul {
+    display: grid;
+    gap: 6px;
+    padding-inline-start: 18px;
+}
+.ss-web-research a {
+    color: inherit;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+}
+.ss-web-research small {
+    display: block;
+}
 .ss-script-card {
     padding: 16px 18px;
     border: 1px solid var(--ms-border);
@@ -2240,13 +2290,21 @@ html.dark .ss-radio {
         border-top: 1px solid var(--ms-border);
     }
     .ss-brain {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto minmax(0, 1fr);
         height: calc(100vh - 40px);
     }
     .ss-brain-side {
+        min-width: 0;
         padding: 0;
     }
+    .ss-brain-steps li { flex: 1; }
+    .ss-brain-steps li button { justify-content: center; flex-direction: column; font-size: 12px; }
+    .ss-brain-assets > small { min-width: 0; overflow-wrap: anywhere; }
+    .ss-brain-assets:has(.ss-reference-thumb) { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin-top: 4px; }
+    .ss-brain-assets:has(.ss-reference-thumb) strong, .ss-brain-assets:has(.ss-reference-thumb) img:nth-of-type(n+3) { display: none; }
+    .ss-brain-assets:has(.ss-reference-thumb) div { margin: 0; flex-wrap: nowrap; }
+    .ss-brain-assets:has(.ss-reference-thumb) img { width: 36px; height: 36px; align-self: center; }
     .ss-brain-brand,
     .ss-brain-assets,
     .ss-brain-steps li + li::before {

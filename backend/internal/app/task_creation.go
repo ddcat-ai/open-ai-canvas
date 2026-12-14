@@ -61,6 +61,9 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (created *mod
 			}
 		}()
 	}
+	if req.studioAssetApproval {
+		req.admission = &taskAdmission{ID: submissionID, MaxCharge: *req.MaxChargeMicrocredits}
+	}
 	if s.IsDraining() {
 		return nil, &AppError{Status: 503, Code: 503, Message: "服务正在维护，暂不接受新的生成任务", Retryable: true}
 	}

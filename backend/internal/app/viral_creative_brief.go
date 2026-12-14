@@ -71,7 +71,7 @@ func normalizeViralCreativeBrief(brief *ViralCreativeBrief) {
 
 const viralCreativeSchema = `"creativeBrief":{"version":1,"genre":"具体题材，不用商业类型代替；抗战与古装穿越分开","era":"年代、地域","world":"世界规则；写实/幻想边界","medium":"live-action|animation-2d|animation-3d|stop-motion|mixed|unknown","visualStyle":"色调、对比、材质、镜头质感","artDirection":"服装、道具、建筑、布景","characters":"人物关系与动机，不猜真实身份","performance":"表演幅度与动作节奏","sound":"对白口吻、环境声与音乐语言","preserve":["必须保留的特征"],"adapt":["可以改变的元素"],"uncertainty":["不能确认的特征"],"conflicts":["明确互斥且需要用户决定的要求"],"evidence":[{"video":1,"start":0,"end":2,"observation":"此区间实际可见/可听的依据","confidence":"high|medium|low"}]}`
 
-const viralCreativeRule = `创作要求优先级：用户明确修改 > 已确认创作方向 > 有时间依据的参考视频特征 > 所选类型方法 > 通用建议。类型是内容目的，题材/年代是故事世界，medium 是表现媒介，三者不能互相替代。短剧的快捷风格只是叙事起点，不得把抗战改成古装穿越或把动画改成真人。参考只借鉴视觉与叙事机制，不复制人物身份、台词、品牌或具体剧情。逐镜落实服化道、环境、人物关系、声音和保留项；按媒介决定材质和运动方式。类型卡中的灯光、景深、机位、节奏是可选手法，不能覆盖用户或参考。只有确实互斥的时代/商品/媒介要求才列 conflicts，不能擅自加入穿越来圆场。未知特征写 uncertainty，禁止伪造观察依据。`
+const viralCreativeRule = `创作要求优先级：用户明确修改 > 已确认创作方向 > 有时间依据的参考视频特征 > 所选类型方法 > 通用建议。类型是内容目的，题材/年代是故事世界，medium 是表现媒介，三者不能互相替代。短剧的快捷风格只是叙事起点，不得把抗战改成古装穿越或把动画改成真人。非同款参考只借鉴视觉与叙事机制，不复制人物身份、台词、品牌或具体剧情。逐镜落实服化道、环境、人物关系、声音和保留项；按媒介决定材质和运动方式。类型卡中的灯光、景深、机位、节奏是可选手法，不能覆盖用户或参考。只有确实互斥的时代/商品/媒介要求才列 conflicts，不能擅自加入穿越来圆场。未知特征写 uncertainty，禁止伪造观察依据。`
 
 func validateViralCreativeBrief(brief *ViralCreativeBrief) error {
 	if brief == nil {
@@ -168,7 +168,7 @@ func viralCreativeRecognitionPrompt(options *ViralPlanOptions, reference *ViralC
 	prompt := "\n在根对象同时输出 " + viralCreativeSchema + "。这是新片的创作方向。" + viralCreativeRule + "\n已分析的参考与用户要求：" + string(raw) + "\n没有参考时 evidence 留空；有参考时只能沿用提供的证据，不编造时间段。历史写实题材与明确现代商品冲突时说明冲突；用户已明确戏中戏、现代拍摄现场或幻想设定时按该设定执行。"
 	if options.Mode == "studio" {
 		prompt += `
-在根对象同时输出 "suggestedConflictResolution"（字符串）。有 conflicts 时，结合上传的商品、人物素材、参考片及用户明确要求，给出一条可直接用于写脚本的处理方案，说明保留与调整的内容。方案必须与新片的题材、年代和画面媒介一致，覆盖列出的冲突，优先保留用户明确指定的设定。直接给方案，不复述冲突、不要求用户选择、不凭空加入穿越等剧情。最多 450 字。没有冲突时返回空字符串。`
+在根对象同时输出 "suggestedConflictResolution"（字符串）。有 conflicts 时，结合上传的商品、人物素材、参考片及用户明确要求，给出一条可直接用于写脚本的处理方案，说明保留与调整的内容。方案必须与新片的题材、年代和画面媒介一致，覆盖列出的冲突，优先保留用户明确指定的设定。涉及武侠、古风、科幻、末日、修仙、抽象、短剧或反转题材时，把商品自然融入剧情转折或破局节点，不要默认在开场第 1 秒就静态展示商品。直接给方案，不复述冲突、不要求用户选择、不凭空加入穿越等剧情。最多 450 字。没有冲突时返回空字符串。`
 	}
 	return prompt
 }

@@ -1,4 +1,4 @@
-import type { CanvasLayer } from "@/pages/ecommerce/result-canvas";
+import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
 
 export type ShopCanvasGeneratedCover = { kind: "image" | "video"; resourceId: string };
 

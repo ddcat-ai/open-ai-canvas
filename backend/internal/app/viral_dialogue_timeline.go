@@ -5,7 +5,90 @@ import (
 	"slices"
 )
 
-const viralDialoguePlanningRule = "按自然语速安排对白：中文每秒3–4字，空格分词语言每秒约2词；预留起收、句内停顿和表演反应时间，音色标记不计。目标时长是初排目标，服务端会延长说不完的镜头并顺延后续镜头。保留完整自然的台词。连续对白若超过模型单段上限，在自然停顿处分成连续镜头，保留说话人和语意。半秒插镜只用单字提示或动作。"
+const viralDialoguePlanningRule = "按自然语速安排对白：中文每秒3–3.5字，慢速或情感对白每秒3字，数字按实际发音算，收尾留半秒，价格与促销分散表达，空格分词语言每秒约2词；预留起收、句内停顿和表演反应时间，音色标记不计。目标时长是硬上限，不能延长或顺延，台词过长时在保留含义的前提下精简台词。连续对白若超过模型单段上限，在自然停顿处分成连续镜头，保留说话人和语意。半秒插镜只用单字提示或动作。"
+
+// Keep each model cut fixed. Borrow half-second ticks only from shots
+// with spare time, never from speech or beyond the requested end.
+func fitStudioTimeline(script *ViralScript, seconds int, segments []int) error {
+	if seconds < 1 || seconds > 3600 || len(script.Shots) == 0 {
+		return fmt.Errorf("分镜时长无效")
+	}
+	shots := slices.Clone(script.Shots)
+	cuts := viralScriptSegmentCuts(segments, seconds)
+	if len(cuts) == 0 || cuts[len(cuts)-1] != seconds {
+		return fmt.Errorf("分段未覆盖所选时长")
+	}
+	first, cursor := 0, 0
+	for n, cut := range cuts {
+		last := len(shots)
+		if n < len(cuts)-1 {
+			last = slices.IndexFunc(shots, func(s ViralScriptShot) bool { return s.End == float64(cut) }) + 1
+		}
+		if last <= first {
+			return fmt.Errorf("分镜需在第 %d 秒保留分段切点", cut)
+		}
+		ticks := make([]int, last-first)
+		available := cut*2 - cursor
+		for i, s := range shots[first:last] {
+			ticks[i] = max(1, int((s.End-s.Start)*2))
+			for ticks[i] <= seconds*2 && !studioSpeechFits(s, float64(ticks[i])/2, first+i == len(shots)-1) {
+				ticks[i]++
+			}
+			available -= ticks[i]
+		}
+		for available < 0 {
+			donor := -1
+			for i, t := range ticks {
+				if t > 1 && (donor < 0 || t > ticks[donor]) && studioSpeechFits(shots[first+i], float64(t-1)/2, first+i == len(shots)-1) {
+					donor = i
+				}
+			}
+			if donor < 0 {
+				return &studioSpeechOverflow{first, last, seconds}
+			}
+			ticks[donor]--
+			available++
+		}
+		ticks[len(ticks)-1] += available
+		for i, t := range ticks {
+			shots[first+i].Start = float64(cursor) / 2
+			cursor += t
+			shots[first+i].End = float64(cursor) / 2
+		}
+		first = last
+	}
+	if !viralTimelineMatches(shots, seconds) {
+		return fmt.Errorf("分镜没有对齐所选 %d 秒", seconds)
+	}
+	shifted := *script
+	shifted.Shots = shots
+	shifted.ReferenceNeeds = viralReferenceTimesForShots(*script, shifted, 0, len(shots))
+	shifted.ExtendedSeconds, shifted.SegmentSeconds = 0, nil
+	*script = shifted
+	return nil
+}
+
+func (batch ViralScriptBatch) fixedStudio() bool {
+	return batch.Inputs != nil && batch.Inputs.Mode == "studio"
+}
+
+func restoreStudioTimelines(analysis *VideoReplicationAnalysis) {
+	if analysis.Viral == nil {
+		return
+	}
+	for _, batch := range analysis.Viral.Batches {
+		if !batch.fixedStudio() {
+			continue
+		}
+		for i := range batch.Scripts {
+			script := &batch.Scripts[i]
+			if script.ExtendedSeconds > batch.Seconds {
+				// Only correct the response; never overwrite an archived script on read.
+				_ = fitStudioTimeline(script, batch.Seconds, batch.Inputs.SegmentSeconds)
+			}
+		}
+	}
+}
 
 // Allocate speech in half-second ticks. Repack only when a shot needs more time.
 func extendViralDialogueTimeline(script *ViralScript, allowed []int, maxSeconds int) error {

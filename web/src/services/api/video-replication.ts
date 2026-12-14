@@ -631,6 +631,7 @@ export type VideoReplicationScriptKnowledgeView = {
 };
 
 export type VideoReplicationPublicConfig = {
+    viralWebSearchReady?: boolean;
     maxViralSeconds?: number;
     viralRecognizeCredits?: number;
     viralScriptCredits?: number;

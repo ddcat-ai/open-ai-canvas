@@ -189,8 +189,8 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                               item.id === id
                                   ? {
                                         ...item,
-                                        width: placeholder.width,
-                                        height: placeholder.height,
+                                        width: item.metadata?.manualSize ? item.width : placeholder.width,
+                                        height: item.metadata?.manualSize ? item.height : placeholder.height,
                                         metadata: { ...item.metadata, fileUpload: "uploading", fileUploadProgress: undefined, status: undefined, size: undefined, errorDetails: undefined },
                                     }
                                   : item,

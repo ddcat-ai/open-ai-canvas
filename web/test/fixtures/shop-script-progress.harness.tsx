@@ -5,7 +5,9 @@ const dom = new Window({ url: "https://shop.example.test/shop/script" });
 for (const [key, value] of Object.entries({ window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, IS_REACT_ACT_ENVIRONMENT: true }))
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 const { act, createElement, forwardRef } = await import("react");
+mock.module("../../src/pages/shop/script/library/studio-covers", () => ({ studioCover: () => "" }));
 const { createRoot } = await import("react-dom/client");
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const animated = new Map();
 mock.module("motion/react", () => ({
     AnimatePresence: ({ children }: any) => children,
@@ -25,7 +27,14 @@ mock.module("motion/react", () => ({
         },
     ),
 }));
-mock.module("antd", () => ({ App: { useApp: () => ({ message: { error() {} } }) } }));
+mock.module("antd", () => ({
+    App: { useApp: () => ({ message: { error() {}, warning() {}, success() {} } }) },
+    Input: (props: any) => createElement("input", props),
+    Modal: () => null,
+    Popover: ({ children }: any) => children,
+    Switch: () => null,
+    Tooltip: ({ children }: any) => children,
+}));
 mock.module("react-router", () => ({ useLocation: () => ({ pathname: "/shop/script", search: "" }), useNavigate: () => () => {} }));
 mock.module("../../src/stores/use-user-store", () => ({ useUserStore: (selector: any) => selector({ user: { id: "test" } }) }));
 const state: any = { feature: "viral", publicConfig: {}, disabledKinds: [], setFeature: mock(), refreshProjects: async () => {}, images: [] };
@@ -43,6 +52,7 @@ const { ShopScriptAccess } = await import("../../src/pages/shop/script/script-ac
 const host = document.createElement("div");
 document.body.append(host);
 const root = createRoot(host);
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 async function render(mode: "studio" | "direct", running: boolean, error = "", stage = "素材检查") {
     plan = {
@@ -54,7 +64,7 @@ async function render(mode: "studio" | "direct", running: boolean, error = "", s
         project: { id: "draft", stage, status: running ? "analyzing" : "analyzed", progress: 10, analysisPreview: "测试分析内容", parameters: { viral: { mode } } },
         patch() {},
     };
-    await act(async () => root.render(<ShopScript />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><ShopScript /></QueryClientProvider>));
     return host.querySelector(".ss-center-body")!;
 }
 

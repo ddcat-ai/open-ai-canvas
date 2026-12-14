@@ -1,8 +1,7 @@
 import { localForageStorageForScope } from "@/lib/localforage-storage";
-import type { CanvasLayer } from "@/pages/ecommerce/result-canvas";
+import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
 import { readShopCanvasProjects, saveShopCanvasProjects } from "./shop-canvas-projects";
 import { IMAGE_WORKFLOW_LIBRARY } from "./shop-image-workflow-library";
-import { reconcileShopCanvasVideoInput } from "./shop-canvas-normal-video-state";
 
 export const SHOP_WORKFLOW_CATEGORIES = ["商品", "服饰", "视频"] as const;
 export type ShopWorkflowCategory = (typeof SHOP_WORKFLOW_CATEGORIES)[number];
@@ -38,7 +37,7 @@ export function cloneWorkflowNodes(source: CanvasLayer[], group = false): Canvas
         videoResultUnavailable: undefined,
         videoStage: undefined,
         videoFailed: undefined,
-        normalVideoDraft: n.normalVideoDraft ? reconcileShopCanvasVideoInput(n.normalVideoDraft, n.normalVideoLinks, []).draft : undefined,
+        normalVideoDraft: n.normalVideoDraft ? { ...n.normalVideoDraft, references: n.normalVideoDraft.references.filter(ref => !ref.id.startsWith("canvas-ref:")) } : undefined,
         normalVideoLinks: undefined,
         inputs: n.inputs?.map((id) => ids.get(id)).filter((id): id is string => Boolean(id)),
         managedInputIds: n.managedInputIds?.map((id) => ids.get(id)).filter((id): id is string => Boolean(id)),

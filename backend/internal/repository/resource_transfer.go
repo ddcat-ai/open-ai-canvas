@@ -67,6 +67,17 @@ func (r *Repository) ResourcesForTransfer(userID string, ids []string, internal 
 		}
 	}
 	sort.Strings(ordered)
+	// SQLite 并发写缩略图时可能使读取快照失效，回滚后重新查询整批资源。
+	for attempt := 0; ; attempt++ {
+		rows, err := r.transferResourceBatch(userID, ordered, internal)
+		if err == nil || attempt >= 5 || r.Dialect() != "sqlite" || !transferSQLiteBusy(err) {
+			return rows, err
+		}
+		time.Sleep(time.Duration(20*(1<<attempt)) * time.Millisecond)
+	}
+}
+
+func (r *Repository) transferResourceBatch(userID string, ordered []string, internal bool) ([]model.Resource, error) {
 	resources := []model.Resource{}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		// 分块限制 SQL 参数数量，查询次数随批次数增长，不随单个文件增长。

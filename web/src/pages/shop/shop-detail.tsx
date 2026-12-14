@@ -6,7 +6,7 @@ import { ArrowUp, Ban, Globe, Grid2X2, Image, LoaderCircle, Plus, Rows3, Search,
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { createPortal } from "react-dom";
 
-import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
+import { CanvasImagePreview } from "@/components/canvas/media-gallery-preview";
 import { ModelPicker } from "@/components/model-picker";
 import { RollingCreditAmount } from "@/components/rolling-credit-text";
 import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";

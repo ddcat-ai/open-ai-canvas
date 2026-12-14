@@ -13,7 +13,7 @@ import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { useAgentLauncherPosition } from "./use-agent-launcher-position";
 import { resolveAgentLauncherAvatarHeight } from "@/lib/canvas/agent-launcher-position";
 import { matchPath, useLocation } from "react-router";
-import { workspacePagePath } from "@/lib/workspace-routes";
+import { isCloudCanvasEditor, isLocalShopCanvasEditor, workspacePagePath } from "@/lib/workspace-routes";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Live2DAvatar } from "./live2d-avatar";
@@ -137,7 +137,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     const aspectRatio = live ? 0.75 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
     const largeAvatar = live || media || bundleManifestLoading;
     const pathname = workspacePagePath(useLocation().pathname);
-    const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
+    const inCanvasEditor = isCloudCanvasEditor(pathname) || isLocalShopCanvasEditor(pathname);
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
     const capsule = themeCapsule && !inCanvasEditor && !collapsed && viewport.width >= 640;
     const compactOrb = themeCapsule && !capsule;

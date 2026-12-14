@@ -7,12 +7,21 @@ import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { setShopFunction } from "./shop-context";
 import { updateChatDraft } from "./shop-edits";
-import { SHOP_CANVAS_IMAGE_PROMPTS } from "./shop-canvas-catalog";
 import { SHOP_IMAGE_FUNCTIONS } from "./shop-functions";
 import { ToolIcon } from "@/components/mode/mode-icons";
 import { ShopCanvasAssistant } from "./shop-canvas-assistant";
 import { useShopAgentStore } from "./shop-agent-store";
 import "./shop-agent.css";
+
+const IMAGE_PROMPTS: Record<string, string> = {
+    upscale: "提升参考商品图的清晰度与细节，保持商品结构、印花、颜色和文字完全一致。",
+    cutout: "提取参考图片中的商品主体，移除背景，保留边缘细节、产品结构和真实颜色。",
+    background: "保留参考图中的商品主体、材质与印花，替换为简洁的电商展示背景。",
+    scene: "提取参考图片中的背景场景，去除前景人物和商品，补全被遮挡区域。",
+    repaint: "根据参考图重新绘制商品视觉，保留商品结构和关键特征。",
+    noise: "为参考商品照片添加轻微自然胶片颗粒，保持商品清晰且色彩真实。",
+    color: "参考第二张图片的色彩氛围调整第一张商品图，保留商品固有颜色和细节。",
+};
 
 const WORKFLOWS = [
     { name: "商品主图", prompt: "帮我策划商品主图：请先询问商品、平台、受众和核心卖点。", to: "/shop/image", icon: Image },
@@ -34,7 +43,7 @@ export function ShopAgentHost({ active, canvas = false }: { active: boolean; can
         if (item.fn) setShopFunction(item.fn);
         else if (item.key !== "inpaint") {
             setShopFunction("chat");
-            updateChatDraft((d) => ({ ...d, text: SHOP_CANVAS_IMAGE_PROMPTS[item.key] || "优化参考商品图中的人物面部细节，保持人物身份与商品事实一致。" }));
+            updateChatDraft((d) => ({ ...d, text: IMAGE_PROMPTS[item.key] || "优化参考商品图中的人物面部细节，保持人物身份与商品事实一致。" }));
         }
         navigate("/shop/image");
     };

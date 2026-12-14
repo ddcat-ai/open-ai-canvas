@@ -152,7 +152,6 @@ export type ToolIconName =
     | "video"
     | "viral"
     | "talk"
-    | "marketing"
     | "replace"
     | "dance"
     | "canvas"
@@ -332,13 +331,6 @@ export function ToolIcon({ name, className }: { name: ToolIconName; className?: 
                     <>
                         <rect x="9" y="3" width="6" height="11" rx="3" fill={F} fillOpacity={0.18} />
                         <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
-                    </>
-                );
-            case "marketing":
-                return (
-                    <>
-                        <path d="m3 11 15-6v14L3 13z" fill={F} fillOpacity={0.16} />
-                        <path d="M7 13.5V18a1.5 1.5 0 0 0 3 0v-3.5M18 9.5h3M18 14.5h3" />
                     </>
                 );
             case "replace":

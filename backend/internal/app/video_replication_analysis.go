@@ -232,7 +232,14 @@ func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease ti
 	fail := func(err error) {
 		result = err
 		slog.Warn("video replication analysis failed", "projectId", projectID, "error", err)
-		update(map[string]any{"status": model.VideoReplicationStatusFailed, "stage": "分析失败", "error": clipText(videoReplicationFriendlyError(err.Error()), 600), "analysis_lease_until": nil})
+		message := videoReplicationFriendlyError(err.Error())
+		var rejected *viralScriptReviewRejection
+		if errors.As(err, &rejected) && rejected.repairError == "" {
+			if shots := rejected.continuityShots(); len(shots) > 0 {
+				message = "请检查第" + strings.Join(shots, "、") + "镜与前后镜头的动作衔接。自动修订后仍未通过，剧情和资产已保留，可重写分镜。"
+			}
+		}
+		update(map[string]any{"status": model.VideoReplicationStatusFailed, "stage": "分析失败", "error": clipText(message, 600), "analysis_lease_until": nil})
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -270,6 +277,9 @@ func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease ti
 		params = videoReplicationParameters(project)
 		if params.ConfirmFirst {
 			stage = "复刻方案已生成，确认后开始生成"
+		}
+		if params.Viral != nil && params.Viral.Stage == "story" && analysis.Viral != nil && analysis.Viral.StudioStory != nil {
+			stage = "剧情已写好，准备素材"
 		}
 		direct = !project.Paused && params.Viral != nil && params.Viral.Mode == "direct" && analysis.Viral != nil && analysis.Viral.ScriptReady
 		if direct {
@@ -590,7 +600,7 @@ func (s *Service) understandVideoReplicationShots(ctx context.Context, cfg ecomm
 请输出 JSON：
 {"overall":{"scenes":"场景数量与概括","people":"出镜人物数量","products":"出现的商品数量","voiceType":"on_camera(人物对镜口播)/narration(画外旁白)/dialogue(多人对话)/music(纯背景音乐)/silent(无声)/unknown 之一，结合语音文本与画面中人物是否对镜说话判断","speakerCount":"说话人数推断","music":"背景音乐判断","soundEffects":"音效判断","marketing":"营销结构（如 痛点-卖点-证明-行动号召）","speakers":[{"id":"S1","label":"说话人称呼，如 出镜女主播 / 画外旁白","gender":"男/女/不确定","age":"年龄段","tone":"语气语速","onCamera":true}]},
 "summary":{`+viralCreativeSchema+`,"structure":"整体镜头结构与叙事顺序","rhythm":"节奏（慢/中/快及依据）","editingPace":"剪辑节奏与平均镜头时长","style":"视觉风格","mood":"氛围","hook":"开场钩子","subtitles":"字幕形式与内容概括，没有则写无","voiceover":"口播/旁白推断，无法判断写无法判断"},
-"shots":[{"ref":"V1-S1","shotSize":"景别","camera":"运镜","scene":"场景","action":"主体动作","personAction":"人物动作与表情神态（如微笑、眨眼、看向镜头、开口说话），无人物写无","productDisplay":"商品展示方式","lighting":"光线","composition":"构图","subtitle":"画面字幕原文，没有写空串","voiceover":"这个镜头时间段内音轨里人物说出的台词原文（逐字听写，不改写、不总结；背景音乐歌词不算），没有人声写空串"}],
+"shots":[{"ref":"V1-S1","shotSize":"景别","camera":"运镜","scene":"场景","action":"主体动作","personAction":"人物动作与表情神态（如微笑、眨眼、看向镜头、开口说话），无人物写无","productDisplay":"商品外形和可见结构、开口与连接点、软硬材质；按时间写手如何操作、物体如何接合及松手后的支撑或运动，明确遮挡和不可见部分，不猜测功能","lighting":"光线","composition":"构图","subtitle":"画面字幕原文，没有写空串","voiceover":"这个镜头时间段内音轨里人物说出的台词原文（逐字听写，不改写、不总结；背景音乐歌词不算），没有人声写空串"}],
 "recommendation":{"camera":"推荐运镜（一句话）","rhythm":"慢节奏/正常/快速/跟随参考视频 之一","lighting":"自然光/柔光/电影光/商业棚拍 之一或组合","mood":"推荐氛围（一句话）"}}
 shots 必须包含所有镜头，按视频时间线实际观察动作、运镜、声音与字幕，不要从静态图片猜测。`, strings.Join(imageOrder, "、"), string(timingJSON), transcript)
 	prompt += `

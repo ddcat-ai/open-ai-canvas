@@ -773,8 +773,16 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     }, [fetchProfile]);
 
     useEffect(() => {
+        // 草稿首次发送先保存画布，再读取服务端偏好。
+        if (canvasId && !useGlobalAgentStore.getState().canvas?.hasCloudRevision) {
+            profileRequestRef.current++;
+            setProfileView(null);
+            setProfileError(undefined);
+            setProfileLoading(false);
+            return;
+        }
         void reloadProfile();
-    }, [reloadProfile]);
+    }, [canvasId, reloadProfile]);
 
     const saveProfile = async (input: { scope: AgentProfileScope; projectId?: string; canvasId?: string; content: string; revision: number }) => {
         setProfileSaving(true);

@@ -1,0 +1,146 @@
+.mk-control,
+.mk-skills > button,
+.mk-explore-filters > button {
+    position: relative;
+    display: inline-flex;
+    min-height: 34px;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--r-full);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-ui);
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+        background-color var(--motion-dur-fast) var(--motion-ease-out),
+        color var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+.mk-control[data-icon] {
+    width: 34px;
+    padding: 0;
+}
+
+.mk-control-copy {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.mk-control-summary {
+    max-width: 132px;
+    overflow: hidden;
+    border-inline-end: 1px solid var(--user-border-strong);
+    padding-inline-end: var(--space-2);
+    text-overflow: ellipsis;
+}
+
+.mk-caret {
+    flex: none;
+    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+.mk-control[aria-expanded="true"] .mk-caret {
+    transform: rotate(180deg);
+}
+
+.mk-control:hover,
+.mk-skills > button:hover,
+.mk-explore-filters > button:hover {
+    background: var(--user-surface-hover);
+    color: var(--user-ink);
+}
+
+.mk-control[aria-expanded="true"],
+.mk-control[data-chosen],
+.mk-skills > button[aria-pressed="true"],
+.mk-explore-filters > button[aria-pressed="true"] {
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
+    box-shadow: inset 0 0 0 1px var(--control-selected-border);
+}
+
+.mk-control-hint {
+    position: absolute;
+    z-index: 2;
+    inset: auto auto calc(100% + var(--space-2)) 50%;
+    display: grid;
+    width: max-content;
+    max-width: min(220px, 55vw);
+    gap: 2px;
+    padding: var(--space-2) var(--space-3);
+    visibility: hidden;
+    border-radius: var(--r-md);
+    background: var(--user-surface-raised);
+    color: var(--user-ink);
+    box-shadow: var(--elevation-overlay);
+    text-align: start;
+    white-space: normal;
+    opacity: 0;
+    transform: translate(-50%, 3px);
+    pointer-events: none;
+    transition:
+        opacity var(--motion-dur-fast) ease,
+        transform var(--motion-dur-fast) var(--motion-ease-out),
+        visibility var(--motion-dur-fast);
+}
+
+.mk-control[data-icon] .mk-control-hint {
+    left: 0;
+    transform: translateY(3px);
+}
+
+.mk-control:not([aria-expanded="true"]):is(:hover, :focus-visible) .mk-control-hint {
+    visibility: visible;
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 360ms;
+}
+
+.mk-control[data-icon]:not([aria-expanded="true"]):is(:hover, :focus-visible) .mk-control-hint {
+    transform: translateY(0);
+}
+
+.mk-control-hint b,
+.studio-hint-copy strong {
+    font-weight: 600;
+}
+
+.mk-control-hint small,
+.studio-hint-copy small {
+    font-size: var(--fs-label);
+    font-weight: 400;
+}
+
+.mk-control-hint small {
+    color: var(--user-ink-muted);
+}
+
+.studio-hint-copy {
+    display: grid;
+    gap: 2px;
+    line-height: 1.45;
+}
+
+.studio-popover.app-user-overlays {
+    background: transparent;
+    color: var(--user-ink);
+}
+
+.studio-popover .mk-popover-surface {
+    border-radius: var(--r-2xl) !important;
+}
+
+.mk-wide-popup {
+    padding-inline: var(--space-3);
+}
+
+.studio-popover .mk-popover-wide {
+    overflow: hidden;
+    padding: 0;
+    border-radius: 24px !important;
+    background: var(--user-surface-raised) !important;
+}

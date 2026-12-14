@@ -16,12 +16,13 @@ import { AuthScene } from "@/pages/auth/auth-scene";
 import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
-import { isCloudCanvasEditor, workspaceTeamId } from "@/lib/workspace-routes";
+import { isCloudCanvasEditor, isLocalShopCanvasEditor, workspaceTeamId } from "@/lib/workspace-routes";
 
 const AdminPage = preloadableLazy(() => import("@/pages/admin"));
 const ShopPage = lazy(() => import("@/pages/shop"));
-const ShopCanvasHomePage = lazy(() => import("@/pages/shop/shop-canvas-home"));
-const ShopCanvasPage = lazy(() => import("@/pages/shop/shop-canvas"));
+const ShopCanvasLibraryPage = lazy(() => import("@/pages/shop/shop-canvas-home"));
+const ShopProjectEntry = lazy(() => import("@/pages/shop/shop-project-entry"));
+const DouyinPage = lazyAdminPage(() => import("@/pages/admin/douyin-page"));
 const ShopClipKnowledgePage = lazyAdminPage(() => import("@/pages/admin/shop-clip-knowledge-page"));
 const ShopWorkflowsPage = lazyAdminPage(() => import("@/pages/admin/shop-workflows-page"));
 const TemplateReviewsPage = lazyAdminPage(() => import("@/pages/admin/template-reviews/template-reviews-page"));
@@ -121,7 +122,7 @@ function fullScreenDeferred(element: ReactNode) {
 
 function AuthenticatedWorkspaceLayout() {
     const { pathname } = useLocation();
-    const isCanvasProjectRoute = isCloudCanvasEditor(pathname);
+    const isCanvasProjectRoute = isCloudCanvasEditor(pathname) || isLocalShopCanvasEditor(pathname);
     const fallback = isCanvasProjectRoute ? <CanvasRefreshShell /> : <FullScreenLoader label="正在打开创作空间" detail="准备当前页面" />;
     return (
         <RequireAuth allowAnonymous={isGuestWorkspacePath(pathname)}>
@@ -196,10 +197,18 @@ const routes: RouteObject[] = [
                 ),
                 children: [
                     { index: true, element: deferred(<ShopPage />) },
-                    { path: "canvas", element: deferred(<ShopCanvasHomePage />) },
+                    { path: "canvas", element: deferred(<ShopCanvasLibraryPage />) },
                     { path: "canvas/cloud", element: deferred(<CanvasPage />) },
                     { path: "canvas/cloud/:id", element: deferred(<CanvasProjectPage />, <CanvasRefreshShell />) },
-                    { path: "canvas/:projectId", element: deferred(<ShopCanvasPage />) },
+                    {
+                        path: "canvas/:id",
+                        element: deferred(
+                            <ShopProjectEntry>
+                                <CanvasProjectPage />
+                            </ShopProjectEntry>,
+                            <CanvasRefreshShell />,
+                        ),
+                    },
                     { path: "*", element: deferred(<ShopPage />) },
                 ],
             },
@@ -340,6 +349,7 @@ const routes: RouteObject[] = [
                     { path: "models", element: <LogicalModelsPage /> },
                     { path: "ecommerce", element: <Navigate to="/admin/ecommerce/agent" replace /> },
                     { path: "ecommerce/agent", element: <EcommerceAgentConfigPage /> },
+                    { path: "ecommerce/douyin", element: <DouyinPage /> },
                     { path: "video-agent", element: <Navigate to="/admin/video-agent/overview" replace /> },
                     { path: "video-agent/:section", element: <VideoReplicationAdminPage /> },
                     { path: "ecommerce/video", element: <Navigate to="/admin/video-agent/overview" replace /> },

@@ -43,7 +43,7 @@ func viralConfirmedAnswers(options *ViralPlanOptions) []string {
 	return facts
 }
 
-// viralProductClarityRule 按场景给出"观众必须看懂商品"的最低要求；剧情与品牌只要求看懂用途，不强制讲解。
+// viralProductClarityRule 按场景给出"观众必须看懂商品"的最低要求；剧情、品牌与自由模板创作不强制前 3 秒露品。
 func viralProductClarityRule(options *ViralPlanOptions) string {
 	rule := "\n【商品清晰度】"
 	switch {
@@ -51,6 +51,8 @@ func viralProductClarityRule(options *ViralPlanOptions) string {
 		rule += "观众看完能说出这家店提供什么、怎么体验：至少一个镜头完整拍出一项服务或出品的过程（动作→对象→结果）。"
 	case options.Format == viraldirector.DramaCommerceFormat:
 		rule += "这是短剧带货，观众看完要能说出商品是什么、怎么用：商品第一次出场时由画面或台词点明它是什么；至少一次由角色真实使用商品（动作→部件→结果，手与部件同框）推动剧情；剧情兑现时让观众看到使用后的结果。卖点通过角色的行动和反应体现，不停戏念卖点。"
+	case options.StudioFlow && options.Format == "":
+		rule += "这是自由创作/模板视频，严格遵守「已确认剧情」中规划的产品最佳出场时段（若剧情安排延后露品，严禁把商品强行塞进 0–3 秒）。商品正式出场时由画面动作或自然台词让观众看懂它是什么；至少一次完整展示角色真实使用商品的动作（动作→部件→结果，手与部件同框）推动剧情或反差兑现；核心卖点通过可见结果与人物反应体现，不停戏念卖点。"
 	case viraldirector.StoryScene(options.Scene):
 		rule += "商品出现时让观众看懂它是什么、用来做什么：至少一次真实使用动作（动作→部件→结果）参与剧情，不停戏念卖点。"
 	default:
@@ -68,6 +70,8 @@ func viralProductClarityReview(options *ViralPlanOptions) string {
 		rule += "观众看完说不出这家店提供什么、怎么体验时不通过。"
 	case options.Format == viraldirector.DramaCommerceFormat:
 		rule += "商品出场后观众仍不知道它是什么，或全片没有一次角色真实使用商品的动作时不通过；不要求讲解卖点，不因剧情夸张否决。"
+	case options.StudioFlow && options.Format == "":
+		rule += "商品正式出场后观众仍看不懂它是什么，或全片没有任何一个镜头展示角色真实使用商品的动作时不通过；尊重已确认剧情安排的产品出场时段，不得因 0–3 秒未出现商品而否决。"
 	case viraldirector.StoryScene(options.Scene):
 		rule += "商品出场后观众仍看不懂它是什么、用来做什么时不通过；不要求讲解卖点。"
 	default:

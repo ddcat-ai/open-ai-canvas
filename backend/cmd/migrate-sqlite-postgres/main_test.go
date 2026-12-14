@@ -135,6 +135,8 @@ func TestFullMigrationRepeatsWithoutLosingStoredValues(t *testing.T) {
 		`DELETE FROM mcp_server_templates WHERE id = 'builtin-exa'`,
 		`UPDATE skill_curation_settings SET enabled = true, revision = 3 WHERE id = 1`,
 		`UPDATE skill_curation_roots SET name = 'Edited' WHERE id = 'drama'`,
+		`UPDATE douyin_settings SET interval_hours = 12, max_pages = 3 WHERE id = 1`,
+		`INSERT INTO douyin_points (id,collected,plays) VALUES ('sample',1,40),('sample',2,50)`,
 		`INSERT INTO video_replication_projects (id,prompt) VALUES ('legacy','preserved')`,
 		`INSERT INTO channel_websites (id,name,deleted_at) VALUES ('archived','deleted site',CURRENT_TIMESTAMP)`,
 	} {
@@ -164,6 +166,9 @@ func TestFullMigrationRepeatsWithoutLosingStoredValues(t *testing.T) {
 		`SELECT COUNT(*) FROM video_replication_projects WHERE id='legacy' AND execution_json IS NULL AND auto_lease_token IS NULL AND auto_lease_until IS NULL`,
 		`SELECT COUNT(*) FROM channel_websites WHERE id='archived' AND deleted_at IS NOT NULL`,
 		`SELECT COUNT(*) FROM skill_curation_roots WHERE id='drama' AND name='Edited'`,
+		`SELECT COUNT(*) FROM douyin_settings WHERE id=1 AND interval_hours=12 AND max_pages=3`,
+		`SELECT COUNT(*) FROM douyin_points WHERE id='sample' AND collected=1 AND plays=40`,
+		`SELECT COUNT(*) FROM douyin_points WHERE id='sample' AND collected=2 AND plays=50`,
 		`SELECT COUNT(*) FROM skill_curation_settings WHERE id=1 AND enabled AND revision=3`,
 		`SELECT COUNT(*) FROM id_sequences WHERE name='id:CHANNEL' AND value=41`,
 		`SELECT NOT EXISTS (SELECT 1 FROM mcp_server_templates WHERE id='builtin-exa')`,

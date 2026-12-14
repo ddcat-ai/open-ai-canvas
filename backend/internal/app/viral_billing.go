@@ -16,6 +16,9 @@ import (
 
 const (
 	BillingSceneViralPlan   = "viral_plan"
+	sceneHotAnalysis        = "douyin_analysis"
+	sceneRemixAgent         = "replication_agent"
+	hotAnalysisPrice        = CreditScale / 2
 	viralFeeMaxCredits      = 10000
 	viralFeeRecoveryAfter   = videoReplicationAnalysisTimeout + 10*time.Minute
 	viralFeeIdempotencyBase = "viral-plan:"
@@ -39,7 +42,7 @@ func viralStageFee(setting VideoReplicationSetting, options *ViralPlanOptions) (
 
 func viralStageFeeWithReuse(setting VideoReplicationSetting, options *ViralPlanOptions, analysisReused bool) (int64, string) {
 	if options == nil {
-		return 0, ""
+		return viralFeeMicro(setting.ViralRecognizeCredits), "视频复刻 · Agent 分析"
 	}
 	if options.Mode == "direct" && options.Stage == "recognize" {
 		recognition := int64(0)
@@ -51,6 +54,10 @@ func viralStageFeeWithReuse(setting VideoReplicationSetting, options *ViralPlanO
 	if options.Stage == "script" {
 		count := max(1, options.Count)
 		return viralFeeMicro(setting.ViralScriptCredits) * int64(count), fmt.Sprintf("爆款策划 · 生成 %d 条脚本", count)
+	}
+	if options.Stage == "story" {
+		// The intermediate story is part of the studio script workflow.
+		return 0, "剧本创作 · 写剧情"
 	}
 	if analysisReused {
 		return 0, "爆款策划 · 复用商品识别"
@@ -69,12 +76,20 @@ func (s *Service) reserveViralFee(userID, projectID string, options *ViralPlanOp
 		return nil, nil
 	}
 	quantity := int64(1)
-	if options.Stage == "script" {
+	if options != nil && options.Stage == "script" {
 		quantity = int64(max(1, options.Count))
 	}
+	scene := BillingSceneViralPlan
+	if options == nil {
+		scene = sceneRemixAgent
+	}
+	return s.reserveAnalysisOrder(userID, scene, viralFeeIdempotencyBase+projectID+":"+newID(), label, amount, quantity)
+}
+
+func (s *Service) reserveAnalysisOrder(userID, scene, key, label string, amount, quantity int64) (*model.BillingOrder, error) {
 	order := &model.BillingOrder{
-		ID: newID(), UserID: userID, IdempotencyKey: viralFeeIdempotencyBase + projectID + ":" + newID(),
-		Model: label, Capability: "text", Scene: BillingSceneViralPlan,
+		ID: newID(), UserID: userID, IdempotencyKey: key,
+		Model: label, Capability: "text", Scene: scene,
 		BillingMode: "fixed_request", UnitPriceMicrocredits: amount / quantity, MultiplierBasisPoints: 10000, Quantity: quantity,
 		AmountMicrocredits: amount, ReservedAmountMicrocredits: amount, ChargeLimitSet: true, ChargeLimitMicrocredits: amount, Status: model.BillingStatusReserved,
 	}
@@ -94,7 +109,7 @@ func (s *Service) finishViralFee(order *model.BillingOrder, failure error) {
 	}
 	var err error
 	if failure != nil {
-		err = s.repo.RefundBillingOrder(order.ID, "爆款策划失败，积分已退回："+clipText(failure.Error(), 200))
+		err = s.repo.RefundBillingOrder(order.ID, "分析未完成，积分已退回")
 	} else {
 		err = s.repo.SettleBillingOrder(order.ID, "")
 	}
@@ -105,7 +120,12 @@ func (s *Service) finishViralFee(order *model.BillingOrder, failure error) {
 
 // recoverViralFees 退回进程中途退出留下的预扣（正常结束的分析都会立即结算或退回）。
 func (s *Service) recoverViralFees(now time.Time) {
-	orders, err := s.repo.StaleVideoReplicationCostOrders(BillingSceneViralPlan, now.Add(-viralFeeRecoveryAfter), 200)
+	for _, scene := range []string{BillingSceneViralPlan, sceneRemixAgent, sceneHotAnalysis} {
+		s.recoverAnalysisScene(scene, now)
+	}
+}
+func (s *Service) recoverAnalysisScene(scene string, now time.Time) {
+	orders, err := s.repo.StaleVideoReplicationCostOrders(scene, now.Add(-viralFeeRecoveryAfter), 200)
 	if err != nil {
 		slog.Warn("viral plan fee recovery query failed", "error", err)
 		return

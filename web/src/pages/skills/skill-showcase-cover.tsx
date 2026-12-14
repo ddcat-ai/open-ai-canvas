@@ -4,7 +4,7 @@ import { lazy, Suspense, useState } from "react";
 import { skillCoverUrl, skillGlyph } from "@/pages/skills/skill-catalog";
 import type { Skill } from "@/services/api/skills";
 
-const CanvasImagePreview = lazy(() => import("@/components/canvas/canvas-image-preview").then((module) => ({ default: module.CanvasImagePreview })));
+const CanvasImagePreview = lazy(() => import("@/components/canvas/media-gallery-preview").then((module) => ({ default: module.CanvasImagePreview })));
 
 export function SkillShowcaseCover({ skill, variant }: { skill: Pick<Skill, "skillName" | "showcaseMedia">; variant: "card" | "description" | "detail" }) {
     const [failedUrl, setFailedUrl] = useState("");

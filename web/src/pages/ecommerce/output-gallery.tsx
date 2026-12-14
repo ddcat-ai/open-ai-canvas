@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { App, Button, Checkbox, Typography } from "antd";
-import { ImagePreviewViewport } from "@/components/canvas/canvas-image-preview";
+import { ImagePreviewViewport } from "@/components/canvas/media-gallery-preview";
 import { ArrowDownToLine, Clapperboard, Image as ImageIcon, RotateCcw, Trash2 } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";

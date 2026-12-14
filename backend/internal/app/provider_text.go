@@ -196,6 +196,10 @@ func runChatCompletionsTextTask(ctx context.Context, input canvasGenerationInput
 	return providerTextTaskResult(result), nil
 }
 
+func qwenOmniChatVideo(config providerConfig) bool {
+	return config.InterfaceType == string(model.ChannelInterfaceChatCompletion) && strings.EqualFold(strings.TrimSpace(config.Model), "qwen3.8-omni-flash")
+}
+
 func runClaudeTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	if len(input.ReferenceVideos) > 0 {
 		return nil, errors.New("Claude API 当前不支持视频参考输入")

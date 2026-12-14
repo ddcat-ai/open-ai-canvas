@@ -16,7 +16,9 @@ export function useCommerceCanvasAvailable() {
 
 // 同一云文档可从两个入口打开；创建权限只由当前路由和登录账号决定，不写入文档或浏览器偏好。
 export function useCloudCanvasRoute() {
-    const isCommerce = useMatch(`${SHOP_CLOUD_CANVAS_PATH}/:id?`) !== null;
+    const cloud = useMatch(`${SHOP_CLOUD_CANVAS_PATH}/:id?`);
+    const shop = useMatch("/shop/canvas/:id");
+    const libraryPath = cloud ? SHOP_CLOUD_CANVAS_PATH : shop ? "/shop/canvas" : null;
     const available = useCommerceCanvasAvailable();
-    return useMemo(() => (isCommerce ? { isCommerce, commerceNodesEnabled: available, libraryPath: SHOP_CLOUD_CANVAS_PATH } : creativeWorkspace), [isCommerce, available]);
+    return useMemo(() => (libraryPath ? { isCommerce: true, commerceNodesEnabled: available, libraryPath } : creativeWorkspace), [libraryPath, available]);
 }

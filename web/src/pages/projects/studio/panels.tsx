@@ -6,7 +6,7 @@ import { AlertCircle, BookCopy, Brush, Clapperboard, Film, FolderOpen, Gem, Inbo
 import { AppModal } from "@/components/ui/product/app-modal";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { SettingsRow } from "@/components/ui/product/settings-row";
-import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
+import { CanvasImagePreview } from "@/components/canvas/media-gallery-preview";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoRatioIssue, dramaVideoResolutionIssue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { dramaKeys } from "@/lib/drama/drama-query-keys";

@@ -62,9 +62,8 @@
   "schemaLineage": {
     "lineage": "fused",
     "version": 135,
-    "yingceVersion": 9,
+    "yingceVersion": 10,
     "mirrorRemoved": true
   }
 }
-
 

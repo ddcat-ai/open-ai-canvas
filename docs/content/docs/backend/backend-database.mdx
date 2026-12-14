@@ -5,7 +5,9 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-二开主账本当前为 135，第二账本为 9。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–126 在二开依序登记为 120–135，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+二开主账本当前为 135，第二账本为 10。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–126 在二开依序登记为 120–135，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+
+第二账本第 10 项 `douyin_hot_videos` 新增 `douyin_videos`、`douyin_points`、`douyin_calls`、`douyin_settings` 和 `douyin_trends`，分别保存热榜视频、采样点、接口调用、采集设置和趋势。通过现有迁移命令统一执行，默认关闭自动采集。
 
 ## 可续跑的支付对账（Schema 134）
 

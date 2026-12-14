@@ -23,10 +23,11 @@ for (const [key, value] of Object.entries({
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 
 const { act, createElement, forwardRef } = await import("react");
+mock.module("../../src/pages/shop/script/library/studio-covers", () => ({ studioCover: () => "" }));
 const { createRoot } = await import("react-dom/client");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const message = { error: mock(() => {}), warning: mock(() => {}), success: mock(() => {}) };
-mock.module("antd", () => ({ App: { useApp: () => ({ message }) }, Input: (props: any) => createElement("input", props), Modal: () => null, Popover: ({ children }: any) => children, Tooltip: ({ children }: any) => children }));
+mock.module("antd", () => ({ App: { useApp: () => ({ message }) }, Input: (props: any) => createElement("input", props), Modal: () => null, Popover: ({ children }: any) => children, Switch: () => null, Tooltip: ({ children }: any) => children }));
 const animated = new Map<string, unknown>();
 mock.module("motion/react", () => ({
     AnimatePresence: ({ children }: any) => children,

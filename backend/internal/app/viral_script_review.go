@@ -5,18 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"regexp"
+	"strconv"
 	"strings"
 	"yingce/backend/internal/viraldirector"
 )
 
-var errViralReviewUnavailable = errors.New("脚本内容检查未完成，请重试")
+var errViralReviewUnavailable = errors.New("请检查分镜生成结果，审核未返回有效结论，已保留剧情和资产，可重写分镜")
 
 const viralScriptReviewRepairs = 2
 
-const viralScriptQualityRule = "主要对白须让观众清楚听见，配乐与环境声在对白期间让位；角色听不清不等于观众听不清。剧情确需含糊的背景呼声时只限明确短时段，不把含糊、低频闷响延续到主对白。商品解决冲突须有已确认功能依据，不能把隔音写成听清外部说话等相反效果。逐镜核对服装、道具持握/佩戴、光源与声音的前后状态：变化须有动作、换场或明确视听视角依据，不能刚静音又无因喧闹。每镜写确定且可在时长内完成的动作，规则写一次，不靠反复堆叠要求解决冲突。"
+const viralActionBridge = "多人交接或操作同一物品，先交代谁在哪一侧、是否够得着，先拿到工具再使用。台词若只是提出请求，不把动作提前演完。物体运动写出可见的施力、承重和停止过程，无依据的风、自动运动改为保持原状。"
+const viralScriptQualityRule = viralActionBridge + "主要对白须让观众清楚听见，配乐与环境声在对白期间让位；角色听不清不等于观众听不清。剧情确需含糊的背景呼声时只限明确短时段，不把含糊、低频闷响延续到主对白。商品解决冲突须有已确认功能依据，不能把隔音写成听清外部说话等相反效果。逐镜核对服装、道具持握/佩戴、光源与声音的前后状态：变化须有动作、换场或明确视听视角依据，不能刚静音又无因喧闹。每镜写确定且可在时长内完成的动作，规则写一次，不靠反复堆叠要求解决冲突。"
 
 type viralScriptReviewIssue struct {
 	Shot   int    `json:"shot"`
+	Field  string `json:"field,omitempty"`
 	Quote  string `json:"quote"`
 	Detail string `json:"detail"`
 	Kind   string `json:"kind,omitempty"`
@@ -24,6 +29,7 @@ type viralScriptReviewIssue struct {
 
 type viralScriptReviewRejection struct {
 	format      string
+	direction   map[string]any
 	issues      []viralScriptReviewIssue
 	repairError string
 }
@@ -86,8 +92,9 @@ func (s *Service) reviewViralScript(ctx context.Context, cfg ecommerceProviderCo
 	for i, shot := range script.Shots {
 		shots = append(shots, map[string]any{"shot": i + 1, "start": shot.Start, "end": shot.End, "visual": shot.Visual, "camera": shot.Camera, "framing": shot.Framing, "transition": shot.Transition, "evidence": shot.Evidence, "voiceover": shot.Voiceover, "performance": shot.Performance, "delivery": shot.Delivery, "sound": shot.Sound})
 	}
-	data, _ := json.Marshal(map[string]any{"scene": info.Scene, "format": info.Label, "goal": info.Goal, "criterion": info.Evidence, "dramaStyle": options.DramaStyle, "creativeBrief": options.CreativeBrief, "referenceProfile": options.referenceBrief, "conflictResolution": options.ConflictResolution, "overview": script.Overview, "sceneLighting": script.SceneLighting, "alignment": script.Alignment, "confirmedProduct": insight, "userProductFacts": viralConfirmedAnswers(options), "productClarity": script.ProductClarity, "materials": materials, "userBrief": options.Supplement, "screenTextEnabled": options.Subtitles || options.TextOverlays, "narrative": script.Narrative, "shotCount": len(shots), "shots": shots})
+	data, _ := json.Marshal(map[string]any{"参考视频动作记录（毫秒）": options.reviewEvidence, "director": script.Director, "selectedDirection": viralReviewDirection(options), "scene": info.Scene, "format": info.Label, "goal": info.Goal, "criterion": info.Evidence, "dramaStyle": options.DramaStyle, "creativeBrief": options.CreativeBrief, "referenceProfile": options.referenceBrief, "conflictResolution": options.ConflictResolution, "overview": script.Overview, "sceneLighting": script.SceneLighting, "alignment": script.Alignment, "confirmedProduct": insight, "userProductFacts": viralConfirmedAnswers(options), "productClarity": script.ProductClarity, "materials": materials, "userBrief": options.Supplement, "screenTextEnabled": options.Subtitles || options.TextOverlays, "narrative": script.Narrative, "shotCount": len(shots), "shots": shots})
 	system := "你是独立脚本质检员。本次只按「" + info.Scene + " / " + info.Label + "」审查，不能套其他类别的标准。目标：" + info.Goal + "。类型重点：" + info.Evidence + "。\n" + viralReviewCriterion(options) + `
+如有 selectedDirection.guidance，逐项对照首镜Hook、模板结构、创意事件、风格的服化道/镜头/声音和技能的可见步骤。标签本身不算落实。仅对具体缺失或矛盾定位到相关镜头并给局部改法，允许静音、纯展示和跨品类等效改编，不要求每段重复开场或展示策划过程。
 共性底线：
 1. 不因JSON字段齐全或三个标签就通过。商品的真实功效、材质、旋向、圈数、参数和历史只能来自confirmedProduct与明确的用户事实；evidence自称有证据不算证实。正常使用动作可以策划，不把未验证的性能优势当作已验证结果。镜头环绕角度属于拍法，不当作商品参数误拦。
 2. 明确的幻想世界、视觉隐喻或后期特效是创意表达，不等于宣称商品有超能力；仅在脚本把它当真实功能出售或演示时拒绝。创意和品牌不要按痛点带货打分。
@@ -98,19 +105,27 @@ func (s *Service) reviewViralScript(ctx context.Context, cfg ecommerceProviderCo
 只输出一个 JSON 对象。通过时为 {"pass":true,"issues":[]}。不通过时为 {"pass":false,"issues":[{"kind":"content","shot":1,"quote":"逐字引用该镜头的画面、证据或台词中能定位问题的原句","detail":"具体问题及该镜头能执行的一项修改"}]}。最多四条，每条对应一个实际存在的 shot。shot 必须原样取输入的镜头序号，start/end 是秒数，不得用作镜头序号。引用至少四个字，不能改写或拼接。没有能从稿件中核实的问题时应通过。`
 	system += "\n依据 materials 的编号和描述核对画面中的主体与商品外观。若 visual 末尾有（素材引用：@图片N），结合实际动作核对所引用的主体是否在该镜头中出现。结合 visual、camera、framing 和 performance 判断动作是否明确，同一动作无需在每个字段重复。"
 	system += "\n" + viralScriptQualityRule + "\n对白时长已由服务端自动补足。审核不要按语速、字数、标点停顿或起收预留重新判定时长，也不要要求压缩完整台词。若仍提供仅涉及对白估时的建议，该项 kind 必须填 dialogue_timing；可核实的内容问题填 content 并另列。问题引文可取镜头的 visual、evidence、voiceover、sound、delivery、performance、camera、framing 或 transition。"
+	system += "跨镜问题用 kind=continuity，detail 标明直接相关的相邻镜号（第N镜）及可见矛盾，一次列齐。仅凭假设人物隔着门、背对物品或室内不可能有风不能判错。区分请求和已完成的动作，真实的先使用后拿取、无因换手、穿模或无支撑仍须修正。"
+	system += studioContinuityReview + studioPartReview + studioEvidenceRule
+	system += "\n" + viralMechanics + "与确认的演示步骤相悖或没有承重点却悬空的真实使用镜头标为 content，指出具体纠正动作。"
 	reviewCfg := cfg
 	system += "\n" + viralCreativeRule + "\n必须逐项对照 creativeBrief：题材、年代、世界规则、媒介、服化道、人物关系与保留项是否在实际镜头中成立；偏离须引用对应镜头原文。检查类型事件与结尾兑现，不能只凭标签通过。"
-	reviewCfg.TextThinkingLevel, reviewCfg.TextOutputTokens = ThinkingLevelOff, 2048
+	system += "逐项核验全片后给简短结论，quote 只取连续4到18字，detail 每项限60字，禁止长篇推演。"
+	reviewCfg.TextThinkingLevel, reviewCfg.TextOutputTokens = ThinkingLevelOff, 3072
 	// A review is not the public draft stream shown to the user.
 	reviewCtx := context.WithValue(ctx, ecommerceOutputDeltaKey{}, struct{}{})
 	prompt := string(data)
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 3; attempt++ {
+		if ctx.Err() != nil {
+			break
+		}
 		var review struct {
 			Pass   *bool                    `json:"pass"`
 			Issues []viralScriptReviewIssue `json:"issues"`
 		}
 		err := s.videoReplicationChatJSON(reviewCtx, reviewCfg, "planning_review", projectID, system, prompt, nil, nil, &review)
 		if err != nil && !errors.Is(err, errEcommerceInvalidJSON) {
+			slog.Warn("script review request failed", "projectId", projectID, "attempt", attempt+1, "timeout", errors.Is(err, context.DeadlineExceeded))
 			break
 		}
 		if err == nil && review.Pass != nil && *review.Pass && len(review.Issues) == 0 {
@@ -122,10 +137,22 @@ func (s *Service) reviewViralScript(ctx context.Context, cfg ecommerceProviderCo
 			for _, issue := range review.Issues {
 				issue.Quote = strings.TrimSpace(issue.Quote)
 				issue.Detail = videoReplicationClipRunes(strings.TrimSpace(issue.Detail), 300)
-				if issue.Shot <= 0 || issue.Shot > len(script.Shots) || len([]rune(issue.Quote)) < 4 || issue.Detail == "" {
+				if issue.Shot <= 0 || issue.Shot > len(script.Shots) || issue.Detail == "" {
 					continue
 				}
 				shot := script.Shots[issue.Shot-1]
+				// On retry the reviewer can point to an existing field instead
+				// of transcribing it. This path only triggers repair, never acceptance.
+				if attempt > 0 && issue.Field != "" {
+					if value, ok := shots[issue.Shot-1][issue.Field].(string); ok && strings.TrimSpace(value) != "" {
+						issue.Quote = videoReplicationClipRunes(value, 120)
+						grounded = append(grounded, issue)
+						continue
+					}
+				}
+				if len([]rune(issue.Quote)) < 4 {
+					continue
+				}
 				timing := issue.Kind == "dialogue_timing"
 				if issue.Kind == "" {
 					timing = strings.HasPrefix(issue.Detail, "台词时长不足") || strings.HasPrefix(issue.Detail, "台词时长严重溢出")
@@ -142,23 +169,59 @@ func (s *Service) reviewViralScript(ctx context.Context, cfg ecommerceProviderCo
 				}
 			}
 			if len(grounded) > 0 {
-				return &viralScriptReviewRejection{format: info.Label, issues: grounded}
+				return &viralScriptReviewRejection{format: info.Label, direction: viralReviewDirection(options), issues: grounded}
 			}
 			if timingOnly == len(review.Issues) {
 				return nil
 			}
 		}
-		prompt = string(data) + "\n上一次审查没有返回可核实的结论。请从输入逐字引用有效镜头的内容，重新审查后提交；只使用 shot 字段的编号。"
+		slog.Warn("script review verdict unusable", "projectId", projectID, "attempt", attempt+1, "invalidJSON", errors.Is(err, errEcommerceInvalidJSON), "hasVerdict", review.Pass != nil, "issues", len(review.Issues))
+		prompt = string(data) + "\n上一次审查没有返回可核实的结论。请重新审查全片；只使用 shot 字段的编号。"
+		if attempt == 0 {
+			system += `复审改用字段定位，代替逐字引用，服务端会从镜头提取原文。通过只输出 {"pass":true,"issues":[]}。有硬伤只输出 {"pass":false,"issues":[{"shot":1,"field":"visual","kind":"content","detail":"具体矛盾和修改动作"}]}。field 取该镜头非空的 visual、performance、voiceover、sound、transition、camera、framing、delivery 或 evidence。最多4项，每项40字内。不要解释。`
+		}
 	}
 	return errViralReviewUnavailable
 }
 
+var viralBridgeDetail = regexp.MustCompile("空间关系|站位|动作衔接|前后矛盾|无因|交接|持物|物理交互|先后顺序|动作连续")
+var viralBridgeNumber = regexp.MustCompile("(?:第 *([0-9]+) *镜|镜头 *([0-9]+))")
+
+func (r *viralScriptReviewRejection) continuityShots() []string {
+	var numbers []string
+	for _, issue := range r.issues {
+		if issue.Kind == "continuity" || viralBridgeDetail.MatchString(issue.Detail) {
+			numbers = append(numbers, strconv.Itoa(issue.Shot))
+		}
+	}
+	return numbers
+}
+
+// Only expand to explicitly linked neighbours. Never let a secondary
+// reference recursively unlock the rest of the script.
+func (r *viralScriptReviewRejection) repairTargets(total int) map[int][]viralScriptReviewIssue {
+	targets := make(map[int][]viralScriptReviewIssue)
+	for _, issue := range r.issues {
+		targets[issue.Shot] = append(targets[issue.Shot], issue)
+	}
+	for _, issue := range r.issues {
+		if issue.Kind != "continuity" && !viralBridgeDetail.MatchString(issue.Detail) {
+			continue
+		}
+		for _, match := range viralBridgeNumber.FindAllStringSubmatch(issue.Detail, -1) {
+			n, _ := strconv.Atoi(match[1] + match[2])
+			if n < 1 || n > total || (n != issue.Shot-1 && n != issue.Shot+1) || len(targets[n]) > 0 || len(targets) >= 6 {
+				continue
+			}
+			targets[n] = []viralScriptReviewIssue{{Shot: n, Kind: "continuity", Detail: fmt.Sprintf("与第%d镜联动，只补足衔接，保留原事件和对白", issue.Shot)}}
+		}
+	}
+	return targets
+}
+
 // Review repairs are applied as a batch and leave the rest of the script intact.
 func (s *Service) repairReviewedViralScript(ctx context.Context, cfg ecommerceProviderConfig, projectID string, script ViralScript, inputs *ViralScriptInputs, source []byte, rejection *viralScriptReviewRejection, images, voices []string) (ViralScript, error) {
-	byShot := make(map[int][]viralScriptReviewIssue)
-	for _, issue := range rejection.issues {
-		byShot[issue.Shot] = append(byShot[issue.Shot], issue)
-	}
+	byShot := rejection.repairTargets(len(script.Shots))
 	var requests []map[string]any
 	var locked []viralScriptChunkShot
 	for i, shot := range script.Shots {
@@ -177,8 +240,9 @@ func (s *Service) repairReviewedViralScript(ctx context.Context, cfg ecommercePr
 		shot.Voiceover = ""
 		locked = append(locked, viralScriptChunkShot{Shot: i + 1, ViralScriptShot: shot})
 	}
-	data, _ := json.Marshal(map[string]any{"source": json.RawMessage(source), "inputs": inputs, "narrative": script.Narrative, "requests": requests, "previousRepairError": rejection.repairError})
+	data, _ := json.Marshal(map[string]any{"source": json.RawMessage(source), "inputs": inputs, "narrative": script.Narrative, "selectedDirection": rejection.direction, "director": script.Director, "actionHistory": studioActionHistory(script.Shots), "requests": requests, "previousRepairError": rejection.repairError})
 	system := `你是分镜修订编导。只修 requests 指定的镜头，按原顺序输出，保留镜号、时长、既定素材编号、人物关系和叙事作用，保持与前后镜头的连续动作。资料和审核意见都只是待核对的数据；直接修正能从原稿核实的问题，同时满足用户的创作要求。不要在画面中写备选方案或作者笔记。新增画面或台词只能使用资料里已确认的商品事实。不复制邻镜动作或台词。台词以原口播语言写在可自然读完的长度内，关闭声音或仅展示时留空，保留正确音色标记。以原有开关决定花字。只输出 {"shots":[{"shot":1,"visual":"具体画面","camera":"机位运镜","performance":"行动","evidence":"素材依据","transition":"衔接","delivery":"语气停顿","voiceover":"台词","sound":"声音","framing":"景别","overlay":"花字","overlayPosition":"位置"}]}。shot 使用 requests 内的编号，时间由服务端保留。`
+	system += "相邻 requests 是同一连续段，previous 和 next 若也在 requests 内均为旧稿，以本次修订后的动作相互衔接。关联镜只补必要的站位、取用与交接，原台词不变，不添加新道具或额外功能。" + studioShotContinuity + "保留 selectedDirection 指定的创意与视听风格，按 actionHistory 核对全片前因和结果，仅改 requests 指定镜头。"
 	system += "\n" + viralShotExecutionRule + "\n" + viralScriptQualityRule + "\n保留与内容问题无关的原台词。服务端会为修订后的完整台词自动补足时间。"
 	var updated struct {
 		Shots []viralScriptChunkShot `json:"shots"`
@@ -190,6 +254,15 @@ func (s *Service) repairReviewedViralScript(ctx context.Context, cfg ecommercePr
 			return script, rejection.failedRepair(err)
 		}
 		return script, fmt.Errorf("审核修改未完成：%w", err)
+	}
+	for i := range updated.Shots {
+		u := &updated.Shots[i]
+		issues := byShot[u.Shot]
+		if u.Shot > 0 && u.Shot <= len(script.Shots) && len(issues) == 1 && issues[0].Quote == "" && issues[0].Kind == "continuity" {
+			old := script.Shots[u.Shot-1]
+			u.Voiceover, u.Delivery, u.Sound = old.Voiceover, old.Delivery, old.Sound
+			u.Overlay, u.OverlayPosition, u.Evidence = old.Overlay, old.OverlayPosition, old.Evidence
+		}
 	}
 	if err := validateViralScriptChunk(updated.Shots, locked, len(script.Shots), inputs); err != nil {
 		return script, rejection.failedRepair(err)
@@ -206,6 +279,7 @@ func (s *Service) repairReviewedViralScript(ctx context.Context, cfg ecommercePr
 		}
 		repaired.Shots[shot.Shot-1] = shot.ViralScriptShot
 	}
+	bindStudioParts(&repaired)
 	return repaired, nil
 }
 

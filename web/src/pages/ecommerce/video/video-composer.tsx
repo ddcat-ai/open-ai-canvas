@@ -758,8 +758,8 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                     ) : (
                         <strong>
                             <CreditStar />
-                            <RollingCreditAmount value={state.estimate.credits} maximumFractionDigits={3} />
-                            <span>预计积分</span>
+                            <RollingCreditAmount value={state.estimate.credits + (state.publicConfig?.viralRecognizeCredits ?? 0)} maximumFractionDigits={6} />
+                            <span>预计积分（含 Agent 分析 {state.publicConfig?.viralRecognizeCredits ?? 0}）</span>
                         </strong>
                     )}
                     <span title={state.estimatedVideoTasks > 1 ? "每段单独生成并计费，完成后合成一条视频" : undefined}>

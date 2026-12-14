@@ -29,10 +29,9 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const adminWorkspace = pathname === "/admin" || pathname.startsWith("/admin/");
     const teamWorkspace = pathname.startsWith("/teams/");
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
-    const canvasEditor = isCloudCanvasEditor(pathname);
+    const canvasEditor = isCloudCanvasEditor(pathname) || isLocalShopCanvasEditor(pathname);
     const shopWorkspace = pathname === "/shop" || pathname.startsWith("/shop/");
-    const shopCanvasEditor = isLocalShopCanvasEditor(pathname);
-    const productWorkspace = !adminWorkspace && !canvasEditor && !shopCanvasEditor;
+    const productWorkspace = !adminWorkspace && !canvasEditor;
     const userId = useUserStore((state) => state.user?.id);
     const admin = useUserStore((state) => state.user?.role === "admin");
     const features = useUserStore((state) => state.features);
@@ -72,7 +71,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     // Agent 停靠在画布右侧时，工作区让出同样的宽度，画布、顶栏和角落控件都不被遮挡。
     const agentDock = useAgentPanelDock();
     const agentDocked = Boolean(userId) && canvasEditor && agentDock.active;
-    const creationWorkspace = pathname === "/" || pathname === "/create";
+    const creationWorkspace = pathname === "/" || pathname === "/create" || pathname === "/shop/canvas";
     const wasCanvasEditorRef = useRef(canvasEditor);
     useLayoutEffect(() => {
         if (teamWorkspace) useGlobalAgentStore.getState().reset();

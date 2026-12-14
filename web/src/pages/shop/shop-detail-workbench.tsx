@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 import { CreditStar } from "@/components/ui/credit-star";
-import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
+import { CanvasImagePreview } from "@/components/canvas/media-gallery-preview";
 import { createClientUUID } from "@/lib/client-id";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { useCommerceDisplayConfig } from "@/pages/ecommerce/admin-models";
