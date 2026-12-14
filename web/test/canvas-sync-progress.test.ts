@@ -18,6 +18,7 @@ const paths: Record<string, string> = {
     zustand: import.meta.resolve("zustand"),
     "@/services/api/resources": join(dir, "resources.ts"),
     "@/lib/workspace-routes": fileURLToPath(new URL("lib/workspace-routes.ts", root)),
+    "@/lib/shop-canvas-project-index": fileURLToPath(new URL("lib/shop-canvas-project-index.ts", root)),
     "@/lib/media-conversion/contracts": fileURLToPath(new URL("lib/media-conversion/contracts.ts", root)),
     "@/types/canvas": fileURLToPath(new URL("types/canvas.ts", root)),
     "@/lib/canvas/sync-recovery": fileURLToPath(new URL("lib/canvas/sync-recovery.ts", root)),
