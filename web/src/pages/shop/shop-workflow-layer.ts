@@ -40,3 +40,7 @@ export type CanvasLayer = {
     normalVideoDraft?: WorkbenchVideoNodeDraft;
     normalVideoLinks?: string;
 };
+
+export function isGeneratedImageLayer(layer: Partial<CanvasLayer>) {
+    return layer.type === "generation" || (layer.type === "image" && Boolean(layer.generationKey));
+}

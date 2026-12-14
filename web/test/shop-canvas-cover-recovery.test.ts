@@ -1,8 +1,15 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import localforage from "localforage";
+import { createCanvasNode } from "../src/lib/canvas/canvas-project-domain";
 import { setActiveUserScope } from "../src/lib/user-scope";
+import { readCanvasProjectCovers } from "../src/pages/shop/shop-canvas-project-actions";
+import { readShopCanvasCoverCandidates, shopCanvasProjectLayerKey } from "../src/pages/shop/shop-canvas-projects";
+import { fillPendingShopVideos, importShopLayers } from "../src/pages/shop/shop-workflow-import";
+import type { CanvasLayer } from "../src/pages/shop/shop-workflow-layer";
 import { http } from "../src/services/api/request";
+import { useCanvasStore, withCanvasStorePersistenceSuppressed } from "../src/stores/canvas/use-canvas-store";
+import type { CanvasNodeData } from "../src/types/canvas";
 
 const dom = new Window({ url: "http://localhost" });
 const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -12,13 +19,72 @@ const read = spyOn(localforage, "getItem").mockImplementation(async (key) => (va
 const write = spyOn(localforage, "setItem").mockImplementation(async (_key, value) => value);
 const get = spyOn(http, "get");
 const post = spyOn(http, "post");
-const { recoverCanvasCoverNodes } = await import("../src/pages/shop/shop-canvas-cover-recovery");
+const { recoverCanvasCoverNodes, readLegacyShopLayers, hasPendingVideo } = await import("../src/pages/shop/shop-canvas-cover-recovery");
 const task = { type: "canvas_image", prompt: "test", attempts: 1, createdAt: "2026-11-26T00:00:00Z", updatedAt: "2026-11-26T00:00:00Z" };
 beforeEach(() => {
     values.clear();
+    dom.localStorage.clear();
     get.mockReset();
     post.mockReset();
     setActiveUserScope("owner");
+});
+
+test("旧草稿、独立复刻配置和普通视频提交回执一起恢复，卡片与导入结果一致", async () => {
+    const project = { id: "pending", name: "旧项目", updatedAt: "2026-12-14" };
+    const layers = ["chat", "video-replace", "product-video"].map((draftKind) => ({ id: draftKind, draftKind, type: "draft", prompt: "模板", x: 0, y: 0 }));
+    Object.assign(layers[1], { videoProjectId: "replication" });
+    Object.assign(layers[2], { videoTaskId: "earlier", videoFailed: true });
+    values.set(`${shopCanvasProjectLayerKey("owner", project.id)}:user:owner`, JSON.stringify(layers));
+    values.set("shop-canvas-drafts:pending:user:owner", JSON.stringify([["chat", { chat: { text: "草稿" } }]]));
+    dom.localStorage.setItem("ecv-draft:v1:owner:canvas:pending:video-replace", JSON.stringify({ images: [], notes: "复刻草稿" }));
+    values.set("shop-canvas-video:shop-canvas:owner:pending:product-video:user:owner", JSON.stringify({ id: "receipt", draft: { references: [], prompt: "提交提示" }, taskId: "submitted" }));
+    get.mockImplementation(async (path) => {
+        if (path === "/tasks/submitted") return { ...task, id: "submitted", status: "succeeded", previewUrl: "/api/resources/normal/file" } as never;
+        if (path === "/video-replication/projects/replication")
+            return {
+                status: "completed",
+                outputs: [
+                    { resourceId: "clip", status: "completed" },
+                    { resourceId: "bad", status: "failed" },
+                ],
+            } as never;
+        throw new Error(String(path));
+    });
+    const restored = await readLegacyShopLayers("owner", project.id);
+    const { nodes } = importShopLayers(restored);
+    expect(nodes.map((node) => node.metadata?.prompt)).toEqual(["草稿", "复刻草稿", "提交提示"]);
+    expect(nodes.map((node) => node.metadata?.storageKey)).toEqual([undefined, "resource:clip", "resource:normal"]);
+    expect(nodes.every((node) => !node.metadata?.taskId)).toBe(true);
+    expect(restored.some(hasPendingVideo)).toBe(false);
+    expect(await readCanvasProjectCovers("owner", "owner", project)).toEqual([
+        { kind: "video", resourceId: "clip" },
+        { kind: "video", resourceId: "normal" },
+    ]);
+    expect(post).not.toHaveBeenCalled();
+});
+
+test("未完成或暂时读不到的旧视频可重开补回，失败或取消的视频不取封面，不覆盖后来已编辑的结果", async () => {
+    const raw = ["running", "unreachable", "failed", "cancelled"].map((id) => ({ id, type: "draft", draftKind: "product-video", videoTaskId: id, x: 0, y: 0 }));
+    values.set(`${shopCanvasProjectLayerKey("owner", "reopen")}:user:owner`, JSON.stringify(raw));
+    get.mockImplementation(async (path) => {
+        const id = path.split("/").pop();
+        if (id === "unreachable") throw new Error("offline");
+        return { ...task, id, status: id, previewUrl: "/api/resources/ignored/file" } as never;
+    });
+    const first = await readLegacyShopLayers("owner", "reopen");
+    const pending = first.filter(hasPendingVideo).map((node) => node.id);
+    expect(pending).toEqual(["running", "unreachable"]);
+    const { nodes } = importShopLayers(first);
+    expect(nodes.every((node) => !node.metadata?.storageKey)).toBe(true);
+    nodes[1].metadata = { storageKey: "resource:replacement", status: "success" };
+    get.mockResolvedValue({ ...task, id: "running", status: "succeeded", previewUrl: "/api/resources/recovered/file" } as never);
+    const next = await readLegacyShopLayers("owner", "reopen", pending);
+    expect(next.some(hasPendingVideo)).toBe(false);
+    const filled = fillPendingShopVideos(nodes, next);
+    expect(filled.map((node) => node.metadata?.storageKey)).toEqual(["resource:recovered", "resource:replacement", undefined, undefined]);
+    expect(nodes[0].metadata?.storageKey).toBeUndefined();
+    expect(get).toHaveBeenCalledTimes(6);
+    expect(post).not.toHaveBeenCalled();
 });
 afterAll(() => {
     for (const spy of [read, write, get, post]) spy.mockRestore();
@@ -73,4 +139,61 @@ test("pending and failed tasks stay without a cover and account changes discard 
     });
     expect(await recoverCanvasCoverNodes("owner", nodes)).toEqual([]);
     expect(post).not.toHaveBeenCalled();
+});
+
+async function readUnifiedCovers(nodes: CanvasNodeData[], coverKey: string) {
+    const store = useCanvasStore.getState();
+    const id = withCanvasStorePersistenceSuppressed(() => store.importProject({ nodes }));
+    try {
+        return await readCanvasProjectCovers("owner", "owner", { id, name: "统一画布", updatedAt: "2026-12-14", unified: true, coverKey });
+    } finally {
+        withCanvasStorePersistenceSuppressed(() => store.deleteProjects([id]));
+    }
+}
+
+test("旧画布仅有普通图片时，存储读取和项目卡片都能找到封面", async () => {
+    const project = { id: "image-only", name: "商品", updatedAt: "2026-12-14" };
+    const key = shopCanvasProjectLayerKey("owner", project.id);
+    values.set(`${key}:user:owner`, JSON.stringify([{ type: "image", resourceId: "product" }]));
+    expect(await readShopCanvasCoverCandidates("owner", key)).toEqual(["product"]);
+    expect(await readCanvasProjectCovers("owner", "owner", project)).toEqual([{ kind: "image", resourceId: "product" }]);
+});
+
+test("项目卡片在旧画布导入前后都按自定义封面、生成图片、已有图片和成功视频的顺序降级", async () => {
+    const project = { id: "legacy", name: "旧画布", updatedAt: "2026-12-14", coverKey: "shop-canvas-cover:manual" };
+    const layers: CanvasLayer[] = [
+        { id: "video", type: "video", videoProjectId: "job", resourceId: "clip", x: 0, y: 0 },
+        { id: "input", type: "image", resourceId: "product", x: 10, y: 0 },
+        { id: "output", type: "generation", generationKey: "e:edit", resourceId: "result", x: 20, y: 0 },
+        { id: "copy", type: "image", resourceId: "product", x: 30, y: 0 },
+        { id: "failed", type: "video", videoTaskId: "failed-job", videoFailed: true, resourceId: "failed-clip", x: 40, y: 0 },
+    ];
+    values.set(`${shopCanvasProjectLayerKey("owner", project.id)}:user:owner`, JSON.stringify(layers));
+    values.set(`${project.coverKey}:user:owner`, "data:image/webp;base64,YQ==");
+    const expected = [
+        { kind: "custom", src: "data:image/webp;base64,YQ==" },
+        { kind: "image", resourceId: "result" },
+        { kind: "image", resourceId: "product" },
+        { kind: "video", resourceId: "clip" },
+    ];
+    expect(await readCanvasProjectCovers("owner", "owner", project)).toEqual(expected);
+    expect(await readUnifiedCovers(importShopLayers(layers).nodes, project.coverKey)).toEqual(expected);
+});
+
+test("统一画布卡片跳过失败和进行中的视频，按资源去重并优先使用生成图片", async () => {
+    const position = { x: 0, y: 0 };
+    const nodes = [
+        createCanvasNode("video", position, { storageKey: "resource:failed", status: "error", taskStatus: "failed" }),
+        createCanvasNode("video", position, { storageKey: "resource:pending", status: "loading", taskStatus: "running" }),
+        createCanvasNode("video", position, { storageKey: "resource:cancelled", status: "success", taskStatus: "cancelled" }),
+        createCanvasNode("video", position, { storageKey: "resource:clip", status: "success", taskId: "video-job" }),
+        createCanvasNode("image", position, { storageKey: "resource:uploaded", status: "success", generationMode: "image" }),
+        createCanvasNode("image", position, { storageKey: "resource:output", status: "success" }),
+        createCanvasNode("image", position, { storageKey: "resource:output", status: "success", taskId: "image-job" }),
+    ];
+    expect(await readUnifiedCovers(nodes, "shop-canvas-cover:missing")).toEqual([
+        { kind: "image", resourceId: "output" },
+        { kind: "image", resourceId: "uploaded" },
+        { kind: "video", resourceId: "clip" },
+    ]);
 });

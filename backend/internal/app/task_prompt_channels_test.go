@@ -18,7 +18,7 @@ func TestCommerceMediaPromptUserChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Task{}, &model.TaskLog{}, &model.TaskTextDelta{}, &model.ApiCallLog{}, &model.EcommerceProject{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskLog{}, &model.TaskTextDelta{}, &model.TaskResourceReference{}, &model.ApiCallLog{}, &model.BillingOrder{}, &model.EcommerceProject{}); err != nil {
 		t.Fatal(err)
 	}
 	svc := &Service{repo: repository.New(db)}

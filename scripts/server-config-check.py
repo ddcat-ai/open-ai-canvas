@@ -144,7 +144,7 @@ def validate_config(config, project):
         mounts = services[service_names[name]].get("volumes", [])
         mount = [item for item in mounts if item.get("target") == target]
         require(len(mount) == 1 and mount[0].get("source"), name + " needs a persistent data mount")
-        require(len(mounts) == 1, name + " must not mount a Host Updater socket or an unrelated host path")
+        require(len(mounts) == (2 if name == "backend" else 1), name + " has missing or unexpected mounts")
         mount_sources[name] = mount[0]["source"]
         require(not mount[0].get("read_only"), name + " data mount must be writable")
         if mount[0].get("type") == "volume":
@@ -155,6 +155,13 @@ def validate_config(config, project):
             require(mount[0].get("type") == "bind" and mount[0]["source"].startswith("/"),
                     name + " bind data path must be absolute on the Linux server")
             resolved_mount_sources[name] = mount[0]["source"]
+    shared_web = [item for item in backend["volumes"] if item.get("target") == "/srv/web"]
+    require(
+        len(shared_web) == 1 and shared_web[0].get("read_only") is True
+        and shared_web[0].get("type") == web["volumes"][0].get("type")
+        and shared_web[0].get("source") == mount_sources["web"],
+        "Backend must mount the same web assets read-only at /srv/web",
+    )
     require(mount_sources["backend"] == mount_sources["migrate"], "Migrate and backend data mounts must match")
     require(
         len({resolved_mount_sources[name] for name in ("backend", "postgres", "redis", "web")}) == 4,
@@ -208,7 +215,7 @@ def new_install_volumes(config, project):
     names = []
     for role, key in (("backend", "backend-data"), ("postgres", "postgres-data"),
                       ("redis", "redis-data"), ("web", "web-data")):
-        mounts = config["services"][result["serviceNames"][role]]["volumes"]
+        mounts = [item for item in config["services"][result["serviceNames"][role]]["volumes"] if not item.get("read_only")]
         volume = config.get("volumes", {}).get(key, {})
         expected = project + "_" + key
         require(

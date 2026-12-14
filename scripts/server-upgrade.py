@@ -176,7 +176,7 @@ def pg_query(container, query):
     return output.decode().strip()
 
 
-def database_inventory(container, projection=None, new_mcp_templates=()):
+def database_inventory(container, projection=None, new_mcp_templates=(), original_yingce_version=None):
     version = int(pg_query(container, "SHOW server_version_num"))
     ledger = json.loads(pg_query(container, """
 SELECT COALESCE(json_agg(t ORDER BY version), '[]'::json)
@@ -202,6 +202,10 @@ FROM information_schema.columns WHERE table_schema='public' AND table_name='""" 
         # Hash only original columns inside PostgreSQL; no user or financial row leaves the database.
         quoted = ", ".join('"' + column.replace('"', '""') + '"' for column in columns)
         table_sql = '"' + table.replace('"', '""') + '"'
+        # Keep the backup format and compare all historical extension records, including applied_at.
+        # migrate-schema verify separately checks the identities and count of the appended records.
+        if table == "yingce_schema_migrations" and original_yingce_version is not None:
+            table_sql += " WHERE version <= " + str(int(original_yingce_version))
         if table == "mcp_server_templates" and new_mcp_templates:
             placeholders = ", ".join("'" + name.replace("'", "''") + "'" for name in new_mcp_templates)
             table_sql += " WHERE id NOT IN (" + placeholders + ")"
@@ -598,7 +602,7 @@ def rehearse(args):
             "A rehearsal data volume already exists or refers to production",
         )
     for role, key in (("backend", "backend-data"), ("migrate", "backend-data"), ("postgres", "postgres-data"), ("redis", "redis-data"), ("web", "web-data")):
-        mounts = config["services"][names[role]].get("volumes", [])
+        mounts = [item for item in config["services"][names[role]].get("volumes", []) if not item.get("read_only")]
         require(len(mounts) == 1 and mounts[0].get("type") == "volume" and mounts[0].get("source") == key, "Rehearsal services must use the four isolated declared volumes")
     for network in config.get("networks", {}).values():
         require(not network.get("external") and network.get("name", "").startswith(project + "_"), "Rehearsal networks must be isolated from production")
@@ -659,13 +663,17 @@ def rehearse(args):
         report["before"] = json.loads(compose("run", "--rm", "--no-deps", names["migrate"], "status"))
         original_ledger = previous["database"]["ledger"]
         original_version = report["before"]["current"]
+        original_yingce_version = report["before"].get("yingceCurrent")
         original_identities = {row["version"]: (row["name"], row["checksum"]) for row in original_ledger}
         require(
-            (original_version, report["before"].get("yingceCurrent")) in {(119, 5), (128, 7)}
+            (original_version, original_yingce_version) in {(119, 5), (128, 7), (135, 9)}
+            and "yingce_schema_migrations" in before["businessDigests"]
+            and before["businessDigests"]["yingce_schema_migrations"]["count"] == original_yingce_version
+            and (original_version < 135 or original_identities.get(135) == ("database_backup_jobs", "sha256:database-backup-jobs-v126"))
             and (original_version < 128 or original_identities.get(128) == ("creative_mcp_market_templates", "sha256:creative-mcp-market-templates-v119"))
             and original_identities.get(72) == ("subscription_plans", "sha256:mirror-subscription-plans-v55")
             and original_identities.get(119) == ("cloud_agent_history_archives", "sha256:cloud-agent-history-archives-v110-20261123"),
-            "This rehearsal accepts the released fused 119/5 and 128/7 ledgers. Old-site ledger conversion and feature review require a separate rehearsal",
+            "This rehearsal accepts the released fused 119/5, 128/7 and 135/9 ledgers. Old-site ledger conversion and feature review require a separate rehearsal",
         )
         # Migration 128 may insert four templates. Compare every existing row,
         # including local overrides using the same IDs as the built-in templates.
@@ -678,13 +686,13 @@ def rehearse(args):
                 "Migrated ledgers do not match the custom release manifest")
         current_ids = set(json.loads(pg_query(pg, "SELECT COALESCE(json_agg(id), '[]'::json) FROM mcp_server_templates")))
         require(current_ids == existing_ids | set(new_templates), "Unexpected MCP template changes after migration")
-        after = database_inventory(pg, previous["database"]["businessDigests"], new_templates)
+        after = database_inventory(pg, previous["database"]["businessDigests"], new_templates, original_yingce_version)
         retained_ledger = [row for row in after["ledger"] if row["version"] <= original_version]
         require(retained_ledger == original_ledger, "Migration rewrote a published ledger record")
         require(after["postgresMajor"] == original_major, "Rehearsal database major unexpectedly changed")
         require(after["businessDigests"] == previous["database"]["businessDigests"], "An original business row or column changed; inspect the rehearsal privately")
         report["businessDataPreserved"] = True
-        report["originalBusinessTableCount"] = len(previous["database"]["businessDigests"])
+        report["originalBusinessTableCount"] = len(previous["database"]["businessDigests"].keys() - {"yingce_schema_migrations"})
         report["newMCPTemplates"] = new_templates
         report["databaseRehearsalPassed"] = True
         report["success"] = True

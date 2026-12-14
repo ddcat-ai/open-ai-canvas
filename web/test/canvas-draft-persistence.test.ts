@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import localforage from "localforage";
 import { setActiveUserScope } from "@/lib/user-scope";
+import { readShopCanvasProjects, saveShopCanvasProjects } from "@/lib/shop-canvas-project-index";
 import { apiClient } from "@/services/api/request";
-import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, loadCanvasProjectForEditing, prepareCanvasForCloudAction, resetRemoteUserDataSync, syncRemoteUserData } from "@/services/user-data-sync";
+import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, initializeRemoteUserDataSession, loadCanvasProjectForEditing, prepareCanvasForCloudAction, resetRemoteUserDataSync, syncRemoteUserData } from "@/services/user-data-sync";
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, withCanvasStorePersistenceSuppressed } from "@/stores/canvas/use-canvas-store";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -105,6 +106,24 @@ test("failed, cancelled and still-pending uploads do not materialize an empty ca
     await deleteCanvasProjectsWithRemoteSync([id]);
     expect(store.openProject(id)).toBeNull();
     expect(requests).toEqual([]);
+});
+
+test("跨入口删除只清理当前账号已成功删除的电商项目卡片，失败项和旧项目仍保留", async () => {
+    const store = useCanvasStore.getState();
+    const draftId = store.createDraftProject();
+    const cards = [draftId, "deleted", "failed", "legacy"].map((id) => ({ id, name: id, updatedAt: "2026-12-14", unified: id === "deleted" || id === "failed" }));
+    saveShopCanvasProjects(scope, cards);
+    saveShopCanvasProjects("another-user", cards);
+    await initializeRemoteUserDataSession(scope);
+    apiClient.defaults.adapter = async (config) => {
+        requests.push(`${config.method} ${config.url}`);
+        if (config.url === "/canvas-projects/failed") throw new Error("删除未完成");
+        return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { id: "deleted" }, msg: "ok" } };
+    };
+    await expect(deleteCanvasProjectsWithRemoteSync([draftId, "deleted", "failed"])).rejects.toThrow();
+    expect(requests).toEqual(["delete /canvas-projects/deleted", "delete /canvas-projects/failed"]);
+    expect(readShopCanvasProjects(scope)).toEqual(cards.slice(2));
+    expect(readShopCanvasProjects("another-user")).toEqual(cards);
 });
 
 test("browser-history refresh intent recreates only the same in-memory draft ID", async () => {

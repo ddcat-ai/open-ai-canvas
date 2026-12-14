@@ -7,6 +7,7 @@ import { canvasContentHash, sameCanvasContent } from "@/lib/canvas/canvas-conten
 import { rebaseCanvasLocalEdits } from "@/lib/canvas/canvas-sync-rebase";
 import { fenceRejectedTaskTimestampMutation, repairLegacyTaskIdFence } from "@/lib/canvas/canvas-task-mutation";
 import { getActiveUserScope } from "@/lib/user-scope";
+import { removeShopCanvasProjectCards } from "@/lib/shop-canvas-project-index";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { appQueryClient } from "@/lib/query-client";
 import { parseAssetRecordList } from "@/lib/asset-record";
@@ -1017,9 +1018,13 @@ export async function deleteAssetsWithRemoteSync(ids: string[]) {
 
 export async function deleteCanvasProjectsWithRemoteSync(ids: string[]) {
     const epoch = sessionEpoch;
+    const scope = getActiveUserScope();
     const requestedIds = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     const draftIds = requestedIds.filter((id) => useCanvasStore.getState().getDraftProject(id));
-    if (draftIds.length) useCanvasStore.getState().deleteProjects(draftIds);
+    if (draftIds.length) {
+        useCanvasStore.getState().deleteProjects(draftIds);
+        removeShopCanvasProjectCards(scope, draftIds);
+    }
     const projectIds = requestedIds.filter((id) => !draftIds.includes(id));
     if (!projectIds.length) return;
     // 删除只依赖画布 ID，跳过编辑加载，避免关联素材的合同校验阻塞删除。
@@ -1035,10 +1040,12 @@ export async function deleteCanvasProjectsWithRemoteSync(ids: string[]) {
             try {
                 if (activeRemoteUserId) {
                     await deleteRemoteCanvasProject(id);
+                    if (epoch !== sessionEpoch || scope !== getActiveUserScope()) throw new Error("账号已切换，请重新打开画布列表");
                     acknowledgedProjects.delete(id);
                     remoteDeletedProjects.delete(id);
                 }
                 useCanvasStore.getState().deleteProjects([id]);
+                removeShopCanvasProjectCards(scope, [id]);
                 // 批量删除允许部分成功；每个已成功远端删除的实体都立即落实到本地 durable cache。
                 await flushCanvasStorePersistence();
                 deletedProjectIds.push(id);

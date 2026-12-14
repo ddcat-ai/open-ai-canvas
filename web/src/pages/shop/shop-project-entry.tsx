@@ -2,48 +2,54 @@ import { getCanvasNodesBounds, viewportForBounds } from "@/lib/canvas/canvas-vie
 import { App } from "antd";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
-import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import { flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
-import { recoverCanvasCoverNodes } from "./shop-canvas-cover-recovery";
-import { readShopCanvasProjects, saveShopCanvasProjects, shopCanvasProjectLayerKey } from "./shop-canvas-projects";
-import { importShopLayers } from "./shop-workflow-import";
+import { loadCanvasProjectForEditing, localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
+import { hasPendingVideo, readLegacyShopLayers } from "./shop-canvas-cover-recovery";
+import { readShopCanvasProjects, saveShopCanvasProjects } from "./shop-canvas-projects";
+import { fillPendingShopVideos, importShopLayers } from "./shop-workflow-import";
 
 async function prepareProject(userId: string, id: string) {
     const session = captureUserSession();
     if (session.scope !== userId) throw new Error("账号已切换，请重新打开项目");
     const project = readShopCanvasProjects(userId).find((item) => item.id === id);
     if (!project) throw new Error("当前账号的本机列表中没有这个项目");
-    if (project.unified) return;
-    const storage = localForageStorageForScope(userId);
-    const key = shopCanvasProjectLayerKey(userId, id);
-    const [snapshot, draftData] = await Promise.all([storage.getItem(key), storage.getItem("shop-canvas-drafts:" + id)]);
-    const raw = JSON.parse(snapshot ?? localStorage.getItem(key) ?? "[]");
-    if (!Array.isArray(raw)) throw new Error("项目数据无法读取，已保留原始内容");
-    const layers = await recoverCanvasCoverNodes(userId, raw);
+    if (project.unified && !project.pendingVideoIds?.length) return;
+    const layers = await readLegacyShopLayers(userId, id, project.pendingVideoIds);
     assertCurrentUserSession(session);
-    if (layers.length !== raw.length) throw new Error("旧项目包含无法读取的节点，已保留原始数据");
-    const drafts = new Map<string, unknown>(JSON.parse(draftData || "[]"));
+    const pendingVideoIds = layers.filter(hasPendingVideo).map((layer) => layer.id);
+    const warning = pendingVideoIds.length ? "部分旧视频尚未取回，下次打开项目时会继续查询" : undefined;
     const store = useCanvasStore.getState();
-    if (!store.openProject(id)) {
-        const graph = importShopLayers(layers.map((layer) => ({ ...layer, config: drafts.get(layer.id) ?? layer.config })));
+    let changed = !project.unified;
+    if (project.unified) {
+        if (layers.some((layer) => layer.resourceId && !layer.videoFailed)) {
+            const current = await loadCanvasProjectForEditing(id);
+            assertCurrentUserSession(session);
+            if (!current) throw new Error("无法读取画布，已保留旧视频记录");
+            const nodes = fillPendingShopVideos(current.nodes, layers);
+            changed = nodes.some((node, index) => node !== current.nodes[index]);
+            if (changed) store.updateProject(id, { nodes });
+        }
+    } else if (!store.openProject(id)) {
+        const graph = importShopLayers(layers);
         store.createDraftProject(project.name, id);
         const bounds = getCanvasNodesBounds(graph.nodes);
         const viewport = bounds ? viewportForBounds(bounds, { width: window.innerWidth, height: window.innerHeight }, { padding: window.innerWidth < 640 ? 36 : 96, maxScale: 1 }) : undefined;
         store.updateProject(id, { ...graph, ...(viewport ? { viewport } : {}) });
     }
     if (store.getDraftProject(id)) return;
-    await flushCanvasStorePersistence();
+    if (changed) await flushCanvasStorePersistence();
     assertCurrentUserSession(session);
     saveShopCanvasProjects(
         userId,
-        readShopCanvasProjects(userId).map((item) => (item.id === id ? { ...item, unified: true } : item)),
+        readShopCanvasProjects(userId).map((item) => (item.id === id ? { ...item, unified: true, pendingVideoIds: pendingVideoIds.length ? pendingVideoIds : undefined } : item)),
     );
+    if (!changed) return warning;
     try {
         await saveRemoteUserDataNow(id);
+        return warning;
     } catch (error) {
         assertCurrentUserSession(session);
         return localSavedRemotePendingMessage("已保存到本机", error);

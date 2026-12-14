@@ -378,11 +378,23 @@ class ProductionConfigTests(unittest.TestCase):
                 config["services"]["backend"]["environment"]["DATABASE_URL"] = url
                 self.check_config(config, self.project, False, "malformed-database-url")
 
+    def test_backend_web_assets_are_shared_read_only_and_no_extra_mount_is_allowed(self):
+        for change in ({"source": "redis-data"}, {"target": "/other"}, {"read_only": False}):
+            config = copy.deepcopy(self.canonical)
+            mounts = config["services"]["backend"]["volumes"]
+            next(item for item in mounts if item["target"] == "/srv/web").update(change)
+            self.check_config(config, self.project, False, "wrong-web-share-" + next(iter(change)))
+        config = copy.deepcopy(self.canonical)
+        config["services"]["backend"]["volumes"].append({"type": "volume", "source": "web-data", "target": "/other", "read_only": True})
+        self.check_config(config, self.project, False, "extra-mount")
+
     def test_schema_status_gate_requires_separate_old_database_upgrade(self):
-        fused = {"current": 130, "expected": 130, "yingceCurrent": 8, "yingceExpected": 8, "ready": True}
+        schema = json.loads((ROOT / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))["schemaLineage"]
+        fused = {"current": schema["version"], "expected": schema["version"], "yingceCurrent": schema["yingceVersion"], "yingceExpected": schema["yingceVersion"], "ready": True}
         cases = [
             ("empty-database", {**fused, "current": 0, "yingceCurrent": 0, "ready": False}, True),
             ("ready-fused-database", fused, True),
+            ("previous-extension-needs-upgrade", {**fused, "yingceCurrent": 9, "ready": False}, False),
             ("wrong-second-ledger", {**fused, "yingceCurrent": 4}, False),
             ("wrong-migration-image", {**fused, "yingceExpected": 4}, False),
             ("old-fork-needs-upgrade", {**fused, "current": 40, "ready": False, "lineage": "mirror-v2.6.0"}, False),

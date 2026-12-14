@@ -168,7 +168,10 @@ def production_config_fixture(project, major=16, legacy=True):
             "yingce-agent": {"image": "canvas-agent:custom-test", "environment": environment["yingce-agent"]},
             names["backend"]: {
                 "image": "canvas-backend:custom-test", "environment": backend_environment,
-                "volumes": [{"type": "volume", "source": "backend-data", "target": "/data"}],
+                "volumes": [
+                    {"type": "volume", "source": "web-data", "target": "/srv/web", "read_only": True},
+                    {"type": "volume", "source": "backend-data", "target": "/data"},
+                ],
                 "depends_on": {
                     "migrate": {"condition": "service_completed_successfully"},
                     "yingce-agent": {"condition": "service_healthy"},
@@ -451,15 +454,20 @@ class UpgradeTest(unittest.TestCase):
         return Path(args.destination), inventory, report
 
     def rehearsal(self, *, mode="success", major=16, legacy=True, source_version=119):
-        source_yingce = 7 if source_version == 128 else 5
+        source_yingce = {119: 5, 128: 7, 135: 9}[source_version]
         inventory = self.prepared_inventory(major=major, legacy=legacy)
+        inventory["database"]["businessDigests"]["yingce_schema_migrations"] = {
+            "columns": ["version", "name", "checksum", "applied_at"], "count": source_yingce, "hash": "preserved-extensions",
+        }
         if mode != "old-mirror-ledger":
             inventory["database"]["ledger"] += [
                 {"version": 72, "name": "subscription_plans", "checksum": "sha256:mirror-subscription-plans-v55", "applied_at": "2026-11-08T00:00:00Z"},
                 {"version": 119, "name": "cloud_agent_history_archives", "checksum": "sha256:cloud-agent-history-archives-v110-20261123", "applied_at": "2026-11-27T00:00:00Z"},
             ]
-        if source_version == 128:
+        if source_version >= 128:
             inventory["database"]["ledger"].append({"version": 128, "name": "creative_mcp_market_templates", "checksum": "sha256:creative-mcp-market-templates-v119", "applied_at": "2026-12-01T00:00:00Z"})
+        if source_version == 135:
+            inventory["database"]["ledger"].append({"version": 135, "name": "database_backup_jobs", "checksum": "sha256:database-backup-jobs-v126", "applied_at": "2026-12-13T00:00:00Z"})
         backup, previous, _ = self.backup(inventory=inventory)
         self.calls.clear()
         private_env = self.base / "custom.env"
@@ -476,9 +484,11 @@ class UpgradeTest(unittest.TestCase):
             (backup / "postgres.dump").write_bytes(b"modified")
         before = copy.deepcopy(previous["database"])
         after = copy.deepcopy(before)
+        release = json.loads((UPGRADE.SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))
+        target_schema = release["schemaLineage"]["version"]
         after["ledger"] += [
             {"version": version, "name": "new-" + str(version), "checksum": "new-hash",
-             "applied_at": "2026-10-14T00:00:00Z"} for version in range(source_version + 1, 130)
+             "applied_at": "2026-10-14T00:00:00Z"} for version in range(source_version + 1, target_schema + 1)
         ]
         if mode == "restore-changed":
             before["businessDigests"]["users"]["hash"] = "changed"
@@ -486,10 +496,10 @@ class UpgradeTest(unittest.TestCase):
             after["businessDigests"]["fork_only_business"]["hash"] = "changed"
         if mode == "ledger-changed":
             after["ledger"][0]["checksum"] = "changed"
+        if mode == "extension-changed":
+            after["businessDigests"]["yingce_schema_migrations"]["hash"] = "changed"
         restores = []
-        release = json.loads((UPGRADE.SOURCE / "SOURCE_RELEASE.json").read_text(encoding="utf-8"))
         expected_version = release["version"]
-        target_schema = release["schemaLineage"]["version"]
         target_yingce = release["schemaLineage"]["yingceVersion"]
         seed_ids = ["builtin-exa", "builtin-va-collections", "builtin-brollvia", "builtin-mapbox"]
         def fake_run(command, *, environment=None, **kwargs):
@@ -569,10 +579,11 @@ class UpgradeTest(unittest.TestCase):
              patch.object(UPGRADE.subprocess, "run", side_effect=fake_restore), \
              patch.object(UPGRADE, "source_identity", return_value={"version": expected_version, "sourceCommit": SOURCE_COMMIT}), \
              patch.object(UPGRADE.uuid, "uuid4", return_value=SimpleNamespace(hex="111111111111abcdef")), \
-             patch.object(UPGRADE, "database_inventory", side_effect=[before, after]), \
+             patch.object(UPGRADE, "database_inventory", side_effect=[before, after]) as inventory_reader, \
              patch.object(UPGRADE, "pg_query", side_effect=[json.dumps(["builtin-exa"]), json.dumps(seed_ids if source_version < 128 else ["builtin-exa"])]) as query:
             if mode == "success":
                 report = UPGRADE.rehearse(args)
+                self.assertEqual(inventory_reader.call_args.args[3], source_yingce)
             else:
                 with self.assertRaises((RuntimeError, ValueError)):
                     UPGRADE.rehearse(args)
@@ -707,6 +718,17 @@ class UpgradeTest(unittest.TestCase):
         report, _ = self.rehearsal(source_version=128)
         self.assertTrue(report["databaseRehearsalPassed"])
         self.assertEqual(report["newMCPTemplates"], [])
+
+    def test_v11_rehearsal_preserves_135_and_extends_secondary_ledger(self):
+        report, _ = self.rehearsal(source_version=135)
+        self.assertTrue(report["databaseRehearsalPassed"])
+        self.assertEqual(report["before"]["yingceCurrent"], 9)
+        self.assertEqual(report["after"]["yingceCurrent"], 10)
+        self.assertEqual(report["newMCPTemplates"], [])
+
+    def test_v11_rehearsal_rejects_modified_extension_history(self):
+        report, _ = self.rehearsal(source_version=135, mode="extension-changed")
+        self.assertFalse(report["databaseRehearsalPassed"])
 
     def test_old_mirror_ledger_remains_blocked_before_migration(self):
         report, restores = self.rehearsal(mode="old-mirror-ledger")

@@ -63,6 +63,8 @@ try {
     const enlarged = document.querySelector<HTMLImageElement>(".canvas-image-preview-modal img")!;
     assert.ok(enlarged);
     assert.equal(enlarged.src, versions[0].media.content);
+    // happy-dom 不解码 SVG，补上第一版图片加载后浏览器提供的原始尺寸。
+    Object.defineProperties(enlarged, { naturalWidth: { value: 300 }, naturalHeight: { value: 500 } });
     await act(async () => enlarged.dispatchEvent(new dom.Event("load") as unknown as Event));
     enlarged.parentElement!.getBoundingClientRect = () => new dom.DOMRect(0, 0, 600, 400) as unknown as DOMRect;
     const wheel = new dom.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 });

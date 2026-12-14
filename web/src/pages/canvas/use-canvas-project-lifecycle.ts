@@ -22,7 +22,7 @@ import { canvasEditLeases } from "@/services/canvas-edit-leases";
 import { startCanvasSyncPolling } from "@/services/canvas-sync-polling";
 import { subscribeCanvasRealtime } from "@/services/canvas-realtime";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { readShopCanvasProjects, saveShopCanvasProjects } from "@/pages/shop/shop-canvas-projects";
+import { readShopCanvasProjects, saveShopCanvasProjects } from "@/lib/shop-canvas-project-index";
 import { waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
@@ -468,9 +468,8 @@ export function useCanvasProjectLifecycle({
             void Promise.all(drawingIds.map((drawingId) => removeCanvasDrawing(projectId, drawingId))).catch(() => message.warning(translate("canvasPage.lifecycle.drawingCacheCleanupFailed")));
         }
         cleanupAssetImages();
-        if (shopScope) saveShopCanvasProjects(shopScope, readShopCanvasProjects(shopScope).filter((item) => item.id !== projectId));
         navigate(libraryPath);
-    }, [cleanupAssetImages, libraryPath, message, navigate, nodesRef, projectId, shopScope]);
+    }, [cleanupAssetImages, libraryPath, message, navigate, nodesRef, projectId]);
 
     const renameCurrentProject = useCallback(
         (title: string) => {

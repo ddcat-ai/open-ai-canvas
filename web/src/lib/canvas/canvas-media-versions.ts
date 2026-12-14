@@ -65,7 +65,7 @@ function snapshotGeneration(metadata: CanvasNodeMetadata | undefined): CanvasMed
     return Object.keys(generation).length ? generation : undefined;
 }
 
-function inferSource(metadata: CanvasNodeMetadata | undefined): MediaVersionSource {
+export function inferMediaVersionSource(metadata: CanvasNodeMetadata | undefined): MediaVersionSource {
     return metadata?.taskId || metadata?.generationType || metadata?.producedModel || metadata?.taskDurationMs ? "generate" : "upload";
 }
 
@@ -110,7 +110,7 @@ export function ensureCurrentMediaVersion(node: CanvasNodeData, options: { sourc
         id: nanoid(),
         number: versions.reduce((max, item) => Math.max(max, item.number), 0) + 1,
         createdAt: options.now || node.metadata?.taskCompletedAt || new Date().toISOString(),
-        source: options.source || inferSource(node.metadata),
+        source: options.source || inferMediaVersionSource(node.metadata),
         media: snapshotMedia(node.metadata),
         generation: snapshotGeneration(node.metadata),
     };

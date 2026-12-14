@@ -139,7 +139,7 @@ export function ShopCanvasProjectCard({ project, scope, userId, onOpen, onChange
             window.removeEventListener("online", refreshVisible);
             window.clearInterval(timer);
         };
-    }, [scope, userId, project.id, project.coverKey, project.updatedAt]);
+    }, [scope, userId, project.id, project.unified, project.coverKey, project.updatedAt]);
     const run = async (action: () => Promise<void> | void) => {
         if (busy) return;
         setBusy(true);

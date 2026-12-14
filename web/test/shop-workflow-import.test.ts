@@ -3,6 +3,21 @@ import { IMAGE_WORKFLOW_LIBRARY } from "../src/pages/shop/shop-image-workflow-li
 import { importShopLayers } from "../src/pages/shop/shop-workflow-import";
 import { cloneWorkflowNodes } from "../src/pages/shop/shop-canvas-workflows";
 
+test("旧个人工作流按草稿类型取回最后输入，主动清空不恢复成模板内容", () => {
+    const config = { chat: { text: "对话提示" }, image: { notes: "换装提示" }, notes: "复刻提示" };
+    const layers = ["chat", "outfit", "video-replace", "product-video"].map((draftKind) => ({ id: draftKind, type: "draft" as const, draftKind, x: 0, y: 0, prompt: "模板", config }));
+    const { nodes } = importShopLayers([
+        ...cloneWorkflowNodes(layers),
+        { ...layers[0], config: { chat: { text: "" } } },
+        { ...layers[1], config: { image: { notes: "" } } },
+        { ...layers[2], config: { notes: "" } },
+        { ...layers[3], normalVideoDraft: { prompt: "视频提示", model: "", ratio: "", seconds: "", resolution: "", audio: false, watermark: false, references: [] } },
+    ]);
+    const expected = ["对话提示", "换装提示", "复刻提示", "模板", "", "", "", "视频提示"];
+    expect(nodes.map((node) => node.metadata?.prompt)).toEqual(expected);
+    expect(nodes.map((node) => node.metadata?.composerContent)).toEqual(expected);
+});
+
 test("120 个电商工作流复制后保留提示词、参考连线，示例图不进入生成参数", () => {
     expect(IMAGE_WORKFLOW_LIBRARY).toHaveLength(120);
     for (const workflow of IMAGE_WORKFLOW_LIBRARY) {

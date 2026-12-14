@@ -1,14 +1,19 @@
 import { useCanvasStore, flushCanvasStorePersistence } from "@/stores/canvas/use-canvas-store";
-import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { loadCanvasProjectForEditing, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
-import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
-import { loadVideoDraft } from "@/pages/ecommerce/video/video-draft";
 import { readShopCanvasProjects, saveShopCanvasProjects, shopCanvasProjectLayerKey, type ShopCanvasProject } from "./shop-canvas-projects";
 import { cloneWorkflowNodes } from "./shop-canvas-workflows";
-import { shopCanvasGeneratedCoverCandidates, type ShopCanvasProjectCover } from "./shop-canvas-project-cover";
-import { recoverCanvasCoverNodes } from "./shop-canvas-cover-recovery";
+import { shopCanvasGeneratedCoverCandidates, unifiedCanvasCoverCandidates, type ShopCanvasProjectCover } from "./shop-canvas-project-cover";
+import { readLegacyShopLayers, recoverCanvasCoverNodes } from "./shop-canvas-cover-recovery";
+import { fillPendingShopVideos } from "./shop-workflow-import";
+
+async function readUnifiedCovers(scope: string, project: ShopCanvasProject) {
+    const nodes = useCanvasStore.getState().openProject(project.id)?.nodes ?? [];
+    if (!project.pendingVideoIds?.length) return unifiedCanvasCoverCandidates(nodes);
+    const layers = await readLegacyShopLayers(scope, project.id, project.pendingVideoIds).catch(() => []);
+    return unifiedCanvasCoverCandidates(fillPendingShopVideos(nodes, layers));
+}
 
 export async function readCanvasProjectCovers(scope: string, userId: string, project: ShopCanvasProject): Promise<ShopCanvasProjectCover[]> {
     const storage = localForageStorageForScope(scope);
@@ -16,19 +21,11 @@ export async function readCanvasProjectCovers(scope: string, userId: string, pro
     const [manual, generated] = await Promise.all([
         project.coverKey ? Promise.resolve(storage.getItem(project.coverKey)).catch(() => null) : null,
         project.unified
-            ? Promise.resolve(
-                  useCanvasStore
-                      .getState()
-                      .openProject(project.id)
-                      ?.nodes.flatMap<ShopCanvasProjectCover>((node) => {
-                          const resourceId = resourceIdFromStorageKey(node.metadata?.storageKey);
-                          return resourceId && (node.type === "image" || node.type === "video") ? [{ kind: node.type === "video" ? "video" : "image", resourceId }] : [];
-                      }) ?? [],
-              )
+            ? readUnifiedCovers(scope, project)
             : Promise.resolve(storage.getItem(key))
                   .then(async (raw) => {
                       const nodes: unknown = JSON.parse(raw ?? localStorage.getItem(key) ?? "[]");
-                      const recovered = await recoverCanvasCoverNodes(scope, nodes).catch(() => nodes);
+                      const recovered = await recoverCanvasCoverNodes(scope, nodes, project.id).catch(() => nodes);
                       return shopCanvasGeneratedCoverCandidates(recovered);
                   })
                   .catch(() => []),
@@ -47,18 +44,14 @@ export async function duplicateCanvasProject(scope: string, userId: string, sour
         const id = useCanvasStore.getState().importProject({ ...structuredClone(original), title: name, chatSessions: [], activeChatId: null });
         await flushCanvasStorePersistence();
         assertCurrentUserSession(session);
-        const project = { ...source, name, id, updatedAt: new Date().toISOString() };
+        const project = { ...source, name, id, updatedAt: new Date().toISOString(), pendingVideoIds: undefined };
         saveShopCanvasProjects(userId, [project, ...readShopCanvasProjects(userId)]);
         await saveRemoteUserDataNow(id);
         return project;
     }
-    const raw = await storage.getItem(`ecommerce-canvas:shop-canvas:${userId}:${source.id}`);
-    const nodes: CanvasLayer[] = JSON.parse(raw || localStorage.getItem(`ecommerce-canvas:shop-canvas:${userId}:${source.id}`) || "[]");
-    const saved = await storage.getItem(`shop-canvas-drafts:${source.id}`);
-    const drafts = new Map<string, unknown>(JSON.parse(saved || "[]"));
-    const snapshot = nodes.map((node) => ({ ...node, config: node.draftKind === "video-replace" ? loadVideoDraft(`${userId}:canvas:${source.id}:${node.id}`) || node.config : drafts.get(node.id) || node.config }));
+    const snapshot = await readLegacyShopLayers(scope, source.id);
     const project = { ...source, id: crypto.randomUUID(), name: `${source.name} 副本`, updatedAt: new Date().toISOString() };
-    await storage.setItem(`ecommerce-canvas:shop-canvas:${userId}:${project.id}`, JSON.stringify(cloneWorkflowNodes(snapshot)));
+    await storage.setItem(shopCanvasProjectLayerKey(userId, project.id), JSON.stringify(cloneWorkflowNodes(snapshot)));
     saveShopCanvasProjects(userId, [project, ...readShopCanvasProjects(userId)]);
     return project;
 }
