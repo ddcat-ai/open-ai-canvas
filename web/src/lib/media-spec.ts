@@ -36,12 +36,13 @@ export function mediaAspectRatioLabel(width?: number, height?: number) {
 }
 
 /**
- * 图片清晰度按总像素归档，与生图模型的 1K / 2K / 4K 档位一致：
+ * 图片清晰度按总像素归档，与生图模型的 1K / 2K / 4K / 8K 档位一致：
  * 1024²、1344×768、1920×1080 都是 1K；2048²、2560×1440 是 2K；3840×2160、4096² 是 4K。
  */
 export function imageResolutionTierLabel(width?: number, height?: number) {
     if (!knownSize(width, height) || !height) return "";
     const pixels = width * height;
+    if (pixels > 4096 * 4096) return "8K";
     if (pixels >= 5_000_000) return "4K";
     if (pixels > 2_200_000) return "2K";
     if (pixels >= 700_000) return "1K";

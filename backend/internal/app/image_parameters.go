@@ -41,7 +41,7 @@ func resolveImageCapabilityParameters(image *ImageCapabilityConfig, definitions 
 				}
 				valid := true
 				for _, value := range image.Quality.Values {
-					valid = valid && field.Accepts(value)
+					valid = valid && declaredImageResolutionTier(value) != "8k" && field.Accepts(value)
 				}
 				if valid {
 					image.Resolution = ImageResolutionConfig{Supported: true, Values: image.Quality.Values, Default: image.Quality.Default}
@@ -128,7 +128,7 @@ func resolveImageCapabilityParameters(image *ImageCapabilityConfig, definitions 
 				if !image.Resolution.Supported && !hasQuality && image.Quality.Supported {
 					valid := len(image.Quality.Values) > 0
 					for _, value := range image.Quality.Values {
-						valid = valid && definition.Accepts(value)
+						valid = valid && declaredImageResolutionTier(value) != "8k" && definition.Accepts(value)
 					}
 					if valid {
 						enabled, values, initial = true, image.Quality.Values, image.Quality.Default
@@ -532,6 +532,7 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 	if profile == nil || profile.Parameters == nil {
 		return nil
 	}
+	requestedTier := config.ImageResolution
 	values := declaredImageParameterValues(map[string]any{
 		"size": config.Size, "imageResolution": config.ImageResolution, "quality": config.Quality,
 		"count": config.Count, "transparentBackground": config.TransparentBackground, "imageParameters": config.ImageParameters,
@@ -539,6 +540,9 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 	for _, field := range profile.Parameters {
 		if field.Name == "size" && !field.Accepts(values["size"]) {
 			size, resolution := fmt.Sprint(values["size"]), config.ImageResolution
+			if requested, ok := values["imageResolution"].(string); ok {
+				resolution = requested
+			}
 			if pixels := resolveImageTaskSize(profile, config.InterfaceType, size, resolution); field.Encoding == "pixels" && field.Accepts(pixels) {
 				values["size"] = pixels
 			} else if ratio := imageSizeRatioForDeclaredPreset(profile, size, resolution); ratio != "" && field.Accepts(ratio) {
@@ -582,7 +586,12 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 			}
 		}
 	}
-	return nil
+	selection := *config
+	if !profile.Resolution.Supported && selection.ImageResolution == "" {
+		// A disabled resolution control must not erase a conflicting tier before admission.
+		selection.ImageResolution = requestedTier
+	}
+	return validateImagePixelSelection(profile, selection)
 }
 
 func imagePriceSelectorForParameters(parameters []protocol.ImageParameter, intent ModelRequestIntent) map[string]string {

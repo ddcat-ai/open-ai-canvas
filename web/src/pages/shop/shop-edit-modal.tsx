@@ -307,9 +307,12 @@ export function ShopEditModal({ kind, item, natural, state, onClose, onSubmitted
     }, [config, needRefs, state.imageModel, state.imageModels]);
     const profile = model ? modelCapabilityConfigFor(config, model).image : undefined;
     const resolutionValues = profile?.resolution.supported ? profile.resolution.values : [];
-    const preferred = resolutionValues.filter((value) => /^(2k|4k)$/i.test(value));
+    const preferred = resolutionValues.filter((value) => /^(2k|4k|8k)$/i.test(value));
     const choices = preferred.length ? preferred : resolutionValues;
-    const [resolution, setResolution] = useState(() => (kind === "upscale" ? choices[choices.length - 1] : choices.find((value) => /2k/i.test(value)) || choices[0]) || profile?.quality.default || "auto");
+    const [resolution, setResolution] = useState(() => {
+        const upscaleDefault = choices.filter((value) => !/^8k$/i.test(value)).at(-1) || choices[0];
+        return (kind === "upscale" ? upscaleDefault : choices.find((value) => /2k/i.test(value)) || choices[0]) || profile?.quality.default || "auto";
+    });
     const [text, setText] = useState("");
     const [painted, setPainted] = useState({ mask: false, doodle: false });
     const [busy, setBusy] = useState(false);

@@ -519,7 +519,7 @@ func workflowAspectRatio(value string) string {
 	if cut := strings.IndexAny(normalized, " ("); cut >= 0 {
 		normalized = strings.TrimSpace(normalized[:cut])
 	}
-	for _, suffix := range []string{"-1k", "-2k", "-4k"} {
+	for _, suffix := range []string{"-1k", "-2k", "-4k", "-8k"} {
 		if strings.HasSuffix(normalized, suffix) {
 			normalized = strings.TrimSuffix(normalized, suffix)
 			break
@@ -633,6 +633,14 @@ func workflowImageDimensions(value string) ([2]int, bool) {
 		return [2]int{}, false
 	}
 	tier := "1k"
+	if strings.HasSuffix(normalized, "-8k") {
+		ratio := float64(widthRatio) / float64(heightRatio)
+		if ratio < 1.0/3 || ratio > 3 {
+			return [2]int{}, false
+		}
+		w, h := image8KDimensions(ratio)
+		return [2]int{w, h}, true
+	}
 	if strings.HasSuffix(normalized, "-2k") {
 		tier = "2k"
 	} else if strings.HasSuffix(normalized, "-4k") {

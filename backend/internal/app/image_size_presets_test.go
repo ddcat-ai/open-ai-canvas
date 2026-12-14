@@ -31,7 +31,7 @@ func TestImageSizePresetsValidationAndRoundTrip(t *testing.T) {
 		edit func(*ImageCapabilityConfig)
 		want string
 	}{
-		{"invalid tier", func(p *ImageCapabilityConfig) { p.Size.Presets[0].Tier = "8k" }, "档位"},
+		{"invalid tier", func(p *ImageCapabilityConfig) { p.Size.Presets[0].Tier = "16k" }, "档位"},
 		{"zero ratio", func(p *ImageCapabilityConfig) { p.Size.Presets[0].Ratio = "0:9" }, "比例"},
 		{"mismatched ratio", func(p *ImageCapabilityConfig) { p.Size.Presets[0].Ratio = "9:16" }, "不一致"},
 		{"tiny size", func(p *ImageCapabilityConfig) {

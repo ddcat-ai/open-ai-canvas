@@ -1,15 +1,38 @@
-import { buildImageResolutionOptions, type ImageResolutionOption, type ImageResolutionTier } from "./image-resolution-tiers";
+import { buildImageResolutionOptions, IMAGE_8K_MAX_EDGE, IMAGE_8K_MAX_PIXELS, type ImageResolutionOption, type ImageResolutionTier } from "./image-resolution-tiers";
 import type { ImageCapabilityConfig } from "./model-capabilities";
 
 export const IMAGE_RESOLUTIONS: ImageResolutionTier[] = ["1k", "2k", "4k"];
+
+function activeImagePresets(profile: ImageCapabilityConfig) {
+    if (profile.parameters && !profile.resolution.supported && (profile.parameters.some((field) => field.name === "imageResolution") || profile.size.parameter !== "size")) {
+        const tier = imageSingleSizeTier(profile);
+        return (profile.size.presets || []).filter((preset) => preset.tier === (tier ?? ""));
+    }
+    return profile.size.presets;
+}
+
+export function imageSupports8k(profile: ImageCapabilityConfig): boolean {
+    if (profile.resolution.supported && profile.resolution.values.some((value) => value.trim().toLowerCase() === "8k")) return true;
+    return profile.size.parameter !== "none" && Boolean(activeImagePresets(profile)?.some((preset) => preset.tier.trim().toLowerCase() === "8k"));
+}
+
+export function imageAllows8kSize(profile: ImageCapabilityConfig, size: string, resolution?: string): boolean {
+    if (!imageSupports8k(profile)) return false;
+    if (profile.resolution.supported) {
+        const requested = resolution?.trim().toLowerCase();
+        return (requested && requested !== "auto" ? requested : profile.resolution.default.trim().toLowerCase()) === "8k";
+    }
+    return Boolean(profile.size.presets?.some((p) => p.tier.trim().toLowerCase() === "8k" && p.size === size));
+}
+
 // 1.5K 只在模型明确配置此档位时出现，既有模型的档位保持原有顺序。
 export function imageResolutionTiers(profile: ImageCapabilityConfig): ImageResolutionTier[] {
     if (profile.parameters) return profile.resolution.supported ? profile.resolution.values : [];
     const declares15k = Boolean(profile.size.presets?.some((preset) => preset.tier === "1.5k") || profile.quality.values.includes("1.5k"));
-    if (!declares15k) return IMAGE_RESOLUTIONS;
     // Seedream 5.0 最高 2K：声明了 1.5K 且没有 4K 档位时只提供 1K / 1.5K / 2K。
     const declares4k = Boolean(profile.size.presets?.some((preset) => preset.tier === "4k") || profile.quality.values.includes("4k") || profile.resolution.values.includes("4k"));
-    return declares4k ? ["1k", "1.5k", "2k", "4k"] : ["1k", "1.5k", "2k"];
+    const tiers = !declares15k ? IMAGE_RESOLUTIONS : declares4k ? ["1k", "1.5k", "2k", "4k"] : ["1k", "1.5k", "2k"];
+    return imageSupports8k(profile) ? [...tiers, "8k"] : tiers;
 }
 export const IMAGE_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9"];
 // Administrator's initial selection; plugin constraints still bound these choices.
@@ -37,7 +60,16 @@ const standardSizes: Record<string, string[]> = {
     "21:9": ["2048x878", "3136x1344", "3808x1632"],
 };
 
+const pixelTable: Record<string, number> = { "1k": 1_048_576, "1.5k": 2_359_296, "2k": 4_194_304, "4k": 8_294_400, "8k": IMAGE_8K_MAX_PIXELS };
+
+export function doubleImage4kPreset(preset: ImageResolutionOption): ImageResolutionOption {
+    const width = preset.width * 2;
+    const height = preset.height * 2;
+    return { tier: "8k", ratio: preset.ratio, width, height, size: `${width}x${height}` };
+}
+
 export function imagePresetForRatio(tier: ImageResolutionTier, input: string): ImageResolutionOption {
+    tier = tier.trim().toLowerCase();
     const match = input.trim().match(/^(\d{1,5})\s*[:：]\s*(\d{1,5})$/);
     if (!match) throw new Error("请输入宽高比，例如 16:9");
     let w = Number(match[1]),
@@ -53,13 +85,14 @@ export function imagePresetForRatio(tier: ImageResolutionTier, input: string): I
             const [width, height] = value.split(":").map(Number);
             return width * h === height * w;
         }) || `${w}:${h}`;
-    const index = IMAGE_RESOLUTIONS.indexOf(tier);
-    if (index < 0 && tier !== "1.5k") throw new Error("分辨率仅支持 1K、1.5K、2K、4K");
-    const standard = tier === "1.5k" ? undefined : standardSizes[ratio]?.[index];
-    const pixels = tier === "1.5k" ? 2_359_296 : [1_048_576, 4_194_304, 8_294_400][index];
+    const pixels = pixelTable[tier];
+    if (!Number.isFinite(pixels)) throw new Error("分辨率仅支持 1K、1.5K、2K、4K、8K");
+    if (tier === "8k" && standardSizes[ratio]) return doubleImage4kPreset(imagePresetForRatio("4k", ratio));
+    const standard = standardSizes[ratio]?.[IMAGE_RESOLUTIONS.indexOf(tier)];
+    const maxEdge = tier === "8k" ? IMAGE_8K_MAX_EDGE : 3840;
     let width = Math.round(Math.sqrt((pixels * w) / h) / 16) * 16;
     let height = Math.round((width * h) / w / 16) * 16;
-    while (width * height > pixels || Math.max(width, height) > 3840) {
+    while (width * height > pixels || Math.max(width, height) > maxEdge) {
         if (width >= height) {
             width -= 16;
             height = Math.round((width * h) / w / 16) * 16;
@@ -74,7 +107,8 @@ export function imagePresetForRatio(tier: ImageResolutionTier, input: string): I
 
 export function imageQualityForTier(profile: ImageCapabilityConfig, tier: ImageResolutionTier) {
     if (profile.parameters) return undefined;
-    const aliases: Record<string, string[]> = { "1k": ["1k", "low"], "1.5k": ["1.5k"], "2k": ["2k", "medium"], "4k": ["4k", "high"] };
+    if (tier === "8k" && !imageSupports8k(profile)) return undefined;
+    const aliases: Record<string, string[]> = { "1k": ["1k", "low"], "1.5k": ["1.5k"], "2k": ["2k", "medium"], "4k": ["4k", "high"], "8k": ["8k"] };
     return profile.quality.supported ? profile.quality.values.find((value) => aliases[tier]?.includes(value.toLowerCase())) : undefined;
 }
 
@@ -91,12 +125,14 @@ export function imageResolutionUsesQuality(profile: ImageCapabilityConfig) {
 export function imageTierAvailable(profile: ImageCapabilityConfig, tier: ImageResolutionTier) {
     // 声明值可能是大写的 1K/2K/4K，档位比较忽略大小写。
     const normalizedTier = tier.trim().toLowerCase();
+    if (normalizedTier === "8k" && !imageSupports8k(profile)) return false;
     if (profile.parameters)
         return profile.resolution.supported
             ? profile.resolution.values.some((value) => value.trim().toLowerCase() === normalizedTier)
             : (profile.size.parameter === "size" && profile.size.allowCustom) || Boolean(profile.size.presets?.some((preset) => preset.tier.trim().toLowerCase() === normalizedTier));
     // 质量参数能映射档位时按上游质量裁剪；管理员尺寸预设存在时再取交集，避免默认 low/medium/high 把未启用的 1K 显示出来。
     if (profile.size.parameter !== "aspect_ratio") return profile.size.parameter !== "none";
+    if (normalizedTier === "8k" && profile.resolution.supported) return profile.resolution.values.some((value) => value.trim().toLowerCase() === normalizedTier);
     const configuredTiers = new Set(profile.size.presets?.map((preset) => preset.tier));
     if (imageResolutionUsesQuality(profile)) {
         if (!imageQualityForTier(profile, tier)) return false;
@@ -116,14 +152,11 @@ export function imageQualityForSelection(profile: ImageCapabilityConfig, tier: I
 
 export function imageSizePresets(profile: ImageCapabilityConfig): ImageResolutionOption[] {
     if (profile.size.parameter === "none") return [];
-    if (profile.parameters && !profile.resolution.supported && (profile.parameters.some((field) => field.name === "imageResolution") || profile.size.parameter !== "size")) {
-        const tier = imageSingleSizeTier(profile);
-        return (profile.size.presets || []).filter((preset) => preset.tier === (tier ?? ""));
-    }
-    if (profile.size.presets) return profile.size.presets;
+    const active = activeImagePresets(profile);
+    if (active) return active;
     if (profile.parameters) return [];
-    const pixels = buildImageResolutionOptions(profile.size.values);
-    const tiers = profile.size.parameter === "aspect_ratio" ? imageResolutionTiers(profile).filter((tier) => imageQualityForTier(profile, tier)) : [];
+    const pixels = buildImageResolutionOptions(profile.size.values).filter((p) => p.tier !== "8k" || imageSupports8k(profile));
+    const tiers = profile.size.parameter === "aspect_ratio" ? imageResolutionTiers(profile).filter((tier) => imageQualityForTier(profile, tier) || (tier === "8k" && imageTierAvailable(profile, tier))) : [];
     const ratios = tiers.flatMap((tier) =>
         profile.size.values.flatMap((ratio) => {
             try {
@@ -146,7 +179,7 @@ export function imageDeclaredSizePresets(profile: ImageCapabilityConfig): ImageR
     const sizeField = profile.parameters.find((field) => field.name === "size" && field.enabled !== false);
     if (!sizeField?.values?.length) return [];
     const ratios = [...new Set(sizeField.values.map((value) => String(value).trim()).filter((value) => value && value.toLowerCase() !== "auto"))];
-    const tiers = [...new Set(profile.resolution.values.map((value) => value.trim().toLowerCase()))].filter((tier) => tier === "1k" || tier === "1.5k" || tier === "2k" || tier === "4k");
+    const tiers = [...new Set(profile.resolution.values.map((value) => value.trim().toLowerCase()))].filter((tier) => Object.hasOwn(pixelTable, tier));
     return tiers.flatMap((tier) =>
         ratios.flatMap((ratio) => {
             const preset = imageDeclaredPresetForRatio(tier, ratio);
@@ -161,15 +194,15 @@ function imageDeclaredPresetForRatio(tier: ImageResolutionTier, ratio: string): 
         return { ...imagePresetForRatio(tier, ratio), ratio };
     } catch {
         const match = ratio.match(/^(\d{1,5})\s*[:：]\s*(\d{1,5})$/);
-        const pixelTable: Record<string, number> = { "1k": 1_048_576, "1.5k": 2_359_296, "2k": 4_194_304, "4k": 8_294_400 };
         const pixels = pixelTable[tier];
+        const maxEdge = tier === "8k" ? IMAGE_8K_MAX_EDGE : 3840;
         if (!match || !pixels) return undefined;
         const w = Number(match[1]);
         const h = Number(match[2]);
         if (!w || !h) return undefined;
         let width = Math.max(16, Math.round(Math.sqrt((pixels * w) / h) / 16) * 16);
         let height = Math.max(16, Math.round((width * h) / w / 16) * 16);
-        while ((width * height > pixels || Math.max(width, height) > 3840) && width > 16 && height > 16) {
+        while ((width * height > pixels || Math.max(width, height) > maxEdge) && width > 16 && height > 16) {
             if (width >= height) {
                 width -= 16;
                 height = Math.max(16, Math.round((width * h) / w / 16) * 16);
@@ -178,6 +211,8 @@ function imageDeclaredPresetForRatio(tier: ImageResolutionTier, ratio: string): 
                 width = Math.max(16, Math.round((height * w) / h / 16) * 16);
             }
         }
+        width = Math.min(width, maxEdge);
+        height = Math.min(height, maxEdge);
         return { tier, ratio, width, height, size: `${width}x${height}` };
     }
 }

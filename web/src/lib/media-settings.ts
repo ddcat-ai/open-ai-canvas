@@ -3,6 +3,8 @@ import { imageHostControls, imageParameterAccepts, type ImageParameter } from "@
 import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ModelProtocol } from "@/lib/model-protocols";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
+import { imageAllows8kSize, imageSupports8k } from "@/lib/image-size-presets";
+import { IMAGE_8K_MAX_EDGE, IMAGE_8K_MAX_PIXELS } from "@/lib/image-resolution-tiers";
 
 export type ImageSettings = Pick<Partial<AiConfig>, "size" | "quality" | "imageResolution" | "imageParameters" | "count" | "transparentBackground">;
 type VideoSettings = { seconds?: string; ratio?: string; resolution?: string };
@@ -184,6 +186,18 @@ export function imageSettingIssues(profile: ImageCapabilityConfig, input: ImageS
     };
     {
         add("size", "比例/尺寸", profile.size.values, profile.size.parameter === "none" ? neutral(value.size) : profile.size.allowCustom || profile.size.values.includes(value.size));
+        const pixels = profile.size.parameter === "size" && /^(\d+)x(\d+)$/i.exec(value.size);
+        if (pixels && (imageSupports8k(profile) || !profile.size.values.includes(value.size))) {
+            const width = Number(pixels[1]);
+            const height = Number(pixels[2]);
+            if (width * height > 8_294_400 || Math.max(width, height) > 3840) {
+                add("size", "比例/尺寸", profile.size.values, imageAllows8kSize(profile, value.size, value.imageResolution) && width * height <= IMAGE_8K_MAX_PIXELS && Math.max(width, height) <= IMAGE_8K_MAX_EDGE);
+            }
+        }
+        if (!imageSupports8k(profile)) {
+            if (value.imageResolution?.toLowerCase() === "8k") add("imageResolution", "分辨率", profile.resolution.values, false);
+            if (value.quality?.toLowerCase() === "8k") add("quality", "质量", profile.quality.values, false);
+        }
         add("imageResolution", "分辨率", profile.resolution.values, neutral(value.imageResolution) || Boolean(profile.resolution.supported && (!profile.resolution.values.length || match(profile.resolution.values, value.imageResolution!))));
         add(
             "quality",

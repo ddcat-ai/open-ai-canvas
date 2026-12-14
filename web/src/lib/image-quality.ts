@@ -8,15 +8,22 @@ const IMAGE_QUALITY_LABELS: Record<string, string> = {
     "1k": "1K",
     "2k": "2K",
     "4k": "4K",
+    "8k": "8K",
 };
 
 export function imageQualityLabel(value: string) {
-    const normalized = String(value || "").trim().toLowerCase();
+    const normalized = String(value || "")
+        .trim()
+        .toLowerCase();
     return IMAGE_QUALITY_LABELS[normalized] || value;
 }
 
 export function imageQualityDescription(value: string) {
-    switch (String(value || "").trim().toLowerCase()) {
+    switch (
+        String(value || "")
+            .trim()
+            .toLowerCase()
+    ) {
         case "auto":
             return "由模型决定";
         case "low":
@@ -34,6 +41,8 @@ export function imageQualityDescription(value: string) {
         case "2k":
             return "更高清晰度";
         case "4k":
+            return "超高清晰度";
+        case "8k":
             return "最高清晰度";
         default:
             return "模型支持的质量/分辨率";
@@ -41,5 +50,9 @@ export function imageQualityDescription(value: string) {
 }
 
 export function isImageResolutionTier(value: string) {
-    return ["1k", "2k", "4k"].includes(String(value || "").trim().toLowerCase());
+    return ["1k", "2k", "4k", "8k"].includes(
+        String(value || "")
+            .trim()
+            .toLowerCase(),
+    );
 }

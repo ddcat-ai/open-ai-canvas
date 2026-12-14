@@ -158,7 +158,7 @@ func (a AssetSettings) Normalized() AssetSettings {
 
 func normalizedAssetTier(value string) string {
 	switch value = strings.ToLower(strings.TrimSpace(value)); value {
-	case "1k", "1.5k", "2k", "4k":
+	case "1k", "1.5k", "2k", "4k", "8k":
 		return value
 	}
 	return ""

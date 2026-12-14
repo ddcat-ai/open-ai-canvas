@@ -37,10 +37,8 @@ class LazyFrames:
         first = cv2.imread(str(self.paths[0]))
         if first is None:
             raise ValueError("unreadable first video frame")
-        height, width = first.shape[:2]
-        scale = min(1.0, size / max(height, width))
-        self.target_width = max(1, round(width * scale))
-        self.target_height = max(1, round(height * scale))
+        # SAM 2 normalizes prompts and restores masks using the decoded frame size.
+        self.height, self.width = first.shape[:2]
 
     def __len__(self):
         return len(self.paths)
@@ -49,8 +47,8 @@ class LazyFrames:
         image = cv2.imread(str(self.paths[index]))
         if image is None:
             raise ValueError("unreadable video frame")
-        if image.shape[1] != self.target_width or image.shape[0] != self.target_height:
-            image = cv2.resize(image, (self.target_width, self.target_height), interpolation=cv2.INTER_AREA)
+        if image.shape[:2] != (self.size, self.size):
+            image = cv2.resize(image, (self.size, self.size), interpolation=cv2.INTER_LINEAR)
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         value = torch.from_numpy(image.copy()).permute(2, 0, 1).float() / 255
         value = (value - torch.tensor([.485, .456, .406])[:, None, None]) / torch.tensor([.229, .224, .225])[:, None, None]
@@ -59,7 +57,7 @@ class LazyFrames:
 
 def load_lazy(video_path, image_size, offload_video_to_cpu, compute_device=torch.device("cpu"), **kwargs):
     frames = LazyFrames(video_path, image_size, compute_device, offload_video_to_cpu)
-    return frames, frames.target_height, frames.target_width
+    return frames, frames.height, frames.width
 
 
 def model():

@@ -29,6 +29,8 @@ export function imagePriceSelector(quality: string, size: string, profile?: Imag
     const pixel = buildImageResolutionOptions([size])[0];
     if (pixel) {
         selector.resolution = profile?.size.presets?.find((preset) => preset.size.toLowerCase() === size)?.tier || pixel.tier;
+    } else if (imageResolution?.trim().toLowerCase() === "8k") {
+        selector.resolution = "8k";
     } else if (isImageResolutionTier(quality)) {
         selector.resolution = quality;
     } else if (profile?.size.parameter === "aspect_ratio") {

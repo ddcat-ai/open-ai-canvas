@@ -1,6 +1,6 @@
 export type GeminiImageGenerationConfig = {
     responseModalities: ["TEXT", "IMAGE"];
-    imageConfig?: { aspectRatio?: string; imageSize?: "1K" | "2K" | "4K" };
+    imageConfig?: { aspectRatio?: string; imageSize?: GeminiInlineImageGenerationSize };
     thinkingConfig?: { thinkingLevel?: "LOW" | "MEDIUM" | "HIGH" | "MINIMAL" };
 };
 
@@ -16,9 +16,10 @@ const GEMINI_IMAGE_SIZES: Record<string, GeminiInlineImageGenerationSize> = {
     "1k": "1K",
     "2k": "2K",
     "4k": "4K",
+    "8k": "8K",
 };
 
-type GeminiInlineImageGenerationSize = "1K" | "2K" | "4K";
+type GeminiInlineImageGenerationSize = "1K" | "2K" | "4K" | "8K";
 
 export function parseGeminiImageDataUrl(dataUrl: string): GeminiInlineImage {
     const match = dataUrl.trim().match(/^data:([^;,\s]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=_-]+)$/i);

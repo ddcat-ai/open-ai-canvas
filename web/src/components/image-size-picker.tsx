@@ -101,12 +101,16 @@ export function ImageSizePicker({
     };
     const makeCustom = (next: ImageResolutionTier, ratio: string) => {
         const preset = imagePresetForRatio(next, ratio);
+        if (next === "8k") {
+            const configured = presets.find((item) => item.tier === next && item.ratio === preset.ratio);
+            if (configured) return configured;
+        }
         // 精确支持值保持原值；支持值之外的像素仍遵守请求端的 16px 步长。
         if (profile.size.parameter === "size" && !profile.size.values.includes(preset.size)) {
             preset.width = Math.round(preset.width / 16) * 16;
             preset.height = Math.round(preset.height / 16) * 16;
             preset.size = `${preset.width}x${preset.height}`;
-            validateImageSize(preset.width, preset.height);
+            validateImageSize(preset.width, preset.height, true, profile.resolution.supported ? next : undefined);
         }
         return preset;
     };
@@ -115,7 +119,7 @@ export function ImageSizePicker({
         const candidate = presets.find((preset) => preset.tier === next && preset.ratio === ratio);
         try {
             if (candidate) select(candidate);
-            else if (profile.size.allowCustom) select(makeCustom(next, ratio));
+            else if (profile.size.allowCustom && (next !== "8k" || profile.resolution.supported)) select(makeCustom(next, ratio));
             else {
                 const first = presets.find((preset) => preset.tier === next);
                 if (first) select(first);
@@ -139,9 +143,11 @@ export function ImageSizePicker({
                 return;
             }
             const value = `${width}x${height}`;
-            validateImageSize(width, height, !profile.size.values.includes(value));
-            const preset = presets.find((item) => item.size === value) || {
-                ...imagePresetForRatio(width * height <= 2_000_000 ? "1k" : width * height <= 4_300_000 ? "2k" : "4k", `${width}:${height}`),
+            const exact = presets.find((item) => item.size === value);
+            const customTier = profile.resolution.supported && tier === "8k" ? tier : width * height <= 2_000_000 ? "1k" : width * height <= 4_300_000 ? "2k" : "4k";
+            validateImageSize(width, height, !profile.size.values.includes(value), exact?.tier ?? customTier);
+            const preset = exact || {
+                ...imagePresetForRatio(customTier, `${width}:${height}`),
                 width,
                 height,
                 size: value,

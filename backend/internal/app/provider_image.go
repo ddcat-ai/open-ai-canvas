@@ -416,6 +416,8 @@ func geminiImageConfigFor(config providerConfig) *geminiImageConfig {
 		imageConfig.ImageSize = "2K"
 	case "4k", "high":
 		imageConfig.ImageSize = "4K"
+	case "8k":
+		imageConfig.ImageSize = "8K"
 	}
 	if imageConfig.AspectRatio == "" && imageConfig.ImageSize == "" {
 		return nil
@@ -538,7 +540,15 @@ func runGrokImageTask(ctx context.Context, input canvasGenerationInput) (map[str
 	return map[string]interface{}{"mode": "image", "images": images}, nil
 }
 
+func requestsImage8K(input canvasGenerationInput) bool {
+	return declaredImageResolutionTier(input.Config.ImageResolution) == "8k" || declaredImageResolutionTier(input.Config.Quality) == "8k" ||
+		(imageSupports8K(input.ImageCapability) && imageResolutionFromSize(input.Config.Size) == "8k")
+}
+
 func grokImageRequestBody(input canvasGenerationInput) (grokImageRequest, string, error) {
+	if requestsImage8K(input) {
+		return grokImageRequest{}, "", errors.New("当前 Grok 图片协议不支持 8K 分辨率")
+	}
 	if input.Mask != nil {
 		return grokImageRequest{}, "", errors.New("Grok 图片协议不支持蒙版编辑，请移除蒙版后重试")
 	}
@@ -705,6 +715,9 @@ func volcengineArkImageDataURLs(ctx context.Context, config providerConfig, payl
 }
 
 func volcengineArkImageBody(input canvasGenerationInput) (map[string]interface{}, error) {
+	if requestsImage8K(input) {
+		return nil, errors.New("当前火山方舟图片协议不支持 8K 分辨率")
+	}
 	body := map[string]interface{}{
 		"model":           input.Config.Model,
 		"prompt":          withSystemPrompt(input.Config, input.Prompt),

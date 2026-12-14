@@ -728,7 +728,7 @@ var dramaAssetRatios = []string{"16:9", "4:3", "1:1", "3:4", "9:16"}
 const dramaRatioTolerance = 0.18
 
 // DramaImageTiers 是参考图可指定的分辨率档位，与模型能力合同的 tier 命名一致。
-var DramaImageTiers = []string{"1k", "1.5k", "2k", "4k"}
+var DramaImageTiers = []string{"1k", "1.5k", "2k", "4k", "8k"}
 
 // 允许自定义像素尺寸的模型按档位的像素总量换算宽高。
 var dramaTierPixels = map[string]float64{"1k": 1024 * 1024, "1.5k": 1536 * 1536, "2k": 2048 * 2048, "4k": 4096 * 4096}
@@ -800,6 +800,9 @@ func dramaImageRequestForSpec(spec CapabilitySpec, defaults map[string]any, rati
 	}
 	if dramaSizeAllowsCustom(constraint) {
 		if spec.ImageSize != nil && spec.ImageSize.Parameter == "size" {
+			if tier == "8k" && !(target >= 1.0/3 && target <= 3) {
+				return dramaImageRequest{Issue: "8K 图片宽高比不能超过 3:1"}
+			}
 			request.Size = dramaCustomPixelSize(target, tier)
 		} else {
 			request.Size = ratio
@@ -874,6 +877,15 @@ func dramaSizeAllowsCustom(constraint OptionConstraint) bool {
 // dramaImageTierAvailable 判断模型是否提供该档位：独立分辨率参数按其取值，否则按尺寸预设的档位。
 func dramaImageTierAvailable(spec CapabilitySpec, tier string) bool {
 	if constraint, independent := spec.Options["imageResolution"]; independent {
+		if tier == "8k" {
+			// 通配值不能令旧模型自动开启高分辨率。
+			for _, value := range constraint.Values {
+				if strings.EqualFold(strings.TrimSpace(stringValue(value)), tier) {
+					return true
+				}
+			}
+			return false
+		}
 		return matchOptionConstraint("imageResolution", constraint, tier)
 	}
 	if spec.ImageSize != nil {
@@ -916,6 +928,10 @@ func dramaDefaultImageTier(spec CapabilitySpec, defaults map[string]any) string 
 
 // dramaCustomPixelSize 按档位像素总量换算宽高，取 16 的倍数。
 func dramaCustomPixelSize(ratio float64, tier string) string {
+	if tier == "8k" {
+		w, h := image8KDimensions(ratio)
+		return fmt.Sprintf("%dx%d", w, h)
+	}
 	pixels := dramaTierPixels[tier]
 	if pixels == 0 {
 		pixels = dramaTierPixels["1k"]

@@ -62,7 +62,7 @@ function numeric(min: number, max: number, integer = true): Reader<number> {
 }
 
 const aspect = oneOf("9:16", "16:9", "1:1", "3:4", "4:3");
-const resolution = optional(oneOf("", "1k", "1.5k", "2k", "4k"));
+const resolution = optional(oneOf("", "1k", "1.5k", "2k", "4k", "8k"));
 const modelFields = fields({ logicalModelId: optional(text()), channelId: optional(text()), modelKey: optional(text()), label: optional(text()), priceLabel: optional(text()) });
 const model: Reader<DramaModelChoice> = (input, path) => {
     const value = modelFields(input, path);

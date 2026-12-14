@@ -404,10 +404,14 @@ func skuSelectorForIntent(intent ModelRequestIntent) map[string]string {
 		}
 		if resolution := imageResolutionFromSize(rawSize); resolution != "" {
 			selector["resolution"] = resolution
-			// 保留存量 quality=1k/2k/4k 价格档的请求选择器。
+			// 保留存量通过 quality 表达分辨率的价格档。
 			if quality == "" || quality == "auto" || quality == "any" {
 				selector["quality"] = resolution
 			}
+		}
+		// 独立分辨率和像素预设均可选中 8K，不能按 quality=high 回落到 4K。
+		if strings.EqualFold(strings.TrimSpace(selector["imageResolution"]), "8k") || selector["resolution"] == "8k" {
+			selector["resolution"], selector["imageResolution"] = "8k", "8k"
 		}
 		if quality := selector["quality"]; quality == "auto" || quality == "any" {
 			delete(selector, "quality")
@@ -438,6 +442,8 @@ func imageResolutionTierForSize(width, height int64) string {
 		return "2k"
 	case pixels <= 8_294_400:
 		return "4k"
+	case pixels <= image8KMaxPixels && max(width, height) <= image8KMaxEdge:
+		return "8k"
 	default:
 		return ""
 	}
@@ -475,7 +481,7 @@ func imageResolutionFromSize(rawSize string) string {
 
 func isImageResolutionTier(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "1k", "1.5k", "2k", "4k":
+	case "1k", "1.5k", "2k", "4k", "8k":
 		return true
 	default:
 		return false

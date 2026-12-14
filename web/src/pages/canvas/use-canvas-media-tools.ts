@@ -73,6 +73,7 @@ import { inspectImageLayer } from "@/services/canvas-image-layer-compositor";
 import { calibrateImageLayerPlan } from "@/services/canvas-image-layer-source";
 import { prepareImageLayerPlanningReference, readImageLayerPlanningHistory } from "@/services/canvas-image-layer-planning";
 import { resolveImageRequestSize } from "@/services/api/image-validation";
+import { imageTierForDimensions } from "@/lib/image-resolution-tiers";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import type { GenerationTask } from "@/services/api/task-center";
 
@@ -86,7 +87,10 @@ function normalizeRegionEditQuality(quality: string | undefined, size: string | 
         .toLowerCase()
         .match(/^(\d+)x(\d+)$/);
     if (!match) return quality || "auto";
-    const pixels = Number(match[1]) * Number(match[2]);
+    const width = Number(match[1]),
+        height = Number(match[2]);
+    if (imageTierForDimensions(width, height) === "8k") return "8k";
+    const pixels = width * height;
     return pixels <= 2_000_000 ? "1k" : pixels <= 4_300_000 ? "2k" : pixels <= 8_294_400 ? "4k" : quality || "auto";
 }
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";

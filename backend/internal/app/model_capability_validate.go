@@ -38,6 +38,33 @@ func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
 	return nil
 }
 
+const (
+	image8KMaxEdge   = 8192
+	image8KMaxPixels = 33554432
+)
+
+func imageSupports8K(profile *ImageCapabilityConfig) bool {
+	if profile == nil {
+		return false
+	}
+	if profile.Resolution.Supported && containsCapabilityString(profile.Resolution.Values, "8k") {
+		return true
+	}
+	for _, preset := range activeImageSizePresets(profile) {
+		if declaredImageResolutionTier(preset.Tier) == "8k" {
+			return true
+		}
+	}
+	return false
+}
+
+func imagePixelLimits(eightK bool) (int, int) {
+	if eightK {
+		return image8KMaxEdge, image8KMaxPixels
+	}
+	return 3840, 8294400
+}
+
 func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 	for name, config := range map[string]struct {
 		capability ImageLayeringCapabilityConfig
@@ -92,9 +119,14 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 		return BadAuthRequest("尺寸参数仅支持不发送、size 或 aspect_ratio")
 	}
 	seenPresets := make(map[string]bool)
-	for _, preset := range value.Size.Presets {
-		if value.Parameters == nil && preset.Tier != "1k" && preset.Tier != "1.5k" && preset.Tier != "2k" && preset.Tier != "4k" {
-			return BadAuthRequest("图片分辨率档位仅支持 1K、1.5K、2K、4K")
+	checkStandardTiers := value.Parameters == nil || imageSupports8K(value)
+	for i, preset := range value.Size.Presets {
+		tier := declaredImageResolutionTier(preset.Tier)
+		if tier == "8k" {
+			preset.Tier, value.Size.Presets[i].Tier = tier, tier
+		}
+		if value.Parameters == nil && (tier == "" || tier != preset.Tier) {
+			return BadAuthRequest("图片分辨率档位仅支持 1K、1.5K、2K、4K、8K")
 		}
 		if value.Parameters != nil && value.Resolution.Supported && !containsCapabilityString(value.Resolution.Values, preset.Tier) {
 			return BadAuthRequest("像素映射使用了未启用的分辨率")
@@ -111,7 +143,12 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 		if preset.Width <= 0 || preset.Height <= 0 || max(preset.Width, preset.Height) > 100000 || preset.Size != fmt.Sprintf("%dx%d", preset.Width, preset.Height) {
 			return BadAuthRequest("图片预设像素尺寸无效")
 		}
-		if value.Parameters == nil && (max(preset.Width, preset.Height) > 3840 || max(preset.Width, preset.Height) > min(preset.Width, preset.Height)*3 || preset.Width*preset.Height < 655360 || preset.Width*preset.Height > 8294400) {
+		// Third-party parameter contracts may define their own nonstandard tiers.
+		maxEdge, maxPixels := imagePixelLimits(tier == "8k")
+		if (tier == "8k" || checkStandardTiers && tier != "") && (max(preset.Width, preset.Height) > maxEdge || preset.Width*preset.Height > maxPixels) {
+			return BadAuthRequest(fmt.Sprintf("图片预设 %s 最长边不能超过 %dpx，总像素不能超过 %d", tier, maxEdge, maxPixels))
+		}
+		if value.Parameters == nil && (max(preset.Width, preset.Height) > min(preset.Width, preset.Height)*3 || preset.Width*preset.Height < 655360) {
 			return BadAuthRequest("图片预设像素尺寸无效")
 		}
 		// 容许像素取整误差，但不能将横屏尺寸标记成竖屏或其他比例。
@@ -592,10 +629,8 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 		!containsCapabilityString(profile.Size.Values, input.Config.Size) && resolvedRatio == "" {
 		return newModelCapabilityArgumentError("size", "unsupported_value", BadAuthRequest("图片尺寸不在当前模型支持范围内")).withAllowed(profile.Size.Values)
 	}
-	if profile.Parameters == nil && profile.Size.Parameter == "size" && profile.Size.AllowCustom && strings.HasPrefix(modelName, "gpt-image-2") && !containsCapabilityString(profile.Size.Values, input.Config.Size) {
-		if err := validateGPTImage2CustomSize(input.Config.Size); err != nil {
-			return newModelCapabilityArgumentError("size", "unsupported_value", err)
-		}
+	if err := validateImagePixelSelection(profile, input.Config); err != nil {
+		return err
 	}
 	if profile.Quality.Supported && len(profile.Quality.Values) > 0 && quality != "" && !strings.EqualFold(quality, "auto") && !strings.EqualFold(quality, "any") && !containsCapabilityString(profile.Quality.Values, quality) {
 		return newModelCapabilityArgumentError("quality", "unsupported_value", BadAuthRequest("图片质量不在当前模型支持范围内")).withAllowed(profile.Quality.Values)
@@ -650,7 +685,7 @@ func validateImagePresetSelection(profile *ImageCapabilityConfig, quality, ratio
 	}
 	var allowed []string
 	for _, preset := range profile.Size.Presets {
-		if preset.Tier != tier {
+		if !strings.EqualFold(preset.Tier, tier) {
 			continue
 		}
 		if preset.Ratio == ratio {
@@ -741,6 +776,8 @@ func imageResolutionTier(quality string) string {
 		return "2k"
 	case "4k", "high":
 		return "4k"
+	case "8k":
+		return "8k"
 	default:
 		return ""
 	}
@@ -748,7 +785,7 @@ func imageResolutionTier(quality string) string {
 
 func declaredImageResolutionTier(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "1k", "1.5k", "2k", "4k":
+	case "1k", "1.5k", "2k", "4k", "8k":
 		return strings.ToLower(strings.TrimSpace(value))
 	default:
 		return ""
@@ -1020,7 +1057,7 @@ func validateImageSizePresetRequirement(capability string, protocol string, prof
 			for _, tier := range image.Resolution.Values {
 				found := false
 				for _, preset := range image.Size.Presets {
-					if preset.Tier == tier {
+					if strings.EqualFold(preset.Tier, tier) {
 						found = true
 						break
 					}
@@ -1049,7 +1086,7 @@ func imageSizeResolutionAfterValidation(profile *ImageCapabilityConfig, interfac
 // 写回 config.vquality 同一机制，保证持久化的任务输入已是可执行值。
 func applyImageSizeResolution(input map[string]any, taskInput *canvasGenerationInput, profile *ImageCapabilityConfig) {
 	tier := taskInput.Config.Quality
-	if profile.Resolution.Supported {
+	if profile.Resolution.Supported || declaredImageResolutionTier(taskInput.Config.ImageResolution) == "8k" {
 		tier = taskInput.Config.ImageResolution
 	}
 	resolved := resolveImageTaskSize(profile, taskInput.Config.InterfaceType, taskInput.Config.Size, tier)
@@ -1081,12 +1118,42 @@ func validateModelPromptLength(label string, prompt string, maxChars int) error 
 	return BadAuthRequest(fmt.Sprintf("当前%s模型提示词最多 %d 个字符，完整提示词为 %d 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试", label, maxChars, actualChars))
 }
 
-func validateGPTImage2CustomSize(value string) error {
+func validateImagePixelSelection(profile *ImageCapabilityConfig, config providerConfig) error {
+	supports8K := imageSupports8K(profile)
+	tier := qualityForImageValidation(config.ImageResolution, profile.Resolution.Default)
+	eightK := declaredImageResolutionTier(tier) == "8k"
+	if eightK && !supports8K {
+		return newModelCapabilityArgumentError("imageResolution", "unsupported_value", BadAuthRequest("当前模型未配置 8K 分辨率"))
+	}
+	modelName := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(config.Model)), "models/")
+	gpt := strings.HasPrefix(modelName, "gpt-image-2")
+	custom := gpt && profile.Size.Parameter == "size" && profile.Size.AllowCustom && !containsCapabilityString(profile.Size.Values, config.Size)
+	if !supports8K && !custom {
+		return nil
+	}
+	// A pixel-only route can declare an 8K preset without a resolution switch.
+	if !profile.Resolution.Supported && supports8K && declaredImageResolutionTier(tier) == "" {
+		_, eightK = declaredImageSizePreset(activeImageSizePresets(profile), config.Size, "8k", "")
+	}
+	if !custom && !strings.ContainsAny(config.Size, "xX×") {
+		return nil
+	}
+	if err := validateImagePixelSize(config.Size, eightK, custom); err != nil {
+		return newModelCapabilityArgumentError("size", "unsupported_value", err)
+	}
+	return nil
+}
+
+func validateImagePixelSize(value string, eightK, custom bool) error {
 	value = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(value, "×", "x")))
 	if value == "" || value == "auto" {
 		return nil
 	}
 	parts := strings.Split(value, "x")
+	if !custom && (value[0] < '0' || value[0] > '9') {
+		// Named size enums such as "max" are not pixel dimensions.
+		return nil
+	}
 	if len(parts) != 2 {
 		return errors.New("自定义图片尺寸请使用宽x高，例如 3840x1920")
 	}
@@ -1095,18 +1162,22 @@ func validateGPTImage2CustomSize(value string) error {
 	if widthErr != nil || heightErr != nil || width <= 0 || height <= 0 {
 		return errors.New("图片尺寸必须是正整数")
 	}
-	if width%16 != 0 || height%16 != 0 {
+	if custom && (width%16 != 0 || height%16 != 0) {
 		return errors.New("图片尺寸宽高必须是 16 的倍数")
 	}
-	if max(width, height) > 3840 {
-		return errors.New("图片尺寸最长边不能超过 3840px")
+	maxEdge, maxPixels := imagePixelLimits(eightK)
+	if max(width, height) > maxEdge {
+		return fmt.Errorf("图片尺寸最长边不能超过 %dpx", maxEdge)
 	}
-	if max(width, height) > min(width, height)*3 {
+	if custom && max(width, height) > min(width, height)*3 {
 		return errors.New("图片宽高比不能超过 3:1")
 	}
 	pixels := int64(width) * int64(height)
-	if pixels < 655360 || pixels > 8294400 {
-		return errors.New("图片总像素需在 655360 到 8294400 之间")
+	if custom && pixels < 655360 {
+		return fmt.Errorf("图片总像素需在 655360 到 %d 之间", maxPixels)
+	}
+	if pixels > int64(maxPixels) {
+		return fmt.Errorf("图片总像素不能超过 %d", maxPixels)
 	}
 	return nil
 }

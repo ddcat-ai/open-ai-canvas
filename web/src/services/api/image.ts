@@ -8,6 +8,7 @@ import { imageResponseFormatFor, modelCapabilityConfigFor, normalizeImageValue }
 import { assertMediaSettings, resolvedMediaConfig } from "@/lib/media-settings";
 import { buildGeminiImageGenerationConfig, parseGeminiImageDataUrl, type GeminiImageGenerationConfig } from "@/lib/gemini-image";
 import { isVolcengineArkImageProtocol } from "@/lib/model-protocols";
+import { imageAllows8kSize } from "@/lib/image-size-presets";
 import { aiApiUrl, aiHeaders, imageChannelTransport, postChannelJSON, postGeminiJSON, postVolcengineArkImage } from "@/services/api/image-transport";
 
 const IMAGE_OUTPUT_FORMAT = "png";
@@ -66,6 +67,15 @@ function extractThinkingLevel(config: AiConfig): string | undefined {
     return (config as { thinkingLevel?: string }).thinkingLevel;
 }
 
+function resolveProviderImage(profile: Parameters<typeof normalizeImageValue>[0], config: AiConfig, protocol: Parameters<typeof normalizeImageValue>[2]) {
+    const image = normalizeImageValue(profile, config, protocol);
+    if (image.quality?.toLowerCase() === "8k" || image.imageResolution?.toLowerCase() === "8k" || imageAllows8kSize(profile, image.size, image.imageResolution)) {
+        if (protocol === "grok-image") throw new Error("当前 Grok 图片协议不支持 8K 分辨率");
+        if (protocol && isVolcengineArkImageProtocol(protocol)) throw new Error("当前火山方舟图片协议不支持 8K 分辨率");
+    }
+    return image;
+}
+
 export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions) {
     const selectedModel = config.model || config.imageModel;
     assertMediaSettings(config, "image", selectedModel);
@@ -73,7 +83,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const imageProfile = modelCapabilityConfigFor(config, selectedModel).image!;
     validateImageCapability(imageProfile, []);
-    const normalizedImage = normalizeImageValue(imageProfile, config, requestConfig.interfaceType);
+    const normalizedImage = resolveProviderImage(imageProfile, config, requestConfig.interfaceType);
     const n = Number(normalizedImage.count);
     if (requestConfig.interfaceType === "gemini-image") {
         try {
@@ -152,7 +162,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const imageProfile = modelCapabilityConfigFor(config, selectedModel).image!;
     validateImageCapability(imageProfile, references, mask);
-    const normalizedImage = normalizeImageValue(imageProfile, config, requestConfig.interfaceType);
+    const normalizedImage = resolveProviderImage(imageProfile, config, requestConfig.interfaceType);
     const n = Number(normalizedImage.count);
     const requestPrompt = buildImageReferencePromptText(prompt, references);
     if (requestConfig.interfaceType === "gemini-image") {

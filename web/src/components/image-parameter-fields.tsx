@@ -246,9 +246,10 @@ export function ImageParameterFields({
 export function ImageParameterChoices({ field, definition, suggestions, disabled, update }: { field: ImageParameter; definition: ImageParameter; suggestions: ImageParameterValue[]; disabled?: boolean; update: (patch: Partial<ImageParameter>) => void }) {
     const [draft, setDraft] = useState("");
     const values = field.values ?? [];
-    const choices = [...new Set([...suggestions, ...values])];
     const resolution = field.name === "imageResolution";
     const custom = field.type === "string" && !definition.values?.length;
+    const choices = [...new Set([...suggestions, ...values])];
+    if (resolution && custom && !choices.some((value) => String(value).toLowerCase() === "8k")) choices.push("8k");
     const entries = draft
         .split(/[,，]/)
         .map((item) => item.trim())

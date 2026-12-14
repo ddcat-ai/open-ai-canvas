@@ -497,7 +497,17 @@ function ImageCapabilityEditor({
     const profile = imageParameters ? resolveImageParameters(stored, imageParameters, model, protocol) : stored;
     const update = (patch: Partial<ImageCapabilityConfig>) => onChange?.({ version: 1, image: { ...profile, ...patch } });
     const updateReferences = (patch: Partial<ImageCapabilityConfig["references"]>) => update({ references: { ...profile.references, ...patch } });
-    const updateSize = (patch: Partial<ImageCapabilityConfig["size"]>) => update({ size: { ...profile.size, ...patch } });
+    const updateSize = (patch: Partial<ImageCapabilityConfig["size"]>) => {
+        const size = { ...profile.size, ...patch };
+        const resolution = profile.resolution;
+        const has8k = size.presets?.some((preset) => preset.tier === "8k");
+        const had8k = profile.size.presets?.some((preset) => preset.tier === "8k");
+        if (!resolution.supported || !patch.presets || Boolean(has8k) === Boolean(had8k)) return update({ size });
+        // 旧版表单没有独立的分辨率编辑器，启停 8K 映射时同步上游支持值。
+        const values = resolution.values.filter((value) => value.toLowerCase() !== "8k");
+        if (has8k) values.push("8k");
+        update({ size, resolution: { ...resolution, supported: values.length > 0, values, default: !has8k && resolution.default.toLowerCase() === "8k" ? values[0] || "auto" : resolution.default } });
+    };
     const updateQuality = (patch: Partial<ImageCapabilityConfig["quality"]>) => update({ quality: { ...profile.quality, ...patch } });
     const qualityDefinition: ImageParameter = { name: "quality", label: "图片质量", type: "string", required: true };
     const qualityChoices = profile.quality.supported && (

@@ -1,6 +1,6 @@
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import type { CapabilitySpec, OptionConstraint } from "@/services/api/logical-models";
-import { DEFAULT_IMAGE_RATIOS, imagePresetForRatio, imageSizeConfigWithPresets } from "./image-size-presets";
+import { DEFAULT_IMAGE_RATIOS, doubleImage4kPreset, imagePresetForRatio, imageSizeConfigWithPresets, imageSupports8k } from "./image-size-presets";
 import { protocolImageSizePresets } from "./protocol-image-presets";
 
 export type ImageParameterValue = string | number | boolean;
@@ -160,8 +160,7 @@ export function projectImageParameters(profile: ImageCapabilityConfig, parameter
                   allowCustom: !size.values?.length,
                   presets: profile.size.presets?.filter(
                       (p) =>
-                          (!sizeValues.length || sizeValues.includes(p.ratio) || sizeValues.includes(p.size)) &&
-                          (!active.has("imageResolution") || !active.get("imageResolution")?.values?.length || active.get("imageResolution")!.values!.includes(p.tier)),
+                          (!sizeValues.length || sizeValues.includes(p.ratio) || sizeValues.includes(p.size)) && (!active.has("imageResolution") || !active.get("imageResolution")?.values?.length || active.get("imageResolution")!.values!.includes(p.tier)),
                   ),
               }
             : { ...profile.size, parameter: "none", values: [], default: "auto", allowCustom: false },
@@ -202,7 +201,7 @@ export function initializeImageRatioDefaults(profile: ImageCapabilityConfig, def
     const field = profile.parameters?.find((p) => p.name === "size");
     const definition = definitions.find((p) => p.name === "size");
     if (!field || field.enabled === false || !definition) return profile;
-    const declaredPresets = protocolImageSizePresets(protocol);
+    const declaredPresets = protocolImageSizePresets(protocol, imageSupports8k(profile));
     const ratios = preferredRatios.filter((ratio) => imageParameterAccepts(definition, ratio) || declaredPresets.some((p) => p.ratio === ratio && imageParameterAccepts(definition, p.size)));
     if (!ratios.length) return profile;
     if (!profile.resolution.supported && field.encoding === "pixels" && !definition.values?.length && !profile.size.presets?.length && tiers === undefined) {
@@ -222,6 +221,8 @@ export function initializeImageRatioDefaults(profile: ImageCapabilityConfig, def
         .flatMap((tier) =>
             ratios.flatMap((ratio) => {
                 try {
+                    const source = tier === "8k" && existing.find((p) => p.tier === "4k" && p.ratio === ratio && p.width > 0 && p.height > 0);
+                    if (source) return [doubleImage4kPreset(source)];
                     const exact = declaredPresets.find((p) => p.tier === tier && p.ratio === ratio);
                     if (declaredPresets.length && !exact && definition.values?.length) return [];
                     return [exact || { ...imagePresetForRatio(tier, ratio), ratio }];
@@ -245,15 +246,8 @@ export function standardImageSizeEncoding(create = ""): "pixels" | "ratio" | und
 export function resolveImageParameters(profile: ImageCapabilityConfig, definitions: ImageParameter[], model: string, protocol?: string, create?: string) {
     definitions = definitions.filter((field) => !imageHostControls.has(field.name) || imageParameterAppliesTo(field, model) || profile.parameters?.some((configured) => configured.name === field.name));
     const resolutionDefinition = definitions.find((p) => p.name === "imageResolution");
-    if (
-        !profile.parameters &&
-        !profile.resolution.supported &&
-        profile.quality.supported &&
-        profile.quality.values.length &&
-        !definitions.some((p) => p.name === "quality") &&
-        resolutionDefinition &&
-        profile.quality.values.every((value) => imageParameterAccepts(resolutionDefinition, value))
-    ) {
+    const canImportQuality = profile.quality.supported && profile.quality.values.length > 0 && profile.quality.values.every((value) => value.trim().toLowerCase() !== "8k");
+    if (!profile.parameters && !profile.resolution.supported && canImportQuality && !definitions.some((p) => p.name === "quality") && resolutionDefinition && profile.quality.values.every((value) => imageParameterAccepts(resolutionDefinition, value))) {
         profile = { ...profile, resolution: { ...profile.quality }, quality: { supported: false, values: [], default: "auto" } };
     }
     const targetEncoding = standardImageSizeEncoding(create);
@@ -272,7 +266,7 @@ export function resolveImageParameters(profile: ImageCapabilityConfig, definitio
         if (name === "size") field.encoding = targetEncoding || configured.get(name)?.encoding || (profile.size.parameter === "size" ? "pixels" : "ratio");
         definitions.push(field);
     }
-    const defaults = protocolImageSizePresets(protocol);
+    const defaults = protocolImageSizePresets(protocol, imageSupports8k(profile));
     const resolutionDefaults = defaults.length > 0 || protocol === "gemini-image";
     const applicable = definitions.filter((p) => imageHostControls.has(p.name) || imageParameterAppliesTo(p, model));
     const importAutomaticResolution = protocol === "openai-image" && !configured.has("imageResolution") && !profile.resolution.values.length && profile.size.default === "auto";
@@ -339,7 +333,7 @@ export function resolveImageParameters(profile: ImageCapabilityConfig, definitio
                 enabled = profile.resolution.supported || (resolutionDefaults && !profile.resolution.values.length && definition.enabled !== false);
                 values = profile.resolution.values;
                 initial = profile.resolution.default === "auto" && resolutionDefaults ? definition.default : profile.resolution.default;
-                if (!profile.resolution.supported && !hasQuality && profile.quality.supported && profile.quality.values.length && profile.quality.values.every((v) => imageParameterAccepts(definition, v))) {
+                if (!profile.resolution.supported && !hasQuality && canImportQuality && profile.quality.values.every((v) => imageParameterAccepts(definition, v))) {
                     enabled = true;
                     values = profile.quality.values;
                     initial = profile.quality.default;

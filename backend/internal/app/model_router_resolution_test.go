@@ -1,6 +1,70 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"yingce/backend/internal/model"
+)
+
+func TestImage8KRouteAndSKU(t *testing.T) {
+	prices := model.ChannelModel{PriceTiers: []model.ChannelModelPriceTier{
+		{ID: "standard", SelectorJSON: `{"quality":"4k"}`, Enabled: true, PriceConfigured: true},
+		{ID: "large", SelectorJSON: `{"quality":"8k"}`, Enabled: true, PriceConfigured: true},
+	}}
+	for _, options := range []map[string]any{
+		{"size": "7680x4320"}, {"size": "5760x5760", "quality": "high"},
+		{"size": "16:9", "imageResolution": "8K"}, {"quality": "8k"},
+	} {
+		intent := ModelRequestIntent{Capability: "image", Options: options}
+		if tier := channelModelPriceTierForIntent(prices, intent); tier == nil || tier.ID != "large" {
+			t.Fatalf("wrong price tier for %v: %+v", options, tier)
+		}
+		spec := CapabilitySpec{Capability: "image", Options: map[string]OptionConstraint{
+			"size": {Values: []any{"*"}}, "quality": {Values: []any{"*"}}, "imageResolution": {Values: []any{"*"}},
+		}}
+		if MatchCapability(spec, intent).Matched {
+			t.Fatalf("undeclared wildcard route accepted %v", options)
+		}
+		spec.Options["imageResolution"] = OptionConstraint{Values: []any{"4k", "8k"}}
+		if m := MatchCapability(spec, intent); !m.Matched {
+			t.Fatalf("declared 8K failed: %v", m.Reasons)
+		}
+	}
+	for _, invalid := range []string{"8208x3072", "8192x8192", "9000x3000"} {
+		if imageResolutionFromSize(invalid) != "" {
+			t.Fatalf("unexpected price for oversize image %s", invalid)
+		}
+	}
+}
+
+func TestImage8KStandardAndCustomDimensions(t *testing.T) {
+	for _, row := range openAIImageDefaultSizeTable {
+		w, h, ok := canvasPixels(row.tierSizes[2])
+		dims, found := workflowImageDimensions(row.ratio + "-8K")
+		if !ok || !found || dims != [2]int{w * 2, h * 2} {
+			t.Fatalf("%s produced %v", row.ratio, dims)
+		}
+		if imageResolutionTierForSize(int64(dims[0]), int64(dims[1])) != "8k" {
+			t.Fatalf("missing 8K price for %v", dims)
+		}
+	}
+	for _, ratio := range []float64{1.0 / 3, 3, 1.25, 1.9, 0.6} {
+		w, h := image8KDimensions(ratio)
+		if max(w, h) > 8192 || w*h > 33554432 || w%16 != 0 || h%16 != 0 || w*h <= 8294400 || max(w, h) > min(w, h)*3 {
+			t.Fatalf("invalid custom size: %d x %d", w, h)
+		}
+	}
+	if got := geminiImageConfigFor(providerConfig{ImageResolution: "8k", Size: "16:9"}); got == nil || got.ImageSize != "8K" || got.AspectRatio != "16:9" {
+		t.Fatalf("image request lost 8K: %+v", got)
+	}
+	if _, _, err := grokImageRequestBody(canvasGenerationInput{Config: providerConfig{ImageResolution: "8k"}}); err == nil {
+		t.Fatal("unsupported protocol silently downgraded 8K")
+	}
+	profile := &ImageCapabilityConfig{Resolution: ImageResolutionConfig{Supported: true, Values: []string{"8k"}}}
+	if _, err := volcengineArkImageBody(canvasGenerationInput{ImageCapability: profile, Config: providerConfig{Size: "7680x4320"}}); err == nil {
+		t.Fatal("Ark silently downsized the 8K image")
+	}
+}
 
 func TestImageResolutionFromSizeSupportsSeedream15k(t *testing.T) {
 	cases := map[string]string{

@@ -1,4 +1,6 @@
 import { imageSizeRequest, type ImageCapabilityConfig } from "@/lib/model-capabilities";
+import { IMAGE_8K_MAX_EDGE, IMAGE_8K_MAX_PIXELS } from "@/lib/image-resolution-tiers";
+import { imageAllows8kSize, imagePresetForRatio, imageSupports8k } from "@/lib/image-size-presets";
 import type { ReferenceImage } from "@/types/image";
 
 const QUALITY_BASE: Record<string, number> = {
@@ -23,6 +25,7 @@ const VOLCENGINE_ARK_IMAGE_MAX_PIXELS = 4624220;
 
 export function normalizeQuality(quality: string) {
     const value = quality.trim().toLowerCase();
+    if (value === "8k") return value;
     const normalized = QUALITY_ALIASES[value] || value;
     return QUALITY_BASE[normalized] ? normalized : undefined;
 }
@@ -38,6 +41,7 @@ export function normalizeGrokImageResolution(quality: string | undefined) {
 
 /** Map "quality + ratio" to an explicit pixel dimension like "3840x2160". */
 export function resolveSize(quality: string | undefined, ratio: string): string {
+    if (quality?.trim().toLowerCase() === "8k") return imagePresetForRatio("8k", ratio).size;
     const parsedRatio = parseImageRatio(ratio);
     const basePixels = quality ? QUALITY_BASE[quality] : undefined;
     const isLandscape = parsedRatio.width >= parsedRatio.height;
@@ -77,13 +81,16 @@ export function parseImageDimensions(value: string) {
     return { width: Number(match[1]), height: Number(match[2]) };
 }
 
-export function validateImageSize(width: number, height: number, requireStepAlignment = true) {
+export function validateImageSize(width: number, height: number, requireStepAlignment = true, tier?: string) {
+    const is8k = tier?.trim().toLowerCase() === "8k";
+    const maxEdge = is8k ? IMAGE_8K_MAX_EDGE : IMAGE_MAX_EDGE;
+    const maxPixels = is8k ? IMAGE_8K_MAX_PIXELS : IMAGE_MAX_PIXELS;
     if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) throw new Error("图像尺寸必须是正整数，例如 1024x1024");
     if (requireStepAlignment && (width % IMAGE_SIZE_STEP !== 0 || height % IMAGE_SIZE_STEP !== 0)) throw new Error("图像尺寸的宽高必须是 16 的倍数，请调整尺寸");
-    if (Math.max(width, height) > IMAGE_MAX_EDGE) throw new Error("图像尺寸最长边不能超过 3840px，请调整尺寸");
-    if (Math.max(width, height) / Math.min(width, height) > IMAGE_MAX_RATIO) throw new Error("图像宽高比不能超过 3:1，请调整尺寸");
+    if (Math.max(width, height) > maxEdge) throw new Error(`图像尺寸最长边不能超过 ${maxEdge}px，请调整尺寸`);
+    if ((requireStepAlignment || !is8k) && Math.max(width, height) / Math.min(width, height) > IMAGE_MAX_RATIO) throw new Error("图像宽高比不能超过 3:1，请调整尺寸");
     const pixels = width * height;
-    if (pixels < IMAGE_MIN_PIXELS || pixels > IMAGE_MAX_PIXELS) throw new Error("图像总像素需在 655360 到 8294400 之间，请调整尺寸");
+    if (((requireStepAlignment || !is8k) && pixels < IMAGE_MIN_PIXELS) || pixels > maxPixels) throw new Error(`图像总像素需在 655360 到 ${maxPixels} 之间，请调整尺寸`);
 }
 
 export function resolveRequestSize(quality: string | undefined, size: string) {
@@ -91,7 +98,7 @@ export function resolveRequestSize(quality: string | undefined, size: string) {
     if (!value || value.toLowerCase() === "auto") return undefined;
     const dimensions = parseImageDimensions(value);
     if (dimensions) {
-        validateImageSize(dimensions.width, dimensions.height);
+        validateImageSize(dimensions.width, dimensions.height, true, quality);
         return `${dimensions.width}x${dimensions.height}`;
     }
     if (value.includes(":")) return resolveSize(quality, value);
@@ -113,19 +120,27 @@ function dimensionGCD(left: number, right: number) {
 }
 
 export function resolveImageRequestSize(profile: ImageCapabilityConfig, quality: string | undefined, size: string) {
+    const requested8k = quality?.trim().toLowerCase() === "8k" || (profile.resolution.supported && imageAllows8kSize(profile, size, quality));
+    if (requested8k && !imageSupports8k(profile)) throw new Error("当前图片模型未启用 8K 分辨率");
+    if (requested8k && profile.size.parameter === "size" && size.includes(":")) {
+        const preset = profile.size.presets?.find((p) => p.tier === "8k" && p.ratio === size);
+        size = preset?.size || imagePresetForRatio("8k", size).size;
+        if (!profile.size.allowCustom && !profile.size.values.includes(size)) throw new Error("当前分辨率不支持所选图片宽高比");
+    }
     const request = imageSizeRequest(profile, size);
     if (!request) return undefined;
     if (request.parameter === "aspect_ratio" && !profile.size.allowCustom && profile.size.presets?.length) {
         const normalized = normalizeQuality(quality || profile.quality.default);
-        const tier = normalized === "low" ? "1k" : normalized === "medium" ? "2k" : normalized === "high" ? "4k" : undefined;
+        const tier = normalized === "low" ? "1k" : normalized === "medium" ? "2k" : normalized === "high" ? "4k" : normalized === "8k" ? "8k" : undefined;
         if (tier && !profile.size.presets.some((preset) => preset.tier === tier && preset.ratio === request.value)) {
             throw new Error("当前分辨率不支持所选图片宽高比");
         }
     }
     const dimensions = parseImageDimensions(request.value);
     // 模型声明的精确预设（如 1920x1080）不应被自定义尺寸的 16 像素对齐规则拒绝。
-    if (request.parameter === "size" && dimensions && profile.size.values.includes(request.value)) {
-        validateImageSize(dimensions.width, dimensions.height, false);
+    if (request.parameter === "size" && dimensions) {
+        const tier = imageAllows8kSize(profile, request.value, quality) ? "8k" : undefined;
+        validateImageSize(dimensions.width, dimensions.height, !profile.size.values.includes(request.value), tier);
         return request;
     }
     const value = request.parameter === "size" ? resolveRequestSize(quality, request.value) : resolveAspectRatio(request.value);

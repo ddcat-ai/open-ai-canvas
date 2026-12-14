@@ -38,7 +38,7 @@ export type DramaAssetSettings = {
     /** 老草稿可能没有这个字段，缺省按默认道具模板。 */
     propPrompt?: string;
     characterRatio: string;
-    /** 角色 / 道具 / 场景参考图的分辨率档位（1k / 1.5k / 2k / 4k）；空串或缺省按该类所用图片模型的默认档位。 */
+    /** 角色 / 道具 / 场景参考图的分辨率档位（1k / 1.5k / 2k / 4k / 8k）；空串或缺省按该类所用图片模型的默认档位。 */
     resolution?: string;
     propResolution?: string;
     sceneResolution?: string;

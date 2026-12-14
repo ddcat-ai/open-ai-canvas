@@ -389,11 +389,49 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 			addIssue("option", canonical, "不支持参数 "+capabilityOptionLabel(name))
 			continue
 		}
+		if spec.Capability == "image" && !image8KRouteAllowed(spec, canonical, value, constraint) {
+			addIssue("option", canonical, "当前线路未配置 8K 分辨率")
+			continue
+		}
 		if !matchOptionConstraint(name, constraint, value) {
 			addIssue("option", canonical, "参数 "+capabilityOptionLabel(name)+"超出支持范围", optionConstraintAllowed(constraint))
 		}
 	}
 	return CapabilityMatch{Matched: len(reasons) == 0, Reasons: reasons, Issues: issues}
+}
+
+// 老线路的通配尺寸不能接走 8K 任务。保留第三方已显式声明的非标准像素值。
+func image8KRouteAllowed(spec CapabilitySpec, name string, value any, constraint OptionConstraint) bool {
+	switch name {
+	case "imageResolution", "quality":
+		if normalizedScalar(value) != "8k" {
+			return true
+		}
+	case "size":
+		if imageResolutionFromSize(stringValue(value)) != "8k" {
+			return true
+		}
+	default:
+		return true
+	}
+	for _, candidate := range constraint.Values {
+		if capabilityOptionValuesEqual(name, candidate, value) {
+			return true
+		}
+	}
+	for _, candidate := range spec.Options["imageResolution"].Values {
+		if normalizedScalar(candidate) == "8k" {
+			return true
+		}
+	}
+	if spec.ImageSize != nil {
+		for _, preset := range spec.ImageSize.Presets {
+			if strings.EqualFold(preset.Tier, "8k") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func optionConstraintAllowed(constraint OptionConstraint) any {

@@ -9,7 +9,7 @@ import { modelCatalogChannels, systemChannelModelChannels } from "@/lib/user-ses
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { getAdminFeatureAvailability } from "@/services/api/auth";
 import { getModelCatalog, type ModelCatalogResponse } from "@/services/api/logical-models";
-import { resourceFileUrl } from "@/services/api/resources";
+import { adminResourceFileUrl } from "@/services/api/admin-storage";
 import {
     getAdminVideoReplicationProject,
     getVideoReplicationAdminStatus,
@@ -1032,7 +1032,7 @@ function clipClock(ms: number) {
     return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
 }
 
-function TaskDetail({ project }: { project: VideoReplicationProject }) {
+export function TaskDetail({ project }: { project: VideoReplicationProject }) {
     const params = project.parameters;
     const outputs = project.outputs.filter((item) => item.status === "succeeded" && item.resourceId);
     return (
@@ -1072,7 +1072,7 @@ function TaskDetail({ project }: { project: VideoReplicationProject }) {
                         <dt>框选目标</dt>
                         <dd>
                             {params.regions.length} 个（原视频 {clipClock(params.regionFrameMs || 0)}）{project.analysis?.regionTarget ? `：${project.analysis.regionTarget}` : "，等待分析识别"}
-                            {project.analysis?.regionFrameResourceId ? <img className="vr-admin-region" src={resourceFileUrl(project.analysis.regionFrameResourceId)} alt="框选画面" /> : null}
+                            {project.analysis?.regionFrameResourceId ? <img className="vr-admin-region" src={adminResourceFileUrl(project.analysis.regionFrameResourceId)} alt="框选画面" /> : null}
                         </dd>
                     </>
                 ) : null}
@@ -1101,7 +1101,7 @@ function TaskDetail({ project }: { project: VideoReplicationProject }) {
             {outputs.length ? (
                 <div className="vr-admin-media">
                     {outputs.map((output) => (
-                        <video key={output.id} src={resourceFileUrl(output.resourceId)} controls preload="metadata" />
+                        <video key={output.id} src={adminResourceFileUrl(output.resourceId)} controls preload="metadata" />
                     ))}
                 </div>
             ) : (
@@ -1112,11 +1112,11 @@ function TaskDetail({ project }: { project: VideoReplicationProject }) {
                 {project.assets.map((asset) => (
                     <figure key={asset.id}>
                         {asset.category === "reference_video" ? (
-                            <video src={resourceFileUrl(asset.resourceId)} preload="metadata" controls />
+                            <video src={adminResourceFileUrl(asset.resourceId)} preload="metadata" controls />
                         ) : asset.category === "voice_audio" ? (
-                            <audio src={resourceFileUrl(asset.resourceId)} controls preload="none" />
+                            <audio src={adminResourceFileUrl(asset.resourceId)} controls preload="none" />
                         ) : (
-                            <img src={resourceFileUrl(asset.resourceId)} alt={asset.name} />
+                            <img src={adminResourceFileUrl(asset.resourceId)} alt={asset.name} />
                         )}
                         <figcaption>{asset.label || asset.name}</figcaption>
                     </figure>

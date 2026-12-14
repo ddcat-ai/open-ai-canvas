@@ -4,7 +4,7 @@ import { Check, Plus } from "lucide-react";
 import { Switch } from "@/components/ui/base/switch";
 import "./image-size-picker.css";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
-import { DEFAULT_IMAGE_RATIOS, IMAGE_RATIOS, imageResolutionTiers, imagePresetForRatio, imageResolutionUsesQuality, imageSizeConfigWithPresets, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
+import { DEFAULT_IMAGE_RATIOS, IMAGE_RATIOS, doubleImage4kPreset, imageResolutionTiers, imagePresetForRatio, imageResolutionUsesQuality, imageSizeConfigWithPresets, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
 import { validateImageSize } from "@/services/api/image-validation";
 import type { ImageResolutionOption, ImageResolutionTier } from "@/lib/image-resolution-tiers";
 
@@ -29,8 +29,10 @@ export function ImageSizePresetsEditor({
     grouped?: boolean;
     defaultPresets?: ImageResolutionOption[];
 }) {
-    const IMAGE_RESOLUTIONS = tiers ?? imageResolutionTiers(profile);
+    const configuredTiers = tiers ?? imageResolutionTiers(profile);
+    const IMAGE_RESOLUTIONS = !tiers && configuredTiers.includes("4k") && !configuredTiers.includes("8k") ? [...configuredTiers, "8k"] : configuredTiers;
     const presets = imageSizePresets(profile);
+    const sources = presets.filter((preset) => preset.tier.toLowerCase() === "4k" && preset.width > 0 && preset.height > 0 && (allowCustomRatio || !allowedRatios || allowedRatios.includes(preset.ratio)));
     const presetValue = (preset: ImageResolutionOption) => (profile.size.parameter === "aspect_ratio" ? preset.ratio : preset.size);
     const defaultOptions = profile.size.values.length ? profile.size.values : [...new Set(presets.map(presetValue).filter(Boolean))];
     const defaultTier = grouped && profile.resolution.supported && IMAGE_RESOLUTIONS.includes(profile.resolution.default) ? profile.resolution.default : undefined;
@@ -43,10 +45,12 @@ export function ImageSizePresetsEditor({
     const [drafts, setDrafts] = useState<Partial<Record<ImageResolutionTier, string>>>({});
     const [errors, setErrors] = useState<Partial<Record<ImageResolutionTier, string>>>({});
     const candidate = (tier: string, ratio: string) => {
-        const existing = presets.find((preset) => preset.tier === tier && preset.ratio === ratio) || defaultPresets.find((preset) => preset.tier === tier && preset.ratio === ratio);
+        const existing = presets.find((preset) => preset.tier === tier && preset.ratio === ratio);
         if (existing) return existing;
+        const source = tier === "8k" && sources.find((preset) => preset.ratio === ratio);
+        if (source) return doubleImage4kPreset(source);
         try {
-            return imagePresetForRatio(tier, ratio);
+            return defaultPresets.find((preset) => preset.tier === tier && preset.ratio === ratio) || imagePresetForRatio(tier, ratio);
         } catch {
             return { tier, ratio, width: 0, height: 0, size: "" };
         }
@@ -86,7 +90,7 @@ export function ImageSizePresetsEditor({
         const width = field === "width" ? value : selected.width;
         const height = field === "height" ? value : selected.height;
         try {
-            if (width > 0 && height > 0) validateImageSize(width, height, !profile.parameters);
+            if (width > 0 && height > 0) validateImageSize(width, height, !profile.parameters, tier);
             const next = presets.map((preset) => (preset === selected ? { ...preset, width, height, size: `${width}x${height}` } : preset));
             onChange(imageSizeConfigWithPresets(profile, next));
             setErrors((current) => ({ ...current, [tier]: "" }));
@@ -122,7 +126,21 @@ export function ImageSizePresetsEditor({
                                     <span>{items.length ? `${items.length} 个比例` : "未启用"}</span>
                                     {!profile.parameters ? <Switch size="sm" checked={items.length > 0} disabled={disabled} aria-label={`启用 ${tier.toUpperCase()} 规格`} onChange={(enabled) => toggleTier(tier, ratios, enabled)} /> : null}
                                 </div>
-                                {!items.length && DEFAULT_IMAGE_RATIOS.some((ratio) => ratios.includes(ratio)) ? (
+                                {tier === "8k" && sources.some((source) => !items.some((item) => item.ratio === source.ratio)) ? (
+                                    <Button
+                                        size="small"
+                                        disabled={disabled}
+                                        title="将已有 4K 映射的宽高翻倍，保留已配置的 8K 尺寸"
+                                        onClick={() =>
+                                            update(
+                                                tier,
+                                                [...items, ...sources].map((item) => item.ratio),
+                                            )
+                                        }
+                                    >
+                                        从 4K 补齐 8K 映射
+                                    </Button>
+                                ) : !items.length && DEFAULT_IMAGE_RATIOS.some((ratio) => ratios.includes(ratio)) ? (
                                     <Button
                                         size="small"
                                         disabled={disabled}
