@@ -1,7 +1,7 @@
 import { resolvedMediaConfig } from "@/lib/media-settings";
 import { type GenerationTask } from "@/services/api/task-center";
 import { backendProviderConfig, logicalModelIDForConfig, runBackendGenerationTask, type GenerationTaskDependencies } from "@/services/api/generation-task";
-import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, normalizeRunningHubCapability, type AiConfig, type WorkflowFieldMapping } from "@/stores/use-config-store";
+import { configuredModelMatchesCapability, defaultConfig, isRunningHubConfigReady, normalizeModelOptionValue, normalizeRunningHubCapability, type AiConfig, type WorkflowFieldMapping } from "@/stores/use-config-store";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { resolveMediaUrl, resolveVideoMediaUrl } from "@/services/file-storage";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
@@ -365,7 +365,8 @@ export function buildVideoGenerationMetadata(
         config,
     );
     if (remakeIssue) throw new Error(remakeIssue);
-    const workflowVideo = node?.type === CanvasNodeType.Config && (config?.taskWorkflowProvider === "runninghub" || isCanvasWorkflowProvider(metadata));
+    // 工作流通道（Config 节点或普通视频节点的回退）按参考图消费媒体，不走模型协议的首尾帧投影。
+    const workflowVideo = config?.taskWorkflowProvider === "runninghub" || (node?.type === CanvasNodeType.Config && isCanvasWorkflowProvider(metadata));
     const videoMode = canvasVideoReferenceMode(node, referenceImageIds.size > 0);
     const useFrames = !workflowVideo && (videoMode === undefined || videoMode === "frames" || usesProjectedVideoReferences(node));
     const startFrame = useFrames ? requireConnectedVideoFrame(metadata?.videoStartFrameNodeId, "首帧", referenceImageIds) : undefined;
@@ -454,13 +455,15 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
     const selectedModel = resolveGenerationSelection(config, selection);
     if (selection && !selectedModel && !displayOnly) throw new Error("节点选择的模型或渠道已不可用，请重新选择模型后生成");
     if (node && generationSpec?.mode === mode) node = { ...node, metadata: { ...node.metadata, ...generationSpecMetadata(generationSpec) } };
-    // 只有独立 Config 节点读取工作流元数据；普通图片/视频/音频节点始终按基础模型生成。
-    const workflowProvider = mode !== "text" && node?.type === CanvasNodeType.Config && resolveCanvasWorkflowProvider(node.metadata) === "runninghub" ? "runninghub" : "model";
+    const configNodeWorkflow = mode !== "text" && node?.type === CanvasNodeType.Config && resolveCanvasWorkflowProvider(node.metadata) === "runninghub";
     const defaultModel = mode === "image" ? config.imageModel : mode === "video" ? config.videoModel : mode === "audio" ? config.audioModel : config.textModel;
     const fallbackModel = mode === "image" ? defaultConfig.imageModel : mode === "video" ? defaultConfig.videoModel : mode === "audio" ? defaultConfig.audioModel : defaultConfig.textModel;
     const storedModel = resolveCanvasGenerationModel(config, selectedModel || node?.metadata?.model, mode);
     if (selection && selectedModel && !storedModel && !displayOnly) throw new Error("节点选择的模型不支持当前生成模式，请重新选择");
     const preferredModel = storedModel || resolveCanvasGenerationModel(config, defaultModel, mode) || fallbackModel;
+    // 普通视频节点在渠道没有可用视频模型、而 RunningHub 工作流四要素就绪时回退到工作流通道，
+    // 与 Config 节点共用同一条已验证的提交链路；否则「生成」按钮只能在配置门禁处死路跳设置页。
+    const workflowProvider = configNodeWorkflow || (mode === "video" && !preferredModel && isRunningHubConfigReady(config)) ? "runninghub" : "model";
     // 图生图未明确选择尺寸时按参考图比例生成；随后的路由与默认值都把它当作节点选择。
     if (mode === "image" && workflowProvider === "model" && node) node = withReferenceImageSize(config, node, preferredModel, referenceImage);
     // 先合并节点上的实时选择，再做兼容性匹配。否则路由只看到全局默认值，节点改过的时长、分辨率或布尔能力无法参与分流。

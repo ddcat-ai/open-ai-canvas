@@ -6286,3 +6286,11 @@ URL 使用归属校验后的资源访问地址，本地存储也可签发厂商�
 - [x] 专项验证：前端 `canvas-generation-observation.test.ts` 与 `canvas-image-layers.test.ts` 共 23 项通过；后端分层参数与 Google 协议专项测试通过；`bun run typecheck`、`bun run lint`、`bun run build` 通过。
 - [x] 真实画布验收：成功任务恢复出「天空」「草坪树林」「叮当猫」三层，根节点任务状态和持久化图层组一致；背景为 JPEG，两个前景 PNG 均包含透明与半透明边缘，展开、收起和刷新后入口保持可用。
 - [ ] 由用户最终确认视觉与操作是否符合预期；其他浏览器、窄面板、明暗主题和独立素材导出的组合场景仍待人工验收。
+
+## 画布视频节点回退 RunningHub 工作流
+
+- 已实现：普通视频节点在渠道没有可用视频模型、而 RunningHub 工作流四要素（启用、baseUrl、积分 API Key、工作流 ID）就绪时，「生成」按钮回退到 RunningHub 工作流通道，与 Config 节点共用同一条提交链路；不再因配置门禁死路跳转设置页。渠道已有可用视频模型时行为不变，仍走渠道模型。
+- 已实现：工作流通道下的视频节点不再要求首尾帧连接投影，参考图按工作流图槽消费。
+- [x] 专项验证：`bun run typecheck` 通过；`canvas-video-remake`、`canvas-video-reference-mode`、`canvas-model-policy`、`model-picker-groups`、`model-switch-auto-adapt`、`canvas-reference-image-size`、`generation-task-ark-asset`、`generation-task-audio-mode`、`canvas-generation-submission`、`canvas-batch-regeneration`、`canvas-character-generation`、`canvas-image-regeneration`、`canvas-node-generation-state`、`creation-generation-config`、`drama-workflow`、`canvas-workflow-builder` 共 154 项测试通过。
+- [ ] 在部署实例上点普通视频节点「生成」，确认不再跳转设置页且任务真实提交到 RunningHub 并回挂成片。
+- [ ] 核对渠道视频模型存在时仍走渠道模型（回退不抢占）；RunningHub 未启用或四要素不全时仍按原逻辑跳转设置页。
