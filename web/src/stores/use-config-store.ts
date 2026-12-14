@@ -363,11 +363,14 @@ export function configuredModelMatchesCapability(config: AiConfig, model: string
     return selectableModelsByCapability(config, capability).includes(normalized);
 }
 
+// RunningHub 四要素就绪判断；配置门禁与普通媒体节点的工作流回退共用同一语义。
+export function isRunningHubConfigReady(config: AiConfig) {
+    const key = config.runningHub.apiKey;
+    return Boolean(config.runningHub.enabled && config.runningHub.baseUrl.trim() && key.trim() && config.runningHub.workflowId.trim());
+}
+
 function isAiConfigReady(config: AiConfig, model: string) {
-    if (config.taskWorkflowProvider === "runninghub") {
-        const key = config.runningHub.apiKey;
-        return Boolean(config.runningHub.enabled && config.runningHub.baseUrl.trim() && key.trim() && config.runningHub.workflowId.trim());
-    }
+    if (config.taskWorkflowProvider === "runninghub") return isRunningHubConfigReady(config);
     const channel = resolveModelChannel(config, model);
     return Boolean(model.trim() && channel.baseUrl.trim() && channel.apiKey.trim());
 }
