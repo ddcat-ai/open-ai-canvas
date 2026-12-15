@@ -1,7 +1,8 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { GenerationTask } from "../../src/services/api/task-center";
 import type { TryOnState } from "../../src/pages/ecommerce/tryon/use-tryon";
+import type { EcommerceBatchExecutionRequest, EcommerceProject } from "../../src/services/api/ecommerce";
 
 const dom = new Window({ url: "http://localhost/shop/image" });
 for (const [key, value] of Object.entries({ window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true }))
@@ -16,7 +17,8 @@ const storage = (scope: string) => ({
         disk.delete(`${scope}:${key}`);
     },
 });
-mock.module("@/lib/localforage-storage", () => ({ localForageStorage: storage("global"), localForageStorageForScope: storage, submissionStorageForScope: storage }));
+const saveRequiredLocalItem = mock((scope: string, key: string, value: string) => storage(scope).setItem(key, value));
+mock.module("@/lib/localforage-storage", () => ({ localForageStorage: storage("global"), localForageStorageForScope: storage, submissionStorageForScope: storage, saveRequiredLocalItem }));
 const taskApi = await import("../../src/services/api/task-center");
 const watchers: Array<{ ids: string[]; listener(task: GenerationTask): void }> = [];
 mock.module("@/services/api/task-center", () => ({
@@ -26,14 +28,20 @@ mock.module("@/services/api/task-center", () => ({
         return () => undefined;
     },
 }));
-const commerceApi = await import("../../src/services/api/ecommerce");
-mock.module("@/services/api/ecommerce", () => ({ ...commerceApi, listEcommerceProjects: async () => [] }));
+const { http, ApiError } = await import("../../src/services/api/request");
+let projects: EcommerceProject[] = [];
+let polls = 0;
+spyOn(http, "get").mockImplementation(async (path: string) => {
+    if (!path.startsWith("/ecommerce/projects?")) throw new Error("unexpected API " + path);
+    polls++;
+    return { projects, total: projects.length, page: 1, pageSize: 100 } as never;
+});
 const { act, useSyncExternalStore } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { setActiveUserScope } = await import("../../src/lib/user-scope");
-const { useShopEdits } = await import("../../src/pages/shop/shop-edits");
+const { useShopEdits, submitShopEdits, removeShopEdit, retryShopEdit } = await import("../../src/pages/shop/shop-edits");
 const { useShopItems } = await import("../../src/pages/shop/shop-items");
-const { tryOnState, subscribeTryOn, watchTryOnTasks } = await import("../../src/pages/ecommerce/tryon/tryon-runtime");
+const { tryOnState, subscribeTryOn, watchTryOnTasks, resumeTryOnBatches, retryTryOnJob } = await import("../../src/pages/ecommerce/tryon/tryon-runtime");
 const { defaultTryOnDraft } = await import("../../src/pages/ecommerce/tryon/tryon-plan");
 const { cachedWorkbenchTasks, loadWorkbenchTaskHistory, rememberWorkbenchTasks } = await import("../../src/services/workbench-task-history");
 const { cacheGenerationTasks } = await import("../../src/services/generation-task-cache");
@@ -71,6 +79,124 @@ function ImageHistory({ scope }: { scope: string }) {
 }
 
 afterAll(() => dom.happyDOM.abort());
+
+function EditHistory({ scope }: { scope: string }) {
+    const { records } = useShopEdits(scope);
+    return (
+        <div>
+            {records.map((record) => (
+                <span key={record.id} data-id={record.id}>
+                    {record.state}
+                </span>
+            ))}
+        </div>
+    );
+}
+
+for (const status of [403, 408]) {
+    test(status === 403 ? "明确拒绝后重进不再提交，手动重试复用原请求" : "超时后重进仅按原回执对账", async () => {
+        const scope = "edit-response-" + status;
+        const model = "gpt-image-1";
+        const ctx = { scope, config: { channels: [{ id: "c", models: [model], interfaceType: "openai_images" }], model, models: [model] } as never };
+        setActiveUserScope(scope);
+        const requests: string[] = [];
+        const post = spyOn(http, "post").mockImplementation(async (path: string, input: unknown) => {
+            if (path !== "/ecommerce/executions/batch") throw new Error("unexpected API " + path);
+            const request = input as EcommerceBatchExecutionRequest;
+            requests.push(request.id);
+            if (requests.length === 1) throw new ApiError("未提交", { status, retryable: status === 408 });
+            const execution = { kind: "shop-edit", clientState: request.clientState, jobs: [{ key: request.jobs[0].key, taskId: "task" }], status: "running" };
+            return { id: "project", revision: 1, draftJson: JSON.stringify({ execution }) } as never;
+        });
+        const host = document.createElement("div");
+        const root = createRoot(host);
+        try {
+            await act(async () => root.render(<EditHistory scope={scope} />));
+            await act(async () => {
+                submitShopEdits(ctx, { model, modelLabel: model, ratio: "1:1", resolution: "1K" }, [{ kind: "chat", text: "商品", prompt: "商品", submitRefs: [], references: [] }]);
+            });
+            expect(requests).toHaveLength(1);
+            const key = scope + ":shop-detail-request:" + requests[0];
+            expect(disk.has(key)).toBe(status === 408);
+            await act(async () => root.render(null));
+            await act(async () => root.render(<EditHistory scope={scope} />));
+            if (status === 403) {
+                expect(requests).toHaveLength(1);
+                expect(host.textContent).toBe("failed");
+                await act(async () => retryShopEdit(ctx, host.querySelector("span")!.dataset.id!));
+            }
+            expect(requests).toEqual([requests[0], requests[0]]);
+            expect(host.textContent).toBe("submitted");
+            expect(disk.has(key)).toBe(false);
+        } finally {
+            await act(async () => root.unmount());
+            post.mockRestore();
+        }
+    });
+}
+
+test("换装提交已被拒绝时不自动重发，手动重试失败后单张卡片显示原因", async () => {
+    const scope = "tryon-refused";
+    const id = "tryon_outfit_abc1234567";
+    const ctx = { scope } as Parameters<typeof resumeTryOnBatches>[0];
+    const batch = { id, fn: "outfit", source: defaultTryOnDraft(), jobs: [{ key: "job", state: "waiting", references: [] }], executionRequest: { id, kind: "tryon", jobs: [{ key: "job" }] } };
+    disk.set(`${scope}:ecommerce-tryon-batches`, JSON.stringify([batch]));
+    setActiveUserScope(scope);
+    const post = spyOn(http, "post").mockRejectedValue(new ApiError("换装功能暂未开放", { status: 403, retryable: false }));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+        await act(async () => root.render(<ImageHistory scope={scope} />));
+        await act(async () => resumeTryOnBatches(ctx));
+        expect(post).not.toHaveBeenCalled();
+        expect(host.querySelector("img")?.dataset.status).toBe("failed");
+        await act(async () => retryTryOnJob(ctx, id, "job"));
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(tryOnState(scope).batches[0].jobs[0].error).toContain("换装功能暂未开放");
+        expect(disk.has(scope + ":shop-detail-request:" + id)).toBe(false);
+    } finally {
+        await act(async () => root.unmount());
+        post.mockRestore();
+    }
+});
+
+test("连续移除两张后，跨两次轮询和重新加载只恢复同批保留的图片", async () => {
+    const scope = "edit-delete";
+    setActiveUserScope(scope);
+    const clientState = ["a", "b", "keep"].map((id) => ({ id, group: "group", kind: "chat", workspace: "image", text: "商品图", references: [] }));
+    const execution = { kind: "shop-edit", status: "completed", clientState, jobs: clientState.map(({ id }) => ({ key: id, taskId: "task-" + id })) };
+    const project = { id: "project", revision: 1, draftJson: JSON.stringify({ execution }) } as EcommerceProject;
+    projects = [project];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const shown = () => Array.from(host.querySelectorAll("span"), (element) => element.dataset.id).sort();
+    try {
+        await act(async () => root.render(<EditHistory scope={scope} />));
+        expect(shown()).toEqual(["a", "b", "keep"]);
+        saveRequiredLocalItem.mockRejectedValueOnce(new Error("quota"));
+        await expect(removeShopEdit(scope, "keep")).rejects.toThrow("quota");
+        expect(shown()).toEqual(["a", "b", "keep"]);
+        await act(async () => {
+            await Promise.all([removeShopEdit(scope, "a"), removeShopEdit(scope, "b")]);
+        });
+        const before = polls;
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 6300));
+        });
+        expect(polls - before).toBeGreaterThanOrEqual(2);
+        expect(shown()).toEqual(["keep"]);
+        projects = [];
+        setActiveUserScope("other");
+        await act(async () => root.render(<EditHistory scope="other" />));
+        setActiveUserScope(scope);
+        projects = [project];
+        await act(async () => root.render(<EditHistory scope={scope} />));
+        expect(shown()).toEqual(["keep"]);
+    } finally {
+        projects = [];
+        await act(async () => root.unmount());
+    }
+}, 10000);
 
 test("刷新生图记录时，完成结果和历史一起恢复；断网期间不闪回生成中", async () => {
     const scope = "image-refresh";

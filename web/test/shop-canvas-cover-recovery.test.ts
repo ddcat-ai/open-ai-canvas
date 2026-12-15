@@ -4,8 +4,9 @@ import localforage from "localforage";
 import { createCanvasNode } from "../src/lib/canvas/canvas-project-domain";
 import { setActiveUserScope } from "../src/lib/user-scope";
 import { readCanvasProjectCovers } from "../src/pages/shop/shop-canvas-project-actions";
-import { readShopCanvasCoverCandidates, shopCanvasProjectLayerKey } from "../src/pages/shop/shop-canvas-projects";
-import { fillPendingShopVideos, importShopLayers } from "../src/pages/shop/shop-workflow-import";
+import { addShopCanvasProject, readShopCanvasCoverCandidates, readShopCanvasProjects, shopCanvasProjectLayerKey, watchShopCanvasProjects } from "../src/pages/shop/shop-canvas-projects";
+import { copyWorkflowProject, saveShopWorkflow } from "../src/pages/shop/shop-canvas-workflows";
+import { fillPendingShopMedia, importShopLayers } from "../src/pages/shop/shop-workflow-import";
 import type { CanvasLayer } from "../src/pages/shop/shop-workflow-layer";
 import { http } from "../src/services/api/request";
 import { useCanvasStore, withCanvasStorePersistenceSuppressed } from "../src/stores/canvas/use-canvas-store";
@@ -27,6 +28,65 @@ beforeEach(() => {
     get.mockReset();
     post.mockReset();
     setActiveUserScope("owner");
+});
+
+test("工作流快照写入失败或超时不新增卡片，正常写入后才登记项目", async () => {
+    const template = { id: "template", name: "商品", nodes: [] };
+    write.mockRejectedValueOnce(new Error("quota"));
+    await expect(copyWorkflowProject("owner", "owner", template)).rejects.toThrow("quota");
+    write.mockImplementationOnce(() => new Promise<never>(() => {}));
+    await expect(copyWorkflowProject("owner", "owner", template)).rejects.toThrow("保存超时");
+    expect(readShopCanvasProjects("owner")).toEqual([]);
+    read.mockRejectedValueOnce(new Error("offline"));
+    await expect(saveShopWorkflow("owner", template)).rejects.toThrow("offline");
+    const project = await copyWorkflowProject("owner", "owner", template);
+    expect(readShopCanvasProjects("owner")).toEqual([project]);
+    expect(write).toHaveBeenCalledWith(`${shopCanvasProjectLayerKey("owner", project.id)}:user:owner`, "[]");
+}, 6000);
+
+test("跨页新建合并最新卡片，订阅仅响应当前账号的索引", async () => {
+    const a = { id: "a", name: "A", updatedAt: "2026-12-15" };
+    const b = { ...a, id: "b", name: "B" };
+    const snapshots: string[][] = [];
+    const stop = watchShopCanvasProjects("owner", (projects) => snapshots.push(projects.map((item) => item.id)));
+    try {
+        await addShopCanvasProject("owner", a);
+        await addShopCanvasProject("owner", b);
+        await addShopCanvasProject("owner", a);
+        dom.dispatchEvent(new dom.StorageEvent("storage", { key: "shop-canvas-projects:other" }));
+        dom.dispatchEvent(new dom.StorageEvent("storage", { key: "shop-canvas-projects:owner" }));
+        expect(snapshots).toEqual([["b", "a"]]);
+        expect(readShopCanvasProjects("owner")).toEqual([b, a]);
+    } finally {
+        stop();
+    }
+});
+
+test("旧项目保留未完成的生图任务号，清理生图历史后仍可补回空节点，保留用户换图和新任务", async () => {
+    const ids = ["running", "offline", "new-job", "failed", "cancelled"];
+    const raw = ids.map((id) => ({ id, type: "generation", generationKey: "e:" + id, x: 10, y: 20 }));
+    values.set(`${shopCanvasProjectLayerKey("owner", "legacy")}:user:owner`, JSON.stringify(raw));
+    values.set("shop-edit-records:user:owner", JSON.stringify(ids.map((id) => ({ id, taskId: id, state: "submitted" }))));
+    get.mockImplementation(async (path) => {
+        const id = path.split("/").pop();
+        if (id === "offline") throw new Error("offline");
+        return { ...task, id, status: id === "new-job" ? "running" : id } as never;
+    });
+    const first = await readLegacyShopLayers("owner", "legacy", {});
+    const pendingImages = first.flatMap(({ id, imagePending }) => (imagePending ? [{ id, ...imagePending }] : []));
+    expect(pendingImages).toEqual(ids.slice(0, 3).map((id) => ({ id, taskId: id })));
+    const { nodes } = importShopLayers(first);
+    nodes[1].metadata = { storageKey: "resource:replacement", status: "success" };
+    nodes[2].metadata = { taskId: "new-task" };
+    values.delete("shop-edit-records:user:owner");
+    get.mockResolvedValue({ ...task, id: "running", status: "succeeded", previewUrl: "/api/resources/finished/file" } as never);
+    const layers = await readLegacyShopLayers("owner", "legacy", { pendingImages });
+    expect(layers.some((layer) => layer.imagePending)).toBe(false);
+    const filled = fillPendingShopMedia(nodes, layers);
+    expect(filled.map((node) => node.metadata?.storageKey)).toEqual(["resource:finished", "resource:replacement", undefined, undefined, undefined]);
+    expect(filled[2]).toBe(nodes[2]);
+    expect(get).toHaveBeenCalledTimes(8);
+    expect(post).not.toHaveBeenCalled();
 });
 
 test("旧草稿、独立复刻配置和普通视频提交回执一起恢复，卡片与导入结果一致", async () => {
@@ -78,9 +138,9 @@ test("未完成或暂时读不到的旧视频可重开补回，失败或取消�
     expect(nodes.every((node) => !node.metadata?.storageKey)).toBe(true);
     nodes[1].metadata = { storageKey: "resource:replacement", status: "success" };
     get.mockResolvedValue({ ...task, id: "running", status: "succeeded", previewUrl: "/api/resources/recovered/file" } as never);
-    const next = await readLegacyShopLayers("owner", "reopen", pending);
+    const next = await readLegacyShopLayers("owner", "reopen", { pendingVideoIds: pending, pendingImages: [] });
     expect(next.some(hasPendingVideo)).toBe(false);
-    const filled = fillPendingShopVideos(nodes, next);
+    const filled = fillPendingShopMedia(nodes, next);
     expect(filled.map((node) => node.metadata?.storageKey)).toEqual(["resource:recovered", "resource:replacement", undefined, undefined]);
     expect(nodes[0].metadata?.storageKey).toBeUndefined();
     expect(get).toHaveBeenCalledTimes(6);

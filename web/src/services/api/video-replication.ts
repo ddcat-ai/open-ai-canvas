@@ -460,7 +460,10 @@ export function deleteVideoReplicationAsset(id: string, assetId: string) {
  * 开始分析。confirmFirst 时只产出复刻方案（不调用付费视频模型），素材与要求未变时服务端直接复用已保存的分析；
  * force 丢弃已保存的分析重新理解参考视频。旧的一键项目（confirmFirst=false）分析完成后自动生成并合成。
  */
-export function startVideoReplication(id: string, input: { submissionId?: string; segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxVideoTasks?: number; confirmFirst?: boolean; force?: boolean }) {
+export function startVideoReplication(
+    id: string,
+    input: { submissionId?: string; segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxAnalysisMicrocredits: number; maxVideoTasks?: number; confirmFirst?: boolean; force?: boolean },
+) {
     return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/start`, input);
 }
 
@@ -468,8 +471,8 @@ export function retryViralVideoSegment(id: string, segmentRetry: { shotId: strin
     return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/start`, { segmentRetry });
 }
 
-export function analyzeVideoReplication(id: string) {
-    return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/analyze`, {}, { headers: { "X-Yingce-Viral-Timeline": "extended" } });
+export function analyzeVideoReplication(id: string, maxAnalysisMicrocredits: number) {
+    return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/analyze`, { maxAnalysisMicrocredits }, { headers: { "X-Yingce-Viral-Timeline": "extended" } });
 }
 
 export function saveVideoReplicationStoryboard(id: string, revision: number, storyboard: VideoReplicationStoryboard) {

@@ -1,6 +1,6 @@
 import { localForageStorageForScope, submissionStorageForScope } from "@/lib/localforage-storage";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
-import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
+import { isGeneratedImageLayer, type CanvasLayer } from "@/pages/shop/shop-workflow-layer";
 import { loadTryOnBatches } from "@/pages/ecommerce/tryon/tryon-store";
 import { outputResourceId } from "@/pages/ecommerce/tryon/tryon-runtime";
 import { loadVideoDraft } from "@/pages/ecommerce/video/video-draft";
@@ -8,21 +8,27 @@ import { workbenchTaskOutputs } from "@/pages/workbench/workbench-batches";
 import { queryGenerationTask } from "@/services/api/task-center";
 import { getVideoReplicationProject } from "@/services/api/video-replication";
 import type { ShopEditRecord } from "./shop-edits";
-import { shopCanvasProjectLayerKey } from "./shop-canvas-projects";
+import { shopCanvasProjectLayerKey, type ShopCanvasProject } from "./shop-canvas-projects";
 
-export async function readLegacyShopLayers(scope: string, projectId: string, pendingVideoIds?: string[]) {
+export function hasPendingShopMedia(project: ShopCanvasProject) {
+    return Boolean(project.pendingVideoIds?.length || project.pendingImages?.length);
+}
+
+export async function readLegacyShopLayers(scope: string, projectId: string, pending?: Pick<ShopCanvasProject, "pendingImages" | "pendingVideoIds">) {
     const session = captureUserSession();
     const storage = submissionStorageForScope(scope);
     const key = shopCanvasProjectLayerKey(scope, projectId);
-    const [snapshot, draftData] = await Promise.all([storage.getItem(key), pendingVideoIds ? null : storage.getItem("shop-canvas-drafts:" + projectId)]);
+    const [snapshot, draftData] = await Promise.all([storage.getItem(key), pending ? null : storage.getItem("shop-canvas-drafts:" + projectId)]);
     assertCurrentUserSession(session);
     const raw = JSON.parse(snapshot ?? window.localStorage.getItem(key) ?? "[]");
     if (!Array.isArray(raw)) throw new Error("项目数据无法读取，已保留原始内容");
-    const selected = pendingVideoIds ? raw.filter((node) => pendingVideoIds.includes(node?.id)) : raw;
-    const layers = await recoverCanvasCoverNodes(scope, selected, projectId);
+    const images = new Map(pending?.pendingImages?.map(({ id, taskId }) => [id, taskId]));
+    // 已迁移项目在旧版中只记录了视频，首次重开时从原快照补查未完成的生图。
+    const selected = pending ? raw.filter((node) => node && (pending.pendingVideoIds?.includes(node.id) || images.has(node.id) || (!pending.pendingImages && isGeneratedImageLayer(node) && node.generationKey && !node.resourceId))) : raw;
+    const layers = await recoverCanvasCoverNodes(scope, selected, projectId, images);
     assertCurrentUserSession(session);
     if (layers.length !== selected.length) throw new Error("旧项目包含无法读取的节点，已保留原始数据");
-    if (pendingVideoIds) return layers;
+    if (pending) return layers;
     const drafts = new Map<string, unknown>(JSON.parse(draftData || "[]"));
     return layers.map((layer) => {
         const saved = layer.draftKind === "video-replace" ? loadVideoDraft(`${scope}:canvas:${projectId}:${layer.id}`) : drafts.get(layer.id);
@@ -34,9 +40,9 @@ async function imageSources(scope: string) {
     const [batches, raw] = await Promise.all([loadTryOnBatches(scope), localForageStorageForScope(scope).getItem("shop-edit-records")]);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     const edits: ShopEditRecord[] = Array.isArray(parsed) ? parsed : [];
-    const sources = new Map<string, { taskId?: string; resourceId?: string }>();
-    for (const batch of batches) for (const job of batch.jobs) sources.set(`t:${batch.id}:${job.key}`, { taskId: job.taskId });
-    for (const edit of edits) if (edit?.id) sources.set(`e:${edit.id}`, { taskId: edit.taskId, resourceId: edit.state === "done" ? edit.resourceId : undefined });
+    const sources = new Map<string, { taskId?: string; resourceId?: string; waiting?: boolean }>();
+    for (const batch of batches) for (const job of batch.jobs) sources.set(`t:${batch.id}:${job.key}`, { taskId: job.taskId, waiting: job.state === "waiting" || job.state === "submitting" });
+    for (const edit of edits) if (edit?.id) sources.set(`e:${edit.id}`, { taskId: edit.taskId, resourceId: edit.state === "done" ? edit.resourceId : undefined, waiting: edit.state === "waiting" || edit.state === "submitting" });
     return sources;
 }
 
@@ -68,10 +74,10 @@ async function recoverVideo(node: CanvasLayer): Promise<CanvasLayer> {
 }
 
 /** 只查询旧任务。列表和迁移都不能触发生成、重试或资源写入。 */
-export async function recoverCanvasCoverNodes(scope: string, value: unknown, projectId?: string): Promise<CanvasLayer[]> {
+export async function recoverCanvasCoverNodes(scope: string, value: unknown, projectId?: string, pendingImages?: ReadonlyMap<string, string | undefined>): Promise<CanvasLayer[]> {
     if (!Array.isArray(value) || getActiveUserScope() !== scope) return [];
     const nodes = value.filter((node): node is CanvasLayer => Boolean(node && typeof node === "object"));
-    const sources = nodes.some((node) => node.generationKey && !node.resourceId) ? await imageSources(scope) : undefined;
+    const sources = nodes.some((node) => node.generationKey && !node.resourceId && !pendingImages?.get(node.id)) ? await imageSources(scope) : undefined;
     const missing = nodes.filter((node) => !node.resourceId && (node.generationKey || hasPendingVideo(node) || (projectId && node.type === "draft" && node.draftKind === "product-video")));
     const recovered = new Map<CanvasLayer, CanvasLayer>();
     for (let offset = 0; offset < missing.length; offset += 4) {
@@ -85,16 +91,18 @@ export async function recoverCanvasCoverNodes(scope: string, value: unknown, pro
                     recovered.set(original, await recoverVideo(node).catch(() => node));
                     return;
                 }
-                const source = node.generationKey && sources?.get(node.generationKey);
-                if (!source) return;
-                const resourceId =
-                    source.resourceId ||
-                    (source.taskId
-                        ? await queryGenerationTask(source.taskId)
-                              .then(outputResourceId)
-                              .catch(() => "")
-                        : "");
+                const source = node.generationKey ? sources?.get(node.generationKey) : undefined;
+                const pendingTaskId = pendingImages?.get(node.id);
+                if (source?.resourceId && !pendingTaskId) {
+                    recovered.set(original, { ...node, resourceId: source.resourceId });
+                    return;
+                }
+                const taskId = pendingTaskId || source?.taskId;
+                const task = taskId ? await queryGenerationTask(taskId).catch(() => undefined) : undefined;
+                if (task?.status === "failed" || task?.status === "cancelled") return;
+                const resourceId = task && outputResourceId(task);
                 if (resourceId) recovered.set(original, { ...node, resourceId });
+                else if (taskId || source?.waiting || (pendingImages?.has(node.id) && !source)) recovered.set(original, { ...node, imagePending: { taskId } });
             }),
         );
     }

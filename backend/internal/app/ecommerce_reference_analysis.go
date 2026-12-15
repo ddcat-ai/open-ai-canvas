@@ -128,6 +128,8 @@ func (s *Service) prepareReferenceRecognition(userID string, draft *EcommerceDra
 		return nil, "", BadAuthRequest("请先上传详情参考图，再分析分屏")
 	}
 	draft.LayoutReferences = append([]EcommerceReference(nil), draft.LayoutReferences...)
+	// 原有阅读窗预算不变，每张版式图至少保留一个坐标窗。模型实际容量仍由任务入口校验。
+	inputLimit := max(24, len(refs)+len(draft.LayoutReferences))
 	var mapping strings.Builder
 	for i := range draft.LayoutReferences {
 		ref := &draft.LayoutReferences[i]
@@ -140,7 +142,7 @@ func (s *Service) prepareReferenceRecognition(userID string, draft *EcommerceDra
 		fmt.Fprintf(&mapping, "\n参考图%d：sourceResourceId=%s，原图%d×%d。", i+1, ref.ResourceID, width, height)
 		points := referenceReadingBoundaries(src)
 		fmt.Fprintf(&mapping, " 空白候选边界Y像素（需结合完整内容选择，不是固定分屏）：%v。", points)
-		count, err := referenceReadingWindowCount(width, height, 24-len(refs)-(len(draft.LayoutReferences)-i-1))
+		count, err := referenceReadingWindowCount(width, height, inputLimit-len(refs)-(len(draft.LayoutReferences)-i-1))
 		if err != nil {
 			return nil, "", err
 		}

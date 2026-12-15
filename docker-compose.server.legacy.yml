@@ -30,7 +30,7 @@ services:
         aliases: [backend]
 
   mt-web:
-    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:1.9.2-custom.1-rc.5}
+    image: ${CANVAS_CUSTOM_WEB_IMAGE:-mirror-canvas-web:1.9.2-custom.1-rc.6}
     build:
       context: .
       dockerfile: Dockerfile

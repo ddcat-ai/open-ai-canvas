@@ -12,6 +12,7 @@ export type CanvasLayer = {
     /** Public example artwork, never submitted as a user's generation reference. */
     sampleUrl?: string;
     generationKey?: string;
+    imagePending?: { taskId?: string };
     draftKind?: string;
     fontFamily?: string;
     fontSize?: number;

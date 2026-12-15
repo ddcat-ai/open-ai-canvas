@@ -44,7 +44,9 @@ export const defaultEcommerceCreativeOptions: EcommerceCreativeOptions = {
     informationDensity: "balanced",
     layoutStyle: "auto",
 };
-export type EcommercePackageProduct = Pick<EcommerceDraft, "productName" | "category" | "brand" | "materials" | "specifications" | "packaging" | "audience" | "scene" | "claims"> & { style: string; geometryLock?: string; printedTexts?: string };
+export const packageProductFields = ["productName", "category", "brand", "materials", "specifications", "packaging", "audience", "scene", "claims", "style"] as const;
+export type EcommerceProductField = (typeof packageProductFields)[number];
+export type EcommercePackageProduct = Record<EcommerceProductField, string> & Pick<EcommerceDraft, "geometryLock" | "printedTexts" | "productRecognition">;
 export type EcommercePackageSlot = { kind: "main" | "detail"; ratio: string; title?: string; description?: string; referenceScreen?: EcommerceReferenceScreen };
 export type EcommercePackageRecognition = { product: EcommercePackageProduct; outline: { title: string; description: string; ratio?: string; referenceScreen?: EcommerceReferenceScreen }[]; referenceSummary?: string };
 
@@ -66,6 +68,7 @@ export type EcommerceDraft = {
     lockedDetails: string;
     geometryLock?: string;
     printedTexts?: string;
+    productRecognition?: { resourceIds: string[]; generatedFields: EcommerceProductField[] };
     webSearch?: boolean;
     webSearchPlatforms?: string[];
     platform: string;

@@ -6,7 +6,7 @@ import { CreditStar } from "@/components/ui/credit-star";
 import { Select } from "@/components/ui/base/select";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { displayImageSizeChoices, formatCommerceCredits, imageSizeLabel, languages, options, platforms } from "@/pages/ecommerce/catalog";
-import type { EcommercePackageProduct, EcommercePackageSlot } from "@/services/api/ecommerce";
+import type { EcommercePackageProduct, EcommercePackageSlot, EcommerceProductField } from "@/services/api/ecommerce";
 import { resourceVariantUrl } from "@/services/api/resources";
 
 import "./shop-auto-package-fields.css";
@@ -320,7 +320,7 @@ export function PackageFooterControls({
     );
 }
 
-type ProductField = { key: Exclude<keyof EcommercePackageProduct, "claims">; label: string; placeholder: string; limit: number };
+type ProductField = { key: Exclude<EcommerceProductField, "claims">; label: string; placeholder: string; limit: number };
 
 const productGroups: { label: string; fields: ProductField[] }[] = [
     {
@@ -357,13 +357,14 @@ type ProductModalProps = {
     open: boolean;
     product: EcommercePackageProduct;
     outline: EcommercePackageSlot[];
-    onComplete: (product: EcommercePackageProduct, outline: EcommercePackageSlot[]) => void;
+    onComplete: (product: EcommercePackageProduct, outline: EcommercePackageSlot[]) => void | Promise<void>;
     onClose: () => void;
     onRecognize: (product: EcommercePackageProduct, outline: EcommercePackageSlot[]) => void;
     recognizing: boolean;
     recognitionCost: number | null;
     recognitionError?: string;
     recognitionComplete?: boolean;
+    instructionChanged?: boolean;
     canRecognize: boolean;
     recognitionBlockedReason?: string;
 };
@@ -373,9 +374,10 @@ const outlineGroups = [
     ["detail", "详情图"],
 ] as const;
 
-export function PackageProductInfoModal({ open, product, outline, onComplete, onClose, onRecognize, recognizing, recognitionCost, recognitionError, recognitionComplete, canRecognize, recognitionBlockedReason }: ProductModalProps) {
+export function PackageProductInfoModal({ open, product, outline, onComplete, onClose, onRecognize, recognizing, recognitionCost, recognitionError, recognitionComplete, instructionChanged, canRecognize, recognitionBlockedReason }: ProductModalProps) {
     const [editedProduct, setEditedProduct] = useState(product);
     const [editedOutline, setEditedOutline] = useState(outline);
+    const [saving, setSaving] = useState(false);
     const hasOutline = outline.some(({ title, description }) => Boolean(title || description));
     const [showOutline, setShowOutline] = useState(hasOutline);
 
@@ -388,19 +390,41 @@ export function PackageProductInfoModal({ open, product, outline, onComplete, on
         setShowOutline(hasOutline);
     }, [open, outline, hasOutline]);
 
-    const updateProduct = (key: keyof EcommercePackageProduct, value: string) => setEditedProduct((current) => ({ ...current, [key]: value }));
+    const updateProduct = (key: EcommerceProductField, value: string) =>
+        setEditedProduct((current) => {
+            const source = current.productRecognition;
+            return { ...current, [key]: value, productRecognition: source && { ...source, generatedFields: source.generatedFields.filter((field) => field !== key) } };
+        });
     const updateOutline = (index: number, key: "title" | "description", value: string) => setEditedOutline((current) => current.map((slot, position) => (position === index ? { ...slot, [key]: value } : slot)));
 
     return (
-        <AppModal open={open} flush centered title="商品信息" width={768} rootClassName="sap-info-dialog ms-scope" footer={null} mask={{ closable: false }} onCancel={onClose} classNames={{ header: "sap-info-dialog-heading" }}>
+        <AppModal
+            open={open}
+            flush
+            centered
+            title="商品信息"
+            width={768}
+            rootClassName="sap-info-dialog ms-scope"
+            footer={null}
+            mask={{ closable: false }}
+            onCancel={saving ? undefined : onClose}
+            closable={!saving}
+            classNames={{ header: "sap-info-dialog-heading" }}
+        >
             <form
                 className="sap-info-form"
-                onSubmit={(event) => {
+                onSubmit={async (event) => {
                     event.preventDefault();
-                    if (!recognizing) onComplete(editedProduct, editedOutline);
+                    if (recognizing || saving) return;
+                    setSaving(true);
+                    try {
+                        await onComplete(editedProduct, editedOutline);
+                    } finally {
+                        setSaving(false);
+                    }
                 }}
             >
-                <div className="sap-info-scroll">
+                <div className="sap-info-scroll" inert={saving}>
                     <div className="sap-recognition">
                         <div className="sap-recognition-copy">
                             <ScanLine size={18} aria-hidden="true" />
@@ -428,7 +452,7 @@ export function PackageProductInfoModal({ open, product, outline, onComplete, on
                     ) : recognitionComplete && !recognizing ? (
                         <p role="status" className="sap-info-feedback">
                             <Check size={14} aria-hidden="true" />
-                            识别完成，可以修改商品信息和逐图内容。
+                            {instructionChanged ? "已保留新的补充要求。提纲按识别开始时的要求生成，请核对后保存。" : "识别完成，可以修改商品信息和逐图内容。"}
                         </p>
                     ) : null}
                     <div className="sap-product-fields">
@@ -516,7 +540,7 @@ export function PackageProductInfoModal({ open, product, outline, onComplete, on
                 </div>
                 <footer className="sap-info-footer">
                     <span aria-live="polite">已填 {packageProductFieldCount(editedProduct)} / 10 项</span>
-                    <Button type="primary" htmlType="submit" disabled={recognizing}>
+                    <Button type="primary" htmlType="submit" disabled={recognizing} loading={saving}>
                         完成
                     </Button>
                 </footer>

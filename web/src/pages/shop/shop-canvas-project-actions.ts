@@ -1,18 +1,18 @@
 import { useCanvasStore, flushCanvasStorePersistence } from "@/stores/canvas/use-canvas-store";
 import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { loadCanvasProjectForEditing, saveRemoteUserDataNow } from "@/services/user-data-sync";
-import { localForageStorageForScope } from "@/lib/localforage-storage";
-import { readShopCanvasProjects, saveShopCanvasProjects, shopCanvasProjectLayerKey, type ShopCanvasProject } from "./shop-canvas-projects";
+import { localForageStorageForScope, saveRequiredLocalItem } from "@/lib/localforage-storage";
+import { addShopCanvasProject, shopCanvasProjectLayerKey, type ShopCanvasProject } from "./shop-canvas-projects";
 import { cloneWorkflowNodes } from "./shop-canvas-workflows";
 import { shopCanvasGeneratedCoverCandidates, unifiedCanvasCoverCandidates, type ShopCanvasProjectCover } from "./shop-canvas-project-cover";
-import { readLegacyShopLayers, recoverCanvasCoverNodes } from "./shop-canvas-cover-recovery";
-import { fillPendingShopVideos } from "./shop-workflow-import";
+import { hasPendingShopMedia, readLegacyShopLayers, recoverCanvasCoverNodes } from "./shop-canvas-cover-recovery";
+import { fillPendingShopMedia } from "./shop-workflow-import";
 
 async function readUnifiedCovers(scope: string, project: ShopCanvasProject) {
     const nodes = useCanvasStore.getState().openProject(project.id)?.nodes ?? [];
-    if (!project.pendingVideoIds?.length) return unifiedCanvasCoverCandidates(nodes);
-    const layers = await readLegacyShopLayers(scope, project.id, project.pendingVideoIds).catch(() => []);
-    return unifiedCanvasCoverCandidates(fillPendingShopVideos(nodes, layers));
+    if (!hasPendingShopMedia(project)) return unifiedCanvasCoverCandidates(nodes);
+    const layers = await readLegacyShopLayers(scope, project.id, project).catch(() => []);
+    return unifiedCanvasCoverCandidates(fillPendingShopMedia(nodes, layers));
 }
 
 export async function readCanvasProjectCovers(scope: string, userId: string, project: ShopCanvasProject): Promise<ShopCanvasProjectCover[]> {
@@ -34,7 +34,6 @@ export async function readCanvasProjectCovers(scope: string, userId: string, pro
 }
 
 export async function duplicateCanvasProject(scope: string, userId: string, source: ShopCanvasProject) {
-    const storage = localForageStorageForScope(scope);
     if (source.unified) {
         const session = captureUserSession();
         const original = await loadCanvasProjectForEditing(source.id);
@@ -44,15 +43,15 @@ export async function duplicateCanvasProject(scope: string, userId: string, sour
         const id = useCanvasStore.getState().importProject({ ...structuredClone(original), title: name, chatSessions: [], activeChatId: null });
         await flushCanvasStorePersistence();
         assertCurrentUserSession(session);
-        const project = { ...source, name, id, updatedAt: new Date().toISOString(), pendingVideoIds: undefined };
-        saveShopCanvasProjects(userId, [project, ...readShopCanvasProjects(userId)]);
+        const project = { ...source, name, id, updatedAt: new Date().toISOString(), pendingVideoIds: undefined, pendingImages: [] };
+        await addShopCanvasProject(userId, project);
         await saveRemoteUserDataNow(id);
         return project;
     }
     const snapshot = await readLegacyShopLayers(scope, source.id);
     const project = { ...source, id: crypto.randomUUID(), name: `${source.name} 副本`, updatedAt: new Date().toISOString() };
-    await storage.setItem(shopCanvasProjectLayerKey(userId, project.id), JSON.stringify(cloneWorkflowNodes(snapshot)));
-    saveShopCanvasProjects(userId, [project, ...readShopCanvasProjects(userId)]);
+    await saveRequiredLocalItem(scope, shopCanvasProjectLayerKey(userId, project.id), JSON.stringify(cloneWorkflowNodes(snapshot)));
+    await addShopCanvasProject(userId, project);
     return project;
 }
 
@@ -70,7 +69,7 @@ export async function saveCanvasCover(scope: string, file: File) {
         if (!context) throw new Error("无法读取图片，请换一张图片重试");
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         const coverKey = `shop-canvas-cover:${crypto.randomUUID()}`;
-        await localForageStorageForScope(scope).setItem(coverKey, canvas.toDataURL("image/webp", 0.86));
+        await saveRequiredLocalItem(scope, coverKey, canvas.toDataURL("image/webp", 0.86));
         return coverKey;
     } finally {
         bitmap.close();

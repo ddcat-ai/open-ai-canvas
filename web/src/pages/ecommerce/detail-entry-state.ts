@@ -15,6 +15,16 @@ export function detailProductDraft(source: EcommerceDraft): EcommerceDraft {
     draft.references = normalizeEcommerceReferenceGroups(source)
         .references.filter((ref) => ref.role !== "model")
         .map((ref) => ({ ...ref }));
+    const origin = source.productRecognition;
+    if (origin) {
+        const resourceIds = draft.references.map((ref) => ref.resourceId);
+        const generatedFields = origin.generatedFields.filter((key) => key !== "style").filter((key) => draft[key]);
+        if (resourceIds.length && resourceIds.length === origin.resourceIds.length && resourceIds.every((id, i) => id === origin.resourceIds[i])) {
+            draft.productRecognition = { resourceIds, generatedFields };
+        } else {
+            for (const key of generatedFields) draft[key] = "";
+        }
+    }
     draft.skus = (source.skus || []).map((sku) => ({ ...sku, id: createClientUUID() }));
     return draft;
 }

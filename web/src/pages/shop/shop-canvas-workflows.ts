@@ -1,6 +1,6 @@
-import { localForageStorageForScope } from "@/lib/localforage-storage";
+import { saveRequiredLocalItem, submissionStorageForScope } from "@/lib/localforage-storage";
 import type { CanvasLayer } from "@/pages/shop/shop-workflow-layer";
-import { readShopCanvasProjects, saveShopCanvasProjects } from "./shop-canvas-projects";
+import { addShopCanvasProject, shopCanvasProjectLayerKey } from "./shop-canvas-projects";
 import { IMAGE_WORKFLOW_LIBRARY } from "./shop-image-workflow-library";
 
 export const SHOP_WORKFLOW_CATEGORIES = ["商品", "服饰", "视频"] as const;
@@ -9,15 +9,17 @@ export type ShopWorkflow = { id: string; name: string; nodes: CanvasLayer[]; des
 export const SYSTEM_WORKFLOWS: ShopWorkflow[] = IMAGE_WORKFLOW_LIBRARY;
 
 export async function readShopWorkflows(scope: string): Promise<ShopWorkflow[]> {
-    const raw = await localForageStorageForScope(scope).getItem("shop-canvas-workflows");
+    // 保存时会用这个列表重建全部工作流，读取失败不能按空列表覆盖。
+    const raw = await submissionStorageForScope(scope).getItem("shop-canvas-workflows");
     const value: unknown = raw ? JSON.parse(String(raw)) : [];
-    return Array.isArray(value) ? value.filter((t): t is ShopWorkflow => typeof t?.id === "string" && typeof t.name === "string" && Array.isArray(t.nodes)) : [];
+    if (!Array.isArray(value)) throw new Error("本机工作流列表无法读取");
+    return value.filter((t): t is ShopWorkflow => typeof t?.id === "string" && typeof t.name === "string" && Array.isArray(t.nodes));
 }
 
 export async function saveShopWorkflow(scope: string, workflow: ShopWorkflow) {
     const previous = await readShopWorkflows(scope);
     const next = [...previous, workflow];
-    await localForageStorageForScope(scope).setItem("shop-canvas-workflows", JSON.stringify(next));
+    await saveRequiredLocalItem(scope, "shop-canvas-workflows", JSON.stringify(next));
     return next;
 }
 
@@ -32,6 +34,7 @@ export function cloneWorkflowNodes(source: CanvasLayer[], group = false): Canvas
         config: n.draftKind === "video-replace" && n.config && typeof n.config === "object" && "video" in n.config && n.config.video && typeof n.config.video === "object" ? { ...n.config, video: { ...n.config.video, projectId: undefined } } : n.config,
         type: n.type === "generation" ? (n.resourceId ? "image" : "draft") : n.type,
         generationKey: undefined,
+        imagePending: undefined,
         videoProjectId: undefined,
         videoTaskId: undefined,
         videoResultUnavailable: undefined,
@@ -48,7 +51,7 @@ export function cloneWorkflowNodes(source: CanvasLayer[], group = false): Canvas
 export async function copyWorkflowProject(scope: string, userId: string, workflow: ShopWorkflow) {
     const project = { id: crypto.randomUUID(), name: workflow.name, updatedAt: new Date().toISOString() };
     const nodes = cloneWorkflowNodes(workflow.nodes, true);
-    await localForageStorageForScope(scope).setItem(`ecommerce-canvas:shop-canvas:${userId}:${project.id}`, JSON.stringify(nodes));
-    saveShopCanvasProjects(userId, [project, ...readShopCanvasProjects(userId)]);
+    await saveRequiredLocalItem(scope, shopCanvasProjectLayerKey(userId, project.id), JSON.stringify(nodes));
+    await addShopCanvasProject(userId, project);
     return project;
 }

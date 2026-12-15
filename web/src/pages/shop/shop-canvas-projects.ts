@@ -1,7 +1,7 @@
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { shopCanvasGeneratedCoverCandidates } from "./shop-canvas-project-cover";
 
-export { readShopCanvasProjects, saveShopCanvasProjects, type ShopCanvasProject } from "@/lib/shop-canvas-project-index";
+export { addShopCanvasProject, readShopCanvasProjects, saveShopCanvasProjects, watchShopCanvasProjects, type ShopCanvasProject } from "@/lib/shop-canvas-project-index";
 
 export const SHOP_CANVAS_SNAPSHOT_SAVED = "shop-canvas-snapshot-saved";
 

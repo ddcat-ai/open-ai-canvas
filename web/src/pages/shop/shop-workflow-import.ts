@@ -22,15 +22,16 @@ function layerPrompt(layer: CanvasLayer) {
     return typeof saved === "string" ? saved : layer.prompt || (typeof config?.prompt === "string" ? config.prompt : "");
 }
 
-// 重开后仅补回仍为空的旧视频节点，不能用旧快照覆盖新画布的编辑或重新生成的结果。
-export function fillPendingShopVideos(nodes: CanvasNodeData[], layers: CanvasLayer[]) {
-    const results = new Map(layers.filter((layer) => layer.type === "video" && !layer.videoFailed && layer.resourceId).map((layer) => [layer.id, layer.resourceId]));
+// 仅补回同类型的空节点，保留用户后来替换的素材和新任务。
+export function fillPendingShopMedia(nodes: CanvasNodeData[], layers: CanvasLayer[]) {
+    const results = new Map(layers.filter((layer) => !layer.videoFailed && layer.resourceId && (layer.type === "video" || isGeneratedImageLayer(layer))).map((layer) => [layer.id, layer]));
     if (!results.size) return nodes;
     return nodes.map((node) => {
-        const resourceId = results.get(node.id);
+        const layer = results.get(node.id);
         const meta = node.metadata;
-        if (!resourceId || node.type !== "video" || meta?.storageKey || meta?.content || meta?.taskId || meta?.taskStatus || (meta?.status && meta.status !== "idle")) return node;
-        return { ...node, metadata: { ...meta, storageKey: resourceStorageKey(resourceId), content: resourceFileUrl(resourceId), status: "success" as const } };
+        if (!layer?.resourceId || node.type !== nodeType(layer) || meta?.storageKey || meta?.content || meta?.taskId || meta?.taskStatus || (meta?.status && meta.status !== "idle")) return node;
+        const filled = { ...node, metadata: { ...meta, storageKey: resourceStorageKey(layer.resourceId), content: resourceFileUrl(layer.resourceId), status: "success" as const } };
+        return node.type === CanvasNodeType.Image ? recordCommittedMediaVersion(filled) : filled;
     });
 }
 

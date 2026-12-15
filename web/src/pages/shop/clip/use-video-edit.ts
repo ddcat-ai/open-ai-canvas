@@ -594,7 +594,11 @@ export function useVideoEdit(scope: string) {
         pickMedia,
         cancelUpload: () => uploadController.current?.abort(),
         refresh,
-        select: restore,
+        select: (project: ClipProject) => {
+            // 切换前的保存已恢复最新版本，不能再用点击时的旧卡片覆盖。
+            if (project.id === selected?.id && selected.status === "ready" && dirty) return;
+            restore(project);
+        },
         startNew,
         analyze,
         save,

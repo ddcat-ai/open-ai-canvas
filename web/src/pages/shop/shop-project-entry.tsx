@@ -7,28 +7,38 @@ import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import { flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { loadCanvasProjectForEditing, localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
-import { hasPendingVideo, readLegacyShopLayers } from "./shop-canvas-cover-recovery";
+import { hasPendingShopMedia, hasPendingVideo, readLegacyShopLayers } from "./shop-canvas-cover-recovery";
 import { readShopCanvasProjects, saveShopCanvasProjects } from "./shop-canvas-projects";
-import { fillPendingShopVideos, importShopLayers } from "./shop-workflow-import";
+import { fillPendingShopMedia, importShopLayers } from "./shop-workflow-import";
 
 async function prepareProject(userId: string, id: string) {
     const session = captureUserSession();
     if (session.scope !== userId) throw new Error("账号已切换，请重新打开项目");
     const project = readShopCanvasProjects(userId).find((item) => item.id === id);
     if (!project) throw new Error("当前账号的本机列表中没有这个项目");
-    if (project.unified && !project.pendingVideoIds?.length) return;
-    const layers = await readLegacyShopLayers(userId, id, project.pendingVideoIds);
+    const hasPending = hasPendingShopMedia(project);
+    if (project.unified && project.pendingImages && !hasPending) return;
+    let layers;
+    try {
+        layers = await readLegacyShopLayers(userId, id, project.unified ? project : undefined);
+    } catch (error) {
+        assertCurrentUserSession(session);
+        if (!project.unified || hasPending) throw error;
+        // 旧版本已迁移的画布只需补查一次图片，保留快照供下次重试。
+        return "旧素材记录读取失败，已保留现有画布，下次打开时会重试";
+    }
     assertCurrentUserSession(session);
     const pendingVideoIds = layers.filter(hasPendingVideo).map((layer) => layer.id);
-    const warning = pendingVideoIds.length ? "部分旧视频尚未取回，下次打开项目时会继续查询" : undefined;
+    const pendingImages = layers.flatMap((layer) => (layer.imagePending ? [{ id: layer.id, taskId: layer.imagePending.taskId }] : []));
+    const warning = pendingVideoIds.length || pendingImages.length ? "部分旧素材尚未取回，下次打开项目时会继续查询" : undefined;
     const store = useCanvasStore.getState();
     let changed = !project.unified;
     if (project.unified) {
         if (layers.some((layer) => layer.resourceId && !layer.videoFailed)) {
             const current = await loadCanvasProjectForEditing(id);
             assertCurrentUserSession(session);
-            if (!current) throw new Error("无法读取画布，已保留旧视频记录");
-            const nodes = fillPendingShopVideos(current.nodes, layers);
+            if (!current) throw new Error("无法读取画布，已保留旧素材记录");
+            const nodes = fillPendingShopMedia(current.nodes, layers);
             changed = nodes.some((node, index) => node !== current.nodes[index]);
             if (changed) store.updateProject(id, { nodes });
         }
@@ -44,7 +54,7 @@ async function prepareProject(userId: string, id: string) {
     assertCurrentUserSession(session);
     saveShopCanvasProjects(
         userId,
-        readShopCanvasProjects(userId).map((item) => (item.id === id ? { ...item, unified: true, pendingVideoIds: pendingVideoIds.length ? pendingVideoIds : undefined } : item)),
+        readShopCanvasProjects(userId).map((item) => (item.id === id ? { ...item, unified: true, pendingVideoIds: pendingVideoIds.length ? pendingVideoIds : undefined, pendingImages } : item)),
     );
     if (!changed) return warning;
     try {

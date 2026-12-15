@@ -1,5 +1,5 @@
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { takeHotLaunch } from "./hot-launch";
+import { takeHotLaunch, type HotLaunch } from "./hot-launch";
 import { useEffect, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -28,7 +28,7 @@ export default function ShopVideo() {
     const navigate = useNavigate();
 
     const appliedRender = useRef<typeof state | null>(null);
-    const pending = useRef<{ work: EcommerceWorkRemix; started: number; loaded: boolean } | null>(null);
+    const pending = useRef<(HotLaunch & { started: number; loaded: boolean }) | null>(null);
     // 剧本创作会把视频功能切到 viral；回到复刻页时切回复刻。
     useEffect(() => {
         if (state.feature === "viral") state.setFeature("replace");
@@ -38,8 +38,8 @@ export default function ShopVideo() {
         const incoming = location.state as { hotLaunch?: string; videoFeature?: unknown; workRemix?: EcommerceWorkRemix; workPrompt?: unknown } | null;
         if (!incoming) return;
         if (incoming.hotLaunch) {
-            const work = takeHotLaunch(incoming.hotLaunch);
-            if (work) pending.current = { work, started: Date.now(), loaded: false };
+            const launch = takeHotLaunch(incoming.hotLaunch);
+            if (launch) pending.current = { ...launch, started: Date.now(), loaded: false };
         }
         if (incoming.videoFeature === "dance" || incoming.videoFeature === "replace") state.setFeature(incoming.videoFeature);
         if (incoming.videoFeature === "viral") {
@@ -87,7 +87,7 @@ export default function ShopVideo() {
         }
         if (state.missing === "正在估算积分" || !state.selectedModel || state.submitting) return;
         pending.current = null;
-        void state.generate();
+        void state.generate(task.analysisCredits);
     }, [state]);
     const items: Item[] = [
         ...REPLACE_KINDS.filter((kind) => !state.disabledKinds.includes(kind.id)).map((kind) => ({

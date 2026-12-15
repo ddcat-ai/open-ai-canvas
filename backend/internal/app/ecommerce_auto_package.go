@@ -15,6 +15,8 @@ import (
 
 const ecommercePackageRecognitionStage = "package-recognition"
 const ecommercePackageRecognitionMicrocredits = 300_000
+const ecommercePackageGroupLimit = 14
+const ecommercePackageReferenceLimit = 2 * ecommercePackageGroupLimit
 
 func ecommercePackageUsesFixedRecognitionPrice(task *model.Task, input map[string]any) bool {
 	metadata, _ := input["metadata"].(map[string]any)
@@ -40,6 +42,45 @@ func setEcommercePackageRecognitionPrice(order *model.BillingOrder) {
 	order.CachedTokenPriceMicrocredits = 0
 	order.CacheWriteTokenPriceMicrocredits = 0
 	order.TokenPriceRulesJSON = ""
+}
+
+// A recognition belongs to the ordered product images. Layout images only
+// affect the outline. Older saved projects do not have this provenance.
+type EcommerceRecognition struct {
+	ResourceIDs     []string `json:"resourceIds"`
+	GeneratedFields []string `json:"generatedFields"`
+}
+
+func (r *EcommerceRecognition) matches(refs []EcommerceReference) bool {
+	if len(r.ResourceIDs) == 0 || len(r.ResourceIDs) != len(refs) {
+		return false
+	}
+	for i, ref := range refs {
+		if r.ResourceIDs[i] != ref.ResourceID {
+			return false
+		}
+	}
+	return true
+}
+
+// Do not promote a previous model response to seller input. Older clients
+// only carried hidden hints, so their visible fields must be preserved.
+func (draft *EcommerceDraft) clearPackageRecognition() {
+	draft.GeometryLock, draft.PrintedTexts = "", ""
+	if draft.ProductRecognition == nil {
+		return
+	}
+	fields := map[string]*string{
+		"productName": &draft.ProductName, "category": &draft.Category, "brand": &draft.Brand,
+		"materials": &draft.Materials, "specifications": &draft.Specifications, "packaging": &draft.Packaging,
+		"audience": &draft.Audience, "scene": &draft.Scene, "claims": &draft.Claims, "style": &draft.StylePrompt,
+	}
+	for _, name := range draft.ProductRecognition.GeneratedFields {
+		if value := fields[name]; value != nil {
+			*value = ""
+		}
+	}
+	draft.ProductRecognition = nil
 }
 
 type EcommerceAutoPackage struct {
@@ -88,8 +129,11 @@ type ecommercePackageRecognition struct {
 var ecommercePackageSizePattern = regexp.MustCompile(`^[1-9][0-9]{0,4}[:x][1-9][0-9]{0,4}$`)
 
 func validateEcommercePackageSettings(draft EcommerceDraft) error {
-	if len(draft.References) > 14 || len(draft.LayoutReferences) > 14 {
+	if len(draft.References) > ecommercePackageGroupLimit || len(draft.LayoutReferences) > ecommercePackageGroupLimit {
 		return BadAuthRequest("商品图和参考图每组最多 14 张")
+	}
+	if source := draft.ProductRecognition; source != nil && !source.matches(draft.References) {
+		return BadAuthRequest("商品图已变化，请重新识别商品")
 	}
 	slots := draft.AutoPackage.Slots
 	if version := draft.AutoPackage.ReferenceAnalysisVersion; version != 0 && (version != 1 || draft.DetailCreationMode != "reference" || draft.ImageType != "detail") {
@@ -192,7 +236,7 @@ func validateEcommercePackageProduct(product ecommercePackageProduct) error {
 // Rebuild the provider's list from the labeled draft, so an omitted client
 // reference cannot remove an image that the user expects the Agent to read.
 func (s *Service) ecommercePackageReferences(userID string, draft EcommerceDraft) ([]model.EcommerceExecutionReference, error) {
-	if len(draft.References) == 0 || len(draft.References) > 14 || len(draft.LayoutReferences) > 14 {
+	if len(draft.References) == 0 || len(draft.References) > ecommercePackageGroupLimit || len(draft.LayoutReferences) > ecommercePackageGroupLimit {
 		return nil, BadAuthRequest("请添加 1 至 14 张商品图，参考图最多 14 张")
 	}
 	refs := make([]model.EcommerceExecutionReference, 0, len(draft.References)+len(draft.LayoutReferences))
@@ -343,6 +387,7 @@ func (s *Service) prepareEcommercePackageRecognition(userID string, input map[st
 	if err != nil || json.Unmarshal(raw, &draft) != nil || draft.AutoPackage == nil {
 		return "", BadAuthRequest("商品识别参数无效")
 	}
+	draft.clearPackageRecognition()
 	if err := validateEcommercePackageSettings(draft); err != nil {
 		return "", err
 	}

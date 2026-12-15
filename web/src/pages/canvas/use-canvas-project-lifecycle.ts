@@ -22,7 +22,7 @@ import { canvasEditLeases } from "@/services/canvas-edit-leases";
 import { startCanvasSyncPolling } from "@/services/canvas-sync-polling";
 import { subscribeCanvasRealtime } from "@/services/canvas-realtime";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { readShopCanvasProjects, saveShopCanvasProjects } from "@/lib/shop-canvas-project-index";
+import { addShopCanvasProject } from "@/lib/shop-canvas-project-index";
 import { waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
@@ -448,13 +448,20 @@ export function useCanvasProjectLifecycle({
     );
 
     const shopScope = libraryPath === "/shop/canvas" && userId ? getActiveUserScope() : undefined;
-    const createAndOpenProject = useCallback(() => {
+    const createAndOpenProject = useCallback(async () => {
         trackSiteTrafficAction("new_canvas");
         const name = translate("canvasPage.lifecycle.defaultCanvasName", { index: useCanvasStore.getState().projects.length + 1 });
         const id = useCanvasStore.getState().createDraftProject(name);
-        if (shopScope) saveShopCanvasProjects(shopScope, [{ id, name, updatedAt: new Date().toISOString() }, ...readShopCanvasProjects(shopScope)]);
+        if (shopScope) {
+            try {
+                await addShopCanvasProject(shopScope, { id, name, updatedAt: new Date().toISOString() });
+            } catch {
+                message.error("画布创建失败，请检查浏览器存储空间后重试");
+                return;
+            }
+        }
         navigate(`${libraryPath}/${encodeURIComponent(id)}`, { state: canvasDraftNavigationState(id) });
-    }, [libraryPath, navigate, shopScope]);
+    }, [libraryPath, message, navigate, shopScope]);
 
     const deleteCurrentProject = useCallback(async () => {
         const drawingIds = nodesRef.current.flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []));

@@ -6,7 +6,7 @@ import { Cloud } from "lucide-react";
 import { SHOP_CLOUD_CANVAS_PATH, useCommerceCanvasAvailable } from "@/components/canvas/cloud-canvas-workspace";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useUserStore } from "@/stores/use-user-store";
-import { readShopCanvasProjects, saveShopCanvasProjects } from "./shop-canvas-projects";
+import { addShopCanvasProject, readShopCanvasProjects, watchShopCanvasProjects } from "./shop-canvas-projects";
 import { useShopScope } from "./shop-context";
 import { copyWorkflowProject, readShopWorkflows, SYSTEM_WORKFLOWS, type ShopWorkflow } from "./shop-canvas-workflows";
 import { ShopWorkflowGraph, ShopWorkflowPreview } from "./shop-workflow-preview";
@@ -32,6 +32,7 @@ export default function ShopCanvasHome() {
     useEffect(() => {
         let alive = true;
         setProjects(readShopCanvasProjects(userId));
+        const unwatch = watchShopCanvasProjects(userId, setProjects);
         void readShopWorkflows(scope)
             .then((value) => {
                 if (alive) setTemplates(value);
@@ -39,6 +40,7 @@ export default function ShopCanvasHome() {
             .catch(() => message.error("工作流读取失败，请重试"));
         return () => {
             alive = false;
+            unwatch();
         };
     }, [scope, userId]);
     const copy = async () => {
@@ -55,10 +57,10 @@ export default function ShopCanvasHome() {
     };
     const visible = useMemo(() => [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [projects]);
     const visibleWorkflows = SYSTEM_WORKFLOWS.filter((workflow) => (category === "全部" || workflow.category === category) && `${workflow.name} ${workflow.description}`.toLowerCase().includes(query.trim().toLowerCase()));
-    const create = () => {
+    const create = async () => {
         const project = { id: crypto.randomUUID(), name: draft.trim() || "未命名画布", updatedAt: new Date().toISOString() };
         try {
-            saveShopCanvasProjects(userId, [project, ...projects]);
+            await addShopCanvasProject(userId, project);
             navigate(`/shop/canvas/${project.id}`);
         } catch {
             message.error("画布创建失败，请检查浏览器存储空间后重试");

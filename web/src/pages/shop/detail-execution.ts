@@ -10,8 +10,8 @@ import { imageSizeLabel } from "@/pages/ecommerce/catalog";
 import { prepareCommerceReferenceViews } from "@/pages/ecommerce/long-reference-media";
 import { activeCommerceReferences } from "@/pages/ecommerce/model-context";
 import { commerceInputSignature, plannerPrompt } from "@/pages/ecommerce/planner";
-import { assertCommerceImageReferenceCapacity, commerceImageParameters } from "@/pages/ecommerce/workflow";
-import type { EcommerceDraft, EcommercePackageProduct, EcommercePackageRecognition, EcommercePackageSlot, EcommerceReference } from "@/services/api/ecommerce";
+import { assertCommerceImageReferenceCapacity, commerceImageParameters, commerceRequiredImageReferenceCount } from "@/pages/ecommerce/workflow";
+import { emptyEcommerceDraft, packageProductFields, type EcommerceDraft, type EcommercePackageProduct, type EcommercePackageRecognition, type EcommercePackageSlot, type EcommerceReference } from "@/services/api/ecommerce";
 import { parseBackendGenerationResult, prepareBackendGenerationTask } from "@/services/api/generation-task";
 import { quoteModel, type ModelQuoteRequest } from "@/services/api/logical-models";
 import { resourceStorageKey } from "@/services/api/resources";
@@ -19,15 +19,22 @@ import { createGenerationTask, type GenerationTask } from "@/services/api/task-c
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 
 import { retryStoredDetailRequest, sendDetailRequest } from "./detail-outbox";
+import { nearestRatio } from "./shop-edits";
 
 const detailMentionPattern = /@(?:商品图|参考图)\d+/g;
 export const PACKAGE_PRODUCT_LIMIT = 14;
 export const PACKAGE_REFERENCE_LIMIT = 14;
 export const PACKAGE_OUTPUT_LIMIT = 20;
 export const PACKAGE_RECOGNITION_CREDITS = 0.3;
+export const stripOutline = (slots: EcommercePackageSlot[]) => slots.map(({ kind, ratio }) => ({ kind, ratio }));
 
 export function hasDetailLongReference(references: readonly EcommerceReference[]) {
     return references.some(({ width, height }) => Boolean(width && height && height / width > 2.5));
+}
+
+export function recognitionImagesMatch(previous: EcommerceDraft, current: EcommerceDraft) {
+    const same = (a: EcommerceReference[] = [], b: EcommerceReference[] = []) => a.length === b.length && a.every((item, index) => item.resourceId === b[index].resourceId);
+    return same(previous.references, current.references) && same(previous.layoutReferences, current.layoutReferences);
 }
 
 export function detailPromptReferences(draft: EcommerceDraft) {
@@ -44,17 +51,41 @@ export function updateDetailPromptReferences(previous: EcommerceDraft, next: Eco
         const target = after.find((ref) => ref.resourceId === item.resourceId && ref.label.startsWith(group));
         return target ? `@${target.label}` : "";
     });
-    return { ...next, instruction };
+    return reconcilePackageRecognition({ ...next, instruction });
 }
 
 export function packageProduct(draft: EcommerceDraft): EcommercePackageProduct {
-    const { productName, category, brand, materials, specifications, packaging, audience, scene, claims, stylePrompt, geometryLock, printedTexts } = draft;
-    return { productName, category, brand, materials, specifications, packaging, audience, scene, claims, style: stylePrompt, ...(geometryLock ? { geometryLock } : {}), ...(printedTexts ? { printedTexts } : {}) };
+    const { productName, category, brand, materials, specifications, packaging, audience, scene, claims, stylePrompt, geometryLock, printedTexts, productRecognition } = draft;
+    return { productName, category, brand, materials, specifications, packaging, audience, scene, claims, style: stylePrompt, geometryLock, printedTexts, productRecognition };
 }
 
 export function withPackageProduct(draft: EcommerceDraft, product: EcommercePackageProduct): EcommerceDraft {
-    const { style, ...fields } = product;
-    return { ...draft, ...fields, stylePrompt: style.trim() };
+    const { style, geometryLock, printedTexts, productRecognition, ...fields } = product;
+    return { ...draft, ...fields, stylePrompt: style.trim(), geometryLock, printedTexts, productRecognition };
+}
+
+export function clearPackageProduct(draft: EcommerceDraft): EcommerceDraft {
+    const empty = emptyEcommerceDraft();
+    const { description, colors, dimensions, pricePosition, lockedDetails, skus } = empty;
+    return withPackageProduct({ ...draft, description, colors, dimensions, pricePosition, lockedDetails, skus }, packageProduct(empty));
+}
+
+// Only hand-entered values are evidence for a fresh recognition. Old drafts
+// have no provenance for visible fields, so keep those but discard hidden hints.
+export function withoutPackageRecognition(draft: EcommerceDraft): EcommerceDraft {
+    const product = packageProduct(draft);
+    for (const field of packageProductFields) {
+        if (product.productRecognition?.generatedFields.includes(field)) product[field] = "";
+    }
+    return withPackageProduct(draft, { ...product, geometryLock: undefined, printedTexts: undefined, productRecognition: undefined });
+}
+
+export function reconcilePackageRecognition(draft: EcommerceDraft): EcommerceDraft {
+    const ids = draft.productRecognition?.resourceIds;
+    if (!ids) return draft.geometryLock || draft.printedTexts ? withoutPackageRecognition(draft) : draft;
+    if (ids.length && ids.length === draft.references.length && ids.every((id, index) => id === draft.references[index].resourceId)) return draft;
+    const clean = withoutPackageRecognition(draft);
+    return { ...clean, autoPackage: draft.autoPackage && { slots: stripOutline(draft.autoPackage.slots) } };
 }
 
 export function packageModelOptions(profile: ImageCapabilityConfig | undefined, selectedResolution: string) {
@@ -108,6 +139,13 @@ export function packageSlots(draft: EcommerceDraft, sizes: string[], defaultSize
     if (draft.imageType === "detail") {
         const layouts = draft.layoutReferences || [];
         if (draft.detailCreationMode === "free") return create("detail", Math.min(PACKAGE_OUTPUT_LIMIT, Math.max(1, detail.length || draft.count || 10)), detail, defaultDetail);
+        // The original Agent workspace plans a user-selected number of slots.
+        // Only the shop's measured-screen mode requires an analysis receipt.
+        if (!draft.detailCreationMode && draft.typeOptions?.detailCreationMode === "reference") {
+            const minimum = hasDetailLongReference(layouts) ? layouts.length : 1;
+            const count = Math.min(PACKAGE_OUTPUT_LIMIT, Math.max(minimum, detail.length || layouts.length || 1));
+            return create("detail", count, detail, (index) => nearestRatio(layouts[index]?.width, layouts[index]?.height, sizes, defaultDetail));
+        }
         return draft.autoPackage?.referenceTaskId && layouts.length ? detail : [];
     }
     return [...create("main", saved.length ? main.length : 5, main, defaultMain), ...create("detail", saved.length ? detail.length : 5, detail, defaultDetail)];
@@ -179,6 +217,7 @@ function detailMentionContext(draft: EcommerceDraft, resourceIds: string[]) {
 }
 
 export async function submitPackageRecognition(scope: string, id: string, config: AiConfig, source: EcommerceDraft, model: string) {
+    source = withoutPackageRecognition(source);
     if (source.imageType === "detail" && source.detailCreationMode === "reference") {
         source = { ...source, count: 0, detailScreenCount: 0, referenceMode: "detail", autoPackage: { slots: [], referenceAnalysisVersion: 1 } };
     }
@@ -202,21 +241,29 @@ export async function submitPackageRecognition(scope: string, id: string, config
     return createGenerationTask({ ...prepared, clientSubmissionId: id });
 }
 
+export function readCurrentPackageRecognition(task: GenerationTask, request: { source: EcommerceDraft; settingsSignature: string }, current: EcommerceDraft) {
+    // 新补充要求留给下一步策划，旧提纲由用户确认。商品、图片或版式变化仍使结果失效。
+    const { instruction } = request.source;
+    if (commerceInputSignature({ ...current, instruction }) !== request.settingsSignature) throw new Error("识别期间素材或参数已变化，请重新识别");
+    return { ...readPackageRecognition(task, request.source), instructionChanged: current.instruction !== instruction };
+}
+
 export function readPackageRecognition(task: GenerationTask, source: EcommerceDraft) {
     const result = JSON.parse(parseBackendGenerationResult(task).text || "null") as EcommercePackageRecognition | null;
-    const reference = source.imageType === "detail" && source.detailCreationMode !== "free";
+    const reference = source.imageType === "detail" && source.detailCreationMode === "reference";
     const slots = source.autoPackage?.slots || [];
     if (!result?.product || !Array.isArray(result.outline) || (!reference && result.outline.length !== slots.length) || (reference && (!result.outline.length || result.outline.length > PACKAGE_OUTPUT_LIMIT)))
         throw new Error("商品识别结果不完整，请重新识别");
-    const product = Object.fromEntries(
-        Object.entries(packageProduct(source)).map(([field]) => {
-            const value = result.product[field as keyof EcommercePackageProduct];
-            return [field, typeof value === "string" ? value : ""];
-        }),
-    ) as EcommercePackageProduct;
+    const product = packageProduct(withoutPackageRecognition(source));
+    const generatedFields = packageProductFields.filter((field) => !product[field].trim());
+    for (const field of generatedFields) {
+        const value = result.product[field];
+        product[field] = typeof value === "string" ? value : "";
+    }
+    if (!packageProductFields.some((field) => product[field].trim())) throw new Error("未识别到商品信息，请更换清晰的商品图后重试");
+    product.productRecognition = { resourceIds: source.references.map((ref) => ref.resourceId), generatedFields: generatedFields.filter((field) => Boolean(product[field])) };
     if (typeof result.product.geometryLock === "string" && result.product.geometryLock.trim()) product.geometryLock = result.product.geometryLock.trim();
     if (typeof result.product.printedTexts === "string" && result.product.printedTexts.trim()) product.printedTexts = result.product.printedTexts.trim();
-    if (!Object.values(product).some((value) => value.trim())) throw new Error("未识别到商品信息，请更换清晰的商品图后重试");
     const outline = (
         reference
             ? result.outline.map((entry): EcommercePackageSlot => {
@@ -247,13 +294,7 @@ export function packageImageParameters(profile: ImageCapabilityConfig, size: str
 
 export function usePackageGenerationQuote(config: AiConfig, draft: EcommerceDraft, enabled: boolean) {
     const profile = modelCapabilityConfigFor(config, draft.imageModel).image;
-    const isFree = draft.imageType === "detail" && draft.detailCreationMode === "free";
-    const refs =
-        draft.detailScreenCount !== undefined
-            ? draft.references.length + 1
-            : isFree
-              ? draft.references.length
-              : draft.references.length + Math.min(1, draft.layoutReferences?.length || 0);
+    const refs = commerceRequiredImageReferenceCount(draft);
     const ratios = new Map<string, number>();
     const slots = draft.autoPackage?.slots || [];
     for (const slot of draft.detailScreenCount === 0 ? slots.slice(0, 1) : slots) ratios.set(slot.ratio, (ratios.get(slot.ratio) || 0) + 1);
@@ -289,14 +330,18 @@ export async function submitDetailExecution(scope: string, id: string, config: A
     if (!profile) throw new Error("所选图片模型不可用");
     const refs = detailReferenceImages(draft);
     const longDetail = draft.detailScreenCount !== undefined;
-    const isFree = draft.imageType === "detail" && draft.detailCreationMode === "free";
-    const generationRefs = longDetail || isFree ? refs.slice(0, draft.references.length) : refs.slice(0, draft.references.length + Math.min(1, draft.layoutReferences?.length || 0));
-    assertCommerceImageReferenceCapacity(generationRefs.length + Number(longDetail), profile.references.maxImages);
+    const imageCount = commerceRequiredImageReferenceCount(draft);
+    // 分屏裁切图由服务端按每张的版式补入。
+    const generationRefs = refs.slice(0, imageCount - Number(longDetail));
+    assertCommerceImageReferenceCapacity(imageCount, profile.references.maxImages);
     const problem = packageReferenceCapacity(config, draft.agentModel, refs.length);
     if (problem) throw new Error(problem);
     const logicalModelId = logicalModelIDForConfig({ ...config, model: draft.imageModel });
     if (getActiveUserScope() !== scope) throw new Error("账号已切换，未提交创作");
-    const prepared = longDetail && !draft.autoPackage?.referenceTaskId ? await prepareCommerceReferenceViews(draft, Math.min(24, modelCapabilityConfigFor(config, draft.agentModel).text?.references.maxImages || 0)) : { draft, views: [] };
+    const prepared =
+        longDetail && !draft.autoPackage?.referenceTaskId
+            ? await prepareCommerceReferenceViews(draft, Math.min(PACKAGE_PRODUCT_LIMIT + PACKAGE_REFERENCE_LIMIT, modelCapabilityConfigFor(config, draft.agentModel).text?.references.maxImages || 0))
+            : { draft, views: [] };
     if (getActiveUserScope() !== scope) throw new Error("账号已切换，未提交创作");
     const readingPrompt = prepared.views.length
         ? `\n原长图的局部阅读窗映射：${JSON.stringify(prepared.views.map(({ sourceResourceId, top, bottom }, index) => ({ inputImageOrder: refs.length + index + 1, sourceResourceId, top, bottom })))}。这些阅读窗用于查阅原图细节，实际分屏边界须根据原图内容判断。`

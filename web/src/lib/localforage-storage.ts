@@ -68,4 +68,17 @@ export function submissionStorageForScope(scope: string) {
     };
 }
 
+/** 写入后还要更新索引或清除恢复凭据，必须先确认本次写入已完成。 */
+export async function saveRequiredLocalItem(scope: string, name: string, value: string) {
+    const session = captureUserSession(true);
+    const saved = await withCacheTimeout(
+        submissionStorageForScope(scope)
+            .setItem(name, value)
+            .then(() => true),
+        false,
+    );
+    assertCurrentUserSession(session, true);
+    if (!saved) throw new Error("本机保存超时，请检查浏览器存储后重试");
+}
+
 export const localForageStorage: StateStorage = localForageStorageForScope();

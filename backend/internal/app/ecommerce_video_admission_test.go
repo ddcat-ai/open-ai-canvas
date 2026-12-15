@@ -35,7 +35,7 @@ func TestEcommerceVideoWriteGatesAndHistory(t *testing.T) {
 					_, err := s.StartVideoReplication("user", project.ID, VideoReplicationStartInput{})
 					return err
 				},
-				"analyze": func() error { _, err := s.StartVideoReplicationAnalysis("user", project.ID); return err },
+				"analyze": func() error { _, err := s.StartVideoReplicationAnalysis("user", project.ID, 0); return err },
 				"generate": func() error {
 					_, err := s.GenerateVideoReplication("user", project.ID, VideoReplicationGenerateInput{}, "")
 					return err

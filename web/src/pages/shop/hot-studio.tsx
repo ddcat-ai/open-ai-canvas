@@ -137,7 +137,7 @@ function StudioBody({ mode, v, close, lock }: { mode: Mode; v: HotVideo; close: 
             setStage("正在上传商品图");
             const image = await uploadResourceFile(file, "image", { fileName: file.name });
             const prompt = (exact ? "保留原片镜头顺序、构图、运镜与节奏，替换为上传的商品。" : "参考原片节奏与创意，用上传的商品重新设计镜头。") + "以实物图为准，保持商品结构与使用方式真实。" + note.trim();
-            const hotLaunch = prepareHotLaunch({ replaceMode: "product", prompt, materials: [ref, { category: "product_image", resourceId: image.id, name: file.name, width: image.width || 0, height: image.height || 0, durationMs: 0 }] });
+            const hotLaunch = prepareHotLaunch({ replaceMode: "product", prompt, materials: [ref, { category: "product_image", resourceId: image.id, name: file.name, width: image.width || 0, height: image.height || 0, durationMs: 0 }] }, price);
             setStage("正在进入视频复刻");
             nav("/shop/video", { state: { videoFeature: "replace", hotLaunch } });
         } catch (e) {

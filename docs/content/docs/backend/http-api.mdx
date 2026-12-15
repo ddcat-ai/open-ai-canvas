@@ -45,6 +45,12 @@ description: 信封、错误码与 OpenAPI
 
 登录用户打开解析弹窗时，`GET /api/shop/douyin/analysis-price` 返回 `data.hotAnalysisCredits`。用户确认后，`POST /api/shop/douyin/:board/:id/analyze?video=1&reportVersion=2&submissionId=...` 在 JSON 请求体中携带 `confirmedCredits`。服务端按当前设置核价，缺少确认价格或价格不一致时返回 409 和 `hot_analysis_price_changed`，不扣积分，客户端重新报价后由用户再次确认。付费解析先预扣，成功结算，失败退回。免费解析不创建计费订单。
 
+**做同款、视频复刻和剧本创作**
+
+`POST /api/video-replication/projects/:id/start` 与 `POST /api/video-replication/projects/:id/analyze` 在 JSON 体中用 `maxAnalysisMicrocredits` 传递本次用户确认的分析或脚本费用上限。单位为微积分，1 积分等于 1,000,000 微积分。字段省略或为 0 时仅允许免费分析。视频生成预算仍由 `estimatedCredits` 和 `maxVideoTasks` 控制。
+
+服务端先扣除可复用的识别部分，按当前阶段和脚本条数计算应收金额。降价按实际金额预扣。超过上限时返回 409 和 `analysis_price_changed`，本次不预扣，客户端刷新价格后等待用户重新确认。付费场景升级时需同步发布前端，旧客户端未传上限时会被要求重新确认。
+
 视频模型能力的 `video.references.durationBudgetMode` 可选 `combined`（缺省）或 `independent`。`combined` 沿用参考音视频合计预算：上传音色时从参考视频上限预留至少 5 秒；`independent` 分别使用 `maxVideoDurationSeconds` 和 `maxAudioDurationSeconds`，音色不再缩短原片分段。后台模型能力编辑器可选择此规则，服务端开始与提交生成时从真实模型配置覆盖项目投影 `referenceDurationBudgetMode`，不信任客户端规则。已保存配置缺字段时仍按 `combined`，新建 Wan 3 视频模型模板默认 `independent`；已有 Wan 配置需管理员明确调整。
 
 Wan 3 官方原生合同的参考视频总时长 ≤15 秒、参考音频总时长 ≤15 秒分别计量；输入视频总时长 + 输出视频时长 ≤30 秒。因此 12 秒参考视频配 12 秒输出及 5.7 秒参考音频在该时长合同内。这个模式不替代协议组合门禁，也不切换原生直出策略。来源：[万相 3.0 视频 API](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)。
@@ -425,16 +431,18 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 | 接口 | 用途 |
 | --- | --- |
 | `POST /api/ecommerce/executions` | 提交整套策划和生图，传入 `id`、`draft`、`prompt`、`inputSignature`、`referenceImages` 与图片模型请求 `image`。更新现有项目时同时传 `projectId` 和 `revision`。 |
-| `POST /api/ecommerce/executions/auto-package` | 提交包含 `draft.autoPackage` 的套餐，服务端按已保存的配置、商品图和版式图校验各屏。 |
-| `POST /api/ecommerce/executions/batch` | 保存批量图片修改。`kind` 取 `shop-edit`，`jobs` 包含 1 至 20 个带唯一 `key` 的图片请求。`dependsOn` 可引用前一项任务的结果。 |
+| `POST /api/ecommerce/executions/auto-package` | 提交包含 `draft.autoPackage` 的套餐。商品图和版式参考图各最多 14 张，整套策划保留全部原图。阅读窗和单图生成输入仍须符合对应模型的容量。 |
+| `POST /api/ecommerce/executions/batch` | 保存生图或换装批次。`kind` 取 `shop-edit` 或 `tryon`，`jobs` 包含 1 至 20 个带唯一 `key` 的图片请求。`dependsOn` 可引用前一项任务的结果。 |
 | `POST /api/ecommerce/projects/:id/execution/confirm` | 对等待确认的策划提交 `decision`，`approve` 接受待确认事实，`exclude` 排除后继续。 |
 | `POST /api/ecommerce/projects/:id/execution/regenerate` | 单屏重绘，传入 `imageId`、原 `taskId`、`clientSubmissionId`、提示词 `prompt`、文案 `copy` 和模型规格。返回 `project` 与 `task`。原屏已更新或整批仍在执行时拒绝提交。 |
-| `POST /api/ecommerce/projects/:id/execution/retry` | 恢复失败的策划或提交阶段。携带 `?taskId=…` 时单独重新提交本轮失败或已取消的图片。 |
+| `POST /api/ecommerce/projects/:id/execution/retry` | 恢复失败的策划或提交阶段。生图和换装批次不传 `taskId`，保留已派发任务并继续未提交项。批次中已派发的失败图片通过任务中心重试。普通策划项目可携带 `?taskId=…` 单独重试本轮失败或已取消的图片。 |
 | `POST /api/ecommerce/detail/text-detection` | 对当前用户的图片执行文字区域识别，供作品页局部文字修改使用。 |
 
 同一用户重发相同 `id` 和内容时可以取回已保存的执行回执。复用同一编号提交不同内容会返回 HTTP 409。后台工作进程轮询待执行项目，任务、计费和项目回执在同一事务内保存。关闭浏览器后可继续执行，已经入队的逐图任务保留 `taskId`。关闭电商功能后，后台暂停推进项目；重新开放后从已保存的回执继续。
 
 套餐商品识别通过现有任务接口提交。定价版本由服务端写入，单次识别固定计费 300,000 微积分。使用相同的 `clientSubmissionId` 重试同一请求会取回原任务，重复请求不会再次预占积分。
+
+商品识别完成后，草稿可带 `productRecognition`。其中 `resourceIds` 按顺序记录 `references` 中的商品图，不包含版式参考图。`generatedFields` 记录尚未被用户修改的自动填写项。重新提交 `package-recognition` 时，前后端都排除这些自动填写项、旧的 `geometryLock` 和 `printedTexts`。后续策划和生成保留本次识别的外形与印字，若绑定的商品图与当前图片不一致，须重新识别。历史项目可不带此字段。
 
 参考创作项目在 `draftJson` 解码后的 `typeOptions.detailCreationMode` 中保存 `reference`。没有此标记的历史项目沿用自由创作入口。作品页按已有项目 API 保存活动轮次修改，已归档图片使用 `PATCH /api/ecommerce/projects/:id/rounds/:roundId/images/:imageId` 更新。
 

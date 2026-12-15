@@ -7,8 +7,8 @@ import { ShopCanvasGlyph } from "./shop-canvas-glyph";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { getResourceAccess, resolveResourceAccessURL, resourceStorageKey } from "@/services/api/resources";
 import { hydrateCanvasVideoPreview } from "@/services/canvas-video-preview";
-import { localForageStorageForScope } from "@/lib/localforage-storage";
-import { readShopCanvasProjects, saveShopCanvasProjects, SHOP_CANVAS_SNAPSHOT_SAVED, shopCanvasProjectLayerKey, type ShopCanvasProject } from "./shop-canvas-projects";
+import { saveRequiredLocalItem } from "@/lib/localforage-storage";
+import { addShopCanvasProject, readShopCanvasProjects, saveShopCanvasProjects, SHOP_CANVAS_SNAPSHOT_SAVED, shopCanvasProjectLayerKey, type ShopCanvasProject } from "./shop-canvas-projects";
 import { duplicateCanvasProject, readCanvasProjectCovers, saveCanvasCover } from "./shop-canvas-project-actions";
 import type { ShopCanvasProjectCover } from "./shop-canvas-project-cover";
 
@@ -160,7 +160,7 @@ export function ShopCanvasProjectCard({ project, scope, userId, onOpen, onChange
         );
     const remove = async () => {
         // Retain an undo snapshot and the original nodes/resources; deleting a card never deletes media assets.
-        await localForageStorageForScope(scope).setItem(`shop-canvas-removed:${project.id}`, JSON.stringify(project));
+        await saveRequiredLocalItem(scope, `shop-canvas-removed:${project.id}`, JSON.stringify(project));
         saveShopCanvasProjects(
             userId,
             readShopCanvasProjects(userId).filter((item) => item.id !== project.id),
@@ -172,10 +172,7 @@ export function ShopCanvasProjectCard({ project, scope, userId, onOpen, onChange
                     项目已删除{" "}
                     <button
                         onClick={() => {
-                            void run(() => {
-                                const current = readShopCanvasProjects(userId);
-                                if (!current.some((item) => item.id === project.id)) saveShopCanvasProjects(userId, [project, ...current]);
-                            });
+                            void run(() => addShopCanvasProject(userId, project));
                         }}
                     >
                         撤销

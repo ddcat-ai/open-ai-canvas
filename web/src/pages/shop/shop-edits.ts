@@ -3,7 +3,7 @@ import { useShopWorkspace } from "./shop-context";
 import { imageWorkspace } from "@/lib/commerce-workspace";
 
 import { createClientUUID } from "@/lib/client-id";
-import { localForageStorageForScope } from "@/lib/localforage-storage";
+import { localForageStorageForScope, saveRequiredLocalItem } from "@/lib/localforage-storage";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { systemModelQuoteRequest } from "@/lib/model-pricing";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -24,9 +24,8 @@ import { mergeCommerceTask } from "@/pages/ecommerce/task-state";
 import { outputResourceId } from "@/pages/ecommerce/tryon/tryon-runtime";
 import { commerceImageParameters } from "@/pages/ecommerce/workflow";
 import { getEcommerceProject, listEcommerceProjects, projectDraft, retryEcommerceExecution, type EcommerceBatchExecutionRequest, type EcommerceProject } from "@/services/api/ecommerce";
-import { sendDetailRequest } from "./detail-outbox";
+import { retryStoredDetailRequest, sendDetailRequest } from "./detail-outbox";
 import { ApiError } from "@/services/api/request";
-import { useEffectiveConfig } from "@/stores/use-config-store";
 
 /**
  * 电商模式里不属于批量换装的出图：对话生图，以及对照台里的局部重绘、智能重绘、高清放大、图片抠图；
@@ -79,11 +78,12 @@ export type ShopEditRecord = {
     height?: number;
 };
 
-type EditState = { scope: string; records: ShopEditRecord[]; tasks: Record<string, GenerationTask>; loaded: boolean };
+type EditState = { scope: string; records: ShopEditRecord[]; removed: Set<string>; tasks: Record<string, GenerationTask>; loaded: boolean };
 
 const KEY = "shop-edit-records";
+const REMOVED_KEY = "shop-edit-removed";
 const MAX_RECORDS = 400;
-let state: EditState = { scope: "", records: [], tasks: {}, loaded: false };
+let state: EditState = { scope: "", records: [], removed: new Set(), tasks: {}, loaded: false };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => {
@@ -109,15 +109,17 @@ function patchRecord(scope: string, id: string, patch: Partial<ShopEditRecord>) 
 
 async function load(scope: string) {
     if (state.scope === scope) return;
-    state = { scope, records: [], tasks: Object.fromEntries(getCachedGenerationTasks(scope).map((task) => [task.id, task])), loaded: false };
+    state = { scope, records: [], removed: new Set(), tasks: Object.fromEntries(getCachedGenerationTasks(scope).map((task) => [task.id, task])), loaded: false };
     emit();
     let records: ShopEditRecord[] = [];
     try {
-        const [raw, cached] = await Promise.all([localForageStorageForScope(scope).getItem(KEY), loadCachedGenerationTasks(scope)]);
+        const storage = localForageStorageForScope(scope);
+        const [raw, cached, hidden] = await Promise.all([storage.getItem(KEY), loadCachedGenerationTasks(scope), storage.getItem(REMOVED_KEY)]);
         if (state.scope !== scope) return;
-        state = { ...state, tasks: { ...Object.fromEntries(cached.map((task) => [task.id, task])), ...state.tasks } };
+        const removed = new Set<string>(hidden ? JSON.parse(hidden) : []);
+        state = { ...state, removed, tasks: { ...Object.fromEntries(cached.map((task) => [task.id, task])), ...state.tasks } };
         const parsed = raw ? (JSON.parse(String(raw)) as ShopEditRecord[]) : [];
-        records = Array.isArray(parsed) ? parsed.filter((record) => record && typeof record.id === "string" && record.kind in SHOP_EDIT_LABEL) : [];
+        records = Array.isArray(parsed) ? parsed.filter((record) => record && typeof record.id === "string" && record.kind in SHOP_EDIT_LABEL && !removed.has(record.id)) : [];
     } catch {
         records = [];
     }
@@ -194,7 +196,6 @@ export function useShopEdits(scope: string, canvasProjectId?: string, watchedEdi
     const pageWorkspace = useShopWorkspace();
     const workspace = canvasProjectId ? `canvas:${canvasProjectId}` : pageWorkspace;
     const snapshot = useSyncExternalStore(subscribe, () => state);
-    const config = useEffectiveConfig();
     useEffect(() => {
         if (scope) void load(scope);
     }, [scope]);
@@ -220,7 +221,7 @@ export function useShopEdits(scope: string, canvasProjectId?: string, watchedEdi
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, scope]);
     const restoreKey = records
-        .filter((record) => record.projectId || record.executionRequest)
+        .filter((record) => !record.projectId && record.executionRequest)
         .map((record) => record.group)
         .join("|");
     useEffect(() => {
@@ -231,18 +232,28 @@ export function useShopEdits(scope: string, canvasProjectId?: string, watchedEdi
     }, [scope, snapshot.loaded]);
     useEffect(() => {
         if (!restoreKey) return;
-        for (const record of records)
-            if (!record.projectId && record.executionRequest)
-                void submitShopExecution(
-                    { scope, config },
-                    records.filter((item) => item.group === record.group),
-                );
+        for (const record of records) {
+            if (!record.projectId && record.executionRequest) void resumeShopExecution(scope, record.group);
+        }
     }, [scope, restoreKey]);
     return { records, tasks, loaded: snapshot.scope === scope && snapshot.loaded };
 }
 
-export function removeShopEdit(scope: string, id: string) {
-    setRecords(scope, (records) => records.filter((record) => record.id !== id));
+// 连续移除时，下一次必须在上次写入完成后再合并 ID。
+let removalQueue = Promise.resolve();
+export function removeShopEdit(scope: string, ids: string | string[]) {
+    const update = removalQueue.then(async () => {
+        if (state.scope !== scope || getActiveUserScope() !== scope) throw new Error("账号已切换，请重新打开生图记录");
+        const removed = new Set(state.removed);
+        for (const id of typeof ids === "string" ? [ids] : ids) removed.add(id);
+        await saveRequiredLocalItem(scope, REMOVED_KEY, JSON.stringify([...removed]));
+        if (state.scope !== scope) return;
+        state = { ...state, removed };
+        setRecords(scope, (records) => records.filter((record) => !removed.has(record.id)));
+    });
+    // 调用方收到本次写入错误，不能阻断下一次移除。
+    removalQueue = update.catch(() => undefined);
+    return update;
 }
 
 // ---------- 提交 ----------
@@ -364,6 +375,7 @@ function adoptShopExecution(scope: string, project: EcommerceProject) {
     setRecords(scope, (current) => {
         const next = [...current];
         for (const source of sources) {
+            if (state.removed.has(source.id)) continue;
             const job = run.jobs?.find((item) => item.key === source.id);
             const position = next.findIndex((item) => item.id === source.id);
             const existing = position >= 0 ? next[position] : source;
@@ -385,6 +397,26 @@ async function restoreShopExecutions(scope: string) {
         /* Keep existing cards while offline. */
     } finally {
         restoringGroups.delete(scope);
+    }
+}
+
+function shopSubmissionFailed(scope: string, group: string, error: unknown) {
+    const text = error instanceof Error ? error.message : "提交未完成，输入已保留";
+    setRecords(scope, (list) => list.map((record) => (record.group === group && !record.projectId ? { ...record, state: error instanceof ApiError && error.retryable ? "submitting" : "failed", error: text } : record)));
+}
+
+// 历史记录保留输入供手动重试，只有仍在发件箱里的请求可以自动重放。
+async function resumeShopExecution(scope: string, group: string) {
+    if (submittingGroups.has(group) || getActiveUserScope() !== scope) return;
+    submittingGroups.add(group);
+    try {
+        const project = await retryStoredDetailRequest(scope, group);
+        if (project) adoptShopExecution(scope, project);
+        else setRecords(scope, (list) => list.map((record) => (record.group === group && !record.projectId && record.state !== "failed" ? { ...record, state: "failed", error: "提交回执已失效，请核对历史记录后手动重试" } : record)));
+    } catch (error) {
+        shopSubmissionFailed(scope, group, error);
+    } finally {
+        submittingGroups.delete(group);
     }
 }
 
@@ -423,8 +455,7 @@ async function submitShopExecution(ctx: ShopRunContext, records: ShopEditRecord[
         const project = await sendDetailRequest(ctx.scope, request);
         adoptShopExecution(ctx.scope, project);
     } catch (error) {
-        const text = error instanceof Error ? error.message : "提交未完成，输入已保留";
-        setRecords(ctx.scope, (list) => list.map((record) => (record.group === group ? { ...record, state: error instanceof ApiError && error.retryable ? "submitting" : "failed", error: text } : record)));
+        shopSubmissionFailed(ctx.scope, group, error);
     } finally {
         submittingGroups.delete(group);
     }
@@ -453,25 +484,21 @@ export function submitShopEdits(ctx: ShopRunContext, options: { model: string; m
     return records;
 }
 
-export function retryShopEdit(ctx: ShopRunContext, id: string) {
+export async function retryShopEdit(ctx: ShopRunContext, id: string) {
     const record = state.records.find((item) => item.id === id);
     if (record?.taskId) {
-        void retryGenerationTask(record.taskId)
-            .then((task) => {
-                patchRecord(ctx.scope, id, { state: "submitted", error: undefined });
-                setTask(ctx.scope, task);
-            })
-            .catch((error) => patchRecord(ctx.scope, id, { error: error instanceof Error ? error.message : "重试失败" }));
+        const task = await retryGenerationTask(record.taskId);
+        patchRecord(ctx.scope, id, { state: "submitted", error: undefined });
+        setTask(ctx.scope, task);
         return;
     }
     if (record?.projectId) {
-        void retryEcommerceExecution(record.projectId)
-            .then((project) => adoptShopExecution(ctx.scope, project))
-            .catch(() => undefined);
+        const project = await retryEcommerceExecution(record.projectId);
+        adoptShopExecution(ctx.scope, project);
         return;
     }
     if (record?.executionRequest) {
-        void submitShopExecution(
+        await submitShopExecution(
             ctx,
             state.records.filter((item) => item.group === record.group),
         );

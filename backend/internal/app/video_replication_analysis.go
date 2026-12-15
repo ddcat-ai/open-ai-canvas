@@ -21,7 +21,7 @@ import (
 
 // 爆款复刻分析：ffmpeg 解析参考视频 → 识图模型理解镜头 → 识图模型建立商品/模特档案 → 策划模型重构原创分镜。
 // 识图与策划模型复用后台为电商 Agent 配置的系统模型（同一套渠道、密钥只在服务端）；
-// 与电商 Agent 一致，分析阶段不单独计费，积分只在逐镜头视频生成时按模型报价预扣。
+// 分析阶段按用户确认的上限单独预扣，视频生成按模型报价结算。
 
 const (
 	videoReplicationAnalysisLease    = 25 * time.Minute
@@ -111,11 +111,11 @@ func videoReplicationTargetLabel(target string) string {
 	return map[string]string{VideoReplicationTypeProduct: "商品", VideoReplicationTypeModel: "模特", VideoReplicationTypeApparel: "服饰", VideoReplicationTypeFace: "人脸", VideoReplicationTypeBackground: "背景"}[target]
 }
 
-func (s *Service) StartVideoReplicationAnalysis(userID, projectID string) (*VideoReplicationProjectView, error) {
-	return s.startVideoReplicationAnalysis(userID, projectID, nil)
+func (s *Service) StartVideoReplicationAnalysis(userID, projectID string, maxAnalysisMicrocredits int64) (*VideoReplicationProjectView, error) {
+	return s.startVideoReplicationAnalysis(userID, projectID, nil, maxAnalysisMicrocredits)
 }
 
-func (s *Service) startVideoReplicationAnalysis(userID, projectID string, startValues map[string]any) (*VideoReplicationProjectView, error) {
+func (s *Service) startVideoReplicationAnalysis(userID, projectID string, startValues map[string]any, maxAnalysisMicrocredits int64) (*VideoReplicationProjectView, error) {
 	if err := s.requireVideoReplication(); err != nil {
 		return nil, err
 	}
@@ -198,7 +198,7 @@ func (s *Service) startVideoReplicationAnalysis(userID, projectID string, startV
 		_, _, analysisReused = s.viralProductAnalysisCache(userID, params, assets, visionCfg.TextModel)
 	}
 	// 爆款策划识别 / 脚本按后台价格先冻结积分，认领失败或分析失败时退回。
-	fee, err := s.reserveViralFee(userID, projectID, params.Viral, analysisReused)
+	fee, err := s.reserveViralFee(userID, projectID, params.Viral, analysisReused, maxAnalysisMicrocredits)
 	if err != nil {
 		return nil, err
 	}

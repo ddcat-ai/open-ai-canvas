@@ -345,7 +345,14 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
-		view, err := svc.StartVideoReplicationAnalysis(user.ID, c.Param("id"))
+		var req struct {
+			MaxAnalysisMicrocredits int64 `json:"maxAnalysisMicrocredits"`
+		}
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.StartVideoReplicationAnalysis(user.ID, c.Param("id"), req.MaxAnalysisMicrocredits)
 		respond(c, view, err)
 	})
 	group.POST("/:id/start", func(c *gin.Context) {

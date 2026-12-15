@@ -226,6 +226,34 @@ afterAll(() => {
 });
 
 describe("剪辑提交状态", () => {
+    test("点击当前历史卡片保存后保留新字幕和版本，下一次保存使用最新版本", async () => {
+        let saved = project();
+        const versions: number[] = [];
+        await mount(async (config) => {
+            if (config.method === "put") {
+                const plan = JSON.parse(config.data).plan;
+                versions.push(plan.version);
+                saved = { ...saved, plan: { ...plan, version: plan.version + 1 } };
+                return response(config, saved);
+            }
+            if (config.url?.endsWith("/quote")) return response(config, fixedQuote);
+            return response(config, config.url?.endsWith("capabilities") ? capabilities() : { items: [saved] });
+        });
+        await act(async () => state.select(saved));
+        for (const text of ["修订一", "修订二"]) {
+            await act(async () => state.patchPlan({ transcript: saved.plan.transcript.map((line, index) => (index === 0 ? { ...line, text } : line)) }));
+            const beforeSave = state;
+            const card = beforeSave.selected!;
+            await act(async () => {
+                if (await beforeSave.save()) beforeSave.select(card);
+            });
+            expect(state.plan?.transcript[0]?.text).toBe(text);
+            expect(state.plan?.version).toBe(saved.plan.version);
+            expect(state.dirty).toBe(false);
+        }
+        expect(versions).toEqual([2, 3]);
+    });
+
     test("字幕撤销保留项目版本，保存或切换项目后清空历史", async () => {
         let saved = project();
         const other = { ...project(), id: "clip-2" };

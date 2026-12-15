@@ -55,12 +55,13 @@ func videoReplicationTransientSubmitError(message string) bool {
 }
 
 type VideoReplicationStartInput struct {
-	SegmentRetry      *ViralSegmentRetry `json:"segmentRetry,omitempty"`
-	SubmissionID      string             `json:"submissionId,omitempty"`
-	SegmentSeconds    int                `json:"segmentSeconds"`
-	KeepOriginalAudio bool               `json:"keepOriginalAudio"`
-	EstimatedCredits  float64            `json:"estimatedCredits"`
-	MaxVideoTasks     int                `json:"maxVideoTasks,omitempty"`
+	SegmentRetry            *ViralSegmentRetry `json:"segmentRetry,omitempty"`
+	SubmissionID            string             `json:"submissionId,omitempty"`
+	SegmentSeconds          int                `json:"segmentSeconds"`
+	KeepOriginalAudio       bool               `json:"keepOriginalAudio"`
+	EstimatedCredits        float64            `json:"estimatedCredits"`
+	MaxAnalysisMicrocredits int64              `json:"maxAnalysisMicrocredits"`
+	MaxVideoTasks           int                `json:"maxVideoTasks,omitempty"`
 	// ConfirmFirst：只分析并给出复刻方案，不自动提交付费任务（「AI 分析视频」按钮）。
 	ConfirmFirst bool `json:"confirmFirst"`
 	// Force 丢弃已保存的分析结果，重新理解参考视频（会再次调用识图模型）。
@@ -231,7 +232,7 @@ func (s *Service) StartVideoReplication(userID, projectID string, input VideoRep
 	if input.Force {
 		values["analysis_json"] = ""
 	}
-	return s.startVideoReplicationAnalysis(userID, projectID, values)
+	return s.startVideoReplicationAnalysis(userID, projectID, values, input.MaxAnalysisMicrocredits)
 }
 
 // videoReplicationAutoSegmentSeconds 把用户选择的单段时长落到模型允许的档位上；模型没有声明档位时限制在 4–30 秒。

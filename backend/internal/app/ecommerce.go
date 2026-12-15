@@ -53,6 +53,7 @@ type EcommerceDraft struct {
 	LockedDetails            string                    `json:"lockedDetails"`
 	GeometryLock             string                    `json:"geometryLock,omitempty"`
 	PrintedTexts             string                    `json:"printedTexts,omitempty"`
+	ProductRecognition       *EcommerceRecognition     `json:"productRecognition,omitempty"`
 	WebSearch                bool                      `json:"webSearch,omitempty"`
 	WebSearchPlatforms       []string                  `json:"webSearchPlatforms,omitempty"`
 	Platform                 string                    `json:"platform"`

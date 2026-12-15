@@ -69,12 +69,19 @@ func viralStageFeeWithReuse(setting VideoReplicationSetting, options *ViralPlanO
 }
 
 // reserveViralFee 冻结本次识别 / 脚本费用；免费时返回 nil。
-func (s *Service) reserveViralFee(userID, projectID string, options *ViralPlanOptions, analysisReused bool) (*model.BillingOrder, error) {
+func (s *Service) reserveViralFee(userID, projectID string, options *ViralPlanOptions, analysisReused bool, maxAnalysisMicrocredits int64) (*model.BillingOrder, error) {
+	if maxAnalysisMicrocredits < 0 {
+		return nil, BadAuthRequest("确认的分析费用无效")
+	}
 	setting, err := s.videoReplicationSetting()
 	if err != nil {
 		return nil, err
 	}
 	amount, label := viralStageFeeWithReuse(setting, options, analysisReused)
+	// 未确认只允许免费分析。复用素材或降价时按本次实际金额冻结。
+	if amount > maxAnalysisMicrocredits {
+		return nil, &AppError{Status: 409, Code: 409, Reason: "analysis_price_changed", Message: "分析或脚本费用已更新，请确认当前积分后重新提交。本次未扣积分。"}
+	}
 	if amount <= 0 {
 		return nil, nil
 	}

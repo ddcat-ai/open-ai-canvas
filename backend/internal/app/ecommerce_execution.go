@@ -104,7 +104,8 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 		return nil, BadAuthRequest("请选择已开放的图片模型")
 	}
 	if req.Draft.AutoPackage != nil {
-		if ecommerceReferenceDetail(req.Draft) {
+		nativeReference := ecommerceReferenceDetail(req.Draft)
+		if nativeReference {
 			refs, err := s.bindReferenceAnalysis(userID, &req.Draft)
 			if err != nil {
 				return nil, err
@@ -126,7 +127,8 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 			return nil, err
 		}
 		if draft.DetailScreenCount != nil {
-			if len(req.ReferenceImages) > 24 {
+			// 原生分屏的阅读窗由服务端从已验证的识别任务取回。旧入口的附加图片仍需限制。
+			if !nativeReference && len(req.ReferenceImages) > ecommercePackageReferenceLimit {
 				return nil, BadAuthRequest("长图分析的图片数量超过限制")
 			}
 			if len(req.ReferenceImages) < len(refs) {
@@ -147,7 +149,7 @@ func (s *Service) StartEcommerceExecution(userID string, req EcommerceExecutionR
 		req.ReferenceImages = refs
 		req.Image.References = ecommerceExecutionReferencesForSlot(draft, nil, 0)
 	}
-	if len(req.ReferenceImages) > 24 || len(req.Image.References) > 20 {
+	if (req.Draft.AutoPackage == nil && len(req.ReferenceImages) > 24) || len(req.Image.References) > 20 {
 		return nil, BadAuthRequest("参考图数量超过限制")
 	}
 	for index := range req.ReferenceImages {
@@ -384,6 +386,17 @@ func (s *Service) startEcommerceExecutionWorker() {
 	})
 }
 
+func (s *Service) requireEcommerceExecutionAccess(userID string, run *model.EcommerceExecution) error {
+	switch run.Kind {
+	case "tryon":
+		return s.RequireEcommerceTryOn(userID, tryOnFunctionFromBatchID(run.ID))
+	case "shop-edit", "":
+		return s.RequireFeature(FeatureEcommerce)
+	default:
+		return BadAuthRequest("创作任务类型无效")
+	}
+}
+
 func (s *Service) advanceEcommerceExecution(ctx context.Context, project *model.EcommerceProject) error {
 	var draft EcommerceDraft
 	if err := json.Unmarshal([]byte(project.DraftJSON), &draft); err != nil {
@@ -393,13 +406,7 @@ func (s *Service) advanceEcommerceExecution(ctx context.Context, project *model.
 		return nil
 	}
 	// Keep the durable run pending while its entry point is disabled.
-	var accessErr error
-	if draft.Execution.Kind == "tryon" {
-		accessErr = s.RequireEcommerceTryOn(project.UserID, tryOnFunctionFromBatchID(draft.Execution.ID))
-	} else {
-		accessErr = s.RequireFeature(FeatureEcommerce)
-	}
-	if accessErr != nil {
+	if accessErr := s.requireEcommerceExecutionAccess(project.UserID, draft.Execution); accessErr != nil {
 		var appErr *AppError
 		if errors.As(accessErr, &appErr) && appErr.Status == 403 {
 			return nil
@@ -907,10 +914,11 @@ func (s *Service) RetryEcommerceExecution(userID, projectID, taskID string) (*mo
 		return nil, err
 	}
 	run := draft.Execution
-	if run == nil || run.Kind != "" {
+	// 已有任务号的批次图片在任务中心重试。项目重试保留 jobs，由原执行器跳过已派发项。
+	if run == nil || (run.Kind != "" && taskID != "") {
 		return nil, BadAuthRequest("当前创作任务不能重试")
 	}
-	if err := s.RequireFeature(FeatureEcommerce); err != nil {
+	if err := s.requireEcommerceExecutionAccess(userID, run); err != nil {
 		return nil, err
 	}
 	if taskID != "" {

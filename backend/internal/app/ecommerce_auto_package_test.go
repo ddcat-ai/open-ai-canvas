@@ -53,6 +53,92 @@ func TestEcommercePackageFourteenUploadsPreserveAllReferences(t *testing.T) {
 	}
 }
 
+func TestEcommercePackagePlanningPreservesBothReferenceGroups(t *testing.T) {
+	for _, total := range []int{24, 25, 28} {
+		t.Run(fmt.Sprint(total), func(t *testing.T) {
+			s, db, req := executionFixture(t)
+			text := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceChatCompletion), "text-test")
+			text.Text.References.MaxImages = total
+			if err := db.Model(&model.ChannelModel{}).Where("id = ?", "cm").Update("capability_config_json", mustEncodeModelCapabilityConfig(t, text)).Error; err != nil {
+				t.Fatal(err)
+			}
+			req.Draft.AutoPackage = &EcommerceAutoPackage{Slots: []ecommercePackageSlot{{Kind: "main", Ratio: "1:1"}, {Kind: "detail", Ratio: "1:1"}}}
+			productCount := (total + 1) / 2
+			for i := 0; i < total; i++ {
+				id := fmt.Sprintf("upload-%d", i)
+				saveEcommercePackageFixtureImage(t, s, db, id, "user")
+				if i < productCount {
+					role := "detail"
+					if i == 0 {
+						role = "primary"
+					}
+					req.Draft.References = append(req.Draft.References, EcommerceReference{ResourceID: id, Role: role})
+				} else {
+					req.Draft.LayoutReferences = append(req.Draft.LayoutReferences, EcommerceReference{ResourceID: id, Role: "style"})
+				}
+			}
+			p, err := s.StartEcommerceExecution("user", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p = executionAdvance(t, s, p.ID)
+			run := executionDraft(t, p).Execution
+			if run.PlanningTaskID == "" {
+				t.Fatalf("planning not admitted: %s", run.Error)
+			}
+			task, err := s.repo.TaskForUser("user", run.PlanningTaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var input canvasGenerationInput
+			if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil || len(input.ReferenceImages) != total {
+				t.Fatalf("planning received %d/%d images: %v", len(input.ReferenceImages), total, err)
+			}
+			for i, ref := range input.ReferenceImages {
+				if ref.ID != fmt.Sprintf("upload-%d", i) {
+					t.Fatalf("unexpected image at %d: %s", i, ref.ID)
+				}
+			}
+			if n := len(ecommerceExecutionReferencesForSlot(req.Draft, nil, 0)); n != productCount+1 {
+				t.Fatalf("single image should use products and one layout: %d", n)
+			}
+		})
+	}
+}
+
+func TestEcommercePackageReferenceAnalysisKeepsAllReadingWindows(t *testing.T) {
+	t.Setenv("CANVAS_REFERENCE_LAYOUT_URL", "http://127.0.0.1:1")
+	t.Setenv("CANVAS_LOCAL_THUMBNAILS", "off")
+	svc, db, _ := executionFixture(t)
+	draft, _ := referenceAnalysisFixture()
+	draft.References, draft.LayoutReferences = nil, nil
+	for i := 0; i < 14; i++ {
+		product, layout := fmt.Sprintf("product-%d", i), fmt.Sprintf("layout-%d", i)
+		saveEcommercePackageFixtureImage(t, svc, db, product, "user")
+		saveEcommercePackageFixtureImage(t, svc, db, layout, "user")
+		draft.References = append(draft.References, EcommerceReference{ResourceID: product, Role: "detail"})
+		draft.LayoutReferences = append(draft.LayoutReferences, EcommerceReference{ResourceID: layout, Role: "style"})
+	}
+	draft.References[0].Role = "primary"
+	input := map[string]any{}
+	_, err := svc.prepareEcommercePackageRecognition("user", input, map[string]any{"ecommerceDraft": draft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := input["referenceImages"].([]any)
+	if len(refs) != 42 {
+		t.Fatalf("want 28 originals and 14 coordinate windows, got %d", len(refs))
+	}
+	for i := range draft.LayoutReferences {
+		product := refs[i].(map[string]any)
+		layout := refs[14+i].(map[string]any)
+		window := refs[28+i].(map[string]any)
+		if product["id"] != draft.References[i].ResourceID || layout["id"] != draft.LayoutReferences[i].ResourceID || window["name"] != fmt.Sprintf("参考图%d局部阅读1", i+1) {
+			t.Fatalf("unexpected reference order at %d: %v %v %v", i, product, layout, window)
+		}
+	}
+}
+
 func saveEcommercePackageFixtureImage(t *testing.T, svc *Service, db *gorm.DB, id, owner string) {
 	t.Helper()
 	var data bytes.Buffer
@@ -72,6 +158,35 @@ func saveEcommercePackageFixtureImage(t *testing.T, svc *Service, db *gorm.DB, i
 	}
 }
 
+func TestEcommercePackageProductImageBinding(t *testing.T) {
+	draft := EcommerceDraft{
+		ImageType: "main", Platform: "taobao", Language: "zh-CN", Count: 1,
+		References:   []EcommerceReference{{ResourceID: "front", Role: "primary"}, {ResourceID: "back", Role: "detail"}},
+		AutoPackage:  &EcommerceAutoPackage{Slots: []ecommercePackageSlot{{Kind: "main", Ratio: "1:1"}}},
+		GeometryLock: "current-shape",
+		PrintedTexts: "current-label",
+	}
+	if err := validateEcommercePackageSettings(draft); err != nil {
+		t.Fatalf("legacy project without provenance should still be usable: %v", err)
+	}
+	draft.ProductRecognition = &EcommerceRecognition{ResourceIDs: []string{"front", "back"}, GeneratedFields: []string{"brand"}}
+	draft.LayoutReferences = []EcommerceReference{{ResourceID: "new-layout", Role: "style"}}
+	if err := validateEcommercePackageSettings(draft); err != nil {
+		t.Fatalf("changing the layout should not invalidate the product: %v", err)
+	}
+	for _, want := range []string{draft.GeometryLock, draft.PrintedTexts} {
+		if !strings.Contains(ecommercePackageBrief(draft), want) || !strings.Contains(ecommerceProductGeometryLockLine(draft), want) {
+			t.Fatalf("planning or generation lost %q", want)
+		}
+	}
+	for _, ids := range [][]string{nil, {"front"}, {"back", "front"}, {"other", "back"}, {"front", "back", "extra"}} {
+		draft.ProductRecognition.ResourceIDs = ids
+		if err := validateEcommercePackageSettings(draft); err == nil || !strings.Contains(err.Error(), "商品图已变化") {
+			t.Fatalf("mismatched product image IDs %q: %v", ids, err)
+		}
+	}
+}
+
 func TestEcommercePackageRecognitionChargesOnceAndUsesLabeledAssets(t *testing.T) {
 	svc, db, request := executionFixture(t)
 	text := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceChatCompletion), "text-test")
@@ -86,6 +201,9 @@ func TestEcommercePackageRecognitionChargesOnceAndUsesLabeledAssets(t *testing.T
 	saveEcommercePackageFixtureImage(t, svc, db, "package-layout", "user")
 	draft := request.Draft
 	draft.ProductName, draft.Instruction, draft.StylePrompt, draft.Language = "", "参考 @参考图1", "米白底简洁排版", "vi"
+	draft.GeometryLock, draft.PrintedTexts = "previous-product-shape", "previous-product-label"
+	draft.Brand, draft.Category = "previous-product-brand", "商家确认的品类"
+	draft.ProductRecognition = &EcommerceRecognition{ResourceIDs: []string{"previous-product-image"}, GeneratedFields: []string{"brand"}}
 	draft.References = []EcommerceReference{{ResourceID: "package-product", Role: "primary"}}
 	draft.LayoutReferences = []EcommerceReference{{ResourceID: "package-layout", Role: "style"}}
 	draft.AutoPackage = &EcommerceAutoPackage{Slots: []ecommercePackageSlot{{Kind: "main", Ratio: "1:1"}, {Kind: "detail", Ratio: "3:4"}}}
@@ -109,7 +227,12 @@ func TestEcommercePackageRecognitionChargesOnceAndUsesLabeledAssets(t *testing.T
 	if len(input.ReferenceImages) != 2 || input.ReferenceImages[0].ID != "package-product" || input.ReferenceImages[1].ID != "package-layout" {
 		t.Fatalf("expected both reference groups in stable order: %+v", input.ReferenceImages)
 	}
-	for _, want := range []string{"@商品图1", "@参考图1", "3:4", "Vietnamese", "米白底简洁排版"} {
+	for _, stale := range []string{draft.GeometryLock, draft.PrintedTexts, draft.Brand, "previous-product-image", "productRecognition"} {
+		if strings.Contains(stored.InputJSON, stale) || strings.Contains(stored.Prompt, stale) {
+			t.Fatalf("previous recognition carried into task: %q", stale)
+		}
+	}
+	for _, want := range []string{"@商品图1", "@参考图1", "3:4", "Vietnamese", "米白底简洁排版", draft.Category} {
 		if !strings.Contains(input.Prompt, want) {
 			t.Fatalf("prompt omitted %q", want)
 		}
@@ -209,9 +332,16 @@ func TestEcommercePackageDetailCountIndependentOfLayoutReferences(t *testing.T) 
 	}
 	req.Draft.ImageType, req.Draft.ReferenceMode, req.Draft.Count = "detail", "style", 3
 	req.Draft.References = []EcommerceReference{{ResourceID: wantReferences[0], Role: "primary"}}
+	req.Draft.GeometryLock, req.Draft.PrintedTexts = "blue-cylinder", "BLUE 500ml"
+	req.Draft.ProductRecognition = &EcommerceRecognition{ResourceIDs: []string{wantReferences[0]}, GeneratedFields: []string{"productName"}}
 	req.Draft.LayoutReferences = []EcommerceReference{{ResourceID: wantReferences[1], Role: "style"}, {ResourceID: wantReferences[2], Role: "style"}}
 	slots := []ecommercePackageSlot{{Kind: "detail", Ratio: "1:1"}, {Kind: "detail", Ratio: "1:1"}, {Kind: "detail", Ratio: "1024x1024"}}
 	req.Draft.AutoPackage = &EcommerceAutoPackage{Slots: slots}
+	stale := req
+	stale.Draft.ProductRecognition = &EcommerceRecognition{ResourceIDs: []string{"previous-product"}}
+	if _, err := svc.StartEcommerceExecution("user", stale); err == nil || !strings.Contains(err.Error(), "商品图已变化") {
+		t.Fatalf("new generation should reject a previous product's recognition: %v", err)
+	}
 	withoutLayout := req
 	withoutLayout.Draft.LayoutReferences = nil
 	if _, err := svc.StartEcommerceExecution("user", withoutLayout); err == nil {
@@ -234,6 +364,10 @@ func TestEcommercePackageDetailCountIndependentOfLayoutReferences(t *testing.T) 
 		t.Fatal(err)
 	}
 	draft := executionDraft(t, project)
+	if draft.ProductRecognition == nil || !draft.ProductRecognition.matches(draft.References) || !slices.Equal(draft.ProductRecognition.GeneratedFields, req.Draft.ProductRecognition.GeneratedFields) ||
+		draft.GeometryLock != req.Draft.GeometryLock || draft.PrintedTexts != req.Draft.PrintedTexts {
+		t.Fatal("project snapshot lost current product recognition")
+	}
 	var planningRefs []string
 	for _, ref := range draft.Execution.ReferenceImages {
 		planningRefs = append(planningRefs, ref.ID)

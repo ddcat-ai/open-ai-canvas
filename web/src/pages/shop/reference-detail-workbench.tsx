@@ -19,6 +19,7 @@ import { useCommerceAdminModels } from "@/pages/ecommerce/admin-models";
 import { formatCommerceCredits } from "@/pages/ecommerce/catalog";
 import { COMMERCE_IMAGE_ACCEPT, importCommerceImageTransfer, mightContainCommerceImage, readCommerceImageTransfer, type CommerceImageTransfer } from "@/pages/ecommerce/image-transfer";
 import { commerceInputSignature } from "@/pages/ecommerce/planner";
+import { commerceRequiredImageReferenceCount } from "@/pages/ecommerce/workflow";
 import { ecommerceHistoryCovers } from "@/pages/ecommerce/project-history";
 import {
     getEcommerceProject,
@@ -41,6 +42,7 @@ import { DetailRunners } from "./detail-runner";
 import { detailProjectCache } from "./detail-project-cache";
 
 import {
+    clearPackageProduct,
     detailPromptReferences,
     hasDetailLongReference,
     packageModelOptions,
@@ -51,7 +53,9 @@ import {
     PACKAGE_PRODUCT_LIMIT,
     PACKAGE_RECOGNITION_CREDITS,
     PACKAGE_REFERENCE_LIMIT,
-    readPackageRecognition,
+    readCurrentPackageRecognition,
+    reconcilePackageRecognition,
+    stripOutline,
     submitDetailExecution,
     submitPackageRecognition,
     updateDetailPromptReferences,
@@ -79,10 +83,9 @@ type PackageScene = (typeof SCENES)[number];
 type SceneSettings = Partial<Record<PackageScene["id"], Pick<EcommerceDraft, "imageModel" | "resolution" | "autoPackage" | "detailScreenCount">>>;
 type UploadKind = "product" | "layout";
 type RecognitionRequest = { id: string; source: EcommerceDraft; inputSignature: string; settingsSignature: string };
-type ProductEditor = { product: EcommercePackageProduct; outline: EcommercePackageSlot[]; recognized: boolean };
+type ProductEditor = { product: EcommercePackageProduct; outline: EcommercePackageSlot[]; recognized: boolean; instructionChanged?: boolean };
 
 const newDraft = (): EcommerceDraft => ({ ...emptyEcommerceDraft(), typeOptions: { detailCreationMode: "reference" }, imageType: "detail", platform: "taobao", language: "zh-CN", count: 10, style: "", ratio: "", resolution: "" });
-const stripOutline = (slots: EcommercePackageSlot[]) => slots.map(({ kind, ratio }) => ({ kind, ratio }));
 const refLimit = { product: PACKAGE_PRODUCT_LIMIT, layout: PACKAGE_REFERENCE_LIMIT };
 const isReferenceProject = (project: EcommerceProject) => projectDraft(project).typeOptions?.detailCreationMode === "reference";
 const isRunning = (project: EcommerceProject) => /generat|planning|running|queued|submitting/i.test(project.status);
@@ -90,12 +93,15 @@ const clearSubmissionError = (error: unknown) => error instanceof ApiError && er
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
 function restoreDraft(draft: EcommerceDraft) {
+    draft = reconcilePackageRecognition(draft);
     const mode = draft.imageType === "main" || draft.imageType === "single" || draft.imageType === "white" ? "main" : draft.imageType === "detail" ? "detail" : "set";
     const detailScreenCount = mode === "detail" && hasDetailLongReference(draft.layoutReferences || []) ? (draft.detailScreenCount ?? (draft.autoPackage?.slots.filter((slot) => slot.kind === "detail").length || 0)) : undefined;
     return {
         ...newDraft(),
         ...draft,
         imageType: mode,
+        detailCreationMode: undefined,
+        autoPackage: draft.autoPackage?.referenceTaskId ? { slots: draft.autoPackage.slots.map(({ kind, ratio, title, description }) => ({ kind, ratio, title, description })) } : draft.autoPackage,
         detailScreenCount,
         referenceMode: (draft.layoutReferences?.length ? "style" : "product") as EcommerceDraft["referenceMode"],
         style: "",
@@ -411,8 +417,8 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
         detailScreenCount: longReference ? (autoScreens ? 0 : slots.length) : undefined,
     };
     const sourceSignature = commerceInputSignature(source);
-    const currentSignature = useRef(sourceSignature);
-    currentSignature.current = sourceSignature;
+    const currentSource = useRef(source);
+    currentSource.current = source;
     const creditsEnabled = useUserStore((store) => store.features.creditsEnabled);
     const generationQuote = usePackageGenerationQuote(config, source, draftReady && creditsEnabled);
     const recognitionCost = creditsEnabled ? PACKAGE_RECOGNITION_CREDITS : null;
@@ -422,7 +428,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
     const referenceLimitError = draft.references.length > PACKAGE_PRODUCT_LIMIT || layoutReferences.length > PACKAGE_REFERENCE_LIMIT ? "请移除超过上限的图片" : "";
     const commonReason = !draftReady ? "正在读取草稿…" : uploading ? "图片正在上传…" : !draft.references.length ? "请先上传商品图" : referenceLimitError;
     const recognitionReason = commonReason || (!adminModels.visionModel ? missingSetup || "后台识别模型不可用" : "") || packageReferenceCapacity(config, adminModels.visionModel, referenceCount);
-    const imageReferenceCount = longReference ? draft.references.length + 1 : referenceCount;
+    const imageReferenceCount = commerceRequiredImageReferenceCount(source);
     const missingItems = [!draft.references.length && "上传商品图", scene.id === "detail" && !layoutReferences.length && "上传至少 1 张参考图", !infoCount && "手动填写或自动识别商品信息"].filter(Boolean) as string[];
     const preparationReason = !draftReady
         ? "正在读取草稿…"
@@ -475,13 +481,8 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             detailScreenCount: current.imageType === "detail" && hasDetailLongReference(layout) ? (current.detailScreenCount ?? 0) : current.detailScreenCount,
             autoPackage: current.autoPackage ? { slots: stripOutline(current.autoPackage.slots) } : undefined,
         });
-    const clearProduct = (current: EcommerceDraft) => {
-        const empty = newDraft();
-        const { description, colors, dimensions, pricePosition, lockedDetails, skus } = empty;
-        return withPackageProduct({ ...current, description, colors, dimensions, pricePosition, lockedDetails, skus }, packageProduct(empty));
-    };
     const importImages = async (transfer: CommerceImageTransfer, kind: UploadKind) => {
-        if ((!transfer.files.length && !transfer.resourceId && !transfer.url) || !scope || !draftReady || uploadLock.current) return;
+        if ((!transfer.files.length && !transfer.resourceId && !transfer.url) || !scope || !draftReady || uploadLock.current || recognitionLock.current) return;
         const existing = kind === "product" ? draft.references : layoutReferences;
         if (existing.length >= refLimit[kind]) return;
         uploadLock.current = true;
@@ -534,7 +535,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                 recognitionRequest.current = undefined;
                 setDraft((current) => {
                     const references = current.references.filter((item) => item.resourceId !== id).map((item, index) => ({ ...item, role: index === 0 ? ("primary" as const) : item.role === "primary" ? ("detail" as const) : item.role }));
-                    return clearProduct(changeImages(current, references, current.layoutReferences || []));
+                    return clearPackageProduct(changeImages(current, references, current.layoutReferences || []));
                 });
             },
         });
@@ -610,8 +611,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                         .catch(() => undefined);
                     throw new Error(generationErrorMessage(task.error || "商品识别没有完成，请重新识别"));
                 }
-                if (currentSignature.current !== request.settingsSignature) throw new Error("识别期间素材或参数已变化，请重新识别");
-                const result = readPackageRecognition(task, request.source);
+                const result = readCurrentPackageRecognition(task, request, currentSource.current);
                 setEditor({ ...result, recognized: true });
             } catch (error) {
                 setRecognitionError(errorText(error, "未能读取识别结果，请重新识别"));
@@ -683,7 +683,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
             <h3>详情图</h3>
             <LayoutGroup id="sdx-nav">
                 {SCENES.map((item) => (
-                    <button key={item.id} type="button" className="sdx-nav-item" data-active={item.id === scene.id || undefined} aria-pressed={item.id === scene.id} onClick={() => chooseScene(item)}>
+                    <button key={item.id} type="button" className="sdx-nav-item" disabled={recognitionBusy} data-active={item.id === scene.id || undefined} aria-pressed={item.id === scene.id} onClick={() => chooseScene(item)}>
                         {item.id === scene.id ? <motion.span layoutId="sdx-nav-active" className="sdx-nav-active" transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 480, damping: 38 }} /> : null}
                         <span className="sdx-art sdx-package-art">
                             <item.icon className="size-4" />
@@ -709,7 +709,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     {label} <em className={required ? "is-required" : undefined}>{required ? "必传" : "选填"}</em>
                     <small>{items.length ? `${items.length} / ${refLimit[kind]} 张` : `最多 ${refLimit[kind]} 张`}</small>
                 </div>
-                <div className="sdx-upload" data-has-images={items.length > 0 || undefined}>
+                <div className="sdx-upload" data-has-images={items.length > 0 || undefined} inert={recognitionBusy}>
                     <Thumbs items={items} onRemove={(id) => removeImage(id, kind)} />
                     {items.length < refLimit[kind] ? (
                         <UploadTile
@@ -789,7 +789,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                                     setRecognitionError("");
                                     setGenerationError("");
                                     recognitionRequest.current = undefined;
-                                    setDraft((current) => clearProduct(changeImages({ ...current, autoPackage: scene.id === "detail" ? undefined : current.autoPackage, detailScreenCount: undefined }, [], [])));
+                                    setDraft((current) => clearPackageProduct(changeImages({ ...current, autoPackage: scene.id === "detail" ? undefined : current.autoPackage, detailScreenCount: undefined }, [], [])));
                                 }}
                             >
                                 清空图片
@@ -842,7 +842,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     </div>
                 </section>
 
-                <section className="sdx-step">
+                <section className="sdx-step" inert={recognitionBusy}>
                     <h2>
                         <span>2</span>出哪些图 <small className="sdx-total">{autoScreens ? "按参考分屏" : `共 ${displayCount} 张`}</small>
                     </h2>
@@ -908,7 +908,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                 </section>
             </div>
 
-            <footer className="sdx-bar">
+            <footer className="sdx-bar" inert={recognitionBusy}>
                 {generationError ? (
                     <p className="sdx-package-submit-error" role="alert">
                         {generationError}
@@ -1074,6 +1074,7 @@ function ShopDetailWorkspace({ scope, userId, projectId, workspaceKey, initialDr
                     recognitionCost={recognitionCost}
                     recognitionError={recognitionError}
                     recognitionComplete={editor.recognized}
+                    instructionChanged={editor.instructionChanged}
                     recognizing={recognitionBusy}
                     onRecognize={(editedProduct, editedSlots) => void recognize(editedProduct, editedSlots)}
                     onComplete={(editedProduct, editedSlots) => {

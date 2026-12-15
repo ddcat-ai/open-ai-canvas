@@ -1,5 +1,6 @@
 import { videoWorkspace } from "@/lib/commerce-workspace";
 import { App } from "antd";
+import { ApiError } from "@/services/api/request";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -623,7 +624,10 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
             }
             submittedId = p.id;
             setOptions((current) => ({ ...viral, studioAssets: current.studioStoryId === viral.studioStoryId ? current.studioAssets : viral.studioAssets }));
-            p = await analyzeVideoReplication(p.id);
+            const recognition = Math.round((state.publicConfig?.viralRecognizeCredits ?? 0) * 1_000_000);
+            const script = Math.round((state.publicConfig?.viralScriptCredits ?? 0) * 1_000_000);
+            const limitMicrocredits = viral.stage === "script" ? script * viral.count : viral.stage === "story" ? 0 : recognition + (viral.mode === "direct" ? script : 0);
+            p = await analyzeVideoReplication(p.id, limitMicrocredits);
             remember(p);
             if (p.status === "analyzed") {
                 if (runStage === "recognize") {
@@ -638,7 +642,9 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
             }
             return true;
         } catch (e) {
-            if (submittedId && userRef.current === user) {
+            if (e instanceof ApiError && e.reason === "analysis_price_changed") {
+                await state.refreshPublicConfig();
+            } else if (submittedId && userRef.current === user) {
                 try {
                     const submitted = await getVideoReplicationProject(submittedId);
                     if (submitted.status === "analyzing" || (submitted.status === "analyzed" && submitted.analysis?.analyzedAt !== project?.analysis?.analyzedAt)) {

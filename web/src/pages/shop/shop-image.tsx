@@ -257,12 +257,19 @@ function ShopImageWorkspace({ active }: { active: boolean }) {
     const filtering = status !== "all" || favOnly;
 
     const retry = (item: ShopItem) => {
-        if (item.editId) retryShopEdit({ scope, config: state.config }, item.editId);
+        if (item.editId) void retryShopEdit({ scope, config: state.config }, item.editId).catch((error) => message.error(error instanceof Error ? error.message : "重试失败"));
         else if (item.batchId && item.jobKey) void state.retry(item.batchId, item.jobKey);
     };
-    const remove = (item: ShopItem) => {
-        if (item.editId) removeShopEdit(scope, item.editId);
-        else if (item.batchId && item.jobKey) state.hideJob(item.batchId, item.jobKey);
+    const remove = async (list: ShopItem[]) => {
+        const ids = list.flatMap((item) => (item.editId ? [item.editId] : []));
+        try {
+            if (ids.length) await removeShopEdit(scope, ids);
+            for (const item of list) if (!item.editId && item.batchId && item.jobKey) state.hideJob(item.batchId, item.jobKey);
+            return true;
+        } catch {
+            message.error("移除记录失败，请检查浏览器存储后重试");
+            return false;
+        }
     };
     /** 从生成记录里删除：单张或一整天。资产库里的文件保留，可在作品页找到。 */
     const confirmDelete = (list: ShopItem[], title: string) =>
@@ -272,9 +279,8 @@ function ShopImageWorkspace({ active }: { active: boolean }) {
             okText: "删除",
             okButtonProps: { danger: true },
             cancelText: "取消",
-            onOk: () => {
-                list.forEach(remove);
-                message.success(`已删除 ${list.length} 张`);
+            onOk: async () => {
+                if (await remove(list)) message.success(`已删除 ${list.length} 张`);
             },
         });
 
@@ -389,7 +395,7 @@ function ShopImageWorkspace({ active }: { active: boolean }) {
                                                     onUse={() => putImage(item.resourceId)}
                                                     onEdit={() => reEdit(item)}
                                                     onRetry={() => retry(item)}
-                                                    onRemove={() => remove(item)}
+                                                    onRemove={() => void remove([item])}
                                                     onDelete={() => confirmDelete([item], "删除这张记录？")}
                                                 />
                                             ))}

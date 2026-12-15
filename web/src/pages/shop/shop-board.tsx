@@ -505,14 +505,19 @@ export function ShopBoard({ scope, state, items, initialKey, onClose, onUseImage
                 okText: "删除",
                 okButtonProps: { danger: true },
                 cancelText: "取消",
-                onOk: () => {
-                    if (item.editId) removeShopEdit(scope, item.editId);
-                    else if (item.batchId && item.jobKey) state.hideJob(item.batchId, item.jobKey);
+                onOk: async () => {
+                    try {
+                        if (item.editId) await removeShopEdit(scope, item.editId);
+                        else if (item.batchId && item.jobKey) state.hideJob(item.batchId, item.jobKey);
+                    } catch {
+                        message.error("移除记录失败，请检查浏览器存储后重试");
+                        return;
+                    }
                     setNodes((list) => list.filter((entry) => entry.key !== node.key));
                 },
             });
         },
-        [itemMap, modal, scope, state],
+        [itemMap, message, modal, scope, state],
     );
 
     const download = (resourceId: string) => {

@@ -14,7 +14,7 @@ import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiC
 import { useUserStore } from "@/stores/use-user-store";
 
 import { getEcommerceProject, listEcommerceProjects, projectDraft, retryEcommerceExecution, deleteEcommerceProjects, type EcommerceBatchExecutionRequest, type EcommerceProject } from "@/services/api/ecommerce";
-import { sendDetailRequest } from "@/pages/shop/detail-outbox";
+import { retryStoredDetailRequest, sendDetailRequest } from "@/pages/shop/detail-outbox";
 import { resolveAutoImageSize } from "../catalog";
 import { submitCommerceTaskWhenSlotAvailable } from "../generation-slot";
 import type { CommerceModelProfile } from "../model-catalog";
@@ -746,7 +746,17 @@ async function syncServerTryOnBatch(scope: string, batch: TryOnBatch) {
     }
 }
 
-async function submitServerTryOnBatch(ctx: TryOnRunContext, batch: TryOnBatch) {
+function pauseTryOnSubmission(scope: string, batchId: string, text: string) {
+    if (getActiveUserScope() !== scope) return;
+    setNotice(scope, batchId, { text, paused: true });
+    // 生图页按单张状态展示重试入口，保留已有任务的状态与结果。
+    updateTryOnBatch(scope, batchId, (item) => ({
+        ...item,
+        jobs: item.jobs.map((job) => (job.taskId ? job : { ...job, state: "failed", error: text })),
+    }));
+}
+
+async function submitServerTryOnBatch(ctx: TryOnRunContext, batch: TryOnBatch, resumeOnly = false) {
     try {
         const recovered = recoverEmptyTryOnBatch(batch);
         if (recovered !== batch) {
@@ -802,12 +812,16 @@ async function submitServerTryOnBatch(ctx: TryOnRunContext, batch: TryOnBatch) {
             updateTryOnBatch(ctx.scope, batch.id, (item) => ({ ...item, executionRequest: request }));
             await saveTryOnBatches(ctx.scope, current(ctx.scope).batches);
         }
-        const project = await sendDetailRequest(ctx.scope, request);
+        const project = resumeOnly ? await retryStoredDetailRequest(ctx.scope, request.id) : await sendDetailRequest(ctx.scope, request);
         if (getActiveUserScope() !== ctx.scope) return;
+        if (!project) {
+            pauseTryOnSubmission(ctx.scope, batch.id, batch.jobs.find((job) => job.state === "failed")?.error || "提交回执已失效，请核对历史记录后手动重试");
+            return;
+        }
         adoptServerTryOn(ctx.scope, batch, project);
         void syncServerTryOnBatch(ctx.scope, { ...batch, projectId: project.id });
     } catch (error) {
-        if (getActiveUserScope() === ctx.scope) setNotice(ctx.scope, batch.id, { text: errorText(error, "请求已保留，重新打开可恢复"), paused: true });
+        pauseTryOnSubmission(ctx.scope, batch.id, errorText(error, "请求尚未确认，请核对历史记录后重试"));
     }
 }
 
@@ -849,7 +863,7 @@ export function resumeTryOnBatches(ctx: TryOnRunContext) {
             continue;
         }
         if (batch.executionRequest) {
-            void submitServerTryOnBatch(ctx, batch);
+            void submitServerTryOnBatch(ctx, batch, true);
             continue;
         }
         if (batch.planning?.state === "running") void planTryOnBatch(ctx, batch.id);
@@ -857,21 +871,21 @@ export function resumeTryOnBatches(ctx: TryOnRunContext) {
     }
 }
 
-export function continueTryOnBatch(ctx: TryOnRunContext, batchId: string) {
+export async function continueTryOnBatch(ctx: TryOnRunContext, batchId: string) {
     const batch = findBatch(ctx.scope, batchId);
     if (batch?.projectId) {
-        void retryEcommerceExecution(batch.projectId)
-            .then((project) => {
-                if (getActiveUserScope() === ctx.scope) {
-                    adoptServerTryOn(ctx.scope, batch, project);
-                    void syncServerTryOnBatch(ctx.scope, batch);
-                }
-            })
-            .catch((error) => setNotice(ctx.scope, batchId, { text: errorText(error), paused: true }));
+        try {
+            const project = await retryEcommerceExecution(batch.projectId);
+            if (getActiveUserScope() !== ctx.scope) return;
+            adoptServerTryOn(ctx.scope, batch, project);
+            void syncServerTryOnBatch(ctx.scope, batch);
+        } catch (error) {
+            pauseTryOnSubmission(ctx.scope, batchId, errorText(error));
+        }
         return;
     }
     if (batch?.executionRequest) {
-        void submitServerTryOnBatch(ctx, batch);
+        await submitServerTryOnBatch(ctx, batch);
         return;
     }
     setNotice(ctx.scope, batchId, null);
@@ -888,13 +902,16 @@ export async function retryTryOnJob(ctx: TryOnRunContext, batchId: string, key: 
         const task = await retryGenerationTask(job.taskId);
         setTryOnTask(ctx.scope, task);
         updateJob(ctx.scope, batchId, key, { taskId: task.id, state: "submitted", error: undefined });
-        if (batch.projectId && job.anchor === "lead") continueTryOnBatch(ctx, batchId);
+        if (batch.projectId) {
+            if (job.anchor === "lead" && batch.jobs.some((entry) => entry.anchor === "follow" && entry.state === "failed" && !entry.taskId)) await continueTryOnBatch(ctx, batchId);
+            return;
+        }
         if (job.anchor === "lead")
             updateTryOnBatch(ctx.scope, batchId, (item) => ({ ...item, jobs: item.jobs.map((entry) => (entry.anchor === "follow" && entry.state === "failed" && !entry.taskId ? { ...entry, state: "waiting", error: undefined } : entry)) }));
         return;
     }
     if (batch.projectId || batch.executionRequest) {
-        continueTryOnBatch(ctx, batchId);
+        await continueTryOnBatch(ctx, batchId);
         return;
     }
     updateJob(ctx.scope, batchId, key, { state: "waiting", error: undefined });

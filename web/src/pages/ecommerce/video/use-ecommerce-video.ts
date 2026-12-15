@@ -976,7 +976,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         subjectHint,
     ]);
 
-    const generate = useCallback(async () => {
+    const generate = useCallback(async (analysisCredits = publicConfig?.viralRecognizeCredits ?? 0) => {
         if (submitInFlight.current) return;
         if (missing || !video) {
             if (missing) message.warning(missing);
@@ -1022,6 +1022,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                         segmentSeconds: voiceSegmentSeconds,
                         keepOriginalAudio: audioMode === "keep",
                         estimatedCredits: estimate.credits || 0,
+                        maxAnalysisMicrocredits: Math.round(analysisCredits * 1_000_000),
                         maxVideoTasks: planSeconds.length,
                         confirmFirst: false,
                     });
@@ -1057,13 +1058,14 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 });
             } else await submit();
         } catch (error) {
+            if (error instanceof ApiError && error.reason === "analysis_price_changed") await refreshPublicConfig();
             message.error(errorText(error, "提交失败，请稍后重试"));
         } finally {
             submitInFlight.current = false;
             setSubmitting(false);
             setSubmittingGuard(false);
         }
-    }, [submitSlots, audioMode, buildParameters, draftOwner, ensureDraftProject, estimate.credits, feature, kindConfig, message, missing, notes, mentions, planSeconds, voiceSegmentSeconds, targets, video, visibleImages]);
+    }, [publicConfig, refreshPublicConfig, submitSlots, audioMode, buildParameters, draftOwner, ensureDraftProject, estimate.credits, feature, kindConfig, message, missing, notes, mentions, planSeconds, voiceSegmentSeconds, targets, video, visibleImages]);
 
     const retrySegment = useCallback(
         async (project: VideoReplicationProject, prompt: string) => {
@@ -1121,11 +1123,12 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 const trimEnd = project.parameters.trimEndMs;
                 const durationMs = trimEnd ? Math.min(trimEnd, sourceMs || trimEnd) - (project.parameters.trimStartMs || 0) : sourceMs;
                 const maxVideoTasks = project.parameters.maxVideoTasks || (durationMs > 0 ? estimateSegments(durationMs, segmentLimit).length : 1);
+                const analysisCredits = project.parameters.viralSource ? 0 : (publicConfig?.viralRecognizeCredits ?? 0);
                 if (!project.parameters.viralSource) {
                     const confirmed = await new Promise<boolean>((resolve) => {
                         modal.confirm({
                             title: "再次生成视频？",
-                            content: `这次最多提交 ${maxVideoTasks} 次付费视频生成，按当前模型价格计费。`,
+                            content: `Agent 分析 ${analysisCredits} 积分，另最多提交 ${maxVideoTasks} 次付费视频生成，按当前模型价格计费。`,
                             okText: "再次生成",
                             cancelText: "取消",
                             onOk: () => resolve(true),
@@ -1143,6 +1146,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                         segmentSeconds: segmentLimit,
                         keepOriginalAudio: Boolean(project.parameters.keepOriginalAudio),
                         estimatedCredits: project.parameters.autoEstimate || 0,
+                        maxAnalysisMicrocredits: Math.round(analysisCredits * 1_000_000),
                         maxVideoTasks,
                         confirmFirst: false,
                     });
@@ -1151,13 +1155,14 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                     await clearReplicationSubmission(receiptKey).catch(() => undefined);
                     message.success("已重新开始生成");
                 } catch (error) {
+                    if (error instanceof ApiError && error.reason === "analysis_price_changed") await refreshPublicConfig();
                     message.error(errorText(error, "重新生成失败"));
                 }
             } finally {
                 regenerationInFlight.current.delete(project.id);
             }
         },
-        [message, modal, segmentSeconds, draftOwner],
+        [message, modal, segmentSeconds, draftOwner, publicConfig, refreshPublicConfig],
     );
 
     /** 编辑：把项目的素材与参数载入左侧面板，修改后生成为新作品，原作品保留。 */
