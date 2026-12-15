@@ -2,7 +2,7 @@ import { Alert, App, Button, Card, Drawer, Input, InputNumber, Segmented, Select
 import { EmptyState } from "@/components/ui/product/empty-state";
 import { ArrowUpRight, CheckCircle2, Plus, RefreshCw, Sparkles, Trash2, X, XCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 
 import { ModelPicker } from "@/components/model-picker";
 import { modelCatalogChannels, systemChannelModelChannels } from "@/lib/user-session";
@@ -704,7 +704,9 @@ function ModelsSection({ state }: { state: SettingState }) {
                     <label className="vr-admin-field">
                         <span>
                             <strong>语音识别（ASR）方式</strong>
-                            <small>提取参考视频的口播 / 旁白台词与时间戳</small>
+                            <small>
+                                用于爆款复刻。<Link to="/admin/ecommerce/clip?view=whisper">配置剪辑专用 Whisper</Link>
+                            </small>
                         </span>
                         <Select
                             value={setting.asr?.mode || "env"}

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, App, Breadcrumb, Button, Input, Space, Table, Tag, Typography } from "antd";
 import { ArrowUpRight, BookOpen, FolderTree, RefreshCw, Search } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { EmptyState } from "@/components/ui/product/empty-state";
 import { AdminPageFrame } from "./components/admin-shell";
 import { AdminSegmented, AdminSelect, AdminSwitch } from "./ui/controls";
 import ShopClipPricingPanel from "./shop-clip-pricing-panel";
+import ShopClipWhisperPanel from "./shop-clip-whisper-panel";
 import { getClipKnowledge, getClipKnowledgeCategories, updateClipKnowledge, type ClipKnowledgeCategory, type ClipKnowledgeCategoryPage, type ClipKnowledgeEntry, type ClipKnowledgeStatus } from "@/services/api/clip-knowledge";
 import "./shop-clip-knowledge-page.css";
 
@@ -25,12 +26,15 @@ const scopes: Record<string, string> = {
     source: "来源规则",
 };
 
-type View = "knowledge" | "categories" | "sources" | "pricing";
+type View = "knowledge" | "categories" | "sources" | "pricing" | "whisper";
 
 export default function ShopClipKnowledgePage() {
     const { message } = App.useApp();
     const [data, setData] = useState<ClipKnowledgeStatus>();
-    const [view, setView] = useState<View>("knowledge");
+    const [params, setParams] = useSearchParams();
+    const tab = params.get("view");
+    const view: View = tab === "categories" || tab === "sources" || tab === "pricing" || tab === "whisper" ? tab : "knowledge";
+    const isWhisper = view === "whisper";
     const [scope, setScope] = useState("all");
     const [query, setQuery] = useState("");
     const [loading, setLoading] = useState(false);
@@ -43,6 +47,7 @@ export default function ShopClipKnowledgePage() {
     const [saveError, setSaveError] = useState("");
 
     useEffect(() => {
+        if (isWhisper) return;
         let active = true;
         setLoading(true);
         void getClipKnowledge()
@@ -60,7 +65,7 @@ export default function ShopClipKnowledgePage() {
         return () => {
             active = false;
         };
-    }, [refresh]);
+    }, [refresh, isWhisper]);
 
     const entries = useMemo(() => {
         const keyword = query.trim().toLowerCase();
@@ -97,52 +102,59 @@ export default function ShopClipKnowledgePage() {
     const taxonomy = data?.coverage.taxonomy;
     return (
         <AdminPageFrame
-            title="剪辑知识库"
-            description="按视频品类调用剪法、字幕、转场与成片检查规则。"
+            title="智能剪辑设置"
+            description="管理剪辑知识库、计费和智能剪辑专用的语音识别服务。"
             scroll
             actions={
-                <Button icon={<RefreshCw size={14} />} loading={loading} disabled={!!pending} onClick={() => setRefresh((value) => value + 1)}>
-                    刷新
-                </Button>
+                !isWhisper && (
+                    <Button icon={<RefreshCw size={14} />} loading={loading} disabled={!!pending} onClick={() => setRefresh((value) => value + 1)}>
+                        刷新
+                    </Button>
+                )
             }
         >
             <div className="clip-kb-page">
-                {loadError ? <Alert type="error" showIcon message={loadError} /> : null}
-                <div className="clip-kb-summary">
-                    <div>
-                        <strong>{data?.coverage.rootStrategies ?? "—"}</strong>
-                        <span>套行业剪法</span>
+                {!isWhisper && loadError ? <Alert type="error" showIcon message={loadError} /> : null}
+                {!isWhisper && (
+                    <div className="clip-kb-summary">
+                        <div>
+                            <strong>{data?.coverage.rootStrategies ?? "—"}</strong>
+                            <span>套行业剪法</span>
+                        </div>
+                        <div>
+                            <strong>{data?.coverage.familyStrategies ?? "—"}</strong>
+                            <span>套细分剪法</span>
+                        </div>
+                        <div>
+                            <strong>{taxonomy?.level2 ?? "—"}</strong>
+                            <span>个二级品类</span>
+                        </div>
+                        <div>
+                            <strong>{taxonomy?.nodes.toLocaleString() ?? "—"}</strong>
+                            <span>个分类节点</span>
+                        </div>
+                        <Link className="clip-kb-model-link" to={data?.modelConfigurationPath ?? "/admin/video-agent/models"}>
+                            配置视频理解模型 <ArrowUpRight size={14} />
+                        </Link>
                     </div>
-                    <div>
-                        <strong>{data?.coverage.familyStrategies ?? "—"}</strong>
-                        <span>套细分剪法</span>
-                    </div>
-                    <div>
-                        <strong>{taxonomy?.level2 ?? "—"}</strong>
-                        <span>个二级品类</span>
-                    </div>
-                    <div>
-                        <strong>{taxonomy?.nodes.toLocaleString() ?? "—"}</strong>
-                        <span>个分类节点</span>
-                    </div>
-                    <Link className="clip-kb-model-link" to={data?.modelConfigurationPath ?? "/admin/video-agent/models"}>
-                        配置识别模型 <ArrowUpRight size={14} />
-                    </Link>
-                </div>
+                )}
                 <div className="clip-kb-toolbar">
                     <AdminSegmented<View>
-                        ariaLabel="剪辑知识库视图"
+                        ariaLabel="智能剪辑设置"
+                        className="clip-kb-tabs"
                         value={view}
-                        onChange={setView}
+                        onChange={(next) => setParams({ view: next }, { replace: true })}
                         options={[
                             { value: "knowledge", label: "策略与技巧" },
                             { value: "categories", label: "品类映射" },
                             { value: "sources", label: "开源来源" },
                             { value: "pricing", label: "剪辑计费" },
+                            { value: "whisper", label: "语音识别" },
                         ]}
                     />
-                    <span className="clip-kb-muted">{data?.version}</span>
+                    {!isWhisper && <span className="clip-kb-muted">{data?.version}</span>}
                 </div>
+                {isWhisper ? <ShopClipWhisperPanel /> : null}
                 {view === "pricing" ? <ShopClipPricingPanel refresh={refresh} /> : null}
                 {view === "knowledge" ? (
                     <>

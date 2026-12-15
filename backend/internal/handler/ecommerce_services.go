@@ -9,33 +9,34 @@ import (
 	"yingce/backend/internal/service"
 )
 
-func registerEcommerceServices(api *gin.RouterGroup, svc *service.Service) {
-	group := api.Group("/admin/ecommerce/services")
-	admin := func(run func(*gin.Context, *model.User) (any, error)) gin.HandlerFunc {
-		return func(c *gin.Context) {
-			c.Header("Cache-Control", "no-store")
-			actor, err := currentUser(c, svc)
-			if err == nil {
-				err = svc.RequireAdmin(actor)
-			}
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			data, err := run(c, actor)
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			if !c.Writer.Written() {
-				ok(c, data)
-			}
+func ecommerceAdmin(svc *service.Service, run func(*gin.Context, *model.User) (any, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		actor, err := currentUser(c, svc)
+		if err == nil {
+			err = svc.RequireAdmin(actor)
+		}
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		data, err := run(c, actor)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if !c.Writer.Written() {
+			ok(c, data)
 		}
 	}
-	group.GET("", admin(func(_ *gin.Context, actor *model.User) (any, error) {
+}
+
+func registerEcommerceServices(api *gin.RouterGroup, svc *service.Service) {
+	group := api.Group("/admin/ecommerce/services")
+	group.GET("", ecommerceAdmin(svc, func(_ *gin.Context, actor *model.User) (any, error) {
 		return svc.AdminEcommerceServices(actor)
 	}))
-	group.PUT("/:provider", admin(func(c *gin.Context, actor *model.User) (any, error) {
+	group.PUT("/:provider", ecommerceAdmin(svc, func(c *gin.Context, actor *model.User) (any, error) {
 		var input struct {
 			APIKey *string `json:"apiKey"`
 		}
@@ -44,10 +45,10 @@ func registerEcommerceServices(api *gin.RouterGroup, svc *service.Service) {
 		}
 		return nil, svc.UpdateEcommerceServiceKey(actor, c.Param("provider"), input.APIKey)
 	}))
-	group.DELETE("/:provider", admin(func(c *gin.Context, actor *model.User) (any, error) {
+	group.DELETE("/:provider", ecommerceAdmin(svc, func(c *gin.Context, actor *model.User) (any, error) {
 		return nil, svc.UpdateEcommerceServiceKey(actor, c.Param("provider"), nil)
 	}))
-	group.POST("/:provider/test", admin(func(c *gin.Context, actor *model.User) (any, error) {
+	group.POST("/:provider/test", ecommerceAdmin(svc, func(c *gin.Context, actor *model.User) (any, error) {
 		var input struct {
 			APIKey     *string `json:"apiKey"`
 			UseCurrent bool    `json:"useCurrent"`

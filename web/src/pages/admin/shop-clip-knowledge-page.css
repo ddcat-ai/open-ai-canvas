@@ -47,6 +47,10 @@
 .clip-kb-toolbar > .clip-kb-muted:last-child {
     margin-left: auto;
 }
+.clip-kb-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+}
 .clip-kb-search {
     flex: 0 1 360px;
     min-width: 200px;

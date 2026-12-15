@@ -58,6 +58,7 @@ func TestShopClipSubtitleFlowCreatesAnalyzesEditsAndRenders(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(whisperVerboseJSON{Language: "zh", Segments: []whisperSegment{{Start: 0.25, End: 1.75, Text: recognized}}})
 	}))
 	defer asr.Close()
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	t.Setenv(shopClipWhisperEnv, asr.URL)
 	t.Setenv(whisperLangEnv, "http://127.0.0.1:1")
 

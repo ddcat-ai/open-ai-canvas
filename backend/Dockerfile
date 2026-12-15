@@ -76,7 +76,16 @@ LABEL org.opencontainers.image.version="${BUILD_VERSION}" \
 
 # ffmpeg/ffprobe：短剧抽取剧情段视频最后一帧、时间线合成成片与视频播放转码。
 RUN apk add --no-cache ca-certificates tzdata wget ffmpeg postgresql17-client yt-dlp chromium \
-        font-noto-cjk tesseract-ocr tesseract-ocr-data-chi_sim tesseract-ocr-data-eng \
+        fontconfig font-noto-cjk font-noto-cjk-extra tesseract-ocr tesseract-ocr-data-chi_sim tesseract-ocr-data-eng \
+    && find /usr/share/fonts/noto -name 'Noto*CJK-*.ttc' ! -name '*-Regular.ttc' ! -name '*-Bold.ttc' ! -name '*-Black.ttc' ! -name '*-Light.ttc' -delete \
+    && for family in Sans Serif; do \
+         for weight in Regular Bold Black Light; do \
+           test -s "/usr/share/fonts/noto/Noto${family}CJK-${weight}.ttc" || exit 1; \
+         done; \
+       done \
+    && fc-cache -f /usr/share/fonts/noto \
+    && fc-list :lang=zh family | grep -q 'Noto Sans CJK SC' \
+    && fc-list :lang=zh family | grep -q 'Noto Serif CJK SC' \
     && tesseract --list-langs | grep -qx chi_sim \
     && tesseract --list-langs | grep -qx eng \
     && addgroup -S app \

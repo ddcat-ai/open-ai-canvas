@@ -5,6 +5,18 @@ description: 二开源码部署、v1.8.7 融合升级、一致备份和跨账本
 
 # 二开版本服务器部署与旧站升级
 
+## 智能剪辑字体与专用 Whisper
+
+后端镜像安装 Noto Sans CJK 和 Noto Serif CJK，保留 Regular、Bold、Black、Light。旧运行镜像仅替换后端程序时，需要把上述 8 个 TTC 文件随发布包只读挂载至 `/usr/share/fonts/noto`。使用运行账号检查 `fc-list :lang=zh` 和一帧中文 ASS 字幕的实际画面，FFmpeg 即使找不到字形也可能返回成功。
+
+剪辑可使用独立部署的多语言 whisper.cpp HTTP 服务。服务放在与后端互通的私有网络，无需向公网映射端口。以主机名 `clip-whisper` 为例，启动命令为 `whisper-server -m /models/ggml-small-q8_0.bin --host 0.0.0.0 --port 8082 --threads 2 --language auto --no-gpu`。模型文件需事先准备并核验。
+
+1. 设置后端 `CANVAS_SHOP_CLIP_WHISPER_BASE_URL=http://clip-whisper:8082`，并将 `clip-whisper` 追加至 `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS`，保留已有主机。公网服务必须使用 HTTPS。旧版使用内网剪辑地址的部署升级时也需加入对应主机。
+2. 在「智能剪辑设置 → 语音识别」测试连接。服务器地址可留作默认值，管理员可另设地址或仅调整语言。恢复时只删除 `system_settings` 中的 `shop_clip_whisper_setting`，无需修改表结构。
+3. 连接测试只检查 `/health`。实际转写向 `/inference` 发送单声道 16 kHz WAV，请求 `verbose_json`。用带语音的短视频检查分段时间戳与渲染结果。
+
+该配置不修改爆款复刻听写方式和时间线的 `CANVAS_WHISPER_BASE_URL`。专用配置存在时，连接失败会报告错误。两处专用配置均未设置时，沿用原有支持时间戳的语音识别逻辑。字在人后仍需要单独准备 SAM 2 权重及兼容的 GPU。
+
 ## 电商服务密钥
 
 `1.9.2-custom.1-rc.4` 沿用 135/10 数据库。管理员可在 `/admin/ecommerce/services` 为各服务设置独立密钥。后台值优先，移除后恢复后端进程已有的 `SANDBASE_API_KEY`、`VOLC_WEB_SEARCH_API_KEY` 或 `BRAVE_SEARCH_API_KEY`。对应环境变量为空时，该服务变为未配置。移除唯一的 SandBase 密钥前须先关闭自动采集。
