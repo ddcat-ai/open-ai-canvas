@@ -160,7 +160,7 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/ecommerce/services", keywords: "抖音 采集 SandBase 火山引擎 豆包 Brave API Key 搜索 联网 连通性 测试", label: "电商服务密钥", shortLabel: "密钥", icon: <KeyRound className="size-4" /> },
             { path: "/admin/template-reviews", keywords: "电商 视频 作品 模板 发布 举报 上架", label: "作品与模板审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
             { path: "/admin/ecommerce/workflows", keywords: "画布 工作流 模板 投稿 审核", label: "电商工作流", shortLabel: "流程", icon: <ListChecks className="size-4" /> },
-            { path: "/admin/ecommerce/clip", keywords: "剪辑 知识库 规则 计价 计费 语音识别 Whisper ASR 字幕", label: "智能剪辑设置", shortLabel: "剪辑", icon: <Clapperboard className="size-4" /> },
+            { path: "/admin/ecommerce/clip", keywords: "剪辑 知识库 规则 计价 计费 语音识别 ASR 字幕", label: "智能剪辑设置", shortLabel: "剪辑", icon: <Clapperboard className="size-4" /> },
             { path: "/admin/ecommerce/features", label: "功能开放", shortLabel: "功能", icon: <Settings2 className="size-4" /> },
             { path: "/admin/ecommerce/library", keywords: "电商 知识 技能 品类", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" /> },
         ],

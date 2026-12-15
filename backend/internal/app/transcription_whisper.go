@@ -45,7 +45,6 @@ type whisperVerboseJSON struct {
 type whisperClient struct {
 	baseURL string
 	http    *http.Client
-	prompt  string
 }
 
 func newWhisperClient(baseURL string) *whisperClient {
@@ -79,11 +78,6 @@ func (c *whisperClient) transcribe(ctx context.Context, wavPath string, language
 	}
 	if strings.TrimSpace(language) != "" {
 		if err := writer.WriteField("language", strings.TrimSpace(language)); err != nil {
-			return nil, "", err
-		}
-	}
-	if c.prompt != "" {
-		if err := writer.WriteField("prompt", c.prompt); err != nil {
 			return nil, "", err
 		}
 	}

@@ -3,7 +3,6 @@ package app
 import (
 	"strings"
 	"testing"
-
 	"yingce/backend/internal/model"
 )
 
@@ -12,7 +11,6 @@ func TestShopClipIndependentWhisperOverridesVisionWithoutChangingReplication(t *
 	if err := s.repo.SaveSystemSetting(&model.SystemSetting{Key: videoReplicationSettingKey, ValueJSON: `{"asr":{"mode":"vision"}}`}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	t.Setenv(shopClipWhisperEnv, "http://127.0.0.1:9000")
 	t.Setenv(whisperLangEnv, "")
 	if tr, reason := s.shopClipTranscriberFor("clip-user"); tr == nil || reason != "" {

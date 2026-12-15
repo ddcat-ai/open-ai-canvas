@@ -1324,23 +1324,23 @@ paths:
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
-  /admin/shop-clips/whisper:
+  /admin/shop-clips/asr:
     get:
       tags: [admin]
-      summary: 查询剪辑专用 Whisper 配置及生效来源
+      summary: 查询剪辑语音识别设置及可选的系统渠道 ASR 模型
       responses:
-        "200": {description: data 含 baseUrl、language、source（admin/environment/none）和 hasEnvironment，服务器地址不回显}
+        "200": {description: data 含 channelModelId、language、source（admin/inherited/none/unavailable）和 models（id、label）}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
     put:
       tags: [admin]
-      summary: 保存剪辑专用 Whisper 地址与识别语言，不修改爆款复刻
+      summary: 选择系统渠道语音识别模型及语言，独立于爆款复刻
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/ShopClipWhisperInput"}
+            schema: {$ref: "#/components/schemas/ShopClipASRInput"}
       responses:
         "200": {description: 返回保存后的剪辑专用配置及来源}
         "400": {$ref: "#/components/responses/Error"}
@@ -1348,27 +1348,11 @@ paths:
         "403": {$ref: "#/components/responses/Error"}
     delete:
       tags: [admin]
-      summary: 移除后台剪辑语音识别配置，恢复服务器设置
+      summary: 移除剪辑的模型选择，恢复已有语音识别配置
       responses:
         "200": {description: 返回恢复后的配置及来源}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
-  /admin/shop-clips/whisper/test:
-    post:
-      tags: [admin]
-      summary: 查询 Whisper 模型就绪状态，不发送音频或保存草稿
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ShopClipWhisperInput"}
-      responses:
-        "200": {description: data.elapsedMs 为服务就绪检查耗时毫秒数}
-        "400": {$ref: "#/components/responses/Error"}
-        "401": {$ref: "#/components/responses/Error"}
-        "403": {$ref: "#/components/responses/Error"}
-        "422": {$ref: "#/components/responses/Error"}
-        "429": {$ref: "#/components/responses/Error"}
   /admin/ecommerce/services:
     get:
       tags: [admin]
@@ -6287,15 +6271,16 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
-    ShopClipWhisperInput:
+    ShopClipASRInput:
       type: object
       additionalProperties: false
-      required: [language]
+      required: [channelModelId, language]
       properties:
-        baseUrl:
+        channelModelId:
           type: string
-          maxLength: 2048
-          description: whisper.cpp 根地址，留空时使用已配置的服务器专用地址
+          minLength: 1
+          maxLength: 36
+          description: 可用的系统渠道语音识别模型 ID
         language:
           type: string
           enum: [auto, zh, en, ja, ko, fr, de, es, pt, ru, it, th, vi, id, ms, ar]

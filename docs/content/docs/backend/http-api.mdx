@@ -20,16 +20,17 @@ description: 信封、错误码与 OpenAPI
 | `PUT /api/ecommerce/clips/:id/plan` | 保存校对后的剪辑方案 |
 | `POST /api/ecommerce/clips/:id/render`、`retry`、`cancel` | 提交渲染、重试或取消同一项目 |
 
-### 剪辑专用语音识别
+### 剪辑语音识别模型
 
 仅管理员可访问以下接口。响应禁止缓存，保存和恢复操作写入管理员审计。源音频只在实际剪辑任务中发送给转写服务。
 
 | 方法及路径 | 用途 |
 | --- | --- |
-| `GET /api/admin/shop-clips/whisper` | 读取 `baseUrl`、`language`、`source` 和 `hasEnvironment`，不回显环境中的地址 |
-| `PUT /api/admin/shop-clips/whisper` | 保存地址及语言。地址留空使用已配置的服务器专用地址。语言取 `auto` 或支持的语言代码 |
-| `POST /api/admin/shop-clips/whisper/test` | 提交与保存相同的草稿，请求一次 `GET /health`，验证状态为 `ok`，返回 `elapsedMs`。每名管理员每分钟最多 6 次 |
-| `DELETE /api/admin/shop-clips/whisper` | 仅移除剪辑后台配置，恢复服务器专用服务或既有带时间戳的转写选择 |
+| `GET /api/admin/shop-clips/asr` | 读取 `channelModelId`、`language`、`source` 和可选模型 `models`（ID、标签），无渠道凭证 |
+| `PUT /api/admin/shop-clips/asr` | 保存系统渠道模型 `channelModelId` 与识别语言 `language`（`auto` 或语言代码）。服务端核对可用性和识别能力 |
+| `DELETE /api/admin/shop-clips/asr` | 仅移除剪辑的模型选择，沿用原有识别配置 |
+
+`source` 区分 `admin`（独立选择）、`inherited`（沿用既有设置）、`none`（未配置）与 `unavailable`（已选模型不可用）。
 
 ## 电商商品视频
 

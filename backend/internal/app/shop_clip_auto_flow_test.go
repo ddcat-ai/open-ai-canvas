@@ -69,7 +69,6 @@ func TestShopClipAutoFlowResumesDirectorAndRendersSelectedRange(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(whisperVerboseJSON{Language: "zh", Segments: []whisperSegment{{Start: 0.1, End: 1.9, Text: "这一处商品细节值得放大看清楚"}}})
 	}))
 	defer asr.Close()
-	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	t.Setenv(shopClipWhisperEnv, asr.URL)
 	t.Setenv(whisperLangEnv, "")
 	category := svc.ShopClipKnowledgeCategories()[0].ID

@@ -705,7 +705,7 @@ function ModelsSection({ state }: { state: SettingState }) {
                         <span>
                             <strong>语音识别（ASR）方式</strong>
                             <small>
-                                用于爆款复刻。<Link to="/admin/ecommerce/clip?view=whisper">配置剪辑专用 Whisper</Link>
+                                用于爆款复刻。<Link to="/admin/ecommerce/clip?view=asr">配置剪辑语音识别</Link>
                             </small>
                         </span>
                         <Select

@@ -369,6 +369,38 @@ func (s *Service) saveVideoReplicationFile(userID, path, name, kind string, widt
 // videoReplicationTranscriber 把 16k 单声道 wav 转成带时间戳的台词段。
 type videoReplicationTranscriber func(ctx context.Context, wavPath string) ([]timelineTranscriptionSegment, string, error)
 
+// 复刻与剪辑共享系统渠道的转写请求和用量记录，各自独立选择模型。
+func (s *Service) transcribeASRModel(ctx context.Context, provider providerConfig, wavPath, language string) (json.RawMessage, error) {
+	data, err := os.ReadFile(wavPath)
+	if err != nil {
+		return nil, err
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "audio.wav")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := part.Write(data); err != nil {
+		return nil, err
+	}
+	_ = writer.WriteField("model", provider.Model)
+	_ = writer.WriteField("response_format", "verbose_json")
+	_ = writer.WriteField("timestamp_granularities[]", "segment")
+	if language != "" {
+		_ = writer.WriteField("language", language)
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	var raw json.RawMessage
+	// 语音识别按音频秒数计量：16 kHz 单声道 16 位 wav，去掉 44 字节文件头后每秒 32000 字节。
+	meteredCtx, meter := s.meterVideoReplicationCall(ctx, "asr", "audio", &provider, int64(math.Ceil(float64(max(0, len(data)-44))/32000)))
+	err = postForm(meteredCtx, provider, "/audio/transcriptions", writer.FormDataContentType(), &body, &raw)
+	s.settleVideoReplicationMeter(meter)
+	return raw, err
+}
+
 // videoReplicationTranscriberFor 选择语音识别方式：后台指定的语音识别模型优先（OpenAI 兼容 /audio/transcriptions），
 // 其次服务器 whisper.cpp 服务；都没有时返回 nil，分析继续但不提取台词。
 func (s *Service) videoReplicationTranscriberFor(userID string) (videoReplicationTranscriber, string) {
@@ -381,41 +413,18 @@ func (s *Service) videoReplicationTranscriberFor(userID string) (videoReplicatio
 		if err != nil {
 			return nil, "后台语音识别模型不可用：" + err.Error()
 		}
-		language := setting.ASR.Language
 		return func(ctx context.Context, wavPath string) ([]timelineTranscriptionSegment, string, error) {
-			data, err := os.ReadFile(wavPath)
-			if err != nil {
-				return nil, "", err
-			}
-			var body bytes.Buffer
-			writer := multipart.NewWriter(&body)
-			part, err := writer.CreateFormFile("file", "audio.wav")
-			if err != nil {
-				return nil, "", err
-			}
-			if _, err := part.Write(data); err != nil {
-				return nil, "", err
-			}
-			_ = writer.WriteField("model", provider.Model)
-			_ = writer.WriteField("response_format", "verbose_json")
-			_ = writer.WriteField("timestamp_granularities[]", "segment")
-			if language != "" {
-				_ = writer.WriteField("language", language)
-			}
-			if err := writer.Close(); err != nil {
-				return nil, "", err
-			}
-			var raw json.RawMessage
-			// 语音识别按音频秒数计量：16 kHz 单声道 16 位 wav，去掉 44 字节文件头后每秒 32000 字节。
-			meteredCtx, meter := s.meterVideoReplicationCall(ctx, "asr", "audio", &provider, int64(math.Ceil(float64(max(0, len(data)-44))/32000)))
-			err = postForm(meteredCtx, provider, "/audio/transcriptions", writer.FormDataContentType(), &body, &raw)
-			s.settleVideoReplicationMeter(meter)
+			raw, err := s.transcribeASRModel(ctx, provider, wavPath, setting.ASR.Language)
 			if err != nil {
 				return nil, "", err
 			}
 			return decodeWhisperVerboseJSON(raw)
 		}, ""
 	}
+	return s.videoReplicationServerTranscriber()
+}
+
+func (s *Service) videoReplicationServerTranscriber() (videoReplicationTranscriber, string) {
 	baseURL := strings.TrimSpace(os.Getenv(whisperLangEnv))
 	if baseURL == "" {
 		return nil, "未配置语音识别：请在爆款复刻后台选择语音识别模型"

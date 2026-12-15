@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/product/empty-state";
 import { AdminPageFrame } from "./components/admin-shell";
 import { AdminSegmented, AdminSelect, AdminSwitch } from "./ui/controls";
 import ShopClipPricingPanel from "./shop-clip-pricing-panel";
-import ShopClipWhisperPanel from "./shop-clip-whisper-panel";
+import ShopClipASRPanel from "./shop-clip-asr-panel";
 import { getClipKnowledge, getClipKnowledgeCategories, updateClipKnowledge, type ClipKnowledgeCategory, type ClipKnowledgeCategoryPage, type ClipKnowledgeEntry, type ClipKnowledgeStatus } from "@/services/api/clip-knowledge";
 import "./shop-clip-knowledge-page.css";
 
@@ -26,15 +26,15 @@ const scopes: Record<string, string> = {
     source: "来源规则",
 };
 
-type View = "knowledge" | "categories" | "sources" | "pricing" | "whisper";
+type View = "knowledge" | "categories" | "sources" | "pricing" | "asr";
 
 export default function ShopClipKnowledgePage() {
     const { message } = App.useApp();
     const [data, setData] = useState<ClipKnowledgeStatus>();
     const [params, setParams] = useSearchParams();
     const tab = params.get("view");
-    const view: View = tab === "categories" || tab === "sources" || tab === "pricing" || tab === "whisper" ? tab : "knowledge";
-    const isWhisper = view === "whisper";
+    const view: View = tab === "categories" || tab === "sources" || tab === "pricing" || tab === "asr" ? tab : "knowledge";
+    const isASR = view === "asr";
     const [scope, setScope] = useState("all");
     const [query, setQuery] = useState("");
     const [loading, setLoading] = useState(false);
@@ -47,7 +47,7 @@ export default function ShopClipKnowledgePage() {
     const [saveError, setSaveError] = useState("");
 
     useEffect(() => {
-        if (isWhisper) return;
+        if (isASR) return;
         let active = true;
         setLoading(true);
         void getClipKnowledge()
@@ -65,7 +65,7 @@ export default function ShopClipKnowledgePage() {
         return () => {
             active = false;
         };
-    }, [refresh, isWhisper]);
+    }, [refresh, isASR]);
 
     const entries = useMemo(() => {
         const keyword = query.trim().toLowerCase();
@@ -103,10 +103,10 @@ export default function ShopClipKnowledgePage() {
     return (
         <AdminPageFrame
             title="智能剪辑设置"
-            description="管理剪辑知识库、计费和智能剪辑专用的语音识别服务。"
+            description="管理剪辑知识库、计费和语音识别模型。"
             scroll
             actions={
-                !isWhisper && (
+                !isASR && (
                     <Button icon={<RefreshCw size={14} />} loading={loading} disabled={!!pending} onClick={() => setRefresh((value) => value + 1)}>
                         刷新
                     </Button>
@@ -114,8 +114,8 @@ export default function ShopClipKnowledgePage() {
             }
         >
             <div className="clip-kb-page">
-                {!isWhisper && loadError ? <Alert type="error" showIcon message={loadError} /> : null}
-                {!isWhisper && (
+                {!isASR && loadError ? <Alert type="error" showIcon message={loadError} /> : null}
+                {!isASR && (
                     <div className="clip-kb-summary">
                         <div>
                             <strong>{data?.coverage.rootStrategies ?? "—"}</strong>
@@ -149,12 +149,12 @@ export default function ShopClipKnowledgePage() {
                             { value: "categories", label: "品类映射" },
                             { value: "sources", label: "开源来源" },
                             { value: "pricing", label: "剪辑计费" },
-                            { value: "whisper", label: "语音识别" },
+                            { value: "asr", label: "语音识别" },
                         ]}
                     />
-                    {!isWhisper && <span className="clip-kb-muted">{data?.version}</span>}
+                    {!isASR && <span className="clip-kb-muted">{data?.version}</span>}
                 </div>
-                {isWhisper ? <ShopClipWhisperPanel /> : null}
+                {isASR ? <ShopClipASRPanel /> : null}
                 {view === "pricing" ? <ShopClipPricingPanel refresh={refresh} /> : null}
                 {view === "knowledge" ? (
                     <>

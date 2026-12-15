@@ -7,9 +7,9 @@ description: 从产品功能快速定位主要代码入口
 
 ## 智能剪辑语音识别
 
-- 管理入口位于 `web/src/pages/admin/shop-clip-whisper-panel.tsx`，请求由 `web/src/services/api/clip-whisper.ts` 发送。
-- `backend/internal/handler/shop_clip_whisper.go` 和 `backend/internal/app/shop_clip_whisper.go` 负责管理接口、独立配置、权限与连接测试。
-- `shop_clip_asr.go` 为剪辑任务选择转写服务，`transcription_whisper.go` 处理 WAV 和时间戳。中文字体由 `backend/Dockerfile` 安装，运行时从 `shop_clip_render.go` 调用字体检查。
+- 管理入口位于 `web/src/pages/admin/shop-clip-asr-panel.tsx`，请求由 `web/src/services/api/clip-asr.ts` 发送。
+- `backend/internal/handler/shop_clip_asr.go` 和 `backend/internal/app/shop_clip_asr_setting.go` 负责管理接口、模型筛选、独立配置与权限。
+- `shop_clip_asr.go` 为剪辑任务选择模型并校验分段时间戳，`video_replication_media.go` 负责共用的系统渠道转写请求。中文字体由 `backend/Dockerfile` 安装，运行时从 `shop_clip_render.go` 调用字体检查。
 
 ## 电商服务密钥
 

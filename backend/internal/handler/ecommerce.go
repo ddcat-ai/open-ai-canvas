@@ -17,7 +17,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 	RegisterShopClipRoutes(r, svc)
 	RegisterShopClipKnowledgeRoutes(r, svc)
 	RegisterShopClipPricingRoutes(r, svc)
-	registerShopClipWhisper(r, svc)
+	registerShopClipASR(r, svc)
 	r.POST("/ecommerce/executions/batch", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
