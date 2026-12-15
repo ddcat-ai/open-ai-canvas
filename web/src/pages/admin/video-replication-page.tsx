@@ -45,7 +45,7 @@ export type VideoAgentSection = "overview" | "features" | "models" | "video-mode
 
 const SECTIONS: Record<VideoAgentSection, { title: string; description: string; editable: boolean }> = {
     overview: { title: "运行总览", description: "商品视频的真实运行数据：提交量、成片、失败原因与运行环境检查。", editable: false },
-    features: { title: "功能开放", description: "控制前台「商品视频」开放哪些替换类型，以及参考视频时长上限。关闭后前台隐藏该类型，后端也拒绝提交。", editable: true },
+    features: { title: "功能开放", description: "设置商品视频替换类型、参考视频限制，以及 AI 爆款解析和爆款策划的积分价格。", editable: true },
     models: { title: "分析与声音模型", description: "视频理解、分镜策划、语音识别与配音模型。前台不展示这些模型。", editable: true },
     "video-models": { title: "视频生成模型", description: "设置商品视频可选的模型、比例、清晰度和音频选项。", editable: true },
     knowledge: {
@@ -188,7 +188,7 @@ function useReplicationSetting(withCatalog: boolean) {
             setStatus(next);
             setSetting(settingForStatus(next));
             setDirty(false);
-            message.success("已保存，新提交的商品视频任务立即生效");
+            message.success("已保存，对新提交的任务生效");
         } catch (cause) {
             message.error(cause instanceof Error ? cause.message : String(cause));
         } finally {
@@ -566,6 +566,28 @@ function FeaturesSection({ state }: { state: SettingState }) {
                         <small>前台时长范围和常用选项随此参数同步，支持 4–3600 秒。</small>
                     </span>
                     <InputNumber min={4} max={3600} value={state.setting.maxViralSeconds || 60} onChange={(value) => state.patch({ maxViralSeconds: Number(value) || 60 })} addonAfter="秒" />
+                </label>
+            </Card>
+            <Card size="small" title="积分价格">
+                <label className="vr-admin-field is-inline">
+                    <span>
+                        <strong>AI 爆款解析价格</strong>
+                        <small>用于「爆款视频」的原片解析。每次预扣，失败自动退回。填 0 为免费。</small>
+                    </span>
+                    <Space.Compact>
+                        <InputNumber
+                            aria-label="AI 爆款解析价格（积分/次）"
+                            min={0}
+                            max={10000}
+                            step={0.5}
+                            disabled={!state.status}
+                            placeholder="请输入价格"
+                            status={state.status && state.setting.hotAnalysisCredits == null ? "error" : undefined}
+                            value={state.setting.hotAnalysisCredits ?? null}
+                            onChange={(value) => state.patch({ hotAnalysisCredits: value ?? undefined })}
+                        />
+                        <Space.Addon>积分/次</Space.Addon>
+                    </Space.Compact>
                 </label>
                 <label className="vr-admin-field is-inline">
                     <span>
@@ -1162,7 +1184,7 @@ function VideoAgentSectionPage({ section }: { section: VideoAgentSection }) {
                         <Button icon={<RefreshCw size={14} />} loading={state.loading} onClick={() => void state.load()}>
                             重新读取
                         </Button>
-                        <Button type="primary" loading={state.saving} disabled={!state.dirty} onClick={() => void state.save()}>
+                        <Button type="primary" loading={state.saving} disabled={!state.dirty || (section === "features" && state.setting.hotAnalysisCredits == null)} onClick={() => void state.save()}>
                             保存修改
                         </Button>
                     </Space>

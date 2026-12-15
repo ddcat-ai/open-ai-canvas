@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Modal } from "antd";
+import { ApiError } from "@/services/api/request";
 import { getVideoReplicationConfig } from "@/services/api/video-replication";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
@@ -64,8 +65,16 @@ export function HotStudio({ mode, close, v }: { mode: Mode | null; close: () => 
 }
 function StudioBody({ mode, v, close, lock }: { mode: Mode; v: HotVideo; close: () => void; lock: (b: boolean) => void }) {
     const remix = mode === "remix";
-    const pricing = useQuery({ queryKey: ["hot-remix-pricing"], queryFn: ({ signal }) => getVideoReplicationConfig(signal), enabled: remix, retry: false, gcTime: 0 });
-    const agent = pricing.data?.viralRecognizeCredits ?? 0;
+    const pricing = useQuery({
+        queryKey: ["hot-studio-pricing", mode],
+        queryFn: async ({ signal }) => {
+            if (remix) return (await getVideoReplicationConfig(signal)).viralRecognizeCredits ?? 0;
+            return (await hotApi.analysisPrice(signal)).hotAnalysisCredits;
+        },
+        retry: false,
+        gcTime: 0,
+    });
+    const price = pricing.isSuccess && !pricing.isFetching ? pricing.data : undefined;
     const nav = useNavigate();
     const [file, setFile] = useState<File>();
     const [preview, setPreview] = useState("");
@@ -95,18 +104,24 @@ function StudioBody({ mode, v, close, lock }: { mode: Mode; v: HotVideo; close: 
         setError("");
         setFile(f);
     }
-    const analysis = useMutation({ mutationFn: () => hotApi.analyze(v), retry: false });
+    const analysis = useMutation({
+        mutationFn: (credits: number) => hotApi.analyze(v, credits),
+        retry: false,
+        onError: async (error) => {
+            if (error instanceof ApiError && error.reason === "hot_analysis_price_changed") await pricing.refetch();
+        },
+    });
     const busy = !!stage || analysis.isPending;
     async function run() {
-        if (once.current) return;
+        if (once.current || price == null) return;
         if (!remix) {
             lock(true);
             once.current = true;
-            analysis.mutate(undefined, {
+            analysis.mutate(price, {
                 onSettled: () => {
                     once.current = false;
                     lock(false);
-                    window.dispatchEvent(new Event("wallet:updated"));
+                    if (price > 0) window.dispatchEvent(new Event("wallet:updated"));
                 },
             });
             return;
@@ -134,6 +149,18 @@ function StudioBody({ mode, v, close, lock }: { mode: Mode; v: HotVideo; close: 
         }
     }
     const report = analysis.data?.video ? analysis.data.analysis : null;
+    let notice = "正在读取费用…";
+    let action = remix ? "做同款" : "开始解析原片";
+    if (pricing.isError) {
+        notice = "费用读取失败，请重新打开弹窗。";
+    } else if (price != null) {
+        if (remix) {
+            notice = `Agent 分析 ${price} 积分，生成按复刻页当前模型和规格另计。点击确认有权使用素材并自动提交。`;
+        } else {
+            notice = "点击确认有权保存原片并交由视频模型解析。" + (price > 0 ? "解析失败退回积分。" : "");
+            action += price === 0 ? " · 免费" : ` · ${price} 积分`;
+        }
+    }
     return (
         <motion.div className="hs-shell" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
             <div className="hs-preview">
@@ -230,18 +257,10 @@ function StudioBody({ mode, v, close, lock }: { mode: Mode; v: HotVideo; close: 
                             {(error || analysis.error) && <p role="alert">{error || analysis.error?.message}</p>}
                         </div>
                         <footer>
-                            <small>
-                                {remix
-                                    ? pricing.isError
-                                        ? "费用读取失败，请重新打开弹窗。"
-                                        : !pricing.data
-                                          ? "正在读取费用…"
-                                          : `Agent 分析 ${agent} 积分，生成按复刻页当前模型和规格另计。点击确认有权使用素材并自动提交。`
-                                    : "点击确认有权保存原片并交由视频模型解析。解析失败退回积分。"}
-                            </small>
-                            <button disabled={busy || (remix && (!file || !pricing.data || pricing.isError))} onClick={run}>
+                            <small>{notice}</small>
+                            <button disabled={busy || price == null || (remix && !file)} onClick={run}>
                                 {busy ? <LoaderCircle size={16} className="hs-spin" /> : null}
-                                {stage || (analysis.isPending ? "正在解析视频" : remix ? "做同款" : "开始解析原片 · 0.5 积分")}
+                                {stage || (analysis.isPending ? "正在解析视频" : action)}
                                 {!busy && <ArrowRight size={16} />}
                             </button>
                         </footer>

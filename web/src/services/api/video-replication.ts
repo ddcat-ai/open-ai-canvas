@@ -584,6 +584,7 @@ export type VideoReplicationVideoModel = VideoReplicationModelRef & {
 
 export type VideoReplicationSetting = {
     maxViralSeconds?: number;
+    hotAnalysisCredits?: number;
     /** 爆款策划商品识别（每次）与脚本生成（每条）的积分价格，0 为免费。 */
     viralRecognizeCredits?: number;
     viralScriptCredits?: number;

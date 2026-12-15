@@ -170,7 +170,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "电商视频 Agent",
         items: [
             { path: "/admin/video-agent/overview", label: "运行总览", shortLabel: "总览", icon: <BarChart3 className="size-4" /> },
-            { path: "/admin/video-agent/features", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
+            { path: "/admin/video-agent/features", keywords: "爆款视频 AI 爆款解析 原片 积分 价格", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
             { path: "/admin/video-agent/models", label: "分析与声音模型", shortLabel: "模型", icon: <RadioTower className="size-4" /> },
             { path: "/admin/video-agent/video-models", label: "视频生成模型", shortLabel: "视频", icon: <Clapperboard className="size-4" /> },
             { path: "/admin/video-agent/knowledge", label: "模型知识库", shortLabel: "知识", icon: <Database className="size-4" /> },

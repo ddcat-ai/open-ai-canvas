@@ -72,7 +72,9 @@ export const hotApi = {
     trend: (v: HotVideo, signal: AbortSignal) => http.get<{ at: number; likes: number }[]>(endpoint + "/" + v.board + "/" + v.item_id + "/trend", { signal, timeout: 22000 }),
     play: (v: HotVideo) => apiBaseURL + endpoint + "/" + v.board + "/" + v.item_id + "/play",
     remix: (v: HotVideo) => http.post<EcommerceWorkRemix["materials"][number]>(endpoint + "/" + v.board + "/" + v.item_id + "/remix?authorized=1", {}, { timeout: 200000 }),
-    analyze: (v: HotVideo) => http.post<{ video: true; analysis: HotReport }>(endpoint + "/" + v.board + "/" + v.item_id + "/analyze", {}, { params: { video: 1, reportVersion: 2, submissionId: crypto.randomUUID() }, timeout: 300000 }),
+    analysisPrice: (signal: AbortSignal) => http.get<{ hotAnalysisCredits: number }>(endpoint + "/analysis-price", { signal }),
+    analyze: (v: HotVideo, confirmedCredits: number) =>
+        http.post<{ video: true; analysis: HotReport }>(endpoint + "/" + v.board + "/" + v.item_id + "/analyze", { confirmedCredits }, { params: { video: 1, reportVersion: 2, submissionId: crypto.randomUUID() }, timeout: 300000 }),
     status: () => http.get<BoardStatus>(admin),
     classify: (board: number) => http.post<{ checked: number; classified: number }>(admin + "/classify", {}, { params: { board }, timeout: 100000 }),
     save: (config: BoardConfig) => http.put<BoardStatus>(admin, config),

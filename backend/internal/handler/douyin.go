@@ -43,6 +43,14 @@ func registerDouyin(r *gin.RouterGroup, s *service.Service) {
 		}
 		return s.ListDouyin(number(c.Query("board")), number(c.DefaultQuery("page", "1")), c.Query("q"), c.Query("industry"), c.Query("view") == "snapshot")
 	})
+	route("GET", base+"/analysis-price", false, func(c *gin.Context, _ string) (any, error) {
+		c.Header("Cache-Control", "no-store")
+		price, err := s.DouyinAnalysisCredits()
+		if err != nil {
+			return nil, err
+		}
+		return gin.H{"hotAnalysisCredits": price}, nil
+	})
 	route("GET", base+"/:board/:id", false, func(c *gin.Context, _ string) (any, error) {
 		v, err := s.DouyinDetail(number(c.Param("board")), c.Param("id"))
 		if err != nil {
@@ -108,7 +116,13 @@ func registerDouyin(r *gin.RouterGroup, s *service.Service) {
 		if c.Query("reportVersion") != "2" {
 			return nil, service.NewAppError(409, "解析页面已更新，请刷新后再试。本次未扣积分。")
 		}
-		return s.AnalyzeDouyin(c.Request.Context(), uid, number(c.Param("board")), c.Param("id"), true, c.Query("submissionId"))
+		var input struct {
+			ConfirmedCredits *float64 `json:"confirmedCredits"`
+		}
+		if err := decodeWorkbenchJSON(c, &input); err != nil {
+			return nil, service.NewAppError(400, "解析费用参数无效")
+		}
+		return s.AnalyzeDouyin(c.Request.Context(), uid, number(c.Param("board")), c.Param("id"), true, c.Query("submissionId"), input.ConfirmedCredits)
 	})
 	const manage = "/admin/douyin"
 	route("POST", manage+"/classify", true, func(c *gin.Context, uid string) (any, error) {

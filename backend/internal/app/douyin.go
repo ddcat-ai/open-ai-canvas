@@ -286,10 +286,30 @@ func (s *Service) douyinPermit(uid string) (func(), error) {
 	d.active++
 	return func() { d.mu.Lock(); d.active--; d.mu.Unlock() }, nil
 }
-func (s *Service) AnalyzeDouyin(ctx context.Context, uid string, board int, id string, video bool, submission string) (any, error) {
+
+func (s *Service) DouyinAnalysisCredits() (float64, error) {
+	setting, err := s.videoReplicationSetting()
+	if err != nil {
+		return 0, err
+	}
+	return *setting.HotAnalysisCredits, nil
+}
+
+func (s *Service) AnalyzeDouyin(ctx context.Context, uid string, board int, id string, video bool, submission string, confirmedCredits *float64) (any, error) {
 	v, e := s.DouyinDetail(board, id)
 	if e != nil {
 		return nil, e
+	}
+	var amount int64
+	if video {
+		price, err := s.DouyinAnalysisCredits()
+		if err != nil {
+			return nil, err
+		}
+		if confirmedCredits == nil || *confirmedCredits != price {
+			return nil, &AppError{Status: 409, Code: 409, Reason: "hot_analysis_price_changed", Message: "解析价格已更新，请确认当前积分后再提交。本次未扣积分。"}
+		}
+		amount = viralFeeMicro(price)
 	}
 	done, e := s.douyinPermit(uid)
 	if e != nil {
@@ -297,7 +317,7 @@ func (s *Service) AnalyzeDouyin(ctx context.Context, uid string, board int, id s
 	}
 	defer done()
 	if video {
-		return s.billHotAnalysis(uid, submission, func() (any, error) {
+		return s.billHotAnalysis(uid, submission, amount, func() (any, error) {
 			saved, err := s.importHotVideo(ctx, uid, board, id)
 			if err != nil {
 				return nil, err
@@ -312,11 +332,14 @@ func (s *Service) AnalyzeDouyin(ctx context.Context, uid string, board int, id s
 	return s.analyzeDouyinTitle(ctx, uid, v)
 }
 
-func (s *Service) billHotAnalysis(uid, submission string, run func() (any, error)) (any, error) {
+func (s *Service) billHotAnalysis(uid, submission string, amount int64, run func() (any, error)) (any, error) {
 	if !videoReplicationKeyPattern.MatchString(submission) {
 		return nil, BadAuthRequest("请刷新页面后确认解析费用")
 	}
-	order, err := s.reserveAnalysisOrder(uid, sceneHotAnalysis, "hot-analysis:"+submission, "AI 爆款解析 · 原片", hotAnalysisPrice, 1)
+	if amount == 0 {
+		return run()
+	}
+	order, err := s.reserveAnalysisOrder(uid, sceneHotAnalysis, "hot-analysis:"+submission, "AI 爆款解析 · 原片", amount, 1)
 	if err != nil {
 		return nil, err
 	}

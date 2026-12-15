@@ -14,6 +14,7 @@ import (
 func TestDouyinAnalysis(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	t.Setenv("CANVAS_PUBLIC_BASE_URL", "https://studio.example.com")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(data), "不可信视频标题数组") {
@@ -25,7 +26,7 @@ func TestDouyinAnalysis(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": douyinReportFixture}}}})
 				return
 			}
-			if !strings.Contains(string(data), "video_url") || !strings.Contains(string(data), "https://v.douyinvod.com/video") {
+			if !strings.Contains(string(data), "video_url") || !strings.Contains(string(data), "https://studio.example.com/api/public/resources/dy-original/file") {
 				t.Error("missing video")
 			}
 			if strings.Contains(string(data), "测试标题") || !strings.Contains(string(data), "原片实测 147.000 秒") {
@@ -45,6 +46,7 @@ func TestDouyinAnalysis(t *testing.T) {
 	profile.Text.References.MaxVideos = 1
 	for _, v := range []any{
 		&model.DouyinVideo{ID: "1", Board: 1001, Title: "测试标题", VideoURL: "https://v.douyinvod.com/video"},
+		&model.Resource{ID: "dy-original", UserID: "user", Provider: "local", Kind: "video", Status: model.ResourceStatusReady, DurationMs: 147000, UploadKey: normalizedResourceUploadKey([]string{"douyin-remix:1"})},
 		&model.DouyinVideo{ID: "2", Board: 1002, Rank: 1, Industry: "未分类", Title: "新款羽绒服"},
 		&model.DouyinVideo{ID: "3", Board: 1002, Rank: 2, Industry: "未分类", Title: "你好"},
 		&model.ModelChannel{ID: "plan-channel", Scope: model.ChannelScopeSystem, Enabled: true, BaseURL: upstream.URL + "/v1", APIKey: "test"},
@@ -58,7 +60,7 @@ func TestDouyinAnalysis(t *testing.T) {
 	if _, err := s.videoReplicationTextConfig("user", false); err != nil {
 		t.Fatal(err)
 	}
-	result, e := s.AnalyzeDouyin(context.Background(), "user", 1001, "1", false, "")
+	result, e := s.AnalyzeDouyin(context.Background(), "user", 1001, "1", false, "", nil)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -66,11 +68,24 @@ func TestDouyinAnalysis(t *testing.T) {
 	if strings.Contains(string(data), "不应显示") || !strings.Contains(string(data), "选题") {
 		t.Fatal(string(data))
 	}
-	if _, e = s.AnalyzeDouyin(context.Background(), "user", 1001, "1", false, ""); e == nil {
+	if _, e = s.AnalyzeDouyin(context.Background(), "user", 1001, "1", false, "", nil); e == nil {
 		t.Fatal("rate")
 	}
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	setting, err := s.videoReplicationSetting()
+	if err != nil {
+		t.Fatal(err)
+	}
+	price := 1.25
+	setting.HotAnalysisCredits = &price
+	if _, err := s.UpdateVideoReplicationSetting(admin, setting); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.CreditAccount{}).Where("user_id=?", "user").Update("available_microcredits", 3*CreditScale).Error; err != nil {
+		t.Fatal(err)
+	}
 	s.douyin.last = nil
-	result, e = s.analyzeDouyinVideo(context.Background(), "user", "https://v.douyinvod.com/video", 147000)
+	result, e = s.AnalyzeDouyin(context.Background(), "user", 1001, "1", true, "custom-price", &price)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -78,16 +93,28 @@ func TestDouyinAnalysis(t *testing.T) {
 	if strings.Contains(string(data), "不应显示") || !strings.Contains(string(data), "水流冲过鱼块") || !strings.Contains(string(data), "保持蓝色托盘朝向") {
 		t.Fatal(string(data))
 	}
-	if err := db.Model(&model.CreditAccount{}).Where("user_id=?", "user").Update("available_microcredits", CreditScale).Error; err != nil {
-		t.Fatal(err)
+	if a, err := s.repo.CreditAccount("user"); err != nil || a.AvailableMicrocredits != 1750000 || a.ReservedMicrocredits != 0 {
+		t.Fatalf("unexpected charge: %+v %v", a, err)
 	}
-	if _, err := s.billHotAnalysis("user", "bad-timeline", func() (any, error) {
+	if _, err := s.billHotAnalysis("user", "bad-timeline", viralFeeMicro(price), func() (any, error) {
 		return s.analyzeDouyinVideo(context.Background(), "user", "https://v.douyinvod.com/short-source", 12000)
 	}); err == nil || !strings.Contains(err.Error(), "分镜不完整") {
 		t.Fatalf("expected out-of-bounds report to fail before settlement, got %v", err)
 	}
-	if a, err := s.repo.CreditAccount("user"); err != nil || a.AvailableMicrocredits != CreditScale || a.ReservedMicrocredits != 0 {
+	if a, err := s.repo.CreditAccount("user"); err != nil || a.AvailableMicrocredits != 1750000 || a.ReservedMicrocredits != 0 {
 		t.Fatalf("invalid report did not release reserved credits: %+v %v", a, err)
+	}
+	price = 0
+	if _, err := s.UpdateVideoReplicationSetting(admin, setting); err != nil {
+		t.Fatal(err)
+	}
+	s.douyin.last = nil
+	if _, err := s.AnalyzeDouyin(context.Background(), "user", 1001, "1", true, "free-analysis", &price); err != nil {
+		t.Fatal(err)
+	}
+	var orders int64
+	if err := db.Model(&model.BillingOrder{}).Where("scene = ?", sceneHotAnalysis).Count(&orders).Error; err != nil || orders != 2 {
+		t.Fatalf("free analysis created an order: %d %v", orders, err)
 	}
 	s.douyin.last = nil
 	if _, e = s.ClassifyDouyin(context.Background(), "user", 1002); e != nil {

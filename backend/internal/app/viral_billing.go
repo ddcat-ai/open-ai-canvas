@@ -18,7 +18,6 @@ const (
 	BillingSceneViralPlan   = "viral_plan"
 	sceneHotAnalysis        = "douyin_analysis"
 	sceneRemixAgent         = "replication_agent"
-	hotAnalysisPrice        = CreditScale / 2
 	viralFeeMaxCredits      = 10000
 	viralFeeRecoveryAfter   = videoReplicationAnalysisTimeout + 10*time.Minute
 	viralFeeIdempotencyBase = "viral-plan:"
@@ -26,6 +25,10 @@ const (
 
 func validViralFee(value float64) bool {
 	return !math.IsNaN(value) && value >= 0 && value <= viralFeeMaxCredits
+}
+
+func validHotAnalysisCredits(value float64) bool {
+	return validViralFee(value) && math.Round(value*float64(CreditScale))/float64(CreditScale) == value
 }
 
 func viralFeeMicro(credits float64) int64 {

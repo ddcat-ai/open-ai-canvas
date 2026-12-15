@@ -52,6 +52,8 @@ type VideoReplicationSetting struct {
 	// ViralRecognizeCredits / ViralScriptCredits 是爆款策划商品识别（每次）与脚本生成（每条）的积分价格，0 表示免费。
 	ViralRecognizeCredits float64 `json:"viralRecognizeCredits,omitempty"`
 	ViralScriptCredits    float64 `json:"viralScriptCredits,omitempty"`
+	// 旧设置未指定原片解析价格时沿用每次 0.5 积分，显式保存 0 才免费。
+	HotAnalysisCredits *float64 `json:"hotAnalysisCredits,omitempty"`
 	// DisabledKinds 是电商 Agent 商品视频里关闭的替换类型（replaceMode），前台隐藏、后端拒绝提交；
 	// "dance" 表示关闭跳舞复刻。
 	DisabledKinds []string `json:"disabledKinds,omitempty"`
@@ -158,15 +160,16 @@ type VideoReplicationAdminStatus struct {
 }
 
 func (s *Service) videoReplicationSetting() (VideoReplicationSetting, error) {
+	price := 0.5
+	setting := VideoReplicationSetting{VideoModels: []VideoReplicationVideoModel{}, HotAnalysisCredits: &price}
 	row, err := s.repo.SystemSetting(videoReplicationSettingKey)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return VideoReplicationSetting{VideoModels: []VideoReplicationVideoModel{}}, nil
+		return setting, nil
 	}
 	if err != nil {
 		return VideoReplicationSetting{}, err
 	}
-	var setting VideoReplicationSetting
-	if err := json.Unmarshal([]byte(row.ValueJSON), &setting); err != nil {
+	if err := json.Unmarshal([]byte(row.ValueJSON), &setting); err != nil || setting.HotAnalysisCredits == nil || !validHotAnalysisCredits(*setting.HotAnalysisCredits) {
 		return VideoReplicationSetting{}, errors.New("爆款复刻设置无效")
 	}
 	if setting.VideoModels == nil {
@@ -385,17 +388,24 @@ func (s *Service) UpdateVideoReplicationSetting(actor *model.User, input VideoRe
 		return nil, BadAuthRequest(fmt.Sprintf("爆款策划积分价格需为 0–%d", viralFeeMaxCredits))
 	}
 	next.ViralRecognizeCredits, next.ViralScriptCredits = input.ViralRecognizeCredits, input.ViralScriptCredits
+	if input.HotAnalysisCredits != nil && !validHotAnalysisCredits(*input.HotAnalysisCredits) {
+		return nil, BadAuthRequest(fmt.Sprintf("AI 爆款解析价格需为 0–%d 积分，最多保留 6 位小数", viralFeeMaxCredits))
+	}
 	if input.MaxVideoMB < 0 || input.MaxVideoMB > 1024 {
 		return nil, BadAuthRequest("参考视频大小上限需为 1–1024 MB")
 	}
-	if input.MaxVideoMB == 0 {
+	next.MaxVideoMB, next.HotAnalysisCredits = input.MaxVideoMB, input.HotAnalysisCredits
+	if input.MaxVideoMB == 0 || input.HotAnalysisCredits == nil {
 		current, err := s.videoReplicationSetting()
 		if err != nil {
 			return nil, err
 		}
-		next.MaxVideoMB = current.MaxVideoMB
-	} else {
-		next.MaxVideoMB = input.MaxVideoMB
+		if input.MaxVideoMB == 0 {
+			next.MaxVideoMB = current.MaxVideoMB
+		}
+		if input.HotAnalysisCredits == nil {
+			next.HotAnalysisCredits = current.HotAnalysisCredits
+		}
 	}
 	next.MaxReferenceSeconds = input.MaxReferenceSeconds
 	// 知识库：请求里没带（旧页面只保存其他设置）时保留已保存的开关与内容。
