@@ -152,7 +152,7 @@ func (s *Service) TestShopClipWhisper(ctx context.Context, actor *model.User, in
 	started := time.Now()
 	resp, err := outbound.CustomRelayHTTPClient(8 * time.Second).Do(req)
 	if err != nil {
-		return 0, NewAppError(http.StatusBadGateway, "无法连接剪辑 Whisper，请检查服务地址和网络")
+		return 0, NewAppError(http.StatusUnprocessableEntity, "无法连接剪辑 Whisper，请检查服务地址和网络")
 	}
 	defer resp.Body.Close()
 	var data struct {

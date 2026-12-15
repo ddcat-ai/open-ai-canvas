@@ -279,6 +279,10 @@
     }
 }
 @media (max-width: 600px) {
+    .clip-kb-tabs .ant-segmented-item-label {
+        padding-inline: 4px;
+        font-size: 12px;
+    }
     .clip-pricing-panel {
         padding: 18px;
     }

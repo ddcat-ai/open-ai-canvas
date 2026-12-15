@@ -52,6 +52,7 @@ func TestAdminShopClipWhisperHTTP(t *testing.T) {
 		request(user, method, path, valid, 403)
 	}
 	original := request(admin, "GET", "", "", 200)
+	request(admin, "POST", "/test", `{"baseUrl":"http://127.0.0.1:1","language":"zh"}`, 422)
 	for _, body := range []string{`{}`, `null`, `{"language":"xx"}`, `{"language":"zh","other":"1"}`, valid + valid, `{"baseUrl":"` + strings.Repeat("a", 8200) + `","language":"zh"}`} {
 		request(admin, "PUT", "", body, 400)
 	}
