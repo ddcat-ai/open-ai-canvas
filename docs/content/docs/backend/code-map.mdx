@@ -5,6 +5,12 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 电商服务密钥
+
+- 页面与 API 分别位于 `web/src/pages/admin/ecommerce-services-page.tsx` 和 `web/src/services/api/ecommerce-services.ts`。
+- `backend/internal/handler/ecommerce_services.go` 注册管理路由。`backend/internal/app/ecommerce_services.go` 负责权限、加密设置、来源选择、审计与单次连通性测试。
+- 榜单和趋势读取使用 `douyin_sandbase.go`、`douyin_trend.go`。商品详情与剧本创作使用 `ecommerce_volc_search.go`，近期平台资料检索使用 `viral_trends.go`。
+
 ## 电商商品视频
 
 - 前台入口：`web/src/pages/ecommerce/index.tsx` → `video/ecommerce-video-studio.tsx`，流程状态在 `video/use-ecommerce-video.ts`，请求在 `services/api/video-replication.ts`。

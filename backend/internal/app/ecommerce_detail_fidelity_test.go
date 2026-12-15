@@ -374,7 +374,8 @@ func TestEcommerceDetailWebSearchPlatformsAndPromptBoundaries(t *testing.T) {
 	}
 
 	t.Setenv("VOLC_WEB_SEARCH_API_KEY", "")
-	res := searchEcommerceDetailBenchmarks(context.Background(), draft)
+	s, _ := mockEcommerceAgentService(t)
+	res := s.searchEcommerceDetailBenchmarks(context.Background(), draft)
 	if res == nil || res.Status != "unavailable" {
 		t.Fatalf("expected graceful unavailable status, got: %+v", res)
 	}
@@ -426,11 +427,11 @@ func TestWorkbenchValidationAcceptsBuyerShareCollageComponent(t *testing.T) {
 	}
 	raw, _ := json.Marshal(plan)
 	metadata := map[string]any{
-		"ecommerceAgentAdapter":                "workbench-v1",
-		"ecommerceAutoPackage":                 true,
-		"ecommerceDraft":                       draft,
-		"ecommerceFreeDetailCopySlots":         true,
-		"ecommerceFreeDetailQualityVersion":    2,
+		"ecommerceAgentAdapter":                   "workbench-v1",
+		"ecommerceAutoPackage":                    true,
+		"ecommerceDraft":                          draft,
+		"ecommerceFreeDetailCopySlots":            true,
+		"ecommerceFreeDetailQualityVersion":       2,
 		"ecommerceFreeDetailMerchandisingVersion": 1,
 	}
 	if err := svc.validateEcommerceWorkbenchResult("user", canvasGenerationInput{Metadata: metadata}, map[string]any{"text": string(raw)}); err != nil {

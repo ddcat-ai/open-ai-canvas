@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -17,8 +16,6 @@ import (
 )
 
 const sandEndpoint = "https://api.sandbase.ai/v1/api/douyin/billboard/hot-total-video-list"
-
-func sandKey() string { return strings.TrimSpace(os.Getenv("SANDBASE_API_KEY")) }
 
 var sandHTTP = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -65,7 +62,7 @@ func dySource(board, page int) (subtype int, keyword string, depth int) {
 	}
 	return board, "", page
 }
-func fetchDouyin(ctx context.Context, board, page int) ([]model.DouyinVideo, bool, error) {
+func fetchDouyin(ctx context.Context, board, page int, key string) ([]model.DouyinVideo, bool, error) {
 	subtype, keyword, depth := dySource(board, page)
 	body, _ := json.Marshal(map[string]any{"page": depth, "page_size": 50, "sub_type": subtype, "tags": []string{}, "keyword": keyword})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sandEndpoint, bytes.NewReader(body))
@@ -73,7 +70,7 @@ func fetchDouyin(ctx context.Context, board, page int) ([]model.DouyinVideo, boo
 		return nil, false, errors.New("请求配置异常")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+sandKey())
+	req.Header.Set("Authorization", "Bearer "+key)
 	res, err := sandHTTP.Do(req)
 	if err != nil {
 		return nil, false, errors.New("连接 SandBase 失败或超时")

@@ -234,7 +234,7 @@ func (s *Service) writeViralStudioStory(ctx context.Context, userID, projectID s
 		progress("正在联网分析"+benchmarkPlatform+"近期爆款黄金三秒与分镜趋势", 32)
 	}
 	private := context.WithValue(ctx, ecommerceOutputDeltaKey{}, struct{}{})
-	research := searchViralStudioTrendsWithStyle(ctx, options, insight.Category, platform, s.viralStudioSearchStyleHint(p), studioAudience(insight.Audience))
+	research := s.searchViralStudioTrendsWithStyle(ctx, options, insight.Category, platform, s.viralStudioSearchStyleHint(p), studioAudience(insight.Audience))
 	s.studioResearch(private, userID, projectID, insight, platform, research)
 	if err := ctx.Err(); err != nil {
 		return nil, err

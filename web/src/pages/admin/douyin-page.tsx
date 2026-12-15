@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { Alert, Button, Select, Switch, Table, Tag, Spin, App } from "antd";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { boards, hotApi, type BoardStatus } from "@/services/api/douyin";
@@ -36,7 +37,9 @@ function Controls({ status }: { status: BoardStatus }) {
     return (
         <div className="grid gap-5 p-4">
             <div className="flex flex-wrap items-center gap-3">
-                <Tag color={status.configured ? "green" : "orange"}>{status.configured ? "服务端密钥已配置" : "未配置 SANDBASE_API_KEY"}</Tag>最近尝试 {stats.Recent[0] ? new Date(stats.Recent[0].CreatedAt).toLocaleString() : "暂无"}
+                <Tag color={status.configured ? "green" : "orange"}>{status.keyUnreadable ? "SandBase 密钥无法解密" : status.configured ? "SandBase 密钥已配置" : "未配置 SandBase 密钥"}</Tag>
+                <Link to="/admin/ecommerce/services">{status.configured ? "管理密钥" : "配置密钥"}</Link>
+                最近尝试 {stats.Recent[0] ? new Date(stats.Recent[0].CreatedAt).toLocaleString() : "暂无"}
             </div>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 {Object.entries({ "API 调用": stats.Calls, 成功页数: stats.Succeeded, 失败页数: stats.Failed, 累计写入: stats.Videos, 预计美元成本: "$" + status.estimatedUSD.toFixed(3) }).map(([name, val]) => (
@@ -49,7 +52,7 @@ function Controls({ status }: { status: BoardStatus }) {
             <div className="flex flex-wrap items-center gap-3">
                 <Select aria-label="采集榜单" value={board} onChange={setBoard} options={Object.entries(boards).map(([id, name]) => ({ label: name + "榜", value: Number(id) }))} />
                 <Select aria-label="每次最大页数" value={pages} onChange={setPages} options={[1, 2, 3].map((value) => ({ value, label: "最多 " + value + " 页" }))} />
-                <Switch checked={auto} onChange={setAuto} aria-label="自动同步" />
+                <Switch checked={auto} disabled={action.isPending || (!auto && !status.configured)} onChange={setAuto} aria-label="自动同步" />
                 自动同步
                 <Select
                     aria-label="同步频率"

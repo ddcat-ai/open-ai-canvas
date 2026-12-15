@@ -1324,6 +1324,74 @@ paths:
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
+  /admin/ecommerce/services:
+    get:
+      tags: [admin]
+      summary: 查看 SandBase、火山搜索与 Brave 的密钥来源，不返回密钥
+      responses:
+        "200": {description: data 数组各项含 provider、source（admin/environment/none）、hasEnvironment、unreadable}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/ecommerce/services/{provider}:
+    parameters:
+      - {in: path, name: provider, required: true, schema: {type: string, enum: [sandbase, volc, brave]}}
+    put:
+      tags: [admin]
+      summary: 加密保存此项后台密钥，优先于服务器环境
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [apiKey]
+              properties:
+                apiKey: {type: string, writeOnly: true, minLength: 1, maxLength: 2048}
+      responses:
+        "200": {description: 已保存，不发起外部请求}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [admin]
+      summary: 移除后台密钥，保留服务器环境值
+      responses:
+        "200": {description: 已移除后台配置}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {description: 关闭自动采集后才能移除唯一的 SandBase 密钥}
+  /admin/ecommerce/services/{provider}/test:
+    post:
+      tags: [admin]
+      summary: 测试当前或新输入的密钥，调用一次第三方服务，可能消耗额度
+      parameters:
+        - {in: path, name: provider, required: true, schema: {type: string, enum: [sandbase, volc, brave]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [useCurrent]
+                  additionalProperties: false
+                  properties:
+                    useCurrent: {type: boolean, enum: [true]}
+                - type: object
+                  required: [apiKey]
+                  additionalProperties: false
+                  properties:
+                    apiKey: {type: string, writeOnly: true, minLength: 1, maxLength: 2048}
+      responses:
+        "200": {description: data 含 source（draft/admin/environment）与 elapsedMs，不保存草稿或采集结果}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {description: 当前密钥无法解密}
+        "422": {description: 服务连通性或响应校验失败}
+        "429": {$ref: "#/components/responses/Error"}
   /admin/ecommerce/categories:
     get:
       tags: [admin]

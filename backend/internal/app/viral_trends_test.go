@@ -27,7 +27,7 @@ func TestViralTrendsRequireRealRecentPlatformEvidence(t *testing.T) {
 		body := `{"web":{"results":[{"title":"近期视觉创意","url":"https://www.douyin.com/video/123","description":"尺度反差","page_age":"` + date + `"},{"title":"旧案例","url":"https://www.douyin.com/video/456","page_age":"2020-01-01"},{"title":"其他平台","url":"https://www.youtube.com/watch?v=1","page_age":"` + date + `"},{"title":"假域名","url":"https://douyin.com.evil.example/video/1","page_age":"` + date + `"}]}}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
-	s := &Service{}
+	s, _ := mockEcommerceAgentService(t)
 	got, err := s.viralTrendContext(context.Background(), ViralInsight{Name: "杯子"}, &ViralPlanOptions{}, "抖音")
 	if err != nil || !strings.Contains(got, "近期视觉创意") || !strings.Contains(got, "未核验热度") || strings.Contains(got, "旧案例") || strings.Contains(got, "其他平台") || strings.Contains(got, "假域名") {
 		t.Fatalf("unverified source leaked: %s %v", got, err)
@@ -36,7 +36,7 @@ func TestViralTrendsRequireRealRecentPlatformEvidence(t *testing.T) {
 
 func TestViralTrendsMissingCredentialsNeverInventHotVideos(t *testing.T) {
 	t.Setenv("BRAVE_SEARCH_API_KEY", "")
-	s := &Service{}
+	s, _ := mockEcommerceAgentService(t)
 	got, err := s.viralTrendContext(context.Background(), ViralInsight{}, &ViralPlanOptions{}, "抖音")
 	if err != nil || !strings.Contains(got, "本次未联网") || !strings.Contains(got, "不能虚构") {
 		t.Fatal("missing search credentials must disclose unavailable research without blocking original creation")
@@ -44,6 +44,7 @@ func TestViralTrendsMissingCredentialsNeverInventHotVideos(t *testing.T) {
 }
 
 func TestViralStudioWebResearchExplicitOptInAndVerifiedSources(t *testing.T) {
+	s, _ := mockEcommerceAgentService(t)
 	t.Setenv("BRAVE_SEARCH_API_KEY", "old-provider")
 	t.Setenv("VOLC_WEB_SEARCH_API_KEY", "test-only")
 	t.Setenv("VOLC_WEB_SEARCH_URL", "")
@@ -69,11 +70,11 @@ func TestViralStudioWebResearchExplicitOptInAndVerifiedSources(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
 	options := &ViralPlanOptions{Mode: "studio", Format: "drama-commerce", Supplement: "私有稿件"}
-	if got := searchViralStudioTrends(context.Background(), options, "饮品", "抖音"); got != nil || calls.Load() != 0 {
+	if got := s.searchViralStudioTrendsWithStyle(context.Background(), options, "饮品", "抖音", ""); got != nil || calls.Load() != 0 {
 		t.Fatalf("disabled search ran: %+v", got)
 	}
 	options.WebSearch = true
-	got := searchViralStudioTrends(context.Background(), options, "饮品", "抖音")
+	got := s.searchViralStudioTrendsWithStyle(context.Background(), options, "饮品", "抖音", "")
 	if got == nil || got.Status != "found" || len(got.Sources) != 1 || got.Sources[0].Summary != "先拍可见的使用动作" || calls.Load() != 3 {
 		t.Fatalf("wrong research result after %d calls: %+v", calls.Load(), got)
 	}
@@ -84,12 +85,12 @@ func TestViralStudioWebResearchExplicitOptInAndVerifiedSources(t *testing.T) {
 		}
 	}
 	// Compound category + catalog style hint + default Douyin platform when unspecified.
-	gotStyled := searchViralStudioTrendsWithStyle(context.Background(), &ViralPlanOptions{Mode: "studio", WebSearch: true, Supplement: "私有稿件"}, "影音数码-头戴式耳机", "", "邵氏武侠片")
+	gotStyled := s.searchViralStudioTrendsWithStyle(context.Background(), &ViralPlanOptions{Mode: "studio", WebSearch: true, Supplement: "私有稿件"}, "影音数码-头戴式耳机", "", "邵氏武侠片")
 	if gotStyled == nil || gotStyled.Status != "found" || !strings.Contains(strings.Join(gotStyled.Queries, " | "), "抖音 头戴式耳机 爆款 短视频 黄金三秒") || !strings.Contains(strings.Join(gotStyled.Queries, " | "), "抖音 邵氏武侠片 抽象 短剧 反转 黄金三秒 分镜 开头") {
 		t.Fatalf("styled trend search failed: %+v", gotStyled)
 	}
 	t.Setenv("VOLC_WEB_SEARCH_API_KEY", "")
-	if got := searchViralStudioTrends(context.Background(), options, "饮品", "抖音"); got.Status != "unavailable" || calls.Load() != 6 {
+	if got := s.searchViralStudioTrendsWithStyle(context.Background(), options, "饮品", "抖音", ""); got.Status != "unavailable" || calls.Load() != 6 {
 		t.Fatalf("unconfigured search ran: %+v", got)
 	}
 }
@@ -120,14 +121,14 @@ func TestStudioParallelSearchReusesOnlyGeneralQueries(t *testing.T) {
 	clearWarm := func() {
 		studioGeneralCache.Lock()
 		defer studioGeneralCache.Unlock()
-		delete(studioGeneralCache.entries, a)
-		delete(studioGeneralCache.entries, b)
+		delete(studioGeneralCache.entries, volcSearchCacheKey("local-test", a))
+		delete(studioGeneralCache.entries, volcSearchCacheKey("local-test", b))
 	}
 	clearWarm()
 	defer clearWarm()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	s := &Service{}
+	s, _ := mockEcommerceAgentService(t)
 	s.warmStudioTrends(ctx, p)
 	if calls.Load() != 0 {
 		t.Fatal("offline")
@@ -142,7 +143,7 @@ func TestStudioParallelSearchReusesOnlyGeneralQueries(t *testing.T) {
 		}
 	}
 	for _, cat := range []string{"耳机", "篮球"} {
-		searchViralStudioTrendsWithStyle(ctx, p.Viral, cat, "快手", "", "学生")
+		s.searchViralStudioTrendsWithStyle(ctx, p.Viral, cat, "快手", "", "学生")
 	}
 	if calls.Load() != 8 {
 		t.Fatal("expected 2 shared and 6 specific calls", calls.Load())

@@ -1566,7 +1566,7 @@ func (s *Service) planViralScripts(ctx context.Context, userID string, project *
 		if options.Format == viraldirector.DramaCommerceFormat && options.DramaStyle != "" && options.DramaStyle != "reference" && options.DramaStyle != "custom" {
 			_, styleHint = viralDramaStyleLabel(options.DramaStyle)
 		}
-		webResearch = searchViralStudioTrendsWithStyle(ctx, options, insight.Category, targetPlatform, styleHint)
+		webResearch = s.searchViralStudioTrendsWithStyle(ctx, options, insight.Category, targetPlatform, styleHint)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

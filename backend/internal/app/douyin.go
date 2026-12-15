@@ -38,7 +38,11 @@ func (s *Service) DouyinStatus() (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	return map[string]any{"config": cfg, "configured": sandKey() != "", "stats": stats, "estimatedUSD": float64(stats.Calls) / 1000}, nil
+	key, status, err := s.ecommerceServiceKey(sandbaseService)
+	if err != nil && !status.Unreadable {
+		return nil, err
+	}
+	return map[string]any{"config": cfg, "configured": key != "", "keyUnreadable": status.Unreadable, "stats": stats, "estimatedUSD": float64(stats.Calls) / 1000}, nil
 }
 func (s *Service) ConfigureDouyin(board, pages int, auto bool, hours int) (any, error) {
 	if hours == 0 {
@@ -50,8 +54,14 @@ func (s *Service) ConfigureDouyin(board, pages int, auto bool, hours int) (any, 
 	if !validDouyin(board) || pages < 1 || pages > 3 {
 		return nil, BadAuthRequest("请选择榜单，每次可采集 1 至 3 页")
 	}
-	if auto && sandKey() == "" {
-		return nil, BadAuthRequest("请先配置 SANDBASE_API_KEY")
+	if auto {
+		key, _, err := s.ecommerceServiceKey(sandbaseService)
+		if err != nil {
+			return nil, err
+		}
+		if key == "" {
+			return nil, BadAuthRequest("请先在电商服务中配置 SandBase 密钥")
+		}
 	}
 	if err := s.repo.SaveDouyinConfig(board, pages, auto, hours); err != nil {
 		return nil, err
@@ -59,9 +69,6 @@ func (s *Service) ConfigureDouyin(board, pages int, auto bool, hours int) (any, 
 	return s.DouyinStatus()
 }
 func (s *Service) RunDouyinSchedule(ctx context.Context) {
-	if sandKey() == "" {
-		return
-	}
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -84,8 +91,12 @@ func (s *Service) SyncDouyin(ctx context.Context, auto bool) (any, error) {
 	if !validDouyin(cfg.Board) || cfg.MaxPages < 1 || cfg.MaxPages > 3 {
 		return nil, BadAuthRequest("榜单配置异常")
 	}
-	if sandKey() == "" {
-		return nil, douyinError(503, "请配置 SANDBASE_API_KEY")
+	key, _, err := s.ecommerceServiceKey(sandbaseService)
+	if err != nil {
+		return nil, err
+	}
+	if key == "" {
+		return nil, douyinError(503, "请先在电商服务中配置 SandBase 密钥")
 	}
 	token := newID()
 	claimed, err := s.repo.ClaimDouyin(cfg, token, auto)
@@ -107,7 +118,7 @@ func (s *Service) SyncDouyin(ctx context.Context, auto bool) (any, error) {
 		if err = s.repo.DouyinStart(&c); err != nil {
 			return nil, err
 		}
-		items, more, e := fetchDouyin(ctx, cfg.Board, page)
+		items, more, e := fetchDouyin(ctx, cfg.Board, page, key)
 		n := len(rows)
 		for _, v := range items {
 			if !seen[v.ID] {

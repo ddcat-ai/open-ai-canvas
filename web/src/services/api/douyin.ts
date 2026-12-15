@@ -62,7 +62,7 @@ export type HotVideo = {
 };
 type Call = { ID: string; Board: number; Page: number; CreatedAt: string; Status: string; Count: number; Problem: string; Automatic: boolean };
 export type BoardConfig = { Board: number; MaxPages: number; Auto: boolean; IntervalHours: number };
-export type BoardStatus = { configured: boolean; config: BoardConfig & { NextAt: number }; estimatedUSD: number; stats: { Calls: number; Failed: number; Succeeded: number; Videos: number; Recent: Call[]; Errors: Call[] } };
+export type BoardStatus = { configured: boolean; keyUnreadable: boolean; config: BoardConfig & { NextAt: number }; estimatedUSD: number; stats: { Calls: number; Failed: number; Succeeded: number; Videos: number; Recent: Call[]; Errors: Call[] } };
 const endpoint = "/shop/douyin",
     admin = "/admin/douyin";
 export const hotApi = {

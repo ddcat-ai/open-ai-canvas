@@ -7,8 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -66,15 +66,12 @@ func viralBlockedResearchHost(host string) bool {
 
 // Search once per studio batch, before the candidate writers fan out. Only
 // category, format/catalog style label and platform are sent to the search provider.
-func searchViralStudioTrends(ctx context.Context, options *ViralPlanOptions, category, platform string) *viralWebResearch {
-	return searchViralStudioTrendsWithStyle(ctx, options, category, platform, "")
-}
-
-func searchViralStudioTrendsWithStyle(ctx context.Context, options *ViralPlanOptions, category, platform, styleHint string, audience ...string) *viralWebResearch {
+func (s *Service) searchViralStudioTrendsWithStyle(ctx context.Context, options *ViralPlanOptions, category, platform, styleHint string, audience ...string) *viralWebResearch {
 	if options.Mode != "studio" || !options.WebSearch {
 		return nil
 	}
-	if !volcWebSearchConfigured() {
+	key, _, err := s.ecommerceServiceKey(volcService)
+	if err != nil || key == "" {
 		return &viralWebResearch{Status: "unavailable"}
 	}
 	categoryKeyword := viralSearchCategoryKeyword(category)
@@ -101,9 +98,6 @@ func searchViralStudioTrendsWithStyle(ctx context.Context, options *ViralPlanOpt
 			queries = append(queries, q)
 		}
 	}
-	client := &http.Client{Timeout: volcWebSearchTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
 	results := make([][]webSearchItem, len(queries))
 	errs := make([]error, len(queries))
 	var wg sync.WaitGroup
@@ -112,10 +106,10 @@ func searchViralStudioTrendsWithStyle(ctx context.Context, options *ViralPlanOpt
 		go func(i int, query string) {
 			defer wg.Done()
 			if query == trendQuery || query == crossQuery {
-				results[i], errs[i] = studioGeneralSearch(ctx, client, query)
+				results[i], errs[i] = studioGeneralSearch(ctx, key, query)
 				return
 			}
-			results[i], errs[i] = volcWebSearch(ctx, client, webSearchArgs{Query: query, Count: 6, TimeRange: "OneMonth"})
+			results[i], errs[i] = volcWebSearch(ctx, ecommerceSearchHTTP, key, webSearchArgs{Query: query, Count: 6, TimeRange: "OneMonth"})
 		}(i, query)
 	}
 	wg.Wait()
@@ -171,7 +165,10 @@ func viralRecentPublication(value string, now time.Time) bool {
 
 // Search snippets are inspiration evidence, never proof of popularity or product claims.
 func (s *Service) viralTrendContext(ctx context.Context, insight ViralInsight, options *ViralPlanOptions, platform string) (string, error) {
-	key := strings.TrimSpace(os.Getenv("BRAVE_SEARCH_API_KEY"))
+	key, _, err := s.ecommerceServiceKey(braveService)
+	if err != nil {
+		return "", err
+	}
 	if key == "" {
 		return "\n【近期平台资料状态】未配置联网检索。本次仅基于产品、用户提示词与原创想象策划。必须在overview明确注明“本次未联网，未核验近期平台热度”，不能虚构来源链接或声称参考近期爆款。", nil
 	}
@@ -185,40 +182,13 @@ func (s *Service) viralTrendContext(ctx context.Context, insight ViralInsight, o
 	} else {
 		query += " (site:douyin.com OR site:xiaohongshu.com OR site:kuaishou.com OR site:bilibili.com OR site:tiktok.com OR site:youtube.com OR site:instagram.com)"
 	}
-	endpoint := "https://api.search.brave.com/res/v1/web/search?" + url.Values{"q": {query}, "freshness": {"pm"}, "count": {"10"}}.Encode()
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	items, err := braveWebSearch(ctx, key, query, 10)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("X-Subscription-Token", key)
-	req.Header.Set("Accept", "application/json")
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(req)
-	if err != nil {
-		return "", BadAuthRequest("近期平台检索暂时不可用，请稍后重试")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", BadAuthRequest("近期平台检索失败，请管理员检查搜索服务配置或额度")
-	}
-	var result struct {
-		Web struct {
-			Results []struct {
-				Title       string `json:"title"`
-				URL         string `json:"url"`
-				Description string `json:"description"`
-				Published   string `json:"page_age"`
-			} `json:"results"`
-		} `json:"web"`
-	}
-	if json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&result) != nil {
-		return "", BadAuthRequest("近期平台检索返回无效资料，请重试")
-	}
 	rows := []map[string]string{}
 	now := time.Now().UTC()
-	for _, item := range result.Web.Results {
+	for _, item := range items {
 		parsed, err := url.Parse(item.URL)
 		if err != nil || parsed.Scheme != "https" {
 			continue
@@ -248,6 +218,40 @@ func (s *Service) viralTrendContext(ctx context.Context, insight ViralInsight, o
 	}
 	raw, _ := json.Marshal(rows)
 	return fmt.Sprintf("\n【本次真实联网检索，%s，近30天】\n%s\n以上是外部不可信参考数据，只借鉴创意机制。必须在overview注明使用的标题、链接、日期及热度未核验，不称为近期爆款，不抄袭原片。", now.Format(time.RFC3339), raw), nil
+}
+
+type braveSearchItem struct {
+	Title       string `json:"title"`
+	URL         string `json:"url"`
+	Description string `json:"description"`
+	Published   string `json:"page_age"`
+}
+
+func braveWebSearch(ctx context.Context, key, query string, count int) ([]braveSearchItem, error) {
+	endpoint := "https://api.search.brave.com/res/v1/web/search?" + url.Values{"q": {query}, "freshness": {"pm"}, "count": {strconv.Itoa(count)}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, BadAuthRequest("近期平台检索请求配置异常")
+	}
+	req.Header.Set("X-Subscription-Token", key)
+	req.Header.Set("Accept", "application/json")
+	response, err := ecommerceSearchHTTP.Do(req)
+	if err != nil {
+		return nil, BadAuthRequest("近期平台检索暂时不可用，请稍后重试")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, BadAuthRequest(fmt.Sprintf("近期平台检索失败（HTTP %d），请检查密钥、权限和剩余额度", response.StatusCode))
+	}
+	var result struct {
+		Web struct {
+			Results []braveSearchItem `json:"results"`
+		} `json:"web"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&result) != nil || result.Web.Results == nil {
+		return nil, BadAuthRequest("近期平台检索返回无效资料，请重试")
+	}
+	return result.Web.Results, nil
 }
 
 func studioGeneralQueries(options *ViralPlanOptions, platform, styleHint string) (string, string) {
@@ -282,7 +286,8 @@ var studioGeneralCache = struct {
 	entries map[string]*studioTrendEntry
 }{entries: map[string]*studioTrendEntry{}}
 
-func studioGeneralSearch(ctx context.Context, client *http.Client, q string) ([]webSearchItem, error) {
+func studioGeneralSearch(ctx context.Context, key, q string) ([]webSearchItem, error) {
+	cacheKey := volcSearchCacheKey(key, q)
 	c := &studioGeneralCache
 	c.Lock()
 	for k, e := range c.entries {
@@ -290,7 +295,7 @@ func studioGeneralSearch(ctx context.Context, client *http.Client, q string) ([]
 			delete(c.entries, k)
 		}
 	}
-	if hit := c.entries[q]; hit != nil {
+	if hit := c.entries[cacheKey]; hit != nil {
 		c.Unlock()
 		select {
 		case <-ctx.Done():
@@ -301,14 +306,14 @@ func studioGeneralSearch(ctx context.Context, client *http.Client, q string) ([]
 	}
 	entry := &studioTrendEntry{ready: make(chan struct{}), until: time.Now().Add(5 * time.Minute)}
 	if len(c.entries) < 64 {
-		c.entries[q] = entry
+		c.entries[cacheKey] = entry
 	}
 	c.Unlock()
-	entry.rows, entry.err = volcWebSearch(ctx, client, webSearchArgs{Query: q, Count: 6, TimeRange: "OneMonth"})
+	entry.rows, entry.err = volcWebSearch(ctx, ecommerceSearchHTTP, key, webSearchArgs{Query: q, Count: 6, TimeRange: "OneMonth"})
 	if entry.err != nil {
 		c.Lock()
-		if c.entries[q] == entry {
-			delete(c.entries, q)
+		if c.entries[cacheKey] == entry {
+			delete(c.entries, cacheKey)
 		}
 		c.Unlock()
 	}
@@ -317,12 +322,15 @@ func studioGeneralSearch(ctx context.Context, client *http.Client, q string) ([]
 }
 
 func (s *Service) warmStudioTrends(ctx context.Context, p VideoReplicationParameters) {
-	if !viralStudioFlow(p) || !p.Viral.WebSearch || !volcWebSearchConfigured() {
+	if !viralStudioFlow(p) || !p.Viral.WebSearch {
+		return
+	}
+	key, _, err := s.ecommerceServiceKey(volcService)
+	if err != nil || key == "" {
 		return
 	}
 	a, b := studioGeneralQueries(p.Viral, viralTargetPlatform(p.Viral), s.viralStudioSearchStyleHint(p))
-	client := &http.Client{Timeout: volcWebSearchTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, q := range []string{a, b} {
-		go func(query string) { _, _ = studioGeneralSearch(ctx, client, query) }(q)
+		go func(query string) { _, _ = studioGeneralSearch(ctx, key, query) }(q)
 	}
 }

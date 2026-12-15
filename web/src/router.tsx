@@ -23,6 +23,7 @@ const ShopPage = lazy(() => import("@/pages/shop"));
 const ShopCanvasLibraryPage = lazy(() => import("@/pages/shop/shop-canvas-home"));
 const ShopProjectEntry = lazy(() => import("@/pages/shop/shop-project-entry"));
 const DouyinPage = lazyAdminPage(() => import("@/pages/admin/douyin-page"));
+const EcommerceServicesPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-services-page"));
 const ShopClipKnowledgePage = lazyAdminPage(() => import("@/pages/admin/shop-clip-knowledge-page"));
 const ShopWorkflowsPage = lazyAdminPage(() => import("@/pages/admin/shop-workflows-page"));
 const TemplateReviewsPage = lazyAdminPage(() => import("@/pages/admin/template-reviews/template-reviews-page"));
@@ -350,6 +351,7 @@ const routes: RouteObject[] = [
                     { path: "ecommerce", element: <Navigate to="/admin/ecommerce/agent" replace /> },
                     { path: "ecommerce/agent", element: <EcommerceAgentConfigPage /> },
                     { path: "ecommerce/douyin", element: <DouyinPage /> },
+                    { path: "ecommerce/services", element: <EcommerceServicesPage /> },
                     { path: "video-agent", element: <Navigate to="/admin/video-agent/overview" replace /> },
                     { path: "video-agent/:section", element: <VideoReplicationAdminPage /> },
                     { path: "ecommerce/video", element: <Navigate to="/admin/video-agent/overview" replace /> },

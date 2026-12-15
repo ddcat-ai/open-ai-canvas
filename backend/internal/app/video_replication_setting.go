@@ -523,7 +523,8 @@ func (s *Service) VideoReplicationConfig() (*VideoReplicationPublicConfig, error
 	config.RestrictVideoModels = setting.RestrictVideoModels
 	config.MaxViralSeconds = viralPlanMaxSeconds(setting)
 	config.ViralRecognizeCredits, config.ViralScriptCredits = setting.ViralRecognizeCredits, setting.ViralScriptCredits
-	config.ViralWebSearchReady = volcWebSearchConfigured()
+	key, _, err := s.ecommerceServiceKey(volcService)
+	config.ViralWebSearchReady = err == nil && key != ""
 	return config, nil
 }
 

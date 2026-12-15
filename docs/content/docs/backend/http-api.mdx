@@ -1243,6 +1243,19 @@ Agent 已不再注入、召回或写入下列经验条目，记忆设置页只�
 
 短剧影视与电商营销的推荐目录随后端发布（`backend/internal/skills/seed/recommendations.json`），启动时校验对内置技能的引用。安装写入用户技能库，会话固定技能由用户另行选择。精选 GitHub 技能的 `sourceUrl`、`sourceRef`、`sourceSubdir`、`sourceCommit` 分别标识仓库、跟踪分支、技能目录和当前提交。详见 [平台技能策展](./skill-curation)。
 
+## 电商服务密钥
+
+以下接口需要管理员会话。服务标识为 `sandbase`、`volc` 或 `brave`。密钥仅通过 HTTPS 请求体提交，响应和审计记录不含原值。
+
+| 方法及路径 | 行为 |
+| --- | --- |
+| `GET /api/admin/ecommerce/services` | 返回各服务标识、当前来源、环境变量是否存在和密文读取异常标记 |
+| `PUT /api/admin/ecommerce/services/{provider}` | 提交 `apiKey`，加密保存后优先使用。不会自动测试 |
+| `DELETE /api/admin/ecommerce/services/{provider}` | 只移除对应的后台配置，保留服务器环境值 |
+| `POST /api/admin/ecommerce/services/{provider}/test` | 提交 `useCurrent: true` 或新 `apiKey` 二选一。成功返回 `source`、`elapsedMs` |
+
+测试使用一页抖音总榜或固定搜索词「电子商务」，不写入业务数据。请求可能计费，客户端不自动重试。每名管理员每分钟最多发起 6 次测试，超过时返回 429。第三方响应验证失败时返回 422 和可公开的错误说明。写入、移除与发起测试均记录管理员操作。
+
 ## 管理员系统渠道
 
 `POST /api/admin/channels/:id/duplicate` 需要管理员权限，会复制指定系统渠道的连接配置、加密凭证、请求头、模型和价格档，生成新的渠道与模型 ID；复制渠道名称自动追加“ - 副本”。原渠道及其前台供应线路不受影响。

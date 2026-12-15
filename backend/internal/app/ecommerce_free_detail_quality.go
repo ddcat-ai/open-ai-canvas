@@ -78,7 +78,7 @@ func (s *Service) prepareFreeDetailPackage(userID, projectID string, draft Ecomm
 	prompt += "\n每屏freeDetailShot追加copySlots数组，列全画面上的所有文字：[{id,role,text,position}]。id本屏唯一；role只选headline/body/label/caption；text为最终原文，position用一句话说明具体图文位置。恰好一个headline，辅助正文与每个图标短词分别列一项，不能设计三枚带字图标却只提供一句导语。每屏最多8项，copy必须等于全部text按阅读顺序逐行合并，所有字号及布局围绕这些文字决定，不让生图补词。无文字模式输出空数组及空copy。"
 	prompt += "\n" + freeDetailWholePageMethod
 	if draft.WebSearch {
-		research := searchEcommerceDetailBenchmarks(context.Background(), draft)
+		research := s.searchEcommerceDetailBenchmarks(context.Background(), draft)
 		if research != nil {
 			metadata["ecommerceWebResearch"] = research
 			if block := ecommerceWebResearchPrompt(research); block != "" {

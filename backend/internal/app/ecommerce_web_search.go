@@ -199,7 +199,7 @@ func ecommerceWebSearchCacheStore(key string, value *ecommerceWebResearch, now t
 
 // searchEcommerceDetailBenchmarks queries recent same-product/same-category
 // detail-page benchmarks across the user's selected e-commerce platforms.
-func searchEcommerceDetailBenchmarks(ctx context.Context, draft EcommerceDraft) *ecommerceWebResearch {
+func (s *Service) searchEcommerceDetailBenchmarks(ctx context.Context, draft EcommerceDraft) *ecommerceWebResearch {
 	if !draft.WebSearch {
 		return nil
 	}
@@ -208,11 +208,12 @@ func searchEcommerceDetailBenchmarks(ctx context.Context, draft EcommerceDraft) 
 	if keyword == "" {
 		return &ecommerceWebResearch{Status: "skipped_no_keyword", Platforms: platforms}
 	}
-	if !volcWebSearchConfigured() {
+	key, _, err := s.ecommerceServiceKey(volcService)
+	if err != nil || key == "" {
 		return &ecommerceWebResearch{Status: "unavailable", Keyword: keyword, Platforms: platforms}
 	}
 	now := time.Now().UTC()
-	cacheKey := keyword + "|" + strings.Join(platforms, ",")
+	cacheKey := volcSearchCacheKey(key, keyword+"|"+strings.Join(platforms, ","))
 	if cached, ok := ecommerceWebSearchCacheLookup(cacheKey, now); ok {
 		return cached
 	}
@@ -258,7 +259,7 @@ func searchEcommerceDetailBenchmarks(ctx context.Context, draft EcommerceDraft) 
 			wg.Add(1)
 			go func(i int, query string) {
 				defer wg.Done()
-				results[i], errs[i] = volcWebSearch(ctx, client, webSearchArgs{Query: query, Count: 5, TimeRange: timeRange})
+				results[i], errs[i] = volcWebSearch(ctx, client, key, webSearchArgs{Query: query, Count: 5, TimeRange: timeRange})
 			}(i, query)
 		}
 		wg.Wait()

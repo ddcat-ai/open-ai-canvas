@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,17 +15,21 @@ import (
 	"unicode/utf8"
 )
 
-// 火山引擎「豆包搜索 · Web 搜索」接口。API Key 只从环境变量读取，不写入日志或工具结果。
+// 火山引擎「豆包搜索 · Web 搜索」接口。
 const (
 	volcWebSearchDefaultURL = "https://open.feedcoopapi.com/search_api/web_search"
 	volcWebSearchTimeout    = 20 * time.Second
 	webSearchSummaryLimit   = 600
 )
 
-func volcWebSearchAPIKey() string { return strings.TrimSpace(os.Getenv("VOLC_WEB_SEARCH_API_KEY")) }
+var ecommerceSearchHTTP = &http.Client{Timeout: volcWebSearchTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
 
-// volcWebSearchConfigured 决定 web_search 工具是否对模型可见。
-func volcWebSearchConfigured() bool { return volcWebSearchAPIKey() != "" }
+// A rotated credential must not reuse prior results or join a request still in flight.
+func volcSearchCacheKey(key, query string) string {
+	return fmt.Sprintf("%x:%s", sha256.Sum256([]byte(key)), query)
+}
 
 func volcWebSearchURL() (string, error) {
 	raw := strings.TrimSpace(os.Getenv("VOLC_WEB_SEARCH_URL"))
@@ -32,7 +37,7 @@ func volcWebSearchURL() (string, error) {
 		return volcWebSearchDefaultURL, nil
 	}
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
 		return "", fmt.Errorf("VOLC_WEB_SEARCH_URL 必须是 https 地址")
 	}
 	return parsed.String(), nil
@@ -60,7 +65,7 @@ type volcWebSearchResponse struct {
 		} `json:"Error"`
 	} `json:"ResponseMetadata"`
 	Result struct {
-		ResultCount int `json:"ResultCount"`
+		ResultCount *int `json:"ResultCount"`
 		WebResults  []struct {
 			Title       string `json:"Title"`
 			SiteName    string `json:"SiteName"`
@@ -82,10 +87,9 @@ func webSearchTruncate(value string, limit int) string {
 }
 
 // volcWebSearch 调用一次火山联网搜索；错误信息不包含密钥。
-func volcWebSearch(ctx context.Context, client *http.Client, args webSearchArgs) ([]webSearchItem, error) {
-	key := volcWebSearchAPIKey()
+func volcWebSearch(ctx context.Context, client *http.Client, key string, args webSearchArgs) ([]webSearchItem, error) {
 	if key == "" {
-		return nil, BadAuthRequest("联网搜索未配置，请管理员在服务器设置 VOLC_WEB_SEARCH_API_KEY")
+		return nil, BadAuthRequest("联网搜索未配置，请管理员在电商服务中配置火山搜索密钥")
 	}
 	endpoint, err := volcWebSearchURL()
 	if err != nil {
@@ -101,13 +105,10 @@ func volcWebSearch(ctx context.Context, client *http.Client, args webSearchArgs)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, err
+		return nil, BadAuthRequest("联网搜索请求配置异常")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
-	if client == nil {
-		client = &http.Client{Timeout: volcWebSearchTimeout}
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, BadAuthRequest("联网搜索暂时不可用，请稍后重试")
@@ -121,11 +122,14 @@ func volcWebSearch(ctx context.Context, client *http.Client, args webSearchArgs)
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return nil, BadAuthRequest(fmt.Sprintf("联网搜索返回异常（HTTP %d）", resp.StatusCode))
 	}
-	if decoded.ResponseMetadata.Error != nil && decoded.ResponseMetadata.Error.Code != "" {
+	if decoded.ResponseMetadata.Error != nil {
 		return nil, BadAuthRequest(volcWebSearchErrorText(decoded.ResponseMetadata.Error.Code))
 	}
-	if resp.StatusCode >= 300 {
+	if resp.StatusCode != http.StatusOK {
 		return nil, BadAuthRequest(fmt.Sprintf("联网搜索失败（HTTP %d）", resp.StatusCode))
+	}
+	if decoded.Result.WebResults == nil && (decoded.Result.ResultCount == nil || *decoded.Result.ResultCount != 0) {
+		return nil, BadAuthRequest("联网搜索未返回有效结果列表，请检查服务配置")
 	}
 	items := make([]webSearchItem, 0, len(decoded.Result.WebResults))
 	for _, item := range decoded.Result.WebResults {
@@ -153,6 +157,6 @@ func volcWebSearchErrorText(code string) string {
 	case "10500":
 		return "联网搜索服务异常，请稍后重试"
 	default:
-		return "联网搜索失败（错误码 " + code + "）"
+		return "联网搜索失败，请检查密钥、权限和剩余额度"
 	}
 }

@@ -19,12 +19,12 @@ type dyLike struct {
 	Likes int64 `json:"likes"`
 }
 
-func fetchLikeHistory(ctx context.Context, id string) ([]dyLike, error) {
+func fetchLikeHistory(ctx context.Context, id, key string) ([]dyLike, error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.sandbase.ai/v1/api/douyin/billboard/hot-item-trends-list", strings.NewReader(fmt.Sprintf(`{"aweme_id":%q,"option":7,"date_window":1}`, id)))
 	if err != nil {
 		return nil, errors.New("趋势请求异常")
 	}
-	req.Header.Set("Authorization", "Bearer "+sandKey())
+	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := sandHTTP.Do(req)
 	if err != nil {
@@ -69,7 +69,11 @@ func (s *Service) DouyinLikeHistory(ctx context.Context, board int, id string) (
 	if _, e := s.DouyinDetail(board, id); e != nil {
 		return nil, e
 	}
-	if sandKey() == "" {
+	key, _, err := s.ecommerceServiceKey(sandbaseService)
+	if err != nil {
+		return nil, err
+	}
+	if key == "" {
 		return nil, douyinError(503, "趋势服务未配置")
 	}
 	now := time.Now().Unix()
@@ -82,7 +86,7 @@ func (s *Service) DouyinLikeHistory(ctx context.Context, board int, id string) (
 		if err := s.repo.DouyinStart(&call); err != nil {
 			return nil, err
 		}
-		list, err := fetchLikeHistory(ctx, id)
+		list, err := fetchLikeHistory(ctx, id, key)
 		if err == nil {
 			raw, _ := json.Marshal(list)
 			if err = s.repo.SaveTrend(id, string(raw), call.ID, now+86400); err != nil {

@@ -836,7 +836,7 @@ func (s *Service) prepareEcommerceWorkbenchTask(userID string, input map[string]
 			prompt += "\n" + quality
 		}
 		if draft.WebSearch {
-			if research := searchEcommerceDetailBenchmarks(context.Background(), draft); research != nil {
+			if research := s.searchEcommerceDetailBenchmarks(context.Background(), draft); research != nil {
 				metadata["ecommerceWebResearch"] = research
 				if block := ecommerceWebResearchPrompt(research); block != "" {
 					prompt += block

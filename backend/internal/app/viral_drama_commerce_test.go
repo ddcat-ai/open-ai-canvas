@@ -203,7 +203,8 @@ func TestDramaCommerceRecentSearchUsesProductAndStyle(t *testing.T) {
 		body := `{"web":{"results":[{"title":"家庭照顾小故事","url":"https://www.douyin.com/video/123","page_age":"` + time.Now().UTC().Format(time.RFC3339) + `"}]}}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
-	got, err := (&Service{}).viralTrendContext(context.Background(), ViralInsight{Name: "随行杯", Category: "家居"}, &ViralPlanOptions{Format: viraldirector.DramaCommerceFormat, DramaStyle: "family-warmth"}, "抖音")
+	s, _ := mockEcommerceAgentService(t)
+	got, err := s.viralTrendContext(context.Background(), ViralInsight{Name: "随行杯", Category: "家居"}, &ViralPlanOptions{Format: viraldirector.DramaCommerceFormat, DramaStyle: "family-warmth"}, "抖音")
 	if err != nil || !strings.Contains(got, "家庭照顾小故事") || !strings.Contains(got, "热度未核验") {
 		t.Fatalf("recent evidence missing: %s %v", got, err)
 	}

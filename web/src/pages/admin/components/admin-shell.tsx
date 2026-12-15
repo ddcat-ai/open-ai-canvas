@@ -157,6 +157,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         items: [
             { path: "/admin/ecommerce/agent", keywords: "电商 Agent 模型 配置", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" /> },
             { path: "/admin/ecommerce/douyin", keywords: "抖音 热榜 榜单", label: "爆款视频采集", shortLabel: "榜单", icon: <Database className="size-4" /> },
+            { path: "/admin/ecommerce/services", keywords: "抖音 采集 SandBase 火山引擎 豆包 Brave API Key 搜索 联网 连通性 测试", label: "电商服务密钥", shortLabel: "密钥", icon: <KeyRound className="size-4" /> },
             { path: "/admin/template-reviews", keywords: "电商 视频 作品 模板 发布 举报 上架", label: "作品与模板审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
             { path: "/admin/ecommerce/workflows", keywords: "画布 工作流 模板 投稿 审核", label: "电商工作流", shortLabel: "流程", icon: <ListChecks className="size-4" /> },
             { path: "/admin/ecommerce/clip", keywords: "剪辑 知识库 规则 计价", label: "剪辑知识库与计价", shortLabel: "剪辑", icon: <Clapperboard className="size-4" /> },
