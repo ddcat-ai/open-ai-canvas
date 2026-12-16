@@ -156,6 +156,9 @@ func (s *Service) tickDrama(productionRow *model.DramaProduction) error {
 	}
 	allowGeneration := run.production.Status == model.DramaStatusRunning
 	if allowGeneration {
+		if err := normalizeLegacyCastImageStatus(s.repo, run.production.ProjectID); err != nil {
+			return err
+		}
 		if err := run.loadCasts(); err != nil {
 			return err
 		}
@@ -172,6 +175,13 @@ func (s *Service) tickDrama(productionRow *model.DramaProduction) error {
 		return err
 	}
 	return s.repo.SaveDramaProductionProgress(run.production, status, run.production.Status != status)
+}
+
+// normalizeLegacyCastImageStatus 把 image_status 为 NULL 的历史设定行归一为 draft，不修改 updated_at。
+// 功能上线前的设定行 image_status 为 NULL，GORM 扫进 string 会变成空串，与“从未请求（放行后自动生成）”
+// 混淆后每轮都被重新排队；归一后由 dramaCastHasImageBrief 等既有条件决定能否生成。空串写入也可能落成 NULL，须落库归一。
+func normalizeLegacyCastImageStatus(repo *repository.Repository, projectID string) error {
+	return repo.NormalizeLegacyDramaCastImageStatus(projectID)
 }
 
 func (r *dramaRun) loadCasts() error {
@@ -616,7 +626,8 @@ func (r *dramaRun) plan() error {
 	}
 	for i := range r.casts {
 		cast := &r.casts[i]
-		// 空串表示从未请求，只有放行后才自动生成；queued 是用户明确请求（重做、重试或按集放行）。
+		// 空串（或库里未写成空串的 NULL）表示从未请求，只有放行后才自动生成；queued 是用户明确请求（重做、重试或按集放行）。
+		// NULL 不能被 GORM 等价成空串：否则每一轮都会重新排队并新建任务，直到用户停止制作。
 		requested := cast.ImageStatus == model.DramaMediaQueued ||
 			(cast.ImageStatus == "" && r.assetsReleased()) ||
 			(cast.ImageStatus == model.DramaMediaDraft && !r.manualMedia())
