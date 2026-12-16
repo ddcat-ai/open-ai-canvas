@@ -152,7 +152,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "haryai",
   "name": "HaryAI",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "HaryAI",
   "description": "通过 HaryAI 网关生成 Seedance、HappyWan 和 Kling 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
   "permissions": [
@@ -4008,6 +4008,19 @@
               ]
             },
             "message": "Kling 的参考素材是首帧和尾帧图片。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                2
+              ]
+            },
+            "message": "Kling 最多两张图：首帧和尾帧。"
           }
         ],
         "create": {
@@ -4066,12 +4079,36 @@
                         }
                       },
                       "role": {
-                        "$coalesce": [
-                          {
+                        "$if": {
+                          "condition": {
+                            "$in": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          },
+                          "then": {
                             "$ref": "media.role"
                           },
-                          "reference_image"
-                        ]
+                          "else": {
+                            "$if": {
+                              "condition": {
+                                "$eq": [
+                                  {
+                                    "$ref": "mediaIndex"
+                                  },
+                                  0
+                                ]
+                              },
+                              "then": "first_frame",
+                              "else": "last_frame"
+                            }
+                          }
+                        }
                       }
                     }
                   }

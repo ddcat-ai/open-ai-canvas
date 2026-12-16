@@ -40,6 +40,40 @@ func TestHaryAIPackageIdentity(t *testing.T) {
 	}
 }
 
+// Images without a frame role (none, or reference_image) go as frames by
+// order: the gateway refuses reference_image on Kling.
+func TestHaryAIKlingFramesByOrder(t *testing.T) {
+	adapter := officialPackageAdapter(t, haryaiPackage, haryaiKling)
+	for _, tc := range []struct {
+		images []MediaReference
+		roles  []string
+	}{
+		{[]MediaReference{{URL: "https://cdn.example.org/a.png", Order: 1}, {URL: "https://cdn.example.org/b.png", Order: 2}}, []string{"first_frame", "last_frame"}},
+		{[]MediaReference{{URL: "https://cdn.example.org/a.png", Role: "reference_image", Order: 1}}, []string{"first_frame"}},
+	} {
+		request := GenerationRequest{Model: "kling-4.5-preview", Prompt: "A paper boat.", Resolution: "480p", Duration: 3, Images: tc.images}
+		create, err := adapter.BuildCreate(t.Context(), RequestContext{Request: request})
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := manifestTestBody(t, create)["content"].([]any)
+		if len(content) != 1+len(tc.roles) {
+			t.Fatalf("content = %#v", content)
+		}
+		for i, role := range tc.roles {
+			if got := content[i+1].(map[string]any)["role"]; got != role {
+				t.Fatalf("image %d role = %v, want %s (%#v)", i, got, role, content)
+			}
+		}
+	}
+	three := GenerationRequest{Model: "kling-4.5-preview-cn", Prompt: "A paper boat.", Resolution: "480p", Duration: 3, Images: []MediaReference{
+		{URL: "https://cdn.example.org/a.png", Order: 1}, {URL: "https://cdn.example.org/b.png", Order: 2}, {URL: "https://cdn.example.org/c.png", Order: 3},
+	}}
+	if _, err := adapter.BuildCreate(t.Context(), RequestContext{Request: three}); err == nil {
+		t.Fatal("three images were accepted")
+	}
+}
+
 func TestHaryAIKlingRequests(t *testing.T) {
 	adapter := officialPackageAdapter(t, haryaiPackage, haryaiKling)
 	const firstFrame = "data:image/png;base64,iVBORw0KGgo="
