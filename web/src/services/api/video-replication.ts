@@ -1,3 +1,5 @@
+import { captureUserSession } from "@/lib/user-scope";
+import { workspaceApiPath } from "@/lib/workspace-routes";
 import { ApiError, apiBaseURL, http } from "@/services/api/request";
 import type { ViralPlanOptions, ViralPlanAnalysis, ViralCreativeBrief } from "./viral-plan";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
@@ -69,6 +71,7 @@ export type VideoReplicationParameters = {
     keyframeMaxImages?: number;
     keyframeParameters?: { size: string; quality?: string; imageResolution?: string; count: number };
     /** 商品替换时原视频里要被替换的商品主体（≤10 字）。 */
+    originalSpeed?: boolean;
     subjectHint?: string;
     productName?: string;
     /** 所选模型可接收的参考音频数；替换音频时把参考音色作为参考音频发送。 */
@@ -79,6 +82,7 @@ export type VideoReplicationParameters = {
     /** 以下来自所选模型在后台的能力配置：参考音频时长上限、提示词字数上限。 */
     maxReferenceAudioSeconds?: number;
     referenceDurationBudgetMode?: "combined" | "independent";
+    maxReferenceOutputSeconds?: number;
     promptMaxChars?: number;
     /** 跳舞复刻提交。 */
     dance?: boolean;
@@ -170,6 +174,8 @@ export type VideoReplicationShot = {
     voiceover?: string;
     speaker?: string;
     sourceShot?: string;
+    sourceStartMs?: number;
+    sourceEndMs?: number;
     prompt: string;
 };
 
@@ -192,6 +198,8 @@ export type VideoReplicationRun = {
 };
 
 export type VideoReplicationOutput = {
+    previewReady?: boolean;
+    archived?: boolean;
     mode?: VideoReplicationStrategy | "native_dubbed";
     quality?: VideoReplicationQuality;
     id: string;
@@ -289,6 +297,19 @@ export type VideoReplicationProjectPatch = {
     parameters?: VideoReplicationParameters;
 };
 
+export type ReplicationProductInput = {
+    kind: "source" | "product";
+    resourceId: string;
+    apparel?: boolean;
+    trimStartMs?: number;
+    trimEndMs?: number;
+    regionFrameMs?: number;
+    regions?: VideoReplicationRegion[];
+};
+export function identifyReplicationProduct(input: ReplicationProductInput, signal: AbortSignal) {
+    return http.post<{ name: string }>("/video-replication/product-identification", input, { signal, timeout: 45000 });
+}
+
 const base = "/video-replication/projects";
 
 function videoReplicationProjectBody(patch: VideoReplicationProjectPatch) {
@@ -318,18 +339,78 @@ function videoReplicationProjectBody(patch: VideoReplicationProjectPatch) {
     };
 }
 
-export async function downloadVideoReplicationComparison(projectId: string, outputId: string, signal?: AbortSignal) {
-    const response = await http.raw<Blob>({ method: "POST", url: `${base}/${encodeURIComponent(projectId)}/outputs/${encodeURIComponent(outputId)}/comparison-download`, responseType: "blob", timeout: 300_000, signal, validateStatus: () => true });
-    if (response.status !== 200 || response.data.type.includes("json")) {
-        let error: { msg?: string; reason?: string; code?: number } = {};
+// Let the browser write the attachment directly to disk. A form target keeps
+// errors on the card and avoids holding the entire MP4 in the JS heap.
+export async function downloadVideoReplicationComparison(projectId: string, outputId: string, signal: AbortSignal) {
+    const session = captureUserSession();
+    const path = workspaceApiPath(`${base}/${encodeURIComponent(projectId)}/outputs/${encodeURIComponent(outputId)}/comparison-download`, undefined, "post");
+    const endpoint = new URL(String(apiBaseURL).replace(/\/+$/, "") + path, location.href);
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join("");
+    const marker = "comparison_" + id;
+    const frame = document.createElement("iframe");
+    const form = document.createElement("form");
+    const user = document.createElement("input");
+    frame.hidden = form.hidden = true;
+    frame.name = form.target = marker;
+    endpoint.searchParams.set("downloadId", id);
+    form.method = "POST";
+    form.action = endpoint.href;
+    user.type = "hidden";
+    user.name = "expectedUser";
+    user.value = session.userId;
+    form.append(user);
+    signal.throwIfAborted();
+    session.signal.throwIfAborted();
+    return new Promise<void>((resolve, reject) => {
+        let finished = false;
+        const finish = (error?: unknown) => {
+            if (finished) return;
+            finished = true;
+            clearInterval(check);
+            clearTimeout(limit);
+            signal.removeEventListener("abort", abort);
+            session.signal.removeEventListener("abort", abort);
+            frame.onload = null;
+            form.remove();
+            if (error) {
+                frame.remove();
+                reject(error);
+            } else {
+                // Give the browser time to transfer ownership to its download manager.
+                window.setTimeout(() => frame.remove(), 1500);
+                resolve();
+            }
+        };
+        const abort = () => finish(new DOMException("已取消下载", "AbortError"));
+        const failure = () => new ApiError("对比视频下载失败，请稍后重试");
+        const check = window.setInterval(() => {
+            if (document.cookie.split("; ").includes(marker + "=1")) {
+                document.cookie = marker + "=; Path=/; Max-Age=0; SameSite=Strict";
+                finish();
+            }
+        }, 150);
+        const limit = window.setTimeout(() => finish(failure()), 250_000);
+        signal.addEventListener("abort", abort, { once: true });
+        session.signal.addEventListener("abort", abort, { once: true });
+        // Content-Disposition attachments never navigate the frame. An actual
+        // navigation here is an API error response or a proxy error page.
+        frame.onload = () => {
+            const doc = frame.contentDocument;
+            if (doc?.URL === "about:blank") return;
+            try {
+                const response = JSON.parse(doc?.body?.textContent || "");
+                finish(response.msg ? new ApiError(response.msg, { code: response.code, reason: response.reason }) : failure());
+            } catch {
+                finish(failure());
+            }
+        };
         try {
-            error = JSON.parse(await response.data.text());
-        } catch {
-            /* Non-JSON proxy errors use the download-specific message. */
+            document.body.append(frame, form);
+            form.submit();
+        } catch (error) {
+            finish(error);
         }
-        throw new ApiError(error.msg || "对比视频下载失败，请稍后重试", { status: response.status, code: error.code, reason: error.reason });
-    }
-    return response.data;
+    });
 }
 
 export function listVideoReplicationProjects(signal?: AbortSignal, kind?: "viral", pageSize = 30) {
@@ -460,10 +541,7 @@ export function deleteVideoReplicationAsset(id: string, assetId: string) {
  * 开始分析。confirmFirst 时只产出复刻方案（不调用付费视频模型），素材与要求未变时服务端直接复用已保存的分析；
  * force 丢弃已保存的分析重新理解参考视频。旧的一键项目（confirmFirst=false）分析完成后自动生成并合成。
  */
-export function startVideoReplication(
-    id: string,
-    input: { submissionId?: string; segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxAnalysisMicrocredits: number; maxVideoTasks?: number; confirmFirst?: boolean; force?: boolean },
-) {
+export function startVideoReplication(id: string, input: { originalSpeed?: boolean; submissionId?: string; segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxAnalysisMicrocredits: number; maxVideoTasks?: number; confirmFirst?: boolean; generateAfterAnalysis?: boolean; force?: boolean }) {
     return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/start`, input);
 }
 
@@ -561,7 +639,7 @@ export type VideoReplicationQuality = {
     height: number;
     hasAudio: boolean;
     blackMs: number;
-    checks: Array<{ name: string; status: "pass" | "warn" | "fail" | "skipped" | "review"; detail?: string }>;
+    checks: Array<{ name: string; status: "pass" | "warn" | "fail" | "skipped" | "review"; issues?: Array<{ start: number; end: number; evidence: string }>; detail?: string }>;
 };
 
 export function confirmVideoReplicationPlan(id: string, input: VideoReplicationPlanInput) {
@@ -623,6 +701,8 @@ export type VideoReplicationKnowledgeView = {
 export type VideoReplicationScriptKnowledgeBase = { id: string; enabled: boolean; content?: string };
 
 export type VideoReplicationScriptKnowledgeView = {
+    githubIds?: string[];
+    github?: { repo: string; commit: string; path: string; files: Record<string, string>; routes: string[]; story: string; shots: string };
     id: string;
     name: string;
     description: string;

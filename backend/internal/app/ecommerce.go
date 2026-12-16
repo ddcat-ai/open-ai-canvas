@@ -37,6 +37,7 @@ type EcommerceSku struct {
 type EcommerceDraft struct {
 	// Used only while preparing free-detail prompts; never persisted as a user edit.
 	recognitionSuggestions   map[string]string
+	functionIdentity         detailFunctionIdentity
 	ProductName              string                    `json:"productName"`
 	Category                 string                    `json:"category"`
 	Brand                    string                    `json:"brand"`
@@ -298,8 +299,8 @@ func (s *Service) EcommerceProjects(userID string) ([]model.EcommerceProject, er
 	}
 	for index := range projects {
 		s.refreshEcommerceStatus(userID, &projects[index])
-		s.fillEcommerceListMeta(userID, &projects[index])
 	}
+	s.fillEcommerceProjectsListMeta(userID, projects)
 	return projects, nil
 }
 
@@ -310,9 +311,61 @@ func (s *Service) EcommerceProjectPage(userID string, page, pageSize int) ([]mod
 	}
 	for index := range projects {
 		s.refreshEcommerceStatus(userID, &projects[index])
-		s.fillEcommerceListMeta(userID, &projects[index])
 	}
+	s.fillEcommerceProjectsListMeta(userID, projects)
 	return projects, total, nil
+}
+
+func (s *Service) fillEcommerceProjectsListMeta(userID string, projects []model.EcommerceProject) {
+	if len(projects) == 0 {
+		return
+	}
+	projectIDs := make([]string, 0, len(projects))
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ID)
+	}
+	counts, err := s.repo.EcommerceRoundCountsByProjectIDs(userID, projectIDs)
+	if err != nil {
+		counts = map[string]int64{}
+	}
+	needCoverIDs := make([]string, 0, len(projects))
+	planCovers := make([][]string, len(projects))
+	for index := range projects {
+		project := &projects[index]
+		project.RoundCount = counts[project.ID]
+		ids := make([]string, 0, 4)
+		var plan model.EcommercePlan
+		if json.Unmarshal([]byte(project.PlanJSON), &plan) == nil {
+			for _, image := range plan.Images {
+				if image.TaskID != "" {
+					ids = append(ids, image.TaskID)
+				}
+			}
+		}
+		planCovers[index] = ids
+		if len(ids) < 4 && project.RoundCount > 0 {
+			needCoverIDs = append(needCoverIDs, project.ID)
+		}
+	}
+	roundCovers := map[string][]string{}
+	if len(needCoverIDs) > 0 {
+		if fetched, fetchErr := s.repo.EcommerceRoundCoverTaskIDsByProjectIDs(userID, needCoverIDs, 4); fetchErr == nil {
+			roundCovers = fetched
+		}
+	}
+	for index := range projects {
+		ids := planCovers[index]
+		if len(ids) < 4 {
+			if more := roundCovers[projects[index].ID]; len(more) > 0 {
+				need := 4 - len(ids)
+				if len(more) > need {
+					more = more[:need]
+				}
+				ids = append(ids, more...)
+			}
+		}
+		projects[index].CoverTaskIDs = ids
+	}
 }
 
 func (s *Service) fillEcommerceListMeta(userID string, project *model.EcommerceProject) {

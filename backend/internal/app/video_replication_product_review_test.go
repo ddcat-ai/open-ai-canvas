@@ -17,7 +17,7 @@ func TestVideoReplicationProductReviewEvidence(t *testing.T) {
 	if check.Status != "skipped" {
 		t.Fatalf("accepted evidence beyond the clip: %+v", check)
 	}
-	check = videoReplicationProductReviewCheck(videoReplicationProductReviewResult{Compared: true}, 40768)
+	check = videoReplicationProductReviewCheck(videoReplicationProductReviewResult{Compared: true, Issues: []videoReplicationProductIssue{}}, 40768)
 	if check.Status != "review" {
 		t.Fatalf("limited samples should not certify the output: %+v", check)
 	}

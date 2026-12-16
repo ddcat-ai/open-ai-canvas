@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -124,10 +123,17 @@ func (s *Service) analyzeDouyinVideo(ctx context.Context, uid, url string, durat
 	if err != nil {
 		return nil, douyinError(503, "请检查后台视频理解模型")
 	}
+	// ecommerceMultimodalJSON 已按视频理解配置限制单次调用，保留调用方剩余时限。
 	cfg.TextOutputTokens = 4800
-	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
-	defer cancel()
+	cfg.TextMetadata = map[string]any{"source": sceneHotAnalysis, "stage": "video"}
+	if cfg.TextProvider != nil && qwenOmniChatVideo(*cfg.TextProvider) {
+		profile := cfg.TextProvider.CapabilityConfig
+		if profile == nil || profile.Text == nil || profile.Text.Thinking == nil {
+			cfg.TextThinkingLevel = ThinkingLevelOff
+		}
+	}
 	prompt := fmt.Sprintf("原片实测 %.3f 秒。第一条从 0 秒开始，最后一条 at 在 %d 至 %d 秒之间。只根据附件分析，另写一版原创拍法。", float64(durationMs)/1000, durationMs*2/3000, (durationMs-1)/1000)
+	prompt += "原片只选最有证据的关键时刻，每项用一句短句。原创拍法写四镜，依次为 3、4、4、4 秒，台词分别不超过 12、16、16、16 字。"
 	var report douyinReport
 	if err := s.videoReplicationChatJSON(ctx, cfg, sceneHotAnalysis, newID(), douyinVideoBrief, prompt, nil, []string{url}, &report); err != nil {
 		return nil, douyinError(502, "视频模型未能完成解析，请稍后再试")

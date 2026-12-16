@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -206,7 +207,7 @@ func validateEcommerceDetailRhythm(draft EcommerceDraft, plan model.EcommercePla
 	if len(angles) < 2 {
 		return BadAuthRequest("九张详情图至少需要两种不同的性能/体验说服角度")
 	}
-	if closeups < 2 {
+	if closeups < 2 && !(ecommerceFreeDetail(draft) && ecommercecatalog.DetailFor(ecommercecatalog.ResolveDetail(draft.Category, draft.ProductName)).NonPhysical) {
 		return BadAuthRequest("九张详情图至少需要两张局部近景或细节特写")
 	}
 	if len(goals) < 3 {
@@ -1126,8 +1127,16 @@ func (s *Service) validateEcommerceWorkbenchPlan(userID string, input canvasGene
 		if err := validateFreeDetailQuality(draft, plan); err != nil {
 			return err
 		}
-		if intValue(input.Metadata["ecommerceFreeDetailMerchandisingVersion"]) > 0 {
-			if err := validateFreeDetailMerchandising(draft, plan); err != nil {
+		if version := intValue(input.Metadata["ecommerceFreeDetailMerchandisingVersion"]); version > 0 {
+			err := validateFreeDetailMerchandising(draft, plan)
+			if version >= 2 {
+				// Report both failures together so the single repair can address both.
+				err = errors.Join(err, validateFreeDetailPresentation(draft, plan))
+			}
+			if version >= 3 {
+				err = errors.Join(err, validateDetailCategoryShots(draft, plan))
+			}
+			if err != nil {
 				return err
 			}
 		}

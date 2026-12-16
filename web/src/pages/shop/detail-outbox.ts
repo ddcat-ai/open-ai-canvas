@@ -44,6 +44,10 @@ export async function retryStoredDetailRequest(scope: string, id: string, autoPa
     return null;
 }
 
+export function isTerminalDetailRequestError(error: unknown) {
+    return error instanceof ApiError && Boolean(error.status) && error.status! >= 400 && error.status! < 500 && ![401, 408, 429].includes(error.status!) && !error.retryable;
+}
+
 function deliver(scope: string, storageKey: string, input: ExecutionRequest) {
     const key = `${scope}:${storageKey}`;
     const existing = locks.get(key);
@@ -62,7 +66,7 @@ function deliver(scope: string, storageKey: string, input: ExecutionRequest) {
         } catch (error) {
             // Expired login, timeouts and throttling keep the same request for
             // reconciliation after login/reconnect; none proves a lost intent.
-            if (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status) && !error.retryable) {
+            if (isTerminalDetailRequestError(error)) {
                 await storage.removeItem(storageKey);
             }
             throw error;

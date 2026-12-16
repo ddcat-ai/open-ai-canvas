@@ -97,11 +97,11 @@ afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
 });
-const render = (presentation: "timeline" | undefined, filter: "all" | "active" = "all", batches = [batch, older], query = "") =>
+const render = (presentation: "timeline" | undefined, filter: "all" | "active" = "all", batches = [batch, older], query = "", kind: "video" | "image" = "video") =>
     act(async () =>
         root.render(
             <WorkbenchGallery
-                kind="video"
+                kind={kind}
                 presentation={presentation}
                 batches={batches}
                 loading={false}
@@ -174,11 +174,21 @@ test("timeline保留单项取消重试、批次继续提交与筛选回调", asy
     expect(host.querySelectorAll(".svh-grid").length).toBe(1);
 });
 
+test("图片工作台保留原有批次提示词和筛选布局", async () => {
+    await render(undefined, "all", [batch, older], "", "image");
+    expect(host.querySelectorAll(".wb-batch").length).toBe(2);
+    expect(host.querySelectorAll(".wb-batch-prompt").length).toBe(2);
+    expect(host.querySelector(".svh-grid")).toBeNull();
+    expect(host.querySelector('[data-testid="default-filter"]')).not.toBeNull();
+});
+
 test("普通视频工作台逐条展示提示词，筛选仅保留命中的卡片", async () => {
     await render(undefined);
     expect(host.querySelectorAll(".wb-video-card")).toHaveLength(7);
     expect(host.querySelectorAll(".wb-video-card-prompt")).toHaveLength(7);
     expect([...host.querySelectorAll(".wb-video-card-prompt")].every((entry) => entry.textContent === batch.prompt)).toBe(true);
+    expect(host.querySelectorAll(".wb-video-grid").length).toBe(1);
+    expect(host.querySelectorAll(".wb-video-card.is-ready").length).toBe(3);
     expect(host.querySelector(".svh-grid")).toBeNull();
     expect(host.querySelector('[data-testid="default-filter"]')).not.toBeNull();
     await click('[aria-label="复制提示词"]');

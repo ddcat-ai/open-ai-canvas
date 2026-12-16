@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +24,7 @@ import (
 //   2. 每段视频提示词改成「只生成人声，不要背景音乐」；
 //   3. 每段生成完成后再分离一次，只取人声（模型即使还是混进了音乐也会被去掉）；
 //   4. 合成时 = 各段新人声 + 整条原伴奏，背景音乐与原片完全一致，也不会两层音乐叠在一起。
-// 分离服务没配置或原片伴奏分离失败时退回原来的做法（模型按原片风格配音乐），不阻止生成。
+// 未配置分离服务时，确认页会告知用户改用模型生成音乐。
 
 const (
 	// videoReplicationSeparatorEnv 是分离服务地址，如 http://audio-separator:8000；为空时不启用。
@@ -35,6 +37,64 @@ const (
 
 func videoReplicationSeparatorURL() string {
 	return strings.TrimRight(strings.TrimSpace(os.Getenv(videoReplicationSeparatorEnv)), "/")
+}
+
+var replicationPeakPattern = regexp.MustCompile(`max_volume:\s+(-?[0-9.]+) dB`)
+
+// 只检查音量，不将非静音、背景音乐或分离残响当作音色匹配的证据。
+func replicationLowLevel(ctx context.Context, path string) (bool, error) {
+	bin, err := renderFfmpegBinary()
+	if err != nil {
+		return false, err
+	}
+	out, err := exec.CommandContext(ctx, bin, "-nostdin", "-hide_banner", "-i", path, "-vn", "-af", "volumedetect", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		return false, err
+	}
+	match := replicationPeakPattern.FindSubmatch(out)
+	if len(match) != 2 {
+		return false, fmt.Errorf("没有音量数据")
+	}
+	peak, err := strconv.ParseFloat(string(match[1]), 64)
+	return peak < -55, err
+}
+
+func (s *Service) replicationVoiceReview(ctx context.Context, project *model.VideoReplicationProject, board *VideoReplicationStoryboard, path string) VideoReplicationQualityCheck {
+	check := VideoReplicationQualityCheck{Name: "口播复核", Status: "review", Detail: "请试听成片，核对人声、台词与口型。"}
+	if quiet, err := replicationLowLevel(ctx, path); err == nil && quiet {
+		check.Status, check.Detail = "warn", "成片音量很低，可能缺少口播，请试听。"
+		return check
+	}
+	plan := videoReplicationPlan(project)
+	if plan == nil || plan.Instrumental == "" {
+		return check
+	}
+	runs, err := s.repo.VideoReplicationRuns(project.UserID, project.ID)
+	if err != nil {
+		return check
+	}
+	chosen, _ := videoReplicationChosenRuns(runs)
+	for i, shot := range board.Shots {
+		if strings.TrimSpace(shot.Voiceover) == "" {
+			continue
+		}
+		id := s.videoReplicationCachedStem(project.UserID, chosen[shot.ID].OutputResourceID, videoReplicationStemVocals)
+		if id == "" {
+			check.Status, check.Detail = "warn", fmt.Sprintf("第 %d 段未取得独立人声，请检查配乐和口播。", i+1)
+			return check
+		}
+		var quiet bool
+		err := s.withVideoReplicationResourceFileContext(ctx, project.UserID, id, videoReplicationMaxVideoBytes, func(_ *model.Resource, source string) error {
+			var probeErr error
+			quiet, probeErr = replicationLowLevel(ctx, source)
+			return probeErr
+		})
+		if err == nil && quiet {
+			check.Status, check.Detail = "warn", fmt.Sprintf("第 %d 段人声音量很低，请检查是否漏读台词。", i+1)
+			return check
+		}
+	}
+	return check
 }
 
 func videoReplicationStemIdentity(sourceResourceID, stem string) string {

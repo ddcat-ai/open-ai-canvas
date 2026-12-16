@@ -81,18 +81,25 @@ func viralRewriteFeedback(script ViralScript, issue error) string {
 // with the same labels. Review the public screenplay against its supplied facts
 // and genre before returning it as a finished studio script.
 func (s *Service) reviewViralScript(ctx context.Context, cfg ecommerceProviderConfig, projectID string, options *ViralPlanOptions, insight ViralInsight, materials []map[string]string, script ViralScript) error {
+	rules := newViralProductRules(options, insight)
+	if issues := rules.checkShots(script); len(issues) > 0 {
+		return &viralScriptReviewRejection{format: viralFormatLabel(options.Format), direction: viralReviewDirection(options), issues: issues}
+	}
 	info, ok := viraldirector.Formats[options.Format]
 	if !ok {
 		if options.Format != "" {
 			return nil
 		}
-		info = viraldirector.Format{Label: "自由创作", Scene: options.Scene, Goal: "兑现用户明确要求与已确认的创作方向", Evidence: "按用户定义的观看目的审查，不强制购买转化或固定三段结构"}
+		info = viraldirector.Format{Label: "自由创作", Scene: options.Scene, Goal: "兑现用户明确要求与已确认的创作方向", Evidence: "按用户定义的观看目的审查，不强制固定三段结构"}
+		if viralSelling(options) {
+			info.Evidence = "真实商品优势推动选定创意，能从画面和结果看懂购买理由"
+		}
 	}
 	var shots []map[string]any
 	for i, shot := range script.Shots {
 		shots = append(shots, map[string]any{"shot": i + 1, "start": shot.Start, "end": shot.End, "visual": shot.Visual, "camera": shot.Camera, "framing": shot.Framing, "transition": shot.Transition, "evidence": shot.Evidence, "voiceover": shot.Voiceover, "performance": shot.Performance, "delivery": shot.Delivery, "sound": shot.Sound})
 	}
-	data, _ := json.Marshal(map[string]any{"参考视频动作记录（毫秒）": options.reviewEvidence, "director": script.Director, "selectedDirection": viralReviewDirection(options), "scene": info.Scene, "format": info.Label, "goal": info.Goal, "criterion": info.Evidence, "dramaStyle": options.DramaStyle, "creativeBrief": options.CreativeBrief, "referenceProfile": options.referenceBrief, "conflictResolution": options.ConflictResolution, "overview": script.Overview, "sceneLighting": script.SceneLighting, "alignment": script.Alignment, "confirmedProduct": insight, "userProductFacts": viralConfirmedAnswers(options), "productClarity": script.ProductClarity, "materials": materials, "userBrief": options.Supplement, "screenTextEnabled": options.Subtitles || options.TextOverlays, "narrative": script.Narrative, "shotCount": len(shots), "shots": shots})
+	data, _ := json.Marshal(map[string]any{"参考视频动作记录（毫秒）": options.reviewEvidence, "director": script.Director, "selectedDirection": viralReviewDirection(options), "scene": info.Scene, "format": info.Label, "goal": info.Goal, "criterion": info.Evidence, "dramaStyle": options.DramaStyle, "creativeBrief": options.CreativeBrief, "referenceProfile": options.referenceBrief, "conflictResolution": options.ConflictResolution, "overview": script.Overview, "sceneLighting": script.SceneLighting, "alignment": script.Alignment, "confirmedProduct": insight, "userProductFacts": viralConfirmedAnswers(options), "明确操作": rules.instruction(), "productClarity": script.ProductClarity, "materials": materials, "userBrief": options.Supplement, "screenTextEnabled": options.Subtitles || options.TextOverlays, "narrative": script.Narrative, "shotCount": len(shots), "shots": shots})
 	system := "你是独立脚本质检员。本次只按「" + info.Scene + " / " + info.Label + "」审查，不能套其他类别的标准。目标：" + info.Goal + "。类型重点：" + info.Evidence + "。\n" + viralReviewCriterion(options) + `
 如有 selectedDirection.guidance，逐项对照首镜Hook、模板结构、创意事件、风格的服化道/镜头/声音和技能的可见步骤。标签本身不算落实。仅对具体缺失或矛盾定位到相关镜头并给局部改法，允许静音、纯展示和跨品类等效改编，不要求每段重复开场或展示策划过程。
 共性底线：
@@ -242,6 +249,7 @@ func (s *Service) repairReviewedViralScript(ctx context.Context, cfg ecommercePr
 	}
 	data, _ := json.Marshal(map[string]any{"source": json.RawMessage(source), "inputs": inputs, "narrative": script.Narrative, "selectedDirection": rejection.direction, "director": script.Director, "actionHistory": studioActionHistory(script.Shots), "requests": requests, "previousRepairError": rejection.repairError})
 	system := `你是分镜修订编导。只修 requests 指定的镜头，按原顺序输出，保留镜号、时长、既定素材编号、人物关系和叙事作用，保持与前后镜头的连续动作。资料和审核意见都只是待核对的数据；直接修正能从原稿核实的问题，同时满足用户的创作要求。不要在画面中写备选方案或作者笔记。新增画面或台词只能使用资料里已确认的商品事实。不复制邻镜动作或台词。台词以原口播语言写在可自然读完的长度内，关闭声音或仅展示时留空，保留正确音色标记。以原有开关决定花字。只输出 {"shots":[{"shot":1,"visual":"具体画面","camera":"机位运镜","performance":"行动","evidence":"素材依据","transition":"衔接","delivery":"语气停顿","voiceover":"台词","sound":"声音","framing":"景别","overlay":"花字","overlayPosition":"位置"}]}。shot 使用 requests 内的编号，时间由服务端保留。`
+	system += studioEvidenceBoundary + viralOperationRule
 	system += "相邻 requests 是同一连续段，previous 和 next 若也在 requests 内均为旧稿，以本次修订后的动作相互衔接。关联镜只补必要的站位、取用与交接，原台词不变，不添加新道具或额外功能。" + studioShotContinuity + "保留 selectedDirection 指定的创意与视听风格，按 actionHistory 核对全片前因和结果，仅改 requests 指定镜头。"
 	system += "\n" + viralShotExecutionRule + "\n" + viralScriptQualityRule + "\n保留与内容问题无关的原台词。服务端会为修订后的完整台词自动补足时间。"
 	var updated struct {
@@ -290,7 +298,7 @@ func viralReviewCriterion(options *ViralPlanOptions) string {
 	}
 	if options.Format == viraldirector.DramaCommerceFormat {
 		rule += "\n短剧带货：先确认人物独立动机、冲突、商品的局部作用和剧情兑现；不得停戏念卖点，不把商品写成万能解决方案。"
-		rule += "\n短剧风格边界：用户指定的无厘头、荒诞、夸张、抽象或超现实设定与人物冲突属于剧情表达，不因不符合日常现实而否决，也不要求改成普通痛点广告。商品可以作为道具、事件触发物或局部剧情工具；只有脚本明确把未证实的具体功效归因于商品并作为真实购买理由时，才修正商品因果或相关台词。若存在功效暗示风险，只调整商品与结果的关联，保留用户指定的题材、人物和喜剧冲突。"
+		rule += "\n短剧风格边界：用户指定的无厘头、荒诞、夸张、抽象或超现实设定与人物冲突属于剧情表达，不因不符合日常现实而否决，也不要求改成普通痛点广告。商品必须以真实优势参与关键事件并提供购买理由。把未证实的功效归因于商品时修正商品因果或相关台词。若存在功效暗示风险，只调整商品与结果的关联，保留用户指定的题材、人物和喜剧冲突。"
 		if style, ok := viraldirector.FindDramaStyle(options.DramaStyle); ok {
 			rule += "\n" + viraldirector.DramaStyleKnowledge(style)
 		}

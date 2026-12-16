@@ -41,6 +41,7 @@ mock.module("@/services/api/video-replication", () =>
     Object.fromEntries(
         [
             "addVideoReplicationAsset",
+            "identifyReplicationProduct",
             "getReplicationExecution",
             "retryViralVideoSegment",
             "approveReplicationExecution",

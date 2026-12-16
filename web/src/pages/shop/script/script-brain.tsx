@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/base/select";
 import { ReferencePromptTextarea } from "@/components/ui/reference-prompt-textarea";
 import { resourceFileUrl } from "@/services/api/resources";
 import type { StudioCatalog } from "@/services/api/studio-catalog";
-import type { ViralInsight, ViralPlanOptions, ViralProductClarity, ViralProductEntryPace, ViralScript, ViralStudioTimingPlan, ViralWebResearch } from "@/services/api/viral-plan";
+import type { ViralInsight, ViralPlanOptions, ViralProductClarity, ViralProductEntryPace, ViralScript, ViralStudioStory, ViralStudioTimingPlan, ViralWebResearch } from "@/services/api/viral-plan";
 import type { EcommerceVideoState } from "@/pages/ecommerce/video/use-ecommerce-video";
 import type { ViralPlan } from "@/pages/ecommerce/video/use-viral-plan";
 import { formatClock } from "@/pages/ecommerce/video/video-editors";
@@ -21,6 +21,8 @@ import {
     VIRAL_MAX_ANSWERS,
     VIRAL_VIDEO_STYLES,
     normalizeViralProductEntryPace,
+    parseStoryNote,
+    storyNote,
     parseViralScriptEdit,
     viralInsightGuessed,
     viralInsightText,
@@ -53,7 +55,7 @@ function Credits({ value }: { value: number | null | undefined }) {
 }
 
 /** 脚本写好后逐行“打”出来：每一行用遮罩从左到右显露，依次错开。 */
-function RevealScript({ script, media, animate }: { script: ViralScript; media: ReturnType<typeof useViralMedia>["images"]; animate: boolean }) {
+function RevealScript({ script, media, animate, onEditShot }: { script: ViralScript; media: ReturnType<typeof useViralMedia>["images"]; animate: boolean; onEditShot?: (index: number) => void }) {
     const root = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         if (!animate || !root.current) return;
@@ -65,7 +67,18 @@ function RevealScript({ script, media, animate }: { script: ViralScript; media: 
     }, [animate, script.id]);
     return (
         <div ref={root} className="ss-script-body">
-            <ScriptBody script={script} media={media} />
+            <ScriptBody
+                script={script}
+                media={media}
+                shotAction={
+                    onEditShot &&
+                    ((index) => (
+                        <button type="button" className="ss-icon-btn" aria-label={`编辑第 ${index + 1} 镜`} onClick={() => onEditShot(index)}>
+                            <Pencil className="size-3.5" />
+                        </button>
+                    ))
+                }
+            />
         </div>
     );
 }
@@ -678,7 +691,15 @@ export function ScriptBrainModal({
         setRevisionDraft("");
         writeStory({ productEntryPace: nextPace, storyRevision: trimmed || undefined });
     };
-    const [editing, setEditing] = useState(false);
+    const noteRef = useRef<HTMLTextAreaElement>(null);
+    const [editor, setEditor] = useState<{ original: string; story?: ViralStudioStory; scriptId?: string; cursor: number } | null>(null);
+    useLayoutEffect(() => {
+        const input = noteRef.current;
+        if (!editor || !input) return;
+        input.setSelectionRange(editor.cursor, editor.cursor);
+        input.focus();
+    }, [editor]);
+    const editing = !!editor;
     const [draft, setDraft] = useState("");
     const [editError, setEditError] = useState("");
     const [saving, setSaving] = useState(false);
@@ -691,14 +712,13 @@ export function ScriptBrainModal({
     const dialogueOverflow = error?.match(/第 (\d+) 至 (\d+) 镜对白无法在所选 (\d+) 秒内自然说完/);
     const guidedError = dialogueOverflow
         ? `第 ${dialogueOverflow[1]} 至 ${dialogueOverflow[2]} 镜的对白过长，无法在 ${dialogueOverflow[3]} 秒内自然说完。可返回「写剧情」精简台词，或直接重写分镜。`
-        :
-        error && /积分不足|余额不足|请先登录|登录已失效|权限不足|已达上限|频次|请等待|请先|请移除|请检查|^剧情未通过|^剧情校验|^剧情审核|^独立评审|^创意或参考|^两轮构思|等待模型响应超时/.test(error)
-            ? error
-            : view === 1
-              ? "商品识别还没完成，请重新识别。"
-              : view === 2
-                ? "本次剧情生成未成功。商品信息和创作选项已保留，可重新写剧情。"
-                : "本次分镜生成失败，可沿用当前剧情和资产重写分镜。";
+        : error && /积分不足|余额不足|请先登录|登录已失效|权限不足|已达上限|频次|请等待|请先|请移除|请检查|^剧情未通过|^剧情校验|^剧情审核|^独立评审|^创意或参考|^两轮构思|等待模型响应超时/.test(error)
+          ? error
+          : view === 1
+            ? "商品识别还没完成，请重新识别。"
+            : view === 2
+              ? "本次剧情生成未成功。商品信息和创作选项已保留，可重新写剧情。"
+              : "本次分镜生成失败，可沿用当前剧情和资产重写分镜。";
     const recognitionFailed = !p.analysis && !p.running && Boolean(p.error || p.project?.error);
     const needsRecognition = !p.analysis || !p.fresh;
     const selected = guided && (!p.storyReady || p.scriptModelIssue || !p.options.studioStoryId) ? null : p.selected;
@@ -715,17 +735,28 @@ export function ScriptBrainModal({
             setRevealId(selected.id);
         }
     }, [p.scriptRunning, selected]);
-    useEffect(() => {
-        setEditing(false);
+    const editingStory = guided && view === 2;
+    const editLabel = editingStory ? "剧情" : guided ? "分镜" : "脚本";
+    const canEdit = editingStory ? p.storyReady && p.story : view === (guided ? 4 : 2) && selected;
+    const beginEdit = (shotIndex?: number) => {
+        if (p.running || !canEdit) return;
+        const story = editingStory ? p.story : undefined;
+        const original = story ? storyNote(story) : selected ? viralScriptEditText(selected, true) : "";
+        setDraft(original);
+        const shot = shotIndex === undefined ? undefined : selected?.shots[shotIndex];
+        const start = shot ? original.indexOf(`\n${shot.start}–${shot.end} 秒\n`) : -1;
+        const visual = start < 0 ? -1 : original.indexOf("\n画面：", start);
+        setEditor({ original, story, scriptId: selected?.id, cursor: visual < 0 ? 0 : visual + "\n画面：".length });
         setEditError("");
-    }, [selected?.id]);
+    };
 
     const leaveEditor = (action: () => void) => {
         if (saving) return;
-        if (editing) {
-            modal.confirm({ title: "放弃未保存的修改？", okText: "放弃修改", cancelText: "继续编辑", onOk: () => (setEditing(false), action()) });
+        if (editor && draft !== editor.original) {
+            modal.confirm({ title: "放弃未保存的修改？", okText: "放弃修改", cancelText: "继续编辑", onOk: () => (setEditor(null), action()) });
             return;
         }
+        setEditor(null);
         action();
     };
     const close = () => leaveEditor(onClose);
@@ -743,14 +774,19 @@ export function ScriptBrainModal({
         });
     };
     const save = async () => {
-        if (!selected) return;
+        if (!editor || saving) return;
+        if (draft === editor.original) {
+            setEditor(null);
+            return;
+        }
         try {
-            const script = parseViralScriptEdit(draft, selected.id, selected.seconds);
             setSaving(true);
-            const ok = await p.saveScript(script);
-            if (ok) setEditing(false);
+            setEditError("");
+            if (!editor.story && (!selected || selected.id !== editor.scriptId)) throw new Error("脚本已变化，请复制修改内容后重新打开");
+            const ok = editor.story ? await p.saveStory(editor.story, parseStoryNote(draft)) : selected && (await p.saveScript(parseViralScriptEdit(draft, selected.id, selected.seconds, true)));
+            if (ok) setEditor(null);
         } catch (error) {
-            setEditError(error instanceof Error ? error.message : "请检查分镜文案");
+            setEditError(error instanceof Error ? error.message : "保存失败，请重试");
         } finally {
             setSaving(false);
         }
@@ -765,14 +801,17 @@ export function ScriptBrainModal({
     useEffect(() => {
         if (!open) return;
         const previous = document.activeElement;
+        return () => {
+            if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+        };
+    }, [open]);
+    useEffect(() => {
+        if (!open) return;
         const onEscape = (event: KeyboardEvent) => {
             if (event.key === "Escape" && !event.defaultPrevented && !editing && !saving && !assetBusy) onClose();
         };
         window.addEventListener("keydown", onEscape);
-        return () => {
-            window.removeEventListener("keydown", onEscape);
-            if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-        };
+        return () => window.removeEventListener("keydown", onEscape);
     }, [open, editing, saving, assetBusy]);
 
     if (typeof document === "undefined") return null;
@@ -862,279 +901,277 @@ export function ScriptBrainModal({
                             <section className="ss-brain-main">
                                 <header>
                                     <h2>{guided ? studioSteps[view - 1] : view === 1 ? "看懂商品" : "选脚本 · 生成视频"}</h2>
+                                    {canEdit && !editing ? (
+                                        <button type="button" className="ss-ghost ss-edit-note" disabled={p.running} onClick={() => beginEdit()}>
+                                            <Pencil className="size-4" /> 编辑{editLabel}
+                                        </button>
+                                    ) : null}
                                     <button type="button" className="ss-icon-btn" aria-label="关闭" disabled={saving || assetBusy} onClick={close}>
                                         <X className="size-4" />
                                     </button>
                                 </header>
-                                <div className="ss-brain-scroll" key={guided ? view : "legacy"} data-asset-step={(guided && view === 3) || undefined} data-canvas-wheel-scroll>
-                                    {p.modelLockIssue && !p.running ? (
-                                        <div className="ss-banner" role="status">
-                                            {p.modelLockIssue}
-                                            <button
-                                                type="button"
-                                                className="ss-ghost"
-                                                disabled={saving || Boolean(p.missing)}
-                                                onClick={() =>
-                                                    leaveEditor(() => {
-                                                        setView(1);
-                                                        void recognize();
-                                                    })
+                                {editor ? (
+                                    <div className="ss-note" data-canvas-wheel-scroll>
+                                        <ReferencePromptTextarea
+                                            highlightLabels={false}
+                                            materials={editor.story ? [] : [...media.images, ...media.voices]}
+                                            containerClassName="ss-note-input"
+                                            aria-label={editLabel + "正文"}
+                                            ref={noteRef}
+                                            spellCheck={false}
+                                            readOnly={saving}
+                                            value={draft}
+                                            onChange={(value) => {
+                                                setDraft(value);
+                                                setEditError("");
+                                            }}
+                                            onKeyDown={(event) => {
+                                                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                                                    event.preventDefault();
+                                                    if (!event.nativeEvent.isComposing && !event.repeat) void save();
                                                 }
-                                            >
-                                                重新分析素材
-                                            </button>
-                                        </div>
-                                    ) : null}
-                                    {view === 1 ? (
-                                        p.recognizing ? (
-                                            <ScriptProgress p={p} />
-                                        ) : p.analysis ? (
-                                            <RecognizeResult p={p} format={format} guided={guided} studioCatalog={studioCatalog} webSearchReady={state.publicConfig?.viralWebSearchReady === true} />
-                                        ) : recognitionFailed ? null : (
-                                            <Orb title={failedImages.length ? "图片上传失败" : uploadingImages.length ? "图片上传中" : imagesForList.length ? "准备识别" : "还没有图片素材"} detail={recognitionHint} />
-                                        )
-                                    ) : guided && view === 2 ? (
-                                        p.storyRunning ? (
-                                            <ScriptProgress p={p} />
-                                        ) : p.storyReady && p.story ? (
-                                            <motion.section className="ss-studio-stage" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-                                                {(() => {
-                                                    const storyTags = studioChoiceTags(p.story.choices, studioCatalog);
-                                                    return storyTags.length > 0 ? (
-                                                        <div className="ss-studio-picked-list" aria-label="本剧情使用的模板与选项">
-                                                            {storyTags.map((tag) => (
-                                                                <span key={tag.key} className="ss-studio-template-chip is-static">
-                                                                    {tag.prefix}：{tag.label}
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    ) : null;
-                                                })()}
-                                                {p.story.decision ? (
-                                                    <details className="ss-web-research ss-story-choice">
-                                                        <summary>创作依据 · 五案择优 · 成稿 {p.story.decision.total} / 100</summary>
-                                                        <p>
-                                                            {p.story.decision.idea.approach} · {p.story.decision.final.reason}
-                                                        </p>
-                                                        <div className="ss-story-score">
-                                                            {["黄金三秒", "剧情精彩度", "持续观看", "创意原创", "自然植入", "商品真实", "生成可行", "结尾记忆"].map((label, i) => (
-                                                                <span key={label}>
-                                                                    {label}{" "}
-                                                                    <b>
-                                                                        {p.story?.decision?.final.scores[i]} / {[20, 20, 15, 15, 10, 10, 5, 5][i]}
-                                                                    </b>
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                        <small>内部创作审核分，不代表真实播放量或完播率。</small>
-                                                        <StudioTimingPlan plan={p.story.timingPlan} />
-                                                        <StudioResearch research={p.story.webResearch} lessons={p.story.decision.lessons} />
-                                                    </details>
-                                                ) : (
-                                                    <StudioTimingPlan plan={p.story.timingPlan} />
-                                                )}
-                                                <section className="ss-studio-refine" aria-label="微调出场时机与剧情">
-                                                    <div className="ss-studio-refine-head">
-                                                        <small>产品出场时机</small>
-                                                        <div className="ss-studio-pace-pills" role="group" aria-label="选择产品出场时机">
-                                                            {PRODUCT_ENTRY_PACES.map((item) => (
-                                                                <button key={item.value || "auto"} type="button" title={item.hint} disabled={p.running} data-active={paceDraft === item.value || undefined} onClick={() => setPaceDraft(item.value)}>
-                                                                    {item.label}
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                    <div className="ss-studio-pace-pills" aria-label="快捷改写剧情">
-                                                        {["换个脑洞", "加强反转", "更搞笑", "更有共鸣", "减少广告感"].map((label) => (
-                                                            <button
-                                                                key={label}
-                                                                type="button"
-                                                                disabled={p.running || !p.fresh || !!p.missing || assetPending}
-                                                                onClick={() => {
-                                                                    writeStory({ productEntryPace: normalizeViralProductEntryPace(paceDraft) || undefined, storyRevision: [label, revisionDraft.trim()].filter(Boolean).join("，").slice(0, 400) });
-                                                                    setRevisionDraft("");
-                                                                }}
-                                                            >
-                                                                {label}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                    <div className="ss-studio-refine-row">
-                                                        <input
-                                                            type="text"
-                                                            maxLength={400}
-                                                            disabled={p.running}
-                                                            value={revisionDraft}
-                                                            placeholder="一句话微调剧情（选填），例如：前3秒再抽象一点，商品第14秒再登场"
-                                                            aria-label="一句话微调剧情"
-                                                            onChange={(event) => setRevisionDraft(event.target.value)}
-                                                            onKeyDown={(event) => {
-                                                                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                                                                    event.preventDefault();
-                                                                    refineStory();
-                                                                }
-                                                            }}
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            className={paceDraft !== normalizeViralProductEntryPace(p.story.productEntryPace) || revisionDraft.trim() ? "ss-primary ss-studio-refine-btn" : "ss-ghost ss-studio-refine-btn"}
-                                                            disabled={p.running || !p.fresh || Boolean(p.missing) || assetPending}
-                                                            onClick={refineStory}
-                                                        >
-                                                            按调整重写
-                                                        </button>
-                                                    </div>
-                                                </section>
-                                                {state.publicConfig?.viralWebSearchReady === true && !p.story.webSearch ? (
-                                                    <div className="ss-studio-web-cta">
-                                                        <span>当前未开启联网检索，仅按平台规律与所选模板推演。</span>
-                                                        <button type="button" className="ss-ghost" disabled={p.running || !p.fresh || Boolean(p.missing) || assetPending} onClick={() => writeStory({ webSearch: true })}>
-                                                            开启抖音联网分析重写
-                                                        </button>
-                                                    </div>
-                                                ) : null}
-                                                <article className="ss-studio-opening">
-                                                    <small>黄金三秒 · 0–3 秒</small>
-                                                    <p>{p.story.opening}</p>
-                                                </article>
-                                                <article className="ss-studio-plot">
-                                                    <small>{p.story.seconds} 秒剧情</small>
-                                                    <h3>{p.story.title || "剧情草稿"}</h3>
-                                                    <p>{p.story.plot}</p>
-                                                </article>
-                                                {!p.story.decision && <StudioResearch research={p.story.webResearch} />}
-                                            </motion.section>
-                                        ) : (
-                                            <Orb title={showError ? "本次剧情未保存" : "准备写剧情"} detail={showError ? "可沿用当前商品信息与创作选项重试" : "根据当前商品信息、时长和创作选项编写剧情"} />
-                                        )
-                                    ) : guided && view === 3 ? (
-                                        <Suspense
-                                            fallback={
-                                                <p className="ss-run-note" role="status">
-                                                    正在准备资产…
-                                                </p>
-                                            }
-                                        >
-                                            {p.storyReady && p.story && <StudioAssetsPanel key={p.story.id} p={p} story={p.story} onBusy={setAssetBusy} />}
-                                        </Suspense>
-                                    ) : (
-                                        <div className="ss-scripts">
-                                            {p.scriptRunning ? <ScriptProgress p={p} /> : null}
-                                            {!p.scriptRunning && selected ? (
-                                                <>
-                                                    {selectedBatch && selectedBatch.scripts.length > 1 ? (
-                                                        <div className="ss-script-tabs">
-                                                            {selectedBatch.scripts.map((script, index) => (
-                                                                <button
-                                                                    key={script.id}
-                                                                    type="button"
-                                                                    disabled={saving}
-                                                                    data-active={script.id === selected.id || undefined}
-                                                                    onClick={() => script.id !== selected.id && leaveEditor(() => p.setSelectedId(script.id))}
-                                                                >
-                                                                    脚本 {index + 1}
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                    ) : null}
-                                                    <h4 className="ss-script-label">{guided ? "分镜" : "脚本"}</h4>
-                                                    {selectedInputs?.scene || selectedInputs?.platform ? (
-                                                        <p className="ss-run-note">{[selectedInputs.scene, SCRIPT_FORMATS.find((item) => item.id === selectedInputs.format)?.label, selectedInputs.platform].filter(Boolean).join(" · ")}</p>
-                                                    ) : null}
-                                                    {selected.extendedSeconds && <p className="ss-run-note">已为对白补足时长，成片 {selected.seconds} 秒</p>}
-                                                    {webResearch?.status === "found" && webResearch.sources?.length ? (
-                                                        <details className="ss-web-research">
-                                                            <summary>近期联网参考 · {webResearch.sources.length} 条</summary>
-                                                            <p>公开网页摘要，热度未核验。</p>
-                                                            <ul>
-                                                                {webResearch.sources.map((source) => (
-                                                                    <li key={source.url}>
-                                                                        <a href={source.url} target="_blank" rel="noopener noreferrer">
-                                                                            {source.title}
-                                                                        </a>
-                                                                        <small>{[source.site, source.publishTime.slice(0, 10)].filter(Boolean).join(" · ")}</small>
-                                                                    </li>
+                                            }}
+                                        />
+                                        {editError && (
+                                            <p className="ss-error" role="alert">
+                                                {editError}
+                                            </p>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="ss-brain-scroll" key={guided ? view : "legacy"} data-asset-step={(guided && view === 3) || undefined} data-canvas-wheel-scroll>
+                                        {p.modelLockIssue && !p.running ? (
+                                            <div className="ss-banner" role="status">
+                                                {p.modelLockIssue}
+                                                <button
+                                                    type="button"
+                                                    className="ss-ghost"
+                                                    disabled={saving || Boolean(p.missing)}
+                                                    onClick={() =>
+                                                        leaveEditor(() => {
+                                                            setView(1);
+                                                            void recognize();
+                                                        })
+                                                    }
+                                                >
+                                                    重新分析素材
+                                                </button>
+                                            </div>
+                                        ) : null}
+                                        {view === 1 ? (
+                                            p.recognizing ? (
+                                                <ScriptProgress p={p} />
+                                            ) : p.analysis ? (
+                                                <RecognizeResult p={p} format={format} guided={guided} studioCatalog={studioCatalog} webSearchReady={state.publicConfig?.viralWebSearchReady === true} />
+                                            ) : recognitionFailed ? null : (
+                                                <Orb title={failedImages.length ? "图片上传失败" : uploadingImages.length ? "图片上传中" : imagesForList.length ? "准备识别" : "还没有图片素材"} detail={recognitionHint} />
+                                            )
+                                        ) : guided && view === 2 ? (
+                                            p.storyRunning ? (
+                                                <ScriptProgress p={p} />
+                                            ) : p.storyReady && p.story ? (
+                                                <motion.section className="ss-studio-stage" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+                                                    {(() => {
+                                                        const storyTags = studioChoiceTags(p.story.choices, studioCatalog);
+                                                        return storyTags.length > 0 ? (
+                                                            <div className="ss-studio-picked-list" aria-label="本剧情使用的模板与选项">
+                                                                {storyTags.map((tag) => (
+                                                                    <span key={tag.key} className="ss-studio-template-chip is-static">
+                                                                        {tag.prefix}：{tag.label}
+                                                                    </span>
                                                                 ))}
-                                                            </ul>
-                                                        </details>
-                                                    ) : webResearch ? (
-                                                        <p className="ss-run-note">{webResearch.status === "empty" ? "未找到近 30 天有日期的案例，已按素材和知识库写脚本。" : "联网搜索暂不可用，已按素材和知识库写脚本。"}</p>
-                                                    ) : null}
-                                                    <ProductClarityNote clarity={selected.productClarity} />
-                                                    <article className="ss-script-card">
-                                                        <header>
-                                                            <span className="ss-radio" aria-hidden />
-                                                            <div>
-                                                                <strong>{selected.title || "候选脚本"}</strong>
-                                                                {selected.hook ? <small>{selected.hook}</small> : null}
                                                             </div>
-                                                        </header>
-                                                        <div className="ss-script-tools">
-                                                            <span>双击正文或点「编辑」修改</span>
-                                                            {editing ? (
-                                                                <span className="ss-script-edit-actions">
-                                                                    <button type="button" disabled={saving} onClick={() => setEditing(false)}>
-                                                                        取消
+                                                        ) : null;
+                                                    })()}
+                                                    {p.story.decision ? (
+                                                        <details className="ss-web-research ss-story-choice">
+                                                            <summary>创作依据 · 五案择优 · 原稿 {p.story.decision.total} / 100</summary>
+                                                            <p>
+                                                                {p.story.decision.idea.approach} · {p.story.decision.final.reason}
+                                                            </p>
+                                                            <div className="ss-story-score">
+                                                                {["黄金三秒", "剧情精彩度", "持续观看", "创意原创", "自然植入", "商品真实", "生成可行", "结尾记忆"].map((label, i) => (
+                                                                    <span key={label}>
+                                                                        {label}{" "}
+                                                                        <b>
+                                                                            {p.story?.decision?.final.scores[i]} / {[20, 20, 15, 15, 10, 10, 5, 5][i]}
+                                                                        </b>
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                            <small>内部创作审核分，不代表真实播放量或完播率。</small>
+                                                            <StudioTimingPlan plan={p.story.timingPlan} />
+                                                            <StudioResearch research={p.story.webResearch} lessons={p.story.decision.lessons} />
+                                                        </details>
+                                                    ) : (
+                                                        <StudioTimingPlan plan={p.story.timingPlan} />
+                                                    )}
+                                                    <section className="ss-studio-refine" aria-label="微调出场时机与剧情">
+                                                        <div className="ss-studio-refine-head">
+                                                            <small>产品出场时机</small>
+                                                            <div className="ss-studio-pace-pills" role="group" aria-label="选择产品出场时机">
+                                                                {PRODUCT_ENTRY_PACES.map((item) => (
+                                                                    <button key={item.value || "auto"} type="button" title={item.hint} disabled={p.running} data-active={paceDraft === item.value || undefined} onClick={() => setPaceDraft(item.value)}>
+                                                                        {item.label}
                                                                     </button>
-                                                                    <button type="button" className="is-primary" disabled={saving} onClick={() => void save()}>
-                                                                        {saving ? "保存中" : "完成"}
-                                                                    </button>
-                                                                </span>
-                                                            ) : (
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                        <div className="ss-studio-pace-pills" aria-label="快捷改写剧情">
+                                                            {["换个脑洞", "加强反转", "更搞笑", "更有共鸣", "减少广告感"].map((label) => (
                                                                 <button
+                                                                    key={label}
                                                                     type="button"
-                                                                    disabled={p.running}
+                                                                    disabled={p.running || !p.fresh || !!p.missing || assetPending}
                                                                     onClick={() => {
-                                                                        setDraft(viralScriptEditText(selected));
-                                                                        setEditError("");
-                                                                        setEditing(true);
+                                                                        writeStory({ productEntryPace: normalizeViralProductEntryPace(paceDraft) || undefined, storyRevision: [label, revisionDraft.trim()].filter(Boolean).join("，").slice(0, 400) });
+                                                                        setRevisionDraft("");
                                                                     }}
                                                                 >
-                                                                    <Pencil className="size-3.5" /> 编辑
+                                                                    {label}
                                                                 </button>
-                                                            )}
+                                                            ))}
                                                         </div>
-                                                        {editing ? (
-                                                            <>
-                                                                <ReferencePromptTextarea
-                                                                    containerClassName="ss-script-editor-wrap"
-                                                                    className="ss-script-editor"
-                                                                    materials={[...media.images, ...media.voices]}
-                                                                    value={draft}
-                                                                    disabled={saving}
-                                                                    spellCheck={false}
-                                                                    onChange={setDraft}
-                                                                    aria-label="脚本文案"
-                                                                />
-                                                                {editError ? <p className="ss-error">{editError}</p> : null}
-                                                            </>
-                                                        ) : (
-                                                            <div
-                                                                onDoubleClick={() => {
-                                                                    if (p.running) return;
-                                                                    setDraft(viralScriptEditText(selected));
-                                                                    setEditing(true);
+                                                        <div className="ss-studio-refine-row">
+                                                            <input
+                                                                type="text"
+                                                                maxLength={400}
+                                                                disabled={p.running}
+                                                                value={revisionDraft}
+                                                                placeholder="一句话微调剧情（选填），例如：前3秒再抽象一点，商品第14秒再登场"
+                                                                aria-label="一句话微调剧情"
+                                                                onChange={(event) => setRevisionDraft(event.target.value)}
+                                                                onKeyDown={(event) => {
+                                                                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                                                                        event.preventDefault();
+                                                                        refineStory();
+                                                                    }
                                                                 }}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                className={paceDraft !== normalizeViralProductEntryPace(p.story.productEntryPace) || revisionDraft.trim() ? "ss-primary ss-studio-refine-btn" : "ss-ghost ss-studio-refine-btn"}
+                                                                disabled={p.running || !p.fresh || Boolean(p.missing) || assetPending}
+                                                                onClick={refineStory}
                                                             >
-                                                                <RevealScript script={selected} media={[...media.images, ...media.voices]} animate={revealId === selected.id && !reduced} />
-                                                            </div>
-                                                        )}
+                                                                按调整重写
+                                                            </button>
+                                                        </div>
+                                                    </section>
+                                                    {state.publicConfig?.viralWebSearchReady === true && !p.story.webSearch ? (
+                                                        <div className="ss-studio-web-cta">
+                                                            <span>当前未开启联网检索，仅按平台规律与所选模板推演。</span>
+                                                            <button type="button" className="ss-ghost" disabled={p.running || !p.fresh || Boolean(p.missing) || assetPending} onClick={() => writeStory({ webSearch: true })}>
+                                                                开启抖音联网分析重写
+                                                            </button>
+                                                        </div>
+                                                    ) : null}
+                                                    <article className="ss-studio-opening" onDoubleClick={() => beginEdit()}>
+                                                        <small>黄金三秒 · 0–3 秒</small>
+                                                        <p>{p.story.opening}</p>
                                                     </article>
-                                                </>
-                                            ) : null}
-                                            {!p.scriptRunning && !selected && !showError ? (
-                                                <Orb title={guided ? "还没有分镜" : "还没有脚本"} detail={guided ? p.scriptModelIssue || "按已确认的剧情和素材写分镜" : "在「识别素材」中点「写脚本」开始"} />
-                                            ) : null}
-                                        </div>
-                                    )}
-                                    {showError ? (
-                                        <p className="ss-error" role="alert">
-                                            {guided ? guidedError : error}
-                                        </p>
-                                    ) : null}
-                                </div>
+                                                    <article className="ss-studio-plot" onDoubleClick={() => beginEdit()}>
+                                                        <small>{p.story.seconds} 秒剧情</small>
+                                                        <h3>{p.story.title || "剧情草稿"}</h3>
+                                                        <p>{p.story.plot}</p>
+                                                    </article>
+                                                    {!p.story.decision && <StudioResearch research={p.story.webResearch} />}
+                                                </motion.section>
+                                            ) : (
+                                                <Orb title={showError ? "本次剧情未保存" : "准备写剧情"} detail={showError ? "可沿用当前商品信息与创作选项重试" : "根据当前商品信息、时长和创作选项编写剧情"} />
+                                            )
+                                        ) : guided && view === 3 ? (
+                                            <Suspense
+                                                fallback={
+                                                    <p className="ss-run-note" role="status">
+                                                        正在准备资产…
+                                                    </p>
+                                                }
+                                            >
+                                                {p.storyReady && p.story && <StudioAssetsPanel key={p.story.id} p={p} story={p.story} onBusy={setAssetBusy} />}
+                                            </Suspense>
+                                        ) : (
+                                            <div className="ss-scripts">
+                                                {p.scriptRunning ? <ScriptProgress p={p} /> : null}
+                                                {!p.scriptRunning && selected ? (
+                                                    <>
+                                                        {selectedBatch && selectedBatch.scripts.length > 1 ? (
+                                                            <div className="ss-script-tabs">
+                                                                {selectedBatch.scripts.map((script, index) => (
+                                                                    <button
+                                                                        key={script.id}
+                                                                        type="button"
+                                                                        disabled={saving}
+                                                                        data-active={script.id === selected.id || undefined}
+                                                                        onClick={() => script.id !== selected.id && leaveEditor(() => p.setSelectedId(script.id))}
+                                                                    >
+                                                                        脚本 {index + 1}
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        ) : null}
+                                                        <h4 className="ss-script-label">{guided ? "分镜" : "脚本"}</h4>
+                                                        {selectedInputs?.scene || selectedInputs?.platform ? (
+                                                            <p className="ss-run-note">{[selectedInputs.scene, SCRIPT_FORMATS.find((item) => item.id === selectedInputs.format)?.label, selectedInputs.platform].filter(Boolean).join(" · ")}</p>
+                                                        ) : null}
+                                                        {selected.extendedSeconds && <p className="ss-run-note">已为对白补足时长，成片 {selected.seconds} 秒</p>}
+                                                        {webResearch?.status === "found" && webResearch.sources?.length ? (
+                                                            <details className="ss-web-research">
+                                                                <summary>近期联网参考 · {webResearch.sources.length} 条</summary>
+                                                                <p>公开网页摘要，热度未核验。</p>
+                                                                <ul>
+                                                                    {webResearch.sources.map((source) => (
+                                                                        <li key={source.url}>
+                                                                            <a href={source.url} target="_blank" rel="noopener noreferrer">
+                                                                                {source.title}
+                                                                            </a>
+                                                                            <small>{[source.site, source.publishTime.slice(0, 10)].filter(Boolean).join(" · ")}</small>
+                                                                        </li>
+                                                                    ))}
+                                                                </ul>
+                                                            </details>
+                                                        ) : webResearch ? (
+                                                            <p className="ss-run-note">{webResearch.status === "empty" ? "未找到近 30 天有日期的案例，已按素材和知识库写脚本。" : "联网搜索暂不可用，已按素材和知识库写脚本。"}</p>
+                                                        ) : null}
+                                                        <ProductClarityNote clarity={selected.productClarity} />
+                                                        <article className="ss-script-card">
+                                                            <header>
+                                                                <span className="ss-radio" aria-hidden />
+                                                                <div>
+                                                                    <strong>{selected.title || "候选脚本"}</strong>
+                                                                    {selected.hook ? <small>{selected.hook}</small> : null}
+                                                                </div>
+                                                            </header>
+                                                            <div onDoubleClick={() => beginEdit()}>
+                                                                <RevealScript script={selected} onEditShot={p.running ? undefined : beginEdit} media={[...media.images, ...media.voices]} animate={revealId === selected.id && !reduced} />
+                                                            </div>
+                                                        </article>
+                                                    </>
+                                                ) : null}
+                                                {!p.scriptRunning && !selected && !showError ? (
+                                                    <Orb title={guided ? "还没有分镜" : "还没有脚本"} detail={guided ? p.scriptModelIssue || "按已确认的剧情和素材写分镜" : "在「识别素材」中点「写脚本」开始"} />
+                                                ) : null}
+                                            </div>
+                                        )}
+                                        {showError ? (
+                                            <p className="ss-error" role="alert">
+                                                {guided ? guidedError : error}
+                                            </p>
+                                        ) : null}
+                                    </div>
+                                )}
                                 <footer className="ss-brain-foot">
-                                    {view === 1 ? (
+                                    {editor ? (
+                                        <>
+                                            <span className="ss-foot-note">{editor.story ? "首行是标题。保存后保留已有资产和分镜。" : "首行是标题。请保留镜头时间和字段名。"}</span>
+                                            <button type="button" className="ss-ghost" disabled={saving} onClick={() => setEditor(null)}>
+                                                取消
+                                            </button>
+                                            <button type="button" className="ss-primary" disabled={saving} onClick={() => void save()} title="Ctrl / ⌘ + S">
+                                                <Check className="size-4" /> {saving ? "保存中…" : "保存"}
+                                            </button>
+                                        </>
+                                    ) : view === 1 ? (
                                         <>
                                             <span className="ss-foot-note">
                                                 {p.recognizing
@@ -1207,7 +1244,7 @@ export function ScriptBrainModal({
                                                 <RefreshCw className="size-3.5" /> {guided ? "重新写分镜" : "重新写"}
                                                 <Credits value={scriptFee} />
                                             </button>
-                                            <button type="button" className="ss-primary" disabled={!selected || !p.fresh || p.running || editing} onClick={onGenerate}>
+                                            <button type="button" className="ss-primary" disabled={!selected || !p.fresh || p.running} onClick={onGenerate}>
                                                 <Credits value={quote.credits} />
                                                 {guided ? "生成视频" : "生成"} <ArrowUp className="size-4" />
                                             </button>

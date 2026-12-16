@@ -1,3 +1,4 @@
+import { inspectingPreview, previewOutput, replacementVerdict, isReplacement } from "./replication-verdict";
 import { Button, Dropdown, Input } from "antd";
 import { Clapperboard, CircleStop, Clock3, Columns2, Download, Film, LoaderCircle, MoreHorizontal, Pencil, Play, RefreshCw, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { PublishVideoDialog } from "./publish-video-dialog";
@@ -11,7 +12,7 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { currentLocale, translate } from "@/i18n";
 import { resourceFileUrl } from "@/services/api/resources";
 import { downloadVideoReplicationComparison, type VideoReplicationProject } from "@/services/api/video-replication";
-import { downloadBrowserMedia, startBrowserDownload } from "@/services/browser-download";
+import { downloadBrowserMedia, resolveBrowserMediaDownloadHref } from "@/services/browser-download";
 
 import { canCancelVideoGeneration, isActiveProject, isVideoGenerationStopped, VIDEO_SUBMITTING_STAGE, type EcommerceVideoState } from "./use-ecommerce-video";
 import { VideoGeneratingCard } from "./video-generating";
@@ -35,18 +36,15 @@ const KIND_LABEL_KEYS: Record<ReplaceKind, string> = {
 type Filter = "all" | "running" | "done" | "failed";
 type CardStatus = Exclude<Filter, "all"> | "waiting" | "stopped";
 
-// 服务端按创建时间倒序返回成片版本：取最新一版成功的成片（再次生成后展示新成片）。
-function outputOf(project: VideoReplicationProject) {
-    return project.outputs.find((item) => item.status === "succeeded" && item.resourceId);
-}
-
 function statusOf(project: VideoReplicationProject): CardStatus {
-    if (isVideoGenerationStopped(project)) return isActiveProject(project) ? "running" : outputOf(project) ? "done" : "stopped";
+    const output = previewOutput(project);
+    const blocked = output && (output.status === "quality_failed" || replacementVerdict(project, output));
+    if (isVideoGenerationStopped(project)) return isActiveProject(project) ? "running" : output && !blocked ? "done" : "stopped";
     // 后台已标记失败：直接报错，不再显示生成中等待（即使上一版成片还在，也先告诉用户这次失败了）。
     if (project.status === "failed") return "failed";
     if (project.status === "analyzed" && project.paused && project.execution && !project.execution.approved) return "waiting";
     if (isActiveProject(project)) return "running";
-    if (outputOf(project)) return "done";
+    if (output) return blocked ? "failed" : "done";
     if (project.error) return "failed";
     // 一键生成被暂停（自动续接下一段失败、预算不足等）：后台已经给出原因，按失败展示。
     if (project.parameters.auto && project.paused && project.pauseReason) return "failed";
@@ -213,10 +211,20 @@ function ResultPreview({ src, title, onInlinePlay }: { src: string; title: strin
 
 function ResultCard({ project, state, gallery = false }: { project: VideoReplicationProject; state: EcommerceVideoState; gallery?: boolean }) {
     const { t } = useTranslation();
-    const output = outputOf(project);
-    const productReview = output?.quality?.checks?.find((check) => check.name === "商品替换复核" && check.status === "warn");
+    const preview = inspectingPreview(project);
+    const output = preview || previewOutput(project);
+    const status = statusOf(project);
+    const verdict = status === "failed" && output ? replacementVerdict(project, output) : undefined;
+    const finalReady = status === "done" && !!output;
+    const archive = Boolean(verdict && (output?.status === "succeeded" || output?.archived));
+    // A retained render may be downloaded without passing the publishing gate.
+    const downloadable = !!preview || finalReady || (!!output && status === "failed" && isReplacement(project));
+    const videoFile = output && {
+        storageKey: `resource:${output.resourceId}`,
+        fileName: `${(project.title || t("ecommerceVideo.results.untitled")).replace(/[\\/:*?"<>|]/g, "-")}.mp4`,
+    };
     const [publishing, setPublishing] = useState(false);
-    const [reviewing, setReviewing] = useState(false);
+    const [reviewOpen, setReviewOpen] = useState(false);
     const [downloadMode, setDownloadMode] = useState<"video" | "comparison" | null>(null);
     const [downloadError, setDownloadError] = useState("");
     const [cancelOpen, setCancelOpen] = useState(false);
@@ -228,24 +236,14 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
     const downloadRequest = useRef<AbortController | null>(null);
     useEffect(() => () => downloadRequest.current?.abort(), []);
     const download = async (mode: "video" | "comparison") => {
-        if (!output || downloadRequest.current) return;
+        if (!downloadable || !output || !videoFile || downloadRequest.current) return;
         const controller = new AbortController();
         downloadRequest.current = controller;
         setDownloadMode(mode);
         setDownloadError("");
         try {
-            const title = (project.title || t("ecommerceVideo.results.untitled")).replace(/[\\/:*?"<>|]/g, "-");
-            if (mode === "video") {
-                await downloadBrowserMedia({ storageKey: `resource:${output.resourceId}`, fileName: `${title}.mp4` });
-            } else {
-                const blob = await downloadVideoReplicationComparison(project.id, output.id, controller.signal);
-                const url = URL.createObjectURL(blob);
-                try {
-                    startBrowserDownload(url, `${title}-${t("ecommerceVideo.results.comparisonSuffix")}.mp4`);
-                } finally {
-                    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-                }
-            }
+            if (mode === "video") await downloadBrowserMedia(videoFile);
+            else await downloadVideoReplicationComparison(project.id, output.id, controller.signal);
         } catch (error) {
             if (!controller.signal.aborted) setDownloadError(error instanceof Error ? error.message : t("ecommerceVideo.results.downloadFailed"));
         } finally {
@@ -253,8 +251,29 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
             setDownloadMode(null);
         }
     };
-    const reference = project.assets.find((asset) => asset.category === "reference_video");
-    const status = statusOf(project);
+    const reference = project.assets.find((asset) => asset.category === "reference_video" && asset.isPrimary) || project.assets.find((asset) => asset.category === "reference_video");
+    const downloadMenu =
+        downloadable && videoFile ? (
+            <Dropdown
+                trigger={["click"]}
+                placement="topRight"
+                onOpenChange={(open) => {
+                    // Resolve just the signed address. A click joins this request or uses its scoped cache.
+                    if (open) void resolveBrowserMediaDownloadHref(videoFile).catch(() => undefined);
+                }}
+                menu={{
+                    items: [
+                        { key: "video", label: t("ecommerceVideo.results.download"), icon: <Download size={15} /> },
+                        { key: "comparison", label: t("ecommerceVideo.results.downloadComparison"), icon: <Columns2 size={15} />, disabled: !reference?.resourceId },
+                    ],
+                    onClick: ({ key }) => void download(key === "comparison" ? "comparison" : "video"),
+                }}
+            >
+                <Button size="small" type="text" aria-label={t("ecommerceVideo.results.download")} aria-haspopup="menu" title={t("ecommerceVideo.results.download")} icon={<Download size={16} />} loading={!!downloadMode} disabled={!!downloadMode}>
+                    {gallery ? t("ecommerceVideo.results.download") : null}
+                </Button>
+            </Dropdown>
+        ) : null;
     const failure = status === "failed" ? videoResultFailure(project) : undefined;
     const recovery = project.viralRecovery;
     const segmentFailure = status === "failed" ? recovery?.failure : undefined;
@@ -262,9 +281,11 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
     const stopped = isVideoGenerationStopped(project);
     const runningSegments = status === "running" && !stopped && project.status === "generating";
     const composing = !!recovery && status === "running" && !stopped && project.status === "composing";
-    const finalReady = status === "done" && !!output;
     const activeNumber = runningSegments && recovery && completedSegments.length < recovery.total ? completedSegments.length + 1 : undefined;
     const segmentNumbers = recovery ? Array.from({ length: recovery.total }, (_, index) => index + 1) : [];
+    useEffect(() => {
+        if (output?.resourceId) setSegmentSelection(undefined);
+    }, [output?.resourceId]);
     const selectedNumber = segmentSelection && (!(composing || finalReady) || segmentSelection.ready) ? segmentSelection.number : undefined;
     const previewNumber =
         selectedNumber === 0 && !(composing || finalReady) ? (activeNumber ?? completedSegments.at(-1)?.number) : (selectedNumber ?? (composing || finalReady ? 0 : (activeNumber ?? completedSegments.at(-1)?.number ?? segmentFailure?.number)));
@@ -277,7 +298,7 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
     const previewStatus = previewNumber === 0 && composing ? "composing" : previewNumber ? segmentStatus(previewNumber) : "waiting";
     const showSegmentStatus = !segment && (Boolean(previewNumber) || previewStatus === "composing");
     const segmentTitle = (number: number) => t("ecommerceVideo.results.segments.number", { number });
-    const stitchTitle = t("ecommerceVideo.results.segments.stitch");
+    const stitchTitle = finalReady ? "完整成片" : t("ecommerceVideo.results.segments.stitch");
     const retrySegment = segmentFailure ? (
         <Button size="small" icon={<RefreshCw size={13} />} onClick={() => setRetryOpen(true)}>
             重试第 {segmentFailure.number} 段
@@ -311,7 +332,11 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                 ) : null}
                 <span className="ecv-result-kind">{kindLabel(project)}</span>
                 {project.spentCredits > 0 ? <span className="ecv-result-cost">{t("ecommerceVideo.results.cost", { credits: project.spentCredits.toLocaleString(currentLocale(), { maximumFractionDigits: 3 }) })}</span> : null}
-                <time>{timeLabel(project.createdAt)}</time>
+                {isReplacement(project) && project.updatedAt ? (
+                    <time dateTime={project.updatedAt} title={`创建于 ${timeLabel(project.createdAt)}`}>{timeLabel(project.updatedAt)} 更新</time>
+                ) : (
+                    <time dateTime={project.createdAt}>{timeLabel(project.createdAt)}</time>
+                )}
             </header>
             {segmentFailure ? (
                 <div className="ecv-segment-failure" role="alert">
@@ -342,9 +367,9 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                             <strong>{segmentTitle(previewNumber!)}</strong>
                             <span>{t(`ecommerceVideo.results.segments.${previewStatus}`)}</span>
                         </div>
-                    ) : status === "running" ? (
+                    ) : status === "running" && !preview ? (
                         // 生成中只显示生视频动画与真实阶段文案，不展示用户上传的参考素材。
-                        <VideoGeneratingCard project={project} />
+                        <VideoGeneratingCard key={project.parameters.submissionId || project.id} project={project} />
                     ) : output ? (
                         // 统一播放器的紧凑控件：不出现浏览器原生的下载 / 倍速 / 画中画菜单，下载走卡片底栏。
                         <ResultPreview src={resourceFileUrl(output.resourceId)} title={project.title || t("ecommerceVideo.results.untitled")} />
@@ -362,7 +387,7 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                             </span>
                         </div>
                     ) : null}
-                    {failure && !segmentFailure ? (
+                    {failure && !segmentFailure && !verdict ? (
                         <div className="ecv-result-banner is-failed">
                             <TriangleAlert size={14} />
                             <span>
@@ -384,10 +409,12 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                     ) : null}
                 </div>
             ) : null}
+            {preview ? <span className="ecv-preview-note" role="status">已生成 · 正在核对替换效果</span> : null}
             {segmentNumbers.length > 0 && recovery ? (
                 <div className="ecv-segment-picker">
                     <span role="status">
                         {t("ecommerceVideo.generating.segmentsDone", { done: completedSegments.length, total: recovery.total })}
+                        {segment && project.parameters.audioMode === "keep" ? " · 分段预览不含回填原声，请播放完整成片" : ""}
                         {composing ? ` · ${t("ecommerceVideo.results.segments.composing")}` : ""}
                     </span>
                     <div className="ecv-segment-options" role="group" aria-label={t("ecommerceVideo.generating.steps.generate")}>
@@ -429,15 +456,6 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                     </div>
                 </div>
             ) : null}
-            {productReview && (
-                <details className="ecv-creative-review" open>
-                    <summary>疑似原商品残留或结构偏差</summary>
-                    <p>{productReview.detail}</p>
-                    <Button size="small" onClick={() => setReviewing(true)}>
-                        对照原片与成片
-                    </Button>
-                </details>
-            )}
             {output?.quality?.creative && (
                 <details className="ecv-creative-review" open={output.quality.creative.status !== "passed"}>
                     <summary>{output.quality.creative.status === "passed" ? "成片内容检查完成" : output.quality.creative.status === "deviated" ? "成片有待核对的片段" : "成片内容尚未核实"}</summary>
@@ -467,28 +485,18 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                             </Button>
                         ) : null}
                         <span className="ecv-result-spacer" />
-                        {output ? (
-                            <Button size="small" type="text" icon={<Download size={14} />} loading={!!downloadMode} disabled={!!downloadMode} onClick={() => void download("video")}>
-                                {t("ecommerceVideo.results.download")}
-                            </Button>
-                        ) : null}
+                        {downloadMenu}
                         <Dropdown
                             trigger={["click"]}
                             menu={{
                                 items: [
                                     ...(!segmentFailure ? [{ key: "regenerate", label: t("ecommerceVideo.results.regenerate"), icon: <RefreshCw size={14} />, disabled: status === "running" }] : []),
-                                    ...(output
-                                        ? [
-                                              { key: "publish", label: "上传作品", icon: <Upload size={14} /> },
-                                              { key: "comparison", label: t("ecommerceVideo.results.downloadComparison"), icon: <Columns2 size={14} />, disabled: !reference || !!downloadMode },
-                                          ]
-                                        : []),
+                                    ...(finalReady ? [{ key: "publish", label: "上传作品", icon: <Upload size={14} /> }] : []),
                                     { key: "remove", label: t("common.delete"), icon: <Trash2 size={14} />, danger: true, disabled: status === "running" },
                                 ],
                                 onClick: ({ key }) => {
                                     if (key === "regenerate") void state.regenerate(project);
                                     else if (key === "publish") setPublishing(true);
-                                    else if (key === "comparison") void download("comparison");
                                     else if (key === "remove") state.remove(project);
                                 },
                             }}
@@ -514,36 +522,35 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                             </Button>
                         ) : null}
                         <span className="ecv-result-spacer" />
-                        {output ? (
+                        {finalReady ? (
                             <Button size="small" type="text" icon={<Upload size={13} />} onClick={() => setPublishing(true)}>
                                 上传作品
                             </Button>
                         ) : null}
-                        {output ? (
-                            <Dropdown
-                                trigger={["click"]}
-                                menu={{
-                                    items: [
-                                        { key: "video", label: t("ecommerceVideo.results.download"), icon: <Download size={14} /> },
-                                        { key: "comparison", label: t("ecommerceVideo.results.downloadComparison"), icon: <Columns2 size={14} />, disabled: !reference },
-                                    ],
-                                    onClick: ({ key }) => void download(key as "video" | "comparison"),
-                                }}
-                            >
-                                <Button size="small" type="text" aria-label={t("ecommerceVideo.results.download")} icon={<Download size={14} />} loading={!!downloadMode} disabled={!!downloadMode} />
-                            </Dropdown>
-                        ) : null}
+                        {downloadMenu}
                         <Button size="small" type="text" danger aria-label={t("common.delete")} icon={<Trash2 size={14} />} disabled={status === "running"} onClick={() => state.remove(project)} />
                     </>
                 )}
             </footer>
             {retryOpen && segmentFailure && <ViralRetryDialog key={segmentFailure.attemptId} failure={segmentFailure} onRetry={(prompt) => state.retrySegment(project, prompt)} onClose={() => setRetryOpen(false)} />}
-            {output && project.parameters.replaceMode && !project.parameters.dance && (
-                <Button type="text" size="small" onClick={() => setReviewing(true)}>
+            {output && isReplacement(project) && (finalReady || verdict) && (
+                <Button type="text" size="small" onClick={() => setReviewOpen(true)}>
                     核对替换效果
                 </Button>
             )}
-            {reviewing && output && <ReplicationOutputReview project={project} output={output} onClose={() => setReviewing(false)} />}
+            {reviewOpen && output && (
+                <ReplicationOutputReview
+                    key={output.resourceId}
+                    onSaveArchive={archive ? () => void download("video") : undefined}
+                    savingArchive={!!downloadMode}
+                    onEditPart={async (part) => {
+                        if (await state.edit(project, part)) setReviewOpen(false);
+                    }}
+                    project={project}
+                    output={output}
+                    onClose={() => setReviewOpen(false)}
+                />
+            )}
             {canCancel || cancelOpen ? (
                 <AppModal
                     open={cancelOpen}
@@ -584,7 +591,7 @@ function ResultCard({ project, state, gallery = false }: { project: VideoReplica
                     </div>
                 </AppModal>
             ) : null}
-            {publishing && output ? (
+            {publishing && output && finalReady ? (
                 <PublishVideoDialog
                     source={{
                         resourceId: output.resourceId,
@@ -646,7 +653,7 @@ function VideoResultsGrid({ projects, state, gallery }: { projects: VideoReplica
         <div className="ecv-results-grid" ref={grid}>
             {projects.map((project) => (
                 <div className="ecv-result-cell" key={project.id}>
-                    <ResultCard project={project} state={state} gallery={gallery} />
+                    <ResultCard key={project.parameters.submissionId || project.id} project={project} state={state} gallery={gallery} />
                 </div>
             ))}
         </div>
@@ -654,7 +661,7 @@ function VideoResultsGrid({ projects, state, gallery }: { projects: VideoReplica
 }
 
 /** pending：电商模式在提交 / 识别 / 写脚本期间放在最前面的等待卡（项目还没建出来）。 */
-export function EcommerceVideoResults({ state, pending, emptyDescription, gallery }: { state: EcommerceVideoState; pending?: ReactNode; emptyDescription?: string; gallery?: boolean }) {
+export function EcommerceVideoResults({ state, pending, emptyDescription, gallery, replicationHistory }: { state: EcommerceVideoState; pending?: ReactNode; emptyDescription?: string; gallery?: boolean; replicationHistory?: boolean }) {
     const { t } = useTranslation();
     const [filter, setFilter] = useState<Filter>("all");
     const counts = useMemo(() => {
@@ -662,18 +669,24 @@ export function EcommerceVideoResults({ state, pending, emptyDescription, galler
         for (const project of state.projects) result[filterOf(project)] += 1;
         return result;
     }, [state.projects]);
+    const title = replicationHistory ? "复刻记录" : t("ecommerceVideo.results.title");
     const visible = filter === "all" ? state.projects : state.projects.filter((project) => filterOf(project) === filter);
     const tabs: Array<{ value: Filter; label: string }> = [
         { value: "all", label: t("ecommerceVideo.results.filters.all") },
         { value: "running", label: t("ecommerceVideo.results.filters.running") },
         { value: "done", label: counts.done ? t("ecommerceVideo.results.filters.doneCount", { count: counts.done }) : t("ecommerceVideo.results.filters.done") },
-        { value: "failed", label: state.projects.some(isVideoGenerationStopped) ? "未完成" : t("ecommerceVideo.results.filters.failed") },
+        { value: "failed", label: state.projects.some((project) => isVideoGenerationStopped(project) || isReplacement(project)) ? "未完成" : t("ecommerceVideo.results.filters.failed") },
     ];
     return (
-        <section className="commerce-output-gallery ecv-results" aria-label={t("ecommerceVideo.results.title")}>
+        <section className="commerce-output-gallery ecv-results" aria-label={title}>
             <header className="ecv-results-head">
                 <h2>
-                    {t("ecommerceVideo.results.title")} <small>{t("ecommerceVideo.results.completedCount", { count: counts.done })}</small>
+                    {title}
+                    {replicationHistory ? (
+                        counts.all > 0 && !state.loadingProjects ? <small>共 {counts.all} 条</small> : null
+                    ) : (
+                        <small>{t("ecommerceVideo.results.completedCount", { count: counts.done })}</small>
+                    )}
                 </h2>
                 <nav className="ecv-filter" aria-label={t("ecommerceVideo.results.filterLabel")}>
                     {tabs.map((tab) => (

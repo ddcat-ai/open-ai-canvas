@@ -198,7 +198,8 @@ export function missingInput(draft: TryOnDraft): string {
     for (const slot of config.slots) {
         if (slot.key === "model" && usesAiModel(draft)) continue;
         const items = slotImages(draft, slot.key);
-        if (items.some((image) => !image.resourceId && !image.error)) return `${slot.label}还在上传`;
+        if (items.some((image) => image.error)) return `${slot.label}上传失败，请移除或重新上传`;
+        if (items.some((image) => !image.resourceId)) return `${slot.label}还在上传`;
         const ready = items.filter((image) => image.resourceId && !image.error).length;
         if (ready < slot.min) return `请上传${slot.label}`;
     }

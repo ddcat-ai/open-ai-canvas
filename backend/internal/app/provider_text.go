@@ -114,8 +114,12 @@ func applyQianwenDetailThinking(body map[string]interface{}, input canvasGenerat
 }
 
 func applyQianwenViralThinking(body map[string]interface{}, input canvasGenerationInput, wire string) bool {
+	source, stage := metadataString(input.Metadata, "source"), metadataString(input.Metadata, "stage")
+	script := source == "viral-script" && stage == "planning"
+	hotVideo := source == sceneHotAnalysis && stage == "video" && len(input.ReferenceVideos) > 0 && qwenOmniChatVideo(input.Config)
+	structure := source == "video-replication" && stage == "structure" && input.Config.Model == "qwen3.8-omni-flash"
 	if wire != protocol.TextWireChatCompletion ||
-		metadataString(input.Metadata, "source") != "viral-script" || metadataString(input.Metadata, "stage") != "planning" ||
+		(!script && !hotVideo && !structure) ||
 		input.TextOptions.ThinkingLevel != ThinkingLevelOff ||
 		(input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil && input.Config.CapabilityConfig.Text.Thinking != nil) {
 		return false

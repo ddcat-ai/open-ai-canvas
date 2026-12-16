@@ -133,6 +133,7 @@ func (w *taskWorkerCoordinator) processNextTask() error {
 func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot *platform.SlotLease) error {
 	s := w.service
 	terminal := s.terminalCoordinator()
+	defer s.wakeVideoReplicationAfterTask(task)
 	policyCtx, cancelPolicy := context.WithTimeout(context.Background(), 3*time.Second)
 	reader := &Service{repo: s.repo.WithContext(policyCtx)}
 	policy, err := reader.RuntimePolicy()

@@ -1,11 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"yingce/backend/internal/model"
 )
@@ -66,6 +69,55 @@ func TestVideoComparisonOwnershipAndCleanup(t *testing.T) {
 	download.Close()
 	if _, err := os.Stat(download.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary export not removed: %v", err)
+	}
+	ctx := context.Background()
+	change := func(status, id string) {
+		t.Helper()
+		if err := db.Model(&model.VideoReplicationOutput{}).Where("id=?", "comparison-output").Updates(map[string]any{"status": status, "resource_id": id}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	forbidden := func(name string) io.Writer { t.Fatalf("started invalid stream %q", name); return nil }
+	for _, tc := range []struct{ status, id, user string }{{"checking", "generated", "owner"}, {"failed", "generated", "owner"}, {"quality_failed", "", "owner"}, {"quality_failed", "generated", "intruder"}} {
+		change(tc.status, tc.id)
+		if err := s.StreamVideoReplicationComparison(ctx, tc.user, project.ID, "comparison-output", forbidden); err == nil {
+			t.Fatalf("invalid comparison accepted: %+v", tc)
+		}
+	}
+	change("quality_failed", "generated")
+	start := time.Now()
+	var stream bytes.Buffer
+	var calls int
+	err = s.StreamVideoReplicationComparison(ctx, "owner", project.ID, "comparison-output", func(name string) io.Writer {
+		calls++
+		t.Logf("materialized both sources, probed and received first media bytes at %s", time.Since(start))
+		if name != "Test-对比.mp4" {
+			t.Fatalf("bad name %q", name)
+		}
+		if err := s.StreamVideoReplicationComparison(ctx, "owner", project.ID, "comparison-output", forbidden); err == nil {
+			t.Fatal("concurrent comparison admitted")
+		}
+		return &stream
+	})
+	if err != nil || calls != 1 || !bytes.Contains(stream.Bytes(), []byte("moof")) {
+		t.Fatalf("stream=%d calls=%d err=%v", stream.Len(), calls, err)
+	}
+	var result model.VideoReplicationOutput
+	if err := db.First(&result, "id = ?", "comparison-output").Error; err != nil || result.Status != "quality_failed" {
+		t.Fatalf("altered review status %+v %v", result, err)
+	}
+	change("succeeded", "generated")
+	cancelled, cancel := context.WithCancel(ctx)
+	defer cancel()
+	err = s.StreamVideoReplicationComparison(cancelled, "owner", project.ID, "comparison-output", func(name string) io.Writer { cancel(); return io.Discard })
+	if !errors.Is(err, context.Canceled) || len(videoComparisonSlot) != 0 {
+		t.Fatalf("cancel: %v, active slots %d", err, len(videoComparisonSlot))
+	}
+	if err := os.WriteFile(filepath.Join(s.dataDir, "resources", "generated.mp4"), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StreamVideoReplicationComparison(ctx, "owner", project.ID, "comparison-output", forbidden); err == nil || len(videoComparisonSlot) != 0 {
+		t.Fatal("invalid source was streamed or retained lock")
 	}
 	var count int64
 	if err := db.Model(&model.VideoReplicationOutput{}).Count(&count).Error; err != nil || count != 1 {

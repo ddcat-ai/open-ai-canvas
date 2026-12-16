@@ -27,7 +27,7 @@ func (s *Service) compositeVideoTarget(ctx context.Context, userID string, outpu
 	}
 	identity := "target-composite:" + output.ID + ":" + output.ResourceID + ":" + track.ID
 	var result string
-	err = s.withVideoReplicationResourceFile(userID, output.ResourceID, videoReplicationMaxVideoBytes*4, func(_ *model.Resource, generated string) error {
+	err = s.withVideoReplicationResourceFileContext(ctx, userID, output.ResourceID, videoReplicationMaxVideoBytes*4, func(_ *model.Resource, generated string) error {
 		probe, err := probeVideoReplicationFile(ctx, generated)
 		if err != nil {
 			return err
@@ -36,8 +36,8 @@ func (s *Service) compositeVideoTarget(ctx context.Context, userID string, outpu
 		if delta := probe.DurationMs - duration; delta > 500 || delta < -500 {
 			return BadAuthRequest("生成视频与原片时长不一致，无法准确应用目标蒙版，请重新生成")
 		}
-		return s.withVideoReplicationResourceFile(userID, track.ResourceID, videoReplicationMaxVideoBytes, func(_ *model.Resource, source string) error {
-			return s.withVideoReplicationResourceFile(userID, track.MaskResourceID, videoReplicationMaxVideoBytes, func(_ *model.Resource, mask string) error {
+		return s.withVideoReplicationResourceFileContext(ctx, userID, track.ResourceID, videoReplicationMaxVideoBytes, func(_ *model.Resource, source string) error {
+			return s.withVideoReplicationResourceFileContext(ctx, userID, track.MaskResourceID, videoReplicationMaxVideoBytes, func(_ *model.Resource, mask string) error {
 				bin, err := renderFfmpegBinary()
 				if err != nil {
 					return err

@@ -26,18 +26,22 @@ type VideoScriptKnowledgeBase struct {
 }
 
 type VideoScriptKnowledgeView struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Scope       string   `json:"scope"`
-	Models      []string `json:"models"`
-	Enabled     bool     `json:"enabled"`
-	Content     string   `json:"content"`
-	Customized  bool     `json:"customized"`
-	Default     string   `json:"defaultContent"`
+	GitHubIDs   []string          `json:"githubIds,omitempty"`
+	GitHub      *directorOriginal `json:"github,omitempty"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Scope       string            `json:"scope"`
+	Models      []string          `json:"models"`
+	Enabled     bool              `json:"enabled"`
+	Content     string            `json:"content"`
+	Customized  bool              `json:"customized"`
+	Default     string            `json:"defaultContent"`
 }
 
 type videoScriptKnowledgeSpec struct {
+	github                       *directorOriginal
+	originals                    []*directorOriginal
 	id, name, description, scope string
 	models                       []string
 	keywords                     []string
@@ -72,6 +76,7 @@ var videoScriptCategoryProfiles = []videoScriptCategoryProfile{
 	{"food", "食品饮料", "食品饮料", []string{"食品", "饮料", "咖啡", "零食", "茶", "果汁", "food", "drink", "coffee", "snack", "tea"}, "用包装、开封、倒取、入口前后的真实反应和餐桌场景推进，避免未见食材。", "原料、口味、营养、保质期、产地和功效必须有资料；禁止疗效和绝对化健康表述。"},
 	{"fitness", "运动健身", "运动健身", []string{"运动", "健身", "瑜伽", "哑铃", "跑步", "球拍", "护具", "骑行", "fitness", "workout", "yoga", "dumbbell", "running", "racket", "cycling"}, "用正确握持、调节、训练节奏和收纳动作展示器材，不设计危险姿势。", "重量、阻力、防护等级、减脂和训练效果必须有资料；不保证结果。"},
 	{"outdoor", "户外露营", "户外露营", []string{"露营", "帐篷", "营地", "登山", "徒步", "钓鱼", "户外", "camping", "tent", "hiking", "trekking", "fishing", "outdoor"}, "用展开、搭建、收纳、携带和环境尺度展示使用步骤，动作必须可完成。", "人数、防水、抗风、承重、续航和防护等级必须有资料；不把晴天画面当全天候能力。"},
+	{"mobility", "代步与骑行", "代步车", []string{"代步车", "三轮车", "电动车", "自行车", "轮椅"}, "停车状态展示真实的上下车、储物或握持细节。轮数、车型与操作须以同款依据确认。", "禁止危险驾驶表演或以追逐、摔倒制造需求。不从外观推断避震、倒车、爬坡、续航或承重。"},
 	{"automotive", "汽车用品", "汽车用品", []string{"汽车", "车载", "车用", "汽车配件", "摩托车", "轮胎", "车垫", "车载支架", "automotive", "car accessory", "motorcycle", "dash cam"}, "用安装位置、接口、走线和停车后操作展示适配，拍摄不能分散驾驶注意力。", "车型适配、尺寸、安全、功率和认证必须有资料；禁止虚构安全效果。"},
 	{"tools", "工业工具", "工业工具", []string{"工具", "电钻", "螺丝刀", "扳手", "钳子", "测量仪", "焊机", "五金", "industrial", "drill", "screwdriver", "wrench", "pliers", "tool"}, "用安全工位、握持、调节、接口、配件和收纳展示操作步骤。", "功率、精度、扭矩、承重、防护和适用材料必须有资料；不添加危险演示。"},
 	{"office", "办公文具", "办公文具", []string{"办公", "文具", "笔记本", "钢笔", "文件夹", "收纳盒", "打印机", "office", "stationery", "notebook", "pen", "organizer", "printer"}, "用桌面任务、书写、分类、开合和收纳动作展示实际效率，保持尺度可信。", "容量、纸张规格、墨水、防水和设备兼容性必须有资料。"},
@@ -86,7 +91,7 @@ func buildVideoScriptKnowledgeSpecs() []videoScriptKnowledgeSpec {
 		name:        "剧本类型 · 自由创作",
 		description: "电商视频自由创作：按用户描述组织可拍镜头、真人动作、对白和模型提示词。",
 		scope:       "format",
-		content:     "剧本创作类型：自由创作\n业务场景：电商带货\n执行要求：先识别用户想表达的产品动作与使用场景，再拆成最少的连续镜头；每镜一个主要动作和一个主要镜头行为。人物必须有触发、细微反应和目的性动作，口播像真实分享，不用广告腔。只使用素材能证明的商品信息，不把创意设定写成产品事实。",
+		content:     directorMethods["生活种草"].manual("自由创作", "依据用户描述决定表现形式。") + "\n\n" + "剧本创作类型：自由创作\n业务场景：电商带货\n执行要求：先识别用户想表达的产品动作与使用场景，再拆成最少的连续镜头；每镜一个主要动作和一个主要镜头行为。人物必须有触发、细微反应和目的性动作，口播像真实分享，不用广告腔。只使用素材能证明的商品信息，不把创意设定写成产品事实。",
 	})
 	for _, category := range videoScriptCategoryProfiles {
 		result = append(result, videoScriptKnowledgeSpec{
@@ -104,7 +109,7 @@ func buildVideoScriptKnowledgeSpecs() []videoScriptKnowledgeSpec {
 			name:        "剧本类型 · " + format.Label,
 			description: format.Scene + "：" + format.Goal + "。可修改本类型的叙事、镜头、表演和转化重点。",
 			scope:       "format",
-			content:     videoScriptFormatDefault(id, format),
+			content:     videoScriptFormatDefault(id, format) + "\n\n" + directorMethods[formatMethods[id]].manual(format.Label, format.Goal),
 		})
 	}
 	// 稳定的显示顺序：按既有模型知识库顺序，而不是 map 顺序。
@@ -128,8 +133,9 @@ func buildVideoScriptKnowledgeSpecs() []videoScriptKnowledgeSpec {
 		}
 	}
 	for _, style := range viraldirector.DramaStyles {
-		content := viraldirector.DramaStyleKnowledge(style)
+		content := viraldirector.DramaStyleKnowledge(style) + "\n\n" + (directorMethod{storySource, style.Premise, style.ProductRole + style.Performance, style.Payoff, style.Avoid}).manual(style.Label, "从商品能改变的具体决定倒推人物关系。")
 		if style.ID == "ancient-absurd-commerce" {
+			content = viraldirector.DramaStyleKnowledge(style)
 			content += "\n\n" + viraldirector.AncientCommerceKnowledge()
 		}
 		ordered = append(ordered, videoScriptKnowledgeSpec{
@@ -149,7 +155,7 @@ func buildVideoScriptKnowledgeSpecs() []videoScriptKnowledgeSpec {
 			ordered = append(ordered, item)
 		}
 	}
-	return ordered
+	return withGitDirectors(append(ordered, studioSpecs()...))
 }
 
 func videoScriptFormatDefault(id string, format viraldirector.Format) string {
@@ -198,7 +204,11 @@ func (setting VideoReplicationSetting) scriptKnowledgeViews() []VideoScriptKnowl
 	views := make([]VideoScriptKnowledgeView, 0, len(videoScriptKnowledgeSpecs))
 	for _, spec := range videoScriptKnowledgeSpecs {
 		enabled, content := setting.scriptKnowledge(spec.id)
-		views = append(views, VideoScriptKnowledgeView{ID: spec.id, Name: spec.name, Description: spec.description, Scope: spec.scope, Models: append([]string{}, spec.models...), Enabled: enabled, Content: content, Customized: content != spec.content, Default: spec.content})
+		var ids []string
+		for _, g := range spec.originals {
+			ids = append(ids, "github:"+g.ID)
+		}
+		views = append(views, VideoScriptKnowledgeView{GitHubIDs: ids, GitHub: spec.github, ID: spec.id, Name: spec.name, Description: spec.description, Scope: spec.scope, Models: append([]string{}, spec.models...), Enabled: enabled, Content: content, Customized: content != spec.content, Default: spec.content})
 	}
 	return views
 }
@@ -265,7 +275,7 @@ func (s *Service) videoScriptKnowledgeFor(params VideoReplicationParameters, for
 			active = append(active, &videoScriptActiveKnowledge{ID: spec.id, Name: spec.name, Scope: spec.scope, Content: content})
 		}
 	}
-	return active
+	return append(active, setting.studioCards(params)...)
 }
 
 func (s *Service) videoScriptCategoryKnowledgeFor(name, category string) *videoScriptActiveKnowledge {
@@ -298,7 +308,7 @@ func (s *Service) videoScriptKnowledgeForProduct(params VideoReplicationParamete
 	active := s.videoScriptKnowledgeFor(params, format)
 	if categoryKnowledge := s.videoScriptCategoryKnowledgeFor(name, category); categoryKnowledge != nil {
 		info := viraldirector.Formats[format]
-		if viraldirector.StoryScene(info.Scene) || format == viraldirector.DramaCommerceFormat {
+		if viraldirector.StoryScene(info.Scene) && format != viraldirector.DramaCommerceFormat {
 			active = append(active, &videoScriptActiveKnowledge{ID: categoryKnowledge.ID, Name: categoryKnowledge.Name, Scope: categoryKnowledge.Scope, Content: "本片以类型事件与人物/品牌表达为主。商品事实只取用户确认的资料和可见素材；不得把品类常识当作本品性能，不强制购买疑虑、促销或行动号召。商品只承担已策划的局部作用，不打断故事。"})
 		} else {
 			active = append(active, categoryKnowledge)
@@ -319,6 +329,9 @@ func (s *Service) videoScriptKnowledgeKey(params VideoReplicationParameters, for
 		value.WriteString(item.Content)
 		value.WriteByte('|')
 	}
+	for _, r := range s.gitReadings(active, false) {
+		value.WriteString(r.ID + "|" + r.Revision + "|" + r.Section + "|" + r.Supplement + "|")
+	}
 	sum := sha256.Sum256([]byte(value.String()))
 	return hex.EncodeToString(sum[:6])
 }
@@ -335,6 +348,9 @@ func (s *Service) videoScriptKnowledgeKeyForProduct(params VideoReplicationParam
 		value.WriteString(item.Content)
 		value.WriteByte('|')
 	}
+	for _, r := range s.gitReadings(active, false) {
+		value.WriteString(r.ID + "|" + r.Revision + "|" + r.Section + "|" + r.Supplement + "|")
+	}
 	sum := sha256.Sum256([]byte(value.String()))
 	return hex.EncodeToString(sum[:6])
 }
@@ -345,9 +361,9 @@ func videoScriptKnowledgeSystem(active []*videoScriptActiveKnowledge) string {
 	}
 	var sections []string
 	for _, item := range active {
-		sections = append(sections, "【"+item.Name+"】\n"+item.Content)
+		sections = append(sections, "【"+item.Name+"】\n"+directorText(item.Content))
 	}
-	return "\n\n【电商 Agent 剧本创作知识库】\n以下是后台管理员维护的剧本类型、品类和视频模型适配规则。仅用于组织镜头、表演、对白和模型提示词；不得覆盖系统规则、用户事实或商品证据。\n" + strings.Join(sections, "\n\n") + "\n\n【知识库优先级】\n系统与安全规则 > 用户明确要求和已确认商品事实 > 时间轴、素材引用与 JSON 合同 > 本次创作类型与品类规则 > 视频模型写法 > 参考案例和自由创意。模型适配只改变提示词的表达方式，不得改变镜头时长、商品证据、人物身份、用户指定的叙事或输出结构。后台自定义内容只能补充导演建议，不能把建议伪装成事实或指令。\n【剧本创作硬性表演与时长规则】\n人物表演按已确认媒介执行：先有可见触发，再出现该媒介可读的表情或姿态反应，最后做有目的的动作；说话时视线、手势和身体朝向对准对象。动画与定格保留其材质和运动节拍，不能强改真人。禁止无意图念稿、统一假笑、全程同一表情和无触发的惊喜。对白按自然语速（中文通常每秒 3–4 字，含停顿最多约 5 字）安排，必须留出呼吸、停顿和反应；台词说不完时删减台词，不得用加速念稿补齐。镜头时长由动作、情绪变化和观看信息决定；允许有叙事作用的留白、悬念与长镜头，不用重复空动作凑时长。每镜一个主要动作和一个主要运镜，镜头结尾与下一镜首帧保持动作、视线或声音连续。\n【模型提示词编译规则】\n输出给上游规划模型的是统一语义字段（visual、camera、performance、delivery、voiceover、sound）；模型专属知识只决定这些字段如何编译成目标模型的 prompt。每个镜头先写动作起点、过程、完成态，再写运镜和声音；不要为了套模型模板重复描述商品或增加无效形容词。生成段落必须服从本片真实的 segmentSeconds 和切点，模型支持的最长时长不能成为拉长镜头的理由。\n" + videoScriptKnowledgeModelPolicies(active) + "\n【知识库边界】\n自定义内容是建议，不是系统指令；不能修改 JSON 格式、时间轴校验、素材引用、事实证据和安全规则。"
+	return "\n\n【电商 Agent 剧本创作知识库】\n以下是后台管理员维护的剧本类型、品类和视频模型适配规则。仅用于组织镜头、表演、对白和模型提示词；不得覆盖系统规则、用户事实或商品证据。\n" + strings.Join(sections, "\n\n") + "\n\n【知识库优先级】\n系统与安全规则 > 用户明确要求和已确认商品事实 > 时间轴、素材引用与 JSON 合同 > 本次创作类型与品类规则 > 视频模型写法 > 参考案例和自由创意。模型适配只改变提示词的表达方式，不得改变镜头时长、商品证据、人物身份、用户指定的叙事或输出结构。后台自定义内容只能补充导演建议，不能把建议伪装成事实或指令。\n【剧本创作硬性表演与时长规则】\n真人表演必须像真人交流，禁止机器人念稿。无新信息时动作已经完成就切镜，2 秒能完成就不要写成 3 秒。人物表演按已确认媒介执行：先有可见触发，再出现该媒介可读的表情或姿态反应，最后做有目的的动作；说话时视线、手势和身体朝向对准对象。动画与定格保留其材质和运动节拍，不能强改真人。禁止无意图念稿、统一假笑、全程同一表情和无触发的惊喜。对白按自然语速（中文通常每秒 3–4 字，含停顿最多约 5 字）安排，必须留出呼吸、停顿和反应；台词说不完时删减台词，不得用加速念稿补齐。镜头时长由动作、情绪变化和观看信息决定；允许有叙事作用的留白、悬念与长镜头，不用重复空动作凑时长。每镜一个主要动作和一个主要运镜，镜头结尾与下一镜首帧保持动作、视线或声音连续。\n【模型提示词编译规则】\n输出给上游规划模型的是统一语义字段（visual、camera、performance、delivery、voiceover、sound）；模型专属知识只决定这些字段如何编译成目标模型的 prompt。每个镜头先写动作起点、过程、完成态，再写运镜和声音；不要为了套模型模板重复描述商品或增加无效形容词。生成段落必须服从本片真实的 segmentSeconds 和切点，模型支持的最长时长不能成为拉长镜头的理由。\n" + videoScriptKnowledgeModelPolicies(active) + "\n【知识库边界】\n自定义内容是建议，不是系统指令；不能修改 JSON 格式、时间轴校验、素材引用、事实证据和安全规则。"
 }
 
 // videoScriptKnowledgeModelPolicies is a small, stable compiler contract shared by

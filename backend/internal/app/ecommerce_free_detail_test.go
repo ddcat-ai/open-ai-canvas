@@ -64,6 +64,9 @@ func TestEcommerceFreeDetailExecutionWithoutReference(t *testing.T) {
 		page.FreeDetailShot.CopySlots = []model.EcommerceFreeCopySlot{{ID: "title", Role: "headline", Text: title, Position: "左上留白标题区"}}
 		page.FreeDetailShot.BuyerQuestion = []string{"怎样判断可见网罩设计", "如何融入日常通勤生活"}[i]
 		page.FreeDetailShot.HumanFraming = "none"
+		page.FreeDetailShot.Focus = title
+		page.MainVisual = []string{"扇叶外侧的墨绿网罩局部", "通勤者在站台感受夏日微风"}[i]
+		page.FreeDetailShot.ProductState = []string{"固定", "无"}[i]
 		plan.Images = append(plan.Images, page)
 	}
 	result := map[string]any{}
@@ -95,29 +98,25 @@ func TestEcommerceFreeDetailExecutionWithoutReference(t *testing.T) {
 	if strings.Contains(plan.Images[0].Prompt, "【本轮已选Skills图片执行约束") || strings.Contains(plan.Images[0].Prompt, "【留白与防裁切·最终排版约束】") {
 		t.Fatal("compact free detail still appended the planner catalogue")
 	}
-	if plan.Images[0].TaskID == "" || plan.Images[1].TaskID != "" {
-		t.Fatal("next segment was admitted before predecessor completed")
+	firstTask, secondTask := plan.Images[0].TaskID, plan.Images[1].TaskID
+	if firstTask == "" || secondTask == "" || firstTask == secondTask {
+		t.Fatal("next segment must be submitted before the first returns")
 	}
-	firstTask := plan.Images[0].TaskID
 	for range 2 {
 		project = executionAdvance(t, svc, project.ID)
 	}
-	if err := json.Unmarshal([]byte(project.PlanJSON), &plan); err != nil || plan.Images[1].TaskID != "" {
-		t.Fatal("polling admitted a downstream task")
+	if err := json.Unmarshal([]byte(project.PlanJSON), &plan); err != nil || plan.Images[1].TaskID != secondTask {
+		t.Fatal("polling replaced the second task")
 	}
 	if err := db.Model(&model.Task{}).Where("id = ?", firstTask).Update("status", model.TaskStatusFailed).Error; err != nil {
 		t.Fatal(err)
-	}
-	project = executionAdvance(t, svc, project.ID)
-	if status := executionDraft(t, project).Execution; status.Status != "failed" || !strings.Contains(status.Error, "第 1 段未成功") {
-		t.Fatalf("failed predecessor did not stop the sequence: %+v", status)
 	}
 	project, err = svc.RetryEcommerceExecution("user", project.ID, firstTask)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(project.PlanJSON), &plan); err != nil || plan.Images[0].TaskID == firstTask || plan.Images[1].TaskID != "" || !executionDraft(t, project).Execution.Active() {
-		t.Fatal("retry did not resume from the failed segment")
+	if err := json.Unmarshal([]byte(project.PlanJSON), &plan); err != nil || plan.Images[0].TaskID == firstTask || plan.Images[1].TaskID != secondTask || !executionDraft(t, project).Execution.Active() {
+		t.Fatal("retry should only replace failed task")
 	}
 	firstTask = plan.Images[0].TaskID
 	saveEcommercePackageFixtureImage(t, svc, db, "generated-first", "user")
@@ -125,8 +124,8 @@ func TestEcommerceFreeDetailExecutionWithoutReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	project = executionAdvance(t, svc, project.ID)
-	if err := json.Unmarshal([]byte(project.PlanJSON), &plan); err != nil || plan.Images[1].TaskID == "" {
-		t.Fatalf("ready predecessor did not release successor: %s", project.DraftJSON)
+	if err := json.Unmarshal([]byte(project.PlanJSON), &plan); err != nil || plan.Images[1].TaskID != secondTask {
+		t.Fatal("completion replaced a downstream task")
 	}
 	for i, page := range plan.Images {
 		task, err := svc.repo.TaskForUser("user", page.TaskID)
@@ -140,14 +139,17 @@ func TestEcommerceFreeDetailExecutionWithoutReference(t *testing.T) {
 		if i == 0 && (len(imageInput.ReferenceImages) != 1 || !strings.Contains(task.Prompt, seam) || page.ReferenceScreen != nil) {
 			t.Fatalf("screen %d lost subject or shared edge", i+1)
 		}
+		if i == 0 && (!strings.Contains(task.Prompt, "【本屏唯一焦点】网罩细节") || !strings.Contains(task.Prompt, "本屏实际呈现状态：固定")) {
+			t.Fatal("focus or state lost between planner, persisted plan and retried image task")
+		}
 		if i == 1 && (len(imageInput.ReferenceImages) != 0 || !strings.Contains(task.Prompt, seam) || page.ReferenceScreen != nil) {
 			t.Fatalf("screen 2 (productView=none) should not receive raw image strip or product packshot: refs=%+v", imageInput.ReferenceImages)
 		}
 		if i == 1 && (!strings.Contains(task.Prompt, "本屏商品不出镜") || strings.Contains(task.Prompt, ecommerceProductAnchor)) {
 			t.Fatal("information screen was forced to show product")
 		}
-		if i == 1 && (!strings.Contains(task.Prompt, "实际接续参考") || !strings.Contains(task.Prompt, "#")) {
-			t.Fatal("information segment lost its measured bottom-edge color continuity")
+		if i == 1 && (strings.Contains(task.Prompt, "实际接续参考") || !strings.Contains(task.Prompt, "【上边缘衔接】"+seam)) {
+			t.Fatal("parallel segment must use planned edge")
 		}
 	}
 }

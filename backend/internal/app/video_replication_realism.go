@@ -36,10 +36,12 @@ func videoReplicationVisualContract(videoType string, params VideoReplicationPar
 	}
 	if videoReplicationHasTarget(videoType, VideoReplicationTypeApparel) {
 		rules = append(rules, videoReplicationFabricPhysics)
-		rules = append(rules, videoReplicationProductMaterialRule(
-			videoReplicationEditImageTokens(references, model.VideoReplicationAssetApparelImage),
-			videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductDetailImage),
-			videoReplicationEditImageTokens(references, model.VideoReplicationAssetPackagingImage)))
+		if !videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) {
+			rules = append(rules, videoReplicationProductMaterialRule(
+				videoReplicationEditImageTokens(references, model.VideoReplicationAssetApparelImage),
+				videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductDetailImage),
+				videoReplicationEditImageTokens(references, model.VideoReplicationAssetPackagingImage)))
+		}
 	}
 	if videoReplicationHasTarget(videoType, VideoReplicationTypeBackground) {
 		rules = append(rules, videoReplicationBackgroundPhysics)

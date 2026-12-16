@@ -1,10 +1,11 @@
 package app
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"regexp"
 	"strings"
+	"yingce/backend/internal/skills"
 )
 
 // Templates in the gallery and entries in the creative picker share a content ID.
@@ -33,12 +34,25 @@ type StudioEntry struct {
 //go:embed studio_catalog.json
 var studioCatalogDefaults []byte
 
+//go:embed studio_skills/*/SKILL.md
+var studioSkillPackages embed.FS
 var studioEntryID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,96}$`)
 
 func (s *Service) StudioCatalog() (*StudioCatalog, error) {
 	var catalog StudioCatalog
 	if err := json.Unmarshal(studioCatalogDefaults, &catalog); err != nil {
 		return nil, err
+	}
+	for n := range catalog.Skills {
+		entry := &catalog.Skills[n]
+		body, err := studioSkillPackages.ReadFile("studio_skills/" + entry.ID + "/SKILL.md")
+		if err != nil {
+			return nil, err
+		}
+		entry.Guidance, err = skills.SkillInstructions(body, entry.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &catalog, nil
 }

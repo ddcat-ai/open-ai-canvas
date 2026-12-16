@@ -18,6 +18,18 @@ const (
 	videoReplicationSyncLeaseTTL = 2 * time.Minute
 )
 
+// Wake the existing leased synchronization loop as soon as a worker saves a
+// video or timeline. Coalesce bursts and retain the timer for other workers.
+func (s *Service) wakeVideoReplicationAfterTask(task *model.Task) {
+	if task.Status != model.TaskStatusSucceeded || (!isVideoTaskType(task.Type) && task.Type != model.TaskTypeTimelineRender) {
+		return
+	}
+	select {
+	case s.videoReplicationSyncWake <- struct{}{}:
+	default:
+	}
+}
+
 // startVideoReplicationSyncWorker 定期推进生成中 / 合成中的视频复刻与爆款策划项目：
 // 片段完成后自动拼接、质量检查、尾帧续接下一段都不再依赖用户停留在页面上轮询。
 func (s *Service) startVideoReplicationSyncWorker() {
@@ -30,6 +42,7 @@ func (s *Service) startVideoReplicationSyncWorker() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+			case <-s.videoReplicationSyncWake:
 			}
 		}
 	})

@@ -1,5 +1,5 @@
 import { App } from "antd";
-import { videoWorkspace } from "@/lib/commerce-workspace";
+import { historyChanges, HISTORY_PAGE_SIZE, isGalleryProject, mergeHistory, removedHistory, SUMMARY_PAGE_SIZE } from "./replication-history";
 import type { EcommerceWorkRemix } from "@/services/api/canvas-templates";
 import { useBlocker } from "react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,12 +36,14 @@ import { ApiError } from "@/services/api/request";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
+import { useProductIdentification } from "./use-product-identification";
+import { rememberGenerationStart } from "./replication-attempt";
 import { quoteReplicationTasks } from "./replication-quote";
 import { replicationReferenceCapacity, replicationReferenceTotalLimit } from "./replication-reference-capacity";
 import { clearReplicationSubmission, loadReplicationSubmission, saveReplicationSubmission } from "./replication-submission";
 import { bindMaterialMention, compileMaterialMentions, restoreMaterialMentions, type MaterialMention } from "./replication-mentions";
 import { draftImages, draftVideo, loadVideoDraft, loadWorkspaceVideoDraft, reconcileCanvasVideoLinks, saveVideoDraft, type CanvasVideoLinks, type VideoDraft } from "./video-draft";
-import { durationValues, estimateSegments, replicationReferenceMode, segmentSecondOptions, voiceReferenceSegmentSeconds } from "./replication-strategy";
+import { durationValues, estimateSegments, referenceClipSeconds, voiceReferenceReserveSeconds, wholeReplicationPlan, replicationReferenceMode, segmentSecondOptions } from "./replication-strategy";
 import { commerceImageParameters } from "../workflow";
 import { CATEGORY_TARGET, DANCE_KIND, REPLACE_KINDS, replaceKindConfig, replacementMaterialError, VOICE_SLOT, type AudioChoice, type EcommerceVideoFeature, type MaterialSlot, type ReplaceKind, type ReplaceKindConfig } from "./video-kinds";
 
@@ -185,7 +187,7 @@ function nearestRatio(width: number, height: number, ratios: string[], fallback:
 /** 按用户缓存最近一次的作品列表（仅本次打开页面期间），切回商品视频时先展示再刷新。 */
 const galleryCache = new Map<string, VideoReplicationProject[]>();
 
-export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitted?: (project: VideoReplicationProject) => void; canvasLinks?: CanvasVideoLinks; initialKind?: ReplaceKind }) {
+export function useEcommerceVideo(options?: { draftNamespace: string; identifyProducts?: boolean; onSubmitted?: (project: VideoReplicationProject) => void; canvasLinks?: CanvasVideoLinks; initialKind?: ReplaceKind }) {
     const workspace = options?.draftNamespace || "video";
     const { message, modal } = App.useApp();
     const config = useEffectiveConfig();
@@ -216,8 +218,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         },
         [mentions],
     );
-    const [subjectHint, setSubjectHint] = useState(initialDraft?.subjectHint || "");
-    const [productName, setProductName] = useState(initialDraft?.productName || "");
+
     const [audio, setAudio] = useState<AudioChoice>(initialDraft?.audio || "keep");
     const [faceConsent, setFaceConsent] = useState(Boolean(initialDraft?.faceConsent));
     // 精准商品 / 精准人物：勾选「保留音乐和节奏」、口播开关；所有类型共用裁剪区间，精准类型可框选替换目标。
@@ -263,6 +264,43 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
     // ---------- 草稿：输入变化后写入本地，刷新后恢复 ----------
     // 挂载时用户信息还没加载好：等拿到用户 ID 后先恢复草稿，再开始写入，避免空面板覆盖已有草稿。
     const [draftUser, setDraftUser] = useState(draftOwner);
+    const visibleImages = useMemo(() => images.filter((image) => activeSlots.some((slot) => slot.key === image.slot && slot.category === image.category)), [images, activeSlots]);
+    const hasProductImage = feature === "replace" && visibleImages.some((image) => (image.category === "product_image" || image.category === "apparel_image") && image.resourceId && !image.error);
+
+    const activeIdentification = Boolean(userId && draftUser === draftOwner && workspace !== "script" && workspace !== "home" && feature === "replace" && options?.identifyProducts !== false);
+    // Only the primary product image identifies the replacement. Details, packaging,
+    // reverse views and unrelated image slots must not reset a user's correction.
+    const primary = images.find((item) => !item.error && item.resourceId && (kind === "clothing" ? item.category === "apparel_image" && item.slot === "front" : item.category === "product_image" && item.slot === "product"));
+    const apparel = kind === "clothing" || undefined;
+    const precise = kind === "precise-product";
+    const sourceRelevant = kind === "product" || kind === "clothing" || precise || (kind === "combination" && hasProductImage);
+    const selected = precise && regions?.boxes.length && regions.resourceId === video?.resourceId && regions.kind === "product" && regions.startMs === (trim?.startMs || 0) && regions.endMs === (trim?.endMs || video?.durationMs) ? regions : null;
+    const sourceIdentification = useProductIdentification(
+        draftOwner,
+        video?.resourceId && !video.uploading && (!precise || selected)
+            ? {
+                  kind: "source",
+                  resourceId: video.resourceId,
+                  apparel,
+                  ...(trim ? { trimStartMs: Math.round(trim.startMs), trimEndMs: Math.round(trim.endMs) } : {}),
+                  ...(selected ? { regionFrameMs: Math.round(selected.frameMs), regions: selected.boxes } : {}),
+              }
+            : null,
+        initialDraft?.subjectHint || "",
+        initialDraft?.subjectHintCleared,
+        activeIdentification && sourceRelevant,
+    );
+    const productIdentification = useProductIdentification(
+        draftOwner,
+        primary ? { kind: "product", resourceId: primary.resourceId, apparel } : null,
+        initialDraft?.productName || "",
+        initialDraft?.productNameCleared,
+        activeIdentification && hasProductImage,
+    );
+    const { value: subjectHint, restore: setSubjectHint, cleared: subjectHintCleared } = sourceIdentification;
+    const { value: productName, restore: setProductName, cleared: productNameCleared } = productIdentification;
+    const identifyingProducts = sourceIdentification.pending || productIdentification.pending;
+
     useEffect(() => {
         if (draftUser === draftOwner) return;
         const draft = loadWorkspaceVideoDraft(userId, workspace);
@@ -280,8 +318,9 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         setLinkText(draft?.linkText || "");
         setNotes(draft?.notes || "");
         setMentions(draft?.mentions || []);
-        setSubjectHint(draft?.subjectHint || "");
-        setProductName(draft?.productName || "");
+
+        setSubjectHint(draft?.subjectHint || "", draft?.subjectHintCleared);
+        setProductName(draft?.productName || "", draft?.productNameCleared);
         setAudio(draft?.audio || "keep");
         setKeepMusic(draft?.keepMusic ?? true);
         setTalking(Boolean(draft?.talking));
@@ -292,7 +331,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         setResolution(draft?.resolution || "");
         setNodeModel(draft?.model || "");
         setDraftUser(draftOwner);
-    }, [draftUser, draftOwner, userId, workspace]);
+    }, [draftUser, draftOwner, userId, workspace, setSubjectHint, setProductName]);
     useEffect(() => {
         if (!options?.canvasLinks || !userId || draftUser !== draftOwner) return;
         const next = reconcileCanvasVideoLinks(options.canvasLinks, kindConfig.slots, kind, { images, video, notes, snapshot: canvasLinkSnapshot }, createClientUUID);
@@ -305,7 +344,6 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             setTrim(null);
             setRegions(null);
         }
-        if (next.images.some((image) => (image.category === "product_image" || image.category === "apparel_image") && !images.includes(image))) setProductName("");
     }, [options?.canvasLinks, userId, draftOwner, draftUser, kindConfig.slots, kind, images, video, notes, canvasLinkSnapshot]);
     useEffect(() => {
         if (!userId || draftUser !== draftOwner) return;
@@ -320,8 +358,11 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 linkText,
                 notes,
                 mentions,
+
                 subjectHint,
                 productName,
+                subjectHintCleared,
+                productNameCleared,
                 audio,
                 keepMusic,
                 talking,
@@ -339,7 +380,32 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             window.removeEventListener("pagehide", persist);
             persist();
         };
-    }, [audio, canvasLinkSnapshot, draftUser, faceConsent, feature, images, keepMusic, kind, linkText, notes, mentions, productName, ratio, regions, resolution, subjectHint, talking, trim, userId, video, draftOwner, nodeModel]);
+    }, [
+        audio,
+        subjectHintCleared,
+        productNameCleared,
+        canvasLinkSnapshot,
+        draftUser,
+        faceConsent,
+        feature,
+        images,
+        keepMusic,
+        kind,
+        linkText,
+        notes,
+        mentions,
+        productName,
+        ratio,
+        regions,
+        resolution,
+        subjectHint,
+        talking,
+        trim,
+        userId,
+        video,
+        draftOwner,
+        nodeModel,
+    ]);
 
     // 上传或提交进行中：刷新 / 关闭标签页弹出浏览器确认，站内跳转先确认，避免把上传和提交打断。
     const uploading = Boolean(video?.uploading) || images.some((image) => !image.resourceId && !image.error) || linkBusy;
@@ -426,10 +492,10 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
     const resolutions = useMemo(() => (profile ? (adminEntry?.resolutions?.length ? profile.resolutions.filter((value) => adminEntry.resolutions!.includes(value)) : profile.resolutions) : []), [adminEntry, profile]);
     const audioLocked = Boolean(adminEntry && !adminEntry.allowAudioToggle);
     // 替换音频需要：模型能生成声音（且后台没有锁定关闭）+ 参考图生视频时能附带参考音频。
-    const canGenerateAudio = Boolean(profile?.generateAudio.supported) && !(audioLocked && adminEntry && !adminEntry.generateAudio);
+    const canGenerateAudio = Boolean(profile?.generateAudio.supported || profile?.generateAudio.default) && !(audioLocked && adminEntry && !adminEntry.generateAudio);
     const voiceSupported = referenceMode.mode === "reference" && (profile?.references.maxAudios || 0) > 0;
     // 原片编辑：模型能接收参考视频时，每段把原视频片段发给模型，只替换目标，场景与动作沿用原片。
-    const editMode = referenceMode.mode === "reference" && (profile?.references.maxVideos || 0) > 0 && feature !== "dance";
+    const editMode = referenceMode.mode === "reference" && (profile?.references.maxVideos || 0) > 0;
     const editSeconds = editMode ? Math.max(0, Math.floor(profile?.references.maxVideoDurationSeconds || 0)) : 0;
     const maxVoiceSeconds = profile?.references.maxAudioDurationSeconds || 15;
     const maxVoiceAudios = Math.min(VOICE_SLOT.max, profile?.references.maxAudios || 0);
@@ -454,23 +520,12 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         }
     }, [adminEntry, feature, kindConfig.canvas, profile, ratio, ratios, resolution, resolutions, video?.height, video?.width]);
 
-    // 单段时长 = 模型单次最长生成时长：≤ 上限一段直出。参考视频时长上限只限制发给模型的原片片段，不参与分段（与服务端一致）。
-    // 模型有「参考视频 + 输出」合计上限且要发原片时，单段不超过合计上限的一半，每段都带完整原片（与服务端 videoReplicationSegmentMaxSeconds 一致）。
+    // 先取模型最高输出档，参考与输出的合计限制在确定参考速度后统一计算。
     const outputTotalSeconds = editMode ? Math.max(0, Math.floor(profile?.references.maxVideoOutputTotalSeconds || 0)) : 0;
-    const segmentSeconds = useMemo(() => {
-        const options = segmentSecondOptions(allowedSeconds);
-        const longest = options[options.length - 1];
-        if (!outputTotalSeconds) return longest;
-        const half = Math.max(4, Math.min(...(allowedSeconds.length ? allowedSeconds : [4])), Math.floor(outputTotalSeconds / 2));
-        const fit = options.filter((value) => value <= half);
-        return fit.length ? fit[fit.length - 1] : Math.min(longest, half);
-    }, [allowedSeconds, outputTotalSeconds]);
+    const segmentSeconds = Math.max(...segmentSecondOptions(allowedSeconds));
 
     // ---------- 素材 ----------
     const slotImages = useCallback((slot: string) => images.filter((image) => image.slot === slot), [images]);
-    const visibleImages = useMemo(() => images.filter((image) => activeSlots.some((slot) => slot.key === image.slot && slot.category === image.category)), [images, activeSlots]);
-    const hasProductImage = feature === "replace" && visibleImages.some((image) => (image.category === "product_image" || image.category === "apparel_image") && image.resourceId && !image.error);
-
     const addImageFiles = useCallback(
         async (slot: MaterialSlot, files: File[]) => {
             const room = slot.max - images.filter((image) => image.slot === slot.key && image.category === slot.category).length;
@@ -500,7 +555,6 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 if (audio) usedVoiceMs = voiceTotal;
                 const id = createClientUUID();
                 const previewUrl = audio ? "" : URL.createObjectURL(file);
-                if (slot.category === "product_image" || slot.category === "apparel_image") setProductName("");
                 setImages((current) => [...current, { id, slot: slot.key, category: slot.category, resourceId: "", name: file.name, previewUrl, progress: 0, durationMs: durationMs || undefined }]);
                 try {
                     const resource = await uploadResourceFile(file, audio ? "audio" : "image", { fileName: file.name, durationMs: durationMs || undefined }, (done, total) =>
@@ -517,7 +571,6 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         [draftOwner, images, maxVoiceSeconds, message],
     );
     const addPickedImages = useCallback((slot: MaterialSlot, picked: Array<{ resourceId: string; name: string; durationMs?: number; canvasNodeId?: string }>) => {
-        if (picked.length && (slot.category === "product_image" || slot.category === "apparel_image")) setProductName("");
         setImages((current) => {
             const room = slot.max - current.filter((image) => image.slot === slot.key && image.category === slot.category).length;
             const next = picked.slice(0, Math.max(0, room)).map((item) => ({
@@ -535,8 +588,6 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
     }, []);
     const removeImage = useCallback(
         (id: string) => {
-            const removed = images.find((image) => image.id === id);
-            if (removed?.category === "product_image" || removed?.category === "apparel_image") setProductName("");
             setImages((current) => {
                 const target = current.find((item) => item.id === id);
                 if (target?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(target.previewUrl);
@@ -549,7 +600,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 return rest;
             });
         },
-        [images, kindConfig.slots],
+        [kindConfig.slots],
     );
 
     const addVideoFile = useCallback(
@@ -599,6 +650,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         }
     }, []);
     const removeVideo = useCallback(() => {
+        setSubjectHint("");
         setVideo(null);
         setTrim(null);
         setRegions(null);
@@ -672,7 +724,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 }
             }
         },
-        [draftOwner, ensureDraftProject, linkText, message],
+        [draftOwner, ensureDraftProject, linkText, message, video],
     );
     useEffect(() => () => linkAbortRef.current?.abort(), []);
     const changeLinkText = useCallback((value: string) => {
@@ -695,60 +747,133 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
     }, [message, parseLink]);
 
     // ---------- 项目列表 ----------
-    const refreshProjects = useCallback(async () => {
-        if (!userId) return;
+    const historyRequest = useRef<AbortController | null>(null);
+    const latestProjects = useRef(projects);
+    latestProjects.current = projects;
+    const syncHistory = useCallback(async (incremental: boolean) => {
+        if (!userId || (incremental && historyRequest.current)) return;
+        historyRequest.current?.abort();
+        const controller = new AbortController();
+        historyRequest.current = controller;
+        const { signal } = controller;
+        const snapshot = latestProjects.current;
+        const commit = (details: Array<VideoReplicationProject | null>) => {
+            if (signal.aborted || ownerRef.current !== draftOwner) return;
+            const incoming = details.filter((item): item is VideoReplicationProject => isGalleryProject(item, workspace));
+            setProjects((current) => mergeHistory(current, snapshot, incoming, incremental, isActiveProject));
+        };
         try {
+            if (incremental) {
+                const summaries = await listVideoReplicationProjects(signal, undefined, SUMMARY_PAGE_SIZE);
+                if (signal.aborted || ownerRef.current !== draftOwner) return;
+                const removed = removedHistory(summaries, snapshot, isActiveProject);
+                if (removed.size) setProjects((current) => current.filter((item) => !removed.has(item)));
+                const changes = historyChanges(summaries, snapshot, isActiveProject);
+                // Bound concurrent detail reads. A slow result must not hold back its neighbours.
+                const loadChanged = async () => {
+                    while (!signal.aborted && changes.length) {
+                        const summary = changes.shift()!;
+                        const item = await getVideoReplicationProject(summary.id, signal).catch(() => null);
+                        if (item && item.id === summary.id && !(Date.parse(item.updatedAt) < Date.parse(summary.updatedAt))) commit([item]);
+                    }
+                };
+                await Promise.all(Array.from({ length: Math.min(3, changes.length) }, loadChanged));
+                return;
+            }
             let details: Array<VideoReplicationProject | null>;
             try {
                 // 一次请求拿到作品区全部数据（后端已过滤草稿与策划稿）。
-                details = await listVideoReplicationGallery();
+                details = await listVideoReplicationGallery(signal);
             } catch (error) {
                 // 旧后端没有批量接口时退回「列表 + 逐个详情」。
                 if (!(error instanceof ApiError && error.status === 404)) throw error;
-                const summaries = await listVideoReplicationProjects();
-                details = await Promise.all(summaries.slice(0, 24).map((item) => getVideoReplicationProject(item.id).catch(() => null)));
+                const summaries = await listVideoReplicationProjects(signal);
+                details = await Promise.all(summaries.slice(0, HISTORY_PAGE_SIZE).map((item) => getVideoReplicationProject(item.id, signal).catch(() => null)));
             }
             // 只展示真正提交过的项目：还停在草稿、没有参考视频的解析草稿不进作品区。
             // 爆款策划的策划草稿（识别、脚本）不是作品；提交生成后另建的生成项目才进作品区。
-            if (ownerRef.current === draftOwner) setProjects(details.filter((item): item is VideoReplicationProject => Boolean(item && !item.parameters.viral && videoWorkspace(item) === workspace && (item.status !== "draft" || item.outputs.length))));
+            commit(details);
         } catch {
             // 列表刷新失败时保留现有结果，下次轮询再试。
         } finally {
-            if (ownerRef.current === draftOwner) setLoadingProjects(false);
+            if (historyRequest.current === controller) {
+                historyRequest.current = null;
+                if (ownerRef.current === draftOwner) setLoadingProjects(false);
+            }
         }
     }, [draftOwner, userId, workspace]);
+    const refreshProjects = useCallback(() => syncHistory(false), [syncHistory]);
     useEffect(() => {
-        setProjects(galleryCache.get(draftOwner) || []);
+        latestProjects.current = galleryCache.get(draftOwner) || [];
+        setProjects(latestProjects.current);
         setLoadingProjects(Boolean(userId) && !galleryCache.has(draftOwner));
         void refreshProjects();
+        return () => {
+            historyRequest.current?.abort();
+            historyRequest.current = null;
+        };
     }, [refreshProjects, userId, draftOwner]);
+    useEffect(() => {
+        if (!userId || workspace !== "video") return;
+        let lastCheck = 0;
+        const refresh = () => {
+            if (document.hidden || Date.now() - lastCheck < 1500 || historyRequest.current) return;
+            lastCheck = Date.now();
+            void syncHistory(true);
+        };
+        const timer = window.setInterval(refresh, 30000);
+        window.addEventListener("focus", refresh);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refresh);
+            document.removeEventListener("visibilitychange", refresh);
+        };
+    }, [userId, workspace, syncHistory]);
     useEffect(() => {
         if (userId && draftUser === draftOwner && !loadingProjects) galleryCache.set(draftOwner, projects);
     }, [draftUser, draftOwner, loadingProjects, projects, userId]);
-    const hasActive = projects.some(isActiveProject);
+    const polling = useRef(new Set<string>());
     useEffect(() => {
-        if (!hasActive) return;
-        const timer = window.setInterval(() => {
-            const active = projects.filter(isActiveProject);
-            void Promise.all(active.map((item) => getVideoReplicationProject(item.id).catch(() => null))).then((updated) => {
-                if (ownerRef.current !== draftOwner) return;
-                const byId = new Map(updated.filter((item): item is VideoReplicationProject => Boolean(item)).map((item) => [item.id, item]));
-                if (!byId.size) return;
-                const requested = new Map(active.map((item) => [item.id, item]));
-                // Ignore a stale response for a changed card without discarding progress on other cards.
-                setProjects((current) => current.map((item) => (requested.get(item.id) === item ? byId.get(item.id) || item : item)));
-            });
-        }, 4000);
-        return () => window.clearInterval(timer);
-    }, [draftOwner, hasActive, projects]);
+        const active = projects.filter(isActiveProject);
+        if (!active.length) return;
+        // Each job refreshes independently. Slow requests must not delay a ready preview or overlap.
+        const poll = () => {
+            for (const item of active) {
+                if (polling.current.has(item.id)) continue;
+                polling.current.add(item.id);
+                void getVideoReplicationProject(item.id)
+                    .then((next) => {
+                        if (ownerRef.current === draftOwner && next.id === item.id && !(Date.parse(next.updatedAt) < Date.parse(item.updatedAt))) setProjects((current) => current.map((entry) => (entry === item ? next : entry)));
+                    })
+                    .catch(() => undefined)
+                    .finally(() => polling.current.delete(item.id));
+            }
+        };
+        const onFocus = () => {
+            if (!document.hidden) poll();
+        };
+        const waitingForMedia = active.some((item) => item.status === "composing" && !item.outputs[0]?.previewReady);
+        const timer = window.setInterval(poll, waitingForMedia ? 1500 : 4000);
+        document.addEventListener("visibilitychange", onFocus);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", onFocus);
+        };
+    }, [draftOwner, projects]);
 
     // ---------- 预估积分 ----------
     const targets = useMemo<VideoReplicationTarget[]>(() => {
         if (kindConfig.targets.length) return kindConfig.targets;
-        return [...new Set(visibleImages.flatMap((image) => CATEGORY_TARGET[image.category] || []))];
+        return [...new Set(visibleImages.flatMap((image) => (image.resourceId && !image.error ? CATEGORY_TARGET[image.category] || [] : [])))];
     }, [kindConfig.targets, visibleImages]);
     const adaptProductSpeech = feature === "replace" && targets.some((target) => target === "product" || target === "apparel");
-    const effectiveGenerateAudio = audioLocked && adminEntry ? adminEntry.generateAudio : effectiveAudio === "replace" || effectiveAudio === "generate" || (effectiveAudio === "keep" && canGenerateAudio && adaptProductSpeech);
+    const effectiveGenerateAudio =
+        profile && !profile.generateAudio.supported
+            ? profile.generateAudio.default
+            : audioLocked && adminEntry
+              ? adminEntry.generateAudio
+              : effectiveAudio === "replace" || effectiveAudio === "generate" || (effectiveAudio === "keep" && canGenerateAudio && adaptProductSpeech);
     const voiceCount = effectiveAudio === "replace" ? visibleImages.filter((image) => image.category === "voice_audio" && image.resourceId).length : 0;
     const referenceChannel = resolveModelChannel(config, selectedModel);
     const referenceModelKey = modelOptionName(selectedModel);
@@ -765,12 +890,24 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
     const referenceCount = referenceCapacity.imageCount;
     const clipMs = trim ? trim.endMs - trim.startMs : video?.durationMs || 0;
     const maxReferenceSeconds = publicConfig?.maxReferenceSeconds || 120;
-    const clipOverLimit = clipMs > maxReferenceSeconds * 1000 + 50;
-    // 合计预算需从每段的参考视频时长中预留音色；独立预算不因此拆段。
     const referenceDurationBudgetMode = profile?.references.durationBudgetMode || "combined";
-    const voiceSegmentSeconds = voiceReferenceSegmentSeconds(segmentSeconds, editSeconds, voiceCount, editMode, allowedSeconds, referenceDurationBudgetMode);
-    const planSeconds = useMemo(() => (clipMs > 0 && !clipOverLimit && voiceSegmentSeconds >= 4 ? estimateSegments(clipMs, voiceSegmentSeconds, allowedSeconds) : []), [allowedSeconds, clipMs, clipOverLimit, voiceSegmentSeconds]);
-    const referenceSeconds = planSeconds.map((seconds) => Math.max(0, Math.min(seconds, editSeconds > 0 ? editSeconds : Infinity, outputTotalSeconds > 0 ? outputTotalSeconds - seconds : Infinity)));
+    const outputSeconds = Math.floor(clipMs / 1000);
+    const clipOverLimit = outputSeconds > maxReferenceSeconds;
+    const reserve = voiceReferenceReserveSeconds(voiceCount, referenceDurationBudgetMode);
+    const physicalLimit = editSeconds > 0 ? Math.max(0, editSeconds - reserve) : segmentSeconds;
+    const planSeconds = useMemo(
+        () => (editMode && !clipOverLimit && physicalLimit >= 4 ? wholeReplicationPlan(clipMs, segmentSeconds, allowedSeconds, outputTotalSeconds) : []),
+        [editMode, clipOverLimit, physicalLimit, clipMs, segmentSeconds, allowedSeconds, outputTotalSeconds],
+    );
+    const referenceSeconds = planSeconds.map((seconds) => referenceClipSeconds(seconds, physicalLimit, outputTotalSeconds));
+    const durationWarning =
+        clipMs < 4000 || clipOverLimit || !selectedModel || planSeconds.length
+            ? ""
+            : !editMode
+              ? "当前模型无法接收参考视频，请更换模型"
+              : outputTotalSeconds > 0 && outputSeconds <= segmentSeconds && outputSeconds + 4 > outputTotalSeconds
+                ? `参考视频和输出合计最多 ${outputTotalSeconds} 秒，无法同时传入原片并生成 ${outputSeconds} 秒。请更换模型。`
+                : `当前模型无法按 ${outputSeconds} 秒生成并传入参考视频，请更换模型。`;
     const quoteKey = JSON.stringify([selectedModel, ratio, resolution, planSeconds, referenceCount, referenceMode.mode, editMode, voiceCount, effectiveGenerateAudio, referenceSeconds]);
     const estimate = creditsEnabled && quoted.key === quoteKey ? quoted : { credits: null, label: "" };
     useEffect(() => {
@@ -810,10 +947,11 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         if (video.uploading) return "参考视频上传中";
         if (!clipMs) return "正在读取参考视频时长";
         if (clipOverLimit) return `单次复刻最多处理 ${maxReferenceSeconds} 秒，请用「裁剪视频」选取片段`;
-        if (clipMs < 3950) return "裁剪后的视频至少 4 秒";
+        if (clipMs < 4000) return "裁剪后的视频至少 4 秒";
         if (!selectedModel) return "暂无可用的视频模型";
-        if (voiceSegmentSeconds < 4) return "模型参考时长不足，请减少音色或更换模型";
-        if (visibleImages.some((image) => !image.resourceId && !image.error)) return "素材上传中";
+        if (durationWarning) return durationWarning;
+        if (visibleImages.some((image) => image.error)) return "有素材上传失败，请重新上传或移除后再生成";
+        if (visibleImages.some((image) => !image.resourceId)) return "素材上传中";
         const materialError = replacementMaterialError(kindConfig, visibleImages);
         if (materialError) return materialError;
         for (const slot of kindConfig.slots) {
@@ -840,9 +978,11 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         }
         if (kindConfig.consent && !faceConsent) return "请确认已取得肖像授权";
         if (Array.from(notes).length > kindConfig.notesLimit) return `补充说明最多 ${kindConfig.notesLimit} 字`;
+        if (identifyingProducts) return "正在识别商品，稍后即可生成";
         if (creditsEnabled && estimate.credits === null && estimate.label !== "按实际用量结算") return estimate.label || "正在估算积分";
         return "";
     }, [
+        identifyingProducts,
         regions,
         trim,
         editMode,
@@ -872,7 +1012,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         video,
         visibleImages,
         voiceCount,
-        voiceSegmentSeconds,
+        durationWarning,
         voiceSupported,
     ]);
 
@@ -924,6 +1064,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             referenceDurationBudgetMode,
             maxReferenceVideos: editMode ? Math.max(0, profile?.references.maxVideos || 0) : 0,
             maxReferenceVideoSeconds: editMode ? editSeconds : 0,
+            maxReferenceOutputSeconds: outputTotalSeconds,
             promptMaxChars: Math.max(0, profile?.references.promptMaxChars || 0),
             dance: feature === "dance",
             generateAudio,
@@ -933,10 +1074,11 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             faceConsent: Boolean(kindConfig.consent && faceConsent),
             transition: "cut",
             rhythm: "跟随参考视频",
-            rewriteVoice: adaptProductSpeech && (kindConfig.lock ? audioMode === "replace" : audioMode !== "mute"),
+            rewriteVoice: adaptProductSpeech && audioMode !== "mute",
             replaceMode: feature === "dance" ? "model" : kindConfig.id,
             audioMode,
             // 商品替换或上传了商品图时都带上「商品是什么」（界面在这两种情况下都显示这个输入），后端最多收 10 字。
+            originalSpeed: false,
             subjectHint: kindConfig.subjectHint || hasProductImage ? Array.from(subjectHint.trim()).slice(0, 10).join("") : "",
             productName: hasProductImage ? productName.trim() : "",
             trimStartMs: trim ? Math.round(trim.startMs) : 0,
@@ -948,6 +1090,10 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             ...(editMode ? keyframe : {}),
         };
     }, [
+        editMode,
+        editSeconds,
+        outputTotalSeconds,
+        referenceDurationBudgetMode,
         workspace,
         keyframe,
         effectiveGenerateAudio,
@@ -988,7 +1134,8 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         try {
             if (!draftOwner) throw new Error("请登录后再生成");
             const submit = async () => {
-                const receiptOwner = JSON.stringify([draftOwner, video.resourceId, buildParameters(), notes, mentions, visibleImages.map((image) => [image.slot, image.resourceId])]);
+                const requestParameters = buildParameters();
+                const receiptOwner = JSON.stringify([draftOwner, video.resourceId, requestParameters, notes, mentions, visibleImages.map((image) => [image.slot, image.resourceId])]);
                 let receipt = await loadReplicationSubmission(receiptOwner);
                 if (!receipt) {
                     let projectId = video.projectId || (await ensureDraftProject());
@@ -1003,8 +1150,10 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 let project = await getVideoReplicationProject(projectId);
                 // 服务端已接单时只恢复结果，绝不再改素材或重新启动。
                 if (project.parameters.submissionId !== submissionId) {
-                    const title = `${feature === "dance" ? "跳舞复刻" : `${kindConfig.label}替换`} · ${new Date().toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
-                    project = await updateVideoReplicationProject(projectId, { title, videoType: targets.join(","), prompt: "", parameters: buildParameters() });
+                    const title = `${feature === "dance" ? "跳舞复刻" : kindConfig.label.endsWith("替换") ? kindConfig.label : `${kindConfig.label}替换`} · ${new Date().toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+                    // 草稿与启动可能由不同版本的服务处理，分段速度随启动请求提交。
+                    const { originalSpeed: runAtOriginalSpeed, ...parameters } = requestParameters;
+                    project = await updateVideoReplicationProject(projectId, { title, videoType: targets.join(","), prompt: "", parameters });
                     // 项目里的素材与当前面板对齐：参考视频保留同一资源，图片按上传位顺序重新登记。
                     for (const asset of project.assets) {
                         if (asset.category === "reference_video" ? asset.resourceId !== video.resourceId : true) project = await deleteVideoReplicationAsset(projectId, asset.id);
@@ -1017,15 +1166,19 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                         }
                     }
                     project = await updateVideoReplicationProject(projectId, { prompt: compileMaterialMentions(notes.trim(), mentions, project.assets) });
+                    const startedAt = Date.now();
                     project = await startVideoReplication(projectId, {
                         submissionId,
-                        segmentSeconds: voiceSegmentSeconds,
+                        originalSpeed: runAtOriginalSpeed,
+                        segmentSeconds: segmentSeconds,
                         keepOriginalAudio: audioMode === "keep",
                         estimatedCredits: estimate.credits || 0,
                         maxAnalysisMicrocredits: Math.round(analysisCredits * 1_000_000),
                         maxVideoTasks: planSeconds.length,
                         confirmFirst: false,
+                        generateAfterAnalysis: feature !== "viral",
                     });
+                    if (project.parameters.submissionId === submissionId) rememberGenerationStart(project, startedAt);
                 }
                 if (ownerRef.current !== draftOwner) return;
                 if (draftProjectRef.current) {
@@ -1043,6 +1196,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 });
                 setTrim(null);
                 setRegions(null);
+                setSubjectHint("");
                 setProductName("");
                 setLinkText("");
                 setProjects((current) => [project, ...current.filter((item) => item.id !== project.id)]);
@@ -1065,7 +1219,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             setSubmitting(false);
             setSubmittingGuard(false);
         }
-    }, [publicConfig, refreshPublicConfig, submitSlots, audioMode, buildParameters, draftOwner, ensureDraftProject, estimate.credits, feature, kindConfig, message, missing, notes, mentions, planSeconds, voiceSegmentSeconds, targets, video, visibleImages]);
+    }, [publicConfig, refreshPublicConfig, submitSlots, audioMode, buildParameters, draftOwner, ensureDraftProject, estimate.credits, feature, kindConfig, message, missing, notes, mentions, planSeconds, segmentSeconds, targets, video, visibleImages]);
 
     const retrySegment = useCallback(
         async (project: VideoReplicationProject, prompt: string) => {
@@ -1087,7 +1241,9 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                     message.warning("功能暂未开放，敬请期待");
                     return;
                 }
-                const segmentLimit = project.parameters.segmentSeconds || segmentSeconds;
+                const saved = project.parameters;
+                const isReplication = Boolean(saved.replaceMode && !saved.viralSource);
+                const segmentLimit = isReplication && saved.shotSeconds?.length ? Math.max(...saved.shotSeconds) : saved.segmentSeconds || segmentSeconds;
                 if (project.status === "analyzed" && project.paused && !isVideoGenerationStopped(project) && project.execution && !project.execution.approved) {
                     try {
                         const review = await getReplicationExecution(project.id);
@@ -1122,13 +1278,27 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 const sourceMs = project.assets.find((asset) => asset.category === "reference_video" && asset.isPrimary)?.durationMs || 0;
                 const trimEnd = project.parameters.trimEndMs;
                 const durationMs = trimEnd ? Math.min(trimEnd, sourceMs || trimEnd) - (project.parameters.trimStartMs || 0) : sourceMs;
-                const maxVideoTasks = project.parameters.maxVideoTasks || (durationMs > 0 ? estimateSegments(durationMs, segmentLimit).length : 1);
                 const analysisCredits = project.parameters.viralSource ? 0 : (publicConfig?.viralRecognizeCredits ?? 0);
+                if (segmentLimit < 4) {
+                    message.warning("参考时长不足，请重新选择模型");
+                    return;
+                }
+                const retryPlan = isReplication ? wholeReplicationPlan(durationMs, segmentLimit, saved.shotSeconds || [], saved.maxReferenceOutputSeconds || 0) : [];
+                const voices = saved.audioMode === "replace" ? project.assets.filter((item) => item.category === "voice_audio").length : 0;
+                if (
+                    isReplication &&
+                    (!retryPlan.length || saved.referenceMode !== "reference" || !saved.maxReferenceVideos || (saved.maxReferenceVideoSeconds && saved.maxReferenceVideoSeconds - voiceReferenceReserveSeconds(voices, saved.referenceDurationBudgetMode) < 4))
+                ) {
+                    message.warning("当前模型无法按原片整秒时长生成并传入参考视频，请点编辑更换模型");
+                    return;
+                }
+                const maxVideoTasks = isReplication ? retryPlan.length : project.parameters.maxVideoTasks || (durationMs > 0 ? estimateSegments(durationMs, segmentLimit, saved.shotSeconds).length : 1);
+                const retryEstimate = maxVideoTasks === saved.maxVideoTasks ? saved.autoEstimate || 0 : 0;
                 if (!project.parameters.viralSource) {
                     const confirmed = await new Promise<boolean>((resolve) => {
                         modal.confirm({
                             title: "再次生成视频？",
-                            content: `Agent 分析 ${analysisCredits} 积分，另最多提交 ${maxVideoTasks} 次付费视频生成，按当前模型价格计费。`,
+                            content: `${isReplication ? `成片 ${Math.floor(durationMs / 1000)} 秒。` : ""}Agent 分析 ${analysisCredits} 积分，另最多提交 ${maxVideoTasks} 次付费视频生成。${isReplication && retryEstimate > 0 ? `视频预计 ${retryEstimate} 积分，超出报价会暂停。` : "按当前模型价格计费。"}`,
                             okText: "再次生成",
                             cancelText: "取消",
                             onOk: () => resolve(true),
@@ -1141,16 +1311,20 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                     const receiptKey = draftOwner + ":regenerate:" + project.id;
                     const receipt = (await loadReplicationSubmission(receiptKey)) || { projectId: project.id, submissionId: createClientUUID() };
                     await saveReplicationSubmission(receiptKey, receipt);
+                    const startedAt = Date.now();
                     const next = await startVideoReplication(project.id, {
                         submissionId: receipt.submissionId,
+                        originalSpeed: isReplication ? false : saved.originalSpeed,
                         segmentSeconds: segmentLimit,
                         keepOriginalAudio: Boolean(project.parameters.keepOriginalAudio),
-                        estimatedCredits: project.parameters.autoEstimate || 0,
+                        estimatedCredits: retryEstimate,
                         maxAnalysisMicrocredits: Math.round(analysisCredits * 1_000_000),
                         maxVideoTasks,
                         confirmFirst: false,
+                        generateAfterAnalysis: isReplication,
                     });
                     if (ownerRef.current !== draftOwner) return;
+                    if (next.parameters.submissionId === receipt.submissionId && receipt.submissionId !== saved.submissionId) rememberGenerationStart(next, startedAt);
                     setProjects((current) => [next, ...current.filter((item) => item.id !== next.id)]);
                     await clearReplicationSubmission(receiptKey).catch(() => undefined);
                     message.success("已重新开始生成");
@@ -1167,7 +1341,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
 
     /** 编辑：把项目的素材与参数载入左侧面板，修改后生成为新作品，原作品保留。 */
     const edit = useCallback(
-        async (project: VideoReplicationProject) => {
+        async (project: VideoReplicationProject, part?: VideoTrim) => {
             const params = project.parameters;
             const mode = params.replaceMode || "product";
             const kindInfo = params.dance ? DANCE_KIND : replaceKindConfig(mode);
@@ -1228,13 +1402,14 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             const reference = project.assets.find((asset) => asset.category === "reference_video" && asset.isPrimary) || project.assets.find((asset) => asset.category === "reference_video");
             setVideo(reference ? { resourceId: reference.resourceId, name: reference.name, previewUrl: resourceFileUrl(reference.resourceId), durationMs: reference.durationMs, width: reference.width, height: reference.height } : null);
             setNotes(restored.notes);
+
             setSubjectHint(params.subjectHint || "");
             setProductName(params.productName || "");
             const mode2 = params.audioMode || (params.keepOriginalAudio ? "keep" : params.generateAudio ? "replace" : "mute");
             setAudio(mode2 === "generate" ? "keep" : mode2);
             setKeepMusic(mode2 === "keep");
             setTalking(Boolean(params.talking));
-            setTrim(params.trimEndMs && params.trimEndMs > (params.trimStartMs || 0) ? { startMs: params.trimStartMs || 0, endMs: params.trimEndMs } : null);
+            setTrim(part ?? (params.trimEndMs && params.trimEndMs > (params.trimStartMs || 0) ? { startMs: params.trimStartMs || 0, endMs: params.trimEndMs } : null));
             setRegions(
                 params.regions?.length && reference && kindInfo.lock
                     ? {
@@ -1251,7 +1426,8 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
             setFaceConsent(Boolean(params.faceConsent));
             if (params.ratio) setRatio(params.ratio);
             if (params.resolution) setResolution(params.resolution);
-            message.info("已载入到左侧面板，修改后点击「开始生成」会生成新作品");
+            message.info(part ? "已载入选中片段，确认费用后可单独生成。原作品保留。" : "已载入到左侧面板，修改后点击「开始生成」会生成新作品");
+            return true;
         },
         [draftOwner, message, modal, config, selectedModel, systemModel, setModel],
     );
@@ -1267,6 +1443,8 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 onOk: async () => {
                     try {
                         await deleteVideoReplicationProject(project.id);
+                        if (ownerRef.current !== draftOwner) return;
+                        historyRequest.current?.abort();
                         setProjects((current) => current.filter((item) => item.id !== project.id));
                     } catch (error) {
                         message.error(errorText(error, "删除失败"));
@@ -1275,7 +1453,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
                 },
             });
         },
-        [message, modal],
+        [message, modal, draftOwner],
     );
 
     const cancel = useCallback(
@@ -1463,8 +1641,10 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         subjectHint,
         hasProductImage,
         productName,
-        setProductName,
-        setSubjectHint,
+        productIdentification,
+        sourceIdentification,
+        setProductName: productIdentification.change,
+        setSubjectHint: sourceIdentification.change,
         audio,
         setAudio,
         canGenerateAudio,
@@ -1488,6 +1668,10 @@ export function useEcommerceVideo(options?: { draftNamespace: string; onSubmitte
         estimate,
         creditsEnabled,
         estimatedVideoTasks: planSeconds.length,
+        referenceSegmentSeconds: segmentSeconds,
+        durationWarning,
+        outputSeconds,
+        compactReference: planSeconds.some((s, i) => s > referenceSeconds[i]),
         missing,
         submitting,
         generate,

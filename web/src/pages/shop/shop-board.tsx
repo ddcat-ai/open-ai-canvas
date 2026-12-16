@@ -507,7 +507,9 @@ export function ShopBoard({ scope, state, items, initialKey, onClose, onUseImage
                 cancelText: "取消",
                 onOk: async () => {
                     try {
-                        if (item.editId) await removeShopEdit(scope, item.editId);
+                        if (item.editId) {
+                            if (!(await removeShopEdit(scope, item.editId))) message.warning("本机已移除，记录未能同步到其他设备");
+                        }
                         else if (item.batchId && item.jobKey) state.hideJob(item.batchId, item.jobKey);
                     } catch {
                         message.error("移除记录失败，请检查浏览器存储后重试");

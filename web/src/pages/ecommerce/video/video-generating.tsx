@@ -6,6 +6,7 @@ import { translate } from "@/i18n";
 import type { VideoReplicationProject } from "@/services/api/video-replication";
 
 import { ShopOrb } from "@/pages/shop/shop-thinking";
+import { generationStartedAt, rememberGenerationStart } from "./replication-attempt";
 
 import "./video-generating.css";
 
@@ -15,16 +16,6 @@ import "./video-generating.css";
  */
 
 const STEP_KEYS = ["understand", "generate", "compose"] as const;
-
-// 再次生成时项目创建时间很早：超过 3 小时的按本页第一次看到它在生成的时间计时。
-const firstSeen = new Map<string, number>();
-
-function startedAt(project: VideoReplicationProject) {
-    const created = new Date(project.createdAt).getTime();
-    if (Number.isFinite(created) && Date.now() - created < 3 * 3600 * 1000) return created;
-    if (!firstSeen.has(project.id)) firstSeen.set(project.id, Date.now());
-    return firstSeen.get(project.id)!;
-}
 
 function useElapsed(since: number) {
     const [now, setNow] = useState(() => Date.now());
@@ -56,13 +47,19 @@ export function VideoGeneratingCard({ project, segment }: { project: VideoReplic
     const { t } = useTranslation();
     const steps = STEP_KEYS.map((key) => t(`ecommerceVideo.generating.steps.${key}`));
     const step = segment ? (segment.composing ? 2 : 1) : stepOf(project);
-    const elapsed = useElapsed(startedAt(project));
+    const [since] = useState(() => generationStartedAt(project, Date.now()));
+    useEffect(() => {
+        if (project.status === "analyzing") rememberGenerationStart(project, since);
+    }, [project, since]);
+    const elapsed = useElapsed(since);
     // 提交中的项目进度字段还是分析阶段的 100（或上一版成片的 100），不显示百分比。
     const progress = pendingSubmit(project) ? 0 : Math.max(0, Math.min(99, Math.round(project.progress || 0)));
     const segments = new Set((project.plan?.segments || []).map((segment) => segment.shotId));
     const total = segments.size;
-    const done = new Set(project.runs.filter((run) => run.status === "succeeded" && segments.has(run.shotId)).map((run) => run.shotId)).size;
+    const done = new Set(project.runs.filter((run) => run.kind !== "voice" && run.status === "succeeded" && segments.has(run.shotId)).map((run) => run.shotId)).size;
     const params = project.parameters;
+    const single = project.plan?.strategy === "native" || (total || project.plan?.taskCount || params.maxVideoTasks || 1) === 1;
+    if (single) steps[1] = "生成视频";
     const spec = [params.ratio, params.resolution?.toUpperCase(), params.modelLabel].filter(Boolean).join(" · ");
     const meta = [progress ? `${progress}%` : "", step === 1 && total > 1 ? t("ecommerceVideo.generating.segmentsDone", { done: Math.min(done, total), total }) : "", t("ecommerceVideo.generating.elapsed", { elapsed })].filter(Boolean).join(" · ");
     return (
@@ -91,7 +88,7 @@ export function VideoGeneratingCard({ project, segment }: { project: VideoReplic
                 </span>
                 <span className="ecv-gen-meta">{meta}</span>
                 <span key={step} className="ecv-gen-hint">
-                    {segment?.detail ?? hintOf(step)}
+                    {segment?.detail ?? (step === 1 && single ? "按原片的镜头、动作和节奏生成完整视频" : step === 2 && /质量检查|核对|校验/.test(project.stage) ? "正在检查视频与音轨" : hintOf(step))}
                 </span>
             </span>
             {!segment && (

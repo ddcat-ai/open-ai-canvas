@@ -1,0 +1,1645 @@
+{
+ "studio:模板与创意:story": [
+  "drama",
+  "manju-short-video-polish",
+  "drama-writing"
+ ],
+ "studio:模板与创意:mini": [
+  "drama",
+  "seedance-characters",
+  "drama-writing",
+  "ai-drama-production"
+ ],
+ "studio:模板与创意:problem": [
+  "product-video-ad",
+  "sales",
+  "ad-creative"
+ ],
+ "studio:模板与创意:cross-border": [
+  "cross-border-localize",
+  "product-video-ad",
+  "sales"
+ ],
+ "studio:模板与创意:review": [
+  "scenario-ugc",
+  "ugc-testimonial",
+  "ugc"
+ ],
+ "studio:模板与创意:unbox": [
+  "ugc",
+  "scenario-product-shots",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:brand": [
+  "brand-kit",
+  "tvc",
+  "scenario-video-ads"
+ ],
+ "studio:模板与创意:visual": [
+  "scenario-product-shots",
+  "material-enhancement",
+  "seedance-vfx"
+ ],
+ "studio:模板与创意:artifact-awakes": [
+  "drama",
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:ancient-absurd-commerce": [
+  "drama",
+  "drama-writing",
+  "ad-creative",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:apocalypse-pitch": [
+  "drama",
+  "manju-short-video-polish",
+  "seedance-vfx"
+ ],
+ "studio:模板与创意:ancient-figure": [
+  "drama",
+  "seedance-characters",
+  "industrial-storyboard"
+ ],
+ "studio:模板与创意:retro-wuxia": [
+  "drama",
+  "drama-writing",
+  "seedance-motion",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:time-crossing": [
+  "drama",
+  "seedance-sequence",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:viral-remake": [
+  "video",
+  "social",
+  "visual-style-dna"
+ ],
+ "studio:模板与创意:painting-awakes": [
+  "seedance-motion",
+  "seedance-style",
+  "visual-style-dna"
+ ],
+ "studio:模板与创意:cultivation-object": [
+  "drama",
+  "drama-writing",
+  "seedance-vfx"
+ ],
+ "studio:模板与创意:ceo-drama": [
+  "drama",
+  "seedance-characters",
+  "industrial-storyboard"
+ ],
+ "studio:模板与创意:palace-product": [
+  "drama",
+  "drama-writing",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:spy-short": [
+  "drama-writing",
+  "industrial-storyboard",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:retro-hk": [
+  "drama",
+  "scenario-video-color-grade",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:street-news": [
+  "scenario-ugc",
+  "seedance-camera",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:pet-action": [
+  "drama",
+  "seedance-motion",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:buyer-feedback": [
+  "ugc-testimonial",
+  "customer-research"
+ ],
+ "studio:模板与创意:quick-fix": [
+  "seedance-motion",
+  "sales",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:street-interview": [
+  "scenario-ugc",
+  "seedance-audio",
+  "customer-research"
+ ],
+ "studio:模板与创意:friends-outfits": [
+  "clothing-grass-planting",
+  "flat-lay",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:daily-vlog": [
+  "ugc",
+  "seedance-camera",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:all-scene": [
+  "ugc",
+  "seedance-storyboard",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-story-1": [
+  "drama",
+  "seedance-sequence",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:dy-story-2": [
+  "drama",
+  "manju-short-video-polish",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:dy-story-3": [
+  "drama",
+  "drama-writing",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:dy-story-4": [
+  "drama",
+  "seedance-recipes",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:dy-story-5": [
+  "drama",
+  "seedance-characters",
+  "drama-writing"
+ ],
+ "studio:模板与创意:dy-story-6": [
+  "drama",
+  "seedance-motion",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-story-7": [
+  "drama",
+  "industrial-storyboard",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:dy-story-8": [
+  "drama",
+  "drama-writing",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:dy-story-9": [
+  "drama",
+  "seedance-motion",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:dy-story-10": [
+  "drama",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-viral-1": [
+  "seedance-motion",
+  "product-video-ad",
+  "ad-creative"
+ ],
+ "studio:模板与创意:dy-viral-2": [
+  "scenario-product-shots",
+  "ad-creative",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-viral-3": [
+  "seedance-motion",
+  "seedance-recipes",
+  "scenario-video-ads"
+ ],
+ "studio:模板与创意:dy-viral-4": [
+  "sales",
+  "material-enhancement",
+  "ad-creative"
+ ],
+ "studio:模板与创意:dy-viral-5": [
+  "seedance-recipes",
+  "seedance-storyboard",
+  "ad-creative"
+ ],
+ "studio:模板与创意:dy-viral-6": [
+  "sales",
+  "marketing-psychology",
+  "ad-creative"
+ ],
+ "studio:模板与创意:dy-viral-7": [
+  "seedance-storyboard",
+  "product-video-ad",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-viral-8": [
+  "seedance-recipes",
+  "product-video-ad",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-viral-9": [
+  "drama",
+  "manju-short-video-polish",
+  "ad-creative"
+ ],
+ "studio:模板与创意:dy-viral-10": [
+  "scenario-product-shots",
+  "industrial-storyboard",
+  "ad-creative"
+ ],
+ "studio:模板与创意:dy-overseas-1": [
+  "cross-border-localize",
+  "seedance-recipes",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-overseas-2": [
+  "cross-border-localize",
+  "seedance-camera",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:dy-overseas-3": [
+  "cross-border-localize",
+  "ugc",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-overseas-4": [
+  "cross-border-localize",
+  "seedance-motion",
+  "sales"
+ ],
+ "studio:模板与创意:dy-overseas-5": [
+  "cross-border-localize",
+  "marketing-psychology",
+  "tvc"
+ ],
+ "studio:模板与创意:dy-overseas-6": [
+  "cross-border-localize",
+  "scenario-product-shots",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-overseas-7": [
+  "cross-border-localize",
+  "clothing-detail",
+  "flat-lay"
+ ],
+ "studio:模板与创意:dy-overseas-8": [
+  "cross-border-localize",
+  "seedance-recipes",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:dy-overseas-9": [
+  "cross-border-localize",
+  "seedance-motion",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:dy-overseas-10": [
+  "cross-border-localize",
+  "sales",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-creator-1": [
+  "scenario-ugc",
+  "ugc",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-creator-2": [
+  "scenario-ugc",
+  "sales",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:dy-creator-3": [
+  "scenario-ugc",
+  "seedance-recipes",
+  "ugc-testimonial"
+ ],
+ "studio:模板与创意:dy-creator-4": [
+  "scenario-ugc",
+  "seedance-motion",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-creator-5": [
+  "scenario-ugc",
+  "tvc",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-creator-6": [
+  "scenario-ugc",
+  "seedance-camera",
+  "material-enhancement"
+ ],
+ "studio:模板与创意:dy-creator-7": [
+  "scenario-ugc",
+  "ugc",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-creator-8": [
+  "scenario-ugc",
+  "scenario-product-shots",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-creator-9": [
+  "scenario-ugc",
+  "clothing-grass-planting",
+  "clothing-detail"
+ ],
+ "studio:模板与创意:dy-creator-10": [
+  "scenario-ugc",
+  "sales",
+  "customer-research"
+ ],
+ "studio:模板与创意:dy-unbox-1": [
+  "ugc",
+  "scenario-product-shots",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-unbox-2": [
+  "ugc",
+  "material-enhancement",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-unbox-3": [
+  "ugc",
+  "seedance-motion",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-unbox-4": [
+  "ugc",
+  "scenario-product-shots",
+  "industrial-storyboard"
+ ],
+ "studio:模板与创意:dy-unbox-5": [
+  "ugc",
+  "scenario-product-shots",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-unbox-6": [
+  "ugc",
+  "seedance-motion",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-unbox-7": [
+  "ugc",
+  "seedance-motion",
+  "sales"
+ ],
+ "studio:模板与创意:dy-unbox-8": [
+  "ugc",
+  "clothing-detail",
+  "fabric-on-body"
+ ],
+ "studio:模板与创意:dy-unbox-9": [
+  "ugc",
+  "seedance-motion",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:dy-unbox-10": [
+  "ugc",
+  "seedance-motion",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-tvc-1": [
+  "tvc",
+  "seedance-lighting",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-tvc-2": [
+  "tvc",
+  "seedance-recipes",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-tvc-3": [
+  "tvc",
+  "seedance-continuation",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-tvc-4": [
+  "tvc",
+  "seedance-audio",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-tvc-5": [
+  "tvc",
+  "seedance-motion",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-tvc-6": [
+  "tvc",
+  "seedance-characters",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-tvc-7": [
+  "tvc",
+  "seedance-recipes",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-tvc-8": [
+  "tvc",
+  "seedance-motion",
+  "scenario-video-ads"
+ ],
+ "studio:模板与创意:dy-tvc-9": [
+  "tvc",
+  "material-enhancement",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-tvc-10": [
+  "brand-kit",
+  "seedance-lighting",
+  "tvc"
+ ],
+ "studio:模板与创意:dy-vfx-1": [
+  "seedance-vfx",
+  "scenario-product-shots",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-vfx-2": [
+  "seedance-vfx",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-vfx-3": [
+  "seedance-vfx",
+  "seedance-camera",
+  "creative-scene"
+ ],
+ "studio:模板与创意:dy-vfx-4": [
+  "seedance-vfx",
+  "seedance-motion",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:dy-vfx-5": [
+  "seedance-vfx",
+  "seedance-camera",
+  "material-enhancement"
+ ],
+ "studio:模板与创意:dy-vfx-6": [
+  "seedance-vfx",
+  "seedance-motion",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-vfx-7": [
+  "seedance-vfx",
+  "scenario-video-color-grade",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-vfx-8": [
+  "seedance-vfx",
+  "seedance-storyboard",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-vfx-9": [
+  "seedance-vfx",
+  "seedance-lighting",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-vfx-10": [
+  "seedance-vfx",
+  "seedance-continuation",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-texture-1": [
+  "scenario-product-shots",
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-texture-2": [
+  "clothing-detail",
+  "seedance-camera",
+  "material-enhancement"
+ ],
+ "studio:模板与创意:dy-texture-3": [
+  "scenario-product-shots",
+  "seedance-lighting",
+  "material-enhancement"
+ ],
+ "studio:模板与创意:dy-texture-4": [
+  "scenario-product-shots",
+  "material-enhancement",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-texture-5": [
+  "scenario-product-shots",
+  "seedance-motion",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-texture-6": [
+  "scenario-product-shots",
+  "material-enhancement",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-texture-7": [
+  "fabric-on-body",
+  "clothing-detail",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-texture-8": [
+  "material-enhancement",
+  "seedance-motion",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-texture-9": [
+  "scenario-product-shots",
+  "seedance-lighting",
+  "zh-camera"
+ ],
+ "studio:模板与创意:dy-texture-10": [
+  "scenario-product-shots",
+  "material-enhancement",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-fit-1": [
+  "fabric-on-body",
+  "clothing-grass-planting",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-fit-2": [
+  "flat-lay",
+  "clothing-detail",
+  "clothing-grass-planting"
+ ],
+ "studio:模板与创意:dy-fit-3": [
+  "clothing-grass-planting",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-fit-4": [
+  "clothing-grass-planting",
+  "seedance-motion",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-fit-5": [
+  "clothing-grass-planting",
+  "clothing-detail",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-fit-6": [
+  "clothing-grass-planting",
+  "scenario-product-shots",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-fit-7": [
+  "clothing-grass-planting",
+  "fabric-on-body",
+  "visual-style-dna"
+ ],
+ "studio:模板与创意:dy-fit-8": [
+  "clothing-grass-planting",
+  "fabric-on-body",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-fit-9": [
+  "clothing-grass-planting",
+  "seedance-motion",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-fit-10": [
+  "clothing-grass-planting",
+  "clothing-detail",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-daily-1": [
+  "ugc",
+  "seedance-recipes",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-daily-2": [
+  "ugc",
+  "seedance-lighting",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-daily-3": [
+  "ugc",
+  "seedance-recipes",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-daily-4": [
+  "ugc",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-daily-5": [
+  "ugc",
+  "seedance-recipes",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-daily-6": [
+  "ugc",
+  "seedance-motion",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-daily-7": [
+  "ugc",
+  "seedance-lighting",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-daily-8": [
+  "ugc",
+  "seedance-recipes",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-daily-9": [
+  "ugc",
+  "seedance-storyboard",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-daily-10": [
+  "ugc",
+  "seedance-camera",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-social-1": [
+  "social",
+  "customer-research",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-social-2": [
+  "social",
+  "customer-research",
+  "ugc-testimonial"
+ ],
+ "studio:模板与创意:dy-social-3": [
+  "social",
+  "seedance-camera",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:dy-social-4": [
+  "social",
+  "visual-style-dna",
+  "product-marketing"
+ ],
+ "studio:模板与创意:dy-social-5": [
+  "social",
+  "seedance-audio",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-social-6": [
+  "social",
+  "main-image-video",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-social-7": [
+  "social",
+  "manju-short-video-polish",
+  "drama"
+ ],
+ "studio:模板与创意:dy-social-8": [
+  "social",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-social-9": [
+  "social",
+  "tvc",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-social-10": [
+  "social",
+  "seedance-motion",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:dy-spoken-1": [
+  "ugc-testimonial",
+  "marketing-psychology",
+  "customer-research"
+ ],
+ "studio:模板与创意:dy-spoken-2": [
+  "ugc-testimonial",
+  "customer-research",
+  "sales"
+ ],
+ "studio:模板与创意:dy-spoken-3": [
+  "ugc-testimonial",
+  "seedance-recipes",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-spoken-4": [
+  "ugc-testimonial",
+  "sales",
+  "customer-research"
+ ],
+ "studio:模板与创意:dy-spoken-5": [
+  "ugc-testimonial",
+  "copywriting",
+  "sales"
+ ],
+ "studio:模板与创意:dy-spoken-6": [
+  "ugc-testimonial",
+  "marketing-psychology",
+  "sales"
+ ],
+ "studio:模板与创意:dy-spoken-7": [
+  "ugc-testimonial",
+  "customer-research",
+  "ugc"
+ ],
+ "studio:模板与创意:dy-spoken-8": [
+  "ugc-testimonial",
+  "seedance-antislop",
+  "sales"
+ ],
+ "studio:模板与创意:dy-spoken-9": [
+  "ugc-testimonial",
+  "ugc",
+  "customer-research"
+ ],
+ "studio:模板与创意:dy-spoken-10": [
+  "ugc-testimonial",
+  "marketing-psychology",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-proof-1": [
+  "sales",
+  "seedance-motion",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-proof-2": [
+  "sales",
+  "scenario-product-shots",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:dy-proof-3": [
+  "sales",
+  "seedance-motion",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:dy-proof-4": [
+  "sales",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:dy-proof-5": [
+  "sales",
+  "seedance-motion",
+  "seedance-recipes"
+ ],
+ "studio:模板与创意:dy-proof-6": [
+  "sales",
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:模板与创意:dy-proof-7": [
+  "sales",
+  "seedance-motion",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:dy-proof-8": [
+  "sales",
+  "seedance-motion",
+  "fabric-on-body"
+ ],
+ "studio:模板与创意:dy-proof-9": [
+  "sales",
+  "seedance-motion",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:dy-proof-10": [
+  "sales",
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:模板与创意:fruit-mini": [
+  "drama",
+  "seedance-vfx",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:sweet-gift": [
+  "drama",
+  "drama-writing",
+  "seedance-characters"
+ ],
+ "studio:模板与创意:relic-stage": [
+  "drama",
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:quick-tutorial": [
+  "ugc-testimonial",
+  "seedance-motion",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:outfit": [
+  "clothing-grass-planting",
+  "scenario-video-editing",
+  "seedance-motion"
+ ],
+ "studio:模板与创意:jewel-vlog": [
+  "ugc",
+  "scenario-product-shots",
+  "material-enhancement"
+ ],
+ "studio:模板与创意:food-sense": [
+  "material-enhancement",
+  "seedance-motion",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:first-test": [
+  "seedance-motion",
+  "sales",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:travel-routine": [
+  "ugc",
+  "seedance-recipes",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:creator-day": [
+  "ugc",
+  "seedance-sequence",
+  "seedance-audio"
+ ],
+ "studio:模板与创意:package-mystery": [
+  "drama",
+  "manju-short-video-polish",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:roommate": [
+  "drama",
+  "seedance-characters",
+  "manju-short-video-polish"
+ ],
+ "studio:模板与创意:maker": [
+  "scenario-ugc",
+  "tvc",
+  "product-marketing"
+ ],
+ "studio:模板与创意:transparent": [
+  "seedance-vfx",
+  "seedance-camera",
+  "scenario-product-shots"
+ ],
+ "studio:模板与创意:mini-world": [
+  "seedance-vfx",
+  "seedance-camera",
+  "creative-scene"
+ ],
+ "studio:模板与创意:macro-brand": [
+  "main-image-video",
+  "tvc",
+  "seedance-camera"
+ ],
+ "studio:模板与创意:gift-set": [
+  "ugc",
+  "scenario-product-shots",
+  "seedance-sequence"
+ ],
+ "studio:模板与创意:seasonal": [
+  "tvc",
+  "seedance-recipes",
+  "visual-style-dna"
+ ],
+ "studio:模板与创意:kitchen-demo": [
+  "seedance-motion",
+  "seedance-camera",
+  "product-video-ad"
+ ],
+ "studio:模板与创意:scale-world": [
+  "seedance-vfx",
+  "seedance-camera",
+  "scenario-product-shots"
+ ],
+ "studio:Hook:giant-entry": [
+  "seedance-vfx",
+  "seedance-camera",
+  "ad-creative"
+ ],
+ "studio:Hook:giant-action": [
+  "seedance-vfx",
+  "seedance-motion",
+  "ad-creative"
+ ],
+ "studio:Hook:sky": [
+  "seedance-camera",
+  "zh-camera"
+ ],
+ "studio:Hook:contrast": [
+  "manju-short-video-polish",
+  "ad-creative",
+  "drama"
+ ],
+ "studio:Hook:reveal": [
+  "manju-short-video-polish",
+  "ad-creative"
+ ],
+ "studio:Hook:question": [
+  "social",
+  "manju-short-video-polish"
+ ],
+ "studio:Hook:sound": [
+  "seedance-audio",
+  "ad-creative"
+ ],
+ "studio:Hook:matchcut": [
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:Hook:train-view": [
+  "seedance-camera",
+  "zh-camera"
+ ],
+ "studio:Hook:lava-view": [
+  "seedance-vfx",
+  "ad-creative"
+ ],
+ "studio:Hook:desert-window": [
+  "seedance-camera",
+  "seedance-vfx"
+ ],
+ "studio:Hook:city-rooftop": [
+  "seedance-camera",
+  "seedance-lighting"
+ ],
+ "studio:Hook:pov-entry": [
+  "seedance-camera",
+  "seedance-motion"
+ ],
+ "studio:Hook:confession": [
+  "ugc-testimonial",
+  "customer-research"
+ ],
+ "studio:Hook:smash-zoom": [
+  "seedance-camera",
+  "ad-creative"
+ ],
+ "studio:Hook:freeze": [
+  "seedance-motion",
+  "seedance-vfx"
+ ],
+ "studio:Hook:outfit-swap": [
+  "clothing-grass-planting",
+  "seedance-continuation"
+ ],
+ "studio:Hook:unbox-sound": [
+  "seedance-audio",
+  "scenario-product-shots"
+ ],
+ "studio:Hook:gesture": [
+  "seedance-motion",
+  "seedance-continuation"
+ ],
+ "studio:Hook:satisfying": [
+  "material-enhancement",
+  "seedance-continuation"
+ ],
+ "studio:Hook:click": [
+  "seedance-audio",
+  "seedance-motion"
+ ],
+ "studio:Hook:split": [
+  "sales",
+  "ad-creative"
+ ],
+ "studio:Hook:shadow-reveal": [
+  "seedance-lighting",
+  "ad-creative"
+ ],
+ "studio:Hook:reaction": [
+  "industrial-storyboard",
+  "seedance-characters"
+ ],
+ "studio:Hook:rain-audio": [
+  "seedance-audio",
+  "seedance-camera"
+ ],
+ "studio:Hook:one-take": [
+  "seedance-camera",
+  "seedance-continuation"
+ ],
+ "studio:Hook:rewind": [
+  "seedance-motion",
+  "manju-short-video-polish"
+ ],
+ "studio:Hook:rhythm-cut": [
+  "music-mv-storyboard",
+  "scenario-video-color-grade"
+ ],
+ "studio:Hook:truth-check": [
+  "sales",
+  "manju-short-video-polish"
+ ],
+ "studio:Hook:small-test": [
+  "seedance-motion",
+  "product-video-ad"
+ ],
+ "studio:Hook:quiet": [
+  "seedance-audio",
+  "ad-creative"
+ ],
+ "studio:Hook:camera-reveal": [
+  "seedance-camera",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:science-commerce": [
+  "seedance-vfx",
+  "sales"
+ ],
+ "studio:视觉风格:natural-1": [
+  "seedance-camera",
+  "seedance-recipes",
+  "seedance-style"
+ ],
+ "studio:视觉风格:natural-2": [
+  "seedance-lighting",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:natural-3": [
+  "seedance-lighting",
+  "seedance-recipes"
+ ],
+ "studio:视觉风格:natural-4": [
+  "material-enhancement",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:natural-5": [
+  "seedance-lighting",
+  "seedance-recipes"
+ ],
+ "studio:视觉风格:natural-6": [
+  "seedance-motion",
+  "seedance-recipes"
+ ],
+ "studio:视觉风格:natural-7": [
+  "seedance-lighting",
+  "zh-camera"
+ ],
+ "studio:视觉风格:natural-8": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:natural-9": [
+  "seedance-recipes",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:natural-10": [
+  "seedance-camera",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:natural-11": [
+  "seedance-lighting",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:natural-12": [
+  "seedance-recipes",
+  "seedance-style"
+ ],
+ "studio:视觉风格:natural-13": [
+  "seedance-lighting",
+  "seedance-audio"
+ ],
+ "studio:视觉风格:natural-14": [
+  "seedance-camera",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:natural-15": [
+  "seedance-recipes",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:natural-16": [
+  "seedance-characters",
+  "seedance-recipes"
+ ],
+ "studio:视觉风格:eastern-1": [
+  "visual-style-dna",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:eastern-2": [
+  "visual-style-dna",
+  "clothing-detail"
+ ],
+ "studio:视觉风格:eastern-3": [
+  "visual-style-dna",
+  "material-enhancement"
+ ],
+ "studio:视觉风格:eastern-4": [
+  "visual-style-dna",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:eastern-5": [
+  "visual-style-dna",
+  "seedance-style"
+ ],
+ "studio:视觉风格:eastern-6": [
+  "seedance-vfx",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:eastern-7": [
+  "visual-style-dna",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:eastern-8": [
+  "visual-style-dna",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:eastern-9": [
+  "seedance-vfx",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:eastern-10": [
+  "visual-style-dna",
+  "zh-camera"
+ ],
+ "studio:视觉风格:eastern-11": [
+  "clothing-detail",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:eastern-12": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:eastern-13": [
+  "visual-style-dna",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:eastern-14": [
+  "visual-style-dna",
+  "industrial-storyboard"
+ ],
+ "studio:视觉风格:eastern-15": [
+  "visual-style-dna",
+  "material-enhancement"
+ ],
+ "studio:视觉风格:eastern-16": [
+  "visual-style-dna",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:premium-1": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:premium-2": [
+  "material-enhancement",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:premium-3": [
+  "seedance-lighting",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:premium-4": [
+  "material-enhancement",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:premium-5": [
+  "scenario-product-shots",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:premium-6": [
+  "fabric-on-body",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:premium-7": [
+  "seedance-lighting",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:premium-8": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:premium-9": [
+  "material-enhancement",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:premium-10": [
+  "scenario-product-shots",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:premium-11": [
+  "seedance-motion",
+  "seedance-audio"
+ ],
+ "studio:视觉风格:premium-12": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:premium-13": [
+  "material-enhancement",
+  "seedance-recipes"
+ ],
+ "studio:视觉风格:premium-14": [
+  "material-enhancement",
+  "seedance-audio"
+ ],
+ "studio:视觉风格:premium-15": [
+  "seedance-vfx",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:premium-16": [
+  "seedance-lighting",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:youth-1": [
+  "seedance-camera",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:youth-2": [
+  "seedance-lighting",
+  "seedance-style"
+ ],
+ "studio:视觉风格:youth-3": [
+  "visual-style-dna",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:youth-4": [
+  "material-enhancement",
+  "seedance-style"
+ ],
+ "studio:视觉风格:youth-5": [
+  "ugc",
+  "scenario-product-shots"
+ ],
+ "studio:视觉风格:youth-6": [
+  "seedance-camera",
+  "zh-camera"
+ ],
+ "studio:视觉风格:youth-7": [
+  "seedance-motion",
+  "seedance-recipes"
+ ],
+ "studio:视觉风格:youth-8": [
+  "music-mv-storyboard",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:youth-9": [
+  "visual-style-dna",
+  "seedance-style"
+ ],
+ "studio:视觉风格:youth-10": [
+  "seedance-style",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:youth-11": [
+  "scenario-ugc",
+  "seedance-style"
+ ],
+ "studio:视觉风格:youth-12": [
+  "seedance-camera",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:youth-13": [
+  "ugc",
+  "scenario-product-shots"
+ ],
+ "studio:视觉风格:youth-14": [
+  "seedance-style",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:youth-15": [
+  "clothing-grass-planting",
+  "clothing-detail"
+ ],
+ "studio:视觉风格:youth-16": [
+  "clothing-grass-planting",
+  "seedance-style"
+ ],
+ "studio:视觉风格:future-1": [
+  "seedance-vfx",
+  "material-enhancement"
+ ],
+ "studio:视觉风格:future-2": [
+  "seedance-vfx",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:future-3": [
+  "material-enhancement",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:future-4": [
+  "seedance-vfx",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:future-5": [
+  "seedance-vfx",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:future-6": [
+  "seedance-vfx",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:future-7": [
+  "seedance-vfx",
+  "material-enhancement"
+ ],
+ "studio:视觉风格:future-8": [
+  "creative-scene",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:future-9": [
+  "seedance-vfx",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:future-10": [
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:future-11": [
+  "seedance-vfx",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:future-12": [
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:future-13": [
+  "seedance-vfx",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:future-14": [
+  "seedance-camera",
+  "zh-camera"
+ ],
+ "studio:视觉风格:future-15": [
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:future-16": [
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:视觉风格:green-film-1": [
+  "seedance-recipes",
+  "seedance-style"
+ ],
+ "studio:视觉风格:green-film-2": [
+  "scenario-video-color-grade",
+  "seedance-style"
+ ],
+ "studio:视觉风格:green-film-3": [
+  "seedance-lighting",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:green-film-4": [
+  "seedance-recipes",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:green-film-5": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:green-film-6": [
+  "fabric-on-body",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:green-film-7": [
+  "visual-style-dna",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:green-film-8": [
+  "seedance-lighting",
+  "seedance-audio"
+ ],
+ "studio:视觉风格:green-film-9": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:green-film-10": [
+  "seedance-recipes",
+  "visual-style-dna"
+ ],
+ "studio:视觉风格:green-film-11": [
+  "scenario-product-shots",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:green-film-12": [
+  "material-enhancement",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:green-film-13": [
+  "visual-style-dna",
+  "seedance-style"
+ ],
+ "studio:视觉风格:green-film-14": [
+  "scenario-video-color-grade",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:green-film-15": [
+  "clothing-grass-planting",
+  "seedance-style"
+ ],
+ "studio:视觉风格:green-film-16": [
+  "seedance-style",
+  "seedance-lighting"
+ ],
+ "studio:视觉风格:green-film-17": [
+  "seedance-vfx",
+  "scenario-video-color-grade"
+ ],
+ "studio:视觉风格:green-film-18": [
+  "seedance-vfx",
+  "seedance-camera"
+ ],
+ "studio:视觉风格:green-film-19": [
+  "seedance-vfx",
+  "material-enhancement"
+ ],
+ "studio:视觉风格:green-film-20": [
+  "seedance-vfx",
+  "seedance-motion"
+ ],
+ "studio:技能:science-commerce": [
+  "sales",
+  "visual",
+  "seedance-vfx"
+ ],
+ "studio:技能:reversal": [
+  "drama-writing",
+  "manju-short-video-polish"
+ ],
+ "studio:技能:localize": [
+  "cross-border-localize"
+ ],
+ "studio:技能:batch": [
+  "ab-testing",
+  "ad-creative",
+  "seedance-prompt"
+ ],
+ "studio:技能:trends": [
+  "social",
+  "content-strategy",
+  "visual-style-dna"
+ ],
+ "studio:技能:growth": [
+  "marketing-plan"
+ ],
+ "studio:技能:hook-lab": [
+  "ad-creative",
+  "manju-short-video-polish"
+ ],
+ "studio:技能:fashion": [
+  "clothing-grass-planting",
+  "flat-lay",
+  "clothing-detail"
+ ],
+ "studio:技能:jewelry": [
+  "scenario-product-shots"
+ ],
+ "studio:技能:schedule-plan": [
+  "content-strategy"
+ ],
+ "studio:技能:product-demo": [
+  "scenario-video-ads",
+  "sales",
+  "seedance-motion"
+ ],
+ "studio:技能:creator-reel": [
+  "scenario-ugc",
+  "ugc-testimonial"
+ ],
+ "studio:技能:founder": [
+  "scenario-ugc",
+  "product-marketing"
+ ],
+ "studio:技能:unbox-skill": [
+  "ugc",
+  "seedance-audio"
+ ],
+ "studio:技能:launch": [
+  "launch"
+ ],
+ "studio:技能:food-skill": [
+  "visual",
+  "scenario-product-shots",
+  "seedance-recipes"
+ ],
+ "studio:技能:home-detail": [
+  "visual",
+  "image",
+  "seedance-lighting"
+ ],
+ "studio:技能:edit-plan": [
+  "scenario-video-editing",
+  "video",
+  "jimeng-split-prompts"
+ ],
+ "studio:技能:remix-plan": [
+  "video",
+  "seedance-continuation"
+ ],
+ "studio:技能:storyboard": [
+  "scenario-storyboards",
+  "scenario-seedance-storyboard",
+  "storyboard-master"
+ ],
+ "studio:技能:product-card": [
+  "item-selling-point",
+  "sales"
+ ],
+ "studio:技能:layout-pack": [
+  "item-detail",
+  "image",
+  "director-storyboard-sheet"
+ ],
+ "studio:技能:shot-list": [
+  "seedance",
+  "video",
+  "seedance-storyboard"
+ ],
+ "studio:技能:sales-script": [
+  "copywriting",
+  "sales",
+  "seedance-antislop"
+ ],
+ "studio:技能:overseas-shipping": [
+  "sales",
+  "cross-border-localize"
+ ],
+ "studio:技能:local-voice": [
+  "product-marketing",
+  "copywriting",
+  "seedance-vocab-zh"
+ ],
+ "studio:技能:listing": [
+  "listing-optimizer",
+  "copy-editing"
+ ],
+ "studio:技能:ugc-brief": [
+  "influencer-marketing",
+  "ugc"
+ ],
+ "studio:技能:ab": [
+  "ab-testing"
+ ],
+ "studio:技能:retarget": [
+  "ads",
+  "marketing-psychology"
+ ],
+ "studio:技能:campaign": [
+  "ads",
+  "offers"
+ ],
+ "studio:技能:comment": [
+  "customer-research"
+ ],
+ "studio:技能:competitors": [
+  "competitor-profiling"
+ ],
+ "studio:内容类型:带货类": [
+  "product-video-ad",
+  "sales"
+ ],
+ "studio:内容类型:种草类": [
+  "ugc",
+  "ugc-testimonial"
+ ],
+ "studio:内容类型:同城类": [
+  "ugc",
+  "seedance-recipes"
+ ],
+ "studio:内容类型:知识类": [
+  "sales",
+  "seedance-storyboard"
+ ],
+ "studio:内容类型:娱乐类": [
+  "drama",
+  "manju-short-video-polish"
+ ],
+ "studio:内容类型:卖点钩子": [
+  "ad-creative",
+  "scenario-product-shots"
+ ],
+ "studio:拍摄方式:口播": [
+  "scenario-ugc",
+  "ugc-testimonial"
+ ],
+ "studio:拍摄方式:桌拍": [
+  "scenario-product-shots",
+  "seedance-camera"
+ ],
+ "studio:拍摄方式:情景演绎": [
+  "drama",
+  "seedance-characters",
+  "industrial-storyboard"
+ ],
+ "studio:拍摄方式:Vlog/生活记录": [
+  "ugc",
+  "seedance-camera"
+ ],
+ "studio:拍摄方式:跟拍/运动镜头": [
+  "seedance-camera",
+  "seedance-motion"
+ ],
+ "studio:拍摄方式:一镜到底": [
+  "seedance-camera",
+  "seedance-continuation"
+ ],
+ "studio:拍摄方式:品牌TVC": [
+  "tvc",
+  "scenario-video-ads"
+ ],
+ "studio:视频风格:干净明亮": [
+  "seedance-lighting",
+  "image"
+ ],
+ "studio:视频风格:高级感": [
+  "tvc",
+  "visual-style-dna"
+ ],
+ "studio:视频风格:直播感": [
+  "scenario-ugc",
+  "ugc"
+ ],
+ "studio:视频风格:生活化": [
+  "seedance-recipes",
+  "seedance-style"
+ ],
+ "studio:视频风格:电影质感": [
+  "scenario-video-color-grade",
+  "seedance-camera"
+ ]
+}

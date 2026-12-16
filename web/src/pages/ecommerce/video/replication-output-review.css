@@ -1,0 +1,35 @@
+.replication-review-switch {
+    display: none;
+}
+.replication-review-media {
+    display: flex;
+    gap: 16px;
+    margin-block: 12px;
+}
+.replication-review-media > div {
+    flex: 1;
+    min-width: 0;
+}
+.replication-review-media video {
+    display: block;
+    width: 100%;
+    height: min(48vh, 560px);
+    object-fit: contain;
+    background: var(--user-surface);
+    border-radius: var(--r-md);
+}
+@media (max-width: 760px) {
+    .replication-review-switch {
+        display: block;
+    }
+    .replication-review-media[data-show="source"] > [data-pane="result"],
+    .replication-review-media[data-show="result"] > [data-pane="source"] {
+        display: none;
+    }
+    .replication-review-media > div {
+        font-size: 0;
+    }
+    .replication-review-media video {
+        height: min(44dvh, 480px);
+    }
+}

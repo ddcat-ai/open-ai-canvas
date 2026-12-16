@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -217,13 +218,22 @@ func (s *Service) startVideoReplicationAnalysis(userID, projectID string, startV
 		}
 		return nil, BadAuthRequest("参考视频正在分析中")
 	}
-	go func() { s.finishViralFee(fee, s.runVideoReplicationAnalysis(userID, projectID, lease)) }()
+	go func() {
+		if err := s.runVideoReplicationAnalysisWithFee(userID, projectID, lease, fee); err != nil {
+			s.finishViralFee(fee, err)
+		}
+	}()
 	return s.VideoReplicationProject(userID, projectID)
 }
 
-func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease time.Time) (result error) {
+func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease time.Time) error {
+	return s.runVideoReplicationAnalysisWithFee(userID, projectID, lease, nil)
+}
+
+func (s *Service) runVideoReplicationAnalysisWithFee(userID, projectID string, lease time.Time, fee *model.BillingOrder) (result error) {
 	ctx, cancel := context.WithTimeout(withVideoReplicationCostScope(context.Background(), userID, projectID), videoReplicationAnalysisTimeout)
 	defer cancel()
+	delivered := false
 	update := func(values map[string]any) {
 		if _, err := s.repo.UpdateVideoReplicationAnalysis(userID, projectID, lease, values); err != nil {
 			slog.Warn("video replication analysis update failed", "projectId", projectID, "error", err)
@@ -243,6 +253,10 @@ func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease ti
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			if delivered {
+				slog.Warn("video replication post-delivery continuation panicked", "projectId", projectID, "panic", recovered)
+				return
+			}
 			fail(fmt.Errorf("分析异常：%v", recovered))
 		}
 	}()
@@ -277,6 +291,8 @@ func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease ti
 		params = videoReplicationParameters(project)
 		if params.ConfirmFirst {
 			stage = "复刻方案已生成，确认后开始生成"
+		} else if params.Auto && params.Viral == nil && params.ViralSource == "" {
+			stage = "正在提交生成任务"
 		}
 		if params.Viral != nil && params.Viral.Stage == "story" && analysis.Viral != nil && analysis.Viral.StudioStory != nil {
 			stage = "剧情已写好，准备素材"
@@ -299,6 +315,9 @@ func (s *Service) runVideoReplicationAnalysis(userID, projectID string, lease ti
 	if !saved {
 		return fmt.Errorf("分析任务已失效")
 	}
+	delivered = true
+	// 分析结果已落盘交付，先落交付凭据并立即结算，避免后续耗时自动续跑或重启导致已交付分析被误退款。
+	s.settleDeliveredViralFee(fee)
 	if direct {
 		batch := analysis.Viral.Batches[len(analysis.Viral.Batches)-1]
 		created, err := s.generateViralVideo(userID, projectID, viralDirectInput(params, batch), "", true)
@@ -367,7 +386,7 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 		return nil, nil, BadAuthRequest(fmt.Sprintf("最多同时理解 %d 段参考视频，请减少素材；未开始分析", videoReplicationAnalysisVideos))
 	}
 	// 素材没变时复用已保存的视频理解结果，只重新规划分段（要求、单段时长等变化），不再调用识图模型。
-	if saved := videoReplicationSavedAnalysis(project); params.Viral == nil && params.ConfirmFirst && saved != nil && len(saved.Materials) == len(products)+len(models)+len(backgrounds) && saved.MediaDigest != "" && saved.MediaDigest == videoReplicationAnalysisDigest(assets, params) {
+	if saved := videoReplicationSavedAnalysis(project); params.Viral == nil && params.ConfirmFirst && saved != nil && replicationProfilesComplete(saved, assets) && saved.MediaDigest != "" && saved.MediaDigest == videoReplicationAnalysisDigest(assets, params) {
 		progress("素材未变化，复用已保存的视频分析，重新规划分段", 75)
 		planningCfg, err := s.videoReplicationTextConfig(userID, false)
 		if err != nil {
@@ -431,7 +450,10 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 				}
 			}
 			// 裁剪：后续镜头检测、视频理解、音轨与分段都只用选定的这一段。
-			if videoIndex == 0 && videoReplicationTrimmed(params) {
+			if videoIndex == 0 {
+				params = replicationAnalyzedInterval(params, assets)
+			}
+			if videoIndex == 0 && videoReplicationTrimmed(params) && (params.TrimStartMs > 0 || params.TrimEndMs < probe.DurationMs) {
 				progress("按你选的区间裁剪参考视频", 7)
 				end := params.TrimEndMs
 				if probe.DurationMs > 0 && end > probe.DurationMs {
@@ -448,6 +470,12 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 				if probe, err = probeVideoReplicationFile(ctx, path); err != nil {
 					return err
 				}
+			}
+			if videoIndex == 0 && fixedReplicationDuration(params) && params.TargetSeconds > 0 {
+				if probe.DurationMs+videoReplicationDurationSlackMs < int64(params.TargetSeconds)*1000 {
+					return BadAuthRequest("参考视频时长与登记不符，请重新上传")
+				}
+				probe.DurationMs = int64(params.TargetSeconds) * 1000
 			}
 			if err := validateVideoReplicationDurationLimit(probe.DurationMs, videoReplicationMaxReferenceSeconds(setting)); err != nil {
 				return err
@@ -501,8 +529,13 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 			// 先分析再生成（ConfirmFirst）要给出台词时间轴与声音处理建议；替换音频要让人物用参考音色说原台词，都需要识别。
 			if videoIndex == 0 && (videoReplicationNeedsTranscript(params) || videoReplicationAdaptVoice(project.VideoType, params, project.Prompt)) {
 				progress("提取口播与旁白（ASR）", 30)
-				transcriber, unavailable := s.videoReplicationTranscriberFor(userID)
-				analysis.Voice = transcribeVideoReplicationAudio(ctx, path, probe, transcriber, unavailable)
+				if setting.asrVisionMode() && visionCfg.TextProvider != nil && qwenOmniChatVideo(*visionCfg.TextProvider) && len(fullVideos) > 0 && probe.HasAudio {
+					transcriber, _ := s.replicationDictation(visionCfg, setting.ASR.Language, projectID, fullVideos[0], probe.DurationMs)
+					analysis.Voice = videoReplicationTranscribedVoice(ctx, transcriber, "")
+				} else {
+					transcriber, unavailable := s.videoReplicationTranscriberFor(userID)
+					analysis.Voice = transcribeVideoReplicationAudio(ctx, path, probe, transcriber, unavailable)
+				}
 			}
 			return nil
 		})
@@ -515,21 +548,40 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 		frames = frames[:videoReplicationVisionFrameLimit]
 	}
 
-	// 第三步：将完整视频（包含原有音轨）交给视频理解模型；关键帧继续用于界面预览。
-	progress("AI 理解完整视频、动作、声音与字幕", 35)
+	// 第三步 + 第四步：并发执行「视频理解」与「商品/模特/背景素材建档」，显著缩短分析耗时。
+	progress("AI 理解完整视频、动作、声音、字幕与上传素材", 35)
 	analysis.VisionModel = visionCfg.TextModel
-	if err := s.understandVideoReplicationShots(ctx, visionCfg, projectID, analysis, frames, inlineMedia, fullVideos, params.Viral != nil); err != nil {
-		return nil, nil, fmt.Errorf("视频理解失败：%w", err)
+	needProfile := params.Viral == nil && len(products)+len(models)+len(backgrounds) > 0
+	var (
+		profileAnalysis VideoReplicationAnalysis
+		profileErr      error
+		profileWG       sync.WaitGroup
+	)
+	if needProfile {
+		profileWG.Add(1)
+		go func() {
+			defer profileWG.Done()
+			profileErr = s.profileVideoReplicationAssets(ctx, visionCfg, userID, projectID, &profileAnalysis, products, models, params.ProductName, backgrounds...)
+		}()
+	}
+	understandErr := s.understandVideoReplicationShots(ctx, visionCfg, projectID, analysis, frames, inlineMedia, fullVideos, params.Viral != nil, replicationSkillText(project.VideoType, params, "inspect"))
+	profileWG.Wait()
+	if understandErr != nil {
+		return nil, nil, fmt.Errorf("视频理解失败：%w", understandErr)
 	}
 	if params.Viral != nil {
 		return analysis, &VideoReplicationStoryboard{}, nil
 	}
-
-	// 第四步：商品与模特档案。
-	if len(products)+len(models)+len(backgrounds) > 0 {
-		progress("逐张理解商品、服饰、人物与背景素材", 58)
-		if err := s.profileVideoReplicationAssets(ctx, visionCfg, userID, projectID, analysis, products, models, params.ProductName, backgrounds...); err != nil {
-			return nil, nil, fmt.Errorf("商品/模特识别失败：%w", err)
+	if needProfile {
+		if profileErr != nil {
+			return nil, nil, fmt.Errorf("上传素材识别失败：%w", profileErr)
+		}
+		analysis.Product = profileAnalysis.Product
+		analysis.Model = profileAnalysis.Model
+		analysis.Background = profileAnalysis.Background
+		analysis.Materials = profileAnalysis.Materials
+		if len(products) > 0 && analysis.Product == nil {
+			return nil, nil, BadAuthRequest("未能从商品主图中确认商品本体，请补充清晰的实物图。包装图和参数表会分别使用。")
 		}
 	}
 
@@ -541,6 +593,11 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 	}
 	analysis.PlanningModel = planningCfg.TextModel
 	analysis.MediaDigest = videoReplicationAnalysisDigest(assets, params)
+	// Use the same source-timed plan for manual product projects without
+	// enabling automatic submission in the saved project.
+	if !params.Auto && replicationPhysicalRequired(project.VideoType, params) {
+		params.Auto, params.ConfirmFirst = true, true
+	}
 	if params.Auto {
 		return s.planVideoReplicationAuto(ctx, planningCfg, project, params, assets, analysis, progress)
 	}
@@ -554,7 +611,7 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 	return analysis, storyboard, nil
 }
 
-func (s *Service) understandVideoReplicationShots(ctx context.Context, cfg ecommerceProviderConfig, projectID string, analysis *VideoReplicationAnalysis, frames []videoReplicationFrame, inlineMedia []videoReplicationInlineMedia, fullVideos []string, creativeBriefRequired ...bool) error {
+func (s *Service) understandVideoReplicationShots(ctx context.Context, cfg ecommerceProviderConfig, projectID string, analysis *VideoReplicationAnalysis, frames []videoReplicationFrame, inlineMedia []videoReplicationInlineMedia, fullVideos []string, requireCreativeBrief bool, skills ...string) error {
 	type timing struct {
 		Ref      string  `json:"ref"`
 		Video    string  `json:"video"`
@@ -594,6 +651,10 @@ func (s *Service) understandVideoReplicationShots(ctx context.Context, cfg ecomm
 	}
 	system := "你是资深广告片导演与分镜师。请实际观看提供的完整视频并聆听音轨，按时间顺序分析动作、运镜、场景、字幕和声音，输出严格 JSON。不识别或猜测真实人物身份。不确定的细节明确写无法判断。"
 	system += videoReplicationDeliveryAnalysisRule
+	if len(skills) > 0 && skills[0] != "" {
+		system += "\n本轮只分析原片，在对应镜头的已有字段标注这些可见事实，禁止猜测尚未提供的新品信息。\n" + skills[0]
+		system += "\n每个 shots 项另写 productEffect，记录商品实际演示的主要可见输出：projection（投出成像）、light（仅亮灯或光束）、spray（喷射）、display（屏幕内容）、motion（驱动运动），没有或看不清则留空。productDisplay 按时间记录触发、正背侧、出口朝向、落点、图案运动及人物互动，区分点亮和出现投影图案的时刻。环境光、阴影、仅印在包装上的演示图不算。"
+	}
 	prompt := fmt.Sprintf(`附件按 V1、V2 顺序提供完整参考视频（保留原有音轨），请完整理解时间线。以下是 ffmpeg 检测得到的镜头时间，仅用于对齐 ref；界面预览帧索引为 %s，预览帧不代替视频输入。
 镜头列表：%s
 主参考视频语音识别（带时间戳）：%s
@@ -604,6 +665,7 @@ func (s *Service) understandVideoReplicationShots(ctx context.Context, cfg ecomm
 "recommendation":{"camera":"推荐运镜（一句话）","rhythm":"慢节奏/正常/快速/跟随参考视频 之一","lighting":"自然光/柔光/电影光/商业棚拍 之一或组合","mood":"推荐氛围（一句话）"}}
 shots 必须包含所有镜头，按视频时间线实际观察动作、运镜、声音与字幕，不要从静态图片猜测。`, strings.Join(imageOrder, "、"), string(timingJSON), transcript)
 	prompt += `
+每个 shots 条目另填 speechDetected 布尔值。仅当本镜头清楚有说话或旁白时为 true，即使听不清具体台词也要标出。音乐、歌词、文字贴纸和无声口型不算。
 在 summary 中增加 delivery：{"mode":"livestream/review/explanation/unknown 之一","pace":"实际听到的快慢变化","pauses":"停顿、换气与展示时机","emphasis":"重音落点与语调变化，不抄旧优惠词","interaction":"观众互动与表情手势的配合","evidence":"原视频时间区间和可听见的判断依据"}；每个 shots 项增加 speechDelivery，描述该镜头内的局部声音表达节奏，无人声留空。`
 	var result struct {
 		Summary        VideoReplicationSummary `json:"summary"`
@@ -611,6 +673,13 @@ shots 必须包含所有镜头，按视频时间线实际观察动作、运镜�
 		Recommendation VideoReplicationRecommendation
 	}
 	var raw map[string]any
+	if len(skills) > 0 && skills[0] != "" {
+		prompt += "\n仅在实物清晰可辨时给每项 shots 写 sourceView，表示相机看到商品的面，取正面/背面/左侧/右侧/斜前/斜后/俯视/仰视/转动/局部/对称/多向之一。方向变化写转动，在 productDisplay 写清起止朝向（例如俯视开箱，托起转向镜头见正面）。同时多件方向不同写多向。不明确留空。productDisplay 分别记录支撑、接触位置、活动部件和动作结束状态。若可见按键触发光束，记录发生时刻，格式为约N秒按下，N 为原片起算的秒数，看不清时间就省略。"
+		prompt = strings.Replace(prompt, `"productDisplay":"商品外形`, `"productEffect":"light/projection/spray/display/motion 或空串，仅写一个代码，光束未成像写 light","projectionView":"只看原片光轴，向画面纵深投射写 away，向相机写 toward，向画面左或右写 left 或 right，不明或无投影留空。composition 写机身、出口、投影中心的相对方位和远近","productDisplay":"商品外形`, 1)
+	}
+	if len(skills) > 0 && skills[0] != "" {
+		prompt += "\n仅当整个镜头是固定机位、前景底部唯一一台投影设备背向相机静置、首中尾都在同一位置且无人手或其他遮挡时，给这一项 shots 补充 projectorBox：[左,上,右,下] 四个整数，画面左上角为0,0，右下角为1000,1000。只紧贴实物机身，排除光束、投影内容和人物。camera 写固定机位，productDisplay 写明投影设备、静置及前景底部位置。任一条件无法确认就省略此框。"
+	}
 	const observationRule = "只按附件观察参考片的题材和画风。看不到年代线索时把年代写入 uncertainty，不编造年代。evidence 至少一条具体观察，video 从 1 开始，start/end 用该片段内的秒数。"
 	prompt += "\n" + observationRule
 	if len(fullVideos) == 0 || len(inlineMedia) > 0 {
@@ -632,7 +701,7 @@ shots 必须包含所有镜头，按视频时间线实际观察动作、运镜�
 	if len(result.Shots) == 0 {
 		return fmt.Errorf("模型未返回镜头拆解")
 	}
-	if len(creativeBriefRequired) > 0 && creativeBriefRequired[0] {
+	if requireCreativeBrief {
 		normalizeViralCreativeBrief(result.Summary.CreativeBrief)
 		if err := validateViralReferenceBrief(result.Summary.CreativeBrief, analysis.Videos); err != nil {
 			var retry struct {
@@ -662,7 +731,16 @@ shots 必须包含所有镜头，按视频时间线实际观察动作、运镜�
 			}
 			shot.ShotSize, shot.Camera, shot.Scene, shot.Action = stringValue(detail["shotSize"]), stringValue(detail["camera"]), stringValue(detail["scene"]), stringValue(detail["action"])
 			shot.PersonAction, shot.ProductDisplay, shot.Lighting, shot.Composition = stringValue(detail["personAction"]), stringValue(detail["productDisplay"]), stringValue(detail["lighting"]), stringValue(detail["composition"])
+			shot.ProductEffect = replicationEffectType(stringValue(detail["productEffect"]))
+			if len(skills) > 0 && skills[0] != "" {
+				shot.ProductEffect = replicationSourceEffect(*shot)
+				shot.ProjectionView = stringValue(detail["projectionView"])
+				shot.ProjectionView = replicationProjectionView(*shot)
+				shot.ProjectorBox = replicationNormalizedBox(detail["projectorBox"])
+				shot.SourceView = replicationView(stringValue(detail["sourceView"]))
+			}
 			shot.Subtitle, shot.Voiceover = stringValue(detail["subtitle"]), stringValue(detail["voiceover"])
+			shot.SpeechDetected, _ = detail["speechDetected"].(bool)
 			shot.SpeechDelivery = videoReplicationClipRunes(strings.TrimSpace(stringValue(detail["speechDelivery"])), 300)
 		}
 	}
@@ -690,8 +768,8 @@ shots 必须包含所有镜头，按视频时间线实际观察动作、运镜�
 				analysis.Voice.Speakers = append(analysis.Voice.Speakers, VideoReplicationSpeaker{ID: clipText(firstNonEmpty(stringValue(speaker["id"]), fmt.Sprintf("S%d", index+1)), 24), Label: clipText(stringValue(speaker["label"]), 30), Gender: clipText(stringValue(speaker["gender"]), 8), Age: clipText(stringValue(speaker["age"]), 16), Tone: clipText(stringValue(speaker["tone"]), 40), OnCamera: onCamera})
 			}
 		}
-		// 没有音轨或识别不到人声时以真实探测为准，不采纳模型对说话类型的猜测。
-		if analysis.Voice.HasAudio && analysis.Voice.Type != "music" {
+		// 无音轨不推断口播。听写为空但完整视频检测到讲话时，保留冲突，交给逐镜听写和缺词校验。
+		if analysis.Voice.HasAudio && (analysis.Voice.Type != "music" || analysis.Voice.ASRAvailable && len(analysis.Voice.Segments) == 0) {
 			switch kind := strings.TrimSpace(stringValue(overall["voiceType"])); kind {
 			case "on_camera", "narration", "dialogue", "music", "silent":
 				analysis.Voice.Type = kind
@@ -724,17 +802,6 @@ func videoReplicationRatioName(width, height int) string {
 	return best
 }
 
-func (s *Service) profileVideoReplicationAssets(ctx context.Context, cfg ecommerceProviderConfig, userID, projectID string, analysis *VideoReplicationAnalysis, products, models []VideoReplicationAssetView, productName string, backgrounds ...VideoReplicationAssetView) error {
-	for _, group := range [][]VideoReplicationAssetView{products, models, backgrounds} {
-		for _, item := range group {
-			if err := s.profileVideoReplicationMaterial(ctx, cfg, userID, projectID, analysis, item, productName); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func (s *Service) profileVideoReplicationMaterial(ctx context.Context, cfg ecommerceProviderConfig, userID, projectID string, analysis *VideoReplicationAnalysis, item VideoReplicationAssetView, productName string) error {
 	if cfg.TextProvider != nil && cfg.TextProvider.CapabilityConfig != nil && cfg.TextProvider.CapabilityConfig.Text != nil && cfg.TextProvider.CapabilityConfig.Text.References.MaxImages < 1 {
 		return BadAuthRequest("当前理解模型不支持图片，请在后台配置支持素材图片的模型")
@@ -749,7 +816,10 @@ func (s *Service) profileVideoReplicationMaterial(ctx context.Context, cfg ecomm
 {"product":{"category":"品类","appearance":"整体外观","structure":"结构与形态","colors":"主色与配色","material":"材质质感","details":"必须保留的细节（logo 位置、纹理、按钮、包装文字区域等）","sellingPoints":["可视化卖点"],"deliveryTone":"根据这件新商品选择自然的口语情绪、重音与停顿，例如食品的品尝分享或服饰的试穿讲解；这是表演建议，不推断功效或成分"},
 "model":{"appearance":"外观气质","hair":"发型发色","outfit":"服装","framing":"照片中呈现的身体范围（正面/侧面/半身/全身）","consistency":"生成时需保持一致的要点"}}
 没有商品图片时 product 为 null；没有模特图片时 model 为 null。`, item.Label+"（"+item.Category+"）")
-	prompt += "\n本次只读取这一张素材，角色以标签为准。细节/参数/包装图描述可见资料，不把包装当成商品。背景图请输出 background 对象（environment、perspective、lighting、ground、occlusion、people、consistency），说明环境、透视、光向、地面、遮挡及需要排除的人物；不要将背景中的人物当作人物参考。看不清的细节明确写无法判断，不补造。"
+	prompt += "\n本次只读取这一张素材，请同时记录用户所选的素材用途及图中实际可见内容。细节/参数/包装图描述可见资料，不把包装当成商品。商品图中的纸箱、桌面、背景和环境光晕/投影不属于商品本体，请勿写进商品外观或发光属性。背景图请输出 background 对象（environment、perspective、lighting、ground、occlusion、people、consistency），说明环境、透视、光向、地面、遮挡及需要排除的人物；不要将背景中的人物当作人物参考。看不清的细节明确写无法判断，不补造。"
+	prompt += "\n" + replicationMaterialInstructions(item.Category)
+	cfg.TextThinkingLevel = ThinkingLevelOff
+	cfg.TextOutputTokens = 1400
 	if productName != "" && item.Category == model.VideoReplicationAssetProductImage {
 		prompt += "\n" + videoReplicationProductNameRule(productName)
 	}
@@ -775,14 +845,14 @@ func (s *Service) profileVideoReplicationMaterial(ctx context.Context, cfg ecomm
 		}
 	default:
 		profile = result.Product
-		if profile != nil && productName != "" {
+		if profile != nil && productName != "" && (item.Category == model.VideoReplicationAssetProductImage || item.Category == model.VideoReplicationAssetApparelImage) {
 			profile["name"] = productName
 		}
-		if analysis.Product == nil {
+		if analysis.Product == nil && (item.Category == model.VideoReplicationAssetProductImage || item.Category == model.VideoReplicationAssetApparelImage) && profile["visualRole"] != "packaging" && profile["visualRole"] != "card" {
 			analysis.Product = profile
 		}
 	}
-	if len(profile) == 0 {
+	if materialEvidence(profile) == "" {
 		return fmt.Errorf("%s 未返回可用的素材理解结果", item.Label)
 	}
 	raw, err := json.Marshal(profile)
@@ -823,14 +893,17 @@ func (s *Service) planVideoReplicationStoryboard(ctx context.Context, cfg ecomme
 		target = 10
 	}
 	brief := map[string]any{
-		"referenceAnalysis": analysis.Videos, "summary": analysis.Summary, "product": analysis.Product, "productName": params.ProductName, "model": analysis.Model, "voice": analysis.Voice,
+		"referenceAnalysis": analysis.Videos, "allMaterialProfiles": analysis.Materials, "summary": analysis.Summary, "product": analysis.Product, "productName": params.ProductName, "model": analysis.Model, "voice": analysis.Voice,
 		"videoType": videoReplicationTypeBrief(project.VideoType), "userBrief": videoReplicationReadablePrompt(project.Prompt, assets),
 		"targetSeconds": target, "allowedShotSeconds": params.ShotSeconds, "ratio": params.Ratio,
 		"preferences": map[string]string{"camera": params.Camera, "rhythm": params.Rhythm, "lighting": params.Lighting, "mood": params.Mood},
 	}
 	contextJSON, _ := json.Marshal(brief)
-	knowledge := s.videoReplicationKnowledgeFor(params)
-	system := "你是商业广告导演。根据参考视频的镜头结构与节奏，为用户的商品重新设计一条原创广告分镜。只借鉴镜头语言（景别、运镜、节奏、构图、光线），不得照搬参考视频中的品牌、文案、人物身份或受版权保护的内容。输出严格 JSON。" + videoReplicationKnowledgeSystem(knowledge)
+	knowledge := replicationSkillKnowledge(s.videoReplicationKnowledgeFor(params), params)
+	system := "你是商业广告导演。根据参考视频的镜头结构与节奏，为用户的商品重新设计一条原创广告分镜。只借鉴镜头语言（景别、运镜、节奏、构图、光线），不得照搬参考视频中的品牌、文案、人物身份或受版权保护的内容。输出严格 JSON。" + videoReplicationKnowledgeSystem(knowledge) + replicationSkillPlanning(project.VideoType, params)
+	if videoReplicationHasTarget(project.VideoType, VideoReplicationTypeProduct) && replacementRequired(project.VideoType, params) {
+		system += "\n逐镜对应 productEffect 与 productDisplay，保持原机位、整件朝向、触发和互动。说明新品出口如何对准原作用面、如何呈现与新品主题相符的动态结果，保留同用途功能演示。" + replicationProjectionTheme(params, string(contextJSON))
+	}
 	prompt := fmt.Sprintf(`创作上下文（JSON）：%s
 要求：
 1. 主参考视频（primary=true）决定镜头结构与节奏，其他参考视频只作辅助参考。

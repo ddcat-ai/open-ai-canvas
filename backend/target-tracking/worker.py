@@ -180,8 +180,9 @@ def track(video: UploadFile = File(...), input: str = Form(...), authorization: 
     authorize(authorization)
     if not lock.acquire(blocking=False):
         raise HTTPException(429, "worker busy")
-    directory = tempfile.TemporaryDirectory(prefix="target-")
+    directory = None
     try:
+        directory = tempfile.TemporaryDirectory(prefix="target-")
         root = Path(directory.name)
         request = json.loads(input)
         if len(request.get("prompts", [])) not in range(1,9):
@@ -196,8 +197,9 @@ def track(video: UploadFile = File(...), input: str = Form(...), authorization: 
                 out.write(chunk)
         output = process(source, request, root)
         return FileResponse(output, media_type="application/zip", background=BackgroundTask(directory.cleanup))
-    except Exception:
-        directory.cleanup()
+    except BaseException:
+        if directory is not None:
+            directory.cleanup()
         raise
     finally:
         lock.release()

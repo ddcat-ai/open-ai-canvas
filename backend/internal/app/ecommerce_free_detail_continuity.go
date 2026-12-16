@@ -40,8 +40,40 @@ func freeDetailWholePagePrompt(plan model.EcommercePlan, page model.EcommercePla
 	return out.String()
 }
 
-// A durable predecessor receipt gates admission, so polling/restarts do not
-// create or charge downstream tasks before their visual reference is ready.
+// Reconstruct the window from durable receipts on every tick. Out-of-order
+// completions free a slot without changing the display order or replaying tasks.
+func (s *Service) freeDetailPipelineEdge(userID string, plan model.EcommercePlan, index int) (string, bool, error) {
+	ids := make([]string, index)
+	for i := range ids {
+		ids[i] = plan.Images[i].TaskID
+		if ids[i] == "" {
+			return "", false, nil
+		}
+	}
+	states, err := s.repo.EcommerceImageStates(userID, ids)
+	if err != nil {
+		return "", false, err
+	}
+	active := 0
+	for i, id := range ids {
+		switch states[id] {
+		case model.TaskStatusFailed, model.TaskStatusCancelled:
+			return "", false, BadAuthRequest(fmt.Sprintf("第 %d 段未成功，已暂停提交新图片，请重试失败图片后继续", i+1))
+		case model.TaskStatusSucceeded:
+		default:
+			active++
+		}
+	}
+	if active >= 2 {
+		return "", false, nil
+	}
+	if states[ids[index-1]] == model.TaskStatusSucceeded {
+		return s.freeDetailPreviousEdge(userID, plan, index)
+	}
+	// Both prompts already contain the same bottomJoin on opposite edges.
+	return "", strings.TrimSpace(plan.Images[index-1].BottomJoin) != "", nil
+}
+
 // Instead of feeding an extreme 15:4 bottom-20% image strip (which can sever
 // products and distort spatial priors in multi-reference image models), extract
 // the actual bottom-edge pixel palette as an explicit text continuity directive.

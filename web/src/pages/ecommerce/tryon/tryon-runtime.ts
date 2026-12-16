@@ -14,7 +14,7 @@ import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, type AiC
 import { useUserStore } from "@/stores/use-user-store";
 
 import { getEcommerceProject, listEcommerceProjects, projectDraft, retryEcommerceExecution, deleteEcommerceProjects, type EcommerceBatchExecutionRequest, type EcommerceProject } from "@/services/api/ecommerce";
-import { retryStoredDetailRequest, sendDetailRequest } from "@/pages/shop/detail-outbox";
+import { isTerminalDetailRequestError, retryStoredDetailRequest, sendDetailRequest } from "@/pages/shop/detail-outbox";
 import { resolveAutoImageSize } from "../catalog";
 import { submitCommerceTaskWhenSlotAvailable } from "../generation-slot";
 import type { CommerceModelProfile } from "../model-catalog";
@@ -818,10 +818,17 @@ async function submitServerTryOnBatch(ctx: TryOnRunContext, batch: TryOnBatch, r
             pauseTryOnSubmission(ctx.scope, batch.id, batch.jobs.find((job) => job.state === "failed")?.error || "提交回执已失效，请核对历史记录后手动重试");
             return;
         }
+        if (batch.submitFailed) updateTryOnBatch(ctx.scope, batch.id, (item) => ({ ...item, submitFailed: false }));
         adoptServerTryOn(ctx.scope, batch, project);
         void syncServerTryOnBatch(ctx.scope, { ...batch, projectId: project.id });
     } catch (error) {
-        pauseTryOnSubmission(ctx.scope, batch.id, errorText(error, "请求尚未确认，请核对历史记录后重试"));
+        if (getActiveUserScope() === ctx.scope) {
+            if (isTerminalDetailRequestError(error)) {
+                updateTryOnBatch(ctx.scope, batch.id, (item) => ({ ...item, submitFailed: true }));
+                await saveTryOnBatches(ctx.scope, current(ctx.scope).batches);
+            }
+            pauseTryOnSubmission(ctx.scope, batch.id, errorText(error, "请求尚未确认，请核对历史记录后重试"));
+        }
     }
 }
 
@@ -863,7 +870,7 @@ export function resumeTryOnBatches(ctx: TryOnRunContext) {
             continue;
         }
         if (batch.executionRequest) {
-            void submitServerTryOnBatch(ctx, batch, true);
+            if (!batch.submitFailed) void submitServerTryOnBatch(ctx, batch, true);
             continue;
         }
         if (batch.planning?.state === "running") void planTryOnBatch(ctx, batch.id);
@@ -885,7 +892,8 @@ export async function continueTryOnBatch(ctx: TryOnRunContext, batchId: string) 
         return;
     }
     if (batch?.executionRequest) {
-        await submitServerTryOnBatch(ctx, batch);
+        if (batch.submitFailed) updateTryOnBatch(ctx.scope, batch.id, (item) => ({ ...item, submitFailed: false }));
+        await submitServerTryOnBatch(ctx, { ...batch, submitFailed: false });
         return;
     }
     setNotice(ctx.scope, batchId, null);

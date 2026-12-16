@@ -38,7 +38,8 @@ func (s *Service) prepareFreeDetailPackage(userID, projectID string, draft Ecomm
 	metadata["ecommerceFreeDetailCopySlots"] = true
 	metadata["ecommerceRecognitionSuggestions"] = draft.recognitionSuggestions
 	metadata["ecommerceManagedSkills"] = calls
-	metadata["ecommerceTaxonomy"] = ecommercecatalog.ResolveProduct(request.Category, draft.ProductName)
+	match := ecommercecatalog.ResolveDetail(draft.Category, draft.ProductName)
+	metadata["ecommerceTaxonomy"] = match
 	metadata["ecommerceKnowledgeVersion"] = ecommerceagent.CreativeKnowledgeVersion
 	selected := retrieval.Selected
 	if len(selected) > 10 {
@@ -49,7 +50,6 @@ func (s *Service) prepareFreeDetailPackage(userID, projectID string, draft Ecomm
 	for _, call := range calls {
 		fmt.Fprintf(&managed, "%s：%s\n", call.Name, call.ImageRule)
 	}
-	match := ecommercecatalog.ResolveProduct(request.Category, draft.ProductName)
 	policy, err := s.ecommerceManagedSkillPolicy()
 	if err != nil {
 		return "", err
@@ -116,6 +116,9 @@ func (s *Service) freeDetailPlanningDraft(userID string, draft EcommerceDraft) (
 		if json.Unmarshal([]byte(task.ResultJSON), &result) != nil || ecommerceParseJSON(stringValue(result["text"]), &recognized) != nil {
 			continue
 		}
+		if draft.WebSearch {
+			draft.functionIdentity = recognizedFunctionIdentity(draft, recognized.Product)
+		}
 		draft.recognitionSuggestions = map[string]string{}
 		for key, values := range map[string][2]string{
 			"brand": {draft.Brand, recognized.Product.Brand}, "materials": {draft.Materials, recognized.Product.Materials},
@@ -166,7 +169,7 @@ func (s *Service) freeDetailQualityContext(userID, projectID string, draft Ecomm
 		}
 	}
 	metadata["ecommerceFreeDetailQualityVersion"] = 2
-	metadata["ecommerceFreeDetailMerchandisingVersion"] = 1
+	metadata["ecommerceFreeDetailMerchandisingVersion"] = 3
 	metadata["ecommerceFreeDetailProductDriven"] = true
 	metadata["ecommerceFreeDetailRecentPlans"] = recent
 	return freeDetailQualityMethod + "\n" + freeDetailProductDesignMethod + "\n" + freeDetailMerchandisingPrompt(draft) + "\n【该用户同商品最近方案，仅用于避重复】" + freeDetailHistoryPrompt(recent), nil
@@ -177,7 +180,7 @@ const freeDetailProductDesignMethod = `【由商品推导设计，不从模板�
 designDirection 必填，用本商品的具体特点说明“为什么采用这套设计”，包含受众与使用情境、核心购买问题、证据对应的表现方式。不能只写通用风格名。visualStrategy 据此原创配色、字体、构图与整页节奏；没有用户指定时由商品本色、材质、品牌调性与真实场景推导，不随机轮换预设色板。
 按购买决策的先后关系组织每屏主题、职责和景别，屏数只决定信息如何分配，不决定固定顺序或场景/微距/人物数量。同为9屏也不套固定职责表。商品身份清楚之后，应逐屏增加有证据的新信息；已识别但未经商家编辑的大纲只是资料，不能作为固定结构。商家明确编辑的逐屏要求优先。
 品类知识必须迁移到当前商品：服饰可用真实版型与穿着关系回答适配问题，家居可用空间尺度与可见材质，食品可用有证据的食用场景，工具可用真实操作与结构。以上是推理示例，不是必选镜头；不相关的主题、人物和宠物不要加入。宠物用品也要先判断具体用途与适用物种，不能一律安排陪玩。用户要求纯商品时，以可见细节与信息组织完成叙事。
-保持统一视觉系统，可以连续使用同一版式表达不同信息，不为满足枚举数量而更换机位。禁止连续复制同一主体、同一构图和同一卖点。qualityChecks 写每屏回答的购买问题、证据来源与用户要求落点，供后续验收。`
+按国际品牌产品专题设计整页：从本品轮廓、结构或动作提炼一个视觉母题，在visualStrategy定义贯穿各段的对齐轴、标题与正文比例、光色和疏密节奏。首屏用强轮廓与短标题建立识别，正文在跨栏特写、非对称图文、动作序列、清静留白间按内容切换。构图写明主体占幅、裁切部位、字区方位与阅读动线。避免每屏上标题下整机、同一暖色布景、圆窗加胶囊标签。qualityChecks 写每屏回答的购买问题、证据来源与用户要求落点，供后续验收。`
 
 func freeDetailHistoryPrompt(recent []model.EcommercePlan) string {
 	var history strings.Builder
@@ -357,6 +360,10 @@ func freeDetailExecutionPromptForRefs(draft EcommerceDraft, plan model.Ecommerce
 		parts = append(parts, "【输入图分工】"+order)
 	}
 	if page.ProductView != "none" {
+		parts = append(parts, freeDetailIdentityRule)
+		if shot := page.FreeDetailShot; shot != nil && shot.Focus != "" && !page.ManualPrompt {
+			parts = append(parts, "【本屏唯一焦点】"+shot.Focus+"。本屏实际呈现状态："+shot.ProductState+"。仅按本屏动作与裁切绘制，不把源照片的摆法套回本屏；固定表示只保留实物固有结构。")
+		}
 		if !strings.Contains(page.Prompt, ecommerceProductAnchor) {
 			parts = append(parts, ecommerceProductAnchor)
 		}
@@ -367,8 +374,14 @@ func freeDetailExecutionPromptForRefs(draft EcommerceDraft, plan model.Ecommerce
 	if shotBlock := freeDetailShotPrompt(page); shotBlock != "" {
 		parts = append(parts, shotBlock)
 	}
-	match := ecommercecatalog.ResolveProduct(draft.Category, draft.ProductName)
-	typographyDirective := "【高级字体与版式审美】严格遵循整套视觉与品类推荐字体气质（" + defaultString(match.Playbook.Typography, "现代精致人文无衬线或轻衬线字体，主副标有字重与字号反差，字距舒展") + "）；文字主色与整体色板协调高级（如深石墨、暖深炭、深焙棕、墨灰蓝等），拒绝生硬呆板的默认纯黑大粗黑体与廉价大色块促销角标；精致细线、半透明微胶囊与大面积呼吸留白并存，确保一线品牌画报质感。"
+	if draft.WebSearch && !page.ManualPrompt && page.ProductView != "none" && page.PerformanceAngle != "" {
+		parts = append(parts, "【本屏功能表现】"+page.PerformanceAngle+"。按策划的真实部位、动作和使用结果构图；这段说明不上图，不补造隐蔽结构、配件或效果。")
+	}
+	match := ecommercecatalog.ResolveDetail(draft.Category, draft.ProductName)
+	if shot := page.FreeDetailShot; shot != nil && !page.ManualPrompt && shot.Focus != "" {
+		parts = append(parts, "【品类与本屏任务】"+match.Node.Path+"。用"+shot.Focus+"回答“"+shot.BuyerQuestion+"”。只画本屏已策划的内容，品类名、问题和策划说明不印上图。")
+	}
+	typographyDirective := "【高级字体与版式审美】按整页网格和本屏构图执行主体尺度、留白及文字位置。用字号差、字重和对齐关系组织阅读，避免默认居中大粗字、描边、胶囊标签和装饰卡片堆叠。品类字体建议：" + defaultString(match.Playbook.Typography, "现代人文无衬线，字距舒展")
 	parts = append(parts,
 		page.Prompt,
 		"构图："+page.Composition+"\n本屏主体："+page.MainVisual+"\n光线："+page.Lighting,

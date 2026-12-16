@@ -25,7 +25,10 @@ import (
 func TestShopClipAutoFlowResumesDirectorAndRendersSelectedRange(t *testing.T) {
 	requireFFmpegTools(t)
 	if err := shopClipRenderCapability("koubo"); err != nil {
-		t.Fatal(err)
+		if os.Getenv("CANVAS_REQUIRE_FFMPEG_CAPABILITIES") == "1" {
+			t.Fatal(err)
+		}
+		t.Skipf("FFmpeg subtitle capability unavailable in local environment: %v", err)
 	}
 	f := newVideoReplicationCostFixture(t)
 	if err := f.db.AutoMigrate(database.Models()...); err != nil {

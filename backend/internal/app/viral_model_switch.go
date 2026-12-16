@@ -52,7 +52,7 @@ func (s *Service) quoteViralVideo(userID string, params VideoReplicationParamete
 		}
 		config, err := s.resolveWorkbenchProviderConfig(userID, WorkbenchKindVideo, resolved.Operation, resolved.Model, resolved.LogicalModelID, resolved.ChannelID, resolved.Parameters, resolved.Input)
 		if err != nil {
-			return 0, err
+			return 0, wrapViralModelUnavailable(err)
 		}
 		resolved.Input["config"] = config
 		normalized, err := normalizeTaskInput(resolved.Input)

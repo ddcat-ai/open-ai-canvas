@@ -102,6 +102,7 @@ func TestVideoReplicationDeliveryReachesFinalGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	refreshVideoReplicationPhysicalFixture(t, svc, project)
 	if _, err := svc.ConfirmVideoReplicationPlan(project.UserID, project.ID, VideoReplicationPlanInput{Strategy: VideoReplicationStrategySegmented, AudioMode: videoReplicationAudioNative, SpeakLines: true, LipSyncAcknowledged: true}); err != nil {
 		t.Fatal(err)
 	}

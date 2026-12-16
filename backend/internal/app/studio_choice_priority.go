@@ -25,6 +25,26 @@ func studioDirection(p VideoReplicationParameters) string {
 }
 
 func studioSelectedRhythm(p VideoReplicationParameters) string {
+	return studioTimePlan(p) + studioRhythmForChoices(p)
+}
+
+func studioTimePlan(p VideoReplicationParameters) string {
+	n := p.TargetSeconds
+	if n < 10 {
+		return fmt.Sprintf("全片%d秒，只拍一个动作和它的直接结果，结束前给出答案。", n)
+	}
+	a, b, c := max(4, n/5), max(6, n*3/5), n-max(2, n/10)
+	if n == 30 {
+		a, b, c = 6, 18, 27
+	}
+	intro := "自动出场时让商品或可识别的关键部件在第二拍结束前参与解决问题。"
+	if p.Viral != nil && normalizeViralProductEntryPace(p.Viral.ProductEntryPace) != "" {
+		intro = "指定亮相时间优先，前段只铺设相应需求，围绕亮相点重排实操时间。"
+	}
+	return fmt.Sprintf("【成片时钟】全片%d秒，0–3秒给出与购买动机直接相关的异样或结果，3–%d秒点明需求，%d–%d秒完整看清关键动作与物件变化，%d–%d秒由使用结果回答开头，%d–%d秒收在选择或记忆动作。%s这些是叙事预算，非强制切镜点。全片只讲一项主要理由，不在末秒新增功能、人物或下一集悬念。每个动作留足现实耗时，长片增加新的可见证据，短片删支线，不快放台词。分段生成保持接触位置、姿势、物件状态，不重复片头片尾。", n, a, a, b, b, c, c, n, intro)
+}
+
+func studioRhythmForChoices(p VideoReplicationParameters) string {
 	v := p.Viral
 	if studioDirection(p) == "" {
 		return studioCommerceRhythm(p.TargetSeconds, p.GenerateAudio && !v.DisplayOnly, v.ProductEntryPace)

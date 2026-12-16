@@ -651,15 +651,17 @@ func (s *Service) stepEcommerceExecution(ctx context.Context, project *model.Eco
 func (s *Service) submitEcommerceExecutionImage(project *model.EcommerceProject, draft EcommerceDraft, plan *model.EcommercePlan, index int) (*model.EcommerceProject, error) {
 	run, page := draft.Execution, &plan.Images[index]
 	var edgeSpec string
-	if run.FreeDetailContinuous && index > 0 {
-		measured, ready, err := s.freeDetailPreviousEdge(project.UserID, *plan, index)
-		if err != nil {
-			return nil, err
-		}
-		if !ready {
-			return project, nil
+	if run.FreeDetailContinuous && index > 0 && page.TaskID == "" {
+		measured, ready, err := s.freeDetailPipelineEdge(project.UserID, *plan, index)
+		if err != nil || !ready {
+			return project, err
 		}
 		edgeSpec = measured
+	} else if run.FreeDetailContinuous && index > 0 {
+		// Explicit retry uses the shared plan if its neighbor is still unavailable.
+		if measured, ready, err := s.freeDetailPreviousEdge(project.UserID, *plan, index); err == nil && ready {
+			edgeSpec = measured
+		}
 	}
 	imageDraft := draft
 	if ecommerceFreeDetail(draft) && plan.DesignDirection != "" {

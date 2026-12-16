@@ -1,3 +1,4 @@
+import { poseLibraryFileUrl, type PoseLibraryPose } from "@/services/api/pose-library";
 import data from "./reference-data.json";
 
 export const REFERENCE_ANGLES = [
@@ -6,15 +7,25 @@ export const REFERENCE_ANGLES = [
     { id: "below", label: "仰视", instruction: "从下方仰拍，保留低机位透视与身体比例关系" },
     { id: "side", label: "侧面", instruction: "相机位于人物侧面，按侧面轮廓、肢体遮挡和朝向复刻" },
     { id: "diagonal", label: "斜侧", instruction: "相机位于45度斜侧，保留肩胯旋转和近大远小的透视" },
+    { id: "back", label: "背面", instruction: "相机位于人物背后，保留背部朝向与肢体遮挡" },
 ] as const;
 export type ReferenceAngle = (typeof REFERENCE_ANGLES)[number]["id"];
 export type ReferenceKind = "pose" | "garment";
-export type ReferenceView = { thumbnail: string; image: string; width: number; height: number };
+export type ReferenceView = { thumbnail: string; image: string; width: number; height: number; itemId?: string };
 export type ReferenceEntry = { id: string; kind: ReferenceKind; title: string; category: string; tags: string[]; instruction: string; source: string; views: Partial<Record<ReferenceAngle, ReferenceView>> };
 export type ReferenceSelection = { entry: ReferenceEntry; angle: ReferenceAngle };
 const catalog = data as ReferenceEntry[];
 export const POSE_REFERENCES = catalog.filter((entry) => entry.kind === "pose");
 export const GARMENT_REFERENCES = catalog.filter((entry) => entry.kind === "garment");
+export function libraryReferenceEntry(pose: PoseLibraryPose, kind: ReferenceKind): ReferenceEntry {
+    const views: ReferenceEntry["views"] = {};
+    for (const item of pose.items) {
+        const angle = REFERENCE_ANGLES.find((entry) => entry.label === item.angle)?.id || "front";
+        if (views[angle]) continue;
+        views[angle] = { itemId: item.id, thumbnail: poseLibraryFileUrl(item), image: poseLibraryFileUrl(item, "image"), width: item.width, height: item.height };
+    }
+    return { id: pose.key, kind, title: pose.name, category: pose.category, tags: [pose.code, pose.system], source: pose.sourceKey, instruction: "请根据参考图识别实际内容", views };
+}
 export const referenceSelectionKey = ({ entry, angle }: ReferenceSelection) => `${entry.id}:${angle}`;
 export function referenceView(entry: ReferenceEntry, angle: ReferenceAngle) {
     const view = entry.views[angle];

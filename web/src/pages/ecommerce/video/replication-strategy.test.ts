@@ -7,7 +7,8 @@ test("估算在毫秒切段后取整，不丢失容器尾部导致的额外分�
     const cases: [number, number[]][] = [
         [15000, [15]],
         [15104, [15]],
-        [16000, [15]],
+        [15999, [15]],
+        [16000, [12, 4]],
         [16001, [12, 4]],
         [30000, [15, 15]],
         [30104, [15, 11, 4]],
@@ -70,7 +71,7 @@ test("所有支持窗口的整数秒和毫秒边界段数符合后端的最少�
             for (const padding of [0, 1, 104, 499, 500, 999]) {
                 const durationMs = whole * 1000 + padding;
                 const overMs = durationMs - limit * 1000;
-                const expectedCount = overMs > 0 && overMs <= 1000 ? 1 : Math.ceil((durationMs - (limit === 4 ? 499 : 0)) / (limit * 1000));
+                const expectedCount = overMs > 0 && overMs < 1000 ? 1 : Math.ceil((durationMs - (limit === 4 ? 499 : 0)) / (limit * 1000));
                 for (const allowed of allowedSets) {
                     const result = estimateSegments(durationMs, limit, allowed);
                     assert.equal(result.length, expectedCount, JSON.stringify({ durationMs, limit, allowed }));

@@ -688,7 +688,7 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		if video.GenerateAudio.Supported {
 			spec.Options["videoGenerateAudio"] = boolValues(true)
 		} else {
-			spec.Options["videoGenerateAudio"] = boolValues(false)
+			spec.Options["videoGenerateAudio"] = OptionConstraint{Values: []any{video.GenerateAudio.Default}}
 		}
 		if video.Watermark.Supported {
 			spec.Options["videoWatermark"] = boolValues(true)

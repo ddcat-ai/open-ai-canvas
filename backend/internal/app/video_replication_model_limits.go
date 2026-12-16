@@ -49,14 +49,15 @@ func applyVideoReplicationProfile(params *VideoReplicationParameters, profile *V
 	if len(profile.Resolutions) > 0 && videoResolutionNameRequest(profile, params.Resolution) == "" {
 		params.Resolution = profile.DefaultResolution
 	}
-	if !profile.GenerateAudio.Supported {
+	params.fixedAudio = !profile.GenerateAudio.Supported
+	if params.fixedAudio {
 		params.GenerateAudio = profile.GenerateAudio.Default
 	}
 	refs := profile.References
 	params.ReferenceDurationBudgetMode = refs.DurationBudgetMode
 	if params.ReferenceMode == "reference" {
 		params.MaxReferenceImages = min(refs.MaxImages, videoReplicationParamSanityMax)
-		if params.ReplaceMode != "" && !params.Dance && (refs.MaxImages < 1 || !containsString(profile.Operations, "reference_to_video")) {
+		if params.ReplaceMode != "" && (!params.Dance || fixedReplicationDuration(*params)) && (refs.MaxImages < 1 || !containsString(profile.Operations, "reference_to_video")) {
 			if refs.MaxImages < 1 {
 				params.ReferenceMode = "none"
 			} else {
@@ -146,8 +147,6 @@ func videoReplicationVoiceReserveSeconds(params VideoReplicationParameters, voic
 }
 
 // videoReplicationClipSeconds 是本段作为参考视频发给模型的原片片段最长多少秒。
-// 分段只按模型单次最长生成时长决定（用户规则：模型能出 30 秒，≤30 秒就一段直出）；参考视频时长上限和音色预留
-// 只缩短发过去的原片片段（取本段开头），不再因此多切段。
 func videoReplicationClipSeconds(params VideoReplicationParameters, segmentSeconds, voiceCount int) int {
 	clip := segmentSeconds
 	if params.MaxReferenceVideoSeconds > 0 {
@@ -159,12 +158,92 @@ func videoReplicationClipSeconds(params VideoReplicationParameters, segmentSecon
 	return max(0, clip)
 }
 
-// videoReplicationSegmentMaxSeconds 是本项目单段最长秒数：模型单次最长生成时长；模型有「参考视频 + 输出」合计上限且要发原片时，
-// 单段不超过合计上限的一半（如 Lec Wan 3.0 合计 30 秒 → 单段 15 秒，每段都能带完整原片），宁可拆段也不缩短原片参考。
+func videoReplicationFullReference(params VideoReplicationParameters) bool {
+	return params.ReplaceMode != "" && params.ViralSource == "" && videoReplicationEditMode(params)
+}
+
+// 自动复刻只压缩参考副本。手动商品编辑保留原有的两倍上限。
+func compactProductReference(p VideoReplicationParameters) bool {
+	if fixedReplicationDuration(p) {
+		return videoReplicationFullReference(p)
+	}
+	return !p.OriginalSpeed && videoReplicationFullReference(p) && p.ReplaceMode == "product" && p.MaxReferenceVideoSeconds > 0
+}
+func replicationSpanFits(p VideoReplicationParameters, span int64, clip int) bool {
+	if fixedReplicationDuration(p) {
+		return span > 0 && clip >= videoReplicationMinSegmentSeconds
+	}
+	limit := int64(clip) * 1000
+	if compactProductReference(p) {
+		limit *= 2
+	}
+	return span > 0 && span <= limit
+}
+
+// 保留原声时不提前占用音色名额。分析后若需改写口播，只有全段都能覆盖时才单独提取音色，
+// 否则沿用生成阶段的带声视频参考，避免音色挤掉原片尾部。
+func canExtractReplicationVoice(p VideoReplicationParameters, board *VideoReplicationStoryboard) bool {
+	if p.ReferenceMode != "reference" || p.MaxReferenceAudios <= 0 || board == nil {
+		return false
+	}
+	// A single real-time clip already carries the original speaker. Sending
+	// that same audio twice shortens the reference and moves every hard cut.
+	// Keep external voice samples and multi-segment voice identity unchanged.
+	if fixedReplicationDuration(p) && videoReplicationFullReference(p) && p.AudioMode == "keep" && board.VoiceAdapted && len(board.Shots) == 1 {
+		sh := board.Shots[0]
+		span := sh.SourceEndMs - sh.SourceStartMs
+		if span > int64(videoReplicationClipSeconds(p, sh.DurationSec, 1))*1000 && span <= int64(videoReplicationClipSeconds(p, sh.DurationSec, 0))*1000 {
+			return false
+		}
+	}
+	if fixedReplicationDuration(p) || p.ReplaceMode == "product" && videoReplicationFullReference(p) && p.AudioMode == "keep" {
+		for _, shot := range board.Shots {
+			if !replicationSpanFits(p, shot.SourceEndMs-shot.SourceStartMs, videoReplicationClipSeconds(p, shot.DurationSec, 1)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// 分段上限同时受输出、参考视频、音色和输入输出合计时长约束。
 func videoReplicationSegmentMaxSeconds(params VideoReplicationParameters, fallback int) int {
 	seconds := videoReplicationModelMaxSeconds(params.ShotSeconds, fallback)
+	if fixedReplicationDuration(params) {
+		return seconds
+	}
 	if params.MaxReferenceOutputSeconds > 0 && videoReplicationEditMode(params) {
-		seconds = min(seconds, max(videoReplicationModelMinSeconds(params.ShotSeconds), params.MaxReferenceOutputSeconds/2))
+		// 输出 d 秒时至少要容纳 d/speed 秒参考画面，按整秒预算向下取整。
+		speed := 1
+		if compactProductReference(params) {
+			speed = 2
+		}
+		seconds = min(seconds, max(videoReplicationModelMinSeconds(params.ShotSeconds), params.MaxReferenceOutputSeconds*speed/(speed+1)))
+	}
+	if videoReplicationFullReference(params) {
+		if params.MaxReferenceVideoSeconds > 0 {
+			voices := 0
+			if params.AudioMode == "replace" || (params.GenerateAudio && params.AudioMode != "mute" && !(params.ReplaceMode == "product" && params.AudioMode == "keep") && params.MaxReferenceAudios > 0) {
+				voices = 1
+			}
+			cap := params.MaxReferenceVideoSeconds - videoReplicationVoiceReserveSeconds(params, voices)
+			if compactProductReference(params) {
+				cap *= 2
+			}
+			seconds = min(seconds, cap)
+		}
+		best := 0
+		for _, option := range videoReplicationSegmentOptions(params.ShotSeconds) {
+			if option <= seconds {
+				best = max(best, option)
+			}
+		}
+		if best > 0 {
+			return best
+		}
+		if len(params.ShotSeconds) > 0 {
+			return videoReplicationModelMinSeconds(params.ShotSeconds)
+		}
 	}
 	return videoReplicationAutoSegmentSeconds(seconds, params.ShotSeconds)
 }

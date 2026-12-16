@@ -121,7 +121,7 @@ function Fold({ label, count, children, defaultOpen = false }: { label: string; 
     );
 }
 
-function ShotLine({ shot, media }: { shot: ViralScriptShot; media: ViralMedia[] }) {
+function ShotLine({ shot, media, action }: { shot: ViralScriptShot; media: ViralMedia[]; action?: ReactNode }) {
     const fields = [
         ["卖点证据", shot.evidence],
         ["景别与角度", shot.framing],
@@ -136,9 +136,12 @@ function ShotLine({ shot, media }: { shot: ViralScriptShot; media: ViralMedia[] 
     ];
     return (
         <li className="vp-shot">
-            <span className="vp-shot-time">
-                {shot.start}–{shot.end}s
-            </span>
+            <div className="flex items-center gap-2">
+                <span className="vp-shot-time">
+                    {shot.start}–{shot.end}s
+                </span>
+                {action}
+            </div>
             <dl>
                 {fields.map(([label, value]) =>
                     value ? (
@@ -155,7 +158,7 @@ function ShotLine({ shot, media }: { shot: ViralScriptShot; media: ViralMedia[] 
     );
 }
 
-export function ScriptBody({ script: view, media }: { script: ViralScript; media: ViralMedia[] }) {
+export function ScriptBody({ script: view, media, shotAction }: { script: ViralScript; media: ViralMedia[]; shotAction?: (index: number) => ReactNode }) {
     const counts = scriptItemCount(view);
     return (
         <div className="vp-script-body">
@@ -233,7 +236,7 @@ export function ScriptBody({ script: view, media }: { script: ViralScript; media
                     {s.key === "shots" ? (
                         <ol className="vp-shot-list">
                             {view.shots.map((shot, i) => (
-                                <ShotLine key={i} shot={shot} media={media} />
+                                <ShotLine key={i} shot={shot} media={media} action={shotAction?.(i)} />
                             ))}
                         </ol>
                     ) : (

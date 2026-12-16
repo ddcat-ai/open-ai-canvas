@@ -45,11 +45,19 @@ description: 信封、错误码与 OpenAPI
 | `POST /:id/analyze`、`POST /:id/start`、`PUT /:id/storyboard` | 分析、启动流程、保存分镜修订 |
 | `POST /:id/plan`、`POST /:id/generate`、`POST /:id/compose` | 确认方案、提交分镜、合成成片 |
 | `POST /:id/cancel`、`POST /:id/runs/:runId/select` | 取消或选择镜头版本 |
-| `POST /:id/outputs/:outputId/comparison-download` | 返回对比视频文件，非 JSON 信封 |
+| `PUT /:id/viral-stories/:storyId` | 保存剧本故事修订，路径沿用上述项目接口前缀 |
+| `POST /:id/outputs/:outputId/comparison-download` | 流式下载原片和成片并排的 MP4 文件 |
+| `POST /api/video-replication/product-identification` | 识别本人拥有的商品图或参考视频，返回 `data.name` |
 | `GET /api/video-replication/config` | 前台可用模型及功能配置 |
 | `GET/PUT /api/admin/video-replication` | 管理员读取、更新功能与模型配置 |
 | `GET /api/admin/video-replication/overview`、`/projects`、`/projects/:id` | 管理员运行总览与任务查看 |
 | `GET /api/video-parser/platforms`、`GET /api/admin/video-parser/health` | 支持的平台及管理员解析依赖诊断 |
+
+识别接口需要电商、电商视频和视频工作台开关均开启。`kind` 取 `product` 或 `source`，`resourceId` 指定素材。仅视频允许传裁剪时间和框选区域。服务端先核对素材归属和模型可用性，再按用户、素材版本、识别参数和模型复用结果。请求体上限为 4096 字节，每个用户每分钟最多 12 次。
+
+对比下载可以直接发起 POST。使用浏览器表单下载时，查询参数 `downloadId` 为 32 位小写十六进制字符串，表单类型为 `application/x-www-form-urlencoded`，`expectedUser` 必须匹配当前用户。跨站表单会被拒绝。
+
+变更复刻素材后需重新确认方案。缺少商品范围或必要结构信息的旧方案会在提交生成任务前提示重新分析。重新分析仍按用户确认的费用上限执行。
 
 **AI 爆款解析计费**
 

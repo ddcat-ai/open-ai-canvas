@@ -64,6 +64,9 @@ func TestStudioContestPipeline(t *testing.T) {
 		var reply any
 		switch {
 		case strings.Contains(input, "作为创意总监"):
+			if strings.Contains(input, "铃铛") && (!strings.Contains(input, "Hook 六分类") || !strings.Contains(input, "github:ad-creative") || strings.Contains(input, "Permission is hereby granted")) {
+				t.Error("expected selected GitHub passages in 30s story request")
+			}
 			c := studioContest{}
 			if strings.Contains(input, "SandBase") {
 				c.Lessons = []string{"标题反差，原片未知", "多余总评"}
@@ -157,7 +160,7 @@ func TestStudioContestPipeline(t *testing.T) {
 		}
 	}
 	for _, on := range []bool{false, true} {
-		p := VideoReplicationParameters{Workspace: "script", TargetSeconds: 30, Viral: &ViralPlanOptions{Mode: "studio", StudioFlow: true, WebSearch: on, Stage: "story"}}
+		p := VideoReplicationParameters{Workspace: "script", TargetSeconds: 30, Viral: &ViralPlanOptions{Mode: "studio", StudioFlow: true, WebSearch: on, Stage: "story", StudioChoices: viralStudioChoices{Creative: "ancient-absurd-commerce", Hook: "giant-entry"}}}
 		story, e := s.writeViralStudioStory(context.Background(), "user", "test", p, &VideoReplicationAnalysis{Viral: &ViralPlanAnalysis{Insight: ViralInsight{Name: "铃铛"}}}, func(string, int) {})
 		if e != nil {
 			t.Fatal(e, judge, write)

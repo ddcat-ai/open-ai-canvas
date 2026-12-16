@@ -336,6 +336,9 @@ overview、sceneLighting、forbidden 各写 2–4 条短句。有参考视频对
 			stripUnboundViralVoiceLabels(plan.Shots)
 		}
 		if issue == nil {
+			if inputs != nil && inputs.StudioStoryID != "" {
+				studioRestoreShotLinks(&plan, inputs.studioMaterials, inputs.studioProductRef)
+			}
 			issue = validateViralScriptStructure(plan, inputs, seconds, cuts, referenceNumbers)
 		}
 		if issue == nil {

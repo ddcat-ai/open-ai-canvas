@@ -32,6 +32,8 @@ const { http, ApiError } = await import("../../src/services/api/request");
 let projects: EcommerceProject[] = [];
 let polls = 0;
 spyOn(http, "get").mockImplementation(async (path: string) => {
+    const project = projects.find((item) => path === "/ecommerce/projects/" + item.id);
+    if (project) return project as never;
     if (!path.startsWith("/ecommerce/projects?")) throw new Error("unexpected API " + path);
     polls++;
     return { projects, total: projects.length, page: 1, pageSize: 100 } as never;
@@ -160,7 +162,7 @@ test("换装提交已被拒绝时不自动重发，手动重试失败后单张�
     }
 });
 
-test("连续移除两张后，跨两次轮询和重新加载只恢复同批保留的图片", async () => {
+test("连续移除两张回写服务端，空闲时不全量轮询，重新加载只恢复同批保留的图片", async () => {
     const scope = "edit-delete";
     setActiveUserScope(scope);
     const clientState = ["a", "b", "keep"].map((id) => ({ id, group: "group", kind: "chat", workspace: "image", text: "商品图", references: [] }));
@@ -170,6 +172,14 @@ test("连续移除两张后，跨两次轮询和重新加载只恢复同批保�
     const host = document.createElement("div");
     const root = createRoot(host);
     const shown = () => Array.from(host.querySelectorAll("span"), (element) => element.dataset.id).sort();
+    const saved: string[][] = [];
+    const put = spyOn(http, "put").mockImplementation(async (path, data) => {
+        const request = data as { revision: number; draft: { execution: typeof execution } };
+        if (path !== "/ecommerce/projects/project" || request.revision !== projects[0].revision) throw new Error("提交版本错误");
+        saved.push(request.draft.execution.clientState.map((row) => row.id));
+        projects = [{ ...project, revision: request.revision + 1, draftJson: JSON.stringify(request.draft) }];
+        return projects[0] as never;
+    });
     try {
         await act(async () => root.render(<EditHistory scope={scope} />));
         expect(shown()).toEqual(["a", "b", "keep"]);
@@ -177,13 +187,14 @@ test("连续移除两张后，跨两次轮询和重新加载只恢复同批保�
         await expect(removeShopEdit(scope, "keep")).rejects.toThrow("quota");
         expect(shown()).toEqual(["a", "b", "keep"]);
         await act(async () => {
-            await Promise.all([removeShopEdit(scope, "a"), removeShopEdit(scope, "b")]);
+            expect(await Promise.all([removeShopEdit(scope, "a"), removeShopEdit(scope, "b")])).toEqual([true, true]);
         });
         const before = polls;
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 6300));
         });
-        expect(polls - before).toBeGreaterThanOrEqual(2);
+        expect(saved).toEqual([["b", "keep"], ["keep"]]);
+        expect(polls).toBe(before);
         expect(shown()).toEqual(["keep"]);
         projects = [];
         setActiveUserScope("other");
@@ -193,6 +204,7 @@ test("连续移除两张后，跨两次轮询和重新加载只恢复同批保�
         await act(async () => root.render(<EditHistory scope={scope} />));
         expect(shown()).toEqual(["keep"]);
     } finally {
+        put.mockRestore();
         projects = [];
         await act(async () => root.unmount());
     }

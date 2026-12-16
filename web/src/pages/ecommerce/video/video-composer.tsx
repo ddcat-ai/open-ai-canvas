@@ -1,4 +1,5 @@
 import { useNativeDropState } from "@/hooks/use-native-drop-state";
+import { ProductIdentification } from "./product-identification";
 import { AutoComplete, Button, Input, Popover, Select, Tooltip } from "antd";
 import { ArrowUp, Check, ChevronDown, Scissors, FolderOpen, Link2, LoaderCircle, Music2, Play, Plus, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
@@ -563,14 +564,14 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                         ))}
                         {rhythm ? <SlotTile key={`${kindConfig.id}-voice`} state={state} slot={VOICE_SLOT} onLibrary={(value) => setLibrary({ slot: value })} /> : null}
                     </div>
-                    {state.hasProductImage ? (
+                    <ProductIdentification label="新商品名称" field={state.productIdentification}>
                         <label className="ecv-subject">
                             <span>
-                                商品名称 <small>选填</small>
+                                新商品名称 <small>可修改</small>
                             </span>
                             <Input variant="filled" maxLength={60} placeholder="例如：海盐曲奇饼干" value={state.productName} onChange={(event) => state.setProductName(event.target.value)} />
                         </label>
-                    ) : null}
+                    </ProductIdentification>
                     {rhythm && state.uploadedVoices > 0 ? (
                         <p className={`ecv-slot-note${!state.voiceSupported ? " is-blocked" : ""}`}>
                             {!state.voiceSupported
@@ -593,10 +594,10 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                             onClear={() => state.setRegions(null)}
                         />
                     ) : null}
-                    {kindConfig.subjectHint ? (
+                    <ProductIdentification label="原片中的商品" field={state.sourceIdentification}>
                         <label className="ecv-subject">
                             <span>
-                                商品主体 <small>选填 · 10 字内</small>
+                                原片中的商品 <small>可修改 · 10 字内</small>
                             </span>
                             <AutoComplete
                                 value={state.subjectHint}
@@ -604,10 +605,10 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                                 onChange={(value) => state.setSubjectHint(Array.from(value).slice(0, 10).join(""))}
                                 filterOption={(input, option) => String(option?.value || "").includes(input)}
                             >
-                                <Input variant="filled" maxLength={10} placeholder="例如：上衣、裤子、裙子" suffix={<ChevronDown size={14} />} />
+                                <Input variant="filled" maxLength={10} placeholder="如桌上的红色礼盒" suffix={<ChevronDown size={14} />} />
                             </AutoComplete>
                         </label>
-                    ) : null}
+                    </ProductIdentification>
                     {kindConfig.compare ? <CompareCard kind={kindConfig.compare.kind} title={kindConfig.compare.title} open={compareOpen} onToggle={() => setCompareOpen((value) => !value)} /> : null}
                     {kindConfig.consent ? (
                         <label className="ecv-check">
@@ -687,7 +688,7 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                                     <strong>参考音色</strong>
                                     <small>必填 · 仅 1 段 · 上传后台词用这个声音说</small>
                                 </div>
-                                <SlotTile state={state} slot={VOICE_SLOT} required onLibrary={(value) => setLibrary({ slot: value })} note="重新生成时，请上传 1 段参考音色" />
+                                <SlotTile state={state} slot={VOICE_SLOT} required onLibrary={(value) => setLibrary({ slot: value })} note="录音只用于参考音色，可能截取开头。请上传清晰的单人讲话。" />
                                 {!state.voiceSupported ? <p className="ecv-slot-note is-blocked">所选模型不支持参考音频，请换用 Seedance 2.0 等支持参考音频的模型</p> : null}
                             </div>
                         ) : null}
@@ -731,7 +732,7 @@ export function EcommerceVideoComposer({ state, hideSwitchers = false }: { state
                     {kindConfig.canvas === "resolution" && state.ratio ? <p className="ecv-hint">画面比例跟随参考视频：{state.ratio}</p> : null}
                     {state.selectedModel && !dance ? (
                         state.editMode ? (
-                            <p className="ecv-mode-note is-edit">原片编辑：以参考视频为底片，场景、手部动作和运镜保持原样，只替换你的商品 / 人物</p>
+                            <p className="ecv-mode-note is-edit">{state.referenceSegmentSeconds > 0 ? `每段最多参考原片 ${state.referenceSegmentSeconds} 秒，按原片顺序生成。动作和口型可能有差异。` : "当前模型参考时长不足，请更换模型。"}</p>
                         ) : (
                             <p className="ecv-mode-note">当前模型不能读取参考视频，只能按文字描述重新生成画面，场景和动作会与原视频不同；想保留原视频画面只换商品，请换用 Seedance 2.0 等支持参考视频的模型</p>
                         )

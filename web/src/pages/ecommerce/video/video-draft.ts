@@ -19,8 +19,11 @@ export type VideoDraft = {
     linkText: string;
     notes: string;
     mentions?: MaterialMention[];
+    originalSpeed?: boolean;
     subjectHint: string;
     productName?: string;
+    subjectHintCleared?: boolean;
+    productNameCleared?: boolean;
     audio: AudioChoice;
     keepMusic: boolean;
     talking: boolean;
@@ -45,9 +48,8 @@ export function reconcileCanvasVideoLinks(links: CanvasVideoLinks, slots: Materi
     const imageSlots = slots.filter((slot) => slot.media !== "audio");
     const selected = links.images.flatMap((source) => {
         const matches = imageSlots.filter((slot) => slot.category === source.category);
-        const slot = matches.find((candidate) => current.images.some((image) => image.slot === candidate.key && image.category === candidate.category && image.resourceId === source.resourceId))
-            ?? matches[0]
-            ?? (kind !== "combination" ? imageSlots[0] : undefined);
+        const slot =
+            matches.find((candidate) => current.images.some((image) => image.slot === candidate.key && image.category === candidate.category && image.resourceId === source.resourceId)) ?? matches[0] ?? (kind !== "combination" ? imageSlots[0] : undefined);
         return slot ? [{ source, slot }] : [];
     });
     const imageSignature = JSON.stringify(selected.map(({ source, slot }) => [slot.key, source.id, source.resourceId]));

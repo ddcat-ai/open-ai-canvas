@@ -186,6 +186,8 @@ type EcommerceReferenceCopy struct {
 }
 
 type EcommerceFreeDetailShot struct {
+	Focus         string                  `json:"focus,omitempty"`
+	ProductState  string                  `json:"productState,omitempty"`
 	BuyerQuestion string                  `json:"buyerQuestion,omitempty"`
 	HumanFraming  string                  `json:"humanFraming,omitempty"`
 	CopySlots     []EcommerceFreeCopySlot `json:"copySlots"`

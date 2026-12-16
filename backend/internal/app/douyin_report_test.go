@@ -22,6 +22,34 @@ const douyinReportFixture = `{
  {"seconds":4,"camera":"中景固定","action":"盖好盒子递给顾客","audio":"盒盖扣合声"}]
 }`
 
+func TestDouyinOmniVideoThinkingScope(t *testing.T) {
+	input := canvasGenerationInput{
+		Config:          providerConfig{BaseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1", Model: "qwen3.8-omni-flash", InterfaceType: "chat-completion"},
+		ReferenceVideos: []providerMedia{{URL: "https://example.org/original.mp4"}},
+		Metadata:        map[string]any{"source": sceneHotAnalysis, "stage": "video"},
+		TextOptions:     canvasTextOptions{ThinkingLevel: ThinkingLevelOff},
+	}
+	body := map[string]any{}
+	if !applyQianwenViralThinking(body, input, "chat-completion") || body["reasoning_effort"] != "none" {
+		t.Fatalf("video report did not disable default reasoning: %v", body)
+	}
+	for _, change := range []func(*canvasGenerationInput){
+		func(i *canvasGenerationInput) { i.ReferenceVideos = nil },
+		func(i *canvasGenerationInput) { i.Config.BaseURL = "https://other.example/v1" },
+		func(i *canvasGenerationInput) { i.TextOptions.ThinkingLevel = ThinkingIntentDeep },
+		func(i *canvasGenerationInput) { i.Config.Model = "qwen3.8-flash" },
+		func(i *canvasGenerationInput) {
+			i.Config.CapabilityConfig = &ModelCapabilityConfig{Text: &TextCapabilityConfig{Thinking: &TextThinkingConfig{Mode: ThinkingModeAlways}}}
+		},
+	} {
+		copy := input
+		change(&copy)
+		if applyQianwenViralThinking(map[string]any{}, copy, "chat-completion") {
+			t.Fatal("overrode unrelated request or declared model policy")
+		}
+	}
+}
+
 func TestDouyinReportValidation(t *testing.T) {
 	for name, mutate := range map[string]func(*douyinReport){
 		"missing opening": func(r *douyinReport) { r.Moments[0].At = nil },

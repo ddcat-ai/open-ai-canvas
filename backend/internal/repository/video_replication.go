@@ -57,7 +57,7 @@ func (r *Repository) VideoReplicationCoverOutputs(userID string, projectIDs []st
 	if len(projectIDs) == 0 {
 		return outputs, nil
 	}
-	err := r.db.Select("id", "project_id", "resource_id", "status", "created_at").
+	err := r.db.Select("id", "project_id", "resource_id", "status", "quality_json", "created_at").
 		Where("user_id = ? AND project_id IN ? AND status = ? AND resource_id <> ''", userID, projectIDs, "succeeded").
 		Order("created_at DESC").Find(&outputs).Error
 	return outputs, err
@@ -231,18 +231,26 @@ func (r *Repository) ReorderVideoReplicationAssets(userID, projectID, category s
 		if err := tx.Where("project_id = ? AND user_id = ? AND category = ?", projectID, userID, category).Find(&existing).Error; err != nil {
 			return err
 		}
-		known := map[string]bool{}
+		known := make(map[string]bool, len(existing))
 		for _, asset := range existing {
 			known[asset.ID] = true
 		}
 		if len(ids) != len(existing) {
 			return errors.New("素材顺序与现有素材不一致")
 		}
-		for index, id := range ids {
-			if !known[id] {
-				return errors.New("素材顺序与现有素材不一致")
+		seen := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if !known[id] || seen[id] {
+				return errors.New("素材顺序包含重复或不存在的素材")
 			}
-			updates := map[string]any{"sort_order": index, "updated_at": time.Now()}
+			seen[id] = true
+		}
+		if primaryID != "" && !known[primaryID] {
+			return errors.New("主素材不属于当前类别")
+		}
+		now := time.Now()
+		for index, id := range ids {
+			updates := map[string]any{"sort_order": index, "updated_at": now}
 			if primaryID != "" {
 				updates["is_primary"] = id == primaryID
 			}
@@ -281,14 +289,35 @@ func (r *Repository) VideoReplicationRunByKey(projectID, key string) (*model.Vid
 	return &run, nil
 }
 
-// ReserveVideoReplicationRun 在同一事务里确认该分镜没有进行中的版本，再插入新版本。
-// 唯一索引 (project_id, idempotency_key) 挡住同一键的并发重复提交。
+// lockVideoReplicationShot 在事务内按「项目+镜头+类型」串行化预留，避免并发下产生同版本号或双活动任务。
+func lockVideoReplicationShot(tx *gorm.DB, projectID, shotID, kind string) error {
+	if tx.Dialector.Name() == "postgres" {
+		return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", "video-replication-shot:"+projectID+":"+shotID+":"+kind).Error
+	}
+	if tx.Dialector.Name() == "sqlite" {
+		return tx.Exec("UPDATE video_replication_shot_runs SET updated_at = updated_at WHERE 1 = 0").Error
+	}
+	return gorm.ErrInvalidData
+}
+
+// ReserveVideoReplicationRun 在同一事务里加锁确认该分镜没有进行中的版本，再按序分配版本号并插入新版本。
+// 结合唯一索引 idx_video_replication_run_key、idx_video_replication_run_version 与活动任务部分唯一索引，
+// 同时防住同幂等键与不同幂等键的并发重复提交。
 func (r *Repository) ReserveVideoReplicationRun(run *model.VideoReplicationShotRun) (bool, error) {
 	if run.Kind == "" {
 		run.Kind = "video"
 	}
 	created := false
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockVideoReplicationShot(tx, run.ProjectID, run.ShotID, run.Kind); err != nil {
+			return err
+		}
+		var existing model.VideoReplicationShotRun
+		if err := tx.First(&existing, "project_id = ? AND idempotency_key = ?", run.ProjectID, run.IdempotencyKey).Error; err == nil {
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
 		var active int64
 		if err := tx.Model(&model.VideoReplicationShotRun{}).Where("project_id = ? AND shot_id = ? AND kind = ? AND status IN ?", run.ProjectID, run.ShotID, run.Kind, []string{model.VideoReplicationRunSubmitting, model.VideoReplicationRunQueued, model.VideoReplicationRunRunning}).Count(&active).Error; err != nil {
 			return err
@@ -366,6 +395,23 @@ func (r *Repository) VideoReplicationOutputByKey(projectID, key string) (*model.
 func (r *Repository) UpdateVideoReplicationOutput(id string, values map[string]any) error {
 	values["updated_at"] = time.Now()
 	return r.db.Model(&model.VideoReplicationOutput{}).Where("id = ?", id).Updates(values).Error
+}
+
+// Foreground polling and background task notifications can observe the same
+// completed render. Neither may roll an already claimed review back to checking.
+func (r *Repository) AdvanceVideoReplicationRender(id, observed string, values map[string]any) error {
+	values["updated_at"] = time.Now()
+	return r.db.Model(&model.VideoReplicationOutput{}).
+		Where("id = ? AND status = ?", id, observed).
+		Updates(values).Error
+}
+
+// Only a claimed check may expose a preview. Do not extend its lease or
+// replace a final verdict while a worker and the API poll concurrently.
+func (r *Repository) SaveVideoReplicationPreview(userID, id, preview string) error {
+	return r.db.Model(&model.VideoReplicationOutput{}).
+		Where("id = ? AND user_id = ? AND status = ?", id, userID, "inspecting").
+		UpdateColumn("quality_json", preview).Error
 }
 
 // ClaimVideoReplicationOutputCheck 把待检查的成片切到 inspecting；检查进程中断超过 10 分钟后允许重新领取。
@@ -470,6 +516,22 @@ func (r *Repository) StaleVideoReplicationCostOrders(scene string, before time.T
 	var orders []model.BillingOrder
 	err := r.db.Where("scene = ? AND status = ? AND created_at < ?", scene, model.BillingStatusReserved, before).Order("created_at ASC").Limit(limit).Find(&orders).Error
 	return orders, err
+}
+
+// MarkBillingOrderDelivered 在分析结果已落盘交付后为预扣账单写入交付凭据，防止结算瞬时失败被定时恢复误退款。
+func (r *Repository) MarkBillingOrderDelivered(orderID string) error {
+	return r.db.Model(&model.BillingOrder{}).
+		Where("id = ? AND status = ?", orderID, model.BillingStatusReserved).
+		Updates(map[string]any{"usage_source": "delivered", "updated_at": time.Now()}).Error
+}
+
+// VideoReplicationProjectByID 供后台账单恢复核对项目分析交付状态使用。
+func (r *Repository) VideoReplicationProjectByID(id string) (*model.VideoReplicationProject, error) {
+	var project model.VideoReplicationProject
+	if err := r.db.First(&project, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &project, nil
 }
 
 // DeleteVideoReplicationProject 删除项目及其素材登记、镜头版本与成片版本；资源本身留在素材库，已提交的任务记录不受影响。

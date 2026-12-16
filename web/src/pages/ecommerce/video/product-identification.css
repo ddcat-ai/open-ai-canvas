@@ -1,0 +1,35 @@
+.ecv-identified {
+    min-width: 0;
+    flex: 1 1 100%;
+}
+.ecv-identified + .ecv-identified,
+.ecv-identifying + .ecv-identified,
+.ecv-identified + .ecv-identifying {
+    margin-top: 6px;
+}
+.ecv-identifying,
+.ecv-identification-note {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ms-muted, currentColor);
+    padding: 4px 2px;
+}
+.ecv-identifying button,
+.ecv-identification-note button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    background: transparent;
+    border: 0;
+    color: var(--ms-text, currentColor);
+    cursor: pointer;
+}
+.ecv-identifying button:hover,
+.ecv-identification-note button:hover {
+    text-decoration: underline;
+}

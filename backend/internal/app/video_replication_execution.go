@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"yingce/backend/internal/model"
@@ -23,10 +24,42 @@ type VideoReplicationExecution struct {
 	ReferenceAudios  int       `json:"referenceAudios"`
 	ReferenceSeconds []float64 `json:"referenceSeconds"`
 	Warnings         []string  `json:"warnings"`
+	// 只在服务端复算，序列化后的旧清单不具备本次提交的授权。
+	matchesSubmission bool
+	notices           int
+}
+
+// 绑定当前请求、模型、素材和报价。分析生成的分镜和素材描述不参与授权。
+func replicationAutoScope(project *model.VideoReplicationProject, params VideoReplicationParameters, assets []model.VideoReplicationAsset) string {
+	params.AutoScope = ""
+	raw, err := json.Marshal([]any{project.ID, project.UserID, project.VideoType, project.Prompt, params, videoReplicationMediaDigest(assets)})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// 口播、伴奏、口型提示不改变报价或任务数。未知风险、额外费用和次数仍需确认。
+func (review *VideoReplicationExecution) notice(text string) {
+	review.Warnings = append(review.Warnings, text)
+	review.notices++
+}
+
+func (review *VideoReplicationExecution) canStart(params VideoReplicationParameters) bool {
+	if !params.Auto || params.ConfirmFirst || review.ImageTasks > 0 || review.ImageCredits > 0 ||
+		review.VideoTasks < 1 || review.VideoTasks > params.MaxVideoTasks ||
+		math.Round(review.VideoCredits*1e6) > math.Round(params.AutoEstimate*1e6) {
+		return false
+	}
+	if params.AutoScope == "" {
+		return len(review.Warnings) == 0
+	}
+	return review.matchesSubmission && len(review.Warnings) == review.notices
 }
 
 func videoReplicationTaskOptions(params VideoReplicationParameters, seconds int, audio string) map[string]any {
-	options := map[string]any{"seconds": seconds, "generateAudio": params.GenerateAudio && audio == videoReplicationAudioNative, "watermark": params.Watermark}
+	options := map[string]any{"seconds": seconds, "generateAudio": params.GenerateAudio && (params.fixedAudio || audio == videoReplicationAudioNative), "watermark": params.Watermark}
 	if params.Ratio != "" {
 		options["ratio"] = params.Ratio
 	}
@@ -85,6 +118,9 @@ func (s *Service) quoteVideoReplicationExecution(project *model.VideoReplication
 	if board == nil || len(board.Shots) == 0 {
 		return nil, BadAuthRequest("请先完成视频分析")
 	}
+	if err := validateReplicationSpeech(params, videoReplicationSavedAnalysis(project), videoReplicationStoryboardHasLines(*board)); err != nil {
+		return nil, err
+	}
 	if params.ReferenceMode == "first_frame" && !params.Dance {
 		return nil, BadAuthRequest("所选模型只能使用首帧，无法完整保留替换素材；请换用支持参考图的视频模型")
 	}
@@ -92,10 +128,22 @@ func (s *Service) quoteVideoReplicationExecution(project *model.VideoReplication
 	if err != nil {
 		return nil, err
 	}
-	s.applyVideoReplicationModelLimits(project.UserID, &params)
+	if err := checkReplicationPhysicalSubmission(project, params, board, assets); err != nil {
+		return nil, err
+	}
+	matches := params.AutoScope != "" && params.SubmissionID != "" && params.AutoScope == replicationAutoScope(project, params, assets)
+	if !s.applyVideoReplicationModelLimits(project.UserID, &params) && fixedReplicationDuration(params) {
+		return nil, replicationDurationError(params.TargetSeconds)
+	}
+	if err := checkWholeReplication(params, assets, board); err != nil {
+		return nil, err
+	}
 	params.MaxReferenceImages = videoReplicationImageSlots(params, assets)
 	mentions, err := videoReplicationMentions(project.Prompt, assets)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateReplicationShotSpeech(params, videoReplicationSavedAnalysis(project), board); err != nil {
 		return nil, err
 	}
 	refs, err := videoReplicationPreparedReferences(project.VideoType, params, assets, mentions)
@@ -103,11 +151,14 @@ func (s *Service) quoteVideoReplicationExecution(project *model.VideoReplication
 		return nil, err
 	}
 	audio, _, adapted := videoReplicationAutoAudio(project, params)
-	review := &VideoReplicationExecution{VideoTasks: len(board.Shots), AudioMode: audio, Warnings: []string{}}
+	review := &VideoReplicationExecution{matchesSubmission: matches, VideoTasks: len(board.Shots), AudioMode: audio, Warnings: []string{}}
 	voices := 0
 	if audio == videoReplicationAudioNative {
 		voices = len(videoReplicationVoiceAudios(assets, videoReplicationMaxVoiceAudios))
-		if voices == 0 && params.ReferenceMode == "reference" && params.MaxReferenceAudios > 0 && videoReplicationStoryboardHasLines(*board) && videoReplicationPrimaryAudio(project) != "" {
+		if params.AudioMode == "replace" && voices == 0 {
+			return nil, BadAuthRequest("没有可用的参考音色，请重新上传")
+		}
+		if voices == 0 && canExtractReplicationVoice(params, board) && videoReplicationStoryboardHasLines(*board) && videoReplicationPrimaryAudio(project) != "" {
 			voices = 1
 		}
 	}
@@ -200,7 +251,7 @@ func (s *Service) quoteVideoReplicationExecution(project *model.VideoReplication
 			if intent.ReferenceVideoDurationsMs[0] <= 0 {
 				return nil, BadAuthRequest("分段缺少有效的原片范围，请重新分析")
 			}
-			partial = partial || int64(clip)*1000 < shot.SourceEndMs-shot.SourceStartMs
+			partial = partial || !replicationSpanFits(params, shot.SourceEndMs-shot.SourceStartMs, clip)
 		}
 		referenceSeconds := 0.0
 		if len(intent.ReferenceVideoDurationsMs) > 0 {
@@ -214,21 +265,30 @@ func (s *Service) quoteVideoReplicationExecution(project *model.VideoReplication
 		review.VideoCredits += price
 	}
 	if partial {
+		if videoReplicationFullReference(params) {
+			return nil, BadAuthRequest("当前分段无法覆盖完整原片，请重新分析或更换支持更长参考视频的模型")
+		}
 		review.Warnings = append(review.Warnings, "部分分段只能参考原片开头，后续画面由模型重建；生成次数保持不变，无法保证完整跟随原片。")
 	}
 	if !videoReplicationEditMode(params) {
 		review.Warnings = append(review.Warnings, "所选模型只接收素材图片，通过分析文字重建视频，不能直接参考完整原片。")
 	}
 	if videoReplicationOnCameraSpeech(videoReplicationSavedAnalysis(project)) && (videoReplicationHasTarget(project.VideoType, VideoReplicationTypeModel) || videoReplicationHasTarget(project.VideoType, VideoReplicationTypeFace)) {
-		review.Warnings = append(review.Warnings, "人物口型由视频模型生成，当前没有独立口型同步服务，完成后需要检查。")
+		review.notice("人物口型由视频模型生成，当前没有独立口型同步服务，完成后需要检查。")
 	}
-	if (adapted || params.AudioMode == "replace") && (params.KeepOriginalAudio || params.AudioMode == "replace") {
-		review.Warnings = append(review.Warnings, "将重新生成口播；如果原伴奏无法分离，将由模型生成相似音乐，无法保证保留原曲。")
+	if params.AudioMode == "replace" && !videoReplicationStoryboardHasLines(*board) {
+		review.notice("原片没有识别到对白，本次不会使用上传音色配音。")
+	} else if (adapted || params.AudioMode == "replace") && (params.KeepOriginalAudio || params.AudioMode == "replace") {
+		if videoReplicationSeparatorURL() != "" && videoReplicationPrimaryAudio(project) != "" {
+			review.notice("口播会重新生成，背景音乐从原片分离。若分离失败，将在视频生成前停止。")
+		} else {
+			review.notice("无法使用原片伴奏，口播和配乐将由模型生成。")
+		}
 	}
 	if audio == videoReplicationAudioOriginal && !adapted && (videoReplicationHasTarget(project.VideoType, VideoReplicationTypeProduct) || videoReplicationHasTarget(project.VideoType, VideoReplicationTypeApparel)) && videoReplicationStoryboardHasLines(*board) {
 		review.Warnings = append(review.Warnings, "当前模型不能改写口播，保留原声会保留原商品台词，请确认台词仍适用于新商品。")
 	}
-	params.Auto, params.ConfirmFirst, params.AutoEstimate, params.MaxVideoTasks, params.SubmissionID = false, false, 0, 0, ""
+	params.Auto, params.ConfirmFirst, params.AutoEstimate, params.MaxVideoTasks, params.SubmissionID, params.AutoScope = false, false, 0, 0, "", ""
 	raw, err := json.Marshal(struct {
 		Parameters VideoReplicationParameters
 		Board      *VideoReplicationStoryboard

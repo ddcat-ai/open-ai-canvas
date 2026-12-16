@@ -5,9 +5,17 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
-二开主账本当前为 135，第二账本为 10。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–126 在二开依序登记为 120–135，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
+二开主账本当前为 135，第二账本为 11。第二账本第 6 项 `universal_credit_wallet` 合并个人积分钱包，第 7 项 `group_free_image_promotion` 支持按用户分组设置限时免费生图，第 8 项 `membership_cards` 增加会员卡及到账履约。上游主账本 111–126 在二开依序登记为 120–135，沿用上游的名称与校验和。已发布的迁移记录保留原编号。
 
 第二账本第 10 项 `douyin_hot_videos` 新增 `douyin_videos`、`douyin_points`、`douyin_calls`、`douyin_settings` 和 `douyin_trends`，分别保存热榜视频、采样点、接口调用、采集设置和趋势。通过现有迁移命令统一执行，默认关闭自动采集。
+
+## 复刻分镜并发控制（第二账本第 11 项）
+
+`video_replication_run_uniqueness` 作用于 `video_replication_shot_runs`。主账本 134、135 仍分别对应支付对账单导入和数据库备份任务。SQLite 和 PostgreSQL 都由现有的 `migrate-schema up` 执行升级，用 `migrate-schema verify` 核对结果。
+
+- 同一项目、分镜及任务类型下，`idx_video_replication_run_version` 保证版本唯一。迁移按原版本、创建时间及 ID 升序重排冲突版本，后续版本可能顺延，原记录 ID 不变。
+- `idx_video_replication_run_active` 限制同一组最多有一条处于 `submitting`、`queued` 或 `running` 的记录。迁移只保留重排后版本最高的活动记录，其余重复活动记录标记失败。不同类型的画面和配音任务可并行。
+- 升级前停止接受新任务并等待在途任务结束，备份数据库，检查同组重复版本和多个活动记录，按任务 ID 核对生成结果和费用。迁移不负责取消外部任务或退费。若需撤销数据重排，应恢复升级前的数据库及对应版本的服务，单独删除索引无法还原历史状态。
 
 ## 可续跑的支付对账（Schema 134）
 

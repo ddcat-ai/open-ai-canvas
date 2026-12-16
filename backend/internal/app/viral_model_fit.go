@@ -180,7 +180,8 @@ func viralFittedScriptPrompt(script ViralScript, inputs *ViralScriptInputs, star
 	}
 	fmt.Fprintln(&out, strings.Join(script.Alignment, "；"))
 	if p := script.ProductClarity; p != nil && !omitProductHeader {
-		fmt.Fprintf(&out, "商品事实：%s；使用：%s；证明：%s\n", p.Identity, p.Usage, p.Proof)
+		// ProductClarity is review metadata with stale shot numbers after edits or retiming.
+		fmt.Fprintf(&out, "商品事实：%s。操作和结果以本段逐镜画面及确认依据为准。\n", p.Identity)
 	}
 	fmt.Fprintln(&out, viralCreativeSegmentAlignment(script, start, end))
 	if d := script.Director; d != nil {

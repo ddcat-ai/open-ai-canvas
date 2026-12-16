@@ -115,7 +115,8 @@ export function commerceReferenceImageInstruction(draft: EcommerceDraft, image: 
     if (draft.referenceMode === "layout" && image.layoutReferenceId) {
         return `最后一张附图（${image.layoutReferenceId}）是本张成片的版式参考，只沿用它的构图、图文位置、留白、信息层级、用色和光影。其余商品图才用于确认商品身份。重新绘制本商品并使用本张文案，保留商品自身标识，勿移植参考图内的商品、品牌、价格、数字或道具文字。`;
     }
+    const assigned = (image.layoutReferenceId && sources.find((source) => source.resourceId === image.layoutReferenceId)) || sources[0];
     return screen
         ? `当前任务只重绘参考长图的第${screen.screenIndex}屏，附带的“第${screen.screenIndex}屏版式参考”是该屏真实裁切图。参考该屏的版式、主次比例、留白、配色、背景和图片表达；结合本张用户编辑后的指令，用真实商品重新创作。原屏主题：${screen.content}。原屏布局：${screen.layout}。原屏画面：${screen.visual}。原图文案只用于理解层级，不是当前商品的事实；最终文字仅使用本张已审阅文案。不要生成其他屏，不把参考裁片当作当前商品照片，不移植其他品牌标识。`
-        : `以附带资源 ${sources.map((source) => source.resourceId).join("、")} 为风格和排版参考，落实已分析的图文位置、配色、字体层级、场景和光线。商品身份只以独立商品主图为准，不使用借鉴图中的商品替换。最终文字使用本张已审阅文案，不移用参考图的未核实参数。`;
+        : `以附带资源 ${assigned.resourceId} 为风格和排版参考，落实已分析的图文位置、配色、字体层级、场景和光线。商品身份只以独立商品主图为准，不使用借鉴图中的商品替换。最终文字使用本张已审阅文案，不移用参考图的未核实参数。`;
 }

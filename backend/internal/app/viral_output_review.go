@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -36,6 +37,22 @@ type viralOutputReviewResponse struct {
 }
 
 var viralOutputDimensions = []string{"genre", "era", "medium", "art", "story", "product", "sound"}
+
+// normalizeViralOutputReview clamps minor timestamp rounding near boundaries so
+// a 30.0s video with an issue ending at 30.5s isn't discarded as unavailable.
+func normalizeViralOutputReview(result *viralOutputReviewResponse, duration float64) {
+	if result == nil || duration <= 0 {
+		return
+	}
+	for i := range result.Issues {
+		if result.Issues[i].Start < 0 && result.Issues[i].Start >= -0.25 {
+			result.Issues[i].Start = 0
+		}
+		if result.Issues[i].End > duration && result.Issues[i].End <= duration+1.5 {
+			result.Issues[i].End = math.Round(duration*100) / 100
+		}
+	}
+}
 
 func validateViralOutputReview(result viralOutputReviewResponse, duration float64) error {
 	if result.Pass == nil || len(result.Issues) > 8 {
@@ -107,10 +124,13 @@ func (s *Service) reviewViralOutput(ctx context.Context, userID string, output m
 		return s.videoReplicationChatJSON(callCtx, cfg, "creative_quality", project.ID, system, prompt, nil, []string{video}, &result)
 	})
 	if err != nil {
+		slog.Warn("viral output review unavailable", "projectId", project.ID, "outputId", output.ID, "duration", duration, "error", err)
 		review.Detail = "成片内容检查未完成，暂时无法核实画面与声音。可播放原片核对。"
 		return review
 	}
+	normalizeViralOutputReview(&result, duration)
 	if e := validateViralOutputReview(result, duration); e != nil {
+		slog.Warn("viral output review validation failed", "projectId", project.ID, "outputId", output.ID, "duration", duration, "error", e)
 		review.Detail = e.Error() + "，画面与声音待复核。"
 		return review
 	}

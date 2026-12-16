@@ -48,6 +48,10 @@ test("自由创作不把灵感参考图发给生图模型，且前端保真段�
     expect(prompt).toContain("逐部件保真优先");
     expect(prompt).toContain("圆柱直筒杯身");
     expect(prompt).toContain("MEIYE, 500ml");
+    const shot = { ...baseImage, freeDetailShot: { focus: "杯口内缘", productState: "空杯" } };
+    expect(commerceImagePrompt(draft, shot)).toContain("本屏焦点：杯口内缘。本屏状态：空杯");
+    expect(commerceImagePrompt(draft, { ...shot, productView: "none" })).not.toContain("空杯");
+    expect(commerceImagePrompt(draft, { ...shot, manualPrompt: true })).not.toContain("空杯");
 });
 
 test("非自由多参考模式每屏最多发一张指定版式参考图，不把全部竞品图同时塞进模型", () => {

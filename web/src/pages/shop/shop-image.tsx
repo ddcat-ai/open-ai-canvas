@@ -224,7 +224,7 @@ function ShopImageWorkspace({ active }: { active: boolean }) {
     const scope = useShopScope();
     const { fn, mode, allowed, pick } = useShopFunction();
     const state = useTryOn({ scope, fn, market: SHOP_MARKET });
-    const edits = useShopEdits(scope);
+    const edits = useShopEdits(scope, undefined, undefined, active);
     const items = useShopItems(state, edits.records, edits.tasks);
     const favorites = useShopFavorites(scope);
     const [chip, setChip] = useState("all");
@@ -263,9 +263,10 @@ function ShopImageWorkspace({ active }: { active: boolean }) {
     const remove = async (list: ShopItem[]) => {
         const ids = list.flatMap((item) => (item.editId ? [item.editId] : []));
         try {
-            if (ids.length) await removeShopEdit(scope, ids);
+            const synced = !ids.length || (await removeShopEdit(scope, ids));
             for (const item of list) if (!item.editId && item.batchId && item.jobKey) state.hideJob(item.batchId, item.jobKey);
-            return true;
+            if (!synced) message.warning("本机已移除，部分记录未能同步到其他设备");
+            return synced;
         } catch {
             message.error("移除记录失败，请检查浏览器存储后重试");
             return false;

@@ -85,6 +85,7 @@ func TestVideoReplicationProductCoverageReachesFinalRequestOrBlocks(t *testing.T
 			if err := db.Create(&model.VideoReplicationAsset{ID: newID(), ProjectID: project.ID, UserID: project.UserID, Category: model.VideoReplicationAssetModelImage, ResourceID: "res-dog", IsPrimary: true}).Error; err != nil {
 				t.Fatal(err)
 			}
+			refreshVideoReplicationPhysicalFixture(t, svc, project)
 			if _, err := svc.ConfirmVideoReplicationPlan(project.UserID, project.ID, VideoReplicationPlanInput{Strategy: VideoReplicationStrategySegmented, AudioMode: videoReplicationAudioMute, LipSyncAcknowledged: true}); err != nil {
 				t.Fatal(err)
 			}

@@ -55,9 +55,10 @@ type renderProject struct {
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
 	// Fit 是画面适配输出画幅的方式：auto（默认，见 renderSegmentFit）、pad（留边）、crop（裁切铺满）。
-	Fit               string `json:"fit,omitempty"`
-	BurnSubtitleStyle string `json:"burnSubtitleStyle,omitempty"`
-	BurnSubtitleFont  string `json:"burnSubtitleFont,omitempty"`
+	Fit                   string `json:"fit,omitempty"`
+	PreserveDisplayAspect bool   `json:"preserveDisplayAspect,omitempty"`
+	BurnSubtitleStyle     string `json:"burnSubtitleStyle,omitempty"`
+	BurnSubtitleFont      string `json:"burnSubtitleFont,omitempty"`
 	// BurnText 携带爆款策划的字体排版方案和花字；字幕文字仍来自 subtitle 片段。
 	BurnText *ViralCaptionPlan `json:"burnText,omitempty"`
 }
@@ -96,7 +97,8 @@ type renderPlan struct {
 	Width           int
 	Height          int
 	// Fit 是归一化后的适配模式（auto/pad/crop）。
-	Fit string
+	Fit                   string
+	PreserveDisplayAspect bool
 	// PropagateID 写入成片 AIGC 标识的传播内容编号，取渲染任务 ID。
 	PropagateID string
 }
@@ -142,6 +144,7 @@ func buildRenderPlan(project renderProject) renderPlan {
 	})
 
 	plan := renderPlan{SubtitleSRT: buildRenderSubtitleSRT(project), AudioOverlays: overlays, Width: renderWidth, Height: renderHeight, Fit: normalizeRenderFit(project.Fit)}
+	plan.PreserveDisplayAspect = project.PreserveDisplayAspect && plan.Fit == renderFitPad
 	if project.Width >= 16 && project.Height >= 16 && project.Width <= 4096 && project.Height <= 4096 {
 		// libx264 yuv420p 要求偶数尺寸。
 		plan.Width, plan.Height = project.Width&^1, project.Height&^1
@@ -286,6 +289,9 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 		duration := float64(seg.DurationMs) / 1000
 		// tpad 用最后一帧补足短于片段时长的素材，trim 再裁到精确时长，保证音画时间轴对齐。
 		scale := renderFitFilter(renderSegmentFit(plan.Fit, seg.Source, width, height), width, height)
+		if plan.PreserveDisplayAspect {
+			scale = replicationPaddedFrame(width, height)
+		}
 		filters = append(filters, fmt.Sprintf("[%d:v]fps=%d,%s,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%.3f,trim=duration=%.3f,setpts=PTS-STARTPTS%s[%s]", videoIn, renderFPS, scale, duration, duration, renderFadeFilters(seg.Clip, duration), videoLabel))
 		volume := 1.0
 		if seg.Clip.Volume > 0 {

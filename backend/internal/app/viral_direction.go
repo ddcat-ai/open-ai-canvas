@@ -117,11 +117,13 @@ func validateViralDirection(script ViralScript, inputs *ViralScriptInputs) error
 
 var viralVoiceLabel = regexp.MustCompile(`【@音频\d+[^】]*】|@音频\d+`)
 var viralSpeakerLabel = regexp.MustCompile(`(?m)^[\t ]*[“"'「『]*[\t ]*(?:[（(\[【](?:男主|女主|旁白|男声|女声|角色[0-9一二三四五六七八九十]+)[）)\]】][\t ]*[:：]?|(?:男主|女主|旁白|男声|女声|角色[0-9一二三四五六七八九十]+)[\t ]*[:：])[\t ]*`)
+var viralNamedSpeakerQuote = regexp.MustCompile(`(?m)^[\t ]*[\p{Han}A-Za-z0-9_·]{1,8}[\t ]*[:：][\t ]*([“"「『])`)
 
 // Only explicit speaker labels at a line start are metadata. Ordinary speech
 // such as "注意：..." must retain both its words and the colon pause.
 func viralSpokenDialogue(text string) string {
-	return viralSpeakerLabel.ReplaceAllString(viralVoiceLabel.ReplaceAllString(text, ""), "")
+	cleaned := viralSpeakerLabel.ReplaceAllString(viralVoiceLabel.ReplaceAllString(text, ""), "")
+	return viralNamedSpeakerQuote.ReplaceAllString(cleaned, "$1")
 }
 
 // Budget the spoken line before synthesis; this is not measured speech alignment.

@@ -2093,46 +2093,37 @@ html.dark .ss-switch[data-on] {
 html.dark .ss-radio {
     border-color: #f4f4f5;
 }
-.ss-script-tools {
+.ss-brain-main .ss-edit-note {
+    margin-inline: auto var(--space-2);
+    border-radius: var(--radius-md);
+}
+.ss-note {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin: 10px 0 6px;
-    color: var(--ms-faint);
-    font-size: 12px;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    padding: var(--space-3) var(--space-4);
 }
-.ss-script-tools button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 12px;
-    border: 1px solid var(--ms-border);
-    border-radius: 999px;
-    color: var(--ms-text);
-    font-size: 12px;
+.ss-note-input {
+    flex: 1;
 }
-.ss-script-edit-actions {
-    display: flex;
-    gap: 6px;
-}
-.ss-script-edit-actions .is-primary {
-    border-color: transparent;
-    background: var(--ms-ink);
-    color: var(--ms-ink-text);
-}
-.ss-script-editor-wrap {
-    height: clamp(280px, 48dvh, 560px);
-}
-.ss-script-editor {
+.ss-note textarea {
+    min-height: 0;
     width: 100%;
-    padding: 12px;
-    border: 1px solid var(--ms-border);
-    border-radius: 12px;
-    background: var(--ms-surface-2);
+    padding: var(--space-2);
+    resize: none;
+    border: 0;
+    background: transparent;
     color: var(--ms-text);
-    font-size: 13px;
-    line-height: 1.7;
+    font: inherit;
+    line-height: 1.8;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+}
+.ss-note textarea:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--ring);
+    outline-offset: -2px;
+    border-radius: var(--radius-md);
 }
 .ss-script-body .vp-script-body {
     padding: 0;

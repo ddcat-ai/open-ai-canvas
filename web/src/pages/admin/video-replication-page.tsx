@@ -210,17 +210,42 @@ function scriptKnowledgeFromStatus(status: VideoReplicationAdminStatus): VideoRe
 }
 
 function ScriptKnowledgeSection({ state }: { state: SettingState }) {
+    const [query, setQuery] = useState("");
+    const [group, setGroup] = useState("全部");
+    const [page, setPage] = useState(1);
     const views = state.status?.scriptKnowledge || [];
+    const [filter, setFilter] = useState("");
+    const [repo, setRepo] = useState("");
+    const [limit, setLimit] = useState(6);
+    const [file, setFile] = useState<Record<string, string>>({});
+    const originals = views.filter((v) => v.github);
+    const [picked,setPicked]=useState<Record<string,string>>({});
+    const [stage,setStage]=useState<Record<string,string>>({});
+    const catalog=new Map(originals.map(v=>[v.id,v]));
+    const linked=(v:(typeof views)[number])=>(v.githubIds||[]).flatMap(id=>catalog.get(id)||[]);
+
+    const matches = originals.filter((v) => v.github && (!repo || repo === v.github.repo) && [v.name, v.description, v.id, v.github.repo, ...v.github.routes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
+    const studio = views.filter((v) => v.scope === "studio");
+    const groups = ["全部", ...new Set(studio.map((v) => v.name.split(" · ")[0]))];
+    const results = studio.filter((v) => (group === "全部" || v.name.startsWith(group + " · ")) && [v.name,v.description,v.id,...linked(v).map(x=>x.name+" "+x.github?.repo+" "+x.id)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    const pages = Math.max(1, Math.ceil(results.length / 10));
+    const current = Math.min(page, pages);
     const items = state.setting.scriptKnowledge || [];
     const update = (id: string, next: Partial<VideoReplicationScriptKnowledgeBase>) => {
         state.patch({
-            scriptKnowledge: views.map((view) => ({
-                ...(items.find((item) => item.id === view.id) || { id: view.id, enabled: view.enabled, content: "" }),
-                ...(view.id === id ? next : {}),
-            })),
+            scriptKnowledge: items.map((item) => (item.id === id ? { ...item, ...next } : item)),
         });
     };
     const renderCard = (view: (typeof views)[number]) => {
+        const sources=linked(view)
+        const original=sources.find(x=>x.id===picked[view.id])||sources[0]
+        const upstream=original?.github
+        const mode=stage[view.id]||"story"
+        const ref=mode==="shots"?upstream?.shots:upstream?.story
+        const [doc,heading]=ref?.split("#")||[]
+        const chapter=upstream?.files[doc]?.split(/(?=^## )/m).find(x=>x.startsWith("## "+heading))
+        const gh = view.github;
+        const selected = gh && file[view.id] in gh.files ? file[view.id] : gh?.path || "";
         const item = items.find((entry) => entry.id === view.id) || { id: view.id, enabled: view.enabled, content: "" };
         const content = item.content || view.defaultContent;
         const customized = Boolean(item.content) && item.content !== view.defaultContent;
@@ -233,7 +258,7 @@ function ScriptKnowledgeSection({ state }: { state: SettingState }) {
                     <Space wrap>
                         <strong>{view.name}</strong>
                         <Tag color={item.enabled ? "green" : "default"}>{item.enabled ? "已开启" : "已关闭"}</Tag>
-                        {customized ? <Tag color="blue">已自定义</Tag> : <Tag>内置内容</Tag>}
+                        {gh ? <Tag color="blue">GitHub · MIT</Tag> : view.scope==="studio"? <Tag color={sources.length?"blue":"orange"}>{sources.length?"GitHub × "+sources.length:"未匹配"}</Tag> : customized ? <Tag color="blue">已自定义</Tag> : <Tag>站内规则</Tag>}
                     </Space>
                 }
                 extra={<Switch checked={item.enabled} onChange={(enabled) => update(view.id, { enabled })} checkedChildren="开启" unCheckedChildren="关闭" />}
@@ -248,17 +273,47 @@ function ScriptKnowledgeSection({ state }: { state: SettingState }) {
                             ))}
                         </Space>
                     ) : null}
+                    {upstream && original && <>
+                    <Select style={{width:"100%",minWidth:0}} aria-label="关联技能" value={original.id}
+                        options={sources.map(x=>({value:x.id,label:x.name+((items.find(i=>i.id===x.id)?.enabled??x.enabled)?"":" · 已关闭")}))}
+                        onChange={id=>setPicked(prev=>({...prev,[view.id]:id}))} />
+                    <a style={{overflowWrap:"anywhere"}} target="_blank" rel="noreferrer" href={"https://github.com/"+upstream.repo+"/blob/"+upstream.commit+"/"+(mode==="full"?upstream.path:doc)}>{upstream.repo} · {upstream.commit.slice(0,8)} ↗</a>
+                    <Space size={4} wrap>{[["story","剧情"],["shots","分镜"],["full","原文件"]].map(([value,label])=><Button key={value} size="small" type={mode===value?"primary":"default"} onClick={()=>setStage(prev=>({...prev,[view.id]:value}))}>{label}</Button>)}</Space>
+                    <div style={{overflowWrap:"anywhere",fontSize:12}}>{mode==="full"?upstream.path:ref}</div>
+                    <Input.TextArea aria-label="关联技能原文" readOnly rows={12} style={{overflowWrap:"anywhere"}} value={mode==="full"?upstream.files[upstream.path]:chapter||upstream.files[doc]} />
+                    <Typography.Text type="secondary">站内补充规则{customized?" · 已自定义":""}</Typography.Text>
+                    </>}
+                    {gh && (
+                        <>
+                            <a href={"https://github.com/" + gh.repo + "/blob/" + gh.commit + "/" + selected} target="_blank" rel="noreferrer">
+                                {gh.repo} · {gh.commit.slice(0, 9)} ↗
+                            </a>
+                            <details>
+                                <summary>调用范围与章节 · {gh.routes.length} 项</summary>
+                                <div style={{ overflowWrap: "anywhere" }}>
+                                    {gh.routes.join("、")}
+                                    <br />
+                                    剧情 · {gh.story}
+                                    <br />
+                                    分镜 · {gh.shots}
+                                </div>
+                            </details>
+                            <Select style={{ width: "100%", minWidth: 0 }} showSearch value={selected} options={Object.keys(gh.files).map((value) => ({ value, label: value }))} onChange={(value) => setFile((last) => ({ ...last, [view.id]: value }))} />
+                            <Input.TextArea readOnly aria-label="GitHub 原文件" value={gh.files[selected]} rows={14} style={{ overflowWrap: "anywhere" }} />
+                            <Typography.Text type="secondary">补充说明（可选，保留上游原文）</Typography.Text>
+                        </>
+                    )}
                     <Input.TextArea
                         value={content}
                         onChange={(event) => update(view.id, { content: event.target.value === view.defaultContent ? "" : event.target.value })}
-                        autoSize={{ minRows: 8, maxRows: 24 }}
+                        autoSize={{ minRows: gh || upstream ? 2 : 8, maxRows: upstream ? 6 : 24 }}
                         maxLength={30000}
                         showCount
                         disabled={!item.enabled}
                     />
                     <Space>
                         <Button size="small" disabled={!customized} onClick={() => update(view.id, { content: "" })}>
-                            恢复内置内容
+                            {gh ? "清空补充说明" : "恢复内置内容"}
                         </Button>
                         {!item.enabled ? <Typography.Text type="secondary">已关闭：剧本 Agent 不调用此条知识。</Typography.Text> : null}
                     </Space>
@@ -279,10 +334,41 @@ function ScriptKnowledgeSection({ state }: { state: SettingState }) {
                 message="仅电商 Agent 剧本创作调用"
                 description="每次生成剧本会同时读取所选创作类型和视频模型的知识，先把动作、镜头交接和模型提示词规划清楚，减少反复试生成和积分浪费。后台自定义内容只补充导演规则，系统仍强制要求真人表演、自然对白、素材证据、连续时间轴和最短必要镜头；修改后仅影响新提交的剧本任务。"
             />
+            {originals.length > 0 && (
+                <section className="vr-script-knowledge-group">
+                    <div className="vr-script-knowledge-heading">
+                        <Typography.Title level={4}>GitHub 开源 Skills · {originals.length} 个</Typography.Title>
+                        <Typography.Text type="secondary">按用户选项匹配原版技能。可查看固定版本的原文、参考文件和许可证。生成时按阶段读取相关章节，忽略第三方脚本、外部服务与示例参数。关闭后新任务不再调用该技能。</Typography.Text>
+                    </div>
+                    <Space wrap>
+                        <Input
+                            allowClear
+                            placeholder="搜索技能、模板或品类"
+                            value={filter}
+                            onChange={(e) => {
+                                setFilter(e.target.value);
+                                setLimit(6);
+                            }}
+                        />
+                        <Select
+                            style={{ width: 260 }}
+                            options={["", ...new Set(originals.map((v) => v.github!.repo))].map((value) => ({ value, label: value || "全部 GitHub 仓库" }))}
+                            value={repo}
+                            onChange={(v) => {
+                                setRepo(v);
+                                setLimit(6);
+                            }}
+                        />
+                        <span>匹配 {matches.length} 个</span>
+                    </Space>
+                    <div className="vr-script-knowledge-grid">{matches.slice(0, limit).map(renderCard)}</div>
+                    {limit < matches.length && <Button onClick={() => setLimit(limit + 6)}>显示更多技能</Button>}
+                </section>
+            )}
             <section className="vr-script-knowledge-group">
                 <div className="vr-script-knowledge-heading">
                     <Typography.Title level={4}>短剧带货知识库</Typography.Title>
-                    <Typography.Text type="secondary">基础导演规则与 10 种剧情风格。按用户选择调用对应风格，结合商品、模特和音频策划；修改后用于新分析与新脚本。</Typography.Text>
+                    <Typography.Text type="secondary">基础导演规则与 {dramaStyles.length - 1} 种剧情风格。按用户选择调用对应风格，结合商品、模特和音频策划；修改后用于新分析与新脚本。</Typography.Text>
                 </div>
                 <Alert
                     type="info"
@@ -292,6 +378,48 @@ function ScriptKnowledgeSection({ state }: { state: SettingState }) {
                 />
                 <div className="vr-script-knowledge-grid">{dramaStyles.map(renderCard)}</div>
             </section>
+            {studio.length > 0 && (
+                <section className="vr-script-knowledge-group">
+                    <div className="vr-script-knowledge-heading">
+                        <Typography.Title level={4}>灵犀中枢 · GitHub Skills 对照表</Typography.Title>
+                        <Typography.Text type="secondary">已关联 {studio.filter(v=>linked(v).length).length} / {studio.length} 项。下拉查看每个选项组合使用的技能。剧情和分镜显示上游章节原文，生成时按时长选读。关闭选项会取消该项的技能关联和补充规则，其他选项仍可调用共享技能。</Typography.Text>
+                    </div>
+                    <Space wrap>
+                        <Select
+                            style={{ width: 155 }}
+                            value={group}
+                            options={groups.map((value) => ({ value, label: value }))}
+                            onChange={(value) => {
+                                setGroup(value);
+                                setPage(1);
+                            }}
+                        />
+                        <Input
+                            allowClear
+                            placeholder="搜索名称、分类或编号"
+                            value={query}
+                            onChange={(e) => {
+                                setQuery(e.target.value);
+                                setPage(1);
+                            }}
+                        />
+                        <span>
+                            {results.length} / {studio.length} 张
+                        </span>
+                        <Button disabled={current === 1} onClick={() => setPage(current - 1)}>
+                            上一页
+                        </Button>
+                        <span>
+                            {current} / {pages}
+                        </span>
+                        <Button disabled={current === pages} onClick={() => setPage(current + 1)}>
+                            下一页
+                        </Button>
+                    </Space>
+                    <div className="vr-script-knowledge-grid">{results.slice((current - 1) * 10, current * 10).map(renderCard)}</div>
+                    {!results.length && <Typography.Text type="secondary">没有匹配的卡片，请更换关键词或分类。</Typography.Text>}
+                </section>
+            )}
             <section className="vr-script-knowledge-group">
                 <div className="vr-script-knowledge-heading">
                     <Typography.Title level={4}>全品类电商剧本规则</Typography.Title>

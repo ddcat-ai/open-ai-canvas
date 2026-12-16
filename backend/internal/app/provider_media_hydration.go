@@ -42,6 +42,9 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 				return err
 			}
 		}
+		if input.Mode == "video" && groupIndex == 0 {
+			mediaPolicy.fitVideoReferenceImage = true
+		}
 		if input.Mode == "audio" && groupIndex == 2 && len(group) > 0 && input.Config.InterfaceType == "xiaomi-mimo-tts" && input.Config.Model == "mimo-v2.5-tts-voiceclone" {
 			if mediaPolicy.explicitTransport == "url" {
 				return errors.New("MiMo 声音复刻只接收内嵌音频，请将渠道的参考音频发送方式设为 Base64 或协议默认")
@@ -102,6 +105,15 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	}
 	if resource.Status != "ready" {
 		return errors.New("任务参考资源尚未上传完成")
+	}
+	if policy.fitVideoReferenceImage {
+		fitted, fitErr := s.ensureVideoReferenceImageResource(userID, resource)
+		if fitErr != nil {
+			return fmt.Errorf("适配视频参考图片尺寸失败：%w", fitErr)
+		}
+		if fitted != nil {
+			resource = fitted
+		}
 	}
 	if policy.maxDurationMs > 0 && resource.DurationMs > policy.maxDurationMs {
 		return errors.New("参考素材时长超过当前协议限制")

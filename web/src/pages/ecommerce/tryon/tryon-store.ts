@@ -53,6 +53,8 @@ export type TryOnBatch = {
     projectId?: string;
     canvasProjectId?: string;
     executionRequest?: EcommerceBatchExecutionRequest;
+    /** 明确 4xx 失败时不自动重提，等待用户手动点击继续/重试。 */
+    submitFailed?: boolean;
 };
 
 const DRAFT_KEY = "ecommerce-tryon-draft:";

@@ -136,12 +136,24 @@ export function segmentSecondOptions(allowed: number[]) {
     return [5, 10, 15];
 }
 
-/**
- * 按单段上限预估生成次数，服务端可在同样的次数内调整切点。
- */
+export function voiceReferenceReserveSeconds(voiceCount: number, durationBudgetMode?: "combined" | "independent") {
+    return durationBudgetMode === "independent" || voiceCount <= 0 ? 0 : Math.max(5, Math.ceil(voiceCount * 2 + 0.3));
+}
+
+export function referenceSegmentLimit(longest: number, allowed: number[], videoLimit: number, withVoice: boolean, totalLimit: number, product = false) {
+    const speed = product ? 2 : 1;
+    const cap = Math.min(longest, videoLimit > 0 ? speed * (videoLimit - (withVoice ? 5 : 0)) : Infinity, totalLimit > 0 ? Math.floor((totalLimit * speed) / (1 + speed)) : Infinity);
+    if (!allowed.length) return Math.max(0, cap);
+    return Math.max(0, ...allowed.filter((seconds) => seconds >= 4 && seconds <= cap));
+}
+
+export function referenceClipSeconds(output: number, physicalLimit: number, totalLimit: number) {
+    return Math.max(0, Math.min(output, physicalLimit, totalLimit > 0 ? totalLimit - output : Infinity));
+}
+
 export function voiceReferenceSegmentSeconds(segmentSeconds: number, editSeconds: number, voiceCount: number, editMode: boolean, allowedSeconds: number[], durationBudgetMode?: "combined" | "independent") {
     if (durationBudgetMode === "independent" || !voiceCount || !editMode || editSeconds <= 0) return segmentSeconds;
-    const limit = Math.min(segmentSeconds, editSeconds - Math.max(5, Math.ceil((voiceCount * 2000 + 300) / 1000)));
+    const limit = Math.min(segmentSeconds, editSeconds - voiceReferenceReserveSeconds(voiceCount, durationBudgetMode));
     const usable = allowedSeconds.filter((value) => value >= 4 && value <= limit);
     return usable.length ? Math.max(...usable) : allowedSeconds.length ? 0 : Math.max(0, limit);
 }
@@ -149,14 +161,14 @@ export function voiceReferenceSegmentSeconds(segmentSeconds: number, editSeconds
 /**
  * 按单段上限预估生成次数，服务端可在同样的次数内调整切点。
  */
-export function estimateSegments(totalMs: number, segmentSeconds: number, allowed: number[] = []) {
+export function estimateSegments(totalMs: number, segmentSeconds: number, allowed: number[] = [], fullReference = false) {
     if (!Number.isFinite(totalMs) || totalMs <= 0 || !Number.isFinite(segmentSeconds) || segmentSeconds <= 0) return [];
     // 与服务端 videoReplicationAutoSegments 一致：先按毫秒切段，再将每段取整并落到模型档位。
     // 分析前没有镜头切点，按无切点估算；后端可在不增加段数的范围内调整切点。
-    const maxMs = Math.max(segmentSeconds, 4) * 1000;
-    const minMs = 4000;
+    const minMs = Math.max(4, allowed.length ? Math.min(...allowed) : 4) * 1000;
+    const maxMs = Math.max(segmentSeconds * 1000, minMs);
     const overMs = totalMs - maxMs;
-    const total = overMs > 0 && overMs <= 1000 ? maxMs : totalMs;
+    const total = !fullReference && overMs > 0 && overMs < 1000 ? maxMs : totalMs;
     const options = allowed.filter((value) => value >= 4);
     const seconds: number[] = [];
     for (let start = 0; total - start >= 500;) {
@@ -167,13 +179,46 @@ export function estimateSegments(totalMs: number, segmentSeconds: number, allowe
             const tasksAfter = Math.ceil((total - limit) / maxMs);
             const earliest = Math.max(start + minMs, total - tasksAfter * maxMs);
             if (total - end < minMs) {
-                end = Math.min(limit, Math.max(earliest, total - minMs));
+                end = fullReference && total - start < 2 * minMs ? start + Math.floor((total - start) / 2) : Math.min(limit, Math.max(earliest, total - minMs));
             }
         }
         if (total - end < 500) end = total;
         const rounded = Math.min(60, Math.max(4, Math.round((end - start) / 1000)));
-        seconds.push(snapToDuration(rounded, options.length ? options : allowed));
+        if (fullReference) {
+            const covered = Math.max(4, Math.ceil((end - start) / 1000));
+            seconds.push(allowed.length ? Math.min(segmentSeconds, ...allowed.filter((value) => value >= covered)) : covered);
+        } else {
+            seconds.push(snapToDuration(rounded, options.length ? options : allowed));
+        }
         start = end;
     }
     return seconds;
+}
+
+// 与后端 wholeReplicationPlan 同步。锁定最低次数后，在这些次数内选择精确的输出档位。
+export function wholeReplicationPlan(ms: number, longest: number, allowed: number[], combined: number) {
+    const total = Math.floor(ms / 1000);
+    if (total < 4 || longest < 4 || !Number.isFinite(total)) return [];
+    const count = Math.ceil(total / longest);
+    if (count > 30) return [];
+    const opts = (allowed.length ? [...allowed] : Array.from({ length: Math.min(total, longest) }, (_, i) => i + 1)).sort((a, b) => b - a);
+    const memo = new Map<string, number[]>();
+    function solve(left: number, n: number): number[] {
+        const key = left + "-" + n;
+        const cached = memo.get(key);
+        if (cached) return cached;
+        let best: number[] = [];
+        for (const sec of opts) {
+            if (sec < 4 || sec > left || left - sec < 4 * (n - 1) || left - sec > longest * (n - 1)) continue;
+            if (combined > 0 && sec + 4 > combined) continue;
+            if (n === 1) return [sec];
+            const rest = solve(left - sec, n - 1);
+            if (!rest.length) continue;
+            if (!best.length || Math.abs(sec * n - left) < Math.abs(best[0] * n - left)) best = [sec, ...rest];
+            if (!combined || sec * n <= left) break;
+        }
+        memo.set(key, best);
+        return best;
+    }
+    return solve(total, count);
 }

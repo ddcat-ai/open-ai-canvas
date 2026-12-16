@@ -182,6 +182,10 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 	if !viralDramaBatchMatches(batchInputs, draftParams.Viral) {
 		return nil, BadAuthRequest("剧情风格已变化，请按当前风格重新分析并生成脚本")
 	}
+	controls := newViralProductRules(draftParams.Viral, analysis.Viral.Insight)
+	if issues := controls.checkShots(script); len(issues) > 0 {
+		return nil, BadAuthRequest(fmt.Sprintf("第%d镜%s，请编辑后重新提交", issues[0].Shot, issues[0].Detail))
+	}
 	if err := validateViralDirection(script, batchInputs); err != nil {
 		return nil, err
 	}
@@ -286,7 +290,13 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 	allowed = viralAllowedSegmentSeconds(allowed)
 	item, err := s.repo.ChannelModelByKey(provider.ChannelID, providerChannelModelKey(provider))
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, BadAuthRequest("所选视频模型已停用或不存在，请切换其他可用视频模型")
+		}
 		return nil, err
+	}
+	if !item.Enabled {
+		return nil, BadAuthRequest("所选视频模型已停用，请切换其他可用视频模型")
 	}
 	family := viralCatalogModelFamily(*item)
 	// Discard client labels and duration claims before assembling the task.
@@ -465,6 +475,9 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 		id := fmt.Sprintf("seg-%d", index+1)
 		end := min(start+segment.Seconds, target)
 		segment.Start, segment.End = start, end
+		if _, issue := controls.conflict(segment.Prompt); issue != "" {
+			return nil, BadAuthRequest(fmt.Sprintf("片段%d%s，请修改分镜或片段提示词", index+1, issue))
+		}
 		prompt := viralExecutionPrompt(script, batchInputs, segment, params, bindings, styleBinding)
 		if err := validateViralImageMentions([]string{prompt}, len(images)); err != nil {
 			return nil, err
@@ -584,6 +597,18 @@ func (s *Service) generateViralVideo(userID, projectID string, input ViralGenera
 	if err != nil {
 		return nil, err
 	}
+	registeredAssets, err := s.repo.VideoReplicationAssets(userID, project.ID)
+	if err != nil {
+		return nil, err
+	}
+	plan.MediaDigest = videoReplicationMediaDigest(registeredAssets)
+	plan.Digest = videoReplicationDigest(created, registeredAssets...)
+	updatedPlanJSON, _ := json.Marshal(plan)
+	if err := s.repo.UpdateVideoReplicationProject(userID, project.ID, map[string]any{"plan_json": string(updatedPlanJSON), "plan_confirmed_at": &now}); err != nil {
+		return nil, err
+	}
+	created.PlanJSON = string(updatedPlanJSON)
+	created.PlanConfirmedAt = &now
 	if _, failure, err := s.submitViralRuns(created, &plan, key, false, traceID); err != nil || failure != "" {
 		reason := failure
 		if err != nil {
@@ -639,7 +664,11 @@ func viralDeliveryInstructions(inputs *ViralScriptInputs) string {
 
 // RegenerateViralVideo 为生成项目重新提交还没有成功版本的片段（卡片上的「重新生成」）。
 func (s *Service) regenerateViralVideo(project *model.VideoReplicationProject, submissionIDs ...string) (*VideoReplicationProjectView, error) {
-	plan, err := requireConfirmedVideoReplicationPlan(project)
+	assets, err := s.repo.VideoReplicationAssets(project.UserID, project.ID)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := requireConfirmedVideoReplicationPlan(project, assets...)
 	if err != nil {
 		return nil, err
 	}
@@ -789,6 +818,9 @@ func viralVideoTask(params VideoReplicationParameters, prompt string, seconds in
 // Validate the selected model, its actual input resources and each duration through
 // the same admission resolver used for dispatch, before creating a child project.
 func (s *Service) preflightViralVideo(userID string, params VideoReplicationParameters, shots []VideoReplicationShot, images, voices []model.VideoReplicationAsset, expectedFamily string, videos ...model.VideoReplicationAsset) error {
+	if err := validateVideoReferenceImageDimensions(images, expectedFamily, params.Model); err != nil {
+		return err
+	}
 	refs := viralTaskReferences(images, voices, videos)
 	checked := map[[2]int]bool{}
 	for i, shot := range shots {
@@ -807,13 +839,13 @@ func (s *Service) preflightViralVideo(userID string, params VideoReplicationPara
 		}
 		if resolved.LogicalModelID == "" {
 			if _, err = s.resolveWorkbenchProviderConfig(userID, request.Kind, resolved.Operation, resolved.Model, "", resolved.ChannelID, resolved.Parameters, resolved.Input); err != nil {
-				return err
+				return wrapViralModelUnavailable(err)
 			}
 			continue
 		}
 		config, err := s.resolveWorkbenchProviderConfig(userID, request.Kind, resolved.Operation, resolved.Model, resolved.LogicalModelID, resolved.ChannelID, resolved.Parameters, resolved.Input)
 		if err != nil {
-			return err
+			return wrapViralModelUnavailable(err)
 		}
 		resolved.Input["config"] = config
 		normalized, err := normalizeTaskInput(resolved.Input)
@@ -975,4 +1007,88 @@ func (s *Service) submitViralTarget(project *model.VideoReplicationProject, plan
 	}
 	_ = s.repo.UpdateVideoReplicationRun(run.ID, map[string]any{"task_id": task.ID, "status": videoReplicationRunStatus(task.Status)})
 	return true, "", nil
+}
+
+func wrapViralModelUnavailable(err error) error {
+	if err == nil {
+		return nil
+	}
+	var appErr *AppError
+	if errors.As(err, &appErr) {
+		return err
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return BadAuthRequest("所选视频模型已停用或不存在，请切换其他可用视频模型")
+	}
+	msg := err.Error()
+	for _, marker := range []string{"系统渠道不存在或已停用", "未授权该模型", "尚未配置请求协议", "模型未配置"} {
+		if strings.Contains(msg, marker) {
+			return BadAuthRequest("所选视频模型当前不可用（" + msg + "），请切换其他可用视频模型")
+		}
+	}
+	return err
+}
+
+func videoReferenceMinEdge(family, modelKey string) int {
+	// 极小图标（< 64px）缺乏可识别的商品/人物结构，提前拦截；
+	// 常规电商小图（如 200~350px 缩略图）及长条三视图在视频任务水合阶段会自动无损放大与补白适配。
+	_ = family
+	_ = modelKey
+	return 64
+}
+
+func validateVideoReferenceImageDimensions(assets []model.VideoReplicationAsset, family, modelKey string) error {
+	minEdge := videoReferenceMinEdge(family, modelKey)
+	for _, asset := range assets {
+		if asset.Category == model.VideoReplicationAssetReferenceVideo || asset.Category == model.VideoReplicationAssetVoiceAudio {
+			continue
+		}
+		if asset.Width > 0 && asset.Height > 0 && (asset.Width < minEdge || asset.Height < minEdge) {
+			return BadAuthRequest(fmt.Sprintf("参考图「%s」尺寸为 %d×%d 像素，所选模型要求宽高至少 %d×%d 像素，请更换更清晰的图片后重试", firstNonEmpty(asset.Name, "素材"), asset.Width, asset.Height, minEdge, minEdge))
+		}
+	}
+	return nil
+}
+
+// viralAutoRunFailure 提取剧本创作/爆款策划生成项目已失败的片段报错，避免误走视频复刻重试覆盖真实错误。
+func (s *Service) viralAutoRunFailure(project *model.VideoReplicationProject, plan *VideoReplicationPlan, storyboard *VideoReplicationStoryboard) string {
+	runs, err := s.repo.VideoReplicationRuns(project.UserID, project.ID)
+	if err != nil {
+		return ""
+	}
+	succeeded, pending, failedErr := map[string]bool{}, map[string]bool{}, map[string]string{}
+	for _, run := range runs {
+		if run.Kind == "voice" {
+			continue
+		}
+		if run.Status == model.VideoReplicationRunCancelled {
+			return ""
+		}
+		if run.Status == model.VideoReplicationRunSucceeded && run.OutputResourceID != "" {
+			succeeded[run.ShotID] = true
+			continue
+		}
+		if run.Status == model.VideoReplicationRunFailed {
+			failedErr[run.ShotID] = run.Error
+			continue
+		}
+		pending[run.ShotID] = true
+	}
+	if plan != nil && plan.Strategy == VideoReplicationStrategyNative {
+		if !succeeded[videoReplicationNativeShotID] && !pending[videoReplicationNativeShotID] {
+			if msg, failed := failedErr[videoReplicationNativeShotID]; failed {
+				return fmt.Sprintf("视频生成失败：%s", firstNonEmpty(msg, "上游未返回原因"))
+			}
+		}
+		return ""
+	}
+	for index, shot := range storyboard.Shots {
+		if succeeded[shot.ID] || pending[shot.ID] {
+			continue
+		}
+		if msg, failed := failedErr[shot.ID]; failed {
+			return fmt.Sprintf("第 %d 段生成失败：%s", index+1, firstNonEmpty(msg, "上游未返回原因"))
+		}
+	}
+	return ""
 }

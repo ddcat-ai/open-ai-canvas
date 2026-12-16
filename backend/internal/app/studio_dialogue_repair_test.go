@@ -54,3 +54,54 @@ func TestStudioSpeechOverflowToGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStudioSpeechRepairNamedSpeakersClosingBudgetAndOutputCap(t *testing.T) {
+	// Named speaker prefix with quote must not inflate syllable count or trigger false overflow.
+	script := ViralScript{Shots: []ViralScriptShot{
+		{Start: 0, End: 3, Visual: "开场", Voiceover: "林浩：“这玩意儿真有用？”"},
+		{Start: 3, End: 7, Visual: "演示", Voiceover: "苏晴：“你看，补水保湿，关键是清爽。”"},
+		{Start: 7, End: 12, Visual: "吸收", Voiceover: "林浩：“涂完三秒就吸收，完全不粘手不搓泥。”"},
+		{Start: 12, End: 15, Visual: "收尾", Voiceover: "苏晴：“专研清爽配方，补水不粘腻，下次记得用这一瓶，早晚都能涂。”"},
+	}}
+	// Only closing shot (3s final) overflows; shots 1-3 must fit directly without repair.
+	for i := 0; i < 3; i++ {
+		if !studioSpeechFits(script.Shots[i], script.Shots[i].End-script.Shots[i].Start, false) {
+			t.Fatalf("shot %d unexpectedly overflowed: %q", i+1, script.Shots[i].Voiceover)
+		}
+	}
+	maxCh, _ := studioShotSpeechBudget(script.Shots[3], 3, true)
+	if maxCh > 6 {
+		t.Fatalf("closing 3s shot maxChinese = %d, want <= 6 so shortened output satisfies studioSpeechFits", maxCh)
+	}
+	called := false
+	fit := func(s *ViralScript) error { return fitStudioTimeline(s, 15, []int{15}) }
+	err := repairStudioSpeech(&script, fit, func(raw string, out *studioShortLines) error {
+		called = true
+		if strings.Contains(raw, "林浩") {
+			t.Fatalf("non-overflowing named shot sent to repair: %s", raw)
+		}
+		// Simulate model hallucinating leading "@" on speaker name when input has no "@" tags.
+		out.Lines = map[string]string{"4": "@苏晴：“下次用这个。”"}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("repairStudioSpeech failed: %v", err)
+	}
+	if !called {
+		t.Fatal("expected closing shot overflow to invoke repairStudioSpeech")
+	}
+	if script.Shots[3].Voiceover != "苏晴：“下次用这个。”" {
+		t.Fatalf("sanitized voiceover = %q, want %q", script.Shots[3].Voiceover, "苏晴：“下次用这个。”")
+	}
+	// Arbitrary "@" mention must still be rejected.
+	if got := sanitizeStudioShortLine("苏晴：“下次用这个。”", "苏晴：“看 @图片1”"); !strings.Contains(got, "@") {
+		t.Fatalf("unexpectedly stripped interior @: %q", got)
+	}
+	// Output token allowance for short scripts must stay bounded well below 19k.
+	if got := viralScriptOutputTokens(15); got != 7168 {
+		t.Fatalf("viralScriptOutputTokens(15) = %d, want 7168", got)
+	}
+	if got := viralScriptOutputTokens(60); got > 16384 {
+		t.Fatalf("viralScriptOutputTokens(60) = %d, want <= 16384", got)
+	}
+}

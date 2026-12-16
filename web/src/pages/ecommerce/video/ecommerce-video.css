@@ -960,6 +960,11 @@
 .ecv-result-cost {
     color: var(--user-ink-muted);
 }
+.ecv-preview-note {
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.5;
+}
 .ecv-result-head time {
     margin-left: auto;
     color: var(--user-ink-soft);

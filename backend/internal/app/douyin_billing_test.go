@@ -64,6 +64,54 @@ func TestViralAnalysisChargeLimit(t *testing.T) {
 	}
 }
 
+func TestViralAnalysisRecoverySettlesDeliveredAndRefundsInterruptedOnce(t *testing.T) {
+	s, db, _ := executionFixture(t)
+	if err := db.Model(&model.CreditAccount{}).Where("user_id = ?", "user").Update("available_microcredits", 5*CreditScale).Error; err != nil {
+		t.Fatal(err)
+	}
+	reserve := func(scene, key string) *model.BillingOrder {
+		t.Helper()
+		order, err := s.reserveAnalysisOrder("user", scene, key, "分析", CreditScale, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return order
+	}
+	marked := reserve(BillingSceneViralPlan, viralFeeIdempotencyBase+"removed:"+newID())
+	if err := s.repo.MarkBillingOrderDelivered(marked.ID); err != nil {
+		t.Fatal(err)
+	}
+	saved := reserve(sceneRemixAgent, viralFeeIdempotencyBase+"saved:"+newID())
+	if err := db.Create(&model.VideoReplicationProject{
+		ID: "saved", UserID: "user", Status: model.VideoReplicationStatusAnalyzed,
+		AnalysisJSON: `{"product":"茶杯"}`, UpdatedAt: saved.CreatedAt.Add(time.Second),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	interrupted := reserve(sceneHotAnalysis, "hot-analysis:"+newID())
+	s.recoverViralFees(time.Now())
+	check := func(available, reserved int64) {
+		t.Helper()
+		account, err := s.repo.CreditAccount("user")
+		if err != nil || account.AvailableMicrocredits != available || account.ReservedMicrocredits != reserved {
+			t.Fatalf("want available=%d reserved=%d, got %+v, err=%v", available, reserved, account, err)
+		}
+	}
+	check(2*CreditScale, 3*CreditScale)
+	for range 2 {
+		s.recoverViralFees(time.Now().Add(viralFeeRecoveryAfter + time.Minute))
+		check(3*CreditScale, 0)
+		for id, want := range map[string]model.BillingStatus{
+			marked.ID: model.BillingStatusSettled, saved.ID: model.BillingStatusSettled, interrupted.ID: model.BillingStatusRefunded,
+		} {
+			order, err := s.repo.BillingOrder(id)
+			if err != nil || order.Status != want {
+				t.Fatalf("order %s: want %s, got %+v, err=%v", id, want, order, err)
+			}
+		}
+	}
+}
+
 func TestDouyinPaidAnalysisAndAgent(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	price, err := s.DouyinAnalysisCredits()

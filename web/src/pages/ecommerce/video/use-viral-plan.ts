@@ -15,7 +15,7 @@ import {
     listVideoReplicationProjects,
     type VideoReplicationProject,
 } from "@/services/api/video-replication";
-import { deleteViralScriptBatch, saveViralScript, type ViralGenerateInput, type ViralInsight, type ViralPlanOptions, type ViralScript, type ViralStudioAssetSelection } from "@/services/api/viral-plan";
+import { deleteViralScriptBatch, saveViralScript, saveViralStory, type ViralStudioStory, type ViralStoryText, type ViralGenerateInput, type ViralInsight, type ViralPlanOptions, type ViralScript, type ViralStudioAssetSelection } from "@/services/api/viral-plan";
 import { submitViralVideo } from "./viral-submission";
 import { durationValues } from "./replication-strategy";
 import { DEFAULT_VIRAL_OPTIONS, EMPTY_INSIGHT, normalizeViralAnalysis, normalizeViralInsight, normalizeViralOptions, normalizeViralProductEntryPace, planViralSegments, viralPreviewSegments, viralMaterialLimit, viralOptionsKey, viralCreativeKey, viralStudioChoicesKey } from "./viral-plan-model";
@@ -693,8 +693,19 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
             message.error(e instanceof Error ? e.message : "移除失败");
         }
     };
+    const saveStory = async (original: ViralStudioStory, text: ViralStoryText) => {
+        if (!project || !storyReady || original.id !== story?.id || planningImagesChanged) throw new Error("剧情或素材已变化，请重新打开草稿");
+        const saved = await saveViralStory(project.id, original, text);
+        if (activeProject.current !== project.id || userRef.current !== user) return false;
+        remember(saved);
+        message.success("剧情已保存");
+        return true;
+    };
     const saveScript = async (script: ViralScript) => {
-        if (!project || planningImagesChanged) return false;
+        if (!project || planningImagesChanged) {
+            message.warning("素材已变化，请重新打开草稿");
+            return false;
+        }
         try {
             const saved = await saveViralScript(project.id, script);
             if (activeProject.current === project.id) remember(saved);
@@ -852,6 +863,7 @@ export function useViralPlan(state: EcommerceVideoState, lockModel = false) {
         run,
         persist,
         removeMaterial,
+        saveStory,
         saveScript,
         generate,
         removeBatch,

@@ -128,7 +128,7 @@ func trimVideoReplicationFile(ctx context.Context, ffmpegBin, input string, star
 func drawVideoReplicationRegions(ctx context.Context, ffmpegBin, input string, atMs int64, regions []VideoReplicationRegion, output string) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	filters := []string{"scale='if(gt(iw,ih),min(1024,iw),-2)':'if(gt(iw,ih),-2,min(1024,ih))'"}
+	filters := []string{replicationFrameScale(1024)}
 	for _, region := range regions {
 		filters = append(filters, fmt.Sprintf("drawbox=x=iw*%.4f:y=ih*%.4f:w=iw*%.4f:h=ih*%.4f:color=red@0.95:t=4", region.X, region.Y, region.W, region.H))
 	}
@@ -270,6 +270,9 @@ func (s *Service) videoReplicationEffectiveDurationAllowed(userID, projectID str
 		if setting, err := s.videoReplicationSetting(); err == nil {
 			limit = videoReplicationMaxReferenceSeconds(setting)
 		}
+		if fixedReplicationDuration(params) {
+			duration = duration / 1000 * 1000
+		}
 		if duration > int64(limit)*1000+videoReplicationDurationSlackMs {
 			return BadAuthRequest(fmt.Sprintf("参考视频片段 %.1f 秒，超过 %d 秒上限；请点「裁剪视频」截取其中一段", float64(duration)/1000, limit))
 		}
@@ -280,7 +283,20 @@ func (s *Service) videoReplicationEffectiveDurationAllowed(userID, projectID str
 
 // videoReplicationAnalysisDigest 是视频理解结果的复用键：素材之外还要看裁剪区间与框选。
 func videoReplicationAnalysisDigest(assets []model.VideoReplicationAsset, params VideoReplicationParameters) string {
+	params = replicationAnalyzedInterval(params, assets)
 	media := videoReplicationMediaDigest(assets) + "~speech-v1~native-video-v2"
+	for _, asset := range assets {
+		if asset.Category == model.VideoReplicationAssetProductImage {
+			media += "~physical-v2"
+			break
+		}
+	}
+	for _, asset := range assets {
+		if asset.Category == model.VideoReplicationAssetProductImage || asset.Category == model.VideoReplicationAssetApparelImage {
+			media += "~material-function-v2"
+			break
+		}
+	}
 	key := videoReplicationClipKey(params)
 	if params.ProductName != "" {
 		return media + "~" + key + "~name:" + params.ProductName

@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 // 爆款策划的识别与脚本费用：后台「爆款复刻」设置里按次配置（识别每次、脚本每条），0 表示免费。
-// 提交分析前先冻结积分（预扣），分析成功结算、失败退回；进程中途退出留下的预扣由定时恢复退回。
+// 提交前冻结积分。中途退出留下的预扣由定时任务核对，已交付的补结算，未交付的退回。
 
 const (
 	BillingSceneViralPlan   = "viral_plan"
@@ -112,6 +115,33 @@ func (s *Service) reserveAnalysisOrder(userID, scene, key, label string, amount,
 	return order, nil
 }
 
+// settleDeliveredViralFee 在分析结果已经落盘交付后，先写交付标记再带重试结算，避免瞬时错误触发误退款。
+func (s *Service) settleDeliveredViralFee(order *model.BillingOrder) {
+	if order == nil {
+		return
+	}
+	if err := s.repo.MarkBillingOrderDelivered(order.ID); err != nil {
+		slog.Warn("viral plan fee delivery mark failed", "orderId", order.ID, "error", err)
+	}
+	if err := s.settleBillingOrderWithRetry(order.ID); err != nil {
+		slog.Warn("viral plan fee settlement failed after delivery", "orderId", order.ID, "error", err)
+	}
+}
+
+func (s *Service) settleBillingOrderWithRetry(orderID string) error {
+	var err error
+	for attempt, wait := range []time.Duration{0, 150 * time.Millisecond, 400 * time.Millisecond} {
+		if attempt > 0 {
+			time.Sleep(wait)
+		}
+		err = s.repo.SettleBillingOrder(orderID, "")
+		if err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // finishViralFee 在分析结束时结算或退回冻结的费用。
 func (s *Service) finishViralFee(order *model.BillingOrder, failure error) {
 	if order == nil {
@@ -121,19 +151,35 @@ func (s *Service) finishViralFee(order *model.BillingOrder, failure error) {
 	if failure != nil {
 		err = s.repo.RefundBillingOrder(order.ID, "分析未完成，积分已退回")
 	} else {
-		err = s.repo.SettleBillingOrder(order.ID, "")
+		if markErr := s.repo.MarkBillingOrderDelivered(order.ID); markErr != nil {
+			slog.Warn("viral plan fee delivery mark failed", "orderId", order.ID, "error", markErr)
+		}
+		err = s.settleBillingOrderWithRetry(order.ID)
 	}
 	if err != nil {
 		slog.Warn("viral plan fee settlement failed", "orderId", order.ID, "failed", failure != nil, "error", err)
 	}
 }
 
-// recoverViralFees 退回进程中途退出留下的预扣（正常结束的分析都会立即结算或退回）。
+// recoverViralFees 恢复进程中途退出或瞬时结算失败留下的预扣：已确认交付的幂等补结算，明确失败/未交付的退回，状态未知时暂留待核对。
 func (s *Service) recoverViralFees(now time.Time) {
 	for _, scene := range []string{BillingSceneViralPlan, sceneRemixAgent, sceneHotAnalysis} {
 		s.recoverAnalysisScene(scene, now)
 	}
 }
+
+func viralFeeOrderProjectID(order model.BillingOrder) string {
+	if !strings.HasPrefix(order.IdempotencyKey, viralFeeIdempotencyBase) {
+		return ""
+	}
+	rest := strings.TrimPrefix(order.IdempotencyKey, viralFeeIdempotencyBase)
+	projectID, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(projectID)
+}
+
 func (s *Service) recoverAnalysisScene(scene string, now time.Time) {
 	orders, err := s.repo.StaleVideoReplicationCostOrders(scene, now.Add(-viralFeeRecoveryAfter), 200)
 	if err != nil {
@@ -141,6 +187,31 @@ func (s *Service) recoverAnalysisScene(scene string, now time.Time) {
 		return
 	}
 	for _, order := range orders {
+		if order.UsageSource == "delivered" {
+			if err := s.repo.SettleBillingOrder(order.ID, ""); err != nil {
+				slog.Warn("viral plan fee recovery settle failed", "orderId", order.ID, "error", err)
+			}
+			continue
+		}
+		if projectID := viralFeeOrderProjectID(order); projectID != "" {
+			project, lookupErr := s.repo.VideoReplicationProjectByID(projectID)
+			if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				// 无法确认交付状态时保留记录等待下一轮核对，避免误退款。
+				slog.Warn("viral plan fee recovery project check failed", "orderId", order.ID, "projectId", projectID, "error", lookupErr)
+				continue
+			}
+			if lookupErr == nil && project != nil &&
+				project.Status != model.VideoReplicationStatusDraft &&
+				project.Status != model.VideoReplicationStatusAnalyzing &&
+				project.Status != model.VideoReplicationStatusFailed &&
+				strings.TrimSpace(project.AnalysisJSON) != "" &&
+				!project.UpdatedAt.Before(order.CreatedAt) {
+				if err := s.repo.SettleBillingOrder(order.ID, ""); err != nil {
+					slog.Warn("viral plan fee recovery settle delivered project failed", "orderId", order.ID, "projectId", projectID, "error", err)
+				}
+				continue
+			}
+		}
 		if err := s.repo.RefundBillingOrder(order.ID, "分析中断，冻结积分已退回"); err != nil {
 			slog.Warn("viral plan fee recovery failed", "orderId", order.ID, "error", err)
 		}

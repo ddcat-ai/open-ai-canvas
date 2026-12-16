@@ -98,12 +98,12 @@ type VideoReplicationAsset struct {
 // VideoReplicationShotRun 是某个分镜的一次生成（一个版本）。重新生成新建一行，旧版本保留。
 type VideoReplicationShotRun struct {
 	ID        string `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID string `json:"projectId" gorm:"size:36;index;uniqueIndex:idx_video_replication_run_key,priority:1"`
+	ProjectID string `json:"projectId" gorm:"size:36;index;uniqueIndex:idx_video_replication_run_key,priority:1;uniqueIndex:idx_video_replication_run_version,priority:1"`
 	UserID    string `json:"-" gorm:"size:36;index"`
-	ShotID    string `json:"shotId" gorm:"size:64;index"`
+	ShotID    string `json:"shotId" gorm:"size:64;index;uniqueIndex:idx_video_replication_run_version,priority:2"`
 	// Kind：video 为画面生成任务，voice 为该镜头口播的 TTS 配音任务。
-	Kind    string `json:"kind" gorm:"size:16;default:video"`
-	Version int    `json:"version"`
+	Kind    string `json:"kind" gorm:"size:16;default:video;uniqueIndex:idx_video_replication_run_version,priority:3"`
+	Version int    `json:"version" gorm:"uniqueIndex:idx_video_replication_run_version,priority:4"`
 	// IdempotencyKey 是「提交批次键:分镜 ID」；同一键重复提交返回已有版本，不重复建任务和扣费。
 	IdempotencyKey   string    `json:"-" gorm:"size:160;uniqueIndex:idx_video_replication_run_key,priority:2"`
 	TaskID           string    `json:"taskId" gorm:"size:36;index"`

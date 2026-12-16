@@ -950,6 +950,7 @@ var yingceSchemaMigrations = []migration{
 	{version: 8, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
 	{version: 9, name: "commerce_workflows_and_video_execution", checksum: "sha256:yingce-commerce-workflows-and-video-execution-v1", apply: migrateCommerceWorkflowsAndVideoExecution},
 	{version: 10, name: "douyin_hot_videos", checksum: "sha256:yingce-douyin-hot-videos-v1", apply: migrateDouyin},
+	{version: 11, name: "video_replication_run_uniqueness", checksum: "sha256:yingce-video-replication-run-uniqueness-v1", apply: migrateVideoReplicationRunUniqueness},
 }
 
 func migrateGroupFreeImagePromotion(tx *gorm.DB) error {

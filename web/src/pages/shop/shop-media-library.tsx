@@ -309,6 +309,7 @@ function AudioRow({
  */
 export function ShopMediaLibrary({
     kind,
+    guided = false,
     label = kind === "video" ? "参考视频" : "参考音频",
     open,
     max = 1,
@@ -325,6 +326,7 @@ export function ShopMediaLibrary({
 }: {
     kind: MediaKind;
     label?: string;
+    guided?: boolean;
     open: boolean;
     max?: number;
     /** 已填入的素材，弹窗里标出并可试听。 */
@@ -342,6 +344,8 @@ export function ShopMediaLibrary({
     const { message } = App.useApp();
     const reduced = useReducedMotion();
     const scope = useShopScope();
+    const purpose = kind === "video" ? "选择需要参考的视频" : "选择配音音色";
+    const useLabel = guided ? (kind === "video" ? "使用此视频" : "使用此音色") : `填入${label}`;
     const favorites = useShopFavorites(scope);
     const [source, setSource] = useState<Source>("mine");
     const [favOnly, setFavOnly] = useState(false);
@@ -496,14 +500,14 @@ export function ShopMediaLibrary({
                         role="dialog"
                         aria-modal="true"
                         tabIndex={-1}
-                        aria-label={`素材库 · ${label}`}
+                        aria-label={guided ? purpose : `素材库 · ${label}`}
                         initial={reduced ? false : { opacity: 0, y: 20, scale: 0.97, filter: "blur(6px)" }}
                         animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
                         exit={{ opacity: 0, y: 12, scale: 0.98 }}
                         transition={{ type: "spring", stiffness: 340, damping: 32 }}
                     >
                         <aside className="sml-side">
-                            <h3>素材库</h3>
+                            <h3>{guided ? purpose : "素材库"}</h3>
                             <small>来源</small>
                             {sources.map(([id, text, icon]) => (
                                 <button key={id} type="button" className="sml-source" data-active={source === id || undefined} onClick={() => setSource(id)}>
@@ -528,7 +532,7 @@ export function ShopMediaLibrary({
                                             返回
                                         </button>
                                         <button type="button" className="sml-btn-ink" onClick={() => void confirm([preview])}>
-                                            填入{label}
+                                            {useLabel}
                                         </button>
                                     </div>
                                 </motion.div>
@@ -539,7 +543,13 @@ export function ShopMediaLibrary({
                                 <div>
                                     <h4>{sources.find(([id]) => id === source)?.[1]}</h4>
                                     <span className="sml-target">
-                                        将填入 <em>→ {label}</em>
+                                        {guided ? (
+                                            <em>{kind === "video" ? "从视频中参考运镜、动作与节奏" : "只参考音色，台词以视频内容为准"}</em>
+                                        ) : (
+                                            <>
+                                                将填入 <em>→ {label}</em>
+                                            </>
+                                        )}
                                     </span>
                                 </div>
                                 <label className="sml-search">
@@ -588,8 +598,10 @@ export function ShopMediaLibrary({
                                 <div className="sml-upload-col">
                                     <button type="button" className="sml-upload" data-kind={kind} disabled={uploading || max <= 0} onClick={() => fileInput.current?.click()}>
                                         <span className="sml-upload-icon">{uploading ? <LoaderCircle className="sp-spin size-4" /> : <Upload className="size-4" />}</span>
-                                        <strong>本地上传</strong>
-                                        <small>{kind === "video" ? "或把文件拖进来 · MP4 / MOV" : `上传 1 段参考音频，台词按这个声音配音；不上传就自动生成配音`}</small>
+                                        <strong>{guided ? (kind === "video" ? "上传本地视频" : "上传单人录音") : "本地上传"}</strong>
+                                        <small>
+                                            {guided ? (kind === "video" ? "MP4 或 MOV · 至少 4 秒" : "选用人声清晰、无配乐的录音") : kind === "video" ? "或把文件拖进来 · MP4 / MOV" : `上传 1 段参考音频，台词按这个声音配音；不上传就自动生成配音`}
+                                        </small>
                                     </button>
                                     <input
                                         ref={fileInput}
@@ -602,7 +614,7 @@ export function ShopMediaLibrary({
                                     {kind === "video" && onParseLink ? (
                                         <button type="button" className="sml-record-btn" onClick={onParseLink}>
                                             <Link2 className="size-3.5" />
-                                            短视频解析
+                                            {guided ? "粘贴视频链接" : "短视频解析"}
                                         </button>
                                     ) : kind === "video" && link ? (
                                         <div className="sml-link-wrap">
@@ -726,7 +738,7 @@ export function ShopMediaLibrary({
                                     取消
                                 </button>
                                 <button type="button" className="sml-btn-ink" disabled={!picked.length || uploading} onClick={() => void confirm()}>
-                                    填入{label}
+                                    {useLabel}
                                 </button>
                             </footer>
                         </section>

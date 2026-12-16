@@ -167,19 +167,22 @@ try {
     });
     assert.equal(state.effectiveAudio, "replace");
     assert.equal(state.uploadedVoices, 1);
-    assert.equal(state.estimatedVideoTasks, 1, "实际hook独立预算保留12秒一段");
+    assert.equal(state.estimatedVideoTasks, 1, "独立预算保留 12 秒一段");
+    assert.equal(state.compactReference, false, "音频独立计时无需压缩原片");
     assert.equal(state.buildParameters().referenceDurationBudgetMode, "independent");
     budgetProfile = { ...budgetProfile, video: { ...budgetProfile.video!, references: { ...budgetProfile.video!.references, durationBudgetMode: "combined" } } };
     budgetConfig = { ...budgetConfig };
     await act(async () => state.setNotes("合计预算"));
-    assert.equal(state.estimatedVideoTasks, 2, "实际hook合计预算仍切两段");
+    assert.equal(state.estimatedVideoTasks, 1, "整片复刻不能因音色增加付费任务");
+    assert.equal(state.compactReference, true, "合计预算要为音色预留时长并压缩参考片段");
     assert.equal(state.buildParameters().referenceDurationBudgetMode, "combined");
     const legacyProfile = { ...budgetProfile, video: { ...budgetProfile.video!, references: { ...budgetProfile.video!.references } } };
     delete legacyProfile.video!.references.durationBudgetMode;
     budgetProfile = capability.modelCapabilityConfigFor({ channels: [{ id: "wan", models: ["wan3.0-video"], modelCosts: [{ model: "wan3.0-video", capabilityConfig: legacyProfile }] }] }, "wan::wan3.0-video");
     budgetConfig = { ...budgetConfig };
     await act(async () => state.setNotes("旧Wan缺字段预算"));
-    assert.equal(state.estimatedVideoTasks, 2, "实际hook既有Wan缺字段保持合计预算两段");
+    assert.equal(state.estimatedVideoTasks, 1, "旧 Wan 配置也遵守整片复刻任务上限");
+    assert.equal(state.compactReference, true);
     assert.equal(state.buildParameters().referenceDurationBudgetMode, "combined");
 
     const { renderToStaticMarkup } = await import("react-dom/server");

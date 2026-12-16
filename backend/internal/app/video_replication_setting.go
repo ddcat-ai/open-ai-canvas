@@ -138,12 +138,20 @@ func (s *Service) resolveVideoReplicationProvider(userID string, ref EcommerceAg
 		channelID, modelKey = routed.ChannelModel.ChannelID, routed.ChannelModel.ModelKey
 	}
 	if channelID == "" || modelKey == "" {
-		return providerConfig{}, errors.New("模型未配置")
+		return providerConfig{}, BadAuthRequest("模型未配置")
 	}
 	if err := access.requireChannel(channelID); err != nil {
 		return providerConfig{}, err
 	}
-	return s.resolveProviderConfig(providerConfig{ChannelID: channelID, ChannelModelKey: modelKey, Model: modelKey}, nil)
+	cfg, err := s.resolveProviderConfig(providerConfig{ChannelID: channelID, ChannelModelKey: modelKey, Model: modelKey}, nil)
+	if err != nil {
+		var appErr *AppError
+		if errors.As(err, &appErr) {
+			return providerConfig{}, err
+		}
+		return providerConfig{}, BadAuthRequest("所选模型当前不可用（" + err.Error() + "），请切换其他可用模型")
+	}
+	return cfg, nil
 }
 
 type VideoReplicationAdminCheck struct {

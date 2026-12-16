@@ -36,7 +36,7 @@ let savedProject: any = { ...originalProject };
 const getProject = mock(async () => savedProject);
 const writes = { createVideoReplicationProject: mock(), updateVideoReplicationProject: mock(), analyzeVideoReplication: mock(), addVideoReplicationAsset: mock(), deleteVideoReplicationAsset: mock(), deleteVideoReplicationProject: mock() };
 mock.module("../../src/services/api/video-replication", () => ({ ...writes, getVideoReplicationProject: getProject, listVideoReplicationProjects: mock(async () => [savedProject]) }));
-mock.module("../../src/services/api/viral-plan", () => ({ deleteViralScriptBatch: mock(), generateViralVideo: mock(), saveViralScript: mock() }));
+mock.module("../../src/services/api/viral-plan", () => ({ deleteViralScriptBatch: mock(), generateViralVideo: mock(), saveViralStory: mock(), saveViralScript: mock() }));
 const { useViralPlan } = await import("../../src/pages/ecommerce/video/use-viral-plan");
 const { ScriptProgress } = await import("../../src/pages/shop/script/script-progress");
 const state: any = {

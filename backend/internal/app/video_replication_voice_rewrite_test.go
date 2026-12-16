@@ -155,3 +155,43 @@ func TestVideoReplicationKnownSpeechWithoutTranscriptStopsBeforePlanning(t *test
 		}
 	}
 }
+
+func TestVideoReplicationNoOverlaySubtitlesAreNotBurned(t *testing.T) {
+	noSubs := []string{
+		"",
+		"无",
+		"没有字幕",
+		"无字幕；仅包装盒印刷文字",
+		"无叠加字幕；仅包装上的印刷标识LUMIMY／LADYBUG／CHANGEO等",
+		"无叠加字幕；仅包装盒面印刷图文（非后期字幕）",
+		"无后期字幕；仅产品包装盒上印刷文字（属实物包装非视频字幕）",
+		"无烧录字幕",
+		"全片无字幕",
+		"画面未见字幕",
+	}
+	for _, s := range noSubs {
+		analysis := &VideoReplicationAnalysis{Summary: VideoReplicationSummary{Subtitles: s}}
+		if videoReplicationHasSubtitles(analysis) {
+			t.Fatalf("expected no subtitles for %q", s)
+		}
+	}
+	hasSubs := []string{
+		"居中白色无边框简短字幕，紧跟旁白台词",
+		"无边框白色字幕",
+		"底部白色大号居中字幕，部分重点词加粗强调",
+		"无口播字幕，但片尾有宣传标语",
+		"无字幕，但片尾有花字标语",
+	}
+	for _, s := range hasSubs {
+		analysis := &VideoReplicationAnalysis{Summary: VideoReplicationSummary{Subtitles: s}}
+		if !videoReplicationHasSubtitles(analysis) {
+			t.Fatalf("expected subtitles for %q", s)
+		}
+	}
+	// Verify shot-level no-overlay-subtitle marker is not assigned as source subtitle text.
+	segments := []videoReplicationAutoSegment{{StartMs: 0, EndMs: 5000, Seconds: 5}}
+	videoReplicationAssignSubtitleLines(segments, []VideoReplicationSourceShot{{StartMs: 0, EndMs: 5000, Subtitle: "无叠加字幕；仅包装印刷"}})
+	if segments[0].Subtitle != "" {
+		t.Fatalf("non-subtitle note assigned as subtitle: %q", segments[0].Subtitle)
+	}
+}

@@ -1,5 +1,5 @@
 import type { VideoCapabilityConfig } from "@/lib/model-capabilities";
-import type { ViralDirectorPlan, ViralInsight, ViralOverlayPosition, ViralPlanAnalysis, ViralPlanOptions, ViralProductEntryPace, ViralScript, ViralScriptInputs, ViralScriptShot, ViralTextDesign, ViralTextFont, ViralVoiceBinding } from "@/services/api/viral-plan";
+import type { ViralDirectorPlan, ViralInsight, ViralOverlayPosition, ViralPlanAnalysis, ViralPlanOptions, ViralProductEntryPace, ViralScript, ViralScriptInputs, ViralScriptShot, ViralStoryText, ViralTextDesign, ViralTextFont, ViralVoiceBinding } from "@/services/api/viral-plan";
 
 export const VIRAL_SCENES = ["电商带货", "同城到店", "上门服务", "教育培训"] as const;
 export const VIRAL_LANGUAGES = ["中文", "英文", "日文", "德文", "法文"] as const;
@@ -384,13 +384,34 @@ const shotFields = {
 const optionalShotFields = new Set<string>(["performance", "transition", "overlay", "overlayPosition"]);
 type ShotTextField = keyof typeof shotFields;
 
-export function viralScriptEditText(script: ViralScript) {
+// 同一个开场只展示一次，编辑首段时同步黄金三秒。单独策划的开场则原样保留。
+function firstBeat(plot: string) {
+    return plot.split(/\n(?=\s*\d+(?:\.\d+)?\s*[-–—])/u, 1)[0].replace(/^0\s*[-–—]\s*\d+(?:\.\d+)?\s*秒\s*/u, "").trim();
+}
+
+export function storyNote(story: ViralStoryText) {
+    const opening = firstBeat(story.plot) === story.opening ? "" : "黄金三秒：" + story.opening + "\n\n";
+    return (story.title || "剧情草稿") + "\n\n" + opening + story.plot;
+}
+
+export function parseStoryNote(value: string): ViralStoryText {
+    const [first, ...lines] = value.replaceAll("\r\n", "\n").split("\n");
+    const title = first.trim();
+    const body = lines.join("\n").trim();
+    const separate = /^黄金三秒[：:]([\s\S]*?)\n\s*\n/u.exec(body);
+    const plot = body.slice(separate?.[0].length ?? 0).trim();
+    const opening = separate ? separate[1].trim() : /^0\s*[-–—]/.test(plot) ? firstBeat(plot) : plot.split("\n")[0];
+    if (!title || !opening || !plot) throw new Error("请在首行填写标题，下一行起写剧情");
+    return { title, opening, plot };
+}
+
+export function viralScriptEditText(script: ViralScript, notepad = false) {
     const shots = script.shots.map((shot) =>
         [
-            `### ${shot.start}–${shot.end} 秒`,
+            `${notepad ? "" : "### "}${shot.start}–${shot.end} 秒`,
             ...Object.entries(shotFields)
-                .filter(([field]) => !optionalShotFields.has(field) || shot[field as ShotTextField] !== undefined)
-                .map(([field, label]) => `- ${label}：${field === "overlayPosition" ? VIRAL_OVERLAY_POSITIONS[shot.overlayPosition as ViralOverlayPosition] || "" : shot[field as ShotTextField] || ""}`),
+                .filter(([field]) => notepad ? field === "visual" || shot[field as ShotTextField] : !optionalShotFields.has(field) || shot[field as ShotTextField] !== undefined)
+                .map(([field, label]) => `${notepad ? "" : "- "}${label}：${field === "overlayPosition" ? VIRAL_OVERLAY_POSITIONS[shot.overlayPosition as ViralOverlayPosition] || "" : shot[field as ShotTextField] || ""}`),
         ].join("\n"),
     );
     const director = script.director
@@ -410,8 +431,7 @@ export function viralScriptEditText(script: ViralScript) {
               }),
           )
         : "";
-    return [
-        section("脚本标题", [script.title]),
+    const details = [
         section("一句话亮点", [script.hook]),
         director,
         design,
@@ -424,13 +444,33 @@ export function viralScriptEditText(script: ViralScript) {
               ]
             : []),
         ...Object.entries(scriptSections).map(([field, title]) => section(title, script[field as keyof typeof scriptSections])),
-        ["## 逐秒镜头拆解列表", ...shots].join("\n\n"),
-    ]
-        .filter(Boolean)
-        .join("\n\n");
+    ].filter(Boolean);
+    if (notepad) {
+        const notes = details.map((part) => part.replace(/^## (.+)/, "【$1】"));
+        return [script.title, ...shots, ...notes].join("\n\n");
+    }
+    return [section("脚本标题", [script.title]), ...details, ["## 逐秒镜头拆解列表", ...shots].join("\n\n")].filter(Boolean).join("\n\n");
 }
 
-export function parseViralScriptEdit(value: string, id: string, seconds: number): ViralScript {
+export function parseViralScriptEdit(value: string, id: string, seconds: number, notepad = false): ViralScript {
+    if (notepad) {
+        const [title, ...lines] = value.split(/\r?\n/);
+        if (!title.trim()) throw new Error("请在首行填写脚本标题");
+        const headings = new Set(["一句话亮点", "导演设计", "字体与排版", "叙事结构", ...Object.values(scriptSections)]);
+        const parts = lines.join("\n").split(/^【([^】\n]+)】\s*$/gm);
+        const labels = new Set<string>(Object.values(shotFields));
+        const shots = parts[0].split("\n").map((line) => {
+            if (/^\s*\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:秒|s)?\s*$/.test(line)) return "### " + line.trim();
+            if (/[:：]/.test(line) && labels.has(line.split(/[:：]/, 1)[0].trim())) return "- " + line.trimStart();
+            return line;
+        });
+        const sections = [section("脚本标题", [title]), "## 逐秒镜头拆解列表", ...shots];
+        for (let i = 1; i < parts.length; i += 2) {
+            if (!headings.delete(parts[i])) throw new Error("请检查段落标题「" + parts[i] + "」");
+            sections.push("## " + parts[i], parts[i + 1]);
+        }
+        value = sections.join("\n");
+    }
     const sections = new Map(
         value
             .split(/^## +/m)
@@ -456,7 +496,7 @@ export function parseViralScriptEdit(value: string, id: string, seconds: number)
         if (!match || Number(match[1]) !== cursor || Number(match[2]) <= cursor) {
             throw new Error("镜头时间须从 0 秒开始，以 0.5 秒为刻度首尾相接");
         }
-        const shot = { start: cursor, end: Number(match[2]), visual: "", camera: "", voiceover: "", sound: "" };
+        const shot = { start: cursor, end: Number(match[2]), visual: "", camera: "", voiceover: "", sound: "", ...(notepad ? { evidence: "", framing: "", delivery: "" } : {}) };
         const fields = lines
             .join("\n")
             .split(/^- +/m)
@@ -468,6 +508,7 @@ export function parseViralScriptEdit(value: string, id: string, seconds: number)
             if (!field || separator < 0) throw new Error("请保留镜头字段名称");
             return [field, line.slice(separator + 1).trim()] as const;
         });
+        if (new Set(entries.map(([field]) => field)).size !== entries.length) throw new Error(`请检查第 ${shots.length + 1} 镜的重复字段`);
         const positionOf = (label: string) => Object.entries(VIRAL_OVERLAY_POSITIONS).find(([, name]) => name === label)?.[0];
         for (const [field, value] of entries) {
             if (field === "overlayPosition" && value && !positionOf(value)) throw new Error("花字位置请填写 顶部、居中、左上 或 右上");

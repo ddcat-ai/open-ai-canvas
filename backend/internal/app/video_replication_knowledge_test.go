@@ -78,6 +78,8 @@ func TestVideoScriptKnowledgeDefaultsCoverFormatsAndModels(t *testing.T) {
 			t.Fatalf("script knowledge %s has empty default", spec.id)
 		}
 		switch spec.scope {
+		case "studio", "github":
+			continue
 		case "format":
 			formatCount++
 		case "model":
@@ -99,8 +101,8 @@ func TestVideoScriptKnowledgeDefaultsCoverFormatsAndModels(t *testing.T) {
 	if categoryCount != len(videoScriptCategoryProfiles) {
 		t.Fatalf("want one editable script category card per profile: got %d want %d", categoryCount, len(videoScriptCategoryProfiles))
 	}
-	if dramaCount != len(viraldirector.DramaStyles) || dramaCount != 10 {
-		t.Fatalf("want ten editable drama styles, got %d", dramaCount)
+	if dramaCount != len(viraldirector.DramaStyles) {
+		t.Fatalf("want all editable drama styles, got %d", dramaCount)
 	}
 	for id := range viraldirector.Formats {
 		if _, ok := videoScriptKnowledgeSpecByID(videoScriptKnowledgeFormatPrefix + id); !ok {

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 import { getActiveUserScope } from "@/lib/user-scope";
-import { importCommerceImageTransfer, readCommerceImageTransfer, type CommerceImageTransfer } from "@/pages/ecommerce/image-transfer";
+import { importCommerceImageTransfer, mightContainCommerceImage, readCommerceImageTransfer, type CommerceImageTransfer } from "@/pages/ecommerce/image-transfer";
 
 type MediaKind = "image" | "video" | "audio";
 export type PasteTarget = {
@@ -68,27 +68,36 @@ export function useMaterialPaste(options: PasteOptions) {
         current.current = options;
     });
 
-    const handle = (event: ClipboardEvent, explicit: string | undefined) => {
-        const data = event.clipboardData;
+    const handle = (event: ClipboardEvent | DragEvent, explicit: string | undefined) => {
+        const dropping = "dataTransfer" in event;
+        const data = dropping ? event.dataTransfer : event.clipboardData;
         const config = current.current;
         if (!data || event.defaultPrevented || config.disabled) return;
-        const exact = explicit ? config.targets[explicit] : undefined;
+        const requested = explicit ? config.targets[explicit] : undefined;
         const nativeFiles = Array.from(data.files || []);
         // Windows browsers may expose the same clipboard bitmap in both files and items.
         const transfer = nativeFiles.length ? { files: nativeFiles } : readCommerceImageTransfer(data);
         const files = transfer.files.map(clipboardFile);
-        const imageSource = !files.length && imageAddress(transfer, Boolean(exact?.kind === "image"), data);
+        // Hover is a hint when pasting. A deliberate single-kind drop must match its slot.
+        const zone = root.current?.closest("[data-material-drop-zone]");
+        const kindsInBatch = new Set(files.map(fileKind).filter(Boolean));
+        const mixed = zone && kindsInBatch.size > 1;
+        const mismatchedPaste = zone && !dropping && files.length && requested && !kindsInBatch.has(requested.kind);
+        const exact = mixed || mismatchedPaste ? undefined : requested;
+        const editing = event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]');
+        const imageSource = !files.length && !(zone && editing && !dropping && data.getData("text/plain")) &&
+            imageAddress(transfer, dropping || exact?.kind === "image", data);
         if (!files.length && !imageSource) return;
         event.preventDefault();
         event.stopPropagation();
         if (pending.current) {
-            config.warn("正在添加上一次粘贴的素材，请稍候");
+            config.warn("正在添加素材，请稍候");
             return;
         }
 
-        const targetFor = (kind: MediaKind) => exact || config.targets[config.defaults[kind] || ""];
+        const targetFor = (kind: MediaKind) => (mixed && requested?.kind === kind ? requested : exact) || config.targets[config.defaults[kind] || ""];
         const scope = getActiveUserScope();
-        const isCurrent = () => root.current?.isConnected && scope === getActiveUserScope() && current.current.identity === config.identity;
+        const isCurrent = () => !current.current.disabled && root.current?.isConnected && scope === getActiveUserScope() && current.current.identity === config.identity;
         const available = (target?: PasteTarget) => {
             if (target?.blocked) config.warn(target.blocked);
             else if (target?.room === 0) config.warn(`${target.label}已满，请先移除素材`);
@@ -101,7 +110,7 @@ export function useMaterialPaste(options: PasteOptions) {
             if (imageSource) {
                 const target = targetFor("image");
                 if (!target || target.kind !== "image" || !target.addImageResources) {
-                    config.warn(exact ? `${exact.label}需要${exact.kind === "video" ? "视频" : "音频"}` : "当前没有可粘贴图片的素材框");
+                    config.warn(exact ? `${exact.label}需要${exact.kind === "video" ? "视频" : "音频"}` : "当前没有可添加图片的素材框");
                     return;
                 }
                 if (!available(target)) return;
@@ -123,12 +132,13 @@ export function useMaterialPaste(options: PasteOptions) {
                     continue;
                 }
                 if (!isCurrent() || !available(target)) continue;
+                if (kind === "video" && matching.length > 1) config.warn("参考视频只能添加一个，已选取第一个文件");
                 await target.addFiles(matching);
             }
-            if (!matched) config.warn(exact ? `请粘贴适用于${exact.label}的文件` : "请复制图片、视频或音频文件后粘贴");
+            if (matched < files.length) config.warn(exact ? `请选择适用于${exact.label}的文件` : "仅支持图片、视频和音频文件");
         })()
             .catch((error) => {
-                if (isCurrent()) config.warn(error instanceof Error ? error.message : "素材粘贴失败，请重试");
+                if (isCurrent()) config.warn(error instanceof Error ? error.message : "添加素材失败，请重试");
             })
             .finally(() => {
                 pending.current = false;
@@ -136,15 +146,51 @@ export function useMaterialPaste(options: PasteOptions) {
     };
 
     useLayoutEffect(() => {
+        const zone = root.current?.closest<HTMLElement>("[data-material-drop-zone]");
         const onPagePaste = (event: ClipboardEvent) => {
             const target = event.target;
             if (!(target instanceof Element) || root.current?.contains(target) || !root.current?.getClientRects().length || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
             if (target.closest('input, textarea, [contenteditable="true"]')) return;
             const slot = hovered.current?.isConnected ? hovered.current.dataset.materialPaste : undefined;
-            if (slot || (target === document.body && current.current.pageFallback)) handle(event, slot);
+            if (slot || ((zone || target === document.body) && current.current.pageFallback)) handle(event, slot);
         };
         document.addEventListener("paste", onPagePaste);
-        return () => document.removeEventListener("paste", onPagePaste);
+        let active: HTMLElement | null = null;
+        const highlight = (next: HTMLElement | null) => {
+            if (next === active) return;
+            active?.removeAttribute("data-drop-active");
+            active = next;
+            active?.setAttribute("data-drop-active", "");
+        };
+        const onDrag = (event: DragEvent) => {
+            const data = event.dataTransfer;
+            if (event.type === "drop") highlight(null);
+            if (!data || event.defaultPrevented || !mightContainCommerceImage(data) || !root.current?.getClientRects().length) return;
+            const slot = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-material-paste]") : null;
+            const blocked = current.current.disabled || document.querySelector('[role="dialog"][aria-modal="true"]');
+            if (event.type === "dragover") {
+                event.preventDefault();
+                data.dropEffect = blocked ? "none" : "copy";
+                highlight(blocked ? null : slot || root.current);
+            } else {
+                if (!blocked) handle(event, slot?.dataset.materialPaste);
+                // Never let the browser navigate away from a draft on a file drop.
+                if (data.types.includes("Files") || data.types.includes("text/uri-list")) event.preventDefault();
+            }
+        };
+        const leave = (event: DragEvent) => {
+            if (!(event.relatedTarget instanceof Node) || !zone?.contains(event.relatedTarget)) highlight(null);
+        };
+        zone?.addEventListener("dragover", onDrag);
+        zone?.addEventListener("dragleave", leave);
+        zone?.addEventListener("drop", onDrag);
+        return () => {
+            document.removeEventListener("paste", onPagePaste);
+            zone?.removeEventListener("dragover", onDrag);
+            zone?.removeEventListener("dragleave", leave);
+            zone?.removeEventListener("drop", onDrag);
+            highlight(null);
+        };
     }, []);
 
     return {

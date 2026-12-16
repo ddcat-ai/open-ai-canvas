@@ -32,10 +32,10 @@ func videoReplicationTopViewSourceDuration(modelName string) bool {
 const videoReplicationEditMaxClipBytes int64 = 18 << 20
 
 // videoReplicationEditClipVersion 随截取规格（画面尺寸、帧率）变化递增，避免重新提交时复用旧规格的片段文件。
-const videoReplicationEditClipVersion = 3
+const videoReplicationEditClipVersion = 4
 
 func videoReplicationEditMode(params VideoReplicationParameters) bool {
-	return params.MaxReferenceVideos > 0 && params.ReferenceMode == "reference" && !params.Dance
+	return params.MaxReferenceVideos > 0 && params.ReferenceMode == "reference" && (!params.Dance || fixedReplicationDuration(params))
 }
 
 func videoReplicationProductNameRule(name string) string {
@@ -100,11 +100,54 @@ func videoReplicationEditImageTokens(references []map[string]string, category st
 	return strings.Join(tokens, "、")
 }
 
+func productHintMatches(hint, description string) bool {
+	if strings.Contains(description, hint) {
+		return true
+	}
+	// Only strip a repeated leading nickname such as 跳跳松鼠. Never drop directions or quantities.
+	chars := []rune(hint)
+	return len(chars) >= 4 && chars[0] == chars[1] && strings.Contains(description, string(chars[2:]))
+}
+
+func replicationToySubject(board VideoReplicationStoryboard, records []string) bool {
+	description := board.NewSubject + " " + board.ProductStructure
+	for _, name := range []string{"玩偶", "毛绒", "公仔", "玩具", "布偶", "娃娃"} {
+		if strings.Contains(description, name) {
+			return true
+		}
+	}
+	// A pet carrying an animal-shaped product can be described without the category.
+	for _, kind := range []string{"食品", "零食", "包装袋", "饮料", "饼干", "品牌", "肉干"} {
+		if strings.Contains(description, kind) {
+			return false
+		}
+	}
+	return strings.Contains(strings.Join(records, " "), "叼咬") && strings.ContainsAny(description, "熊兔鼠猫狗犬鸭鸡鹅鸟象狐猴羊虎狮龙鱼蛙猪马")
+}
+
+func resolvedProductTarget(p VideoReplicationParameters, board VideoReplicationStoryboard) VideoReplicationParameters {
+	if len(p.Regions) > 0 || p.ReplaceMode == "precise-product" {
+		return p
+	}
+	// The legacy field may contain the uploaded SKU name. Never bind it as the source when vision identified the original.
+	old := strings.TrimSpace(board.SourceLook)
+	hint := strings.TrimSpace(p.SubjectHint)
+	if hint == "" || strings.Contains(old, hint) || strings.ContainsAny(hint, "左右前后第仅只排侧个件款边") {
+		return p
+	}
+	// Keep spatial qualifiers and user-defined subsets even when the vision caption paraphrases them.
+	if hint == strings.TrimSpace(p.ProductName) || hint == board.NewProductHint || productHintMatches(hint, board.NewSubject) && !productHintMatches(hint, old) {
+		p.SubjectHint = ""
+	}
+	return p
+}
+
 // videoReplicationEditPrompt 是原片编辑的提示词。素材按 Seedance 规定的「素材类型+序号」写法引用：
 // @视频1 是要编辑的原视频片段（每段只发这一个视频），@图片N 是第 N 张参考图。开头直接写「编辑视频：把 @视频1 中的…替换成…」，
 // 让模型按视频编辑处理：成片就是原片段本身，只把目标换掉。
 // shot.Adaptation / shot.Packaging 与 storyboard 里的商品 / 服装结构、穿法、搭配来自结构对齐，按段写入。
 func videoReplicationEditPrompt(videoType string, params VideoReplicationParameters, shot VideoReplicationShot, storyboard VideoReplicationStoryboard, brief string, references []map[string]string) string {
+	params = resolvedProductTarget(params, storyboard)
 	productStructure := storyboard.ProductStructure
 	var b strings.Builder
 	swaps := videoReplicationEditSwaps(videoType, params, references)
@@ -161,7 +204,7 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 	if rule := videoReplicationBannedRule(storyboard.Banned, "@视频1"); rule != "" {
 		b.WriteString(rule + "\n")
 	}
-	adaptation := strings.TrimSpace(shot.Adaptation)
+	adaptation := replicationTargetAction(shot.Adaptation)
 	if adaptation != "" {
 		who := ""
 		if tokens, _ := videoReplicationPersonTokens(videoType, references); tokens != "" {
@@ -178,7 +221,7 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 			b.WriteString("新商品结构：" + structure + "。\n")
 		}
 		b.WriteString(videoReplicationReferenceOnlyRule(videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductImage), storyboard) + "\n")
-		b.WriteString("这是换商品，不是给原商品改颜色或换标签：按新商品形状和比例重画，清除旧轮廓、Logo及配件。\n")
+		b.WriteString("按新品比例重画，不是给原商品改颜色。清除旧品外观、Logo和旧图案，严禁新旧同框。\n")
 		if shot.Packaging {
 			b.WriteString("本段出现包装，按前面的包装规则替换。\n")
 		} else if presence != "" {
@@ -207,7 +250,11 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 			keep = append(keep, "人物发型", "身材")
 		}
 		if !replaced[VideoReplicationTypeApparel] {
-			keep = append(keep, "人物身上的服装与配饰")
+			if swapProduct {
+				keep = append(keep, "人物身上与待替换商品无关的服装和配饰")
+			} else {
+				keep = append(keep, "人物身上的服装与配饰")
+			}
 		}
 	}
 	// 复刻只做替换：镜头、机位、景别、构图、运镜永远锁在原片上（要换风格、改镜头去爆款策划）。
@@ -218,7 +265,11 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 		keep = append(keep, "人物走位与节奏", "机位", "运镜", "景别", "构图")
 	}
 	if !replaced[VideoReplicationTypeBackground] && restyle == "" {
-		keep = append(keep, "光线")
+		if swapProduct {
+			keep = append(keep, "环境光和功能演示的受光位置")
+		} else {
+			keep = append(keep, "光线")
+		}
 	}
 	keep = append(keep, "剪辑切点", "节奏和时长")
 	exception := ""
@@ -230,7 +281,9 @@ func videoReplicationEditPrompt(videoType string, params VideoReplicationParamet
 	} else {
 		b.WriteString("保持不变：@视频1 是要编辑的原视频片段，成片以它为底，" + exception + strings.Join(keep, "、") + "都与 @视频1 一致，改动清单没提到的内容沿用原片（去掉原片字幕）。\n")
 	}
-	if replaced[VideoReplicationTypeBackground] {
+	if swapProduct {
+		b.WriteString("沿用原片朝向、运动、接触和功能演示，不要变成商品静物展示。\n")
+	} else if replaced[VideoReplicationTypeBackground] {
 		b.WriteString("成片每一帧都是 @视频1 对应帧改出来的：画面主体、人物位置和镜头与原帧对应，不要变成商品静物展示或商品海报。\n")
 	} else {
 		b.WriteString("成片每一帧都是 @视频1 对应帧改出来的：画面主体、人物位置和镜头与原帧对应，不要变成商品静物展示、商品海报或另一个场景。\n")
@@ -321,15 +374,15 @@ const videoReplicationLockShotBriefNote = "上面的要求只改画面里的元�
 // 商品范围不依赖逐元素场景改写：同一商品的桌面、手持和食用状态都属于商品替换。
 // 框选只跟踪选中的实例，不能把未选中的同款商品也一起换掉。
 func videoReplicationProductScopeRule(params VideoReplicationParameters) string {
-	scope := "商品范围：逐镜替换指定商品的所有实例（桌面、盘中、手持、袋内、入口、咬后、碎块及反射中的同一商品），不改无关物品。开盖、拆卸、冲水、遮挡后重现，以及包装印刷与展示卡中的旧商品图也须逐一对应。"
+	scope := "商品范围：逐镜替换指定商品的所有实例，含桌面、盘中、手持、袋内、入口、咬后剩余和碎块，开盖、拆卸、冲水中和遮挡后重现的商品、反射中的同一商品及包装印刷与展示卡上的旧商品图，不改无关物品。"
 	if len(params.Regions) > 0 && strings.TrimSpace(params.RegionTarget) != "" && params.ReplaceMode != "precise-person" {
 		scope = "商品范围：只跟踪框选实例及其反射，未框选的同款和其他物品保持原样。"
 	} else if strings.TrimSpace(params.SubjectHint) != "" {
 		scope += "仅替换用户指定的「" + strings.TrimSpace(params.SubjectHint) + "」，不扩大到其他款式。"
-	} else if params.ReplaceMode == "combination" {
+	} else if params.ReplaceMode == "combination" || params.ReplaceMode == "product" {
 		scope += "用户未限定单件时，同框的同类商品不同款式都要换，不只换最大的一件；被动物叼咬、悬挂、遮挡后或切镜头再次出现时仍换成新商品，不能恢复旧款。"
 	}
-	return scope + "按新商品结构微调握持与手口接触姿势；食品按真实形态衔接散装、拆袋、食用及剩余量，不把食物变成包装或平面照片。"
+	return scope + "按新商品结构微调握持与手口接触姿势；食品按真实形态衔接散装、拆袋、食用及剩余量，不把食物变成包装或平面照片。若原片出现包装且没有包装参考，沿用同类无品牌包装（袋仍是袋，盒仍是盒），不编造品牌和参数。"
 }
 
 // 定位记录直接来自结构分析，独立于动作改写和导演描述；提交时为它预留预算。
@@ -347,13 +400,38 @@ func videoReplicationProductCoverage(videoType string, params VideoReplicationPa
 			continue
 		}
 		if source := strings.TrimSpace(shot.ProductSource); source != "" {
+			// The source is for locating objects, not a second screenplay.
+			if strings.TrimSpace(shot.Prompt) != "" && storyboard.SourceLook != "" && storyboard.NewSubject != "" {
+				source = replicationSourceLocations(source)
+			}
 			records = append(records, fmt.Sprintf("第%d段原片商品定位：%s", index+1, source))
 		}
 	}
-	if len(records) == 0 {
+	params = resolvedProductTarget(params, storyboard)
+	if len(records) == 0 && storyboard.SourceLook == "" && storyboard.NewSubject == "" {
 		return ""
 	}
-	return "商品替换逐项核对：\n" + strings.Join(records, "\n") + "\n以上是识别旧商品的记录，不是保留旧外观的指令。范围内每一件均按 " + tokens + " 中的新商品替换，保留各自位置、数量与互动，不合并或删除；未见商品的时刻不新增。人物或动物替换完成不代表商品已替换。\n" + videoReplicationProductScopeRule(params)
+	mapping := ""
+	if storyboard.SourceLook != "" || storyboard.NewSubject != "" {
+		old, newItem := strings.TrimSpace(storyboard.SourceLook), strings.TrimSpace(storyboard.NewSubject)
+		if old == "" {
+			old = "原片定位记录中的目标"
+		}
+		if params.SubjectHint != "" {
+			old = "仅限" + params.SubjectHint + "（原片外观描述仅供定位：" + old + "）"
+		}
+		if videoReplicationProductLocked(params) {
+			old = "仅限红框中已选择的实例：" + params.RegionTarget
+		}
+		if newItem == "" {
+			newItem = "参考图商品本体"
+		}
+		mapping = fmt.Sprintf("从第一次出现到最后一次露出，逐处将原片目标【%s】整体换为 %s【%s】。继承朝向、运动、遮挡和同用途功能演示，禁止旧轮廓换色、拼接旧部件或到结尾才换。每次切镜、翻转、受压或遮挡后重现，逐项保持新品的轮廓、材质、结构和标识一致。按新品重绘效果中的旧图案，保留作用区域与互动。\n", old, tokens, newItem)
+	}
+	if replicationToySubject(storyboard, records) {
+		mapping += "若为动物造型玩偶，按图重建眼睛、口鼻、耳朵、身体、四肢和尾巴，去掉参考图没有的喙、翅膀等旧部件；抛起和叼咬时仍保持结构，不改真实动物。\n"
+	}
+	return mapping + "商品替换逐项核对：\n" + strings.Join(records, "\n") + "\n以上是识别旧商品的记录，不是保留旧外观的指令。范围内每一件均按 " + tokens + " 中的新商品替换，保留各自位置、数量与互动，不合并或删除；未见商品的时刻不新增。人物或动物替换完成不代表商品已替换。\n" + videoReplicationProductScopeRule(params)
 }
 
 // 核心规则在任何描述前保留；最终提交时核验它未被台词、负向提示词的预算裁掉。
@@ -370,12 +448,15 @@ func videoReplicationReplacementCore(videoType string, params VideoReplicationPa
 		person = person || swap.target == VideoReplicationTypeModel || swap.target == VideoReplicationTypeFace
 		background = background || swap.target == VideoReplicationTypeBackground
 	}
-	parts := []string{"替换绑定：" + strings.Join(bindings, "；") + "。参考图各只取指定对象，未选类别除用户明确改动外沿用原片；复刻只做替换，镜头、走位、节奏不变，不推近、不拉远、不改拍。"}
+	parts := []string{"替换绑定：" + strings.Join(bindings, "；") + "。各目标独立逐帧替换，含同框多处、侧背面、边缘、反射、遮挡后重现和片尾，切镜不回退。参考图各只取指定对象，未选类别除用户明确改动外沿用原片；复刻只做替换，机位、运镜、景别、构图、走位和节奏不变，不推近、不拉远、不改拍。"}
 	if person {
+		if len(params.Regions) > 0 && params.ReplaceMode == "precise-person" {
+			parts = append(parts, videoReplicationRegionRule(params))
+		}
 		parts = append(parts, "人物图只取长相，表情与动作意图随原片自然变化。")
 	}
 	if background {
-		parts = append(parts, "背景图只取环境，不引入其人物商品，匹配光影透视。")
+		parts = append(parts, "背景图只取环境，替换缝隙和镜面中的旧景，不引入其人物商品，匹配光影透视。")
 	}
 	if product {
 		parts = append(parts, videoReplicationProductScopeRule(params), videoReplicationProductMaterialRule(
@@ -384,10 +465,13 @@ func videoReplicationReplacementCore(videoType string, params VideoReplicationPa
 			videoReplicationEditImageTokens(references, model.VideoReplicationAssetPackagingImage)))
 	}
 	if videoReplicationHasTarget(videoType, VideoReplicationTypeApparel) {
-		parts = append(parts, videoReplicationProductMaterialRule(
-			videoReplicationEditImageTokens(references, model.VideoReplicationAssetApparelImage),
-			videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductDetailImage),
-			videoReplicationEditImageTokens(references, model.VideoReplicationAssetPackagingImage)))
+		parts = append(parts, "服装按参考款式重建正反面、领口、袖口和下摆，去掉旧衣图案和不对应的部件。")
+		if !product {
+			parts = append(parts, videoReplicationProductMaterialRule(
+				videoReplicationEditImageTokens(references, model.VideoReplicationAssetApparelImage),
+				videoReplicationEditImageTokens(references, model.VideoReplicationAssetProductDetailImage),
+				videoReplicationEditImageTokens(references, model.VideoReplicationAssetPackagingImage)))
+		}
 	}
 	core := strings.Join(parts, "\n")
 	if !edit {
@@ -428,7 +512,7 @@ func videoReplicationPresenceRule(presence, source string) string {
 	case videoReplicationPresenceMinor:
 		return "本段原商品只在画面边缘 / 背景里小面积出现：新商品放在同一位置，大小和虚化程度与原商品相同；保持" + source + "的人物位置和场景布局，身份和背景按本轮替换目标处理，不要改成商品特写或商品展示。"
 	case videoReplicationPresenceNone:
-		return "本段原片基本看不到商品：保持" + source + "的人物位置和场景布局，身份和背景按本轮替换目标处理，不新增商品、包装或商品特写。"
+		return "本段原片基本看不到商品：保持" + source + "的人物位置和场景布局，身份和背景按本轮替换目标处理，不新增商品、包装或商品特写。已有包装、印花和倒影仍按对应目标原位替换。"
 	}
 	return ""
 }
@@ -496,11 +580,25 @@ func (s *Service) videoReplicationSourceClip(project *model.VideoReplicationProj
 	if limit := int64(params.MaxReferenceVideoSeconds) * 1000; limit > 0 && lengthMs > limit {
 		lengthMs = limit
 	}
+	sourceMs := lengthMs
+	if compactProductReference(params) && len(spanMs) > 0 && spanMs[0] > lengthMs {
+		sourceMs = spanMs[0]
+		if lengthMs <= 0 || (!fixedReplicationDuration(params) && sourceMs > lengthMs*2) {
+			return "", fmt.Errorf("原片超出参考变速范围，请重新分段")
+		}
+	}
 	absStart := params.TrimStartMs + startMs
-	if source.DurationMs > 0 && absStart+lengthMs > source.DurationMs {
-		absStart = max(0, source.DurationMs-lengthMs)
+	if source.DurationMs > 0 && absStart+sourceMs > source.DurationMs {
+		absStart = max(0, source.DurationMs-sourceMs)
 	}
 	identity := fmt.Sprintf("video-replication-clip:v%d:%s:%s:%s:%d:%d:audio=%t", videoReplicationEditClipVersion, project.ID, source.ResourceID, shotID, absStart, lengthMs, withAudio)
+	guide := replicationProjectorGuide(project, params, absStart-params.TrimStartMs, sourceMs)
+	if guide != "" {
+		identity += ":guide=" + replicationRetryFingerprint(guide)
+	}
+	if sourceMs != lengthMs {
+		identity += fmt.Sprintf(":source=%d", sourceMs)
+	}
 	ffmpegBin, err := renderFfmpegBinary()
 	if err != nil {
 		return "", err
@@ -513,7 +611,7 @@ func (s *Service) videoReplicationSourceClip(project *model.VideoReplicationProj
 		output := filepath.Join(filepath.Dir(path), "edit-clip.mp4")
 		// 参考片段是模型重绘人脸和手部的依据：先按高画质编码，超过大小上限才逐级压缩，片段糊了成片的人也会发糊、发假。
 		for _, crf := range []string{"18", "22", "26", "30", "33"} {
-			if err := cutVideoReplicationEditClip(ctx, ffmpegBin, path, absStart, lengthMs, fps, crf, output, withAudio); err != nil {
+			if err := cutGuidedVideoReplicationEditClip(ctx, ffmpegBin, path, absStart, lengthMs, fps, crf, output, withAudio, guide, sourceMs); err != nil {
 				return err
 			}
 			info, err := os.Stat(output)
@@ -549,8 +647,11 @@ func videoReplicationEditClipFPS(source float64) int {
 // videoReplicationEditClipFilter 是片段的画面滤镜：总像素落在 Seedance 参考视频允许的 [409600, 927408]
 // （2.0 与 2.5 的交集）之内时保持原尺寸，否则按原比例缩放到约 720p 的面积；宽高取偶数以满足 yuv420p 编码。
 func videoReplicationEditClipFilter(fps int) string {
-	fit := "sqrt(921600/(iw*ih))"
-	filter := "scale='if(between(iw*ih,409600,927408),trunc(iw/2)*2,trunc(iw*" + fit + "/2)*2)':'if(between(iw*ih,409600,927408),trunc(ih/2)*2,trunc(ih*" + fit + "/2)*2)':flags=lanczos"
+	// Preserve square-pixel originals within budget. Otherwise size by display
+	// aspect before setting SAR to one. Bound both dimensions for malformed SAR.
+	const keep = "between(iw*ih,409600,927408)*lte(abs(if(gt(sar,0),sar,1)-1),0.000001)"
+	const dar = replicationDisplayAspect
+	filter := "scale='max(2,2*trunc(if(" + keep + ",iw,min(8192,sqrt(921600*" + dar + ")))/2))':'max(2,2*trunc(if(" + keep + ",ih,min(8192,sqrt(921600/" + dar + ")))/2))':flags=lanczos,setsar=1"
 	if fps > 0 {
 		filter += fmt.Sprintf(",fps=%d", fps)
 	}
@@ -559,7 +660,12 @@ func videoReplicationEditClipFilter(fps int) string {
 
 // cutVideoReplicationEditClip 精确截取 [start, start+length)，画面尺寸与帧率按 videoReplicationEditClipFilter 规整，
 // 默认去掉音轨；改写口播且没有独立参考音色时，必须保留原音轨供模型听取真实音色。
-func cutVideoReplicationEditClip(ctx context.Context, ffmpegBin, input string, startMs, lengthMs int64, fps int, crf, output string, withAudio bool) error {
+func cutVideoReplicationEditClip(ctx context.Context, ffmpegBin, input string, startMs, lengthMs int64, fps int, crf, output string, withAudio bool, source ...int64) error {
+	return cutGuidedVideoReplicationEditClip(ctx, ffmpegBin, input, startMs, lengthMs, fps, crf, output, withAudio, "", source...)
+}
+
+func cutGuidedVideoReplicationEditClip(ctx context.Context, ffmpegBin, input string, startMs, lengthMs int64, fps int, crf, output string, withAudio bool, guide string, source ...int64) error {
+	filter := videoReplicationEditClipFilter(fps)
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin",
 		"-ss", fmt.Sprintf("%.3f", float64(startMs)/1000), "-i", input, "-t", fmt.Sprintf("%.3f", float64(lengthMs)/1000),
 		"-map", "0:v:0"}
@@ -568,7 +674,17 @@ func cutVideoReplicationEditClip(ctx context.Context, ffmpegBin, input string, s
 	} else {
 		args = append(args, "-an")
 	}
-	args = append(args, "-vf", videoReplicationEditClipFilter(fps), "-c:v", "libx264", "-preset", "medium", "-tune", "film", "-crf", crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", output)
+	if len(source) > 0 && source[0] > lengthMs {
+		filter = fmt.Sprintf("trim=duration=%.3f,settb=AVTB,setpts=(PTS-STARTPTS)*%d/%d,fps=30,", float64(source[0])/1000, lengthMs, source[0]) + videoReplicationEditClipFilter(0)
+		if withAudio {
+			args = append(args, "-af", fmt.Sprintf("atrim=duration=%.3f,asetpts=PTS-STARTPTS,atempo=%.9f", float64(source[0])/1000, float64(source[0])/float64(lengthMs)))
+		}
+	}
+	if guide != "" {
+		// Guide intervals are measured in the original clip time base.
+		filter = guide + "," + filter
+	}
+	args = append(args, "-vf", filter, "-c:v", "libx264", "-preset", "medium", "-tune", "film", "-crf", crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", output)
 	cmd := exec.CommandContext(ctx, ffmpegBin, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("截取原视频片段失败：%s", clipText(strings.TrimSpace(string(out)), 300))

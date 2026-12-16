@@ -113,6 +113,9 @@ export function commerceImagePrompt(draft: EcommerceDraft, image: EcommercePlan[
                 : `【逐部件保真优先】所有附带参考图均为本商品实拍图（唯一商品身份依据）。逐个比对原图可见轮廓、自然高宽比、部件数量、颜色边界与包装原文；严禁拉伸、压扁、增删部件或迁移色块；若新机位露出原图不可见的背面或底面，改用原图可见角度，不凭空补造结构。${image.freeDetailShot?.evidence ? `\n商品证据与保真：${image.freeDetailShot.evidence}` : ""}`;
         return [
             shotFidelity,
+            image.productView !== "none" && !image.manualPrompt && image.freeDetailShot?.focus && image.freeDetailShot.productState
+                ? `本屏焦点：${image.freeDetailShot.focus}。本屏状态：${image.freeDetailShot.productState}。只锁定商品本体，演示液位、道具和摆放按本屏要求处理。无本品证据不得拆件或补造内部结构。`
+                : "",
             geometryLock && image.productView !== "none" ? `【商品几何保真锁】\n${geometryLock}` : "",
             image.prompt,
             image.composition,

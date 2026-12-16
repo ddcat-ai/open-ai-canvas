@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -46,7 +47,7 @@ func TestViralPlanningReferenceKeepsObservedStyleAndCamera(t *testing.T) {
 		t.Fatalf("reference summary missing: %v", input)
 	}
 	shots, ok := input["原片镜头（毫秒时间轴、景别、运镜、构图与动作）"].([]VideoReplicationSourceShot)
-	if !ok || len(shots) != 1 || shots[0] != analysis.Viral.Reference.Shots[0] {
+	if !ok || len(shots) != 1 || !reflect.DeepEqual(shots[0], analysis.Viral.Reference.Shots[0]) {
 		t.Fatalf("reference shot metadata missing: %v", input)
 	}
 }

@@ -522,6 +522,77 @@ func (r *Repository) EcommerceRoundCoverTaskIDs(userID, projectID string, limit 
 	return ids, nil
 }
 
+// EcommerceRoundCountsByProjectIDs 批量统计一组项目的轮次数，避免列表接口按项目 N+1 查询。
+func (r *Repository) EcommerceRoundCountsByProjectIDs(userID string, projectIDs []string) (map[string]int64, error) {
+	result := make(map[string]int64, len(projectIDs))
+	if len(projectIDs) == 0 {
+		return result, nil
+	}
+	const batchSize = 500
+	for start := 0; start < len(projectIDs); start += batchSize {
+		end := start + batchSize
+		if end > len(projectIDs) {
+			end = len(projectIDs)
+		}
+		var rows []struct {
+			ProjectID string
+			Count     int64
+		}
+		if err := r.db.Model(&model.EcommerceRound{}).
+			Select("project_id, COUNT(*) AS count").
+			Where("user_id = ? AND project_id IN ?", userID, projectIDs[start:end]).
+			Group("project_id").
+			Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			result[row.ProjectID] = row.Count
+		}
+	}
+	return result, nil
+}
+
+// EcommerceRoundCoverTaskIDsByProjectIDs 批量读取多个项目的最新历史轮次封面任务 ID（每个项目最多取 limit 个）。
+func (r *Repository) EcommerceRoundCoverTaskIDsByProjectIDs(userID string, projectIDs []string, limit int) (map[string][]string, error) {
+	result := make(map[string][]string, len(projectIDs))
+	if len(projectIDs) == 0 || limit <= 0 {
+		return result, nil
+	}
+	const batchSize = 200
+	for start := 0; start < len(projectIDs); start += batchSize {
+		end := start + batchSize
+		if end > len(projectIDs) {
+			end = len(projectIDs)
+		}
+		var rounds []model.EcommerceRound
+		if err := r.db.Select("project_id", "ordinal", "plan_json").
+			Where("user_id = ? AND project_id IN ?", userID, projectIDs[start:end]).
+			Order("project_id asc, ordinal desc").
+			Find(&rounds).Error; err != nil {
+			return nil, err
+		}
+		perProjectRounds := make(map[string]int, end-start)
+		for _, round := range rounds {
+			if len(result[round.ProjectID]) >= limit || perProjectRounds[round.ProjectID] >= 4 {
+				continue
+			}
+			perProjectRounds[round.ProjectID]++
+			var plan model.EcommercePlan
+			if json.Unmarshal([]byte(round.PlanJSON), &plan) != nil {
+				continue
+			}
+			ids := result[round.ProjectID]
+			for i := len(plan.Images) - 1; i >= 0 && len(ids) < limit; i-- {
+				if plan.Images[i].TaskID != "" {
+					ids = append(ids, plan.Images[i].TaskID)
+				}
+			}
+			result[round.ProjectID] = ids
+		}
+	}
+	return result, nil
+}
+
 type EcommerceRoundImageUpdate struct {
 	ExpectedVersion int64
 	Image           *model.EcommercePlanTask

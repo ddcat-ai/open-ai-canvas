@@ -16,7 +16,7 @@ const motionElement =
 mock.module("motion/react", () => ({ AnimatePresence: ({ children }: any) => children, useReducedMotion: () => true, motion: { div: motionElement("div"), section: motionElement("section") } }));
 mock.module("../../src/components/ui/base/select", () => ({ Select: () => null }));
 mock.module("../../src/components/ui/reference-prompt-textarea", () => ({
-    ReferencePromptTextarea: ({ materials, containerClassName, onChange, ...props }: any) => <textarea {...props} onChange={(event) => onChange(event.target.value)} />,
+    ReferencePromptTextarea: ({ materials, containerClassName, highlightLabels, onChange, ...props }: any) => <textarea {...props} onChange={(event) => onChange(event.target.value)} />,
 }));
 mock.module("../../src/pages/ecommerce/video/video-editors", () => ({ formatClock: (ms: number) => String(ms) }));
 mock.module("../../src/pages/ecommerce/video/viral-script-panel", () => ({
@@ -162,25 +162,36 @@ test("联网开关默认关闭，可开启，未配置时显示原因", async ()
     expect(patch).toHaveBeenCalledWith({ webSearch: false });
 });
 
-test("编辑中切脚本、切步骤和重写先保护未保存文案", async () => {
+async function changeNote(from: string, to: string) {
+    const input = document.querySelector<HTMLTextAreaElement>(".ss-note textarea")!;
+    expect(input.value).toContain(from);
+    const set = Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+        set.call(input, input.value.replace(from, to));
+        input.dispatchEvent(new dom.Event("input", { bubbles: true }));
+    });
+    return input;
+}
+
+test("编辑整篇脚本时不显示切换、重写和生成，切步骤或关闭前保护未保存文案", async () => {
     props = { ...base(scripts()), view: 2 };
     await render();
     await click("编辑");
-    const editor = document.querySelector("textarea");
-    expect(editor).not.toBeNull();
-    await click("脚本 2");
-    expect(props.p.setSelectedId).not.toHaveBeenCalled();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(document.querySelector("textarea")).toBe(editor);
+    const editor = await changeNote("展示商品", "打开礼盒");
+    expect(document.querySelectorAll("textarea")).toHaveLength(1);
+    expect(document.querySelector(".ss-script-tabs")).toBeNull();
+    expect(document.querySelector(".ss-brain-foot")!.textContent).not.toMatch(/重新写|生成/);
     await click("看懂商品");
     expect(props.setView).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("textarea")).toBe(editor);
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="关闭"]')!.click());
+    expect(props.onClose).not.toHaveBeenCalled();
     expect(confirm).toHaveBeenCalledTimes(2);
-    await click("重新写");
+    await act(async () => confirm.mock.calls[1][0].onOk());
+    expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(props.p.run).not.toHaveBeenCalled();
-    expect(confirm).toHaveBeenCalledTimes(3);
-    await act(async () => confirm.mock.calls[2][0].onOk());
-    expect(props.p.run).toHaveBeenCalledWith("script", expect.objectContaining({ mode: "studio" }));
-    expect(document.querySelector("textarea")).toBeNull();
+    expect(props.p.saveScript).not.toHaveBeenCalled();
 });
 
 test("保存未完成时禁止切换、关闭和重写，保存失败保留文案", async () => {
@@ -194,17 +205,37 @@ test("保存未完成时禁止切换、关闭和重写，保存失败保留文�
     );
     await render();
     await click("编辑");
-    await click("完成");
+    const editor = await changeNote("展示商品", "打开礼盒");
+    await click("保存");
     expect(props.p.saveScript).toHaveBeenCalledTimes(1);
-    expect(document.querySelector<HTMLTextAreaElement>("textarea")!.disabled).toBe(true);
-    expect(button("脚本 2").disabled).toBe(true);
-    expect(button("重新写").disabled).toBe(true);
+    expect(editor.readOnly).toBe(true);
+    expect(button("看懂商品").disabled).toBe(true);
+    expect(button("取消").disabled).toBe(true);
     expect(document.querySelector<HTMLButtonElement>('[aria-label="关闭"]')!.disabled).toBe(true);
     await act(async () => dom.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape" })));
     expect(props.onClose).not.toHaveBeenCalled();
     await act(async () => complete(false));
-    expect(document.querySelector("textarea")).not.toBeNull();
-    expect(button("完成").disabled).toBe(false);
+    expect(document.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toContain("打开礼盒");
+    expect(button("保存").disabled).toBe(false);
+});
+
+test("剧情可用一页正文编辑，取消不写入，保存同步首镜开场", async () => {
+    const story = { id: "s", title: "雨后", opening: "开门", plot: "0–3秒 开门\n3–15秒 沏茶", seconds: 15, assets: [], choices: {} };
+    const saveStory = mock(async () => true);
+    const p = plan({ error: "", storyReady: true, story, saveStory, fresh: true, analysis: { materials: [] } });
+    props = { ...base(p), state: { workspace: "script" } as Props["state"], format: SCRIPT_FORMATS.find((item) => item.id === "free")!, view: 2 };
+    await render();
+    await click("编辑剧情");
+    await changeNote("开门", "开窗");
+    await click("取消");
+    expect(saveStory).not.toHaveBeenCalled();
+    await click("编辑剧情");
+    await changeNote("开门", "开窗");
+    await click("保存");
+    expect(saveStory).toHaveBeenCalledWith(story, { title: "雨后", opening: "开窗", plot: "0–3秒 开窗\n3–15秒 沏茶" });
+    expect(document.querySelector(".ss-note")).toBeNull();
+    expect(p.run).not.toHaveBeenCalled();
 });
 
 test("灵犀中枢第 4 步分镜失败后展示错误提示并保留重写入口，不再出现空白页", async () => {

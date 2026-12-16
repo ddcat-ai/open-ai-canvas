@@ -118,7 +118,7 @@ func TestVideoInputUnderstandShotsFailureDoesNotRetry(t *testing.T) {
 				Name: "four-second-reference.mp4", Primary: true, DurationMs: 4000, HasAudio: true,
 				Shots: []VideoReplicationSourceShot{{Index: 0, StartMs: 0, EndMs: 4000}},
 			}}}
-			err := svc.understandVideoReplicationShots(context.Background(), cfg, "no-retry-project", analysis, nil, nil, []string{video})
+			err := svc.understandVideoReplicationShots(context.Background(), cfg, "no-retry-project", analysis, nil, nil, []string{video}, false)
 			if err == nil {
 				t.Fatal("upstream failure was swallowed")
 			}

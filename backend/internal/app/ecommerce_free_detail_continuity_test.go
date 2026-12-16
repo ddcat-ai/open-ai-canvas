@@ -44,3 +44,46 @@ func TestFreeDetailWholePageContextIncludesNeighbors(t *testing.T) {
 		}
 	}
 }
+func TestFreeDetailPipelineWindow(t *testing.T) {
+	svc, db, _ := executionFixture(t)
+	plan := model.EcommercePlan{Images: []model.EcommercePlanTask{{TaskID: "a", BottomJoin: "暖白"}, {TaskID: "b", BottomJoin: "淡蓝"}, {TaskID: "c", BottomJoin: "米色"}, {}}}
+	for _, id := range []string{"a", "b", "c"} {
+		if err := db.Create(&model.Task{ID: id, UserID: "user", Type: "image", Status: model.TaskStatusRunning}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(index int, want bool) {
+		t.Helper()
+		if _, ready, err := svc.freeDetailPipelineEdge("user", plan, index); err != nil || ready != want {
+			t.Fatalf("index %d, ready %v err %v", index, ready, err)
+		}
+	}
+	check(1, true)
+	check(2, false)
+	if _, _, err := svc.freeDetailPipelineEdge("other", plan, 1); err == nil {
+		t.Fatal("foreign receipt accepted")
+	}
+	update := func(id string, status model.TaskStatus) {
+		t.Helper()
+		if err := db.Model(&model.Task{}).Where("id = ?", id).Update("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	update("a", model.TaskStatusSucceeded)
+	check(2, true)
+	check(3, false)
+	update("a", model.TaskStatusRunning)
+	update("b", model.TaskStatusSucceeded)
+	saveEcommercePackageFixtureImage(t, svc, db, "generated-b", "user")
+	if err := db.Model(&model.Task{}).Where("id = ?", "b").Update("result_json", `{"images":[{"url":"resource:generated-b"}]}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if edge, ok, err := svc.freeDetailPipelineEdge("user", plan, 2); err != nil || !ok || !strings.Contains(edge, "#") {
+		t.Fatalf("out of order completed edge %q %v", edge, err)
+	}
+	check(3, false)
+	update("a", model.TaskStatusFailed)
+	if _, ok, err := svc.freeDetailPipelineEdge("user", plan, 3); err == nil || ok {
+		t.Fatal("failed earlier task ignored")
+	}
+}

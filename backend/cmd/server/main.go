@@ -142,7 +142,6 @@ func run(ctx context.Context) error {
 	registerSystemStatusRoutes(api, status)
 	handler.RegisterOAuthCallbackRoutes(r, svc)
 	handler.RegisterCanvasAPI(api, svc)
-	go svc.RunDouyinSchedule(ctx)
 	handler.RegisterSiteMetadataRoutes(r, svc)
 	handler.RegisterSiteIndexRoutes(r, svc)
 	r.NoRoute(handler.SystemProxyNoRouteHandler(svc))

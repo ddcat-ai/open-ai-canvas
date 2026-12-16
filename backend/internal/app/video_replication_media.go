@@ -305,7 +305,7 @@ func extractVideoReplicationFrame(ctx context.Context, ffmpegBin, input string, 
 	defer cancel()
 	at := fmt.Sprintf("%.3f", float64(atMs)/1000)
 	cmd := exec.CommandContext(ctx, ffmpegBin, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", at, "-i", input, "-frames:v", "1",
-		"-vf", "scale='if(gt(iw,ih),min(768,iw),-2)':'if(gt(iw,ih),-2,min(768,ih))'", "-q:v", "4", "-y", output)
+		"-vf", replicationFrameScale(768), "-q:v", "4", "-y", output)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("抽取关键帧失败：%s", clipText(strings.TrimSpace(string(out)), 300))
 	}
@@ -338,7 +338,7 @@ func (s *Service) videoReplicationImageDataURL(ctx context.Context, userID, reso
 		callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(callCtx, ffmpegBin, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", input, "-frames:v", "1",
-			"-vf", "scale='if(gt(iw,ih),min(1024,iw),-2)':'if(gt(iw,ih),-2,min(1024,ih))'", "-q:v", "4", "-y", output)
+			"-vf", replicationFrameScale(1024), "-q:v", "4", "-y", output)
 		if out, runErr := cmd.CombinedOutput(); runErr != nil {
 			return fmt.Errorf("读取图片失败：%s", clipText(strings.TrimSpace(string(out)), 300))
 		}
@@ -463,6 +463,11 @@ func transcribeVideoReplicationAudio(ctx context.Context, path string, probe vid
 		voice.ASRError = clipText(err.Error(), 300)
 		return voice
 	}
+	return videoReplicationTranscribedVoice(ctx, transcribe, wavPath)
+}
+
+func videoReplicationTranscribedVoice(ctx context.Context, transcribe videoReplicationTranscriber, wavPath string) *VideoReplicationVoice {
+	voice := &VideoReplicationVoice{HasAudio: true, Type: "unknown"}
 	callCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	segments, language, err := transcribe(callCtx, wavPath)

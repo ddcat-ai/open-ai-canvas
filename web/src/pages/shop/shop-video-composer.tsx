@@ -1,7 +1,36 @@
+import { ProductIdentification } from "@/pages/ecommerce/video/product-identification";
+import { canDeliverVideo } from "@/pages/ecommerce/video/replication-verdict";
 import { App, AutoComplete, Input, Popover } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowUp, Ban, Check, ChevronDown, CircleHelp, Image as ImageIcon, LoaderCircle, Mic, Music2, Package, Pause, Play, Plus, Scissors, Sparkles, SquareDashedMousePointer, Type, User, Video, Volume2, VolumeX, X } from "lucide-react";
+import {
+    ArrowUp,
+    Box,
+    FileText,
+    ScanFace,
+    Shirt,
+    Ban,
+    Check,
+    ChevronDown,
+    CircleHelp,
+    Image as ImageIcon,
+    LoaderCircle,
+    Mic,
+    Music2,
+    Package,
+    Pause,
+    Play,
+    Plus,
+    Scissors,
+    Sparkles,
+    SquareDashedMousePointer,
+    Type,
+    User,
+    Video,
+    Volume2,
+    VolumeX,
+    X,
+} from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { ModelPicker } from "@/components/model-picker";
@@ -19,6 +48,7 @@ import { subjectExamples, VOICE_SLOT, type AudioChoice, type MaterialSlot } from
 import { TryOnReferenceLibrary } from "@/pages/ecommerce/tryon/reference-library";
 import { referenceView, type ReferenceSelection } from "@/pages/ecommerce/tryon/reference-catalog";
 
+import { VIDEO_GUIDES, uploadGuide } from "./shop-video-guide";
 import { ShopMediaLibrary } from "./shop-media-library";
 import { ShopReferencePreview } from "./shop-reference-preview";
 import { ScriptModelLibrary } from "./script/script-model-library";
@@ -39,7 +69,7 @@ const PRODUCT_TYPES = ["上衣", "裤子", "裙子", "连衣裙", "外套", "鞋
 
 const AUDIO_MODES: Array<{ value: AudioChoice; label: string; hint: string; icon: ReactNode }> = [
     { value: "keep", label: "保留原声", hint: "保留参考视频的原声音轨", icon: <Volume2 className="size-3.5" /> },
-    { value: "replace", label: "自动匹配", hint: "用你上传的参考音频按原台词配音", icon: <Sparkles className="size-3.5" /> },
+    { value: "replace", label: "替换音色", hint: "选择一段单人录音，按原片台词配音", icon: <Sparkles className="size-3.5" /> },
     { value: "mute", label: "静音", hint: "成片不带声音", icon: <VolumeX className="size-3.5" /> },
 ];
 const CANVAS_HINT_CLASSES = { root: "sp-canvas-field-tip ms-scope", container: "sp-canvas-field-tip-inner" };
@@ -55,8 +85,16 @@ type VideoMaterialMention = {
 };
 type VideoComposerMention = VideoMaterialMention | { kind: "text"; token: string; source: CanvasResourceReference };
 
+function isProductSupplement(slot: MaterialSlot) {
+    return slot.category === "product_detail_image" || slot.category === "packaging_image";
+}
+
 function slotIcon(slot: MaterialSlot) {
-    if (slot.category.startsWith("product")) return <Package className="size-5" strokeWidth={1.6} />;
+    if (slot.category === "packaging_image") return <Package className="size-5" strokeWidth={1.6} />;
+    if (slot.category === "product_detail_image") return <FileText className="size-5" strokeWidth={1.6} />;
+    if (slot.category === "product_image") return <Box className="size-5" strokeWidth={1.6} />;
+    if (slot.category === "face_image") return <ScanFace className="size-5" strokeWidth={1.6} />;
+    if (slot.category === "apparel_image") return <Shirt className="size-5" strokeWidth={1.6} />;
     if (slot.category === "background_image") return <ImageIcon className="size-5" strokeWidth={1.6} />;
     return <User className="size-5" strokeWidth={1.6} />;
 }
@@ -110,7 +148,7 @@ function VideoSpecs({ state, ratioChoice }: { state: EcommerceVideoState; ratioC
                 <div className="svc-video-spec-content" data-canvas-no-zoom onPointerDown={(event) => event.stopPropagation()}>
                     {state.resolutions.length > 0 && choose("清晰度", state.resolutions, state.resolution, state.setResolution)}
                     {ratioChoice && state.ratios.length ? choose("画面比例", state.ratios, state.ratio, state.setRatio) : <p className="svc-note">画面比例跟随参考视频{state.ratio ? `（${state.ratio}）` : ""}</p>}
-                    <p className="svc-note">{state.editMode ? "使用参考视频编辑，保留原片的场景和运镜。" : "当前模型按文字重新生成画面。支持参考视频的模型可使用原片编辑。"}</p>
+                    <p className="svc-note">{state.editMode ? `每段最多生成 ${state.referenceSegmentSeconds} 秒，按原片顺序生成。动作和口型可能有差异。` : "请更换支持参考视频的模型。"}</p>
                 </div>
             }
         >
@@ -122,7 +160,7 @@ function VideoSpecs({ state, ratioChoice }: { state: EcommerceVideoState; ratioC
     );
 }
 
-/** 商品是什么：下拉常见品类，也可以自己输入。 */
+/** 原片中的商品：下拉常见品类，也可以自己输入。 */
 function ProductType({ value, onChange, canvas }: { value: string; onChange: (value: string) => void; canvas: boolean }) {
     const [open, setOpen] = useState(false);
     const input = useRef<HTMLInputElement>(null);
@@ -133,29 +171,30 @@ function ProductType({ value, onChange, canvas }: { value: string; onChange: (va
         return (
             <div className="svc-product sp-canvas-product">
                 <div className="sp-canvas-field-label">
-                    <label htmlFor={inputId}>商品类型</label>
-                    <small>选填</small>
-                    <Tooltip title="写明要替换的商品，例如「黑色短靴」。画面里有多件商品时，具体名称能帮助模型定位。" trigger={["hover", "focus", "click"]} classNames={CANVAS_HINT_CLASSES}>
+                    <label htmlFor={inputId}>原片中的商品</label>
+                    <small>可修改</small>
+                    <Tooltip title="可修改原视频里要换掉的商品，例如「黑色短靴」。画面里有多件商品时，具体名称能帮助模型定位。" trigger={["hover", "focus", "click"]} classNames={CANVAS_HINT_CLASSES}>
                         <button type="button" className="sp-canvas-field-help" aria-label="商品类型填写说明">
                             <CircleHelp size={14} aria-hidden />
                         </button>
                     </Tooltip>
                 </div>
                 <AutoComplete id={inputId} className="sp-canvas-product-select" options={shown.map((item) => ({ value: item }))} value={value} onChange={(text) => onChange(Array.from(text).slice(0, 10).join(""))} variant="filled">
-                    <Input maxLength={10} placeholder="选择或输入商品，如上衣、手提包" />
+                    <Input maxLength={10} placeholder="如左侧的白色瓶子" />
                 </AutoComplete>
             </div>
         );
     }
     return (
         <div className="svc-product">
-            <strong>商品是什么</strong>
+            <label htmlFor={inputId}>原片中的商品</label>
             <div className="svc-product-field">
                 <input
                     ref={input}
                     value={value}
                     maxLength={10}
-                    placeholder="比如：上衣、帽子、包"
+                    id={inputId}
+                    placeholder="如左侧的白色瓶子"
                     onFocus={() => setOpen(true)}
                     onBlur={() => window.setTimeout(() => setOpen(false), 150)}
                     onChange={(event) => onChange(Array.from(event.target.value).slice(0, 10).join(""))}
@@ -185,7 +224,7 @@ function ProductType({ value, onChange, canvas }: { value: string; onChange: (va
                     ) : null}
                 </AnimatePresence>
             </div>
-            <small>选填，写清是哪件商品，替换更准</small>
+            <small>可修改商品或位置</small>
         </div>
     );
 }
@@ -197,6 +236,7 @@ function ProductType({ value, onChange, canvas }: { value: string; onChange: (va
 export function ShopVideoComposer({
     state,
     canvas = false,
+    guided = false,
     canvasReferences,
     onReferenceMention,
     toolbarStart,
@@ -204,6 +244,7 @@ export function ShopVideoComposer({
 }: {
     state: EcommerceVideoState;
     canvas?: boolean;
+    guided?: boolean;
     canvasReferences?: CanvasResourceReference[];
     onReferenceMention?: (reference: ShopCanvasReferenceInput) => void;
     toolbarStart?: ReactNode;
@@ -228,6 +269,9 @@ export function ShopVideoComposer({
     const fileInput = useRef<HTMLInputElement>(null);
     const fileSlot = useRef<MaterialSlot | null>(null);
     const dance = state.feature === "dance";
+    const mode = dance ? "dance" : kindConfig.id;
+    // 组合模式先展示三个独立选项，提交与素材引用仍沿用原有顺序。
+    const slots = guided && mode === "combination" ? [...kindConfig.slots].sort((a, b) => Number(isProductSupplement(a)) - Number(isProductSupplement(b))) : kindConfig.slots;
     const scope = getActiveUserScope();
     const materialSession = useRef({ active: true, kind: kindConfig.id, scope });
     materialSession.current.kind = kindConfig.id;
@@ -248,9 +292,10 @@ export function ShopVideoComposer({
     const voices = state.slotImages(VOICE_SLOT.key).filter((image) => image.category === VOICE_SLOT.category);
     const videoReady = Boolean(state.video?.resourceId);
     const notesCount = Array.from(state.notes).length;
-    const productVisible = !dance && (state.hasProductImage || Boolean(kindConfig.subjectHint));
+    const newNameId = useId();
+    const productVisible = state.sourceIdentification.visible || state.productIdentification.visible;
 
-    const overLimit = Boolean(state.video && state.video.durationMs > state.maxReferenceSeconds * 1000 + 50 && !state.trim);
+    const overLimit = Boolean(state.video && Math.floor(state.video.durationMs / 1000) > state.maxReferenceSeconds && !state.trim);
     // 链接解析出参考视频后关闭素材库。
     const videoKey = state.video?.resourceId || "";
     const lastVideo = useRef(videoKey);
@@ -261,10 +306,7 @@ export function ShopVideoComposer({
     useEffect(() => () => player.current?.pause(), []);
 
     const works = useMemo(
-        () =>
-            state.projects.flatMap((project) =>
-                (project.outputs || []).filter((output) => output.resourceId && output.status === "succeeded").map((output) => ({ resourceId: output.resourceId, name: project.title || "商品视频", durationMs: output.durationMs })),
-            ),
+        () => state.projects.flatMap((project) => (project.outputs || []).filter((output) => canDeliverVideo(project, output)).map((output) => ({ resourceId: output.resourceId, name: project.title || "商品视频", durationMs: output.durationMs }))),
         [state.projects],
     );
 
@@ -493,7 +535,7 @@ export function ShopVideoComposer({
         </motion.button>
     );
     return (
-        <div className="svc" {...materialPaste}>
+        <div className="svc" data-guided={guided || undefined} {...materialPaste}>
             <input
                 ref={fileInput}
                 type="file"
@@ -507,7 +549,13 @@ export function ShopVideoComposer({
                 }}
             />
             <div className="svc-content">
-                <div className="svc-tiles">
+                {guided && (
+                    <div className="svc-material-head">
+                        <strong>复刻素材</strong>
+                        <small>支持拖放或 Ctrl+V 粘贴</small>
+                    </div>
+                )}
+                <div className="svc-tiles" data-mode={mode}>
                     <div className="svc-material-slot" key="video-slot" data-material-paste="video" title="可粘贴参考视频（Ctrl+V）">
                         {state.video
                             ? tile(
@@ -550,13 +598,15 @@ export function ShopVideoComposer({
                                   "video-empty",
                                   <>
                                       <Video className="size-5" strokeWidth={1.6} />
-                                      <span>参考视频</span>
+                                      <span>{guided ? "选择需要参考的视频" : "参考视频"}</span>
+                                      {guided && <small>上传视频或粘贴链接</small>}
                                   </>,
                                   { onClick: () => setVideoLib(true), title: canvas ? "上传或选取决定画面与运镜的参考视频" : undefined },
                               )}
                         {showMaterialLibraryShortcuts ? <ShopMaterialLibraryButton label="视频素材库" kind="video" disabled={busy} disabledReason="正在提交，请稍候" onClick={() => setVideoLib(true)} /> : null}
                     </div>
-                    {kindConfig.slots.map((slot) => {
+                    {slots.map((slot) => {
+                        const [action, detail] = uploadGuide(slot, mode);
                         const images = state.slotImages(slot.key).filter((image) => image.category === slot.category);
                         const blocked = Boolean(slot.requires && !state.slotImages(slot.requires).some((image) => image.resourceId));
                         const nodes = images.map((image, index) => (
@@ -592,7 +642,8 @@ export function ShopVideoComposer({
                                     `${slot.key}-add`,
                                     <>
                                         {images.length ? <Plus className="size-4" /> : slotIcon(slot)}
-                                        <span>{images.length ? `添加${slot.label}` : slot.label}</span>
+                                        <span>{images.length ? `添加${slot.label}` : guided ? action : slot.label}</span>
+                                        {guided && !images.length && <small>{blocked ? "选填 · 先上传正面图" : mode === "combination" && isProductSupplement(slot) && !state.hasProductImage ? "选填 · 与商品主图搭配" : detail}</small>}
                                     </>,
                                     { dashed: images.length > 0, disabled: blocked, title: blocked ? slot.requiresNote : slot.note, onClick: () => pickFiles(slot) },
                                 ),
@@ -611,7 +662,7 @@ export function ShopVideoComposer({
                             </div>
                         );
                     })}
-                    {voiceVisible || voices.length ? (
+                    {voiceVisible ? (
                         <div className="svc-material-slot" key="voice-slot" data-material-paste="voice" title="可粘贴参考音频（Ctrl+V）">
                             {voices.length
                                 ? tile(
@@ -656,7 +707,8 @@ export function ShopVideoComposer({
                                       "voice-empty",
                                       <>
                                           <Mic className="size-5" strokeWidth={1.6} />
-                                          <span>参考音频</span>
+                                          <span>{guided ? "选择配音音色" : "参考音频"}</span>
+                                          {guided && <small>上传或录制一段单人语音</small>}
                                       </>,
                                       { onClick: () => setAudioLib(true), title: canvas ? "上传或选取用于配音的参考音频" : undefined },
                                   )}
@@ -665,6 +717,12 @@ export function ShopVideoComposer({
                     ) : null}
                 </div>
 
+                {voiceVisible && <p className="svc-note">{state.adaptProductSpeech ? "录音只提供音色，口播按新商品改写。" : "录音只提供音色，台词沿用原片。"}</p>}
+                {videoReady && (state.durationWarning || state.estimatedVideoTasks > 0) && (
+                    <p className="svc-note" role="status">
+                        {state.durationWarning || `成片 ${state.outputSeconds} 秒，分析后自动生成 ${state.estimatedVideoTasks} 次。${state.compactReference ? "成片按原速播放。" : ""}`}
+                    </p>
+                )}
                 <AnimatePresence initial={false}>
                     {productVisible ? (
                         <motion.div
@@ -675,7 +733,17 @@ export function ShopVideoComposer({
                             exit={{ opacity: 0, height: 0 }}
                             transition={{ duration: reduced ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
                         >
-                            <ProductType canvas={canvas} value={state.subjectHint} onChange={state.setSubjectHint} />
+                            <ProductIdentification label="原片中的商品" field={state.sourceIdentification}>
+                                <ProductType canvas={canvas} value={state.subjectHint} onChange={state.setSubjectHint} />
+                            </ProductIdentification>
+                            <ProductIdentification label="新商品名称" field={state.productIdentification}>
+                                <div className={canvas ? "svc-product sp-canvas-product" : "svc-product"}>
+                                    <label htmlFor={newNameId}>新商品名称</label>
+                                    <div className="svc-product-field">
+                                        <input id={newNameId} maxLength={60} placeholder="可留空" value={state.productName} onChange={(event) => state.setProductName(event.target.value)} />
+                                    </div>
+                                </div>
+                            </ProductIdentification>
                         </motion.div>
                     ) : null}
                 </AnimatePresence>
@@ -690,7 +758,7 @@ export function ShopVideoComposer({
                     {kindConfig.lock ? (
                         <button type="button" className="svc-option" disabled={!videoReady} title={!videoReady ? "先上传参考视频" : undefined} data-on={Boolean(state.regions) || undefined} onClick={() => setRegionOpen(true)}>
                             <SquareDashedMousePointer className="size-3.5" />
-                            {state.regions ? "检查已选目标" : `${kindConfig.lock === "product" ? "框选商品" : "框选人物"}${!videoReady ? " · 先传视频" : ""}`}
+                            {state.regions ? "检查已选目标" : `${kindConfig.lock === "product" ? "框选商品" : "框选人物"}${!videoReady ? " · 先选择视频" : ""}`}
                         </button>
                     ) : null}
                     {rhythm ? (
@@ -741,14 +809,19 @@ export function ShopVideoComposer({
                 </div>
 
                 <div className="svc-notes">
-                    <small>{canvas ? <label htmlFor={notesId}>补充说明</label> : "补充说明"}</small>
+                    <small>
+                        <label htmlFor={notesId}>补充说明</label>
+                        {guided && <span>输入 @ 引用素材</span>}
+                    </small>
                     <textarea
-                        id={canvas ? notesId : undefined}
+                        id={notesId}
                         ref={textarea}
                         aria-label="视频提示词"
                         value={state.notes}
                         rows={3}
-                        placeholder={canvas ? "例如：保留原片的运镜和节奏，让商品标识保持清晰。输入 @ 引用素材。" : "描述你想要的视频效果，输入 @ 引用素材。例如：保持商品 logo 清晰，沿用参考视频的运镜与节奏…"}
+                        placeholder={
+                            guided ? `例如，${VIDEO_GUIDES[mode].example}` : canvas ? "例如：保留原片的运镜和节奏，让商品标识保持清晰。输入 @ 引用素材。" : "描述你想要的视频效果，输入 @ 引用素材。例如：保持商品 logo 清晰，沿用参考视频的运镜与节奏…"
+                        }
                         onChange={(event) => onNotes(event.target.value, event.target.selectionStart)}
                         onKeyDown={onKeyDown}
                         onBlur={() => window.setTimeout(() => setMention(null), 150)}
@@ -819,8 +892,13 @@ export function ShopVideoComposer({
                     {kindConfig.audio === "modes" ? (
                         <div className="svc-audio" role="radiogroup" aria-label="声音">
                             {AUDIO_MODES.map((option) => {
-                                const item = canvas && option.value === "replace" ? { ...option, label: "替换音频" } : option;
-                                const disabled = item.value === "replace" && !state.canGenerateAudio && state.audio !== "replace";
+                                const item =
+                                    state.adaptProductSpeech && option.value === "keep"
+                                        ? { ...option, label: "沿用音色", hint: "参考原片音色，按新商品改写口播和字幕" }
+                                        : state.adaptProductSpeech && option.value === "replace"
+                                          ? { ...option, hint: "参考所选音色，按新商品改写口播和字幕" }
+                                          : option;
+                                const disabled = item.value === "replace" && (!state.canGenerateAudio || !state.voiceSupported) && state.audio !== "replace";
                                 const active = state.audio === item.value;
                                 const control = (
                                     <button type="button" role="radio" aria-checked={active} data-active={active || undefined} disabled={disabled} onClick={() => chooseAudio(item.value)}>
@@ -834,7 +912,7 @@ export function ShopVideoComposer({
                                 return (
                                     <Tooltip
                                         key={item.value}
-                                        title={disabled ? "所选模型不能生成声音" : item.hint}
+                                        title={disabled ? "请选择支持生成声音和参考音频的模型" : item.hint}
                                         mouseEnterDelay={0.3}
                                         trigger={canvas && disabled ? ["hover", "focus", "click"] : ["hover", "focus"]}
                                         classNames={canvas ? CANVAS_HINT_CLASSES : undefined}
@@ -890,6 +968,7 @@ export function ShopVideoComposer({
             ) : null}
             <ShopMediaLibrary
                 kind="video"
+                guided={guided}
                 open={videoLib}
                 current={state.video?.resourceId ? [{ resourceId: state.video.resourceId, name: state.video.name }] : []}
                 onClose={() => setVideoLib(false)}
@@ -917,6 +996,7 @@ export function ShopVideoComposer({
             )}
             <ShopMediaLibrary
                 kind="audio"
+                guided={guided}
                 open={audioLib}
                 max={1}
                 current={voices.filter((item) => item.resourceId).map((item) => ({ resourceId: item.resourceId, name: item.name }))}

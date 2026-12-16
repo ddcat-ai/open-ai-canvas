@@ -102,7 +102,11 @@ func viralSegmentRecovery(project *model.VideoReplicationProject, plan *VideoRep
 }
 
 func (s *Service) retryViralSegment(project *model.VideoReplicationProject, input ViralSegmentRetry) (*VideoReplicationProjectView, error) {
-	plan, err := requireConfirmedVideoReplicationPlan(project)
+	assets, err := s.repo.VideoReplicationAssets(project.UserID, project.ID)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := requireConfirmedVideoReplicationPlan(project, assets...)
 	if err != nil {
 		return nil, err
 	}

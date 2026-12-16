@@ -41,6 +41,7 @@ func videoReplicationAcceptanceProject(t *testing.T, params VideoReplicationPara
 			t.Fatal(err)
 		}
 	}
+	refreshVideoReplicationPhysicalFixture(t, svc, project)
 	return svc, project, db
 }
 
@@ -84,7 +85,11 @@ func TestVideoReplicationAcceptanceConfirmFirstReusesSavedAnalysis(t *testing.T)
 	params := VideoReplicationParameters{LogicalModelID: "lm", Model: "m", ReferenceMode: "reference", ShotSeconds: []int{5, 10}, Auto: true, ConfirmFirst: true, SegmentSeconds: 10, KeepOriginalAudio: true}
 	svc, project, db := videoReplicationAcceptanceProject(t, params, 3)
 	assets, _ := svc.repo.VideoReplicationAssets(project.UserID, project.ID)
-	saved := VideoReplicationAnalysis{Videos: []VideoReplicationVideoAnalysis{{AssetID: assets[0].ID, Primary: true, DurationMs: 30000}}, MediaDigest: videoReplicationMediaDigest(assets), PlanDigest: videoReplicationPlanDigest(project, assets)}
+	saved := videoReplicationSavedAnalysis(project)
+	if saved == nil {
+		t.Fatal("expected saved product analysis")
+	}
+	saved.PlanDigest = videoReplicationPlanDigest(project, assets)
 	raw, _ := json.Marshal(saved)
 	if err := svc.repo.UpdateVideoReplicationProject(project.UserID, project.ID, map[string]any{"analysis_json": string(raw)}); err != nil {
 		t.Fatal(err)

@@ -80,6 +80,9 @@ func TestViralSpokenDialogueKeepsOrdinaryWordsAndOriginalLabels(t *testing.T) {
 	if got := viralSpokenDialogue("注意：看看男主：他来了。"); got != "注意：看看男主：他来了。" {
 		t.Fatalf("spoken words were mistaken for labels: %q", got)
 	}
+	if got := viralSpokenDialogue("林浩：“这玩意儿真有用？”"); got != "“这玩意儿真有用？”" {
+		t.Fatalf("named quoted speaker prefix was counted as speech: %q", got)
+	}
 	if got := viralVoiceLabel.FindAllString(original, -1); !reflect.DeepEqual(got, []string{"【@音频1】", "【@音频2】"}) {
 		t.Fatal("speech timing changed the original voice labels")
 	}

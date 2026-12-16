@@ -260,6 +260,13 @@ export function prepareViralVideo(id: string, input: ViralPrepareInput, signal?:
 export function saveViralReference(id: string, reference: ViralReferenceScript) {
     return http.put<VideoReplicationProject>(`/video-replication/projects/${encodeURIComponent(id)}/viral-reference`, reference);
 }
+export type ViralStoryText = Pick<ViralStudioStory, "title" | "opening" | "plot">;
+
+export function saveViralStory(id: string, story: ViralStudioStory, text: ViralStoryText) {
+    const { title, opening, plot } = story;
+    return http.put<VideoReplicationProject>(`/video-replication/projects/${encodeURIComponent(id)}/viral-stories/${encodeURIComponent(story.id)}`, { original: { title, opening, plot }, text });
+}
+
 export function saveViralScript(id: string, script: ViralScript) {
     return http.put<VideoReplicationProject>(`/video-replication/projects/${encodeURIComponent(id)}/viral-scripts/${encodeURIComponent(script.id)}`, script);
 }

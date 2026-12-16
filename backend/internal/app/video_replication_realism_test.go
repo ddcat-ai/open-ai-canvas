@@ -47,14 +47,19 @@ func TestVideoReplicationSubmissionPreservesProductMaterialRolesWithLongScene(t 
 			t.Fatal(err)
 		}
 	}
+	refreshVideoReplicationPhysicalFixture(t, svc, project)
 	if _, err := svc.ConfirmVideoReplicationPlan(project.UserID, project.ID, VideoReplicationPlanInput{Strategy: VideoReplicationStrategySegmented, AudioMode: videoReplicationAudioMute}); err != nil {
 		t.Fatal(err)
 	}
 	// 本地无模型：在实际任务预留处取得请求，不调用上游或产生付费生成。
-	_, _ = svc.GenerateVideoReplication(project.UserID, project.ID, VideoReplicationGenerateInput{IdempotencyKey: "realism-long-scene-1"}, "")
+	_, genErr := svc.GenerateVideoReplication(project.UserID, project.ID, VideoReplicationGenerateInput{IdempotencyKey: "realism-long-scene-1"}, "")
 	runs := videoReplicationRunsByShot(t, svc, project)["shot_0"]
 	if len(runs) != 1 {
-		t.Fatalf("expected one attempted task, got %d", len(runs))
+		fresh, err := svc.repo.VideoReplicationProject(project.UserID, project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("expected one attempted task, got %d, error=%v, pause=%q", len(runs), genErr, fresh.PauseReason)
 	}
 	prompt := runs[0].Prompt
 	for _, want := range []string{"海盐曲奇饼干", "原片无人时不新增人物", "@图片1 提供新商品本体", "@图片2 只提供同一新商品的细节和拆解结构", "@图片3 只替换原片已出现的对应包装"} {
@@ -90,6 +95,23 @@ func TestVideoReplicationPhysicalRulesStayWithinRequestedTargets(t *testing.T) {
 	combination := videoReplicationEditPrompt("model,background", params, VideoReplicationShot{}, VideoReplicationStoryboard{}, "", []map[string]string{{"category": model.VideoReplicationAssetModelImage}, {"category": model.VideoReplicationAssetBackgroundImage}})
 	if strings.Contains(combination, "场景背景仍是 @视频1 的") || !strings.Contains(combination, "场景背景按背景参考图替换") {
 		t.Fatalf("person reference must not override an explicit background replacement: %s", combination)
+	}
+}
+
+func TestVideoReplicationDisabledPreciseModeStopsBeforeSubmission(t *testing.T) {
+	for _, kind := range []string{"precise-person", "precise-product"} {
+		t.Run(kind, func(t *testing.T) {
+			svc, project, _ := videoReplicationAcceptanceProject(t, VideoReplicationParameters{ReplaceMode: kind}, 1)
+			if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: videoReplicationSettingKey, ValueJSON: `{"disabledKinds":["precise-person","precise-product"]}`}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.ConfirmVideoReplicationPlan(project.UserID, project.ID, VideoReplicationPlanInput{}); err == nil || !strings.Contains(err.Error(), "暂未开放") {
+				t.Fatalf("disabled kind was not rejected during confirmation: %v", err)
+			}
+			if _, err := svc.GenerateVideoReplication(project.UserID, project.ID, VideoReplicationGenerateInput{IdempotencyKey: "disabled"}, ""); err == nil || !strings.Contains(err.Error(), "暂未开放") || len(videoReplicationRunsByShot(t, svc, project)) != 0 {
+				t.Fatalf("disabled kind reached generation: %v", err)
+			}
+		})
 	}
 }
 
@@ -165,6 +187,7 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 			if err := svc.repo.UpdateVideoReplicationProject(project.UserID, project.ID, map[string]any{"analysis_json": string(analysis)}); err != nil {
 				t.Fatal(err)
 			}
+			refreshVideoReplicationPhysicalFixture(t, svc, project)
 			if _, err := svc.ConfirmVideoReplicationPlan(project.UserID, project.ID, VideoReplicationPlanInput{Strategy: VideoReplicationStrategySegmented, AudioMode: videoReplicationAudioNative, SpeakLines: true, LipSyncAcknowledged: true}); err != nil {
 				t.Fatal(err)
 			}

@@ -303,7 +303,13 @@ func (s *Service) ensureArkPrivateAsset(ctx context.Context, userID string, reso
 		}
 	}
 	binding.AssetGroupID = groupID
-	resourceURL, err := s.providerResourceURL(resource, time.Now().Add(time.Hour))
+	uploadResource := resource
+	if fitted, fitErr := s.ensureVideoReferenceImageResource(userID, resource); fitErr != nil {
+		return "", s.failArkPrivateAssetBinding(binding, fmt.Errorf("适配方舟参考图尺寸失败：%w", fitErr))
+	} else if fitted != nil {
+		uploadResource = fitted
+	}
+	resourceURL, err := s.providerResourceURL(uploadResource, time.Now().Add(time.Hour))
 	if err != nil {
 		return "", s.failArkPrivateAssetBinding(binding, fmt.Errorf("生成方舟素材临时地址失败：%w", err))
 	}

@@ -4,7 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { useEcommerceVideo } from "@/pages/ecommerce/video/use-ecommerce-video";
-import { FeatureGlyph, KIND_DETAILS, KindGlyph } from "@/pages/ecommerce/video/video-glyphs";
+import { VIDEO_GUIDES } from "./shop-video-guide";
+import { FeatureGlyph, KindGlyph } from "@/pages/ecommerce/video/video-glyphs";
 import { REPLACE_KINDS, type ReplaceKind } from "@/pages/ecommerce/video/video-kinds";
 import { EcommerceVideoResults } from "@/pages/ecommerce/video/video-results";
 import type { EcommerceWorkRemix } from "@/services/api/canvas-templates";
@@ -18,7 +19,19 @@ import { ShopVideoPending } from "./shop-video-pending";
 import "./shop-video.css";
 import "./script/script.css";
 
-type Item = { id: ReplaceKind | "dance"; title: string; description: string; comingSoon?: boolean };
+type Item = { id: ReplaceKind | "dance"; comingSoon?: boolean };
+
+function VideoKindCover({ id, hero = false }: { id: Item["id"]; hero?: boolean }) {
+    const [failed, setFailed] = useState(false);
+    if (VIDEO_KIND_COVERS[id] && !failed) {
+        return (
+            <span className={hero ? "svx-hero-cover" : "sv-cover"}>
+                <img src={VIDEO_KIND_COVERS[id]} alt="" loading={hero ? "eager" : "lazy"} decoding="async" onError={() => setFailed(true)} />
+            </span>
+        );
+    }
+    return <span className={`${hero ? "svx-hero-icon " : ""}sv-glyph ecv-glyph-tile ${id === "dance" ? "is-dance" : `is-kind is-${id}`}`}>{id === "dance" ? <FeatureGlyph id="dance" /> : <KindGlyph id={id} />}</span>;
+}
 
 /** 视频复刻：左侧列出本站真实可用的复刻功能（各类替换 + 跳舞复刻），中间是该功能的素材与参数，右侧是生成历史。 */
 export default function ShopVideo() {
@@ -92,11 +105,9 @@ export default function ShopVideo() {
     const items: Item[] = [
         ...REPLACE_KINDS.filter((kind) => !state.disabledKinds.includes(kind.id)).map((kind) => ({
             id: kind.id,
-            title: KIND_DETAILS[kind.id]?.title || kind.label,
-            description: KIND_DETAILS[kind.id]?.description || kind.materialHint,
             comingSoon: kind.comingSoon,
         })),
-        ...(state.disabledKinds.includes("dance") ? [] : [{ id: "dance" as const, title: "跳舞复刻", description: "参考视频里的动作和音乐，换成你的人物" }]),
+        ...(state.disabledKinds.includes("dance") ? [] : [{ id: "dance" as const }]),
     ];
     const activeId = state.feature === "dance" ? "dance" : state.kind;
     const active = items.find((item) => item.id === activeId) || items[0];
@@ -126,13 +137,14 @@ export default function ShopVideo() {
                 left={
                     <nav className="ss-nav" aria-label="视频复刻功能">
                         <div className="ss-nav-group">
-                            <h3>参考做同款</h3>
+                            <h3>选择复刻方式</h3>
                             <LayoutGroup id="sv-nav">
                                 {items.map((item) => (
                                     <button
                                         key={item.id}
                                         type="button"
                                         className="ss-nav-item"
+                                        aria-pressed={item.id === active?.id}
                                         data-coming-soon={item.comingSoon || undefined}
                                         title={item.comingSoon ? "功能暂未开放，敬请期待" : undefined}
                                         data-active={(!item.comingSoon && item.id === active?.id) || undefined}
@@ -140,16 +152,10 @@ export default function ShopVideo() {
                                         disabled={state.submitting || item.comingSoon}
                                     >
                                         {!item.comingSoon && item.id === active?.id ? <motion.span layoutId="sv-nav-active" className="ss-nav-active" transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 480, damping: 38 }} /> : null}
-                                        {VIDEO_KIND_COVERS[item.id] ? (
-                                            <span className="sv-cover">
-                                                <img src={VIDEO_KIND_COVERS[item.id]} alt="" loading="lazy" decoding="async" />
-                                            </span>
-                                        ) : (
-                                            <span className={`sv-glyph ecv-glyph-tile ${item.id === "dance" ? "is-dance" : `is-kind is-${item.id}`}`}>{item.id === "dance" ? <FeatureGlyph id="dance" /> : <KindGlyph id={item.id} />}</span>
-                                        )}
+                                        <VideoKindCover id={item.id} />
                                         <span className="ss-nav-copy">
-                                            <strong>{item.title}</strong>
-                                            <small>{item.comingSoon ? "敬请期待" : item.description}</small>
+                                            <strong>{VIDEO_GUIDES[item.id].title}</strong>
+                                            <small>{item.comingSoon ? "敬请期待" : VIDEO_GUIDES[item.id].summary}</small>
                                         </span>
                                     </button>
                                 ))}
@@ -158,7 +164,7 @@ export default function ShopVideo() {
                     </nav>
                 }
                 center={
-                    <main className="ss-center sv-center svx">
+                    <main className="ss-center sv-center svx" data-material-drop-zone="">
                         <div className="svx-stage">
                             <motion.div
                                 key={active?.id}
@@ -167,28 +173,33 @@ export default function ShopVideo() {
                                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                                 transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
                             >
-                                {active && VIDEO_KIND_COVERS[active.id] ? (
-                                    <span className="svx-hero-cover">
-                                        <img src={VIDEO_KIND_COVERS[active.id]} alt="" />
-                                    </span>
-                                ) : null}
-                                <span hidden={Boolean(active && VIDEO_KIND_COVERS[active.id])} className={`svx-hero-icon sv-glyph ecv-glyph-tile ${active?.id === "dance" ? "is-dance" : `is-kind is-${active?.id}`}`}>
-                                    {active?.id === "dance" ? <FeatureGlyph id="dance" /> : active ? <KindGlyph id={active.id as ReplaceKind} /> : null}
-                                </span>
-                                <small>看中一条视频，照着做</small>
-                                <h2>{active?.title}</h2>
-                                <p>{active?.comingSoon ? "功能暂未开放，敬请期待" : active?.description}</p>
+                                {active ? <VideoKindCover id={active.id} hero /> : null}
+                                <h2>{active && VIDEO_GUIDES[active.id].title}</h2>
+                                <p>{active?.comingSoon ? "功能暂未开放，敬请期待" : active && VIDEO_GUIDES[active.id].direction}</p>
+                                {active && !active.comingSoon && (
+                                    <div className="svx-recipe">
+                                        <span>参考视频</span>
+                                        <span>+</span>
+                                        <span>{VIDEO_GUIDES[active.id].material}</span>
+                                        {state.audio === "replace" && (
+                                            <>
+                                                <span>+</span>
+                                                <span>音色样本</span>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
                                 {running ? <span className="sv-running">{running} 个生成中</span> : null}
                             </motion.div>
                         </div>
                         <div className="svx-dock" hidden={active?.comingSoon}>
-                            <ShopVideoComposer state={state} showMaterialLibraryShortcuts={false} />
+                            <ShopVideoComposer state={state} guided showMaterialLibraryShortcuts={false} />
                         </div>
                     </main>
                 }
                 right={
                     <aside className="ss-history" aria-label="生成历史">
-                        <EcommerceVideoResults state={state} pending={submittedAt ? <ShopVideoPending ratio={state.ratio} since={submittedAt} label="视频生成中" phrases={["上传素材", "登记参考视频", "AI 正在理解原片", "准备逐段生成"]} /> : null} />
+                        <EcommerceVideoResults replicationHistory state={state} pending={submittedAt ? <ShopVideoPending ratio={state.ratio} since={submittedAt} label="视频生成中" phrases={["上传素材", "登记参考视频", "AI 正在理解原片", "准备逐段生成"]} /> : null} />
                     </aside>
                 }
             />

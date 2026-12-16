@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,21 +23,17 @@ import (
 //   - 保留音乐和节奏不等于保留原商品台词；分离服务只影响伴奏来源，不能阻止改写；
 //   - 换了商品 / 服饰或明确启用 RewriteVoice 时改；画面备注不改变声音意图。
 func videoReplicationAdaptVoice(videoType string, params VideoReplicationParameters, prompt string) bool {
-	if (params.ReplaceMode == "precise-product" || params.ReplaceMode == "precise-person") && params.AudioMode == "keep" {
+	if params.ReplaceMode == "precise-person" && (params.AudioMode == "keep" || params.KeepOriginalAudio) {
 		return false
 	}
 	if params.AudioMode == "mute" || !params.GenerateAudio {
-		return false
-	}
-	// 精准人物保留现有声音策略，视觉备注不能因本次商品改写修复而触发重新配音。
-	if params.ReplaceMode == "precise-person" && !params.RewriteVoice && (params.KeepOriginalAudio || params.AudioMode == "keep") && videoReplicationSeparatorURL() == "" {
 		return false
 	}
 	return params.RewriteVoice || videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) || videoReplicationHasTarget(videoType, VideoReplicationTypeApparel)
 }
 
 func videoReplicationAdaptSubtitles(videoType string, params VideoReplicationParameters, analysis *VideoReplicationAnalysis) bool {
-	if (params.ReplaceMode == "precise-product" || params.ReplaceMode == "precise-person") && params.AudioMode == "keep" {
+	if params.ReplaceMode == "precise-person" && (params.AudioMode == "keep" || params.KeepOriginalAudio) {
 		return false
 	}
 	return videoReplicationHasSubtitles(analysis) && (params.RewriteVoice || videoReplicationHasTarget(videoType, VideoReplicationTypeProduct) || videoReplicationHasTarget(videoType, VideoReplicationTypeApparel))
@@ -238,7 +235,7 @@ func videoReplicationAssignSubtitleLines(segments []videoReplicationAutoSegment,
 	}
 	for _, shot := range shots {
 		text := strings.TrimSpace(shot.Subtitle)
-		if text == "" || videoReplicationNoneText(text) || shot.EndMs <= shot.StartMs {
+		if text == "" || videoReplicationNoSubtitleText(text) || shot.EndMs <= shot.StartMs {
 			continue
 		}
 		middle := (shot.StartMs + shot.EndMs) / 2
@@ -260,17 +257,30 @@ func videoReplicationHasSubtitles(analysis *VideoReplicationAnalysis) bool {
 		return false
 	}
 	summary := strings.TrimSpace(analysis.Summary.Subtitles)
-	if summary != "" && !videoReplicationNoneText(summary) {
+	if summary != "" && !videoReplicationNoSubtitleText(summary) {
 		return true
 	}
 	for _, video := range analysis.Videos {
 		for _, shot := range video.Shots {
-			if text := strings.TrimSpace(shot.Subtitle); text != "" && !videoReplicationNoneText(text) {
+			if text := strings.TrimSpace(shot.Subtitle); text != "" && !videoReplicationNoSubtitleText(text) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+var (
+	videoReplicationNoSubtitlesPattern = regexp.MustCompile(`^(?:全片|全程|画面中?|视频中?|本片)?(?:无|没有|未见|未出现|未发现|不含|不带)(?:任何|明显)?(?:叠加|后期|烧录|屏幕|画面|外挂|内嵌|硬|软|口播|中文|英文)?字幕`)
+	videoReplicationButSubtitlePattern = regexp.MustCompile(`(?:但|不过)[^。；;]*(?:字幕|花字|标语|文案|贴纸|标题)`)
+)
+
+func videoReplicationNoSubtitleText(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if videoReplicationButSubtitlePattern.MatchString(trimmed) {
+		return false
+	}
+	return videoReplicationNoneText(trimmed) || videoReplicationNoSubtitlesPattern.MatchString(trimmed)
 }
 
 func videoReplicationNoneText(value string) bool {
@@ -466,6 +476,18 @@ func videoReplicationCleanVoiceover(value string) string {
 }
 
 // videoReplicationStoryboardHasLines：分镜里至少有一段要说的台词。
+// 原片有讲话但整份分镜无词时禁止付费。单个停顿镜头和纯音乐仍可保持无对白。
+func validateReplicationSpeech(params VideoReplicationParameters, analysis *VideoReplicationAnalysis, hasLines bool) error {
+	if hasLines || params.AudioMode != "replace" || params.ViralSource != "" {
+		return nil
+	}
+	if params.Talking || videoReplicationOnCameraSpeech(analysis) || videoReplicationNarrationOnly(analysis) ||
+		(analysis != nil && analysis.Voice != nil && (analysis.Voice.SpeechMs > 0 || analysis.Voice.LipSyncNeeded || analysis.Voice.ASRError != "" && analysis.Voice.Type != "music" && analysis.Voice.Type != "silent")) {
+		return BadAuthRequest("未取得原片台词，无法用上传音色配音。请重新分析或选择保留原声，未提交视频生成")
+	}
+	return nil
+}
+
 func videoReplicationStoryboardHasLines(storyboard VideoReplicationStoryboard) bool {
 	for _, shot := range storyboard.Shots {
 		if strings.TrimSpace(shot.Voiceover) != "" {

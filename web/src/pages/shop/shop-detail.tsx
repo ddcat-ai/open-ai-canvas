@@ -929,7 +929,7 @@ function ShopDetailWorkspace({ scope, userId }: { scope?: string; userId?: strin
                             <div className="sdx-info-title">
                                 <strong>商品信息</strong>
                                 {infoCount ? <small data-filled>已填 {infoCount} 项</small> : null}
-                                <AntTooltip title="开启后 Agent 将实时搜索抖音、抖店、小红书、拼多多等平台近期同款爆品的功能切入、高转化文案与每屏内容结构作为灵感借鉴" placement="top">
+                                <AntTooltip title={freeCreation ? "先查同类商品和花瓣、站酷等设计案例，再按商品特点安排每一屏" : "搜索所选平台的同类商品，参考卖点和文案"} placement="top">
                                     <button
                                         type="button"
                                         role="switch"

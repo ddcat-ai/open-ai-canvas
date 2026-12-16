@@ -14,6 +14,7 @@ import (
 
 // RegisterVideoReplicationRoutes 注册影棚视频「爆款复刻」接口；归属与功能开关都在 service 校验。
 func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
+	r.POST("/video-replication/product-identification", videoReplicationIdentification(svc))
 	r.GET("/video-replication/target-tracking/source/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
@@ -59,21 +60,7 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 	group := r.Group("/video-replication/projects")
-	group.POST("/:id/outputs/:outputId/comparison-download", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		download, err := svc.PrepareVideoReplicationComparison(c.Request.Context(), user.ID, c.Param("id"), c.Param("outputId"))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		defer download.Close()
-		c.Header("Cache-Control", "private, no-store")
-		c.FileAttachment(download.Path, download.Name)
-	})
+	group.POST("/:id/outputs/:outputId/comparison-download", videoComparisonDownload(svc))
 	respond := func(c *gin.Context, view any, err error) {
 		if err != nil {
 			failService(c, err)
@@ -402,6 +389,20 @@ func RegisterVideoReplicationRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		view, err := svc.SaveViralReference(user.ID, c.Param("id"), req)
+		respond(c, view, err)
+	})
+	group.PUT("/:id/viral-stories/:storyId", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.ViralStoryEdit
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		view, err := svc.SaveViralStory(user.ID, c.Param("id"), c.Param("storyId"), req)
 		respond(c, view, err)
 	})
 	group.PUT("/:id/viral-scripts/:scriptId", func(c *gin.Context) {

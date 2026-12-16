@@ -3,8 +3,6 @@ package app
 import (
 	"regexp"
 	"strings"
-
-	"yingce/backend/internal/model"
 )
 
 var videoReplicationTransportError = regexp.MustCompile(`(?i)(?:\b(?:post|get|put|patch|delete|head)\s+["']?https?://|\bdial (?:tcp|udp)\b|\bread tcp\b|\bwrite tcp\b|\bnet/http\b|\bproxyconnect\b)`)
@@ -66,10 +64,4 @@ func videoReplicationFriendlyError(message string) string {
 		return message
 	}
 	return prefix + friendly
-}
-
-func videoReplicationProjectUserErrors(project *model.VideoReplicationProject) {
-	project.Error = videoReplicationFriendlyError(project.Error)
-	project.Stage = videoReplicationFriendlyError(project.Stage)
-	project.PauseReason = videoReplicationFriendlyError(project.PauseReason)
 }

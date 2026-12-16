@@ -49,6 +49,7 @@ func confirmedBudgetFixture(t *testing.T, shots int, budget float64) (*Service, 
 			t.Fatal(err)
 		}
 	}
+	refreshVideoReplicationPhysicalFixture(t, s, p)
 	plan, err := buildVideoReplicationPlan(p, VideoReplicationPlanInput{Strategy: VideoReplicationStrategySegmented, AudioMode: videoReplicationAudioMute, BudgetCredits: budget, EstimatedCredits: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +80,16 @@ func assertConfirmedBudgetCharges(t *testing.T, db *gorm.DB, want int64, count i
 	if account.ReservedMicrocredits != want || account.AvailableMicrocredits != 100_000_000-want {
 		t.Fatalf("unexpected account: %+v", account)
 	}
+}
+
+func TestVideoReplicationStaleStructureStopsBeforeCharging(t *testing.T) {
+	s, db, p, plan := confirmedBudgetFixture(t, 1, 5)
+	p.AnalysisJSON = ""
+	n, _, err := s.submitVideoReplication(p, plan, "stale-structure", nil, false, "")
+	if err == nil || !strings.Contains(err.Error(), "重新分析") || n != 0 || len(videoReplicationRunsByShot(t, s, p)) != 0 {
+		t.Fatalf("legacy analysis should stop before submission, submitted=%d err=%v", n, err)
+	}
+	assertConfirmedBudgetCharges(t, db, 0, 0)
 }
 
 func TestVideoReplicationConfirmedBudgetZeroEstimateCannotOvercharge(t *testing.T) {

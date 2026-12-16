@@ -121,7 +121,7 @@ func videoReplicationPackReferences(refs []map[string]string, limit int) []map[s
 		for k, v := range out[0] {
 			copyRef[k] = v
 		}
-		copyRef["referenceCapacityError"] = fmt.Sprintf("当前模型参考图名额不足：扣除原片和音色后可使用 %d 张图片，保留全部人物、主图、包装和细节至少需要 %d 张；请更换支持更多素材的模型", limit, len(out))
+		copyRef["referenceCapacityError"] = fmt.Sprintf("参考图名额不足。扣除原片和音色后可用 %d 张，保留全部人物、主图、包装和细节至少需要 %d 张，请更换模型", limit, len(out))
 		out[0] = copyRef
 	}
 	return out
@@ -182,7 +182,7 @@ func (s *Service) materializeVideoReplicationReferenceSheets(userID string, refs
 					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 					defer cancel()
 					preview := filepath.Join(filepath.Dir(path), "reference-preview.jpg")
-					command := exec.CommandContext(ctx, bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-i", path, "-vf", "scale=2048:2048:force_original_aspect_ratio=decrease", "-frames:v", "1", "-threads", "1", "-q:v", "2", "-y", preview)
+					command := exec.CommandContext(ctx, bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-i", path, "-vf", replicationFrameScale(2048), "-frames:v", "1", "-threads", "1", "-q:v", "2", "-y", preview)
 					if output, err := command.CombinedOutput(); err != nil {
 						return fmt.Errorf("角度图缩放失败：%s", clipText(strings.TrimSpace(string(output)), 200))
 					}

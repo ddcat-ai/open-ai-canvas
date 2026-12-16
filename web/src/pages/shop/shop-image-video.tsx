@@ -17,9 +17,9 @@ const ShopVideoGeneration = lazy(() => import("./shop-video-generation").then((m
 /** 生成记录中的视频工作区：普通生成与复刻各自持有草稿、报价和任务。 */
 export function ShopImageVideo({ active }: { active: boolean }) {
     const scope = useUserStore((store) => store.user?.id);
-    const state = useEcommerceVideo({ draftNamespace: "shop-image-video" });
     const [submittedAt, setSubmittedAt] = useState(0);
     const [generation, setGeneration] = useState(true);
+    const state = useEcommerceVideo({ draftNamespace: "shop-image-video", identifyProducts: active && !generation });
     const [generationMounted, setGenerationMounted] = useState(active);
 
     useEffect(() => {

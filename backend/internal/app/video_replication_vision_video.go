@@ -42,25 +42,42 @@ func prepareVideoReplicationVisionVideo(ctx context.Context, ffmpegBin, source s
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", source,
-		"-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2", "-r", "15",
-		"-c:v", "libx264", "-preset", "veryfast", "-b:v", strconv.FormatInt(videoBits, 10), "-maxrate", strconv.FormatInt(videoBits, 10), "-bufsize", strconv.FormatInt(videoBits*2, 10),
-		"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", path}
-	if output, err := exec.CommandContext(ctx, ffmpegBin, args...).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("完整视频预处理失败：%s", clipText(string(output), 300))
+	encode := func(targetBits int64, maxEdge, fps, audioKbps int) (int64, error) {
+		scale := replicationFrameScale(maxEdge)
+		args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", source,
+			"-map", "0:v:0", "-map", "0:a:0?", "-vf", scale, "-r", strconv.Itoa(fps),
+			"-c:v", "libx264", "-preset", "veryfast", "-b:v", strconv.FormatInt(targetBits, 10), "-maxrate", strconv.FormatInt(targetBits, 10), "-bufsize", strconv.FormatInt(targetBits*2, 10),
+			"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", fmt.Sprintf("%dk", audioKbps), "-movflags", "+faststart", path}
+		if output, err := exec.CommandContext(ctx, ffmpegBin, args...).CombinedOutput(); err != nil {
+			return 0, fmt.Errorf("完整视频预处理失败：%s", clipText(string(output), 300))
+		}
+		normalized, err := probeVideoReplicationFile(ctx, path)
+		if err != nil {
+			return 0, err
+		}
+		// Allow ±350ms for AAC encoder priming and 10–15fps frame-boundary rounding on 30–45s clips.
+		if normalized.DurationMs < probe.DurationMs-350 || normalized.DurationMs > probe.DurationMs+350 || normalized.HasAudio != probe.HasAudio {
+			return 0, fmt.Errorf("完整视频预处理校验失败：时长或音轨不一致（原 %dms / 预处理 %dms）", probe.DurationMs, normalized.DurationMs)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return 0, err
+		}
+		return info.Size(), nil
 	}
-	normalized, err := probeVideoReplicationFile(ctx, path)
+	size, err := encode(videoBits, 640, 15, 64)
 	if err != nil {
 		return "", err
 	}
-	if normalized.DurationMs < probe.DurationMs-150 || normalized.DurationMs > probe.DurationMs+150 || normalized.HasAudio != probe.HasAudio {
-		return "", fmt.Errorf("完整视频预处理校验失败：时长或音轨不一致")
+	if size > budget {
+		// 1-pass ABR can slightly overshoot tight budgets on high-motion 30–45s clips; retry once with tighter settings.
+		fallbackBits := max(int64(96000), videoBits*60/100)
+		size, err = encode(fallbackBits, 480, 10, 48)
+		if err != nil {
+			return "", err
+		}
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", err
-	}
-	if info.Size() > budget {
+	if size > budget {
 		return "", fmt.Errorf("完整视频超过当前内联请求容量，请减少参考视频数量")
 	}
 	data, err := os.ReadFile(path)

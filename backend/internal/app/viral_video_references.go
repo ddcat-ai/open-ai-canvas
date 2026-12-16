@@ -31,25 +31,26 @@ func viralUsageBinding(p VideoReplicationParameters, analysis VideoReplicationAn
 	if p.Viral.Insight != nil {
 		in = *p.Viral.Insight
 	}
-	var steps []string
-	for _, s := range in.UsageSteps {
-		s = strings.TrimSpace(s)
-		if strings.HasPrefix(s, "【可见】") || strings.HasPrefix(s, "【用户】") || (p.Viral.Insight != nil && s != "" && !strings.HasPrefix(s, "【")) {
-			steps = append(steps, videoReplicationClipRunes(strings.ReplaceAll(strings.ReplaceAll(s, "@", ""), "＠", ""), 80))
-			if len(steps) == 4 {
-				break
-			}
-		}
-	}
-	if len(steps) == 0 && in.Name == "" && in.Identity == "" && in.Category == "" && len(analysis.Viral.Materials) == 0 {
+	rules := newViralProductRules(p.Viral, in)
+	steps := rules.steps
+	details := rules.details
+	explicit := rules.instruction()
+	if len(steps) == 0 && len(details) == 0 && explicit == "" && in.Name == "" && in.Identity == "" && in.Category == "" && len(analysis.Viral.Materials) == 0 {
 		return ""
 	}
-	rule := "\n商品出现时保留实物开口与连接点，按真实接触、承重及重力运动，软材质不可刚性直立，禁止悬浮穿模。"
+	rule := "\n商品仅按本段分镜入画，不提前出场。与上传实物保持一致，拍清本段对应的真实优势，保留材质、比例、接触、支撑和前后状态，不增编功效或操作。"
+	clean := strings.NewReplacer("@", "", "＠", "", "\n", " ", "\r", " ")
+	if len(details) > 0 {
+		rule += "实物依据：" + clean.Replace(strings.Join(details[:min(2, len(details))], "；")) + "。"
+	}
 	if strings.ContainsAny(in.Name+in.Identity+in.Category+strings.Join(steps, ""), "挂钩吊") {
 		rule += "仅在确有开口挂钩时，从实物豁口挂入，支撑物在钩内承重，放手后软绳自然下垂摆动，换镜保持挂点；未挂时由手托住或平放。"
 	}
-	if len(steps) > 0 {
-		rule += "仅约束本段涉及的使用动作，不提前出场；原片时间不作成片时间或字幕。操作依据：" + strings.Join(steps, "；")
+	if len(steps) > 0 || explicit != "" {
+		rule += "以下资料只核对本段已有动作，不追加镜头或字幕。按同款实拍保持对象、方向与顺序，勿镜像；用量、次数、时长和反馈逐一对应，动作过程须清晰。原片时间只定位证据。" + clean.Replace(explicit)
+		if len(steps) > 0 {
+			rule += " 操作依据：" + clean.Replace(strings.Join(steps, "；"))
+		}
 	}
 	return rule
 }
