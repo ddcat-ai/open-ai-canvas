@@ -57,6 +57,28 @@ func cloneMediaInputCapabilities(values map[string]MediaInputCapability) map[str
 	return result
 }
 
+// Audio processing providers receive the same audios array the template uses,
+// including the Inputs-only projection. Speech synthesis has no such contract.
+func validateManifestMediaInputs(request GenerationRequest, metadata Metadata, env map[string]any) error {
+	if _, declared := metadata.InputMedia["audio"]; !declared || !metadata.Kind.IsProcessing() || !hasCapability(metadata.Categories, CapabilityAudio) {
+		return ValidateTextMediaInputs(request, metadata.InputMedia, metadata.ID)
+	}
+	if request.Capability != "" && request.Capability != CapabilityAudio {
+		return fmt.Errorf("protocol %s requires an audio request", metadata.ID)
+	}
+	values := manifestObject(env["request"])
+	audios := manifestArray(values["audios"])
+	parts := make([]any, 0, len(audios))
+	for _, raw := range audios {
+		audio := manifestObject(raw)
+		part := manifestTextPart(map[string]any{"type": "audio_url", "audio_url": audio["value"], "mimeType": audio["mimeType"]})
+		info := manifestObject(audio["metadata"])
+		part["durationMs"], part["sizeBytes"] = info["durationMs"], info["sizeBytes"]
+		parts = append(parts, part)
+	}
+	return validateMediaParts(request, parts, metadata.InputMedia, metadata.ID)
+}
+
 // ValidateTextMediaInputs applies the same normalized media projection as manifest
 // templates, including historical blocks. It never downloads URL media. Hosts must
 // populate MIMEType and metadata.sizeBytes (or bytes)/durationMs after resolving assets
@@ -72,8 +94,12 @@ func ValidateTextMediaInputs(request GenerationRequest, capabilities map[string]
 	}
 	values := manifestRequestValues(request)
 	input, _ := values["textInput"].(map[string]any)
+	return validateMediaParts(request, manifestArray(input["parts"]), capabilities, providerID...)
+}
+
+func validateMediaParts(request GenerationRequest, parts []any, capabilities map[string]MediaInputCapability, providerID ...string) error {
 	counts := map[string]int{}
-	for _, raw := range manifestArray(input["parts"]) {
+	for _, raw := range parts {
 		part, _ := raw.(map[string]any)
 		kind := manifestString(part["type"])
 		capability, declared := capabilities[kind]

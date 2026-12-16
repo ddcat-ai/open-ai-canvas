@@ -55,6 +55,8 @@ func (s *Service) shopClipASRSetting() (*ShopClipASRInput, error) {
 // 渠道的音频能力还包含配音。展示标签不参与转写协议判断。
 func supportsClipSegments(meta protocol.Metadata, key string) bool {
 	switch model.ChannelInterfaceType(meta.ID) {
+	case qianwenASRProtocol:
+		return key == "qwen-audio-3.1-asr-flash" && slices.Contains(meta.Categories, protocol.CapabilityAudio)
 	case model.ChannelInterfaceOpenAIAudio, model.ChannelInterfaceChatCompletion:
 		switch strings.ToLower(key) {
 		case "whisper-1", "whisper-large-v3", "whisper-large-v3-turbo":
@@ -74,6 +76,9 @@ func supportsClipSegments(meta protocol.Metadata, key string) bool {
 
 func (s *Service) shopClipASRSupported(cm *model.ChannelModel) bool {
 	if !cm.Enabled || cm.Protocol == "" || (cm.Capability != "audio" && cm.Capability != "text") {
+		return false
+	}
+	if cm.Protocol == qianwenASRProtocol && cm.Capability != "audio" {
 		return false
 	}
 	release, err := selectModelRelease(s.protocolRegistry(), string(cm.Protocol), cm.ProtocolRelease)

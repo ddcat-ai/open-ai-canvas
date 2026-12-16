@@ -16,6 +16,7 @@ import {
 import { getActiveUserScope } from "@/lib/user-scope";
 import { useUserStore } from "@/stores/use-user-store";
 import {
+    isAudioTranscription,
     isProtocolObject,
     newRequestProtocol,
     nextProtocolVersion,
@@ -56,10 +57,11 @@ export function ProtocolEditor({ item, baseRelease, copy, onClose, onSaved }: { 
     const sourceVersion = baseRelease?.version || item?.version || "";
     const provider = manifest.contributes.providers[0];
     const capability = provider.capabilities[0];
+    const transcription = isAudioTranscription(provider);
     const [tab, setTab] = useState("identity");
     const [advanced, setAdvanced] = useState<string>();
-    const [requestText, setRequestText] = useState(() => pretty(protocolExampleRequest()));
-    const [responseText, setResponseText] = useState(() => pretty(protocolExampleResponse(capability)));
+    const [requestText, setRequestText] = useState(() => pretty(protocolExampleRequest(provider)));
+    const [responseText, setResponseText] = useState(() => pretty(protocolExampleResponse(capability, provider)));
     const [phase, setPhase] = useState<"create" | "poll">(provider.poll ? "poll" : "create");
     const [taskId, setTaskId] = useState("example-task");
     const [result, setResult] = useState<RequestProtocolCheckResult>();
@@ -278,6 +280,12 @@ export function ProtocolEditor({ item, baseRelease, copy, onClose, onSaved }: { 
                                                         value={capability}
                                                         options={protocolCapabilities}
                                                         onChange={(value) => {
+                                                            const next = { ...provider, capabilities: [value] };
+                                                            if (isAudioTranscription(next)) {
+                                                                patch({ capabilities: [value] });
+                                                                setResponseText(pretty(protocolExampleResponse(value, next)));
+                                                                return;
+                                                            }
                                                             const resultKey = value === "text" ? "text" : value + "s";
                                                             patch({ capabilities: [value], response: { ...provider.response, [resultKey]: responsePathExpression(value === "text" ? "text" : value + "_url") } });
                                                             setResponseText(pretty(protocolExampleResponse(value)));
@@ -372,7 +380,9 @@ export function ProtocolEditor({ item, baseRelease, copy, onClose, onSaved }: { 
                                                 {pathField("taskId", "任务 ID 路径", "id, data.task_id")}
                                                 {pathField("status", "任务状态路径", "status, data.status")}
                                                 {pathField("message", "错误消息路径", "error.message, message")}
-                                                {pathField(capability === "text" ? "text" : capability + "s", capability === "text" ? "文本内容路径" : "作品地址路径", capability === "text" ? "choices.0.message.content" : "data.data.video_url")}
+                                                {transcription
+                                                    ? pathField("text", "转写文本路径", "output.text, output.sentence.text")
+                                                    : pathField(capability === "text" ? "text" : capability + "s", capability === "text" ? "文本内容路径" : "作品地址路径", capability === "text" ? "choices.0.message.content" : "data.data.video_url")}
                                             </div>
                                             <div className="protocol-note">状态会统一识别为排队、处理中、成功、失败或取消。保存前请用供应商的真实示例响应核对。</div>
                                         </section>

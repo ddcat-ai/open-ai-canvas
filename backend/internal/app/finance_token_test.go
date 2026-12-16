@@ -18,8 +18,8 @@ func TestSupportsTokenBillingForVolcengineArkVideo(t *testing.T) {
 	if !supportsTokenBilling("video", model.ChannelInterfaceNewAPIVideo) {
 		t.Fatal("all video protocols must support formula-based Token billing")
 	}
-	if !supportsTokenBilling("audio", model.ChannelInterfaceEvoLinkQwenAudioTTS) || supportsTokenBilling("audio", model.ChannelInterfaceEvoLinkSeedAudio) {
-		t.Fatal("only Qwen TTS audio may use provider token usage")
+	if !supportsTokenBilling("audio", model.ChannelInterfaceEvoLinkQwenAudioTTS) || !supportsTokenBilling("audio", qianwenASRProtocol) || supportsTokenBilling("audio", model.ChannelInterfaceEvoLinkSeedAudio) {
+		t.Fatal("only audio protocols with token pricing may use provider token usage")
 	}
 }
 

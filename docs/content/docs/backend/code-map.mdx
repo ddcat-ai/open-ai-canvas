@@ -10,6 +10,7 @@ description: 从产品功能快速定位主要代码入口
 - 管理入口位于 `web/src/pages/admin/shop-clip-asr-panel.tsx`，请求由 `web/src/services/api/clip-asr.ts` 发送。
 - `backend/internal/handler/shop_clip_asr.go` 和 `backend/internal/app/shop_clip_asr_setting.go` 负责管理接口、模型筛选、独立配置与权限。
 - `shop_clip_asr.go` 为剪辑任务选择模型并校验分段时间戳，`video_replication_media.go` 负责共用的系统渠道转写请求。中文字体由 `backend/Dockerfile` 安装，运行时从 `shop_clip_render.go` 调用字体检查。
+- 千问 AI 平台短音频识别的 v2.0.0 音频协议在 `plugin-packages/qianwenai-maas-asr/manifest.json`。剪辑通过 `backend/internal/app/shop_clip_qianwen_asr.go` 使用所选渠道的插件版本，解读分句时间并按 Token 记录用量。
 
 ## 电商服务密钥
 

@@ -248,7 +248,12 @@ func checkDeclarativeRequestProtocol(ctx context.Context, check RequestProtocolC
 	default:
 		return nil, BadAuthRequest("响应阶段只支持 create 或 poll")
 	}
-	if status == protocol.StatusSucceeded && !protocolResultHasOutput(string(provider.Capabilities[0]), output) && provider.Result == nil {
+	outputKind := provider.Capabilities[0]
+	// 音频识别的输入是音频，成功响应交付的是转写文本。配音仍须返回音频。
+	if outputKind == protocol.CapabilityAudio && provider.Kind.IsProcessing() && provider.Response.ResultKind == "text" {
+		outputKind = protocol.CapabilityText
+	}
+	if status == protocol.StatusSucceeded && !protocolResultHasOutput(string(outputKind), output) && provider.Result == nil {
 		return nil, BadAuthRequest("示例响应表示成功，但没有解析出作品内容或地址，请检查结果映射")
 	}
 	if status == protocol.StatusFailed || status == protocol.StatusCancelled {

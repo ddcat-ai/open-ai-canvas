@@ -133,7 +133,18 @@ export function parseProtocolManifest(text: string): RequestProtocolManifest {
     return value as RequestProtocolManifest;
 }
 
-export function protocolExampleRequest() {
+export function isAudioTranscription(provider: RequestProtocolProvider) {
+    return provider.capabilities[0] === "audio" && provider.kind === "processing" && provider.response.resultKind === "text";
+}
+
+export function protocolExampleRequest(provider?: RequestProtocolProvider) {
+    if (provider?.id === "qianwenai-maas-asr" && isAudioTranscription(provider)) {
+        return {
+            capability: "audio",
+            model: "qwen-audio-3.1-asr-flash",
+            audios: [{ kind: "audio", url: "https://example.com/speech.wav", mimeType: "audio/wav" }],
+        };
+    }
     return {
         model: "example-model",
         prompt: "人物向镜头走来",
@@ -142,7 +153,11 @@ export function protocolExampleRequest() {
     };
 }
 
-export function protocolExampleResponse(capability: string) {
+export function protocolExampleResponse(capability: string, provider?: RequestProtocolProvider) {
+    if (provider?.id === "qianwenai-maas-asr" && isAudioTranscription(provider)) {
+        const text = "这是一段语音。";
+        return { output: { text, sentence: { sentence_id: 1, begin_time: 0, end_time: 1500, sentence_end: true, text } } };
+    }
     return {
         id: "example-task",
         status: "succeeded",

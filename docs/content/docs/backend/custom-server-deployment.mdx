@@ -9,11 +9,35 @@ description: 二开源码部署、v1.8.7 融合升级、一致备份和跨账本
 
 后端镜像安装 Noto Sans CJK 和 Noto Serif CJK，保留 Regular、Bold、Black、Light。旧运行镜像仅替换后端程序时，需要把上述 8 个 TTC 文件随发布包只读挂载至 `/usr/share/fonts/noto`。使用运行账号检查 `fc-list :lang=zh` 和一帧中文 ASS 字幕的实际画面，FFmpeg 即使找不到字形也可能返回成功。
 
-1. 在「渠道与模型」确认语音识别模型已启用、已定价，且目标用户组可用。模型需兼容 `/audio/transcriptions`，支持 `verbose_json` 和分段时间戳。系统识别 OpenAI 兼容渠道的 `whisper-1`、`whisper-large-v3`、`whisper-large-v3-turbo`，以及转写协议中明确声明 `timestamp_granularities` 支持 `segment` 的模型。配音、视频理解和只返回整段文字的模型不能用于精确字幕。
+1. 在「渠道与模型」确认语音识别模型已启用、已定价，且目标用户组可用。可使用下方的千问原生协议，或兼容 `/audio/transcriptions`、`verbose_json` 和分段时间戳的协议。系统识别 OpenAI 兼容渠道的 `whisper-1`、`whisper-large-v3`、`whisper-large-v3-turbo`，以及转写协议中明确声明 `timestamp_granularities` 支持 `segment` 的模型。配音、视频理解和只返回整段文字的模型不能用于精确字幕。
 2. 在「智能剪辑设置 → 语音识别」选择系统渠道模型和识别语言，直接使用该渠道的凭证。保存不会发起转写。用带口播的短视频检查字幕起止时间与中文渲染效果。
 3. 选择写入 `system_settings` 的 `shop_clip_asr_setting`，无需迁移表结构。已选模型失效时剪辑会提示不可用。移除选择后恢复原有识别配置，爆款复刻的设置保持不变。视频理解听写不能提供精确字幕。
 
 字在人后仍需要单独准备 SAM 2 权重及兼容的 GPU。
+
+### 千问 AI 平台短音频识别
+
+更新后台和后端后，在系统渠道的音频协议中查找「千问 AI 平台 · Qwen Audio ASR」v2.0.0。本仓库构建的后端镜像已包含该包。若独立分发的后端未附带该包，可导入 `plugin-packages/qianwenai-maas-asr.yingce-plugin`。导入本身不会启用模型或发起识别。使用该平台的系统渠道与凭证，无需配置独立的 Whisper 地址。
+
+从 v1.0.0 升级时，已绑定的文本版本不会自动切换。请将渠道模型设为音频，选择同一协议的 v2.0.0，核对价格，再到智能剪辑选择该模型。只改旧协议的能力类型不会更新请求和响应映射。已绑定 v2.0.0 的音频模型可保留原有按次价格，无需重建模型。若 rc.7 上已安装音频包，仍需更新后端才能在剪辑中选择千问。
+
+| 后台字段 | 配置 |
+| --- | --- |
+| 渠道 Base URL | `https://maas.qianwenaiapi.com` |
+| 模型类型 | 音频，转写结果为文字和分句时间戳 |
+| 请求协议 | 千问 AI 平台 · Qwen Audio ASR（`qianwenai-maas-asr`） |
+| 上游模型 ID | `qwen-audio-3.1-asr-flash` |
+| 成本计量 | 可沿用按次定价，也可按输入、输出 Token 配置，沿用剪辑的平台成本账单 |
+
+剪辑把不超过 5 分钟的素材提取为单声道 16 kHz WAV，通过 Base64 Data URI 提交。自动识别省略语言提示，指定语言时传入 `language_hints`。系统接收 SSE 或单次 JSON 响应，只将已完成的句子及其毫秒级起止时间交给字幕处理。更换后端至不支持千问的旧版本前，先在智能剪辑中移除该选择或切换至兼容模型。
+
+详见[千问模型说明](https://platform.qianwenai.com/docs/models/qwen-audio-3-1-asr-flash)与[原生 HTTP API](https://platform.qianwenai.com/docs/api-reference/speech-recognition/qwen-audio-asr/http-api)。
+
+## 电商模式 V11.1 升级
+
+`1.9.2-custom.1-rc.8` 从 135/10 升级到 135/11。先检查 `video_replication_shot_runs` 中同一项目、镜头、类型的重复版本和多条活动任务，核对任务与费用。迁移会顺延重复版本号，并将重复活动记录中较早的记录标为失败。详见[数据库升级说明](/docs/backend/backend-database)。
+
+先在同版本 PostgreSQL 的隔离副本执行迁移和校验。生产切换前暂停写入，等待任务结束，备份数据库、应用数据、Redis 和旧静态资源。旧版后端要求 135/10，回退时须配套恢复同一时间点的数据和程序。恢复服务后如有新增业务，须先保全数据并对账。
 
 ## 电商服务密钥
 

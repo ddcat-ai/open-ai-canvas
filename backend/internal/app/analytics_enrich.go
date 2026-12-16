@@ -73,6 +73,12 @@ func (s *Service) enrichAPICallLogFailureSummary(log *model.ApiCallLog, response
 }
 
 func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[string]any) {
+	// 千问 ASR 的 SSE 错误帧仍可能使用 HTTP 200，整包的 JSON 错误检查读不到它。
+	if log.ProtocolProviderID == qianwenASRProtocol && log.Status == model.ApiCallStatusSucceeded {
+		if _, _, failed := providerPayloadBusinessFailure(payload); failed {
+			log.Status = model.ApiCallStatusFailed
+		}
+	}
 	nestedTaskID := ""
 	if data, ok := payload["data"].(map[string]any); ok {
 		if log.Capability == "video" && strings.Contains(log.Path, "/v1/video/generations") {
@@ -129,7 +135,7 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	}
 	if log.ProviderRequestID == "" && log.RequestKind != "poll" && log.RequestKind != "cancel" {
 		keys := []string{"task_id", "taskId", "id", "name"}
-		if log.Capability == "text" {
+		if log.Capability == "text" || log.ProtocolProviderID == qianwenASRProtocol {
 			keys = append(keys, "request_id")
 		}
 		extracted, _ := firstJSONString(payload, keys...)

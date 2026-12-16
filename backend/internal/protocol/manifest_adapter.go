@@ -160,7 +160,7 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 			return RequestSpec{}, fmt.Errorf("视频协议 %s 的当前工作流和生成方式最多发送 %d 张图片，当前有 %d 张", a.manifest.Metadata.ID, limit, len(request.Images))
 		}
 	}
-	if err := ValidateTextMediaInputs(request, a.manifest.Metadata.InputMedia, a.manifest.Metadata.ID); err != nil {
+	if err := validateManifestMediaInputs(request, a.manifest.Metadata, env); err != nil {
 		return RequestSpec{}, err
 	}
 	spec, err := renderManifestOperation(operationSpec, a.manifest.Auth, request, sourceTaskID, env)

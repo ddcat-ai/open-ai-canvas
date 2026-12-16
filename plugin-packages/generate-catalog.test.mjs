@@ -109,6 +109,20 @@ test("all text packages including mixed-provider manifests regenerate without ru
   }
 });
 
+test("regenerating the Qwen transcription package preserves its audio input and text result", async (t) => {
+  const { temp } = await fixture(t);
+  const id = "qianwenai-maas-asr";
+  await cp(join(root, id), join(temp, id), { recursive: true });
+  generate(temp, [id]);
+  const generated = await json(join(temp, id, "manifest.json"));
+  assert.deepEqual(generated, await json(join(root, id, "manifest.json")));
+  const [provider] = generated.contributes.providers;
+  assert.deepEqual(provider.capabilities, ["audio"]);
+  assert.equal(provider.kind, "processing");
+  assert.equal(provider.response.resultKind, "text");
+  assert.ok(generated.documentation.includes("request.audios.0.value"));
+});
+
 test("unknown selections fail before writing any package", async (t) => {
   const { temp } = await fixture(t);
   const before = await snapshot(temp);

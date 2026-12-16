@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"yingce/backend/internal/app"
 	"yingce/backend/internal/model"
 )
 
@@ -52,5 +53,31 @@ func TestAdminShopClipASRHTTP(t *testing.T) {
 	}
 	if request(admin, "DELETE", "", 200) != initial {
 		t.Error("reset changed inherited configuration")
+	}
+
+	// 已按次定价的千问音频模型也应出现在设置列表，不能要求管理员重新配置 Token 价格。
+	if err := svc.EnsureDefaultUserGroup(); err != nil {
+		t.Fatal(err)
+	}
+	actor := &model.User{ID: string(model.UserRoleAdmin), Role: model.UserRoleAdmin}
+	channel := model.ModelChannel{ID: "asr-channel", UserID: actor.ID, Scope: model.ChannelScopeSystem, Enabled: true, Name: "语音渠道", BaseURL: "https://example.com", ModelsJSON: "[]"}
+	if err := db.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	const key = "qwen-audio-3.1-asr-flash"
+	cm, err := svc.SaveAdminChannelModel(actor, channel.ID, "", app.ChannelModelRequest{
+		ModelKey: key, ProviderModelKey: key, DisplayName: key, Capability: "audio", Protocol: "qianwenai-maas-asr",
+		BillingMode: "fixed_request", PriceConfigured: true, UnitPriceMicrocredits: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := request(admin, "GET", "", 200)
+	if !strings.Contains(options, `"id":"`+cm.ID+`"`) || !strings.Contains(options, key) || !strings.Contains(options, `"source":"none"`) {
+		t.Fatalf("priced audio model missing before selection: %s", options)
+	}
+	selected := request(admin, "PUT", `{"channelModelId":"`+cm.ID+`","language":"auto"}`, 200)
+	if !strings.Contains(selected, `"channelModelId":"`+cm.ID+`"`) || !strings.Contains(selected, `"source":"admin"`) {
+		t.Fatalf("failed to select audio model: %s", selected)
 	}
 }

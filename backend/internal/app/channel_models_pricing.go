@@ -99,7 +99,8 @@ func (s *Service) syncLogicalModelsFromChannelModel(actor *model.User, channelMo
 }
 
 func supportsTokenBilling(capability string, protocol model.ChannelInterfaceType) bool {
-	return capability == "text" || capability == "video" || (capability == "audio" && protocol == model.ChannelInterfaceEvoLinkQwenAudioTTS)
+	return capability == "text" || capability == "video" ||
+		(capability == "audio" && (protocol == model.ChannelInterfaceEvoLinkQwenAudioTTS || protocol == qianwenASRProtocol))
 }
 
 func (s *Service) normalizeChannelModelPriceTiers(req ChannelModelRequest, capability string, protocol model.ChannelInterfaceType, fallbackProviderModelKey string) ([]model.ChannelModelPriceTier, error) {

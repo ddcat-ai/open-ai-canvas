@@ -84,10 +84,15 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 			byID[item.ID] = index
 		}
 		for _, id := range registry.ReleaseProviderIDs() {
+			current, installed := registry.Get(id)
 			for _, release := range registry.Releases(id) {
 				adapter, _ := release.Registry.Get(id)
 				info := adapter.Metadata()
 				if !release.Selectable || !containsPluginSurface(info.Scopes, wantScope) || wantCapability != "" && !containsPluginCapability(info.Categories, wantCapability) {
+					continue
+				}
+				// 同一协议的选择器只有一种模型能力。跨能力的旧版本仍可按摘要读取，但不能混入新绑定选项。
+				if !release.Current && installed && protocolCapabilityFromMetadata(current.Metadata()) != protocolCapabilityFromMetadata(info) {
 					continue
 				}
 				index, exists := byID[id]

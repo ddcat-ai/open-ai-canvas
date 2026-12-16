@@ -13,6 +13,11 @@ import (
 
 const shopClipWhisperEnv = "CANVAS_SHOP_CLIP_WHISPER_BASE_URL"
 
+var (
+	errClipASRRequest    = errors.New("剪辑语音识别请求失败，请检查音轨或联系管理员检查 ASR 渠道")
+	errClipASRTimestamps = errors.New("语音识别模型未返回有效的分段时间戳，请联系管理员更换 ASR 模型")
+)
+
 // A dedicated clip recognizer must not change replication's existing ASR mode.
 func (s *Service) shopClipTranscriberFor(userID string) (videoReplicationTranscriber, string) {
 	cfg, err := s.shopClipASRSetting()
@@ -34,9 +39,13 @@ func (s *Service) shopClipModelTranscriber(provider providerConfig, language str
 		language = ""
 	}
 	return func(ctx context.Context, wavPath string) ([]timelineTranscriptionSegment, string, error) {
+		if provider.InterfaceType == qianwenASRProtocol {
+			segments, err := s.transcribeClipQianwen(ctx, provider, wavPath, language)
+			return segments, "", err
+		}
 		raw, err := s.transcribeASRModel(ctx, provider, wavPath, language)
 		if err != nil {
-			return nil, "", errors.New("剪辑语音识别请求失败，请检查音轨或联系管理员检查 ASR 渠道")
+			return nil, "", errClipASRRequest
 		}
 		return decodeShopClipASR(raw)
 	}
@@ -52,9 +61,8 @@ func decodeShopClipASR(raw []byte) ([]timelineTranscriptionSegment, string, erro
 			Text  string   `json:"text"`
 		} `json:"segments"`
 	}
-	missing := errors.New("语音识别模型未返回有效的分段时间戳，请联系管理员更换 ASR 模型")
 	if json.Unmarshal(raw, &result) != nil || result.Segments == nil {
-		return nil, "", missing
+		return nil, "", errClipASRTimestamps
 	}
 	segments := make([]timelineTranscriptionSegment, 0, len(result.Segments))
 	for _, seg := range result.Segments {
@@ -62,7 +70,7 @@ func decodeShopClipASR(raw []byte) ([]timelineTranscriptionSegment, string, erro
 			continue
 		}
 		if seg.Start == nil || seg.End == nil || *seg.Start < 0 || *seg.End <= *seg.Start {
-			return nil, "", missing
+			return nil, "", errClipASRTimestamps
 		}
 		segments = append(segments, timelineTranscriptionSegment{
 			StartMs: int64(math.Round(*seg.Start * 1000)), EndMs: int64(math.Round(*seg.End * 1000)), Text: strings.TrimSpace(seg.Text),

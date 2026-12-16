@@ -1748,16 +1748,17 @@ function docsFor(spec) {
   return `# ${spec.name} 接口字段\n\n## 协议身份\n\n- 插件 ID：\`${spec.id}\`。\n- Provider ID：\`${spec.providerId}\`。\n- 能力：\`${spec.capability}\`。\n- ${baseUrlLine}\n- 鉴权驱动：\`${spec.auth?.type || "默认"}\`。\n- 创建：\`${spec.create.method} ${spec.create.path || "动态路径"}\`。\n${spec.agent ? `- Agent：\`${spec.agent.method} ${spec.agent.path || "动态路径"}\`。\n` : ""}${receiptLine}${spec.poll ? `- 查询：\`${spec.poll.method} ${spec.poll.path}\`。\n` : "- 生命周期：同步响应。\n"}${spec.cancel ? `- 取消：\`${spec.cancel.method} ${spec.cancel.path}\`。\n` : ""}\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n${configRows}\n\n## 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n${rows}\n\n## 上游请求模板逐字段清单\n\n下表由插件请求模板生成，覆盖 body、query、headers 和 multipart 文件声明中的每个字段。\n\n| 上游位置 | 值或转换表达式 |\n| --- | --- |\n${operationRows || "| `create` | 无请求字段 |"}\n\n## Provider 扩展键\n\n${optionRows}\n\n动态模型或工作流允许使用文档声明的完整 \`parameters/input/extra_body\` 对象；该对象是协议本身的开放 schema，不会被宿主裁剪。\n\n## 响应映射逐字段清单\n\n| 映射位置 | 上游路径或转换表达式 |\n| --- | --- |\n${mappedResponseRows || "| `response` | 无显式映射 |"}\n\n## 响应与错误\n\n插件把上游 task/status/text/media/usage 映射为统一结果。临时媒体 URL 标记为 ephemeral，由宿主立即下载持久化。HTTP 错误、业务 code 和 error object 保持失败语义，不包装成成功。\n\n## 兼容边界\n\n${spec.notes || "该包只代表上述线协议 profile；同一品牌的其他 endpoint、云区域或网关包装必须使用独立插件，不能根据模型名猜测。"}\n`;
 }
 
-// Manifests own text policies; do not keep a second
-// catalog of vendor templates that can silently revert protocol repairs.
+// Text and speech recognition manifests own their templates. Only their
+// documentation inventories are generated here.
 for (const id of await packageDirectories(root)) {
   const manifest = JSON.parse(await readFile(join(root, id, "manifest.json"), "utf8"));
   const providers = manifest.contributes?.providers || [];
-  if (!providers.some((provider) => provider.capabilities?.includes("text"))) continue;
+  const provider = providers.find((p) => p.capabilities?.includes("text") ||
+    (p.capabilities?.includes("audio") && p.kind === "processing" && p.response?.resultKind === "text"));
+  if (!provider) continue;
   if (manifest.id !== id) {
-    throw new Error(`text package ${id} must use its canonical directory`);
+    throw new Error(`protocol package ${id} must use its canonical directory`);
   }
-  const provider = providers.find((provider) => provider.capabilities?.includes("text"));
   add({
     ...provider,
     id,
@@ -1770,7 +1771,7 @@ for (const id of await packageDirectories(root)) {
   });
 }
 
-function refreshTextDocumentation(source, spec) {
+function refreshManifestDocumentation(source, spec) {
   const generated = docsFor(spec);
   // Only inventories are generated. Keep custom sections and surrounding prose.
   for (const heading of ["协议身份", "配置字段", "统一字段映射", "上游请求模板逐字段清单", "Provider 扩展键", "响应映射逐字段清单"]) {
@@ -1804,7 +1805,7 @@ for (const spec of selectedSpecs) {
   if (spec.sourceManifest) {
     const interfacePath = join(dir, "docs", "interface.md");
     const source = (await readFile(interfacePath, "utf8")).replace(/\r\n?/g, "\n");
-    await writeFile(interfacePath, refreshTextDocumentation(source, spec));
+    await writeFile(interfacePath, refreshManifestDocumentation(source, spec));
     continue;
   }
   await mkdir(join(dir, "docs"), { recursive: true });

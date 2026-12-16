@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+    isAudioTranscription,
     newRequestProtocol,
     nextProtocolVersion,
     parseProtocolManifest,
@@ -14,6 +15,17 @@ import {
 } from "@/pages/admin/request-protocols/protocol-form";
 
 describe("后台请求协议配置", () => {
+    test("千问 ASR 在音频分类使用录音与转写示例，配音仍使用音频地址", async () => {
+        const manifest = parseProtocolManifest(await Bun.file(new URL("../../plugin-packages/qianwenai-maas-asr/manifest.json", import.meta.url)).text());
+        const provider = manifest.contributes.providers[0];
+        expect(provider.capabilities).toEqual(["audio"]);
+        expect(isAudioTranscription(provider)).toBe(true);
+        expect(protocolExampleRequest(provider)).toMatchObject({ capability: "audio", model: "qwen-audio-3.1-asr-flash", audios: [{ mimeType: "audio/wav" }] });
+        expect(protocolExampleResponse("audio", provider)).toMatchObject({ output: { sentence: { sentence_end: true, begin_time: 0, end_time: 1500 } } });
+        expect(responseExpressionPaths(provider.response.text)).toBe("output.text, output.sentence.text");
+        expect(isAudioTranscription({ ...provider, kind: "generation", response: { resultKind: "audio" } })).toBe(false);
+    });
+
     test("参考素材发送地址列表，保留高级表达式", () => {
         const expression = requestSourceExpression("images");
         expect(expression).toEqual({ $omitEmpty: { $map: { from: { $ref: "request.images" }, as: "media", in: { $ref: "media.value" } } } });

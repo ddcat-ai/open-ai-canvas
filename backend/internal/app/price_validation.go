@@ -34,14 +34,7 @@ func ValidateChannelModelPrice(billingMode string, capability string, protocol m
 		if validateTokenPrices(capability, inputPrice, outputPrice, cachedPrice, cacheWritePrice) != nil {
 			return false
 		}
-		if capability == "video" {
-			return true
-		}
-		if capability != "" && capability != "text" && !(capability == "audio" && protocol == model.ChannelInterfaceEvoLinkQwenAudioTTS) {
-			return false
-		}
-		// 文本模型：所有 Token 价格为 0 时表示免费。
-		return true
+		return capability == "" || supportsTokenBilling(capability, protocol)
 	default:
 		return false
 	}

@@ -79,7 +79,7 @@ export function isVolcengineArkVideoProtocol(protocol?: string) {
 }
 
 export function modelProtocolSupportsTokenBilling(capability?: string, protocol?: string) {
-    return capability === "text" || capability === "video" || (capability === "audio" && protocol === "evolink-qwen-audio-tts");
+    return capability === "text" || capability === "video" || (capability === "audio" && (protocol === "evolink-qwen-audio-tts" || protocol === "qianwenai-maas-asr"));
 }
 
 export function protocolForModelCatalog(_endpointTypes: string[] = []): ModelProtocol | undefined {
