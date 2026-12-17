@@ -333,6 +333,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     <div data-canvas-no-zoom className="grid min-w-0 cursor-default items-center gap-3" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                         {workflowProvider === "runninghub" ? (
                             <Select<string, WorkflowSelectOption>
+                                placement="bottomLeft"
                                 className="canvas-compact-control !h-9 w-full"
                                 value={selectedRunningHubWorkflow ? runningHubWorkflowEntryKey(selectedRunningHubWorkflow) : undefined}
                                 title={selectedRunningHubWorkflow ? `${selectedRunningHubWorkflow.kind === "app" ? "App" : "工作流"} · ${selectedRunningHubWorkflow.title || selectedRunningHubWorkflow.workflowId}` : undefined}
@@ -479,6 +480,7 @@ export function WorkflowParameterControls({
                           </div>
                       ) : fieldType === "SELECT" || selectOptions.length ? (
                           <Select
+                              placement="bottomLeft"
                               status={valueError ? "error" : undefined}
                               size="small"
                               className="w-full"

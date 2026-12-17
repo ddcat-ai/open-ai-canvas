@@ -34,6 +34,7 @@ type AudioPopoverProps = {
     onConfigChange: (key: CanvasAudioSettingKey, value: string) => void;
     buttonClassName?: string;
     placement?: CanvasSettingsPlacement;
+    autoAdjustOverflow?: boolean;
 };
 
 export function CanvasAudioSettingsPopover({ config, referenceAudioLabels = [], references, onBindingsChange, onConfigChange, ...popover }: AudioPopoverProps) {
